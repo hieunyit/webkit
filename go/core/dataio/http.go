@@ -91,6 +91,10 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.Validation(apierr.Field("/kind", "not_found_reference", "loại nhập không tồn tại")))
 		return
 	}
+	if !SupportsMode(kind, mode) {
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/mode", "not_in_enum", "loại nhập này không hỗ trợ mode "+mode)))
+		return
+	}
 	scopeRef, err := parseScope(strings.TrimSpace(r.FormValue("scope")))
 	if err != nil {
 		httpx.Fail(w, r, err)

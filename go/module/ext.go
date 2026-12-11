@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,10 @@ type Extensions struct {
 	ExportKinds   []ExportKind
 	Notifications []NotificationType
 	SavedFilters  []SavedFilterTarget
+	// PersonalData contributes the module's rows about a user to GET /me/personal-data (DSAR export, L1).
+	PersonalData []PersonalDataProvider
+	// Anonymize scrubs the module's rows about a user inside POST /users/{id}:anonymize (L1).
+	Anonymize []AnonymizeProvider
 }
 
 // SearchProvider feeds GET /search (SRCH-01). Implementation must itself restrict to what the actor may see.
@@ -66,6 +71,43 @@ type ScopeProvider interface {
 	Condition(column string, ids []uuid.UUID, argStart int) (sql string, args []any)
 }
 
+// ScopeBatchGetter is an optional extension of ScopeProvider: load many scope objects in one query. The framework
+// uses it wherever it would otherwise call Get once per id (e.g. naming the scopes of a page of role bindings).
+// Missing ids are simply absent from the map.
+type ScopeBatchGetter interface {
+	BatchGet(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]*ScopeInfo, error)
+}
+
+// GetScopes loads ids through p.BatchGet when the provider implements ScopeBatchGetter, else one Get per id
+// (ErrNotFound / nil results are skipped; other errors abort).
+func GetScopes(ctx context.Context, p ScopeProvider, ids []uuid.UUID) (map[uuid.UUID]*ScopeInfo, error) {
+	if len(ids) == 0 {
+		return map[uuid.UUID]*ScopeInfo{}, nil
+	}
+	if b, ok := p.(ScopeBatchGetter); ok {
+		m, err := b.BatchGet(ctx, ids)
+		if m == nil && err == nil {
+			m = map[uuid.UUID]*ScopeInfo{}
+		}
+		return m, err
+	}
+	out := make(map[uuid.UUID]*ScopeInfo, len(ids))
+	for _, id := range ids {
+		if _, done := out[id]; done {
+			continue
+		}
+		info, err := p.Get(ctx, id)
+		if errors.Is(err, ErrNotFound) || (err == nil && info == nil) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out[id] = info
+	}
+	return out, nil
+}
+
 type ScopeInfo struct {
 	ID       uuid.UUID
 	Name     string
@@ -81,6 +123,51 @@ type ImportKind interface {
 	// ValidateRow returns field errors keyed by column; nil = ok.
 	ValidateRow(ctx context.Context, row map[string]string) (map[string]string, error)
 	CommitRow(ctx context.Context, tx pgx.Tx, row map[string]string) error
+}
+
+// Import modes accepted by POST /imports (form field mode).
+const (
+	ImportCreateOnly = "create_only" // insert new rows only (default)
+	ImportUpsert     = "upsert"      // insert or update by the kind's natural key
+)
+
+// ImportRequest is what the user asked for when creating the import; it is handed to ImportKindV2 on every row.
+type ImportRequest struct {
+	Mode   string         // ImportCreateOnly | ImportUpsert
+	Scope  *ScopeRef      // the import's scope (form field scope), nil = system-wide
+	Params map[string]any // the import's params JSON object (form field params)
+}
+
+// ImportRowPlan is the validation verdict of one row for ImportKindV2.
+type ImportRowPlan struct {
+	Errors map[string]string // field errors keyed by column; non-empty = row rejected
+	Action string            // "create" (default) | "update" | "unchanged" (preview counters; unchanged rows are not committed)
+}
+
+// ImportKindV2 is an optional extension of ImportKind (L1, review X2): it receives mode, scope and params, and
+// reports per-row create/update/unchanged for the preview. When a kind implements it, dataio calls ValidateRowV2 /
+// CommitRowV2 instead of ValidateRow / CommitRow, and rejects modes not listed in Modes (legacy kinds keep the old
+// behaviour: every mode accepted, rows handled by ValidateRow / CommitRow).
+type ImportKindV2 interface {
+	ImportKind
+	Modes() []string // supported modes, e.g. {ImportCreateOnly, ImportUpsert}
+	ValidateRowV2(ctx context.Context, req ImportRequest, row map[string]string) (ImportRowPlan, error)
+	CommitRowV2(ctx context.Context, tx pgx.Tx, req ImportRequest, row map[string]string) error
+}
+
+// PersonalDataProvider exports what a module stores about a user for a data-subject access request (DSAR,
+// GET /me/personal-data). The result is JSON-encoded under bundle.modules.<module>.<Kind()>. Return only the
+// user's own data, never other people's PII.
+type PersonalDataProvider interface {
+	Kind() string // section name, e.g. "resources"
+	ExportPersonalData(ctx context.Context, userID uuid.UUID) (any, error)
+}
+
+// AnonymizeProvider scrubs a module's rows about a user when an admin anonymizes them (POST /users/{id}:anonymize).
+// It runs inside the anonymization transaction: an error aborts the whole anonymization. It must be idempotent.
+type AnonymizeProvider interface {
+	Kind() string
+	AnonymizeUser(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error
 }
 
 type ExportKind interface {

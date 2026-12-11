@@ -3,7 +3,7 @@ SELECT kind, mode, scope_module, scope_kind, scope_id, params, created_by, token
 FROM core.imports WHERE id = @id AND status = 'validating';
 
 -- name: GetImportForCommit :one
-SELECT kind, snapshot_hash, scope_module, scope_kind, scope_id, params, created_by, token_restriction
+SELECT kind, mode, snapshot_hash, scope_module, scope_kind, scope_id, params, created_by, token_restriction
 FROM core.imports WHERE id = @id AND status = 'committing';
 
 -- name: ListImportRawRows :many

@@ -20,7 +20,8 @@ import {
   ThemeProvider,
   createApiClient,
   createWebkitI18n,
-  registerModuleI18n,
+  createModuleI18nResource,
+  type ModuleI18nResource,
   useAuth,
   useHasAnyPermission,
   usePermission,
@@ -100,6 +101,12 @@ export interface CreateAppOptions {
     permissions?: string[];
     skipInitialFetch?: boolean;
   };
+}
+
+/** Suspends until every module i18n bundle is registered (X7). */
+function ModuleI18nGate({ resource, children }: { resource: ModuleI18nResource; children: React.ReactNode }) {
+  resource.read();
+  return <>{children}</>;
 }
 
 function LazyPage({ children, bundle }: { children: React.ReactNode; bundle?: LazyBundleName }) {
@@ -212,8 +219,8 @@ export function createApp(options: CreateAppOptions) {
     },
   });
 
-  // Register module i18n bundles asynchronously
-  void registerModuleI18n(i18n, options.modules);
+  // X7: module i18n starts loading now; the shell renders behind <ModuleI18nGate> (Suspense) so no raw keys flash.
+  const moduleI18n = createModuleI18nResource(i18n, options.modules);
 
   let setOverlayState: ((updater: (prev: InternalOverlayState) => InternalOverlayState) => void) | null = null;
 
@@ -421,9 +428,13 @@ export function createApp(options: CreateAppOptions) {
       };
 
       return (
-        <AppShell modules={options.modules} overlays={overlays}>
-          <Outlet />
-        </AppShell>
+        <Suspense fallback={<LoadingState rows={4} />}>
+          <ModuleI18nGate resource={moduleI18n}>
+            <AppShell modules={options.modules} overlays={overlays}>
+              <Outlet />
+            </AppShell>
+          </ModuleI18nGate>
+        </Suspense>
       );
     },
   });

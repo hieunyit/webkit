@@ -12,7 +12,18 @@ export const PUBLIC_SLOTS = [
 
 export type PublicSlotName = (typeof PUBLIC_SLOTS)[number];
 
-export const RESERVED_ROUTE_PREFIXES = ['/login', '/settings', '/admin', '/inbox'] as const;
+export const RESERVED_ROUTE_PREFIXES = [
+  '/login',
+  '/settings',
+  '/admin',
+  '/inbox',
+  '/forgot',
+  '/reset',
+  '/invite',
+  '/reactivate',
+  '/email',
+  '/session-expired',
+] as const;
 
 export type LazyComponentLoader<P = Record<string, unknown>> = () => Promise<{
   default: ComponentType<P>;

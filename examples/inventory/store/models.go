@@ -11,20 +11,20 @@ import (
 )
 
 type CoreUser struct {
-	ID uuid.UUID
+	ID uuid.UUID `db:"id" json:"id"`
 }
 
 type InventoryResource struct {
-	ID            uuid.UUID
-	Name          string
-	Kind          string
-	Status        string
-	OwnerUserID   uuid.UUID
-	Labels        map[string]string
-	Version       int64
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	ScopeID       *uuid.UUID
-	ArchivedAt    *time.Time
-	ArchiveReason *string
+	ID            uuid.UUID         `db:"id" json:"id"`
+	Name          string            `db:"name" json:"name"`
+	Kind          string            `db:"kind" json:"kind"`
+	Status        string            `db:"status" json:"status"`
+	OwnerUserID   uuid.UUID         `db:"owner_user_id" json:"owner_user_id"`
+	Labels        map[string]string `db:"labels" json:"labels"`
+	Version       int64             `db:"version" json:"-"`
+	CreatedAt     time.Time         `db:"created_at" json:"created_at"`
+	UpdatedAt     time.Time         `db:"updated_at" json:"updated_at"`
+	ScopeID       *uuid.UUID        `db:"scope_id" json:"scope_id"`
+	ArchivedAt    *time.Time        `db:"archived_at" json:"archived_at,omitempty"`
+	ArchiveReason *string           `db:"archive_reason" json:"archive_reason,omitempty"`
 }

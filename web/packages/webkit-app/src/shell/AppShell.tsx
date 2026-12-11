@@ -26,6 +26,7 @@ import {
   useTheme,
   type PrivacyNotice,
   type WebkitModule,
+  routeConflictKey,
 } from '@hieuny/webkit-core';
 import {
   Button,
@@ -316,14 +317,25 @@ export function AppShell({
     inbox: t('nav.inbox'),
   };
 
-  /** routeDef.title của module (i18n `<module>:<title>` nếu có) dùng làm nhãn breadcrumb. */
+  /**
+   * routeDef.title của module (i18n `<module>:<title>` nếu có) dùng làm nhãn breadcrumb. Khoá theo routeConflictKey
+   * nên route có tham số (`/resources/$id`) cũng khớp; tính lại khi đổi ngôn ngữ.
+   */
   const routeTitles = useMemo(() => {
     const m = new Map<string, string>();
     for (const mod of modules)
       for (const r of mod.routes)
-        if (r.title) m.set(r.path, i18n.exists(`${mod.id}:${r.title}`) ? i18n.t(`${mod.id}:${r.title}`) : r.title);
+        if (r.title) m.set(routeConflictKey(r.path), i18n.exists(`${mod.id}:${r.title}`) ? i18n.t(`${mod.id}:${r.title}`) : r.title);
     return m;
-  }, [modules, i18n]);
+  }, [modules, i18n, i18n.language]);
+  const routeTitleFor = (path: string): string | undefined => {
+    const direct = routeTitles.get(routeConflictKey(path));
+    if (direct) return direct;
+    // Đoạn động (id): thử khớp mẫu thay đoạn cuối bằng tham số.
+    const parts = path.split('/');
+    parts[parts.length - 1] = '$';
+    return routeTitles.get(parts.join('/'));
+  };
   const segments = location.pathname.split('/').filter(Boolean);
   const initials = getInitials(user?.name, user?.email);
   const brandLetter = (brand.name || 'W').trim().charAt(0).toUpperCase();
@@ -598,7 +610,7 @@ export function AppShell({
             >
               {segments.map((seg, i) => {
                 const path = `/${segments.slice(0, i + 1).join('/')}`;
-                const label = segmentLabelMap[seg] ?? routeTitles.get(path) ?? seg;
+                const label = routeTitleFor(path) ?? segmentLabelMap[seg] ?? seg;
                 const isLast = i === segments.length - 1 && !crumbTail;
                 return (
                   <React.Fragment key={path}>

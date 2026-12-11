@@ -1,0 +1,359 @@
+# Viết module nghiệp vụ
+
+Hướng dẫn này nói về các API dành cho người viết module (`go/module`). Mọi API ở đây đều opt-in: module cũ vẫn chạy như trước. Mỗi mục liệt kê test tương ứng.
+
+<!-- Các agent khác (L2, L3) thêm mục của mình bên dưới, mỗi mục một tiêu đề ##. -->
+
+## Danh sách có phân trang: `Deps.Pages` và `pagination.ServeList` (L1)
+
+Trong `Init`, mỗi module nhận `Deps.Pages` (kiểu `module.PageCodec`). Codec này ký page token bằng khoá `WEBKIT_KEYS_PAGE_TOKEN`, tách riêng theo tên module. Nhờ vậy module không còn phải tự mã hoá cursor.
+
+Một handler danh sách chỉ cần khai báo một `query.Schema` (allowlist các cột lọc và sắp xếp) và một `pagination.ListSource`:
+
+```go
+var schema = query.Schema{
+	Fields:      map[string]query.FieldSpec{"status": {Column: "r.status", Kind: query.KindString}},
+	SortFields:  map[string]string{"name": "r.name", "created_at": "r.created_at", "id": "r.id"},
+	DefaultSort: []query.SortTerm{{Field: "created_at", Column: "r.created_at", Desc: true}},
+	IDColumn:    "r.id",
+}
+
+func (m *Mod) list(w http.ResponseWriter, r *http.Request) {
+	pagination.ServeList(w, r, m.deps.Pages, schema, pagination.ListSource[Item]{
+		Prepare: func(ctx context.Context, l *pagination.List) error {
+			set, err := m.deps.Authz.ScopeFilter(ctx, "item:read", "customer")
+			l.AndScope(set, "r.scope_id") // hoặc l.And(cond, args...) với placeholder bắt đầu từ l.NextArg()
+			return err
+		},
+		Fetch: m.fetch, // SELECT ... WHERE where ORDER BY orderBy LIMIT limit
+		Count: m.count, // tuỳ chọn, dùng khi include_total=true
+		Key:   func(it Item, f string) any { /* trả giá trị cột sort f: time.Time, uuid, string */ },
+	})
+}
+```
+
+- `ParseList` đọc các tham số `page_size`, `page_token`, `include_total`, `order_by`, `fields`, `expand` và các bộ lọc trong schema.
+- Token bị sửa, hoặc token dùng lại với bộ lọc hay `order_by` khác, đều trả 400.
+- Cột sort phải là NOT NULL. Cột id đóng vai trò tie-breaker.
+- Muốn tự điều khiển từng bước thì dùng `ParseList`, `l.Where()`, `l.CountWhere()` và `ListPage`.
+
+Test: `TestL_D1_ListSpecUnit`, `TestL_D1_ServeListDB`, `TestL_D1_DepsPages`.
+
+## ScopeProvider.BatchGet (L1)
+
+Nếu ScopeProvider của module cài thêm `module.ScopeBatchGetter`, thì `BatchGet(ctx, ids)` trả về `map[id]*ScopeInfo` sau một truy vấn.
+
+- RBAC dùng nó khi đặt tên scope cho một trang role binding và cho danh sách quyền hiệu lực. Mỗi loại scope chỉ tốn một lời gọi, thay vì một `Get` cho mỗi binding (N+1).
+- Không cài thì framework tự gọi `Get` cho từng id khác nhau, qua `module.GetScopes`.
+
+Test: `TestL_D1_GetScopesBatchAndFallback`, `TestL_D1_NameScopesUsesBatchGet`.
+
+## Dữ liệu cá nhân: PersonalDataProvider và AnonymizeProvider (L1)
+
+Hai provider này khai trong `Extensions`:
+
+```go
+module.Extensions{PersonalData: []module.PersonalDataProvider{p}, Anonymize: []module.AnonymizeProvider{p}}
+```
+
+- `ExportPersonalData(ctx, userID)` cung cấp dữ liệu cho `GET /me/personal-data` (DSAR). Kết quả nằm ở `modules.<module>.<Kind()>`. Provider nào lỗi thì mục của nó ghi `{"error":"unavailable"}`, phần còn lại vẫn được xuất.
+- `AnonymizeUser(ctx, tx, userID)` chạy trong transaction của `POST /users/{id}:anonymize`. Nếu nó lỗi, toàn bộ thao tác ẩn danh hoá bị huỷ. Hàm này phải idempotent.
+
+Test: `TestL_D1_PersonalDataAndAnonymizeProviders`.
+
+## Gọi đồng bộ giữa các module: service registry (L1)
+
+Module cung cấp service cài `module.ServiceExporter`:
+
+```go
+func (m *Billing) Provides() []module.ServiceDef {
+	return []module.ServiceDef{module.ProvideService[billing.Invoices]("billing.invoices", func() billing.Invoices { return m.svc })}
+}
+```
+
+Module dùng service cài `module.ServiceConsumer`, rồi lấy service ra bằng `module.MustService` hoặc `module.GetService`:
+
+```go
+func (m *CRM) Requires() []string { return []string{"billing.invoices"} }
+inv := module.MustService[billing.Invoices](m.deps.Services, "billing.invoices")
+```
+
+Ứng dụng từ chối khởi động, kèm thông báo lỗi rõ ràng, trong các trường hợp sau:
+
+- tên service bị trùng: lỗi nêu cả hai module;
+- thiếu provider cho một service được `Requires`;
+- vòng phụ thuộc giữa các module (`aa -> bb -> cc -> aa`);
+- service trả về nil hoặc sai kiểu.
+
+Service chỉ được resolve sau khi mọi `Init` đã chạy xong, vì vậy phải tra cứu trong handler, job hoặc Runner. Nếu gọi trong `Init`, `GetService` trả `ErrServicesNotReady`.
+
+Test: `TestL_X1_ServiceRegistry`, `TestL_X1_GetServiceNilRegistry`.
+
+## ImportKindV2: mode, scope, params (L1)
+
+Nếu ImportKind cài thêm `module.ImportKindV2`, nó nhận được `module.ImportRequest{Mode, Scope, Params}`.
+
+- Các phương thức cần cài: `Modes()`, `ValidateRowV2` và `CommitRowV2`.
+- `ValidateRowV2` trả `ImportRowPlan{Errors, Action}`, với Action là `create`, `update` hoặc `unchanged`. Bản preview đếm theo đúng Action này. Dòng `unchanged` không được commit.
+- Mode không có trong `Modes()` bị từ chối ngay ở `POST /imports` (422).
+- Kind cũ, chỉ có `ValidateRow` và `CommitRow`, vẫn chạy như trước và chấp nhận mọi mode.
+
+Test: `TestL_X2_ImportKindV2Dispatch`.
+
+## Tuỳ chọn route: WithTimeout, Streaming, WithMiddleware (L1)
+
+Không còn timeout 30s cứng ở chuỗi middleware chung. Deadline giờ được đặt theo từng route:
+
+- **Mặc định:** dùng `server.request_timeout`, mặc định 30s.
+- **`module.WithTimeout(d)`:** deadline riêng cho route, đồng thời lùi write deadline của server. Dùng cho export đồng bộ dài.
+- **`module.Streaming()`:** dùng cho SSE hoặc tải chunked. Route không có deadline request, không có write deadline, và có header `X-Accel-Buffering: no`.
+  - Flush bằng `http.NewResponseController(w).Flush()`.
+  - Handler phải thoát khi `r.Context()` kết thúc.
+  - Không dùng chung với `WithTimeout`.
+- **`module.WithMiddleware(mw...)`:** middleware riêng của route, xếp ngoài cùng trước. Nó chạy sau bước xác thực và kiểm quyền, nên request bị từ chối không bao giờ tới middleware này.
+
+Test: `TestL_X3_RouteTimeoutStreamingMiddleware`, `TestL_X3_PreAuthChainDropsTimeout`.
+
+## Lấy scope từ body: ScopeFromBody (L1)
+
+```go
+r.POST("/resources", m.create, module.Require("resource:write"), module.ScopeFromBody("scope_id", "inventory", "customer"))
+```
+
+- Router đọc body một lần, tối đa 1 MiB; quá giới hạn thì trả 413.
+- Quyền được kiểm trên scope `{inventory, customer, body.scope_id}`.
+- Nếu field vắng hoặc `null`, quyền được kiểm trên toàn hệ thống. Nếu field không phải UUID thì trả 422.
+- Handler nhận lại body nguyên vẹn và đọc lại được. Module không cần tự đọc rồi nạp lại `r.Body`.
+- Không dùng chung với `Scoped`.
+
+Test: `TestL_X6_ScopeFromBody`.
+
+## Cấu hình module chỉ khai trong env (L1)
+
+`Deps.Config.Decode(&cfg)` lấy key theo hai nguồn: các key có trong YAML, và các json tag của struct đích. Vì vậy một key chỉ đặt trong env, ví dụ `WEBKIT_MODULES_BILLING_GATEWAY_URL`, vẫn được đọc mà không cần placeholder trong `webkit.yaml`.
+
+- Chuỗi trong env được chuyển sang kiểu của field: số, bool, `time.Duration` (`"45s"`), `[]string` (`"a,b"` hoặc mảng JSON), hoặc giá trị JSON bất kỳ.
+- Struct lồng nhau ánh xạ sang key có dấu chấm.
+- Key YAML không có trong struct vẫn bị báo lỗi (strict).
+- `Section.Keys()` liệt kê các key đang có trong YAML.
+
+Test: `TestL_X4_SectionDecodeEnvOnly`.
+
+## Phát hiện route trùng (L1)
+
+Lúc khởi động, hai route có cùng method và cùng path đều bị phát hiện, kể cả khi chúng nằm ở hai module khác nhau hoặc tên tham số khác nhau (`/items/{id}` và `/items/{item_id}`). `Build` khi đó trả lỗi nêu tên cả hai module, ví dụ: `duplicate route "GET /api/v1/items/{}" in modules "first" and "second"`.
+
+Test: `TestL_D9_DuplicateRouteNamesBothModules`.
+
+## Dọn dẹp khi tắt: module.Closer
+
+Module có thể cài thêm `Close(ctx context.Context) error`. Hàm này được gọi khi ứng dụng tắt, theo thứ tự đăng ký ngược:
+
+- sau khi HTTP server và mọi Runner đã dừng;
+- trước khi pool DB đóng.
+
+Ctx của hàm có hạn 30s. Nếu hàm trả lỗi, lỗi chỉ được ghi log, không chặn các module khác. Dùng để flush buffer, đóng kết nối ra ngoài hoặc pool riêng của module.
+
+## Ghi + audit + event trong một tx: `module.Write` (L4)
+
+```go
+res, err := module.Write(ctx, m.deps, func(tx pgx.Tx) (Item, *module.Change, error) {
+	it, err := m.q.WithTx(tx).InsertItem(ctx, p)
+	return it, &module.Change{
+		Audit: module.AuditEntry{Action: "item.create", TargetType: "item", TargetID: it.ID, Changes: diff},
+		Event: "billing.item.created", Data: map[string]any{"id": it.ID},
+	}, err
+})
+```
+
+- `fn` chạy trong `Deps.Tx`; nếu `Tx` nil thì mở transaction trên `Deps.DB`.
+- `Change` trả về được ghi audit (`Audit.InTx`) và publish event (`Events.Publish`) **trong cùng tx**.
+- Lỗi ở bất kỳ bước nào (fn, audit, publish) đều rollback toàn bộ; `Write` trả zero T kèm lỗi.
+- `Change` nil: commit không audit. Dùng cho PATCH không đổi gì hoặc dry-run.
+- Có `Change` mà `Deps.Audit` nil thì trả `module.ErrNoAudit`: không bao giờ commit một thao tác ghi thiếu audit. `Deps.Events` nil thì chỉ bỏ event (test đơn vị).
+- Đang ở trong tx có sẵn (`CommitRow`, `Transfer`) thì gọi `m.deps.Record(ctx, tx, change)`.
+
+Khai báo metadata ngắn: `module.Perm(code, vi, en, roles...)`, `module.Action(code, vi, en)`, `module.Column(key, vi, en)`.
+
+Test: `TestL4_WriteTxAuditEvent`, `TestL4_WriteRealRollback`, `TestL4_ShortDeclarations`.
+
+## Tiền điều kiện của route: `module.MergePatch()`, `module.RequireIfMatch()` (L4)
+
+```go
+r.PATCH("/items/{id}", m.patch, module.Require("item:write"), byID, module.MergePatch(), module.RequireIfMatch())
+```
+
+- `MergePatch()`: 415 `unsupported_media_type` nếu Content-Type không phải `application/merge-patch+json` (cho phép tham số như `; charset=utf-8`).
+- `RequireIfMatch()`: 428 `if_match_required` nếu thiếu header `If-Match`. So sánh với version (412) vẫn do handler làm, xem `crud.Rows`.
+- Thứ tự: xác thực → kiểm quyền (401/403) → 415 → 428 → `WithMiddleware` → handler. Request bị từ chối không chạm tới handler.
+
+Test: `TestL4_RouteMergePatchAndRequireIfMatch`.
+
+## Validator khai báo: `platform/validate` (L4)
+
+Không thêm dependency. Khai rule bằng tag trên struct request:
+
+```go
+type createBody struct {
+	Name   string            `json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Tên phải từ 1-120 ký tự"`
+	Kind   string            `json:"kind" validate:"oneof=server|database|cluster"`
+	Note   *string           `json:"note" validate:"trim,runes=..500"`
+	Labels map[string]string `json:"labels" validate:"labels"`
+}
+if err := validate.Decode(r, &body); err != nil { httpx.Fail(w, r, err); return } // hoặc validate.DecodeMergePatch
+```
+
+| Rule | Ý nghĩa | Mã lỗi mặc định |
+|---|---|---|
+| `trim` | `strings.TrimSpace` tại chỗ (string, *string) | — |
+| `required` | string khác rỗng sau trim; pointer/map/slice khác nil | `required` |
+| `runes=MIN..MAX` | độ dài theo ký tự, bỏ trống một đầu được | `too_short` / `too_long` |
+| `oneof=a\|b` | giá trị thuộc danh sách | `not_in_enum` |
+| `labels` | như `httpx.ValidateLabels`; map[string]*string bỏ qua giá trị null (merge patch xoá nhãn) | theo từng khoá |
+
+- Pointer nil (field vắng trong PATCH) bỏ qua mọi rule trừ `required`.
+- Tag `code` và `msg` thay mã và thông điệp của field (trừ `labels`).
+- Lỗi trả đúng định dạng 422 `validation_failed` hiện có, pointer là `/<json name>`.
+- Cần thêm kiểm tra riêng (theo actor, theo DB) thì dùng `validate.Fields(&body)`, nối thêm `FieldError` rồi trả `apierr.Validation(errs...)`.
+- Import dùng lại cùng struct: `validate.Columns(validate.Fields(&in))` cho ra map lỗi theo cột.
+- Tag sai là lỗi lập trình: `Fields` panic (recoverer trả 500), nên mỗi route cần ít nhất một test.
+
+Test: `TestL4_ValidateRules`, `TestL4_ValidateDecode`, `TestL4_ValidateBadTagPanics`.
+
+## PATCH có khoá dòng, If-Match và diff tự động: `platform/crud` (L4)
+
+```go
+rows := crud.Rows[Item]{
+	Lock:    func(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Item, error) { /* SELECT ... FOR UPDATE; db.NotFound */ },
+	Store:   func(ctx context.Context, tx pgx.Tx, next Item) (Item, error) { /* UPDATE ... version+1 WHERE version=$n; 412 khi trượt */ },
+	Version: func(it Item) int64 { return it.Version },
+}
+var patch struct { // allowlist các field được sửa
+	Name   *string            `json:"name" validate:"trim,runes=1..120"`
+	Labels map[string]*string `json:"labels" validate:"labels"`
+}
+// trong module.Write:
+res, diff, err := rows.Update(r, tx, id, func(next *Item) error { return crud.Apply(next, &patch) })
+return res, changeOrNil(diff), err
+```
+
+- `Rows.Update`: khoá dòng, kiểm `If-Match` với version (428 thiếu, 412 lệch, 404 không có), cho `edit` sửa một bản sao, rồi chỉ `Store` khi `crud.Diff` khác rỗng. `diff == nil` nghĩa là không đổi gì: không ghi, không tăng version, không audit.
+- `Rows.Preview`: cùng các kiểm tra và `edit` nhưng không ghi (dry-run). `Rows.Apply`: như Update nhưng không có request (import, job), version vẫn được kiểm ở `Store`.
+- `crud.Apply(dst, patch)`: chép field `*V` khác nil sang field cùng tên JSON; `map[string]*V` gộp vào bản sao của map (null là xoá). Patch có field mà row không có, hoặc sai kiểu, thì trả lỗi. JSON null không xoá được field qua `*V`; field nullable cần tự xử lý.
+- `crud.Diff(before, after, fields...)` trả `{"before": {...}, "after": {...}}` theo tên JSON. Field `json:"-"` (version, secret) không bao giờ vào audit.
+- `edit` phải thay map/slice thay vì sửa tại chỗ (`Apply` đã làm vậy), nếu không diff sẽ không thấy thay đổi.
+
+Test: `TestL4_Diff`, `TestL4_ApplyMergePatch`, `TestL4_RowsLockedUpdate`.
+
+## Import theo khoá tự nhiên: `crud.ImportKind` (L4)
+
+`crud.ImportKind(crud.ImportSpec[T]{...})` trả về một `module.ImportKindV2` (`create_only`, `upsert`). Module khai:
+
+- `Parse`: CSV row thành record, kèm lỗi theo cột;
+- `Find`: tìm record hiện có theo khoá (tx nil lúc preview, tx commit lúc commit);
+- `Merge`: gộp record mới vào record cũ, hoặc trả lỗi (khác scope, field bất biến);
+- `Insert`, `Update`: ghi kèm audit bằng `Deps.Record`. `Update` nhận diff.
+
+Adapter quyết định `create` / `update` / `unchanged` (diff rỗng), báo `KeyColumn` = `ExistsMessage` khi trùng khoá ở `create_only`, plan lại từng dòng trong tx commit, và cài `ValidateRow`/`CommitRow` cũ như `create_only`.
+
+Test: `TestL4_ImportKindByKey`.
+
+## Danh sách: `ListSource.Expand` và sort key tự đọc từ tag (L4)
+
+```go
+pagination.ServeList(w, r, m.deps.Pages, schema, pagination.ListSource[Item]{
+	Prepare: ..., Fetch: m.fetch, Count: m.count, // Key bỏ trống
+	Expand:  map[string]func(context.Context, []Item) error{"owner_user": m.expandOwners},
+})
+```
+
+- `Expand`: giá trị `?expand=` không có trong map bị trả 400 `invalid_request` trước khi truy vấn. Hook của mỗi giá trị được gọi một lần trên trang kết quả; hook lỗi thì request lỗi. Map nil giữ hành vi cũ.
+- `Key` nil: sort key đọc bằng reflection từ field có tag `db` (rồi tới `json`) bằng tên cột bỏ alias (`r.created_at` → `created_at`), tìm cả trong struct nhúng. Cột không có field thì trả 500 trước khi truy vấn, không ra cursor hỏng. Dùng trực tiếp: `pagination.RowKey[T](sorts)`.
+
+Test: `TestL4_RowKeyFromTags`, `TestL4_ServeListExpandAndDefaultKey`.
+
+## Worked example: inventory (L3, L4)
+
+`examples/inventory` là module mẫu dùng các API trên. Nên chép từ đây khi viết module mới:
+
+| Việc | Cách làm trong inventory | File |
+|---|---|---|
+| Danh sách | `pagination.ServeList(w, r, m.deps.Pages, listSchema, ListSource{Prepare: AndScope, Fetch, Count, Expand: {"owner_user": m.expandOwners}})`; sort key đọc từ `db` tag | handlers.go |
+| Kiểm tra body | struct `resourceInput` với tag `validate`/`code`/`msg`; create, patch, archive và import dùng chung | handlers.go, ext.go |
+| Đọc row động | `SELECT r.* ...` + `pgx.CollectRows(rows, pgx.RowToStructByName[store.InventoryResource])` (sqlc.yaml bật `emit_db_tags`) | store.go |
+| Kiểu API | `Resource` nhúng row sqlc; json tag và field ẩn (`version` → `json:"-"`) khai bằng `go_struct_tag` trong sqlc.yaml | store.go, sqlc.yaml |
+| Tạo có scope | `module.ScopeFromBody("scope_id", "inventory", "customer")`, không tự đọc lại `r.Body` | module.go |
+| Tiền điều kiện | `module.MergePatch()` (415) và `module.RequireIfMatch()` (428), chạy sau kiểm quyền | module.go |
+| Ghi + audit + event | `module.Write(ctx, m.deps, fn)`; `change(action, res, reason, diff)` dựng `module.Change` (nil khi không có diff) | handlers.go, store.go |
+| PATCH / archive | `m.rows().Update(r, tx, id, func(next) { return crud.Apply(next, &patch) })`; archive dry-run dùng `Preview` | handlers.go, store.go |
+| Import | `crud.ImportKind(crud.ImportSpec[Resource]{Parse, Find, Merge, Insert, Update})`, khoá tự nhiên là tên đang active | ext.go |
+| Metadata | `module.Perm`, `module.Action`, `module.Column` | module.go, ext.go |
+| Service | `Provides()` → `inventory.resources` (interface `inventory.Resources`) | module.go, ext.go |
+| DSAR | `PersonalData` xuất các tài nguyên user sở hữu; không có `Anonymize` vì chỉ giữ `owner_user_id` | ext.go |
+| Cấu hình | `Config{SearchLimit}` đọc bằng `Deps.Config.Decode`, đặt được chỉ qua env `WEBKIT_MODULES_INVENTORY_SEARCH_LIMIT` | module.go |
+| API docs | `//go:embed api/inventory.openapi.yaml` + `OpenAPI() []byte` | module.go |
+
+Inventory không cài `ScopeProvider`: nó không lưu bảng khách hàng, scope chỉ là UUID. Module có bảng scope thì cài thêm `BatchGet` (xem mục ScopeProvider.BatchGet).
+
+Kết quả đo (Go viết tay, bỏ `*_test.go` và `store/`; "dòng code" là bỏ dòng trống và dòng chỉ có comment):
+
+| Mốc | Tổng (dòng / dòng code) | Cùng tính năng với baseline |
+|---|---|---|
+| Baseline (trước L3) | 992 / 864 | 992 / 864 |
+| Sau L3 | 896 / 739 | 731 / 607 (−26% / −30%) |
+| Sau L4 | 715 / 574 | 588 / 471 (−40,7% / −45,5%) |
+
+"Cùng tính năng" bỏ ra các phần thêm sau baseline: service `Resources` (interface + `Get`), PersonalData, Config env-only, OpenAPI embed và import. Cách đếm và script ở `docs/progress/L4.md`.
+
+Test: `TestL_L3_*` trong `examples/inventory/l3_test.go`, `TestL4_InventoryValidationAndPatchDiff` trong `l4_test.go`, cùng các test INV hiện có (contract OpenAPI).
+
+# Frontend & API docs
+
+## OpenAPI của module trong /api/docs (L2, X5)
+Module cài `system.OpenAPIProvider` (interface tuỳ chọn, `go/core/system/openapi.go`) để spec của mình được gộp vào tài liệu API:
+
+```go
+//go:embed api/inventory.openapi.yaml
+var openAPISpec []byte
+
+// OpenAPI đóng góp spec vào /api/docs và /api/openapi.json.
+func (m *Module) OpenAPI() []byte { return openAPISpec }
+```
+
+- `GET /api/docs` (cần đăng nhập): Redoc 3.2.0 tự host (nhúng gzip trong binary, nạp lại bằng `tools/vendor-redoc.sh`). Trang không có inline script; CSP riêng `system.DocsCSP` chỉ nới `style-src 'unsafe-inline'` cho CSS-in-JS của Redoc. Telemetry của Redoc bị tắt và CSP chặn mọi kết nối ra ngoài.
+- `GET /api/openapi.json` (hoặc `/api/docs?format=json`): spec lõi + mọi module, dạng JSON.
+- Luật gộp: `$ref` tới `core.openapi.yaml#...` thành ref nội bộ; component của module đổi tên thành `<module>.<Tên>` (vd. `inventory.Resource`), nên hai module cùng có `Item` vẫn không đụng nhau. Path được thêm tiền tố mount: `servers[0].url` của module trừ `/api/v1` (vd. `/api/v1/billing` → `/billing/...`).
+- Lỗi khi gộp làm `SetRegistry` trả lỗi, server không khởi động. Các lỗi gồm: path+method trùng với lõi hoặc module khác (tên tham số khác nhau vẫn tính là trùng), `operationId` trùng, `$ref` tới file khác, `$ref` treo, `servers` nằm ngoài `/api/v1`. Có thể kiểm trong test: `system.MergeOpenAPI(api.CoreSpec, []system.ModuleSpec{{Module: "inventory", Spec: spec}})`.
+
+## Client có kiểu cho module (L2, D2)
+`npm run gen:api` sinh `schema.d.ts` cho lõi và cho từng spec module:
+- `examples/<mod>/api/*.openapi.yaml` → `examples/<mod>/web/api/` và `apps/demo/src/modules/<mod>/api/`;
+- `api/<mod>.openapi.yaml` của dự án → `src/modules/<mod>/api/` (hoặc `apps/*/src/modules/<mod>/api/`) nếu thư mục module đã tồn tại.
+
+`npm run check:api` (chạy trong `verify`) báo lỗi khi type lệch spec. Trong module:
+
+```ts
+// modules/inventory/api/client.ts
+import { createTypedClient, useAuth } from '@hieuny/webkit-core';
+import type { paths } from './schema';
+export function useInventoryApi() {
+  const { api } = useAuth();
+  return useMemo(() => createTypedClient<paths>(api), [api]);
+}
+// trong trang
+const inv = useInventoryApi();
+await inv.GET('/resources', { query: { label: 'env:prod', page_token } });   // query/response có kiểu
+await inv.POST('/resources', { body: { name, kind, labels }, idempotencyKey }); // sai field là lỗi tsc
+```
+
+Ví dụ đầy đủ ở `examples/inventory/web/pages/ResourceList.tsx`.
+
+## i18n của module và route trùng (L2, X7)
+- Bundle `i18n.vi/en` của mọi module được nạp song song ngay khi gọi `createApp`. Shell chỉ vẽ sau khi nạp xong: nó chờ trong `<Suspense>` qua `createModuleI18nResource`, nên không còn nháy key thô. Nếu một bundle lỗi, app không bị chặn (lỗi ghi ra console, giao diện hiện key).
+- `validateModules` (gọi trong `createApp`) ném `ModuleValidationError` khi hai route cùng khớp một URL. So khớp qua `routeConflictKey`: bỏ `/` cuối, coi `$id`, `:id`, `{id}` là như nhau. Ví dụ thông báo: `Duplicate route path "/items/$itemId" declared by modules "a" ("/items/$id") and "b"`. Module không được khai `/` hay các tiền tố của shell: `/login`, `/settings`, `/admin`, `/inbox`, `/forgot`, `/reset`, `/invite`, `/reactivate`, `/email`, `/session-expired`.
+- Muốn bắt lỗi ngay lúc CI thay vì lúc mở app: thêm một test `validateModules([inventory, billing, ...])`.
+
+## Slot dạng tab, icon và breadcrumb (L2, D4)
+- `user.detail.tabs` và `settings.personal.tabs`: chỉ entry của tab đang mở được mount và tải lười (`<Slot onlyId>`), các tab khác không tải chunk.
+- Icon: khai `icons: { box: BoxIcon }` trong `defineModule`, rồi dùng `nav[].icon: 'box'`. Icon của module bổ sung hoặc ghi đè bộ icon mặc định của shell.
+- Breadcrumb: `routes[].title` là key i18n trong namespace của module (`title: 'title.detail'` → `inventory:title.detail`) hoặc chữ thường. Route có tham số (`/resources/$id`) cũng nhận nhãn này. Nhãn cập nhật khi đổi ngôn ngữ.

@@ -51,20 +51,53 @@ export async function registerModuleI18n(
   instance: I18nInstance,
   modules: WebkitModule[],
 ): Promise<void> {
+  const loads: Promise<void>[] = [];
   for (const mod of modules) {
     if (!mod.i18n) continue;
     if (mod.id === CORE_NAMESPACE) {
       throw new Error('Module cannot overwrite core i18n namespace');
     }
-    if (mod.i18n.vi) {
-      const bundle = await mod.i18n.vi();
-      instance.addResourceBundle('vi', mod.id, bundle.default ?? bundle, true, false);
-    }
-    if (mod.i18n.en) {
-      const bundle = await mod.i18n.en();
-      instance.addResourceBundle('en', mod.id, bundle.default ?? bundle, true, false);
+    for (const lng of SUPPORTED_LOCALES) {
+      const loader = mod.i18n[lng];
+      if (!loader) continue;
+      // Song song: mọi bundle của mọi module tải cùng lúc thay vì tuần tự.
+      loads.push(
+        loader().then((bundle) => {
+          instance.addResourceBundle(lng, mod.id, bundle.default ?? bundle, true, false);
+        }),
+      );
     }
   }
+  await Promise.all(loads);
+}
+
+/** Tài nguyên kiểu Suspense cho i18n của module: `read()` ném promise tới khi mọi bundle đã nạp. */
+export interface ModuleI18nResource {
+  readonly promise: Promise<void>;
+  read(): void;
+}
+
+/**
+ * X7: bắt đầu nạp i18n của module ngay (lúc createApp) và trả tài nguyên cho Suspense, để shell/trang module
+ * chỉ vẽ sau khi bundle có mặt (không nháy key thô). Lỗi nạp không chặn ứng dụng: ghi console và hiển thị key.
+ */
+export function createModuleI18nResource(instance: I18nInstance, modules: WebkitModule[]): ModuleI18nResource {
+  let done = !modules.some((m) => m.i18n);
+  const promise = registerModuleI18n(instance, modules).then(
+    () => {
+      done = true;
+    },
+    (err: unknown) => {
+      done = true;
+      console.error('[webkit] module i18n failed to load', err);
+    },
+  );
+  return {
+    promise,
+    read() {
+      if (!done) throw promise;
+    },
+  };
 }
 
 /** Múi giờ của trình duyệt (mặc định khi người dùng chưa chọn). */

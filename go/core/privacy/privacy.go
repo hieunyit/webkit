@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"os"
@@ -233,6 +234,53 @@ func (s *Service) RequireNoticeMiddleware() func(http.Handler) http.Handler {
 type Module struct {
 	module.Base
 	svc *Service
+
+	personal  []namedPersonal  // module.PersonalDataProvider of every module (L1)
+	anonymize []namedAnonymize // module.AnonymizeProvider of every module (L1)
+}
+
+type namedPersonal struct {
+	module string
+	p      module.PersonalDataProvider
+}
+
+type namedAnonymize struct {
+	module string
+	p      module.AnonymizeProvider
+}
+
+// SetRegistry collects the modules' PersonalData / Anonymize extensions (module.RegistryAware).
+func (m *Module) SetRegistry(reg module.Registry) error {
+	m.personal, m.anonymize = nil, nil
+	for _, ne := range reg.Extensions {
+		for _, p := range ne.PersonalData {
+			m.personal = append(m.personal, namedPersonal{ne.Module, p})
+		}
+		for _, p := range ne.Anonymize {
+			m.anonymize = append(m.anonymize, namedAnonymize{ne.Module, p})
+		}
+	}
+	return nil
+}
+
+// modulePersonalData runs every PersonalDataProvider for userID: bundle.modules.<module>.<kind>. A failing provider
+// is reported as {"error": "unavailable"} under its key (the export stays best effort like the core sections).
+func (m *Module) modulePersonalData(ctx context.Context, userID uuid.UUID) map[string]map[string]any {
+	out := map[string]map[string]any{}
+	for _, np := range m.personal {
+		sec := out[np.module]
+		if sec == nil {
+			sec = map[string]any{}
+			out[np.module] = sec
+		}
+		v, err := np.p.ExportPersonalData(ctx, userID)
+		if err != nil {
+			slog.WarnContext(ctx, "personal data provider failed", "module", np.module, "kind", np.p.Kind(), "err", err)
+			v = map[string]any{"error": "unavailable"}
+		}
+		sec[np.p.Kind()] = v
+	}
+	return out
 }
 
 func New() *Module {
@@ -483,6 +531,10 @@ func (m *Module) handlePersonalData(w http.ResponseWriter, r *http.Request) {
 		bundle["saved_filters"] = list
 	}
 
+	if len(m.personal) > 0 {
+		bundle["modules"] = m.modulePersonalData(ctx, a.ID)
+	}
+
 	if m.svc.Audit != nil && m.svc.Tx != nil {
 		_ = m.svc.Tx.WithTx(ctx, func(tx pgx.Tx) error {
 			return m.svc.Audit.InTx(ctx, tx, module.AuditEntry{
@@ -559,6 +611,11 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 		_ = q.DeleteUserIdentities(r.Context(), targetID)
 		_ = q.ClearUserLoginEventPII(r.Context(), targetID)
 		reqID, _ := uuid.NewV7()
+		for _, na := range m.anonymize { // L1: module rows about the user, same tx (an error aborts everything)
+			if err := na.p.AnonymizeUser(r.Context(), tx, targetID); err != nil {
+				return fmt.Errorf("anonymize %s.%s: %w", na.module, na.p.Kind(), err)
+			}
+		}
 		_ = q.InsertAnonymizationRequest(r.Context(), store.InsertAnonymizationRequestParams{ID: reqID, UserID: targetID, Reason: body.Reason, RequestedBy: &a.ID, CreatedAt: now})
 
 		if m.svc.Audit != nil {

@@ -11,6 +11,10 @@ sql:
         out: store
         sql_package: pgx/v5
         emit_pointers_for_null_types: true
+        # store.InventoryResource is also the API representation (Resource embeds it) and the row type of the
+        # dynamic list query (pgx.RowToStructByName): json/db tags come from here, hidden/optional fields below.
+        emit_json_tags: true
+        emit_db_tags: true
         overrides:
           - db_type: uuid
             go_type: github.com/google/uuid.UUID
@@ -30,3 +34,9 @@ sql:
           - column: inventory.resources.labels
             go_type:
               type: map[string]string
+          - column: inventory.resources.version
+            go_struct_tag: 'json:"-" db:"version"'
+          - column: inventory.resources.archived_at
+            go_struct_tag: 'json:"archived_at,omitempty" db:"archived_at"'
+          - column: inventory.resources.archive_reason
+            go_struct_tag: 'json:"archive_reason,omitempty" db:"archive_reason"'

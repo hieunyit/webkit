@@ -1,11 +1,18 @@
 package webkit
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/hieunyit/webkit/go/module"
 	apierr "github.com/hieunyit/webkit/go/platform/errors"
@@ -52,14 +59,130 @@ func (c *collector) Handle(method, path string, h http.Handler, opts ...module.R
 	case !spec.Public && !spec.Authenticated && len(spec.Perms) == 0:
 		t.fail(fmt.Errorf("route %s %s: missing module.Require(...), module.Authenticated() or module.Public()", method, full))
 		return
+	case spec.ScopeFn != nil && spec.ScopeBody != nil:
+		t.fail(fmt.Errorf("route %s %s: Scoped and ScopeFromBody are exclusive", method, full))
+		return
+	case spec.ScopeBody != nil && spec.ScopeBody.Field == "":
+		t.fail(fmt.Errorf("route %s %s: ScopeFromBody needs a field name", method, full))
+		return
+	case spec.Streaming && spec.Timeout != 0:
+		t.fail(fmt.Errorf("route %s %s: Streaming and WithTimeout are exclusive", method, full))
+		return
+	case spec.Timeout < 0:
+		t.fail(fmt.Errorf("route %s %s: WithTimeout needs a positive duration", method, full))
+		return
 	}
 	if !strings.HasPrefix(path, "/") && (path != "" || c.prefix == "") {
 		t.fail(fmt.Errorf("route %s: path must start with /", full))
 		return
 	}
+	for i := len(spec.Middleware) - 1; i >= 0; i-- { // WithMiddleware: outermost first, inside the permission guard
+		if spec.Middleware[i] != nil {
+			h = spec.Middleware[i](h)
+		}
+	}
+	h = preconditions(spec, h) // MergePatch (415) then RequireIfMatch (428), outside WithMiddleware
 	info := module.RouteInfo{Module: c.module, Method: method, Path: full, Spec: spec}
 	t.infos = append(t.infos, info)
-	t.routes = append(t.routes, route{info: info, h: t.guard(spec, h)})
+	t.routes = append(t.routes, route{info: info, h: t.app.deadline(spec, t.guard(spec, h))})
+}
+
+// preconditions answers the request-only checks of MergePatch (415) and RequireIfMatch (428), in that order.
+func preconditions(spec module.RouteSpec, h http.Handler) http.Handler {
+	if !spec.MergePatchOnly && !spec.IfMatch {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if spec.MergePatchOnly {
+			if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/merge-patch+json" {
+				apierr.Write(w, r, apierr.UnsupportedMediaType())
+				return
+			}
+		}
+		if spec.IfMatch && strings.TrimSpace(r.Header.Get("If-Match")) == "" {
+			apierr.Write(w, r, apierr.IfMatchRequired())
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// defaultRequestTimeout is the per-route request deadline when a route sets neither WithTimeout nor Streaming
+// (SEC-20; server.request_timeout overrides it).
+const defaultRequestTimeout = 30 * time.Second
+
+// maxScopeBody bounds the body ScopeFromBody reads (same as the JSON body limit of the shared chain).
+const maxScopeBody = 1 << 20
+
+func (a *App) requestTimeout() time.Duration {
+	if a.cfg != nil {
+		if d := a.cfg.Duration("server.request_timeout", defaultRequestTimeout); d > 0 {
+			return d
+		}
+	}
+	return defaultRequestTimeout
+}
+
+// deadline applies the route's request deadline (L1, review X3): the app default, WithTimeout(d), or none for
+// Streaming routes. It replaces the former global 30s Timeout middleware so a route can opt out. The server-wide
+// http.write_timeout is pushed back (WithTimeout) or lifted (Streaming) through http.ResponseController.
+func (a *App) deadline(spec module.RouteSpec, h http.Handler) http.Handler {
+	if spec.Streaming {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rc := http.NewResponseController(w)
+			_ = rc.SetWriteDeadline(time.Time{}) // no server write deadline (ErrNotSupported in tests: ignored)
+			w.Header().Set("X-Accel-Buffering", "no")
+			h.ServeHTTP(w, r)
+		})
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		d := spec.Timeout
+		if d == 0 {
+			d = a.requestTimeout()
+		} else {
+			// leave room to write the response after the handler's deadline
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(d + 10*time.Second))
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), d)
+		defer cancel()
+		h.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// scopeFromBody implements module.ScopeFromBody: read the JSON body once (bounded), restore it for the handler and
+// return the scope named by the field. Malformed JSON yields no scope (system-wide check, stricter); the handler's
+// own decode then reports it.
+func scopeFromBody(r *http.Request, bs *module.BodyScope) (*module.ScopeRef, error) {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxScopeBody+1))
+	_ = r.Body.Close()
+	if err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			return nil, apierr.PayloadTooLarge()
+		}
+		return nil, apierr.InvalidRequest("body không đọc được")
+	}
+	if len(raw) > maxScopeBody {
+		return nil, apierr.PayloadTooLarge()
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	r.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil }
+	var m map[string]json.RawMessage
+	if json.Unmarshal(raw, &m) != nil {
+		return nil, nil
+	}
+	v, ok := m[bs.Field]
+	if !ok || string(bytes.TrimSpace(v)) == "null" {
+		return nil, nil
+	}
+	var id uuid.UUID
+	if err := json.Unmarshal(v, &id); err != nil {
+		return nil, apierr.Validation(apierr.Field("/"+bs.Field, "invalid_format", bs.Field+" phải là UUID"))
+	}
+	return &module.ScopeRef{Module: bs.Module, Kind: bs.Kind, ID: id}, nil
 }
 
 func btoi(b bool) int {
@@ -93,6 +216,13 @@ func (c *collector) guard(spec module.RouteSpec, h http.Handler) http.Handler {
 		var scope *module.ScopeRef
 		if spec.ScopeFn != nil {
 			s, err := spec.ScopeFn(r)
+			if err != nil {
+				apierr.Write(w, r, err)
+				return
+			}
+			scope = s
+		} else if spec.ScopeBody != nil {
+			s, err := scopeFromBody(r, spec.ScopeBody)
 			if err != nil {
 				apierr.Write(w, r, err)
 				return

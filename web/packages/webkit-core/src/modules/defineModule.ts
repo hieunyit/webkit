@@ -91,9 +91,21 @@ export function defineModule(def: WebkitModuleDefinition): WebkitModule {
   });
 }
 
+/**
+ * Khoá so sánh route: bỏ `/` cuối và coi mọi tham số (`$id`, `:id`, `{id}`) là như nhau,
+ * vì `/resources/$id` và `/resources/$rid` khớp cùng URL trong router.
+ */
+export function routeConflictKey(path: string): string {
+  const trimmed = path.replace(/\/+$/, '') || '/';
+  return trimmed
+    .split('/')
+    .map((seg) => (/^(\$|:)[^/]*$|^\{[^}]*\}$/.test(seg) ? '$' : seg))
+    .join('/');
+}
+
 export function validateModules(modules: WebkitModule[]): void {
   const seenIds = new Set<string>();
-  const seenRoutes = new Map<string, string>();
+  const seenRoutes = new Map<string, { module: string; path: string }>();
   let contextSwitcherOwner: string | null = null;
 
   for (const mod of modules) {
@@ -104,14 +116,19 @@ export function validateModules(modules: WebkitModule[]): void {
     assertModulePermissions(mod);
 
     for (const route of mod.routes) {
-      const normalized = route.path.replace(/\/+$/, '') || '/';
-      const owner = seenRoutes.get(normalized);
+      const key = routeConflictKey(route.path);
+      if (key === '/') {
+        throw new ModuleValidationError(`Module "${mod.id}" cannot register "/" (home page belongs to the shell)`);
+      }
+      const owner = seenRoutes.get(key);
       if (owner) {
         throw new ModuleValidationError(
-          `Duplicate route path "${normalized}" declared by modules "${owner}" and "${mod.id}"`,
+          owner.module === mod.id
+            ? `Duplicate route path "${route.path}" declared twice by module "${mod.id}" (conflicts with "${owner.path}")`
+            : `Duplicate route path "${route.path}" declared by modules "${owner.module}" ("${owner.path}") and "${mod.id}"`,
         );
       }
-      seenRoutes.set(normalized, mod.id);
+      seenRoutes.set(key, { module: mod.id, path: route.path });
     }
 
     const contextSlots = mod.slots['topbar.context'];

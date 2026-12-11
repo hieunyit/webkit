@@ -7,31 +7,22 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/hieunyit/webkit/examples/inventory/store"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/crud"
+	"github.com/hieunyit/webkit/go/platform/db"
 	apierr "github.com/hieunyit/webkit/go/platform/errors"
 	"github.com/hieunyit/webkit/go/platform/etag"
-
-	"github.com/hieunyit/webkit/examples/inventory/store"
-	"github.com/hieunyit/webkit/go/platform/db"
 )
 
-// Resource is the API representation of inventory.resources.
+// Resource is the API representation of inventory.resources: the sqlc row (json tags and the hidden version come
+// from sqlc.yaml) plus the optional expand=owner_user.
 type Resource struct {
-	ID            uuid.UUID         `json:"id"`
-	Name          string            `json:"name"`
-	Kind          string            `json:"kind"`
-	Status        string            `json:"status"`
-	OwnerUserID   uuid.UUID         `json:"owner_user_id"`
-	OwnerRef      *userRef          `json:"owner_user,omitempty"`
-	ScopeID       *uuid.UUID        `json:"scope_id"`
-	Labels        map[string]string `json:"labels"`
-	ArchivedAt    *time.Time        `json:"archived_at,omitempty"`
-	ArchiveReason *string           `json:"archive_reason,omitempty"`
-	Version       int64             `json:"-"`
-	CreatedAt     time.Time         `json:"created_at"`
-	UpdatedAt     time.Time         `json:"updated_at"`
+	store.InventoryResource
+	OwnerRef *userRef `json:"owner_user,omitempty"`
 }
 
 type userRef struct {
@@ -49,57 +40,42 @@ func scopeRefOf(id *uuid.UUID) *module.ScopeRef {
 	return &module.ScopeRef{Module: scopeModule, Kind: scopeKind, ID: *id}
 }
 
-// toResource converts a generated row to the API representation.
-func toResource(row store.InventoryResource) Resource {
-	r := Resource{
-		ID: row.ID, Name: row.Name, Kind: row.Kind, Status: row.Status, OwnerUserID: row.OwnerUserID,
-		ScopeID: row.ScopeID, Labels: row.Labels, ArchivedAt: row.ArchivedAt, ArchiveReason: row.ArchiveReason,
-		Version: row.Version, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
-	}
-	if r.Labels == nil {
-		r.Labels = map[string]string{}
-	}
-	return r
+// rows is the locked read-modify-write of a resource (crud.Rows): FOR UPDATE, If-Match, then store.
+func (m *InventoryModule) rows() crud.Rows[Resource] {
+	return crud.Rows[Resource]{Store: m.store, Version: func(r Resource) int64 { return r.Version },
+		Lock: func(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Resource, error) {
+			row, err := m.q.WithTx(tx).GetResourceForUpdate(ctx, id)
+			return Resource{InventoryResource: row}, db.NotFound(err)
+		}}
 }
 
-// getResource loads one resource; forUpdate locks the row (use inside a transaction before changing it).
-func getResource(ctx context.Context, q *store.Queries, id uuid.UUID, forUpdate bool) (Resource, error) {
-	get := q.GetResource
-	if forUpdate {
-		get = q.GetResourceForUpdate
-	}
-	row, err := get(ctx, id)
-	if err != nil {
-		return Resource{}, db.NotFound(err)
-	}
-	return toResource(row), nil
-}
-
-func insertResource(ctx context.Context, q, pool *store.Queries, r Resource) (Resource, error) {
-	row, err := q.InsertResource(ctx, store.InsertResourceParams{
-		ID: r.ID, Name: r.Name, Kind: r.Kind, OwnerUserID: r.OwnerUserID, ScopeID: r.ScopeID, Labels: r.Labels, CreatedAt: r.CreatedAt,
-	})
-	return toResource(row), mapWriteErr(ctx, pool, r.Name, err)
-}
-
-// updateResource writes the mutable fields and bumps version; the caller holds the row lock (FOR UPDATE).
-func updateResource(ctx context.Context, q, pool *store.Queries, r Resource, now time.Time) (Resource, error) {
-	row, err := q.UpdateResource(ctx, store.UpdateResourceParams{
+// store writes the mutable fields and bumps version; a version that moved on is 412.
+func (m *InventoryModule) store(ctx context.Context, tx pgx.Tx, r Resource) (Resource, error) {
+	row, err := m.q.WithTx(tx).UpdateResource(ctx, store.UpdateResourceParams{
 		ID: r.ID, Name: r.Name, OwnerUserID: r.OwnerUserID, Labels: r.Labels, Status: r.Status,
-		ArchivedAt: r.ArchivedAt, ArchiveReason: r.ArchiveReason, UpdatedAt: now, Version: r.Version,
+		ArchivedAt: r.ArchivedAt, ArchiveReason: r.ArchiveReason, UpdatedAt: m.now(), Version: r.Version,
 	})
 	if db.IsNoRows(err) {
 		return Resource{}, apierr.ETagMismatch()
 	}
-	return toResource(row), mapWriteErr(ctx, pool, r.Name, err)
+	return Resource{InventoryResource: row}, m.mapWriteErr(ctx, r.Name, err)
 }
 
-// mapWriteErr turns constraint violations into standard API errors (unique index, FK, check). pool must NOT be the
-// failing transaction: after 23505 the tx is aborted and any further query on it fails (EXT W6), so the conflicting
-// id is looked up on the pool, where the committed row is visible.
-func mapWriteErr(ctx context.Context, pool *store.Queries, name string, err error) error {
+// insert creates a resource; its change audits the new fields (resource.create).
+func (m *InventoryModule) insert(ctx context.Context, tx pgx.Tx, r Resource) (Resource, *module.Change, error) {
+	row, err := m.q.WithTx(tx).InsertResource(ctx, store.InsertResourceParams{ID: r.ID, Name: r.Name, Kind: r.Kind,
+		OwnerUserID: r.OwnerUserID, ScopeID: r.ScopeID, Labels: r.Labels, CreatedAt: r.CreatedAt})
+	res := Resource{InventoryResource: row}
+	return res, change("create", res, "", map[string]any{
+		"name": row.Name, "kind": row.Kind, "owner_user_id": row.OwnerUserID, "scope_id": row.ScopeID, "labels": row.Labels,
+	}), m.mapWriteErr(ctx, r.Name, err)
+}
+
+// mapWriteErr turns constraint violations into standard API errors (unique index, FK, check). The conflicting id is
+// looked up on the pool, NOT the failing transaction: after 23505 the tx is aborted (EXT W6).
+func (m *InventoryModule) mapWriteErr(ctx context.Context, name string, err error) error {
 	if db.IsUniqueViolation(err) { // resources_name_active_uq
-		id, qerr := pool.GetActiveResourceIDByName(ctx, name)
+		id, qerr := m.q.GetActiveResourceIDByName(ctx, name)
 		if qerr != nil {
 			return apierr.AlreadyExists("")
 		}
@@ -115,5 +91,51 @@ func mapWriteErr(ctx context.Context, pool *store.Queries, name string, err erro
 	case "23514":
 		return apierr.Validation(apierr.Field("/", "invalid_format", fmt.Sprintf("Dữ liệu vi phạm ràng buộc %s", pg.ConstraintName)))
 	}
+	return err
+}
+
+// change is the audit entry resource.<action> and the event inventory.resource.<action>d (create -> created,
+// update -> updated, archive -> archived) of a write; no diff, no change (nothing to audit).
+func change(action string, res Resource, reason string, diff map[string]any) *module.Change {
+	if diff == nil {
+		return nil
+	}
+	return &module.Change{
+		Audit: module.AuditEntry{Action: "resource." + action, TargetType: "resource", TargetID: res.ID, Changes: diff, Reason: reason},
+		Event: "inventory.resource." + action + "d", Data: map[string]any{"id": res.ID, "name": res.Name, "status": res.Status},
+	}
+}
+
+// Hand-written SQL (not in queries/): the list takes user-chosen filters, sort and a keyset cursor built at request
+// time by pagination.ParseList, which sqlc cannot express as a static statement.
+
+func (m *InventoryModule) queryResources(ctx context.Context, where string, args []any, orderBy string, limit int) ([]Resource, error) {
+	rows, _ := m.pool.Query(ctx, fmt.Sprintf(`SELECT r.* FROM inventory.resources r WHERE %s ORDER BY %s LIMIT %d`, where, orderBy, limit), args...)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Resource, error) {
+		r, err := pgx.RowToStructByName[store.InventoryResource](row)
+		return Resource{InventoryResource: r}, err
+	})
+}
+
+func (m *InventoryModule) countResources(ctx context.Context, where string, args []any) (n int64, err error) {
+	err = m.pool.QueryRow(ctx, `SELECT count(*) FROM inventory.resources r WHERE `+where, args...).Scan(&n)
+	return n, err
+}
+
+// streamResources is hand-written (not sqlc) because a sqlc :many query materialises every row in a slice; here pgx
+// reads the result incrementally and each row goes straight to emit, so memory stays constant (CSV-02). A query error
+// is reported by ForEachRow / CollectRows (pgx returns Rows carrying it).
+func (m *InventoryModule) streamResources(ctx context.Context, status string, set module.ScopeSet, emit func([]string) error) error {
+	rows, _ := m.pool.Query(ctx, `SELECT id, name, kind, status, owner_user_id, created_at FROM inventory.resources
+		WHERE ($1::text = '' OR status = $1) AND ($2::bool OR scope_id = ANY($3::uuid[]))
+		ORDER BY created_at DESC, id`, status, set.All, set.IDs)
+	var (
+		id, owner      uuid.UUID
+		name, kind, st string
+		created        time.Time
+	)
+	_, err := pgx.ForEachRow(rows, []any{&id, &name, &kind, &st, &owner, &created}, func() error {
+		return emit([]string{id.String(), name, kind, st, owner.String(), created.UTC().Format("2006-01-02T15:04:05Z")})
+	})
 	return err
 }

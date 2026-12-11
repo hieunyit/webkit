@@ -212,12 +212,20 @@ func (s *Service) queryBindings(ctx context.Context, bf bindingFilter, limit int
 			return nil, err
 		}
 		if sm != nil && sk != nil && sid != nil {
-			b.Scope = s.describeScope(ctx, *sm, *sk, *sid)
+			b.Scope = &ScopeRefView{Module: *sm, Type: *sk, ID: *sid} // named in one batch below (L1)
 		}
 		pg.Items = append(pg.Items, b)
 		pg.Keys = append(pg.Keys, kv)
 	}
-	return pg, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	views := make([]*ScopeRefView, 0, len(pg.Items))
+	for i := range pg.Items {
+		views = append(views, pg.Items[i].Scope)
+	}
+	s.nameScopes(ctx, views)
+	return pg, nil
 }
 
 // keysetResponse builds the list envelope: the first limit items, next_page_token when more exist, total_size on request.

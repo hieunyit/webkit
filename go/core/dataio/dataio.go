@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -179,6 +180,7 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 	}
 	params := map[string]any{}
 	_ = json.Unmarshal(paramsRaw, &params)
+	req := module.ImportRequest{Mode: imp.Mode, Scope: scopeRef, Params: params}
 
 	snapHash := ""
 	if sn, ok := kind.(Snapshotter); ok {
@@ -192,7 +194,7 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 	err = s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
 		q := store.New(tx)
 		for _, r := range list {
-			ferrs, verr := kind.ValidateRow(actCtx, r.data)
+			ferrs, action, verr := validateRow(actCtx, kind, req, r.data)
 			if verr != nil {
 				return verr
 			}
@@ -208,9 +210,17 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 				}
 				continue
 			}
-			// Every valid row is counted as a create; kinds that diff against existing data can refine this.
-			toCreate++
-			if err := q.MarkImportRowStatus(ctx, store.MarkImportRowStatusParams{ImportID: importID, Line: int32(r.line), Status: "create"}); err != nil {
+			// Legacy kinds count every valid row as a create; module.ImportKindV2 reports create/update/unchanged.
+			switch action {
+			case "update":
+				toUpdate++
+			case "unchanged":
+				unchanged++
+			default:
+				action = "create"
+				toCreate++
+			}
+			if err := q.MarkImportRowStatus(ctx, store.MarkImportRowStatusParams{ImportID: importID, Line: int32(r.line), Status: action}); err != nil {
 				return err
 			}
 		}
@@ -223,6 +233,30 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 		return s.failImport(ctx, importID, err)
 	}
 	return nil
+}
+
+// validateRow calls ImportKindV2.ValidateRowV2 (mode/scope/params, row action) or the legacy ValidateRow.
+func validateRow(ctx context.Context, kind module.ImportKind, req module.ImportRequest, row map[string]string) (map[string]string, string, error) {
+	if k2, ok := kind.(module.ImportKindV2); ok {
+		plan, err := k2.ValidateRowV2(ctx, req, row)
+		return plan.Errors, plan.Action, err
+	}
+	ferrs, err := kind.ValidateRow(ctx, row)
+	return ferrs, "", err
+}
+
+// commitRow calls ImportKindV2.CommitRowV2 or the legacy CommitRow.
+func commitRow(ctx context.Context, tx pgx.Tx, kind module.ImportKind, req module.ImportRequest, row map[string]string) error {
+	if k2, ok := kind.(module.ImportKindV2); ok {
+		return k2.CommitRowV2(ctx, tx, req, row)
+	}
+	return kind.CommitRow(ctx, tx, row)
+}
+
+// SupportsMode reports whether kind accepts an import mode: legacy kinds accept every mode, ImportKindV2 only Modes().
+func SupportsMode(kind module.ImportKind, mode string) bool {
+	k2, ok := kind.(module.ImportKindV2)
+	return !ok || slices.Contains(k2.Modes(), mode)
 }
 
 // CommitImport commits all valid rows inside ONE single transaction with a shared batch_id audit record (CSV-01, CSV-04).
@@ -247,6 +281,7 @@ func (s *Service) CommitImport(ctx context.Context, importID uuid.UUID, skipErro
 	}
 	params := map[string]any{}
 	_ = json.Unmarshal(paramsRaw, &params)
+	req := module.ImportRequest{Mode: imp.Mode, Scope: scopeRef, Params: params}
 
 	// EXT M6: authority is re-checked when the commit runs (it may be minutes after validation): the creator must
 	// still be active, the API token that created the import must still be live, and the kind's permission must
@@ -302,7 +337,7 @@ func (s *Service) CommitImport(ctx context.Context, importID uuid.UUID, skipErro
 			if it.status == "unchanged" {
 				continue
 			}
-			if err := kind.CommitRow(commitCtx, tx, it.data); err != nil {
+			if err := commitRow(commitCtx, tx, kind, req, it.data); err != nil {
 				return rowError{line: it.line, err: err}
 			}
 			committed++

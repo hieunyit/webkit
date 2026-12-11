@@ -67,6 +67,7 @@ type Module struct {
 	exportKinds  []coreapi.MetaKind
 	settings     module.Settings
 	authz        module.Authz
+	openapi      []byte // merged core+module OpenAPI (JSON), built by SetRegistry; see docs.go
 }
 
 func New(info ...BuildInfo) *Module {
@@ -126,6 +127,11 @@ func (m *Module) SetRegistry(r module.Registry) error {
 		}
 		m.modules = append(m.modules, coreapi.MetaModule{Name: mod.Name(), Version: v})
 	}
+	spec, err := mergeModuleSpecs(r.Modules)
+	if err != nil {
+		return err // X5: conflicting module OpenAPI fails startup
+	}
+	m.openapi = spec
 	m.importKinds = nil
 	m.exportKinds = nil
 	for _, ext := range r.Extensions {
@@ -361,21 +367,5 @@ func (m *Module) Metrics() http.Handler {
 		_, _ = fmt.Fprintf(w, "# HELP webkit_client_errors_total Client errors reported.\n# TYPE webkit_client_errors_total counter\nwebkit_client_errors_total %d\n", m.clientErrors.Load())
 		_, _ = fmt.Fprintf(w, "# HELP go_goroutines Number of goroutines.\n# TYPE go_goroutines gauge\ngo_goroutines %d\n", runtime.NumGoroutine())
 		_, _ = fmt.Fprintf(w, "# HELP go_memstats_alloc_bytes Allocated heap bytes.\n# TYPE go_memstats_alloc_bytes gauge\ngo_memstats_alloc_bytes %d\n", ms.Alloc)
-	})
-}
-
-// DocsHandler serves the HTML API documentation page at /api/docs (spec 8.9).
-func (m *Module) DocsHandler(specURL string) http.Handler {
-	if specURL == "" {
-		specURL = "/api/v1/openapi.yaml"
-	}
-	page := fmt.Sprintf(`<!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><title>%s API Docs</title></head>
-<body><h1>%s API Documentation</h1><p>OpenAPI 3.1 spec: <a href="%s">%s</a></p></body></html>`,
-		m.Build.AppName, m.Build.AppName, specURL, specURL)
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(page))
 	})
 }

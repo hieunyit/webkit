@@ -49,6 +49,7 @@ type App struct {
 	h         http.Handler
 	opsSrv    *http.Server // internal probes/metrics listener (nil when shared with the main port)
 	core      *core        // default core components (nil when the caller registered its own via UseCore)
+	svcDefs   []svcDef     // services exported by modules (module.ServiceExporter), collected in Build
 }
 
 type rootRoute struct {

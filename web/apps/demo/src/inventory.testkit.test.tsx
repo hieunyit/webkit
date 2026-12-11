@@ -4,7 +4,7 @@ import { screen, waitFor, act } from '@testing-library/react';
 import { checkRoutePermissions, renderModule } from '@hieuny/webkit-testkit';
 import inventory from './modules/inventory';
 
-const item = { id: 'r1', name: 'pg-main-01', ip_address: '10.10.20.15', env: 'prod', status: 'active' };
+const item = { id: 'r1', name: 'pg-main-01', kind: 'database', status: 'active', labels: { env: 'prod' } };
 
 describe('inventory module with @hieuny/webkit-testkit', () => {
   it('4.2: every declared route is 403 without its permission and not 403 with it', async () => {
@@ -26,7 +26,7 @@ describe('inventory module with @hieuny/webkit-testkit', () => {
     expect(await screen.findByText('pg-main-01')).toBeInTheDocument();
     await waitFor(() => {
       const last = r.api.calls.filter((c) => c.path === '/resources').at(-1);
-      expect(last?.query).toContain('env=prod');
+      expect(last?.query).toMatch(/label=env(%3A|:)prod/);
       expect(last?.query).toContain('q=pg');
       expect(last?.query).toContain('order_by=-name');
     });
@@ -43,7 +43,7 @@ describe('inventory module with @hieuny/webkit-testkit', () => {
     });
     await waitFor(() => {
       const last = r.api.calls.filter((c) => c.path === '/resources').at(-1);
-      expect(last?.query).toContain('env=prod');
+      expect(last?.query).toMatch(/label=env(%3A|:)prod/);
     });
   });
 });

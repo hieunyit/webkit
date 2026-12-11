@@ -21,7 +21,7 @@ describe('demo app with inventory module', () => {
       if (url.includes('/resources')) {
         return jsonRes({
           items: [
-            { id: 'r1', name: 'pg-main-01', ip_address: '10.10.20.15', env: 'prod', status: 'active' },
+            { id: 'r1', name: 'pg-main-01', kind: 'database', status: 'active', labels: { env: 'prod' } },
           ],
         });
       }
@@ -50,7 +50,7 @@ describe('demo app with inventory module', () => {
     render(<App />);
 
     expect(await screen.findByText('pg-main-01')).toBeInTheDocument();
-    expect(screen.getByText('10.10.20.15')).toBeInTheDocument();
+    expect(screen.getByText('database')).toBeInTheDocument();
     expect(document.querySelector('[data-env-tier="prod"]')).toHaveTextContent('PROD');
     expect(await screen.findByTestId('inventory-context-switcher')).toBeInTheDocument();
   });

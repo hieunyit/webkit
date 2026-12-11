@@ -23,6 +23,30 @@ func (q *Queries) CountActiveOwned(ctx context.Context, ownerUserID uuid.UUID) (
 	return count, err
 }
 
+const getActiveResourceByName = `-- name: GetActiveResourceByName :one
+SELECT id, name, kind, status, owner_user_id, labels, version, created_at, updated_at, scope_id, archived_at, archive_reason FROM inventory.resources WHERE lower(name) = lower($1::text) AND status = 'active'
+`
+
+func (q *Queries) GetActiveResourceByName(ctx context.Context, name string) (InventoryResource, error) {
+	row := q.db.QueryRow(ctx, getActiveResourceByName, name)
+	var i InventoryResource
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Kind,
+		&i.Status,
+		&i.OwnerUserID,
+		&i.Labels,
+		&i.Version,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ScopeID,
+		&i.ArchivedAt,
+		&i.ArchiveReason,
+	)
+	return i, err
+}
+
 const getActiveResourceIDByName = `-- name: GetActiveResourceIDByName :one
 SELECT id FROM inventory.resources WHERE lower(name) = lower($1) AND status = 'active'
 `
@@ -100,13 +124,13 @@ RETURNING id, name, kind, status, owner_user_id, labels, version, created_at, up
 `
 
 type InsertResourceParams struct {
-	ID          uuid.UUID
-	Name        string
-	Kind        string
-	OwnerUserID uuid.UUID
-	ScopeID     *uuid.UUID
-	Labels      map[string]string
-	CreatedAt   time.Time
+	ID          uuid.UUID         `db:"id" json:"id"`
+	Name        string            `db:"name" json:"name"`
+	Kind        string            `db:"kind" json:"kind"`
+	OwnerUserID uuid.UUID         `db:"owner_user_id" json:"owner_user_id"`
+	ScopeID     *uuid.UUID        `db:"scope_id" json:"scope_id"`
+	Labels      map[string]string `db:"labels" json:"labels"`
+	CreatedAt   time.Time         `db:"created_at" json:"created_at"`
 }
 
 func (q *Queries) InsertResource(ctx context.Context, arg InsertResourceParams) (InventoryResource, error) {
@@ -137,6 +161,43 @@ func (q *Queries) InsertResource(ctx context.Context, arg InsertResourceParams) 
 	return i, err
 }
 
+const listOwnedResources = `-- name: ListOwnedResources :many
+SELECT id, name, kind, status, owner_user_id, labels, version, created_at, updated_at, scope_id, archived_at, archive_reason FROM inventory.resources WHERE owner_user_id = $1 ORDER BY created_at, id
+`
+
+func (q *Queries) ListOwnedResources(ctx context.Context, ownerUserID uuid.UUID) ([]InventoryResource, error) {
+	rows, err := q.db.Query(ctx, listOwnedResources, ownerUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []InventoryResource
+	for rows.Next() {
+		var i InventoryResource
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Kind,
+			&i.Status,
+			&i.OwnerUserID,
+			&i.Labels,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ScopeID,
+			&i.ArchivedAt,
+			&i.ArchiveReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchResources = `-- name: SearchResources :many
 SELECT id, name, kind FROM inventory.resources
 WHERE status = 'active' AND name ILIKE $1::text ESCAPE '\'
@@ -146,16 +207,16 @@ LIMIT $4
 `
 
 type SearchResourcesParams struct {
-	Pattern   string
-	AllScopes bool
-	ScopeIds  []uuid.UUID
-	MaxRows   int32
+	Pattern   string      `db:"pattern" json:"pattern"`
+	AllScopes bool        `db:"all_scopes" json:"all_scopes"`
+	ScopeIds  []uuid.UUID `db:"scope_ids" json:"scope_ids"`
+	MaxRows   int32       `db:"max_rows" json:"max_rows"`
 }
 
 type SearchResourcesRow struct {
-	ID   uuid.UUID
-	Name string
-	Kind string
+	ID   uuid.UUID `db:"id" json:"id"`
+	Name string    `db:"name" json:"name"`
+	Kind string    `db:"kind" json:"kind"`
 }
 
 func (q *Queries) SearchResources(ctx context.Context, arg SearchResourcesParams) ([]SearchResourcesRow, error) {
@@ -190,9 +251,9 @@ RETURNING id
 `
 
 type TransferOwnedParams struct {
-	ToUser   uuid.UUID
-	Now      time.Time
-	FromUser uuid.UUID
+	ToUser   uuid.UUID `db:"to_user" json:"to_user"`
+	Now      time.Time `db:"now" json:"now"`
+	FromUser uuid.UUID `db:"from_user" json:"from_user"`
 }
 
 func (q *Queries) TransferOwned(ctx context.Context, arg TransferOwnedParams) ([]uuid.UUID, error) {
@@ -224,15 +285,15 @@ RETURNING id, name, kind, status, owner_user_id, labels, version, created_at, up
 `
 
 type UpdateResourceParams struct {
-	ID            uuid.UUID
-	Name          string
-	OwnerUserID   uuid.UUID
-	Labels        map[string]string
-	Status        string
-	ArchivedAt    *time.Time
-	ArchiveReason *string
-	UpdatedAt     time.Time
-	Version       int64
+	ID            uuid.UUID         `db:"id" json:"id"`
+	Name          string            `db:"name" json:"name"`
+	OwnerUserID   uuid.UUID         `db:"owner_user_id" json:"owner_user_id"`
+	Labels        map[string]string `db:"labels" json:"labels"`
+	Status        string            `db:"status" json:"status"`
+	ArchivedAt    *time.Time        `db:"archived_at" json:"archived_at,omitempty"`
+	ArchiveReason *string           `db:"archive_reason" json:"archive_reason,omitempty"`
+	UpdatedAt     time.Time         `db:"updated_at" json:"updated_at"`
+	Version       int64             `db:"version" json:"-"`
 }
 
 // Optimistic concurrency: no row comes back when the version moved on.

@@ -223,12 +223,13 @@ func (q *Queries) GetImport(ctx context.Context, id uuid.UUID) (GetImportRow, er
 }
 
 const getImportForCommit = `-- name: GetImportForCommit :one
-SELECT kind, snapshot_hash, scope_module, scope_kind, scope_id, params, created_by, token_restriction
+SELECT kind, mode, snapshot_hash, scope_module, scope_kind, scope_id, params, created_by, token_restriction
 FROM core.imports WHERE id = $1 AND status = 'committing'
 `
 
 type GetImportForCommitRow struct {
 	Kind             string
+	Mode             string
 	SnapshotHash     string
 	ScopeModule      *string
 	ScopeKind        *string
@@ -243,6 +244,7 @@ func (q *Queries) GetImportForCommit(ctx context.Context, id uuid.UUID) (GetImpo
 	var i GetImportForCommitRow
 	err := row.Scan(
 		&i.Kind,
+		&i.Mode,
 		&i.SnapshotHash,
 		&i.ScopeModule,
 		&i.ScopeKind,

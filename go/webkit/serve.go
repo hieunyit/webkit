@@ -12,7 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hieunyit/webkit/api"
 	"github.com/hieunyit/webkit/go/core/audit"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
@@ -44,10 +43,10 @@ func (a *App) serve(ctx context.Context) error {
 	secure := middleware.SecurityHeadersOptions{EnableHSTS: strings.HasPrefix(cfg.App.BaseURL, "https://")}
 	apiSecure := secure
 	apiSecure.NoStoreDefault = true
-	for _, mw := range middleware.StandardPreAuth(middleware.StandardPreAuthOptions{
+	for _, mw := range preAuthChain(middleware.StandardPreAuthOptions{
 		ServiceName: cfg.App.Name, BaseURL: cfg.App.BaseURL, TrustedProxies: cfg.Server.TrustedProxyPrefixes,
 		Logger: a.log, Metrics: mx, SecurityHeaders: apiSecure,
-		JSONMaxBytes: 1 << 20, UploadMaxBytes: 10 << 20, RequestTimeout: 30 * time.Second,
+		JSONMaxBytes: 1 << 20, UploadMaxBytes: 10 << 20, RequestTimeout: a.requestTimeout(),
 	}) {
 		a.Middleware(Middleware(mw))
 	}
@@ -122,19 +121,22 @@ func (a *App) serve(ctx context.Context) error {
 		a.opsSrv = &http.Server{Addr: opsAddr, Handler: probes, ReadHeaderTimeout: 10 * time.Second}
 	}
 	if c != nil {
-		docs := http.NewServeMux()
-		docs.Handle("/api/docs/core.openapi.yaml", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "application/yaml")
-			_, _ = w.Write(api.CoreSpec)
-		}))
-		docs.Handle("/api/docs", c.system.DocsHandler("/api/docs/core.openapi.yaml"))
-		a.Mount("/api/docs", middleware.RequestID(middleware.SecurityHeaders(apiSecure)(c.auth.Middleware(requireActor(docs)))))
+		docs := middleware.RequestID(middleware.SecurityHeaders(apiSecure)(c.auth.Middleware(requireActor(c.system.DocsHandler("/api/docs/core.openapi.yaml")))))
+		a.Mount("/api/docs", docs)
+		a.Mount("/api/openapi.json", docs)
 	}
 	a.Mount("/.well-known/security.txt", securityTxt(cfg.String("app.security_contact", ""), cfg.App.BaseURL))
 	if dir := webDir(); dir != "" {
 		a.Mount("/", spaChain(dir, secure))
 	}
 	return a.Serve(ctx)
+}
+
+// preAuthChain is middleware.StandardPreAuth without its final Timeout: the request deadline is applied per route
+// (App.deadline: default server.request_timeout, module.WithTimeout, or none for module.Streaming), L1 / review X3.
+func preAuthChain(opts middleware.StandardPreAuthOptions) []func(http.Handler) http.Handler {
+	mws := middleware.StandardPreAuth(opts)
+	return mws[:len(mws)-1] // StandardPreAuth documents Timeout as the last element (TestL_X3_PreAuthChainDropsTimeout)
 }
 
 func webDir() string {

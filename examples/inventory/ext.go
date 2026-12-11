@@ -10,30 +10,60 @@ import (
 
 	"github.com/hieunyit/webkit/examples/inventory/store"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/crud"
+	"github.com/hieunyit/webkit/go/platform/db"
+	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
-// ---- SearchProvider: Ctrl+K (SRCH-01). Restricted to the scopes the actor can read. ----
+// Resources is the service "inventory.resources" (module.ProvideService) for other modules. It does no permission
+// check: the calling module authorizes its own request first.
+type Resources interface {
+	// Get returns one resource; module.ErrNotFound when the id is unknown.
+	Get(ctx context.Context, id uuid.UUID) (Resource, error)
+	// CountOwned counts the active resources owned by userID.
+	CountOwned(ctx context.Context, userID uuid.UUID) (int, error)
+}
 
-type searchProvider struct{ m *InventoryModule }
+// resources implements Resources and the read-side extensions keyed by kind "resource": SearchProvider,
+// OwnershipProvider and PersonalDataProvider.
+type resources struct{ m *InventoryModule }
 
-func (searchProvider) Kind() string       { return "resource" }
-func (searchProvider) Label() module.I18n { return module.I18n{"vi": "Tài nguyên", "en": "Resource"} }
+func (resources) Kind() string       { return "resource" }
+func (resources) Label() module.I18n { return module.I18n{"vi": "Tài nguyên", "en": "Resource"} }
 
-func (p searchProvider) Search(ctx context.Context, q string, limit int) ([]module.SearchHit, error) {
+func (p resources) Get(ctx context.Context, id uuid.UUID) (Resource, error) {
+	res, err := p.m.q.GetResource(ctx, id)
+	if db.IsNoRows(err) {
+		return Resource{}, module.ErrNotFound
+	}
+	return Resource{InventoryResource: res}, err
+}
+
+func (p resources) CountOwned(ctx context.Context, userID uuid.UUID) (int, error) {
+	n, err := p.m.q.CountActiveOwned(ctx, userID)
+	return int(n), err
+}
+
+// ExportPersonalData lists the resources the user owns (GET /me/personal-data, section modules.inventory.resource).
+func (p resources) ExportPersonalData(ctx context.Context, userID uuid.UUID) (any, error) {
+	return p.m.q.ListOwnedResources(ctx, userID)
+}
+
+// Search is Ctrl+K (SRCH-01), restricted to the scopes the actor can read.
+func (p resources) Search(ctx context.Context, q string, limit int) ([]module.SearchHit, error) {
 	return p.SearchIn(ctx, module.SearchQuery{Q: q, Limit: limit})
 }
 
 // SearchIn implements module.ScopedSearchProvider. This module stores no scope tree (see listSchema.ScopeSQL), so a
 // scope=inventory.customer:<id> request matches that customer exactly; any other scope has no resources here. The
 // scope must also be one the actor may read (the permission filter is never widened by the request).
-func (p searchProvider) SearchIn(ctx context.Context, sq module.SearchQuery) ([]module.SearchHit, error) {
-	q, limit := sq.Q, sq.Limit
+func (p resources) SearchIn(ctx context.Context, sq module.SearchQuery) ([]module.SearchHit, error) {
 	set, err := p.m.deps.Authz.ScopeFilter(ctx, "resource:read", scopeKind)
 	if err != nil || (!set.All && len(set.IDs) == 0) {
 		return nil, err
 	}
-	if limit <= 0 || limit > 50 {
-		limit = 10
+	if sq.Limit <= 0 || sq.Limit > 50 {
+		sq.Limit = p.m.cfg.SearchLimit
 	}
 	if sq.Scope != nil {
 		if sq.Scope.Module != scopeModule || sq.Scope.Kind != scopeKind || (!set.All && !slices.Contains(set.IDs, sq.Scope.ID)) {
@@ -42,22 +72,27 @@ func (p searchProvider) SearchIn(ctx context.Context, sq module.SearchQuery) ([]
 		set = module.ScopeSet{IDs: []uuid.UUID{sq.Scope.ID}}
 	}
 	rows, err := p.m.q.SearchResources(ctx, store.SearchResourcesParams{
-		Pattern: "%" + escapeLike(q) + "%", AllScopes: set.All, ScopeIds: set.IDs, MaxRows: int32(limit),
+		Pattern:   "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(sq.Q) + "%",
+		AllScopes: set.All, ScopeIds: set.IDs, MaxRows: int32(sq.Limit),
 	})
-	if err != nil {
-		return nil, err
-	}
 	hits := make([]module.SearchHit, 0, len(rows))
 	for _, r := range rows {
-		hits = append(hits, module.SearchHit{
-			ID: r.ID, Title: r.Name, Subtitle: r.Kind, Link: "/resources/" + r.ID.String(), Score: 1.0,
-		})
+		hits = append(hits, module.SearchHit{ID: r.ID, Title: r.Name, Subtitle: r.Kind, Link: "/resources/" + r.ID.String(), Score: 1.0})
 	}
-	return hits, nil
+	return hits, err
 }
 
-func escapeLike(s string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s)
+// Transfer hands over owned resources before a user is disabled (IAM-04). It runs in the caller's transaction and
+// audits every moved row there.
+func (p resources) Transfer(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) (int, error) {
+	ids, err := p.m.q.WithTx(tx).TransferOwned(ctx, store.TransferOwnedParams{FromUser: from, ToUser: to, Now: p.m.now()})
+	for i := 0; err == nil && i < len(ids); i++ {
+		err = p.m.deps.Audit.InTx(ctx, tx, module.AuditEntry{
+			Action: "resource.transfer_owner", TargetType: "resource", TargetID: ids[i],
+			Changes: map[string]any{"before": map[string]any{"owner_user_id": from}, "after": map[string]any{"owner_user_id": to}},
+		})
+	}
+	return len(ids), err
 }
 
 // ---- ExportKind: /exports (CSV-02). Streams rows; honours the actor's scopes. ----
@@ -67,13 +102,9 @@ type exportKind struct{ m *InventoryModule }
 func (exportKind) Code() string       { return "resources" }
 func (exportKind) Permission() string { return "resource:read" }
 func (exportKind) Columns() []module.ColumnDef {
-	col := func(k, vi, en string) module.ColumnDef {
-		return module.ColumnDef{Key: k, Label: module.I18n{"vi": vi, "en": en}}
-	}
-	return []module.ColumnDef{
-		col("id", "ID", "ID"), col("name", "Tên", "Name"), col("kind", "Loại", "Kind"), col("status", "Trạng thái", "Status"),
-		col("owner_user_id", "Người phụ trách", "Owner"), col("created_at", "Tạo lúc", "Created at"),
-	}
+	return []module.ColumnDef{module.Column("id", "ID", "ID"), module.Column("name", "Tên", "Name"),
+		module.Column("kind", "Loại", "Kind"), module.Column("status", "Trạng thái", "Status"),
+		module.Column("owner_user_id", "Người phụ trách", "Owner"), module.Column("created_at", "Tạo lúc", "Created at")}
 }
 
 // Write params: {"status": "active|archived"} (optional).
@@ -86,30 +117,78 @@ func (e exportKind) Write(ctx context.Context, params map[string]any, emit func(
 	return e.m.streamResources(ctx, status, set, emit)
 }
 
-// ---- OwnershipProvider: hand over owned resources before a user is disabled (IAM-04). ----
+// ---- Import: /imports (CSV-01), crud.ImportKind. Natural key = active name; upsert changes the owner. ----
 
-type ownershipProvider struct{ m *InventoryModule }
-
-func (ownershipProvider) Kind() string { return "resource" }
-
-func (p ownershipProvider) CountOwned(ctx context.Context, userID uuid.UUID) (int, error) {
-	n, err := p.m.q.CountActiveOwned(ctx, userID)
-	return int(n), err
+func (m *InventoryModule) importKind() module.ImportKindV2 {
+	return crud.ImportKind(crud.ImportSpec[Resource]{
+		Code: "resources", Permission: "resource:write", KeyColumn: "name", ExistsMessage: "Tài nguyên cùng tên đã tồn tại",
+		Columns: []module.ColumnDef{module.Column("name", "Tên", "Name"), module.Column("kind", "Loại", "Kind"),
+			module.Column("owner_user_id", "Người phụ trách", "Owner")},
+		Parse: m.parseRow,
+		Find: func(ctx context.Context, tx pgx.Tx, next Resource) (Resource, bool, error) {
+			q := m.q
+			if tx != nil {
+				q = q.WithTx(tx)
+			}
+			row, err := q.GetActiveResourceByName(ctx, next.Name)
+			if db.IsNoRows(err) {
+				return Resource{}, false, nil
+			}
+			return Resource{InventoryResource: row}, err == nil, err
+		},
+		// An import with a scope may only update resources of that customer; the kind never changes.
+		Merge: func(cur, next Resource) (Resource, map[string]string) {
+			if cur.Kind != next.Kind {
+				return cur, map[string]string{"kind": "Không đổi được loại của tài nguyên đã có"}
+			} else if idOf(cur.ScopeID) != idOf(next.ScopeID) {
+				return cur, map[string]string{"name": "Tài nguyên cùng tên thuộc phạm vi khác"}
+			}
+			cur.OwnerUserID = next.OwnerUserID
+			return cur, nil
+		},
+		Insert: func(ctx context.Context, tx pgx.Tx, next Resource) error {
+			_, c, err := m.insert(ctx, tx, next)
+			if err != nil {
+				return err
+			}
+			return m.deps.Record(ctx, tx, c)
+		},
+		Update: func(ctx context.Context, tx pgx.Tx, _, merged Resource, diff map[string]any) error {
+			res, err := m.store(ctx, tx, merged)
+			if err != nil {
+				return err
+			}
+			return m.deps.Record(ctx, tx, change("update", res, "", diff))
+		},
+	})
 }
 
-// Transfer runs in the caller's transaction and audits every moved row (same tx).
-func (p ownershipProvider) Transfer(ctx context.Context, tx pgx.Tx, from, to uuid.UUID) (int, error) {
-	ids, err := p.m.q.WithTx(tx).TransferOwned(ctx, store.TransferOwnedParams{FromUser: from, ToUser: to, Now: p.m.now()})
-	if err != nil {
-		return 0, err
-	}
-	for _, id := range ids {
-		if err := p.m.deps.Audit.InTx(ctx, tx, module.AuditEntry{
-			Action: "resource.transfer_owner", TargetType: "resource", TargetID: id,
-			Changes: map[string]any{"before": map[string]any{"owner_user_id": from}, "after": map[string]any{"owner_user_id": to}},
-		}); err != nil {
-			return 0, err
+// parseRow validates an import row like POST /resources; an import with a scope creates resources in it.
+func (m *InventoryModule) parseRow(ctx context.Context, req module.ImportRequest, row map[string]string) (Resource, map[string]string) {
+	in := resourceInput{Name: row["name"], Kind: row["kind"]}
+	errs := validate.Columns(validate.Fields(&in))
+	actor, _ := module.ActorFrom(ctx)
+	next := Resource{InventoryResource: store.InventoryResource{ID: db.NewID(), Name: in.Name, Kind: in.Kind,
+		OwnerUserID: actor.ID, Labels: map[string]string{}, CreatedAt: m.now()}}
+	if s := strings.TrimSpace(row["owner_user_id"]); s != "" {
+		var err error
+		if next.OwnerUserID, err = uuid.Parse(s); err != nil {
+			errs["owner_user_id"] = "Không phải UUID"
+		} else if m.deps.Users != nil {
+			if _, err := m.deps.Users.Get(ctx, next.OwnerUserID); err != nil {
+				errs["owner_user_id"] = "Người phụ trách không tồn tại"
+			}
 		}
 	}
-	return len(ids), nil
+	if req.Scope != nil && req.Scope.Module == scopeModule && req.Scope.Kind == scopeKind {
+		next.ScopeID = &req.Scope.ID
+	}
+	return next, errs
+}
+
+func idOf(p *uuid.UUID) uuid.UUID {
+	if p == nil {
+		return uuid.Nil
+	}
+	return *p
 }

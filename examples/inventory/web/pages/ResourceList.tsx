@@ -3,11 +3,8 @@ import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
-import {
-  useAuth,
-  usePermission,
-  type ListResponse,
-} from '@hieuny/webkit-core';
+import { useAuth, usePermission } from '@hieuny/webkit-core';
+import { useInventoryApi, type Resource } from '../api/client';
 import {
   Badge,
   Button,
@@ -25,17 +22,11 @@ import {
   useWebkitForm,
 } from '@hieuny/webkit-ui';
 
-interface InventoryResource {
-  id: string;
-  name: string;
-  ip_address: string;
-  env: 'dev' | 'staging' | 'prod';
-  status: 'active' | 'archived';
-}
+const KINDS = ['server', 'database', 'cluster'] as const satisfies readonly Resource['kind'][];
 
 const createSchema = z.object({
   name: z.string().min(1),
-  ip_address: z.string().min(7),
+  kind: z.enum(KINDS),
   env: z.enum(['dev', 'staging', 'prod']),
 });
 
@@ -48,7 +39,8 @@ const URL_SPEC = {
 
 export default function ResourceList() {
   const { t } = useTranslation('inventory');
-  const { api, scope } = useAuth();
+  const { scope } = useAuth();
+  const inventoryApi = useInventoryApi();
   const qc = useQueryClient();
   const canWrite = usePermission('resource:write', scope);
 
@@ -68,29 +60,35 @@ export default function ResourceList() {
   const query = useQuery({
     queryKey: ['inventory', 'resources', q, envFilter, orderBy, scope, urlState.page_token],
     queryFn: () =>
-      api.get<ListResponse<InventoryResource>>('/resources', {
-        q: q.length >= 2 ? q : undefined,
-        env: envFilter || undefined,
-        order_by: orderBy || undefined,
-        scope: scope || undefined,
-        page_token: urlState.page_token || undefined,
+      inventoryApi.GET('/resources', {
+        query: {
+          q: q.length >= 2 ? q : undefined,
+          // Môi trường là nhãn `env` của tài nguyên (spec: label=key:value).
+          label: envFilter ? `env:${envFilter}` : undefined,
+          order_by: orderBy || undefined,
+          scope: scope || undefined,
+          page_token: urlState.page_token || undefined,
+        },
       }),
   });
   const paging = useUrlPagination(urlState.page_token, setUrl as never, query.data?.next_page_token);
 
   const form = useWebkitForm(createSchema, {
-    defaultValues: { name: '', ip_address: '', env: 'dev' },
+    defaultValues: { name: '', kind: 'server', env: 'dev' },
   });
 
   const onCreate = form.handleSubmit(async (values) => {
     setErrors([]);
     try {
-      await api.post('/resources', values, { idempotencyKey: idem.key });
+      await inventoryApi.POST('/resources', {
+        body: { name: values.name, kind: values.kind, labels: { env: values.env } },
+        idempotencyKey: idem.key,
+      });
       setOpenCreate(false);
       form.reset();
       await qc.invalidateQueries({ queryKey: ['inventory', 'resources'] });
     } catch (err) {
-      setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'ip_address', 'env']));
+      setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'kind', 'env']));
     }
   });
 
@@ -98,20 +96,18 @@ export default function ResourceList() {
     () => [
       { id: 'name', accessorKey: 'name', header: t('resources.name') },
       {
-        id: 'ip_address',
-        accessorKey: 'ip_address',
-        header: t('resources.ip'),
-        cell: ({ getValue }: { getValue: () => unknown }) => (
-          <CopyableValue value={String(getValue())} />
-        ),
+        id: 'id',
+        accessorKey: 'id',
+        header: 'ID',
+        cell: ({ getValue }: { getValue: () => unknown }) => <CopyableValue value={String(getValue())} />,
       },
+      { id: 'kind', accessorKey: 'kind', header: t('resources.kind') },
       {
         id: 'env',
-        accessorKey: 'env',
+        accessorFn: (r: Resource) => r.labels?.env ?? '',
         header: t('resources.env'),
-        cell: ({ getValue }: { getValue: () => unknown }) => (
-          <EnvBadge env={String(getValue())} />
-        ),
+        cell: ({ getValue }: { getValue: () => unknown }) =>
+          getValue() ? <EnvBadge env={String(getValue())} /> : null,
       },
       {
         id: 'status',
@@ -209,12 +205,14 @@ export default function ResourceList() {
         <FormField label={t('resources.name')} error={form.formState.errors.name?.message} required>
           <Input {...form.register('name')} />
         </FormField>
-        <FormField
-          label={t('resources.ip')}
-          error={form.formState.errors.ip_address?.message}
-          required
-        >
-          <Input placeholder="10.10.20.15" {...form.register('ip_address')} />
+        <FormField label={t('resources.kind')} error={form.formState.errors.kind?.message} required>
+          <Select {...form.register('kind')}>
+            {KINDS.map((k) => (
+              <option key={k} value={k}>
+                {k}
+              </option>
+            ))}
+          </Select>
         </FormField>
         <FormField label={t('resources.env')}>
           <Select {...form.register('env')}>
@@ -239,7 +237,7 @@ export default function ResourceList() {
         open={openExport}
         onClose={() => setOpenExport(false)}
         kind="inventory.resources"
-        filter={{ env: envFilter || undefined, q: q || undefined }}
+        filter={{ label: envFilter ? `env:${envFilter}` : undefined, q: q || undefined }}
         title={t('resources.exportCsv')}
       />
     </>

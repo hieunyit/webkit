@@ -52,7 +52,7 @@ describe('UI-10 axe: trang chuẩn không có vi phạm', () => {
           '/roles/r2': { id: 'r2', name: 'Vận hành', permissions: ['user:manage', 'resource:read'], is_system: false },
           '/permissions': { items: [{ code: 'user:manage', module: 'core', is_global_only: false, description: { vi: 'Mô tả user:manage', en: 'x' } }, { code: 'resource:read', module: 'inventory', is_global_only: true, description: { vi: 'đọc', en: 'read' } }] },
           '/audit-events/e1': { id: 'e1', occurred_at: '2026-02-01T10:00:00Z', actor: { type: 'user', id: 'u1', name: 'Alice' }, action: 'user.updated', module: 'core', result: 'success', request_id: 'req-1', ip: '10.1.2.3', user_agent: 'UA', changes: [{ field: 'name', before: 'A', after: 'B' }, { field: 'pw', before: '***', after: '***' }] },
-          '/resources': { items: [{ id: 'r1', name: 'pg-main-01', ip_address: '10.0.0.1', env: 'prod', status: 'active' }] },
+          '/resources': { items: [{ id: 'r1', name: 'pg-main-01', kind: 'server', status: 'active', labels: { env: 'prod' } }] },
         },
       });
       if (name === 'session expired') await screen.findByTestId('wk-page-session-expired');

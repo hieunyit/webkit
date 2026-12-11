@@ -1,30 +1,36 @@
 package inventory
 
 import (
-	"bytes"
-	"encoding/json"
+	"context"
 	"fmt"
-	"io"
-	"mime"
 	"net/http"
-	"strings"
-	"time"
-	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/examples/inventory/store"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/crud"
 	"github.com/hieunyit/webkit/go/platform/db"
 	apierr "github.com/hieunyit/webkit/go/platform/errors"
 	"github.com/hieunyit/webkit/go/platform/etag"
 	"github.com/hieunyit/webkit/go/platform/httpx"
 	"github.com/hieunyit/webkit/go/platform/pagination"
 	"github.com/hieunyit/webkit/go/platform/query"
+	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
-var kinds = []string{"server", "database", "cluster"}
+var kinds = []string{"server", "database", "cluster"} // = the oneof of resourceInput.Kind
+
+// resourceInput is the validated part of POST /resources and of an import row (platform/validate tags).
+type resourceInput struct {
+	Name        string            `json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Tên phải từ 1-120 ký tự"`
+	Kind        string            `json:"kind" validate:"oneof=server|database|cluster" msg:"Loại tài nguyên không hợp lệ"`
+	OwnerUserID *uuid.UUID        `json:"owner_user_id"`
+	ScopeID     *uuid.UUID        `json:"scope_id"`
+	Labels      map[string]string `json:"labels" validate:"labels"`
+}
 
 // listSchema is the allowlist of filterable/sortable columns for GET /resources (platform/query).
 var listSchema = query.Schema{
@@ -51,19 +57,10 @@ var listSchema = query.Schema{
 	},
 }
 
-// createScope is the scope a POST /resources body asks for (system-wide when scope_id is absent); the router checks
-// resource:write there. The body is put back for the handler.
-func createScope(r *http.Request) (*module.ScopeRef, error) {
-	raw, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, 1<<20))
-	if err != nil {
-		return nil, apierr.InvalidRequest("body không hợp lệ")
-	}
-	r.Body = io.NopCloser(bytes.NewReader(raw))
-	var b struct {
-		ScopeID *uuid.UUID `json:"scope_id"`
-	}
-	_ = json.Unmarshal(raw, &b) // malformed JSON is reported by the handler's own decode
-	return scopeRefOf(b.ScopeID), nil
+// resourceID is the {resource_id} of an object route. Scoped(scopeOf) already answered 404 for a malformed id.
+func resourceID(r *http.Request) uuid.UUID {
+	id, _ := uuid.Parse(chi.URLParam(r, "resource_id"))
+	return id
 }
 
 // scopeOf derives the permission scope of an object route from the stored resource (module.Scoped).
@@ -80,204 +77,63 @@ func (m *InventoryModule) scopeOf(r *http.Request) (*module.ScopeRef, error) {
 	return scopeRefOf(sid), nil
 }
 
-func (m *InventoryModule) audit(r *http.Request, tx pgx.Tx, action string, id uuid.UUID, changes map[string]any, reason string) error {
-	return m.deps.Audit.InTx(r.Context(), tx, module.AuditEntry{
-		Action: action, TargetType: "resource", TargetID: id, Changes: changes, Reason: reason,
+// reply writes res with its ETag (200, or 201 with Location for status 201), or the error as problem+json.
+func reply(w http.ResponseWriter, r *http.Request, status int, res Resource, err error) {
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	etag.Set(w, res.Version)
+	if status == http.StatusCreated {
+		w.Header().Set("Location", "/api/v1/resources/"+res.ID.String())
+	}
+	httpx.JSON(w, status, res)
+}
+
+// ---- GET /resources (sort keys read from the db tags of Resource; unknown expand is 400) ----
+
+func (m *InventoryModule) handleList(w http.ResponseWriter, r *http.Request) {
+	pagination.ServeList(w, r, m.deps.Pages, listSchema, pagination.ListSource[Resource]{
+		Prepare: func(ctx context.Context, l *pagination.List) error {
+			set, err := m.deps.Authz.ScopeFilter(ctx, "resource:read", scopeKind)
+			l.AndScope(set, "r.scope_id") // permission filter inside SQL (spec 10.3)
+			return err
+		},
+		Fetch: m.queryResources, Count: m.countResources,
+		Expand: map[string]func(context.Context, []Resource) error{"owner_user": m.expandOwners},
 	})
 }
 
-func (m *InventoryModule) publish(r *http.Request, tx pgx.Tx, typ string, res Resource) error {
-	if m.deps.Events == nil {
+// expandOwners fills owner_user; a failing user lookup is logged and the page is served without it.
+func (m *InventoryModule) expandOwners(ctx context.Context, items []Resource) error {
+	if m.deps.Users == nil {
 		return nil
-	}
-	return m.deps.Events.Publish(r.Context(), tx, typ, map[string]any{"id": res.ID, "name": res.Name, "status": res.Status})
-}
-
-// ---- GET /resources ----
-
-func (m *InventoryModule) handleList(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	set, err := m.deps.Authz.ScopeFilter(ctx, "resource:read", scopeKind)
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	pr, err := pagination.ParseRequest(r, pagination.MaxPageSize)
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	q, err := listSchema.Parse(r.URL.Query(), 1)
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	where, args, next := q.WhereSQL, q.Args, q.NextArg
-	and := func(cond string, a ...any) {
-		if where != "" {
-			where += " AND "
-		}
-		where += cond
-		args = append(args, a...)
-		next += len(a)
-	}
-	if cond, a := scopePredicate(set, "r.scope_id", next); cond != "" {
-		and(cond, a...)
-	}
-	totalWhere, totalArgs := where, args // count ignores the keyset cursor
-
-	if pr.PageToken != "" {
-		cur, err := m.codec.Decode(pr.PageToken, q.FilterChecksum)
-		if err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
-		vals, err := cursorValues(q.Sorts, cur)
-		if err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
-		cond, a, _, err := query.KeysetCondition(q.Sorts, vals, next)
-		if err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
-		and(cond, a...)
-	}
-	items, err := m.queryResources(ctx, where, args, q.OrderBySQL, pr.PageSize+1)
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-
-	var nextToken string
-	if len(items) > pr.PageSize {
-		items = items[:pr.PageSize]
-		last := items[len(items)-1]
-		keysVals := make([]any, len(q.Sorts))
-		for i, s := range q.Sorts {
-			keysVals[i] = sortValue(last, s.Field)
-		}
-		nextToken, err = m.codec.Encode(pagination.Cursor{Keys: keysVals, ID: last.ID.String(), FilterHash: q.FilterChecksum})
-		if err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
-	}
-	var total *int64
-	if pr.IncludeTotal {
-		n, err := m.countResources(ctx, totalWhere, totalArgs)
-		if err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
-		total = &n
-	}
-	for _, e := range pr.Expand {
-		if e != "owner_user" {
-			httpx.Fail(w, r, apierr.InvalidRequest(fmt.Sprintf("expand %q không được hỗ trợ", e)))
-			return
-		}
-		m.expandOwners(r, items)
-	}
-	httpx.JSON(w, http.StatusOK, pagination.NewPage(items, nextToken, total))
-}
-
-// sortValue returns the cursor value of a sort field; time values are RFC 3339 strings, ids are strings.
-func sortValue(r Resource, field string) any {
-	switch field {
-	case "name":
-		return r.Name
-	case "kind":
-		return r.Kind
-	case "created_at":
-		return r.CreatedAt.UTC().Format(time.RFC3339Nano)
-	case "updated_at":
-		return r.UpdatedAt.UTC().Format(time.RFC3339Nano)
-	default:
-		return r.ID.String()
-	}
-}
-
-func cursorValues(sorts []query.SortTerm, cur pagination.Cursor) ([]any, error) {
-	bad := apierr.InvalidRequest("page_token không khớp thứ tự sắp xếp")
-	if len(cur.Keys) != len(sorts) {
-		return nil, bad
-	}
-	out := make([]any, len(sorts))
-	for i, s := range sorts {
-		str, ok := cur.Keys[i].(string)
-		if !ok {
-			return nil, bad
-		}
-		switch s.Field {
-		case "created_at", "updated_at":
-			t, err := time.Parse(time.RFC3339Nano, str)
-			if err != nil {
-				return nil, bad
-			}
-			out[i] = t
-		case "id":
-			id, err := uuid.Parse(str)
-			if err != nil {
-				return nil, bad
-			}
-			out[i] = id
-		default:
-			out[i] = str
-		}
-	}
-	return out, nil
-}
-
-func (m *InventoryModule) expandOwners(r *http.Request, items []Resource) {
-	if m.deps.Users == nil || len(items) == 0 {
-		return
 	}
 	ids := make([]uuid.UUID, 0, len(items))
 	for _, it := range items {
 		ids = append(ids, it.OwnerUserID)
 	}
-	users, err := m.deps.Users.GetMany(r.Context(), ids)
+	users, err := m.deps.Users.GetMany(ctx, ids)
 	if err != nil {
 		m.log.Warn("expand owner_user failed", "err", err)
-		return
 	}
 	for i := range items {
 		if u := users[items[i].OwnerUserID]; u != nil {
 			items[i].OwnerRef = &userRef{ID: u.ID, Name: u.Name, Email: u.Email}
 		}
 	}
+	return nil
 }
 
-// ---- POST /resources ----
-
-type createBody struct {
-	Name        string            `json:"name"`
-	Kind        string            `json:"kind"`
-	OwnerUserID *uuid.UUID        `json:"owner_user_id"`
-	ScopeID     *uuid.UUID        `json:"scope_id"`
-	Labels      map[string]string `json:"labels"`
-}
+// ---- POST /resources (scope_id checked by the router: ScopeFromBody) ----
 
 func (m *InventoryModule) handleCreate(w http.ResponseWriter, r *http.Request) {
-	var body createBody
+	var body resourceInput
 	if err := httpx.Decode(r, &body); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	body.Name = strings.TrimSpace(body.Name)
-	var errs []apierr.FieldError
-	if body.Name == "" || utf8.RuneCountInString(body.Name) > 120 {
-		errs = append(errs, apierr.Field("/name", "invalid_format", "Tên phải từ 1-120 ký tự"))
-	}
-	if !contains(kinds, body.Kind) {
-		errs = append(errs, apierr.Field("/kind", "not_in_enum", "Loại tài nguyên không hợp lệ"))
-	}
-	if err := httpx.ValidateLabels(body.Labels); err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
+	errs := validate.Fields(&body)
 	actor, _ := module.ActorFrom(r.Context())
 	owner := actor.ID
 	if body.OwnerUserID != nil {
@@ -292,218 +148,78 @@ func (m *InventoryModule) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if body.Labels == nil {
 		body.Labels = map[string]string{}
 	}
-	var res Resource
-	err := m.tx.WithTx(r.Context(), func(tx pgx.Tx) error {
-		var err error
-		res, err = insertResource(r.Context(), m.q.WithTx(tx), m.q, Resource{
-			ID: db.NewID(), Name: body.Name, Kind: body.Kind, OwnerUserID: owner, ScopeID: body.ScopeID,
-			Labels: body.Labels, CreatedAt: m.now(),
-		})
-		if err != nil {
-			return err
-		}
-		if err := m.audit(r, tx, "resource.create", res.ID, map[string]any{
-			"name": res.Name, "kind": res.Kind, "owner_user_id": res.OwnerUserID, "scope_id": res.ScopeID, "labels": res.Labels,
-		}, ""); err != nil {
-			return err
-		}
-		return m.publish(r, tx, "inventory.resource.created", res)
+	res, err := module.Write(r.Context(), m.deps, func(tx pgx.Tx) (Resource, *module.Change, error) {
+		return m.insert(r.Context(), tx, Resource{InventoryResource: store.InventoryResource{ID: db.NewID(), Name: body.Name,
+			Kind: body.Kind, OwnerUserID: owner, ScopeID: body.ScopeID, Labels: body.Labels, CreatedAt: m.now()}})
 	})
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	etag.Set(w, res.Version)
-	httpx.Created(w, "/api/v1/resources/"+res.ID.String(), res)
+	reply(w, r, http.StatusCreated, res, err)
 }
 
 // ---- GET /resources/{id} ----
 
 func (m *InventoryModule) handleGet(w http.ResponseWriter, r *http.Request) {
-	id, err := uuid.Parse(chi.URLParam(r, "resource_id"))
+	row, err := m.q.GetResource(r.Context(), resourceID(r))
 	if err != nil {
-		httpx.Fail(w, r, apierr.NotFound())
+		httpx.Fail(w, r, db.NotFound(err))
 		return
 	}
-	res, err := getResource(r.Context(), m.q, id, false)
-	if err != nil {
-		httpx.Fail(w, r, err)
+	if etag.CheckIfNoneMatch(w, r, row.Version) {
 		return
 	}
-	if etag.CheckIfNoneMatch(w, r, res.Version) {
-		return
-	}
-	items := []Resource{res}
-	m.expandOwners(r, items)
+	items := []Resource{{InventoryResource: row}}
+	_ = m.expandOwners(r.Context(), items)
 	httpx.JSON(w, http.StatusOK, items[0])
 }
 
-// ---- PATCH /resources/{id} (JSON Merge Patch) ----
+// ---- PATCH /resources/{id} (JSON Merge Patch; 415 and 428 answered by the router) ----
 
 func (m *InventoryModule) handlePatch(w http.ResponseWriter, r *http.Request) {
-	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/merge-patch+json" {
-		httpx.Fail(w, r, apierr.UnsupportedMediaType())
-		return
-	}
-	if strings.TrimSpace(r.Header.Get("If-Match")) == "" {
-		httpx.Fail(w, r, apierr.IfMatchRequired())
-		return
-	}
-	id, err := uuid.Parse(chi.URLParam(r, "resource_id"))
-	if err != nil {
-		httpx.Fail(w, r, apierr.NotFound())
-		return
-	}
-	var patch struct {
-		Name        *string            `json:"name"`
+	var patch struct { // the writable fields; crud.Apply copies the present ones onto the locked row
+		Name        *string            `json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Tên phải từ 1-120 ký tự"`
 		OwnerUserID *uuid.UUID         `json:"owner_user_id"`
-		Labels      map[string]*string `json:"labels"`
+		Labels      map[string]*string `json:"labels" validate:"labels"`
 	}
-	if err := httpx.DecodeMergePatch(r, &patch); err != nil {
+	if err := validate.DecodeMergePatch(r, &patch); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	var errs []apierr.FieldError
-	if patch.Name != nil {
-		n := strings.TrimSpace(*patch.Name)
-		patch.Name = &n
-		if n == "" || utf8.RuneCountInString(n) > 120 {
-			errs = append(errs, apierr.Field("/name", "invalid_format", "Tên phải từ 1-120 ký tự"))
-		}
-	}
-	add := map[string]string{}
-	for k, v := range patch.Labels {
-		if v != nil {
-			add[k] = *v
-		}
-	}
-	if err := httpx.ValidateLabels(add); err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	if len(errs) > 0 {
-		httpx.Fail(w, r, apierr.Validation(errs...))
-		return
-	}
-
-	var res Resource
-	err = m.tx.WithTx(r.Context(), func(tx pgx.Tx) error {
-		cur, err := getResource(r.Context(), m.q.WithTx(tx), id, true) // row lock: concurrent PATCHes serialize
-		if err != nil {
-			return err
-		}
-		if err := etag.CheckIfMatch(r, cur.Version); err != nil {
-			return err
-		}
-		next, before, after := cur, map[string]any{}, map[string]any{}
-		next.Labels = make(map[string]string, len(cur.Labels))
-		for k, v := range cur.Labels {
-			next.Labels[k] = v
-		}
-		if patch.Name != nil && *patch.Name != cur.Name {
-			next.Name = *patch.Name
-			before["name"], after["name"] = cur.Name, next.Name
-		}
-		if patch.OwnerUserID != nil && *patch.OwnerUserID != cur.OwnerUserID {
-			next.OwnerUserID = *patch.OwnerUserID
-			before["owner_user_id"], after["owner_user_id"] = cur.OwnerUserID, next.OwnerUserID
-		}
-		for k, v := range patch.Labels {
-			if v == nil {
-				delete(next.Labels, k)
-			} else {
-				next.Labels[k] = *v
-			}
-		}
-		if fmt.Sprint(next.Labels) != fmt.Sprint(cur.Labels) {
-			before["labels"], after["labels"] = cur.Labels, next.Labels
-		}
-		if len(after) == 0 { // nothing changed: no version bump, no audit
-			res = cur
-			return nil
-		}
-		if res, err = updateResource(r.Context(), m.q.WithTx(tx), m.q, next, m.now()); err != nil {
-			return err
-		}
-		if err := m.audit(r, tx, "resource.update", id, map[string]any{"before": before, "after": after}, ""); err != nil {
-			return err
-		}
-		return m.publish(r, tx, "inventory.resource.updated", res)
+	res, err := module.Write(r.Context(), m.deps, func(tx pgx.Tx) (Resource, *module.Change, error) {
+		res, diff, err := m.rows().Update(r, tx, resourceID(r), func(next *Resource) error { return crud.Apply(next, &patch) })
+		return res, change("update", res, "", diff), err // nothing changed: no version bump, no audit
 	})
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	etag.Set(w, res.Version)
-	httpx.JSON(w, http.StatusOK, res)
+	reply(w, r, http.StatusOK, res, err)
 }
 
-// ---- POST /resources/{id}:archive ----
+// ---- POST /resources/{id}:archive (428 answered by the router) ----
 
 func (m *InventoryModule) handleArchive(w http.ResponseWriter, r *http.Request) {
-	if strings.TrimSpace(r.Header.Get("If-Match")) == "" {
-		httpx.Fail(w, r, apierr.IfMatchRequired())
-		return
-	}
-	id, err := uuid.Parse(chi.URLParam(r, "resource_id"))
-	if err != nil {
-		httpx.Fail(w, r, apierr.NotFound())
-		return
-	}
 	var body struct {
-		Reason string `json:"reason"`
+		Reason string `json:"reason" validate:"trim,runes=1..500" code:"invalid_format" msg:"Lý do phải từ 1-500 ký tự"`
 		DryRun bool   `json:"dry_run"`
 	}
-	if err := httpx.Decode(r, &body); err != nil {
+	if err := validate.Decode(r, &body); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	body.Reason = strings.TrimSpace(body.Reason)
-	if body.Reason == "" || utf8.RuneCountInString(body.Reason) > 500 {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "invalid_format", "Lý do phải từ 1-500 ký tự")))
-		return
-	}
-	var res Resource
-	err = m.tx.WithTx(r.Context(), func(tx pgx.Tx) error {
-		cur, err := getResource(r.Context(), m.q.WithTx(tx), id, true)
-		if err != nil {
-			return err
-		}
-		if err := etag.CheckIfMatch(r, cur.Version); err != nil {
-			return err
-		}
-		if cur.Status == "archived" {
+	now := m.now()
+	archive := func(next *Resource) error {
+		if next.Status == "archived" {
 			return apierr.New("inventory.already_archived")
 		}
-		now := m.now()
-		cur.Status, cur.ArchivedAt, cur.ArchiveReason = "archived", &now, &body.Reason
+		next.Status, next.ArchivedAt, next.ArchiveReason = "archived", &now, &body.Reason
+		return nil
+	}
+	res, err := module.Write(r.Context(), m.deps, func(tx pgx.Tx) (Resource, *module.Change, error) {
 		if body.DryRun { // preview only: nothing is written, nothing is audited
-			res = cur
-			return nil
+			res, err := m.rows().Preview(r, tx, resourceID(r), archive)
+			return res, nil, err
 		}
-		if res, err = updateResource(r.Context(), m.q.WithTx(tx), m.q, cur, now); err != nil {
-			return err
-		}
-		if err := m.audit(r, tx, "resource.archive", id, map[string]any{"status": "archived"}, body.Reason); err != nil {
-			return err
-		}
-		return m.publish(r, tx, "inventory.resource.archived", res)
+		res, _, err := m.rows().Update(r, tx, resourceID(r), archive)
+		return res, change("archive", res, body.Reason, map[string]any{"status": "archived"}), err
 	})
-	if err != nil {
-		httpx.Fail(w, r, err)
+	if body.DryRun && err == nil {
+		httpx.JSON(w, http.StatusOK, res)
 		return
 	}
-	if !body.DryRun {
-		etag.Set(w, res.Version)
-	}
-	httpx.JSON(w, http.StatusOK, res)
-}
-
-func contains(s []string, v string) bool {
-	for _, x := range s {
-		if x == v {
-			return true
-		}
-	}
-	return false
+	reply(w, r, http.StatusOK, res, err)
 }

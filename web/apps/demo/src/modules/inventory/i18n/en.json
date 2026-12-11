@@ -8,7 +8,6 @@
     "create": "Add resource",
     "importCsv": "Import CSV",
     "name": "Resource name",
-    "ip": "IP Address",
     "env": "Environment",
     "status": "Status",
     "summaryTitle": "Resources Summary",
@@ -16,6 +15,7 @@
     "customerAll": "All customers",
     "exportCsv": "Export data",
     "requiresWrite": "Requires resource:write",
-    "allEnv": "All environments"
+    "allEnv": "All environments",
+    "kind": "Kind"
   }
 }

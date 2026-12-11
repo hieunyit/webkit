@@ -1,4 +1,5 @@
-// Sinh type TS từ api/core.openapi.yaml và từ spec của module (examples/<mod>/api/*.openapi.yaml).
+// Sinh type TS từ api/core.openapi.yaml và từ spec của module (examples/<mod>/api/*.openapi.yaml và api/<mod>.openapi.yaml).
+// Module dùng type sinh ra qua `createTypedClient<paths>(api)` (xem docs/guides/module-authoring.md).
 // `--check`: sinh vào file tạm và so với bản đã commit.
 // Đích của module: examples/<mod>/web/api/schema.d.ts (bản chuẩn đi kèm module) và
 // apps/demo/src/modules/<mod>/api/schema.d.ts (bản dùng trong workspace web để typecheck; chỉ khi thư mục module tồn tại).
@@ -27,6 +28,21 @@ if (existsSync(exDir)) {
       jobs.push({ spec: join(apiDir, f), targets });
     }
   }
+}
+
+// Dự án ứng dụng (spec 4.1): api/<mod>.openapi.yaml ở gốc repo -> <app>/src/modules/<mod>/api/schema.d.ts
+// cho mọi app trong apps/* (và src/ của workspace web) đã có thư mục module tương ứng.
+const apiDir = join(repo, 'api');
+for (const f of readdirSync(apiDir).filter((n) => n.endsWith('.openapi.yaml') && n !== 'core.openapi.yaml')) {
+  const mod = f.replace(/\.openapi\.yaml$/, '');
+  const appsDir = join(root, 'apps');
+  const bases = [join(root, 'src'), ...(existsSync(appsDir) ? readdirSync(appsDir).map((a) => join(appsDir, a, 'src')) : [])];
+  const targets = bases.map((b) => join(b, 'modules', mod)).filter((d) => existsSync(d)).map((d) => join(d, 'api', 'schema.d.ts'));
+  if (targets.length === 0) {
+    console.warn(`gen:api: ${f} không có thư mục web module tương ứng (src/modules/${mod}); bỏ qua.`);
+    continue;
+  }
+  jobs.push({ spec: join(apiDir, f), targets });
 }
 
 const tmp = mkdtempSync(join(tmpdir(), 'wk-api-'));

@@ -1,6 +1,9 @@
 package module
 
-import "net/http"
+import (
+	"net/http"
+	"time"
+)
 
 // Router is the route-registration surface a module sees. Paths are relative to /api/v1.
 // Every route MUST get exactly one of Require(...), Authenticated() or Public(); otherwise the app refuses to start.
@@ -22,6 +25,27 @@ type RouteSpec struct {
 	AnyScopeKind  string    // non-empty: pass when the actor holds the perms on any scope of this kind (list routes; the handler filters rows)
 	ScopeFn       ScopeFunc // nil = system-wide check at the router; handlers may re-check on the object's scope
 	Summary       string
+
+	// Timeout is the request deadline of this route (WithTimeout); 0 = the app default (server.request_timeout, 30s).
+	Timeout time.Duration
+	// Streaming routes (SSE, long exports) get no request deadline, no server write deadline and an unbuffered
+	// response (X-Accel-Buffering: no); the handler must stop when the request context is cancelled.
+	Streaming bool
+	// Middleware wraps the handler after authentication and the permission check (WithMiddleware), outermost first.
+	Middleware []func(http.Handler) http.Handler
+	// ScopeBody, when set, makes the router read the scope id from a JSON body field (ScopeFromBody).
+	ScopeBody *BodyScope
+	// MergePatchOnly answers 415 unless Content-Type is application/merge-patch+json (MergePatch).
+	MergePatchOnly bool
+	// IfMatch answers 428 when the If-Match header is missing (RequireIfMatch).
+	IfMatch bool
+}
+
+// BodyScope describes ScopeFromBody: the scope is {Module, Kind, body[Field]}.
+type BodyScope struct {
+	Field  string
+	Module string
+	Kind   string
 }
 
 type RouteOption func(*RouteSpec)
@@ -62,3 +86,35 @@ const AnyScopeAll = "*"
 func AnyScope(kind string) RouteOption { return func(s *RouteSpec) { s.AnyScopeKind = kind } }
 
 func Summary(text string) RouteOption { return func(s *RouteSpec) { s.Summary = text } }
+
+// WithTimeout sets this route's request deadline (context.WithTimeout) instead of the 30s default; it also extends
+// the server write deadline so the response can still be written. Use for slow synchronous work (big exports).
+func WithTimeout(d time.Duration) RouteOption { return func(s *RouteSpec) { s.Timeout = d } }
+
+// Streaming marks a long-lived response (Server-Sent Events, chunked downloads): no request deadline, no server
+// write deadline, and buffering proxies are told not to buffer. Flush with http.NewResponseController(w).Flush()
+// and return when r.Context() is done.
+func Streaming() RouteOption { return func(s *RouteSpec) { s.Streaming = true } }
+
+// WithMiddleware adds per-route middleware (outermost first). It runs after the shared chain, authentication and
+// the route's permission check, right around the handler.
+func WithMiddleware(mws ...func(http.Handler) http.Handler) RouteOption {
+	return func(s *RouteSpec) { s.Middleware = append(s.Middleware, mws...) }
+}
+
+// ScopeFromBody is Scoped for create routes whose scope comes from the JSON body: the router reads the body once
+// (at most 1 MiB), takes the UUID in the top-level field, checks Require perms on {mod, kind, id} (system-wide when
+// the field is absent or null) and hands the handler an intact, re-readable body. A field that is not a UUID is
+// 422 validation_failed. Exclusive with Scoped.
+func ScopeFromBody(field, mod, kind string) RouteOption {
+	return func(s *RouteSpec) { s.ScopeBody = &BodyScope{Field: field, Module: mod, Kind: kind} }
+}
+
+// MergePatch makes the router answer 415 unsupported_media_type unless the request Content-Type is
+// application/merge-patch+json (RFC 7396). It runs after authentication and the permission check, before
+// RequireIfMatch and WithMiddleware, so an unauthorized caller still gets 401/403 first (L4).
+func MergePatch() RouteOption { return func(s *RouteSpec) { s.MergePatchOnly = true } }
+
+// RequireIfMatch makes the router answer 428 if_match_required when the If-Match header is missing. The handler
+// still compares If-Match with the row version (412 etag_mismatch), e.g. with crud.Rows.Update (L4).
+func RequireIfMatch() RouteOption { return func(s *RouteSpec) { s.IfMatch = true } }

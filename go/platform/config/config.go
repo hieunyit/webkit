@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -575,17 +576,25 @@ func (s *Section) String(key, def string) string  { return s.c.String(s.prefix+k
 func (s *Section) Bool(key string, def bool) bool { return s.c.Bool(s.prefix+key, def) }
 func (s *Section) Int(key string, def int) int    { return s.c.Int(s.prefix+key, def) }
 
-// Decode maps the section's keys into a struct via json tags (values from yaml/env).
+// Decode maps the section into a struct via json tags, strictly (an unknown YAML key is an error).
+//
+// Values come from webkit.yaml and from env WEBKIT_MODULES_<NAME>_<KEY>, env winning. Keys are taken from both the
+// YAML section and the struct's own json tags, so a key can be set in env only, without a YAML placeholder (L1,
+// review X4); nested structs map to dotted keys (WEBKIT_MODULES_<NAME>_<FIELD>_<SUBFIELD>). Env strings are
+// converted to the field type: numbers and bools, time.Duration ("30s"), []string ("a,b" or a JSON array), or any
+// JSON value.
 func (s *Section) Decode(into any) error {
 	m := map[string]any{}
 	if s.c != nil && s.c.flat != nil {
 		for k := range s.c.flat {
 			if strings.HasPrefix(k, s.prefix) {
-				sub := strings.TrimPrefix(k, s.prefix)
 				v, _ := s.c.lookup(k)
-				m[sub] = v
+				setPath(m, strings.Split(strings.TrimPrefix(k, s.prefix), "."), v)
 			}
 		}
+	}
+	if t := reflect.TypeOf(into); t != nil && t.Kind() == reflect.Pointer {
+		s.overlayFields(m, t.Elem(), "")
 	}
 	b, err := json.Marshal(m)
 	if err != nil {
@@ -593,7 +602,109 @@ func (s *Section) Decode(into any) error {
 	}
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	return dec.Decode(into)
+	if err := dec.Decode(into); err != nil {
+		return fmt.Errorf("config %s*: %w", s.prefix, err)
+	}
+	return nil
+}
+
+// Keys lists the section's keys set in YAML (relative, dotted); env-only keys are found through Decode's struct.
+func (s *Section) Keys() []string {
+	var out []string
+	if s.c != nil {
+		for k := range s.c.flat {
+			if strings.HasPrefix(k, s.prefix) {
+				out = append(out, strings.TrimPrefix(k, s.prefix))
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+var durationType = reflect.TypeFor[time.Duration]()
+
+// overlayFields walks the json-tagged fields of t and sets every key present in yaml or env, converted to the
+// field type.
+func (s *Section) overlayFields(m map[string]any, t reflect.Type, path string) {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	if t.Kind() != reflect.Struct {
+		return
+	}
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		if !f.IsExported() {
+			continue
+		}
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "-" {
+			continue
+		}
+		if name == "" {
+			name = f.Name
+		}
+		key := path + name
+		ft := f.Type
+		for ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if ft.Kind() == reflect.Struct && ft != reflect.TypeFor[time.Time]() {
+			s.overlayFields(m, ft, key+".")
+			continue
+		}
+		if v, ok := s.c.lookup(s.prefix + key); ok {
+			setPath(m, strings.Split(key, "."), coerce(v, ft))
+		}
+	}
+}
+
+// coerce converts an env string (yaml values are already typed) to a JSON-friendly value of type t.
+func coerce(v any, t reflect.Type) any {
+	str, ok := v.(string)
+	if t == durationType {
+		if ok {
+			if d, err := time.ParseDuration(strings.TrimSpace(str)); err == nil {
+				return int64(d)
+			}
+		}
+		return v
+	}
+	if !ok || t.Kind() == reflect.String {
+		return v
+	}
+	str = strings.TrimSpace(str)
+	if t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.String && !strings.HasPrefix(str, "[") {
+		out := []string{}
+		for _, p := range strings.Split(str, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	var x any
+	if json.Unmarshal([]byte(str), &x) == nil {
+		return x
+	}
+	return v
+}
+
+// setPath stores v at the dotted path in nested maps (a scalar in the way is replaced).
+func setPath(m map[string]any, parts []string, v any) {
+	for i, p := range parts {
+		if i == len(parts)-1 {
+			m[p] = v
+			return
+		}
+		next, ok := m[p].(map[string]any)
+		if !ok {
+			next = map[string]any{}
+			m[p] = next
+		}
+		m = next
+	}
 }
 
 // scanNodeSecrets rejects secret keys anywhere in webkit.yaml, including inside sequences such as sso.providers[] (SEC-06).

@@ -37,3 +37,9 @@ SELECT count(*) FROM inventory.resources WHERE owner_user_id = $1 AND status = '
 UPDATE inventory.resources SET owner_user_id = @to_user, version = version + 1, updated_at = @now
 WHERE owner_user_id = @from_user AND status = 'active'
 RETURNING id;
+
+-- name: GetActiveResourceByName :one
+SELECT * FROM inventory.resources WHERE lower(name) = lower(@name::text) AND status = 'active';
+
+-- name: ListOwnedResources :many
+SELECT * FROM inventory.resources WHERE owner_user_id = $1 ORDER BY created_at, id;

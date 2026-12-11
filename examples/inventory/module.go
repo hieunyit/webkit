@@ -1,30 +1,32 @@
 // Package inventory is the reference ("copy me") module for webkit projects. It shows the standard shape:
-// own Postgres schema + goose migrations, explicit pgx SQL, OpenAPI-first CRUD with keyset pagination, ETag/If-Match,
-// Idempotency-Key (global middleware), problem+json errors, Audit.InTx in the same transaction as every write,
-// scope-aware authorization, and extension hooks (search, export, ownership transfer, notification, saved filter).
+// own Postgres schema + goose migrations, sqlc for static SQL, OpenAPI-first CRUD with keyset pagination
+// (pagination.RunList + Deps.Pages), ETag/If-Match, Idempotency-Key (global middleware), problem+json errors,
+// Audit.InTx in the same transaction as every write, scope-aware authorization (Scoped, ScopeFromBody, AnyScope),
+// extension hooks (search, export, import with upsert, ownership transfer, personal data, notification, saved
+// filter), a service other modules can call, env-only config and its OpenAPI spec merged into /api/docs.
 package inventory
 
 import (
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/examples/inventory/store"
 	"github.com/hieunyit/webkit/go/module"
-	"github.com/hieunyit/webkit/go/platform/db"
 	apierr "github.com/hieunyit/webkit/go/platform/errors"
-	"github.com/hieunyit/webkit/go/platform/keys"
-	"github.com/hieunyit/webkit/go/platform/pagination"
 )
 
 //go:embed migrations/*.sql
 var migrationFS embed.FS
+
+//go:embed api/inventory.openapi.yaml
+var openAPISpec []byte
 
 // Scope of a resource: an optional "customer" owned by this module's namespace (resources.scope_id).
 const (
@@ -32,123 +34,116 @@ const (
 	scopeKind   = "customer"
 )
 
+// Config is modules.inventory.* of webkit.yaml; every key can also be set in env only, without a YAML placeholder
+// (e.g. WEBKIT_MODULES_INVENTORY_SEARCH_LIMIT=20).
+type Config struct {
+	SearchLimit int `json:"search_limit"` // Ctrl+K hits when the caller asks for none (1-50, default 10)
+}
+
 type InventoryModule struct {
 	module.Base
-	deps  module.Deps
-	pool  *pgxpool.Pool
-	q     *store.Queries
-	tx    module.TxRunner
-	codec *pagination.Codec
-	log   *slog.Logger
+	deps module.Deps
+	cfg  Config
+	pool *pgxpool.Pool
+	q    *store.Queries
+	log  *slog.Logger
 }
 
 func Module() module.Module { return &InventoryModule{} }
 
 func (*InventoryModule) Name() string { return "inventory" }
 
+// OpenAPI implements system.OpenAPIProvider: the spec is merged into /api/docs and /api/openapi.json.
+func (*InventoryModule) OpenAPI() []byte { return openAPISpec }
+
 func (*InventoryModule) Permissions() []module.Permission {
 	return []module.Permission{
-		{
-			Code:         "resource:read",
-			Description:  module.I18n{"vi": "Xem tài nguyên", "en": "Read resources"},
-			DefaultRoles: []string{module.RoleOwner, module.RoleEditor, module.RoleViewer},
-		},
-		{
-			Code:         "resource:write",
-			Description:  module.I18n{"vi": "Tạo và sửa tài nguyên", "en": "Create and update resources"},
-			DefaultRoles: []string{module.RoleOwner, module.RoleEditor},
-		},
-		{
-			Code:         "resource:archive",
-			Description:  module.I18n{"vi": "Lưu trữ tài nguyên", "en": "Archive resources"},
-			DefaultRoles: []string{module.RoleOwner},
-		},
+		module.Perm("resource:read", "Xem tài nguyên", "Read resources", module.RoleOwner, module.RoleEditor, module.RoleViewer),
+		module.Perm("resource:write", "Tạo và sửa tài nguyên", "Create and update resources", module.RoleOwner, module.RoleEditor),
+		module.Perm("resource:archive", "Lưu trữ tài nguyên", "Archive resources", module.RoleOwner),
 	}
 }
 
 func (*InventoryModule) Migrations() fs.FS {
-	sub, err := fs.Sub(migrationFS, "migrations")
-	if err != nil {
-		panic(err)
-	}
+	sub, _ := fs.Sub(migrationFS, "migrations") // cannot fail: the directory is embedded
 	return sub
 }
 
 func (*InventoryModule) AuditActions() []module.AuditAction {
 	return []module.AuditAction{
-		{Code: "resource.create", Label: module.I18n{"vi": "Tạo tài nguyên", "en": "Create resource"}},
-		{Code: "resource.update", Label: module.I18n{"vi": "Cập nhật tài nguyên", "en": "Update resource"}},
-		{Code: "resource.archive", Label: module.I18n{"vi": "Lưu trữ tài nguyên", "en": "Archive resource"}},
-		{Code: "resource.transfer_owner", Label: module.I18n{"vi": "Chuyển người phụ trách tài nguyên", "en": "Transfer resource owner"}},
+		module.Action("resource.create", "Tạo tài nguyên", "Create resource"),
+		module.Action("resource.update", "Cập nhật tài nguyên", "Update resource"),
+		module.Action("resource.archive", "Lưu trữ tài nguyên", "Archive resource"),
+		module.Action("resource.transfer_owner", "Chuyển người phụ trách tài nguyên", "Transfer resource owner"),
 	}
 }
 
 func (*InventoryModule) Settings() []module.SettingDef {
-	return []module.SettingDef{
-		{
-			Key:     "inventory.low_stock_threshold",
-			Label:   module.I18n{"vi": "Ngưỡng cảnh báo tài nguyên", "en": "Low stock threshold"},
-			Schema:  []byte(`{"type":"integer","minimum":0}`),
-			Default: []byte(`10`),
-		},
-	}
+	return []module.SettingDef{{
+		Key:     "inventory.low_stock_threshold",
+		Label:   module.I18n{"vi": "Ngưỡng cảnh báo tài nguyên", "en": "Low stock threshold"},
+		Schema:  []byte(`{"type":"integer","minimum":0}`),
+		Default: []byte(`10`),
+	}}
 }
 
 func (m *InventoryModule) Extensions() module.Extensions {
+	res := resources{m}
 	return module.Extensions{
-		Search:      []module.SearchProvider{searchProvider{m}},
-		Ownership:   []module.OwnershipProvider{ownershipProvider{m}},
+		Search:       []module.SearchProvider{res},
+		Ownership:    []module.OwnershipProvider{res},
+		PersonalData: []module.PersonalDataProvider{res},
+		// No AnonymizeProvider: resources keep only owner_user_id, a reference to the (anonymized) user row.
 		ExportKinds: []module.ExportKind{exportKind{m}},
-		Notifications: []module.NotificationType{
-			{
-				Code:            "inventory.resource_expiring",
-				Label:           module.I18n{"vi": "Tài nguyên sắp hết hạn", "en": "Resource expiring"},
-				DefaultChannels: []string{"in_app", "email"},
-			},
-		},
-		SavedFilters: []module.SavedFilterTarget{
-			{
-				Code:       "resources",
-				Label:      module.I18n{"vi": "Tài nguyên", "en": "Resources"},
-				Permission: "resource:read",
-			},
-		},
+		ImportKinds: []module.ImportKind{m.importKind()},
+		Notifications: []module.NotificationType{{
+			Code:            "inventory.resource_expiring",
+			Label:           module.I18n{"vi": "Tài nguyên sắp hết hạn", "en": "Resource expiring"},
+			DefaultChannels: []string{"in_app", "email"},
+		}},
+		SavedFilters: []module.SavedFilterTarget{{
+			Code: "resources", Label: module.I18n{"vi": "Tài nguyên", "en": "Resources"}, Permission: "resource:read",
+		}},
 	}
 }
 
+// Provides implements module.ServiceExporter: other modules call module.MustService[inventory.Resources](
+// deps.Services, "inventory.resources") after listing it in Requires.
+func (m *InventoryModule) Provides() []module.ServiceDef {
+	return []module.ServiceDef{module.ProvideService[Resources]("inventory.resources", func() Resources { return resources{m} })}
+}
+
 func (m *InventoryModule) Init(_ context.Context, d module.Deps) error {
-	m.deps, m.pool, m.tx, m.log = d, d.DB, d.Tx, d.Log
-	m.q = store.New(d.DB)
-	if m.tx == nil && d.DB != nil {
-		m.tx = db.Tx{Pool: d.DB}
-	}
+	m.deps, m.pool, m.log, m.q = d, d.DB, d.Log, store.New(d.DB)
 	if m.log == nil {
 		m.log = slog.Default()
 	}
-	// Page tokens are HMAC-signed with a keyring from env (shared by all replicas). Without it tokens only
-	// survive this process, which is fine for dev/tests but logged as a warning.
-	ring, err := keys.Parse(os.Getenv("WEBKIT_KEYS_PAGE_TOKEN"))
-	if err != nil {
-		if ring, err = keys.Generate(); err != nil {
+	m.cfg = Config{SearchLimit: 10}
+	if d.Config != nil {
+		if err := d.Config.Decode(&m.cfg); err != nil {
 			return err
 		}
-		m.log.Warn("WEBKIT_KEYS_PAGE_TOKEN not set: using an ephemeral page-token key")
 	}
-	m.codec = pagination.NewCodec(ring)
+	if m.cfg.SearchLimit < 1 || m.cfg.SearchLimit > 50 {
+		return fmt.Errorf("modules.inventory.search_limit must be 1-50, got %d", m.cfg.SearchLimit)
+	}
 	apierr.RegisterI18n("inventory.already_archived", http.StatusConflict, "Tài nguyên đã được lưu trữ", "Resource is already archived")
 	return nil
 }
 
 // Routes: every route uses Require, so the framework checks the permission before the handler runs. Routes on one
-// object use Scoped(scopeOf) (scope read from the stored row); create uses Scoped(createScope) (scope from the body);
-// list uses AnyScope (holders of a scoped role pass, and the handler narrows rows to their scopes).
+// object use Scoped(scopeOf) (scope of the stored row); create uses ScopeFromBody (scope_id of the JSON body); list
+// uses AnyScope (holders of a scoped role pass, and the handler narrows rows to their scopes). MergePatch (415) and
+// RequireIfMatch (428) are answered by the router, after authorization.
 func (m *InventoryModule) Routes(r module.Router) {
 	byID := module.Scoped(m.scopeOf)
 	r.GET("/resources", m.handleList, module.Require("resource:read"), module.AnyScope(scopeKind), module.Summary("List resources"))
-	r.POST("/resources", m.handleCreate, module.Require("resource:write"), module.Scoped(createScope), module.Summary("Create resource"))
+	r.POST("/resources", m.handleCreate, module.Require("resource:write"), module.ScopeFromBody("scope_id", scopeModule, scopeKind), module.Summary("Create resource"))
 	r.GET("/resources/{resource_id}", m.handleGet, module.Require("resource:read"), byID, module.Summary("Get resource"))
-	r.PATCH("/resources/{resource_id}", m.handlePatch, module.Require("resource:write"), byID, module.Summary("Update resource"))
-	r.POST("/resources/{resource_id}:archive", m.handleArchive, module.Require("resource:archive"), byID, module.Summary("Archive resource"))
+	r.PATCH("/resources/{resource_id}", m.handlePatch, module.Require("resource:write"), byID,
+		module.MergePatch(), module.RequireIfMatch(), module.Summary("Update resource"))
+	r.POST("/resources/{resource_id}:archive", m.handleArchive, module.Require("resource:archive"), byID,
+		module.RequireIfMatch(), module.Summary("Archive resource"))
 	// History: core GET /audit-events?target_type=resource&target_id=<id> (audit rows are written by every mutation).
 }
 

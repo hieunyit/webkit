@@ -44,6 +44,22 @@ type Deps struct {
 	Config   ConfigSection // the module's own `modules.<name>` section of webkit.yaml
 	Log      *slog.Logger  // already labeled with the module name
 	Clock    Clock
+	// Pages signs/verifies the module's opaque page tokens with the app page-token key (WEBKIT_KEYS_PAGE_TOKEN),
+	// namespaced by module name. Use it with pagination.ParseList / pagination.ListPage (L1).
+	Pages PageCodec
+	// Services resolves services other modules publish via ServiceExporter (module-to-module sync calls).
+	// Look services up with module.GetService / module.MustService from handlers, jobs or Runners: they are
+	// resolved only after every module's Init returned (L1).
+	Services Services
+}
+
+// PageCodec signs opaque keyset page tokens: a token carries the sort-key values (as text) of the last row of a page
+// plus a checksum of the active filter; a tampered token or one replayed under another filter is rejected (400).
+type PageCodec interface {
+	// EncodeCursor signs the sort-key values of the last row of a page (nil = SQL NULL).
+	EncodeCursor(filterHash string, keys []*string) string
+	// DecodeCursor verifies tok (n = expected number of keys); an empty token returns nil, nil.
+	DecodeCursor(tok, filterHash string, n int) ([]*string, error)
 }
 
 type Clock interface{ Now() time.Time }

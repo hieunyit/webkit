@@ -667,6 +667,41 @@ func (s *Service) describeScope(ctx context.Context, mod, kind string, id uuid.U
 	return v
 }
 
+// nameScopes fills Name/Path of many scope views with one ScopeProvider call per (module, kind): BatchGet when the
+// provider implements module.ScopeBatchGetter, else Get per distinct id (L1: no N+1 per listed binding).
+func (s *Service) nameScopes(ctx context.Context, views []*ScopeRefView) {
+	type mk struct{ mod, kind string }
+	groups := map[mk][]*ScopeRefView{}
+	for _, v := range views {
+		if v != nil {
+			groups[mk{v.Module, v.Type}] = append(groups[mk{v.Module, v.Type}], v)
+		}
+	}
+	for k, vs := range groups {
+		entry, ok := s.lookupScope(k.mod, k.kind)
+		if !ok {
+			continue
+		}
+		ids := make([]uuid.UUID, 0, len(vs))
+		seen := map[uuid.UUID]bool{}
+		for _, v := range vs {
+			if !seen[v.ID] {
+				seen[v.ID] = true
+				ids = append(ids, v.ID)
+			}
+		}
+		infos, err := module.GetScopes(ctx, entry.Provider, ids)
+		if err != nil {
+			continue // names are best effort, as in describeScope
+		}
+		for _, v := range vs {
+			if info := infos[v.ID]; info != nil {
+				v.Name, v.Path = info.Name, info.Path
+			}
+		}
+	}
+}
+
 // EffectiveGrant represents one source line for IAM-06 / RBAC-08.
 type EffectiveGrant struct {
 	Role        RoleSummary    `json:"role"`
@@ -721,6 +756,7 @@ func (s *Service) EffectivePermissionsForSubject(ctx context.Context, subjectTyp
 	}
 
 	out := []EffectiveGrant{}
+	var views []*ScopeRefView
 	for _, g := range grants {
 		bindID, roleID, roleCode, roleName, isSys := g.bindID, g.roleID, g.roleCode, g.roleName, g.isSys
 		sm, sk, sid, gid, bExp, gmExp := g.sm, g.sk, g.sid, g.gid, g.bExp, g.gmExp
@@ -732,7 +768,8 @@ func (s *Service) EffectivePermissionsForSubject(ctx context.Context, subjectTyp
 		}
 		var scView *ScopeRefView
 		if sm != nil && sk != nil && sid != nil {
-			scView = s.describeScope(ctx, *sm, *sk, *sid)
+			scView = &ScopeRefView{Module: *sm, Type: *sk, ID: *sid} // named in one batch below
+			views = append(views, scView)
 			if scope != nil && *sid != scope.ID {
 				via["inherited"] = true
 			}
@@ -748,6 +785,7 @@ func (s *Service) EffectivePermissionsForSubject(ctx context.Context, subjectTyp
 			ExpiresAt:   exp,
 		})
 	}
+	s.nameScopes(ctx, views)
 	return out, nil
 }
 

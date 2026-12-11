@@ -8,7 +8,6 @@
     "create": "Thêm tài nguyên",
     "importCsv": "Nhập CSV",
     "name": "Tên tài nguyên",
-    "ip": "Địa chỉ IP",
     "env": "Môi trường",
     "status": "Trạng thái",
     "summaryTitle": "Tổng quan tài nguyên",
@@ -16,6 +15,7 @@
     "customerAll": "Tất cả khách hàng",
     "exportCsv": "Xuất dữ liệu",
     "requiresWrite": "Cần quyền resource:write",
-    "allEnv": "Mọi môi trường"
+    "allEnv": "Mọi môi trường",
+    "kind": "Loại"
   }
 }

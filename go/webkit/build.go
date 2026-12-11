@@ -4,14 +4,18 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/httpx"
+	"github.com/hieunyit/webkit/go/platform/pagination"
 )
 
 var nameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
@@ -37,6 +41,10 @@ func (a *App) Build(ctx context.Context) error {
 			}
 		}
 	}
+	svcs := &serviceRegistry{}
+	if _, own := a.deps.Services.(*serviceRegistry); a.deps.Services == nil || own { // keep a registry injected by SetDeps
+		a.deps.Services = svcs
+	}
 	for _, c := range a.comps {
 		d := a.deps
 		d.Config = a.cfg.Section(c.mod.Name())
@@ -44,11 +52,121 @@ func (a *App) Build(ctx context.Context) error {
 		if d.Clock == nil {
 			d.Clock = module.ClockFunc(time.Now)
 		}
+		if d.Pages == nil { // L1: module-namespaced keyset page tokens signed with the app page-token key
+			d.Pages = pagination.NewKeysetCodec(pagination.KeyFor(c.mod.Name()))
+		}
 		if err := c.mod.Init(ctx, d); err != nil {
 			return fmt.Errorf("%s: init: %w", c.mod.Name(), err)
 		}
 	}
+	if err := svcs.resolve(a.svcDefs); err != nil {
+		return err
+	}
 	a.h = a.handler()
+	return nil
+}
+
+// svcDef is a ServiceDef with the module that exports it.
+type svcDef struct {
+	module string
+	def    module.ServiceDef
+}
+
+// serviceRegistry implements module.Services (L1, review X1): filled once after every Init, read-only afterwards.
+type serviceRegistry struct {
+	mu    sync.RWMutex
+	ready bool
+	impls map[string]any
+}
+
+func (s *serviceRegistry) Lookup(name string) (any, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.ready {
+		return nil, module.ErrServicesNotReady
+	}
+	v, ok := s.impls[name]
+	if !ok {
+		return nil, module.ErrServiceNotFound
+	}
+	return v, nil
+}
+
+// resolve calls every ServiceDef.Get and checks the result is a non-nil value of the declared type.
+func (s *serviceRegistry) resolve(defs []svcDef) error {
+	impls := make(map[string]any, len(defs))
+	for _, d := range defs {
+		v := d.def.Get()
+		rv := reflect.ValueOf(v)
+		if v == nil || ((rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface || rv.Kind() == reflect.Map ||
+			rv.Kind() == reflect.Func) && rv.IsNil()) {
+			return fmt.Errorf("%s: service %q resolved to nil (set it up in Init)", d.module, d.def.Name)
+		}
+		if t := d.def.Type; t != nil {
+			if (t.Kind() == reflect.Interface && !rv.Type().Implements(t)) || (t.Kind() != reflect.Interface && rv.Type() != t) {
+				return fmt.Errorf("%s: service %q is %T, declared as %v", d.module, d.def.Name, v, t)
+			}
+		}
+		impls[d.def.Name] = v
+	}
+	s.mu.Lock()
+	s.impls, s.ready = impls, true
+	s.mu.Unlock()
+	return nil
+}
+
+// checkServices validates the static service graph: every required name has a provider and the module-level
+// "requires a service of" relation has no cycle (A needs B's service and B needs A's).
+func checkServices(defs []svcDef, requires map[string][]string, order []string) error {
+	provider := map[string]string{}
+	for _, d := range defs {
+		provider[d.def.Name] = d.module
+	}
+	edges := map[string][]string{}
+	for _, m := range order {
+		for _, name := range requires[m] {
+			p, ok := provider[name]
+			if !ok {
+				return fmt.Errorf("module %q requires service %q, which no module provides (Use the providing module, or check the name)", m, name)
+			}
+			if p != m && !slices.Contains(edges[m], p) {
+				edges[m] = append(edges[m], p)
+			}
+		}
+	}
+	const (
+		white = iota
+		grey
+		black
+	)
+	color := map[string]int{}
+	var stack []string
+	var visit func(m string) error
+	visit = func(m string) error {
+		color[m] = grey
+		stack = append(stack, m)
+		for _, n := range edges[m] {
+			switch color[n] {
+			case grey:
+				i := slices.Index(stack, n)
+				return fmt.Errorf("service dependency cycle between modules: %s -> %s", strings.Join(stack[i:], " -> "), n)
+			case white:
+				if err := visit(n); err != nil {
+					return err
+				}
+			}
+		}
+		stack = stack[:len(stack)-1]
+		color[m] = black
+		return nil
+	}
+	for _, m := range order {
+		if color[m] == white {
+			if err := visit(m); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
@@ -64,6 +182,9 @@ func (a *App) collect() error {
 	}
 	a.reg = module.Registry{}
 	a.routers = nil
+	a.svcDefs = nil
+	requires := map[string][]string{}
+	var order []string
 	for _, c := range a.comps {
 		m, n := c.mod, c.mod.Name()
 		if !nameRe.MatchString(n) {
@@ -103,6 +224,21 @@ func (a *App) collect() error {
 			}
 			a.reg.Settings = append(a.reg.Settings, s)
 		}
+		if ex, ok := m.(module.ServiceExporter); ok {
+			for _, d := range ex.Provides() {
+				if d.Name == "" || d.Get == nil {
+					return fmt.Errorf("%s: service definitions need a name and a getter (use module.ProvideService)", n)
+				}
+				if err := dup("service", d.Name, n); err != nil {
+					return err
+				}
+				a.svcDefs = append(a.svcDefs, svcDef{module: n, def: d})
+			}
+		}
+		if cs, ok := m.(module.ServiceConsumer); ok {
+			requires[n] = cs.Requires()
+		}
+		order = append(order, n)
 		a.reg.Extensions = append(a.reg.Extensions, module.NamedExtensions{Module: n, Extensions: m.Extensions()})
 		rc := &collector{app: a, module: n}
 		m.Routes(rc)
@@ -117,7 +253,7 @@ func (a *App) collect() error {
 		}
 		a.routers = append(a.routers, rc)
 	}
-	return nil
+	return checkServices(a.svcDefs, requires, order)
 }
 
 func (a *App) handler() http.Handler {
