@@ -1,0 +1,9 @@
+.git
+.orch
+docs
+**/node_modules
+**/dist
+**/coverage
+*.docx
+*.html
+web/**/*.tsbuildinfo

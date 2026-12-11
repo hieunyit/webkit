@@ -1,0 +1,6 @@
+# oapi-codegen config: models only (handlers stay hand-written; contract is enforced at runtime by testkit/contract).
+package: coreapi
+generate:
+  models: true
+output-options:
+  skip-prune: true

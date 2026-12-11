@@ -1,0 +1,62 @@
+version: "2"
+run:
+  timeout: 10m
+  go: "1.26"
+linters:
+  default: none
+  enable:
+    - unused
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - govet
+    - gosec
+    - revive
+    - misspell
+    - unconvert
+    - unparam
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+    - errorlint
+    - nolintlint
+  settings:
+    gosec:
+      excludes:
+        - G104  # duplicates errcheck
+        - G115  # integer conversion: noisy, bounds are validated at the API edge
+        - G304  # file inclusion via variable: paths come from config/operator, not requests
+        - G404  # math/rand: only used for jitter/backoff, never for secrets
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: error-return
+        - name: error-strings
+        - name: error-naming
+        - name: increment-decrement
+        - name: var-declaration
+        - name: range
+        - name: time-naming
+        - name: unexported-return
+        - name: indent-error-flow
+        - name: errorf
+        - name: empty-block
+        - name: superfluous-else
+        - name: unreachable-code
+        - name: redefines-builtin-id
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    generated: lax
+    rules:
+      - path: go/platform/errors/errors\.go
+        text: "G101"  # error code names, not credentials
+      - path: _test\.go
+        linters: [gosec, errcheck, unparam, bodyclose]
+formatters:
+  enable:
+    - gofmt

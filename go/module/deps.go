@@ -1,0 +1,180 @@
+package module
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var (
+	ErrPermissionDenied = errors.New("permission denied")
+	ErrNotFound         = errors.New("not found")
+)
+
+// PermissionError carries the missing permission; Authz.Check returns it (errors.Is ErrPermissionDenied).
+type PermissionError struct{ Permission string }
+
+func (e *PermissionError) Error() string   { return "permission denied: " + e.Permission }
+func (e *PermissionError) Is(t error) bool { return t == ErrPermissionDenied }
+
+// ScopeRef identifies a permission scope (e.g. Module "inventory", Kind "customer", ID).
+type ScopeRef struct {
+	Module string
+	Kind   string
+	ID     uuid.UUID
+}
+
+// Deps are the core services handed to Module.Init. Only interfaces; core packages implement them.
+type Deps struct {
+	DB       *pgxpool.Pool
+	Tx       TxRunner
+	Authz    Authz
+	Audit    Audit
+	Users    UserReader
+	Jobs     Jobs
+	Events   Events
+	Notify   Notifier
+	Settings Settings
+	Config   ConfigSection // the module's own `modules.<name>` section of webkit.yaml
+	Log      *slog.Logger  // already labeled with the module name
+	Clock    Clock
+}
+
+type Clock interface{ Now() time.Time }
+
+type ClockFunc func() time.Time
+
+func (f ClockFunc) Now() time.Time { return f() }
+
+type ConfigSection interface {
+	Decode(into any) error // strict decode of the section
+	String(key, def string) string
+	Bool(key string, def bool) bool
+	Int(key string, def int) int
+}
+
+// TxRunner runs fn in one transaction (commit on nil, rollback on error).
+type TxRunner interface {
+	WithTx(ctx context.Context, fn func(tx pgx.Tx) error) error
+}
+
+// Actor is the authenticated caller, put in the request context by the auth middleware (A2).
+type Actor struct {
+	SubjectType string // "user" | "service_account"
+	ID          uuid.UUID
+	SessionID   uuid.UUID
+	Super       bool
+	IP          string
+	RequestID   string
+}
+
+type ctxKey struct{}
+
+func WithActor(ctx context.Context, a Actor) context.Context {
+	return context.WithValue(ctx, ctxKey{}, a)
+}
+func ActorFrom(ctx context.Context) (Actor, bool) {
+	a, ok := ctx.Value(ctxKey{}).(Actor)
+	return a, ok
+}
+
+// Authz decides permissions for the Actor in ctx. scope nil = system-wide.
+type Authz interface {
+	// Check returns nil, or *PermissionError (errors.Is ErrPermissionDenied).
+	Check(ctx context.Context, perm string, scope *ScopeRef) error
+	// ScopeFilter returns the scope IDs the actor holds perm on (inherited included); All=true when system-wide.
+	ScopeFilter(ctx context.Context, perm, scopeKind string) (ScopeSet, error)
+}
+
+type ScopeSet struct {
+	All bool
+	IDs []uuid.UUID
+}
+
+type AuditEntry struct {
+	Action     string // declared in AuditActions
+	TargetType string
+	TargetID   uuid.UUID
+	Changes    map[string]any // before/after or fields; PII fields go through audit_pii
+	Reason     string
+	Scope      *ScopeRef // optional; falls back to the scope put in ctx by the audit package (AUD-06)
+	BatchID    uuid.UUID // optional; falls back to the batch id in ctx (CSV-04)
+	Result     string    // optional: success (default) | failure | denied (AUD-02)
+	// Actor/IP/RequestID are taken from ctx (Actor) by the implementation.
+}
+
+// Audit writes in the caller's transaction; every write operation MUST call it in the same tx.
+type Audit interface {
+	InTx(ctx context.Context, tx pgx.Tx, e AuditEntry) error
+}
+
+type User struct {
+	ID      uuid.UUID
+	Email   string
+	Name    string
+	Status  string // active | disabled | ...
+	Locale  string
+	Version int64
+}
+
+type UserReader interface {
+	Get(ctx context.Context, id uuid.UUID) (*User, error) // ErrNotFound if missing
+	GetMany(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]*User, error)
+}
+
+type Job struct {
+	ID      uuid.UUID
+	Name    string
+	Payload json.RawMessage
+	Attempt int
+}
+
+type EnqueueRequest struct {
+	Name    string
+	Payload any
+	RunAt   time.Time // zero = now
+	Key     string    // optional dedupe key
+}
+
+type Jobs interface {
+	// Enqueue inserts in tx (transactional outbox); tx nil = own transaction.
+	Enqueue(ctx context.Context, tx pgx.Tx, r EnqueueRequest) error
+}
+
+type Event struct {
+	ID         uuid.UUID
+	Type       string // "<module>.<resource>.<verb>"
+	Source     string
+	OccurredAt time.Time
+	Data       json.RawMessage
+}
+
+type Events interface {
+	// Publish writes to the event outbox in tx; delivery is at-least-once to Subscriptions.
+	Publish(ctx context.Context, tx pgx.Tx, eventType string, data any) error
+}
+
+type Notification struct {
+	UserID uuid.UUID
+	Type   string // declared by a NotificationType extension or core type
+	Title  I18n
+	Body   I18n
+	Link   string
+	Data   map[string]any
+}
+
+type Notifier interface {
+	Send(ctx context.Context, tx pgx.Tx, n Notification) error
+}
+
+type Settings interface {
+	// Get returns the effective JSON value (DB override else SettingDef default).
+	Get(ctx context.Context, key string) (json.RawMessage, error)
+	GetInto(ctx context.Context, key string, into any) error
+}

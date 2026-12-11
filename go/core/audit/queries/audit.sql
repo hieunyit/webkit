@@ -1,0 +1,53 @@
+-- name: LockChainHead :one
+SELECT last_seq, last_hash FROM core.audit_chain_head WHERE id = 1 FOR UPDATE;
+
+-- name: UpdateChainHead :exec
+UPDATE core.audit_chain_head SET last_seq = $1, last_hash = $2 WHERE id = 1;
+
+-- name: InsertChainedEvent :exec
+INSERT INTO core.audit_events
+	(id, seq, occurred_at, actor_type, actor_id, session_id_hash, action, module, target_type, target_id,
+	 scope_module, scope_kind, scope_id, result, changes, reason, batch_id, request_id, pii_digest, prev_hash, event_hash)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21);
+
+-- name: InsertPlainEvent :one
+INSERT INTO core.audit_events
+	(id, occurred_at, actor_type, actor_id, session_id_hash, action, module, target_type, target_id,
+	 scope_module, scope_kind, scope_id, result, changes, reason, batch_id, request_id, pii_digest)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+RETURNING seq;
+
+-- name: InsertPII :exec
+INSERT INTO core.audit_pii (audit_event_id, occurred_at, ip, user_agent, actor_name, actor_email)
+VALUES ($1,$2,$3,$4,$5,$6);
+
+-- name: ChainForVerify :many
+SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.session_id_hash, e.action, e.module,
+       e.target_type, e.target_id, e.scope_module, e.scope_kind, e.scope_id,
+       e.result, e.changes, e.reason, e.batch_id, e.request_id, e.pii_digest, e.prev_hash, e.event_hash,
+       p.ip, p.user_agent, p.actor_name, p.actor_email, p.anonymized_at
+FROM core.audit_events e
+JOIN core.audit_pii p ON p.audit_event_id = e.id AND p.occurred_at = e.occurred_at
+WHERE e.event_hash IS NOT NULL
+ORDER BY e.seq ASC;
+
+-- name: GetEvent :one
+SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.action, e.module,
+       e.target_type, e.target_id, e.scope_module, e.scope_kind, e.scope_id,
+       e.result, e.changes, e.reason, e.batch_id, e.request_id,
+       p.ip, p.user_agent, p.actor_name, p.actor_email, p.anonymized_at
+FROM core.audit_events e
+LEFT JOIN core.audit_pii p ON p.audit_event_id = e.id AND p.occurred_at = e.occurred_at
+WHERE e.id = $1;
+
+-- name: DeletePIIRange :exec
+DELETE FROM core.audit_pii WHERE occurred_at >= sqlc.arg(from_ts) AND occurred_at < sqlc.arg(to_ts);
+
+-- name: GetAuditSetting :one
+SELECT value FROM core.system_settings WHERE key = 'core.audit';
+
+-- name: GetChainHead :one
+SELECT last_seq, last_hash FROM core.audit_chain_head WHERE id = 1;
+
+-- name: GetHMACEpoch :one
+SELECT hmac_from_seq FROM core.audit_hash_epoch WHERE id = 1;

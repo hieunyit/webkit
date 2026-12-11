@@ -1,0 +1,16 @@
+webkit {{ .Chart.AppVersion }} has been deployed as {{ include "webkit.fullname" . }}.
+
+Ensure Secret "{{ .Values.secrets.existingSecret }}" exists in namespace "{{ .Release.Namespace }}"
+with keys: WEBKIT_DB_URL, WEBKIT_SMTP_URL, WEBKIT_KEYS_PAGE_TOKEN (required when app.deploy_env=production),
+WEBKIT_KEYS_TOTP, WEBKIT_KEYS_CSRF, WEBKIT_KEYS_SSO_COOKIE, WEBKIT_KEYS_AUDIT_HMAC,
+and (optional) WEBKIT_KEYS_JOB_SEAL (same "1:<base64 32B>" format; unset = derived with HKDF from WEBKIT_KEYS_TOTP),
+WEBKIT_DB_PRIVACY_URL (role webkit_privacy).
+
+UPGRADING from a release that kept WEBKIT_DB_MIGRATE_URL in "{{ .Values.secrets.existingSecret }}":
+  1. Create Secret "{{ .Values.secrets.migrateSecret }}" in namespace "{{ .Release.Namespace }}" with the single key
+     {{ .Values.secrets.dbMigrateUrlKey }} (the DDL-role URL) BEFORE running helm upgrade:
+       kubectl -n {{ .Release.Namespace }} create secret generic {{ .Values.secrets.migrateSecret }} \
+         --from-literal={{ .Values.secrets.dbMigrateUrlKey }}='postgres://...'
+  2. Run helm upgrade (only the migrate Job and the partitions CronJob mount it; the app pod never does).
+  3. After the rollout, delete the {{ .Values.secrets.dbMigrateUrlKey }} key from "{{ .Values.secrets.existingSecret }}".
+Audit hash chain: keep WEBKIT_KEYS_AUDIT_HMAC unchanged once set; changing it invalidates verification of existing events.

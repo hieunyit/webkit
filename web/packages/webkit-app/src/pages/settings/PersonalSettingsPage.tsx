@@ -1,0 +1,867 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import { useTranslation } from 'react-i18next';
+import {
+  Bell,
+  Bookmark,
+  KeyRound,
+  Lock,
+  LogOut,
+  Monitor,
+  Palette,
+  Plus,
+  Smartphone,
+  User as UserIcon,
+} from 'lucide-react';
+import { z } from 'zod';
+import {
+  Slot,
+  useAuth,
+  useSlot,
+  useTheme,
+  type MfaFactor,
+  type UserPreferences,
+  useUserTimeZone,
+} from '@hieuny/webkit-core';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  ConfirmDialog,
+  CopyableValue,
+  DataRegion,
+  Dialog,
+  FormDialog,
+  FormErrorSummary,
+  FormField,
+  Input,
+  RelativeTime,
+  Select,
+  SettingsLayout,
+  Switch,
+  applyProblemErrorsToForm,
+  useWebkitForm,
+  type SettingsNavItem,
+} from '@hieuny/webkit-ui';
+
+type PersonalSettingsSection =
+  | 'profile'
+  | 'security'
+  | 'appearance'
+  | 'notifications'
+  | 'filters'
+  | 'tokens';
+
+const profileSchema = z.object({ name: z.string().min(1), locale: z.enum(['vi', 'en']) });
+const passwordSchema = z.object({ current_password: z.string().min(1), new_password: z.string().min(12) });
+const tokenSchema = z.object({ name: z.string().min(1), expires_at: z.string().min(1) });
+
+function ProfileTab() {
+  const { t, i18n } = useTranslation('core');
+  const { api, user, refreshSession } = useAuth();
+  const [errors, setErrors] = useState<string[]>([]);
+  const [savedMsg, setSavedMsg] = useState(false);
+
+  const form = useWebkitForm(profileSchema, {
+    defaultValues: {
+      name: user?.name ?? '',
+      locale: (user?.locale === 'en' ? 'en' : 'vi') as 'vi' | 'en',
+    },
+  });
+
+  const onSubmit = form.handleSubmit(async (values) => {
+    setErrors([]);
+    setSavedMsg(false);
+    try {
+      await api.PATCH('/me', { body: values });
+      await i18n.changeLanguage(values.locale);
+      await refreshSession();
+      setSavedMsg(true);
+    } catch (err) {
+      setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'locale']));
+    }
+  });
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardHeader bordered>
+          <CardTitle>{t('settings.profile')}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <FormErrorSummary errors={errors} />
+          {savedMsg && <Alert variant="success">{t('app.save')}</Alert>}
+          <form onSubmit={onSubmit} className="space-y-4" noValidate>
+            <FormField label={t('auth.email')}>
+              <Input value={user?.email ?? ''} readOnly disabled />
+            </FormField>
+            <FormField label={t('auth.fullName')} error={form.formState.errors.name?.message} required>
+              <Input {...form.register('name')} />
+            </FormField>
+            <FormField label={t('settings.language')}>
+              <Select {...form.register('locale')}>
+                <option value="vi">Tiếng Việt</option>
+                <option value="en">English</option>
+              </Select>
+            </FormField>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting ? t('app.saving') : t('app.save')}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => window.open('/api/v1/me/personal-data', '_blank', 'noopener,noreferrer')}
+              >
+                {t('settings.downloadPersonalData')}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function SecurityTab() {
+  const { t } = useTranslation('core');
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const [pwErrors, setPwErrors] = useState<string[]>([]);
+  const [showPwForm, setShowPwForm] = useState(false);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+
+  const pwForm = useWebkitForm(passwordSchema, {
+    defaultValues: { current_password: '', new_password: '' },
+  });
+
+  const factorsQuery = useQuery({
+    queryKey: ['me', 'mfa-factors'],
+    queryFn: () => api.GET('/me/mfa-factors'),
+  });
+  const sessionsQuery = useQuery({
+    queryKey: ['me', 'sessions'],
+    queryFn: () => api.GET('/me/sessions'),
+  });
+  const identitiesQuery = useQuery({
+    queryKey: ['me', 'identities'],
+    queryFn: () => api.GET('/me/identities'),
+  });
+
+  const revokeOthers = useMutation({
+    mutationFn: () => api.POST('/me/sessions:revokeOthers', { body: {} }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['me', 'sessions'] }),
+  });
+
+  const [removeTarget, setRemoveTarget] = useState<MfaFactor | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [passkeyName, setPasskeyName] = useState('');
+  const [factorErrors, setFactorErrors] = useState<string[]>([]);
+  const [adding, setAdding] = useState(false);
+
+  // DELETE /me/mfa-factors/{id} (x-elevated: client tự hỏi nhập lại MFA khi gặp reauthentication_required)
+  const removeFactor = useMutation({
+    mutationFn: (id: string) => api.DELETE('/me/mfa-factors/{factor_id}', { path: { factor_id: id } }),
+    onSuccess: () => {
+      setRemoveTarget(null);
+      void qc.invalidateQueries({ queryKey: ['me', 'mfa-factors'] });
+    },
+    onError: (err) => {
+      setRemoveTarget(null);
+      setFactorErrors(applyProblemErrorsToForm(err, () => undefined));
+    },
+  });
+
+  // POST /me/mfa-factors {type:webauthn,label} -> navigator.credentials.create -> POST :confirm {attestation}
+  const addPasskey = async () => {
+    setFactorErrors([]);
+    if (typeof PublicKeyCredential === 'undefined' || !navigator.credentials?.create) {
+      setFactorErrors([t('settings.passkeyUnsupported')]);
+      return;
+    }
+    setAdding(true);
+    try {
+      const created = (await api.POST('/me/mfa-factors', {
+        body: { type: 'webauthn', label: passkeyName.trim() },
+      })) as { id: string; creation_options?: unknown };
+      const parse = (PublicKeyCredential as unknown as {
+        parseCreationOptionsFromJSON?: (o: unknown) => PublicKeyCredentialCreationOptions;
+      }).parseCreationOptionsFromJSON;
+      const publicKey = parse ? parse(created.creation_options) : (created.creation_options as PublicKeyCredentialCreationOptions);
+      const cred = (await navigator.credentials.create({ publicKey })) as (Credential & { toJSON?: () => unknown }) | null;
+      await api.POST('/me/mfa-factors/{factor_id}:confirm', {
+        path: { factor_id: created.id },
+        body: { attestation: (cred?.toJSON ? cred.toJSON() : cred) as Record<string, unknown> },
+      });
+      setAddOpen(false);
+      setPasskeyName('');
+      void qc.invalidateQueries({ queryKey: ['me', 'mfa-factors'] });
+    } catch (err) {
+      setFactorErrors(applyProblemErrorsToForm(err, () => undefined));
+      setAddOpen(false);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const regenCodes = useMutation({
+    mutationFn: () => api.POST('/me/recovery-codes:regenerate', { body: {} }),
+    onSuccess: (res) => setRecoveryCodes(res.recovery_codes),
+  });
+
+  const onChangePassword = pwForm.handleSubmit(async (values) => {
+    setPwErrors([]);
+    try {
+      await api.PUT('/me/password', { body: values });
+      pwForm.reset();
+      setShowPwForm(false);
+    } catch (err) {
+      setPwErrors(applyProblemErrorsToForm(err, pwForm.setError, ['current_password', 'new_password']));
+    }
+  });
+
+  return (
+    <div className="space-y-4">
+      <Alert variant="info">{t('settings.mfaReauthBanner')}</Alert>
+
+      {/* Password section */}
+      <Card>
+        <CardHeader bordered className="flex-row items-center justify-between gap-3">
+          <CardTitle>{t('settings.passwordSection', t('settings.changePassword'))}</CardTitle>
+          <Button variant="outline" size="sm" onClick={() => setShowPwForm((v) => !v)}>
+            {t('settings.changePassword')}
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
+            {t('settings.passwordHelp')}
+          </p>
+          {showPwForm && (
+            <form onSubmit={onChangePassword} className="space-y-3 border-t border-[var(--wk-border)] pt-3" noValidate>
+              <FormErrorSummary errors={pwErrors} />
+              <FormField
+                label={t('settings.currentPassword')}
+                error={pwForm.formState.errors.current_password?.message}
+                required
+              >
+                <Input type="password" {...pwForm.register('current_password')} />
+              </FormField>
+              <FormField
+                label={t('auth.newPassword')}
+                error={pwForm.formState.errors.new_password?.message}
+                required
+              >
+                <Input type="password" {...pwForm.register('new_password')} />
+              </FormField>
+              <div className="flex items-center gap-2">
+                <Button type="submit" disabled={pwForm.formState.isSubmitting}>
+                  {t('app.save')}
+                </Button>
+                <Button variant="outline" onClick={() => setShowPwForm(false)}>
+                  {t('app.cancel')}
+                </Button>
+              </div>
+            </form>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* MFA factors section */}
+      <Card>
+        <CardHeader bordered className="flex-row flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <CardTitle>{t('settings.mfaDevices')}</CardTitle>
+            <p className="mt-0.5 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+              {t('settings.mfaAtLeastOne')}
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => setAddOpen(true)}>
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('settings.addPasskey')}
+          </Button>
+        </CardHeader>
+        {factorErrors.length > 0 && (
+          <CardContent className="pb-0">
+            <FormErrorSummary errors={factorErrors} />
+          </CardContent>
+        )}
+        <CardContent className="p-0">
+          <DataRegion
+            isLoading={factorsQuery.isLoading}
+            error={factorsQuery.error}
+            isEmpty={(factorsQuery.data?.items.length ?? 0) === 0}
+          >
+            <ul className="divide-y divide-[var(--wk-border)]">
+              {(factorsQuery.data?.items ?? []).map((f) => {
+                const isPasskey = f.type === 'webauthn';
+                return (
+                  <li key={f.id} className="flex items-center gap-3 px-5 py-4">
+                    <span className="flex shrink-0 text-[var(--wk-muted-fg)]">
+                      {isPasskey ? (
+                        <KeyRound className="h-5 w-5" aria-hidden="true" />
+                      ) : (
+                        <Smartphone className="h-5 w-5" aria-hidden="true" />
+                      )}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2 font-medium text-[var(--wk-fg)]">
+                        <span>{f.label}</span>
+                        {isPasskey && (
+                          <Badge variant="success">{t('settings.phishingResistant')}</Badge>
+                        )}
+                      </div>
+                      <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                        {f.type.toUpperCase()} · <RelativeTime value={f.created_at} />
+                      </div>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={(factorsQuery.data?.items.length ?? 0) <= 1}
+                      onClick={() => setRemoveTarget(f)}
+                    >
+                      {t('settings.removeFactor')}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          </DataRegion>
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={Boolean(removeTarget)}
+        onClose={() => setRemoveTarget(null)}
+        title={t('settings.removeFactorTitle')}
+        description={t('settings.removeFactorDesc', { label: removeTarget?.label ?? '' })}
+        confirmLabel={t('settings.removeFactor')}
+        loading={removeFactor.isPending}
+        onConfirm={() => (removeTarget ? removeFactor.mutateAsync(removeTarget.id).catch(() => undefined) : undefined)}
+      />
+      <Dialog
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        title={t('settings.addPasskey')}
+        maxWidthClass="max-w-md"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setAddOpen(false)} disabled={adding}>
+              {t('app.cancel')}
+            </Button>
+            <Button disabled={adding || passkeyName.trim() === ''} onClick={() => void addPasskey()}>
+              {t('settings.addPasskey')}
+            </Button>
+          </>
+        }
+      >
+        <FormField label={t('settings.passkeyLabel')}>
+          <Input value={passkeyName} maxLength={100} onChange={(e) => setPasskeyName(e.target.value)} autoFocus />
+        </FormField>
+      </Dialog>
+
+      {/* Recovery codes section */}
+      <Card>
+        <CardHeader bordered={Boolean(recoveryCodes)} className="flex-row flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <CardTitle>{t('settings.recoveryCodesSection')}</CardTitle>
+            <p className="mt-0.5 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+              {t('settings.recoveryCodesDesc')}
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => regenCodes.mutate()}>
+            <Lock className="h-3 w-3" aria-hidden="true" />
+            {t('settings.regenerateRecovery')}
+          </Button>
+        </CardHeader>
+        {recoveryCodes && (
+          <CardContent>
+            <Alert variant="warning">
+              <div className="mb-2 font-medium">{t('auth.recoveryCodesWarning')}</div>
+              <div className="grid grid-cols-2 gap-1 font-mono text-[length:var(--wk-text-xs)]">
+                {recoveryCodes.map((c) => (
+                  <span key={c}>{c}</span>
+                ))}
+              </div>
+            </Alert>
+          </CardContent>
+        )}
+      </Card>
+
+      {/* Active sessions table */}
+      <Card className="overflow-hidden">
+        <CardHeader bordered className="flex-row flex-wrap items-center justify-between gap-3">
+          <CardTitle>{t('settings.activeSessions')}</CardTitle>
+          <Button variant="danger" size="sm" onClick={() => revokeOthers.mutate()}>
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('settings.revokeOthers')}
+          </Button>
+        </CardHeader>
+        <div className="overflow-x-auto">
+          <DataRegion
+            isLoading={sessionsQuery.isLoading}
+            error={sessionsQuery.error}
+            isEmpty={(sessionsQuery.data?.items.length ?? 0) === 0}
+          >
+            <table className="w-full border-separate border-spacing-0 text-left text-[length:var(--wk-text-sm)]">
+              <thead>
+                <tr>
+                  <th scope="col" className="border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-5 py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
+                    {t('settings.device')}
+                  </th>
+                  <th scope="col" className="w-[180px] border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-3 py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
+                    {t('settings.ipAddress')}
+                  </th>
+                  <th scope="col" className="w-[140px] border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-3 py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
+                    {t('settings.activity')}
+                  </th>
+                  <th scope="col" className="w-[110px] border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-5 py-2 text-right">
+                    <span className="sr-only">{t('app.actions')}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {(sessionsQuery.data?.items ?? []).map((s, idx, arr) => {
+                  const isLast = idx === arr.length - 1;
+                  const cellBorder = isLast ? '' : 'border-b border-[var(--wk-border)]';
+                  return (
+                    <tr key={s.id}>
+                      <th scope="row" className={`px-5 py-3 font-normal ${cellBorder}`}>
+                        <span className="inline-flex items-center gap-3">
+                          <Monitor className="h-[18px] w-[18px] shrink-0 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+                          <span className="font-medium text-[var(--wk-fg)]">
+                            {s.user_agent || s.id}
+                          </span>
+                          {s.is_current && (
+                            <Badge variant="primary">{t('settings.currentSession')}</Badge>
+                          )}
+                        </span>
+                      </th>
+                      <td className={`px-3 py-3 ${cellBorder}`}>
+                        {s.ip ? <CopyableValue value={s.ip} /> : <span className="text-[var(--wk-muted-fg)]">—</span>}
+                      </td>
+                      <td className={`px-3 py-3 text-[var(--wk-muted-fg)] ${cellBorder}`}>
+                        {s.is_current ? t('settings.activeNow') : <RelativeTime value={s.created_at} />}
+                      </td>
+                      <td className={`px-5 py-3 text-right ${cellBorder}`}>
+                        {!s.is_current && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              void api.DELETE('/me/sessions/{session_id}', { path: { session_id: s.id } }).then(() =>
+                                qc.invalidateQueries({ queryKey: ['me', 'sessions'] }),
+                              )
+                            }
+                          >
+                            {t('nav.signOut')}
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </DataRegion>
+        </div>
+      </Card>
+
+      {/* Linked SSO identities */}
+      <Card>
+        <CardHeader bordered>
+          <CardTitle>{t('settings.linkedIdentities')}</CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          <DataRegion
+            isLoading={identitiesQuery.isLoading}
+            error={identitiesQuery.error}
+            isEmpty={(identitiesQuery.data?.items.length ?? 0) === 0}
+          >
+            <ul className="divide-y divide-[var(--wk-border)]">
+              {(identitiesQuery.data?.items ?? []).map((id) => (
+                <li key={id.id} className="flex flex-wrap items-center gap-3 px-5 py-4">
+                  <KeyRound className="h-5 w-5 shrink-0 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-[var(--wk-fg)]">
+                      {id.provider_id}
+                    </div>
+                    <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                      {id.email_at_link} · <RelativeTime value={id.linked_at} />
+                    </div>
+                  </div>
+                  <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                    {t('settings.linkedAdminOnly')}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </DataRegion>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function AppearanceTab() {
+  const { t, i18n } = useTranslation('core');
+  const { theme, density, setTheme, setDensity } = useTheme();
+  const { preferences, updatePreferences } = useAuth();
+  const effectiveTz = useUserTimeZone();
+  const zones = React.useMemo(() => {
+    let list: string[] = [];
+    try {
+      list = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? [];
+    } catch {
+      list = [];
+    }
+    return list.includes(effectiveTz) ? list : [effectiveTz, ...list];
+  }, [effectiveTz]);
+
+  return (
+    <Card>
+      <CardHeader bordered>
+        <CardTitle>{t('settings.appearance')}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <FormField label={t('settings.theme')}>
+          <Select value={theme} onChange={(e) => setTheme(e.target.value as any)}>
+            <option value="light">{t('settings.themeLight')}</option>
+            <option value="dark">{t('settings.themeDark')}</option>
+            <option value="system">{t('settings.themeSystem')}</option>
+          </Select>
+        </FormField>
+        <FormField label={t('settings.density')}>
+          <Select value={density} onChange={(e) => setDensity(e.target.value as any)}>
+            <option value="comfortable">{t('settings.densityComfortable')}</option>
+            <option value="compact">{t('settings.densityCompact')}</option>
+          </Select>
+        </FormField>
+        <FormField label={t('settings.timezone')} description={t('settings.timezoneHint', { tz: effectiveTz })}>
+          <Select
+            value={preferences?.timezone ?? ''}
+            onChange={(e) => void updatePreferences({ timezone: e.target.value || undefined })}
+          >
+            <option value="">{t('settings.timezoneAuto', { tz: effectiveTz })}</option>
+            {zones.map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+        <FormField label={t('settings.language')}>
+          <Select
+            value={i18n.language}
+            onChange={(e) => void i18n.changeLanguage(e.target.value)}
+          >
+            <option value="vi">Tiếng Việt</option>
+            <option value="en">English</option>
+          </Select>
+        </FormField>
+      </CardContent>
+    </Card>
+  );
+}
+
+function NotificationsTab() {
+  const { t } = useTranslation('core');
+  const { preferences, updatePreferences } = useAuth();
+  const notif = preferences?.notifications ?? {
+    in_app: true,
+    email: true,
+    security_alerts: true as const,
+    job_finished: true,
+  };
+
+  const toggle = (field: 'in_app' | 'email' | 'job_finished', val: boolean) => {
+    const next: Partial<UserPreferences> = {
+      notifications: { ...notif, [field]: val, security_alerts: true },
+    };
+    void updatePreferences(next);
+  };
+
+  return (
+    <Card>
+      <CardHeader bordered>
+        <CardTitle>{t('settings.notifications')}</CardTitle>
+      </CardHeader>
+      <CardContent className="divide-y divide-[var(--wk-border)] p-0">
+        <div className="flex items-center justify-between px-5 py-4">
+          <span>{t('settings.inAppNotifications')}</span>
+          <Switch checked={Boolean(notif.in_app)} onCheckedChange={(v) => toggle('in_app', v)} />
+        </div>
+        <div className="flex items-center justify-between px-5 py-4">
+          <span>{t('settings.emailNotifications')}</span>
+          <Switch checked={Boolean(notif.email)} onCheckedChange={(v) => toggle('email', v)} />
+        </div>
+        <div className="flex items-center justify-between px-5 py-4">
+          <span>{t('settings.jobFinishedNotifications')}</span>
+          <Switch checked={Boolean(notif.job_finished)} onCheckedChange={(v) => toggle('job_finished', v)} />
+        </div>
+        <div className="flex items-center justify-between px-5 py-4 opacity-75">
+          <span>{t('settings.securityAlertsLocked')}</span>
+          <Switch checked={true} disabled onCheckedChange={() => undefined} />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SavedFiltersTab() {
+  const { t } = useTranslation('core');
+  const { api } = useAuth();
+  const qc = useQueryClient();
+
+  const query = useQuery({
+    queryKey: ['me', 'saved-filters'],
+    queryFn: () => api.GET('/me/saved-filters'),
+  });
+
+  return (
+    <Card>
+      <CardHeader bordered>
+        <CardTitle>{t('settings.filters')}</CardTitle>
+      </CardHeader>
+      <CardContent className="p-0">
+        <DataRegion
+          isLoading={query.isLoading}
+          error={query.error}
+          isEmpty={(query.data?.items.length ?? 0) === 0}
+        >
+          <ul className="divide-y divide-[var(--wk-border)]">
+            {(query.data?.items ?? []).map((f) => (
+              <li key={f.id} className="flex items-center justify-between px-5 py-3.5">
+                <div>
+                  <div className="font-medium text-[var(--wk-fg)]">{f.name}</div>
+                  <div className="font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                    {f.target}: {f.query}
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() =>
+                    void api.DELETE('/me/saved-filters/{saved_filter_id}', { path: { saved_filter_id: f.id } }).then(() =>
+                      qc.invalidateQueries({ queryKey: ['me', 'saved-filters'] }),
+                    )
+                  }
+                >
+                  {t('app.delete')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </DataRegion>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ApiTokensTab() {
+  const { t } = useTranslation('core');
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const [openCreate, setOpenCreate] = useState(false);
+  const [createdToken, setCreatedToken] = useState<string | null>(null);
+  const [errors, setErrors] = useState<string[]>([]);
+
+  const query = useQuery({
+    queryKey: ['me', 'api-tokens'],
+    queryFn: () => api.GET('/me/api-tokens'),
+  });
+
+  const form = useWebkitForm(tokenSchema, {
+    defaultValues: { name: '', expires_at: '' },
+  });
+
+  const onCreate = form.handleSubmit(async (values) => {
+    setErrors([]);
+    try {
+      const res = await api.POST('/me/api-tokens', {
+        body: {
+          name: values.name,
+          permissions: [],
+          expires_at: new Date(values.expires_at).toISOString(),
+        },
+      });
+      setCreatedToken(res.token ?? null);
+      setOpenCreate(false);
+      form.reset();
+      await qc.invalidateQueries({ queryKey: ['me', 'api-tokens'] });
+    } catch (err) {
+      setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'expires_at']));
+    }
+  });
+
+  return (
+    <Card>
+      <CardHeader bordered className="flex-row items-center justify-between gap-3">
+        <CardTitle>{t('settings.tokens')}</CardTitle>
+        <Button size="sm" onClick={() => setOpenCreate(true)}>
+          {t('settings.createToken')}
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {createdToken && (
+          <Alert variant="warning">
+            <div className="mb-1 font-medium">{t('settings.tokenCreatedOnce')}</div>
+            <CopyableValue value={createdToken} />
+          </Alert>
+        )}
+        <DataRegion
+          isLoading={query.isLoading}
+          error={query.error}
+          isEmpty={(query.data?.items.length ?? 0) === 0}
+          onCreate={() => setOpenCreate(true)}
+          createLabel={t('settings.createToken')}
+        >
+          <ul className="divide-y divide-[var(--wk-border)]">
+            {(query.data?.items ?? []).map((tok) => (
+              <li key={tok.id} className="flex items-center justify-between py-3">
+                <div>
+                  <div className="font-medium text-[var(--wk-fg)]">{tok.name}</div>
+                  <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                    <RelativeTime value={tok.expires_at} />
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() =>
+                    void api.DELETE('/me/api-tokens/{token_id}', { path: { token_id: tok.id } }).then(() =>
+                      qc.invalidateQueries({ queryKey: ['me', 'api-tokens'] }),
+                    )
+                  }
+                >
+                  {t('app.delete')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </DataRegion>
+      </CardContent>
+
+      <FormDialog
+        open={openCreate}
+        onClose={() => setOpenCreate(false)}
+        title={t('settings.createToken')}
+        isSubmitting={form.formState.isSubmitting}
+        isDirty={form.formState.isDirty}
+        onSubmit={onCreate}
+      >
+        <FormErrorSummary errors={errors} />
+        <FormField label={t('settings.tokenName')} error={form.formState.errors.name?.message} required>
+          <Input {...form.register('name')} />
+        </FormField>
+        <FormField label={t('settings.tokenExpiresAt')} error={form.formState.errors.expires_at?.message} required>
+          <Input type="date" {...form.register('expires_at')} />
+        </FormField>
+      </FormDialog>
+    </Card>
+  );
+}
+
+export default function PersonalSettingsPage({
+  section,
+}: {
+  section: PersonalSettingsSection;
+}) {
+  const { t } = useTranslation('core');
+  const navigate = useNavigate();
+  const extraTabs = useSlot('settings.personal.tabs');
+  const [activeExtra, setActiveExtra] = useState<string | null>(null);
+
+  const navItems: SettingsNavItem[] = [
+    {
+      id: 'profile',
+      label: t('settings.profile'),
+      icon: <UserIcon className="h-4 w-4" />,
+      active: !activeExtra && section === 'profile',
+      onClick: () => {
+        setActiveExtra(null);
+        void navigate({ to: '/settings/profile' });
+      },
+    },
+    {
+      id: 'security',
+      label: t('settings.security'),
+      icon: <Lock className="h-4 w-4" />,
+      active: !activeExtra && section === 'security',
+      onClick: () => {
+        setActiveExtra(null);
+        void navigate({ to: '/settings/security' });
+      },
+    },
+    {
+      id: 'appearance',
+      label: t('settings.appearance'),
+      icon: <Palette className="h-4 w-4" />,
+      active: !activeExtra && section === 'appearance',
+      onClick: () => {
+        setActiveExtra(null);
+        void navigate({ to: '/settings/appearance' });
+      },
+    },
+    {
+      id: 'notifications',
+      label: t('settings.notifications'),
+      icon: <Bell className="h-4 w-4" />,
+      active: !activeExtra && section === 'notifications',
+      onClick: () => {
+        setActiveExtra(null);
+        void navigate({ to: '/settings/notifications' });
+      },
+    },
+    {
+      id: 'filters',
+      label: t('settings.filters'),
+      icon: <Bookmark className="h-4 w-4" />,
+      active: !activeExtra && section === 'filters',
+      onClick: () => {
+        setActiveExtra(null);
+        void navigate({ to: '/settings/filters' });
+      },
+    },
+    {
+      id: 'tokens',
+      label: t('settings.tokens'),
+      icon: <KeyRound className="h-4 w-4" />,
+      active: !activeExtra && section === 'tokens',
+      onClick: () => {
+        setActiveExtra(null);
+        void navigate({ to: '/settings/tokens' });
+      },
+    },
+    ...extraTabs.map((slot) => ({
+      id: slot.id,
+      label: slot.title ?? slot.id,
+      active: activeExtra === slot.id,
+      onClick: () => setActiveExtra(slot.id),
+    })),
+  ];
+
+  return (
+    <SettingsLayout title={t('settings.title')} navItems={navItems}>
+      {activeExtra ? (
+        <Slot name="settings.personal.tabs" slotProps={{ activeId: activeExtra }} />
+      ) : section === 'profile' ? (
+        <ProfileTab />
+      ) : section === 'security' ? (
+        <SecurityTab />
+      ) : section === 'appearance' ? (
+        <AppearanceTab />
+      ) : section === 'notifications' ? (
+        <NotificationsTab />
+      ) : section === 'filters' ? (
+        <SavedFiltersTab />
+      ) : (
+        <ApiTokensTab />
+      )}
+    </SettingsLayout>
+  );
+}

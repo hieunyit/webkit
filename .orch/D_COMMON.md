@@ -1,0 +1,8 @@
+# Luật chung đợt D (sửa vi phạm tuân thủ)
+- Repo: /home/sysadmin/webkit. Đặc tả docs/spec.txt (đọc theo khoảng dòng bằng sed -n/grep). Báo cáo vi phạm: docs/COMPLIANCE.md (C1) — tìm mục của bạn bằng grep, mỗi vi phạm có file:dòng + đề xuất.
+- Go 1.26: build/test qua `docker run --rm --network host -v "$PWD":/src -w /src -v webkit-gomod:/go/pkg/mod golang:1.26 ...`. DB test riêng: `docker compose exec -T db createdb -U webkit <db_của_bạn>`; env WEBKIT_TEST_DB và WEBKIT_TEST_DB_URL = postgres://webkit:webkit@localhost:5432/<db>?sslmode=disable; mailpit: WEBKIT_TEST_MAILPIT=http://localhost:8025 WEBKIT_TEST_SMTP=localhost:1025; chạy `-p 1 -count=1`.
+- 5 agent chạy SONG SONG: D1 audit/DB, D2 chuẩn API, D3 cấu hình/RBAC/bí mật, D4 hợp đồng khung/deploy, D5 frontend. CHỈ sửa vùng của mình. Migration mới: D1 00500-00549, D2 00550-00599, D3 00600-00649, D4 00650-00699 (không sửa migration cũ trừ khi bắt buộc — khi đó ghi rõ).
+- `cmd/server/main.go` và `go/webkit/**`, `tools/create-webkit-app/**` thuộc D4 (D4 đang chuyển wiring lõi vào go/webkit). Agent khác cần đăng ký job/hook: làm trong component của mình (Init/Jobs/Runner), KHÔNG sửa main.go; nếu bắt buộc, ghi yêu cầu vào docs/progress/<bạn>.md mục "Cần D4".
+- `api/core.openapi.yaml` thuộc D2; agent khác ghi thay đổi cần thiết vào progress để D2/tích hợp sau.
+- Sửa tối thiểu, đúng đặc tả, có test chứng minh từng vi phạm đã sửa (đặt tên test theo mã: SEC-14, AUD-05…). Không phá test hiện có.
+- Kết thúc: `go build ./... && go vet ./... && gofmt -l .` sạch + test gói của bạn pass (và toàn repo nếu kịp). Ghi docs/progress/<bạn>.md (≤30 dòng: vi phạm đã sửa theo mã, bằng chứng test, còn lại). Trả lời cuối ≤10 dòng, kết quả thật.

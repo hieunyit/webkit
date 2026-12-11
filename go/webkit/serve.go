@@ -1,0 +1,183 @@
+package webkit
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/hieunyit/webkit/api"
+	"github.com/hieunyit/webkit/go/core/audit"
+	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/config"
+	apierr "github.com/hieunyit/webkit/go/platform/errors"
+	"github.com/hieunyit/webkit/go/platform/idempotency"
+	"github.com/hieunyit/webkit/go/platform/metrics"
+	"github.com/hieunyit/webkit/go/platform/middleware"
+	"github.com/hieunyit/webkit/go/platform/ops"
+	"github.com/hieunyit/webkit/go/platform/otel"
+	"github.com/hieunyit/webkit/go/platform/ratelimit"
+)
+
+// serve = standard middleware chain + probes/metrics/docs/SPA mounts + Start + Serve (+ internal ops listener).
+func (a *App) serve(ctx context.Context) error {
+	cfg := a.cfg
+	shutdown, err := otel.Setup(ctx, otel.Config{ServiceName: cfg.App.Name, ServiceVersion: Version, Environment: cfg.App.DeployEnv,
+		Enabled: cfg.Observability.Tracing, OTLPEndpoint: cfg.Observability.OTLPEndpoint})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = shutdown(context.Background()) }()
+
+	if warnNoTrustedProxies(cfg, os.Getenv("KUBERNETES_SERVICE_HOST") != "") {
+		a.log.Warn("server.trusted_proxies is empty while running behind a proxy/ingress: every client shares the proxy IP, so per-IP throttling becomes global and a single user can lock out others (SECREV-M7). Set server.trusted_proxies to the ingress controller CIDR")
+	}
+	mx := metrics.New()
+	ipFn := func(r *http.Request) string { return middleware.ClientIPFrom(r.Context()) }
+	secure := middleware.SecurityHeadersOptions{EnableHSTS: strings.HasPrefix(cfg.App.BaseURL, "https://")}
+	apiSecure := secure
+	apiSecure.NoStoreDefault = true
+	for _, mw := range middleware.StandardPreAuth(middleware.StandardPreAuthOptions{
+		ServiceName: cfg.App.Name, BaseURL: cfg.App.BaseURL, TrustedProxies: cfg.Server.TrustedProxyPrefixes,
+		Logger: a.log, Metrics: mx, SecurityHeaders: apiSecure,
+		JSONMaxBytes: 1 << 20, UploadMaxBytes: 10 << 20, RequestTimeout: 30 * time.Second,
+	}) {
+		a.Middleware(Middleware(mw))
+	}
+	a.Middleware(Middleware(audit.Middleware)) // AUD-03: User-Agent into ctx for every audit entry
+	c := a.core
+	if c != nil {
+		a.Middleware(
+			c.auth.Middleware, // cookie (CSRF + Origin) or Bearer -> module.Actor
+			Middleware(middleware.Maintenance(func(ctx context.Context) bool {
+				var m struct{ Enabled bool }
+				_ = c.settings.Service().GetInto(ctx, "core.maintenance", &m)
+				return m.Enabled
+			}, 120)),
+		)
+	}
+	limiter := ratelimit.NewMemoryLimiter()
+	a.Middleware(
+		Middleware(ratelimit.RouteRules(limiter, ipFn)), // spec 7: search, imports/exports, client-errors, SSO
+		Middleware(ratelimit.BulkReadAlert(ratelimit.BulkReadLimit, nil, func(r *http.Request, actor string, total int) {
+			a.log.Warn("security alert: bulk read over 20000 records/hour", "actor", actor, "records", total, "path", r.URL.Path)
+			if rec, ok := a.deps.Audit.(interface {
+				RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
+			}); ok {
+				_ = rec.RecordOutcome(r.Context(), audit.ResultSuccess, module.AuditEntry{Action: "security.bulk_read", TargetType: "actor", Changes: map[string]any{"actor": actor, "records": total}})
+			}
+		})),
+		Middleware(ratelimit.Middleware(limiter, ratelimit.RegularAPIRule(cfg.Limits.APIPerMinute, ipFn))),
+		func(next http.Handler) http.Handler { // pool exists when Build applies the chain
+			return idempotency.Middleware(idempotency.NewPGStore(a.Pool()))(next)
+		},
+	)
+
+	if err := a.Start(ctx, cfg.Bool("migrate.on_start", true)); err != nil {
+		return err
+	}
+	defer a.Close()
+	mx.RegisterDBPool(a.Pool())
+
+	// OPS-01: /metrics and /readyz are cluster-internal only. With server.ops_addr set (default :9090) they are served on
+	// that separate port, which the ingress never routes to; otherwise (ops_addr "-") they share the main port (dev only).
+	opsAddr := cfg.String("server.ops_addr", ":9090")
+	probes := http.NewServeMux()
+	probes.Handle("/healthz", ops.HealthzHandler())
+	probes.Handle("/readyz", ops.ReadyzHandler(ops.DBCheck(a.Pool()), ops.MigrationCheck(a.Pool())))
+	probes.Handle("/metrics", mx.Handler())
+	if opsAddr == "" || opsAddr == "-" {
+		a.Mount("/healthz", ops.HealthzHandler())
+		a.Mount("/readyz", ops.ReadyzHandler(ops.DBCheck(a.Pool()), ops.MigrationCheck(a.Pool())))
+		a.Mount("/metrics", mx.Handler())
+	} else {
+		a.Mount("/healthz", ops.HealthzHandler()) // liveness only; no internals
+		a.opsSrv = &http.Server{Addr: opsAddr, Handler: probes, ReadHeaderTimeout: 10 * time.Second}
+	}
+	if c != nil {
+		docs := http.NewServeMux()
+		docs.Handle("/api/docs/core.openapi.yaml", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/yaml")
+			_, _ = w.Write(api.CoreSpec)
+		}))
+		docs.Handle("/api/docs", c.system.DocsHandler("/api/docs/core.openapi.yaml"))
+		a.Mount("/api/docs", middleware.RequestID(middleware.SecurityHeaders(apiSecure)(c.auth.Middleware(requireActor(docs)))))
+	}
+	a.Mount("/.well-known/security.txt", securityTxt(cfg.String("app.security_contact", ""), cfg.App.BaseURL))
+	if dir := webDir(); dir != "" {
+		a.Mount("/", spaChain(dir, secure))
+	}
+	return a.Serve(ctx)
+}
+
+func webDir() string {
+	if d := os.Getenv("WEBKIT_WEB_DIR"); d != "" {
+		return d
+	}
+	for _, d := range []string{"/app/web", "web/dist", "web/apps/demo/dist"} {
+		if st, err := os.Stat(d + "/index.html"); err == nil && !st.IsDir() {
+			return d
+		}
+	}
+	return ""
+}
+
+func requireActor(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := module.ActorFrom(r.Context()); !ok {
+			apierr.Write(w, r, apierr.Unauthenticated())
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// spaChain wraps the SPA with the mandatory SEC-02/SEC-21 headers (strict CSP, nosniff, frame-ancestors 'none'...).
+func spaChain(dir string, secure middleware.SecurityHeadersOptions) http.Handler {
+	return middleware.RequestID(middleware.SecurityHeaders(secure)(spaHandler(dir)))
+}
+
+// spaHandler serves the built SPA; unknown paths (client routes) fall back to index.html.
+// Security headers (strict CSP without unsafe-inline, nosniff, frame-ancestors 'none', Referrer-Policy...) are applied by the caller.
+func spaHandler(dir string) http.Handler {
+	fsrv := http.FileServer(http.Dir(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if strings.HasPrefix(p, "/api/") {
+			apierr.Write(w, r, apierr.New("not_found"))
+			return
+		}
+		if st, err := os.Stat(dir + p); err != nil || st.IsDir() {
+			w.Header().Set("Cache-Control", "no-cache")
+			http.ServeFile(w, r, dir+"/index.html")
+			return
+		}
+		if strings.HasPrefix(p, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		fsrv.ServeHTTP(w, r)
+	})
+}
+
+// securityTxt serves RFC 9116 /.well-known/security.txt (SEC-30). Contact: app.security_contact or a mailto on the base URL host.
+func securityTxt(contact, baseURL string) http.Handler {
+	if contact == "" {
+		host := strings.TrimPrefix(strings.TrimPrefix(strings.TrimRight(baseURL, "/"), "https://"), "http://")
+		contact = "mailto:security@" + host
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("Contact: " + contact + "\nExpires: " + time.Now().AddDate(1, 0, 0).UTC().Format(time.RFC3339) +
+			"\nPreferred-Languages: vi, en\nCanonical: " + strings.TrimRight(baseURL, "/") + "/.well-known/security.txt\n"))
+	})
+}
+
+// warnNoTrustedProxies reports the unsafe combination: empty trusted_proxies while the process runs in a cluster
+// (or with an https base_url in production), i.e. almost certainly behind a reverse proxy (SECREV-M7).
+func warnNoTrustedProxies(cfg *config.Config, inCluster bool) bool {
+	if len(cfg.Server.TrustedProxyPrefixes) > 0 {
+		return false
+	}
+	return inCluster || (cfg.IsProduction() && strings.HasPrefix(cfg.App.BaseURL, "https://"))
+}

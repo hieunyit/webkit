@@ -1,0 +1,226 @@
+import React from 'react';
+import { AlertTriangle, Filter, Inbox, Lock, Plus, RefreshCw } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { isApiError } from '@hieuny/webkit-core';
+import { Button, CopyableValue, Skeleton } from './primitives';
+
+const SK_WIDTHS = ['w-[70%]', 'w-[55%]', 'w-[80%]', 'w-[62%]', 'w-[48%]'];
+
+export function LoadingState({ rows = 5 }: { rows?: number }) {
+  const { t } = useTranslation('core');
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={t('app.loading')}
+      data-testid="wk-loading-state"
+      className="overflow-hidden rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]"
+    >
+      <div className="flex items-center gap-4 border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-4 py-2">
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="ml-auto h-3 w-20" />
+        <Skeleton className="h-3 w-20" />
+      </div>
+      <div className="divide-y divide-[var(--wk-border)]">
+        {Array.from({ length: rows }).map((_, i) => (
+          <div key={i} className="flex items-center gap-4 px-4 py-3.5">
+            <div className="flex flex-[2] items-center gap-3">
+              <Skeleton className="h-7 w-7 shrink-0 rounded-full" />
+              <Skeleton className={`h-3 ${SK_WIDTHS[i % SK_WIDTHS.length]}`} />
+            </div>
+            <div className="flex-1">
+              <Skeleton className="h-3 w-3/5" />
+            </div>
+            <div className="flex-1">
+              <Skeleton className="h-3 w-1/2" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export interface EmptyStateProps {
+  filtered?: boolean;
+  title?: string;
+  description?: string;
+  createLabel?: string;
+  onCreate?: () => void;
+  onClearFilters?: () => void;
+}
+
+export function EmptyState({
+  filtered = false,
+  title,
+  description,
+  createLabel,
+  onCreate,
+  onClearFilters,
+}: EmptyStateProps) {
+  const { t } = useTranslation('core');
+  const Icon = filtered ? Filter : Inbox;
+  return (
+    <div
+      data-testid="wk-empty-state"
+      className="flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
+    >
+      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-muted-fg)]">
+        <Icon className="h-[22px] w-[22px]" aria-hidden="true" />
+      </span>
+      <h3 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
+        {title ?? (filtered ? t('app.noMatchingData') : t('app.noData'))}
+      </h3>
+      {description && (
+        <p className="max-w-[320px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
+      )}
+      {(onClearFilters || onCreate) && (
+        <div className="mt-1 flex items-center gap-2">
+          {filtered && onClearFilters && (
+            <Button variant="outline" onClick={onClearFilters}>
+              {t('app.clearFilters')}
+            </Button>
+          )}
+          {!filtered && onCreate && (
+            <Button variant="primary" onClick={onCreate}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {createLabel ?? t('app.create')}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export interface ErrorStateProps {
+  error: unknown;
+  title?: string;
+  onRetry?: () => void;
+}
+
+export function ErrorState({ error, title, onRetry }: ErrorStateProps) {
+  const { t } = useTranslation('core');
+  const requestId = isApiError(error) ? error.requestId : undefined;
+  const message = isApiError(error)
+    ? error.problem.detail || error.problem.title
+    : error instanceof Error
+      ? error.message
+      : t('errors.generic');
+
+  return (
+    <div
+      role="alert"
+      data-testid="wk-error-state"
+      className="flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
+    >
+      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-danger)]">
+        <AlertTriangle className="h-[22px] w-[22px]" aria-hidden="true" />
+      </span>
+      <h3 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
+        {title ?? t('errors.generic')}
+      </h3>
+      <p className="max-w-[320px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{message}</p>
+      {requestId && (
+        <div className="flex items-center gap-1.5 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+          <CopyableValue value={requestId} />
+        </div>
+      )}
+      {onRetry && (
+        <Button variant="primary" className="mt-1" onClick={onRetry}>
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          {t('app.retry')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export interface ForbiddenStateProps {
+  requiredPermission?: string;
+  scope?: string | null;
+}
+
+export function ForbiddenState({ requiredPermission, scope }: ForbiddenStateProps) {
+  const { t } = useTranslation('core');
+  return (
+    <div
+      role="alert"
+      data-testid="wk-forbidden-state"
+      className="flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
+    >
+      <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-warning)]">
+        <Lock className="h-[22px] w-[22px]" aria-hidden="true" />
+      </span>
+      <h3 className="text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">
+        {t('errors.forbiddenTitle')}
+      </h3>
+      <p className="max-w-[320px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
+        {t('errors.forbiddenDesc')}
+      </p>
+      {requiredPermission && (
+        <p className="font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-fg)]">
+          {t('errors.missingPermission', { permission: requiredPermission })}
+        </p>
+      )}
+      {scope && (
+        <p className="font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+          {t('errors.missingScope', { scope })}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export interface DataRegionProps {
+  isLoading: boolean;
+  error?: unknown;
+  isForbidden?: boolean;
+  requiredPermission?: string;
+  scope?: string | null;
+  isEmpty?: boolean;
+  filtered?: boolean;
+  onRetry?: () => void;
+  onCreate?: () => void;
+  createLabel?: string;
+  onClearFilters?: () => void;
+  children: React.ReactNode;
+}
+
+export function DataRegion({
+  isLoading,
+  error,
+  isForbidden,
+  requiredPermission,
+  scope,
+  isEmpty,
+  filtered,
+  onRetry,
+  onCreate,
+  createLabel,
+  onClearFilters,
+  children,
+}: DataRegionProps) {
+  if (isForbidden || (isApiError(error) && error.status === 403 && error.code === 'permission_denied')) {
+    const perm =
+      requiredPermission ?? (isApiError(error) ? error.problem.required_permission : undefined);
+    return <ForbiddenState requiredPermission={perm} scope={scope} />;
+  }
+  if (isLoading) {
+    return <LoadingState />;
+  }
+  if (error) {
+    return <ErrorState error={error} onRetry={onRetry} />;
+  }
+  if (isEmpty) {
+    return (
+      <EmptyState
+        filtered={filtered}
+        onCreate={onCreate}
+        createLabel={createLabel}
+        onClearFilters={onClearFilters}
+      />
+    );
+  }
+  return <>{children}</>;
+}

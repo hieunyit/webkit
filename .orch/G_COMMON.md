@@ -1,0 +1,22 @@
+# Luật chung đợt G (sqlc/codegen, nhất quán, dọn dư thừa, hiệu năng, UI chuyên nghiệp, bảo mật)
+- Repo: /home/sysadmin/webkit. Đặc tả: docs/spec.txt (stack ở các dòng 43-114). Báo cáo tuân thủ: docs/COMPLIANCE.md. Tiến độ các đợt trước: docs/progress/*.md.
+- Module Go: github.com/hieunyit/webkit. npm scope: @hieuny/webkit-*. Go 1.26.
+- Chạy lệnh Go qua `docker run --rm --network host -v "$PWD":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false golang:1.26 ...`.
+  - Bắt buộc có GOFLAGS=-buildvcs=false, vì repo có thư mục .git rỗng.
+  - KHÔNG commit, KHÔNG push, KHÔNG sửa .git.
+- DB test riêng cho từng agent: webkit_g1a, webkit_g1b, webkit_g1c, webkit_g2 (đã tạo sẵn). Agent nào cần DB mà chưa có thì tự tạo: `docker compose exec -T db createdb -U webkit webkit_<bạn>`.
+  - Đặt env WEBKIT_TEST_DB và WEBKIT_TEST_DB_URL = postgres://webkit:webkit@localhost:5432/<db>?sslmode=disable.
+  - Mailpit: WEBKIT_TEST_MAILPIT=http://localhost:8025, WEBKIT_TEST_SMTP=localhost:1025.
+  - Chạy test với `-p 1 -count=1`. Migration đã đổi tên sang YYYYMMDDHHMM. Nếu gặp lỗi version cũ thì drop DB của bạn rồi tạo lại.
+- Quy ước sqlc, áp dụng cho mọi component:
+  - Mỗi component có file go/core/<comp>/sqlc.yaml (engine postgresql, sql_package pgx/v5).
+  - Schema lấy từ ../../migrations/core. Query đặt ở go/core/<comp>/queries/*.sql. Code sinh ra vào package go/core/<comp>/store (package `store`).
+  - Sinh code bằng `docker run --rm -v "$PWD":/src -w /src/go/core/<comp> sqlc/sqlc:1.27.0 generate`.
+  - Map kiểu: ltree, citext → string. uuid → github.com/google/uuid.UUID nếu repo đang dùng, nếu không thì pgtype.UUID. timestamptz → time.Time (emit_pointers_for_null_types: true).
+  - Mục tiêu: mọi SQL tĩnh trong component đi qua store.
+  - SQL động (filter/sort tuỳ biến, keyset nhiều cột) được giữ dạng tay, nhưng phải gom vào một file `<comp>/dynamic.go` và có comment lý do.
+  - Giữ nguyên hành vi và API. Mọi test hiện có phải tiếp tục pass.
+- Mỗi agent chỉ sửa trong vùng được giao. Muốn sửa file ngoài vùng thì chỉ sửa đoạn nhỏ bằng Edit, đọc lại file ngay trước khi sửa, và ghi chú vào progress.
+- Kết thúc phải đạt: `go build ./... && go vet ./... && gofmt -l .` sạch, và test các gói của bạn pass.
+  - Agent sửa web phải pass: `cd web && npm run lint && npm run typecheck && npm test && npm run build && npm run check:i18n && npm run check:budget && npm run check:api` (G4w; `npm run verify` chạy đủ bộ kể cả storybook:build và knip).
+- Ghi docs/progress/<bạn>.md, tối đa 30 dòng. Câu trả lời cuối tối đa 12 dòng, chỉ báo kết quả thật, và báo đúng MỘT lần (không gửi lại).

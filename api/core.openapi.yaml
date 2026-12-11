@@ -1,0 +1,6594 @@
+openapi: 3.1.0
+info:
+  title: webkit Core API
+  version: 1.0.0
+  summary: Chuẩn API lõi của khung ứng dụng webkit 1.0
+x-module: core
+x-permissions:
+  - authenticated
+  - user:manage
+  - group:manage
+  - member:manage
+  - role:manage
+  - audit:read
+  - system:manage
+servers:
+  - url: /api/v1
+    description: API v1 base path
+security:
+  - SessionCookie: []
+    CsrfToken: []
+  - BearerToken: []
+tags:
+  - name: auth
+    description: Xác thực, phiên đăng nhập và SSO
+  - name: me
+    description: Hồ sơ, phiên, MFA, token và thông báo cá nhân
+  - name: users
+    description: Quản lý người dùng
+  - name: groups
+    description: Quản lý nhóm người dùng
+  - name: service-accounts
+    description: Quản lý service account và token máy
+  - name: rbac
+    description: Danh mục quyền, vai trò và phân quyền
+  - name: audit
+    description: Nhật ký kiểm toán
+  - name: dataio
+    description: Nhập CSV, xuất dữ liệu và hàng đợi job
+  - name: system
+    description: Tìm kiếm, siêu dữ liệu, cài đặt hệ thống và sức khoẻ
+  - name: sso
+    description: Cấu hình SSO, ánh xạ nhóm và SCIM
+  - name: privacy
+    description: Thông báo xử lý dữ liệu cá nhân và ẩn danh hoá
+
+paths:
+  # =========================================================================
+  # 8.1 Xác thực /auth
+  # =========================================================================
+  /auth/sessions:
+    post:
+      operationId: createSession
+      summary: Đăng nhập bước 1 (email và mật khẩu)
+      tags: [auth]
+      x-public: true
+      x-rate-limit: 20/min/ip
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 255
+                password:
+                  type: string
+                  format: password
+                  minLength: 1
+                  maxLength: 256
+      responses:
+        '201':
+          description: Phiên chờ MFA hoặc đăng ký MFA đã được tạo
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /auth/sessions/current:
+    get:
+      operationId: getCurrentSession
+      summary: Lấy phiên hiện tại kèm csrf_token
+      tags: [auth]
+      x-permission: authenticated
+      responses:
+        '200':
+          description: Thông tin phiên hiện tại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    delete:
+      operationId: deleteCurrentSession
+      summary: Đăng xuất và xoá cookie phiên
+      tags: [auth]
+      x-permission: authenticated
+      responses:
+        '204':
+          description: Đã đăng xuất
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/sessions/current:verifyMfa:
+    post:
+      operationId: verifySessionMfa
+      summary: Xác thực bước 2 (TOTP, recovery code hoặc WebAuthn assertion)
+      tags: [auth]
+      x-permission: authenticated
+      x-rate-limit: 5/session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 12
+                recovery_code:
+                  type: string
+                  maxLength: 64
+                webauthn_assertion:
+                  type: object
+                  x-external-schema: true
+                  additionalProperties: true
+      responses:
+        '200':
+          description: Phiên đã được kích hoạt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /auth/sessions/current:enrollMfa:
+    post:
+      operationId: enrollSessionMfa
+      summary: Sinh secret TOTP cho lần đăng ký MFA đầu tiên
+      tags: [auth]
+      x-permission: authenticated
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Thông tin khởi tạo TOTP
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpEnrollment'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/sessions/current:confirmMfa:
+    post:
+      operationId: confirmSessionMfa
+      summary: Xác nhận mã TOTP lần đầu và trả mã khôi phục một lần duy nhất
+      tags: [auth]
+      x-permission: authenticated
+      x-rate-limit: 5/session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 12
+      responses:
+        '200':
+          description: Phiên hoạt động kèm 10 mã khôi phục
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Session'
+                  - type: object
+                    required: [recovery_codes]
+                    properties:
+                      recovery_codes:
+                        type: array
+                        minItems: 10
+                        maxItems: 10
+                        items:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /auth/sessions/current:reauthenticate:
+    post:
+      operationId: reauthenticateSession
+      summary: Mở phiên nâng cấp 15 phút bằng mã MFA
+      tags: [auth]
+      x-permission: authenticated
+      x-rate-limit: 5/15min/user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  maxLength: 12
+                webauthn_assertion:
+                  type: object
+                  x-external-schema: true
+                  additionalProperties: true
+      responses:
+        '200':
+          description: Thời hạn phiên nâng cấp
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [elevated_until]
+                properties:
+                  elevated_until:
+                    $ref: '#/components/schemas/Timestamp'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /auth/sessions/current:confirmLink:
+    post:
+      operationId: confirmSsoLink
+      summary: Xác nhận liên kết danh tính SSO với tài khoản local sẵn có
+      tags: [auth]
+      x-permission: authenticated
+      x-rate-limit: 5/session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, code]
+              additionalProperties: false
+              properties:
+                password:
+                  type: string
+                  format: password
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 12
+      responses:
+        '200':
+          description: Đã liên kết và kích hoạt phiên
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/sessions/current:webauthnChallenge:
+    post:
+      operationId: createWebauthnChallenge
+      summary: Lấy challenge WebAuthn cho bước MFA bằng passkey
+      tags: [auth]
+      x-permission: authenticated
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: PublicKeyCredentialRequestOptions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicKeyCredentialRequestOptions'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/password-reset-requests:
+    post:
+      operationId: requestPasswordReset
+      summary: Yêu cầu đặt lại mật khẩu
+      tags: [auth]
+      x-public: true
+      x-no-location: true
+      x-rate-limit: 3/hour/email
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              additionalProperties: false
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 255
+      responses:
+        '202':
+          description: Yêu cầu đã được tiếp nhận
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /auth/password-resets:
+    post:
+      operationId: resetPassword
+      summary: Đặt mật khẩu mới bằng token đặt lại hoặc kích hoạt lại
+      tags: [auth]
+      x-public: true
+      x-rate-limit: 10/hour/ip
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, new_password]
+              additionalProperties: false
+              properties:
+                token:
+                  type: string
+                  minLength: 16
+                  maxLength: 256
+                new_password:
+                  type: string
+                  format: password
+                  minLength: 12
+                  maxLength: 256
+      responses:
+        '201':
+          description: Phiên chờ đăng ký MFA (với token reactivate)
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '204':
+          description: Đã đặt lại mật khẩu và huỷ mọi phiên cũ
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /auth/invitation-acceptances:
+    post:
+      operationId: acceptInvitation
+      summary: Chấp nhận lời mời và đặt mật khẩu ban đầu
+      tags: [auth]
+      x-public: true
+      x-rate-limit: 10/hour/ip
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              additionalProperties: false
+              properties:
+                token:
+                  type: string
+                  minLength: 16
+                  maxLength: 256
+                password:
+                  type: string
+                  format: password
+                  minLength: 12
+                  maxLength: 256
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+      responses:
+        '201':
+          description: Phiên chờ đăng ký MFA
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /auth/email-change-confirmations:
+    post:
+      operationId: confirmEmailChange
+      summary: Xác nhận thay đổi email
+      tags: [auth]
+      x-public: true
+      x-rate-limit: 10/hour/ip
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              additionalProperties: false
+              properties:
+                token:
+                  type: string
+                  minLength: 16
+                  maxLength: 256
+      responses:
+        '204':
+          description: Email đã được cập nhật
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /auth/sso/providers:
+    get:
+      operationId: getPublicSsoConfig
+      summary: Danh sách IdP đang bật và chế độ SSO cho trang đăng nhập
+      tags: [auth]
+      x-public: true
+      security: []
+      responses:
+        '200':
+          description: Chế độ SSO và danh sách IdP
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [mode, providers]
+                properties:
+                  mode:
+                    type: string
+                    enum: [off, optional, enforced]
+                  providers:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+
+  /auth/sso/{provider_id}/authorize:
+    get:
+      operationId: authorizeSso
+      summary: Chuyển hướng tới IdP theo OIDC Authorization Code + PKCE
+      tags: [auth]
+      x-public: true
+      x-browser-flow: true
+      x-rate-limit: 30/min/ip
+      security: []
+      parameters:
+        - name: provider_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: return_to
+          in: query
+          schema:
+            type: string
+            maxLength: 512
+      responses:
+        '302':
+          description: Chuyển hướng tới IdP
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+
+  /auth/sso/{provider_id}/callback:
+    get:
+      operationId: callbackSso
+      summary: Tiếp nhận callback từ IdP và khởi tạo phiên
+      tags: [auth]
+      x-public: true
+      x-browser-flow: true
+      x-rate-limit: 30/min/ip
+      security: []
+      parameters:
+        - name: provider_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: code
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            type: string
+        - name: iss
+          in: query
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Chuyển hướng về return_to, /login/link, /login/mfa hoặc /login?error=
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+
+  /auth/sso/{provider_id}/logout:
+    get:
+      operationId: logoutSsoRp
+      summary: Đăng xuất phía RP (huỷ phiên rồi chuyển tới end_session_endpoint của IdP khi bật sso.rp_logout)
+      tags: [auth]
+      x-public: true
+      x-browser-flow: true
+      security: []
+      parameters:
+        - name: provider_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Chuyển hướng tới end_session_endpoint của IdP hoặc /login
+
+  /auth/sso/{provider_id}/backchannel-logout:
+    post:
+      operationId: backchannelLogoutSso
+      summary: Tiếp nhận OIDC Back-Channel Logout token từ IdP
+      tags: [auth]
+      x-public: true
+      x-browser-flow: true
+      x-rate-limit: 60/min/ip
+      security: []
+      parameters:
+        - name: provider_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [logout_token]
+              properties:
+                logout_token:
+                  type: string
+      responses:
+        '200':
+          description: Đã huỷ phiên theo sid hoặc sub
+        '400':
+          description: Token đăng xuất không hợp lệ
+
+  # =========================================================================
+  # 8.2 Cá nhân /me
+  # =========================================================================
+  /me:
+    get:
+      operationId: getMe
+      summary: Hồ sơ người dùng hiện tại
+      tags: [me]
+      x-permission: authenticated
+      responses:
+        '200':
+          description: Hồ sơ cá nhân
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      operationId: updateMe
+      summary: Cập nhật tên hoặc ngôn ngữ cá nhân
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                locale:
+                  type: string
+                  enum: [vi, en]
+      responses:
+        '200':
+          description: Hồ sơ đã cập nhật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /me/email-changes:
+    post:
+      operationId: requestEmailChange
+      summary: Yêu cầu đổi email cá nhân (cần phiên nâng cấp)
+      tags: [me]
+      x-permission: authenticated
+      x-elevated: true
+      x-no-location: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new_email]
+              additionalProperties: false
+              properties:
+                new_email:
+                  type: string
+                  format: email
+                  maxLength: 255
+      responses:
+        '202':
+          description: Đã gửi liên kết xác nhận tới email mới
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /me/preferences:
+    get:
+      operationId: getMyPreferences
+      summary: Lấy cài đặt cá nhân
+      tags: [me]
+      x-permission: authenticated
+      responses:
+        '200':
+          description: Cài đặt cá nhân
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPreferences'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      operationId: updateMyPreferences
+      summary: Cập nhật cài đặt cá nhân
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/UserPreferencesPatch'
+      responses:
+        '200':
+          description: Cài đặt cá nhân sau cập nhật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserPreferences'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /me/permissions:
+    get:
+      operationId: getMyPermissions
+      summary: Lấy danh sách quyền hiệu lực của bản thân
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/ScopeQuery'
+      responses:
+        '200':
+          description: Quyền hiệu lực và nguồn cấp quyền
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [permissions, sources]
+                properties:
+                  scope:
+                    $ref: '#/components/schemas/ScopeRef'
+                  permissions:
+                    type: array
+                    items:
+                      type: string
+                  sources:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PermissionSource'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me/sessions:
+    get:
+      operationId: listMySessions
+      summary: Danh sách phiên đang hoạt động của bản thân
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Trang danh sách phiên
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SessionItem'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me/sessions/{session_id}:
+    delete:
+      operationId: revokeMySession
+      summary: Đăng xuất một thiết bị khác
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: Đã thu hồi phiên
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /me/sessions:revokeOthers:
+    post:
+      operationId: revokeOtherMySessions
+      summary: Thu hồi toàn bộ phiên trên các thiết bị khác
+      tags: [me]
+      x-permission: authenticated
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Số phiên đã thu hồi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked_count]
+                properties:
+                  revoked_count:
+                    type: integer
+                    minimum: 0
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me/login-history:
+    get:
+      operationId: listMyLoginHistory
+      summary: Lịch sử đăng nhập 30 ngày gần nhất
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách sự kiện đăng nhập
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/LoginEvent'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me/password:
+    put:
+      operationId: changeMyPassword
+      summary: Đổi mật khẩu và huỷ các phiên khác
+      tags: [me]
+      x-permission: authenticated
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              additionalProperties: false
+              properties:
+                current_password:
+                  type: string
+                  format: password
+                new_password:
+                  type: string
+                  format: password
+                  minLength: 12
+                  maxLength: 256
+      responses:
+        '204':
+          description: Đã đổi mật khẩu
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /me/mfa-factors:
+    get:
+      operationId: listMyMfaFactors
+      summary: Danh sách thiết bị MFA của bản thân
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách MfaFactor
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/MfaFactor'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createMyMfaFactor
+      summary: Bắt đầu đăng ký thiết bị MFA (totp hoặc webauthn)
+      tags: [me]
+      x-permission: authenticated
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, label]
+              additionalProperties: false
+              properties:
+                type:
+                  type: string
+                  enum: [totp, webauthn]
+                label:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+      responses:
+        '201':
+          description: Khởi tạo TOTP hoặc WebAuthn passkey
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id]
+                properties:
+                  id:
+                    $ref: '#/components/schemas/Id'
+                  otpauth_uri:
+                    type: string
+                  secret:
+                    type: string
+                  creation_options:
+                    $ref: '#/components/schemas/PublicKeyCredentialCreationOptions'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /me/mfa-factors/{factor_id}:confirm:
+    post:
+      operationId: confirmMyMfaFactor
+      summary: Xác nhận kích hoạt thiết bị MFA (code TOTP hoặc attestation WebAuthn)
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - name: factor_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 12
+                attestation:
+                  type: object
+                  x-external-schema: true
+                  additionalProperties: true
+      responses:
+        '200':
+          description: Thiết bị MFA đã xác nhận
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaFactor'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /me/mfa-factors/{factor_id}:
+    delete:
+      operationId: deleteMyMfaFactor
+      summary: Gỡ thiết bị MFA (cần phiên nâng cấp)
+      tags: [me]
+      x-permission: authenticated
+      x-elevated: true
+      parameters:
+        - name: factor_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: Đã gỡ thiết bị MFA
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /me/recovery-codes:regenerate:
+    post:
+      operationId: regenerateMyRecoveryCodes
+      summary: Sinh bộ 10 mã khôi phục mới (mã cũ hết hiệu lực)
+      tags: [me]
+      x-permission: authenticated
+      x-elevated: true
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Danh sách 10 mã khôi phục mới
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recovery_codes]
+                properties:
+                  recovery_codes:
+                    type: array
+                    minItems: 10
+                    maxItems: 10
+                    items:
+                      type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /me/api-tokens:
+    get:
+      operationId: listMyApiTokens
+      summary: Danh sách API token cá nhân
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách ApiToken
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ApiToken'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createMyApiToken
+      summary: Tạo API token cá nhân (hạn tối đa 90 ngày, cần phiên nâng cấp)
+      tags: [me]
+      x-permission: authenticated
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, permissions, expires_at]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                permissions:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: string
+                scope:
+                  type: string
+                expires_at:
+                  $ref: '#/components/schemas/Timestamp'
+      responses:
+        '201':
+          description: Token đã tạo (giá trị token chỉ trả về một lần)
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiTokenCreated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /me/api-tokens/{token_id}:
+    delete:
+      operationId: revokeMyApiToken
+      summary: Thu hồi API token cá nhân
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: Đã thu hồi token
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /me/saved-filters:
+    get:
+      operationId: listMySavedFilters
+      summary: Danh sách bộ lọc đã lưu (của mình và được chia sẻ)
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - name: target
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách SavedFilter
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SavedFilter'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createMySavedFilter
+      summary: Lưu bộ lọc mới
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, target, query]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                target:
+                  type: string
+                  maxLength: 100
+                query:
+                  type: string
+                  maxLength: 2000
+                is_shared:
+                  type: boolean
+      responses:
+        '201':
+          description: Bộ lọc đã lưu
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedFilter'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /me/saved-filters/{saved_filter_id}:
+    patch:
+      operationId: updateMySavedFilter
+      summary: Cập nhật bộ lọc đã lưu (chỉ chủ sở hữu)
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - name: saved_filter_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                query:
+                  type: string
+                  maxLength: 2000
+                is_shared:
+                  type: boolean
+      responses:
+        '200':
+          description: Bộ lọc sau cập nhật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedFilter'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+    delete:
+      operationId: deleteMySavedFilter
+      summary: Xoá bộ lọc đã lưu
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - name: saved_filter_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Đã xoá bộ lọc
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /me/notifications:
+    get:
+      operationId: listMyNotifications
+      summary: Danh sách thông báo trong ứng dụng
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - name: is_read
+          in: query
+          schema:
+            type: boolean
+        - name: type
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách Notification
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Notification'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me/notifications:count:
+    get:
+      operationId: countMyUnreadNotifications
+      summary: Đếm số thông báo chưa đọc
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/BackgroundRequest'
+      responses:
+        '200':
+          description: Số lượng thông báo chưa đọc
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unread_count]
+                properties:
+                  unread_count:
+                    type: integer
+                    minimum: 0
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me/notifications:markRead:
+    post:
+      operationId: markMyNotificationsRead
+      summary: Đánh dấu thông báo đã đọc
+      tags: [me]
+      x-permission: authenticated
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              x-action-input: true
+              additionalProperties: false
+              properties:
+                ids:
+                  type: array
+                  maxItems: 200
+                  items:
+                    $ref: '#/components/schemas/Id'
+                all:
+                  type: boolean
+      responses:
+        '200':
+          description: Số thông báo đã cập nhật
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updated_count]
+                properties:
+                  updated_count:
+                    type: integer
+                    minimum: 0
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /me/notification-preferences:
+    get:
+      operationId: getMyNotificationPreferences
+      summary: Tuỳ chọn kênh nhận thông báo theo loại (NTF-02); tập nhỏ cố định theo loại đã đăng ký nên không phân trang
+      tags: [me]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách tuỳ chọn theo loại thông báo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NotificationPreference'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    patch:
+      operationId: patchMyNotificationPreferences
+      summary: Sửa tuỳ chọn kênh nhận thông báo (loại security.* không tắt được); upsert theo người dùng nên không cần If-Match
+      tags: [me]
+      x-permission: authenticated
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              required: [preferences]
+              properties:
+                preferences:
+                  type: array
+                  maxItems: 200
+                  items:
+                    $ref: '#/components/schemas/NotificationPreference'
+      responses:
+        '200':
+          description: Tuỳ chọn sau khi sửa
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NotificationPreference'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /me/identities:
+    get:
+      operationId: listMyIdentities
+      summary: Danh tính SSO đã liên kết với tài khoản hiện tại
+      tags: [me, sso]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách Identity
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Identity'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /me/privacy-notice:acknowledge:
+    post:
+      operationId: acknowledgePrivacyNotice
+      summary: Xác nhận đã đọc thông báo xử lý dữ liệu cá nhân
+      tags: [me, privacy]
+      x-permission: authenticated
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              additionalProperties: false
+              properties:
+                version:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Thời điểm xác nhận
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [acknowledged_at]
+                properties:
+                  acknowledged_at:
+                    $ref: '#/components/schemas/Timestamp'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /me/personal-data:
+    get:
+      operationId: exportMyPersonalData
+      summary: Tải xuống toàn bộ dữ liệu cá nhân khung lưu trữ về bản thân
+      tags: [me, privacy]
+      x-permission: authenticated
+      responses:
+        '200':
+          description: Bản sao dữ liệu cá nhân dạng JSON
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  # =========================================================================
+  # 8.3 User /users
+  # =========================================================================
+  /users:
+    x-has-history: true
+    get:
+      operationId: listUsers
+      summary: Danh sách người dùng (hoặc tìm kiếm UserRef tối đa 20 mục khi không có user:manage)
+      tags: [users]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - $ref: '#/components/parameters/IncludeTotal'
+        - $ref: '#/components/parameters/OrderBy'
+        - $ref: '#/components/parameters/Fields'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: group_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: role_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: q
+          in: query
+          schema:
+            type: string
+            maxLength: 200
+        - name: inactive_days
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Danh sách người dùng
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          oneOf:
+                            - $ref: '#/components/schemas/User'
+                            - $ref: '#/components/schemas/UserRef'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: inviteUser
+      summary: Mời người dùng mới (email hạn 72 giờ)
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserInviteRequest'
+      responses:
+        '201':
+          description: Người dùng ở trạng thái invited
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /users:batchInvite:
+    post:
+      operationId: batchInviteUsers
+      summary: Mời hàng loạt tối đa 200 người dùng (tất cả hoặc không gì)
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              additionalProperties: false
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    $ref: '#/components/schemas/UserInviteRequest'
+      responses:
+        '201':
+          description: Danh sách người dùng đã mời
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /users/{user_id}:
+    x-has-history: true
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      operationId: getUser
+      summary: Chi tiết người dùng
+      tags: [users]
+      x-permission: authenticated # handler: user:manage hoặc chính mình (spec 8.3)
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Thông tin người dùng
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '304':
+          description: Không thay đổi
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateUser
+      summary: Cập nhật hồ sơ người dùng hoặc lịch vô hiệu hoá
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                locale:
+                  type: string
+                  enum: [vi, en]
+                disable_at:
+                  anyOf:
+                    - $ref: '#/components/schemas/Timestamp'
+                    - type: 'null'
+      responses:
+        '200':
+          description: Người dùng sau cập nhật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /users/{user_id}:resendInvitation:
+    post:
+      operationId: resendUserInvitation
+      summary: Gửi lại lời mời (liên kết cũ hết hiệu lực)
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Người dùng sau khi gửi lại lời mời
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /users/{user_id}:revokeInvitation:
+    post:
+      operationId: revokeUserInvitation
+      summary: Thu hồi lời mời và chuyển người dùng sang disabled
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Người dùng đã chuyển sang disabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /users/{user_id}:lock:
+    post:
+      operationId: lockUser
+      summary: Khoá người dùng (huỷ phiên, từ chối token, giữ quyền)
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '200':
+          description: Người dùng đã bị khoá
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /users/{user_id}:unlock:
+    post:
+      operationId: unlockUser
+      summary: Mở khoá người dùng
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Người dùng đã được mở khoá
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /users/{user_id}:disable:
+    post:
+      operationId: disableUser
+      summary: Vô hiệu hoá người dùng, chuyển quyền sở hữu và gỡ quyền/nhóm
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                transfer_to_user_id:
+                  $ref: '#/components/schemas/Id'
+                dry_run:
+                  type: boolean
+      responses:
+        '200':
+          description: Người dùng đã vô hiệu hoá
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /users/{user_id}:enable:
+    post:
+      operationId: enableUser
+      summary: Kích hoạt lại người dùng (không có vai trò nào)
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Người dùng đã kích hoạt lại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /users/{user_id}:resetMfa:
+    post:
+      operationId: resetUserMfa
+      summary: Đặt lại MFA và gửi liên kết kích hoạt lại 24 giờ (cần phiên nâng cấp)
+      tags: [users]
+      x-permission: user:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '200':
+          description: Đã đặt lại MFA của người dùng
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /users/{user_id}:sendPasswordReset:
+    post:
+      operationId: sendUserPasswordReset
+      summary: Gửi email đặt lại mật khẩu cho người dùng
+      tags: [users]
+      x-permission: user:manage
+      x-no-location: true
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '202':
+          description: Đã đưa email đặt lại mật khẩu vào hàng đợi
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{user_id}:anonymize:
+    post:
+      operationId: anonymizeUser
+      summary: Ẩn danh hoá dữ liệu cá nhân của người dùng đã disabled (không hoàn tác)
+      tags: [users, privacy]
+      x-permission: user:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '200':
+          description: Người dùng đã được ẩn danh hoá
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /users/{user_id}/effective-permissions:
+    get:
+      operationId: getUserEffectivePermissions
+      summary: Quyền hiệu lực của người dùng kèm nguồn cấp quyền
+      tags: [users, rbac]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/ScopeQuery'
+      responses:
+        '200':
+          description: Danh sách nguồn quyền hiệu lực
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PermissionSource'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{user_id}/sessions:
+    get:
+      operationId: listUserSessions
+      summary: Danh sách phiên đang hoạt động của người dùng
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách Session
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/SessionItem'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{user_id}/sessions:revokeAll:
+    post:
+      operationId: revokeAllUserSessions
+      summary: Thu hồi toàn bộ phiên của người dùng
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Số phiên đã thu hồi
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revoked_count]
+                properties:
+                  revoked_count:
+                    type: integer
+                    minimum: 0
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{user_id}/ownerships:
+    get:
+      operationId: listUserOwnerships
+      summary: Tài nguyên người dùng đang sở hữu (lõi và các module)
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: Danh sách tài nguyên sở hữu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, ref, module]
+                      properties:
+                        kind:
+                          type: string
+                        ref:
+                          type: object
+                          additionalProperties: true
+                        module:
+                          type: string
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{user_id}/api-tokens:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      operationId: listUserApiTokens
+      summary: API token cá nhân đang hiệu lực của người dùng (chỉ metadata, không có bí mật)
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách UserApiToken
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UserApiToken'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{user_id}/api-tokens/{token_id}:
+    delete:
+      operationId: revokeUserApiToken
+      summary: Thu hồi API token của người dùng (ghi audit user.api_token_revoked)
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - name: token_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Đã thu hồi token
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /users/{user_id}/identities:
+    get:
+      operationId: listUserIdentities
+      summary: Danh tính SSO đã liên kết của người dùng
+      tags: [users, sso]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200':
+          description: Danh sách Identity
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Identity'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{user_id}/identities/{identity_id}:
+    delete:
+      operationId: unlinkUserIdentity
+      summary: Gỡ liên kết danh tính SSO và huỷ phiên người dùng (cần phiên nâng cấp)
+      tags: [users, sso]
+      x-permission: user:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - name: identity_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Đã gỡ liên kết danh tính SSO
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /users/{user_id}/history:
+    get:
+      operationId: listUserHistory
+      summary: Lịch sử thay đổi (audit) của người dùng
+      tags: [users, audit]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách AuditEvent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # =========================================================================
+  # 8.4 Nhóm /groups
+  # =========================================================================
+  /groups:
+    get:
+      operationId: listGroups
+      summary: Danh sách nhóm
+      tags: [groups]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - $ref: '#/components/parameters/IncludeTotal'
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: member_user_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: Danh sách Group
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Group'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createGroup
+      summary: Tạo nhóm mới
+      tags: [groups]
+      x-permission: group:manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                description:
+                  type: string
+                  maxLength: 500
+      responses:
+        '201':
+          description: Nhóm đã tạo
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /groups/{group_id}:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    get:
+      operationId: getGroup
+      summary: Chi tiết nhóm
+      tags: [groups]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Thông tin nhóm
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '304':
+          description: Không thay đổi
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateGroup
+      summary: Cập nhật nhóm
+      tags: [groups]
+      x-permission: group:manage
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                description:
+                  type: ['string', 'null']
+                  maxLength: 500
+      responses:
+        '200':
+          description: Nhóm sau cập nhật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Group'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+    delete:
+      operationId: deleteGroup
+      summary: Xoá nhóm (chỉ khi không còn role binding)
+      tags: [groups]
+      x-permission: group:manage
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Đã xoá nhóm
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /groups/{group_id}/members:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    get:
+      operationId: listGroupMembers
+      summary: Danh sách thành viên nhóm
+      tags: [groups]
+      x-permission: [group:manage, member:manage]
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách GroupMember
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/GroupMember'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: addGroupMember
+      summary: Thêm thành viên vào nhóm
+      tags: [groups]
+      x-permission: group:manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id]
+              additionalProperties: false
+              properties:
+                user_id:
+                  $ref: '#/components/schemas/Id'
+                expires_at:
+                  $ref: '#/components/schemas/Timestamp'
+      responses:
+        '201':
+          description: Thành viên đã thêm
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupMember'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /groups/{group_id}/members/{user_id}:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+      - $ref: '#/components/parameters/UserId'
+    patch:
+      operationId: updateGroupMember
+      summary: Cập nhật thời hạn thành viên nhóm
+      tags: [groups]
+      x-permission: group:manage
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                expires_at:
+                  anyOf:
+                    - $ref: '#/components/schemas/Timestamp'
+                    - type: 'null'
+      responses:
+        '200':
+          description: Thành viên nhóm sau cập nhật
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GroupMember'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+    delete:
+      operationId: removeGroupMember
+      summary: Bỏ thành viên khỏi nhóm
+      tags: [groups]
+      x-permission: group:manage
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Đã bỏ thành viên
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /groups/{group_id}/history:
+    get:
+      operationId: listGroupHistory
+      summary: Lịch sử thay đổi (audit) của nhóm
+      tags: [groups, audit]
+      x-permission: [audit:read, group:manage]
+      parameters:
+        - $ref: '#/components/parameters/GroupId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách AuditEvent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # =========================================================================
+  # 8.5 Service account /service-accounts
+  # =========================================================================
+  /service-accounts:
+    x-has-history: true
+    get:
+      operationId: listServiceAccounts
+      summary: Danh sách service account trong phạm vi người gọi quản lý
+      tags: [service-accounts]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - $ref: '#/components/parameters/IncludeTotal'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, disabled]
+        - name: owner_user_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: Danh sách ServiceAccount
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    required: [hidden_count]
+                    properties:
+                      hidden_count:
+                        type: integer
+                        minimum: 0
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ServiceAccount'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createServiceAccount
+      summary: Tạo service account mới
+      tags: [service-accounts]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, owner_user_id]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                description:
+                  type: string
+                  maxLength: 500
+                owner_user_id:
+                  $ref: '#/components/schemas/Id'
+      responses:
+        '201':
+          description: ServiceAccount đã tạo
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /service-accounts/{service_account_id}:
+    x-has-history: true
+    parameters:
+      - $ref: '#/components/parameters/ServiceAccountId'
+    get:
+      operationId: getServiceAccount
+      summary: Chi tiết service account
+      tags: [service-accounts]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Thông tin ServiceAccount
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+        '304':
+          description: Không thay đổi
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateServiceAccount
+      summary: Cập nhật service account
+      tags: [service-accounts]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                description:
+                  type: ['string', 'null']
+                  maxLength: 500
+                owner_user_id:
+                  $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: ServiceAccount sau cập nhật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /service-accounts/{service_account_id}:disable:
+    post:
+      operationId: disableServiceAccount
+      summary: Vô hiệu hoá service account và ngừng mọi token
+      tags: [service-accounts]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/ServiceAccountId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '200':
+          description: ServiceAccount đã vô hiệu hoá
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /service-accounts/{service_account_id}:enable:
+    post:
+      operationId: enableServiceAccount
+      summary: Kích hoạt lại service account
+      tags: [service-accounts]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/ServiceAccountId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: ServiceAccount đã kích hoạt lại
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccount'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /service-accounts/{service_account_id}/tokens:
+    parameters:
+      - $ref: '#/components/parameters/ServiceAccountId'
+    get:
+      operationId: listServiceAccountTokens
+      summary: Danh sách API token của service account
+      tags: [service-accounts]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách ApiToken
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ApiToken'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createServiceAccountToken
+      summary: Tạo API token cho service account (hạn tối đa 365 ngày, cần phiên nâng cấp)
+      tags: [service-accounts]
+      x-permission: member:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, expires_at]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                permissions:
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: string
+                expires_at:
+                  $ref: '#/components/schemas/Timestamp'
+      responses:
+        '201':
+          description: Token đã tạo (chỉ trả giá trị một lần)
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiTokenCreated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /service-accounts/{service_account_id}/tokens/{token_id}:
+    delete:
+      operationId: revokeServiceAccountToken
+      summary: Thu hồi token của service account
+      tags: [service-accounts]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/ServiceAccountId'
+        - name: token_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: Đã thu hồi token
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /service-accounts/{service_account_id}/history:
+    get:
+      operationId: listServiceAccountHistory
+      summary: Lịch sử thay đổi (audit) của service account
+      tags: [service-accounts, audit]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/ServiceAccountId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách AuditEvent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # =========================================================================
+  # 8.6 Phân quyền
+  # =========================================================================
+  /permissions:
+    get:
+      operationId: listPermissions
+      summary: Danh mục quyền của lõi và mọi module
+      tags: [rbac]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh mục Permission
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Permission'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /roles:
+    get:
+      operationId: listRoles
+      summary: Danh sách vai trò mặc định và tuỳ chỉnh
+      tags: [rbac]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách Role
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Role'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createRole
+      summary: Tạo vai trò tuỳ chỉnh
+      tags: [rbac]
+      x-permission: role:manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, permissions]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                description:
+                  type: string
+                  maxLength: 500
+                permissions:
+                  type: array
+                  minItems: 1
+                  maxItems: 200
+                  items:
+                    type: string
+      responses:
+        '201':
+          description: Vai trò đã tạo
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /roles/{role_id}:
+    parameters:
+      - $ref: '#/components/parameters/RoleId'
+    get:
+      operationId: getRole
+      summary: Chi tiết vai trò
+      tags: [rbac]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Thông tin Role
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+        '304':
+          description: Không thay đổi
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateRole
+      summary: Cập nhật vai trò tuỳ chỉnh (hỗ trợ dry_run)
+      tags: [rbac]
+      x-permission: role:manage
+      parameters:
+        - name: If-Match
+          in: header
+          description: ETag hiện tại của vai trò; bắt buộc trừ khi dry_run=true
+          schema:
+            type: string
+        - name: dry_run
+          in: query
+          description: true để chỉ xem trước người bị ảnh hưởng, chưa ghi gì (không cần If-Match)
+          schema:
+            type: boolean
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                description:
+                  type: ['string', 'null']
+                  maxLength: 500
+                permissions:
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Role sau cập nhật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/Role'
+                  - $ref: '#/components/schemas/RoleDryRun'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+    delete:
+      operationId: deleteRole
+      summary: Xoá vai trò tuỳ chỉnh không còn binding
+      tags: [rbac]
+      x-permission: role:manage
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Đã xoá vai trò
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /roles/{role_id}/history:
+    get:
+      operationId: listRoleHistory
+      summary: Lịch sử thay đổi (audit) của vai trò
+      tags: [rbac, audit]
+      x-permission: [audit:read, role:manage]
+      parameters:
+        - $ref: '#/components/parameters/RoleId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách AuditEvent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventPage'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /role-bindings:
+    get:
+      operationId: listRoleBindings
+      summary: Danh sách phân quyền (role bindings)
+      tags: [rbac]
+      x-permission: authenticated # handler: member:manage (toàn hệ thống hoặc tại scope) hoặc binding của chính mình (spec 8.4)
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - $ref: '#/components/parameters/ScopeQuery'
+        - name: include_inherited
+          in: query
+          schema:
+            type: boolean
+        - name: subject_type
+          in: query
+          schema:
+            type: string
+            enum: [user, group, service_account]
+        - name: subject_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: role_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: expires_before
+          in: query
+          schema:
+            $ref: '#/components/schemas/Timestamp'
+      responses:
+        '200':
+          description: Danh sách RoleBinding
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/RoleBinding'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createRoleBinding
+      summary: Gán vai trò cho user, nhóm hoặc service account
+      tags: [rbac]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject_type, subject_id, role_id]
+              additionalProperties: false
+              properties:
+                subject_type:
+                  type: string
+                  enum: [user, group, service_account]
+                subject_id:
+                  $ref: '#/components/schemas/Id'
+                role_id:
+                  $ref: '#/components/schemas/Id'
+                scope:
+                  $ref: '#/components/schemas/ScopeInput'
+                expires_at:
+                  $ref: '#/components/schemas/Timestamp'
+      responses:
+        '201':
+          description: RoleBinding đã tạo
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleBinding'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /role-bindings/{role_binding_id}:
+    parameters:
+      - name: role_binding_id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Id'
+    patch:
+      operationId: updateRoleBinding
+      summary: Cập nhật thời hạn role binding (không áp cho super admin)
+      tags: [rbac]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                expires_at:
+                  anyOf:
+                    - $ref: '#/components/schemas/Timestamp'
+                    - type: 'null'
+      responses:
+        '200':
+          description: RoleBinding sau cập nhật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleBinding'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+    delete:
+      operationId: deleteRoleBinding
+      summary: Gỡ vai trò
+      tags: [rbac]
+      x-permission: member:manage
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Đã gỡ role binding
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  # =========================================================================
+  # 8.7 Audit
+  # =========================================================================
+  /audit-events:
+    get:
+      operationId: listAuditEvents
+      summary: Tra cứu nhật ký kiểm toán (mặc định 7 ngày, tối đa 92 ngày)
+      tags: [audit]
+      x-permission: audit:read
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - name: occurred_after
+          in: query
+          schema:
+            $ref: '#/components/schemas/Timestamp'
+        - name: occurred_before
+          in: query
+          schema:
+            $ref: '#/components/schemas/Timestamp'
+        - name: actor_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: module
+          in: query
+          schema:
+            type: string
+        - name: target_type
+          in: query
+          schema:
+            type: string
+        - name: target_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+        - $ref: '#/components/parameters/ScopeQuery'
+        - name: result
+          in: query
+          schema:
+            type: string
+            enum: [success, denied, failed]
+        - name: batch_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: request_id
+          in: query
+          schema:
+            type: string
+        - name: order_by
+          in: query
+          schema:
+            type: string
+            default: -occurred_at
+      responses:
+        '200':
+          description: Danh sách AuditEvent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /audit-events/{audit_event_id}:
+    get:
+      operationId: getAuditEvent
+      summary: Chi tiết bản ghi audit kèm changes
+      tags: [audit]
+      x-permission: audit:read
+      parameters:
+        - name: audit_event_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '200':
+          description: Chi tiết AuditEvent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEvent'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /audit-actions:
+    get:
+      operationId: listAuditActions
+      summary: Danh mục hành động audit của lõi và module
+      tags: [audit]
+      x-permission: audit:read
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách hành động audit
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [code, label, module]
+                      properties:
+                        code:
+                          type: string
+                        label:
+                          $ref: '#/components/schemas/I18n'
+                        module:
+                          type: string
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  # =========================================================================
+  # 8.8 Nhập, xuất, job
+  # =========================================================================
+  /imports:
+    post:
+      operationId: createImport
+      summary: Tải lên file CSV để kiểm tra (chưa ghi dữ liệu)
+      tags: [dataio]
+      x-permission: authenticated
+      x-rate-limit: 20/hour/user
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, kind, mode]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                kind:
+                  type: string
+                scope:
+                  type: string
+                mode:
+                  type: string
+                  enum: [create_only, upsert]
+                params:
+                  type: string
+      responses:
+        '202':
+          description: Phiên nhập ở trạng thái validating
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Import'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+    get:
+      operationId: listImports
+      summary: Danh sách phiên nhập dữ liệu
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - name: created_by
+          in: query
+          schema:
+            $ref: '#/components/schemas/Id'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [validating, ready, committing, succeeded, failed, cancelled, expired]
+        - name: kind
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách Import
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Import'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /imports/{import_id}:
+    get:
+      operationId: getImport
+      summary: Trạng thái và tổng kết phiên nhập
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/ImportId'
+        - $ref: '#/components/parameters/BackgroundRequest'
+      responses:
+        '200':
+          description: Thông tin Import
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Import'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /imports/{import_id}/rows:
+    get:
+      operationId: listImportRows
+      summary: Danh sách từng dòng trong phiên nhập
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/ImportId'
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [create, update, unchanged, error]
+      responses:
+        '200':
+          description: Danh sách ImportRow
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ImportRow'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /imports/{import_id}:commit:
+    post:
+      operationId: commitImport
+      summary: Thực thi ghi dữ liệu phiên nhập trong một transaction
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/ImportId'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                skip_errors:
+                  type: boolean
+      responses:
+        '202':
+          description: Phiên nhập chuyển sang trạng thái committing
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Import'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /imports/{import_id}:cancel:
+    post:
+      operationId: cancelImport
+      summary: Huỷ phiên nhập khi chưa commit
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/ImportId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Phiên nhập đã huỷ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Import'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /import-kinds/{kind}/template:
+    get:
+      operationId: downloadImportTemplate
+      summary: Tải file CSV mẫu có dòng tiêu đề chuẩn
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - name: kind
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: File CSV mẫu
+          content:
+            text/csv:
+              schema:
+                type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /exports:
+    post:
+      operationId: createExport
+      summary: Tạo tác vụ xuất dữ liệu nền (CSV hoặc JSON)
+      tags: [dataio]
+      x-permission: authenticated
+      x-rate-limit: 20/hour/user
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, format]
+              additionalProperties: false
+              properties:
+                kind:
+                  type: string
+                format:
+                  type: string
+                  enum: [csv, json]
+                filter:
+                  type: object
+                  additionalProperties: true
+      responses:
+        '202':
+          description: Tác vụ xuất đã được xếp hàng
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Export'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+    get:
+      operationId: listExports
+      summary: Danh sách file xuất của bản thân
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách Export
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Export'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /exports/{export_id}:
+    get:
+      operationId: getExport
+      summary: Trạng thái và số dòng của tác vụ xuất
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/ExportId'
+        - $ref: '#/components/parameters/BackgroundRequest'
+      responses:
+        '200':
+          description: Thông tin Export
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Export'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /exports/{export_id}/file:
+    get:
+      operationId: downloadExportFile
+      summary: Tải file đã xuất (lưu giữ 24 giờ)
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/ExportId'
+      responses:
+        '200':
+          description: Nội dung file xuất
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            application/json:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /jobs:
+    get:
+      operationId: listJobs
+      summary: Danh sách hàng đợi job nền
+      tags: [dataio]
+      x-permission: system:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - name: kind
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            $ref: '#/components/schemas/JobStatus'
+        - name: module
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách Job
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Job'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /jobs/{job_id}:
+    get:
+      operationId: getJob
+      summary: Trạng thái một job nền
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - $ref: '#/components/parameters/BackgroundRequest'
+      responses:
+        '200':
+          description: Thông tin Job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /jobs/{job_id}:cancel:
+    post:
+      operationId: cancelJob
+      summary: Huỷ job chưa hoàn tất
+      tags: [dataio]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Job đã chuyển trạng thái cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /jobs/{job_id}:retry:
+    post:
+      operationId: retryJob
+      summary: Chạy lại job thất bại
+      tags: [dataio]
+      x-permission: system:manage
+      parameters:
+        - $ref: '#/components/parameters/JobId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Job đã được đưa lại vào hàng đợi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  # =========================================================================
+  # 8.9 Tìm kiếm, hệ thống, sức khoẻ
+  # =========================================================================
+  /search:
+    get:
+      operationId: globalSearch
+      summary: Tìm kiếm toàn cục (gộp lõi và module, tối đa 20 kết quả, lọc quyền)
+      tags: [system]
+      x-permission: authenticated
+      x-rate-limit: 60/min/user
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 200
+        - name: types
+          in: query
+          schema:
+            type: string
+        - name: scope
+          in: query
+          description: >-
+            Phạm vi dạng <module>.<type>:<id>. Chỉ trả kết quả nằm trong phạm vi đó và các phạm vi con, vẫn lọc theo quyền
+            người gọi; nhà cung cấp không hỗ trợ phạm vi (user, nhóm lõi) bị bỏ qua. global hoặc vắng = không giới hạn.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Kết quả tìm kiếm
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 20
+                    items:
+                      $ref: '#/components/schemas/SearchResult'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /meta:
+    get:
+      operationId: getMeta
+      summary: Siêu dữ liệu ứng dụng (phiên bản, tính năng, ngôn ngữ, loại nhập/xuất)
+      tags: [system]
+      x-permission: authenticated
+      responses:
+        '200':
+          description: Thông tin Meta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Meta'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /settings:
+    get:
+      operationId: getSettings
+      summary: Lấy cài đặt hệ thống theo mục (không trả mật khẩu SMTP)
+      tags: [system]
+      x-permission: system:manage
+      responses:
+        '200':
+          description: Cài đặt hệ thống
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    patch:
+      operationId: updateSettings
+      summary: Cập nhật cài đặt hệ thống bằng merge-patch theo mục (cần phiên nâng cấp)
+      tags: [system]
+      x-permission: system:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/SettingsPatch'
+      responses:
+        '200':
+          description: Cài đặt hệ thống sau cập nhật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Settings'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /email-templates:
+    get:
+      operationId: listEmailTemplates
+      summary: Danh sách mẫu email ghi đè (theo mã và ngôn ngữ; tập nhỏ, không phân trang)
+      tags: [system]
+      x-permission: system:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách mẫu email
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EmailTemplate'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /email-templates/{code}/{locale}:
+    put:
+      operationId: putEmailTemplate
+      summary: Ghi đè (upsert) một mẫu email cho một ngôn ngữ
+      tags: [system]
+      x-permission: system:manage
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: locale
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [vi, en]
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailTemplate'
+      responses:
+        '200':
+          description: Mẫu email đã lưu
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailTemplate'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /settings:testEmail:
+    post:
+      operationId: sendTestEmail
+      summary: Gửi email thử qua SMTP đã cấu hình
+      tags: [system]
+      x-permission: system:manage
+      x-no-location: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              additionalProperties: false
+              properties:
+                to:
+                  type: string
+                  format: email
+      responses:
+        '202':
+          description: Đã xếp hàng email thử
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /healthz:
+    x-root-path: true
+    servers:
+      - url: /
+    get:
+      operationId: getHealthz
+      summary: Liveness probe (ngoài /api/v1, chỉ trong cluster)
+      tags: [system]
+      x-public: true
+      security: []
+      responses:
+        '200':
+          description: Tiến trình còn sống
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+
+  /readyz:
+    x-root-path: true
+    servers:
+      - url: /
+    get:
+      operationId: getReadyz
+      summary: Readiness probe kiểm tra DB và migration (ngoài /api/v1)
+      tags: [system]
+      x-public: true
+      security: []
+      responses:
+        '200':
+          description: Ứng dụng sẵn sàng nhận lưu lượng
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ready]
+        '503':
+          description: Chưa sẵn sàng (DB hoặc migration lỗi)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /metrics:
+    x-root-path: true
+    servers:
+      - url: /
+    get:
+      operationId: getMetrics
+      summary: Metric Prometheus (chỉ trong cluster)
+      tags: [system]
+      x-public: true
+      security: []
+      responses:
+        '200':
+          description: Prometheus exposition format
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /api/docs:
+    x-root-path: true
+    servers:
+      - url: /
+    get:
+      operationId: getApiDocs
+      summary: Trang tài liệu API dựng từ OpenAPI spec
+      tags: [system]
+      x-permission: authenticated
+      responses:
+        '200':
+          description: Trang HTML tài liệu API
+          content:
+            text/html:
+              schema:
+                type: string
+
+  # =========================================================================
+  # 8.10 SSO, SCIM, passkey, dữ liệu cá nhân, báo lỗi client
+  # =========================================================================
+  /sso-providers:
+    get:
+      operationId: listSsoProviders
+      summary: Danh sách IdP đã cấu hình và trạng thái kết nối
+      tags: [sso]
+      x-permission: system:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách SsoProvider
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SsoProvider'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /sso-providers/{provider_id}:test:
+    post:
+      operationId: testSsoProvider
+      summary: Kiểm tra discovery, JWKS và xác thực client với IdP
+      tags: [sso]
+      x-permission: system:manage
+      parameters:
+        - name: provider_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        '200':
+          description: Kết quả kiểm tra kết nối IdP
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checks]
+                properties:
+                  checks:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, status]
+                      properties:
+                        name:
+                          type: string
+                        status:
+                          type: string
+                          enum: [ok, failed]
+                        detail:
+                          type: string
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /sso-group-mappings:
+    get:
+      operationId: listSsoGroupMappings
+      summary: Danh sách ánh xạ nhóm IdP sang nhóm nội bộ
+      tags: [sso]
+      x-permission: group:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách IdpGroupMapping
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/IdpGroupMapping'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createSsoGroupMapping
+      summary: Tạo ánh xạ nhóm IdP (cần phiên nâng cấp, từ chối nhóm super admin)
+      tags: [sso]
+      x-permission: group:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [provider_id, idp_group, group_id]
+              additionalProperties: false
+              properties:
+                provider_id:
+                  type: string
+                idp_group:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                group_id:
+                  $ref: '#/components/schemas/Id'
+      responses:
+        '201':
+          description: Ánh xạ đã tạo
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdpGroupMapping'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /sso-group-mappings/{mapping_id}:
+    delete:
+      operationId: deleteSsoGroupMapping
+      summary: Xoá ánh xạ nhóm IdP (cần phiên nâng cấp)
+      tags: [sso]
+      x-permission: group:manage
+      x-elevated: true
+      parameters:
+        - name: mapping_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Đã xoá ánh xạ nhóm
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /scim-tokens:
+    get:
+      operationId: listScimTokens
+      summary: Danh sách SCIM token
+      tags: [sso]
+      x-permission: system:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh sách ScimToken
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/ScimToken'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: createScimToken
+      summary: Tạo SCIM token cho IdP (hạn tối đa 365 ngày, cần phiên nâng cấp)
+      tags: [sso]
+      x-permission: system:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, expires_at]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                expires_at:
+                  $ref: '#/components/schemas/Timestamp'
+      responses:
+        '201':
+          description: ScimToken kèm giá trị token trả về một lần duy nhất
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ScimToken'
+                  - type: object
+                    required: [token]
+                    properties:
+                      token:
+                        type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /scim-tokens/{token_id}:
+    delete:
+      operationId: revokeScimToken
+      summary: Thu hồi SCIM token
+      tags: [sso]
+      x-permission: system:manage
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/Id'
+      responses:
+        '204':
+          description: Đã thu hồi SCIM token
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  # SCIM 2.0 (RFC 7643 / RFC 7644) - x-protocol: scim
+  /scim/v2/ServiceProviderConfig:
+    x-protocol: scim
+    servers:
+      - url: /
+    get:
+      operationId: getScimServiceProviderConfig
+      summary: SCIM 2.0 ServiceProviderConfig
+      tags: [sso]
+      x-protocol: scim
+      x-rate-limit: 300/min/token
+      security:
+        - ScimToken: []
+      responses:
+        '200':
+          description: SCIM ServiceProviderConfig
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+
+  /scim/v2/Schemas:
+    x-protocol: scim
+    servers:
+      - url: /
+    get:
+      operationId: listScimSchemas
+      summary: SCIM 2.0 Schemas
+      tags: [sso]
+      x-protocol: scim
+      x-rate-limit: 300/min/token
+      security:
+        - ScimToken: []
+      responses:
+        '200':
+          description: SCIM Schemas
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+
+  /scim/v2/ResourceTypes:
+    x-protocol: scim
+    servers:
+      - url: /
+    get:
+      operationId: listScimResourceTypes
+      summary: SCIM 2.0 ResourceTypes
+      tags: [sso]
+      x-protocol: scim
+      x-rate-limit: 300/min/token
+      security:
+        - ScimToken: []
+      responses:
+        '200':
+          description: SCIM ResourceTypes
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+
+  /scim/v2/Users:
+    x-protocol: scim
+    servers:
+      - url: /
+    get:
+      operationId: listScimUsers
+      summary: SCIM 2.0 liệt kê người dùng
+      tags: [sso]
+      x-protocol: scim
+      x-rate-limit: 300/min/token
+      security:
+        - ScimToken: []
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            type: string
+        - name: startIndex
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: count
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        '200':
+          description: SCIM ListResponse
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+    post:
+      operationId: createScimUser
+      summary: SCIM 2.0 cấp tài khoản người dùng
+      tags: [sso]
+      x-protocol: scim
+      x-rate-limit: 300/min/token
+      security:
+        - ScimToken: []
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              x-protocol: scim
+              additionalProperties: true
+      responses:
+        '201':
+          description: SCIM User đã tạo
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+        '409':
+          description: SCIM Error
+          content:
+            application/scim+json:
+              schema:
+                $ref: '#/components/schemas/ScimError'
+
+  /scim/v2/Users/{id}:
+    x-protocol: scim
+    servers:
+      - url: /
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getScimUser
+      summary: SCIM 2.0 đọc người dùng
+      tags: [sso]
+      x-protocol: scim
+      security:
+        - ScimToken: []
+      responses:
+        '200':
+          description: SCIM User
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+        '404':
+          description: SCIM Error
+          content:
+            application/scim+json:
+              schema:
+                $ref: '#/components/schemas/ScimError'
+    put:
+      operationId: replaceScimUser
+      summary: SCIM 2.0 cập nhật toàn bộ người dùng (active false = vô hiệu hoá)
+      tags: [sso]
+      x-protocol: scim
+      security:
+        - ScimToken: []
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              x-protocol: scim
+              additionalProperties: true
+      responses:
+        '200':
+          description: SCIM User
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+    patch:
+      operationId: patchScimUser
+      summary: SCIM 2.0 sửa từng phần người dùng (PatchOp)
+      tags: [sso]
+      x-protocol: scim
+      security:
+        - ScimToken: []
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              x-protocol: scim
+              additionalProperties: true
+      responses:
+        '200':
+          description: SCIM User
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+
+    delete:
+      operationId: deleteScimUser
+      summary: SCIM 2.0 xoá người dùng = vô hiệu hoá (active false, IAM-03); không xoá cứng
+      tags: [sso]
+      x-protocol: scim
+      security:
+        - ScimToken: []
+      responses:
+        '204':
+          description: Đã vô hiệu hoá người dùng
+
+  /scim/v2/Groups:
+    x-protocol: scim
+    servers:
+      - url: /
+    get:
+      operationId: listScimGroups
+      summary: SCIM 2.0 liệt kê nhóm
+      tags: [sso]
+      x-protocol: scim
+      security:
+        - ScimToken: []
+      parameters:
+        - name: filter
+          in: query
+          schema:
+            type: string
+        - name: startIndex
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: count
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        '200':
+          description: SCIM ListResponse
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+    post:
+      operationId: createScimGroup
+      summary: SCIM 2.0 tạo nhóm
+      tags: [sso]
+      x-protocol: scim
+      security:
+        - ScimToken: []
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              x-protocol: scim
+              additionalProperties: true
+      responses:
+        '201':
+          description: SCIM Group
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+
+  /scim/v2/Groups/{id}:
+    x-protocol: scim
+    servers:
+      - url: /
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getScimGroup
+      summary: SCIM 2.0 đọc nhóm
+      tags: [sso]
+      x-protocol: scim
+      security:
+        - ScimToken: []
+      responses:
+        '200':
+          description: SCIM Group
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+    put:
+      operationId: replaceScimGroup
+      summary: SCIM 2.0 thay thế nhóm (displayName và thành viên nguồn scim)
+      tags: [sso]
+      x-protocol: scim
+      security:
+        - ScimToken: []
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              x-protocol: scim
+              additionalProperties: true
+      responses:
+        '200':
+          description: SCIM Group
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+    patch:
+      operationId: patchScimGroup
+      summary: SCIM 2.0 cập nhật tên và thành viên nhóm (add/replace/remove)
+      tags: [sso]
+      x-protocol: scim
+      security:
+        - ScimToken: []
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema:
+              type: object
+              x-protocol: scim
+              additionalProperties: true
+      responses:
+        '200':
+          description: SCIM Group
+          content:
+            application/scim+json:
+              schema:
+                type: object
+                x-protocol: scim
+                additionalProperties: true
+    delete:
+      operationId: deleteScimGroup
+      summary: SCIM 2.0 xoá nhóm (409 nếu nhóm đang được gán quyền; không xoá user)
+      tags: [sso]
+      x-protocol: scim
+      security:
+        - ScimToken: []
+      responses:
+        '204':
+          description: Đã xoá nhóm
+        '404':
+          description: Không tìm thấy
+        '409':
+          description: Nhóm đang được gán quyền (SCIM mutability)
+
+  /privacy-notice:
+    get:
+      operationId: getPrivacyNotice
+      summary: Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân
+      tags: [privacy]
+      x-permission: authenticated
+      responses:
+        '200':
+          description: Thông báo xử lý dữ liệu cá nhân
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacyNotice'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      operationId: publishPrivacyNotice
+      summary: Phát hành phiên bản mới của thông báo xử lý dữ liệu cá nhân (cần phiên nâng cấp)
+      tags: [privacy]
+      x-permission: system:manage
+      x-elevated: true
+      parameters:
+        - name: If-Match
+          in: header
+          description: 'Không bắt buộc, server không kiểm; mỗi lần phát hành luôn tạo phiên bản kế tiếp'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [content]
+              additionalProperties: false
+              properties:
+                content:
+                  type: string
+                  minLength: 1
+                  maxLength: 50000
+      responses:
+        '200':
+          description: Phiên bản mới đã phát hành
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrivacyNotice'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+
+  /client-errors:
+    post:
+      operationId: reportClientError
+      summary: Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log)
+      tags: [system]
+      x-permission: authenticated
+      x-rate-limit: 30/min/session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [message, url_path, app_version]
+              additionalProperties: false
+              properties:
+                message:
+                  type: string
+                  maxLength: 2000
+                stack:
+                  type: string
+                  maxLength: 10000
+                url_path:
+                  type: string
+                  maxLength: 1024
+                app_version:
+                  type: string
+                  maxLength: 64
+      responses:
+        '204':
+          description: Đã ghi nhận lỗi phía client
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-session
+      description: Cookie phiên HttpOnly, Secure, SameSite=Lax
+    CsrfToken:
+      type: apiKey
+      in: header
+      name: Csrf-Token
+      description: Bắt buộc với mọi request ghi sử dụng cookie phiên
+    BearerToken:
+      type: http
+      scheme: bearer
+      description: API token cá nhân hoặc service account (<prefix>_<32 ký tự>)
+    ScimToken:
+      type: http
+      scheme: bearer
+      description: Token dành riêng cho IdP gọi SCIM 2.0
+
+  headers:
+    RequestId:
+      description: Mã định danh request dùng để nối log và Problem.request_id
+      schema:
+        type: string
+    ETag:
+      description: Phiên bản tài nguyên theo cột version (ví dụ "v12")
+      schema:
+        type: string
+    Location:
+      description: Đường dẫn tài nguyên mới tạo hoặc tài nguyên theo dõi tác vụ nền
+      schema:
+        type: string
+    RetryAfter:
+      description: Số giây cần chờ trước khi gửi lại request
+      schema:
+        type: integer
+
+  parameters:
+    PageSize:
+      name: page_size
+      in: query
+      description: Số phần tử mỗi trang (mặc định 50, tối đa 200)
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    PageToken:
+      name: page_token
+      in: query
+      description: Con trỏ phân trang mờ ký HMAC từ next_page_token
+      schema:
+        type: string
+    IncludeTotal:
+      name: include_total
+      in: query
+      description: Gửi true để tính và trả về total_size
+      schema:
+        type: boolean
+        default: false
+    OrderBy:
+      name: order_by
+      in: query
+      description: Danh sách trường sắp xếp, tiền tố '-' là giảm dần
+      schema:
+        type: string
+    Fields:
+      name: fields
+      in: query
+      description: Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có)
+      schema:
+        type: string
+    ScopeQuery:
+      name: scope
+      in: query
+      description: Phạm vi dạng <module>.<type>:<id> hoặc global
+      schema:
+        type: string
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag phiên bản hiện tại để chống ghi đè
+      schema:
+        type: string
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      description: ETag để nhận 304 Not Modified nếu chưa thay đổi
+      schema:
+        type: string
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      description: UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+      schema:
+        type: string
+        format: uuid
+    BackgroundRequest:
+      name: Background-Request
+      in: header
+      description: Đặt true cho request tự động (polling) để không gia hạn phiên
+      schema:
+        type: string
+        enum: ['true']
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    GroupId:
+      name: group_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    ServiceAccountId:
+      name: service_account_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    RoleId:
+      name: role_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    ImportId:
+      name: import_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    ExportId:
+      name: export_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    JobId:
+      name: job_id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+
+  responses:
+    BadRequest:
+      description: Yêu cầu không hợp lệ (400)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: Chưa xác thực hoặc phiên hết hạn (401)
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: Không đủ quyền, sai CSRF hoặc cần phiên nâng cấp (403)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: Không tìm thấy hoặc không có quyền xem (404)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: Xung đột dữ liệu hoặc trạng thái (409)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PreconditionFailed:
+      description: If-Match không khớp (412)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PayloadTooLarge:
+      description: Tệp hoặc payload vượt giới hạn (413)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ValidationFailed:
+      description: Dữ liệu không hợp lệ (422)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    PreconditionRequired:
+      description: Thiếu header If-Match (428)
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    RateLimited:
+      description: Vượt giới hạn tần suất (429)
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  schemas:
+    NotificationPreference:
+      type: object
+      required: [type]
+      properties:
+        type:
+          type: string
+        label:
+          type: object
+          readOnly: true
+          additionalProperties:
+            type: string
+        is_in_app_enabled:
+          type: boolean
+        is_email_enabled:
+          type: boolean
+        is_digest_enabled:
+          type: boolean
+        is_mandatory:
+          type: boolean
+          readOnly: true
+    EmailTemplate:
+      type: object
+      properties:
+        code:
+          type: string
+          readOnly: true
+        locale:
+          type: string
+          readOnly: true
+        subject:
+          type: string
+        body_text:
+          type: string
+        body_html:
+          type: string
+    # --- Kiểu cơ bản (mục 9) ---
+    Id:
+      type: string
+      format: uuid
+      description: Chuỗi UUIDv7
+    Timestamp:
+      type: string
+      format: date-time
+      description: RFC 3339 UTC có hậu tố Z
+    Url:
+      type: string
+      format: uri
+      pattern: '^https?://'
+      maxLength: 2048
+    Labels:
+      type: object
+      additionalProperties:
+        type: string
+        maxLength: 255
+      propertyNames:
+        pattern: '^[a-z0-9_.-]{1,63}$'
+    I18n:
+      type: object
+      required: [vi, en]
+      additionalProperties: false
+      properties:
+        vi:
+          type: string
+        en:
+          type: string
+
+    Page:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {}
+        next_page_token:
+          type: string
+        total_size:
+          type: integer
+          minimum: 0
+
+    ErrorCode:
+      type: string
+      enum:
+        - invalid_request
+        - unauthenticated
+        - mfa_required
+        - session_expired
+        - invalid_credentials
+        - account_locked
+        - csrf_failed
+        - permission_denied
+        - reauthentication_required
+        - local_login_disabled
+        - privacy_notice_required
+        - not_found
+        - method_not_allowed
+        - already_exists
+        - invalid_state_transition
+        - in_use
+        - immutable
+        - last_super_admin
+        - self_action_forbidden
+        - idempotency_key_in_progress
+        - not_ready
+        - idp_managed
+        - etag_mismatch
+        - payload_too_large
+        - unsupported_media_type
+        - validation_failed
+        - idempotency_key_reused
+        - if_match_required
+        - rate_limited
+        - internal
+        - unavailable
+
+    FieldError:
+      type: object
+      required: [code, message]
+      additionalProperties: false
+      properties:
+        pointer:
+          type: string
+        parameter:
+          type: string
+        code:
+          type: string
+          enum:
+            - required
+            - invalid_format
+            - too_short
+            - too_long
+            - out_of_range
+            - not_in_enum
+            - unknown_field
+            - read_only_field
+            - duplicate
+            - not_found_reference
+            - not_allowed_parent
+            - not_allowed_type
+            - invalid_token
+            - weak_password
+            - breached_password
+            - forbidden
+        message:
+          type: string
+
+    Problem:
+      type: object
+      required: [type, title, status, code, request_id]
+      additionalProperties: true
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+        request_id:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+        required_permission:
+          type: string
+        conflicting_id:
+          $ref: '#/components/schemas/Id'
+        violating_count:
+          type: integer
+
+    # --- Dạng tóm tắt ---
+    UserRef:
+      type: object
+      required: [id, name, email]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+
+    ScopeInput:
+      description: Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống
+      type: object
+      x-not-resource: true
+      required: [module, type, id]
+      additionalProperties: false
+      properties:
+        module:
+          type: string
+        type:
+          type: string
+        id:
+          $ref: '#/components/schemas/Id'
+
+    ScopeRef:
+      type: object
+      required: [module, type, id, name]
+      additionalProperties: false
+      properties:
+        module:
+          type: string
+        type:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        path:
+          type: string
+
+    # --- Xác thực và cá nhân ---
+    Session:
+      type: object
+      required: [id, status, csrf_token, created_at, idle_expires_at, expires_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        status:
+          type: string
+          enum: [pending_mfa, mfa_enrollment_required, pending_link, active]
+          readOnly: true
+        user:
+          $ref: '#/components/schemas/UserRef'
+          readOnly: true
+        csrf_token:
+          type: string
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        idle_expires_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        elevated_until:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        is_current:
+          type: boolean
+          readOnly: true
+        ip:
+          type: string
+          readOnly: true
+        user_agent:
+          type: string
+          readOnly: true
+        last_seen_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        mfa_types:
+          description: Loại yếu tố MFA đã xác nhận của người dùng; chỉ có khi status là pending_mfa
+          type: array
+          items:
+            type: string
+            enum: [totp, webauthn]
+          readOnly: true
+        recovery_codes:
+          description: 10 mã khôi phục, chỉ có trong phản hồi của :confirmMfa
+          type: array
+          items:
+            type: string
+          readOnly: true
+
+    SessionItem:
+      description: Phiên trong danh sách phiên (không mang csrf_token)
+      type: object
+      required: [id, created_at, last_seen_at, ip, user_agent, is_current]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        last_seen_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        ip:
+          type: string
+          readOnly: true
+        user_agent:
+          type: string
+          readOnly: true
+        auth_method:
+          type: string
+          readOnly: true
+        is_current:
+          type: boolean
+          readOnly: true
+
+    TotpEnrollment:
+      type: object
+      x-not-resource: true
+      required: [otpauth_uri, secret]
+      additionalProperties: false
+      properties:
+        otpauth_uri:
+          type: string
+        secret:
+          type: string
+
+    PublicKeyCredentialRequestOptions:
+      type: object
+      x-external-schema: true
+      additionalProperties: true
+
+    PublicKeyCredentialCreationOptions:
+      type: object
+      x-external-schema: true
+      additionalProperties: true
+
+    User:
+      type: object
+      required: [id, email, name, locale, status, is_mfa_enrolled, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        locale:
+          type: string
+          enum: [vi, en]
+        status:
+          type: string
+          enum: [invited, active, locked, disabled]
+          readOnly: true
+        is_mfa_enrolled:
+          type: boolean
+          readOnly: true
+        disable_at:
+          $ref: '#/components/schemas/Timestamp'
+        last_login_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        anonymized_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        groups:
+          type: array
+          readOnly: true
+          description: Nhóm đang là thành viên (chưa hết hạn); chỉ có ở GET /users và GET /users/{user_id}
+          items:
+            type: object
+            required: [id, name]
+            additionalProperties: false
+            properties:
+              id:
+                $ref: '#/components/schemas/Id'
+              name:
+                type: string
+        auth_methods:
+          type: array
+          readOnly: true
+          description: >-
+            Cách đăng nhập: password, sso:<provider_id>, mfa:<totp|webauthn> (chỉ yếu tố đã xác nhận);
+            chỉ có ở GET /users và GET /users/{user_id}
+          items:
+            type: string
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    UserInviteRequest:
+      type: object
+      required: [email, name]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        locale:
+          type: string
+          enum: [vi, en]
+        group_ids:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Id'
+        role_bindings:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [role_id]
+            additionalProperties: false
+            properties:
+              role_id:
+                $ref: '#/components/schemas/Id'
+              scope:
+                type: string
+
+    TableLayoutConfig:
+      type: object
+      x-not-resource: true
+      required: [columns]
+      additionalProperties: false
+      properties:
+        columns:
+          type: array
+          items:
+            type: string
+        widths:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 40
+        pinned:
+          type: array
+          items:
+            type: string
+
+    UserPreferences:
+      type: object
+      required: [timezone, date_format, theme, table_density, landing_page, table_layouts, notifications, updated_at]
+      additionalProperties: false
+      properties:
+        timezone:
+          type: string
+          default: Asia/Ho_Chi_Minh
+        date_format:
+          type: string
+          x-format-enum: true
+          enum: ['dd/mm/yyyy', 'yyyy-mm-dd']
+        theme:
+          type: string
+          enum: [system, light, dark]
+        table_density:
+          type: string
+          enum: [comfortable, compact]
+        landing_page:
+          type: string
+          maxLength: 255
+        table_layouts:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/TableLayoutConfig'
+        notifications:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: boolean
+              - type: string
+                enum: [off, weekly]
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    UserPreferencesPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        timezone:
+          type: string
+        date_format:
+          type: string
+          x-format-enum: true
+          enum: ['dd/mm/yyyy', 'yyyy-mm-dd']
+        theme:
+          type: string
+          enum: [system, light, dark]
+        table_density:
+          type: string
+          enum: [comfortable, compact]
+        landing_page:
+          type: string
+          maxLength: 255
+        table_layouts:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/TableLayoutConfig'
+        notifications:
+          type: object
+          additionalProperties:
+            oneOf:
+              - type: boolean
+              - type: string
+                enum: [off, weekly]
+
+    MfaFactor:
+      type: object
+      required: [id, type, label, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        type:
+          type: string
+          enum: [totp, webauthn]
+        label:
+          type: string
+          maxLength: 100
+        confirmed_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        last_used_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    ApiToken:
+      type: object
+      required: [id, name, prefix, permissions, expires_at, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        prefix:
+          type: string
+          readOnly: true
+        permissions:
+          type: array
+          items:
+            type: string
+        scope:
+          $ref: '#/components/schemas/ScopeRef'
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        last_used_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    UserApiToken:
+      type: object
+      description: Metadata API token cá nhân dưới góc nhìn quản trị; không bao giờ có bí mật hay hash
+      required: [id, name, prefix, permissions, expires_at, created_at, version]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        prefix:
+          type: string
+          readOnly: true
+        permissions:
+          type: array
+          items:
+            type: string
+        scope_module:
+          type: string
+        scope_id:
+          $ref: '#/components/schemas/Id'
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        last_used_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        version:
+          type: integer
+          format: int64
+          readOnly: true
+          description: Giá trị cho If-Match của DELETE, dạng "v<version>"
+
+    ApiTokenCreated:
+      x-not-resource: true
+      allOf:
+        - $ref: '#/components/schemas/ApiToken'
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              readOnly: true
+
+    SavedFilter:
+      type: object
+      required: [id, name, target, query, is_shared, owner_user_id]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        name:
+          type: string
+          maxLength: 100
+        target:
+          type: string
+        query:
+          type: string
+        is_shared:
+          type: boolean
+        owner_user_id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+
+    Notification:
+      type: object
+      required: [id, type, title, is_read, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        type:
+          type: string
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        body:
+          type: string
+          readOnly: true
+        link_path:
+          type: string
+          readOnly: true
+        is_read:
+          type: boolean
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    # --- Nhóm, ServiceAccount ---
+    Group:
+      type: object
+      required: [id, name, member_count, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 500
+        member_count:
+          type: integer
+          minimum: 0
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    GroupMember:
+      type: object
+      required: [user, source, added_by, added_at]
+      additionalProperties: false
+      properties:
+        user:
+          $ref: '#/components/schemas/UserRef'
+          readOnly: true
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        source:
+          type: string
+          enum: [manual, idp, scim]
+          readOnly: true
+        added_by:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        added_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    ServiceAccount:
+      type: object
+      required: [id, name, owner_user_id, status, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 500
+        owner_user_id:
+          $ref: '#/components/schemas/Id'
+        status:
+          type: string
+          enum: [active, disabled]
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    # --- Phân quyền ---
+    Permission:
+      type: object
+      required: [code, description, module, is_global_only]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+        description:
+          $ref: '#/components/schemas/I18n'
+        module:
+          type: string
+        is_global_only:
+          type: boolean
+
+    PermissionSource:
+      description: Một nguồn cấp quyền (vai trò gán trực tiếp hoặc qua nhóm), kèm phạm vi và các quyền hiệu lực của nguồn đó
+      type: object
+      x-not-resource: true
+      required: [role, permissions, via]
+      additionalProperties: false
+      properties:
+        role:
+          type: object
+          required: [id, name, is_system]
+          additionalProperties: false
+          properties:
+            id:
+              $ref: '#/components/schemas/Id'
+            code:
+              type: string
+            name:
+              type: string
+            is_system:
+              type: boolean
+        permissions:
+          type: array
+          items:
+            type: string
+        scope:
+          $ref: '#/components/schemas/ScopeRef'
+        via:
+          description: Cách quyền đến được người dùng; có thể kèm cờ phụ như inherited khi nguồn là phạm vi cha
+          type: object
+          required: [type, binding_id]
+          additionalProperties: true
+          properties:
+            type:
+              type: string
+              enum: [direct, group]
+            binding_id:
+              $ref: '#/components/schemas/Id'
+            group_id:
+              $ref: '#/components/schemas/Id'
+            group_name:
+              type: string
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    Role:
+      type: object
+      required: [id, name, permissions, is_system]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 500
+        permissions:
+          type: array
+          items:
+            type: string
+        is_system:
+          type: boolean
+          readOnly: true
+
+    RoleDryRun:
+      description: Kết quả xem trước khi gửi dry_run (chưa ghi gì)
+      type: object
+      x-not-resource: true
+      required: [dry_run, role, affected_bindings_count, affected_users_count, added_permissions, removed_permissions]
+      additionalProperties: false
+      properties:
+        dry_run:
+          type: boolean
+        role:
+          $ref: '#/components/schemas/Role'
+        affected_bindings_count:
+          type: integer
+        affected_users_count:
+          type: integer
+        added_permissions:
+          type: array
+          items:
+            type: string
+        removed_permissions:
+          type: array
+          items:
+            type: string
+
+    RoleBinding:
+      type: object
+      required: [id, subject_type, subject_id, role_id, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        subject_type:
+          type: string
+          enum: [user, group, service_account]
+        subject_id:
+          $ref: '#/components/schemas/Id'
+        role_id:
+          $ref: '#/components/schemas/Id'
+        scope:
+          $ref: '#/components/schemas/ScopeRef'
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        created_by:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    # --- Audit, Job, Import, Export ---
+    LoginEvent:
+      type: object
+      x-not-resource: true
+      required: [occurred_at, ip, user_agent, method]
+      additionalProperties: false
+      properties:
+        occurred_at:
+          $ref: '#/components/schemas/Timestamp'
+        ip:
+          type: string
+        user_agent:
+          type: string
+        method:
+          type: string
+          description: Cách đăng nhập (password, sso, ...)
+
+    AuditActor:
+      type: object
+      x-not-resource: true
+      required: [type, name]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum: [user, service_account, system]
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+        email:
+          description: Chỉ trả cho người có audit:read (dữ liệu cá nhân)
+          type: string
+
+    AuditTarget:
+      type: object
+      x-not-resource: true
+      required: [type, id, name]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+
+    AuditChange:
+      type: object
+      x-not-resource: true
+      required: [field]
+      properties:
+        field:
+          type: string
+        before: {}
+        after: {}
+
+    AuditEvent:
+      type: object
+      required: [id, occurred_at, actor, action, module, result, request_id, ip, user_agent]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        seq:
+          description: Số thứ tự trong chuỗi băm của audit
+          type: integer
+          format: int64
+          readOnly: true
+        occurred_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        actor:
+          allOf:
+            - $ref: '#/components/schemas/AuditActor'
+          readOnly: true
+        action:
+          type: string
+          readOnly: true
+        module:
+          type: string
+          readOnly: true
+        target:
+          description: Vắng khi sự kiện không có đối tượng (ví dụ đăng nhập thất bại với email lạ)
+          allOf:
+            - $ref: '#/components/schemas/AuditTarget'
+          readOnly: true
+        scope:
+          $ref: '#/components/schemas/ScopeRef'
+          readOnly: true
+        result:
+          type: string
+          enum: [success, denied, failed]
+          readOnly: true
+        changes:
+          type: array
+          readOnly: true
+          items:
+            $ref: '#/components/schemas/AuditChange'
+        reason:
+          type: string
+          readOnly: true
+        batch_id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        request_id:
+          type: string
+          readOnly: true
+        ip:
+          type: string
+          readOnly: true
+        user_agent:
+          type: string
+          readOnly: true
+        anonymized_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    AuditEventPage:
+      allOf:
+        - $ref: '#/components/schemas/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/AuditEvent'
+
+    JobStatus:
+      type: string
+      enum: [queued, running, succeeded, failed, cancelled, expired]
+
+    Job:
+      type: object
+      required: [id, kind, module, status, progress, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        kind:
+          type: string
+          readOnly: true
+        module:
+          type: string
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/JobStatus'
+          readOnly: true
+        progress:
+          type: object
+          required: [total, processed]
+          additionalProperties: false
+          readOnly: true
+          properties:
+            total:
+              type: integer
+              minimum: 0
+            processed:
+              type: integer
+              minimum: 0
+        result:
+          readOnly: true
+        error:
+          $ref: '#/components/schemas/Problem'
+          readOnly: true
+        created_by:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        finished_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    Import:
+      type: object
+      required: [id, kind, mode, status, created_by, created_at, expires_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        kind:
+          type: string
+          readOnly: true
+        scope:
+          $ref: '#/components/schemas/ScopeRef'
+          readOnly: true
+        mode:
+          type: string
+          enum: [create_only, upsert]
+          readOnly: true
+        status:
+          type: string
+          enum: [validating, ready, committing, succeeded, failed, cancelled, expired]
+          readOnly: true
+        summary:
+          type: object
+          required: [to_create, to_update, unchanged, errors]
+          additionalProperties: false
+          readOnly: true
+          properties:
+            to_create:
+              type: integer
+              minimum: 0
+            to_update:
+              type: integer
+              minimum: 0
+            unchanged:
+              type: integer
+              minimum: 0
+            errors:
+              type: integer
+              minimum: 0
+        created_by:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    ImportRow:
+      type: object
+      required: [line, status, changes, errors]
+      additionalProperties: false
+      properties:
+        line:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [create, update, unchanged, error]
+        target_id:
+          $ref: '#/components/schemas/Id'
+        changes:
+          type: array
+          items:
+            type: object
+            required: [field]
+            properties:
+              field:
+                type: string
+              before: {}
+              after: {}
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+
+    Export:
+      type: object
+      required: [id, kind, format, status, created_by, created_at, expires_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        kind:
+          type: string
+          readOnly: true
+        format:
+          type: string
+          enum: [csv, json]
+          readOnly: true
+        status:
+          $ref: '#/components/schemas/JobStatus'
+          readOnly: true
+        row_count:
+          type: integer
+          minimum: 0
+          readOnly: true
+        created_by:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    # --- Hệ thống ---
+    SearchResult:
+      type: object
+      required: [type, module, id, title, link_path]
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+        module:
+          type: string
+        id:
+          $ref: '#/components/schemas/Id'
+        title:
+          type: string
+        subtitle:
+          type: string
+        scope:
+          $ref: '#/components/schemas/ScopeRef'
+        link_path:
+          type: string
+
+    MetaModule:
+      type: object
+      x-not-resource: true
+      required: [name, version]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+
+    MetaKind:
+      type: object
+      x-not-resource: true
+      required: [kind, label, permission]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+        label:
+          $ref: '#/components/schemas/I18n'
+        permission:
+          type: string
+
+    MetaBanners:
+      type: object
+      x-not-resource: true
+      description: >-
+        Biểu ngữ toàn cục (spec mục 8.4 và 5): chế độ bảo trì (core.maintenance, mọi người dùng thấy) và cảnh báo
+        mặc định bảo mật bị nới (core.session/core.password_policy; chỉ trả cho người có system:manage), kèm biểu ngữ
+        thông báo tuỳ ý của quản trị (core.banner).
+      additionalProperties: false
+      properties:
+        is_maintenance:
+          type: boolean
+        maintenance_message:
+          $ref: '#/components/schemas/I18n'
+        is_relaxed_security:
+          type: boolean
+        relaxed_security_message:
+          $ref: '#/components/schemas/I18n'
+        notice:
+          type: object
+          required: [level, message]
+          additionalProperties: false
+          properties:
+            level:
+              type: string
+              enum: [info, warning, critical]
+            message:
+              $ref: '#/components/schemas/I18n'
+
+    Meta:
+      type: object
+      x-not-resource: true
+      required: [version, commit, built_at, deploy_env, modules, features, locales, import_kinds, export_kinds]
+      additionalProperties: false
+      properties:
+        version:
+          type: string
+        commit:
+          type: string
+        built_at:
+          $ref: '#/components/schemas/Timestamp'
+        deploy_env:
+          type: string
+        modules:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetaModule'
+        features:
+          type: object
+          additionalProperties:
+            type: boolean
+        locales:
+          type: array
+          items:
+            type: string
+            enum: [vi, en]
+        import_kinds:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetaKind'
+        export_kinds:
+          type: array
+          items:
+            $ref: '#/components/schemas/MetaKind'
+        banners:
+          $ref: '#/components/schemas/MetaBanners'
+
+    Settings:
+      description: >-
+        Cài đặt hiệu lực theo mục (`core`, từng module; mỗi mục là các khoá cài đặt), cảnh báo khi mặc định bảo mật bị
+        nới (SET-03) và version (cũng là ETag).
+      type: object
+      x-not-resource: true
+      required: [sections, warnings, version]
+      additionalProperties: false
+      properties:
+        sections:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties: true
+        warnings:
+          type: array
+          items:
+            type: object
+            required: [code, setting, message]
+            additionalProperties: false
+            properties:
+              code:
+                type: string
+              setting:
+                type: string
+              message:
+                $ref: '#/components/schemas/I18n'
+        version:
+          type: integer
+          format: int64
+
+    SettingsPatch:
+      description: 'Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}'
+      type: object
+      x-not-resource: true
+      additionalProperties:
+        type: object
+        additionalProperties: true
+
+    # --- SSO, SCIM, Privacy ---
+    SsoProvider:
+      type: object
+      required: [id, name, issuer, status]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        issuer:
+          $ref: '#/components/schemas/Url'
+          readOnly: true
+        status:
+          type: string
+          enum: [ok, discovery_failed, jwks_failed]
+          readOnly: true
+        last_checked_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        last_login_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    Identity:
+      type: object
+      required: [id, provider_id, issuer, subject, email_at_link, linked_at]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          format: int64
+          readOnly: true
+          description: Dùng làm ETag cho If-Match của DELETE
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        provider_id:
+          type: string
+          readOnly: true
+        issuer:
+          $ref: '#/components/schemas/Url'
+          readOnly: true
+        subject:
+          type: string
+          readOnly: true
+        email_at_link:
+          type: string
+          format: email
+          readOnly: true
+        linked_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        last_login_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    IdpGroupMapping:
+      type: object
+      required: [id, provider_id, idp_group, group_id, created_by, created_at]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          format: int64
+          readOnly: true
+          description: Dùng làm ETag cho If-Match của DELETE
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        provider_id:
+          type: string
+        idp_group:
+          type: string
+        group_id:
+          $ref: '#/components/schemas/Id'
+        created_by:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    ScimToken:
+      type: object
+      required: [id, name, prefix, expires_at, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        prefix:
+          type: string
+          readOnly: true
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        last_used_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+
+    ScimError:
+      type: object
+      x-protocol: scim
+      required: [schemas, status]
+      properties:
+        schemas:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+        scimType:
+          type: string
+        detail:
+          type: string
+
+    PrivacyNotice:
+      type: object
+      x-not-resource: true
+      required: [version, content, published_at]
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          readOnly: true
+        content:
+          type: string
+        published_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true

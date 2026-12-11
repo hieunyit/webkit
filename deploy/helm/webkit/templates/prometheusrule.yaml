@@ -1,0 +1,78 @@
+{{- if .Values.metrics.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "webkit.fullname" . }}
+  labels:
+    {{- include "webkit.labels" . | nindent 4 }}
+    {{- with .Values.metrics.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+{{- end }}
+spec:
+  groups:
+    - name: webkit.alerts
+      rules:
+        - alert: WebkitHigh5xxRate
+          expr: |
+            sum(rate(webkit_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(webkit_http_requests_total[5m])), 1)
+            > {{ .Values.metrics.prometheusRule.thresholds.error5xxRate }}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Tỉ lệ HTTP 5xx vượt ngưỡng trên {{ include "webkit.fullname" . }}"
+        - alert: WebkitHighP95Latency
+          expr: |
+            histogram_quantile(0.95, sum(rate(webkit_http_request_duration_seconds_bucket[5m])) by (le))
+            > {{ .Values.metrics.prometheusRule.thresholds.p95LatencySeconds }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Độ trễ p95 vượt ngưỡng trên {{ include "webkit.fullname" . }}"
+        - alert: WebkitJobQueueBacklog
+          expr: webkit_job_queue_depth > {{ .Values.metrics.prometheusRule.thresholds.jobQueueBacklog }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Hàng đợi job nền ứ đọng trên {{ include "webkit.fullname" . }}"
+        - alert: WebkitAuditOutboxBacklog
+          expr: webkit_audit_outbox_pending > {{ .Values.metrics.prometheusRule.thresholds.auditOutboxBacklog }}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Outbox audit ứ đọng trên {{ include "webkit.fullname" . }}"
+        - alert: WebkitFailedLoginSpike
+          expr: sum(increase(webkit_auth_login_failures_total[5m])) > {{ .Values.metrics.prometheusRule.thresholds.failedLoginsPer5m }}
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Đăng nhập thất bại tăng vọt trên {{ include "webkit.fullname" . }}"
+        # OPS-08: SLO availability {{ .Values.metrics.prometheusRule.slo.availability }} per month; error budget burn rate (see docs/runbook.md)
+        - alert: WebkitSLOErrorBudgetFastBurn
+          expr: |
+            (sum(rate(webkit_http_requests_total{status=~"5.."}[1h])) / clamp_min(sum(rate(webkit_http_requests_total[1h])), 1))
+            > (14.4 * (1 - {{ .Values.metrics.prometheusRule.slo.availability }}))
+            and
+            (sum(rate(webkit_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(webkit_http_requests_total[5m])), 1))
+            > (14.4 * (1 - {{ .Values.metrics.prometheusRule.slo.availability }}))
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Ngân sách lỗi SLO cháy nhanh trên {{ include "webkit.fullname" . }}"
+        - alert: WebkitSLOErrorBudgetSlowBurn
+          expr: |
+            (sum(rate(webkit_http_requests_total{status=~"5.."}[6h])) / clamp_min(sum(rate(webkit_http_requests_total[6h])), 1))
+            > (6 * (1 - {{ .Values.metrics.prometheusRule.slo.availability }}))
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Ngân sách lỗi SLO cháy chậm trên {{ include "webkit.fullname" . }}"
+{{- end }}

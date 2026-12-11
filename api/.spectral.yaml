@@ -1,0 +1,189 @@
+extends:
+  - spectral:oas
+
+functionsDir: ./spectral
+functions:
+  - checkPathRules
+  - checkOperationRules
+  - checkSchemaRules
+
+rules:
+  # Relax Spectral built-in OAS rules that conflict with OpenAPI 3.1 / webkit conventions
+  oas3-api-servers: off
+  openapi-tags: off
+  operation-tags: warn
+  operation-description: off
+  info-contact: off
+  info-description: off
+  oas3-valid-media-example: off
+  oas3-valid-schema-example: off
+  oas3-unused-component: off
+
+  # Bộ luật Spectral của khung webkit (Chuẩn API mục 10.2)
+  wk-path-kebab-plural:
+    description: Segment là danh từ kebab-case; động từ chỉ xuất hiện sau dấu ':'
+    severity: error
+    given: $.paths
+    then:
+      function: checkPathRules
+      functionOptions:
+        mode: kebab-plural
+
+  wk-path-depth:
+    description: Tối đa 2 cấp lồng tài nguyên
+    severity: error
+    given: $.paths
+    then:
+      function: checkPathRules
+      functionOptions:
+        mode: depth
+
+  wk-snake-case:
+    description: Trường JSON, query param, tham số path phải là snake_case
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkSchemaRules
+      functionOptions:
+        mode: snake-case
+
+  wk-timestamp-suffix:
+    description: Trường format date-time có hậu tố _at; trường kết thúc _at phải có format date-time
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkSchemaRules
+      functionOptions:
+        mode: timestamp-suffix
+
+  wk-boolean-prefix:
+    description: Trường boolean có tiền tố is_ hoặc has_, không nullable
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkSchemaRules
+      functionOptions:
+        mode: boolean-prefix
+
+  wk-enum-snake:
+    description: Giá trị enum phải là chuỗi snake_case chữ thường
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkSchemaRules
+      functionOptions:
+        mode: enum-snake
+
+  wk-permission:
+    description: Mọi operation phải có x-permission (thuộc danh mục) hoặc x-public true
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkOperationRules
+      functionOptions:
+        mode: permission
+
+  wk-list-pagination:
+    description: Endpoint danh sách phải có page_size, page_token và trả schema Page
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkOperationRules
+      functionOptions:
+        mode: list-pagination
+
+  wk-problem:
+    description: Mọi response 4xx/5xx phải trả application/problem+json tham chiếu Problem
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkOperationRules
+      functionOptions:
+        mode: problem
+
+  wk-patch-merge:
+    description: PATCH chỉ nhận application/merge-patch+json
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkOperationRules
+      functionOptions:
+        mode: patch-merge
+
+  wk-if-match:
+    description: PATCH, PUT, DELETE và custom method thay đổi đối tượng phải khai báo If-Match cùng response 412, 428
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkOperationRules
+      functionOptions:
+        mode: if-match
+
+  wk-create-location:
+    description: POST trả 201 hoặc 202 (tạo tài nguyên/job) phải kèm header Location
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkOperationRules
+      functionOptions:
+        mode: create-location
+
+  wk-no-delete-history:
+    description: Tài nguyên đánh dấu x-has-history true không được có DELETE
+    severity: error
+    resolved: false
+    given: $.paths
+    then:
+      function: checkPathRules
+      functionOptions:
+        mode: no-delete-history
+
+  wk-error-code-prefix:
+    description: Mã lỗi riêng của module phải có tiền tố tên module (<module>.)
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkSchemaRules
+      functionOptions:
+        mode: error-code-prefix
+
+  wk-operation-id:
+    description: operationId phải là camelCase và duy nhất toàn dự án
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkOperationRules
+      functionOptions:
+        mode: operation-id
+
+  wk-readonly:
+    description: id, created_at, updated_at trên tài nguyên phải đánh dấu readOnly true
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkSchemaRules
+      functionOptions:
+        mode: readonly
+
+  wk-protocol-exception:
+    description: Chỉ endpoint dưới /auth/sso/ (x-browser-flow) hoặc /scim/v2/ (x-protocol scim) được bỏ qua luật REST
+    severity: error
+    resolved: false
+    given: $.paths
+    then:
+      function: checkPathRules
+      functionOptions:
+        mode: protocol-exception

@@ -1,0 +1,678 @@
+// Package config loads webkit.yaml + WEBKIT_<KEY> env overrides (defaults < yaml < env).
+// Secret keys are rejected if found in webkit.yaml (SEC-06, spec 8.2). Module sections live under `modules.<name>`.
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+type SSOProviderConfig struct {
+	ID         string   `yaml:"id" json:"id"`
+	Name       string   `yaml:"name" json:"name"`
+	Issuer     string   `yaml:"issuer" json:"issuer"`
+	ClientID   string   `yaml:"client_id" json:"client_id"`
+	ClientAuth string   `yaml:"client_auth" json:"client_auth"` // private_key_jwt | client_secret_post
+	Scopes     []string `yaml:"scopes" json:"scopes"`
+	GroupClaim string   `yaml:"group_claim" json:"group_claim"`
+	AcceptAMR  []string `yaml:"accept_amr" json:"accept_amr"`
+	AcceptACR  []string `yaml:"accept_acr" json:"accept_acr"`
+}
+
+type Config struct {
+	App struct {
+		Name        string
+		BaseURL     string
+		DeployEnv   string
+		TokenPrefix string
+	}
+	Brand struct {
+		Logo    string
+		Primary string
+	}
+	Locales       []string
+	DefaultLocale string
+	HTTP          struct {
+		Addr              string
+		ReadTimeout       time.Duration
+		WriteTimeout      time.Duration
+		ReadHeaderTimeout time.Duration
+		MaxBodyBytes      int64
+	}
+	Server struct {
+		TrustedProxies       []string
+		TrustedProxyPrefixes []netip.Prefix
+	}
+	DB struct {
+		URL              string // secret: env only (WEBKIT_DB_URL)
+		MigrateURL       string // secret: env only (WEBKIT_DB_MIGRATE_URL)
+		MaxConns         int
+		StatementTimeout time.Duration
+	}
+	SMTP struct {
+		URL  string // secret: env only (WEBKIT_SMTP_URL)
+		From string
+	}
+	Policies struct {
+		MFARequired          bool
+		SessionIdle          time.Duration
+		SessionAbsolute      time.Duration
+		PersonalTokenMaxDays int
+		SATokenMaxDays       int
+		InactiveLockDays     int
+	}
+	Audit struct {
+		RetentionMonths int
+		Forward         string
+		TamperEvidence  string // none | hash_chain | object_lock
+	}
+	Limits struct {
+		ImportMaxMB   int
+		ImportMaxRows int
+		PageSizeMax   int
+		APIPerMinute  int
+	}
+	Observability struct {
+		Tracing      bool
+		OTLPEndpoint string
+		LogLevel     string
+	}
+	Seed struct {
+		Roles string
+	}
+	SSO struct {
+		Mode            string // off | optional | enforced
+		Providers       []SSOProviderConfig
+		Provisioning    string // invite_only | jit
+		AllowedDomains  []string
+		MFASource       string // app | idp
+		BreakGlassUsers []string
+		RPLogout        bool
+	}
+	Privacy struct {
+		Notice bool
+	}
+	Migrate struct {
+		OnStart bool
+	}
+	Keys struct {
+		PageToken string // secret: env only (WEBKIT_KEYS_PAGE_TOKEN)
+		TOTP      string // secret: env only (WEBKIT_KEYS_TOTP)
+		CSRF      string // secret: env only (WEBKIT_KEYS_CSRF)
+		SSOCookie string // secret: env only (WEBKIT_KEYS_SSO_COOKIE)
+		JobSeal   string // secret: env only (WEBKIT_KEYS_JOB_SEAL), seals queued job payloads; unset = HKDF sub-key of TOTP
+		AuditHMAC string // secret: env only (WEBKIT_KEYS_AUDIT_HMAC), pii_digest / hash chain key (AUD-07)
+	}
+	Features map[string]bool
+
+	loaded bool
+	flat   map[string]any // dotted key -> scalar/list from yaml
+	lines  map[string]int // dotted key -> 1-based line number in yaml
+}
+
+var defaultFeatures = map[string]bool{
+	"service_accounts":  true,
+	"api_tokens":        true,
+	"custom_roles":      true,
+	"saved_filters":     true,
+	"csv_import":        true,
+	"inbox":             true,
+	"webauthn":          true,
+	"sso_group_mapping": false,
+	"scim":              false,
+}
+
+// Load reads path (missing file is ok) and applies defaults and env overrides.
+func Load(path string) (*Config, error) {
+	c := &Config{
+		flat:  map[string]any{},
+		lines: map[string]int{},
+	}
+	var rootNode yaml.Node
+	if b, err := os.ReadFile(path); err == nil {
+		if err := yaml.Unmarshal(b, &rootNode); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if len(rootNode.Content) > 0 {
+			if err := scanNodeSecrets(path, "", rootNode.Content[0]); err != nil {
+				return nil, err
+			}
+			flattenNode("", rootNode.Content[0], c.flat, c.lines)
+		}
+		var ssoWrap struct {
+			SSO struct {
+				Providers []SSOProviderConfig `yaml:"providers"`
+			} `yaml:"sso"`
+		}
+		if err := yaml.Unmarshal(b, &ssoWrap); err == nil {
+			c.SSO.Providers = ssoWrap.SSO.Providers
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	for k := range c.flat {
+		if isSecretKey(k) {
+			line := c.lines[k]
+			if line > 0 {
+				return nil, fmt.Errorf("%s:%d: secret key %q must not be in webkit.yaml; use env WEBKIT_%s", path, line, k, envName(k))
+			}
+			return nil, fmt.Errorf("secret key %q must not be in webkit.yaml; use env WEBKIT_%s", k, envName(k))
+		}
+	}
+	c.populate()
+	return c, nil
+}
+
+// Loaded reports that the Config came from Load (defaults + yaml + env applied), not a zero value built in a test.
+func (c *Config) Loaded() bool { return c != nil && c.loaded }
+
+func (c *Config) populate() {
+	c.loaded = true
+	c.App.Name = c.String("app.name", "")
+	c.App.BaseURL = strings.TrimRight(c.String("app.base_url", ""), "/")
+	c.App.DeployEnv = c.String("app.deploy_env", "production")
+	c.App.TokenPrefix = c.String("app.token_prefix", "")
+	if c.App.TokenPrefix == "" && len(c.App.Name) >= 3 {
+		c.App.TokenPrefix = strings.ToLower(c.App.Name[:3])
+	}
+
+	c.Brand.Logo = c.String("brand.logo", "")
+	c.Brand.Primary = c.String("brand.primary", "")
+
+	c.Locales = c.List("locales", []string{"vi", "en"})
+	c.DefaultLocale = c.String("default_locale", "vi")
+
+	c.HTTP.Addr = c.String("http.addr", ":8080")
+	c.HTTP.ReadTimeout = c.Duration("http.read_timeout", 30*time.Second)
+	c.HTTP.WriteTimeout = c.Duration("http.write_timeout", 30*time.Second)
+	c.HTTP.ReadHeaderTimeout = c.Duration("http.read_header_timeout", 10*time.Second)
+	c.HTTP.MaxBodyBytes = int64(c.Int("http.max_body_bytes", 1<<20))
+
+	c.Server.TrustedProxies = c.List("server.trusted_proxies", nil)
+	c.Server.TrustedProxyPrefixes = nil
+	for _, raw := range c.Server.TrustedProxies {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(raw); err == nil {
+			c.Server.TrustedProxyPrefixes = append(c.Server.TrustedProxyPrefixes, p)
+		} else if a, err := netip.ParseAddr(raw); err == nil {
+			c.Server.TrustedProxyPrefixes = append(c.Server.TrustedProxyPrefixes, netip.PrefixFrom(a, a.BitLen()))
+		}
+	}
+
+	c.DB.URL = c.String("db.url", "")
+	c.DB.MigrateURL = c.String("db.migrate_url", "")
+	c.DB.MaxConns = c.Int("db.max_conns", 10)
+	c.DB.StatementTimeout = c.Duration("db.statement_timeout", 10*time.Second)
+
+	c.SMTP.URL = c.String("smtp.url", "")
+	c.SMTP.From = c.String("smtp.from", "")
+
+	c.Policies.MFARequired = c.Bool("policies.mfa_required", true)
+	c.Policies.SessionIdle = c.Duration("policies.session_idle", 30*time.Minute)
+	c.Policies.SessionAbsolute = c.Duration("policies.session_absolute", 12*time.Hour)
+	c.Policies.PersonalTokenMaxDays = c.Int("policies.personal_token_max_days", 90)
+	c.Policies.SATokenMaxDays = c.Int("policies.sa_token_max_days", 365)
+	c.Policies.InactiveLockDays = c.Int("policies.inactive_lock_days", 90)
+
+	c.Audit.RetentionMonths = c.Int("audit.retention_months", 12)
+	c.Audit.Forward = c.String("audit.forward", "")
+	c.Audit.TamperEvidence = c.String("audit.tamper_evidence", "none")
+
+	c.Limits.ImportMaxMB = c.Int("limits.import_max_mb", 10)
+	c.Limits.ImportMaxRows = c.Int("limits.import_max_rows", 5000)
+	c.Limits.PageSizeMax = c.Int("limits.page_size_max", 200)
+	c.Limits.APIPerMinute = c.Int("limits.api_per_minute", 600)
+
+	c.Observability.Tracing = c.Bool("observability.tracing", false)
+	c.Observability.OTLPEndpoint = c.String("observability.otlp_endpoint", "")
+	if !c.Observability.Tracing && c.Observability.OTLPEndpoint == "" {
+		// Spec 8.1 allows observability.tracing to be an endpoint URL or bool.
+		if raw := strings.TrimSpace(c.String("observability.tracing", "")); raw != "" && raw != "false" && raw != "0" && raw != "off" && raw != "true" && raw != "1" {
+			c.Observability.Tracing = true
+			c.Observability.OTLPEndpoint = raw
+		}
+	}
+	c.Observability.LogLevel = c.String("observability.log_level", "info")
+
+	c.Seed.Roles = c.String("seed.roles", "")
+
+	c.SSO.Mode = c.String("sso.mode", "off")
+	c.SSO.Provisioning = c.String("sso.provisioning", "invite_only")
+	c.SSO.AllowedDomains = c.List("sso.allowed_domains", nil)
+	c.SSO.MFASource = c.String("sso.mfa_source", "app")
+	c.SSO.BreakGlassUsers = c.List("sso.break_glass_users", nil)
+	c.SSO.RPLogout = c.Bool("sso.rp_logout", true)
+
+	c.Privacy.Notice = c.Bool("privacy.notice", true)
+	c.Migrate.OnStart = c.Bool("migrate.on_start", true)
+
+	c.Keys.PageToken = c.String("keys.page_token", "")
+	c.Keys.TOTP = c.String("keys.totp", "")
+	c.Keys.CSRF = c.String("keys.csrf", "")
+	c.Keys.SSOCookie = c.String("keys.sso_cookie", "")
+	c.Keys.JobSeal = c.String("keys.job_seal", "")
+	c.Keys.AuditHMAC = c.String("keys.audit_hmac", "")
+
+	c.Features = map[string]bool{}
+	for name, def := range defaultFeatures {
+		c.Features[name] = c.Bool("features."+name, def)
+	}
+	for k := range c.flat {
+		if strings.HasPrefix(k, "features.") {
+			name := strings.TrimPrefix(k, "features.")
+			c.Features[name] = c.Bool(k, true)
+		}
+	}
+}
+
+// MustLoad loads $WEBKIT_CONFIG or ./webkit.yaml and exits on error.
+func MustLoad() *Config {
+	p := os.Getenv("WEBKIT_CONFIG")
+	if p == "" {
+		p = "webkit.yaml"
+	}
+	c, err := Load(p)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "config:", err)
+		os.Exit(1)
+	}
+	return c
+}
+
+// Validate checks required keys and schema constraints (spec 8.1).
+func (c *Config) Validate() error {
+	var errs []string
+	addErr := func(key, msg string) {
+		if line := c.lines[key]; line > 0 {
+			errs = append(errs, fmt.Sprintf("%s (line %d): %s", key, line, msg))
+		} else {
+			errs = append(errs, fmt.Sprintf("%s: %s", key, msg))
+		}
+	}
+
+	if strings.TrimSpace(c.App.Name) == "" {
+		addErr("app.name", "required")
+	}
+	if strings.TrimSpace(c.App.BaseURL) == "" {
+		addErr("app.base_url", "required")
+	} else if u, err := url.Parse(c.App.BaseURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		addErr("app.base_url", "must be a valid http/https URL")
+	}
+	if strings.TrimSpace(c.DB.URL) == "" {
+		addErr("db.url", "required (env WEBKIT_DB_URL)")
+	}
+	if len(c.Locales) > 0 && c.DefaultLocale != "" && !slices.Contains(c.Locales, c.DefaultLocale) {
+		addErr("default_locale", fmt.Sprintf("%q must be in locales %v", c.DefaultLocale, c.Locales))
+	}
+	for _, raw := range c.Server.TrustedProxies {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		if _, err := netip.ParsePrefix(raw); err != nil {
+			if _, err2 := netip.ParseAddr(raw); err2 != nil {
+				addErr("server.trusted_proxies", fmt.Sprintf("invalid CIDR/IP %q", raw))
+			}
+		}
+	}
+	if c.Audit.TamperEvidence != "" && !slices.Contains([]string{"none", "hash_chain", "object_lock"}, c.Audit.TamperEvidence) {
+		addErr("audit.tamper_evidence", "must be one of none, hash_chain, object_lock")
+	}
+	if c.Audit.RetentionMonths < 0 {
+		addErr("audit.retention_months", "must be >= 0")
+	}
+	if c.SSO.Mode != "" && !slices.Contains([]string{"off", "optional", "enforced"}, c.SSO.Mode) {
+		addErr("sso.mode", "must be one of off, optional, enforced")
+	}
+	if c.SSO.Provisioning != "" && !slices.Contains([]string{"invite_only", "jit"}, c.SSO.Provisioning) {
+		addErr("sso.provisioning", "must be one of invite_only, jit")
+	}
+	if c.SSO.MFASource != "" && !slices.Contains([]string{"app", "idp"}, c.SSO.MFASource) {
+		addErr("sso.mfa_source", "must be one of app, idp")
+	}
+	if len(c.SSO.BreakGlassUsers) > 2 {
+		addErr("sso.break_glass_users", "at most 2 emergency emails allowed (SSO-11)")
+	}
+	if c.SSO.Mode == "optional" || c.SSO.Mode == "enforced" {
+		for i, p := range c.SSO.Providers {
+			pfx := fmt.Sprintf("sso.providers[%d]", i)
+			if strings.TrimSpace(p.ID) == "" {
+				addErr(pfx+".id", "required")
+			}
+			if strings.TrimSpace(p.ClientID) == "" {
+				addErr(pfx+".client_id", "required")
+			}
+			if u, err := url.Parse(p.Issuer); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				addErr(pfx+".issuer", "must be a valid http/https URL")
+			}
+			if p.ClientAuth != "" && !slices.Contains([]string{"private_key_jwt", "client_secret_post"}, p.ClientAuth) {
+				addErr(pfx+".client_auth", "must be private_key_jwt or client_secret_post")
+			}
+		}
+	}
+	if c.Limits.PageSizeMax < 1 || c.Limits.PageSizeMax > 200 {
+		addErr("limits.page_size_max", "must be between 1 and 200")
+	}
+	if c.Limits.APIPerMinute < 0 {
+		addErr("limits.api_per_minute", "must be positive")
+	}
+	if c.Limits.ImportMaxMB < 0 {
+		addErr("limits.import_max_mb", "must be positive")
+	}
+	if c.Limits.ImportMaxRows < 0 {
+		addErr("limits.import_max_rows", "must be positive")
+	}
+	if c.Policies.SessionIdle > 0 && c.Policies.SessionAbsolute > 0 && c.Policies.SessionAbsolute < c.Policies.SessionIdle {
+		addErr("policies.session_absolute", "must be >= policies.session_idle")
+	}
+	if c.Policies.InactiveLockDays < 0 {
+		addErr("policies.inactive_lock_days", "must be >= 0")
+	}
+	if c.Policies.PersonalTokenMaxDays < 0 {
+		addErr("policies.personal_token_max_days", "must be >= 0")
+	}
+	if c.Policies.SATokenMaxDays < 0 {
+		addErr("policies.sa_token_max_days", "must be >= 0")
+	}
+	// SEC-06: signing key of the audit hash chain / pii_digest comes only from env, never a default in code.
+	if c.Audit.TamperEvidence != "" && c.Audit.TamperEvidence != "none" && strings.TrimSpace(c.Keys.AuditHMAC) == "" {
+		addErr("audit.tamper_evidence", "requires env WEBKIT_KEYS_AUDIT_HMAC when not \"none\" (SEC-06)")
+	}
+	// SECREV L1: without WEBKIT_KEYS_PAGE_TOKEN the page-token signing key is a constant in the source, so tokens are forgeable.
+	if c.IsProduction() && strings.TrimSpace(c.Keys.PageToken) == "" {
+		addErr("keys.page_token", "requires env WEBKIT_KEYS_PAGE_TOKEN when app.deploy_env=production (SECREV L1)")
+	}
+	// SEC-18: Postgres must be verified TLS in production; SMTP must use STARTTLS/TLS (tls=none only in dev).
+	if c.IsProduction() {
+		for _, u := range []struct{ key, val string }{{"db.url", c.DB.URL}, {"db.migrate_url", c.DB.MigrateURL}} {
+			if strings.TrimSpace(u.val) == "" {
+				continue
+			}
+			if mode := sslMode(u.val); mode != "verify-full" {
+				addErr(u.key, fmt.Sprintf("sslmode must be verify-full when app.deploy_env=production (got %q) (SEC-18)", mode))
+			}
+		}
+	}
+	if c.SMTP.URL != "" {
+		if u, err := url.Parse(strings.TrimSpace(c.SMTP.URL)); err != nil || (u.Scheme != "smtp" && u.Scheme != "smtps") || u.Hostname() == "" {
+			addErr("smtp.url", "must be smtp://[user:pass@]host[:port] or smtps://...")
+		} else if u.Query().Get("tls") == "none" && c.App.DeployEnv != "dev" {
+			addErr("smtp.url", "tls=none (plaintext SMTP) is only allowed when app.deploy_env=dev (SEC-18)")
+		}
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("invalid config: %s", strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// IsProduction reports app.deploy_env == "production" (the default).
+func (c *Config) IsProduction() bool { return c != nil && c.App.DeployEnv == "production" }
+
+// IsDev reports app.deploy_env == "dev" (the only environment where plaintext SMTP is allowed).
+func (c *Config) IsDev() bool { return c != nil && c.App.DeployEnv == "dev" }
+
+// sslMode extracts sslmode from a postgres URL or key=value DSN ("" when absent).
+func sslMode(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if u, err := url.Parse(raw); err == nil && u.Scheme != "" {
+		return u.Query().Get("sslmode")
+	}
+	for _, f := range strings.Fields(raw) {
+		if v, ok := strings.CutPrefix(f, "sslmode="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// Root returns the whole configuration behind a module section (components use it to read global keys: features.*, policies.*, audit.*, privacy.*).
+func (s *Section) Root() *Config { return s.c }
+
+// RootOf extracts the root *Config from the value handed as Deps.Config (nil when it is not a config section, e.g. in unit tests).
+func RootOf(v any) *Config {
+	if r, ok := v.(interface{ Root() *Config }); ok {
+		return r.Root()
+	}
+	return nil
+}
+
+func (c *Config) Feature(name string) bool {
+	if c != nil && c.Features != nil {
+		if v, ok := c.Features[name]; ok {
+			return v
+		}
+	}
+	if def, ok := defaultFeatures[name]; ok {
+		return def
+	}
+	return true
+}
+
+// SSOClientKey returns the secret env var WEBKIT_SSO_<ID>_CLIENT_KEY for an IdP (spec 8.2).
+func (c *Config) SSOClientKey(providerID string) string {
+	return os.Getenv("WEBKIT_SSO_" + envName(providerID) + "_CLIENT_KEY")
+}
+
+// Line returns the 1-based line number of key in webkit.yaml (0 if absent).
+func (c *Config) Line(key string) int {
+	if c == nil || c.lines == nil {
+		return 0
+	}
+	return c.lines[key]
+}
+
+func envName(k string) string {
+	return strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(k))
+}
+
+func (c *Config) lookup(key string) (any, bool) {
+	if v, ok := os.LookupEnv("WEBKIT_" + envName(key)); ok {
+		return v, true
+	}
+	if c == nil || c.flat == nil {
+		return nil, false
+	}
+	v, ok := c.flat[key]
+	return v, ok
+}
+
+func (c *Config) String(key, def string) string {
+	if v, ok := c.lookup(key); ok {
+		return fmt.Sprint(v)
+	}
+	return def
+}
+
+func (c *Config) Bool(key string, def bool) bool {
+	if v, ok := c.lookup(key); ok {
+		b, err := strconv.ParseBool(fmt.Sprint(v))
+		if err == nil {
+			return b
+		}
+	}
+	return def
+}
+
+func (c *Config) Int(key string, def int) int {
+	if v, ok := c.lookup(key); ok {
+		if n, err := strconv.Atoi(fmt.Sprint(v)); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+func (c *Config) Duration(key string, def time.Duration) time.Duration {
+	if v, ok := c.lookup(key); ok {
+		if d, err := time.ParseDuration(strings.TrimSpace(fmt.Sprint(v))); err == nil {
+			return d
+		}
+	}
+	return def
+}
+
+func (c *Config) List(key string, def []string) []string {
+	v, ok := c.lookup(key)
+	if !ok {
+		return def
+	}
+	switch t := v.(type) {
+	case []any:
+		out := make([]string, len(t))
+		for i, x := range t {
+			out[i] = fmt.Sprint(x)
+		}
+		return out
+	case []string:
+		return slices.Clone(t)
+	case string:
+		if strings.TrimSpace(t) == "" {
+			return nil
+		}
+		parts := strings.Split(t, ",")
+		out := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if s := strings.TrimSpace(p); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return def
+}
+
+// Section returns the view of `modules.<name>.*`, implementing module.ConfigSection.
+func (c *Config) Section(name string) *Section {
+	return &Section{c: c, prefix: "modules." + name + "."}
+}
+
+type Section struct {
+	c      *Config
+	prefix string
+}
+
+func (s *Section) String(key, def string) string  { return s.c.String(s.prefix+key, def) }
+func (s *Section) Bool(key string, def bool) bool { return s.c.Bool(s.prefix+key, def) }
+func (s *Section) Int(key string, def int) int    { return s.c.Int(s.prefix+key, def) }
+
+// Decode maps the section's keys into a struct via json tags (values from yaml/env).
+func (s *Section) Decode(into any) error {
+	m := map[string]any{}
+	if s.c != nil && s.c.flat != nil {
+		for k := range s.c.flat {
+			if strings.HasPrefix(k, s.prefix) {
+				sub := strings.TrimPrefix(k, s.prefix)
+				v, _ := s.c.lookup(k)
+				m[sub] = v
+			}
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	return dec.Decode(into)
+}
+
+// scanNodeSecrets rejects secret keys anywhere in webkit.yaml, including inside sequences such as sso.providers[] (SEC-06).
+func scanNodeSecrets(path, prefix string, n *yaml.Node) error {
+	if n == nil {
+		return nil
+	}
+	switch n.Kind {
+	case yaml.DocumentNode:
+		for _, ch := range n.Content {
+			if err := scanNodeSecrets(path, prefix, ch); err != nil {
+				return err
+			}
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			kn, vn := n.Content[i], n.Content[i+1]
+			key := kn.Value
+			if prefix != "" {
+				key = prefix + "." + key
+			}
+			if isSecretKey(key) {
+				return fmt.Errorf("%s:%d: secret key %q must not be in webkit.yaml; use env WEBKIT_%s", path, kn.Line, key, envName(key))
+			}
+			if err := scanNodeSecrets(path, key, vn); err != nil {
+				return err
+			}
+		}
+	case yaml.SequenceNode:
+		for i, item := range n.Content {
+			if err := scanNodeSecrets(path, fmt.Sprintf("%s[%d]", prefix, i), item); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func flattenNode(prefix string, n *yaml.Node, out map[string]any, lines map[string]int) {
+	if n == nil {
+		return
+	}
+	if n.Kind == yaml.DocumentNode && len(n.Content) > 0 {
+		flattenNode(prefix, n.Content[0], out, lines)
+		return
+	}
+	if n.Kind != yaml.MappingNode {
+		return
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		kn, vn := n.Content[i], n.Content[i+1]
+		key := kn.Value
+		if prefix != "" {
+			key = prefix + "." + key
+		}
+		switch vn.Kind {
+		case yaml.MappingNode:
+			flattenNode(key, vn, out, lines)
+		case yaml.SequenceNode:
+			var list []any
+			_ = vn.Decode(&list)
+			out[key] = list
+			lines[key] = kn.Line
+		default:
+			var val any
+			_ = vn.Decode(&val)
+			out[key] = val
+			lines[key] = kn.Line
+		}
+	}
+}
+
+func isSecretKey(k string) bool {
+	lk := strings.ToLower(k)
+	if strings.HasPrefix(lk, "keys.") {
+		return true
+	}
+	switch lk {
+	case "db.url", "db.migrate_url", "smtp.url":
+		return true
+	}
+	for _, s := range []string{"secret", "password", "private_key", "client_key", "api_key", "hmac_key"} {
+		if strings.HasSuffix(lk, s) {
+			return true
+		}
+	}
+	return false
+}

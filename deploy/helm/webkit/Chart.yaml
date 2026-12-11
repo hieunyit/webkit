@@ -1,0 +1,14 @@
+apiVersion: v2
+name: webkit
+description: Base Helm chart for webkit 1.0 modular monolith applications
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.26.0-0"
+keywords:
+  - webkit
+  - modular-monolith
+  - golang
+  - react
+maintainers:
+  - name: FCI Platform Team

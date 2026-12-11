@@ -1,0 +1,170 @@
+-- name: GetUserRef :one
+SELECT id, email, name, status, locale, version FROM core.users WHERE id = @id;
+
+-- name: GetUsersRef :many
+SELECT id, email, name, status, locale, version FROM core.users WHERE id = ANY(@ids::uuid[]);
+
+-- name: GetUserView :one
+SELECT u.id, u.email, u.name, u.locale, u.status,
+       EXISTS(SELECT 1 FROM core.mfa_factors f WHERE f.user_id = u.id AND f.confirmed_at IS NOT NULL) AS is_mfa_enrolled,
+       u.disable_at, u.last_login_at, u.version, u.created_at, u.updated_at, u.scim_managed
+FROM core.users u
+WHERE u.id = @id;
+
+-- name: SearchUserDirectory :many
+SELECT id, name, email FROM core.users
+WHERE status IN ('active','invited','locked')
+  AND (name ILIKE @pattern::text OR email::text ILIKE @pattern::text)
+ORDER BY lower(name), id
+LIMIT @row_limit;
+
+-- name: GroupExists :one
+SELECT EXISTS(SELECT 1 FROM core.groups WHERE id = @id) AS ok;
+
+-- name: GetRoleInviteInfo :one
+SELECT COALESCE(r.code,'')::text AS code,
+       COALESCE(array_agg(rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}')::text[] AS permissions,
+       COALESCE(bool_or(p.is_global_only), false)::boolean AS has_global_only
+FROM core.roles r
+LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
+LEFT JOIN core.permissions p ON p.code = rp.permission_code
+WHERE r.id = @id
+GROUP BY r.id;
+
+-- name: GetRoleCode :one
+SELECT COALESCE(code,'')::text AS code FROM core.roles WHERE id = @id;
+
+-- name: InsertInvitedUser :exec
+INSERT INTO core.users(id, email, name, locale, status, is_super_admin) VALUES (@id, @email, @name, @locale, 'invited', @is_super_admin);
+
+-- name: UserIDByEmail :one
+SELECT id FROM core.users WHERE email = @email;
+
+-- name: UserEmailExists :one
+SELECT EXISTS(SELECT 1 FROM core.users WHERE email = @email) AS ok;
+
+-- name: AddManualGroupMember :exec
+INSERT INTO core.group_members(group_id, user_id, source, added_by) VALUES (@group_id, @user_id, 'manual', @added_by) ON CONFLICT DO NOTHING;
+
+-- name: InsertInvitedBinding :exec
+INSERT INTO core.role_bindings(id, subject_type, subject_id, role_id, scope_module, scope_kind, scope_id, expires_at, created_by)
+VALUES (@id, 'user', @subject_id, @role_id, @scope_module, @scope_kind, @scope_id, @expires_at, @created_by)
+ON CONFLICT DO NOTHING;
+
+-- name: UpdateUserProfile :execrows
+UPDATE core.users SET name = @name, locale = @locale, disable_at = @disable_at, version = version + 1, updated_at = now()
+WHERE id = @id AND version = @version;
+
+-- name: LockUserEmailStatus :one
+SELECT email, status FROM core.users WHERE id = @id FOR UPDATE;
+
+-- name: LockUserStatus :one
+SELECT status FROM core.users WHERE id = @id FOR UPDATE;
+
+-- name: GetUserStatus :one
+SELECT status FROM core.users WHERE id = @id;
+
+-- name: GetUserEmailStatus :one
+SELECT email, status FROM core.users WHERE id = @id;
+
+-- name: LockUserEmail :one
+SELECT email FROM core.users WHERE id = @id FOR UPDATE;
+
+-- name: RevokeInvitations :exec
+UPDATE core.invitations SET revoked_at = now() WHERE user_id = @user_id AND used_at IS NULL AND revoked_at IS NULL;
+
+-- name: MarkInvitationRevokedUser :exec
+UPDATE core.users SET status = 'disabled', is_super_admin = false, disabled_at = now(), disable_reason = 'invitation_revoked', version = version + 1, updated_at = now() WHERE id = @id;
+
+-- name: LockUser :exec
+UPDATE core.users SET status = 'locked', locked_at = now(), lock_reason = @reason, version = version + 1, updated_at = now() WHERE id = @id;
+
+-- name: LockInactiveUser :exec
+UPDATE core.users SET status = 'locked', locked_at = @locked_at, lock_reason = 'inactive_lock', version = version + 1, updated_at = now() WHERE id = @id AND status = 'active';
+
+-- name: UnlockUser :exec
+UPDATE core.users SET status = 'active', locked_at = NULL, lock_reason = NULL, version = version + 1, updated_at = now() WHERE id = @id;
+
+-- name: EnableUser :exec
+UPDATE core.users SET status = 'active', is_super_admin = false, disabled_at = NULL, disable_reason = NULL, version = version + 1, updated_at = now() WHERE id = @id;
+
+-- name: DisableUser :exec
+UPDATE core.users
+SET status = 'disabled', is_super_admin = false, disabled_at = now(), disable_reason = @reason, disable_at = NULL, version = version + 1, updated_at = now()
+WHERE id = @id;
+
+-- name: DeleteUserBindings :many
+DELETE FROM core.role_bindings
+WHERE subject_type = 'user' AND subject_id = @user_id
+RETURNING id, role_id, scope_module, scope_kind, scope_id;
+
+-- name: DeleteUserGroupMemberships :many
+DELETE FROM core.group_members WHERE user_id = @user_id RETURNING group_id, source;
+
+-- name: TransferServiceAccounts :execrows
+UPDATE core.service_accounts SET owner_user_id = @to_user_id, version = version + 1, updated_at = now() WHERE owner_user_id = @from_user_id;
+
+-- name: ListScheduledDisable :many
+SELECT id FROM core.users WHERE disable_at IS NOT NULL AND disable_at <= @now::timestamptz AND status <> 'disabled';
+
+-- name: ListInactiveWarnCandidates :many
+SELECT id, email FROM core.users
+WHERE status = 'active'
+  AND COALESCE(last_login_at, created_at) <= @warn_cutoff::timestamptz
+  AND COALESCE(last_login_at, created_at) > @cutoff::timestamptz
+  AND (inactive_warned_at IS NULL OR inactive_warned_at < @cutoff::timestamptz);
+
+-- name: MarkInactiveWarned :exec
+UPDATE core.users SET inactive_warned_at = @warned_at WHERE id = @id;
+
+-- name: ListInactiveLockCandidates :many
+SELECT id, email FROM core.users WHERE status = 'active' AND COALESCE(last_login_at, created_at) <= @cutoff::timestamptz;
+
+-- name: ListActiveSuperAdminsForUpdate :many
+SELECT u.id FROM core.users u
+WHERE u.status = 'active' AND (
+	u.is_super_admin = true OR EXISTS (
+		SELECT 1 FROM core.role_bindings rb
+		JOIN core.roles r ON r.id = rb.role_id
+		WHERE rb.subject_type = 'user' AND rb.subject_id = u.id AND r.code = 'super_admin'
+	)
+)
+ORDER BY u.id FOR UPDATE;
+
+-- name: CountUserSessionsTotal :one
+SELECT count(*) FROM core.sessions WHERE user_id = @user_id AND state = 'active' AND expires_at > @now::timestamptz;
+
+-- name: ListOwnedServiceAccounts :many
+SELECT id, name, status FROM core.service_accounts WHERE owner_user_id = @owner_user_id ORDER BY name;
+
+-- name: ListUserAPITokens :many
+SELECT id, name, expires_at FROM core.api_tokens WHERE owner_type = 'user' AND owner_id = @owner_id AND revoked_at IS NULL AND expires_at > @now::timestamptz ORDER BY created_at;
+
+-- name: LockRowVersionUser :one
+SELECT version FROM core.users WHERE id = @id FOR UPDATE;
+
+-- name: LockRowVersionGroup :one
+SELECT version FROM core.groups WHERE id = @id FOR UPDATE;
+
+-- name: LockRowVersionServiceAccount :one
+SELECT version FROM core.service_accounts WHERE id = @id FOR UPDATE;
+
+-- name: UserGroupsBatch :many
+-- Active (non-expired) group memberships for a page of users: one query per page, served by group_members_user_idx.
+SELECT gm.user_id, g.id AS group_id, g.name
+FROM core.group_members gm
+JOIN core.groups g ON g.id = gm.group_id
+WHERE gm.user_id = ANY(@user_ids::uuid[]) AND (gm.expires_at IS NULL OR gm.expires_at > @now)
+ORDER BY gm.user_id, lower(g.name), g.id;
+
+-- name: UserAuthMethodsBatch :many
+-- Sign-in methods of a page of users: 'password' (credentials row), 'sso:<provider>' (linked identity) and
+-- 'mfa:<type>' (confirmed second factor). One round trip per page, each branch an index lookup by user_id.
+SELECT user_id, method FROM (
+  SELECT c.user_id, 'password'::text AS method FROM core.credentials c WHERE c.user_id = ANY(@user_ids::uuid[])
+  UNION
+  SELECT i.user_id, 'sso:' || i.provider_id FROM core.identities i WHERE i.user_id = ANY(@user_ids::uuid[])
+  UNION
+  SELECT f.user_id, 'mfa:' || f.type FROM core.mfa_factors f WHERE f.user_id = ANY(@user_ids::uuid[]) AND f.confirmed_at IS NOT NULL
+) m
+ORDER BY user_id, CASE WHEN method = 'password' THEN 0 WHEN method LIKE 'sso:%' THEN 1 ELSE 2 END, method;

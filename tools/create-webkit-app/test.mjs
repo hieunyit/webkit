@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseArgs, scaffoldApp } from './index.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const wsRoot = path.resolve(__dirname, '../..');
+const tmpRoot = path.join(wsRoot, '.orch', 'tmp', `create-webkit-app-test-${Date.now()}`);
+
+test('parseArgs validates app and module names', () => {
+  assert.throws(() => parseArgs([]), /App name is required/);
+  assert.throws(() => parseArgs(['BadName']), /Invalid app name/);
+  assert.throws(() => parseArgs(['good-app', '--module', 'BadMod']), /Invalid module name/);
+  assert.throws(() => parseArgs(['good-app', '--primary', 'red']), /Invalid primary color/);
+
+  const opts = parseArgs(['asset-hub', '--module', 'assets', '--dir', tmpRoot]);
+  assert.equal(opts.appName, 'asset-hub');
+  assert.equal(opts.moduleName, 'assets');
+  assert.equal(opts.baseUrl, 'https://asset-hub.example.internal');
+});
+
+test('scaffoldApp generates complete spec-compliant project layout without secrets', () => {
+  const target = path.join(tmpRoot, 'my-app');
+  const opts = parseArgs(['my-app', '--module', 'orders', '--dir', target]);
+  const created = scaffoldApp(opts);
+
+  const expected = [
+    'cmd/server/main.go',
+    'web/index.html',
+    'modules/orders/module.go',
+    'modules/orders/migrations/2026121202612010000_init.sql',
+    'web/src/main.tsx',
+    'web/src/modules/orders/index.ts',
+    'api/orders.openapi.yaml',
+    'brand/logo.svg',
+    'brand/theme.css',
+    'seed/roles.yaml',
+    'webkit.yaml',
+    'deploy/values.yaml',
+    '.github/workflows/ci.yml',
+    'go.mod',
+  ];
+  for (const rel of expected) {
+    assert.ok(created.includes(rel), `Missing generated file: ${rel}`);
+    assert.ok(fs.existsSync(path.join(target, rel)), `File not written: ${rel}`);
+  }
+
+  // No secrets in webkit.yaml
+  const cfg = fs.readFileSync(path.join(target, 'webkit.yaml'), 'utf8');
+  assert.doesNotMatch(cfg, /(password|secret|db_url|smtp_url|client_key)/i);
+  assert.match(cfg, /name: my-app/);
+  assert.match(cfg, /base_url: https:\/\/my-app\.example\.internal/);
+
+  // No copied framework code (go/webkit or go/core)
+  assert.equal(fs.existsSync(path.join(target, 'go')), false);
+
+  // Refuses non-empty target directory
+  assert.throws(() => scaffoldApp(opts), /already exists/);
+});
+
+test('CLI entrypoint runs end-to-end and generated OpenAPI passes Spectral', () => {
+  const target = path.join(tmpRoot, 'cli-app');
+  const out = execFileSync(
+    process.execPath,
+    [path.join(__dirname, 'index.mjs'), 'cli-app', '--module', 'catalog', '--dir', target],
+    { encoding: 'utf8' }
+  );
+  assert.match(out, /Created webkit app "cli-app"/);
+
+  const spectralOut = execFileSync(
+    'npx',
+    ['--yes', '@stoplight/spectral-cli', 'lint', '--ruleset', path.join(wsRoot, 'api/.spectral.yaml'), path.join(target, 'api/catalog.openapi.yaml')],
+    { encoding: 'utf8' }
+  );
+  assert.match(spectralOut, /No results with a severity of 'error' found/);
+});
+
+function hasCmd(cmd) {
+  return spawnSync(cmd, ['--version'], { stdio: 'ignore' }).status === 0;
+}
+
+test('generated project compiles against the real webkit API (go build) and its web app builds', { timeout: 600000 }, (t) => {
+  const target = path.join(tmpRoot, 'build-app');
+  const opts = parseArgs(['build-app', '--module', 'orders', '--dir', target, '--webkit-path', wsRoot]);
+  scaffoldApp(opts);
+
+  // main.go follows spec 4.1 exactly and the project carries no framework code.
+  const main = fs.readFileSync(path.join(target, 'cmd/server/main.go'), 'utf8');
+  assert.match(main, /webkit\.New\(webkit\.MustLoadConfig\(\)\)/);
+  assert.match(main, /app\.Run\(\)/);
+  assert.match(main, /app\.Use\(orders\.Module\(\)\)/);
+  assert.equal(fs.existsSync(path.join(target, 'go', 'webkit')), false);
+
+  const goCmd = 'go mod tidy && go build -o /dev/null ./... && go vet ./...';
+  if (hasCmd('go')) {
+    execFileSync('sh', ['-c', goCmd], { cwd: target, stdio: 'inherit' });
+  } else if (hasCmd('docker')) {
+    execFileSync(
+      'docker',
+      ['run', '--rm', '--network', 'host', '-v', `${target}:/p`, '-v', `${wsRoot}:${wsRoot}:ro`, '-v', 'webkit-gomod:/go/pkg/mod',
+        '-e', 'GOFLAGS=-buildvcs=false', '-w', '/p', 'golang:1.26', 'sh', '-c', goCmd],
+      { stdio: 'inherit' }
+    );
+  } else {
+    t.skip('neither go nor docker available');
+    return;
+  }
+
+  execFileSync('npm', ['install', '--no-audit', '--no-fund'], { cwd: path.join(target, 'web'), stdio: 'inherit' });
+  execFileSync('npm', ['run', 'build'], { cwd: path.join(target, 'web'), stdio: 'inherit' });
+  assert.ok(fs.existsSync(path.join(target, 'web/dist/index.html')));
+});

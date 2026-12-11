@@ -1,0 +1,145 @@
+-- name: InsertJob :one
+-- Returns no row when an active job with the same (name, dedupe_key) already exists.
+INSERT INTO core.jobs (id, name, module, payload, dedupe_key, status, run_at, created_by, created_at, updated_at)
+VALUES (@id, @name, @module, @payload, @dedupe_key, 'queued', @run_at, @created_by, @now, @now)
+ON CONFLICT (name, dedupe_key) WHERE dedupe_key IS NOT NULL AND status IN ('queued','running')
+DO NOTHING
+RETURNING id;
+
+-- name: InsertOutboxEvent :exec
+INSERT INTO core.outbox_events (id, type, source, occurred_at, data, created_at)
+VALUES (@id, @type, @source, @occurred_at, @data, @occurred_at);
+
+-- name: InsertEventDelivery :exec
+INSERT INTO core.event_deliveries (event_id, subscription, status, next_attempt_at)
+VALUES (@event_id, @subscription, 'pending', @next_attempt_at)
+ON CONFLICT DO NOTHING;
+
+-- name: UpdateJobProgress :exec
+UPDATE core.jobs SET progress = @progress, progress_message = @message, updated_at = @now WHERE id = @id;
+
+-- name: SetJobResult :exec
+UPDATE core.jobs SET result = @result, updated_at = @now WHERE id = @id;
+
+-- name: ReclaimExpiredLeases :exec
+UPDATE core.jobs
+SET status = 'queued', worker_id = '', lease_until = NULL, updated_at = @now::timestamptz
+WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < @now::timestamptz;
+
+-- name: ClaimDueJob :one
+SELECT id, name, payload, attempt, max_attempts, created_by
+FROM core.jobs
+WHERE status = 'queued' AND run_at <= @now
+ORDER BY run_at ASC, id ASC
+FOR UPDATE SKIP LOCKED
+LIMIT 1;
+
+-- name: StartJob :exec
+UPDATE core.jobs
+SET status = 'running', attempt = @attempt, started_at = COALESCE(started_at, @now::timestamptz), worker_id = @worker_id,
+    lease_until = @lease_until::timestamptz, updated_at = @now::timestamptz
+WHERE id = @id;
+
+-- name: MarkJobSucceeded :exec
+UPDATE core.jobs
+SET status = 'succeeded', progress = 100, finished_at = @done_at::timestamptz, lease_until = NULL, updated_at = @done_at::timestamptz
+WHERE id = @id AND status = 'running';
+
+-- name: RequeueJob :exec
+UPDATE core.jobs
+SET status = 'queued', run_at = @run_at, last_error = @last_error, lease_until = NULL, updated_at = @now
+WHERE id = @id AND status = 'running';
+
+-- name: MarkJobFailed :exec
+UPDATE core.jobs
+SET status = 'failed', finished_at = @done_at::timestamptz, last_error = @last_error, lease_until = NULL, updated_at = @done_at::timestamptz
+WHERE id = @id AND status = 'running';
+
+-- name: ClaimDueDelivery :one
+SELECT d.event_id, d.subscription, d.attempt, d.max_attempts, e.type, e.source, e.occurred_at, e.data
+FROM core.event_deliveries d
+JOIN core.outbox_events e ON e.id = d.event_id
+WHERE d.status = 'pending' AND d.next_attempt_at <= @now
+ORDER BY d.next_attempt_at ASC
+FOR UPDATE OF d SKIP LOCKED
+LIMIT 1;
+
+-- name: StartDelivery :exec
+UPDATE core.event_deliveries SET status = 'running', attempt = @attempt WHERE event_id = @event_id AND subscription = @subscription;
+
+-- name: MarkDeliveryDelivered :exec
+UPDATE core.event_deliveries SET status = 'delivered', delivered_at = @delivered_at::timestamptz, last_error = ''
+WHERE event_id = @event_id AND subscription = @subscription;
+
+-- name: RetryDelivery :exec
+UPDATE core.event_deliveries SET status = 'pending', next_attempt_at = @next_attempt_at, last_error = @last_error
+WHERE event_id = @event_id AND subscription = @subscription;
+
+-- name: MarkDeliveryFailed :exec
+UPDATE core.event_deliveries SET status = 'failed', last_error = @last_error
+WHERE event_id = @event_id AND subscription = @subscription;
+
+-- name: UpsertSchedule :exec
+INSERT INTO core.job_schedules (name, cron_expr, next_run_at, updated_at)
+VALUES (@name, @cron_expr, @next_run_at, @updated_at)
+ON CONFLICT (name) DO UPDATE SET cron_expr = EXCLUDED.cron_expr, updated_at = EXCLUDED.updated_at;
+
+-- name: ClaimDueSchedule :one
+SELECT name, next_run_at FROM core.job_schedules
+WHERE next_run_at <= @now
+ORDER BY next_run_at ASC
+FOR UPDATE SKIP LOCKED
+LIMIT 1;
+
+-- name: AdvanceSchedule :exec
+UPDATE core.job_schedules SET last_run_at = @now::timestamptz, next_run_at = @next_run_at, updated_at = @now::timestamptz WHERE name = @name;
+
+-- name: DeleteFinishedJobs :execrows
+DELETE FROM core.jobs WHERE status IN ('succeeded','failed','cancelled') AND finished_at < @cutoff::timestamptz;
+
+-- name: DeleteDeliveredEvents :execrows
+DELETE FROM core.outbox_events e
+WHERE e.created_at < @cutoff
+  AND NOT EXISTS (SELECT 1 FROM core.event_deliveries d WHERE d.event_id = e.id AND d.status IN ('pending','running'));
+
+-- name: DeleteExpiredSessions :execrows
+DELETE FROM core.sessions WHERE expires_at < @cutoff;
+
+-- name: DeleteExpiredIdempotencyKeys :execrows
+DELETE FROM core.idempotency_keys WHERE expires_at < @cutoff;
+
+-- name: GetJob :one
+SELECT id, name, module, payload, status, attempt, max_attempts, run_at, started_at, finished_at,
+       progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at
+FROM core.jobs WHERE id = @id;
+
+-- name: GetJobVersion :one
+SELECT version FROM core.jobs WHERE id = @id;
+
+-- name: ListJobs :many
+-- Optional filters (empty = no filter); keyset cursor on (created_at, id), after_* NULL for the first page.
+SELECT id, name, module, payload, status, attempt, max_attempts, run_at, started_at, finished_at,
+       progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at
+FROM core.jobs
+WHERE (@kind::text = '' OR name = @kind)
+  AND (COALESCE(cardinality(@statuses::text[]), 0) = 0 OR status = ANY(@statuses::text[]))
+  AND (@module::text = '' OR module = @module)
+  AND (sqlc.narg('after_created_at')::timestamptz IS NULL
+       OR (created_at, id) < (sqlc.narg('after_created_at')::timestamptz, sqlc.narg('after_id')::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT @max_rows;
+
+-- name: CountJobs :one
+SELECT count(*) FROM core.jobs
+WHERE (@kind::text = '' OR name = @kind)
+  AND (COALESCE(cardinality(@statuses::text[]), 0) = 0 OR status = ANY(@statuses::text[]))
+  AND (@module::text = '' OR module = @module);
+
+-- name: CancelJob :execrows
+UPDATE core.jobs SET status = 'cancelled', finished_at = @now::timestamptz, lease_until = NULL, updated_at = @now::timestamptz
+WHERE id = @id AND status IN ('queued','running') AND cancellable = true;
+
+-- name: RetryJob :execrows
+UPDATE core.jobs
+SET status = 'queued', attempt = 0, run_at = @now, finished_at = NULL, last_error = NULL, lease_until = NULL, updated_at = @now
+WHERE id = @id AND status = 'failed';

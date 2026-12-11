@@ -1,0 +1,159 @@
+:root {
+  color-scheme: light;
+  /* Surface & text semantic tokens (mockup light palette) */
+  --wk-bg: #f8f9fb;
+  --wk-surface: #ffffff;
+  --wk-subtle: #f2f4f7;
+  --wk-fg: #111318;
+  --wk-muted-fg: #5c6370;
+  --wk-muted: #f2f4f7; /* alias for subtle surface hover compatibility */
+  --wk-border: #e4e7ec;
+
+  /* Brand tokens (project overridable, WCAG AA checked) */
+  --wk-primary: #1d5fd1;
+  --wk-primary-fg: #ffffff;
+  --wk-primary-soft: #eef3fd;
+  --wk-focus: var(--wk-primary);
+
+  /* Status tokens */
+  --wk-success: #127a45; /* mockup #13804a đạt 4.48:1 trên success-soft, hạ nhẹ để đạt AA 4.5:1 */
+  --wk-success-fg: #ffffff;
+  --wk-success-soft: #e9f6ef;
+  --wk-warning: #b45309;
+  --wk-warning-fg: #ffffff;
+  --wk-warning-soft: #fff7e8;
+  --wk-danger: #c0352b;
+  --wk-danger-fg: #ffffff;
+  --wk-danger-soft: #fdeeec;
+
+  /* Tier tokens (fixed by framework) */
+  --wk-env-dev: #0e7c66;
+  --wk-env-dev-bg: #e6f5f1;
+  --wk-env-staging: #b45309;
+  --wk-env-staging-bg: #fff7e8;
+  --wk-env-prod: #c0352b;
+  --wk-env-prod-bg: #fdeeec;
+  --wk-on-env: #ffffff;
+
+  /* Overlay & Skeleton */
+  --wk-overlay: rgba(17, 19, 24, 0.45);
+  --wk-sk: #e9ecf1;
+
+  /* Typography */
+  --wk-font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --wk-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --wk-font-mono: var(--wk-mono);
+  --wk-text-xs: 12px;
+  --wk-text-sm: 14px;
+  --wk-text-base: 16px;
+  --wk-text-lg: 20px;
+  --wk-text-xl: 24px;
+
+  /* Spacing base 4px */
+  --wk-space-1: 4px;
+  --wk-space-2: 8px;
+  --wk-space-3: 12px;
+  --wk-space-4: 16px;
+  --wk-space-6: 24px;
+  --wk-space-8: 32px;
+
+  /* 3 radius levels */
+  --wk-r-1: 4px;
+  --wk-r-2: 8px;
+  --wk-r-3: 12px;
+  --wk-radius-sm: var(--wk-r-1);
+  --wk-radius-md: var(--wk-r-2);
+  --wk-radius-lg: var(--wk-r-3);
+
+  /* 3 shadow levels */
+  --wk-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --wk-shadow-2: 0 4px 12px rgba(16, 24, 40, 0.08);
+  --wk-shadow-3: 0 16px 40px rgba(16, 24, 40, 0.18);
+  --wk-shadow-sm: var(--wk-shadow-1);
+  --wk-shadow-md: var(--wk-shadow-2);
+  --wk-shadow-lg: var(--wk-shadow-3);
+
+  /* Density */
+  --wk-row-py: 10px;
+  --wk-cell-px: 12px;
+  --wk-control-h: 36px;
+}
+
+[data-theme='dark'],
+.dark {
+  color-scheme: dark;
+  --wk-bg: #0d1015;
+  --wk-surface: #141920;
+  --wk-subtle: #1b222b;
+  --wk-fg: #e7ebf1;
+  --wk-muted-fg: #949eae;
+  --wk-muted: #1b222b;
+  --wk-border: #262e39;
+
+  --wk-primary: #5b97ff;
+  --wk-primary-fg: #0d1015;
+  --wk-primary-soft: #16243d;
+  --wk-focus: var(--wk-primary);
+
+  --wk-success: #3ccb8a;
+  --wk-success-fg: #0d1015;
+  --wk-success-soft: #12261d;
+  --wk-warning: #f2a23a;
+  --wk-warning-fg: #0d1015;
+  --wk-warning-soft: #2a2112;
+  --wk-danger: #f0614f;
+  --wk-danger-fg: #0d1015;
+  --wk-danger-soft: #2c1614;
+
+  --wk-env-dev: #3cc4a0;
+  --wk-env-dev-bg: #112a24;
+  --wk-env-staging: #f2a23a;
+  --wk-env-staging-bg: #2a2112;
+  --wk-env-prod: #f0614f;
+  --wk-env-prod-bg: #2c1614;
+  --wk-on-env: #0d1015;
+
+  --wk-overlay: rgba(0, 0, 0, 0.6);
+  --wk-sk: #212934;
+
+  --wk-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --wk-shadow-2: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --wk-shadow-3: 0 20px 48px rgba(0, 0, 0, 0.6);
+}
+
+[data-density='compact'] {
+  --wk-row-py: 6px;
+  --wk-cell-px: 10px;
+  --wk-control-h: 32px;
+}
+
+body {
+  background-color: var(--wk-bg);
+  color: var(--wk-fg);
+  font-family: var(--wk-font-sans);
+  font-size: var(--wk-text-sm);
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  margin: 0;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--wk-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--wk-primary);
+}

@@ -1,0 +1,71 @@
+-- name: GetGroup :one
+SELECT g.id, g.name, g.description,
+       (SELECT count(*) FROM core.group_members gm WHERE gm.group_id = g.id AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz))::bigint AS member_count,
+       g.version, g.created_at, g.updated_at
+FROM core.groups g
+WHERE g.id = @id;
+
+-- name: InsertGroup :exec
+INSERT INTO core.groups(id, name, description) VALUES (@id, @name, @description);
+
+-- name: GroupIDByName :one
+SELECT id FROM core.groups WHERE lower(name) = lower(@name::text);
+
+-- name: UpdateGroup :execrows
+UPDATE core.groups SET name = @name, description = @description, version = version + 1, updated_at = now() WHERE id = @id AND version = @version;
+
+-- name: LockGroupName :one
+SELECT name FROM core.groups WHERE id = @id FOR UPDATE;
+
+-- name: CountGroupBindings :one
+SELECT count(*) FROM core.role_bindings WHERE subject_type = 'group' AND subject_id = @group_id;
+
+-- name: DeleteGroup :exec
+DELETE FROM core.groups WHERE id = @id;
+
+-- name: SubjectBindingScopes :many
+SELECT DISTINCT scope_module, scope_kind, scope_id
+FROM core.role_bindings
+WHERE subject_type = @subject_type AND subject_id = @subject_id AND (expires_at IS NULL OR expires_at > @now::timestamptz);
+
+-- name: GetGroupMember :one
+SELECT u.id, u.name, u.email, gm.source, gm.expires_at, gm.added_by, gm.added_at
+FROM core.group_members gm
+JOIN core.users u ON u.id = gm.user_id
+WHERE gm.group_id = @group_id AND gm.user_id = @user_id;
+
+-- name: ActiveUserExists :one
+SELECT EXISTS(SELECT 1 FROM core.users WHERE id = @id AND status <> 'disabled') AS ok;
+
+-- name: InsertGroupMember :exec
+INSERT INTO core.group_members(group_id, user_id, source, expires_at, added_by)
+VALUES (@group_id, @user_id, 'manual', @expires_at, @added_by);
+
+-- name: GroupHasActiveBindings :one
+SELECT EXISTS(SELECT 1 FROM core.role_bindings WHERE subject_type = 'group' AND subject_id = @group_id AND (expires_at IS NULL OR expires_at > @now::timestamptz)) AS ok;
+
+-- name: ListMemberManagers :many
+SELECT DISTINCT rb.subject_id FROM core.role_bindings rb
+JOIN core.roles r ON r.id = rb.role_id
+LEFT JOIN core.role_permissions rp ON rp.role_id = r.id AND rp.permission_code = 'member:manage'
+WHERE rb.subject_type = 'user' AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+  AND (r.code = 'super_admin' OR rp.permission_code IS NOT NULL)
+  AND rb.subject_id <> @except_user_id;
+
+-- name: LockGroupMemberSource :one
+SELECT source FROM core.group_members WHERE group_id = @group_id AND user_id = @user_id FOR UPDATE;
+
+-- name: UpdateGroupMemberExpiry :exec
+UPDATE core.group_members SET expires_at = @expires_at WHERE group_id = @group_id AND user_id = @user_id;
+
+-- name: DeleteGroupMember :exec
+DELETE FROM core.group_members WHERE group_id = @group_id AND user_id = @user_id;
+
+-- name: GroupBindingGrants :many
+SELECT rb.scope_module, rb.scope_kind, rb.scope_id, r.code AS role_code,
+       COALESCE(array_agg(rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}')::text[] AS permissions
+FROM core.role_bindings rb
+JOIN core.roles r ON r.id = rb.role_id
+LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
+WHERE rb.subject_type = 'group' AND rb.subject_id = @group_id AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+GROUP BY rb.id, r.code;

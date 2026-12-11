@@ -1,0 +1,813 @@
+package rbac
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hieunyit/webkit/go/core/auth"
+	"github.com/hieunyit/webkit/go/core/rbac/store"
+	"github.com/hieunyit/webkit/go/module"
+	apierr "github.com/hieunyit/webkit/go/platform/errors"
+)
+
+const (
+	RoleSuperAdmin = "super_admin"
+	RoleOwner      = "owner"
+	RoleEditor     = "editor"
+	RoleAuditor    = "auditor"
+	RoleViewer     = "viewer"
+)
+
+var defaultSystemRoles = []struct {
+	ID   uuid.UUID
+	Code string
+	Name string
+	Desc string
+}{
+	{uuid.MustParse("01900000-0000-7000-8000-000000000001"), RoleSuperAdmin, "Super admin", "Toàn quyền hệ thống"},
+	{uuid.MustParse("01900000-0000-7000-8000-000000000002"), RoleOwner, "Owner", "Quản trị phạm vi và thành viên"},
+	{uuid.MustParse("01900000-0000-7000-8000-000000000003"), RoleEditor, "Editor", "Chỉnh sửa dữ liệu nghiệp vụ"},
+	{uuid.MustParse("01900000-0000-7000-8000-000000000004"), RoleAuditor, "Auditor", "Xem và xuất nhật ký kiểm toán"},
+	{uuid.MustParse("01900000-0000-7000-8000-000000000005"), RoleViewer, "Viewer", "Chỉ xem dữ liệu"},
+}
+
+type regPerm struct {
+	Module string
+	Perm   module.Permission
+}
+
+type scopeEntry struct {
+	Module   string
+	Provider module.ScopeProvider
+}
+
+// ElevationChecker verifies elevated session for sensitive RBAC actions (assigning super_admin).
+// Defaults to checking auth.SessionFrom(ctx).
+type ElevationChecker func(ctx context.Context) error
+
+// Service implements module.Authz, me.PermissionSource and RBAC CRUD/binding operations.
+type Service struct {
+	DB       *pgxpool.Pool
+	Tx       module.TxRunner
+	Audit    module.Audit
+	Notify   module.Notifier
+	Log      *slog.Logger
+	Clock    module.Clock
+	PageKey  []byte
+	Features func(string) bool
+	Elevated ElevationChecker
+
+	mu           sync.RWMutex
+	regPerms     []regPerm
+	scopesByFull map[string]scopeEntry   // "module.kind" -> entry
+	scopesByKind map[string][]scopeEntry // "kind" -> entries
+	scopesByMod  map[string][]scopeEntry // "module" -> entries
+}
+
+func NewService(db *pgxpool.Pool, tx module.TxRunner, log *slog.Logger) *Service {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Service{
+		DB:           db,
+		Tx:           tx,
+		Log:          log,
+		Clock:        module.ClockFunc(time.Now),
+		PageKey:      []byte("webkit-rbac-page-key"),
+		scopesByFull: map[string]scopeEntry{},
+		scopesByKind: map[string][]scopeEntry{},
+		scopesByMod:  map[string][]scopeEntry{},
+	}
+}
+
+func (s *Service) now() time.Time {
+	if s.Clock != nil {
+		return s.Clock.Now()
+	}
+	return time.Now()
+}
+
+func (s *Service) customRolesEnabled() bool {
+	if s.Features != nil {
+		return s.Features("custom_roles")
+	}
+	return true
+}
+
+func (s *Service) requireElevated(ctx context.Context) error {
+	if s.Elevated != nil {
+		return s.Elevated(ctx)
+	}
+	sess, ok := auth.SessionFrom(ctx)
+	if !ok || sess.State != auth.StateActive || !sess.Elevated(s.now()) {
+		return apierr.New("reauthentication_required")
+	}
+	return nil
+}
+
+// RegisterScope registers a ScopeProvider (also populated automatically from Registry).
+func (s *Service) RegisterScope(mod string, sp module.ScopeProvider) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := scopeEntry{Module: mod, Provider: sp}
+	full := mod + "." + sp.Kind()
+	s.scopesByFull[full] = e
+	s.scopesByKind[sp.Kind()] = append(s.scopesByKind[sp.Kind()], e)
+	s.scopesByMod[mod] = append(s.scopesByMod[mod], e)
+}
+
+func (s *Service) setRegistry(r module.Registry) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.regPerms = nil
+	s.scopesByFull = map[string]scopeEntry{}
+	s.scopesByKind = map[string][]scopeEntry{}
+	s.scopesByMod = map[string][]scopeEntry{}
+	for _, m := range r.Modules {
+		for _, p := range m.Permissions() {
+			s.regPerms = append(s.regPerms, regPerm{Module: m.Name(), Perm: p})
+		}
+	}
+	for _, ne := range r.Extensions {
+		for _, sp := range ne.Scope {
+			e := scopeEntry{Module: ne.Module, Provider: sp}
+			full := ne.Module + "." + sp.Kind()
+			s.scopesByFull[full] = e
+			s.scopesByKind[sp.Kind()] = append(s.scopesByKind[sp.Kind()], e)
+			s.scopesByMod[ne.Module] = append(s.scopesByMod[ne.Module], e)
+		}
+	}
+}
+
+func (s *Service) lookupScope(mod, kind string) (scopeEntry, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if mod != "" {
+		if e, ok := s.scopesByFull[mod+"."+kind]; ok {
+			return e, true
+		}
+	}
+	if list := s.scopesByKind[kind]; len(list) == 1 {
+		return list[0], true
+	}
+	return scopeEntry{}, false
+}
+
+func (s *Service) moduleScopes(mod string) []scopeEntry {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]scopeEntry, len(s.scopesByMod[mod]))
+	copy(out, s.scopesByMod[mod])
+	return out
+}
+
+// resolveScopeAncestors returns the scope ID itself plus all ancestor scope IDs declared via ScopeProvider.
+func (s *Service) resolveScopeAncestors(ctx context.Context, scope *module.ScopeRef) []uuid.UUID {
+	if scope == nil {
+		return nil
+	}
+	ids := []uuid.UUID{scope.ID}
+	seen := map[uuid.UUID]bool{scope.ID: true}
+	entry, ok := s.lookupScope(scope.Module, scope.Kind)
+	if !ok {
+		return ids
+	}
+	info, err := entry.Provider.Get(ctx, scope.ID)
+	if err != nil || info == nil {
+		return ids
+	}
+	modEntries := s.moduleScopes(entry.Module)
+	// Walk ParentID chain (supporting same-kind or cross-kind parent within the module).
+	cur := info
+	for depth := 0; depth < 32 && cur != nil && cur.ParentID != nil; depth++ {
+		pid := *cur.ParentID
+		if seen[pid] {
+			break
+		}
+		seen[pid] = true
+		ids = append(ids, pid)
+		var next *module.ScopeInfo
+		if ni, err := entry.Provider.Get(ctx, pid); err == nil && ni != nil {
+			next = ni
+		} else {
+			for _, me := range modEntries {
+				if me.Provider.Kind() == entry.Provider.Kind() {
+					continue
+				}
+				if ni, err := me.Provider.Get(ctx, pid); err == nil && ni != nil {
+					next = ni
+					break
+				}
+			}
+		}
+		cur = next
+	}
+	// Also parse any UUID segments from ltree Path (e.g. "0190..._....0191...").
+	if info.Path != "" {
+		for _, seg := range strings.Split(info.Path, ".") {
+			cand := strings.ReplaceAll(seg, "_", "-")
+			if id, err := uuid.Parse(cand); err == nil && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+// coreMatrix is the default-role matrix of the core permissions (spec 3.3, RBAC-03). Super admin always has everything;
+// user/group/role/system:manage are global-only (Super admin only). Editor and Viewer get no core permission.
+var coreMatrix = map[string][]string{
+	"member:manage": {RoleOwner},
+	"audit:read":    {RoleOwner, RoleAuditor},
+	"audit:export":  {RoleAuditor},
+}
+
+// SyncPermissions upserts registered permissions, ensures the 5 system roles exist, and reconciles default role permissions.
+func (s *Service) SyncPermissions(ctx context.Context) error {
+	if s.DB == nil {
+		return nil
+	}
+	// Fallback core permissions so isolated tests work even if audit/system/iam components aren't loaded.
+	fallback := []regPerm{
+		{Module: "iam", Perm: module.Permission{Code: "user:manage", Description: module.I18n{"vi": "Quản lý người dùng", "en": "Manage users"}, GlobalOnly: true}},
+		{Module: "iam", Perm: module.Permission{Code: "group:manage", Description: module.I18n{"vi": "Quản lý nhóm", "en": "Manage groups"}, GlobalOnly: true}},
+		{Module: "rbac", Perm: module.Permission{Code: "role:manage", Description: module.I18n{"vi": "Quản lý vai trò", "en": "Manage roles"}, GlobalOnly: true}},
+		{Module: "rbac", Perm: module.Permission{Code: "member:manage", Description: module.I18n{"vi": "Quản lý phân quyền và thành viên", "en": "Manage role bindings and members"}, DefaultRoles: []string{RoleOwner}}},
+		{Module: "audit", Perm: module.Permission{Code: "audit:read", Description: module.I18n{"vi": "Xem nhật ký kiểm toán", "en": "Read audit logs"}, DefaultRoles: []string{RoleOwner, RoleAuditor}}},
+		{Module: "audit", Perm: module.Permission{Code: "audit:export", Description: module.I18n{"vi": "Xuất nhật ký kiểm toán", "en": "Export audit logs"}, DefaultRoles: []string{RoleAuditor}}},
+		{Module: "system", Perm: module.Permission{Code: "system:manage", Description: module.I18n{"vi": "Quản trị hệ thống", "en": "Manage system settings"}, GlobalOnly: true}},
+	}
+
+	s.mu.RLock()
+	perms := append([]regPerm(nil), s.regPerms...)
+	s.mu.RUnlock()
+
+	seen := map[string]bool{}
+	for _, p := range perms {
+		seen[p.Perm.Code] = true
+	}
+	for _, fb := range fallback {
+		if !seen[fb.Perm.Code] {
+			perms = append(perms, fb)
+			seen[fb.Perm.Code] = true
+		}
+	}
+
+	return s.withTx(ctx, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		roleIDs := map[string]uuid.UUID{}
+		for _, r := range defaultSystemRoles {
+			code := r.Code
+			id, err := q.UpsertSystemRole(ctx, store.UpsertSystemRoleParams{ID: r.ID, Code: &code, Name: r.Name, Description: r.Desc})
+			if err != nil {
+				return err
+			}
+			roleIDs[r.Code] = id
+		}
+
+		for _, rp := range perms {
+			desc, _ := json.Marshal(rp.Perm.Description)
+			if len(desc) == 0 || string(desc) == "null" {
+				desc = []byte("{}")
+			}
+			dr := rp.Perm.DefaultRoles
+			if dr == nil {
+				dr = []string{}
+			}
+			if err := q.UpsertPermission(ctx, store.UpsertPermissionParams{
+				Code: rp.Perm.Code, Description: desc, Module: rp.Module, IsGlobalOnly: rp.Perm.GlobalOnly, DefaultRoles: dr,
+			}); err != nil {
+				return err
+			}
+		}
+
+		// Reconcile system role permissions from all permissions currently in core.permissions.
+		all, err := q.ListPermissionDefaults(ctx)
+		if err != nil {
+			return err
+		}
+
+		for _, code := range []string{RoleSuperAdmin, RoleOwner, RoleEditor, RoleAuditor, RoleViewer} {
+			if err := q.ClearRolePermissions(ctx, roleIDs[code]); err != nil {
+				return err
+			}
+		}
+		for _, pr := range all {
+			// Super admin always receives every permission (RBAC-03).
+			if err := q.GrantRolePermission(ctx, store.GrantRolePermissionParams{RoleID: roleIDs[RoleSuperAdmin], PermissionCode: pr.Code}); err != nil {
+				return err
+			}
+			if pr.IsGlobalOnly {
+				continue
+			}
+			defaults := pr.DefaultRoles
+			if cd, ok := coreMatrix[pr.Code]; ok {
+				defaults = cd // the core permission matrix is fixed by spec 3.3 (RBAC-03), modules cannot change it
+			}
+			for _, d := range defaults {
+				rc := strings.ToLower(strings.TrimSpace(d))
+				if rid, ok := roleIDs[rc]; ok && rc != RoleSuperAdmin {
+					if err := q.GrantRolePermission(ctx, store.GrantRolePermissionParams{RoleID: rid, PermissionCode: pr.Code}); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Service) withTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	defer module.RequestMemoFrom(ctx).Reset() // bindings/roles may change in fn: drop memoized authz of this request
+	if s.Tx != nil {
+		return s.Tx.WithTx(ctx, fn)
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) auditInTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry) error {
+	if s.Audit == nil {
+		return nil
+	}
+	return s.Audit.InTx(ctx, tx, e)
+}
+
+// Check implements module.Authz (RBAC-01, RBAC-05, RBAC-06, AUTH-15).
+func (s *Service) Check(ctx context.Context, perm string, scope *module.ScopeRef) error {
+	memo := module.RequestMemoFrom(ctx)
+	if memo == nil {
+		return s.check(ctx, perm, scope)
+	}
+	k := checkKey{who: memoWho(ctx), perm: perm}
+	if scope != nil {
+		k.scope, k.hasScope = *scope, true
+	}
+	if v, ok := memo.Get(k); ok {
+		if v == nil {
+			return nil
+		}
+		return v.(*module.PermissionError)
+	}
+	err := s.check(ctx, perm, scope)
+	var pe *module.PermissionError
+	switch {
+	case err == nil:
+		memo.Set(k, nil)
+	case errors.As(err, &pe):
+		memo.Set(k, pe)
+	}
+	return err // other (infrastructure) errors are never memoized
+}
+
+func (s *Service) check(ctx context.Context, perm string, scope *module.ScopeRef) error {
+	actor, ok := module.ActorFrom(ctx)
+	if !ok {
+		return &module.PermissionError{Permission: perm}
+	}
+	// Intersect with API token restrictions when authenticated via Bearer token (AUTH-15).
+	if tok, hasTok := auth.TokenFrom(ctx); hasTok && tok != nil {
+		if !slices.Contains(tok.Permissions, perm) {
+			return &module.PermissionError{Permission: perm}
+		}
+		if tok.ScopeID != nil {
+			if scope == nil {
+				return &module.PermissionError{Permission: perm}
+			}
+			if tok.ScopeModule != "" && scope.Module != "" && tok.ScopeModule != scope.Module {
+				return &module.PermissionError{Permission: perm}
+			}
+			ancestors := s.resolveScopeAncestors(ctx, scope)
+			if !slices.Contains(ancestors, *tok.ScopeID) {
+				return &module.PermissionError{Permission: perm}
+			}
+		}
+	}
+
+	now := s.now()
+	var ancIDs []uuid.UUID
+	var scopeMod string
+	if scope != nil {
+		scopeMod = scope.Module
+		if scopeMod == "" {
+			if entry, ok := s.lookupScope("", scope.Kind); ok {
+				scopeMod = entry.Module
+			}
+		}
+		ancIDs = s.resolveScopeAncestors(ctx, scope)
+	}
+
+	allowed, err := s.checkSubject(ctx, actor.SubjectType, actor.ID, perm, scopeMod, ancIDs, now)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return &module.PermissionError{Permission: perm}
+	}
+	return nil
+}
+
+func (s *Service) checkSubject(ctx context.Context, subjectType string, subjectID uuid.UUID, perm, scopeMod string, ancIDs []uuid.UUID, now time.Time) (bool, error) {
+	if s.DB == nil {
+		return false, errors.New("rbac db not configured")
+	}
+	q := store.New(s.DB)
+	if subjectType == "user" {
+		if len(ancIDs) == 0 {
+			return q.UserHasGlobalPerm(ctx, store.UserHasGlobalPermParams{Perm: perm, Now: now, UserID: subjectID})
+		}
+		return q.UserHasPermInScopes(ctx, store.UserHasPermInScopesParams{Perm: perm, Now: now, ScopeModule: scopeMod, ScopeIds: ancIDs, UserID: subjectID})
+	}
+
+	// service_account (no group memberships)
+	if len(ancIDs) == 0 {
+		return q.SubjectHasGlobalPerm(ctx, store.SubjectHasGlobalPermParams{Perm: perm, SubjectType: subjectType, SubjectID: subjectID, Now: now})
+	}
+	return q.SubjectHasPermInScopes(ctx, store.SubjectHasPermInScopesParams{
+		Perm: perm, SubjectType: subjectType, SubjectID: subjectID, Now: now, ScopeModule: scopeMod, ScopeIds: ancIDs,
+	})
+}
+
+// ScopeFilter implements module.Authz (RBAC-06).
+// scopeKind may be "kind" or "module.kind".
+func (s *Service) ScopeFilter(ctx context.Context, perm, scopeKind string) (module.ScopeSet, error) {
+	memo := module.RequestMemoFrom(ctx)
+	k := scopeKey{who: memoWho(ctx), perm: perm, kind: scopeKind}
+	if v, ok := memo.Get(k); ok {
+		set := v.(module.ScopeSet)
+		set.IDs = slices.Clone(set.IDs)
+		return set, nil
+	}
+	set, err := s.scopeFilter(ctx, perm, scopeKind)
+	if err == nil && memo != nil {
+		c := set
+		c.IDs = slices.Clone(set.IDs)
+		memo.Set(k, c)
+	}
+	return set, err
+}
+
+func (s *Service) scopeFilter(ctx context.Context, perm, scopeKind string) (module.ScopeSet, error) {
+	actor, ok := module.ActorFrom(ctx)
+	if !ok {
+		return module.ScopeSet{}, nil
+	}
+	tok, hasTok := auth.TokenFrom(ctx)
+	if hasTok && tok != nil {
+		if !slices.Contains(tok.Permissions, perm) {
+			return module.ScopeSet{}, nil
+		}
+	}
+
+	var scopeMod, kind string
+	if m, k, ok := strings.Cut(scopeKind, "."); ok {
+		scopeMod, kind = m, k
+	} else {
+		kind = scopeKind
+		if e, ok := s.lookupScope("", kind); ok {
+			scopeMod = e.Module
+		}
+	}
+
+	now := s.now()
+	hasGlobal, err := s.checkSubject(ctx, actor.SubjectType, actor.ID, perm, "", nil, now)
+	if err != nil {
+		return module.ScopeSet{}, err
+	}
+	if hasGlobal {
+		if hasTok && tok != nil && tok.ScopeID != nil {
+			if tok.ScopeModule != "" && scopeMod != "" && tok.ScopeModule != scopeMod {
+				return module.ScopeSet{}, nil
+			}
+			return module.ScopeSet{All: false, IDs: []uuid.UUID{*tok.ScopeID}}, nil
+		}
+		return module.ScopeSet{All: true}, nil
+	}
+
+	// Collect all scoped bindings for this subject granting perm within scopeMod (or matching scope_kind).
+	var ids []uuid.UUID
+	q := store.New(s.DB)
+	if actor.SubjectType == "user" {
+		ids, err = q.UserScopeIDs(ctx, store.UserScopeIDsParams{Perm: perm, Now: now, ScopeModule: scopeMod, ScopeKind: kind, UserID: actor.ID})
+	} else {
+		ids, err = q.SubjectScopeIDs(ctx, store.SubjectScopeIDsParams{Perm: perm, SubjectType: actor.SubjectType, SubjectID: actor.ID, Now: now, ScopeModule: scopeMod, ScopeKind: kind})
+	}
+	if err != nil {
+		return module.ScopeSet{}, err
+	}
+
+	if hasTok && tok != nil && tok.ScopeID != nil {
+		if tok.ScopeModule != "" && scopeMod != "" && tok.ScopeModule != scopeMod {
+			return module.ScopeSet{}, nil
+		}
+		// Keep scopes that are equal to or descendants of tok.ScopeID, or if tok.ScopeID is a descendant of a bound scope keep tok.ScopeID.
+		var filtered []uuid.UUID
+		tokAnc := s.resolveScopeAncestors(ctx, &module.ScopeRef{Module: scopeMod, Kind: kind, ID: *tok.ScopeID})
+		tokCovered := false
+		for _, bid := range ids {
+			if slices.Contains(tokAnc, bid) {
+				tokCovered = true
+				break
+			}
+		}
+		if tokCovered {
+			filtered = []uuid.UUID{*tok.ScopeID}
+		} else {
+			for _, bid := range ids {
+				bAnc := s.resolveScopeAncestors(ctx, &module.ScopeRef{Module: scopeMod, Kind: kind, ID: bid})
+				if slices.Contains(bAnc, *tok.ScopeID) {
+					filtered = append(filtered, bid)
+				}
+			}
+		}
+		ids = filtered
+	}
+	return module.ScopeSet{All: false, IDs: ids}, nil
+}
+
+// ScopeSQL combines ScopeFilter with the registered ScopeProvider.Condition for SQL list queries (RBAC-06).
+func (s *Service) ScopeSQL(ctx context.Context, perm, scopeKind, column string, argStart int) (string, []any, error) {
+	set, err := s.ScopeFilter(ctx, perm, scopeKind)
+	if err != nil {
+		return "", nil, err
+	}
+	if set.All {
+		return "TRUE", nil, nil
+	}
+	if len(set.IDs) == 0 {
+		return "FALSE", nil, nil
+	}
+	mod, kind := "", scopeKind
+	if m, k, ok := strings.Cut(scopeKind, "."); ok {
+		mod, kind = m, k
+	}
+	if entry, ok := s.lookupScope(mod, kind); ok {
+		cond, args := entry.Provider.Condition(column, set.IDs, argStart)
+		return cond, args, nil
+	}
+	return fmt.Sprintf("%s = ANY($%d)", column, argStart), []any{set.IDs}, nil
+}
+
+// HasAnyScopePermission returns true if the actor holds perm globally or on at least one scope.
+func (s *Service) HasAnyScopePermission(ctx context.Context, perm string) (bool, error) {
+	memo := module.RequestMemoFrom(ctx)
+	k := anyKey{who: memoWho(ctx), perm: perm}
+	if v, ok := memo.Get(k); ok {
+		return v.(bool), nil
+	}
+	ok, err := s.hasAnyScopePermission(ctx, perm)
+	if err == nil {
+		memo.Set(k, ok)
+	}
+	return ok, err
+}
+
+func (s *Service) hasAnyScopePermission(ctx context.Context, perm string) (bool, error) {
+	actor, ok := module.ActorFrom(ctx)
+	if !ok {
+		return false, nil
+	}
+	if tok, hasTok := auth.TokenFrom(ctx); hasTok && tok != nil {
+		if !slices.Contains(tok.Permissions, perm) {
+			return false, nil
+		}
+	}
+	now := s.now()
+	q := store.New(s.DB)
+	if actor.SubjectType == "user" {
+		return q.UserHasPermAnywhere(ctx, store.UserHasPermAnywhereParams{Perm: perm, Now: now, UserID: actor.ID})
+	}
+	return q.SubjectHasPermAnywhere(ctx, store.SubjectHasPermAnywhereParams{Perm: perm, SubjectType: actor.SubjectType, SubjectID: actor.ID, Now: now})
+}
+
+// IsAdminUser reports whether userID holds super_admin or any global-only admin permission (for auth SEC-05).
+func (s *Service) IsAdminUser(ctx context.Context, userID uuid.UUID) (bool, error) {
+	return store.New(s.DB).UserIsAdmin(ctx, store.UserIsAdminParams{Now: s.now(), UserID: userID})
+}
+
+// ScopeRefView is the API representation of a scope (spec section 9).
+type ScopeRefView struct {
+	Module string    `json:"module"`
+	Type   string    `json:"type"`
+	ID     uuid.UUID `json:"id"`
+	Name   string    `json:"name,omitempty"`
+	Path   string    `json:"path,omitempty"`
+}
+
+func (s *Service) describeScope(ctx context.Context, mod, kind string, id uuid.UUID) *ScopeRefView {
+	v := &ScopeRefView{Module: mod, Type: kind, ID: id}
+	if entry, ok := s.lookupScope(mod, kind); ok {
+		if info, err := entry.Provider.Get(ctx, id); err == nil && info != nil {
+			v.Name = info.Name
+			v.Path = info.Path
+		}
+	}
+	return v
+}
+
+// EffectiveGrant represents one source line for IAM-06 / RBAC-08.
+type EffectiveGrant struct {
+	Role        RoleSummary    `json:"role"`
+	Permissions []string       `json:"permissions"`
+	Scope       *ScopeRefView  `json:"scope,omitempty"`
+	Via         map[string]any `json:"via"`
+	ExpiresAt   *time.Time     `json:"expires_at,omitempty"`
+}
+
+type RoleSummary struct {
+	ID       uuid.UUID `json:"id"`
+	Code     string    `json:"code,omitempty"`
+	Name     string    `json:"name"`
+	IsSystem bool      `json:"is_system"`
+}
+
+// EffectivePermissionsForSubject computes all active permission grants for a user or service account (IAM-06).
+func (s *Service) EffectivePermissionsForSubject(ctx context.Context, subjectType string, subjectID uuid.UUID, scope *module.ScopeRef) ([]EffectiveGrant, error) {
+	now := s.now()
+	var ancIDs []uuid.UUID
+	var scopeMod string
+	if scope != nil {
+		scopeMod = scope.Module
+		if scopeMod == "" {
+			if e, ok := s.lookupScope("", scope.Kind); ok {
+				scopeMod = e.Module
+			}
+		}
+		ancIDs = s.resolveScopeAncestors(ctx, scope)
+	}
+
+	q := store.New(s.DB)
+	var grants []effRow
+	if subjectType == "user" {
+		rows, err := q.UserEffectiveGrants(ctx, store.UserEffectiveGrantsParams{UserID: subjectID, Now: now, Scoped: scope != nil, ScopeModule: scopeMod, ScopeIds: ancIDs})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			grants = append(grants, effRow{r.BindingID, r.RoleID, r.RoleCode, r.RoleName, r.IsSystem, r.ScopeModule, r.ScopeKind, r.ScopeID,
+				r.BindingExpiresAt, r.SubjectType, r.GroupID, r.GroupName, r.MemberExpiresAt, r.Permissions})
+		}
+	} else {
+		rows, err := q.SubjectEffectiveGrants(ctx, store.SubjectEffectiveGrantsParams{SubjectType: subjectType, SubjectID: subjectID, Now: now, Scoped: scope != nil, ScopeModule: scopeMod, ScopeIds: ancIDs})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			grants = append(grants, effRow{r.BindingID, r.RoleID, r.RoleCode, r.RoleName, r.IsSystem, r.ScopeModule, r.ScopeKind, r.ScopeID,
+				r.BindingExpiresAt, r.SubjectType, nil, "", nil, r.Permissions})
+		}
+	}
+
+	out := []EffectiveGrant{}
+	for _, g := range grants {
+		bindID, roleID, roleCode, roleName, isSys := g.bindID, g.roleID, g.roleCode, g.roleName, g.isSys
+		sm, sk, sid, gid, bExp, gmExp := g.sm, g.sk, g.sid, g.gid, g.bExp, g.gmExp
+		subjType, groupName, perms := g.subjType, g.groupName, g.perms
+		sort.Strings(perms)
+		via := map[string]any{"type": "direct", "binding_id": bindID}
+		if subjType == "group" && gid != nil {
+			via = map[string]any{"type": "group", "binding_id": bindID, "group_id": *gid, "group_name": groupName}
+		}
+		var scView *ScopeRefView
+		if sm != nil && sk != nil && sid != nil {
+			scView = s.describeScope(ctx, *sm, *sk, *sid)
+			if scope != nil && *sid != scope.ID {
+				via["inherited"] = true
+			}
+		} else if scope != nil {
+			via["inherited"] = true
+		}
+		exp := earlierTime(bExp, gmExp)
+		out = append(out, EffectiveGrant{
+			Role:        RoleSummary{ID: roleID, Code: roleCode, Name: roleName, IsSystem: isSys},
+			Permissions: perms,
+			Scope:       scView,
+			Via:         via,
+			ExpiresAt:   exp,
+		})
+	}
+	return out, nil
+}
+
+// effRow is one binding row of an effective-permission query, whichever subject kind produced it.
+type effRow struct {
+	bindID, roleID     uuid.UUID
+	roleCode, roleName string
+	isSys              bool
+	sm, sk             *string
+	sid                *uuid.UUID
+	bExp               *time.Time
+	subjType           string
+	gid                *uuid.UUID
+	groupName          string
+	gmExp              *time.Time
+	perms              []string
+}
+
+func earlierTime(a, b *time.Time) *time.Time {
+	if a == nil {
+		return b
+	}
+	if b == nil {
+		return a
+	}
+	if a.Before(*b) {
+		return a
+	}
+	return b
+}
+
+// EffectivePermissions implements me.PermissionSource for GET /me/permissions (RBAC-08).
+func (s *Service) EffectivePermissions(ctx context.Context, scope *module.ScopeRef) ([]string, []map[string]any, error) {
+	actor, ok := module.ActorFrom(ctx)
+	if !ok {
+		return []string{}, []map[string]any{}, nil
+	}
+	tok, hasTok := auth.TokenFrom(ctx)
+	if hasTok && tok != nil && tok.ScopeID != nil {
+		if scope == nil {
+			return []string{}, []map[string]any{}, nil
+		}
+		anc := s.resolveScopeAncestors(ctx, scope)
+		if !slices.Contains(anc, *tok.ScopeID) {
+			return []string{}, []map[string]any{}, nil
+		}
+	}
+
+	grants, err := s.EffectivePermissionsForSubject(ctx, actor.SubjectType, actor.ID, scope)
+	if err != nil {
+		return nil, nil, err
+	}
+	permSet := map[string]bool{}
+	sources := make([]map[string]any, 0, len(grants))
+	for _, g := range grants {
+		// When scope is nil, only global bindings grant system-wide permissions.
+		if scope == nil && g.Scope != nil {
+			continue
+		}
+		var eff []string
+		for _, p := range g.Permissions {
+			if hasTok && tok != nil && !slices.Contains(tok.Permissions, p) {
+				continue
+			}
+			permSet[p] = true
+			eff = append(eff, p)
+		}
+		if len(eff) == 0 && len(g.Permissions) > 0 && hasTok {
+			continue
+		}
+		src := map[string]any{"role": g.Role, "permissions": eff, "via": g.Via}
+		if g.Scope != nil {
+			src["scope"] = g.Scope
+		}
+		if g.ExpiresAt != nil {
+			src["expires_at"] = g.ExpiresAt
+		}
+		sources = append(sources, src)
+	}
+	perms := make([]string, 0, len(permSet))
+	for p := range permSet {
+		perms = append(perms, p)
+	}
+	sort.Strings(perms)
+	return perms, sources, nil
+}
+
+// CleanScopeBindings removes all bindings attached to a deleted/archived scope (spec 7.2).
+func (s *Service) CleanScopeBindings(ctx context.Context, tx pgx.Tx, scopeModule, scopeKind string, scopeID uuid.UUID) (int64, error) {
+	n, err := store.New(tx).DeleteScopeBindings(ctx, store.DeleteScopeBindingsParams{ScopeModule: &scopeModule, ScopeKind: &scopeKind, ScopeID: &scopeID})
+	if err != nil {
+		return 0, err
+	}
+	if n > 0 {
+		if err := s.auditInTx(ctx, tx, module.AuditEntry{
+			Action:     "role_binding.scope_cleaned",
+			TargetType: "scope",
+			TargetID:   scopeID,
+			Changes:    map[string]any{"module": scopeModule, "kind": scopeKind, "deleted_count": n},
+		}); err != nil {
+			return 0, err
+		}
+	}
+	return n, nil
+}

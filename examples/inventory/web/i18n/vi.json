@@ -1,0 +1,10 @@
+{
+  "nav": {
+    "resources": "Tài nguyên"
+  },
+  "resources": {
+    "title": "Danh sách tài nguyên",
+    "create": "Tạo tài nguyên",
+    "archive": "Lưu trữ"
+  }
+}

@@ -1,0 +1,11 @@
+# G7c, sửa lỗi bảo mật (iam, rbac, audit, settings, notify, module, webkit, keys, testkit)
+- H3: iam/escalation.go. Thêm thành viên nhóm và `group_ids` khi mời (cần thêm group:manage) phải giữ member:manage và mọi quyền của role của nhóm tại đúng scope; tự thêm vào nhóm có binding bị chặn. Query mới GroupBindingGrants (sqlc).
+- M4: history nhóm/vai trò cần audit:read hoặc group:manage/role:manage; chỉ audit:read thấy ip, user agent, tên, email (OpenAPI x-permission đã đổi).
+- M6: notify.bindSMTPCredentials: tài khoản và mật khẩu SMTP của env chỉ đi cùng host+port (+username) của env. Settings đã có elevated và audit settings.update.
+- H2 nốt: khoá job riêng WEBKIT_KEYS_JOB_SEAL; thiếu thì HKDF (crypto/hkdf, nhãn job-seal) từ TOTP qua keys.Keyring.Derive. Chọn HKDF vì các khoá khác là keyring env độc lập: khoá phụ tự đủ, cùng số phiên bản nên xoay gốc thì xoay theo. Payload cũ (seal trực tiếp bằng TOTP) vẫn mở được. Config.Keys.JobSeal, values appKeys, NOTES.txt, runbook 2.1.
+- M5 nốt: migration 202612111300 (audit_hash_epoch, app chỉ SELECT). event_hash = HMAC-SHA256 phủ mọi cột từ epoch; sự kiện cũ giữ SHA-256. VerifyChain đối chiếu chain head, trả head_seq/head_hash để neo ngoài. Test reset (audit, privacy) thêm UPDATE audit_hash_epoch.
+- AnyScope: module.AnyScopeAll + go/webkit/router.go holdsAnywhere (OR các quyền, toàn hệ thống hoặc bất kỳ scope). 17 route rời knownGaps. testkit.Authz thêm HasAnyScopePermission.
+- NOTES.txt, runbook 2.1: bước nâng cấp Secret webkit-migrate-secrets (tạo trước helm upgrade, xoá khoá cũ sau).
+- Low: L1 (production bắt buộc WEBKIT_KEYS_PAGE_TOKEN), L2 (PATCH binding chạy lại chống leo thang). L3, L5, L6 chưa làm (dataio, jobs, search ngoài vùng).
+- Test: TestSECREV_H3_*, M4_*, M5_*, M6_* (notify, settings), G7c_JobSealKey, L1_*, L2_*, AnyScope (testkit, iam), keys Derive.
+- Ngoài vùng sửa nhỏ: go/core/privacy/privacy_test.go (reset epoch). Hành vi đổi: GET /role-bindings tự xem cần member:manage; GET group members x-permission [group:manage, member:manage].

@@ -1,0 +1,87 @@
+import type { ComponentType } from 'react';
+import type { SearchResultItem } from '../api/types';
+
+export const PUBLIC_SLOTS = [
+  'topbar.actions',
+  'topbar.context',
+  'home.widgets',
+  'user.detail.tabs',
+  'settings.personal.tabs',
+  'settings.system.sections',
+] as const;
+
+export type PublicSlotName = (typeof PUBLIC_SLOTS)[number];
+
+export const RESERVED_ROUTE_PREFIXES = ['/login', '/settings', '/admin', '/inbox'] as const;
+
+export type LazyComponentLoader<P = Record<string, unknown>> = () => Promise<{
+  default: ComponentType<P>;
+}>;
+
+/**
+ * Quyền BẮT BUỘC khai báo (đặc tả 4.2): hoặc `permission: 'x:y'`, hoặc tường minh `public: true`
+ * (mọi người dùng đã đăng nhập). Thiếu cả hai là lỗi biên dịch TS và lỗi lúc defineModule/createApp.
+ */
+export type PermissionDeclaration =
+  | { permission: string; public?: false }
+  | { public: true; permission?: undefined };
+
+export type ModuleRouteDefinition = {
+  path: string;
+  page: LazyComponentLoader<any>;
+  title?: string;
+} & PermissionDeclaration;
+
+export type ModuleNavItem = {
+  section: 'main' | 'admin';
+  label: string;
+  icon?: string;
+  to: string;
+  order?: number;
+} & PermissionDeclaration;
+
+export interface SlotContribution {
+  id: string;
+  component: LazyComponentLoader<any>;
+  title?: string;
+  order?: number;
+  permission?: string;
+}
+
+export type ModuleSlotsMap = Partial<Record<PublicSlotName, SlotContribution[]>>;
+
+export interface SearchResultRenderProps {
+  item: SearchResultItem;
+  onSelect: () => void;
+}
+
+export interface ModuleI18nLoaders {
+  vi?: () => Promise<{ default: Record<string, unknown> }>;
+  en?: () => Promise<{ default: Record<string, unknown> }>;
+}
+
+export interface WebkitModuleDefinition {
+  id: string;
+  routes?: ModuleRouteDefinition[];
+  nav?: ModuleNavItem[];
+  slots?: ModuleSlotsMap;
+  contextSwitcher?: LazyComponentLoader<any>;
+  search?: {
+    renderResult: ComponentType<SearchResultRenderProps>;
+  };
+  i18n?: ModuleI18nLoaders;
+}
+
+export interface WebkitModule extends WebkitModuleDefinition {
+  readonly __webkitModule: true;
+  routes: ModuleRouteDefinition[];
+  nav: ModuleNavItem[];
+  slots: ModuleSlotsMap;
+}
+
+export interface BrandConfig {
+  name: string;
+  logo?: string;
+  primaryColor?: string;
+  primaryForegroundColor?: string;
+}

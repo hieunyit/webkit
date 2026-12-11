@@ -1,0 +1,321 @@
+-- name: UpsertSystemRole :one
+INSERT INTO core.roles(id, code, name, description, is_system)
+VALUES (@id, @code, @name, @description, true)
+ON CONFLICT (code) DO UPDATE SET is_system = true
+RETURNING id;
+
+-- name: UpsertPermission :exec
+INSERT INTO core.permissions(code, description, module, is_global_only, default_roles, updated_at)
+VALUES (@code, @description, @module, @is_global_only, @default_roles, now())
+ON CONFLICT (code) DO UPDATE
+SET description = EXCLUDED.description,
+    module = EXCLUDED.module,
+    is_global_only = EXCLUDED.is_global_only,
+    default_roles = EXCLUDED.default_roles,
+    updated_at = now();
+
+-- name: ListPermissionDefaults :many
+SELECT code, is_global_only, default_roles FROM core.permissions;
+
+-- name: ClearRolePermissions :exec
+DELETE FROM core.role_permissions WHERE role_id = @role_id;
+
+-- name: GrantRolePermission :exec
+INSERT INTO core.role_permissions(role_id, permission_code) VALUES (@role_id, @permission_code)
+ON CONFLICT DO NOTHING;
+
+-- name: InsertRolePermission :exec
+INSERT INTO core.role_permissions(role_id, permission_code) VALUES (@role_id, @permission_code);
+
+-- name: UserHasGlobalPerm :one
+SELECT EXISTS (
+	SELECT 1
+	FROM core.role_bindings rb
+	JOIN core.roles r ON r.id = rb.role_id
+	LEFT JOIN core.role_permissions rp ON rp.role_id = r.id AND rp.permission_code = @perm::text
+	WHERE (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+	  AND rb.scope_id IS NULL
+	  AND (r.code = 'super_admin' OR rp.permission_code IS NOT NULL)
+	  AND (
+	      (rb.subject_type = 'user' AND rb.subject_id = @user_id::uuid)
+	      OR (rb.subject_type = 'group' AND rb.subject_id IN (
+	          SELECT gm.group_id FROM core.group_members gm
+	          WHERE gm.user_id = @user_id::uuid AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz)
+	      ))
+	  )
+) AS allowed;
+
+-- name: UserHasPermInScopes :one
+SELECT EXISTS (
+	SELECT 1
+	FROM core.role_bindings rb
+	JOIN core.roles r ON r.id = rb.role_id
+	LEFT JOIN core.role_permissions rp ON rp.role_id = r.id AND rp.permission_code = @perm::text
+	WHERE (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+	  AND (r.code = 'super_admin' OR rp.permission_code IS NOT NULL)
+	  AND (
+	      rb.scope_id IS NULL
+	      OR (rb.scope_module = @scope_module::text AND rb.scope_id = ANY(@scope_ids::uuid[]))
+	  )
+	  AND (
+	      (rb.subject_type = 'user' AND rb.subject_id = @user_id::uuid)
+	      OR (rb.subject_type = 'group' AND rb.subject_id IN (
+	          SELECT gm.group_id FROM core.group_members gm
+	          WHERE gm.user_id = @user_id::uuid AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz)
+	      ))
+	  )
+) AS allowed;
+
+-- name: SubjectHasGlobalPerm :one
+SELECT EXISTS (
+	SELECT 1
+	FROM core.role_bindings rb
+	JOIN core.roles r ON r.id = rb.role_id
+	JOIN core.role_permissions rp ON rp.role_id = r.id AND rp.permission_code = @perm::text
+	WHERE rb.subject_type = @subject_type::text AND rb.subject_id = @subject_id::uuid
+	  AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+	  AND rb.scope_id IS NULL
+) AS allowed;
+
+-- name: SubjectHasPermInScopes :one
+SELECT EXISTS (
+	SELECT 1
+	FROM core.role_bindings rb
+	JOIN core.roles r ON r.id = rb.role_id
+	JOIN core.role_permissions rp ON rp.role_id = r.id AND rp.permission_code = @perm::text
+	WHERE rb.subject_type = @subject_type::text AND rb.subject_id = @subject_id::uuid
+	  AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+	  AND (
+	      rb.scope_id IS NULL
+	      OR (rb.scope_module = @scope_module::text AND rb.scope_id = ANY(@scope_ids::uuid[]))
+	  )
+) AS allowed;
+
+-- name: UserScopeIDs :many
+SELECT DISTINCT rb.scope_id::uuid AS scope_id
+FROM core.role_bindings rb
+JOIN core.roles r ON r.id = rb.role_id
+LEFT JOIN core.role_permissions rp ON rp.role_id = r.id AND rp.permission_code = @perm::text
+WHERE (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+  AND rb.scope_id IS NOT NULL
+  AND (r.code = 'super_admin' OR rp.permission_code IS NOT NULL)
+  AND ((@scope_module::text <> '' AND rb.scope_module = @scope_module::text) OR (@scope_module::text = '' AND rb.scope_kind = @scope_kind::text))
+  AND (
+      (rb.subject_type = 'user' AND rb.subject_id = @user_id::uuid)
+      OR (rb.subject_type = 'group' AND rb.subject_id IN (
+          SELECT gm.group_id FROM core.group_members gm
+          WHERE gm.user_id = @user_id::uuid AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz)
+      ))
+  );
+
+-- name: SubjectScopeIDs :many
+SELECT DISTINCT rb.scope_id::uuid AS scope_id
+FROM core.role_bindings rb
+JOIN core.roles r ON r.id = rb.role_id
+JOIN core.role_permissions rp ON rp.role_id = r.id AND rp.permission_code = @perm::text
+WHERE rb.subject_type = @subject_type::text AND rb.subject_id = @subject_id::uuid
+  AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+  AND rb.scope_id IS NOT NULL
+  AND ((@scope_module::text <> '' AND rb.scope_module = @scope_module::text) OR (@scope_module::text = '' AND rb.scope_kind = @scope_kind::text));
+
+-- name: UserHasPermAnywhere :one
+SELECT EXISTS (
+	SELECT 1
+	FROM core.role_bindings rb
+	JOIN core.roles r ON r.id = rb.role_id
+	LEFT JOIN core.role_permissions rp ON rp.role_id = r.id AND rp.permission_code = @perm::text
+	WHERE (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+	  AND (r.code = 'super_admin' OR rp.permission_code IS NOT NULL)
+	  AND (
+	      (rb.subject_type = 'user' AND rb.subject_id = @user_id::uuid)
+	      OR (rb.subject_type = 'group' AND rb.subject_id IN (
+	          SELECT gm.group_id FROM core.group_members gm
+	          WHERE gm.user_id = @user_id::uuid AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz)
+	      ))
+	  )
+) AS allowed;
+
+-- name: SubjectHasPermAnywhere :one
+SELECT EXISTS (
+	SELECT 1
+	FROM core.role_bindings rb
+	JOIN core.roles r ON r.id = rb.role_id
+	JOIN core.role_permissions rp ON rp.role_id = r.id AND rp.permission_code = @perm::text
+	WHERE rb.subject_type = @subject_type::text AND rb.subject_id = @subject_id::uuid
+	  AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+) AS allowed;
+
+-- name: UserIsAdmin :one
+SELECT EXISTS (
+	SELECT 1
+	FROM core.role_bindings rb
+	JOIN core.roles r ON r.id = rb.role_id
+	LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
+	LEFT JOIN core.permissions p ON p.code = rp.permission_code
+	WHERE (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+	  AND (r.code = 'super_admin' OR p.is_global_only = true)
+	  AND (
+	      (rb.subject_type = 'user' AND rb.subject_id = @user_id::uuid)
+	      OR (rb.subject_type = 'group' AND rb.subject_id IN (
+	          SELECT gm.group_id FROM core.group_members gm
+	          WHERE gm.user_id = @user_id::uuid AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz)
+	      ))
+	  )
+) AS is_admin;
+
+-- name: UserEffectiveGrants :many
+SELECT rb.id AS binding_id, r.id AS role_id, COALESCE(r.code,'')::text AS role_code, r.name AS role_name, r.is_system,
+       rb.scope_module, rb.scope_kind, rb.scope_id,
+       rb.expires_at AS binding_expires_at, rb.subject_type,
+       g.id AS group_id, COALESCE(g.name,'')::text AS group_name, gm.expires_at AS member_expires_at,
+       COALESCE(array_agg(DISTINCT rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}')::text[] AS permissions
+FROM core.role_bindings rb
+JOIN core.roles r ON r.id = rb.role_id
+LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
+LEFT JOIN core.groups g ON rb.subject_type = 'group' AND g.id = rb.subject_id
+LEFT JOIN core.group_members gm ON rb.subject_type = 'group' AND gm.group_id = rb.subject_id AND gm.user_id = @user_id::uuid
+WHERE (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+  AND (
+      (rb.subject_type = 'user' AND rb.subject_id = @user_id::uuid)
+      OR (rb.subject_type = 'group' AND gm.user_id = @user_id::uuid AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz))
+  )
+  AND (
+      @scoped::boolean = false
+      OR rb.scope_id IS NULL
+      OR (rb.scope_module = @scope_module::text AND rb.scope_id = ANY(@scope_ids::uuid[]))
+  )
+GROUP BY rb.id, r.id, r.code, r.name, r.is_system, rb.scope_module, rb.scope_kind, rb.scope_id,
+         rb.expires_at, rb.subject_type, g.id, g.name, gm.expires_at
+ORDER BY r.is_system DESC, r.name, rb.created_at;
+
+-- name: SubjectEffectiveGrants :many
+SELECT rb.id AS binding_id, r.id AS role_id, COALESCE(r.code,'')::text AS role_code, r.name AS role_name, r.is_system,
+       rb.scope_module, rb.scope_kind, rb.scope_id,
+       rb.expires_at AS binding_expires_at, rb.subject_type,
+       COALESCE(array_agg(DISTINCT rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}')::text[] AS permissions
+FROM core.role_bindings rb
+JOIN core.roles r ON r.id = rb.role_id
+LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
+WHERE rb.subject_type = @subject_type::text AND rb.subject_id = @subject_id::uuid
+  AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+  AND (
+      @scoped::boolean = false
+      OR rb.scope_id IS NULL
+      OR (rb.scope_module = @scope_module::text AND rb.scope_id = ANY(@scope_ids::uuid[]))
+  )
+GROUP BY rb.id, r.id, r.code, r.name, r.is_system, rb.scope_module, rb.scope_kind, rb.scope_id,
+         rb.expires_at, rb.subject_type
+ORDER BY r.is_system DESC, r.name, rb.created_at;
+
+-- name: DeleteScopeBindings :execrows
+DELETE FROM core.role_bindings
+WHERE scope_module = @scope_module AND scope_kind = @scope_kind AND scope_id = @scope_id;
+
+-- name: GetRole :one
+SELECT r.id, COALESCE(r.code,'')::text AS code, r.name, r.description, r.is_system, r.version, r.created_at, r.updated_at,
+       COALESCE(array_agg(rp.permission_code ORDER BY rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}')::text[] AS permissions
+FROM core.roles r
+LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
+WHERE r.id = @id
+GROUP BY r.id;
+
+-- name: ExistingPermissionCodes :many
+SELECT code FROM core.permissions WHERE code = ANY(@codes::text[]);
+
+-- name: InsertCustomRole :exec
+INSERT INTO core.roles(id, name, description, is_system) VALUES (@id, @name, @description, false);
+
+-- name: RoleIDByName :one
+SELECT id FROM core.roles WHERE lower(name) = lower(@name::text);
+
+-- name: CountActiveRoleBindings :one
+SELECT count(*) FROM core.role_bindings WHERE role_id = @role_id AND (expires_at IS NULL OR expires_at > @now::timestamptz);
+
+-- name: CountRoleUsers :one
+SELECT count(DISTINCT uid) FROM (
+	SELECT b.subject_id AS uid FROM core.role_bindings b WHERE b.role_id = @role_id AND b.subject_type = 'user' AND (b.expires_at IS NULL OR b.expires_at > @now::timestamptz)
+	UNION
+	SELECT gm.user_id AS uid FROM core.role_bindings rb
+	JOIN core.group_members gm ON gm.group_id = rb.subject_id
+	WHERE rb.role_id = @role_id AND rb.subject_type = 'group'
+	  AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+	  AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz)
+) t;
+
+-- name: UpdateCustomRole :execrows
+UPDATE core.roles SET name = @name, description = @description, version = version + 1, updated_at = now()
+WHERE id = @id AND version = @version AND is_system = false;
+
+-- name: LockRole :one
+SELECT name, is_system, version FROM core.roles WHERE id = @id FOR UPDATE;
+
+-- name: CountRoleBindings :one
+SELECT count(*) FROM core.role_bindings WHERE role_id = @role_id;
+
+-- name: DeleteRole :exec
+DELETE FROM core.roles WHERE id = @id;
+
+-- name: GetBinding :one
+SELECT rb.id, rb.subject_type, rb.subject_id, rb.role_id, rb.scope_module, rb.scope_kind, rb.scope_id,
+       rb.expires_at, rb.version, rb.created_by, rb.created_at, COALESCE(r.code,'')::text AS role_code
+FROM core.role_bindings rb
+JOIN core.roles r ON r.id = rb.role_id
+WHERE rb.id = @id;
+
+-- name: ScopeMembersWithPerm :many
+SELECT DISTINCT rb.scope_id::uuid AS scope_id FROM core.role_bindings rb
+JOIN core.role_permissions rp ON rp.role_id = rb.role_id AND rp.permission_code = 'member:manage'
+WHERE rb.scope_id IS NOT NULL AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+  AND ((rb.subject_type = 'user' AND rb.subject_id = @user_id::uuid)
+       OR (rb.subject_type = 'group' AND rb.subject_id IN (
+           SELECT group_id FROM core.group_members WHERE user_id = @user_id::uuid AND (expires_at IS NULL OR expires_at > @now::timestamptz))));
+
+-- name: RoleHasGlobalOnlyPerm :one
+SELECT EXISTS(
+	SELECT 1 FROM core.role_permissions rp
+	JOIN core.permissions p ON p.code = rp.permission_code
+	WHERE rp.role_id = @role_id AND p.is_global_only = true
+) AS has_global_only;
+
+-- name: InsertBinding :exec
+INSERT INTO core.role_bindings(id, subject_type, subject_id, role_id, scope_module, scope_kind, scope_id, expires_at, created_by)
+VALUES (@id, @subject_type, @subject_id, @role_id, @scope_module, @scope_kind, @scope_id, @expires_at, @created_by);
+
+-- name: FindDuplicateBinding :one
+SELECT id FROM core.role_bindings
+WHERE subject_type = @subject_type AND subject_id = @subject_id AND role_id = @role_id
+  AND COALESCE(scope_module,'') = COALESCE(sqlc.narg(scope_module)::text,'')
+  AND COALESCE(scope_kind,'') = COALESCE(sqlc.narg(scope_kind)::text,'')
+  AND COALESCE(scope_id,'00000000-0000-0000-0000-000000000000'::uuid) = COALESCE(sqlc.narg(scope_id)::uuid,'00000000-0000-0000-0000-000000000000'::uuid);
+
+-- name: SetSuperAdminFlag :exec
+UPDATE core.users SET is_super_admin = @is_super_admin, version = version + 1, updated_at = now() WHERE id = @id;
+
+-- name: DeleteUserSessions :exec
+DELETE FROM core.sessions WHERE user_id = @user_id;
+
+-- name: UpdateBindingExpiry :execrows
+UPDATE core.role_bindings SET expires_at = @expires_at, version = version + 1, updated_at = now() WHERE id = @id AND version = @version;
+
+-- name: LockActiveSuperAdmins :many
+SELECT u.id FROM core.users u
+WHERE u.status = 'active' AND (
+	u.is_super_admin = true OR EXISTS (
+		SELECT 1 FROM core.role_bindings rb
+		JOIN core.roles r ON r.id = rb.role_id
+		WHERE rb.subject_type = 'user' AND rb.subject_id = u.id AND r.code = 'super_admin'
+	)
+)
+ORDER BY u.id FOR UPDATE;
+
+-- name: DeleteBinding :execrows
+DELETE FROM core.role_bindings WHERE id = @id;
+
+-- name: UserSubjectExists :one
+SELECT EXISTS(SELECT 1 FROM core.users WHERE id = @id AND status <> 'disabled') AS ok;
+
+-- name: GroupSubjectExists :one
+SELECT EXISTS(SELECT 1 FROM core.groups WHERE id = @id) AS ok;
+
+-- name: ServiceAccountSubjectExists :one
+SELECT EXISTS(SELECT 1 FROM core.service_accounts WHERE id = @id) AS ok;

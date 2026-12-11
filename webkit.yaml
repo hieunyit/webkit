@@ -1,0 +1,36 @@
+# Demo config for cmd/server. Spec 8.1 keys with their defaults; secrets only via env WEBKIT_* (db.url, smtp.url,
+# keys.*, WEBKIT_KEYS_AUDIT_HMAC when audit.tamper_evidence is not none) - never in this file.
+app:
+  name: webkit-demo
+  base_url: http://localhost:8080
+  deploy_env: dev          # production (default) enforces sslmode=verify-full and STARTTLS; tls=none SMTP only in dev
+  token_prefix: wk
+locales: [vi, en]
+default_locale: vi
+http:
+  addr: ":8080"
+features:
+  service_accounts: true   # IAM-08   -> iam routes
+  api_tokens: true         # AUTH-15  -> /me/api-tokens
+  custom_roles: true       # RBAC-04  -> rbac custom roles
+  saved_filters: true      # SRCH-02  -> /me/saved-filters (404 when false)
+  csv_import: true         # CSV-01   -> /imports, /import-kinds (404 when false)
+  inbox: true              # NTF-03   -> /me/notifications (404 when false)
+  webauthn: true           # AUTH-17
+policies:                  # initial values of the System-page settings (a DB override wins)
+  mfa_required: true       # -> core.session.mfa_required (SET-03 warning when false)
+  session_idle: 30m        # -> core.session.idle_timeout_seconds
+  session_absolute: 12h    # -> core.session.absolute_timeout_seconds
+  personal_token_max_days: 90
+  sa_token_max_days: 365
+  inactive_lock_days: 90   # IAM-11; 0 disables (SET-03 warning)
+audit:
+  retention_months: 12     # AUD-05
+  tamper_evidence: none    # none | hash_chain | object_lock (hash_chain needs env WEBKIT_KEYS_AUDIT_HMAC)
+privacy:
+  notice: true             # PRIV-01 -> privacy-notice routes and gate
+limits:
+  import_max_mb: 10
+  import_max_rows: 5000
+  page_size_max: 200
+  api_per_minute: 600

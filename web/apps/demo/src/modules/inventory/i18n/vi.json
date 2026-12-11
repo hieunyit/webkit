@@ -1,0 +1,21 @@
+{
+  "nav": {
+    "resources": "Tài nguyên"
+  },
+  "resources": {
+    "title": "Danh sách tài nguyên",
+    "description": "Quản lý máy chủ, cơ sở dữ liệu và dịch vụ hạ tầng",
+    "create": "Thêm tài nguyên",
+    "importCsv": "Nhập CSV",
+    "name": "Tên tài nguyên",
+    "ip": "Địa chỉ IP",
+    "env": "Môi trường",
+    "status": "Trạng thái",
+    "summaryTitle": "Tổng quan tài nguyên",
+    "summarySubtitle": "Phân bổ theo môi trường triển khai",
+    "customerAll": "Tất cả khách hàng",
+    "exportCsv": "Xuất dữ liệu",
+    "requiresWrite": "Cần quyền resource:write",
+    "allEnv": "Mọi môi trường"
+  }
+}

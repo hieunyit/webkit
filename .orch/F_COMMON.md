@@ -1,0 +1,15 @@
+# Luật chung đợt F (sửa vi phạm còn lại sau C2, mức 75,8%)
+- Repo: /home/sysadmin/webkit. Đặc tả docs/spec.txt (đọc theo dòng bằng sed -n/grep). Báo cáo vi phạm: docs/COMPLIANCE.md (C2, v2). Tìm mục của bạn bằng grep. Mỗi vi phạm có file:dòng và đề xuất sửa.
+- Go module: github.com/hieunyit/webkit; npm scope @hieuny/webkit-*. Go 1.26. Build/test qua `docker run --rm --network host -v "$PWD":/src -w /src -v webkit-gomod:/go/pkg/mod golang:1.26 ...`.
+- DB test riêng: `docker compose exec -T db createdb -U webkit <db_của_bạn>` (F1=webkit_f1, F2=webkit_f2, F3=webkit_f3, F4=webkit_f4). Đặt env WEBKIT_TEST_DB và WEBKIT_TEST_DB_URL = postgres://webkit:webkit@localhost:5432/<db>?sslmode=disable. Mailpit: WEBKIT_TEST_MAILPIT=http://localhost:8025, WEBKIT_TEST_SMTP=localhost:1025. Chạy `-p 1 -count=1`.
+- 4 agent chạy SONG SONG, mỗi agent chỉ sửa trong vùng của mình:
+  - F1 bảo mật: go/core/auth, go/core/sso, go/core/audit, go/webkit/serve.go (timeout, gắn rate limit), go/platform/ratelimit, settings mặc định sso.rp_logout.
+  - F2 chuẩn API: go/platform/pagination, các handler cần If-Match/keyset/Location/hidden_count, api/core.openapi.yaml, ĐỔI TÊN migration.
+  - F3 deploy/CI/khung: deploy/**, .github/**, examples/hello, Go testkit, bộ test x-permission, go/migrations/up.go (chặn migration module đụng schema khác), tools/create-webkit-app.
+  - F4 frontend: web/**.
+- Khi phải sửa file của vùng khác (vd. F2 thêm Location trong go/core/auth), chỉ sửa đoạn nhỏ bằng Edit và đọc lại file ngay trước khi sửa, vì agent khác có thể vừa đổi file đó. Không viết lại cả file của người khác.
+- Migration: F2 đổi tên migration lõi hiện có sang `YYYYMMDDHHMM_mo_ta.sql`, theo dạng 202612010000_init.sql…, giữ đúng thứ tự cũ. Đổi xong thì cập nhật mọi chỗ tham chiếu tên file. Migration MỚI dùng dải riêng (đã theo định dạng mới): F1 202612111100–202612111149, F2 202612111150–202612111199, F3 202612111200–202612111249, F4 không cần migration.
+- Sửa tối thiểu và đúng đặc tả. Mỗi vi phạm cần có test chứng minh đã sửa, đặt tên test theo mã (SSO-11, SEC-14…). Không phá test hiện có.
+- Kết thúc phải đạt: `go build ./... && go vet ./... && gofmt -l .` sạch, và test gói của bạn pass. Với F4: `pnpm -C web lint typecheck test` (hoặc lệnh tương đương trong package.json) pass.
+- Ghi docs/progress/<bạn>.md, tối đa 30 dòng: vi phạm đã sửa theo mã, bằng chứng test, việc còn lại. Câu trả lời cuối tối đa 10 dòng và chỉ báo kết quả thật.
+- Không commit, không push, không publish.

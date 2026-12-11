@@ -1,0 +1,57 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        "scripts/*.mjs",
+        "e2e/**/*.{ts,mjs}",
+        "tests/**/*.{ts,tsx}",
+        "vitest.setup.ts",
+        "vitest.config.ts"
+      ]
+    },
+    "packages/webkit-ui": {
+      "entry": [
+        "src/index.ts",
+        "src/**/*.test.tsx",
+        "src/stories/*.stories.tsx",
+        ".storybook/*.{ts,tsx}"
+      ]
+    },
+    "packages/webkit-core": {
+      "entry": [
+        "src/index.ts",
+        "src/**/*.test.tsx"
+      ]
+    },
+    "packages/webkit-app": {
+      "entry": [
+        "src/index.ts",
+        "src/**/*.test.tsx"
+      ]
+    },
+    "packages/webkit-testkit": {
+      "entry": [
+        "src/index.tsx"
+      ]
+    },
+    "apps/demo": {
+      "entry": [
+        "src/main.tsx",
+        "src/**/*.test.tsx",
+        "src/modules/*/index.ts"
+      ]
+    }
+  },
+  "ignore": [
+    "**/dist/**",
+    "**/storybook-static/**"
+  ],
+  "ignoreDependencies": [
+    "eslint-import-resolver-typescript",
+    "@hieuny/webkit-testkit",
+    "playwright-core",
+    "@tanstack/react-router",
+    "openapi-typescript"
+  ]
+}

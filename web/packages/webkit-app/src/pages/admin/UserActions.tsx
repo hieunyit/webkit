@@ -1,0 +1,193 @@
+import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Lock, LockOpen, MoreHorizontal, Pencil, ShieldOff } from 'lucide-react';
+import { z } from 'zod';
+import { useAuth, usePermission, type User } from '@hieuny/webkit-core';
+import {
+  Button,
+  Dialog,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  FormDialog,
+  FormErrorSummary,
+  FormField,
+  Input,
+  Select,
+  Textarea,
+  applyProblemErrorsToForm,
+  useToast,
+  useWebkitForm,
+} from '@hieuny/webkit-ui';
+
+const editSchema = z.object({
+  name: z.string().min(1).max(120),
+  locale: z.enum(['vi', 'en']),
+});
+const reasonSchema = z.object({ reason: z.string().min(1).max(500) });
+
+type Dialogs = 'edit' | 'lock' | 'unlock' | 'resetMfa' | null;
+
+/**
+ * Nhóm thao tác trên một người dùng: sửa hồ sơ (PATCH /users/{id}), khoá/mở khoá
+ * (:lock/:unlock), đặt lại MFA (:resetMfa). Mọi nút gắn quyền user:manage.
+ * Các thao tác ghi cần If-Match nên GET /users/{id} trước để nạp ETag.
+ */
+export function UserActions({ user, onChanged }: { user: User; onChanged: () => void }) {
+  const { t } = useTranslation('core');
+  const { api } = useAuth();
+  const { toast } = useToast();
+  const canManage = usePermission('user:manage');
+  const [open, setOpen] = useState<Dialogs>(null);
+  const [errors, setErrors] = useState<string[]>([]);
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'user:manage' });
+
+  const editForm = useWebkitForm(editSchema, {
+    defaultValues: { name: user.name, locale: user.locale === 'en' ? 'en' : 'vi' },
+  });
+  const reasonForm = useWebkitForm(reasonSchema, { defaultValues: { reason: '' } });
+
+  const close = () => {
+    setOpen(null);
+    setErrors([]);
+  };
+  const done = (message: string) => {
+    toast({ title: message, tone: 'success' });
+    close();
+    onChanged();
+  };
+
+  const onEdit = editForm.handleSubmit(async (values) => {
+    setErrors([]);
+    try {
+      await api.GET('/users/{user_id}', { path: { user_id: user.id } });
+      await api.PATCH('/users/{user_id}', { path: { user_id: user.id }, body: { name: values.name, locale: values.locale as 'vi' | 'en' } });
+      done(t('admin.userUpdated'));
+    } catch (err) {
+      setErrors(applyProblemErrorsToForm(err, editForm.setError, ['name', 'locale']));
+    }
+  });
+
+  const onReason = (action: 'lock' | 'resetMfa') =>
+    reasonForm.handleSubmit(async (values) => {
+      setErrors([]);
+      try {
+        await api.GET('/users/{user_id}', { path: { user_id: user.id } });
+        if (action === 'lock') {
+          await api.POST('/users/{user_id}:lock', { path: { user_id: user.id }, body: values });
+        } else {
+          await api.POST('/users/{user_id}:resetMfa', { path: { user_id: user.id }, body: values });
+        }
+        reasonForm.reset();
+        done(action === 'lock' ? t('admin.userLocked') : t('admin.mfaReset'));
+      } catch (err) {
+        setErrors(applyProblemErrorsToForm(err, reasonForm.setError, ['reason']));
+      }
+    });
+
+  const onUnlock = async () => {
+    setErrors([]);
+    try {
+      await api.GET('/users/{user_id}', { path: { user_id: user.id } });
+      await api.POST('/users/{user_id}:unlock', { path: { user_id: user.id }, body: {} });
+      done(t('admin.userUnlocked'));
+    } catch (err) {
+      setErrors(applyProblemErrorsToForm(err, () => undefined, []));
+    }
+  };
+
+  const reasonDialog = (kind: 'lock' | 'resetMfa') => (
+    <FormDialog
+      open={open === kind}
+      onClose={close}
+      title={t(kind === 'lock' ? 'admin.lockUserTitle' : 'admin.resetMfaTitle', { name: user.name })}
+      description={t(kind === 'lock' ? 'admin.lockUserDesc' : 'admin.resetMfaDesc')}
+      isSubmitting={reasonForm.formState.isSubmitting}
+      submitLabel={t(kind === 'lock' ? 'admin.actionLock' : 'admin.actionResetMfa')}
+      onSubmit={onReason(kind)}
+    >
+      <FormErrorSummary errors={errors} />
+      <FormField
+        label={t('admin.reasonLabel')}
+        description={t('admin.reasonHelp')}
+        error={reasonForm.formState.errors.reason?.message}
+        required
+      >
+        <Textarea {...reasonForm.register('reason')} />
+      </FormField>
+    </FormDialog>
+  );
+
+  return (
+    <>
+      <Button variant="outline" disabledReason={denied} onClick={() => setOpen('edit')}>
+        <Pencil className="h-4 w-4" aria-hidden="true" />
+        {t('admin.actionEdit')}
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="icon" aria-label={t('admin.moreActions')} disabled={Boolean(denied)}>
+            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {user.status === 'locked' ? (
+            <DropdownMenuItem onSelect={() => setOpen('unlock')}>
+              <LockOpen className="h-4 w-4 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+              {t('admin.actionUnlock')}
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem disabled={user.status !== 'active'} onSelect={() => setOpen('lock')}>
+              <Lock className="h-4 w-4 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+              {t('admin.actionLock')}
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={() => setOpen('resetMfa')}>
+            <ShieldOff className="h-4 w-4 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+            {t('admin.actionResetMfa')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <FormDialog
+        open={open === 'edit'}
+        onClose={close}
+        title={t('admin.editUser')}
+        isSubmitting={editForm.formState.isSubmitting}
+        isDirty={editForm.formState.isDirty}
+        onSubmit={onEdit}
+      >
+        <FormErrorSummary errors={errors} />
+        <FormField label={t('admin.colName')} error={editForm.formState.errors.name?.message} required>
+          <Input {...editForm.register('name')} />
+        </FormField>
+        <FormField label={t('admin.colLocale')} error={editForm.formState.errors.locale?.message}>
+          <Select {...editForm.register('locale')}>
+            <option value="vi">Tiếng Việt</option>
+            <option value="en">English</option>
+          </Select>
+        </FormField>
+      </FormDialog>
+      {reasonDialog('lock')}
+      {reasonDialog('resetMfa')}
+      <Dialog
+        open={open === 'unlock'}
+        onClose={close}
+        title={t('admin.unlockTitle', { name: user.name })}
+        description={t('admin.unlockDesc')}
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <Button variant="outline" onClick={close}>
+              {t('app.cancel')}
+            </Button>
+            <Button onClick={() => void onUnlock()}>{t('admin.actionUnlock')}</Button>
+          </>
+        }
+      >
+        <FormErrorSummary errors={errors} />
+      </Dialog>
+    </>
+  );
+}

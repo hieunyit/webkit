@@ -1,0 +1,15 @@
+{
+  "name": "@hieuny/create-webkit-app",
+  "version": "1.0.0",
+  "description": "Scaffold a new webkit 1.0 project repository following spec section 2",
+  "type": "module",
+  "bin": {
+    "create-webkit-app": "./index.mjs"
+  },
+  "scripts": {
+    "test": "node --test test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

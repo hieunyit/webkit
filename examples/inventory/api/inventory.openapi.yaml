@@ -1,0 +1,323 @@
+openapi: 3.1.0
+info:
+  title: webkit Inventory Example Module API
+  version: 1.0.0
+  summary: Module mẫu minh hoạ hợp đồng OpenAPI-first của webkit 1.0
+x-module: inventory
+x-permissions:
+  - resource:read
+  - resource:write
+  - resource:archive
+x-error-codes:
+  - inventory.already_archived
+  - inventory.cycle_detected
+servers:
+  - url: /api/v1
+tags:
+  - name: inventory
+    description: Quản lý tài nguyên hạ tầng mẫu
+
+paths:
+  /resources:
+    x-has-history: true  # lịch sử: GET /audit-events?target_type=resource&target_id={id} (lõi)
+    get:
+      operationId: listResources
+      summary: Danh sách tài nguyên
+      tags: [inventory]
+      x-permission: resource:read
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/PageSize'
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/PageToken'
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IncludeTotal'
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/OrderBy'
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/ScopeQuery'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, archived]
+        - name: kind
+          in: query
+          schema:
+            type: string
+            enum: [server, database, cluster]
+        - name: owner_user_id
+          in: query
+          schema:
+            $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+        - name: label
+          in: query
+          description: "key:value hoặc key (lặp lại được)"
+          schema:
+            type: string
+        - name: created_at_after
+          in: query
+          schema:
+            $ref: '../../../api/core.openapi.yaml#/components/schemas/Timestamp'
+        - name: created_at_before
+          in: query
+          schema:
+            $ref: '../../../api/core.openapi.yaml#/components/schemas/Timestamp'
+        - name: expand
+          in: query
+          description: "owner_user"
+          schema:
+            type: string
+        - name: q
+          in: query
+          schema:
+            type: string
+            minLength: 2
+      responses:
+        '200':
+          description: Trang danh sách Resource
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '../../../api/core.openapi.yaml#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Resource'
+        '400':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+    post:
+      operationId: createResource
+      summary: Tạo tài nguyên mới
+      tags: [inventory]
+      x-permission: resource:write
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                kind:
+                  type: string
+                  enum: [server, database, cluster]
+                owner_user_id:
+                  $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+                scope_id:
+                  description: Khách hàng (phạm vi phân quyền); bỏ trống = toàn hệ thống
+                  $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+                labels:
+                  $ref: '../../../api/core.openapi.yaml#/components/schemas/Labels'
+      responses:
+        '201':
+          description: Tài nguyên đã tạo
+          headers:
+            Location:
+              $ref: '../../../api/core.openapi.yaml#/components/headers/Location'
+            ETag:
+              $ref: '../../../api/core.openapi.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Conflict'
+        '422':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/ValidationFailed'
+
+  /resources/{resource_id}:
+    x-has-history: true
+    parameters:
+      - name: resource_id
+        in: path
+        required: true
+        schema:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+    get:
+      operationId: getResource
+      summary: Chi tiết tài nguyên
+      tags: [inventory]
+      x-permission: resource:read
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IfNoneMatch'
+        - name: expand
+          in: query
+          description: "owner_user"
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Thông tin tài nguyên
+          headers:
+            ETag:
+              $ref: '../../../api/core.openapi.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+        '304':
+          description: Không thay đổi
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/NotFound'
+    patch:
+      operationId: updateResource
+      summary: Cập nhật tài nguyên theo JSON Merge Patch
+      tags: [inventory]
+      x-permission: resource:write
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                owner_user_id:
+                  $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+                labels:
+                  type: object
+                  additionalProperties:
+                    type: ['string', 'null']
+      responses:
+        '200':
+          description: Tài nguyên sau cập nhật
+          headers:
+            ETag:
+              $ref: '../../../api/core.openapi.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Conflict'
+        '412':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/ValidationFailed'
+        '428':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionRequired'
+
+  /resources/{resource_id}:archive:
+    post:
+      operationId: archiveResource
+      summary: Lưu trữ tài nguyên (hỗ trợ dry_run)
+      tags: [inventory]
+      x-permission: resource:archive
+      parameters:
+        - name: resource_id
+          in: path
+          required: true
+          schema:
+            $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IfMatch'
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                dry_run:
+                  type: boolean
+      responses:
+        '200':
+          description: Tài nguyên đã lưu trữ (hoặc bản xem trước khi dry_run=true)
+          headers:
+            ETag:
+              $ref: '../../../api/core.openapi.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+        '404':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Conflict'
+        '412':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/ValidationFailed'
+        '428':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionRequired'
+
+components:
+  schemas:
+    Resource:
+      type: object
+      required: [id, name, kind, status, owner_user_id, scope_id, labels, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        kind:
+          type: string
+          enum: [server, database, cluster]
+        status:
+          type: string
+          enum: [active, archived]
+          readOnly: true
+        owner_user_id:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+        owner_user:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/UserRef'
+          readOnly: true
+        scope_id:
+          type: [string, 'null']
+          format: uuid
+          description: Khách hàng (phạm vi phân quyền); null = toàn hệ thống
+          readOnly: true
+        labels:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Labels'
+        archived_at:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Timestamp'
+          readOnly: true
+        archive_reason:
+          type: string
+          readOnly: true
+        created_at:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Timestamp'
+          readOnly: true
+        updated_at:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Timestamp'
+          readOnly: true

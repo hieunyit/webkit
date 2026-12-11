@@ -1,0 +1,274 @@
+replicaCount: 2
+
+image:
+  repository: ghcr.io/hieunyit/webkit
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+podAnnotations: {}
+podLabels: {}
+
+# SEC-22: Pod Security Standards restricted profile
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8080
+  opsPort: 9090 # /metrics + /readyz, cluster-internal (never in Ingress)
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-protocols: "TLSv1.2 TLSv1.3"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+  hosts:
+    - host: webkit.example.internal
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: 1000m
+    memory: 512Mi
+
+pdb:
+  enabled: true
+  minAvailable: 1
+
+probes:
+  startup:
+    path: /healthz
+    initialDelaySeconds: 2
+    periodSeconds: 5
+    failureThreshold: 12
+  liveness:
+    path: /healthz
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    path: /readyz
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+# Database migration Job (Helm pre-install, pre-upgrade hook)
+migrate:
+  enabled: true
+  args: ["migrate"]
+  activeDeadlineSeconds: 300
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# Spec 7.3: daily Job creating upcoming audit partitions and detaching those past retention (migrate/DDL role).
+partitions:
+  enabled: true
+  schedule: "17 2 * * *"
+  args: ["partitions"]
+  activeDeadlineSeconds: 300
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+
+# SEC-19 / Spec 8.2: Secrets must come from Kubernetes Secret, never webkit.yaml
+secrets:
+  existingSecret: webkit-secrets
+  dbUrlKey: WEBKIT_DB_URL
+  # SECREV-H1: the DDL-role URL is kept in its OWN Secret, read only by the migrate Job and partitions CronJob.
+  # The app pod never mounts it (and never uses envFrom): it only gets the keys listed in appKeys.
+  migrateSecret: webkit-migrate-secrets
+  dbMigrateUrlKey: WEBKIT_DB_MIGRATE_URL
+  # Keys of existingSecret mapped into the app pod one by one (all optional: absent keys are simply not set).
+  # Add WEBKIT_SSO_<ID>_CLIENT_KEY for each IdP here or via extraEnv.
+  appKeys:
+    - WEBKIT_DB_URL
+    - WEBKIT_SMTP_URL
+    - WEBKIT_KEYS_PAGE_TOKEN
+    - WEBKIT_KEYS_TOTP
+    - WEBKIT_KEYS_CSRF
+    - WEBKIT_KEYS_SSO_COOKIE
+    - WEBKIT_KEYS_JOB_SEAL                 # optional: seals queued job payloads; unset = HKDF sub-key of WEBKIT_KEYS_TOTP
+  dbPrivacyUrlKey: WEBKIT_DB_PRIVACY_URL   # optional (role webkit_privacy)
+  auditHmacKey: WEBKIT_KEYS_AUDIT_HMAC     # required in production (AUD-07)
+
+extraEnv: []
+
+# SEC-23: Default-deny Ingress & Egress NetworkPolicy
+networkPolicy:
+  enabled: true
+  ingressController:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: ingress-nginx
+    podSelector: {}
+  prometheus:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: monitoring
+    podSelector: {}
+  egress:
+    dns:
+      enabled: true
+      namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      port: 53
+    postgres:
+      enabled: true
+      cidrs:
+        - 10.0.0.0/8
+      port: 5432
+    smtp:
+      enabled: false
+      cidrs: []
+      port: 587
+    idp:
+      enabled: false
+      cidrs: []
+      port: 443
+    kms:
+      enabled: false
+      cidrs: []
+      port: 443
+    otel:
+      enabled: false
+      cidrs: []
+      port: 4317
+    siem:
+      enabled: false
+      cidrs: []
+      port: 443
+    auditArchive:
+      enabled: false
+      cidrs: []
+      port: 443
+  extraEgress: []
+
+metrics:
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    scrapeTimeout: 10s
+    labels: {}
+  prometheusRule:
+    enabled: false
+    labels: {}
+    slo:
+      availability: 0.995 # OPS-08: monthly availability objective; projects adjust
+    thresholds:
+      error5xxRate: 0.01
+      p95LatencySeconds: 0.3
+      jobQueueBacklog: 500
+      auditOutboxBacklog: 1000
+      failedLoginsPer5m: 50
+
+# Spec 8.1: webkit.yaml rendered into ConfigMap (NO secrets allowed here)
+config:
+  app:
+    name: webkit
+    base_url: https://webkit.example.internal
+    deploy_env: production
+    token_prefix: wkt
+  brand:
+    logo: /brand/logo.svg
+    primary: "#2563eb"
+  locales:
+    - vi
+    - en
+  default_locale: vi
+  features:
+    service_accounts: true
+    api_tokens: true
+    custom_roles: true
+    saved_filters: true
+    csv_import: true
+    inbox: true
+    sso_group_mapping: false
+    scim: false
+    webauthn: true
+  policies:
+    mfa_required: true
+    session_idle: 30m
+    session_absolute: 12h
+    personal_token_max_days: 90
+    sa_token_max_days: 365
+    inactive_lock_days: 90
+  audit:
+    retention_months: 12
+    forward: ""
+    tamper_evidence: none
+  limits:
+    import_max_mb: 10
+    import_max_rows: 5000
+    page_size_max: 200
+    api_per_minute: 600
+  server:
+    # SECREV-M7: addresses allowed to set X-Forwarded-For. Default = private ranges, which covers an in-cluster ingress
+    # controller (pod CIDRs are RFC1918/ULA); the NetworkPolicy only admits the ingress controller to the app anyway.
+    # Narrow this to your ingress controller's pod CIDR when known. Never leave it empty behind an ingress.
+    trusted_proxies:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - fc00::/7
+  observability:
+    tracing:
+      enabled: false
+      endpoint: ""
+  seed:
+    roles: ""
+  sso:
+    mode: "off"
+    providers: []
+    provisioning: invite_only
+    allowed_domains: []
+    mfa_source: app
+    break_glass_users: []
+    rp_logout: true
+  privacy:
+    notice: true
+  migrate:
+    on_start: false
+  modules: {}

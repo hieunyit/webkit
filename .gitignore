@@ -1,0 +1,16 @@
+node_modules/
+dist/
+bin/
+*.test
+.env
+webkit.local.yaml
+.DS_Store
+coverage/
+storybook-static/
+
+# orchestration scratch (agent logs, binaries, perf data)
+.orch/tmp/
+.orch/g6/
+.orch/logs/
+.orch/*/server
+*.log

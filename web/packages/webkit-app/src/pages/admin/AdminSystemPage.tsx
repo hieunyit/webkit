@@ -1,0 +1,292 @@
+import { useUrlState } from '../../lib/urlState';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
+import type { ColumnDef } from '@tanstack/react-table';
+import {
+  ERROR_CODES,
+  Slot,
+  isApiError,
+  useAuth,
+  type JobItem,
+} from '@hieuny/webkit-core';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Conflict412Dialog,
+  DataTable,
+  FormErrorSummary,
+  FormField,
+  Input,
+  RelativeTime,
+  Switch,
+  Tabs,
+  applyProblemErrorsToForm,
+  useWebkitForm,
+} from '@hieuny/webkit-ui';
+
+const settingsSchema = z.object({
+  password_min_length: z.coerce.number().min(8).max(128),
+  session_idle_seconds: z.coerce.number().min(300),
+  smtp_host: z.string().optional(),
+  banner_message: z.string().optional(),
+  maintenance_mode: z.boolean(),
+});
+
+type SettingsFormValues = z.infer<typeof settingsSchema>;
+
+type SettingsDoc = { sections: Record<string, Record<string, unknown>> };
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+
+/** GET /settings -> giá trị form (mục core: password_policy, session, smtp, banner, maintenance). */
+function toFormValues(data: SettingsDoc): SettingsFormValues {
+  const core = data.sections.core ?? {};
+  return {
+    password_min_length: Number(obj(core.password_policy).min_length ?? 12),
+    session_idle_seconds: Number(obj(core.session).idle_timeout_seconds ?? 1800),
+    smtp_host: String(obj(core.smtp).host ?? ''),
+    banner_message: String(obj(obj(core.banner).message).vi ?? ''),
+    maintenance_mode: Boolean(obj(core.maintenance).enabled),
+  };
+}
+
+/** Giá trị form -> merge-patch theo mục của PATCH /settings. */
+function toPatch(v: SettingsFormValues) {
+  const msg = v.banner_message ?? '';
+  return {
+    core: {
+      password_policy: { min_length: v.password_min_length },
+      session: { idle_timeout_seconds: v.session_idle_seconds },
+      smtp: { host: v.smtp_host ?? '' },
+      banner: { enabled: msg !== '', message: { vi: msg, en: msg } },
+      maintenance: { enabled: v.maintenance_mode },
+    },
+  };
+}
+
+function SystemSettingsSection() {
+  const { t } = useTranslation('core');
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const [errors, setErrors] = useState<string[]>([]);
+  const [saved, setSaved] = useState(false);
+  const [conflictData, setConflictData] = useState<{
+    local: Record<string, unknown>;
+    server: Record<string, unknown>;
+  } | null>(null);
+
+  const query = useQuery({
+    queryKey: ['admin', 'settings'],
+    queryFn: () => api.GET('/settings'),
+  });
+
+  const form = useWebkitForm(settingsSchema, {
+    defaultValues: {
+      password_min_length: 12,
+      session_idle_seconds: 1800,
+      smtp_host: '',
+      banner_message: '',
+      maintenance_mode: false,
+    },
+  });
+
+  useEffect(() => {
+    if (query.data) {
+      form.reset(toFormValues(query.data));
+    }
+  }, [query.data, form]);
+
+  const onSubmit = form.handleSubmit(async (values: SettingsFormValues) => {
+    setErrors([]);
+    setSaved(false);
+    try {
+      await api.PATCH('/settings', { body: toPatch(values) });
+      setSaved(true);
+      await qc.invalidateQueries({ queryKey: ['admin', 'settings'] });
+    } catch (err) {
+      if (isApiError(err) && err.status === 412 && err.code === ERROR_CODES.ETAG_MISMATCH) {
+        const latest = await api.GET('/settings');
+        setConflictData({
+          local: values as unknown as Record<string, unknown>,
+          server: toFormValues(latest) as unknown as Record<string, unknown>,
+        });
+        return;
+      }
+      setErrors(applyProblemErrorsToForm(err, form.setError));
+    }
+  });
+
+  return (
+    <div className="max-w-[880px] space-y-6">
+      <Card>
+        <CardHeader bordered>
+          <CardTitle>{t('admin.systemSettings')}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <FormErrorSummary errors={errors} />
+          {saved && <Alert variant="success">{t('app.save')}</Alert>}
+          <form onSubmit={onSubmit} className="space-y-4" noValidate>
+            <FormField
+              label={t('admin.passwordMinLength')}
+              error={form.formState.errors.password_min_length?.message}
+            >
+              <Input type="number" {...form.register('password_min_length')} />
+            </FormField>
+            <FormField
+              label={t('admin.sessionIdleSeconds')}
+              error={form.formState.errors.session_idle_seconds?.message}
+            >
+              <Input type="number" {...form.register('session_idle_seconds')} />
+            </FormField>
+            <FormField label={t('admin.smtpHost')}>
+              <Input {...form.register('smtp_host')} />
+            </FormField>
+            <FormField label={t('admin.bannerMessage')}>
+              <Input {...form.register('banner_message')} />
+            </FormField>
+            <div className="flex items-center justify-between pt-1">
+              <span>{t('admin.maintenanceMode')}</span>
+              <Switch
+                checked={form.watch('maintenance_mode')}
+                onCheckedChange={(v) => form.setValue('maintenance_mode', v, { shouldDirty: true })}
+              />
+            </div>
+            <div className="flex items-center gap-2 border-t border-[var(--wk-border)] pt-4">
+              <Button type="submit" disabled={form.formState.isSubmitting}>
+                {form.formState.isSubmitting ? t('app.saving') : t('app.save')}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => void api.POST('/settings:testEmail', { body: { to: 'admin@example.com' } })}
+              >
+                {t('admin.testEmail')}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      <Slot name="settings.system.sections" className="space-y-4" />
+
+      <Conflict412Dialog
+        open={Boolean(conflictData)}
+        onClose={() => setConflictData(null)}
+        localValues={conflictData?.local ?? {}}
+        serverValues={conflictData?.server ?? {}}
+        fieldLabels={{
+          password_min_length: t('admin.passwordMinLength'),
+          session_idle_seconds: t('admin.sessionIdleSeconds'),
+          smtp_host: t('admin.smtpHost'),
+          banner_message: t('admin.bannerMessage'),
+          maintenance_mode: t('admin.maintenanceMode'),
+        }}
+        onReloadLatest={() => {
+          setConflictData(null);
+          void query.refetch();
+        }}
+      />
+    </div>
+  );
+}
+
+function JobsSection() {
+  const { t } = useTranslation('core');
+  const { api } = useAuth();
+  const qc = useQueryClient();
+
+  const query = useQuery({
+    queryKey: ['admin', 'jobs'],
+    queryFn: () => api.GET('/jobs'),
+  });
+
+  const retryMutation = useMutation({
+    mutationFn: (id: string) => api.POST('/jobs/{job_id}:retry', { path: { job_id: id }, body: {} }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin', 'jobs'] }),
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: string) => api.POST('/jobs/{job_id}:cancel', { path: { job_id: id }, body: {} }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin', 'jobs'] }),
+  });
+
+  const cols = useMemo<ColumnDef<JobItem, any>[]>(
+    () => [
+      { id: 'kind', accessorKey: 'kind', header: t('admin.colKind') },
+      {
+        id: 'status',
+        accessorKey: 'status',
+        header: t('admin.colStatus'),
+        cell: ({ getValue }) => {
+          const s = String(getValue());
+          return (
+            <Badge
+              variant={
+                s === 'succeeded' ? 'success' : s === 'failed' ? 'danger' : 'default'
+              }
+              dot
+            >
+              {s}
+            </Badge>
+          );
+        },
+      },
+      { id: 'created_at', accessorKey: 'created_at', header: t('admin.colCreated'), cell: ({ getValue }) => <RelativeTime value={getValue()} /> },
+      {
+        id: 'actions',
+        header: t('app.actions'),
+        cell: ({ row }) => (
+          <div className="flex items-center gap-1">
+            {row.original.status === 'failed' && (
+              <Button size="sm" variant="outline" onClick={() => retryMutation.mutate(row.original.id)}>
+                {t('admin.retryJob')}
+              </Button>
+            )}
+            {(row.original.status === 'queued' || row.original.status === 'running') && (
+              <Button size="sm" variant="ghost" onClick={() => cancelMutation.mutate(row.original.id)}>
+                {t('admin.cancelJob')}
+              </Button>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [t, retryMutation, cancelMutation],
+  );
+
+  return (
+    <DataTable
+      tableId="admin.jobs"
+      data={query.data?.items ?? []}
+      columns={cols}
+      isLoading={query.isLoading}
+      error={query.error}
+      onRetry={() => void query.refetch()}
+    />
+  );
+}
+
+export default function AdminSystemPage() {
+  const { t } = useTranslation('core');
+  const [urlState, setUrl] = useUrlState({ tab: { default: 'settings', oneOf: ['settings', 'jobs'] } });
+  return (
+    <div className="space-y-4">
+      <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
+        {t('admin.systemTitle')}
+      </h1>
+      <Tabs
+        activeId={urlState.tab}
+        onChange={(id) => setUrl({ tab: id }, { reset: true })}
+        tabs={[
+          { id: 'settings', label: t('admin.systemSettings'), content: <SystemSettingsSection /> },
+          { id: 'jobs', label: t('admin.jobs'), content: <JobsSection /> },
+        ]}
+      />
+    </div>
+  );
+}

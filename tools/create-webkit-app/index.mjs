@@ -1,0 +1,605 @@
+#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const APP_NAME_RE = /^[a-z][a-z0-9-]{1,40}$/;
+const MODULE_NAME_RE = /^[a-z][a-z0-9_]{1,30}$/;
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function parseArgs(argv) {
+  const opts = {
+    appName: '',
+    moduleName: 'items',
+    targetDir: '',
+    goModule: '',
+    baseUrl: '',
+    primary: '#2563eb',
+    webkitVersion: 'v1.0.0',
+    webkitPath: '',
+    help: false,
+  };
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '-h' || arg === '--help') {
+      opts.help = true;
+    } else if (arg === '--module' && argv[i + 1]) {
+      opts.moduleName = argv[++i];
+    } else if (arg === '--dir' && argv[i + 1]) {
+      opts.targetDir = argv[++i];
+    } else if (arg === '--go-module' && argv[i + 1]) {
+      opts.goModule = argv[++i];
+    } else if (arg === '--base-url' && argv[i + 1]) {
+      opts.baseUrl = argv[++i];
+    } else if (arg === '--webkit-path' && argv[i + 1]) {
+      opts.webkitPath = path.resolve(argv[++i]); // local webkit checkout: go.mod replace + file: web deps (dev/CI)
+    } else if (arg === '--webkit-version' && argv[i + 1]) {
+      opts.webkitVersion = argv[++i];
+    } else if (arg === '--primary' && argv[i + 1]) {
+      opts.primary = argv[++i];
+    } else if (!arg.startsWith('-') && !opts.appName) {
+      opts.appName = arg;
+    } else {
+      throw new Error(`Unknown or incomplete argument: ${arg}`);
+    }
+  }
+
+  if (!opts.help) {
+    if (!opts.appName) throw new Error('App name is required. Usage: create-webkit-app <app-name> [--module <name>]');
+    if (!APP_NAME_RE.test(opts.appName)) {
+      throw new Error(`Invalid app name "${opts.appName}" (expected lowercase kebab-case matching ${APP_NAME_RE})`);
+    }
+    if (!MODULE_NAME_RE.test(opts.moduleName)) {
+      throw new Error(`Invalid module name "${opts.moduleName}" (expected ${MODULE_NAME_RE})`);
+    }
+    if (!HEX_COLOR_RE.test(opts.primary)) {
+      throw new Error(`Invalid primary color "${opts.primary}" (expected #rrggbb)`);
+    }
+    if (!opts.targetDir) opts.targetDir = path.resolve(process.cwd(), opts.appName);
+    if (!opts.goModule) opts.goModule = `github.com/hieunyit/${opts.appName}`;
+    if (!opts.baseUrl) opts.baseUrl = `https://${opts.appName}.example.internal`;
+  }
+  return opts;
+}
+
+function toPascal(s) {
+  return s
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((p) => p[0].toUpperCase() + p.slice(1))
+    .join('');
+}
+
+function tokenPrefix(appName) {
+  const letters = appName.replace(/[^a-z]/g, '');
+  return (letters.slice(0, 3) || 'app').padEnd(3, 'x');
+}
+
+function buildFiles(opts) {
+  const webDep = (pkg) => (opts.webkitPath ? `file:${opts.webkitPath}/web/packages/${pkg}` : '^1.0.0');
+  const mod = opts.moduleName;
+  const modPascal = toPascal(mod);
+  const resource = mod.replace(/_/g, '-');
+  const prefix = tokenPrefix(opts.appName);
+
+  return {
+    'go.mod': `module ${opts.goModule}
+
+go 1.26.0
+
+require github.com/hieunyit/webkit ${opts.webkitVersion}
+${opts.webkitPath ? `\nreplace github.com/hieunyit/webkit => ${opts.webkitPath}\n` : ''}`,
+
+    'cmd/server/main.go': `package main
+
+import (
+\t"github.com/hieunyit/webkit/go/webkit"
+
+\t"${opts.goModule}/modules/${mod}"
+)
+
+func main() {
+\tapp := webkit.New(webkit.MustLoadConfig())
+\tapp.Use(${mod}.Module())
+\tapp.Run() // CLI: serve (default) | migrate | create-admin | reset-mfa | anonymize-copy | partitions | routes
+}
+`,
+
+    [`modules/${mod}/module.go`]: `package ${mod}
+
+import (
+\t"context"
+\t"embed"
+\t"io/fs"
+\t"net/http"
+
+\t"github.com/hieunyit/webkit/go/module"
+\t"github.com/hieunyit/webkit/go/platform/httpx"
+)
+
+//go:embed migrations/*.sql
+var migrationFS embed.FS
+
+type ${modPascal}Module struct {
+\tmodule.Base
+\tdeps module.Deps
+}
+
+func Module() module.Module { return &${modPascal}Module{} }
+
+func (*${modPascal}Module) Name() string { return "${mod}" }
+
+func (*${modPascal}Module) Permissions() []module.Permission {
+\treturn []module.Permission{
+\t\t{
+\t\t\tCode:         "${mod}:read",
+\t\t\tDescription:  module.I18n{"vi": "Xem ${mod}", "en": "Read ${mod}"},
+\t\t\tDefaultRoles: []string{module.RoleOwner, module.RoleEditor, module.RoleViewer},
+\t\t},
+\t\t{
+\t\t\tCode:         "${mod}:write",
+\t\t\tDescription:  module.I18n{"vi": "Quản lý ${mod}", "en": "Write ${mod}"},
+\t\t\tDefaultRoles: []string{module.RoleOwner, module.RoleEditor},
+\t\t},
+\t}
+}
+
+func (*${modPascal}Module) Migrations() fs.FS {
+\tsub, err := fs.Sub(migrationFS, "migrations")
+\tif err != nil {
+\t\tpanic(err)
+\t}
+\treturn sub
+}
+
+func (*${modPascal}Module) AuditActions() []module.AuditAction {
+\treturn []module.AuditAction{
+\t\t{Code: "${mod}.create", Label: module.I18n{"vi": "Tạo ${mod}", "en": "Create ${mod}"}},
+\t\t{Code: "${mod}.update", Label: module.I18n{"vi": "Cập nhật ${mod}", "en": "Update ${mod}"}},
+\t}
+}
+
+func (m *${modPascal}Module) Init(_ context.Context, d module.Deps) error {
+\tm.deps = d
+\treturn nil
+}
+
+func (m *${modPascal}Module) Routes(r module.Router) {
+\tr.GET("/${resource}", m.handleList, module.Require("${mod}:read"), module.Summary("List ${resource}"))
+}
+
+func (m *${modPascal}Module) handleList(w http.ResponseWriter, _ *http.Request) {
+\thttpx.JSON(w, http.StatusOK, map[string]any{"items": []any{}})
+}
+`,
+
+    [`modules/${mod}/migrations/2026121202612010000_init.sql`]: `-- +goose Up
+CREATE TABLE IF NOT EXISTS ${mod}.${mod} (
+    id uuid PRIMARY KEY,
+    name text NOT NULL,
+    status text NOT NULL DEFAULT 'active',
+    version bigint NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- +goose Down
+DROP TABLE IF EXISTS ${mod}.${mod};
+`,
+
+    'web/package.json': JSON.stringify(
+      {
+        name: opts.appName,
+        private: true,
+        version: '0.1.0',
+        type: 'module',
+        scripts: {
+          dev: 'vite',
+          build: 'tsc -p tsconfig.json --noEmit && vite build',
+          typecheck: 'tsc -p tsconfig.json --noEmit',
+        },
+        dependencies: {
+          '@hieuny/webkit-app': webDep('webkit-app'),
+          '@hieuny/webkit-core': webDep('webkit-core'),
+          '@hieuny/webkit-ui': webDep('webkit-ui'),
+          '@tanstack/react-query': '^5.62.7',
+          'lucide-react': '^0.469.0',
+          react: '^18.3.1',
+          'react-dom': '^18.3.1',
+          zod: '^3.24.1',
+        },
+        devDependencies: {
+          '@types/react': '^18.3.12',
+          '@types/react-dom': '^18.3.1',
+          '@vitejs/plugin-react': '^4.3.4',
+          autoprefixer: '^10.4.20',
+          postcss: '^8.4.49',
+          tailwindcss: '^3.4.17',
+          typescript: '^5.7.2',
+          vite: '^6.0.6',
+        },
+      },
+      null,
+      2
+    ) + '\n',
+
+    'web/index.html': `<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${opts.appName}</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+`,
+
+    'web/vite.config.ts': `import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+export default defineConfig({
+  plugins: [react()],
+  build: { target: 'es2022', sourcemap: false },
+});
+`,
+
+    'web/tsconfig.json': JSON.stringify(
+      {
+        compilerOptions: {
+          target: 'ES2022',
+          lib: ['ES2022', 'DOM', 'DOM.Iterable'],
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          jsx: 'react-jsx',
+          strict: true,
+          isolatedModules: true,
+          esModuleInterop: true,
+          skipLibCheck: true,
+          resolveJsonModule: true,
+          noEmit: true,
+          types: ['vite/client'],
+        },
+        include: ['src'],
+      },
+      null,
+      2
+    ) + '\n',
+
+    'web/postcss.config.js': `export default { plugins: { tailwindcss: {}, autoprefixer: {} } };
+`,
+
+    'web/tailwind.config.js': `/** @type {import('tailwindcss').Config} */
+export default {
+  darkMode: 'class',
+  content: [
+    './index.html',
+    './src/**/*.{ts,tsx}',
+    './node_modules/@hieuny/webkit-ui/src/**/*.{ts,tsx}',
+    './node_modules/@hieuny/webkit-app/src/**/*.{ts,tsx}',
+  ],
+  theme: { extend: {} },
+  plugins: [],
+};
+`,
+
+    'web/src/index.css': `@import '@hieuny/webkit-ui/styles.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+`,
+
+    'web/src/main.tsx': `import './index.css';
+import { createApp } from '@hieuny/webkit-app';
+import ${mod} from './modules/${mod}';
+
+createApp({
+  modules: [${mod}],
+  brand: {
+    name: '${opts.appName}',
+    primaryColor: '${opts.primary}',
+    primaryForegroundColor: '#ffffff',
+  },
+}).mount('#root');
+`,
+
+    [`web/src/modules/${mod}/index.ts`]: `import { defineModule } from '@hieuny/webkit-core';
+
+export default defineModule({
+  id: '${mod}',
+  routes: [
+    {
+      path: '/${resource}',
+      page: () => import('./pages/ListPage'),
+      permission: '${mod}:read',
+    },
+  ],
+  nav: [
+    {
+      section: 'main',
+      label: 'nav.${mod}',
+      icon: 'box',
+      to: '/${resource}',
+      permission: '${mod}:read',
+      order: 20,
+    },
+  ],
+  i18n: {
+    vi: () => import('./i18n/vi.json'),
+    en: () => import('./i18n/en.json'),
+  },
+});
+`,
+
+    [`web/src/modules/${mod}/pages/ListPage.tsx`]: `export default function ListPage() {
+  return null;
+}
+`,
+
+    [`web/src/modules/${mod}/i18n/vi.json`]: JSON.stringify(
+      { nav: { [mod]: modPascal }, title: `Quản lý ${mod}` },
+      null,
+      2
+    ) + '\n',
+
+    [`web/src/modules/${mod}/i18n/en.json`]: JSON.stringify(
+      { nav: { [mod]: modPascal }, title: `${modPascal} Management` },
+      null,
+      2
+    ) + '\n',
+
+    [`api/${mod}.openapi.yaml`]: `openapi: 3.1.0
+info:
+  title: ${opts.appName} - ${mod} API
+  version: 1.0.0
+x-module: ${mod}
+x-permissions:
+  - ${mod}:read
+  - ${mod}:write
+x-error-codes:
+  - ${mod}.invalid_state
+servers:
+  - url: /api/v1
+tags:
+  - name: ${mod}
+paths:
+  /${resource}:
+    x-has-history: true
+    get:
+      operationId: list${modPascal}
+      summary: Danh sách ${resource}
+      tags: [${mod}]
+      x-permission: ${mod}:read
+      parameters:
+        - name: page_size
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: page_token
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Trang danh sách ${resource}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/${modPascal}Item'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/ProblemError'
+components:
+  responses:
+    ProblemError:
+      description: RFC 9457 Problem Details
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code, request_id]
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        request_id:
+          type: string
+    ${modPascal}Item:
+      type: object
+      required: [id, name, status, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        status:
+          type: string
+          enum: [active, archived]
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+`,
+
+    'brand/logo.svg': `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <rect width="32" height="32" rx="6" fill="${opts.primary}"/>
+  <text x="16" y="21" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="14" font-weight="700">${prefix.toUpperCase().slice(0, 2)}</text>
+</svg>
+`,
+
+    'brand/theme.css': `:root {
+  --wk-primary: ${opts.primary};
+}
+`,
+
+    'seed/roles.yaml': `# Seed vai trò dự án (chạy idempotent, không ghi đè vai trò quản trị viên đã sửa)
+roles: []
+`,
+
+    'webkit.yaml': `app:
+  name: ${opts.appName}
+  base_url: ${opts.baseUrl}
+  deploy_env: production
+  token_prefix: ${prefix}
+brand:
+  logo: /brand/logo.svg
+  primary: "${opts.primary}"
+locales: [vi, en]
+default_locale: vi
+features:
+  service_accounts: true
+  api_tokens: true
+  custom_roles: true
+  saved_filters: true
+  csv_import: true
+  inbox: true
+  webauthn: true
+policies:
+  mfa_required: true
+  session_idle: 30m
+  session_absolute: 12h
+  personal_token_max_days: 90
+  sa_token_max_days: 365
+  inactive_lock_days: 90
+audit:
+  retention_months: 12
+  tamper_evidence: none
+limits:
+  import_max_mb: 10
+  import_max_rows: 5000
+  page_size_max: 200
+  api_per_minute: 600
+privacy:
+  notice: true
+seed:
+  roles: seed/roles.yaml
+`,
+
+    'deploy/values.yaml': `# Values for the base webkit Helm chart (oci://ghcr.io/hieunyit/charts/webkit)
+replicaCount: 2
+
+image:
+  repository: ghcr.io/hieunyit/${opts.appName}
+  tag: "0.1.0"
+
+secrets:
+  existingSecret: ${opts.appName}-secrets
+
+config:
+  app:
+    name: ${opts.appName}
+    base_url: ${opts.baseUrl}
+    deploy_env: production
+    token_prefix: ${prefix}
+  brand:
+    logo: /brand/logo.svg
+    primary: "${opts.primary}"
+  sso:
+    mode: "off"
+`,
+
+    '.github/workflows/ci.yml': `name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: go build ./... && go vet ./... && go test -race ./...
+      - run: npm install && npm run build
+        working-directory: web
+      - run: npx --yes @stoplight/spectral-cli lint api/${mod}.openapi.yaml
+`,
+
+    'README.md': `# ${opts.appName}
+
+Dự án khởi tạo từ \`create-webkit-app\` (webkit 1.0). Không chứa bản sao mã khung.
+
+- Backend: \`cmd/server/main.go\`, \`modules/${mod}/\`
+- Frontend: \`web/src/main.tsx\`, \`web/src/modules/${mod}/\`
+- API spec: \`api/${mod}.openapi.yaml\`
+- Cấu hình triển khai: \`webkit.yaml\`, \`deploy/values.yaml\`
+`,
+  };
+}
+
+export function scaffoldApp(opts) {
+  const dir = opts.targetDir;
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length > 0) {
+    throw new Error(`Target directory "${dir}" already exists and is not empty`);
+  }
+  const files = buildFiles(opts);
+  const created = [];
+  for (const [relPath, content] of Object.entries(files)) {
+    const absPath = path.join(dir, relPath);
+    fs.mkdirSync(path.dirname(absPath), { recursive: true });
+    fs.writeFileSync(absPath, content, 'utf8');
+    created.push(relPath);
+  }
+  return created;
+}
+
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isDirectRun) {
+  try {
+    const opts = parseArgs(process.argv.slice(2));
+    if (opts.help) {
+      console.log(
+        'Usage: create-webkit-app <app-name> [--module <name>] [--dir <path>] [--go-module <path>] [--base-url <url>] [--primary <#rrggbb>]'
+      );
+      process.exit(0);
+    }
+    const created = scaffoldApp(opts);
+    console.log(`Created webkit app "${opts.appName}" in ${opts.targetDir} (${created.length} files).`);
+  } catch (err) {
+    console.error(`Error: ${err.message}`);
+    process.exit(1);
+  }
+}

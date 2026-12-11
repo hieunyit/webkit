@@ -1,0 +1,432 @@
+// Package idempotency implements Idempotency-Key persistence and replay (PLT-05, spec 5.2).
+// Keys are stored for 24 hours bound to SHA-256(caller, method, path, body).
+package idempotency
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/db"
+	apierr "github.com/hieunyit/webkit/go/platform/errors"
+	"github.com/hieunyit/webkit/go/platform/httpx"
+)
+
+const (
+	DefaultTTL   = 24 * time.Hour
+	HeaderKey    = "Idempotency-Key"
+	HeaderReplay = "Idempotent-Replayed"
+)
+
+type Status string
+
+const (
+	StatusInProgress Status = "in_progress"
+	StatusCompleted  Status = "completed"
+)
+
+type Record struct {
+	CallerKey       string
+	Key             string
+	Fingerprint     []byte
+	Status          Status
+	ResponseStatus  int
+	ResponseHeaders http.Header
+	ResponseBody    []byte
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+}
+
+// Store abstracts Postgres or in-memory persistence for idempotency records.
+type Store interface {
+	// Begin attempts to acquire (callerKey, key) with fingerprint.
+	// Returns (nil, true, nil) when acquired as new in_progress.
+	// Returns (existing, false, nil) when an unexpired record already exists.
+	Begin(ctx context.Context, callerKey, key string, fingerprint []byte, now time.Time, ttl time.Duration) (existing *Record, acquired bool, err error)
+	Complete(ctx context.Context, callerKey, key string, status int, headers http.Header, body []byte, expiresAt time.Time) error
+	Abort(ctx context.Context, callerKey, key string) error
+	Cleanup(ctx context.Context, now time.Time) (int64, error)
+}
+
+// PGStore persists idempotency keys in core.idempotency_keys.
+type PGStore struct {
+	pool *pgxpool.Pool
+}
+
+func NewPGStore(pool *pgxpool.Pool) *PGStore { return &PGStore{pool: pool} }
+
+func (s *PGStore) Begin(ctx context.Context, callerKey, key string, fingerprint []byte, now time.Time, ttl time.Duration) (*Record, bool, error) {
+	expiresAt := now.Add(ttl)
+	for attempt := 0; attempt < 3; attempt++ {
+		// One statement (spec 9.2 SQL budget): insert, or take over an expired entry of this exact key so reuse after
+		// 24h succeeds cleanly; a live entry is left alone (0 rows) and read below.
+		tag, err := s.pool.Exec(ctx,
+			`INSERT INTO core.idempotency_keys (caller_key, key, fingerprint, status, created_at, expires_at)
+			 VALUES ($1, $2, $3, 'in_progress', $4, $5)
+			 ON CONFLICT (caller_key, key) DO UPDATE
+			   SET fingerprint = EXCLUDED.fingerprint, status = 'in_progress', response_status = NULL, response_headers = NULL,
+			       response_body = NULL, created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at
+			   WHERE core.idempotency_keys.expires_at <= EXCLUDED.created_at`,
+			callerKey, key, fingerprint, now, expiresAt,
+		)
+		if err != nil {
+			return nil, false, err
+		}
+		if tag.RowsAffected() == 1 {
+			return nil, true, nil
+		}
+		var rec Record
+		var statusStr string
+		var respStatus *int
+		var hdrJSON []byte
+		err = s.pool.QueryRow(ctx,
+			`SELECT caller_key, key, fingerprint, status, response_status, response_headers, response_body, created_at, expires_at
+			 FROM core.idempotency_keys
+			 WHERE caller_key = $1 AND key = $2`,
+			callerKey, key,
+		).Scan(&rec.CallerKey, &rec.Key, &rec.Fingerprint, &statusStr, &respStatus, &hdrJSON, &rec.ResponseBody, &rec.CreatedAt, &rec.ExpiresAt)
+		if db.IsNoRows(err) {
+			// Raced with Abort/Delete; retry acquisition.
+			continue
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		rec.Status = Status(statusStr)
+		if respStatus != nil {
+			rec.ResponseStatus = *respStatus
+		}
+		if len(hdrJSON) > 0 {
+			_ = json.Unmarshal(hdrJSON, &rec.ResponseHeaders)
+		}
+		return &rec, false, nil
+	}
+	return nil, false, errors.New("idempotency key acquisition contention")
+}
+
+func (s *PGStore) Complete(ctx context.Context, callerKey, key string, status int, headers http.Header, body []byte, expiresAt time.Time) error {
+	hdrJSON, err := json.Marshal(cloneReplayHeaders(headers))
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx,
+		`UPDATE core.idempotency_keys
+		 SET status = 'completed', response_status = $3, response_headers = $4, response_body = $5, expires_at = $6
+		 WHERE caller_key = $1 AND key = $2`,
+		callerKey, key, status, hdrJSON, body, expiresAt,
+	)
+	return err
+}
+
+func (s *PGStore) Abort(ctx context.Context, callerKey, key string) error {
+	_, err := s.pool.Exec(ctx,
+		`DELETE FROM core.idempotency_keys WHERE caller_key = $1 AND key = $2 AND status = 'in_progress'`,
+		callerKey, key,
+	)
+	return err
+}
+
+func (s *PGStore) Cleanup(ctx context.Context, now time.Time) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM core.idempotency_keys WHERE expires_at <= $1`, now)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// MemoryStore is an in-memory Store safe for concurrent use (unit tests / dev).
+type MemoryStore struct {
+	mu   sync.Mutex
+	recs map[string]*Record
+}
+
+func NewMemoryStore() *MemoryStore {
+	return &MemoryStore{recs: map[string]*Record{}}
+}
+
+func memKey(caller, key string) string { return caller + "\x00" + key }
+
+func (m *MemoryStore) Begin(_ context.Context, callerKey, key string, fingerprint []byte, now time.Time, ttl time.Duration) (*Record, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mk := memKey(callerKey, key)
+	if cur, ok := m.recs[mk]; ok && cur.ExpiresAt.After(now) {
+		cp := *cur
+		cp.Fingerprint = bytes.Clone(cur.Fingerprint)
+		cp.ResponseBody = bytes.Clone(cur.ResponseBody)
+		cp.ResponseHeaders = cur.ResponseHeaders.Clone()
+		return &cp, false, nil
+	}
+	m.recs[mk] = &Record{
+		CallerKey:   callerKey,
+		Key:         key,
+		Fingerprint: bytes.Clone(fingerprint),
+		Status:      StatusInProgress,
+		CreatedAt:   now,
+		ExpiresAt:   now.Add(ttl),
+	}
+	return nil, true, nil
+}
+
+func (m *MemoryStore) Complete(_ context.Context, callerKey, key string, status int, headers http.Header, body []byte, expiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if cur, ok := m.recs[memKey(callerKey, key)]; ok {
+		cur.Status = StatusCompleted
+		cur.ResponseStatus = status
+		cur.ResponseHeaders = cloneReplayHeaders(headers)
+		cur.ResponseBody = bytes.Clone(body)
+		cur.ExpiresAt = expiresAt
+	}
+	return nil
+}
+
+func (m *MemoryStore) Abort(_ context.Context, callerKey, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	mk := memKey(callerKey, key)
+	if cur, ok := m.recs[mk]; ok && cur.Status == StatusInProgress {
+		delete(m.recs, mk)
+	}
+	return nil
+}
+
+func (m *MemoryStore) Cleanup(_ context.Context, now time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for k, v := range m.recs {
+		if !v.ExpiresAt.After(now) {
+			delete(m.recs, k)
+			n++
+		}
+	}
+	return n, nil
+}
+
+// secretPathSuffixes are the routes whose 2xx responses contain one-time secrets (SECREV-M1).
+var secretPathSuffixes = []string{"/api-tokens", "/scim-tokens", "/tokens", "/mfa-factors", "/recovery-codes:regenerate"}
+
+// carriesSecret reports whether the response must not be stored: Cache-Control no-store, or a known secret-issuing route.
+func carriesSecret(r *http.Request, h http.Header) bool {
+	if strings.Contains(strings.ToLower(h.Get("Cache-Control")), "no-store") {
+		return true
+	}
+	if r.Method != http.MethodPost {
+		return false
+	}
+	p := strings.TrimRight(r.URL.Path, "/")
+	for _, suf := range secretPathSuffixes {
+		if strings.HasSuffix(p, suf) {
+			return true
+		}
+	}
+	return false
+}
+
+type Options struct {
+	TTL      time.Duration
+	MaxBody  int64
+	Now      func() time.Time
+	CallerFn func(r *http.Request) string
+}
+
+// Middleware enforces Idempotency-Key semantics when the header is provided on mutating requests (spec 5.2).
+func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
+	cfg := Options{
+		TTL:     DefaultTTL,
+		MaxBody: httpx.MaxBody,
+		Now:     func() time.Time { return time.Now().UTC() },
+	}
+	if len(opts) > 0 {
+		o := opts[0]
+		if o.TTL > 0 {
+			cfg.TTL = o.TTL
+		}
+		if o.MaxBody > 0 {
+			cfg.MaxBody = o.MaxBody
+		}
+		if o.Now != nil {
+			cfg.Now = o.Now
+		}
+		cfg.CallerFn = o.CallerFn
+	}
+	if cfg.CallerFn == nil {
+		cfg.CallerFn = defaultCallerKey
+	}
+
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			rawKey := strings.TrimSpace(r.Header.Get(HeaderKey))
+			if rawKey == "" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			// Only applies to mutating requests (POST, PUT, PATCH, DELETE).
+			if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
+				next.ServeHTTP(w, r)
+				return
+			}
+			parsedKey, err := uuid.Parse(rawKey)
+			if err != nil {
+				apierr.Write(w, r, apierr.InvalidRequest("Idempotency-Key phải là UUID hợp lệ"))
+				return
+			}
+			key := parsedKey.String()
+
+			body, err := io.ReadAll(io.LimitReader(r.Body, cfg.MaxBody+1))
+			if err != nil {
+				var mbe *http.MaxBytesError
+				if errors.As(err, &mbe) {
+					apierr.Write(w, r, apierr.PayloadTooLarge())
+					return
+				}
+				apierr.Write(w, r, apierr.InvalidRequest("Không thể đọc nội dung yêu cầu").WithCause(err))
+				return
+			}
+			if int64(len(body)) > cfg.MaxBody {
+				apierr.Write(w, r, apierr.PayloadTooLarge())
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+
+			caller := cfg.CallerFn(r)
+			fp := Fingerprint(caller, r.Method, r.URL.Path, body)
+			now := cfg.Now()
+
+			existing, acquired, err := store.Begin(r.Context(), caller, key, fp, now, cfg.TTL)
+			if err != nil {
+				apierr.Write(w, r, apierr.Internal(err))
+				return
+			}
+			if !acquired {
+				if !bytes.Equal(existing.Fingerprint, fp) {
+					apierr.Write(w, r, apierr.IdempotencyKeyReused())
+					return
+				}
+				if existing.Status == StatusInProgress {
+					apierr.Write(w, r, apierr.IdempotencyKeyInProgress())
+					return
+				}
+				for hk, vals := range existing.ResponseHeaders {
+					for _, v := range vals {
+						w.Header().Add(hk, v)
+					}
+				}
+				w.Header().Set(HeaderReplay, "true")
+				status := existing.ResponseStatus
+				if status == 0 {
+					status = http.StatusOK
+				}
+				w.WriteHeader(status)
+				if len(existing.ResponseBody) > 0 {
+					_, _ = w.Write(existing.ResponseBody)
+				}
+				return
+			}
+
+			rec := &captureWriter{header: make(http.Header)}
+			completed := false
+			defer func() {
+				if !completed {
+					abortCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+					defer cancel()
+					_ = store.Abort(abortCtx, caller, key)
+				}
+			}()
+
+			next.ServeHTTP(rec, r)
+			status := rec.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+
+			// Do not cache 5xx responses so transient server failures remain safely retryable.
+			finCtx, finCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+			defer finCancel()
+			if status >= 500 || carriesSecret(r, rec.header) {
+				// SECREV-M1: never persist responses that carry one-time secrets (API tokens, TOTP secrets, recovery
+				// codes). The in-progress marker is dropped, so a retry re-executes instead of replaying a stored secret.
+				_ = store.Abort(finCtx, caller, key)
+				completed = true
+			} else {
+				_ = store.Complete(finCtx, caller, key, status, rec.header, rec.buf.Bytes(), now.Add(cfg.TTL))
+				completed = true
+			}
+
+			for hk, vals := range rec.header {
+				for _, v := range vals {
+					w.Header().Add(hk, v)
+				}
+			}
+			w.WriteHeader(status)
+			if rec.buf.Len() > 0 {
+				_, _ = w.Write(rec.buf.Bytes())
+			}
+		})
+	}
+}
+
+// Fingerprint computes SHA-256(caller, method, path, body) per spec 5.2.
+func Fingerprint(caller, method, path string, body []byte) []byte {
+	h := sha256.New()
+	h.Write([]byte(caller))
+	h.Write([]byte{0})
+	h.Write([]byte(method))
+	h.Write([]byte{0})
+	h.Write([]byte(path))
+	h.Write([]byte{0})
+	h.Write(body)
+	return h.Sum(nil)
+}
+
+func defaultCallerKey(r *http.Request) string {
+	if a, ok := module.ActorFrom(r.Context()); ok {
+		return a.SubjectType + ":" + a.ID.String()
+	}
+	return "anon:" + r.RemoteAddr
+}
+
+func cloneReplayHeaders(h http.Header) http.Header {
+	out := make(http.Header)
+	for k, vals := range h {
+		lk := strings.ToLower(k)
+		switch lk {
+		case "content-type", "location", "etag", "cache-control", "allow", "retry-after", "www-authenticate":
+			cp := make([]string, len(vals))
+			copy(cp, vals)
+			out[k] = cp
+		}
+	}
+	return out
+}
+
+type captureWriter struct {
+	header http.Header
+	status int
+	buf    bytes.Buffer
+}
+
+func (c *captureWriter) Header() http.Header { return c.header }
+func (c *captureWriter) WriteHeader(code int) {
+	if c.status == 0 {
+		c.status = code
+	}
+}
+func (c *captureWriter) Write(p []byte) (int, error) {
+	if c.status == 0 {
+		c.status = http.StatusOK
+	}
+	return c.buf.Write(p)
+}

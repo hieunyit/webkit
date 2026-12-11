@@ -1,0 +1,21 @@
+{
+  "nav": {
+    "resources": "Resources"
+  },
+  "resources": {
+    "title": "Resources",
+    "description": "Manage servers, databases and infrastructure services",
+    "create": "Add resource",
+    "importCsv": "Import CSV",
+    "name": "Resource name",
+    "ip": "IP Address",
+    "env": "Environment",
+    "status": "Status",
+    "summaryTitle": "Resources Summary",
+    "summarySubtitle": "Distribution across deployment environments",
+    "customerAll": "All customers",
+    "exportCsv": "Export data",
+    "requiresWrite": "Requires resource:write",
+    "allEnv": "All environments"
+  }
+}

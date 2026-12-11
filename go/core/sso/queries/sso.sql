@@ -1,0 +1,43 @@
+-- name: IdentityLogin :one
+SELECT u.id AS user_id, u.email, u.status, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password, i.id AS identity_id
+FROM core.identities i JOIN core.users u ON u.id = i.user_id WHERE i.issuer = @issuer AND i.subject = @subject;
+
+-- name: UserForSSOByEmail :one
+SELECT u.id AS user_id, u.email, u.status, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password
+FROM core.users u WHERE u.email = @email;
+
+-- name: UserInsertJIT :one
+INSERT INTO core.users(email,name,status) VALUES(@email,@name,'active') RETURNING id;
+
+-- name: IdentityInsert :exec
+INSERT INTO core.identities(user_id,provider_id,issuer,subject,email_at_link) VALUES(@user_id,@provider_id,@issuer,@subject,@email_at_link);
+
+-- name: UserActivateInvited :exec
+UPDATE core.users SET status='active', version=version+1 WHERE id = @id AND status='invited';
+
+-- name: IdentityTouchLogin :exec
+UPDATE core.identities SET last_login_at=now() WHERE issuer = @issuer AND subject = @subject;
+
+-- name: HasGroupMembersTable :one
+SELECT (to_regclass('core.group_members') IS NOT NULL)::boolean;
+
+-- name: HasGroupTables :one
+SELECT (to_regclass('core.groups') IS NOT NULL AND to_regclass('core.group_members') IS NOT NULL)::boolean;
+
+-- name: HasRoleTables :one
+SELECT (to_regclass('core.role_bindings') IS NOT NULL AND to_regclass('core.roles') IS NOT NULL)::boolean;
+
+-- name: IdpMappedGroups :many
+SELECT group_id FROM core.idp_group_mappings WHERE provider_id = @provider_id AND idp_group = ANY(@groups::text[]);
+
+-- name: GroupMembersDeleteIdpExcept :exec
+DELETE FROM core.group_members WHERE user_id = @user_id AND source='idp' AND group_id <> ALL(@keep::uuid[]);
+
+-- name: GroupMemberInsertIdp :exec
+INSERT INTO core.group_members(group_id,user_id,source) VALUES(@group_id,@user_id,'idp') ON CONFLICT DO NOTHING;
+
+-- name: SessionsDeleteBySSOSid :exec
+DELETE FROM core.sessions WHERE sso_issuer = @issuer AND sso_sid = @sid;
+
+-- name: SessionsDeleteByIdentity :exec
+DELETE FROM core.sessions WHERE user_id IN (SELECT user_id FROM core.identities WHERE issuer = @issuer AND subject = @subject);

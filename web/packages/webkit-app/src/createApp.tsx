@@ -1,0 +1,627 @@
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  Outlet,
+  RouterProvider,
+  createBrowserHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useNavigate,
+  type RouterHistory,
+} from '@tanstack/react-router';
+import { I18nextProvider } from 'react-i18next';
+import {
+  AuthProvider,
+  PermissionProvider,
+  SlotProvider,
+  ThemeProvider,
+  createApiClient,
+  createWebkitI18n,
+  registerModuleI18n,
+  useAuth,
+  usePermission,
+  validateModules,
+  type MetaSeed,
+  type BrandConfig,
+  type PrivacyNotice,
+  type SessionSeed,
+  type SupportedLocale,
+  type UserSeed,
+  type WebkitApiClient,
+  type WebkitModule,
+} from '@hieuny/webkit-core';
+import { LoadingState, ToastProvider, useToast } from '@hieuny/webkit-ui';
+import { createMutationCache, type ErrorSink } from './lib/mutationErrors';
+import { installZodErrorMap } from './i18n/zodVi';
+import { EN_MOCKUP_OVERRIDES, VI_MOCKUP_OVERRIDES } from './i18n/mockupOverrides';
+import { AppShell, type AppShellOverlays } from './shell/AppShell';
+import { sanitizeSearch, useScopeUrlSync } from './lib/urlState';
+import { installGlobalErrorReporting, reportUncaught, useOnlineStatus } from './lib/clientErrors';
+import {
+  ForbiddenPage,
+  MaintenancePage,
+  NotFoundPage,
+  OfflinePage,
+  ServerErrorPage,
+  SessionExpiredPage,
+} from './pages/errors/ErrorPages';
+
+// Lazy-loaded standard pages (every page MUST be lazy-loaded)
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const MfaPage = lazy(() => import('./pages/auth/MfaPage'));
+const EnrollMfaPage = lazy(() => import('./pages/auth/EnrollMfaPage'));
+const ForgotPasswordPage = lazy(() =>
+  import('./pages/auth/AuthFlowsPages').then((m) => ({ default: m.ForgotPasswordPage })),
+);
+const ResetPasswordPage = lazy(() =>
+  import('./pages/auth/AuthFlowsPages').then((m) => ({ default: m.ResetPasswordPage })),
+);
+const AcceptInvitePage = lazy(() =>
+  import('./pages/auth/AuthFlowsPages').then((m) => ({ default: m.AcceptInvitePage })),
+);
+const ConfirmEmailPage = lazy(() =>
+  import('./pages/auth/AuthFlowsPages').then((m) => ({ default: m.ConfirmEmailPage })),
+);
+const ReactivatePage = lazy(() =>
+  import('./pages/auth/AuthFlowsPages').then((m) => ({ default: m.ReactivatePage })),
+);
+const ConfirmSsoLinkPage = lazy(() =>
+  import('./pages/auth/AuthFlowsPages').then((m) => ({ default: m.ConfirmSsoLinkPage })),
+);
+
+const HomePage = lazy(() => import('./pages/HomePage'));
+const InboxPage = lazy(() => import('./pages/InboxPage'));
+const PersonalSettingsPage = lazy(() => import('./pages/settings/PersonalSettingsPage'));
+const AdminIamPage = lazy(() => import('./pages/admin/AdminIamPage'));
+const AdminRbacPage = lazy(() => import('./pages/admin/AdminRbacPage'));
+const AdminSecurityPage = lazy(() => import('./pages/admin/AdminSecurityPage'));
+const AdminSystemPage = lazy(() => import('./pages/admin/AdminSystemPage'));
+
+export interface CreateAppOptions {
+  modules: WebkitModule[];
+  brand: BrandConfig;
+  apiBaseUrl?: string;
+  apiClient?: WebkitApiClient;
+  defaultLocale?: SupportedLocale;
+  /** Phiên bản ứng dụng gửi kèm báo lỗi client (mặc định 'dev'). */
+  appVersion?: string;
+  history?: RouterHistory;
+  initialAuth?: {
+    session?: SessionSeed | null;
+    user?: UserSeed | null;
+    meta?: MetaSeed | null;
+    permissions?: string[];
+    skipInitialFetch?: boolean;
+  };
+}
+
+function LazyPage({ children }: { children: React.ReactNode }) {
+  return <Suspense fallback={<LoadingState rows={4} />}>{children}</Suspense>;
+}
+
+function ProtectedRouteGuard({
+  permission,
+  children,
+}: {
+  permission?: string;
+  children: React.ReactNode;
+}) {
+  const { status, scope } = useAuth();
+  const { allowed, isLoading } = usePermission(permission, scope);
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (status === 'unauthenticated') {
+      const currentPath =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}`
+          : '/';
+      void navigate({
+        to: '/login',
+        search: { return_to: currentPath } as any,
+      });
+    } else if (status === 'pending_mfa') {
+      void navigate({ to: '/login/mfa' });
+    } else if (status === 'mfa_enrollment_required') {
+      void navigate({ to: '/login/enroll' });
+    } else if (status === 'pending_link') {
+      void navigate({ to: '/login/link' });
+    }
+  }, [status, navigate]);
+
+  if (status === 'loading' || (status === 'active' && isLoading && permission)) {
+    return <LoadingState rows={4} />;
+  }
+
+  if (status !== 'active') {
+    return <LoadingState rows={2} />;
+  }
+
+  if (permission && !allowed) {
+    return (
+      <ForbiddenPage
+        requiredPermission={permission}
+        scope={scope}
+        onGoHome={() => void navigate({ to: '/' })}
+      />
+    );
+  }
+
+  return <LazyPage>{children}</LazyPage>;
+}
+
+/** Nối lỗi mutation (QueryClient) với toast: gắn sink khi mount, gỡ khi unmount. */
+function MutationErrorToasts({ sink }: { sink: ErrorSink }) {
+  const { toast } = useToast();
+  useEffect(() => {
+    sink.current = (title) => toast({ title, tone: 'danger' });
+    return () => {
+      sink.current = null;
+    };
+  }, [sink, toast]);
+  return null;
+}
+
+export function createApp(options: CreateAppOptions) {
+  validateModules(options.modules);
+
+  const api = options.apiClient ?? createApiClient({ baseUrl: options.apiBaseUrl ?? '/api/v1' });
+  const i18n = createWebkitI18n(options.defaultLocale ?? 'vi');
+  i18n.addResourceBundle('vi', 'core', VI_MOCKUP_OVERRIDES, true, true);
+  i18n.addResourceBundle('en', 'core', EN_MOCKUP_OVERRIDES, true, true);
+  installZodErrorMap(() => i18n.language || 'vi');
+  const errorSink: ErrorSink = { current: null };
+  const queryClient = new QueryClient({
+    mutationCache: createMutationCache(errorSink),
+    defaultOptions: {
+      queries: {
+        retry: false,
+        refetchOnWindowFocus: false,
+      },
+    },
+  });
+
+  // Register module i18n bundles asynchronously
+  void registerModuleI18n(i18n, options.modules);
+
+  let setOverlayState: ((updater: (prev: InternalOverlayState) => InternalOverlayState) => void) | null = null;
+
+  interface InternalOverlayState {
+    maintenanceMessage: string | null;
+    rateLimitSeconds: number | null;
+    reauthResolver: ((ok: boolean) => void) | null;
+    privacyNotice: PrivacyNotice | null;
+    privacyResolver: ((ok: boolean) => void) | null;
+  }
+
+  const appVersion = options.appVersion ?? 'dev';
+
+  function RouteError({ error: rawError, reset }: { error: unknown; reset: () => void }) {
+    const error = rawError instanceof Error ? rawError : new Error(String(rawError));
+    const navigate = useNavigate();
+    useEffect(() => {
+      reportUncaught(api, error, { appVersion, pathname: router.state.location.pathname });
+    }, [error]);
+    const requestId = (error as { requestId?: string }).requestId;
+    return (
+      <ServerErrorPage
+        requestId={requestId}
+        onRetry={reset}
+        onGoHome={() => {
+          reset();
+          void navigate({ to: '/' });
+        }}
+      />
+    );
+  }
+
+  const rootRoute = createRootRoute({
+    component: function RootLayout() {
+      const online = useOnlineStatus();
+      useEffect(() => installGlobalErrorReporting(api, appVersion, () => router.state.location.pathname), []);
+      if (!online) return <OfflinePage onRetry={() => window.location.reload()} />;
+      return <Outlet />;
+    },
+    errorComponent: RouteError,
+    notFoundComponent: () => {
+      const navigate = useNavigate();
+      return <NotFoundPage onGoHome={() => void navigate({ to: '/' })} />;
+    },
+  });
+
+  // Public auth routes (outside AppShell)
+  const loginRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/login',
+    component: () => (
+      <LazyPage>
+        <LoginPage />
+      </LazyPage>
+    ),
+  });
+  const mfaRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/login/mfa',
+    component: () => (
+      <LazyPage>
+        <MfaPage />
+      </LazyPage>
+    ),
+  });
+  const enrollRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/login/enroll',
+    component: () => (
+      <LazyPage>
+        <EnrollMfaPage />
+      </LazyPage>
+    ),
+  });
+  const linkRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/login/link',
+    component: () => (
+      <LazyPage>
+        <ConfirmSsoLinkPage />
+      </LazyPage>
+    ),
+  });
+  const forgotRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/forgot',
+    component: () => (
+      <LazyPage>
+        <ForgotPasswordPage />
+      </LazyPage>
+    ),
+  });
+  const resetRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/reset/$token',
+    component: () => (
+      <LazyPage>
+        <ResetPasswordPage />
+      </LazyPage>
+    ),
+  });
+  const inviteRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/invite/$token',
+    component: () => (
+      <LazyPage>
+        <AcceptInvitePage />
+      </LazyPage>
+    ),
+  });
+  const reactivateRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/reactivate/$token',
+    component: () => (
+      <LazyPage>
+        <ReactivatePage />
+      </LazyPage>
+    ),
+  });
+  const sessionExpiredRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/session-expired',
+    validateSearch: sanitizeSearch,
+    component: function SessionExpiredRoute() {
+      const navigate = useNavigate();
+      return (
+        <main className="flex min-h-screen items-center justify-center bg-[var(--wk-bg)] p-4">
+          <SessionExpiredPage
+            onSignIn={() => {
+              const returnTo = new URLSearchParams(window.location.search).get('return_to') ?? '/';
+              void navigate({ to: '/login', search: { return_to: returnTo } as any });
+            }}
+          />
+        </main>
+      );
+    },
+  });
+  const emailRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/email/$token',
+    component: () => (
+      <LazyPage>
+        <ConfirmEmailPage />
+      </LazyPage>
+    ),
+  });
+
+  // Phiên từng hoạt động rồi bị 401 giữa chừng => trang "phiên hết hạn" thay vì đẩy thẳng về /login.
+  let sessionWasActive = false;
+  // Shell layout route
+  const shellLayoutRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    id: '_shell',
+    component: function ShellLayout() {
+      const { api: ctxApi, reauthenticate, status: authStatus } = useAuth();
+      useScopeUrlSync();
+      useEffect(() => {
+        if (authStatus === 'active') sessionWasActive = true;
+      }, [authStatus]);
+      const [overlay, setOverlay] = useState<InternalOverlayState>({
+        maintenanceMessage: null,
+        rateLimitSeconds: null,
+        reauthResolver: null,
+        privacyNotice: null,
+        privacyResolver: null,
+      });
+      const overlaySetterRef = useRef(setOverlay);
+      overlaySetterRef.current = setOverlay;
+
+      useEffect(() => {
+        setOverlayState = (updater) => overlaySetterRef.current(updater);
+        return () => {
+          setOverlayState = null;
+        };
+      }, []);
+
+      if (overlay.maintenanceMessage !== null) {
+        return (
+          <MaintenancePage
+            message={overlay.maintenanceMessage || undefined}
+            onRetry={() => setOverlay((prev) => ({ ...prev, maintenanceMessage: null }))}
+          />
+        );
+      }
+
+      const overlays: AppShellOverlays = {
+        reauthOpen: Boolean(overlay.reauthResolver),
+        onReauthSubmit: async (code: string) => {
+          await reauthenticate(code);
+          const resolve = overlay.reauthResolver;
+          setOverlay((prev) => ({ ...prev, reauthResolver: null }));
+          resolve?.(true);
+        },
+        onReauthCancel: () => {
+          const resolve = overlay.reauthResolver;
+          setOverlay((prev) => ({ ...prev, reauthResolver: null }));
+          resolve?.(false);
+        },
+        privacyNotice: overlay.privacyNotice,
+        onPrivacyAcknowledge: async () => {
+          if (overlay.privacyNotice) {
+            await ctxApi.post('/me/privacy-notice:acknowledge', {
+              version: overlay.privacyNotice.version,
+            });
+          }
+          const resolve = overlay.privacyResolver;
+          setOverlay((prev) => ({ ...prev, privacyNotice: null, privacyResolver: null }));
+          resolve?.(true);
+        },
+        rateLimitSeconds: overlay.rateLimitSeconds,
+      };
+
+      return (
+        <AppShell modules={options.modules} overlays={overlays}>
+          <Outlet />
+        </AppShell>
+      );
+    },
+  });
+
+  const homeRoute = createRoute({
+    getParentRoute: () => shellLayoutRoute,
+    validateSearch: sanitizeSearch,
+    path: '/',
+    component: () => (
+      <ProtectedRouteGuard>
+        <HomePage />
+      </ProtectedRouteGuard>
+    ),
+  });
+
+  const inboxRoute = createRoute({
+    getParentRoute: () => shellLayoutRoute,
+    validateSearch: sanitizeSearch,
+    path: '/inbox',
+    component: () => (
+      <ProtectedRouteGuard>
+        <InboxPage />
+      </ProtectedRouteGuard>
+    ),
+  });
+
+  const settingsRoutes = (
+    ['profile', 'security', 'appearance', 'notifications', 'filters', 'tokens'] as const
+  ).map((section) =>
+    createRoute({
+      getParentRoute: () => shellLayoutRoute,
+    validateSearch: sanitizeSearch,
+      path: `/settings/${section}`,
+      component: () => (
+        <ProtectedRouteGuard>
+          <PersonalSettingsPage section={section} />
+        </ProtectedRouteGuard>
+      ),
+    }),
+  );
+
+  const adminIamRoute = createRoute({
+    getParentRoute: () => shellLayoutRoute,
+    validateSearch: sanitizeSearch,
+    path: '/admin/iam',
+    component: () => (
+      <ProtectedRouteGuard permission="user:manage">
+        <AdminIamPage />
+      </ProtectedRouteGuard>
+    ),
+  });
+  const adminRbacRoute = createRoute({
+    getParentRoute: () => shellLayoutRoute,
+    validateSearch: sanitizeSearch,
+    path: '/admin/rbac',
+    component: () => (
+      <ProtectedRouteGuard permission="role:manage">
+        <AdminRbacPage />
+      </ProtectedRouteGuard>
+    ),
+  });
+  const adminSecurityRoute = createRoute({
+    getParentRoute: () => shellLayoutRoute,
+    validateSearch: sanitizeSearch,
+    path: '/admin/security',
+    component: () => (
+      <ProtectedRouteGuard permission="audit:read">
+        <AdminSecurityPage />
+      </ProtectedRouteGuard>
+    ),
+  });
+  const adminSystemRoute = createRoute({
+    getParentRoute: () => shellLayoutRoute,
+    validateSearch: sanitizeSearch,
+    path: '/admin/system',
+    component: () => (
+      <ProtectedRouteGuard permission="system:manage">
+        <AdminSystemPage />
+      </ProtectedRouteGuard>
+    ),
+  });
+
+  // Module routes (each lazy-loaded and guarded by declared permission)
+  const moduleRoutes = options.modules.flatMap((mod) =>
+    mod.routes.map((routeDef) => {
+      const LazyModulePage = lazy(routeDef.page);
+      return createRoute({
+        getParentRoute: () => shellLayoutRoute,
+    validateSearch: sanitizeSearch,
+        path: routeDef.path,
+        component: () => (
+          <ProtectedRouteGuard permission={routeDef.public ? undefined : routeDef.permission}>
+            <LazyModulePage />
+          </ProtectedRouteGuard>
+        ),
+      });
+    }),
+  );
+
+  const routeTree = rootRoute.addChildren([
+    loginRoute,
+    mfaRoute,
+    enrollRoute,
+    linkRoute,
+    forgotRoute,
+    resetRoute,
+    inviteRoute,
+    reactivateRoute,
+    emailRoute,
+    sessionExpiredRoute,
+    shellLayoutRoute.addChildren([
+      homeRoute,
+      inboxRoute,
+      ...settingsRoutes,
+      adminIamRoute,
+      adminRbacRoute,
+      adminSecurityRoute,
+      adminSystemRoute,
+      ...moduleRoutes,
+    ]),
+  ]);
+
+  const router = createRouter({
+    routeTree,
+    defaultErrorComponent: RouteError,
+    history: options.history ?? (typeof window !== 'undefined' ? createBrowserHistory() : undefined),
+  });
+
+  // Wire global UI-08 error hooks on API client
+  api.setHooks({
+    getLocale: () => i18n.language || 'vi',
+    onUnauthenticated: () => {
+      const loc = router.state.location;
+      if (!loc.pathname.startsWith('/login') && !loc.pathname.startsWith('/session-expired')) {
+        void router.navigate({
+          to: sessionWasActive ? '/session-expired' : '/login',
+          search: { return_to: `${loc.pathname}${loc.searchStr ?? ''}` } as any,
+        });
+      }
+    },
+    onReauthRequired: () =>
+      new Promise<boolean>((resolve) => {
+        if (!setOverlayState) {
+          resolve(false);
+          return;
+        }
+        setOverlayState((prev) => ({ ...prev, reauthResolver: resolve }));
+      }),
+    onPrivacyNoticeRequired: async () => {
+      if (!setOverlayState) return false;
+      try {
+        const notice = await api.GET('/privacy-notice', { skipErrorHooks: true });
+        return await new Promise<boolean>((resolve) => {
+          setOverlayState?.((prev) => ({
+            ...prev,
+            privacyNotice: notice,
+            privacyResolver: resolve,
+          }));
+        });
+      } catch {
+        return false;
+      }
+    },
+    onRateLimited: (_err, seconds) => {
+      setOverlayState?.((prev) => ({ ...prev, rateLimitSeconds: seconds }));
+      setTimeout(() => {
+        setOverlayState?.((prev) => ({ ...prev, rateLimitSeconds: null }));
+      }, Math.min(seconds, 60) * 1000);
+    },
+    onMaintenance: (err) => {
+      setOverlayState?.((prev) => ({
+        ...prev,
+        maintenanceMessage: err.problem.detail || err.problem.title || '',
+      }));
+    },
+  });
+
+  function App() {
+    return (
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={queryClient}>
+          <ThemeProvider brand={options.brand}>
+            <AuthProvider
+              api={api}
+              initialSession={options.initialAuth?.session ?? null}
+              initialUser={options.initialAuth?.user ?? null}
+              initialMeta={options.initialAuth?.meta ?? null}
+              skipInitialFetch={options.initialAuth?.skipInitialFetch ?? false}
+            >
+              <PermissionProvider
+                initialPermissions={options.initialAuth?.permissions}
+                skipInitialFetch={options.initialAuth?.skipInitialFetch ?? false}
+              >
+                <SlotProvider modules={options.modules}>
+                  <ToastProvider>
+                    <MutationErrorToasts sink={errorSink} />
+                    <RouterProvider router={router} />
+                  </ToastProvider>
+                </SlotProvider>
+              </PermissionProvider>
+            </AuthProvider>
+          </ThemeProvider>
+        </QueryClientProvider>
+      </I18nextProvider>
+    );
+  }
+
+  function mount(selector: string | HTMLElement) {
+    const el =
+      typeof selector === 'string' ? document.querySelector<HTMLElement>(selector) : selector;
+    if (!el) {
+      throw new Error(`Mount target "${String(selector)}" not found`);
+    }
+    const root = createRoot(el);
+    root.render(
+      <React.StrictMode>
+        <App />
+      </React.StrictMode>,
+    );
+    return root;
+  }
+
+  return { App, router, api, i18n, queryClient, mount };
+}

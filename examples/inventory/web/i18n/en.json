@@ -1,0 +1,10 @@
+{
+  "nav": {
+    "resources": "Resources"
+  },
+  "resources": {
+    "title": "Resource List",
+    "create": "Create Resource",
+    "archive": "Archive"
+  }
+}
