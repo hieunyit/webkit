@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -46,6 +47,9 @@ type SMTPSender struct {
 	ImplicitTLS     bool // true for smtps:// (port 465)
 	DialTimeout     time.Duration
 	AllowNoSTARTTLS bool // ONLY for local unit tests against an in-memory mock SMTP server
+	// DialControl, when set, vets the resolved address right before connect (SEC-25 / EXT H2: refuse loopback,
+	// link-local/metadata IPs for an admin-chosen host; checked on the IP actually dialled, so DNS rebinding is covered).
+	DialControl func(network, address string, c syscall.RawConn) error
 }
 
 // NewSMTPSender parses WEBKIT_SMTP_URL (e.g. smtp://user:pass@smtp.example.com:587 or smtps://...).
@@ -130,7 +134,7 @@ func (s *SMTPSender) SendMessage(ctx context.Context, msg Message) error {
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
-	dialer := &net.Dialer{Timeout: timeout}
+	dialer := &net.Dialer{Timeout: timeout, Control: s.DialControl}
 	tlsCfg := &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		ServerName: s.Host,

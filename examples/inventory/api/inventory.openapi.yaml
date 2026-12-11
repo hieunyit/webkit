@@ -72,6 +72,10 @@ paths:
         '200':
           description: Trang danh sách Resource
           content:
+            text/csv:
+              schema:
+                type: string
+                description: Với Accept text/csv, tối đa 5.000 dòng cùng bộ lọc và quyền của danh sách JSON; vượt thì 400, dùng POST /exports
             application/json:
               schema:
                 allOf:

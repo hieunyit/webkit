@@ -105,7 +105,7 @@ func (c *collector) guard(spec module.RouteSpec, h http.Handler) http.Handler {
 		}
 		if spec.AnyScopeKind == module.AnyScopeAll {
 			// OR over the listed perms, held system-wide or at any scope; the handler still checks the exact scope.
-			if err := app.holdsAnywhere(r.Context(), spec.Perms); err != nil {
+			if err := app.holdsAnywhere(r.Context(), spec.Perms, auditDenied(r)); err != nil {
 				apierr.Write(w, r, err)
 				return
 			}
@@ -130,11 +130,11 @@ func (c *collector) guard(spec module.RouteSpec, h http.Handler) http.Handler {
 				} else if errors.Is(err, module.ErrPermissionDenied) {
 					denied = p
 				}
-				if denied != "" { // AUD-02: record the permission_denied outcome
+				if denied != "" { // AUD-02: record permission_denied for writes only (denied reads: log/metric)
 					err = apierr.PermissionDenied(denied)
 					if rd, ok := app.deps.Audit.(interface {
 						RecordDenied(context.Context, string, *module.ScopeRef) error
-					}); ok {
+					}); ok && auditDenied(r) {
 						_ = rd.RecordDenied(r.Context(), denied, scope)
 					}
 				}
@@ -169,7 +169,7 @@ type anyScopeAuthz interface {
 
 // holdsAnywhere returns nil when the actor holds at least one of perms system-wide or at some scope, else a
 // permission_denied error naming the first perm (module.AnyScope("*")).
-func (app *App) holdsAnywhere(ctx context.Context, perms []string) error {
+func (app *App) holdsAnywhere(ctx context.Context, perms []string, record bool) error {
 	az, _ := app.deps.Authz.(anyScopeAuthz)
 	if az == nil {
 		// A custom Authz that cannot answer "any scope": do not turn scoped holders away here. Every AnyScopeAll
@@ -192,8 +192,17 @@ func (app *App) holdsAnywhere(ctx context.Context, perms []string) error {
 	}
 	if rd, ok := app.deps.Audit.(interface {
 		RecordDenied(context.Context, string, *module.ScopeRef) error
-	}); ok && denied != "" {
+	}); ok && denied != "" && record {
 		_ = rd.RecordDenied(ctx, denied, nil)
 	}
 	return apierr.PermissionDenied(denied)
+}
+
+// auditDenied: AUD-02 audits refused writes only; a refused GET/HEAD/OPTIONS is not audited.
+func auditDenied(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	return true
 }

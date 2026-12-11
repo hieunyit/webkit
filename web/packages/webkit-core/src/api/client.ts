@@ -6,7 +6,10 @@ export interface ApiClientHooks {
   onUnauthenticated?: (error: ApiError) => void;
   onReauthRequired?: (error: ApiError) => Promise<boolean>;
   onPrivacyNoticeRequired?: (error: ApiError) => Promise<boolean>;
+  /** Gọi khi 429 và client KHÔNG tự gửi lại nữa (hết lượt, chờ quá lâu, hoặc request không an toàn để gửi lại). */
   onRateLimited?: (error: ApiError, retryAfterSeconds: number) => void;
+  /** Gọi ngay trước mỗi lần chờ để tự gửi lại sau 429 (dùng để hiện toast "Đang chờ…"). */
+  onRateLimitWait?: (retryAfterSeconds: number, info: { attempt: number; maxAttempts: number }) => void;
   onMaintenance?: (error: ApiError) => void;
   getLocale?: () => string;
 }
@@ -24,7 +27,32 @@ export interface ApiRequestOptions {
   accept?: string;
   signal?: AbortSignal;
   skipErrorHooks?: boolean;
+  /** Mặc định bật: tự chờ Retry-After rồi gửi lại 429 (GET, hoặc request có Idempotency-Key). false để tắt. */
   retryOn429?: boolean;
+  /** Nội bộ: đếm số lần/tổng thời gian đã chờ sau 429. */
+  rateLimitState?: { attempts: number; waitedMs: number };
+}
+
+/** Giới hạn tự gửi lại sau 429: tối đa 2 lần, tổng thời gian chờ không quá 30 giây. */
+export const RATE_LIMIT_MAX_RETRIES = 2;
+export const RATE_LIMIT_MAX_TOTAL_WAIT_MS = 30_000;
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 export interface ApiResult<T> {
@@ -288,15 +316,27 @@ export class WebkitApiClient {
           }
         } else if (response.status === 429) {
           const waitSeconds = retryAfterSeconds ?? 1;
-          this.hooks.onRateLimited?.(apiError, waitSeconds);
-          if (options.retryOn429) {
-            await new Promise((r) => setTimeout(r, waitSeconds * 1000));
+          const state = options.rateLimitState ?? { attempts: 0, waitedMs: 0 };
+          const waitMs = Math.max(0, waitSeconds) * 1000;
+          const safeToRetry = method === 'GET' || Boolean(headers['Idempotency-Key']);
+          if (
+            options.retryOn429 !== false &&
+            safeToRetry &&
+            state.attempts < RATE_LIMIT_MAX_RETRIES &&
+            state.waitedMs + waitMs <= RATE_LIMIT_MAX_TOTAL_WAIT_MS
+          ) {
+            this.hooks.onRateLimitWait?.(waitSeconds, {
+              attempt: state.attempts + 1,
+              maxAttempts: RATE_LIMIT_MAX_RETRIES,
+            });
+            await sleep(waitMs, options.signal);
             return this.requestRaw<T>(path, {
               ...options,
               idempotencyKey: headers['Idempotency-Key'],
-              retryOn429: false,
+              rateLimitState: { attempts: state.attempts + 1, waitedMs: state.waitedMs + waitMs },
             });
           }
+          this.hooks.onRateLimited?.(apiError, waitSeconds);
         } else if (response.status === 503) {
           this.hooks.onMaintenance?.(apiError);
         }

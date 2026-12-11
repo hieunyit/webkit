@@ -237,3 +237,15 @@ func TestSEC20_BodyLimitByContentTypeAndStandardChain(t *testing.T) {
 		t.Fatalf("standard chain panic: code=%d log=%s", wPanic.Code, logBuf.String())
 	}
 }
+
+// EXT M1: every X-Forwarded-For line counts; the first (client-supplied) one must not be trusted alone.
+func TestEXT_M1_XFFMultipleHeaderLines(t *testing.T) {
+	trusted := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "10.0.0.2:443"
+	r.Header.Add("X-Forwarded-For", "6.6.6.6")
+	r.Header.Add("X-Forwarded-For", "198.51.100.7")
+	if got := ResolveClientIP(r, trusted); got != "198.51.100.7" {
+		t.Fatalf("got %q", got)
+	}
+}

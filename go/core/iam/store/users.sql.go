@@ -884,3 +884,14 @@ func (q *Queries) UserIDByEmail(ctx context.Context, email string) (uuid.UUID, e
 	err := row.Scan(&id)
 	return id, err
 }
+
+const userIsAnonymized = `-- name: UserIsAnonymized :one
+SELECT (anonymized_at IS NOT NULL)::boolean AS anonymized FROM core.users WHERE id = $1
+`
+
+func (q *Queries) UserIsAnonymized(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, userIsAnonymized, id)
+	var anonymized bool
+	err := row.Scan(&anonymized)
+	return anonymized, err
+}

@@ -197,7 +197,8 @@ func (s *Service) handleCreateServiceAccount(w http.ResponseWriter, r *http.Requ
 		q := store.New(tx)
 		if err := q.InsertServiceAccount(r.Context(), store.InsertServiceAccountParams{ID: id, Name: in.Name, Description: in.Description, OwnerUserID: in.OwnerUserID}); err != nil {
 			if db.IsUniqueViolation(err) {
-				if cid, e := q.ServiceAccountIDByName(r.Context(), in.Name); e == nil && cid != uuid.Nil {
+				// EXT W6: tx is aborted after 23505; look the conflicting row up on the pool.
+				if cid, e := store.New(s.DB).ServiceAccountIDByName(r.Context(), in.Name); e == nil && cid != uuid.Nil {
 					return apierr.AlreadyExists(cid.String())
 				}
 				return apierr.AlreadyExists("")

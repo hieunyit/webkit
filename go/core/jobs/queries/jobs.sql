@@ -40,6 +40,9 @@ SET status = 'running', attempt = @attempt, started_at = COALESCE(started_at, @n
     lease_until = @lease_until::timestamptz, updated_at = @now::timestamptz
 WHERE id = @id;
 
+-- name: ExtendJobLease :exec
+UPDATE core.jobs SET lease_until = @lease_until::timestamptz WHERE id = @id AND status = 'running';
+
 -- name: MarkJobSucceeded :exec
 UPDATE core.jobs
 SET status = 'succeeded', progress = 100, finished_at = @done_at::timestamptz, lease_until = NULL, updated_at = @done_at::timestamptz

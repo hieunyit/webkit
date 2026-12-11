@@ -1,0 +1,259 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { Pencil } from 'lucide-react';
+import { z } from 'zod';
+import { useAuth, usePermission, useHasAnyPermission } from '@hieuny/webkit-core';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  ConfirmDialog,
+  DataRegion,
+  DetailPage,
+  FormDialog,
+  FormErrorSummary,
+  FormField,
+  Input,
+  RelativeTime,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  applyProblemErrorsToForm,
+  useToast,
+  useWebkitForm,
+} from '@hieuny/webkit-ui';
+import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
+import { formatScope } from '../../../lib/scope';
+import { GroupMembersTab } from './GroupMembersTab';
+
+const editSchema = z.object({ name: z.string().min(1).max(120), description: z.string().max(500).optional() });
+
+/** Tab "Role binding": GET /role-bindings?subject_type=group&subject_id=<id> (chỉ đọc). */
+function GroupRoleBindingsTab({ groupId }: { groupId: string }) {
+  const { t } = useTranslation('core');
+  const { api } = useAuth();
+  const query = useQuery({
+    queryKey: ['admin', 'groups', groupId, 'role-bindings'],
+    queryFn: () => api.GET('/role-bindings', { query: { subject_type: 'group', subject_id: groupId } }),
+  });
+  const roles = useQuery({
+    queryKey: ['admin', 'roles', 'names'],
+    queryFn: () => api.GET('/roles'),
+  });
+  const roleName = (id: string) => roles.data?.items.find((r) => r.id === id)?.name ?? id;
+  const items = query.data?.items ?? [];
+  return (
+    <Card>
+      <CardContent className="p-0">
+        <DataRegion isLoading={query.isLoading} error={query.error} isEmpty={items.length === 0} onRetry={() => void query.refetch()}>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('admin.colRole')}</TableHead>
+                <TableHead>{t('admin.colScope')}</TableHead>
+                <TableHead>{t('admin.groups.bindingExpires')}</TableHead>
+                <TableHead>{t('admin.colCreated')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((b) => (
+                <TableRow key={b.id}>
+                  <TableCell className="font-semibold">{roleName(b.role_id)}</TableCell>
+                  <TableCell>
+                    {b.scope ? (
+                      <span className="font-mono text-[length:var(--wk-text-xs)]">{formatScope(b.scope)}</span>
+                    ) : (
+                      <Badge>{t('admin.scopeGlobal')}</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell>{b.expires_at ? <RelativeTime value={b.expires_at} /> : t('admin.groups.member.noExpiry')}</TableCell>
+                  <TableCell>
+                    <RelativeTime value={b.created_at} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </DataRegion>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Chi tiết nhóm: sửa (PATCH + If-Match), xoá (DELETE + If-Match, có xác nhận), tab Thành viên / Role binding / Lịch sử. */
+export function GroupDetail({ groupId, onClose }: { groupId: string; onClose: () => void }) {
+  const { t } = useTranslation('core');
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const canManage = usePermission('group:manage');
+  const canSeeMembers = useHasAnyPermission(['group:manage', 'member:manage']);
+  const canSeeBindings = useHasAnyPermission(['member:manage', 'group:manage']);
+  const canSeeHistory = useHasAnyPermission(['audit:read', 'group:manage']);
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+
+  const query = useQuery({
+    queryKey: ['admin', 'groups', groupId],
+    queryFn: () => api.GET('/groups/{group_id}', { path: { group_id: groupId } }),
+  });
+  const group = query.data;
+  useBreadcrumbTail(group?.name);
+  const historyQuery = useQuery({
+    queryKey: ['admin', 'groups', groupId, 'history'],
+    enabled: Boolean(group) && canSeeHistory,
+    queryFn: () => api.GET('/groups/{group_id}/history', { path: { group_id: groupId } }),
+  });
+
+  const form = useWebkitForm(editSchema, { defaultValues: { name: '', description: '' } });
+  const openEdit = () => {
+    form.reset({ name: group?.name ?? '', description: group?.description ?? '' });
+    setErrors([]);
+    setEditOpen(true);
+  };
+  const onEdit = form.handleSubmit(async (values) => {
+    setErrors([]);
+    try {
+      await api.GET('/groups/{group_id}', { path: { group_id: groupId } }); // nạp ETag mới nhất cho If-Match
+      await api.PATCH('/groups/{group_id}', {
+        path: { group_id: groupId },
+        body: { name: values.name, description: values.description ? values.description : null },
+      });
+      setEditOpen(false);
+      toast({ title: t('admin.groups.updated'), tone: 'success' });
+      await qc.invalidateQueries({ queryKey: ['admin', 'groups'] });
+    } catch (err) {
+      setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'description']));
+    }
+  });
+
+  const del = useMutation({
+    mutationFn: async () => {
+      await api.GET('/groups/{group_id}', { path: { group_id: groupId } });
+      await api.DELETE('/groups/{group_id}', { path: { group_id: groupId } });
+    },
+    onSuccess: () => {
+      setDeleteOpen(false);
+      toast({ title: t('admin.groups.deleted'), tone: 'success' });
+      onClose();
+      void qc.invalidateQueries({ queryKey: ['admin', 'groups'] });
+    },
+  });
+
+  if (query.isLoading || query.error || !group) {
+    return (
+      <div className="space-y-4">
+        <Button variant="outline" onClick={onClose}>
+          {t('admin.common.back')}
+        </Button>
+        <DataRegion isLoading={query.isLoading} error={query.error} isEmpty={false} onRetry={() => void query.refetch()}>
+          {null}
+        </DataRegion>
+      </div>
+    );
+  }
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'group:manage' });
+
+  return (
+    <div className="space-y-4">
+      <DetailPage
+        title={group.name}
+        subtitle={group.description || undefined}
+        copyableId={group.id}
+        statusBadge={<Badge>{t('admin.groups.memberCount', { count: group.member_count })}</Badge>}
+        actions={
+          <>
+            <Button variant="outline" disabledReason={denied} onClick={openEdit}>
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+              {t('admin.actionEdit')}
+            </Button>
+            <Button variant="danger" disabledReason={denied} onClick={() => setDeleteOpen(true)}>
+              {t('admin.groups.delete')}
+            </Button>
+          </>
+        }
+        tabs={[
+          {
+            id: 'overview',
+            label: t('nav.home'),
+            content: (
+              <Card>
+                <CardContent className="p-5">
+                  <dl className="grid grid-cols-1 gap-4 text-[length:var(--wk-text-sm)] sm:grid-cols-2">
+                    <div>
+                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.colDescription')}</dt>
+                      <dd className="mt-1">{group.description || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.groups.members')}</dt>
+                      <dd className="mt-1">{group.member_count}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.colCreated')}</dt>
+                      <dd className="mt-1">
+                        <RelativeTime value={group.created_at} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.common.updatedAt')}</dt>
+                      <dd className="mt-1">
+                        <RelativeTime value={group.updated_at} />
+                      </dd>
+                    </div>
+                  </dl>
+                </CardContent>
+              </Card>
+            ),
+          },
+          ...(canSeeMembers
+            ? [{ id: 'members', label: t('admin.groups.members'), badge: group.member_count, content: <GroupMembersTab groupId={groupId} groupName={group.name} /> }]
+            : []),
+          ...(canSeeBindings ? [{ id: 'bindings', label: t('admin.groups.bindings'), content: <GroupRoleBindingsTab groupId={groupId} /> }] : []),
+        ]}
+        history={
+          canSeeHistory
+            ? {
+                events: historyQuery.data?.items ?? [],
+                isLoading: historyQuery.isLoading,
+                error: historyQuery.error,
+                onRetry: () => void historyQuery.refetch(),
+              }
+            : undefined
+        }
+      />
+      <FormDialog
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title={t('admin.groups.editTitle')}
+        isSubmitting={form.formState.isSubmitting}
+        isDirty={form.formState.isDirty}
+        onSubmit={onEdit}
+      >
+        <FormErrorSummary errors={errors} />
+        <FormField label={t('admin.colName')} error={form.formState.errors.name?.message} required>
+          <Input {...form.register('name')} />
+        </FormField>
+        <FormField label={t('admin.colDescription')} error={form.formState.errors.description?.message}>
+          <Input {...form.register('description')} />
+        </FormField>
+      </FormDialog>
+      <ConfirmDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={async () => {
+          await del.mutateAsync().catch(() => undefined);
+        }}
+        title={t('admin.groups.deleteTitle', { name: group.name })}
+        description={t('admin.groups.deleteDesc')}
+        requireConfirmText={group.name}
+        loading={del.isPending}
+      />
+    </div>
+  );
+}

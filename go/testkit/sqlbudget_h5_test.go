@@ -76,6 +76,8 @@ func TestSpec92_SQLPerRequestBudget(t *testing.T) {
 	}
 
 	pool := app.Pool()
+	// other packages publish notices into the shared test DB; the PRIV-01 gate would answer 403 to a fresh user
+	_, _ = pool.Exec(ctx, `TRUNCATE core.privacy_acknowledgements, core.privacy_notices CASCADE`)
 	email := fmt.Sprintf("budget-%s@example.com", uuid.NewString()[:8])
 	hash, _ := auth.HashPassword("correct horse battery staple")
 	var uid uuid.UUID

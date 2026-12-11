@@ -113,6 +113,10 @@ type (
 	Runner interface {
 		Run(ctx context.Context) error
 	}
+	// Closer: optional shutdown hook called after HTTP and Runners stopped, before the DB pool closes (reverse order).
+	Closer interface {
+		Close(ctx context.Context) error
+	}
 	// CoreComponent marks components registered with App.UseCore: schema `core`, shared migration FS.
 	CoreComponent interface{ IsCore() }
 )

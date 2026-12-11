@@ -588,6 +588,7 @@ func TestRBAC03_04_RolesAndBindingsHandlers(t *testing.T) {
 
 	superActor := &module.Actor{SubjectType: "user", ID: uSuper1, Super: true}
 	ownerActor := &module.Actor{SubjectType: "user", ID: uOwner}
+	e.elevated = true // EXT2 R2-S3: POST/PATCH /roles need a step-up session
 
 	// 1. GET /permissions & GET /roles
 	rec := e.doReq(t, ownerActor, http.MethodGet, "/api/v1/permissions?include_total=true", nil, nil)
@@ -719,6 +720,7 @@ func TestRBAC03_04_RolesAndBindingsHandlers(t *testing.T) {
 	// Deleting super admin when another exists succeeds
 	var sa2BindID uuid.UUID
 	_ = e.pool.QueryRow(context.Background(), `SELECT id FROM core.role_bindings WHERE subject_id=$1 AND role_id=$2`, uSuper2, e.roleID(t, rbac.RoleSuperAdmin)).Scan(&sa2BindID)
+	e.elevated = true // EXT M2: removing super admin needs a super admin in a step-up session
 	rec = e.doReq(t, superActor, http.MethodDelete, "/api/v1/role-bindings/"+sa2BindID.String(), nil, e.ifm(t, "role_bindings", sa2BindID))
 	if rec.Code != 204 {
 		t.Fatalf("delete second super admin binding: %d %s", rec.Code, rec.Body.String())

@@ -66,6 +66,8 @@ export interface WebkitModuleDefinition {
   nav?: ModuleNavItem[];
   slots?: ModuleSlotsMap;
   contextSwitcher?: LazyComponentLoader<any>;
+  /** Icon riêng của module, tra theo `nav[].icon`; ghi đè/bổ sung bộ icon mặc định của shell. */
+  icons?: Record<string, ComponentType<{ className?: string }>>;
   search?: {
     renderResult: ComponentType<SearchResultRenderProps>;
   };

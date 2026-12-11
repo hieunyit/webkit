@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hieunyit/webkit/go/platform/metrics"
 	"net/http"
 	"os"
 	"sort"
@@ -475,33 +476,35 @@ func (s *Service) InTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry) erro
 	piiDigest := ComputePIIDigest(s.hmacKey(), ip, ua, actorName, actorEmail)
 
 	q := store.New(tx)
-	var prevHash, eventHash []byte
+	// S1: everything that does not depend on the chain goes before the head lock (event publish, hashing inputs); the lock
+	// (FOR UPDATE on the single head row) is then held only for the one append statement (event + pii + head) plus commit.
+	s.publishRecorded(ctx, tx, id, e.Action, now, res)
 	var seq int64
 	if s.TamperEvidence {
 		head, err := q.LockChainHead(ctx)
 		if err != nil {
 			return fmt.Errorf("lock audit chain head: %w", err)
 		}
-		seq, prevHash = head.LastSeq+1, head.LastHash
-		eventHash = ComputeEventHashV2(s.hmacKey(), EventHashInput{
+		seq = head.LastSeq + 1
+		prevHash := head.LastHash
+		eventHash := ComputeEventHashV2(s.hmacKey(), EventHashInput{
 			PrevHash: prevHash, Seq: seq, OccurredAt: now, ActorType: actorType, ActorID: actorID, SessionIDHash: sessHash,
 			Action: e.Action, Module: mod, TargetType: e.TargetType, TargetID: targetID,
 			ScopeModule: scopeMod, ScopeKind: scopeKind, ScopeID: scopeID, Result: res, CanonicalChanges: changesJSON,
 			Reason: e.Reason, BatchID: batchID, RequestID: reqID, PIIDigest: piiDigest,
 		})
-		if err := q.InsertChainedEvent(ctx, store.InsertChainedEventParams{
+		if err := q.AppendChainedEvent(ctx, store.AppendChainedEventParams{
 			ID: id, Seq: seq, OccurredAt: now, ActorType: actorType, ActorID: actorID, SessionIDHash: sessHash,
 			Action: e.Action, Module: mod, TargetType: e.TargetType, TargetID: targetID,
 			ScopeModule: scopeMod, ScopeKind: scopeKind, ScopeID: scopeID, Result: res, Changes: changesJSON,
 			Reason: e.Reason, BatchID: batchID, RequestID: reqID, PiiDigest: piiDigest, PrevHash: prevHash, EventHash: eventHash,
+			Ip: ip, UserAgent: ua, ActorName: actorName, ActorEmail: actorEmail,
 		}); err != nil {
 			return fmt.Errorf("insert audit_events: %w", err)
 		}
-		if err := q.UpdateChainHead(ctx, store.UpdateChainHeadParams{LastSeq: seq, LastHash: eventHash}); err != nil {
-			return fmt.Errorf("update audit chain head: %w", err)
-		}
 	} else {
-		seq, err = q.InsertPlainEvent(ctx, store.InsertPlainEventParams{
+		var err error
+		_, err = q.InsertPlainEvent(ctx, store.InsertPlainEventParams{
 			ID: id, OccurredAt: now, ActorType: actorType, ActorID: actorID, SessionIDHash: sessHash,
 			Action: e.Action, Module: mod, TargetType: e.TargetType, TargetID: targetID,
 			ScopeModule: scopeMod, ScopeKind: scopeKind, ScopeID: scopeID, Result: res, Changes: changesJSON,
@@ -512,35 +515,38 @@ func (s *Service) InTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry) erro
 		}
 	}
 
-	if err := q.InsertPII(ctx, store.InsertPIIParams{AuditEventID: id, OccurredAt: now, Ip: ip, UserAgent: ua, ActorName: actorName, ActorEmail: actorEmail}); err != nil {
-		return fmt.Errorf("insert audit_pii: %w", err)
+	if !s.TamperEvidence {
+		if err := q.InsertPII(ctx, store.InsertPIIParams{AuditEventID: id, OccurredAt: now, Ip: ip, UserAgent: ua, ActorName: actorName, ActorEmail: actorEmail}); err != nil {
+			return fmt.Errorf("insert audit_pii: %w", err)
+		}
 	}
+	metrics.AuditEvents.WithLabelValues(res).Inc()
+	return nil
+}
 
-	if s.ForwardEvents && s.Events != nil && e.Action != "audit.forward" {
+func (s *Service) publishRecorded(ctx context.Context, tx pgx.Tx, id uuid.UUID, action string, at time.Time, res string) {
+	if s.ForwardEvents && s.Events != nil && action != "audit.forward" {
 		_ = s.Events.Publish(ctx, tx, "core.audit.recorded", map[string]any{
-			"id": id, "seq": seq, "action": e.Action, "occurred_at": now, "result": res,
+			"id": id, "action": action, "occurred_at": at, "result": res,
 		})
 	}
-	return nil
 }
 
 // VerifyChain validates the hash chain and pii_digest consistency (AUD-07).
 // A pii_digest mismatch is accepted ONLY when audit_pii.anonymized_at IS NOT NULL
 // and a corresponding privacy.anonymize event exists for that user in the chain.
 func (s *Service) VerifyChain(ctx context.Context) (*VerifyResult, error) {
-	rows, err := store.New(s.DB).ChainForVerify(ctx)
+	q := store.New(s.DB)
+	anon, err := q.AnonymizedUsers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	list := rows
 	anonymizedUsers := map[uuid.UUID]bool{}
-	for _, r := range list {
-		if r.Action == "privacy.anonymize" && r.TargetID != nil && r.Result == ResultSuccess {
-			anonymizedUsers[*r.TargetID] = true
+	for _, id := range anon {
+		if id != nil {
+			anonymizedUsers[*id] = true
 		}
 	}
-
-	q := store.New(s.DB)
 	epoch, err := q.GetHMACEpoch(ctx)
 	if err != nil {
 		return nil, err
@@ -550,57 +556,79 @@ func (s *Service) VerifyChain(ctx context.Context) (*VerifyResult, error) {
 		return nil, err
 	}
 
-	res := &VerifyResult{Checked: len(list), Valid: true, HeadSeq: head.LastSeq, HeadHash: hex.EncodeToString(head.LastHash)}
+	res := &VerifyResult{Valid: true, HeadSeq: head.LastSeq, HeadHash: hex.EncodeToString(head.LastHash)}
 	var expectedPrev []byte
-	for i, r := range list {
-		if i > 0 && !bytes.Equal(r.PrevHash, expectedPrev) {
-			res.Valid = false
-			res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "prev_hash_mismatch"})
+	var lastID uuid.UUID
+	var lastSeq int64
+	var lastHash []byte
+	// S1: keyset pages of verifyPageSize rows (by seq), O(page) memory instead of loading the whole history.
+	var after int64
+	for {
+		page, err := q.ChainForVerifyPage(ctx, store.ChainForVerifyPageParams{AfterSeq: after, PageSize: int32(verifyPageSize)})
+		if err != nil {
+			return nil, err
 		}
-		var chMap any
-		if len(r.Changes) > 0 {
-			_ = json.Unmarshal(r.Changes, &chMap)
-		}
-		canon, _ := CanonicalJSON(chMap)
-		var wantHash []byte
-		if r.Seq >= epoch { // keyed hash over every column; the epoch is fixed by migration, read-only for the app
-			wantHash = ComputeEventHashV2(s.hmacKey(), EventHashInput{
-				PrevHash: r.PrevHash, Seq: r.Seq, OccurredAt: r.OccurredAt, ActorType: r.ActorType, ActorID: r.ActorID,
-				SessionIDHash: r.SessionIDHash, Action: r.Action, Module: r.Module, TargetType: r.TargetType, TargetID: r.TargetID,
-				ScopeModule: r.ScopeModule, ScopeKind: r.ScopeKind, ScopeID: r.ScopeID, Result: r.Result, CanonicalChanges: canon,
-				Reason: r.Reason, BatchID: r.BatchID, RequestID: r.RequestID, PIIDigest: r.PiiDigest,
-			})
-		} else {
-			wantHash = ComputeEventHash(r.PrevHash, r.Seq, r.OccurredAt, r.ActorType, r.ActorID, r.Action, r.TargetType, r.TargetID, r.Result, canon, r.PiiDigest)
-		}
-		if !bytes.Equal(wantHash, r.EventHash) {
-			res.Valid = false
-			res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "event_hash_mismatch"})
-		}
-		actualPII := ComputePIIDigest(s.hmacKey(), r.Ip, r.UserAgent, r.ActorName, r.ActorEmail)
-		if !bytes.Equal(actualPII, r.PiiDigest) {
-			if r.AnonymizedAt != nil && r.ActorID != nil && anonymizedUsers[*r.ActorID] {
-				res.AcceptedAnonymized++
-			} else {
+		for _, r := range page {
+			if res.Checked > 0 && !bytes.Equal(r.PrevHash, expectedPrev) {
 				res.Valid = false
-				res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "pii_digest_mismatch"})
+				res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "prev_hash_mismatch"})
 			}
+			res.Checked++
+			s.verifyRow(r, epoch, anonymizedUsers, res)
+			expectedPrev = r.EventHash
+			lastID, lastSeq, lastHash = r.ID, r.Seq, r.EventHash
 		}
-		expectedPrev = r.EventHash
+		if len(page) < verifyPageSize {
+			break
+		}
+		after = page[len(page)-1].Seq
 	}
 	// Chain head: the last row must be exactly what the head says. A deleted tail leaves head ahead of the rows; a
 	// forged tail leaves the head behind or different.
-	if n := len(list); n > 0 {
-		last := list[n-1]
-		if last.Seq != head.LastSeq || !bytes.Equal(last.EventHash, head.LastHash) {
+	if res.Checked > 0 {
+		if lastSeq != head.LastSeq || !bytes.Equal(lastHash, head.LastHash) {
 			res.Valid = false
-			res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: head.LastSeq, EventID: last.ID, Reason: "chain_head_mismatch"})
+			res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: head.LastSeq, EventID: lastID, Reason: "chain_head_mismatch"})
 		}
 	} else if head.LastSeq != 0 {
 		res.Valid = false
 		res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: head.LastSeq, Reason: "chain_head_mismatch"})
 	}
 	return res, nil
+}
+
+var verifyPageSize = 2000
+
+func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymizedUsers map[uuid.UUID]bool, res *VerifyResult) {
+	var chMap any
+	if len(r.Changes) > 0 {
+		_ = json.Unmarshal(r.Changes, &chMap)
+	}
+	canon, _ := CanonicalJSON(chMap)
+	var wantHash []byte
+	if r.Seq >= epoch { // keyed hash over every column; the epoch is fixed by migration, read-only for the app
+		wantHash = ComputeEventHashV2(s.hmacKey(), EventHashInput{
+			PrevHash: r.PrevHash, Seq: r.Seq, OccurredAt: r.OccurredAt, ActorType: r.ActorType, ActorID: r.ActorID,
+			SessionIDHash: r.SessionIDHash, Action: r.Action, Module: r.Module, TargetType: r.TargetType, TargetID: r.TargetID,
+			ScopeModule: r.ScopeModule, ScopeKind: r.ScopeKind, ScopeID: r.ScopeID, Result: r.Result, CanonicalChanges: canon,
+			Reason: r.Reason, BatchID: r.BatchID, RequestID: r.RequestID, PIIDigest: r.PiiDigest,
+		})
+	} else {
+		wantHash = ComputeEventHash(r.PrevHash, r.Seq, r.OccurredAt, r.ActorType, r.ActorID, r.Action, r.TargetType, r.TargetID, r.Result, canon, r.PiiDigest)
+	}
+	if !bytes.Equal(wantHash, r.EventHash) {
+		res.Valid = false
+		res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "event_hash_mismatch"})
+	}
+	actualPII := ComputePIIDigest(s.hmacKey(), r.Ip, r.UserAgent, r.ActorName, r.ActorEmail)
+	if !bytes.Equal(actualPII, r.PiiDigest) {
+		if r.AnonymizedAt != nil && r.ActorID != nil && anonymizedUsers[*r.ActorID] {
+			res.AcceptedAnonymized++
+		} else {
+			res.Valid = false
+			res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "pii_digest_mismatch"})
+		}
+	}
 }
 
 // RecordOutcome writes one audit entry in its own transaction for events that have no business tx to join:

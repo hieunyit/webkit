@@ -10,3 +10,5 @@ export * from './modules/defineModule';
 export * from './slots/SlotRegistry';
 export * from './i18n/index';
 export * from './theme/ThemeContext';
+export * from './prefs/userPrefs';
+export * from './prefs/prefCache';

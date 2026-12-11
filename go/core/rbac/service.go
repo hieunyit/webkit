@@ -19,6 +19,7 @@ import (
 	"github.com/hieunyit/webkit/go/core/auth"
 	"github.com/hieunyit/webkit/go/core/rbac/store"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/db"
 	apierr "github.com/hieunyit/webkit/go/platform/errors"
 )
 
@@ -267,11 +268,20 @@ func (s *Service) SyncPermissions(ctx context.Context) error {
 	}
 
 	return s.withTx(ctx, func(tx pgx.Tx) error {
+		// S4: one replica syncs at a time during a rolling deploy; the others wait, then find nothing to change.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('webkit.rbac.sync_permissions'))`); err != nil {
+			return err
+		}
 		q := store.New(tx)
 		roleIDs := map[string]uuid.UUID{}
 		for _, r := range defaultSystemRoles {
 			code := r.Code
-			id, err := q.UpsertSystemRole(ctx, store.UpsertSystemRoleParams{ID: r.ID, Code: &code, Name: r.Name, Description: r.Desc})
+			var id uuid.UUID
+			// Only write when the system role is missing or not yet flagged is_system (no-op row rewrite avoided).
+			err := tx.QueryRow(ctx, `SELECT id FROM core.roles WHERE code = $1 AND is_system`, code).Scan(&id)
+			if db.IsNoRows(err) {
+				id, err = q.UpsertSystemRole(ctx, store.UpsertSystemRoleParams{ID: r.ID, Code: &code, Name: r.Name, Description: r.Desc})
+			}
 			if err != nil {
 				return err
 			}
@@ -300,16 +310,15 @@ func (s *Service) SyncPermissions(ctx context.Context) error {
 			return err
 		}
 
-		for _, code := range []string{RoleSuperAdmin, RoleOwner, RoleEditor, RoleAuditor, RoleViewer} {
-			if err := q.ClearRolePermissions(ctx, roleIDs[code]); err != nil {
-				return err
-			}
+		// Desired (role, permission) pairs, then apply only the difference (S4: no delete-and-reinsert on every pod start).
+		type pair struct {
+			role uuid.UUID
+			code string
 		}
+		want := map[pair]bool{}
 		for _, pr := range all {
 			// Super admin always receives every permission (RBAC-03).
-			if err := q.GrantRolePermission(ctx, store.GrantRolePermissionParams{RoleID: roleIDs[RoleSuperAdmin], PermissionCode: pr.Code}); err != nil {
-				return err
-			}
+			want[pair{roleIDs[RoleSuperAdmin], pr.Code}] = true
 			if pr.IsGlobalOnly {
 				continue
 			}
@@ -320,9 +329,42 @@ func (s *Service) SyncPermissions(ctx context.Context) error {
 			for _, d := range defaults {
 				rc := strings.ToLower(strings.TrimSpace(d))
 				if rid, ok := roleIDs[rc]; ok && rc != RoleSuperAdmin {
-					if err := q.GrantRolePermission(ctx, store.GrantRolePermissionParams{RoleID: rid, PermissionCode: pr.Code}); err != nil {
-						return err
-					}
+					want[pair{rid, pr.Code}] = true
+				}
+			}
+		}
+		ids := make([]uuid.UUID, 0, len(roleIDs))
+		for _, id := range roleIDs {
+			ids = append(ids, id)
+		}
+		rows, err := tx.Query(ctx, `SELECT role_id, permission_code FROM core.role_permissions WHERE role_id = ANY($1)`, ids)
+		if err != nil {
+			return err
+		}
+		have := map[pair]bool{}
+		for rows.Next() {
+			var p pair
+			if err := rows.Scan(&p.role, &p.code); err != nil {
+				rows.Close()
+				return err
+			}
+			have[p] = true
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for p := range have {
+			if !want[p] {
+				if _, err := tx.Exec(ctx, `DELETE FROM core.role_permissions WHERE role_id = $1 AND permission_code = $2`, p.role, p.code); err != nil {
+					return err
+				}
+			}
+		}
+		for p := range want {
+			if !have[p] {
+				if err := q.GrantRolePermission(ctx, store.GrantRolePermissionParams{RoleID: p.role, PermissionCode: p.code}); err != nil {
+					return err
 				}
 			}
 		}

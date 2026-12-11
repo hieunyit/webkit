@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { z } from 'zod';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@hieuny/webkit-core';
+import { isApiError, useAuth } from '@hieuny/webkit-core';
 import {
   Alert,
   Button,
@@ -223,18 +223,33 @@ export function ConfirmEmailPage() {
   const { token } = useParams({ strict: false }) as { token: string };
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    api
-      .post('/auth/email-change-confirmations', { token }, { autoIdempotency: false, skipErrorHooks: true })
-      .then(() => setDone(true))
-      .catch((err) => setError(err instanceof Error ? err.message : t('errors.generic')));
-  }, [api, token, t]);
+  // Không tự POST khi mở link (trình quét mail/prefetch có thể tiêu token): người dùng phải bấm xác nhận.
+  // Spec: POST /auth/email-change-confirmations {token} -> 204 (public, không Idempotency-Key).
+  const confirm = async () => {
+    if (busy || done) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post('/auth/email-change-confirmations', { token }, { autoIdempotency: false, skipErrorHooks: true });
+      setDone(true);
+    } catch (err) {
+      setError(isApiError(err) ? (err.problem.detail ?? err.problem.title) : err instanceof Error ? err.message : t('errors.generic'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <AuthCardShell title={t('auth.emailConfirmTitle')}>
       {done && <Alert variant="success">{t('auth.emailConfirmed')}</Alert>}
       {error && <Alert variant="danger">{error}</Alert>}
+      {!done && (
+        <Button size="lg" className="w-full" disabled={busy} onClick={() => void confirm()}>
+          {t('auth.emailConfirmAction')}
+        </Button>
+      )}
       <Button variant="outline" size="lg" className="w-full" onClick={() => void navigate({ to: '/login' })}>
         {t('auth.loginTitle')}
       </Button>

@@ -110,3 +110,16 @@ UPDATE core.login_events SET ip = '', user_agent = '' WHERE user_id = @user_id;
 -- name: InsertAnonymizationRequest :exec
 INSERT INTO core.anonymization_requests (id, user_id, reason, requested_by, created_at)
 VALUES (@id, @user_id, @reason, @requested_by, @created_at);
+
+-- name: DeleteUserAuthSecrets :exec
+-- EXT M7: an anonymized account can never authenticate again: drop password, MFA factors (webauthn cascades),
+-- recovery codes, pending one-time links, known devices, and revoke its API tokens, in one statement.
+WITH c AS (DELETE FROM core.credentials WHERE user_id = @user_id),
+     f AS (DELETE FROM core.mfa_factors WHERE user_id = @user_id),
+     rc AS (DELETE FROM core.recovery_codes WHERE user_id = @user_id),
+     pr AS (DELETE FROM core.password_resets WHERE user_id = @user_id),
+     inv AS (DELETE FROM core.invitations WHERE user_id = @user_id),
+     ec AS (DELETE FROM core.email_changes WHERE user_id = @user_id),
+     kd AS (DELETE FROM core.known_devices WHERE user_id = @user_id)
+UPDATE core.api_tokens SET revoked_at = COALESCE(revoked_at, @now::timestamptz)
+WHERE owner_type = 'user' AND owner_id = @user_id;

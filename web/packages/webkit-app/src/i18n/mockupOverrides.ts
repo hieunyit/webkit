@@ -1,4 +1,5 @@
 export const VI_MOCKUP_OVERRIDES = {
+  rateLimit: { waiting: 'Đang chờ… máy chủ yêu cầu thử lại sau {{seconds}} giây' },
   app: {
     searchPlaceholder: 'Tìm người, nhóm, trang…',
     noMatchingData: 'Không có kết quả phù hợp',
@@ -82,7 +83,7 @@ export const VI_MOCKUP_OVERRIDES = {
     rbacTitle: 'Phân quyền',
     securityTitle: 'Bảo mật',
     systemTitle: 'Hệ thống',
-    serviceAccounts: 'Service account',
+    serviceAccounts: { title: 'Service account' },
     statusActive: 'Hoạt động',
     statusInvited: 'Đã mời',
     statusLocked: 'Bị khoá',
@@ -165,6 +166,7 @@ export const VI_MOCKUP_OVERRIDES = {
 } as const;
 
 export const EN_MOCKUP_OVERRIDES = {
+  rateLimit: { waiting: 'Waiting… the server asked to retry in {{seconds}}s' },
   app: {
     show: 'Show',
     hide: 'Hide',

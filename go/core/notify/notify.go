@@ -7,10 +7,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"text/template"
 	"time"
 
@@ -59,6 +63,10 @@ type SMTPConfig struct {
 	Password string `json:"-"` // never read from / written to the DB setting: comes from WEBKIT_SMTP_URL (SEC-06)
 	From     string `json:"from"`
 	TLSMode  string `json:"tls_mode"` // starttls | tls | none (none only when app.deploy_env=dev, SEC-18)
+	// Guarded marks a host chosen through the core.smtp setting (not the operator's WEBKIT_SMTP_URL): the dial is
+	// vetted by SMTPDialAllowed (EXT H2, SEC-25). AllowLoopback relaxes that for dev only.
+	Guarded       bool `json:"-"`
+	AllowLoopback bool `json:"-"`
 }
 
 // MailSender abstracts actual SMTP transport for testability.
@@ -84,6 +92,16 @@ func (smtpSender) SendMail(ctx context.Context, cfg SMTPConfig, msg EmailMessage
 	}
 	s := &mail.SMTPSender{Host: cfg.Host, Port: strconv.Itoa(port), Username: cfg.Username, Password: cfg.Password, From: from,
 		ImplicitTLS: cfg.TLSMode == "tls", AllowNoSTARTTLS: cfg.TLSMode == "none", DialTimeout: 10 * time.Second}
+	if cfg.Guarded {
+		allowLoop := cfg.AllowLoopback
+		s.DialControl = func(_, address string, _ syscall.RawConn) error {
+			host, _, err := net.SplitHostPort(address)
+			if err != nil {
+				return err
+			}
+			return SMTPDialAllowed(net.ParseIP(host), allowLoop)
+		}
+	}
 	return s.SendMessage(ctx, mail.Message{To: msg.To, Subject: msg.Subject, TextBody: msg.BodyText})
 }
 
@@ -164,6 +182,15 @@ type Service struct {
 	Opener func(sealed string) ([]byte, error)
 	// StrictTLS refuses tls_mode=none (plaintext SMTP). Set at Init from webkit.yaml unless app.deploy_env=dev (SEC-18).
 	StrictTLS bool
+	// AllowedHosts is smtp.allowed_hosts from webkit.yaml / Helm (EXT H2, SEC-25): the only hosts the core.smtp
+	// setting may point to besides the WEBKIT_SMTP_URL host. An admin with system:manage can pick among them but
+	// cannot send mail (with reset/invite links) to a server of their choosing.
+	AllowedHosts []string
+	// BaseURL is app.base_url; every absolute link in an outgoing email must point to it (SEC-26).
+	BaseURL string
+	// Audit records email template changes (EXT H2). ElevatedCheck overrides the step-up check (tests, framework).
+	Audit         module.Audit
+	ElevatedCheck func(ctx context.Context) bool
 
 	mu    sync.RWMutex
 	types map[string]module.NotificationType
@@ -248,7 +275,7 @@ func (s *Service) Send(ctx context.Context, tx pgx.Tx, n module.Notification) er
 		}
 	}
 
-	if email && s.Jobs != nil {
+	if email && s.Jobs != nil && s.smtpConfigured(ctx) { // no SMTP: in-app only, no job, no error (NTF-02)
 		to, locale := s.resolveRecipient(ctx, q, n.UserID, n.Data)
 		if to != "" {
 			if locale == "" {
@@ -257,7 +284,11 @@ func (s *Service) Send(ctx context.Context, tx pgx.Tx, n module.Notification) er
 			subj := pickLocale(n.Title, locale)
 			body := pickLocale(n.Body, locale)
 			if n.Link != "" {
-				body += "\n\n" + n.Link
+				link := n.Link
+				if strings.HasPrefix(link, "/") && !strings.HasPrefix(link, "//") && s.BaseURL != "" {
+					link = strings.TrimRight(s.BaseURL, "/") + link // SEC-26: links in email point to app.base_url
+				}
+				body += "\n\n" + link
 			}
 			msg := EmailMessage{
 				To:       to,
@@ -273,6 +304,20 @@ func (s *Service) Send(ctx context.Context, tx pgx.Tx, n module.Notification) er
 		}
 	}
 	return nil
+}
+
+// smtpConfigured reports whether mail can be sent: core.smtp.host set, or WEBKIT_SMTP_URL given.
+func (s *Service) smtpConfigured(ctx context.Context) bool {
+	if s.DefaultSMTP != nil && s.DefaultSMTP.Host != "" {
+		return true
+	}
+	if s.Settings != nil {
+		var cfg SMTPConfig
+		if err := s.Settings.GetInto(ctx, "core.smtp", &cfg); err == nil && cfg.Host != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Service) resolveRecipient(ctx context.Context, q store.DBTX, userID uuid.UUID, data map[string]any) (string, string) {
@@ -337,6 +382,11 @@ func (s *Service) HandleSendEmail(ctx context.Context, j module.Job) error {
 	// Apply DB template override if present.
 	if msg.Template != "" && s.DB != nil {
 		tpl, err := store.New(s.DB).GetEmailTemplateTexts(ctx, store.GetEmailTemplateTextsParams{Code: msg.Template, Locale: msg.Locale})
+		// EXT3 H2: a stored override that misuses link/token fields (stored before this check existed, or written
+		// straight to the table) is ignored; the built-in text is sent instead.
+		if err == nil && (CheckTemplateLinkUsage(tpl.Subject) != nil || CheckTemplateLinkUsage(tpl.BodyText) != nil) {
+			err = errors.New("unsafe template")
+		}
 		if err == nil {
 			if rendered, rerr := renderText(tpl.Subject, msg.Data); rerr == nil && rendered != "" {
 				msg.Subject = rendered
@@ -346,14 +396,26 @@ func (s *Service) HandleSendEmail(ctx context.Context, j module.Job) error {
 			}
 		}
 	}
+	// SEC-26 (EXT H2): every absolute link in the message (data fields and the rendered text, incl. DB template
+	// overrides) must point to app.base_url, on every send path (auth mail, notifications, digest, test email).
+	if err := CheckEmailLinks(s.BaseURL, msg); err != nil {
+		return err
+	}
 	var cfg SMTPConfig
 	if s.Settings != nil {
 		_ = s.Settings.GetInto(ctx, "core.smtp", &cfg)
 	}
 	if cfg.Host == "" && s.DefaultSMTP != nil { // setting not configured: fall back to WEBKIT_SMTP_URL
 		cfg = *s.DefaultSMTP
-	} else if s.DefaultSMTP != nil {
-		cfg = bindSMTPCredentials(cfg, *s.DefaultSMTP)
+	} else if cfg.Host != "" {
+		guarded, err := s.checkSMTPHost(cfg.Host, cfg.Port)
+		if err != nil {
+			return err
+		}
+		if s.DefaultSMTP != nil {
+			cfg = bindSMTPCredentials(cfg, *s.DefaultSMTP)
+		}
+		cfg.Guarded, cfg.AllowLoopback = guarded, !s.StrictTLS
 	}
 	if s.StrictTLS && cfg.TLSMode == "none" {
 		return errors.New("smtp tls_mode=none is only allowed when app.deploy_env=dev (SEC-18)")
@@ -468,6 +530,12 @@ func (m *Module) Name() string      { return "notify" }
 func (m *Module) IsCore()           {}
 func (m *Module) Service() *Service { return m.svc }
 
+func (m *Module) AuditActions() []module.AuditAction {
+	return []module.AuditAction{
+		{Code: "email_template.updated", Label: module.I18n{"vi": "Sửa mẫu email", "en": "Update email template"}},
+	}
+}
+
 func (m *Module) Extensions() module.Extensions {
 	return module.Extensions{
 		Notifications: []module.NotificationType{
@@ -476,6 +544,7 @@ func (m *Module) Extensions() module.Extensions {
 			{Code: "security.mfa_changed", Label: module.I18n{"vi": "Thay đổi MFA", "en": "MFA changed"}, DefaultChannels: []string{"in_app", "email"}},
 			{Code: "security.email_changed", Label: module.I18n{"vi": "Đổi email", "en": "Email changed"}, DefaultChannels: []string{"in_app", "email"}},
 			{Code: "security.api_token_created", Label: module.I18n{"vi": "Tạo API token mới", "en": "API token created"}, DefaultChannels: []string{"in_app", "email"}},
+			{Code: "security.api_token_revoked", Label: module.I18n{"vi": "Thu hồi API token", "en": "API token revoked"}, DefaultChannels: []string{"in_app", "email"}},
 			{Code: "core.job_finished", Label: module.I18n{"vi": "Tác vụ nền hoàn tất", "en": "Background job finished"}, DefaultChannels: []string{"in_app"}},
 			{Code: "core.system_announcement", Label: module.I18n{"vi": "Thông báo hệ thống", "en": "System announcement"}, DefaultChannels: []string{"in_app", "email"}},
 		},
@@ -523,10 +592,13 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 	m.svc.Jobs = d.Jobs
 	m.svc.Users = d.Users
 	m.svc.Settings = d.Settings
+	m.svc.Audit = d.Audit
 	m.svc.Clock = d.Clock
 	if root := config.RootOf(d.Config); root != nil {
 		m.svc.InboxEnabled = root.Feature("inbox") // features.inbox (NTF-03)
 		m.svc.StrictTLS = root.Loaded() && !root.IsDev()
+		m.svc.AllowedHosts = root.List("smtp.allowed_hosts", nil)
+		m.svc.BaseURL = root.App.BaseURL
 	} else if d.Config != nil {
 		m.svc.InboxEnabled = d.Config.Bool("inbox", true)
 	}
@@ -563,4 +635,85 @@ func bindSMTPCredentials(cfg, def SMTPConfig) SMTPConfig {
 	}
 	cfg.Username, cfg.Password = "", ""
 	return cfg
+}
+
+// checkSMTPHost decides whether the core.smtp setting may point to host (EXT H2, SEC-25). The WEBKIT_SMTP_URL host is
+// the operator's choice and always allowed (unguarded); any other host must be listed in smtp.allowed_hosts
+// (webkit.yaml / Helm) and its connection is guarded against loopback and link-local/metadata addresses.
+// Private ranges stay reachable: the spec's mail relay is an internal SMTP server.
+//
+// EXT3 (low): the env host is not IP-checked at dial, so on that host the setting may only use the env port or a
+// standard mail port (25, 465, 587, 2525); otherwise an admin could reach any other service listening on it.
+func (s *Service) checkSMTPHost(host string, port int) (guarded bool, err error) {
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if s.DefaultSMTP != nil && strings.EqualFold(h, strings.TrimSuffix(strings.TrimSpace(s.DefaultSMTP.Host), ".")) {
+		switch port {
+		case 0, s.DefaultSMTP.Port, 25, 465, 587, 2525:
+			return false, nil
+		}
+		return false, fmt.Errorf("smtp port %d on the WEBKIT_SMTP_URL host is not allowed (only %d, 25, 465, 587, 2525) (SEC-25)", port, s.DefaultSMTP.Port)
+	}
+	for _, a := range s.AllowedHosts {
+		if strings.EqualFold(h, strings.TrimSuffix(strings.TrimSpace(a), ".")) {
+			return true, nil
+		}
+	}
+	return false, fmt.Errorf("smtp host %q is not WEBKIT_SMTP_URL and not in smtp.allowed_hosts (SEC-25)", host)
+}
+
+// SMTPDialAllowed is the connect-time SSRF guard for an admin-chosen SMTP host (EXT H2, SEC-25): loopback (unless
+// allowLoopback, dev only), link-local incl. cloud metadata 169.254.169.254 / fd00:ec2::254, unspecified and
+// multicast addresses are refused.
+func SMTPDialAllowed(ip net.IP, allowLoopback bool) error {
+	if ip == nil {
+		return errors.New("smtp dial: unresolved address")
+	}
+	if ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.Equal(net.ParseIP("fd00:ec2::254")) || (ip.IsLoopback() && !allowLoopback) {
+		return fmt.Errorf("smtp dial to %s refused (SEC-25)", ip)
+	}
+	return nil
+}
+
+var absURLRe = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.\-]*://[^\s<>"'()]+`)
+
+// CheckEmailLinks enforces SEC-26 on a message about to be sent: absolute URLs in link/url data fields and in the
+// rendered subject/body must have the scheme and host of app.base_url. Relative paths are allowed in data.
+func CheckEmailLinks(baseURL string, msg EmailMessage) error {
+	if strings.TrimSpace(baseURL) == "" {
+		return nil
+	}
+	bu, err := url.Parse(strings.TrimRight(baseURL, "/"))
+	if err != nil || bu.Host == "" {
+		return nil
+	}
+	same := func(raw string) bool {
+		u, err := url.Parse(raw)
+		return err == nil && strings.EqualFold(u.Scheme, bu.Scheme) && strings.EqualFold(u.Host, bu.Host)
+	}
+	for k, v := range msg.Data {
+		lk := strings.ToLower(k)
+		if !strings.Contains(lk, "url") && !strings.Contains(lk, "link") {
+			continue
+		}
+		sv, ok := v.(string)
+		sv = strings.TrimSpace(sv)
+		if !ok || sv == "" || (strings.HasPrefix(sv, "/") && !strings.HasPrefix(sv, "//")) {
+			continue
+		}
+		if !same(sv) {
+			return fmt.Errorf("email link %q must point to app.base_url (SEC-26)", k)
+		}
+	}
+	text := msg.Subject + "\n" + msg.BodyText
+	for _, raw := range absURLRe.FindAllString(text, -1) {
+		if !same(strings.TrimRight(raw, ".,;:!?")) {
+			return errors.New("email text contains a link outside app.base_url (SEC-26)")
+		}
+	}
+	// EXT3 H2: schemeless links (www.evil.example/r?u=...) are links too.
+	if h := foreignHostLike(text, bu); h != "" {
+		return fmt.Errorf("email text contains a link to %s outside app.base_url (SEC-26)", h)
+	}
+	return nil
 }

@@ -93,3 +93,11 @@ Thay đổi:
 4. go/webkit/app.go: dùng `db.ConnectWithOptions(ctx, url, db.Options{MaxConns: cfg.DB.MaxConns, StatementTimeout: cfg.DB.StatementTimeout})`; và gọi `pagination.SetMaxPageSize(cfg.Limits.PageSizeMax)` lúc khởi động.
 5. iam.queryUsers với `role_id`: viết lại EXISTS thành `u.id IN (SELECT subject_id ... subject_type='user') OR u.id IN (SELECT gm.user_id FROM group_members gm WHERE gm.group_id IN (SELECT subject_id ... subject_type='group'))` để tránh Join Filter 50k x bindings (511 ms).
 6. audit: `include_total` đếm 30 ngày ~170 ms (quét cả partition); chỉ tính khi được yêu cầu (đã vậy) và cân nhắc cận trên/ước lượng khi dữ liệu lớn.
+
+## K2 - S1 audit hash chain (ghi đồng thời)
+Đo `ONLY=write` (POST /resources, mỗi request ghi 1 audit event trong cùng tx), DB webkit_k2 (50k users, 200k audit events), pool 10 kết nối, k6 DUR=20.
+| Kịch bản | RPS trước -> sau | p50 ms | p95 ms | p99 ms |
+|---|---|---|---|---|
+| 10 VU | 629 -> 663 | 14,6 -> 13,8 | 23,5 -> 22,2 | 30,2 -> 28,5 |
+| 40 VU | 679 -> 659 | 56,7 -> 57,4 | 76,3 -> 82,3 | 107,2 -> 115,3 |
+Thay đổi: sự kiện `core.audit.recorded` publish trước khi khoá; INSERT event + INSERT audit_pii + UPDATE chain head gộp một câu lệnh sau `LockChainHead` (khoá dòng đầu chuỗi giữ một round trip + commit thay vì 4 câu lệnh); `VerifyChain` đọc theo trang keyset 2000 dòng (RAM O(trang)), danh sách user đã ẩn danh hoá lấy bằng truy vấn riêng. Số đo không đổi trong sai số: ở 10 kết nối pool và một máy dev, nút cổ chai là CPU/pool chứ không phải khoá chain (khoá serial hoá chỉ ~1 commit/lần, hàng nghìn commit/giây). Thiết kế vẫn tuần tự hoá mọi ghi; trần lý thuyết ~1/(thời gian commit). Hướng tiếp theo nếu cần > vài nghìn ghi/giây: sealer bất đồng bộ theo lô hoặc chain theo shard (cần cho phép UPDATE hash từ role sealer, trái AUD-05 hiện tại, nên chưa làm).

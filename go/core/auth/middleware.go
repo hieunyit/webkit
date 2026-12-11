@@ -76,7 +76,9 @@ func (s *Service) ClientIP(r *http.Request) string {
 	if !trusted(addr) {
 		return addr.String()
 	}
-	parts := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+	// EXT M1: a client can send its own X-Forwarded-For line before the proxy appends one, so all header lines are
+	// joined (in order) and walked from the right; Header.Get would only see the client-controlled first line.
+	parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(parts) - 1; i >= 0; i-- {
 		a, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
 		if err != nil {
@@ -146,6 +148,10 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		case authz != "":
 			scheme, tok, ok := strings.Cut(authz, " ")
 			if !ok || !strings.EqualFold(scheme, "Bearer") {
+				apierr.Write(w, r, apierr.Unauthenticated())
+				return
+			}
+			if !s.Cfg.APITokens { // AUTH-15: features.api_tokens=false rejects every issued Bearer token (SCIM tokens bypass this middleware)
 				apierr.Write(w, r, apierr.Unauthenticated())
 				return
 			}

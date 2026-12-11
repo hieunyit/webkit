@@ -3,6 +3,7 @@ package idempotency
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -26,7 +27,7 @@ func TestPLT05_IdempotencyMemory(t *testing.T) {
 	now := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
 	var calls atomic.Int32
 
-	h := Middleware(store, Options{Now: func() time.Time { return now }})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := Middleware(store, Options{Now: func() time.Time { return now }, CallerFn: testCaller})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := calls.Add(1)
 		httpx.Created(w, "/api/v1/items/1", map[string]any{"call": n})
 	}))
@@ -65,7 +66,7 @@ func TestPLT05_IdempotencyMemory(t *testing.T) {
 	inProgKey := uuid.New().String()
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	hSlow := Middleware(store, Options{Now: func() time.Time { return now }})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	hSlow := Middleware(store, Options{Now: func() time.Time { return now }, CallerFn: testCaller})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		close(entered)
 		<-release
 		httpx.JSON(w, 200, map[string]bool{"ok": true})
@@ -157,5 +158,40 @@ func TestPLT05_IdempotencyPGIntegration(t *testing.T) {
 	rec, acq, err = store.Begin(ctx, caller, key, fp2, now, DefaultTTL)
 	if err != nil || acq || string(rec.Fingerprint) != string(fp1) {
 		t.Fatalf("fp mismatch check failed: %+v %v", rec, err)
+	}
+}
+
+// TestEXT_W4_UploadBodyStreamedAndNoStoreStored: a multipart body above the 1 MB JSON limit is accepted (hashed as a
+// stream, not buffered), reaches the handler intact, is replayed, and is rejected only above the upload cap.
+func TestEXT_W4_LargeUploadAndNoStoreReplay(t *testing.T) {
+	store := NewMemoryStore()
+	var calls int
+	var gotLen int
+	h := Middleware(store, Options{MaxUploadBody: 3 << 20, CallerFn: testCaller})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		b, _ := io.ReadAll(r.Body)
+		gotLen = len(b)
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(202)
+		_, _ = w.Write([]byte(`{"id":"imp"}`))
+	}))
+	key := uuid.New().String()
+	do := func(size int) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/api/v1/imports", strings.NewReader(strings.Repeat("x", size)))
+		r.Header.Set("Content-Type", "multipart/form-data; boundary=b")
+		r.Header.Set(HeaderKey, key)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	if w := do(2 << 20); w.Code != 202 || gotLen != 2<<20 {
+		t.Fatalf("first: %d len=%d", w.Code, gotLen)
+	}
+	if w := do(2 << 20); w.Code != 202 || w.Header().Get(HeaderReplay) != "true" || calls != 1 {
+		t.Fatalf("replay: %d calls=%d", w.Code, calls)
+	}
+	key = uuid.New().String()
+	if w := do(4 << 20); w.Code != 413 {
+		t.Fatalf("over upload cap: %d", w.Code)
 	}
 }

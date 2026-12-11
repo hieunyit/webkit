@@ -445,6 +445,19 @@ func (m *Module) handleCommitImport(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.New("invalid_state_transition"))
 		return
 	}
+	// EXT M6: the caller must still hold the kind's permission at the import scope (and the creating token, if any,
+	// must still be live) when committing, not only when the file was uploaded.
+	if kind, ok := m.svc.ImportKind(rec.Kind); ok {
+		var sc *module.ScopeRef
+		if rec.ScopeID != nil {
+			sc = &module.ScopeRef{Module: rec.ScopeModule, Kind: rec.ScopeKind, ID: *rec.ScopeID}
+		}
+		restr, _ := store.New(m.svc.DB).GetImportTokenRestriction(r.Context(), id)
+		if err := m.svc.recheckImportAuthority(r.Context(), a.ID, restr, kind.Permission(), sc); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+	}
 	if rec.Summary.Errors > 0 && !body.SkipErrors {
 		httpx.Fail(w, r, apierr.Validation(apierr.Field("/skip_errors", "invalid_format", "có dòng lỗi; truyền skip_errors: true để bỏ qua")))
 		return
@@ -790,7 +803,13 @@ func (m *Module) handleDownloadExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.WriteHeader(http.StatusOK)
-	// Stream the stored file in bounded chunks instead of loading the whole bytea.
+	// Stream the stored file chunk by chunk (ordered by seq) through the FileStore; memory stays bounded.
+	if rc, ok, err := m.svc.fileStore().Open(r.Context(), id); err == nil && ok {
+		defer func() { _ = rc.Close() }()
+		_, _ = io.Copy(w, rc)
+		return
+	}
+	// Files written before exports_chunks existed live in exports.file_data.
 	q := store.New(m.svc.DB)
 	for off := int64(0); off < size; off += exportChunk {
 		chunk, err := q.ReadExportChunk(r.Context(), store.ReadExportChunkParams{ID: id, Off: int32(off + 1), Len: exportChunk})

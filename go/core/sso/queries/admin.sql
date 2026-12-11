@@ -37,3 +37,16 @@ UPDATE core.scim_tokens SET revoked_at=now() WHERE id = @id AND revoked_at IS NU
 
 -- name: ScimTokenTouch :one
 UPDATE core.scim_tokens SET last_used_at=now() WHERE token_hash = @token_hash AND revoked_at IS NULL AND expires_at > now() RETURNING id;
+
+-- name: MappingGroupBindingGrants :many
+-- EXT H1: active bindings of a group with the permissions of each role (same shape as iam GroupBindingGrants).
+SELECT rb.scope_module, rb.scope_kind, rb.scope_id, r.code AS role_code,
+       COALESCE(array_agg(rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}')::text[] AS permissions
+FROM core.role_bindings rb
+JOIN core.roles r ON r.id = rb.role_id
+LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
+WHERE rb.subject_type = 'group' AND rb.subject_id = @group_id AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+GROUP BY rb.id, r.code;
+
+-- name: UserLinkedAtProvider :one
+SELECT EXISTS(SELECT 1 FROM core.identities WHERE user_id = @user_id AND provider_id = @provider_id)::boolean;

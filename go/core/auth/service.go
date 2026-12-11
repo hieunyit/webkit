@@ -17,6 +17,7 @@ import (
 	"github.com/hieunyit/webkit/go/core/audit"
 	"github.com/hieunyit/webkit/go/core/auth/store"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/db"
 )
 
 // Config holds static settings; dynamic ones (timeouts, mfa_required) come from module.Settings when available.
@@ -35,7 +36,10 @@ type Config struct {
 	BreakGlass     []string      // lower-case emails allowed to use password when SSO is enforced
 	TOTPKeys       *Keyring
 	CSRFKey        []byte
-	Policy         PolicyConfig
+	// CSRFOldKeys are the previous WEBKIT_KEYS_CSRF versions (EXT2 R2-S7): tokens minted before a rotation still
+	// verify, new tokens use CSRFKey.
+	CSRFOldKeys [][]byte
+	Policy      PolicyConfig
 	// Max lifetime (days) of personal / service-account API tokens: policies.personal_token_max_days, policies.sa_token_max_days.
 	PersonalTokenMaxDays int
 	SATokenMaxDays       int
@@ -58,6 +62,7 @@ type Service struct {
 	DB     *pgxpool.Pool
 	Tx     module.TxRunner
 	Audit  module.Audit
+	Notify module.Notifier // security notices to the user themself (NTF-02); optional
 	Mailer Mailer
 	Log    *slog.Logger
 	Clock  module.Clock
@@ -246,6 +251,19 @@ func AsUser(ctx context.Context, id uuid.UUID, meta ReqMeta) context.Context {
 
 // SessionPublicID is the opaque id shown in /me/sessions (first 16 bytes of the stored hash).
 func SessionPublicID(h []byte) uuid.UUID { return uuidFromHash(h) }
+
+// UserIsActive reports whether the user exists with status active (EXT M5: re-checked when a pending SSO link is
+// confirmed, since the account may have been locked or disabled after the IdP callback).
+func (s *Service) UserIsActive(ctx context.Context, userID uuid.UUID) (bool, error) {
+	u, err := s.userByID(ctx, userID)
+	if err != nil {
+		if db.IsNoRows(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return u.Status == "active", nil
+}
 
 // VerifyUserPassword checks a user's local password (constant work when no credential exists).
 func (s *Service) VerifyUserPassword(ctx context.Context, userID uuid.UUID, pw string) bool {

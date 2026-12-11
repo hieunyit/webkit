@@ -1,14 +1,16 @@
 // Kiểu an toàn cho path / method / body / response, suy ra từ schema.d.ts (sinh từ api/core.openapi.yaml).
 import type { paths } from './schema';
-import type { ApiRequestOptions } from './client';
+import type { ApiRequestOptions, WebkitApiClient } from './client';
+import type { ListQueryParams } from './types';
 
 export type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
-export type PathsFor<M extends HttpMethod> = {
-  [P in keyof paths]: paths[P] extends Record<M, infer O> ? ([O] extends [never] ? never : P) : never;
-}[keyof paths];
+/** Mặc định `Paths` = paths của lõi; module truyền `paths` sinh từ spec của mình (gen:api) để dùng createTypedClient. */
+export type PathsFor<M extends HttpMethod, Paths = paths> = {
+  [P in keyof Paths]: Paths[P] extends Record<M, infer O> ? ([O] extends [never] ? never : P) : never;
+}[keyof Paths];
 
-type Op<P extends keyof paths, M extends HttpMethod> = paths[P][M & keyof paths[P]];
+type Op<P extends keyof Paths, M extends HttpMethod, Paths = paths> = Paths[P][M & keyof Paths[P]];
 
 type JsonOf<X> = X extends { content: { 'application/json': infer D } } ? D : undefined;
 type Responses<O> = O extends { responses: infer R } ? R : never;
@@ -37,10 +39,43 @@ export type TypedInit<O> = Omit<ApiRequestOptions, 'method' | 'body' | 'query'> 
   ([QueryParams<O>] extends [never] ? { query?: undefined } : { query?: QueryParams<O> }) &
   ([BodyOf<O>] extends [never] ? { body?: undefined } : { body?: BodyOf<O> });
 
-export type TypedResponse<P extends keyof paths, M extends HttpMethod> = OkData<Op<P, M>>;
-export type TypedInitFor<P extends keyof paths, M extends HttpMethod> = TypedInit<Op<P, M>>;
+export type TypedResponse<P extends keyof Paths, M extends HttpMethod, Paths = paths> = OkData<Op<P, M, Paths>>;
+export type TypedInitFor<P extends keyof Paths, M extends HttpMethod, Paths = paths> = TypedInit<Op<P, M, Paths>>;
 
 /** Thay {param} trong template bằng giá trị đã encode. */
 export function fillPath(template: string, path?: Record<string, unknown>): string {
   return template.replace(/\{([^}]+)\}/g, (_m, key: string) => encodeURIComponent(String(path?.[key] ?? '')));
+}
+
+/** Client có kiểu cho một bộ `paths` bất kỳ (lõi hoặc module). Dùng chung WebkitApiClient (CSRF, retry 429, hooks). */
+export interface TypedClient<Paths> {
+  GET<P extends PathsFor<'get', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'get', Paths>): Promise<TypedResponse<P, 'get', Paths>>;
+  POST<P extends PathsFor<'post', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'post', Paths>): Promise<TypedResponse<P, 'post', Paths>>;
+  PUT<P extends PathsFor<'put', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'put', Paths>): Promise<TypedResponse<P, 'put', Paths>>;
+  PATCH<P extends PathsFor<'patch', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'patch', Paths>): Promise<TypedResponse<P, 'patch', Paths>>;
+  DELETE<P extends PathsFor<'delete', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'delete', Paths>): Promise<TypedResponse<P, 'delete', Paths>>;
+}
+
+/**
+ * `createTypedClient<ModulePaths>(api)`: GET/POST/... có kiểu cho spec của module
+ * (`import type { paths } from './api/schema'`, sinh bởi `npm run gen:api` từ examples/<mod>/api/*.openapi.yaml).
+ */
+export function createTypedClient<Paths>(client: Pick<WebkitApiClient, 'requestRaw'>): TypedClient<Paths> {
+  const call = async (method: string, path: string, init?: unknown) => {
+    const { path: pathParams, query, body, ...rest } = (init ?? {}) as ApiRequestOptions & { path?: Record<string, unknown> };
+    const res = await client.requestRaw(fillPath(path, pathParams), {
+      ...rest,
+      method: method as NonNullable<ApiRequestOptions['method']>,
+      body,
+      query: query as ListQueryParams | undefined,
+    });
+    return res.data;
+  };
+  return {
+    GET: (p, i) => call('GET', p as string, i),
+    POST: (p, i) => call('POST', p as string, i),
+    PUT: (p, i) => call('PUT', p as string, i),
+    PATCH: (p, i) => call('PATCH', p as string, i),
+    DELETE: (p, i) => call('DELETE', p as string, i),
+  } as TypedClient<Paths>;
 }

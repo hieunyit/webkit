@@ -56,6 +56,9 @@ WHERE expires_at < @now::timestamptz AND status IN ('validating','ready');
 DELETE FROM core.import_rows WHERE import_id IN (SELECT id FROM core.imports WHERE expires_at < @purge_before);
 
 -- name: ExpireExports :execrows
+WITH gone AS (
+  DELETE FROM core.exports_chunks WHERE export_id IN (SELECT id FROM core.exports WHERE expires_at < @now::timestamptz AND status <> 'expired')
+)
 UPDATE core.exports SET status = 'expired', file_data = NULL, updated_at = @now::timestamptz
 WHERE expires_at < @now::timestamptz AND status <> 'expired';
 
@@ -134,3 +137,15 @@ LIMIT @max_rows;
 
 -- name: GetExportFile :one
 SELECT status, content_type, filename, file_size, created_by, expires_at FROM core.exports WHERE id = @id;
+
+-- name: ImportActorStillValid :one
+-- EXT M6: at commit the creator must not have been locked/disabled meanwhile (user or service account) and, when the
+-- import was created with an API token, that token must be neither revoked nor expired.
+SELECT (NOT EXISTS(SELECT 1 FROM core.users u WHERE u.id = @user_id AND u.status <> 'active')
+        AND NOT EXISTS(SELECT 1 FROM core.service_accounts sa WHERE sa.id = @user_id AND sa.status <> 'active')
+        AND (sqlc.narg(token_id)::uuid IS NULL OR EXISTS(
+            SELECT 1 FROM core.api_tokens t WHERE t.id = sqlc.narg(token_id)::uuid AND t.revoked_at IS NULL AND t.expires_at > @now::timestamptz)))::boolean
+   AS ok;
+
+-- name: GetImportTokenRestriction :one
+SELECT token_restriction FROM core.imports WHERE id = @id;

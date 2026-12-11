@@ -119,6 +119,7 @@ func TestNTF01_NTF02_NTF03_NTF04_NotificationsAndPreferences(t *testing.T) {
 	fm := &fakeMail{}
 	nmod := notify.New()
 	nmod.Service().Sender = fm
+	nmod.Service().DefaultSMTP = &notify.SMTPConfig{Host: "smtp.test", Port: 25, TLSMode: "none"} // NTF-02: email only when SMTP is configured
 
 	app := webkit.New(&config.Config{}).Middleware(contract.Middleware(t)).UseCore(nmod).SetDeps(func(d *module.Deps) {
 		d.DB = pool

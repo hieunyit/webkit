@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -92,6 +93,8 @@ type Service struct {
 	Clock         module.Clock
 	NoticeEnabled bool
 	ElevatedCheck func(ctx context.Context) bool
+
+	noticeVer, noticeExp atomic.Int64 // cached latest notice version and its expiry (unix nanos)
 }
 
 func (s *Service) now() time.Time {
@@ -172,6 +175,25 @@ func AnonymizeCopy(ctx context.Context, pool *pgxpool.Pool) (*AnonymizeCopyStats
 	return stats, nil
 }
 
+// ResetNoticeCache drops the cached latest notice version (called after publishing; tests).
+func (s *Service) ResetNoticeCache() { s.noticeExp.Store(0) }
+
+// latestNotice returns the newest notice version, cached for 10 s so the gate costs no query per request while no
+// notice exists (SQL budget per request, spec 9.2); a newly published notice is enforced within that window.
+func (s *Service) latestNotice(ctx context.Context, q *store.Queries) (int32, error) {
+	now := time.Now().UnixNano()
+	if exp := s.noticeExp.Load(); now < exp {
+		return int32(s.noticeVer.Load()), nil
+	}
+	v, err := q.GetLatestNoticeVersion(ctx)
+	if err != nil {
+		return 0, err
+	}
+	s.noticeVer.Store(int64(v))
+	s.noticeExp.Store(now + int64(10*time.Second))
+	return v, nil
+}
+
 // RequireNoticeMiddleware blocks authenticated users who have not acknowledged the latest privacy notice (PRIV-01).
 func (s *Service) RequireNoticeMiddleware() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -192,7 +214,7 @@ func (s *Service) RequireNoticeMiddleware() func(http.Handler) http.Handler {
 				return
 			}
 			q := store.New(s.DB)
-			latest, err := q.GetLatestNoticeVersion(r.Context())
+			latest, err := s.latestNotice(r.Context(), q)
 			if err != nil || latest == 0 {
 				next.ServeHTTP(w, r)
 				return
@@ -342,6 +364,7 @@ func (m *Module) handlePutNotice(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
+	m.svc.ResetNoticeCache() // enforce the new version at once on this pod
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, http.StatusOK, n)
 }
@@ -527,6 +550,10 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 			IsMFAEnrolled: u.IsMfaEnrolled, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt}
 		// Destroy the user's archive encryption key (AUD-07 / PRIV-04), drop credentials and scrub login PII.
 		// Failures here are tolerated: the user row is already anonymized and the audit job retries the rest.
+		// EXT M7: credentials and MFA factors go in the same tx; failure here aborts the anonymization.
+		if err := q.DeleteUserAuthSecrets(r.Context(), store.DeleteUserAuthSecretsParams{UserID: targetID, Now: now}); err != nil {
+			return err
+		}
 		_ = q.DestroyUserPrivacyKey(r.Context(), store.DestroyUserPrivacyKeyParams{UserID: targetID, Now: now})
 		_ = q.DeleteUserSessions(r.Context(), targetID)
 		_ = q.DeleteUserIdentities(r.Context(), targetID)

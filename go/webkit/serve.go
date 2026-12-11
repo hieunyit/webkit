@@ -2,15 +2,21 @@ package webkit
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/api"
 	"github.com/hieunyit/webkit/go/core/audit"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
+	"github.com/hieunyit/webkit/go/platform/csvlist"
 	apierr "github.com/hieunyit/webkit/go/platform/errors"
 	"github.com/hieunyit/webkit/go/platform/idempotency"
 	"github.com/hieunyit/webkit/go/platform/metrics"
@@ -50,6 +56,7 @@ func (a *App) serve(ctx context.Context) error {
 	if c != nil {
 		a.Middleware(
 			c.auth.Middleware, // cookie (CSRF + Origin) or Bearer -> module.Actor
+			Middleware(c.privacy.Service().RequireNoticeMiddleware()), // W2/PRIV-01: 403 privacy_notice_required until the latest notice is acknowledged (no notice published => pass)
 			Middleware(middleware.Maintenance(func(ctx context.Context) bool {
 				var m struct{ Enabled bool }
 				_ = c.settings.Service().GetInto(ctx, "core.maintenance", &m)
@@ -57,9 +64,26 @@ func (a *App) serve(ctx context.Context) error {
 			}, 120)),
 		)
 	}
+	// CSV-02 / API 4: Accept: text/csv on opted-in list endpoints (core: users, audit events; modules add theirs with CSVList).
+	csvRoutes := append([]csvlist.Route{{Path: "/users"}, {Path: "/audit-events", Permission: "audit:export"}}, a.csvRoutes...)
+	a.Middleware(func(next http.Handler) http.Handler {
+		return csvlist.Middleware(csvlist.Options{Routes: csvRoutes, Authz: lazyAuthz{a}, Audit: func(ctx context.Context, path string, rows int) {
+			if rec, ok := a.deps.Audit.(interface {
+				RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
+			}); ok {
+				_ = rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "dataio.export.sync", TargetType: "export_kind", Changes: map[string]any{"kind": path, "rows": rows, "format": "csv"}})
+			}
+		}})(next)
+	})
 	limiter := ratelimit.NewMemoryLimiter()
+	// S4: with several replicas the sensitive route limits (search, imports/exports, client-errors, SSO) must be shared:
+	// limits.rate_limit_store=postgres keeps their counters in core.rate_limits. The hot regular-API limiter stays per pod.
+	var routeLimiter ratelimit.Limiter = limiter
+	if cfg.String("limits.rate_limit_store", "memory") == "postgres" {
+		routeLimiter = &lazyPGLimiter{pool: a.Pool, fallback: limiter, log: a.log}
+	}
 	a.Middleware(
-		Middleware(ratelimit.RouteRules(limiter, ipFn)), // spec 7: search, imports/exports, client-errors, SSO
+		Middleware(ratelimit.RouteRules(routeLimiter, ipFn)), // spec 7: search, imports/exports, client-errors, SSO
 		Middleware(ratelimit.BulkReadAlert(ratelimit.BulkReadLimit, nil, func(r *http.Request, actor string, total int) {
 			a.log.Warn("security alert: bulk read over 20000 records/hour", "actor", actor, "records", total, "path", r.URL.Path)
 			if rec, ok := a.deps.Audit.(interface {
@@ -79,6 +103,8 @@ func (a *App) serve(ctx context.Context) error {
 	}
 	defer a.Close()
 	mx.RegisterDBPool(a.Pool())
+	mx.RegisterJobs(a.Pool(), 10*time.Second)
+	mx.RegisterBuildInfo(Version, Commit)
 
 	// OPS-01: /metrics and /readyz are cluster-internal only. With server.ops_addr set (default :9090) they are served on
 	// that separate port, which the ingress never routes to; otherwise (ops_addr "-") they share the main port (dev only).
@@ -143,7 +169,11 @@ func spaChain(dir string, secure middleware.SecurityHeadersOptions) http.Handler
 func spaHandler(dir string) http.Handler {
 	fsrv := http.FileServer(http.Dir(dir))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := r.URL.Path
+		p := path.Clean("/" + r.URL.Path) // R2-S7: resolve ./ and ../ before any filesystem access
+		if strings.ContainsRune(r.URL.Path, 0) {
+			apierr.Write(w, r, apierr.New("not_found"))
+			return
+		}
 		if strings.HasPrefix(p, "/api/") {
 			apierr.Write(w, r, apierr.New("not_found"))
 			return
@@ -156,7 +186,9 @@ func spaHandler(dir string) http.Handler {
 		if strings.HasPrefix(p, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
-		fsrv.ServeHTTP(w, r)
+		r2 := r.Clone(r.Context())
+		r2.URL.Path = p
+		fsrv.ServeHTTP(w, r2)
 	})
 }
 
@@ -180,4 +212,37 @@ func warnNoTrustedProxies(cfg *config.Config, inCluster bool) bool {
 		return false
 	}
 	return inCluster || (cfg.IsProduction() && strings.HasPrefix(cfg.App.BaseURL, "https://"))
+}
+
+// lazyPGLimiter defers the pool lookup (the pool exists only after Build) and fails open to the per-pod limiter if the
+// database limiter errors, so a DB blip never turns into a global outage of search/SSO.
+type lazyPGLimiter struct {
+	pool     func() *pgxpool.Pool
+	fallback ratelimit.Limiter
+	log      *slog.Logger
+	once     sync.Once
+	pg       *ratelimit.PGLimiter
+}
+
+func (l *lazyPGLimiter) Allow(ctx context.Context, scope, key string, limit int, window time.Duration) (ratelimit.Decision, error) {
+	l.once.Do(func() { l.pg = ratelimit.NewPGLimiter(l.pool()) })
+	d, err := l.pg.Allow(ctx, scope, key, limit, window)
+	if err != nil {
+		l.log.Warn("pg rate limiter failed, using per-pod limiter", "err", err)
+		return l.fallback.Allow(ctx, scope, key, limit, window)
+	}
+	return d, nil
+}
+
+// lazyAuthz reads Deps.Authz at call time (it is provided during Build, after the middleware chain is declared).
+type lazyAuthz struct{ a *App }
+
+func (l lazyAuthz) Check(ctx context.Context, perm string, scope *module.ScopeRef) error {
+	if l.a.deps.Authz == nil {
+		return nil
+	}
+	return l.a.deps.Authz.Check(ctx, perm, scope)
+}
+func (l lazyAuthz) ScopeFilter(ctx context.Context, perm, kind string) (module.ScopeSet, error) {
+	return l.a.deps.Authz.ScopeFilter(ctx, perm, kind)
 }

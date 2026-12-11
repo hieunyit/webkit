@@ -148,3 +148,15 @@ export function useScopeUrlSync() {
     }
   }, [urlScope, scope, setScope, navigate]);
 }
+
+/** Phân trang cục bộ (token giữ trong state của caller, không lên URL) cho bảng xếp chồng nhiều khối trên một trang. */
+export function useLocalPagination(token: string, setToken: (t: string) => void, nextPageToken?: string) {
+  const set = useCallback((patch: Record<string, string>) => setToken(patch.page_token ?? ''), [setToken]);
+  return pagerProps(useUrlPagination(token, set, nextPageToken));
+}
+
+/** Tách token trang khỏi các prop bảng (DataTable chỉ cần hasPrev/hasNext/onPrev/onNext). */
+export function pagerProps(p: ReturnType<typeof useUrlPagination>) {
+  const { pageToken: _t, ...rest } = p;
+  return rest;
+}

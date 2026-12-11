@@ -104,3 +104,48 @@ export async function downloadExport(api: WebkitApiClient, job: ExportJob): Prom
   const { blob, filename } = await api.downloadBlob(`/exports/${job.id}/file`, accept);
   saveBlob(blob, filename ?? `${job.kind}-${job.id}.${job.format}`);
 }
+
+/** Server từ chối xuất đồng bộ vì vượt giới hạn dòng: caller chuyển sang job export (ExportDialog). */
+export class CsvTooLargeError extends Error {
+  constructor() {
+    super('csv export too large');
+    this.name = 'CsvTooLargeError';
+  }
+}
+/** Server không trả text/csv (vd. vẫn trả JSON): không lưu file rác. */
+export class CsvUnsupportedError extends Error {
+  constructor(public contentType: string) {
+    super(`unexpected content-type: ${contentType}`);
+    this.name = 'CsvUnsupportedError';
+  }
+}
+
+function isTooLarge(err: unknown): boolean {
+  const e = err as { status?: number; problem?: { code?: string; detail?: string } };
+  if (e?.status === 413 || /too_large|too_many|payload/.test(e?.problem?.code ?? '')) return true;
+  // Một số server trả 400/422 kèm gợi ý dùng POST /exports khi vượt giới hạn dòng.
+  return (e?.status === 400 || e?.status === 422) && /\/exports/.test(e?.problem?.detail ?? '');
+}
+
+/**
+ * Xuất nhỏ (<=5.000 dòng) qua Accept: text/csv trên endpoint danh sách rồi lưu thành file.
+ * Đọc thân dạng blob (không parse JSON) và chỉ lưu khi Content-Type là text/csv.
+ */
+export async function downloadListCsv(
+  api: WebkitApiClient,
+  path: string,
+  query: Record<string, string | undefined>,
+  filename: string,
+): Promise<void> {
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) if (v) qs.set(k, v);
+  let res: { blob: Blob; filename?: string };
+  try {
+    res = await api.downloadBlob(qs.size ? `${path}?${qs}` : path, 'text/csv');
+  } catch (err) {
+    if (isTooLarge(err)) throw new CsvTooLargeError();
+    throw err;
+  }
+  if (!/^text\/csv/i.test(res.blob.type)) throw new CsvUnsupportedError(res.blob.type || 'unknown');
+  saveBlob(res.blob, res.filename ?? filename);
+}

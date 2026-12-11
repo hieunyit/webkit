@@ -5,10 +5,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -17,8 +19,10 @@ import (
 
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
+	"github.com/hieunyit/webkit/go/platform/csvlist"
 	"github.com/hieunyit/webkit/go/platform/db"
 	apierr "github.com/hieunyit/webkit/go/platform/errors"
+	wklog "github.com/hieunyit/webkit/go/platform/log"
 	"github.com/hieunyit/webkit/go/platform/pagination"
 )
 
@@ -31,19 +35,20 @@ type component struct {
 }
 
 type App struct {
-	dbTracer pgx.QueryTracer
-	cfg      *config.Config
-	log      *slog.Logger
-	comps    []component
-	mws      []Middleware
-	root     []rootRoute
-	deps     module.Deps // shared service fields; per-module copies get Config/Log
-	pool     *pgxpool.Pool
-	reg      module.Registry
-	routers  []*collector
-	h        http.Handler
-	opsSrv   *http.Server // internal probes/metrics listener (nil when shared with the main port)
-	core     *core        // default core components (nil when the caller registered its own via UseCore)
+	dbTracer  pgx.QueryTracer
+	cfg       *config.Config
+	log       *slog.Logger
+	comps     []component
+	mws       []Middleware
+	root      []rootRoute
+	csvRoutes []csvlist.Route // extra list endpoints that honour Accept: text/csv
+	deps      module.Deps     // shared service fields; per-module copies get Config/Log
+	pool      *pgxpool.Pool
+	reg       module.Registry
+	routers   []*collector
+	h         http.Handler
+	opsSrv    *http.Server // internal probes/metrics listener (nil when shared with the main port)
+	core      *core        // default core components (nil when the caller registered its own via UseCore)
 }
 
 type rootRoute struct {
@@ -52,7 +57,16 @@ type rootRoute struct {
 }
 
 func New(cfg *config.Config) *App {
-	return &App{cfg: cfg, log: slog.New(slog.NewJSONHandler(os.Stdout, nil))}
+	return &App{cfg: cfg, log: newLogger(os.Stdout, cfg)}
+}
+
+// newLogger builds the JSON logger with SEC-11 redaction and observability.log_level (W3).
+func newLogger(w io.Writer, cfg *config.Config) *slog.Logger {
+	level := "info"
+	if cfg != nil && cfg.Observability.LogLevel != "" {
+		level = cfg.Observability.LogLevel
+	}
+	return wklog.New(w, level)
 }
 
 // Use registers application modules (after core components), in order; migrations run in this order.
@@ -75,6 +89,13 @@ func (a *App) UseCore(mods ...module.Module) *App {
 
 // Middleware appends to the chain wrapped around /api/v1 (outermost first).
 func (a *App) Middleware(mws ...Middleware) *App { a.mws = append(a.mws, mws...); return a }
+
+// CSVList opts module list endpoints (path relative to /api/v1, e.g. "/resources") into Accept: text/csv negotiation.
+// permission, if not empty, is an extra export permission required for the CSV form.
+func (a *App) CSVList(path, permission string) *App {
+	a.csvRoutes = append(a.csvRoutes, csvlist.Route{Path: path, Permission: permission})
+	return a
+}
 
 // Mount attaches a handler outside /api/v1 (e.g. /healthz, /metrics, SPA static files). Pattern is a chi pattern.
 func (a *App) Mount(pattern string, h http.Handler) *App {
@@ -175,10 +196,22 @@ func (a *App) Serve(ctx context.Context) error {
 	a.h = a.handler() // picks up Mounts added after Start
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	errc := make(chan error, len(a.comps)+1)
+	errc := make(chan error, len(a.comps)+3)
+	var workers sync.WaitGroup // W5: every Runner is awaited before the DB pool closes
 	for _, c := range a.comps {
 		if r, ok := c.mod.(module.Runner); ok {
-			go func() { errc <- r.Run(runCtx) }()
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				defer func() {
+					if p := recover(); p != nil {
+						errc <- fmt.Errorf("runner panic: %v", p)
+					}
+				}()
+				if err := r.Run(runCtx); err != nil && runCtx.Err() == nil {
+					errc <- err
+				}
+			}()
 		}
 	}
 	if a.opsSrv != nil {
@@ -210,6 +243,20 @@ func (a *App) Serve(ctx context.Context) error {
 	}
 	if err := srv.Shutdown(sctx); err != nil && runErr == nil {
 		runErr = err
+	}
+	done := make(chan struct{})
+	go func() { workers.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-sctx.Done():
+		a.log.Warn("shutdown: workers did not stop within timeout")
+	}
+	for i := len(a.comps) - 1; i >= 0; i-- { // D1: optional Close(ctx) hook, reverse registration order, before the pool closes
+		if cl, ok := a.comps[i].mod.(module.Closer); ok {
+			if err := cl.Close(sctx); err != nil {
+				a.log.Warn("module close failed", "module", a.comps[i].mod.Name(), "err", err)
+			}
+		}
 	}
 	return runErr
 }

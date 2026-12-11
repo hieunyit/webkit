@@ -179,22 +179,6 @@ func (q *Queries) ScimGroupMembersClear(ctx context.Context, groupID uuid.UUID) 
 	return err
 }
 
-const scimGroupPrivilegedBindingCount = `-- name: ScimGroupPrivilegedBindingCount :one
-SELECT count(DISTINCT rb.id) FROM core.role_bindings rb
-JOIN core.roles r ON r.id = rb.role_id
-LEFT JOIN core.role_permissions rp ON rp.role_id = rb.role_id
-WHERE rb.subject_type = 'group' AND rb.subject_id = $1
-  AND (rp.permission_code LIKE '%:manage' OR r.code = 'owner')
-`
-
-// Bindings of the group whose role carries any *:manage permission (or is the Owner role): SCIM must not feed these groups.
-func (q *Queries) ScimGroupPrivilegedBindingCount(ctx context.Context, groupID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, scimGroupPrivilegedBindingCount, groupID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const scimGroupRename = `-- name: ScimGroupRename :exec
 UPDATE core.groups SET name = $1, version=version+1, updated_at=now() WHERE id = $2
 `
@@ -227,6 +211,33 @@ func (q *Queries) ScimGroupsCount(ctx context.Context, name *string) (int64, err
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const scimMemberEligibility = `-- name: ScimMemberEligibility :one
+SELECT u.is_super_admin, u.scim_managed, (u.anonymized_at IS NOT NULL)::boolean AS anonymized,
+       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
+FROM core.users u WHERE u.id = $1
+`
+
+type ScimMemberEligibilityRow struct {
+	IsSuperAdmin bool
+	ScimManaged  bool
+	Anonymized   bool
+	IdpLinked    bool
+}
+
+// EXT2 R2-S4: who SCIM may put into a group: not a super admin, not anonymized, and an account SCIM provisioned or
+// that is linked to the IdP.
+func (q *Queries) ScimMemberEligibility(ctx context.Context, id uuid.UUID) (ScimMemberEligibilityRow, error) {
+	row := q.db.QueryRow(ctx, scimMemberEligibility, id)
+	var i ScimMemberEligibilityRow
+	err := row.Scan(
+		&i.IsSuperAdmin,
+		&i.ScimManaged,
+		&i.Anonymized,
+		&i.IdpLinked,
+	)
+	return i, err
 }
 
 const scimUserBindingsDelete = `-- name: ScimUserBindingsDelete :many
@@ -295,7 +306,7 @@ func (q *Queries) ScimUserGet(ctx context.Context, id uuid.UUID) (ScimUserGetRow
 }
 
 const scimUserInsert = `-- name: ScimUserInsert :one
-INSERT INTO core.users(email,name,status) VALUES($1,$2,$3) ON CONFLICT (email) DO NOTHING RETURNING id
+INSERT INTO core.users(email,name,status,scim_managed) VALUES($1,$2,$3,true) ON CONFLICT (email) DO NOTHING RETURNING id
 `
 
 type ScimUserInsertParams struct {
@@ -394,14 +405,34 @@ func (q *Queries) ScimUserSetStatus(ctx context.Context, arg ScimUserSetStatusPa
 }
 
 const scimUserStatusForUpdate = `-- name: ScimUserStatusForUpdate :one
-SELECT status FROM core.users WHERE id = $1 FOR UPDATE
+SELECT u.status, u.email::text AS email, u.name, u.scim_managed, (u.anonymized_at IS NOT NULL)::boolean AS anonymized,
+       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
+FROM core.users u WHERE u.id = $1 FOR UPDATE
 `
 
-func (q *Queries) ScimUserStatusForUpdate(ctx context.Context, id uuid.UUID) (string, error) {
+type ScimUserStatusForUpdateRow struct {
+	Status      string
+	Email       string
+	Name        string
+	ScimManaged bool
+	Anonymized  bool
+	IdpLinked   bool
+}
+
+// EXT M4: SCIM only manages accounts it provisioned (scim_managed) or that are linked to the IdP (identities);
+// anonymized accounts are out of reach.
+func (q *Queries) ScimUserStatusForUpdate(ctx context.Context, id uuid.UUID) (ScimUserStatusForUpdateRow, error) {
 	row := q.db.QueryRow(ctx, scimUserStatusForUpdate, id)
-	var status string
-	err := row.Scan(&status)
-	return status, err
+	var i ScimUserStatusForUpdateRow
+	err := row.Scan(
+		&i.Status,
+		&i.Email,
+		&i.Name,
+		&i.ScimManaged,
+		&i.Anonymized,
+		&i.IdpLinked,
+	)
+	return i, err
 }
 
 const scimUsersCount = `-- name: ScimUsersCount :one

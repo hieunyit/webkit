@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "profile": {
+      "loginHistoryTitle": "Lịch sử đăng nhập (30 ngày)",
+      "loginWhen": "Thời điểm",
+      "loginMethod": "Phương thức",
+      "loginDevice": "Thiết bị",
+      "loadMore": "Tải thêm",
+      "changeEmail": "Đổi email",
+      "changeEmailTitle": "Đổi email",
+      "changeEmailDesc": "Chúng tôi gửi liên kết xác nhận tới email mới. Email chỉ đổi sau khi bạn mở liên kết.",
+      "newEmail": "Email mới",
+      "sendConfirmLink": "Gửi liên kết xác nhận",
+      "changeEmailSent": "Đã gửi liên kết xác nhận tới {{email}}.",
+      "notifByType": "Thông báo theo loại",
+      "notifType": "Loại",
+      "notifMandatory": "Bắt buộc, không tắt được",
+      "channelInApp": "Trong ứng dụng",
+      "channelEmail": "Email",
+      "channelDigest": "Tóm tắt tuần",
+      "prefsSaved": "Đã lưu tuỳ chọn thông báo",
+      "rename": "Đổi tên",
+      "renameFilterTitle": "Đổi tên bộ lọc",
+      "filterName": "Tên bộ lọc"
+    }
+  }
+}

@@ -1,0 +1,236 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { Pencil } from 'lucide-react';
+import { z } from 'zod';
+import { useAuth, usePermission } from '@hieuny/webkit-core';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CopyableValue,
+  DataRegion,
+  DetailPage,
+  FormDialog,
+  FormErrorSummary,
+  FormField,
+  Input,
+  RelativeTime,
+  Textarea,
+  applyProblemErrorsToForm,
+  useToast,
+  useWebkitForm,
+} from '@hieuny/webkit-ui';
+import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
+import { ServiceAccountTokensTab } from './ServiceAccountTokensTab';
+
+const editSchema = z.object({ name: z.string().min(1).max(120), description: z.string().max(500).optional() });
+const disableSchema = z.object({ reason: z.string().min(1).max(500) });
+
+/** Chi tiết service account: sửa (PATCH), bật/tắt (:enable/:disable, If-Match), tab Token và Lịch sử. */
+export function ServiceAccountDetail({ accountId, onClose }: { accountId: string; onClose: () => void }) {
+  const { t } = useTranslation('core');
+  const { api } = useAuth();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const canManage = usePermission('member:manage');
+  const [editOpen, setEditOpen] = useState(false);
+  const [disableOpen, setDisableOpen] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+
+  const query = useQuery({
+    queryKey: ['admin', 'service-accounts', accountId],
+    queryFn: () => api.GET('/service-accounts/{service_account_id}', { path: { service_account_id: accountId } }),
+  });
+  const account = query.data;
+  useBreadcrumbTail(account?.name);
+  const historyQuery = useQuery({
+    queryKey: ['admin', 'service-accounts', accountId, 'history'],
+    enabled: Boolean(account) && canManage.allowed,
+    queryFn: () => api.GET('/service-accounts/{service_account_id}/history', { path: { service_account_id: accountId } }),
+  });
+  const refresh = () => qc.invalidateQueries({ queryKey: ['admin', 'service-accounts'] });
+  const load = () => api.GET('/service-accounts/{service_account_id}', { path: { service_account_id: accountId } }); // nạp ETag cho If-Match
+
+  const editForm = useWebkitForm(editSchema, { defaultValues: { name: '', description: '' } });
+  const disableForm = useWebkitForm(disableSchema, { defaultValues: { reason: '' } });
+
+  const openEdit = () => {
+    editForm.reset({ name: account?.name ?? '', description: account?.description ?? '' });
+    setErrors([]);
+    setEditOpen(true);
+  };
+  const onEdit = editForm.handleSubmit(async (values) => {
+    setErrors([]);
+    try {
+      await load();
+      await api.PATCH('/service-accounts/{service_account_id}', {
+        path: { service_account_id: accountId },
+        body: { name: values.name, description: values.description ? values.description : null },
+      });
+      setEditOpen(false);
+      toast({ title: t('admin.serviceAccounts.updated'), tone: 'success' });
+      await refresh();
+    } catch (err) {
+      setErrors(applyProblemErrorsToForm(err, editForm.setError, ['name', 'description']));
+    }
+  });
+  const onDisable = disableForm.handleSubmit(async (values) => {
+    setErrors([]);
+    try {
+      await load();
+      await api.POST('/service-accounts/{service_account_id}:disable', {
+        path: { service_account_id: accountId },
+        body: { reason: values.reason },
+      });
+      setDisableOpen(false);
+      disableForm.reset();
+      toast({ title: t('admin.serviceAccounts.disabled'), tone: 'success' });
+      await refresh();
+    } catch (err) {
+      setErrors(applyProblemErrorsToForm(err, disableForm.setError, ['reason']));
+    }
+  });
+  const enable = useMutation({
+    mutationFn: async () => {
+      await load();
+      await api.POST('/service-accounts/{service_account_id}:enable', { path: { service_account_id: accountId }, body: {} });
+    },
+    onSuccess: () => {
+      toast({ title: t('admin.serviceAccounts.enabled'), tone: 'success' });
+      void refresh();
+    },
+  });
+
+  if (query.isLoading || query.error || !account) {
+    return (
+      <div className="space-y-4">
+        <Button variant="outline" onClick={onClose}>
+          {t('admin.common.back')}
+        </Button>
+        <DataRegion isLoading={query.isLoading} error={query.error} isEmpty={false} onRetry={() => void query.refetch()}>
+          {null}
+        </DataRegion>
+      </div>
+    );
+  }
+  const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'member:manage' });
+  const active = account.status === 'active';
+
+  return (
+    <div className="space-y-4">
+      <DetailPage
+        title={account.name}
+        subtitle={account.description || undefined}
+        copyableId={account.id}
+        statusBadge={
+          <Badge variant={active ? 'success' : 'default'} dot>
+            {active ? t('admin.statusActive') : t('admin.statusDisabled')}
+          </Badge>
+        }
+        actions={
+          <>
+            <Button variant="outline" disabledReason={denied} onClick={openEdit}>
+              <Pencil className="h-4 w-4" aria-hidden="true" />
+              {t('admin.actionEdit')}
+            </Button>
+            {active ? (
+              <Button
+                variant="danger"
+                disabledReason={denied}
+                onClick={() => {
+                  setErrors([]);
+                  setDisableOpen(true);
+                }}
+              >
+                {t('admin.serviceAccounts.disable')}
+              </Button>
+            ) : (
+              <Button disabledReason={denied} disabled={enable.isPending} onClick={() => enable.mutate()}>
+                {t('admin.serviceAccounts.enable')}
+              </Button>
+            )}
+          </>
+        }
+        tabs={[
+          {
+            id: 'overview',
+            label: t('nav.home'),
+            content: (
+              <Card>
+                <CardContent className="p-5">
+                  <dl className="grid grid-cols-1 gap-4 text-[length:var(--wk-text-sm)] sm:grid-cols-2">
+                    <div>
+                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.colDescription')}</dt>
+                      <dd className="mt-1">{account.description || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.colOwner')}</dt>
+                      <dd className="mt-1">
+                        <CopyableValue value={account.owner_user_id} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.colCreated')}</dt>
+                      <dd className="mt-1">
+                        <RelativeTime value={account.created_at} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.common.updatedAt')}</dt>
+                      <dd className="mt-1">
+                        <RelativeTime value={account.updated_at} />
+                      </dd>
+                    </div>
+                  </dl>
+                </CardContent>
+              </Card>
+            ),
+          },
+          { id: 'tokens', label: t('admin.tabTokens'), content: <ServiceAccountTokensTab account={account} /> },
+        ]}
+        history={
+          canManage.allowed
+            ? {
+                events: historyQuery.data?.items ?? [],
+                isLoading: historyQuery.isLoading,
+                error: historyQuery.error,
+                onRetry: () => void historyQuery.refetch(),
+              }
+            : undefined
+        }
+      />
+      <FormDialog
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title={t('admin.serviceAccounts.editTitle')}
+        isSubmitting={editForm.formState.isSubmitting}
+        isDirty={editForm.formState.isDirty}
+        onSubmit={onEdit}
+      >
+        <FormErrorSummary errors={errors} />
+        <FormField label={t('admin.colName')} error={editForm.formState.errors.name?.message} required>
+          <Input {...editForm.register('name')} />
+        </FormField>
+        <FormField label={t('admin.colDescription')}>
+          <Input {...editForm.register('description')} />
+        </FormField>
+      </FormDialog>
+      <FormDialog
+        open={disableOpen}
+        onClose={() => setDisableOpen(false)}
+        title={t('admin.serviceAccounts.disableTitle', { name: account.name })}
+        description={t('admin.serviceAccounts.disableDesc')}
+        isSubmitting={disableForm.formState.isSubmitting}
+        submitLabel={t('admin.serviceAccounts.disable')}
+        onSubmit={onDisable}
+      >
+        <FormErrorSummary errors={errors} />
+        <FormField label={t('admin.reasonLabel')} error={disableForm.formState.errors.reason?.message} required>
+          <Textarea {...disableForm.register('reason')} />
+        </FormField>
+      </FormDialog>
+    </div>
+  );
+}

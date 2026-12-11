@@ -72,6 +72,9 @@ func (s *Service) handleRevokeUserAPIToken(w http.ResponseWriter, r *http.Reques
 		if err != nil {
 			return db.NotFound(err)
 		}
+		if err := s.checkSuperAdminTargetOthers(r.Context(), tx, uid); err != nil { // EXT3: user:manage vs super admin
+			return err
+		}
 		if err := etag.CheckIfMatch(r, cur.Version); err != nil {
 			return err
 		}

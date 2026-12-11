@@ -295,7 +295,7 @@ func (m *InventoryModule) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var res Resource
 	err := m.tx.WithTx(r.Context(), func(tx pgx.Tx) error {
 		var err error
-		res, err = insertResource(r.Context(), m.q.WithTx(tx), Resource{
+		res, err = insertResource(r.Context(), m.q.WithTx(tx), m.q, Resource{
 			ID: db.NewID(), Name: body.Name, Kind: body.Kind, OwnerUserID: owner, ScopeID: body.ScopeID,
 			Labels: body.Labels, CreatedAt: m.now(),
 		})
@@ -422,7 +422,7 @@ func (m *InventoryModule) handlePatch(w http.ResponseWriter, r *http.Request) {
 			res = cur
 			return nil
 		}
-		if res, err = updateResource(r.Context(), m.q.WithTx(tx), next, m.now()); err != nil {
+		if res, err = updateResource(r.Context(), m.q.WithTx(tx), m.q, next, m.now()); err != nil {
 			return err
 		}
 		if err := m.audit(r, tx, "resource.update", id, map[string]any{"before": before, "after": after}, ""); err != nil {
@@ -481,7 +481,7 @@ func (m *InventoryModule) handleArchive(w http.ResponseWriter, r *http.Request) 
 			res = cur
 			return nil
 		}
-		if res, err = updateResource(r.Context(), m.q.WithTx(tx), cur, now); err != nil {
+		if res, err = updateResource(r.Context(), m.q.WithTx(tx), m.q, cur, now); err != nil {
 			return err
 		}
 		if err := m.audit(r, tx, "resource.archive", id, map[string]any{"status": "archived"}, body.Reason); err != nil {

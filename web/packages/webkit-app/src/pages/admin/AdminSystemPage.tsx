@@ -1,4 +1,8 @@
-import { useUrlState } from '../../lib/urlState';
+import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../../lib/urlState';
+import { DataHistorySection } from './system/DataHistorySection';
+import { EmailTemplatesSection } from './system/EmailTemplatesSection';
+import { JobDetailDialog } from './system/JobDetailDialog';
+import { PrivacyNoticeSection } from './system/PrivacyNoticeSection';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -72,7 +76,11 @@ function toPatch(v: SettingsFormValues) {
 
 function SystemSettingsSection() {
   const { t } = useTranslation('core');
-  const { api } = useAuth();
+  const { api, user } = useAuth();
+  const [testTo, setTestTo] = useState(user?.email ?? '');
+  useEffect(() => {
+    setTestTo((cur) => cur || (user?.email ?? ''));
+  }, [user?.email]);
   const qc = useQueryClient();
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
@@ -161,9 +169,20 @@ function SystemSettingsSection() {
               <Button type="submit" disabled={form.formState.isSubmitting}>
                 {form.formState.isSubmitting ? t('app.saving') : t('app.save')}
               </Button>
+              <Input
+                type="email"
+                aria-label={t('admin.testEmailTo')}
+                className="w-64"
+                value={testTo}
+                onChange={(e) => setTestTo(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.preventDefault();
+                }}
+              />
               <Button
                 variant="outline"
-                onClick={() => void api.POST('/settings:testEmail', { body: { to: 'admin@example.com' } })}
+                disabled={testTo.trim() === ''}
+                onClick={() => void api.POST('/settings:testEmail', { body: { to: testTo.trim() } })}
               >
                 {t('admin.testEmail')}
               </Button>
@@ -195,15 +214,20 @@ function SystemSettingsSection() {
   );
 }
 
+const JOBS_URL_SPEC = { page_token: PAGE_TOKEN_FIELD } as const;
+
 function JobsSection() {
   const { t } = useTranslation('core');
+  const [detailId, setDetailId] = useState<string | null>(null);
   const { api } = useAuth();
   const qc = useQueryClient();
 
+  const [pg, setPg] = useUrlState(JOBS_URL_SPEC);
   const query = useQuery({
-    queryKey: ['admin', 'jobs'],
-    queryFn: () => api.GET('/jobs'),
+    queryKey: ['admin', 'jobs', 'list', pg.page_token],
+    queryFn: () => api.GET('/jobs', { query: { page_token: pg.page_token || undefined } }),
   });
+  const pager = useUrlPagination(pg.page_token, setPg, query.data?.next_page_token);
 
   const retryMutation = useMutation({
     mutationFn: (id: string) => api.POST('/jobs/{job_id}:retry', { path: { job_id: id }, body: {} }),
@@ -242,6 +266,9 @@ function JobsSection() {
         header: t('app.actions'),
         cell: ({ row }) => (
           <div className="flex items-center gap-1">
+            <Button size="sm" variant="ghost" onClick={() => setDetailId(row.original.id)}>
+              {t('admin.system.jobDetail')}
+            </Button>
             {row.original.status === 'failed' && (
               <Button size="sm" variant="outline" onClick={() => retryMutation.mutate(row.original.id)}>
                 {t('admin.retryJob')}
@@ -256,24 +283,28 @@ function JobsSection() {
         ),
       },
     ],
-    [t, retryMutation, cancelMutation],
+    [t, retryMutation, cancelMutation, setDetailId],
   );
 
   return (
-    <DataTable
-      tableId="admin.jobs"
-      data={query.data?.items ?? []}
-      columns={cols}
-      isLoading={query.isLoading}
-      error={query.error}
-      onRetry={() => void query.refetch()}
-    />
+    <>
+      <DataTable
+        tableId="admin.jobs"
+        data={query.data?.items ?? []}
+        columns={cols}
+        isLoading={query.isLoading}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+        {...pagerProps(pager)}
+      />
+      <JobDetailDialog jobId={detailId} onClose={() => setDetailId(null)} />
+    </>
   );
 }
 
 export default function AdminSystemPage() {
   const { t } = useTranslation('core');
-  const [urlState, setUrl] = useUrlState({ tab: { default: 'settings', oneOf: ['settings', 'jobs'] } });
+  const [urlState, setUrl] = useUrlState({ tab: { default: 'settings', oneOf: ['settings', 'jobs', 'email-templates', 'privacy', 'data-history'] } });
   return (
     <div className="space-y-4">
       <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
@@ -285,6 +316,9 @@ export default function AdminSystemPage() {
         tabs={[
           { id: 'settings', label: t('admin.systemSettings'), content: <SystemSettingsSection /> },
           { id: 'jobs', label: t('admin.jobs'), content: <JobsSection /> },
+          { id: 'email-templates', label: t('admin.system.emailTemplates'), content: <EmailTemplatesSection /> },
+          { id: 'privacy', label: t('admin.system.privacyTitle'), content: <PrivacyNoticeSection /> },
+          { id: 'data-history', label: t('admin.system.dataHistory'), content: <DataHistorySection /> },
         ]}
       />
     </div>

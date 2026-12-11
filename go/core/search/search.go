@@ -171,7 +171,9 @@ func (p *coreUserSearchProvider) Search(ctx context.Context, q string, limit int
 		return nil, nil
 	}
 	if p.svc.Authz != nil {
-		if p.svc.Authz.Check(ctx, "user:read", nil) != nil && p.svc.Authz.Check(ctx, "user:manage", nil) != nil {
+		// EXT2 R2-S7: user:read does not exist (RBAC-02); people search is for those who manage users or assign
+		// roles (member:manage anywhere, IAM-10 directory purpose).
+		if p.svc.Authz.Check(ctx, "user:manage", nil) != nil && !hasAnywhere(ctx, p.svc.Authz, "member:manage") {
 			return nil, nil
 		}
 	}
@@ -179,7 +181,7 @@ func (p *coreUserSearchProvider) Search(ctx context.Context, q string, limit int
 		p.svc.Authz.Check(ctx, "user:manage", nil) == nil ||
 		p.svc.Authz.Check(ctx, "audit:read", nil) == nil
 
-	rows, err := store.New(p.svc.DB).SearchUsers(ctx, store.SearchUsersParams{WithEmail: canSeeEmail, Q: q, Pattern: "%" + q + "%", MaxRows: int32(limit)})
+	rows, err := store.New(p.svc.DB).SearchUsers(ctx, store.SearchUsersParams{WithEmail: canSeeEmail, Q: q, Pattern: containsPattern(q), MaxRows: int32(limit)})
 	if err != nil {
 		return nil, err
 	}
@@ -216,11 +218,12 @@ func (p *coreGroupSearchProvider) Search(ctx context.Context, q string, limit in
 		return nil, nil
 	}
 	if p.svc.Authz != nil {
-		if p.svc.Authz.Check(ctx, "group:read", nil) != nil && p.svc.Authz.Check(ctx, "group:manage", nil) != nil {
+		// EXT2 R2-S7: group:read does not exist (RBAC-02); groups are visible to group:manage and to role assigners.
+		if p.svc.Authz.Check(ctx, "group:manage", nil) != nil && !hasAnywhere(ctx, p.svc.Authz, "member:manage") {
 			return nil, nil
 		}
 	}
-	rows, err := store.New(p.svc.DB).SearchGroups(ctx, store.SearchGroupsParams{Q: q, Pattern: "%" + q + "%", MaxRows: int32(limit)})
+	rows, err := store.New(p.svc.DB).SearchGroups(ctx, store.SearchGroupsParams{Q: q, Pattern: containsPattern(q), MaxRows: int32(limit)})
 	if err != nil {
 		return nil, nil
 	}
@@ -266,8 +269,8 @@ func (m *Module) Extensions() module.Extensions {
 			&coreGroupSearchProvider{svc: m.svc},
 		},
 		SavedFilters: []module.SavedFilterTarget{
-			{Code: "users", Label: module.I18n{"vi": "Người dùng", "en": "Users"}, Permission: "user:read"},
-			{Code: "groups", Label: module.I18n{"vi": "Nhóm", "en": "Groups"}, Permission: "group:read"},
+			{Code: "users", Label: module.I18n{"vi": "Người dùng", "en": "Users"}, Permission: "user:manage"},
+			{Code: "groups", Label: module.I18n{"vi": "Nhóm", "en": "Groups"}, Permission: "group:manage"},
 			{Code: "jobs", Label: module.I18n{"vi": "Hàng đợi job", "en": "Jobs"}, Permission: "system:manage"},
 		},
 	}
@@ -556,4 +559,24 @@ func moduleOf(m map[string]string, kind string) string {
 		return v
 	}
 	return "core"
+}
+
+// containsPattern builds an ILIKE "contains" pattern with %, _ and \ escaped (EXT M9 / EXT2 R2-S7), so user input
+// is matched literally.
+func containsPattern(s string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s) + "%"
+}
+
+// hasAnywhere reports perm held system-wide or, when the Authz supports it, at any scope.
+func hasAnywhere(ctx context.Context, az module.Authz, perm string) bool {
+	if az.Check(ctx, perm, nil) == nil {
+		return true
+	}
+	if a, ok := az.(interface {
+		HasAnyScopePermission(context.Context, string) (bool, error)
+	}); ok {
+		yes, err := a.HasAnyScopePermission(ctx, perm)
+		return err == nil && yes
+	}
+	return false
 }

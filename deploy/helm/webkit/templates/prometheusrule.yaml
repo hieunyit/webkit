@@ -32,20 +32,14 @@ spec:
             severity: warning
           annotations:
             summary: "Độ trễ p95 vượt ngưỡng trên {{ include "webkit.fullname" . }}"
+        # every pod reads the same core.jobs table: aggregate with max per module, never sum (would multiply by replicas)
         - alert: WebkitJobQueueBacklog
-          expr: webkit_job_queue_depth > {{ .Values.metrics.prometheusRule.thresholds.jobQueueBacklog }}
+          expr: max by (module) (webkit_job_queue_depth{state="queued"}) > {{ .Values.metrics.prometheusRule.thresholds.jobQueueBacklog }}
           for: 10m
           labels:
             severity: warning
           annotations:
             summary: "Hàng đợi job nền ứ đọng trên {{ include "webkit.fullname" . }}"
-        - alert: WebkitAuditOutboxBacklog
-          expr: webkit_audit_outbox_pending > {{ .Values.metrics.prometheusRule.thresholds.auditOutboxBacklog }}
-          for: 5m
-          labels:
-            severity: critical
-          annotations:
-            summary: "Outbox audit ứ đọng trên {{ include "webkit.fullname" . }}"
         - alert: WebkitFailedLoginSpike
           expr: sum(increase(webkit_auth_login_failures_total[5m])) > {{ .Values.metrics.prometheusRule.thresholds.failedLoginsPer5m }}
           for: 5m
@@ -75,4 +69,39 @@ spec:
             severity: warning
           annotations:
             summary: "Ngân sách lỗi SLO cháy chậm trên {{ include "webkit.fullname" . }}"
+{{- if .Values.monitoring.certManagerAlerts.enabled }}
+    - name: webkit.certificates
+      rules:
+        - alert: WebkitCertificateExpiringSoon
+          expr: |
+            (certmanager_certificate_expiration_timestamp_seconds{namespace="{{ .Release.Namespace }}"} - time())
+            < {{ .Values.monitoring.certManagerAlerts.warnDays }} * 86400
+          for: 1h
+          labels:
+            severity: warning
+            {{- with .Values.monitoring.certManagerAlerts.labels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          annotations:
+            summary: "Chứng chỉ TLS {{ "{{ $labels.name }}" }} hết hạn trong dưới {{ .Values.monitoring.certManagerAlerts.warnDays }} ngày"
+        - alert: WebkitCertificateExpiryCritical
+          expr: |
+            (certmanager_certificate_expiration_timestamp_seconds{namespace="{{ .Release.Namespace }}"} - time())
+            < {{ .Values.monitoring.certManagerAlerts.criticalDays }} * 86400
+          for: 10m
+          labels:
+            severity: critical
+            {{- with .Values.monitoring.certManagerAlerts.labels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          annotations:
+            summary: "Chứng chỉ TLS {{ "{{ $labels.name }}" }} hết hạn trong dưới {{ .Values.monitoring.certManagerAlerts.criticalDays }} ngày"
+        - alert: WebkitCertificateNotReady
+          expr: certmanager_certificate_ready_status{namespace="{{ .Release.Namespace }}",condition="False"} == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Chứng chỉ TLS {{ "{{ $labels.name }}" }} không ở trạng thái Ready"
+{{- end }}
 {{- end }}

@@ -48,6 +48,7 @@ func TestSEC06_SMTPPasswordOnlyFromEnv(t *testing.T) {
 	// no env URL: the DB password is never used either
 	cs.got = nil
 	svc.DefaultSMTP = nil
+	svc.AllowedHosts = []string{"smtp.corp"} // EXT H2: without the env URL the setting host must be allowlisted
 	if err := sendJob(t, svc); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +89,8 @@ func TestSECREV_M6_SMTPCredentialsBoundToServer(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			cs := &captureSender{}
-			svc := &notify.Service{Sender: cs, Settings: stubSettings{c.setting}, DefaultSMTP: def}
+			// EXT H2: another host must also be in smtp.allowed_hosts to be used at all.
+			svc := &notify.Service{Sender: cs, Settings: stubSettings{c.setting}, DefaultSMTP: def, AllowedHosts: []string{"mail.attacker.tld"}}
 			if err := sendJob(t, svc); err != nil {
 				t.Fatal(err)
 			}

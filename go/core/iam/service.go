@@ -194,6 +194,45 @@ func (s *Service) IsServiceAccountActive(ctx context.Context, id uuid.UUID) (boo
 	return st == "active", nil
 }
 
+// checkSuperAdminTargetOthers is checkSuperAdminTarget for actions a user may also take on itself (revoke own
+// sessions or API tokens, send itself a reset link): only acting on ANOTHER super admin needs a super admin (EXT3).
+func (s *Service) checkSuperAdminTargetOthers(ctx context.Context, tx pgx.Tx, targetUserID uuid.UUID) error {
+	if actor, ok := module.ActorFrom(ctx); ok && actor.SubjectType == "user" && actor.ID == targetUserID {
+		return nil
+	}
+	return s.checkSuperAdminTarget(ctx, tx, targetUserID)
+}
+
+// checkSuperAdminTarget guards destructive actions on a super admin (EXT M3, EXT2 R2-S1, IAM-09): reset MFA, lock,
+// disable, scheduled disable. Only another active super admin may act on one: checked on the locked super admin rows
+// (not the possibly stale actor flag), so the caller is itself a remaining super admin and the last one is never hit.
+// Background work without an actor (scheduled disable) only gets the last-super-admin check.
+func (s *Service) checkSuperAdminTarget(ctx context.Context, tx pgx.Tx, targetUserID uuid.UUID) error {
+	actor, ok := module.ActorFrom(ctx)
+	if !ok || actor.ID == uuid.Nil {
+		return s.checkNotLastSuperAdmin(ctx, tx, targetUserID)
+	}
+	uids, err := store.New(tx).ListActiveSuperAdminsForUpdate(ctx)
+	if err != nil {
+		return err
+	}
+	targetSuper, callerSuper := false, false
+	for _, uid := range uids {
+		targetSuper = targetSuper || uid == targetUserID
+		callerSuper = callerSuper || (actor.SubjectType == "user" && uid == actor.ID)
+	}
+	if !targetSuper {
+		return nil
+	}
+	if actor.SubjectType == "user" && actor.ID == targetUserID {
+		return apierr.New("self_action_forbidden")
+	}
+	if !callerSuper {
+		return apierr.PermissionDenied("super_admin")
+	}
+	return s.checkNotLastSuperAdmin(ctx, tx, targetUserID)
+}
+
 // checkNotLastSuperAdmin locks active super admins in tx and ensures at least 1 other active super admin remains (IAM-09).
 func (s *Service) checkNotLastSuperAdmin(ctx context.Context, tx pgx.Tx, targetUserID uuid.UUID) error {
 	uids, err := store.New(tx).ListActiveSuperAdminsForUpdate(ctx)

@@ -169,6 +169,12 @@ type CoreExport struct {
 	TokenRestriction []byte
 }
 
+type CoreExportsChunk struct {
+	ExportID uuid.UUID
+	Seq      int32
+	Data     []byte
+}
+
 type CoreGroup struct {
 	ID          uuid.UUID
 	Name        string

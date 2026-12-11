@@ -66,6 +66,9 @@ func (q *Queries) CommitImportStart(ctx context.Context, arg CommitImportStartPa
 }
 
 const expireExports = `-- name: ExpireExports :execrows
+WITH gone AS (
+  DELETE FROM core.exports_chunks WHERE export_id IN (SELECT id FROM core.exports WHERE expires_at < $1::timestamptz AND status <> 'expired')
+)
 UPDATE core.exports SET status = 'expired', file_data = NULL, updated_at = $1::timestamptz
 WHERE expires_at < $1::timestamptz AND status <> 'expired'
 `
@@ -297,6 +300,40 @@ func (q *Queries) GetImportSnapshot(ctx context.Context, id uuid.UUID) (GetImpor
 	var i GetImportSnapshotRow
 	err := row.Scan(&i.SnapshotHash, &i.Params)
 	return i, err
+}
+
+const getImportTokenRestriction = `-- name: GetImportTokenRestriction :one
+SELECT token_restriction FROM core.imports WHERE id = $1
+`
+
+func (q *Queries) GetImportTokenRestriction(ctx context.Context, id uuid.UUID) ([]byte, error) {
+	row := q.db.QueryRow(ctx, getImportTokenRestriction, id)
+	var token_restriction []byte
+	err := row.Scan(&token_restriction)
+	return token_restriction, err
+}
+
+const importActorStillValid = `-- name: ImportActorStillValid :one
+SELECT (NOT EXISTS(SELECT 1 FROM core.users u WHERE u.id = $1 AND u.status <> 'active')
+        AND NOT EXISTS(SELECT 1 FROM core.service_accounts sa WHERE sa.id = $1 AND sa.status <> 'active')
+        AND ($2::uuid IS NULL OR EXISTS(
+            SELECT 1 FROM core.api_tokens t WHERE t.id = $2::uuid AND t.revoked_at IS NULL AND t.expires_at > $3::timestamptz)))::boolean
+   AS ok
+`
+
+type ImportActorStillValidParams struct {
+	UserID  uuid.UUID
+	TokenID *uuid.UUID
+	Now     time.Time
+}
+
+// EXT M6: at commit the creator must not have been locked/disabled meanwhile (user or service account) and, when the
+// import was created with an API token, that token must be neither revoked nor expired.
+func (q *Queries) ImportActorStillValid(ctx context.Context, arg ImportActorStillValidParams) (bool, error) {
+	row := q.db.QueryRow(ctx, importActorStillValid, arg.UserID, arg.TokenID, arg.Now)
+	var ok bool
+	err := row.Scan(&ok)
+	return ok, err
 }
 
 const insertExport = `-- name: InsertExport :exec

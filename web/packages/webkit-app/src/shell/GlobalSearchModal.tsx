@@ -7,6 +7,7 @@ import {
   type SearchResultItem,
   type WebkitModule,
 } from '@hieuny/webkit-core';
+import { safeInternalPath } from '../lib/safePath';
 import { Dialog, Input } from '@hieuny/webkit-ui';
 
 export function GlobalSearchModal({
@@ -65,9 +66,8 @@ export function GlobalSearchModal({
 
   const selectItem = (item: SearchResultItem) => {
     onClose();
-    if (item.link_path.startsWith('/')) {
-      void navigate({ to: item.link_path as any });
-    }
+    const path = safeInternalPath(item.link_path, '');
+    if (path) void navigate({ to: path as any });
   };
 
   return (

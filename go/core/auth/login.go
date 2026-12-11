@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/hieunyit/webkit/go/platform/metrics"
 	"math"
 	"strings"
 	"time"
@@ -89,6 +90,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta ReqMet
 		if u != nil {
 			uid = u.ID
 		}
+		metrics.LoginFailures.WithLabelValues("invalid_credentials").Inc()
 		s.auditOutcome(ctx, audit.ResultFailure, "auth.login_failed", uid, email, meta, map[string]any{"method": "password"})
 		return "", nil, apierr.New("invalid_credentials")
 	}
@@ -227,6 +229,7 @@ func (s *Service) VerifyMFA(ctx context.Context, sess *Session, in MFAInput, met
 		return "", nil, err
 	}
 	if !ok {
+		metrics.LoginFailures.WithLabelValues("mfa_failed").Inc()
 		s.auditOutcome(ctx, audit.ResultFailure, "auth.mfa_failed", sess.UserID, "", meta, map[string]any{"amr": amr})
 		if exp, e := s.CountMFAFailure(ctx, sess); e != nil {
 			return "", nil, e
@@ -438,7 +441,10 @@ func (s *Service) ChangePassword(ctx context.Context, sess *Session, current, ne
 		if _, err := s.RevokeUserSessions(ctx, tx, u.ID, sess.IDHash); err != nil {
 			return err
 		}
-		return s.audit(ctx, tx, "auth.password_changed", "user", u.ID, nil)
+		if err := s.audit(ctx, tx, "auth.password_changed", "user", u.ID, nil); err != nil {
+			return err
+		}
+		return s.SecurityNotice(ctx, tx, u.ID, "security.password_changed")
 	})
 }
 
@@ -483,7 +489,10 @@ func (s *Service) ResetMFA(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (st
 	if err != nil {
 		return "", err
 	}
-	return tok, s.audit(ctx, tx, "auth.mfa_reset", "user", userID, nil)
+	if err := s.audit(ctx, tx, "auth.mfa_reset", "user", userID, nil); err != nil {
+		return "", err
+	}
+	return tok, s.SecurityNotice(ctx, tx, userID, "security.mfa_changed")
 }
 
 // SendLink emails a one-time link (path under app.base_url; SEC-26: only links to our own base URL).
@@ -566,7 +575,10 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string, 
 				return e
 			}
 		}
-		return s.audit(ctx, tx, "auth.password_reset", "user", id, map[string]any{"kind": kind})
+		if err := s.audit(ctx, tx, "auth.password_reset", "user", id, map[string]any{"kind": kind}); err != nil {
+			return err
+		}
+		return s.SecurityNotice(ctx, tx, id, "security.password_changed")
 	})
 	return raw, sess, err
 }
@@ -672,6 +684,9 @@ func (s *Service) ConfirmEmailChange(ctx context.Context, token string, meta Req
 		if err = q.UserSetEmail(ctx, store.UserSetEmailParams{ID: ec.UserID, Email: ec.NewEmail}); err != nil {
 			return apierr.AlreadyExists("")
 		}
-		return s.audit(asUser(ctx, ec.UserID, meta), tx, "auth.email_changed", "user", ec.UserID, nil)
+		if err := s.audit(asUser(ctx, ec.UserID, meta), tx, "auth.email_changed", "user", ec.UserID, nil); err != nil {
+			return err
+		}
+		return s.SecurityNotice(ctx, tx, ec.UserID, "security.email_changed")
 	})
 }

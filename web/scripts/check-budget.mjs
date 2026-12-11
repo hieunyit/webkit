@@ -23,10 +23,10 @@ for (const rel of uniqueFiles) {
   console.log(`  ${rel}: ${(gz / 1024).toFixed(2)} KB gzip`);
 }
 
-const limitBytes = 170 * 1024;
-console.log(`Total initial JS: ${(totalGzip / 1024).toFixed(2)} KB gzip (budget: 170 KB)`);
+const limitBytes = 152 * 1024;
+console.log(`Total initial JS: ${(totalGzip / 1024).toFixed(2)} KB gzip (budget: 152 KB)`);
 if (totalGzip > limitBytes) {
-  console.error('FAILED: Initial shell JS exceeds 170 KB gzip budget!');
+  console.error('FAILED: Initial shell JS exceeds 152 KB gzip budget!');
   process.exit(1);
 }
 console.log('Performance budget check passed.');

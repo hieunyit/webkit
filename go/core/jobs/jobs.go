@@ -7,9 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hieunyit/webkit/go/platform/metrics"
 	"log/slog"
 	"math"
+	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,6 +21,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/core/jobs/store"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
 	apierr "github.com/hieunyit/webkit/go/platform/errors"
 )
@@ -45,7 +49,7 @@ type JobRecord struct {
 	ProgressMessage string          `json:"progress_message,omitempty"`
 	Result          json.RawMessage `json:"result,omitempty"`
 	Error           json.RawMessage `json:"error,omitempty"`
-	Cancellable     bool            `json:"cancellable"`
+	Cancellable     bool            `json:"is_cancellable"`
 	CreatedBy       *uuid.UUID      `json:"created_by,omitempty"`
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
@@ -63,6 +67,10 @@ type Service struct {
 	LeaseDuration time.Duration
 	BaseBackoff   time.Duration
 	MaxBackoff    time.Duration
+	Concurrency   int           // S2: parallel job workers (jobs.concurrency, default 4)
+	IdleMax       time.Duration // S2: idle poll backoff ceiling (default 5s)
+
+	lastReclaim atomic.Int64 // unix nanos of the last lease reclaim (throttled, S2)
 
 	mu          sync.RWMutex
 	handlers    map[string]module.JobHandler
@@ -223,8 +231,10 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 		lease = 5 * time.Minute
 	}
 	dbq := store.New(s.DB)
-	// Reclaim expired running leases first.
-	_ = dbq.ReclaimExpiredLeases(ctx, now)
+	// Reclaim expired running leases, at most every reclaimEvery (not on every idle poll).
+	if last := s.lastReclaim.Load(); now.UnixNano()-last >= int64(reclaimEvery) && s.lastReclaim.CompareAndSwap(last, now.UnixNano()) {
+		_ = dbq.ReclaimExpiredLeases(ctx, now)
+	}
 
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -258,14 +268,12 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 	if !ok || h.Handle == nil {
 		runErr = fmt.Errorf("unknown job handler %q", rec.Name)
 	} else {
-		runErr = h.Handle(ctx, module.Job{
-			ID:      rec.ID,
-			Name:    rec.Name,
-			Payload: rec.Payload,
-			Attempt: int(rec.Attempt),
-		})
+		runErr = s.runHandler(ctx, h, rec.ID, module.Job{ID: rec.ID, Name: rec.Name, Payload: rec.Payload, Attempt: int(rec.Attempt)}, lease)
 	}
 
+	// Bookkeeping must survive shutdown: ctx may already be cancelled while the handler was running.
+	ctx = context.WithoutCancel(ctx)
+	dbq = store.New(s.DB)
 	doneAt := s.now()
 	if runErr == nil {
 		err = dbq.MarkJobSucceeded(ctx, store.MarkJobSucceededParams{ID: rec.ID, DoneAt: doneAt})
@@ -282,9 +290,43 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 		err = dbq.RequeueJob(ctx, store.RequeueJobParams{ID: rec.ID, RunAt: nextAt, LastError: errObj, Now: doneAt})
 		return true, err
 	}
+	metrics.JobsFailed.Inc()
 	err = dbq.MarkJobFailed(ctx, store.MarkJobFailedParams{ID: rec.ID, DoneAt: doneAt, LastError: errObj})
 	s.notifyFinished(ctx, rec.ID, rec.Name, rec.CreatedBy, false, detail)
 	return true, err
+}
+
+const reclaimEvery = 15 * time.Second
+
+// runHandler runs one job handler with panic recovery (a panicking job fails instead of crashing the server) and a
+// heartbeat that extends the lease every lease/3 while the handler runs (S2).
+func (s *Service) runHandler(ctx context.Context, h module.JobHandler, id uuid.UUID, job module.Job, lease time.Duration) (err error) {
+	hbCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(max(lease/3, time.Second))
+		defer t.Stop()
+		for {
+			select {
+			case <-hbCtx.Done():
+				return
+			case <-t.C:
+				if e := store.New(s.DB).ExtendJobLease(hbCtx, store.ExtendJobLeaseParams{ID: id, LeaseUntil: s.now().Add(lease)}); e != nil && hbCtx.Err() == nil {
+					s.logger().Warn("job lease heartbeat failed", "job_id", id.String(), "err", e)
+				}
+			}
+		}
+	}()
+	defer func() {
+		stop()
+		<-done
+		if p := recover(); p != nil {
+			s.logger().Error("job panicked", "job_id", id.String(), "job", job.Name, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+			err = fmt.Errorf("job panicked: %v", p)
+		}
+	}()
+	return h.Handle(ctx, job)
 }
 
 func (s *Service) logger() *slog.Logger {
@@ -552,6 +594,9 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	m.svc.Notify = d.Notify
 	m.svc.Clock = d.Clock
 	m.svc.Log = d.Log
+	if root := config.RootOf(d.Config); root != nil { // root key jobs.concurrency (not modules.jobs.*)
+		m.svc.Concurrency = root.Int("jobs.concurrency", 4)
+	}
 	if d.DB != nil {
 		if err := m.svc.SyncSchedules(ctx); err != nil {
 			return err
@@ -560,7 +605,9 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	return nil
 }
 
-// Run implements module.Runner: starts background loops for jobs, events, and cron schedules.
+// Run implements module.Runner: a pool of job workers (jobs.concurrency), one event dispatcher and a cron/reclaim loop.
+// Idle loops back off exponentially (poll interval up to IdleMax) so an empty queue costs few queries. Run returns after
+// every loop has stopped (W5: the caller closes the DB pool only after that).
 func (m *Module) Run(ctx context.Context) error {
 	if m.svc.DB == nil {
 		<-ctx.Done()
@@ -570,40 +617,70 @@ func (m *Module) Run(ctx context.Context) error {
 	if poll <= 0 {
 		poll = 500 * time.Millisecond
 	}
-	ticker := time.NewTicker(poll)
-	schedTicker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
-	defer schedTicker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-schedTicker.C:
-			if _, err := m.svc.TickSchedules(ctx); err != nil && m.svc.Log != nil {
-				m.svc.Log.Error("tick schedules failed", "err", err)
+	idleMax := m.svc.IdleMax
+	if idleMax <= 0 {
+		idleMax = 5 * time.Second
+	}
+	idleMax = max(idleMax, poll)
+	n := m.svc.Concurrency
+	if n <= 0 {
+		n = 4
+	}
+	var wg sync.WaitGroup
+	loop := func(name string, step func(context.Context) (bool, error)) {
+		defer wg.Done()
+		wait := poll
+		for ctx.Err() == nil {
+			worked, err := m.svc.safeStep(ctx, step)
+			if err != nil && ctx.Err() == nil {
+				m.svc.logger().Error(name+" failed", "err", err)
 			}
-		case <-ticker.C:
-			for {
-				worked, err := m.svc.ProcessOnce(ctx)
-				if err != nil && m.svc.Log != nil {
-					m.svc.Log.Error("job process failed", "err", err)
-				}
-				if !worked || ctx.Err() != nil {
-					break
-				}
+			if worked {
+				wait = poll
+				continue
 			}
-			for {
-				worked, err := m.svc.DispatchEventsOnce(ctx)
-				if err != nil && m.svc.Log != nil {
-					m.svc.Log.Error("event dispatch failed", "err", err)
-				}
-				if !worked || ctx.Err() != nil {
-					break
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(wait):
+			}
+			wait = min(wait*2, idleMax)
+		}
+	}
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go loop("job process", m.svc.ProcessOnce)
+	}
+	wg.Add(1)
+	go loop("event dispatch", m.svc.DispatchEventsOnce)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if _, err := m.svc.TickSchedules(ctx); err != nil && ctx.Err() == nil {
+					m.svc.logger().Error("tick schedules failed", "err", err)
 				}
 			}
 		}
-	}
+	}()
+	wg.Wait()
+	return nil
+}
+
+// safeStep keeps a panic in one loop iteration (outside handlers) from killing the process.
+func (s *Service) safeStep(ctx context.Context, step func(context.Context) (bool, error)) (worked bool, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("worker panic: %v", p)
+		}
+	}()
+	return step(ctx)
 }
 
 func (m *Module) Routes(r module.Router) {

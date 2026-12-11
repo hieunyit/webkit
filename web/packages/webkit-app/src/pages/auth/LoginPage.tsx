@@ -16,6 +16,7 @@ import {
   applyProblemErrorsToForm,
   useWebkitForm,
 } from '@hieuny/webkit-ui';
+import { safeInternalPath } from '../../lib/safePath';
 import { AuthCardShell } from './AuthCardShell';
 
 const loginSchema = z.object({
@@ -37,7 +38,7 @@ export default function LoginPage() {
 
   const searchParams =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
-  const returnTo = searchParams.get('return_to') ?? '/';
+  const returnTo = safeInternalPath(searchParams.get('return_to'));
   const ssoErrorParam = searchParams.get('error');
   const ssoErrorMessage =
     ssoErrorParam && (SSO_ERROR_CODES as readonly string[]).includes(ssoErrorParam)
@@ -76,7 +77,7 @@ export default function LoginPage() {
       } else if (sess.status === 'pending_link') {
         await navigate({ to: '/login/link' });
       } else {
-        const safeReturn = returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/';
+        const safeReturn = returnTo;
         await navigate({ to: safeReturn as any });
       }
     } catch (err) {

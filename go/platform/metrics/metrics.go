@@ -45,7 +45,7 @@ func New() *Collector {
 			Help:      "Current number of in-flight HTTP requests.",
 		}),
 	}
-	reg.MustRegister(c.requests, c.duration, c.inFlight)
+	reg.MustRegister(c.requests, c.duration, c.inFlight, AuditEvents, LoginFailures, JobsFailed, ClientErrors)
 	return c
 }
 

@@ -452,11 +452,27 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) {
 	}
 	s := m.svc
 	ctx := r.Context()
-	ok := s.VerifyUserPassword(ctx, sess.UserID, in.Password)
-	if has, e := s.HasConfirmedFactor(ctx, sess.UserID); e != nil {
+	// EXT M5: the per-user MFA throttle (SECREV M2) applies here too, otherwise confirmLink is an unthrottled TOTP
+	// oracle; and the account must still be active (it may have been locked/disabled after the IdP callback).
+	if err := s.MFAGate(ctx, sess.UserID); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if active, e := s.UserIsActive(ctx, sess.UserID); e != nil {
 		httpx.Fail(w, r, e)
 		return
-	} else if has {
+	} else if !active {
+		_ = s.DeleteSession(ctx, sess.IDHash)
+		s.ClearCookie(w)
+		httpx.Fail(w, r, apierr.New("account_locked"))
+		return
+	}
+	ok := s.VerifyUserPassword(ctx, sess.UserID, in.Password)
+	hasFactor, e := s.HasConfirmedFactor(ctx, sess.UserID)
+	if e != nil {
+		httpx.Fail(w, r, e)
+		return
+	} else if hasFactor {
 		okc, e := s.VerifyTOTP(ctx, sess.UserID, in.Code)
 		if e != nil {
 			httpx.Fail(w, r, e)
@@ -475,6 +491,9 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) {
 		}
 		httpx.Fail(w, r, apierr.New("invalid_credentials"))
 		return
+	}
+	if hasFactor {
+		s.MFAClear(ctx, sess.UserID)
 	}
 	var link struct{ ProviderID, Issuer, Subject, Email string }
 	var lm map[string]string

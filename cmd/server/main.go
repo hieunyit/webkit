@@ -9,6 +9,6 @@ import (
 
 func main() {
 	app := webkit.New(webkit.MustLoadConfig())
-	app.Use(inventory.Module())
+	app.Use(inventory.Module()).CSVList("/resources", "")
 	app.Run()
 }

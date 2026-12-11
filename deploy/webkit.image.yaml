@@ -1,0 +1,6 @@
+# Minimal, production-safe default config baked into the image (R2-S7). It is only a fallback: the Helm chart mounts
+# its ConfigMap at /etc/webkit/webkit.yaml and sets WEBKIT_CONFIG; plain `docker run` users override via WEBKIT_* env.
+# No dev settings: app.deploy_env is left at its default (production => sslmode=verify-full, STARTTLS). Secrets only via env.
+app:
+  name: webkit
+  base_url: https://webkit.invalid   # override with WEBKIT_APP_BASE_URL

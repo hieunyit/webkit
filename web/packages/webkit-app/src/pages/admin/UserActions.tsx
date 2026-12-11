@@ -20,6 +20,7 @@ import {
   useToast,
   useWebkitForm,
 } from '@hieuny/webkit-ui';
+import { useUserLifecycle } from './users/UserLifecycle';
 
 const editSchema = z.object({
   name: z.string().min(1).max(120),
@@ -47,6 +48,7 @@ export function UserActions({ user, onChanged }: { user: User; onChanged: () => 
     defaultValues: { name: user.name, locale: user.locale === 'en' ? 'en' : 'vi' },
   });
   const reasonForm = useWebkitForm(reasonSchema, { defaultValues: { reason: '' } });
+  const lifecycle = useUserLifecycle(user, onChanged);
 
   const close = () => {
     setOpen(null);
@@ -147,6 +149,7 @@ export function UserActions({ user, onChanged }: { user: User; onChanged: () => 
             <ShieldOff className="h-4 w-4 text-[var(--wk-muted-fg)]" aria-hidden="true" />
             {t('admin.actionResetMfa')}
           </DropdownMenuItem>
+          {lifecycle.menuItems}
         </DropdownMenuContent>
       </DropdownMenu>
 
@@ -169,6 +172,7 @@ export function UserActions({ user, onChanged }: { user: User; onChanged: () => 
           </Select>
         </FormField>
       </FormDialog>
+      {lifecycle.dialogs}
       {reasonDialog('lock')}
       {reasonDialog('resetMfa')}
       <Dialog

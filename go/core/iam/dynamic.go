@@ -106,7 +106,7 @@ func (s *Service) queryUsers(ctx context.Context, uf userFilter, sortCols []pagi
 		)`)
 	}
 	if uf.Search != "" {
-		pat := f.add("%" + uf.Search + "%")
+		pat := f.add(containsPattern(uf.Search))
 		f.and("(u.name ILIKE " + pat + " OR u.email::text ILIKE " + pat + ")")
 	}
 	if uf.InactiveCutoff != nil {
@@ -157,7 +157,7 @@ func (s *Service) queryGroups(ctx context.Context, search string, memberUser *uu
 	f := newListFilter()
 	nowArg := f.add(s.now())
 	if search != "" {
-		f.and("g.name ILIKE " + f.add("%"+search+"%"))
+		f.and("g.name ILIKE " + f.add(containsPattern(search)))
 	}
 	if memberUser != nil {
 		f.and("EXISTS(SELECT 1 FROM core.group_members gm WHERE gm.group_id=g.id AND gm.user_id=" + f.add(*memberUser) + " AND (gm.expires_at IS NULL OR gm.expires_at > " + nowArg + "))")
@@ -363,4 +363,10 @@ func (s *Service) manageableScopeFilter(ctx context.Context, add func(any) strin
 		  AND NOT ((rb.scope_id IS NULL AND ` + g + `)
 		       OR (rb.scope_id IS NOT NULL AND EXISTS (SELECT 1 FROM unnest(` + add(mods) + `::text[], ` + add(kinds) + `::text[], ` + add(ids) + `::uuid[]) AS ok(m,k,i)
 		            WHERE ok.m=rb.scope_module AND ok.k=rb.scope_kind AND ok.i=rb.scope_id))))`, nil
+}
+
+// containsPattern builds an ILIKE "contains" pattern with %, _ and \ escaped (EXT M9): otherwise q=%%% passes the
+// IAM-10 three-character minimum and matches every user, turning the directory into a full listing.
+func containsPattern(s string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s) + "%"
 }

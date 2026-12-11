@@ -28,7 +28,7 @@ export interface MockState {
 export async function mockApi(ctx: BrowserContext, opts: { perms?: string[]; preAuthed?: boolean } = {}): Promise<MockState> {
   const st: MockState = { authed: opts.preAuthed ? 'active' : 'none', perms: opts.perms ?? ['*'], userQueries: [] };
   const me = { ...USERS[0]!, id: 'usr_me' };
-  const session = (state: string) => ({ id: 'ses_1', state, csrf_token: 'csrf', user_id: 'usr_me', is_current: true, created_at: iso(5) });
+  const session = (status: string) => ({ id: 'ses_1', status, csrf_token: 'csrf', is_current: true, created_at: iso(5), idle_expires_at: iso(-60), expires_at: iso(-600), mfa_types: ['totp'] });
   const json = (body: unknown, status = 200) => ({ status, contentType: status >= 400 ? 'application/problem+json' : 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) });
 
   await ctx.route('**/api/v1/**', async (route) => {

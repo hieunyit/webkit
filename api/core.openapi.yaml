@@ -91,6 +91,10 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/sessions/current:
     get:
@@ -99,6 +103,8 @@ paths:
       tags: [auth]
       x-permission: authenticated
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thông tin phiên hiện tại
           content:
@@ -107,16 +113,26 @@ paths:
                 $ref: '#/components/schemas/Session'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     delete:
       operationId: deleteCurrentSession
       summary: Đăng xuất và xoá cookie phiên
       tags: [auth]
       x-permission: authenticated
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã đăng xuất
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/sessions/current:verifyMfa:
     post:
@@ -145,6 +161,8 @@ paths:
                   x-external-schema: true
                   additionalProperties: true
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Phiên đã được kích hoạt
           content:
@@ -155,6 +173,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/sessions/current:enrollMfa:
     post:
@@ -170,6 +192,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thông tin khởi tạo TOTP
           content:
@@ -178,6 +202,10 @@ paths:
                 $ref: '#/components/schemas/TotpEnrollment'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/sessions/current:confirmMfa:
     post:
@@ -200,6 +228,8 @@ paths:
                   minLength: 6
                   maxLength: 12
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Phiên hoạt động kèm 10 mã khôi phục
           content:
@@ -220,6 +250,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/sessions/current:reauthenticate:
     post:
@@ -258,6 +292,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/sessions/current:confirmLink:
     post:
@@ -283,6 +321,8 @@ paths:
                   minLength: 6
                   maxLength: 12
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Đã liên kết và kích hoạt phiên
           content:
@@ -291,6 +331,10 @@ paths:
                 $ref: '#/components/schemas/Session'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/sessions/current:webauthnChallenge:
     post:
@@ -306,6 +350,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: PublicKeyCredentialRequestOptions
           content:
@@ -314,6 +360,10 @@ paths:
                 $ref: '#/components/schemas/PublicKeyCredentialRequestOptions'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/password-reset-requests:
     post:
@@ -344,6 +394,10 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/password-resets:
     post:
@@ -387,6 +441,10 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/invitation-acceptances:
     post:
@@ -432,6 +490,10 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/email-change-confirmations:
     post:
@@ -455,10 +517,16 @@ paths:
                   minLength: 16
                   maxLength: 256
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Email đã được cập nhật
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /auth/sso/providers:
     get:
@@ -468,6 +536,10 @@ paths:
       x-public: true
       security: []
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Chế độ SSO và danh sách IdP
           content:
@@ -489,6 +561,8 @@ paths:
                           type: string
                         name:
                           type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /auth/sso/{provider_id}/authorize:
     get:
@@ -511,11 +585,19 @@ paths:
             type: string
             maxLength: 512
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '302':
           description: Chuyển hướng tới IdP
           headers:
             Location:
               $ref: '#/components/headers/Location'
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /auth/sso/{provider_id}/callback:
     get:
@@ -545,11 +627,19 @@ paths:
           schema:
             type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '302':
           description: Chuyển hướng về return_to, /login/link, /login/mfa hoặc /login?error=
           headers:
             Location:
               $ref: '#/components/headers/Location'
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /auth/sso/{provider_id}/logout:
     get:
@@ -566,8 +656,16 @@ paths:
           schema:
             type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '302':
           description: Chuyển hướng tới end_session_endpoint của IdP hoặc /login
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /auth/sso/{provider_id}/backchannel-logout:
     post:
@@ -595,10 +693,16 @@ paths:
                 logout_token:
                   type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Đã huỷ phiên theo sid hoặc sub
         '400':
           description: Token đăng xuất không hợp lệ
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
   # 8.2 Cá nhân /me
@@ -610,6 +714,8 @@ paths:
       tags: [me]
       x-permission: authenticated
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Hồ sơ cá nhân
           headers:
@@ -618,9 +724,13 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/Me'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateMe
       summary: Cập nhật tên hoặc ngôn ngữ cá nhân
@@ -644,6 +754,8 @@ paths:
                   type: string
                   enum: [vi, en]
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Hồ sơ đã cập nhật
           headers:
@@ -652,13 +764,19 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/Me'
         '412':
           $ref: '#/components/responses/PreconditionFailed'
         '422':
           $ref: '#/components/responses/ValidationFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/email-changes:
     post:
@@ -682,6 +800,8 @@ paths:
                   format: email
                   maxLength: 255
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '202':
           description: Đã gửi liên kết xác nhận tới email mới
         '403':
@@ -690,6 +810,10 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /me/preferences:
     get:
@@ -698,6 +822,8 @@ paths:
       tags: [me]
       x-permission: authenticated
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Cài đặt cá nhân
           headers:
@@ -709,6 +835,10 @@ paths:
                 $ref: '#/components/schemas/UserPreferences'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateMyPreferences
       summary: Cập nhật cài đặt cá nhân
@@ -723,6 +853,8 @@ paths:
             schema:
               $ref: '#/components/schemas/UserPreferencesPatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Cài đặt cá nhân sau cập nhật
           headers:
@@ -738,6 +870,12 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/permissions:
     get:
@@ -748,6 +886,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/ScopeQuery'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Quyền hiệu lực và nguồn cấp quyền
           content:
@@ -768,6 +908,10 @@ paths:
                       $ref: '#/components/schemas/PermissionSource'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/sessions:
     get:
@@ -779,6 +923,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Trang danh sách phiên
           content:
@@ -794,6 +940,10 @@ paths:
                           $ref: '#/components/schemas/SessionItem'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/sessions/{session_id}:
     delete:
@@ -808,12 +958,20 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã thu hồi phiên
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/sessions:revokeOthers:
     post:
@@ -829,6 +987,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Số phiên đã thu hồi
           content:
@@ -842,6 +1002,10 @@ paths:
                     minimum: 0
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/login-history:
     get:
@@ -853,6 +1017,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách sự kiện đăng nhập
           content:
@@ -868,6 +1034,10 @@ paths:
                           $ref: '#/components/schemas/LoginEvent'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/password:
     put:
@@ -893,10 +1063,18 @@ paths:
                   minLength: 12
                   maxLength: 256
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã đổi mật khẩu
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/mfa-factors:
     get:
@@ -908,6 +1086,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách MfaFactor
           content:
@@ -923,6 +1103,10 @@ paths:
                           $ref: '#/components/schemas/MfaFactor'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       operationId: createMyMfaFactor
       summary: Bắt đầu đăng ký thiết bị MFA (totp hoặc webauthn)
@@ -948,6 +1132,8 @@ paths:
                   minLength: 1
                   maxLength: 100
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: Khởi tạo TOTP hoặc WebAuthn passkey
           headers:
@@ -971,6 +1157,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /me/mfa-factors/{factor_id}:confirm:
     post:
@@ -1001,6 +1191,8 @@ paths:
                   x-external-schema: true
                   additionalProperties: true
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thiết bị MFA đã xác nhận
           content:
@@ -1011,6 +1203,12 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/mfa-factors/{factor_id}:
     delete:
@@ -1026,6 +1224,8 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã gỡ thiết bị MFA
         '403':
@@ -1034,6 +1234,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /me/recovery-codes:regenerate:
     post:
@@ -1050,6 +1254,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách 10 mã khôi phục mới
           content:
@@ -1066,6 +1272,10 @@ paths:
                       type: string
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /me/api-tokens:
     get:
@@ -1077,6 +1287,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách ApiToken
           content:
@@ -1092,6 +1304,10 @@ paths:
                           $ref: '#/components/schemas/ApiToken'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       operationId: createMyApiToken
       summary: Tạo API token cá nhân (hạn tối đa 90 ngày, cần phiên nâng cấp)
@@ -1124,6 +1340,8 @@ paths:
                 expires_at:
                   $ref: '#/components/schemas/Timestamp'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: Token đã tạo (giá trị token chỉ trả về một lần)
           headers:
@@ -1137,6 +1355,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /me/api-tokens/{token_id}:
     delete:
@@ -1151,10 +1373,18 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã thu hồi token
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/saved-filters:
     get:
@@ -1170,6 +1400,8 @@ paths:
           schema:
             type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách SavedFilter
           content:
@@ -1185,6 +1417,10 @@ paths:
                           $ref: '#/components/schemas/SavedFilter'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       operationId: createMySavedFilter
       summary: Lưu bộ lọc mới
@@ -1214,6 +1450,8 @@ paths:
                 is_shared:
                   type: boolean
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: Bộ lọc đã lưu
           headers:
@@ -1227,6 +1465,12 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/saved-filters/{saved_filter_id}:
     patch:
@@ -1259,6 +1503,8 @@ paths:
                 is_shared:
                   type: boolean
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Bộ lọc sau cập nhật
           headers:
@@ -1274,6 +1520,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     delete:
       operationId: deleteMySavedFilter
       summary: Xoá bộ lọc đã lưu
@@ -1287,6 +1539,8 @@ paths:
             $ref: '#/components/schemas/Id'
         - $ref: '#/components/parameters/IfMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã xoá bộ lọc
         '404':
@@ -1295,6 +1549,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/notifications:
     get:
@@ -1314,6 +1574,8 @@ paths:
           schema:
             type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách Notification
           content:
@@ -1329,6 +1591,10 @@ paths:
                           $ref: '#/components/schemas/Notification'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/notifications:count:
     get:
@@ -1339,6 +1605,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/BackgroundRequest'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Số lượng thông báo chưa đọc
           content:
@@ -1352,6 +1620,10 @@ paths:
                     minimum: 0
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/notifications:markRead:
     post:
@@ -1376,6 +1648,8 @@ paths:
                 all:
                   type: boolean
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Số thông báo đã cập nhật
           content:
@@ -1389,6 +1663,12 @@ paths:
                     minimum: 0
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/notification-preferences:
     get:
@@ -1400,6 +1680,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách tuỳ chọn theo loại thông báo
           content:
@@ -1419,6 +1701,10 @@ paths:
                     minimum: 0
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     patch:
       operationId: patchMyNotificationPreferences
       summary: Sửa tuỳ chọn kênh nhận thông báo (loại security.* không tắt được); upsert theo người dùng nên không cần If-Match
@@ -1438,6 +1724,8 @@ paths:
                   items:
                     $ref: '#/components/schemas/NotificationPreference'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Tuỳ chọn sau khi sửa
           content:
@@ -1454,6 +1742,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/identities:
     get:
@@ -1465,6 +1757,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách Identity
           content:
@@ -1484,6 +1778,10 @@ paths:
                     minimum: 0
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/privacy-notice:acknowledge:
     post:
@@ -1504,6 +1802,8 @@ paths:
                   type: integer
                   minimum: 1
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thời điểm xác nhận
           content:
@@ -1516,6 +1816,12 @@ paths:
                     $ref: '#/components/schemas/Timestamp'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /me/personal-data:
     get:
@@ -1524,6 +1830,8 @@ paths:
       tags: [me, privacy]
       x-permission: authenticated
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Bản sao dữ liệu cá nhân dạng JSON
           headers:
@@ -1537,6 +1845,10 @@ paths:
                 additionalProperties: true
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
   # 8.3 User /users
@@ -1577,9 +1889,15 @@ paths:
             type: integer
             minimum: 1
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách người dùng
           content:
+            text/csv:
+              schema:
+                type: string
+                description: Với Accept text/csv, tối đa 5.000 dòng cùng bộ lọc và quyền của danh sách JSON; vượt thì 400, dùng POST /exports
             application/json:
               schema:
                 allOf:
@@ -1596,6 +1914,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       operationId: inviteUser
       summary: Mời người dùng mới (email hạn 72 giờ)
@@ -1610,6 +1930,8 @@ paths:
             schema:
               $ref: '#/components/schemas/UserInviteRequest'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: Người dùng ở trạng thái invited
           headers:
@@ -1627,6 +1949,10 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /users:batchInvite:
     post:
@@ -1652,6 +1978,8 @@ paths:
                   items:
                     $ref: '#/components/schemas/UserInviteRequest'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: Danh sách người dùng đã mời
           headers:
@@ -1671,6 +1999,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /users/{user_id}:
     x-has-history: true
@@ -1684,6 +2016,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thông tin người dùng
           headers:
@@ -1697,6 +2031,12 @@ paths:
           description: Không thay đổi
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateUser
       summary: Cập nhật hồ sơ người dùng hoặc lịch vô hiệu hoá
@@ -1724,6 +2064,8 @@ paths:
                     - $ref: '#/components/schemas/Timestamp'
                     - type: 'null'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Người dùng sau cập nhật
           headers:
@@ -1743,6 +2085,12 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}:resendInvitation:
     post:
@@ -1762,6 +2110,12 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '200':
           description: Người dùng sau khi gửi lại lời mời
           content:
@@ -1774,6 +2128,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}:revokeInvitation:
     post:
@@ -1792,6 +2152,10 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Người dùng đã chuyển sang disabled
           content:
@@ -1804,6 +2168,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}:lock:
     post:
@@ -1828,6 +2198,10 @@ paths:
                   minLength: 1
                   maxLength: 500
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Người dùng đã bị khoá
           content:
@@ -1840,6 +2214,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}:unlock:
     post:
@@ -1858,6 +2238,10 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Người dùng đã được mở khoá
           content:
@@ -1870,6 +2254,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}:disable:
     post:
@@ -1898,6 +2288,10 @@ paths:
                 dry_run:
                   type: boolean
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Người dùng đã vô hiệu hoá
           content:
@@ -1910,6 +2304,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}:enable:
     post:
@@ -1928,6 +2328,10 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Người dùng đã kích hoạt lại
           content:
@@ -1940,6 +2344,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}:resetMfa:
     post:
@@ -1965,6 +2375,10 @@ paths:
                   minLength: 1
                   maxLength: 500
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Đã đặt lại MFA của người dùng
           content:
@@ -1977,6 +2391,10 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /users/{user_id}:sendPasswordReset:
     post:
@@ -1986,6 +2404,14 @@ paths:
       x-permission: user:manage
       x-no-location: true
       parameters:
+        - name: If-Match
+          in: header
+          description: 'Không bắt buộc, server không kiểm (gửi link đặt lại mật khẩu không đổi bản ghi người dùng)'
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 512
+            pattern: '^[ -~]+$'
         - $ref: '#/components/parameters/UserId'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1996,10 +2422,24 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '202':
           description: Đã đưa email đặt lại mật khẩu vào hàng đợi
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}:anonymize:
     post:
@@ -2025,6 +2465,10 @@ paths:
                   minLength: 1
                   maxLength: 500
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Người dùng đã được ẩn danh hoá
           content:
@@ -2039,6 +2483,10 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /users/{user_id}/effective-permissions:
     get:
@@ -2052,6 +2500,8 @@ paths:
         - $ref: '#/components/parameters/UserId'
         - $ref: '#/components/parameters/ScopeQuery'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách nguồn quyền hiệu lực
           content:
@@ -2071,6 +2521,12 @@ paths:
                     minimum: 0
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}/sessions:
     get:
@@ -2083,6 +2539,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách Session
           content:
@@ -2098,6 +2556,12 @@ paths:
                           $ref: '#/components/schemas/SessionItem'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}/sessions:revokeAll:
     post:
@@ -2115,6 +2579,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Số phiên đã thu hồi
           content:
@@ -2128,6 +2594,12 @@ paths:
                     minimum: 0
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}/ownerships:
     get:
@@ -2140,6 +2612,8 @@ paths:
         - $ref: '#/components/parameters/PageToken'
         - $ref: '#/components/parameters/UserId'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách tài nguyên sở hữu
           content:
@@ -2168,6 +2642,12 @@ paths:
                     minimum: 0
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}/api-tokens:
     parameters:
@@ -2181,6 +2661,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách UserApiToken
           content:
@@ -2200,6 +2682,12 @@ paths:
                     minimum: 0
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}/api-tokens/{token_id}:
     delete:
@@ -2216,6 +2704,8 @@ paths:
             $ref: '#/components/schemas/Id'
         - $ref: '#/components/parameters/IfMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã thu hồi token
         '404':
@@ -2224,6 +2714,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}/identities:
     get:
@@ -2236,6 +2732,8 @@ paths:
         - $ref: '#/components/parameters/PageToken'
         - $ref: '#/components/parameters/UserId'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách Identity
           content:
@@ -2255,6 +2753,12 @@ paths:
                     minimum: 0
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /users/{user_id}/identities/{identity_id}:
     delete:
@@ -2272,6 +2776,8 @@ paths:
             $ref: '#/components/schemas/Id'
         - $ref: '#/components/parameters/IfMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã gỡ liên kết danh tính SSO
         '412':
@@ -2282,6 +2788,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /users/{user_id}/history:
     get:
@@ -2294,6 +2804,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách AuditEvent
           content:
@@ -2302,6 +2814,12 @@ paths:
                 $ref: '#/components/schemas/AuditEventPage'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
   # 8.4 Nhóm /groups
@@ -2325,6 +2843,8 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách Group
           content:
@@ -2340,6 +2860,10 @@ paths:
                           $ref: '#/components/schemas/Group'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       operationId: createGroup
       summary: Tạo nhóm mới
@@ -2364,6 +2888,8 @@ paths:
                   type: string
                   maxLength: 500
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: Nhóm đã tạo
           headers:
@@ -2379,6 +2905,12 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /groups/{group_id}:
     parameters:
@@ -2391,6 +2923,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thông tin nhóm
           headers:
@@ -2404,6 +2938,12 @@ paths:
           description: Không thay đổi
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateGroup
       summary: Cập nhật nhóm
@@ -2427,6 +2967,8 @@ paths:
                   type: ['string', 'null']
                   maxLength: 500
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Nhóm sau cập nhật
           headers:
@@ -2444,6 +2986,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     delete:
       operationId: deleteGroup
       summary: Xoá nhóm (chỉ khi không còn role binding)
@@ -2452,6 +3000,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã xoá nhóm
         '404':
@@ -2462,6 +3012,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /groups/{group_id}/members:
     parameters:
@@ -2475,6 +3031,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách GroupMember
           content:
@@ -2490,6 +3048,12 @@ paths:
                           $ref: '#/components/schemas/GroupMember'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       operationId: addGroupMember
       summary: Thêm thành viên vào nhóm
@@ -2511,6 +3075,10 @@ paths:
                 expires_at:
                   $ref: '#/components/schemas/Timestamp'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '201':
           description: Thành viên đã thêm
           headers:
@@ -2524,6 +3092,12 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /groups/{group_id}/members/{user_id}:
     parameters:
@@ -2549,6 +3123,8 @@ paths:
                     - $ref: '#/components/schemas/Timestamp'
                     - type: 'null'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thành viên nhóm sau cập nhật
           content:
@@ -2563,6 +3139,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     delete:
       operationId: removeGroupMember
       summary: Bỏ thành viên khỏi nhóm
@@ -2571,6 +3153,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã bỏ thành viên
         '404':
@@ -2581,6 +3165,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /groups/{group_id}/history:
     get:
@@ -2593,6 +3183,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách AuditEvent
           content:
@@ -2601,6 +3193,12 @@ paths:
                 $ref: '#/components/schemas/AuditEventPage'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
   # 8.5 Service account /service-accounts
@@ -2626,6 +3224,8 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách ServiceAccount
           content:
@@ -2645,6 +3245,10 @@ paths:
                           $ref: '#/components/schemas/ServiceAccount'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     post:
       operationId: createServiceAccount
       summary: Tạo service account mới
@@ -2671,6 +3275,8 @@ paths:
                 owner_user_id:
                   $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: ServiceAccount đã tạo
           headers:
@@ -2686,6 +3292,12 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /service-accounts/{service_account_id}:
     x-has-history: true
@@ -2699,6 +3311,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thông tin ServiceAccount
           headers:
@@ -2712,6 +3326,12 @@ paths:
           description: Không thay đổi
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateServiceAccount
       summary: Cập nhật service account
@@ -2737,6 +3357,8 @@ paths:
                 owner_user_id:
                   $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: ServiceAccount sau cập nhật
           headers:
@@ -2752,6 +3374,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /service-accounts/{service_account_id}:disable:
     post:
@@ -2776,6 +3404,8 @@ paths:
                   minLength: 1
                   maxLength: 500
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: ServiceAccount đã vô hiệu hoá
           content:
@@ -2788,6 +3418,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /service-accounts/{service_account_id}:enable:
     post:
@@ -2806,6 +3442,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: ServiceAccount đã kích hoạt lại
           content:
@@ -2818,6 +3456,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /service-accounts/{service_account_id}/tokens:
     parameters:
@@ -2831,6 +3475,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách ApiToken
           content:
@@ -2846,6 +3492,12 @@ paths:
                           $ref: '#/components/schemas/ApiToken'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       operationId: createServiceAccountToken
       summary: Tạo API token cho service account (hạn tối đa 365 ngày, cần phiên nâng cấp)
@@ -2875,6 +3527,10 @@ paths:
                 expires_at:
                   $ref: '#/components/schemas/Timestamp'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '201':
           description: Token đã tạo (chỉ trả giá trị một lần)
           headers:
@@ -2888,6 +3544,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /service-accounts/{service_account_id}/tokens/{token_id}:
     delete:
@@ -2903,10 +3563,18 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã thu hồi token
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /service-accounts/{service_account_id}/history:
     get:
@@ -2919,6 +3587,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách AuditEvent
           content:
@@ -2927,6 +3597,12 @@ paths:
                 $ref: '#/components/schemas/AuditEventPage'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
   # 8.6 Phân quyền
@@ -2941,6 +3617,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh mục Permission
           content:
@@ -2960,6 +3638,10 @@ paths:
                     minimum: 0
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /roles:
     get:
@@ -2971,6 +3653,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách Role
           content:
@@ -2986,6 +3670,10 @@ paths:
                           $ref: '#/components/schemas/Role'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     post:
       operationId: createRole
       summary: Tạo vai trò tuỳ chỉnh
@@ -3016,6 +3704,8 @@ paths:
                   items:
                     type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: Vai trò đã tạo
           headers:
@@ -3031,6 +3721,12 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /roles/{role_id}:
     parameters:
@@ -3043,6 +3739,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thông tin Role
           headers:
@@ -3056,6 +3754,12 @@ paths:
           description: Không thay đổi
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     patch:
       operationId: updateRole
       summary: Cập nhật vai trò tuỳ chỉnh (hỗ trợ dry_run)
@@ -3067,6 +3771,9 @@ paths:
           description: ETag hiện tại của vai trò; bắt buộc trừ khi dry_run=true
           schema:
             type: string
+            minLength: 1
+            maxLength: 512
+            pattern: '^[ -~]+$'
         - name: dry_run
           in: query
           description: true để chỉ xem trước người bị ảnh hưởng, chưa ghi gì (không cần If-Match)
@@ -3093,6 +3800,8 @@ paths:
                   items:
                     type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Role sau cập nhật
           headers:
@@ -3114,6 +3823,12 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     delete:
       operationId: deleteRole
       summary: Xoá vai trò tuỳ chỉnh không còn binding
@@ -3122,6 +3837,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã xoá vai trò
         '404':
@@ -3132,6 +3849,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /roles/{role_id}/history:
     get:
@@ -3144,6 +3867,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách AuditEvent
           content:
@@ -3152,6 +3877,12 @@ paths:
                 $ref: '#/components/schemas/AuditEventPage'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /role-bindings:
     get:
@@ -3185,6 +3916,8 @@ paths:
           schema:
             $ref: '#/components/schemas/Timestamp'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách RoleBinding
           content:
@@ -3200,6 +3933,10 @@ paths:
                           $ref: '#/components/schemas/RoleBinding'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     post:
       operationId: createRoleBinding
       summary: Gán vai trò cho user, nhóm hoặc service account
@@ -3228,6 +3965,8 @@ paths:
                 expires_at:
                   $ref: '#/components/schemas/Timestamp'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: RoleBinding đã tạo
           headers:
@@ -3245,6 +3984,10 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /role-bindings/{role_binding_id}:
     parameters:
@@ -3273,6 +4016,8 @@ paths:
                     - $ref: '#/components/schemas/Timestamp'
                     - type: 'null'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: RoleBinding sau cập nhật
           headers:
@@ -3290,6 +4035,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     delete:
       operationId: deleteRoleBinding
       summary: Gỡ vai trò
@@ -3298,6 +4049,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã gỡ role binding
         '404':
@@ -3308,6 +4061,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
   # 8.7 Audit
@@ -3369,9 +4128,15 @@ paths:
             type: string
             default: -occurred_at
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách AuditEvent
           content:
+            text/csv:
+              schema:
+                type: string
+                description: Với Accept text/csv, tối đa 5.000 dòng (cần thêm quyền audit:export); vượt thì 400, dùng POST /exports
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventPage'
@@ -3379,6 +4144,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /audit-events/{audit_event_id}:
     get:
@@ -3393,6 +4160,8 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Chi tiết AuditEvent
           content:
@@ -3401,6 +4170,12 @@ paths:
                 $ref: '#/components/schemas/AuditEvent'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /audit-actions:
     get:
@@ -3412,6 +4187,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách hành động audit
           content:
@@ -3439,6 +4216,10 @@ paths:
                     minimum: 0
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   # =========================================================================
   # 8.8 Nhập, xuất, job
@@ -3473,6 +4254,8 @@ paths:
                 params:
                   type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '202':
           description: Phiên nhập ở trạng thái validating
           headers:
@@ -3486,6 +4269,12 @@ paths:
           $ref: '#/components/responses/PayloadTooLarge'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     get:
       operationId: listImports
       summary: Danh sách phiên nhập dữ liệu
@@ -3508,6 +4297,8 @@ paths:
           schema:
             type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách Import
           content:
@@ -3523,6 +4314,10 @@ paths:
                           $ref: '#/components/schemas/Import'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /imports/{import_id}:
     get:
@@ -3534,6 +4329,8 @@ paths:
         - $ref: '#/components/parameters/ImportId'
         - $ref: '#/components/parameters/BackgroundRequest'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thông tin Import
           headers:
@@ -3545,6 +4342,12 @@ paths:
                 $ref: '#/components/schemas/Import'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /imports/{import_id}/rows:
     get:
@@ -3562,6 +4365,8 @@ paths:
             type: string
             enum: [create, update, unchanged, error]
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách ImportRow
           content:
@@ -3577,6 +4382,12 @@ paths:
                           $ref: '#/components/schemas/ImportRow'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /imports/{import_id}:commit:
     post:
@@ -3599,6 +4410,12 @@ paths:
                 skip_errors:
                   type: boolean
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '202':
           description: Phiên nhập chuyển sang trạng thái committing
           headers:
@@ -3614,6 +4431,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /imports/{import_id}:cancel:
     post:
@@ -3632,6 +4455,10 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Phiên nhập đã huỷ
           content:
@@ -3644,6 +4471,12 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /import-kinds/{kind}/template:
     get:
@@ -3658,6 +4491,8 @@ paths:
           schema:
             type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: File CSV mẫu
           content:
@@ -3666,6 +4501,12 @@ paths:
                 type: string
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /exports:
     post:
@@ -3694,6 +4535,8 @@ paths:
                   type: object
                   additionalProperties: true
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '202':
           description: Tác vụ xuất đã được xếp hàng
           headers:
@@ -3707,6 +4550,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     get:
       operationId: listExports
       summary: Danh sách file xuất của bản thân
@@ -3716,6 +4563,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách Export
           content:
@@ -3731,6 +4580,10 @@ paths:
                           $ref: '#/components/schemas/Export'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /exports/{export_id}:
     get:
@@ -3742,6 +4595,8 @@ paths:
         - $ref: '#/components/parameters/ExportId'
         - $ref: '#/components/parameters/BackgroundRequest'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thông tin Export
           content:
@@ -3750,6 +4605,12 @@ paths:
                 $ref: '#/components/schemas/Export'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /exports/{export_id}/file:
     get:
@@ -3760,6 +4621,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/ExportId'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Nội dung file xuất
           headers:
@@ -3779,6 +4642,12 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /jobs:
     get:
@@ -3802,6 +4671,8 @@ paths:
           schema:
             type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách Job
           content:
@@ -3817,6 +4688,10 @@ paths:
                           $ref: '#/components/schemas/Job'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /jobs/{job_id}:
     get:
@@ -3828,6 +4703,8 @@ paths:
         - $ref: '#/components/parameters/JobId'
         - $ref: '#/components/parameters/BackgroundRequest'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thông tin Job
           content:
@@ -3836,6 +4713,12 @@ paths:
                 $ref: '#/components/schemas/Job'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /jobs/{job_id}:cancel:
     post:
@@ -3854,6 +4737,10 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Job đã chuyển trạng thái cancelled
           content:
@@ -3866,6 +4753,12 @@ paths:
           $ref: '#/components/responses/PreconditionRequired'
         '409':
           $ref: '#/components/responses/Conflict'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /jobs/{job_id}:retry:
     post:
@@ -3884,6 +4777,10 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Job đã được đưa lại vào hàng đợi
           content:
@@ -3896,6 +4793,12 @@ paths:
           $ref: '#/components/responses/PreconditionRequired'
         '409':
           $ref: '#/components/responses/Conflict'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   # =========================================================================
   # 8.9 Tìm kiếm, hệ thống, sức khoẻ
@@ -3929,6 +4832,8 @@ paths:
           schema:
             type: string
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Kết quả tìm kiếm
           content:
@@ -3949,6 +4854,10 @@ paths:
                     minimum: 0
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /meta:
     get:
@@ -3957,6 +4866,8 @@ paths:
       tags: [system]
       x-permission: authenticated
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Thông tin Meta
           content:
@@ -3965,6 +4876,10 @@ paths:
                 $ref: '#/components/schemas/Meta'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /settings:
     get:
@@ -3973,6 +4888,8 @@ paths:
       tags: [system]
       x-permission: system:manage
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Cài đặt hệ thống
           headers:
@@ -3984,6 +4901,10 @@ paths:
                 $ref: '#/components/schemas/Settings'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     patch:
       operationId: updateSettings
       summary: Cập nhật cài đặt hệ thống bằng merge-patch theo mục (cần phiên nâng cấp)
@@ -3999,6 +4920,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SettingsPatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Cài đặt hệ thống sau cập nhật
           headers:
@@ -4016,6 +4939,10 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /email-templates:
     get:
@@ -4027,6 +4954,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách mẫu email
           content:
@@ -4048,6 +4977,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /email-templates/{code}/{locale}:
     put:
@@ -4075,6 +5006,10 @@ paths:
             schema:
               $ref: '#/components/schemas/EmailTemplate'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Mẫu email đã lưu
           content:
@@ -4091,6 +5026,8 @@ paths:
           $ref: '#/components/responses/ValidationFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /settings:testEmail:
     post:
@@ -4112,10 +5049,18 @@ paths:
                   type: string
                   format: email
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '202':
           description: Đã xếp hàng email thử
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /healthz:
     x-root-path: true
@@ -4180,6 +5125,8 @@ paths:
       x-public: true
       security: []
       responses:
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '200':
           description: Prometheus exposition format
           content:
@@ -4217,6 +5164,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách SsoProvider
           content:
@@ -4236,6 +5185,10 @@ paths:
                     minimum: 0
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /sso-providers/{provider_id}:test:
     post:
@@ -4257,6 +5210,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Kết quả kiểm tra kết nối IdP
           content:
@@ -4280,6 +5235,12 @@ paths:
                           type: string
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /sso-group-mappings:
     get:
@@ -4291,6 +5252,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách IdpGroupMapping
           content:
@@ -4306,6 +5269,10 @@ paths:
                           $ref: '#/components/schemas/IdpGroupMapping'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     post:
       operationId: createSsoGroupMapping
       summary: Tạo ánh xạ nhóm IdP (cần phiên nâng cấp, từ chối nhóm super admin)
@@ -4332,6 +5299,8 @@ paths:
                 group_id:
                   $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: Ánh xạ đã tạo
           headers:
@@ -4347,6 +5316,10 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /sso-group-mappings/{mapping_id}:
     delete:
@@ -4363,6 +5336,8 @@ paths:
             $ref: '#/components/schemas/Id'
         - $ref: '#/components/parameters/IfMatch'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã xoá ánh xạ nhóm
         '412':
@@ -4373,6 +5348,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /scim-tokens:
     get:
@@ -4384,6 +5363,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '200':
           description: Danh sách ScimToken
           content:
@@ -4399,6 +5380,10 @@ paths:
                           $ref: '#/components/schemas/ScimToken'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
     post:
       operationId: createScimToken
       summary: Tạo SCIM token cho IdP (hạn tối đa 365 ngày, cần phiên nâng cấp)
@@ -4423,6 +5408,8 @@ paths:
                 expires_at:
                   $ref: '#/components/schemas/Timestamp'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '201':
           description: ScimToken kèm giá trị token trả về một lần duy nhất
           headers:
@@ -4442,6 +5429,10 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /scim-tokens/{token_id}:
     delete:
@@ -4456,10 +5447,18 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã thu hồi SCIM token
         '404':
           $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   # SCIM 2.0 (RFC 7643 / RFC 7644) - x-protocol: scim
   /scim/v2/ServiceProviderConfig:
@@ -4475,6 +5474,8 @@ paths:
       security:
         - ScimToken: []
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '200':
           description: SCIM ServiceProviderConfig
           content:
@@ -4497,6 +5498,8 @@ paths:
       security:
         - ScimToken: []
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '200':
           description: SCIM Schemas
           content:
@@ -4519,6 +5522,8 @@ paths:
       security:
         - ScimToken: []
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '200':
           description: SCIM ResourceTypes
           content:
@@ -4557,6 +5562,8 @@ paths:
             minimum: 1
             maximum: 200
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '200':
           description: SCIM ListResponse
           content:
@@ -4582,6 +5589,8 @@ paths:
               x-protocol: scim
               additionalProperties: true
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '201':
           description: SCIM User đã tạo
           content:
@@ -4645,6 +5654,8 @@ paths:
               x-protocol: scim
               additionalProperties: true
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '200':
           description: SCIM User
           content:
@@ -4669,6 +5680,8 @@ paths:
               x-protocol: scim
               additionalProperties: true
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '200':
           description: SCIM User
           content:
@@ -4686,6 +5699,8 @@ paths:
       security:
         - ScimToken: []
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '204':
           description: Đã vô hiệu hoá người dùng
 
@@ -4717,6 +5732,8 @@ paths:
             minimum: 1
             maximum: 200
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '200':
           description: SCIM ListResponse
           content:
@@ -4741,6 +5758,8 @@ paths:
               x-protocol: scim
               additionalProperties: true
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '201':
           description: SCIM Group
           content:
@@ -4768,6 +5787,8 @@ paths:
       security:
         - ScimToken: []
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '200':
           description: SCIM Group
           content:
@@ -4792,6 +5813,8 @@ paths:
               x-protocol: scim
               additionalProperties: true
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '200':
           description: SCIM Group
           content:
@@ -4816,6 +5839,8 @@ paths:
               x-protocol: scim
               additionalProperties: true
       responses:
+        '404':
+          $ref: '#/components/responses/ScimNotFound'
         '200':
           description: SCIM Group
           content:
@@ -4846,6 +5871,10 @@ paths:
       tags: [privacy]
       x-permission: authenticated
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Thông báo xử lý dữ liệu cá nhân
           headers:
@@ -4857,6 +5886,10 @@ paths:
                 $ref: '#/components/schemas/PrivacyNotice'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
     put:
       operationId: publishPrivacyNotice
       summary: Phát hành phiên bản mới của thông báo xử lý dữ liệu cá nhân (cần phiên nâng cấp)
@@ -4869,6 +5902,9 @@ paths:
           description: 'Không bắt buộc, server không kiểm; mỗi lần phát hành luôn tạo phiên bản kế tiếp'
           schema:
             type: string
+            minLength: 1
+            maxLength: 512
+            pattern: '^[ -~]+$'
       requestBody:
         required: true
         content:
@@ -4883,6 +5919,10 @@ paths:
                   minLength: 1
                   maxLength: 50000
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '200':
           description: Phiên bản mới đã phát hành
           headers:
@@ -4898,6 +5938,10 @@ paths:
           $ref: '#/components/responses/PreconditionFailed'
         '428':
           $ref: '#/components/responses/PreconditionRequired'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
 
   /client-errors:
     post:
@@ -4928,10 +5972,18 @@ paths:
                   type: string
                   maxLength: 64
       responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '204':
           description: Đã ghi nhận lỗi phía client
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
 components:
   securitySchemes:
@@ -5020,12 +6072,18 @@ components:
       description: ETag phiên bản hiện tại để chống ghi đè
       schema:
         type: string
+        minLength: 1
+        maxLength: 512
+        pattern: '^[ -~]+$'
     IfNoneMatch:
       name: If-None-Match
       in: header
       description: ETag để nhận 304 Not Modified nếu chưa thay đổi
       schema:
         type: string
+        minLength: 1
+        maxLength: 512
+        pattern: '^[ -~]+$'
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -5085,11 +6143,16 @@ components:
 
   responses:
     BadRequest:
-      description: Yêu cầu không hợp lệ (400)
+      description: >-
+        Yêu cầu không hợp lệ (400). Lỗi của ứng dụng luôn là application/problem+json; text/plain chỉ xuất hiện khi máy chủ HTTP
+        từ chối request sai cú pháp (ví dụ ký tự điều khiển trong header Authorization/Cookie/Csrf-Token) trước khi tới handler.
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+        text/plain:
+          schema:
+            type: string
     Unauthorized:
       description: Chưa xác thực hoặc phiên hết hạn (401)
       headers:
@@ -5106,6 +6169,12 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    ScimNotFound:
+      description: SCIM chưa bật hoặc không tìm thấy (404), lỗi theo RFC 7644
+      content:
+        application/scim+json:
+          schema:
+            $ref: '#/components/schemas/ScimError'
     NotFound:
       description: Không tìm thấy hoặc không có quyền xem (404)
       content:
@@ -5486,6 +6555,12 @@ components:
       required: [id, email, name, locale, status, is_mfa_enrolled, created_at, updated_at]
       additionalProperties: false
       properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          readOnly: true
+          description: Phiên bản bản ghi (nguồn của ETag/If-Match)
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true
@@ -5541,6 +6616,55 @@ components:
         updated_at:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
+
+    Me:
+      type: object
+      description: Hồ sơ của chính người dùng hiện tại (User kèm is_super_admin và version)
+      required: [id, email, name, locale, status, is_mfa_enrolled, is_super_admin, version, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        name:
+          type: string
+          maxLength: 120
+        locale:
+          type: string
+          enum: [vi, en]
+        status:
+          type: string
+          enum: [invited, active, locked, disabled]
+          readOnly: true
+        is_mfa_enrolled:
+          type: boolean
+          readOnly: true
+        disable_at:
+          $ref: '#/components/schemas/Timestamp'
+        last_login_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        anonymized_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        is_super_admin:
+          type: boolean
+          readOnly: true
+        version:
+          type: integer
+          format: int64
+          readOnly: true
+          description: Phiên bản cho If-Match của PATCH /me
 
     UserInviteRequest:
       type: object
@@ -5818,6 +6942,12 @@ components:
       required: [id, name, member_count, created_at, updated_at]
       additionalProperties: false
       properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          readOnly: true
+          description: Phiên bản bản ghi (nguồn của ETag/If-Match)
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true
@@ -5966,6 +7096,21 @@ components:
         is_system:
           type: boolean
           readOnly: true
+        code:
+          type: string
+          readOnly: true
+          description: Mã ổn định của vai trò hệ thống (rỗng với vai trò tuỳ chỉnh)
+        version:
+          type: integer
+          format: int64
+          readOnly: true
+          description: Phiên bản cho If-Match
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
 
     RoleDryRun:
       description: Kết quả xem trước khi gửi dry_run (chưa ghi gì)
@@ -5993,12 +7138,17 @@ components:
 
     RoleBinding:
       type: object
-      required: [id, subject_type, subject_id, role_id, created_at]
+      required: [id, subject_type, subject_id, role_id, version, created_at]
       additionalProperties: false
       properties:
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true
+        version:
+          type: integer
+          format: int64
+          readOnly: true
+          description: Phiên bản cho If-Match của PATCH/DELETE (mỗi phần tử danh sách đều có)
         subject_type:
           type: string
           enum: [user, group, service_account]
@@ -6192,6 +7342,30 @@ components:
           readOnly: true
         finished_at:
           $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        started_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        run_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        attempt:
+          type: integer
+          readOnly: true
+        max_attempts:
+          type: integer
+          readOnly: true
+        is_cancellable:
+          type: boolean
+          readOnly: true
+        payload:
+          readOnly: true
+          description: Tham số job (đã che trường nhạy cảm)
+        progress_message:
+          type: string
           readOnly: true
 
     Import:

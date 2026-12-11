@@ -12,18 +12,123 @@ import (
 	"github.com/google/uuid"
 )
 
-const chainForVerify = `-- name: ChainForVerify :many
+const anonymizedUsers = `-- name: AnonymizedUsers :many
+SELECT DISTINCT target_id FROM core.audit_events WHERE action = 'privacy.anonymize' AND result = 'success' AND target_id IS NOT NULL
+`
+
+func (q *Queries) AnonymizedUsers(ctx context.Context) ([]*uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, anonymizedUsers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*uuid.UUID{}
+	for rows.Next() {
+		var target_id *uuid.UUID
+		if err := rows.Scan(&target_id); err != nil {
+			return nil, err
+		}
+		items = append(items, target_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const appendChainedEvent = `-- name: AppendChainedEvent :exec
+WITH ins AS (
+INSERT INTO core.audit_events
+	(id, seq, occurred_at, actor_type, actor_id, session_id_hash, action, module, target_type, target_id,
+	 scope_module, scope_kind, scope_id, result, changes, reason, batch_id, request_id, pii_digest, prev_hash, event_hash)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+RETURNING seq, event_hash
+), pii AS (
+INSERT INTO core.audit_pii (audit_event_id, occurred_at, ip, user_agent, actor_name, actor_email)
+VALUES ($1,$3,$22,$23,$24,$25)
+)
+UPDATE core.audit_chain_head h SET last_seq = ins.seq, last_hash = ins.event_hash FROM ins WHERE h.id = 1
+`
+
+type AppendChainedEventParams struct {
+	ID            uuid.UUID
+	Seq           int64
+	OccurredAt    time.Time
+	ActorType     string
+	ActorID       *uuid.UUID
+	SessionIDHash []byte
+	Action        string
+	Module        string
+	TargetType    string
+	TargetID      *uuid.UUID
+	ScopeModule   *string
+	ScopeKind     *string
+	ScopeID       *uuid.UUID
+	Result        string
+	Changes       []byte
+	Reason        string
+	BatchID       *uuid.UUID
+	RequestID     string
+	PiiDigest     []byte
+	PrevHash      []byte
+	EventHash     []byte
+	Ip            string
+	UserAgent     string
+	ActorName     string
+	ActorEmail    string
+}
+
+// S1: one statement inserts the event and advances the head, so the head row lock taken by LockChainHead is held for a
+// single round trip plus commit.
+func (q *Queries) AppendChainedEvent(ctx context.Context, arg AppendChainedEventParams) error {
+	_, err := q.db.Exec(ctx, appendChainedEvent,
+		arg.ID,
+		arg.Seq,
+		arg.OccurredAt,
+		arg.ActorType,
+		arg.ActorID,
+		arg.SessionIDHash,
+		arg.Action,
+		arg.Module,
+		arg.TargetType,
+		arg.TargetID,
+		arg.ScopeModule,
+		arg.ScopeKind,
+		arg.ScopeID,
+		arg.Result,
+		arg.Changes,
+		arg.Reason,
+		arg.BatchID,
+		arg.RequestID,
+		arg.PiiDigest,
+		arg.PrevHash,
+		arg.EventHash,
+		arg.Ip,
+		arg.UserAgent,
+		arg.ActorName,
+		arg.ActorEmail,
+	)
+	return err
+}
+
+const chainForVerifyPage = `-- name: ChainForVerifyPage :many
 SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.session_id_hash, e.action, e.module,
        e.target_type, e.target_id, e.scope_module, e.scope_kind, e.scope_id,
        e.result, e.changes, e.reason, e.batch_id, e.request_id, e.pii_digest, e.prev_hash, e.event_hash,
        p.ip, p.user_agent, p.actor_name, p.actor_email, p.anonymized_at
 FROM core.audit_events e
 JOIN core.audit_pii p ON p.audit_event_id = e.id AND p.occurred_at = e.occurred_at
-WHERE e.event_hash IS NOT NULL
+WHERE e.event_hash IS NOT NULL AND e.seq > $1::bigint
 ORDER BY e.seq ASC
+LIMIT $2::int
 `
 
-type ChainForVerifyRow struct {
+type ChainForVerifyPageParams struct {
+	AfterSeq int64
+	PageSize int32
+}
+
+type ChainForVerifyPageRow struct {
 	ID            uuid.UUID
 	Seq           int64
 	OccurredAt    time.Time
@@ -52,15 +157,15 @@ type ChainForVerifyRow struct {
 	AnonymizedAt  *time.Time
 }
 
-func (q *Queries) ChainForVerify(ctx context.Context) ([]ChainForVerifyRow, error) {
-	rows, err := q.db.Query(ctx, chainForVerify)
+func (q *Queries) ChainForVerifyPage(ctx context.Context, arg ChainForVerifyPageParams) ([]ChainForVerifyPageRow, error) {
+	rows, err := q.db.Query(ctx, chainForVerifyPage, arg.AfterSeq, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ChainForVerifyRow{}
+	items := []ChainForVerifyPageRow{}
 	for rows.Next() {
-		var i ChainForVerifyRow
+		var i ChainForVerifyPageRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Seq,

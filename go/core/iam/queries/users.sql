@@ -168,3 +168,6 @@ SELECT user_id, method FROM (
   SELECT f.user_id, 'mfa:' || f.type FROM core.mfa_factors f WHERE f.user_id = ANY(@user_ids::uuid[]) AND f.confirmed_at IS NOT NULL
 ) m
 ORDER BY user_id, CASE WHEN method = 'password' THEN 0 WHEN method LIKE 'sso:%' THEN 1 ELSE 2 END, method;
+
+-- name: UserIsAnonymized :one
+SELECT (anonymized_at IS NOT NULL)::boolean AS anonymized FROM core.users WHERE id = @id;

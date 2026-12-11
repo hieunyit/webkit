@@ -15,8 +15,16 @@ export interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
+const HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+/** Chỉ nhận `#rgb` hoặc `#rrggbb` (chặn chèn CSS qua màu thương hiệu). */
+export function isHexColor(v: unknown): v is string {
+  return typeof v === 'string' && HEX_COLOR_RE.test(v);
+}
+
 function parseHexColor(hex: string): [number, number, number] | null {
-  const clean = hex.trim().replace(/^#/, '');
+  if (!HEX_COLOR_RE.test(hex)) return null;
+  const clean = hex.slice(1);
   if (clean.length === 3) {
     const r = Number.parseInt(clean[0]! + clean[0]!, 16);
     const g = Number.parseInt(clean[1]! + clean[1]!, 16);
@@ -61,6 +69,9 @@ export function applyBrandTokens(brand: BrandConfig, root?: HTMLElement): void {
   if (!target) return;
   if (brand.primaryColor) {
     const fg = brand.primaryForegroundColor ?? '#ffffff';
+    if (!isHexColor(brand.primaryColor) || !isHexColor(fg)) {
+      throw new Error(`Brand color must be #rgb or #rrggbb (got "${brand.primaryColor}" / "${fg}")`);
+    }
     if (!meetsWCAGAA(fg, brand.primaryColor)) {
       throw new Error(
         `Brand primary color ${brand.primaryColor} with foreground ${fg} fails WCAG 2.1 AA contrast (>= 4.5:1)`,

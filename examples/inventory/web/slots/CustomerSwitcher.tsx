@@ -1,0 +1,23 @@
+import React from 'react';
+import { useTranslation } from 'react-i18next';
+import { useAuth } from '@hieuny/webkit-core';
+import { Select } from '@hieuny/webkit-ui';
+
+export default function CustomerSwitcher() {
+  const { t } = useTranslation('inventory');
+  const { scope, setScope } = useAuth();
+
+  return (
+    <Select
+      aria-label="Scope"
+      data-testid="inventory-context-switcher"
+      value={scope ?? ''}
+      onChange={(e) => setScope(e.target.value || null)}
+      className="h-8 w-44 text-[length:var(--wk-text-xs)]"
+    >
+      <option value="">{t('resources.customerAll')}</option>
+      <option value="inventory.customer:acme">ACME Corp</option>
+      <option value="inventory.customer:globex">Globex Ltd</option>
+    </Select>
+  );
+}

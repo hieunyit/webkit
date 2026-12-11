@@ -99,7 +99,7 @@ func (a *App) installCore() {
 	mods := []module.Module{
 		c.settings, c.jobs, audit.Component(), c.notify,
 		c.rbac, c.auth, sso.Component(ssoCfg, c.auth), me.Component(c.auth), c.iam,
-		dataio.Component(), search.Component(), c.privacy, c.system,
+		dataio.Component(), search.Component(), c.privacy, c.system, coreExports{pool: a.Pool},
 	}
 	pre := make([]component, 0, len(mods)+len(a.comps))
 	for _, m := range mods {

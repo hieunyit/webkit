@@ -201,8 +201,18 @@ metrics:
       error5xxRate: 0.01
       p95LatencySeconds: 0.3
       jobQueueBacklog: 500
-      auditOutboxBacklog: 1000
       failedLoginsPer5m: 50
+
+monitoring:
+  grafanaDashboard:
+    enabled: false # ConfigMap cho Grafana sidecar (label grafana_dashboard=1)
+    folder: "" # annotation grafana_folder (tuỳ chọn)
+    labels: {}
+  certManagerAlerts:
+    enabled: false # cảnh báo chứng chỉ TLS sắp hết hạn; cần metrics.prometheusRule.enabled
+    warnDays: 21
+    criticalDays: 7
+    labels: {}
 
 # Spec 8.1: webkit.yaml rendered into ConfigMap (NO secrets allowed here)
 config:
@@ -244,6 +254,16 @@ config:
     import_max_rows: 5000
     page_size_max: 200
     api_per_minute: 600
+    # S4: "memory" keeps rate-limit counters per pod. With replicaCount > 1 set "postgres" so the sensitive route
+    # limits (search, imports/exports, client-errors, SSO) are shared across pods via core.rate_limits.
+    rate_limit_store: memory
+  jobs:
+    # S2: job worker goroutines per pod. Each running job holds one DB connection.
+    concurrency: 4
+  smtp:
+    # EXT H2 / SEC-25: the only SMTP hosts an admin may set in the core.smtp setting (System > Email).
+    # The host in the WEBKIT_SMTP_URL secret is always allowed. Empty = only that secret's host is usable.
+    allowed_hosts: []
   server:
     # SECREV-M7: addresses allowed to set X-Forwarded-For. Default = private ranges, which covers an in-cluster ingress
     # controller (pod CIDRs are RFC1918/ULA); the NetworkPolicy only admits the ingress controller to the app anyway.
@@ -265,6 +285,9 @@ config:
     provisioning: invite_only
     allowed_domains: []
     mfa_source: app
+    # EXT M4: permissions a SCIM token may grant through group membership. Empty = SCIM cannot add members
+    # to any group that carries a permission (safe default); list e.g. [inventory:read] to widen.
+    scim_grantable_permissions: []
     break_glass_users: []
     rp_logout: true
   privacy:

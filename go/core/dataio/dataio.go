@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -109,6 +110,7 @@ type Service struct {
 	Jobs    module.Jobs
 	Clock   module.Clock
 	Enabled bool
+	Files   FileStore // finished export files; default PGFileStore on core.exports_chunks (S3)
 
 	mu          sync.RWMutex
 	importKinds map[string]module.ImportKind
@@ -246,6 +248,13 @@ func (s *Service) CommitImport(ctx context.Context, importID uuid.UUID, skipErro
 	params := map[string]any{}
 	_ = json.Unmarshal(paramsRaw, &params)
 
+	// EXT M6: authority is re-checked when the commit runs (it may be minutes after validation): the creator must
+	// still be active, the API token that created the import must still be live, and the kind's permission must
+	// still hold at the import's scope (with the token restriction re-applied).
+	if err := s.recheckImportAuthority(actCtx, createdBy, imp.TokenRestriction, kind.Permission(), scopeRef); err != nil {
+		return s.failImport(ctx, importID, err)
+	}
+
 	if sn, ok := kind.(Snapshotter); ok && snapHash != "" {
 		curHash, err := sn.SnapshotHash(actCtx, scopeRef, params)
 		if err != nil {
@@ -368,7 +377,12 @@ func (s *Service) RunExport(ctx context.Context, exportID uuid.UUID) error {
 
 	// Stream: rows go from the ExportKind straight into a chunk writer that appends to core.exports.file_data, so memory
 	// stays bounded by exportChunk no matter how many rows are exported (no full-file buffer, no []record).
-	cw := &chunkWriter{ctx: ctx, q: store.New(s.DB), id: exportID}
+	fw, err := s.fileStore().Create(ctx, exportID)
+	if err != nil {
+		return s.failExport(ctx, exportID, err)
+	}
+	defer func() { _ = fw.Close() }()
+	cw := &chunkWriter{w: fw}
 	rowCount := 0
 	var contentType, ext string
 
@@ -449,9 +463,7 @@ const exportChunk = 256 << 10
 
 // chunkWriter accumulates output in buf and appends it to the export row each time it reaches exportChunk.
 type chunkWriter struct {
-	ctx  context.Context
-	q    *store.Queries
-	id   uuid.UUID
+	w    io.Writer
 	buf  bytes.Buffer
 	size int64
 }
@@ -467,7 +479,7 @@ func (c *chunkWriter) flush() error {
 	if c.buf.Len() == 0 {
 		return nil
 	}
-	if err := c.q.AppendExportChunk(c.ctx, store.AppendExportChunkParams{ID: c.id, Chunk: c.buf.Bytes()}); err != nil {
+	if _, err := c.w.Write(c.buf.Bytes()); err != nil {
 		return err
 	}
 	c.size += int64(c.buf.Len())
@@ -475,7 +487,15 @@ func (c *chunkWriter) flush() error {
 	return nil
 }
 
+func (s *Service) fileStore() FileStore {
+	if s.Files != nil {
+		return s.Files
+	}
+	return PGFileStore{DB: s.DB}
+}
+
 func (s *Service) failExport(ctx context.Context, id uuid.UUID, cause error) error {
+	_ = s.fileStore().Delete(ctx, id)
 	return store.New(s.DB).MarkExportFailed(ctx, store.MarkExportFailedParams{ID: id, LastError: failure(ctx, "export", id, cause), Now: s.now()})
 }
 
@@ -542,6 +562,20 @@ func (s *Service) RunRetention(ctx context.Context) (int64, error) {
 	var total int64
 
 	q := store.New(s.DB)
+	// R2-S7: stored files go through FileStore.Delete (an object-storage store has no cascade).
+	if rows, err := s.DB.Query(ctx, `SELECT id FROM core.exports WHERE expires_at < $1 AND status <> 'expired'`, now); err == nil {
+		var ids []uuid.UUID
+		for rows.Next() {
+			var id uuid.UUID
+			if rows.Scan(&id) == nil {
+				ids = append(ids, id)
+			}
+		}
+		rows.Close()
+		for _, id := range ids {
+			_ = s.fileStore().Delete(ctx, id)
+		}
+	}
 	for _, run := range []func() (int64, error){
 		func() (int64, error) { return q.ExpireImports(ctx, now) },
 		func() (int64, error) { return q.PurgeImportRows(ctx, purgeBefore) },
@@ -707,3 +741,28 @@ type rowError struct {
 
 func (e rowError) Error() string { return fmt.Sprintf("row %d: %v", e.line, e.err) }
 func (e rowError) Unwrap() error { return e.err }
+
+// recheckImportAuthority is the commit-time authority check of EXT M6 (see CommitImport and POST /imports/{id}:commit).
+func (s *Service) recheckImportAuthority(ctx context.Context, userID uuid.UUID, restriction []byte, perm string, scope *module.ScopeRef) error {
+	var tokenID *uuid.UUID
+	if len(restriction) > 0 {
+		var tr tokenRestriction
+		if err := json.Unmarshal(restriction, &tr); err != nil {
+			return apierr.PermissionDenied(perm)
+		}
+		tokenID = &tr.TokenID
+	}
+	ok, err := store.New(s.DB).ImportActorStillValid(ctx, store.ImportActorStillValidParams{UserID: userID, TokenID: tokenID, Now: s.now()})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apierr.PermissionDenied(perm)
+	}
+	if s.Authz != nil && perm != "" {
+		if err := s.Authz.Check(ctx, perm, scope); err != nil {
+			return apierr.PermissionDenied(perm)
+		}
+	}
+	return nil
+}

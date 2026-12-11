@@ -78,7 +78,8 @@ func ResolveClientIP(r *http.Request, trusted []netip.Prefix) string {
 	if !isTrusted(addr) {
 		return addr.String()
 	}
-	xff := r.Header.Get("X-Forwarded-For")
+	// EXT M1: join every X-Forwarded-For line; the first one may be client-supplied (see auth.ClientIP).
+	xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
 	if xff == "" {
 		return addr.String()
 	}

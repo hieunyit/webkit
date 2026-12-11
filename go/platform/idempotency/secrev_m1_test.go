@@ -15,7 +15,7 @@ func TestSECREV_M1_SecretResponsesNotStored(t *testing.T) {
 		"/api/v1/service-accounts/x/tokens", "/api/v1/scim-tokens"} {
 		store := NewMemoryStore()
 		calls := 0
-		h := Middleware(store)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := Middleware(store, Options{CallerFn: testCaller})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			calls++
 			w.WriteHeader(201)
 			_, _ = w.Write([]byte(`{"token":"wk_SECRET"}`))
@@ -35,9 +35,9 @@ func TestSECREV_M1_SecretResponsesNotStored(t *testing.T) {
 			}
 		}
 	}
-	// no-store responses on any route are never stored either.
+	// W4: a bare Cache-Control no-store (the API default) must NOT disable idempotency on non-secret routes.
 	store := NewMemoryStore()
-	h := Middleware(store)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := Middleware(store, Options{CallerFn: testCaller})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(200)
 		_, _ = w.Write([]byte(`{"s":"x"}`))
@@ -45,8 +45,8 @@ func TestSECREV_M1_SecretResponsesNotStored(t *testing.T) {
 	r := httptest.NewRequest("POST", "/api/v1/other", strings.NewReader(`{}`))
 	r.Header.Set(HeaderKey, uuid.New().String())
 	h.ServeHTTP(httptest.NewRecorder(), r)
-	if len(store.recs) != 0 {
-		t.Fatalf("no-store response persisted: %d", len(store.recs))
+	if len(store.recs) != 1 {
+		t.Fatalf("non-secret no-store response must be stored for replay: %d", len(store.recs))
 	}
 	_ = context.Background()
 }

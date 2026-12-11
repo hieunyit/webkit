@@ -364,6 +364,48 @@ func (e JobStatus) Valid() bool {
 	}
 }
 
+// Defines values for MeLocale.
+const (
+	MeLocaleEn MeLocale = "en"
+	MeLocaleVi MeLocale = "vi"
+)
+
+// Valid indicates whether the value is a known member of the MeLocale enum.
+func (e MeLocale) Valid() bool {
+	switch e {
+	case MeLocaleEn:
+		return true
+	case MeLocaleVi:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MeStatus.
+const (
+	MeStatusActive   MeStatus = "active"
+	MeStatusDisabled MeStatus = "disabled"
+	MeStatusInvited  MeStatus = "invited"
+	MeStatusLocked   MeStatus = "locked"
+)
+
+// Valid indicates whether the value is a known member of the MeStatus enum.
+func (e MeStatus) Valid() bool {
+	switch e {
+	case MeStatusActive:
+		return true
+	case MeStatusDisabled:
+		return true
+	case MeStatusInvited:
+		return true
+	case MeStatusLocked:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MetaLocales.
 const (
 	MetaLocalesEn MetaLocales = "en"
@@ -1351,6 +1393,9 @@ type Group struct {
 
 	// UpdatedAt RFC 3339 UTC có hậu tố Z
 	UpdatedAt Timestamp `json:"updated_at"`
+
+	// Version Phiên bản bản ghi (nguồn của ETag/If-Match)
+	Version *int64 `json:"version,omitempty"`
 }
 
 // GroupMember defines model for GroupMember.
@@ -1470,6 +1515,8 @@ type ImportRowStatus string
 
 // Job defines model for Job.
 type Job struct {
+	Attempt *int `json:"attempt,omitempty"`
+
 	// CreatedAt RFC 3339 UTC có hậu tố Z
 	CreatedAt Timestamp `json:"created_at"`
 
@@ -1481,15 +1528,30 @@ type Job struct {
 	FinishedAt *Timestamp `json:"finished_at,omitempty"`
 
 	// Id Chuỗi UUIDv7
-	Id       Id     `json:"id"`
-	Kind     string `json:"kind"`
-	Module   string `json:"module"`
+	Id            Id     `json:"id"`
+	IsCancellable *bool  `json:"is_cancellable,omitempty"`
+	Kind          string `json:"kind"`
+	MaxAttempts   *int   `json:"max_attempts,omitempty"`
+	Module        string `json:"module"`
+
+	// Payload Tham số job (đã che trường nhạy cảm)
+	Payload  any `json:"payload,omitempty"`
 	Progress struct {
 		Processed int `json:"processed"`
 		Total     int `json:"total"`
 	} `json:"progress"`
-	Result any       `json:"result,omitempty"`
-	Status JobStatus `json:"status"`
+	ProgressMessage *string `json:"progress_message,omitempty"`
+	Result          any     `json:"result,omitempty"`
+
+	// RunAt RFC 3339 UTC có hậu tố Z
+	RunAt *Timestamp `json:"run_at,omitempty"`
+
+	// StartedAt RFC 3339 UTC có hậu tố Z
+	StartedAt *Timestamp `json:"started_at,omitempty"`
+	Status    JobStatus  `json:"status"`
+
+	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	UpdatedAt *Timestamp `json:"updated_at,omitempty"`
 }
 
 // JobStatus defines model for JobStatus.
@@ -1509,6 +1571,42 @@ type LoginEvent struct {
 	OccurredAt Timestamp `json:"occurred_at"`
 	UserAgent  string    `json:"user_agent"`
 }
+
+// Me Hồ sơ của chính người dùng hiện tại (User kèm is_super_admin và version)
+type Me struct {
+	// AnonymizedAt RFC 3339 UTC có hậu tố Z
+	AnonymizedAt *Timestamp `json:"anonymized_at,omitempty"`
+
+	// CreatedAt RFC 3339 UTC có hậu tố Z
+	CreatedAt Timestamp `json:"created_at"`
+
+	// DisableAt RFC 3339 UTC có hậu tố Z
+	DisableAt *Timestamp          `json:"disable_at,omitempty"`
+	Email     openapi_types.Email `json:"email"`
+
+	// Id Chuỗi UUIDv7
+	Id            Id   `json:"id"`
+	IsMfaEnrolled bool `json:"is_mfa_enrolled"`
+	IsSuperAdmin  bool `json:"is_super_admin"`
+
+	// LastLoginAt RFC 3339 UTC có hậu tố Z
+	LastLoginAt *Timestamp `json:"last_login_at,omitempty"`
+	Locale      MeLocale   `json:"locale"`
+	Name        string     `json:"name"`
+	Status      MeStatus   `json:"status"`
+
+	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	UpdatedAt Timestamp `json:"updated_at"`
+
+	// Version Phiên bản cho If-Match của PATCH /me
+	Version int64 `json:"version"`
+}
+
+// MeLocale defines model for Me.Locale.
+type MeLocale string
+
+// MeStatus defines model for Me.Status.
+type MeStatus string
 
 // Meta defines model for Meta.
 type Meta struct {
@@ -1687,13 +1785,24 @@ type PublicKeyCredentialRequestOptions map[string]any
 
 // Role defines model for Role.
 type Role struct {
-	Description *string `json:"description,omitempty"`
+	// Code Mã ổn định của vai trò hệ thống (rỗng với vai trò tuỳ chỉnh)
+	Code *string `json:"code,omitempty"`
+
+	// CreatedAt RFC 3339 UTC có hậu tố Z
+	CreatedAt   *Timestamp `json:"created_at,omitempty"`
+	Description *string    `json:"description,omitempty"`
 
 	// Id Chuỗi UUIDv7
 	Id          Id       `json:"id"`
 	IsSystem    bool     `json:"is_system"`
 	Name        string   `json:"name"`
 	Permissions []string `json:"permissions"`
+
+	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	UpdatedAt *Timestamp `json:"updated_at,omitempty"`
+
+	// Version Phiên bản cho If-Match
+	Version *int64 `json:"version,omitempty"`
 }
 
 // RoleBinding defines model for RoleBinding.
@@ -1717,6 +1826,9 @@ type RoleBinding struct {
 	// SubjectId Chuỗi UUIDv7
 	SubjectId   Id                     `json:"subject_id"`
 	SubjectType RoleBindingSubjectType `json:"subject_type"`
+
+	// Version Phiên bản cho If-Match của PATCH/DELETE (mỗi phần tử danh sách đều có)
+	Version int64 `json:"version"`
 }
 
 // RoleBindingSubjectType defines model for RoleBinding.SubjectType.
@@ -1960,6 +2072,9 @@ type User struct {
 
 	// UpdatedAt RFC 3339 UTC có hậu tố Z
 	UpdatedAt Timestamp `json:"updated_at"`
+
+	// Version Phiên bản bản ghi (nguồn của ETag/If-Match)
+	Version *int64 `json:"version,omitempty"`
 }
 
 // UserLocale defines model for User.Locale.
@@ -2157,6 +2272,9 @@ type PreconditionRequired = Problem
 
 // RateLimited defines model for RateLimited.
 type RateLimited = Problem
+
+// ScimNotFound defines model for ScimNotFound.
+type ScimNotFound = ScimError
 
 // Unauthorized defines model for Unauthorized.
 type Unauthorized = Problem
@@ -3365,6 +3483,9 @@ type SendUserPasswordResetJSONBody = map[string]any
 
 // SendUserPasswordResetParams defines parameters for SendUserPasswordReset.
 type SendUserPasswordResetParams struct {
+	// IfMatch Không bắt buộc, server không kiểm (gửi link đặt lại mật khẩu không đổi bản ghi người dùng)
+	IfMatch *string `json:"If-Match,omitempty"`
+
 	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }

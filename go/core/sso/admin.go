@@ -107,6 +107,57 @@ func (m *Module) hasSuperBinding(r *http.Request, group uuid.UUID) (bool, error)
 	return q.GroupHasSuperAdminBinding(r.Context(), group)
 }
 
+// checkMappingGrantable applies the group anti-escalation rule (RBAC-04 / IAM-09, same as iam checkGroupGrantable
+// for POST /groups/{id}/members) to an IdP group mapping (EXT H1): a mapping hands every member of the IdP group the
+// roles bound to the target group, so for each active binding of that group the caller must hold member:manage and
+// every permission of the role at the binding's scope. A caller with an identity linked at that provider may be in
+// the IdP group itself, which the app cannot see, so mapping into a group that carries bindings is self-granting and
+// refused (self_action_forbidden), like adding oneself to such a group.
+func (m *Module) checkMappingGrantable(r *http.Request, providerID string, groupID uuid.UUID) error {
+	ctx := r.Context()
+	q := store.New(m.svc.DB)
+	if has, err := q.HasRoleTables(ctx); err != nil || !has {
+		return err
+	}
+	grants, err := q.MappingGroupBindingGrants(ctx, store.MappingGroupBindingGrantsParams{GroupID: groupID, Now: time.Now()})
+	if err != nil {
+		return err
+	}
+	if len(grants) == 0 {
+		return nil
+	}
+	if actor, ok := module.ActorFrom(ctx); ok && actor.SubjectType == "user" {
+		linked, err := q.UserLinkedAtProvider(ctx, store.UserLinkedAtProviderParams{UserID: actor.ID, ProviderID: providerID})
+		if err != nil {
+			return err
+		}
+		if linked {
+			return apierr.New("self_action_forbidden")
+		}
+	}
+	if m.authz == nil {
+		return apierr.PermissionDenied("member:manage")
+	}
+	for _, g := range grants {
+		if g.RoleCode != nil && *g.RoleCode == "super_admin" {
+			return apierr.PermissionDenied("super_admin")
+		}
+		var sc *module.ScopeRef
+		if g.ScopeModule != nil && g.ScopeKind != nil && g.ScopeID != nil {
+			sc = &module.ScopeRef{Module: *g.ScopeModule, Kind: *g.ScopeKind, ID: *g.ScopeID}
+		}
+		if err := m.authz.Check(ctx, "member:manage", sc); err != nil {
+			return apierr.PermissionDenied("member:manage")
+		}
+		for _, p := range g.Permissions {
+			if err := m.authz.Check(ctx, p, sc); err != nil {
+				return apierr.PermissionDenied(p)
+			}
+		}
+	}
+	return nil
+}
+
 func (m *Module) createMapping(w http.ResponseWriter, r *http.Request) {
 	if !m.elevated(w, r) {
 		return
@@ -129,6 +180,10 @@ func (m *Module) createMapping(w http.ResponseWriter, r *http.Request) {
 		return
 	} else if sup {
 		httpx.Fail(w, r, apierr.Validation(apierr.Field("/group_id", "invalid_format", "Không ánh xạ nhóm có quyền super admin")))
+		return
+	}
+	if err := m.checkMappingGrantable(r, in.ProviderID, in.GroupID); err != nil {
+		httpx.Fail(w, r, err)
 		return
 	}
 	var id uuid.UUID

@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -240,9 +241,23 @@ func (m *Module) scimCreateUser(w http.ResponseWriter, r *http.Request) {
 func (m *Module) applyUser(ctx context.Context, id uuid.UUID, name *string, email *string, active *bool) error {
 	return m.svc.Do(ctx, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		st, err := q.ScimUserStatusForUpdate(ctx, id)
+		cur, err := q.ScimUserStatusForUpdate(ctx, id)
 		if err != nil {
 			return err
+		}
+		st := cur.Status
+		// EXT M4: anonymized accounts are gone for SCIM; local accounts (not provisioned by SCIM and not linked to
+		// the IdP) are not the IdP's to lock or rename; name/email are SCIM-owned only on SCIM-provisioned users.
+		if cur.Anonymized {
+			return pgx.ErrNoRows
+		}
+		if !cur.ScimManaged && !cur.IdpLinked {
+			return &scimFail{403, "mutability", "SCIM chỉ quản lý tài khoản do SCIM cấp hoặc đã liên kết IdP"}
+		}
+		changesEmail := email != nil && *email != "" && !strings.EqualFold(*email, cur.Email)
+		changesName := name != nil && strings.TrimSpace(*name) != "" && strings.TrimSpace(*name) != cur.Name
+		if !cur.ScimManaged && (changesEmail || changesName) {
+			return &scimFail{403, "mutability", "Tên và email chỉ do SCIM sửa với tài khoản SCIM cấp"}
 		}
 		// SEC-REV H4: SCIM never touches super admins (this also protects the last one).
 		if sup, e := q.ScimUserIsSuper(ctx, id); e != nil {
@@ -554,32 +569,47 @@ func (m *Module) scimGetGroup(w http.ResponseWriter, r *http.Request) {
 	scimJSON(w, 200, g)
 }
 
-func addMembers(ctx context.Context, tx pgx.Tx, gid uuid.UUID, mem []scimMember) error {
+// addMembers adds SCIM members to a group. EXT2 R2-S4: the same rule as iam checkGroupGrantable, with the SCIM token
+// as the caller holding exactly sso.scim_grantable_permissions system-wide: every active binding of the group must
+// stay within that set (super_admin never), and each member must be an account SCIM may manage.
+func (m *Module) addMembers(ctx context.Context, tx pgx.Tx, gid uuid.UUID, mem []scimMember) error {
 	q := store.New(tx)
 	if len(mem) > 0 {
-		// SEC-REV H4: SCIM must not feed groups whose role grants administration (RBAC-04, IAM-09).
-		if n, err := q.ScimGroupPrivilegedBindingCount(ctx, gid); err != nil {
+		if has, err := q.HasRoleTables(ctx); err != nil {
 			return err
-		} else if n > 0 {
-			return &scimFail{403, "mutability", "nhóm có vai trò đặc quyền, SCIM không được thêm thành viên"}
-		}
-	}
-	for _, x := range mem {
-		if sup, err := q.ScimUserIsSuper(ctx, x.Value); err == nil && sup {
-			return &scimFail{403, "mutability", "SCIM không được đụng tài khoản super admin"}
-		}
-		added, err := q.ScimGroupMemberAdd(ctx, store.ScimGroupMemberAddParams{GroupID: gid, UserID: x.Value})
-		if err != nil {
-			return err
-		}
-		if added == 0 {
-			n, err := q.ScimUserExists(ctx, x.Value)
+		} else if has {
+			grants, err := q.MappingGroupBindingGrants(ctx, store.MappingGroupBindingGrantsParams{GroupID: gid, Now: time.Now()})
 			if err != nil {
 				return err
 			}
-			if n == 0 {
-				return &scimFail{400, "invalidValue", "thành viên không tồn tại: " + x.Value.String()}
+			for _, g := range grants {
+				if g.RoleCode != nil && *g.RoleCode == "super_admin" {
+					return &scimFail{403, "mutability", "nhóm có vai trò đặc quyền, SCIM không được thêm thành viên"}
+				}
+				for _, p := range g.Permissions {
+					if !slices.Contains(m.cfg.SCIMGrantable, p) {
+						return &scimFail{403, "mutability", "nhóm có quyền ngoài sso.scim_grantable_permissions (" + p + "), SCIM không được thêm thành viên"}
+					}
+				}
 			}
+		}
+	}
+	for _, x := range mem {
+		el, err := q.ScimMemberEligibility(ctx, x.Value)
+		if db.IsNoRows(err) || (err == nil && el.Anonymized) {
+			return &scimFail{400, "invalidValue", "thành viên không tồn tại: " + x.Value.String()}
+		}
+		if err != nil {
+			return err
+		}
+		if el.IsSuperAdmin {
+			return &scimFail{403, "mutability", "SCIM không được đụng tài khoản super admin"}
+		}
+		if !el.ScimManaged && !el.IdpLinked {
+			return &scimFail{403, "mutability", "SCIM chỉ thêm tài khoản do SCIM cấp hoặc đã liên kết IdP"}
+		}
+		if _, err := q.ScimGroupMemberAdd(ctx, store.ScimGroupMemberAddParams{GroupID: gid, UserID: x.Value}); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -612,7 +642,7 @@ func (m *Module) scimCreateGroup(w http.ResponseWriter, r *http.Request) {
 			}
 			return e
 		}
-		if e := addMembers(ctx, tx, id, in.Members); e != nil {
+		if e := m.addMembers(ctx, tx, id, in.Members); e != nil {
 			return e
 		}
 		return m.svc.Auditf(ctx, tx, "scim.group_created", "group", id, map[string]any{"name": strings.TrimSpace(in.DisplayName), "members": len(in.Members)})
@@ -652,7 +682,7 @@ func (m *Module) scimReplaceGroup(w http.ResponseWriter, r *http.Request) {
 		if e := store.New(tx).ScimGroupMembersClear(ctx, id); e != nil {
 			return e
 		}
-		if e := addMembers(ctx, tx, id, in.Members); e != nil {
+		if e := m.addMembers(ctx, tx, id, in.Members); e != nil {
 			return e
 		}
 		return m.svc.Auditf(ctx, tx, "scim.group_updated", "group", id, map[string]any{"op": "replace"})
@@ -767,12 +797,12 @@ func (m *Module) scimPatchGroup(w http.ResponseWriter, r *http.Request) {
 							return e
 						}
 					}
-					if e := addMembers(ctx, tx, id, in.Members); e != nil {
+					if e := m.addMembers(ctx, tx, id, in.Members); e != nil {
 						return e
 					}
 				}
 			case strings.HasPrefix(strings.ToLower(path), "members"):
-				if e := patchMembers(ctx, tx, id, kind, path, op.Value); e != nil {
+				if e := m.patchMembers(ctx, tx, id, kind, path, op.Value); e != nil {
 					return e
 				}
 			default:
@@ -796,7 +826,7 @@ func (m *Module) scimPatchGroup(w http.ResponseWriter, r *http.Request) {
 	scimJSON(w, 200, g)
 }
 
-func patchMembers(ctx context.Context, tx pgx.Tx, id uuid.UUID, kind, path string, val json.RawMessage) error {
+func (m *Module) patchMembers(ctx context.Context, tx pgx.Tx, id uuid.UUID, kind, path string, val json.RawMessage) error {
 	var mem []scimMember
 	switch kind {
 	case "add", "replace":
@@ -812,7 +842,7 @@ func patchMembers(ctx context.Context, tx pgx.Tx, id uuid.UUID, kind, path strin
 				return e
 			}
 		}
-		return addMembers(ctx, tx, id, mem)
+		return m.addMembers(ctx, tx, id, mem)
 	default: // remove
 		if i := strings.Index(path, `"`); i >= 0 { // members[value eq "<id>"]
 			u, e := uuid.Parse(strings.Trim(path[i:], `"]`))

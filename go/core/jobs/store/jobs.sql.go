@@ -204,6 +204,20 @@ func (q *Queries) DeleteFinishedJobs(ctx context.Context, cutoff time.Time) (int
 	return result.RowsAffected(), nil
 }
 
+const extendJobLease = `-- name: ExtendJobLease :exec
+UPDATE core.jobs SET lease_until = $1::timestamptz WHERE id = $2 AND status = 'running'
+`
+
+type ExtendJobLeaseParams struct {
+	LeaseUntil time.Time
+	ID         uuid.UUID
+}
+
+func (q *Queries) ExtendJobLease(ctx context.Context, arg ExtendJobLeaseParams) error {
+	_, err := q.db.Exec(ctx, extendJobLease, arg.LeaseUntil, arg.ID)
+	return err
+}
+
 const getJob = `-- name: GetJob :one
 SELECT id, name, module, payload, status, attempt, max_attempts, run_at, started_at, finished_at,
        progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at

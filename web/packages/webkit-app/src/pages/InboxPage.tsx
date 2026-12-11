@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CheckCheck } from 'lucide-react';
 import { useAuth } from '@hieuny/webkit-core';
+import { PagerBar } from '../lib/PagerBar';
+import { useLocalPagination } from '../lib/urlState';
 import { Badge, Button, DataRegion, RelativeTime } from '@hieuny/webkit-ui';
 
 export default function InboxPage() {
@@ -11,11 +13,15 @@ export default function InboxPage() {
   const queryClient = useQueryClient();
   const [unreadOnly, setUnreadOnly] = useState(false);
 
+  const [tok, setTok] = useState('');
   const query = useQuery({
-    queryKey: ['me', 'notifications', unreadOnly],
+    queryKey: ['me', 'notifications', unreadOnly, tok],
     queryFn: () =>
-      api.GET('/me/notifications', { query: unreadOnly ? { is_read: false } : undefined }),
+      api.GET('/me/notifications', {
+        query: { ...(unreadOnly ? { is_read: false } : {}), ...(tok ? { page_token: tok } : {}) },
+      }),
   });
+  const pager = useLocalPagination(tok, setTok, query.data?.next_page_token);
 
   const markRead = useMutation({
     mutationFn: (payload: { ids?: string[]; all?: boolean }) =>
@@ -37,7 +43,10 @@ export default function InboxPage() {
           <Button
             variant={unreadOnly ? 'primary' : 'outline'}
             size="sm"
-            onClick={() => setUnreadOnly((v) => !v)}
+            onClick={() => {
+              setUnreadOnly((v) => !v);
+              setTok('');
+            }}
           >
             {unreadOnly ? t('inbox.unreadOnly') : t('inbox.all')}
           </Button>
@@ -59,7 +68,10 @@ export default function InboxPage() {
         isEmpty={items.length === 0}
         filtered={unreadOnly}
         onRetry={() => void query.refetch()}
-        onClearFilters={() => setUnreadOnly(false)}
+        onClearFilters={() => {
+          setUnreadOnly(false);
+          setTok('');
+        }}
       >
         <div className="divide-y divide-[var(--wk-border)] rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]">
           {items.map((n) => (
@@ -97,6 +109,7 @@ export default function InboxPage() {
           ))}
         </div>
       </DataRegion>
+      <PagerBar pager={pager} />
     </div>
   );
 }

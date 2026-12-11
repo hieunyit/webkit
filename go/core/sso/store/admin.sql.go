@@ -116,6 +116,56 @@ func (q *Queries) MappingDelete(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const mappingGroupBindingGrants = `-- name: MappingGroupBindingGrants :many
+SELECT rb.scope_module, rb.scope_kind, rb.scope_id, r.code AS role_code,
+       COALESCE(array_agg(rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}')::text[] AS permissions
+FROM core.role_bindings rb
+JOIN core.roles r ON r.id = rb.role_id
+LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
+WHERE rb.subject_type = 'group' AND rb.subject_id = $1 AND (rb.expires_at IS NULL OR rb.expires_at > $2::timestamptz)
+GROUP BY rb.id, r.code
+`
+
+type MappingGroupBindingGrantsParams struct {
+	GroupID uuid.UUID
+	Now     time.Time
+}
+
+type MappingGroupBindingGrantsRow struct {
+	ScopeModule *string
+	ScopeKind   *string
+	ScopeID     *uuid.UUID
+	RoleCode    *string
+	Permissions []string
+}
+
+// EXT H1: active bindings of a group with the permissions of each role (same shape as iam GroupBindingGrants).
+func (q *Queries) MappingGroupBindingGrants(ctx context.Context, arg MappingGroupBindingGrantsParams) ([]MappingGroupBindingGrantsRow, error) {
+	rows, err := q.db.Query(ctx, mappingGroupBindingGrants, arg.GroupID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MappingGroupBindingGrantsRow{}
+	for rows.Next() {
+		var i MappingGroupBindingGrantsRow
+		if err := rows.Scan(
+			&i.ScopeModule,
+			&i.ScopeKind,
+			&i.ScopeID,
+			&i.RoleCode,
+			&i.Permissions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const mappingInsert = `-- name: MappingInsert :one
 INSERT INTO core.idp_group_mappings(provider_id,idp_group,group_id) VALUES($1,$2,$3) RETURNING id
 `
@@ -256,4 +306,20 @@ func (q *Queries) ScimTokenTouch(ctx context.Context, tokenHash []byte) (uuid.UU
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const userLinkedAtProvider = `-- name: UserLinkedAtProvider :one
+SELECT EXISTS(SELECT 1 FROM core.identities WHERE user_id = $1 AND provider_id = $2)::boolean
+`
+
+type UserLinkedAtProviderParams struct {
+	UserID     uuid.UUID
+	ProviderID string
+}
+
+func (q *Queries) UserLinkedAtProvider(ctx context.Context, arg UserLinkedAtProviderParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userLinkedAtProvider, arg.UserID, arg.ProviderID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }

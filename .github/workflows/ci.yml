@@ -2,17 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     tags: ["v*"]
   pull_request:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
 
+# Least privilege: read-only by default; jobs that need more declare it themselves.
 permissions:
   contents: read
-  packages: write
-  id-token: write
-  security-events: write
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -28,14 +26,16 @@ jobs:
   lint:
     name: Lint (Go, Web, OpenAPI Spectral, Helm)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: ${{ env.GO_VERSION }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -78,7 +78,7 @@ jobs:
             examples/inventory/api/inventory.openapi.yaml
 
       - name: Helm chart lint
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
       - run: helm lint deploy/helm/webkit --strict
       - name: Helm template + kubeconform
         run: |
@@ -89,17 +89,29 @@ jobs:
           deploy/helm/check-secrev.sh
           docker run --rm -v /tmp/out.yaml:/o.yaml ghcr.io/yannh/kubeconform -strict -summary -ignore-missing-schemas /o.yaml
 
+  actionlint:
+    name: actionlint (workflow syntax)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+
   api-breaking:
     name: OpenAPI Breaking Change Check (oasdiff)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
       - name: Check breaking changes against base branch
-        uses: oasdiff/oasdiff-action/breaking@main
+        uses: oasdiff/oasdiff-action/breaking@4fc02a4f34e165ff69cb89d6f3e3794f6afeeb7a # main
         with:
           base: origin/${{ github.base_ref }}:api/core.openapi.yaml
           revision: api/core.openapi.yaml
@@ -108,6 +120,8 @@ jobs:
   test-go:
     name: Go Unit & Integration Tests
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     services:
       postgres:
         image: postgres:16-alpine
@@ -123,9 +137,9 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: ${{ env.GO_VERSION }}
 
@@ -144,10 +158,12 @@ jobs:
   test-web:
     name: Frontend Tests & Bundle Budget
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -159,6 +175,7 @@ jobs:
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
           npm test --if-present
           npm run build --if-present
+          npm run check:budget
 
       - name: Check JS shell gzip budget (<= 200 KB, Spec 9.2)
         run: |
@@ -171,12 +188,14 @@ jobs:
   test-contract:
     name: API Contract (Schemathesis) & E2E (Playwright + axe)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     needs: [lint, test-go, test-web]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Validate OpenAPI spec with Schemathesis dry-run
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.12"
       - run: |
@@ -184,7 +203,7 @@ jobs:
           python3 -c "import schemathesis; schemathesis.openapi.from_path('api/core.openapi.yaml')"
           python3 -c "import schemathesis; schemathesis.openapi.from_path('examples/inventory/api/inventory.openapi.yaml')"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -203,22 +222,87 @@ jobs:
           npx playwright install --with-deps chromium
           npx playwright test -c e2e/playwright.config.ts
 
+  # R2: real end-to-end (browser -> same-origin server -> Go binary -> Postgres), no mocks. See web/e2e/real/run.sh.
+  e2e-real:
+    name: E2E real (Playwright + Go binary + Postgres)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: [lint, test-go, test-web]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: webkit
+          POSTGRES_PASSWORD: webkit
+          POSTGRES_DB: webkit_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the demo web app
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Playwright browser
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Run real E2E (migrate, create-admin, seed, serve, playwright)
+        working-directory: web
+        env:
+          WEBKIT_DB_URL: postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable
+        run: npm run test:e2e:real
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-real-traces
+          path: |
+            web/test-results-real
+            .orch/e2e/server.log
+
   security-scan:
     name: Security Scan (SEC-16 & SEC-24)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: read  # gitleaks-action
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: ${{ env.GO_VERSION }}
 
       - name: gitleaks secret scan
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: npm audit (web/package-lock.json, runtime deps, high+ fails the build)
+        working-directory: web
+        run: npm audit --package-lock-only --omit=dev --audit-level=high
+
+      - name: npm audit (dev tooling, informational only)
+        working-directory: web
+        continue-on-error: true
+        run: npm audit --package-lock-only --audit-level=high
 
       - name: govulncheck
         run: |
@@ -226,12 +310,12 @@ jobs:
           govulncheck ./...
 
       - name: gosec SAST
-        uses: securego/gosec@master
+        uses: securego/gosec@4d3f35919d6561487c5a1f528f3086c8f35c34b3 # master
         with:
           args: "-no-fail=false ./go/... ./examples/..."
 
       - name: OSV-Scanner dependency vulnerabilities
-        uses: google/osv-scanner-action/osv-scanner-action@v1.9.2
+        uses: google/osv-scanner-action/osv-scanner-action@764c91816374ff2d8fc2095dab36eecd42d61638 # v1.9.2
         with:
           scan-args: |-
             --lockfile=go.mod
@@ -244,15 +328,19 @@ jobs:
   build-image:
     name: Build Image, Trivy Scan, SBOM & Cosign Sign
     runs-on: ubuntu-latest
-    needs: [lint, test-go, test-web, test-contract, security-scan]
+    permissions:
+      contents: read
+      packages: write      # push to ghcr.io
+      id-token: write      # cosign keyless signing
+    needs: [lint, test-go, test-web, test-contract, e2e-real, security-scan]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to registry
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -260,7 +348,7 @@ jobs:
 
       - name: Extract image metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
@@ -269,7 +357,7 @@ jobs:
 
       - name: Build multi-stage image
         id: build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: deploy/Dockerfile
@@ -285,7 +373,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Trivy image vulnerability scan (SEC-16)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@915b19bbe73b92a6cf82a1bc12b087c9a19a5fe2 # v0.28.0
         with:
           image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
           severity: CRITICAL,HIGH
@@ -293,21 +381,21 @@ jobs:
           ignore-unfixed: true
 
       - name: Generate SBOM (SPDX JSON, SEC-16)
-        uses: anchore/sbom-action@v0
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           image: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:sha-${{ github.sha }}
           format: spdx-json
           output-file: sbom.spdx.json
 
       - name: Upload SBOM artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sbom-spdx
           path: sbom.spdx.json
 
       - name: Sign image & attest SBOM with Cosign (SEC-24)
         if: github.event_name != 'pull_request'
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
       - if: github.event_name != 'pull_request'
         run: |
           IMAGE_DIGEST="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}"
@@ -317,8 +405,10 @@ jobs:
   dast:
     name: DAST (OWASP ZAP baseline, spec 9)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     needs: [build-image]
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     services:
       postgres:
         image: postgres:16-alpine
@@ -334,7 +424,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Build image and start the app against the test database
         run: |
           docker build -f deploy/Dockerfile -t webkit:dast .
@@ -346,7 +436,7 @@ jobs:
             webkit:dast
           for _ in $(seq 1 30); do curl -fs localhost:8080/healthz && break; sleep 2; done
       - name: ZAP baseline scan
-        uses: zaproxy/action-baseline@v0.14.0
+        uses: zaproxy/action-baseline@7c4deb10e6261301961c86d65d54a516394f9aed # v0.14.0
         with:
           target: http://localhost:8080
           fail_action: true
@@ -356,6 +446,8 @@ jobs:
   contract-fuzz:
     name: Contract fuzz (schemathesis, optional)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'contract-fuzz')
     continue-on-error: true
     services:
@@ -373,8 +465,8 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: ${{ env.GO_VERSION }}
       - name: Start the app and seed an admin token
@@ -395,7 +487,7 @@ jobs:
           BASE: http://localhost:8080
         run: tools/contract/schemathesis.sh
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: contract-fuzz-report
           path: .orch/contract

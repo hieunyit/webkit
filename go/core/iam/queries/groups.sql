@@ -53,7 +53,12 @@ WHERE rb.subject_type = 'user' AND (rb.expires_at IS NULL OR rb.expires_at > @no
   AND rb.subject_id <> @except_user_id;
 
 -- name: LockGroupMemberSource :one
-SELECT source FROM core.group_members WHERE group_id = @group_id AND user_id = @user_id FOR UPDATE;
+SELECT source, expires_at FROM core.group_members WHERE group_id = @group_id AND user_id = @user_id FOR UPDATE;
+
+-- name: DeleteExpiredGroupMember :exec
+-- EXT H3: an expired membership no longer exists (RBAC-05); re-adding goes through POST and its anti-escalation check.
+DELETE FROM core.group_members WHERE group_id = @group_id AND user_id = @user_id
+  AND expires_at IS NOT NULL AND expires_at <= @now::timestamptz;
 
 -- name: UpdateGroupMemberExpiry :exec
 UPDATE core.group_members SET expires_at = @expires_at WHERE group_id = @group_id AND user_id = @user_id;

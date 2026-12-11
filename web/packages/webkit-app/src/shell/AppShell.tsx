@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import {
@@ -7,6 +7,7 @@ import {
   ChevronDown,
   KeyRound,
   LayoutDashboard,
+  Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -15,6 +16,7 @@ import {
   Shield,
   SlidersHorizontal,
   Users,
+  X,
 } from 'lucide-react';
 import {
   Slot,
@@ -26,18 +28,15 @@ import {
   type WebkitModule,
 } from '@hieuny/webkit-core';
 import {
-  Alert,
   Button,
-  Dialog,
   EnvBadge,
-  FormField,
-  Input,
   cn,
 } from '@hieuny/webkit-ui';
-import { GlobalSearchModal } from './GlobalSearchModal';
+import { ADMIN_ACCESS } from './adminAccess';
 import { BreadcrumbTailContext } from './BreadcrumbTail';
 
 const UserMenu = lazy(() => import('./UserMenu'));
+const ShellDialogs = lazy(() => import('./ShellDialogs'));
 
 function UserMenuTrigger({ initials, label }: { initials: string; label: string }) {
   return (
@@ -63,7 +62,7 @@ export interface AppShellOverlays {
   rateLimitSeconds: number | null;
 }
 
-const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+const DEFAULT_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   home: LayoutDashboard,
   server: Server,
   users: Users,
@@ -72,6 +71,66 @@ const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
   sliders: SlidersHorizontal,
   key: KeyRound,
 };
+
+/** Drawer thanh bên (dưới breakpoint md): focus trap, Esc đóng, trả focus về nút mở. */
+function MobileDrawer({ label, closeLabel, onClose, children }: { label: string; closeLabel: string; onClose: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    const focusables = () =>
+      Array.from(ref.current?.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])') ?? []).filter(
+        (el) => !el.hasAttribute('disabled'),
+      );
+    focusables()[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const f = focusables();
+      if (f.length === 0) return;
+      const first = f[0]!;
+      const last = f[f.length - 1]!;
+      const active = document.activeElement;
+      if (!ref.current?.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      prev?.focus?.();
+    };
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-40 md:hidden" data-testid="wk-mobile-drawer">
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} aria-hidden="true" />
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        className="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col overflow-y-auto bg-[var(--wk-surface)] shadow-lg"
+      >
+        <div className="flex justify-end px-2 pt-2">
+          <Button variant="ghost" size="icon" aria-label={closeLabel} onClick={onClose}>
+            <X className="h-4 w-4" aria-hidden="true" />
+          </Button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -100,22 +159,28 @@ export function AppShell({
   const { t, i18n } = useTranslation('core');
   /** Thông điệp biểu ngữ là I18n {vi,en} của server: lấy theo ngôn ngữ hiện tại, rỗng thì dùng chữ mặc định. */
   const bannerText = (m?: { vi: string; en: string }) => (m ? (i18n.language.startsWith('en') ? m.en : m.vi) : '');
-  const { api, user, session, meta } = useAuth();
+  const { api, user, session, meta, refreshSession } = useAuth();
   const { hasPermission } = usePermissions();
   const { brand } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [collapsed, setCollapsed] = useState<boolean>(() => {
+  const [collapsedDesktop, setCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem('wk.sidebar.collapsed') === 'true';
   });
   const [crumbTail, setCrumbTail] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const closeDrawer = React.useCallback(() => setDrawerOpen(false), []);
+  const ICON_MAP = useMemo(() => Object.assign({}, DEFAULT_ICONS, ...modules.map((m) => m.icons ?? {})) as typeof DEFAULT_ICONS, [modules]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const wantsDialogs = searchOpen || shortcutsOpen || Boolean(overlays?.reauthOpen) || Boolean(overlays?.privacyNotice);
+  const [dialogsNeeded, setDialogsNeeded] = useState(false);
+  if (wantsDialogs && !dialogsNeeded) setDialogsNeeded(true);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [reauthCode, setReauthCode] = useState('');
-  const [reauthError, setReauthError] = useState<string | null>(null);
+
+  useEffect(() => setDrawerOpen(false), [location.pathname]);
 
   const toggleSidebar = () => {
     setCollapsed((prev) => {
@@ -170,10 +235,10 @@ export function AppShell({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const canSeeIam = useHasAnyPermission(['user:manage', 'group:manage', 'member:manage']);
-  const canSeeRbac = useHasAnyPermission(['role:manage', 'member:manage']);
-  const canSeeSecurity = useHasAnyPermission(['audit:read', 'system:manage', 'group:manage']);
-  const canSeeSystem = useHasAnyPermission(['system:manage']);
+  const canSeeIam = useHasAnyPermission([...ADMIN_ACCESS.iam]);
+  const canSeeRbac = useHasAnyPermission([...ADMIN_ACCESS.rbac]);
+  const canSeeSecurity = useHasAnyPermission([...ADMIN_ACCESS.security]);
+  const canSeeSystem = useHasAnyPermission([...ADMIN_ACCESS.system]);
 
   const mainNav = useMemo(() => {
     const modItems = modules
@@ -223,11 +288,18 @@ export function AppShell({
   const deployEnv = meta?.deploy_env?.toLowerCase();
   const showDeployEnvBadge = Boolean(deployEnv && deployEnv !== 'production' && deployEnv !== 'prod');
 
-  const sessionExpiringSoon = useMemo(() => {
-    if (!session?.idle_expires_at) return false;
-    const msLeft = Date.parse(session.idle_expires_at) - Date.now();
-    return msLeft > 0 && msLeft < 5 * 60 * 1000;
-  }, [session?.idle_expires_at]);
+  // Cảnh báo sắp hết phiên: đo theo mốc đến sớm hơn trong idle_expires_at và expires_at (tuyệt đối), cập nhật mỗi 15 giây.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
+  const idleAt = session?.idle_expires_at ? Date.parse(session.idle_expires_at) : Infinity;
+  const absAt = session?.expires_at ? Date.parse(session.expires_at) : Infinity;
+  const msLeft = Math.min(idleAt, absAt) - nowMs;
+  const sessionExpiringSoon = Number.isFinite(msLeft) && msLeft > 0 && msLeft < 5 * 60 * 1000;
+  /** Chỉ gia hạn được khi giới hạn gần nhất là idle (mỗi request hợp lệ làm trượt idle); hạn tuyệt đối thì phải đăng nhập lại. */
+  const canExtend = idleAt <= absAt;
 
   const segmentLabelMap: Record<string, string> = {
     admin: t('nav.sectionAdmin'),
@@ -236,7 +308,7 @@ export function AppShell({
     security: t('nav.adminSecurity'),
     system: t('nav.adminSystem'),
     settings: t('nav.personalSettings'),
-    profile: t('settings.profile'),
+    profile: t('settings.profile.title'),
     appearance: t('settings.appearance'),
     notifications: t('settings.notifications'),
     filters: t('settings.filters'),
@@ -244,15 +316,141 @@ export function AppShell({
     inbox: t('nav.inbox'),
   };
 
+  /** routeDef.title của module (i18n `<module>:<title>` nếu có) dùng làm nhãn breadcrumb. */
+  const routeTitles = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const mod of modules)
+      for (const r of mod.routes)
+        if (r.title) m.set(r.path, i18n.exists(`${mod.id}:${r.title}`) ? i18n.t(`${mod.id}:${r.title}`) : r.title);
+    return m;
+  }, [modules, i18n]);
   const segments = location.pathname.split('/').filter(Boolean);
   const initials = getInitials(user?.name, user?.email);
   const brandLetter = (brand.name || 'W').trim().charAt(0).toUpperCase();
+
+  const renderNav = (mobile: boolean) => {
+    const collapsed = mobile ? false : collapsedDesktop;
+    return (
+        <nav
+          aria-label={t('nav.mainNav')}
+          data-mobile={mobile ? 'true' : undefined}
+          className={cn(
+            'flex-col gap-1 bg-[var(--wk-surface)] px-3 py-4',
+            mobile ? 'flex flex-1' : 'hidden shrink-0 border-r border-[var(--wk-border)] transition-all md:flex',
+            !mobile && (collapsed ? 'w-16' : 'w-60'),
+          )}
+        >
+          {!collapsed && (
+            <div className="px-2 pb-1 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
+              {t('nav.sectionMain')}
+            </div>
+          )}
+          <ul className="space-y-1">
+            {mainNav.map((item) => {
+              const Icon = ICON_MAP[item.icon] ?? Server;
+              const active =
+                item.to === '/'
+                  ? location.pathname === '/'
+                  : location.pathname.startsWith(item.to);
+              return (
+                <li key={item.to}>
+                  <button
+                    type="button"
+                    onClick={() => void navigate({ to: item.to as any })}
+                    aria-current={active ? 'page' : undefined}
+                    title={collapsed ? item.label : undefined}
+                    className={cn(
+                      'flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] transition-colors',
+                      active
+                        ? 'bg-[var(--wk-primary-soft)] font-semibold text-[var(--wk-primary)]'
+                        : 'text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
+                    )}
+                  >
+                    <Icon
+                      className={cn(
+                        'h-4 w-4 shrink-0',
+                        active ? 'text-[var(--wk-primary)]' : 'text-[var(--wk-muted-fg)]',
+                      )}
+                    />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          {adminNav.length > 0 && (
+            <div className="pt-4">
+              {!collapsed && (
+                <div className="px-2 pb-1 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
+                  {t('nav.sectionAdmin')}
+                </div>
+              )}
+              <ul className="space-y-1">
+                {adminNav.map((item) => {
+                  const Icon = ICON_MAP[item.icon] ?? Settings;
+                  const active = location.pathname.startsWith(item.to);
+                  return (
+                    <li key={item.to}>
+                      <button
+                        type="button"
+                        onClick={() => void navigate({ to: item.to as any })}
+                        aria-current={active ? 'page' : undefined}
+                        title={collapsed ? item.label : undefined}
+                        className={cn(
+                          'flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] transition-colors',
+                          active
+                            ? 'bg-[var(--wk-primary-soft)] font-semibold text-[var(--wk-primary)]'
+                            : 'text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
+                        )}
+                      >
+                        <Icon
+                          className={cn(
+                            'h-4 w-4 shrink-0',
+                            active ? 'text-[var(--wk-primary)]' : 'text-[var(--wk-muted-fg)]',
+                          )}
+                        />
+                        {!collapsed && <span className="truncate">{item.label}</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+
+          {!mobile && <button
+            type="button"
+            onClick={toggleSidebar}
+            aria-label={collapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
+            className="mt-auto flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] transition-colors hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-4 w-4 shrink-0" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4 shrink-0" />
+            )}
+            {!collapsed && <span>{t('nav.collapseSidebar')}</span>}
+          </button>}
+        </nav>
+    );
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--wk-bg)] text-[var(--wk-fg)]">
       {/* Topbar (56px, surface bg) */}
       <header className="sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-[var(--wk-border)] bg-[var(--wk-surface)] px-4">
-        <div className="flex w-[224px] shrink-0 items-center gap-2">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="md:hidden"
+          aria-label={t('nav.openMenu')}
+          aria-expanded={drawerOpen}
+          onClick={() => setDrawerOpen(true)}
+        >
+          <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
+        </Button>
+        <div className="flex shrink-0 items-center gap-2 md:w-[224px]">
           <button
             type="button"
             onClick={() => void navigate({ to: '/' })}
@@ -273,6 +471,16 @@ export function AppShell({
         <Slot name="topbar.context" className="flex items-center" />
 
         <div className="ml-auto flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="sm:hidden"
+            aria-label={t('nav.openSearch')}
+            aria-keyshortcuts="Control+K"
+            onClick={() => setSearchOpen(true)}
+          >
+            <Search className="h-[18px] w-[18px]" aria-hidden="true" />
+          </Button>
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
@@ -360,6 +568,11 @@ export function AppShell({
         >
           <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--wk-warning)]" aria-hidden="true" />
           <span>{t('banners.sessionExpiring')}</span>
+          {canExtend && (
+            <button type="button" onClick={() => void refreshSession()} className="ml-auto font-medium text-[var(--wk-primary)] hover:underline">
+              {t('banners.extendSession')}
+            </button>
+          )}
         </div>
       )}
       {overlays?.rateLimitSeconds != null && overlays.rateLimitSeconds > 0 && (
@@ -373,110 +586,10 @@ export function AppShell({
       )}
 
       <div className="flex flex-1">
-        {/* Sidebar (240px expanded / 64px collapsed, surface bg) */}
-        <nav
-          aria-label={t('nav.mainNav')}
-          className={cn(
-            'flex shrink-0 flex-col gap-1 border-r border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 py-4 transition-all',
-            collapsed ? 'w-16' : 'w-60',
-          )}
-        >
-          {!collapsed && (
-            <div className="px-2 pb-1 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
-              {t('nav.sectionMain')}
-            </div>
-          )}
-          <ul className="space-y-1">
-            {mainNav.map((item) => {
-              const Icon = ICON_MAP[item.icon] ?? Server;
-              const active =
-                item.to === '/'
-                  ? location.pathname === '/'
-                  : location.pathname.startsWith(item.to);
-              return (
-                <li key={item.to}>
-                  <button
-                    type="button"
-                    onClick={() => void navigate({ to: item.to as any })}
-                    aria-current={active ? 'page' : undefined}
-                    title={collapsed ? item.label : undefined}
-                    className={cn(
-                      'flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] transition-colors',
-                      active
-                        ? 'bg-[var(--wk-primary-soft)] font-semibold text-[var(--wk-primary)]'
-                        : 'text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
-                    )}
-                  >
-                    <Icon
-                      className={cn(
-                        'h-4 w-4 shrink-0',
-                        active ? 'text-[var(--wk-primary)]' : 'text-[var(--wk-muted-fg)]',
-                      )}
-                    />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-
-          {adminNav.length > 0 && (
-            <div className="pt-4">
-              {!collapsed && (
-                <div className="px-2 pb-1 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
-                  {t('nav.sectionAdmin')}
-                </div>
-              )}
-              <ul className="space-y-1">
-                {adminNav.map((item) => {
-                  const Icon = ICON_MAP[item.icon] ?? Settings;
-                  const active = location.pathname.startsWith(item.to);
-                  return (
-                    <li key={item.to}>
-                      <button
-                        type="button"
-                        onClick={() => void navigate({ to: item.to as any })}
-                        aria-current={active ? 'page' : undefined}
-                        title={collapsed ? item.label : undefined}
-                        className={cn(
-                          'flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] transition-colors',
-                          active
-                            ? 'bg-[var(--wk-primary-soft)] font-semibold text-[var(--wk-primary)]'
-                            : 'text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
-                        )}
-                      >
-                        <Icon
-                          className={cn(
-                            'h-4 w-4 shrink-0',
-                            active ? 'text-[var(--wk-primary)]' : 'text-[var(--wk-muted-fg)]',
-                          )}
-                        />
-                        {!collapsed && <span className="truncate">{item.label}</span>}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={toggleSidebar}
-            aria-label={collapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
-            className="mt-auto flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] transition-colors hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="h-4 w-4 shrink-0" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4 shrink-0" />
-            )}
-            {!collapsed && <span>{t('nav.collapseSidebar')}</span>}
-          </button>
-        </nav>
+        {renderNav(false)}
 
         {/* Main Content */}
-        <main className="min-w-0 flex-1 px-6 py-6 lg:px-8">
+        <main className="min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8">
           {/* Breadcrumbs */}
           {segments.length > 0 && (
             <nav
@@ -485,7 +598,7 @@ export function AppShell({
             >
               {segments.map((seg, i) => {
                 const path = `/${segments.slice(0, i + 1).join('/')}`;
-                const label = segmentLabelMap[seg] ?? seg;
+                const label = segmentLabelMap[seg] ?? routeTitles.get(path) ?? seg;
                 const isLast = i === segments.length - 1 && !crumbTail;
                 return (
                   <React.Fragment key={path}>
@@ -520,95 +633,24 @@ export function AppShell({
         </main>
       </div>
 
-      {/* Global Search (Ctrl+K) */}
-      <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} modules={modules} />
-
-      {/* Keyboard Shortcuts (?) */}
-      <Dialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title={t('shortcuts.title')}>
-        <dl className="space-y-2 text-[length:var(--wk-text-sm)]">
-          <div className="flex items-center justify-between">
-            <dt>{t('shortcuts.globalSearch')}</dt>
-            <dd className="rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] px-2 py-0.5 font-mono text-[length:var(--wk-text-xs)]">
-              Ctrl K
-            </dd>
-          </div>
-          <div className="flex items-center justify-between">
-            <dt>{t('shortcuts.pageSearch')}</dt>
-            <dd className="rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] px-2 py-0.5 font-mono text-[length:var(--wk-text-xs)]">
-              /
-            </dd>
-          </div>
-          <div className="flex items-center justify-between">
-            <dt>{t('shortcuts.showHelp')}</dt>
-            <dd className="rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] px-2 py-0.5 font-mono text-[length:var(--wk-text-xs)]">
-              ?
-            </dd>
-          </div>
-          <div className="flex items-center justify-between">
-            <dt>{t('shortcuts.closeModal')}</dt>
-            <dd className="rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] px-2 py-0.5 font-mono text-[length:var(--wk-text-xs)]">
-              Esc
-            </dd>
-          </div>
-        </dl>
-      </Dialog>
-
-      {/* Re-authentication MFA Modal (UI-08: 403 reauthentication_required) */}
-      {overlays && (
-        <Dialog
-          open={overlays.reauthOpen}
-          onClose={overlays.onReauthCancel}
-          title={t('auth.reauthTitle')}
-          description={t('auth.reauthSubtitle')}
-          footer={
-            <>
-              <Button variant="outline" onClick={overlays.onReauthCancel}>
-                {t('app.cancel')}
-              </Button>
-              <Button
-                onClick={() => {
-                  setReauthError(null);
-                  void overlays
-                    .onReauthSubmit(reauthCode)
-                    .then(() => setReauthCode(''))
-                    .catch((err) => setReauthError(err instanceof Error ? err.message : t('errors.generic')));
-                }}
-              >
-                {t('auth.verify')}
-              </Button>
-            </>
-          }
-        >
-          <div className="space-y-3">
-            {reauthError && <Alert variant="danger">{reauthError}</Alert>}
-            <FormField label={t('auth.mfaCode')} required>
-              <Input
-                autoFocus
-                inputMode="numeric"
-                value={reauthCode}
-                onChange={(e) => setReauthCode(e.target.value)}
-              />
-            </FormField>
-          </div>
-        </Dialog>
+      {drawerOpen && (
+        <MobileDrawer label={t('nav.mainNav')} closeLabel={t('nav.closeMenu')} onClose={closeDrawer}>
+          {renderNav(true)}
+        </MobileDrawer>
       )}
 
-      {/* Privacy Notice Modal (403 privacy_notice_required) */}
-      {overlays && (
-        <Dialog
-          open={Boolean(overlays.privacyNotice)}
-          onClose={() => undefined}
-          title={t('auth.privacyTitle')}
-          footer={
-            <Button onClick={() => void overlays.onPrivacyAcknowledge()}>
-              {t('auth.privacyAcknowledge')}
-            </Button>
-          }
-        >
-          <div className="whitespace-pre-wrap text-[length:var(--wk-text-sm)]">
-            {overlays.privacyNotice?.content}
-          </div>
-        </Dialog>
+      {/* Hộp thoại toàn cục (tìm kiếm, phím tắt, xác thực lại, thông báo quyền riêng tư): nạp lười khi cần lần đầu. */}
+      {dialogsNeeded && (
+        <Suspense fallback={null}>
+          <ShellDialogs
+            modules={modules}
+            overlays={overlays}
+            searchOpen={searchOpen}
+            onSearchClose={() => setSearchOpen(false)}
+            shortcutsOpen={shortcutsOpen}
+            onShortcutsClose={() => setShortcutsOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

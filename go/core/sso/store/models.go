@@ -32,6 +32,8 @@ type CoreApiToken struct {
 	RevokedAt   *time.Time
 	LastUsedAt  *time.Time
 	CreatedAt   time.Time
+	Prefix      string
+	Version     int64
 }
 
 type CoreAuditChainHead struct {
@@ -86,6 +88,11 @@ type CoreAuditEventsDefault struct {
 	PiiDigest     []byte
 	PrevHash      []byte
 	EventHash     []byte
+}
+
+type CoreAuditHashEpoch struct {
+	ID          int32
+	HmacFromSeq int64
 }
 
 type CoreAuditPii struct {
@@ -143,22 +150,29 @@ type CoreEventDelivery struct {
 }
 
 type CoreExport struct {
-	ID             uuid.UUID
-	Kind           string
-	Format         string
-	Filter         []byte
-	EscapeFormulas bool
-	Status         string
-	RowCount       int32
-	ContentType    string
-	Filename       string
-	FileData       []byte
-	FileSize       int64
-	LastError      []byte
-	CreatedBy      uuid.UUID
-	ExpiresAt      time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	ID               uuid.UUID
+	Kind             string
+	Format           string
+	Filter           []byte
+	EscapeFormulas   bool
+	Status           string
+	RowCount         int32
+	ContentType      string
+	Filename         string
+	FileData         []byte
+	FileSize         int64
+	LastError        []byte
+	CreatedBy        uuid.UUID
+	ExpiresAt        time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	TokenRestriction []byte
+}
+
+type CoreExportsChunk struct {
+	ExportID uuid.UUID
+	Seq      int32
+	Data     []byte
 }
 
 type CoreGroup struct {
@@ -212,29 +226,30 @@ type CoreIdpGroupMapping struct {
 }
 
 type CoreImport struct {
-	ID            uuid.UUID
-	Kind          string
-	Mode          string
-	ScopeModule   *string
-	ScopeKind     *string
-	ScopeID       *uuid.UUID
-	Params        []byte
-	Filename      string
-	FileSize      int64
-	ContentSha256 string
-	Status        string
-	ToCreate      int32
-	ToUpdate      int32
-	Unchanged     int32
-	ErrorsCount   int32
-	BatchID       *uuid.UUID
-	SnapshotHash  string
-	LastError     []byte
-	Version       int64
-	CreatedBy     uuid.UUID
-	ExpiresAt     time.Time
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ID               uuid.UUID
+	Kind             string
+	Mode             string
+	ScopeModule      *string
+	ScopeKind        *string
+	ScopeID          *uuid.UUID
+	Params           []byte
+	Filename         string
+	FileSize         int64
+	ContentSha256    string
+	Status           string
+	ToCreate         int32
+	ToUpdate         int32
+	Unchanged        int32
+	ErrorsCount      int32
+	BatchID          *uuid.UUID
+	SnapshotHash     string
+	LastError        []byte
+	Version          int64
+	CreatedBy        uuid.UUID
+	ExpiresAt        time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	TokenRestriction []byte
 }
 
 type CoreImportRow struct {
@@ -515,9 +530,10 @@ type CoreUser struct {
 }
 
 type CoreUserPreference struct {
-	UserID  uuid.UUID
-	Data    []byte
-	Version int64
+	UserID    uuid.UUID
+	Data      []byte
+	Version   int64
+	UpdatedAt time.Time
 }
 
 type CoreUserPrivacyKey struct {

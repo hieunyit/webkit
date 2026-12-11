@@ -1,6 +1,21 @@
 -- name: LockChainHead :one
 SELECT last_seq, last_hash FROM core.audit_chain_head WHERE id = 1 FOR UPDATE;
 
+-- name: AppendChainedEvent :exec
+-- S1: one statement inserts the event and advances the head, so the head row lock taken by LockChainHead is held for a
+-- single round trip plus commit.
+WITH ins AS (
+INSERT INTO core.audit_events
+	(id, seq, occurred_at, actor_type, actor_id, session_id_hash, action, module, target_type, target_id,
+	 scope_module, scope_kind, scope_id, result, changes, reason, batch_id, request_id, pii_digest, prev_hash, event_hash)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+RETURNING seq, event_hash
+), pii AS (
+INSERT INTO core.audit_pii (audit_event_id, occurred_at, ip, user_agent, actor_name, actor_email)
+VALUES ($1,$3,$22,$23,$24,$25)
+)
+UPDATE core.audit_chain_head h SET last_seq = ins.seq, last_hash = ins.event_hash FROM ins WHERE h.id = 1;
+
 -- name: UpdateChainHead :exec
 UPDATE core.audit_chain_head SET last_seq = $1, last_hash = $2 WHERE id = 1;
 
@@ -21,15 +36,19 @@ RETURNING seq;
 INSERT INTO core.audit_pii (audit_event_id, occurred_at, ip, user_agent, actor_name, actor_email)
 VALUES ($1,$2,$3,$4,$5,$6);
 
--- name: ChainForVerify :many
+-- name: AnonymizedUsers :many
+SELECT DISTINCT target_id FROM core.audit_events WHERE action = 'privacy.anonymize' AND result = 'success' AND target_id IS NOT NULL;
+
+-- name: ChainForVerifyPage :many
 SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.session_id_hash, e.action, e.module,
        e.target_type, e.target_id, e.scope_module, e.scope_kind, e.scope_id,
        e.result, e.changes, e.reason, e.batch_id, e.request_id, e.pii_digest, e.prev_hash, e.event_hash,
        p.ip, p.user_agent, p.actor_name, p.actor_email, p.anonymized_at
 FROM core.audit_events e
 JOIN core.audit_pii p ON p.audit_event_id = e.id AND p.occurred_at = e.occurred_at
-WHERE e.event_hash IS NOT NULL
-ORDER BY e.seq ASC;
+WHERE e.event_hash IS NOT NULL AND e.seq > sqlc.arg(after_seq)::bigint
+ORDER BY e.seq ASC
+LIMIT sqlc.arg(page_size)::int;
 
 -- name: GetEvent :one
 SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.action, e.module,

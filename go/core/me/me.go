@@ -587,7 +587,10 @@ func (m *Module) confirmFactor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.Do(r.Context(), func(tx pgx.Tx) error {
-		return s.Auditf(r.Context(), tx, "auth.mfa_factor_added", "user", a.ID, map[string]any{"factor_id": fid})
+		if e := s.Auditf(r.Context(), tx, "auth.mfa_factor_added", "user", a.ID, map[string]any{"factor_id": fid}); e != nil {
+			return e
+		}
+		return s.SecurityNotice(r.Context(), tx, a.ID, "security.mfa_changed")
 	})
 	fs, _ := s.ListFactors(r.Context(), a.ID)
 	for _, f := range fs {
@@ -614,7 +617,10 @@ func (m *Module) deleteFactor(w http.ResponseWriter, r *http.Request) {
 		if e := s.DeleteFactor(r.Context(), tx, a.ID, fid); e != nil {
 			return e
 		}
-		return s.Auditf(r.Context(), tx, "auth.mfa_factor_removed", "user", a.ID, map[string]any{"factor_id": fid})
+		if e := s.Auditf(r.Context(), tx, "auth.mfa_factor_removed", "user", a.ID, map[string]any{"factor_id": fid}); e != nil {
+			return e
+		}
+		return s.SecurityNotice(r.Context(), tx, a.ID, "security.mfa_changed")
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)
@@ -711,7 +717,10 @@ func (m *Module) createToken(w http.ResponseWriter, r *http.Request) {
 		if raw, t, e = s.IssueToken(r.Context(), tx, p); e != nil {
 			return e
 		}
-		return s.Auditf(r.Context(), tx, "auth.api_token_created", "api_token", t.ID, map[string]any{"name": t.Name, "permissions": t.Permissions, "expires_at": t.ExpiresAt})
+		if e := s.Auditf(r.Context(), tx, "auth.api_token_created", "api_token", t.ID, map[string]any{"name": t.Name, "permissions": t.Permissions, "expires_at": t.ExpiresAt}); e != nil {
+			return e
+		}
+		return s.SecurityNotice(r.Context(), tx, a.ID, "security.api_token_created")
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)
@@ -739,7 +748,10 @@ func (m *Module) deleteToken(w http.ResponseWriter, r *http.Request) {
 		if e := s.RevokeToken(r.Context(), tx, auth.OwnerUser, a.ID, tid); e != nil {
 			return e
 		}
-		return s.Auditf(r.Context(), tx, "auth.api_token_revoked", "api_token", tid, nil)
+		if e := s.Auditf(r.Context(), tx, "auth.api_token_revoked", "api_token", tid, nil); e != nil {
+			return e
+		}
+		return s.SecurityNotice(r.Context(), tx, a.ID, "security.api_token_revoked")
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)

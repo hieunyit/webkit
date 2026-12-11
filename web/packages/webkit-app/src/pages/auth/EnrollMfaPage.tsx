@@ -13,6 +13,7 @@ import {
   applyProblemErrorsToForm,
   useWebkitForm,
 } from '@hieuny/webkit-ui';
+import { QrCode } from './QrCode';
 import { AuthCardShell } from './AuthCardShell';
 
 const schema = z.object({ code: z.string().min(6) });
@@ -77,18 +78,12 @@ export default function EnrollMfaPage() {
       ) : (
         <form onSubmit={onSubmit} className="space-y-4" noValidate>
           <div className="flex items-start gap-4">
-            <div
-              role="img"
-              aria-label={otpUri ? `${t('auth.enrollQrLabel')}: ${otpUri}` : t('auth.enrollQrLabel')}
-              className="flex h-[120px] w-[120px] shrink-0 items-center justify-center rounded-[var(--wk-r-2)] border border-dashed border-[var(--wk-border)] bg-[var(--wk-subtle)] text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
-            >
-              {t('auth.enrollQrLabel')}
-            </div>
+            <QrCode value={otpUri} label={t('auth.enrollQrLabel')} />
             <div className="flex min-w-0 flex-1 flex-col gap-2 text-[length:var(--wk-text-xs)] leading-4 text-[var(--wk-fg)]">
               <span>{t('auth.enrollStep1')}</span>
               <span>{t('auth.enrollStep2')}</span>
               {secret && (
-                <div className="rounded-[var(--wk-r-1)] bg-[var(--wk-subtle)] px-2 py-1">
+                <div className="rounded-[var(--wk-r-1)] bg-[var(--wk-subtle)] px-2 py-1" data-testid="enroll-secret">
                   <CopyableValue value={secret} className="break-all text-[var(--wk-fg)]" />
                 </div>
               )}

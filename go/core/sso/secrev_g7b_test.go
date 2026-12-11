@@ -31,6 +31,7 @@ func TestSECREV_H4_SCIMScope(t *testing.T) {
 	sup := addUser(t, pool, "root@corp.vn", false)
 	pool.Exec(ctx, `UPDATE core.users SET is_super_admin=true WHERE id=$1`, sup)
 	u := addUser(t, pool, "u@corp.vn", false)
+	pool.Exec(ctx, `UPDATE core.users SET scim_managed=true WHERE id=$1`, u) // EXT M4: SCIM manages only its own accounts
 
 	for _, c := range []struct{ name, body string }{
 		{"disable", `{"Operations":[{"op":"replace","path":"active","value":false}]}`},

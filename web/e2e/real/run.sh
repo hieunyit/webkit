@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# E2E thật (R2): Postgres thật + binary Go thật + trình duyệt, không mockApi.
+#   WEBKIT_DB_URL      (bắt buộc) DB rỗng, ví dụ postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable
+#   E2E_RECREATE_DB=1  drop/create DB trước khi chạy (cần quyền; dùng cục bộ)
+#   E2E_SERVER         đường dẫn binary đã build (mặc định: go build ./cmd/server -> .orch/e2e/server)
+#   E2E_DOCKER=1       chạy Playwright trong mcr.microsoft.com/playwright:v1.49.1-jammy --network host (như CI cục bộ)
+#   E2E_PSQL           lệnh psql (mặc định: psql; nếu không có thì docker exec webkit-db-1 psql -U webkit)
+# Cần: bản build apps/demo (`npm run build` trong web/).
+set -euo pipefail
+cd "$(dirname "$0")/../.."          # web/
+ROOT=$(cd .. && pwd)
+: "${WEBKIT_DB_URL:?set WEBKIT_DB_URL to an empty Postgres database}"
+PORT=${E2E_PORT:-4174}; API_PORT=${E2E_API_PORT:-28380}; OPS_PORT=${E2E_OPS_PORT:-29390}
+WORK="$ROOT/.orch/e2e"; mkdir -p "$WORK"
+if [ -n "${E2E_PSQL:-}" ]; then PSQL=($E2E_PSQL)
+elif command -v psql >/dev/null; then PSQL=(psql)
+else PSQL=(docker exec -i webkit-db-1 psql -U webkit); fi
+DBNAME=$(printf '%s' "$WEBKIT_DB_URL" | sed -E 's#^[^:]+://[^/]+/([^?]+).*#\1#')
+BASE_URL=${WEBKIT_DB_URL%/*}
+sql() { if [ "${PSQL[0]}" = psql ]; then psql "$1" -v ON_ERROR_STOP=1 -q "${@:2}"; else "${PSQL[@]}" -d "$DBNAME" -v ON_ERROR_STOP=1 -q "${@:2}"; fi; }
+if [ "${E2E_RECREATE_DB:-}" = 1 ]; then
+  if [ "${PSQL[0]}" = psql ]; then psql "$BASE_URL/postgres" -c "DROP DATABASE IF EXISTS $DBNAME WITH (FORCE)" -c "CREATE DATABASE $DBNAME"
+  else "${PSQL[@]}" -d postgres -c "DROP DATABASE IF EXISTS $DBNAME WITH (FORCE)" -c "CREATE DATABASE $DBNAME"; fi
+fi
+
+SERVER=${E2E_SERVER:-$WORK/server}
+if [ -z "${E2E_SERVER:-}" ]; then (cd "$ROOT" && CGO_ENABLED=0 go build -o "$SERVER" ./cmd/server); fi
+
+k() { echo "1:$(head -c 32 /dev/zero | tr '\0' "$1" | base64)"; }
+export WEBKIT_KEYS_PAGE_TOKEN="$(k a)" WEBKIT_KEYS_TOTP="$(k b)" WEBKIT_KEYS_CSRF="$(k c)" WEBKIT_KEYS_SSO_COOKIE="$(k d)"
+export WEBKIT_KEYS_AUDIT_HMAC=0123456789abcdef0123456789abcdef
+export WEBKIT_APP_BASE_URL="https://localhost:$PORT" WEBKIT_HTTP_ADDR=":$API_PORT" WEBKIT_SERVER_OPS_ADDR=":$OPS_PORT"
+export WEBKIT_SERVER_TRUSTED_PROXIES=127.0.0.0/8 WEBKIT_LIMITS_API_PER_MINUTE=100000
+export WEBKIT_SMTP_URL=${WEBKIT_SMTP_URL:-smtp://localhost:1025?tls=none}
+cd "$ROOT"
+"$SERVER" migrate
+INVITE=$("$SERVER" create-admin "${E2E_ADMIN_EMAIL:-e2e-admin@example.test}" "E2E Admin" | tail -1)
+if [ "${PSQL[0]}" = psql ]; then psql "$WEBKIT_DB_URL" -v ON_ERROR_STOP=1 -q -f web/e2e/real/seed.sql
+else "${PSQL[@]}" -d "$DBNAME" -v ON_ERROR_STOP=1 -q < web/e2e/real/seed.sql; fi
+
+"$SERVER" serve > "$WORK/server.log" 2>&1 &
+SPID=$!
+trap 'kill $SPID 2>/dev/null || true' EXIT
+for _ in $(seq 1 40); do curl -fs "http://localhost:$API_PORT/healthz" >/dev/null && break; sleep 0.5; done
+curl -fs "http://localhost:$API_PORT/healthz" >/dev/null || { echo "server did not start"; tail -20 "$WORK/server.log"; exit 1; }
+
+cd "$ROOT/web"
+export E2E_INVITE_URL="$INVITE" E2E_PORT="$PORT" E2E_API="http://127.0.0.1:$API_PORT"
+if [ "${E2E_DOCKER:-}" = 1 ]; then
+  docker run --rm --network host --user "$(id -u):$(id -g)" -v "$ROOT/web":/web -w /web \
+    -e E2E_INVITE_URL -e E2E_PORT -e E2E_API -e HOME=/tmp \
+    mcr.microsoft.com/playwright:v1.49.1-jammy npx playwright test -c e2e/playwright.real.config.ts "$@"
+else
+  npx playwright test -c e2e/playwright.real.config.ts "$@"
+fi

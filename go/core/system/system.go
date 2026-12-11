@@ -5,6 +5,7 @@ package system
 import (
 	"context"
 	"fmt"
+	"github.com/hieunyit/webkit/go/platform/metrics"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -274,6 +275,7 @@ func (m *Module) banners(ctx context.Context) *coreapi.MetaBanners {
 }
 
 func (m *Module) handleClientError(w http.ResponseWriter, r *http.Request) {
+	metrics.ClientErrors.Inc()
 	a, ok := module.ActorFrom(r.Context())
 	if !ok {
 		httpx.Fail(w, r, apierr.Unauthenticated())

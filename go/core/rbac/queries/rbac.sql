@@ -12,7 +12,9 @@ SET description = EXCLUDED.description,
     module = EXCLUDED.module,
     is_global_only = EXCLUDED.is_global_only,
     default_roles = EXCLUDED.default_roles,
-    updated_at = now();
+    updated_at = now()
+WHERE (core.permissions.description, core.permissions.module, core.permissions.is_global_only, core.permissions.default_roles)
+      IS DISTINCT FROM (EXCLUDED.description, EXCLUDED.module, EXCLUDED.is_global_only, EXCLUDED.default_roles);
 
 -- name: ListPermissionDefaults :many
 SELECT code, is_global_only, default_roles FROM core.permissions;
@@ -319,3 +321,47 @@ SELECT EXISTS(SELECT 1 FROM core.groups WHERE id = @id) AS ok;
 
 -- name: ServiceAccountSubjectExists :one
 SELECT EXISTS(SELECT 1 FROM core.service_accounts WHERE id = @id) AS ok;
+
+-- name: RoleBoundToSubject :one
+-- EXT C1: is this role currently granted to the subject, directly or (for a user) through an active group membership?
+SELECT EXISTS(
+	SELECT 1 FROM core.role_bindings rb
+	WHERE rb.role_id = @role_id AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+	  AND ((rb.subject_type = @subject_type::text AND rb.subject_id = @subject_id::uuid)
+	       OR (@subject_type::text = 'user' AND rb.subject_type = 'group' AND rb.subject_id IN (
+	           SELECT gm.group_id FROM core.group_members gm
+	           WHERE gm.user_id = @subject_id::uuid AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz))))
+) AS bound;
+
+-- name: RoleHasScopedBinding :one
+SELECT EXISTS(SELECT 1 FROM core.role_bindings WHERE role_id = @role_id AND scope_id IS NOT NULL) AS scoped;
+
+-- name: PermissionsGlobalOnly :many
+SELECT code FROM core.permissions WHERE code = ANY(@codes::text[]) AND is_global_only = true;
+
+-- name: UserInGroup :one
+-- EXT2 R2-S2: active membership of the caller in the subject group of a binding.
+SELECT EXISTS(SELECT 1 FROM core.group_members
+              WHERE group_id = @group_id AND user_id = @user_id AND (expires_at IS NULL OR expires_at > @now::timestamptz))::boolean;
+
+-- name: DeleteSessionsOfRoleHolders :execrows
+-- EXT2 R2-S3 / AUTH-13: an admin role's permissions changed; every user holding it (directly or through an active
+-- group membership) loses its sessions at once.
+DELETE FROM core.sessions s
+WHERE s.user_id IN (
+	SELECT b.subject_id FROM core.role_bindings b
+	WHERE b.role_id = @role_id AND b.subject_type = 'user' AND (b.expires_at IS NULL OR b.expires_at > @now::timestamptz)
+	UNION
+	SELECT gm.user_id FROM core.role_bindings rb
+	JOIN core.group_members gm ON gm.group_id = rb.subject_id
+	WHERE rb.role_id = @role_id AND rb.subject_type = 'group'
+	  AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+	  AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz));
+
+-- name: ServiceAccountControlledBy :one
+-- EXT3 R2-S2: the user owns the service account, created it, or minted one of its tokens (it can act as the SA).
+SELECT (EXISTS(SELECT 1 FROM core.service_accounts sa WHERE sa.id = @sa_id::uuid AND sa.owner_user_id = @user_id::uuid)
+    OR EXISTS(SELECT 1 FROM core.audit_events ae
+              WHERE ae.actor_type = 'user' AND ae.actor_id = @user_id::uuid
+                AND ((ae.action = 'service_account.created' AND ae.target_type = 'service_account' AND ae.target_id = @sa_id::uuid)
+                  OR (ae.action = 'service_account.token_created' AND ae.changes->>'service_account_id' = (@sa_id::uuid)::text))))::boolean AS controlled;

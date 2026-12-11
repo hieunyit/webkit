@@ -104,7 +104,7 @@ describe('webkit-core API client & UI-08 error handling', () => {
     const fetchMock = vi.fn(async () => {
       step += 1;
       if (step === 1) return problemResponse({ code: ERROR_CODES.UNAUTHENTICATED }, 401);
-      if (step === 2) return problemResponse({ code: ERROR_CODES.RATE_LIMITED }, 429, { 'Retry-After': '12' });
+      if (step === 2) return problemResponse({ code: ERROR_CODES.RATE_LIMITED }, 429, { 'Retry-After': '45' });
       return problemResponse({ code: ERROR_CODES.UNAVAILABLE }, 503);
     });
 
@@ -114,11 +114,11 @@ describe('webkit-core API client & UI-08 error handling', () => {
     });
 
     await expect(client.get('/me')).rejects.toSatisfy((e: unknown) => isApiError(e) && e.status === 401);
-    await expect(client.get('/me')).rejects.toSatisfy((e: unknown) => isApiError(e) && e.retryAfterSeconds === 12);
+    await expect(client.get('/me')).rejects.toSatisfy((e: unknown) => isApiError(e) && e.retryAfterSeconds === 45);
     await expect(client.get('/me')).rejects.toSatisfy((e: unknown) => isApiError(e) && e.status === 503);
 
     expect(onUnauthenticated).toHaveBeenCalledTimes(1);
-    expect(onRateLimited).toHaveBeenCalledWith(expect.anything(), 12);
+    expect(onRateLimited).toHaveBeenCalledWith(expect.anything(), 45);
     expect(onMaintenance).toHaveBeenCalledTimes(1);
   });
 });

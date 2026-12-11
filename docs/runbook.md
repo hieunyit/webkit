@@ -26,10 +26,19 @@ Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-a
 6. Chuỗi hash audit: từ migration `202612111300` mỗi sự kiện mới có `event_hash` là HMAC bằng `WEBKIT_KEYS_AUDIT_HMAC` và phủ mọi cột; sự kiện cũ vẫn kiểm theo SHA-256 cũ. Không đổi khoá này sau khi đã dùng. Kết quả verify có `head_seq/head_hash`: định kỳ ghi ra SIEM hoặc kho object lock để phát hiện sửa cả đuôi chuỗi lẫn bảng chain head.
 7. SMTP: mật khẩu chỉ ở `WEBKIT_SMTP_URL`. Nếu `core.smtp` (host, port hoặc username) khác URL này thì app gửi không xác thực, không dùng mật khẩu env. Muốn đổi máy chủ SMTP có xác thực, đổi `WEBKIT_SMTP_URL` rồi để `core.smtp.host` rỗng hoặc trùng.
 
+### 2.2 Xoay khoá (OPS-06)
+Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên bản cao nhất dùng để mã hoá/ký, phiên bản cũ vẫn giải mã/xác minh được. Áp dụng cho `WEBKIT_KEYS_TOTP` (secret TOTP trong `core.mfa_factors`, và khoá dẫn xuất cho payload job nếu không đặt `WEBKIT_KEYS_JOB_SEAL`) và `WEBKIT_KEYS_JOB_SEAL` (payload job email đã seal trong `core.jobs`).
+1. Sinh khoá mới (`openssl rand -base64 32`), thêm vào Secret như phiên bản kế tiếp và GIỮ khoá cũ: `1:<cũ>,2:<mới>`. Rollout lại các pod: pod mới mã hoá bằng v2, vẫn mở được dữ liệu v1.
+2. Chạy thử: `webkit rotate-keys --dry-run` (cùng env với pod, ví dụ `kubectl exec` hoặc Job dùng cùng Secret). In số bản ghi theo từng khoá, ví dụ `totp:v1 found=120 rotated=0`.
+3. Chạy thật: `webkit rotate-keys [--batch 500]`. Lệnh xử lý theo lô keyset, mỗi UPDATE có điều kiện theo giá trị cũ nên an toàn khi app đang chạy; có thể chạy lại (idempotent), lần sau báo `rotated=0`. `failed>0` nghĩa là có bản ghi không mở được bằng khoá nào trong keyring (kiểm tra thiếu khoá cũ).
+4. Kiểm tra `rotate-keys --dry-run` không còn `found` dưới khoá cũ (trừ `job_seal:v<cũ>` của job đã xong chờ retention).
+5. Sau khi hết thời hạn của page token/phiên cũ (page token ký bằng khoá cũ hết hạn trong vài giờ) mới gỡ khoá cũ khỏi Secret và rollout lại. Không gỡ khoá cũ trước bước 4.
+6. Khoá ký `WEBKIT_KEYS_PAGE_TOKEN`, `WEBKIT_KEYS_CSRF`, `WEBKIT_KEYS_SSO_COOKIE`: chỉ thêm phiên bản mới và rollout; dữ liệu không lưu DB nên không cần `rotate-keys`, khoá cũ chỉ dùng để xác minh tới khi token/cookie hết hạn. `WEBKIT_KEYS_AUDIT_HMAC` không được đổi.
+
 ## 3. SLO (OPS-08)
 - Khả dụng mặc định 99,5%/tháng (ngân sách lỗi ~3 giờ 36 phút/tháng); chỉnh qua `metrics.prometheusRule.slo.availability`.
 - Độ trễ p95: đọc một đối tượng <= 100 ms, danh sách và ghi <= 300 ms (spec 9.2).
-- Cảnh báo (PrometheusRule): `WebkitSLOErrorBudgetFastBurn` (đốt 14,4x trong 1 giờ và 5 phút, trực ngay), `WebkitSLOErrorBudgetSlowBurn` (6x trong 6 giờ), cùng 5xx, p95, backlog job, backlog outbox audit, đăng nhập thất bại tăng vọt.
+- Cảnh báo (PrometheusRule): `WebkitSLOErrorBudgetFastBurn` (đốt 14,4x trong 1 giờ và 5 phút, trực ngay), `WebkitSLOErrorBudgetSlowBurn` (6x trong 6 giờ), cùng 5xx, p95, backlog job, đăng nhập thất bại tăng vọt.
 - Khi ngân sách lỗi cạn: đóng băng phát hành tính năng, chỉ nhận bản sửa lỗi.
 
 ## 4. Sao lưu và khôi phục (OPS-07, OPS-09)
@@ -58,7 +67,7 @@ Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-a
 |---|---|
 | Pod không Ready | `kubectl logs`, `/readyz` trên cổng 9090 (DB, migration), Job migrate có thành công không |
 | 503 `unavailable` ở API ghi | Chế độ bảo trì đang bật (super admin vẫn vào được) |
-| Backlog job / outbox audit | `webkit_job_queue_depth`, `webkit_audit_outbox_pending`; kiểm worker log, kết nối SMTP/forward |
+| Backlog job | `webkit_job_queue_depth`, `webkit_jobs_running`; kiểm worker log, kết nối SMTP |
 | Không tạo được admin đầu tiên | `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`; lệnh in liên kích hoạt dùng một lần |
 | Audit không xoá được dữ liệu cũ | CronJob `partitions` chưa chạy / thiếu quyền role migrate |
 
@@ -66,3 +75,88 @@ Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-a
 - Log JSON stdout có `request_id`, `user_id`, `module`; thu thập bằng agent của cluster. Audit chuyển tiếp theo `audit.forward`.
 - Cảnh báo bắt buộc gửi SIEM: gán super admin, dùng tài khoản khẩn cấp (break-glass), tắt MFA, xuất dữ liệu bất thường, đăng nhập thất bại tăng vọt.
 - CI chạy DAST (OWASP ZAP baseline) trên bản build, SAST/quét phụ thuộc/bí mật, SBOM SPDX gắn cosign.
+
+## 8. Sao lưu và PITR bằng CloudNativePG hoặc DB managed (khuyến nghị)
+- Khuyến nghị: CloudNativePG (CNPG) trên Kubernetes, hoặc Postgres managed (RDS, Cloud SQL, Azure Flexible Server) bật PITR. Cả hai đều lưu WAL liên tục ra kho đối tượng ngoài cluster, đáp ứng RPO <= 15 phút (mục 4). Với DB managed, đặt retention PITR >= 7 ngày và bật mã hoá, sao lưu chéo vùng.
+- Cấu hình mẫu CNPG (thay bucket, secret theo môi trường):
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: webkit-db
+spec:
+  instances: 3
+  storage: { size: 50Gi }
+  backup:
+    retentionPolicy: "14d"
+    barmanObjectStore:
+      destinationPath: s3://webkit-backups/webkit-db
+      s3Credentials:
+        accessKeyId: { name: backup-s3, key: ACCESS_KEY_ID }
+        secretAccessKey: { name: backup-s3, key: SECRET_ACCESS_KEY }
+      wal: { compression: gzip, encryption: AES256 }
+      data: { compression: gzip, encryption: AES256 }
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: webkit-db-daily
+spec:
+  schedule: "0 0 2 * * *"   # 6 trường (có giây): 02:00 hằng ngày
+  backupOwnerReference: self
+  cluster: { name: webkit-db }
+```
+
+- Khôi phục PITR bằng cách tạo Cluster mới từ bản sao lưu:
+
+```yaml
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: webkit-db-restored
+spec:
+  instances: 3
+  storage: { size: 50Gi }
+  bootstrap:
+    recovery:
+      source: webkit-db
+      recoveryTarget:
+        targetTime: "2026-01-01 10:00:00+07"
+  externalClusters:
+    - name: webkit-db
+      barmanObjectStore:
+        destinationPath: s3://webkit-backups/webkit-db
+        s3Credentials:
+          accessKeyId: { name: backup-s3, key: ACCESS_KEY_ID }
+          secretAccessKey: { name: backup-s3, key: SECRET_ACCESS_KEY }
+```
+
+  Sau đó làm theo bước 1, 3, 4 của mục 4 (scale app về 0, trỏ `WEBKIT_DB_URL`/`WEBKIT_DB_MIGRATE_URL` sang service `webkit-db-restored-rw`, chạy `migrate`, kiểm `/readyz` và chuỗi audit).
+- Theo dõi: cảnh báo khi `ScheduledBackup` thất bại hoặc WAL archiving chậm (CNPG có PodMonitor và metric `cnpg_pg_stat_archiver_*`). Diễn tập khôi phục mỗi quý.
+
+## 9. Dashboard Grafana
+- Chart có sẵn dashboard "webkit - Tổng quan vận hành" (uid `webkit-overview`) tại `deploy/helm/webkit/files/dashboard.json`.
+- Cách 1, Grafana sidecar (kube-prometheus-stack, `sidecar.dashboards.enabled=true`, `label: grafana_dashboard`): `helm upgrade ... --set monitoring.grafanaDashboard.enabled=true` (tuỳ chọn `monitoring.grafanaDashboard.folder`). Cần cho sidecar quét namespace của release (`sidecar.dashboards.searchNamespace=ALL`).
+- Cách 2, thủ công: Grafana > Dashboards > New > Import > tải `dashboard.json`, chọn datasource Prometheus.
+- Biến: `datasource` (Prometheus) và `namespace` (lấy từ `label_values(webkit_up, namespace)`; cần ServiceMonitor gắn nhãn namespace, mặc định có).
+- Panel: uptime, pod up, request đang xử lý, phiên bản Go; request rate; error rate 5xx/4xx; latency p50/p95/p99 theo route; job queued/running/failed; pool DB; đăng nhập thất bại và 429; sự kiện audit.
+- Metric app xuất: `webkit_http_*`, `webkit_db_pool_*`, `webkit_up`, `webkit_uptime_seconds`, `webkit_build_info`, `webkit_client_errors_total`, `webkit_job_queue_depth`, `webkit_jobs_running`, `webkit_jobs_failed_total`, `webkit_audit_events_total`, `webkit_auth_login_failures_total`. Audit ghi cùng transaction nên không có outbox.
+
+## 10. Ý nghĩa cảnh báo (PrometheusRule)
+Bật bằng `metrics.prometheusRule.enabled=true`.
+| Alert | Mức | Ý nghĩa và hành động |
+|---|---|---|
+| WebkitHigh5xxRate | critical | Tỉ lệ 5xx > ngưỡng 5 phút. Xem log theo `request_id`, kiểm DB và bản phát hành mới nhất, cân nhắc rollback. |
+| WebkitHighP95Latency | warning | p95 > ngưỡng 10 phút. Kiểm pool DB, truy vấn chậm, CPU/throttling. |
+| WebkitJobQueueBacklog | warning | Hàng đợi job ứ đọng. Kiểm worker, job thất bại, tăng replica. |
+| WebkitFailedLoginSpike | critical | Đăng nhập thất bại tăng vọt, có thể brute force. Xem mục 5, khoá IP/tài khoản, kiểm rate limit. |
+| WebkitSLOErrorBudgetFastBurn | critical | Đốt ngân sách lỗi 14,4x (1 giờ và 5 phút). Trực ngay. |
+| WebkitSLOErrorBudgetSlowBurn | warning | Đốt 6x trong 6 giờ. Xử lý trong giờ làm việc, cân nhắc đóng băng phát hành. |
+
+Cảnh báo chứng chỉ TLS (cần cert-manager, bật `metrics.prometheusRule.enabled=true` và `monitoring.certManagerAlerts.enabled=true`; ngưỡng `warnDays` 21, `criticalDays` 7):
+| Alert | Mức | Ý nghĩa và hành động |
+|---|---|---|
+| WebkitCertificateExpiringSoon | warning | Chứng chỉ hết hạn trong < `warnDays` ngày mà chưa được gia hạn. Kiểm `kubectl describe certificate`, Issuer/ACME, rate limit. |
+| WebkitCertificateExpiryCritical | critical | Hết hạn trong < `criticalDays` ngày. Gia hạn ngay (`cmctl renew <name>`) hoặc cấp tay. |
+| WebkitCertificateNotReady | warning | Certificate ở trạng thái not Ready 15 phút; thường do challenge/issuer lỗi. |

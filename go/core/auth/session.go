@@ -58,13 +58,29 @@ func newSessionID() (raw string, hash []byte) {
 
 // CSRFToken derives the per-session token (HMAC of the session id hash).
 func (s *Service) CSRFToken(sess *Session) string {
-	m := hmac.New(sha256.New, s.Cfg.CSRFKey)
-	m.Write(sess.IDHash)
+	return csrfMAC(s.Cfg.CSRFKey, sess.IDHash)
+}
+
+func csrfMAC(key, idHash []byte) string {
+	m := hmac.New(sha256.New, key)
+	m.Write(idHash)
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
+// CheckCSRF accepts a token from the current key or any previous keyring version (rotation, EXT2 R2-S7).
 func (s *Service) CheckCSRF(sess *Session, tok string) bool {
-	return tok != "" && hmac.Equal([]byte(tok), []byte(s.CSRFToken(sess)))
+	if tok == "" {
+		return false
+	}
+	if hmac.Equal([]byte(tok), []byte(s.CSRFToken(sess))) {
+		return true
+	}
+	for _, k := range s.Cfg.CSRFOldKeys {
+		if hmac.Equal([]byte(tok), []byte(csrfMAC(k, sess.IDHash))) {
+			return true
+		}
+	}
+	return false
 }
 
 type NewSession struct {

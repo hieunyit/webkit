@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, LogOut, Moon, Settings, Sun } from 'lucide-react';
-import { useAuth, useTheme } from '@hieuny/webkit-core';
+import { useAuth, usePreferenceActions, useTheme } from '@hieuny/webkit-core';
 import {
   Badge,
   DropdownMenu,
@@ -17,7 +17,8 @@ export default function UserMenu({ initials }: { initials: string }) {
   const { t, i18n } = useTranslation('core');
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { resolvedTheme, setTheme } = useTheme();
+  const { resolvedTheme } = useTheme();
+  const { setTheme, setLocale } = usePreferenceActions();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -53,7 +54,7 @@ export default function UserMenu({ initials }: { initials: string }) {
         <DropdownMenuItem
           onSelect={(e) => {
             e.preventDefault();
-            setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
+            void setTheme(resolvedTheme === 'dark' ? 'light' : 'dark').catch(() => undefined);
           }}
         >
           {resolvedTheme === 'dark' ? (
@@ -67,7 +68,7 @@ export default function UserMenu({ initials }: { initials: string }) {
           className="justify-between"
           onSelect={(e) => {
             e.preventDefault();
-            void i18n.changeLanguage(i18n.language === 'vi' ? 'en' : 'vi');
+            void setLocale(i18n.language === 'vi' ? 'en' : 'vi').catch(() => undefined);
           }}
         >
           <span>{t('settings.language')}</span>

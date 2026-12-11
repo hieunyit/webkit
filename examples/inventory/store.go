@@ -75,15 +75,15 @@ func getResource(ctx context.Context, q *store.Queries, id uuid.UUID, forUpdate 
 	return toResource(row), nil
 }
 
-func insertResource(ctx context.Context, q *store.Queries, r Resource) (Resource, error) {
+func insertResource(ctx context.Context, q, pool *store.Queries, r Resource) (Resource, error) {
 	row, err := q.InsertResource(ctx, store.InsertResourceParams{
 		ID: r.ID, Name: r.Name, Kind: r.Kind, OwnerUserID: r.OwnerUserID, ScopeID: r.ScopeID, Labels: r.Labels, CreatedAt: r.CreatedAt,
 	})
-	return toResource(row), mapWriteErr(ctx, q, r.Name, err)
+	return toResource(row), mapWriteErr(ctx, pool, r.Name, err)
 }
 
 // updateResource writes the mutable fields and bumps version; the caller holds the row lock (FOR UPDATE).
-func updateResource(ctx context.Context, q *store.Queries, r Resource, now time.Time) (Resource, error) {
+func updateResource(ctx context.Context, q, pool *store.Queries, r Resource, now time.Time) (Resource, error) {
 	row, err := q.UpdateResource(ctx, store.UpdateResourceParams{
 		ID: r.ID, Name: r.Name, OwnerUserID: r.OwnerUserID, Labels: r.Labels, Status: r.Status,
 		ArchivedAt: r.ArchivedAt, ArchiveReason: r.ArchiveReason, UpdatedAt: now, Version: r.Version,
@@ -91,13 +91,15 @@ func updateResource(ctx context.Context, q *store.Queries, r Resource, now time.
 	if db.IsNoRows(err) {
 		return Resource{}, apierr.ETagMismatch()
 	}
-	return toResource(row), mapWriteErr(ctx, q, r.Name, err)
+	return toResource(row), mapWriteErr(ctx, pool, r.Name, err)
 }
 
-// mapWriteErr turns constraint violations into standard API errors (unique index, FK, check).
-func mapWriteErr(ctx context.Context, q *store.Queries, name string, err error) error {
+// mapWriteErr turns constraint violations into standard API errors (unique index, FK, check). pool must NOT be the
+// failing transaction: after 23505 the tx is aborted and any further query on it fails (EXT W6), so the conflicting
+// id is looked up on the pool, where the committed row is visible.
+func mapWriteErr(ctx context.Context, pool *store.Queries, name string, err error) error {
 	if db.IsUniqueViolation(err) { // resources_name_active_uq
-		id, qerr := q.GetActiveResourceIDByName(ctx, name)
+		id, qerr := pool.GetActiveResourceIDByName(ctx, name)
 		if qerr != nil {
 			return apierr.AlreadyExists("")
 		}

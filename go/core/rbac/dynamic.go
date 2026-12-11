@@ -52,7 +52,7 @@ func (s *Service) queryPermissions(ctx context.Context, modFilter, search string
 		f.and("module = " + f.add(modFilter))
 	}
 	if search != "" {
-		f.and("code ILIKE " + f.add("%"+search+"%"))
+		f.and("code ILIKE " + f.add(containsPattern(search)))
 	}
 	cond := f.cond()
 	pg := &keysetPage[PermissionView]{}
@@ -96,7 +96,7 @@ func (s *Service) queryPermissions(ctx context.Context, modFilter, search string
 func (s *Service) queryRoles(ctx context.Context, search string, isSystem *bool, limit int, after []*string, includeTotal bool) (*keysetPage[RoleView], error) {
 	f := newListFilter()
 	if search != "" {
-		f.and("r.name ILIKE " + f.add("%"+search+"%"))
+		f.and("r.name ILIKE " + f.add(containsPattern(search)))
 	}
 	if isSystem != nil {
 		f.and("r.is_system = " + f.add(*isSystem))
@@ -235,4 +235,10 @@ func keysetResponse[T any](key []byte, fhash string, pg *keysetPage[T], limit in
 		resp["total_size"] = pg.Total
 	}
 	return resp
+}
+
+// containsPattern builds an ILIKE "contains" pattern with %, _ and \ escaped (EXT M9 / EXT2 R2-S7), so user input
+// is matched literally.
+func containsPattern(s string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s) + "%"
 }

@@ -1,3 +1,247 @@
+import { ExportDialog, ImportWizard, useUrlPagination, useUrlState } from '@hieuny/webkit-app';
+import React, { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { z } from 'zod';
+import {
+  useAuth,
+  usePermission,
+  type ListResponse,
+} from '@hieuny/webkit-core';
+import {
+  Badge,
+  Button,
+  CopyableValue,
+  Dialog,
+  EnvBadge,
+  FormDialog,
+  FormErrorSummary,
+  FormField,
+  Input,
+  ListPage,
+  Select,
+  applyProblemErrorsToForm,
+  useIdempotencyKey,
+  useWebkitForm,
+} from '@hieuny/webkit-ui';
+
+interface InventoryResource {
+  id: string;
+  name: string;
+  ip_address: string;
+  env: 'dev' | 'staging' | 'prod';
+  status: 'active' | 'archived';
+}
+
+const createSchema = z.object({
+  name: z.string().min(1),
+  ip_address: z.string().min(7),
+  env: z.enum(['dev', 'staging', 'prod']),
+});
+
+const URL_SPEC = {
+  q: { default: '' },
+  env: { default: '', oneOf: ['', 'dev', 'staging', 'prod'] },
+  order: { default: 'name' },
+  page_token: { default: '' },
+} as const;
+
 export default function ResourceList() {
-  return null;
+  const { t } = useTranslation('inventory');
+  const { api, scope } = useAuth();
+  const qc = useQueryClient();
+  const canWrite = usePermission('resource:write', scope);
+
+  const [urlState, setUrl] = useUrlState(URL_SPEC);
+  const q = urlState.q;
+  const envFilter = urlState.env;
+  const orderBy = urlState.order;
+  const setQ = (v: string) => setUrl({ q: v }, { replace: true });
+  const setEnvFilter = (v: string) => setUrl({ env: v });
+  const setOrderBy = (v: string) => setUrl({ order: v });
+  const [openCreate, setOpenCreate] = useState(false);
+  const [openImport, setOpenImport] = useState(false);
+  const [openExport, setOpenExport] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const idem = useIdempotencyKey(openCreate);
+
+  const query = useQuery({
+    queryKey: ['inventory', 'resources', q, envFilter, orderBy, scope, urlState.page_token],
+    queryFn: () =>
+      api.get<ListResponse<InventoryResource>>('/resources', {
+        q: q.length >= 2 ? q : undefined,
+        env: envFilter || undefined,
+        order_by: orderBy || undefined,
+        scope: scope || undefined,
+        page_token: urlState.page_token || undefined,
+      }),
+  });
+  const paging = useUrlPagination(urlState.page_token, setUrl as never, query.data?.next_page_token);
+
+  const form = useWebkitForm(createSchema, {
+    defaultValues: { name: '', ip_address: '', env: 'dev' },
+  });
+
+  const onCreate = form.handleSubmit(async (values) => {
+    setErrors([]);
+    try {
+      await api.post('/resources', values, { idempotencyKey: idem.key });
+      setOpenCreate(false);
+      form.reset();
+      await qc.invalidateQueries({ queryKey: ['inventory', 'resources'] });
+    } catch (err) {
+      setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'ip_address', 'env']));
+    }
+  });
+
+  const columns = useMemo(
+    () => [
+      { id: 'name', accessorKey: 'name', header: t('resources.name') },
+      {
+        id: 'ip_address',
+        accessorKey: 'ip_address',
+        header: t('resources.ip'),
+        cell: ({ getValue }: { getValue: () => unknown }) => (
+          <CopyableValue value={String(getValue())} />
+        ),
+      },
+      {
+        id: 'env',
+        accessorKey: 'env',
+        header: t('resources.env'),
+        cell: ({ getValue }: { getValue: () => unknown }) => (
+          <EnvBadge env={String(getValue())} />
+        ),
+      },
+      {
+        id: 'status',
+        accessorKey: 'status',
+        header: t('resources.status'),
+        cell: ({ getValue }: { getValue: () => unknown }) => (
+          <Badge variant={getValue() === 'active' ? 'success' : 'default'}>
+            {String(getValue())}
+          </Badge>
+        ),
+      },
+    ],
+    [t],
+  );
+
+  const chips = envFilter
+    ? [{ key: 'env', label: t('resources.env'), value: envFilter, onRemove: () => setEnvFilter('') }]
+    : [];
+
+  return (
+    <>
+      <ListPage
+        title={t('resources.title')}
+        description={t('resources.description')}
+        searchValue={q}
+        onSearchChange={setQ}
+        filterControls={
+          <Select
+            aria-label={t('resources.env')}
+            value={envFilter}
+            onChange={(e) => setEnvFilter(e.target.value)}
+            className="w-36"
+          >
+            <option value="">{t('resources.allEnv')}</option>
+            <option value="dev">DEV</option>
+            <option value="staging">STAGING</option>
+            <option value="prod">PROD</option>
+          </Select>
+        }
+        filterChips={chips}
+        onClearAllFilters={() => {
+          setQ('');
+          setEnvFilter('');
+        }}
+        secondaryActions={
+          <Button
+            variant="outline"
+            disabledReason={canWrite.allowed ? undefined : t('resources.requiresWrite')}
+            onClick={() => setOpenImport(true)}
+          >
+            {t('resources.importCsv')}
+          </Button>
+        }
+        primaryAction={
+          <Button
+            disabledReason={canWrite.allowed ? undefined : t('resources.requiresWrite')}
+            onClick={() => setOpenCreate(true)}
+          >
+            {t('resources.create')}
+          </Button>
+        }
+        tableProps={{
+          tableId: 'inventory.resources',
+          data: query.data?.items ?? [],
+          columns,
+          isLoading: query.isLoading,
+          error: query.error,
+          enableSelection: true,
+          orderBy,
+          onOrderByChange: setOrderBy,
+          onRetry: () => void query.refetch(),
+          onCreate: canWrite.allowed ? () => setOpenCreate(true) : undefined,
+          createLabel: t('resources.create'),
+          onClearFilters: () => {
+            setQ('');
+            setEnvFilter('');
+          },
+          hasPrevPage: paging.hasPrevPage,
+          hasNextPage: paging.hasNextPage,
+          onPrevPage: paging.onPrevPage,
+          onNextPage: paging.onNextPage,
+          onExportCsv: () => setOpenExport(true),
+        }}
+      />
+
+      <FormDialog
+        open={openCreate}
+        onClose={() => setOpenCreate(false)}
+        title={t('resources.create')}
+        isSubmitting={form.formState.isSubmitting}
+        isDirty={form.formState.isDirty}
+        onSubmit={onCreate}
+      >
+        <FormErrorSummary errors={errors} />
+        <FormField label={t('resources.name')} error={form.formState.errors.name?.message} required>
+          <Input {...form.register('name')} />
+        </FormField>
+        <FormField
+          label={t('resources.ip')}
+          error={form.formState.errors.ip_address?.message}
+          required
+        >
+          <Input placeholder="10.10.20.15" {...form.register('ip_address')} />
+        </FormField>
+        <FormField label={t('resources.env')}>
+          <Select {...form.register('env')}>
+            <option value="dev">DEV</option>
+            <option value="staging">STAGING</option>
+            <option value="prod">PROD</option>
+          </Select>
+        </FormField>
+      </FormDialog>
+
+      <Dialog open={openImport} onClose={() => setOpenImport(false)} title={t('resources.importCsv')} maxWidthClass="max-w-2xl">
+        <ImportWizard
+          kind="inventory.resources"
+          scope={scope}
+          title={t('resources.importCsv')}
+          onClose={() => setOpenImport(false)}
+          onDone={() => void qc.invalidateQueries({ queryKey: ['inventory', 'resources'] })}
+        />
+      </Dialog>
+
+      <ExportDialog
+        open={openExport}
+        onClose={() => setOpenExport(false)}
+        kind="inventory.resources"
+        filter={{ env: envFilter || undefined, q: q || undefined }}
+        title={t('resources.exportCsv')}
+      />
+    </>
+  );
 }

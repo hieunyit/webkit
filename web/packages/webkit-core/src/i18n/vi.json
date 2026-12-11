@@ -50,13 +50,17 @@
     "adminSystem": "Hệ thống",
     "collapseSidebar": "Thu gọn thanh bên",
     "expandSidebar": "Mở rộng thanh bên",
-    "signOut": "Đăng xuất"
+    "signOut": "Đăng xuất",
+    "openMenu": "Mở menu",
+    "closeMenu": "Đóng menu",
+    "openSearch": "Tìm kiếm"
   },
   "banners": {
     "maintenance": "Hệ thống đang trong chế độ bảo trì. Một số thao tác ghi có thể tạm ngưng.",
     "relaxedSecurity": "Cảnh báo: Cấu hình bảo mật đang được nới lỏng.",
     "sessionExpiring": "Phiên đăng nhập sắp hết hạn. Vui lòng lưu công việc.",
-    "rateLimited": "Bạn đang gửi yêu cầu quá nhanh. Vui lòng chờ {{seconds}} giây."
+    "rateLimited": "Bạn đang gửi yêu cầu quá nhanh. Vui lòng chờ {{seconds}} giây.",
+    "extendSession": "Gia hạn phiên"
   },
   "auth": {
     "loginTitle": "Đăng nhập",
@@ -101,11 +105,14 @@
     "reactivateDesc": "Đặt mật khẩu mới, sau đó đăng ký lại xác thực hai bước để hoàn tất kích hoạt.",
     "reactivateSubmit": "Kích hoạt tài khoản",
     "passwordMismatch": "Mật khẩu nhập lại không khớp",
-    "signInAgain": "Đăng nhập lại"
+    "signInAgain": "Đăng nhập lại",
+    "emailConfirmAction": "Xác nhận đổi email"
   },
   "settings": {
     "title": "Cài đặt cá nhân",
-    "profile": "Hồ sơ",
+    "profile": {
+      "title": "Hồ sơ"
+    },
     "security": "Bảo mật",
     "appearance": "Giao diện",
     "notifications": "Thông báo",
@@ -141,12 +148,25 @@
     "createToken": "Tạo API token",
     "tokenCreatedOnce": "Sao chép token ngay bây giờ. Giá trị này sẽ không hiển thị lại.",
     "timezoneHint": "Đang hiển thị giờ theo {{tz}}",
-    "timezoneAuto": "Theo trình duyệt ({{tz}})"
+    "timezoneAuto": "Theo trình duyệt ({{tz}})",
+    "tokenPermissions": "Quyền của token",
+    "tokenPermissionsHint": "Chỉ hiện các quyền bạn đang có; token không thể vượt quyền của bạn.",
+    "tokenScope": "Phạm vi (tuỳ chọn)",
+    "tokenScopeHint": "Dạng module.loại:id, để trống = toàn hệ thống",
+    "tokenScopeInvalid": "Phạm vi phải có dạng module.loại:id",
+    "tokenNeedPermission": "Chọn ít nhất một quyền",
+    "tokenMaxExpiry": "Tối đa 90 ngày"
   },
   "admin": {
-    "users": "Người dùng",
-    "groups": "Nhóm",
-    "serviceAccounts": "Service Account",
+    "users": {
+      "title": "Người dùng"
+    },
+    "groups": {
+      "title": "Nhóm"
+    },
+    "serviceAccounts": {
+      "title": "Service Account"
+    },
     "roles": "Vai trò",
     "roleBindings": "Gán quyền",
     "auditLog": "Nhật ký kiểm toán (Audit)",
@@ -239,7 +259,8 @@
     "tokenGlobal": "Toàn hệ thống",
     "revokeUserTokenTitle": "Thu hồi token {{name}}",
     "revokeUserTokenDesc": "Token sẽ ngừng hoạt động ngay. Bí mật không bao giờ hiển thị lại.",
-    "userTokenRevoked": "Đã thu hồi token"
+    "userTokenRevoked": "Đã thu hồi token",
+    "testEmailTo": "Gửi thư thử tới"
   },
   "errors": {
     "forbiddenTitle": "Không có quyền truy cập (403)",

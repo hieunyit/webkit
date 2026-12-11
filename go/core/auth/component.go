@@ -7,6 +7,8 @@ import (
 	"net/netip"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
@@ -23,6 +25,7 @@ type Module struct {
 	SSOMode func() string
 	Mailer  Mailer
 	Hooks   func(*Service)
+	mu      sync.Mutex // guards svc between Init and the first requests
 }
 
 func Component(cfg *config.Config) *Module { return &Module{cfg: cfg} }
@@ -31,21 +34,39 @@ func (c *Module) Name() string { return "auth" }
 func (c *Module) IsCore()      {}
 
 // Service is valid after Init.
-func (c *Module) Service() *Service { return c.svc }
+func (c *Module) Service() *Service { return c.svcLoad() }
 
 // Middleware is the authentication middleware (cookie + Bearer). Safe to pass to App.Middleware before Init.
+// The inner handler is built once, race-free (EXT2 R2-S7: the previous lazy init wrote a shared variable from
+// concurrent requests).
 func (c *Module) Middleware(next http.Handler) http.Handler {
-	var h http.Handler
+	var h atomic.Pointer[http.Handler]
+	var mu sync.Mutex
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if h == nil || c.svc == nil {
-			if c.svc == nil {
-				apierr.Write(w, r, apierr.New("unavailable"))
-				return
+		hp := h.Load()
+		if hp == nil {
+			mu.Lock()
+			if hp = h.Load(); hp == nil {
+				svc := c.svcLoad()
+				if svc == nil {
+					mu.Unlock()
+					apierr.Write(w, r, apierr.New("unavailable"))
+					return
+				}
+				built := svc.Middleware(next)
+				hp = &built
+				h.Store(hp)
 			}
-			h = c.svc.Middleware(next)
+			mu.Unlock()
 		}
-		h.ServeHTTP(w, r)
+		(*hp).ServeHTTP(w, r)
 	})
+}
+
+func (c *Module) svcLoad() *Service {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.svc
 }
 
 func (c *Module) Init(ctx context.Context, d module.Deps) error {
@@ -72,6 +93,11 @@ func (c *Module) Init(ctx context.Context, d module.Deps) error {
 		PersonalTokenMaxDays: cfg.Policies.PersonalTokenMaxDays, SATokenMaxDays: cfg.Policies.SATokenMaxDays,
 		MFARequired: cfg.Policies.MFARequired || !cfg.Loaded(), WebAuthn: cfg.Feature("webauthn"), APITokens: cfg.Feature("api_tokens"),
 		TrustedProxies: proxies, SSOMode: c.SSOMode, TOTPKeys: keys, CSRFKey: csrf.Key(csrf.Current())}
+	for _, v := range csrf.Versions() {
+		if v != csrf.Current() {
+			sc.CSRFOldKeys = append(sc.CSRFOldKeys, csrf.Key(v))
+		}
+	}
 	for _, e := range cfg.List("sso.break_glass_users", nil) {
 		sc.BreakGlass = append(sc.BreakGlass, strings.ToLower(strings.TrimSpace(e)))
 	}
@@ -79,7 +105,7 @@ func (c *Module) Init(ctx context.Context, d module.Deps) error {
 	if err != nil {
 		return err
 	}
-	s.Audit, s.Settings = d.Audit, d.Settings
+	s.Audit, s.Settings, s.Notify = d.Audit, d.Settings, d.Notify
 	if d.Clock != nil {
 		s.Clock = d.Clock
 	}
@@ -89,7 +115,9 @@ func (c *Module) Init(ctx context.Context, d module.Deps) error {
 	if c.Hooks != nil {
 		c.Hooks(s)
 	}
+	c.mu.Lock()
 	c.svc = s
+	c.mu.Unlock()
 	return nil
 }
 
@@ -105,4 +133,8 @@ func (c *Module) AuditActions() []module.AuditAction {
 }
 
 // SetService injects a prebuilt Service (tests, or a wiring that builds it itself).
-func (c *Module) SetService(s *Service) { c.svc = s }
+func (c *Module) SetService(s *Service) {
+	c.mu.Lock()
+	c.svc = s
+	c.mu.Unlock()
+}

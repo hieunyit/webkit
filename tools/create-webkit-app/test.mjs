@@ -31,7 +31,6 @@ test('scaffoldApp generates complete spec-compliant project layout without secre
     'cmd/server/main.go',
     'web/index.html',
     'modules/orders/module.go',
-    'modules/orders/migrations/2026121202612010000_init.sql',
     'web/src/main.tsx',
     'web/src/modules/orders/index.ts',
     'api/orders.openapi.yaml',
@@ -47,6 +46,16 @@ test('scaffoldApp generates complete spec-compliant project layout without secre
     assert.ok(created.includes(rel), `Missing generated file: ${rel}`);
     assert.ok(fs.existsSync(path.join(target, rel)), `File not written: ${rel}`);
   }
+
+  const mig = fs.readdirSync(path.join(target, 'modules/orders/migrations'));
+  assert.equal(mig.length, 1);
+  assert.match(mig[0], /^\d{12}_init\.sql$/);
+  const pkg = JSON.parse(fs.readFileSync(path.join(target, 'web/package.json'), 'utf8'));
+  assert.equal(pkg.dependencies.zod, '^4.6.7');
+  assert.equal(pkg.dependencies.i18next, '^26.7.2');
+  assert.equal(pkg.dependencies['react-i18next'], '^16.6.6');
+  assert.equal(pkg.dependencies['@hookform/resolvers'], '^5.9.2');
+  assert.match(fs.readFileSync(path.join(target, 'deploy/values.yaml'), 'utf8'), /migrateSecret: my-app-migrate-secrets/);
 
   // No secrets in webkit.yaml
   const cfg = fs.readFileSync(path.join(target, 'webkit.yaml'), 'utf8');

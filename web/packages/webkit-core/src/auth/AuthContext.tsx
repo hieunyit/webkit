@@ -1,3 +1,4 @@
+import { readPrefCache } from '../prefs/prefCache';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { WebkitApiClient } from '../api/client';
 import { isApiError } from '../api/errors';
@@ -280,7 +281,7 @@ export function useAuth(): AuthContextValue {
 /** Múi giờ hiệu lực của người dùng: preferences.timezone (spec: User không có timezone), rồi trình duyệt. */
 export function useUserTimeZone(): string {
   const ctx = useContext(AuthContext);
-  return resolveTimeZone(ctx?.preferences?.timezone);
+  return resolveTimeZone(ctx?.preferences?.timezone ?? readPrefCache('timezone'));
 }
 
 /** Hook trả hàm định dạng ngày giờ theo múi giờ và ngôn ngữ của người dùng. */

@@ -7,6 +7,11 @@ const APP_NAME_RE = /^[a-z][a-z0-9-]{1,40}$/;
 const MODULE_NAME_RE = /^[a-z][a-z0-9_]{1,30}$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
+/** Goose version prefix: YYYYMMDDHHMM (12 digits, UTC), like go/migrations/core. */
+export function migrationStamp(d = new Date()) {
+  return d.toISOString().slice(0, 16).replace(/[-T:]/g, '');
+}
+
 export function parseArgs(argv) {
   const opts = {
     appName: '',
@@ -174,7 +179,7 @@ func (m *${modPascal}Module) handleList(w http.ResponseWriter, _ *http.Request) 
 }
 `,
 
-    [`modules/${mod}/migrations/2026121202612010000_init.sql`]: `-- +goose Up
+    [`modules/${mod}/migrations/${migrationStamp()}_init.sql`]: `-- +goose Up
 CREATE TABLE IF NOT EXISTS ${mod}.${mod} (
     id uuid PRIMARY KEY,
     name text NOT NULL,
@@ -207,7 +212,10 @@ DROP TABLE IF EXISTS ${mod}.${mod};
           'lucide-react': '^0.469.0',
           react: '^18.3.1',
           'react-dom': '^18.3.1',
-          zod: '^3.24.1',
+          zod: '^4.6.7',
+          i18next: '^26.7.2',
+          'react-i18next': '^16.6.6',
+          '@hookform/resolvers': '^5.9.2',
         },
         devDependencies: {
           '@types/react': '^18.3.12',
@@ -517,6 +525,8 @@ image:
 
 secrets:
   existingSecret: ${opts.appName}-secrets
+  # DDL-role URL lives in its own Secret, read only by the migrate Job / partitions CronJob (SECREV-H1)
+  migrateSecret: ${opts.appName}-migrate-secrets
 
 config:
   app:

@@ -149,3 +149,31 @@ Tổng: Critical 0, High 4, Medium 7, Low 8.
 ## G7c: định tuyến AnyScope
 - 17 route rời knownGaps (xpermission_test): role-bindings x4, service-accounts x9, audit-events x2, audit-actions, groups/{id}/members. Router dùng `module.AnyScope(module.AnyScopeAll)`: pass khi actor có MỘT trong các quyền của Require ở toàn hệ thống hoặc ở bất kỳ scope nào (OR; handler vẫn kiểm đúng scope). Authz tuỳ biến không có HasAnyScopePermission thì không chặn sớm (handler vẫn chặn). Test TestSECREV_AnyScope (testkit) và TestSECREV_AnyScope_RoleBindingsServiceAccountsMembers (iam).
 - Lưu ý hành vi: GET /role-bindings với subject_id là chính mình trước đây ai cũng gọi được; nay cần member:manage ở đâu đó (UI chỉ dùng ở trang quản trị). GET /groups/{id}/members đổi x-permission thành [group:manage, member:manage].
+
+## Đánh giá ngoài (K1, 2026-12-11)
+Chi tiết và bằng chứng ở docs/review-ext/K1.md. Đánh giá gốc ở docs/review-ext/EXTERNAL.md.
+
+| Mục | Kết luận | Đã sửa | Test |
+|---|---|---|---|
+| C1 | ĐÚNG | Tạo hoặc sửa custom role chỉ được dùng quyền người gọi đang giữ toàn hệ thống. Không sửa role đang gán cho chính mình, kể cả gán qua nhóm. Không thêm quyền is_global_only vào role đang có binding theo phạm vi. | TestEXT_C1_RoleAntiEscalation |
+| H1 | ĐÚNG | Ánh xạ nhóm IdP dùng luật chống leo thang của nhóm. Người gọi đã liên kết với chính IdP đó thì không được ánh xạ. | TestEXT_H1_MappingAntiEscalation |
+| H2 | ĐÚNG | Host SMTP chỉ được là host của WEBKIT_SMTP_URL hoặc nằm trong smtp.allowed_hosts. Chặn lúc dial: loopback, link-local và metadata. Dải private vẫn cho phép vì spec dùng "SMTP nội bộ". Kiểm SEC-26 trên mọi lần gửi, gồm cả link trong nội dung. PUT /email-templates cần phiên nâng cấp và ghi audit. | TestEXT_H2_* |
+| H3 | ĐÚNG | PATCH thành viên nhóm chạy checkGroupGrantable. Thành viên đã hết hạn trả 404, không gia hạn được. | TestEXT_H3_PatchGroupMemberAntiEscalation |
+| M1 | ĐÚNG | X-Forwarded-For được ghép từ tất cả các dòng header. | TestEXT_M1_XFFMultipleHeaderLines |
+| M2/M3 | ĐÚNG | Gỡ super admin cần một super admin khác đang ở phiên nâng cấp. :resetMfa cho super admin chỉ do super admin khác thực hiện, không tự reset cho mình. | TestEXT_M2_*, TestEXT_M3_* |
+| M4 | MỘT PHẦN | SCIM chỉ quản lý user do SCIM tạo hoặc đã liên kết IdP. Không đụng tới user đã ẩn danh hoá. Không thêm thành viên vào nhóm có quyền audit:*. Migration 202612111800 bổ sung lại cờ scim_managed. Còn thiếu: cột source cho groups. | TestEXT_M4_SCIMSourceScope |
+| M5 | ĐÚNG | confirmLink gọi MFAGate và kiểm user còn active. | TestEXT_M5_ConfirmLinkGateAndStatus |
+| M6 | ĐÚNG | Khi commit (cả HTTP lẫn job), kiểm lại quyền, trạng thái user và token. | TestEXT_M6_CommitRechecksAuthority |
+| M7 | ĐÚNG | Ẩn danh hoá xoá credential, MFA, recovery code, link dùng một lần và thu hồi token. :enable từ chối user đã ẩn danh hoá. | TestEXT_M7_* |
+| M8 | SAI | Spec mục 8.1 đặt mặc định tamper_evidence là none. Helm và config đã khớp. | |
+| M9 | ĐÚNG | Escape `%`, `_` và `\` trong ILIKE ở các truy vấn IAM. | TestEXT_M9_DirectoryWildcardsEscaped |
+| W6 | ĐÚNG | Sau lỗi 23505, tra conflicting_id trên pool vì tx đã abort (rbac, iam, inventory). | TestEXT_W6_* |
+
+### Vòng 2 (K1)
+| Mục | Kết luận | Đã sửa | Test |
+|---|---|---|---|
+| R2-S1 | ĐÚNG | Khoá, vô hiệu hoá hoặc hẹn vô hiệu hoá một super admin: chỉ super admin khác làm được, không áp cho chính mình. | TestEXT2_S1_SuperAdminLockDisableGuard |
+| R2-S2 | ĐÚNG | Không được tự gia hạn binding mà mình đang hưởng qua nhóm. | TestEXT2_S2_NoSelfExtendViaGroup |
+| R2-S3 | MỘT PHẦN | POST /roles và PATCH /roles (khi đổi permissions) cần phiên nâng cấp. Mục này siết thêm, bảng API của spec chưa ghi. Khi thay đổi quyền quản trị của role thì huỷ phiên của những người đang giữ role (AUTH-13). | TestEXT2_S3_RoleElevationAndSessionRevocation |
+| R2-S4 | ĐÚNG | SCIM chỉ thêm user do SCIM cấp hoặc đã liên kết IdP, và user chưa ẩn danh hoá. Nhóm được thêm phải có toàn bộ binding nằm trong sso.scim_grantable_permissions (mặc định rỗng). | TestEXT2_S4_SCIMAddMembersScope |
+| R2-S7 | ĐÚNG | Middleware auth không còn data race. CSRF chấp nhận token ký bằng khoá cũ khi xoay khoá. Escape ILIKE trong rbac và search. Search dùng quyền có thật thay cho user:read và group:read. | TestEXT2_S7_* |

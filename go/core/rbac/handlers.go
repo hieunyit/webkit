@@ -192,13 +192,24 @@ func (s *Service) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
+	// EXT2 R2-S3: composing a role is a privilege-management action; it needs a step-up session.
+	if err := s.requireElevated(r.Context()); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	// EXT C1 / RBAC-04: a role may only be composed of permissions the caller holds.
+	if err := s.checkRolePermsGrantable(r.Context(), perms); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 
 	id := newID()
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
 		q := store.New(tx)
 		if err := q.InsertCustomRole(r.Context(), store.InsertCustomRoleParams{ID: id, Name: in.Name, Description: in.Description}); err != nil {
 			if db.IsUniqueViolation(err) {
-				if cid, e := q.RoleIDByName(r.Context(), in.Name); e == nil && cid != uuid.Nil {
+				// EXT W6: the tx is aborted after 23505; look the conflicting row up on the pool, not on tx.
+				if cid, e := store.New(s.DB).RoleIDByName(r.Context(), in.Name); e == nil && cid != uuid.Nil {
 					return apierr.AlreadyExists(cid.String())
 				}
 				return apierr.AlreadyExists("")
@@ -303,6 +314,17 @@ func (s *Service) handlePatchRole(w http.ResponseWriter, r *http.Request) {
 			httpx.Fail(w, r, err)
 			return
 		}
+		if err := s.checkRolePatchAllowed(r.Context(), id, cur.Permissions, newPerms); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		// EXT2 R2-S3: changing what a role grants needs a step-up session (dry_run only previews and is exempt).
+		if added, removed := diffStrings(cur.Permissions, newPerms); len(added)+len(removed) > 0 && !dryRun {
+			if err := s.requireElevated(r.Context()); err != nil {
+				httpx.Fail(w, r, err)
+				return
+			}
+		}
 	}
 
 	if dryRun {
@@ -341,6 +363,12 @@ func (s *Service) handlePatchRole(w http.ResponseWriter, r *http.Request) {
 			}
 			for _, p := range newPerms {
 				if err := q.InsertRolePermission(r.Context(), store.InsertRolePermissionParams{RoleID: id, PermissionCode: p}); err != nil {
+					return err
+				}
+			}
+			// AUTH-13 (EXT2 R2-S3): an admin role changed: holders lose their sessions now.
+			if added, removed := diffStrings(cur.Permissions, newPerms); slices.ContainsFunc(added, isAdminPermission) || slices.ContainsFunc(removed, isAdminPermission) {
+				if _, err := q.DeleteSessionsOfRoleHolders(r.Context(), store.DeleteSessionsOfRoleHoldersParams{RoleID: id, Now: s.now()}); err != nil {
 					return err
 				}
 			}
@@ -612,9 +640,9 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// IAM-09: no self privilege escalation.
-	if in.SubjectType == actor.SubjectType && in.SubjectID == actor.ID {
-		httpx.Fail(w, r, apierr.New("self_action_forbidden"))
+	// IAM-09: no self privilege escalation (EXT3 R2-S2: also via an own group or a controlled service account).
+	if err := s.checkNotOwnSubject(r.Context(), actor, in.SubjectType, in.SubjectID); err != nil {
+		httpx.Fail(w, r, err)
 		return
 	}
 
@@ -681,6 +709,11 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// EXT3 R2-S2: the new binding may not outlive the caller's own grant of these permissions.
+	if err := s.checkGrantCap(r.Context(), actor, role.Permissions, scope, in.ExpiresAt); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 
 	var sm, sk *string
 	var sid *uuid.UUID
@@ -703,7 +736,8 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			if db.IsUniqueViolation(err) {
-				cid, e := q.FindDuplicateBinding(r.Context(), store.FindDuplicateBindingParams{
+				// EXT W6: tx is aborted after 23505, so query the committed duplicate on the pool.
+				cid, e := store.New(s.DB).FindDuplicateBinding(r.Context(), store.FindDuplicateBindingParams{
 					SubjectType: in.SubjectType, SubjectID: in.SubjectID, RoleID: role.ID, ScopeModule: sm, ScopeKind: sk, ScopeID: sid,
 				})
 				if e == nil && cid != uuid.Nil {
@@ -776,8 +810,11 @@ func (s *Service) handlePatchBinding(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.PermissionDenied("member:manage"))
 		return
 	}
-	if bv.SubjectType == actor.SubjectType && bv.SubjectID == actor.ID {
-		httpx.Fail(w, r, apierr.New("self_action_forbidden"))
+	// EXT2/EXT3 R2-S2 / IAM-09: a binding the caller enjoys directly, through a group it belongs to or through a
+	// service account it controls is its own; moving its term (e.g. making a temporary grant permanent) is
+	// self-escalation.
+	if err := s.checkNotOwnSubject(r.Context(), actor, bv.SubjectType, bv.SubjectID); err != nil {
+		httpx.Fail(w, r, err)
 		return
 	}
 	if roleCode == RoleSuperAdmin {
@@ -797,6 +834,10 @@ func (s *Service) handlePatchBinding(w http.ResponseWriter, r *http.Request) {
 			httpx.Fail(w, r, apierr.PermissionDenied(p))
 			return
 		}
+	}
+	if err := s.checkGrantCap(r.Context(), actor, role.Permissions, scope, in.ExpiresAt); err != nil {
+		httpx.Fail(w, r, err)
+		return
 	}
 	if err := etag.CheckIfMatch(r, bv.Version); err != nil {
 		httpx.Fail(w, r, err)
@@ -856,6 +897,19 @@ func (s *Service) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
 	}
 	role, _ := s.loadRole(r.Context(), bv.RoleID)
 	isAdminRole := roleCode == RoleSuperAdmin || (role != nil && slices.ContainsFunc(role.Permissions, isAdminPermission))
+	actor, _ := module.ActorFrom(r.Context())
+	if roleCode == RoleSuperAdmin {
+		// EXT M2 / IAM-09: only a super admin in a step-up session may take super admin away (granting it needs
+		// the same); member:manage alone must not demote the platform owners.
+		if actor.SubjectType != "user" || !actor.Super {
+			httpx.Fail(w, r, apierr.PermissionDenied("super_admin"))
+			return
+		}
+		if err := s.requireElevated(r.Context()); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+	}
 
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
 		q := store.New(tx)
@@ -866,10 +920,17 @@ func (s *Service) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 			others := 0
+			callerIsSuper := false
 			for _, uid := range uids {
 				if uid != bv.SubjectID {
 					others++
 				}
+				if uid == actor.ID {
+					callerIsSuper = true
+				}
+			}
+			if !callerIsSuper { // EXT M2: re-checked on the locked rows, not on the (possibly stale) actor flag
+				return apierr.PermissionDenied("super_admin")
 			}
 			if others == 0 {
 				return apierr.New("last_super_admin")

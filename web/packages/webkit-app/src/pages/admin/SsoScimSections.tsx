@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
+import { datePlus } from '../../lib/formDates';
 import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
@@ -37,12 +38,6 @@ const mappingSchema = z.object({
   idp_group: z.string().min(1).max(255),
   group_id: z.string().min(1),
 });
-
-function todayPlusDays(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 const scimSchema = z.object({
   name: z.string().min(1).max(120),
@@ -322,7 +317,7 @@ export function ScimSection() {
     enabled: canManage.allowed,
   });
 
-  const form = useWebkitForm(scimSchema, { defaultValues: { name: '', expires_on: todayPlusDays(90) } });
+  const form = useWebkitForm(scimSchema, { defaultValues: { name: '', expires_on: datePlus(90) } });
 
   const revokeMutation = useMutation({
     mutationFn: (tok: ScimToken) => api.DELETE('/scim-tokens/{token_id}', { path: { token_id: tok.id } }),
@@ -348,7 +343,7 @@ export function ScimSection() {
         idempotencyKey: idem.key,
       });
       setOpenCreate(false);
-      form.reset({ name: '', expires_on: todayPlusDays(90) });
+      form.reset({ name: '', expires_on: datePlus(90) });
       setCreated(res);
       await qc.invalidateQueries({ queryKey: ['admin', 'scim-tokens'] });
     } catch (err) {
@@ -419,7 +414,7 @@ export function ScimSection() {
           error={form.formState.errors.expires_on?.message}
           required
         >
-          <Input type="date" min={todayPlusDays(1)} max={todayPlusDays(365)} {...form.register('expires_on')} />
+          <Input type="date" min={datePlus(1)} max={datePlus(365)} {...form.register('expires_on')} />
         </FormField>
       </FormDialog>
 

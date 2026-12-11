@@ -175,6 +175,11 @@ func setup(t *testing.T, mut func(*Config)) (*Module, *auth.Service, *idp, *pgxp
 			t.Fatal(err)
 		}
 	}
+	// Columns the SCIM scope checks read (EXT M4), normally added by the iam/privacy migrations.
+	if _, err := pool.Exec(ctx, `ALTER TABLE core.users ADD COLUMN IF NOT EXISTS scim_managed boolean NOT NULL DEFAULT false,
+		ADD COLUMN IF NOT EXISTS anonymized_at timestamptz`); err != nil {
+		t.Fatal(err)
+	}
 	ring := "1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 	t.Setenv("WEBKIT_KEYS_SSO_COOKIE", ring)
 	ik := newIdP(t)
@@ -474,7 +479,9 @@ func TestSSO05_ConfirmLinkNeedsPasswordAndFiveFailuresKill(t *testing.T) {
 	if _, err := s.LookupSession(ctx, sc.Value, false); err == nil {
 		t.Fatal("session must be gone")
 	}
-	// fresh attempt with the right password links and activates (rotating the id)
+	// fresh attempt with the right password links and activates (rotating the id); the per-user MFA delay
+	// (SECREV M2, now also gating confirmLink per EXT M5) has run out.
+	pool.Exec(ctx, `DELETE FROM core.auth_throttle WHERE scope='mfa_user'`)
 	f.start(t, "/")
 	ik.set("cid", f.nonce, "sub-ann", "ann@corp.vn", true, nil)
 	w = f.callback(f.state, "")
@@ -591,6 +598,7 @@ func TestSSO10_SCIMDeactivateHasIAM03Effect(t *testing.T) {
 	_, s, _, pool, h := setup(t, nil)
 	ctx := context.Background()
 	uid := addUser(t, pool, "sc@corp.vn", false)
+	pool.Exec(ctx, `UPDATE core.users SET scim_managed=true WHERE id=$1`, uid) // EXT M4: SCIM manages only its own accounts
 	raw := "scim_" + auth.RandomToken(32)
 	pool.Exec(ctx, `INSERT INTO core.scim_tokens(name,token_hash,expires_at) VALUES('t',$1,now()+interval '1 day')`, auth.HashToken(raw))
 	s.CreateSession(ctx, pool, auth.NewSession{UserID: uid, State: auth.StateActive}, auth.ReqMeta{})

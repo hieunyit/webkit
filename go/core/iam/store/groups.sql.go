@@ -34,6 +34,23 @@ func (q *Queries) CountGroupBindings(ctx context.Context, groupID uuid.UUID) (in
 	return count, err
 }
 
+const deleteExpiredGroupMember = `-- name: DeleteExpiredGroupMember :exec
+DELETE FROM core.group_members WHERE group_id = $1 AND user_id = $2
+  AND expires_at IS NOT NULL AND expires_at <= $3::timestamptz
+`
+
+type DeleteExpiredGroupMemberParams struct {
+	GroupID uuid.UUID
+	UserID  uuid.UUID
+	Now     time.Time
+}
+
+// EXT H3: an expired membership no longer exists (RBAC-05); re-adding goes through POST and its anti-escalation check.
+func (q *Queries) DeleteExpiredGroupMember(ctx context.Context, arg DeleteExpiredGroupMemberParams) error {
+	_, err := q.db.Exec(ctx, deleteExpiredGroupMember, arg.GroupID, arg.UserID, arg.Now)
+	return err
+}
+
 const deleteGroup = `-- name: DeleteGroup :exec
 DELETE FROM core.groups WHERE id = $1
 `
@@ -280,7 +297,7 @@ func (q *Queries) ListMemberManagers(ctx context.Context, arg ListMemberManagers
 }
 
 const lockGroupMemberSource = `-- name: LockGroupMemberSource :one
-SELECT source FROM core.group_members WHERE group_id = $1 AND user_id = $2 FOR UPDATE
+SELECT source, expires_at FROM core.group_members WHERE group_id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type LockGroupMemberSourceParams struct {
@@ -288,11 +305,16 @@ type LockGroupMemberSourceParams struct {
 	UserID  uuid.UUID
 }
 
-func (q *Queries) LockGroupMemberSource(ctx context.Context, arg LockGroupMemberSourceParams) (string, error) {
+type LockGroupMemberSourceRow struct {
+	Source    string
+	ExpiresAt *time.Time
+}
+
+func (q *Queries) LockGroupMemberSource(ctx context.Context, arg LockGroupMemberSourceParams) (LockGroupMemberSourceRow, error) {
 	row := q.db.QueryRow(ctx, lockGroupMemberSource, arg.GroupID, arg.UserID)
-	var source string
-	err := row.Scan(&source)
-	return source, err
+	var i LockGroupMemberSourceRow
+	err := row.Scan(&i.Source, &i.ExpiresAt)
+	return i, err
 }
 
 const lockGroupName = `-- name: LockGroupName :one

@@ -6,7 +6,9 @@ import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   Slot,
+  isApiError,
   useAuth,
+  useHasAnyPermission,
   usePermission,
   useSlot,
   type Group,
@@ -37,14 +39,21 @@ import {
   Tabs,
   applyProblemErrorsToForm,
   useIdempotencyKey,
+  useToast,
   useWebkitForm,
   type FilterChip,
   type StatusDotTone,
 } from '@hieuny/webkit-ui';
-import { useUrlState } from '../../lib/urlState';
+import { ExportDialog } from '../../dataio/ExportDialog';
+import { CsvTooLargeError, downloadListCsv } from '../../dataio/api';
+import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../../lib/urlState';
 import { useBreadcrumbTail } from '../../shell/BreadcrumbTail';
 import { UserActions } from './UserActions';
+import { BatchInviteDialog } from './users/BatchInviteDialog';
+import { UserIdentitiesTab } from './users/UserIdentitiesTab';
 import { AuthMethodsCell, UserGroupsCell } from './UserCells';
+import { GroupDetail } from './groups/GroupDetail';
+import { ServiceAccountDetail } from './service-accounts/ServiceAccountDetail';
 import { EffectivePermissionsTab, OwnershipsCard, UserSessionsTab, UserTokensTab } from './UserDetailPanels';
 
 const inviteSchema = z.object({ email: z.string().email(), name: z.string().min(1) });
@@ -102,6 +111,7 @@ const USERS_URL_SPEC = {
   user: { default: '' },
   status: { default: '' },
   group: { default: '' },
+  page_token: PAGE_TOKEN_FIELD,
 } as const;
 
 function UsersSection() {
@@ -110,6 +120,7 @@ function UsersSection() {
   const { api } = useAuth();
   const qc = useQueryClient();
   const canManage = usePermission('user:manage');
+  const { toast } = useToast();
 
   const [urlState, setUrl] = useUrlState(USERS_URL_SPEC);
   const q = urlState.q;
@@ -132,12 +143,14 @@ function UsersSection() {
   }, [selectedUser, setDetail]);
   useBreadcrumbTail(selectedUser?.name);
   const [openInvite, setOpenInvite] = useState(false);
+  const [openBatch, setOpenBatch] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [disableTargets, setDisableTargets] = useState<User[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const idem = useIdempotencyKey(openInvite);
 
   const usersQuery = useQuery({
-    queryKey: ['admin', 'users', q, orderBy],
+    queryKey: ['admin', 'users', 'list', { q: q.length >= 2 ? q : '', orderBy, status, groupId, pageToken: urlState.page_token }],
     // Spec: items là User | UserRef (UserRef khi dùng `fields`); không dùng `fields` nên là User.
     queryFn: async () =>
       (await api.GET('/users', {
@@ -146,9 +159,12 @@ function UsersSection() {
           status: status || undefined,
           group_id: groupId || undefined,
           order_by: orderBy || undefined,
+          page_token: urlState.page_token || undefined,
         },
       })) as ListResponse<User>,
   });
+
+  const pager = useUrlPagination(urlState.page_token, setUrl, usersQuery.data?.next_page_token);
 
   const groupsQuery = useQuery({
     queryKey: ['admin', 'groups', 'options'],
@@ -425,12 +441,13 @@ function UsersSection() {
                   },
                   { id: 'sessions', label: t('admin.tabSessions'), content: <UserSessionsTab user={selectedUser} /> },
                   { id: 'tokens', label: t('admin.tabTokens'), content: <UserTokensTab user={selectedUser} /> },
+                  { id: 'identities', label: t('admin.users.tabIdentities'), content: <UserIdentitiesTab user={selectedUser} /> },
                 ]
               : []),
             ...extraUserTabs.map((slot) => ({
               id: slot.id,
               label: slot.title ?? slot.id,
-              content: <Slot name="user.detail.tabs" slotProps={{ user: selectedUser, tabId: slot.id }} />,
+              content: <Slot name="user.detail.tabs" onlyId={slot.id} slotProps={{ user: selectedUser, tabId: slot.id }} />,
             })),
           ]}
           history={{
@@ -493,17 +510,30 @@ function UsersSection() {
         onApplySavedFilter={applySavedFilter}
         onSaveFilter={saveCurrentFilter}
         primaryAction={
-          <Button
-            disabledReason={
-              canManage.allowed
-                ? undefined
-                : t('admin.requiresPermission', { permission: 'user:manage' })
-            }
-            onClick={() => setOpenInvite(true)}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {t('admin.inviteUser')}
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              disabledReason={
+                canManage.allowed
+                  ? undefined
+                  : t('admin.requiresPermission', { permission: 'user:manage' })
+              }
+              onClick={() => setOpenBatch(true)}
+            >
+              {t('admin.users.batchInviteTitle')}
+            </Button>
+            <Button
+              disabledReason={
+                canManage.allowed
+                  ? undefined
+                  : t('admin.requiresPermission', { permission: 'user:manage' })
+              }
+              onClick={() => setOpenInvite(true)}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {t('admin.inviteUser')}
+            </Button>
+          </>
         }
         tableProps={{
           tableId: 'admin.users',
@@ -524,13 +554,25 @@ function UsersSection() {
           ],
           isLoading: usersQuery.isLoading,
           error: usersQuery.error,
+          ...pagerProps(pager),
           totalSize: usersQuery.data?.total_size ?? usersQuery.data?.items.length,
           onRetry: () => void usersQuery.refetch(),
           orderBy,
           onOrderByChange: setOrderBy,
           onRowClick: setSelectedUser,
-          onExportCsv: () => void api.exportCsv('/users', { q: q || undefined, status: status || undefined, group_id: groupId || undefined }),
+          onExportCsv: () =>
+            downloadListCsv(api, '/users', { q: q.length >= 2 ? q : undefined, status: status || undefined, group_id: groupId || undefined }, 'users.csv').catch((err) => {
+              if (err instanceof CsvTooLargeError) setExportOpen(true);
+              else toast({ title: isApiError(err) ? err.problem.detail || err.problem.title : t('dataio.genericError'), tone: 'danger' });
+            }),
         }}
+      />
+      <ExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        kind="core.users"
+        filter={{ q: q.length >= 2 ? q : undefined, status: status || undefined, group_id: groupId || undefined }}
+        title={t('admin.users.exportTitle')}
       />
       <FormDialog
         open={openInvite}
@@ -548,9 +590,17 @@ function UsersSection() {
           <Input {...inviteForm.register('name')} />
         </FormField>
       </FormDialog>
+      <BatchInviteDialog
+        open={openBatch}
+        onClose={() => setOpenBatch(false)}
+        onDone={() => void qc.invalidateQueries({ queryKey: ['admin', 'users'] })}
+      />
     </>
   );
 }
+
+const GROUPS_URL_SPEC = { gid: { default: '' }, page_token: PAGE_TOKEN_FIELD } as const;
+const SA_URL_SPEC = { sa: { default: '' }, page_token: PAGE_TOKEN_FIELD } as const;
 
 function GroupsSection() {
   const { t } = useTranslation('core');
@@ -560,11 +610,18 @@ function GroupsSection() {
   const canManage = usePermission('group:manage');
   const [openCreate, setOpenCreate] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [gUrl, setGUrl] = useUrlState(GROUPS_URL_SPEC);
+  const { setDetail } = header;
+  useEffect(() => {
+    setDetail(Boolean(gUrl.gid));
+    return () => setDetail(false);
+  }, [gUrl.gid, setDetail]);
 
   const query = useQuery({
-    queryKey: ['admin', 'groups'],
-    queryFn: () => api.GET('/groups'),
+    queryKey: ['admin', 'groups', 'list', gUrl.page_token],
+    queryFn: () => api.GET('/groups', { query: { page_token: gUrl.page_token || undefined } }),
   });
+  const gPager = useUrlPagination(gUrl.page_token, setGUrl, query.data?.next_page_token);
 
   const form = useWebkitForm(groupSchema, { defaultValues: { name: '', description: '' } });
 
@@ -594,6 +651,8 @@ function GroupsSection() {
     [t],
   );
 
+  if (gUrl.gid) return <GroupDetail groupId={gUrl.gid} onClose={() => setGUrl({ gid: '' })} />;
+
   return (
     <>
       <ListPage
@@ -620,6 +679,8 @@ function GroupsSection() {
           onCreate: canManage.allowed ? () => setOpenCreate(true) : undefined,
           createLabel: t('admin.createGroup'),
           onRetry: () => void query.refetch(),
+          ...pagerProps(gPager),
+          onRowClick: (g: Group) => setGUrl({ gid: g.id }),
         }}
       />
       <FormDialog
@@ -649,11 +710,18 @@ function ServiceAccountsSection() {
   const canManage = usePermission('member:manage');
   const [openCreate, setOpenCreate] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
+  const [saUrl, setSaUrl] = useUrlState(SA_URL_SPEC);
+  const { setDetail } = header;
+  useEffect(() => {
+    setDetail(Boolean(saUrl.sa));
+    return () => setDetail(false);
+  }, [saUrl.sa, setDetail]);
 
   const query = useQuery({
-    queryKey: ['admin', 'service-accounts'],
-    queryFn: () => api.GET('/service-accounts'),
+    queryKey: ['admin', 'service-accounts', 'list', saUrl.page_token],
+    queryFn: () => api.GET('/service-accounts', { query: { page_token: saUrl.page_token || undefined } }),
   });
+  const saPager = useUrlPagination(saUrl.page_token, setSaUrl, query.data?.next_page_token);
 
   const form = useWebkitForm(saSchema, {
     defaultValues: { name: '', description: '', owner_user_id: user?.id ?? '' },
@@ -693,6 +761,8 @@ function ServiceAccountsSection() {
     [t],
   );
 
+  if (saUrl.sa) return <ServiceAccountDetail accountId={saUrl.sa} onClose={() => setSaUrl({ sa: '' })} />;
+
   return (
     <>
       <ListPage
@@ -719,6 +789,8 @@ function ServiceAccountsSection() {
           onCreate: canManage.allowed ? () => setOpenCreate(true) : undefined,
           createLabel: t('admin.createServiceAccount'),
           onRetry: () => void query.refetch(),
+          ...pagerProps(saPager),
+          onRowClick: (a: ServiceAccount) => setSaUrl({ sa: a.id }),
         }}
       />
       <FormDialog
@@ -745,7 +817,11 @@ function ServiceAccountsSection() {
 
 export default function AdminIamPage() {
   const { t } = useTranslation('core');
-  const [urlState, setUrl] = useUrlState({ tab: { default: 'users', oneOf: ['users', 'groups', 'service-accounts'] } });
+  // Tab mặc định theo quyền: user chỉ có group:manage rơi vào tab Nhóm (GET danh sách vẫn mở cho mọi user đăng nhập).
+  const canUsers = useHasAnyPermission(['user:manage']);
+  const canGroups = useHasAnyPermission(['group:manage']);
+  const [urlState, setUrl] = useUrlState({ tab: { default: '', oneOf: ['', 'users', 'groups', 'service-accounts'] } });
+  const activeTab = urlState.tab || (canUsers ? 'users' : canGroups ? 'groups' : 'users');
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [detail, setDetail] = useState(false);
   const ctx = useMemo(() => ({ target, setDetail }), [target]);
@@ -768,12 +844,12 @@ export default function AdminIamPage() {
         </div>
         <Tabs
           className={detail ? '[&>[role=tablist]]:hidden' : undefined}
-          activeId={urlState.tab}
+          activeId={activeTab}
           onChange={(id) => setUrl({ tab: id }, { reset: true })}
           tabs={[
-            { id: 'users', label: t('admin.users'), badge: usersCount, content: <UsersSection /> },
-            { id: 'groups', label: t('admin.groups'), badge: groupsCount, content: <GroupsSection /> },
-            { id: 'service-accounts', label: t('admin.serviceAccounts'), badge: saCount, content: <ServiceAccountsSection /> },
+            { id: 'users', label: t('admin.users.title'), badge: usersCount, content: <UsersSection /> },
+            { id: 'groups', label: t('admin.groups.title'), badge: groupsCount, content: <GroupsSection /> },
+            { id: 'service-accounts', label: t('admin.serviceAccounts.title'), badge: saCount, content: <ServiceAccountsSection /> },
           ]}
         />
       </div>

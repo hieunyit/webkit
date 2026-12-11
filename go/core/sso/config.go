@@ -18,6 +18,9 @@ type Provider struct {
 	ClientSecret string // env WEBKIT_SSO_<ID>_CLIENT_KEY; private_key_jwt is not supported (see docs/progress/A2.md)
 	Scopes       []string
 	GroupsClaim  string
+	ClientAuth   string   // client_secret_post (default) | private_key_jwt (unsupported, rejected at login)
+	AcceptAMR    []string // amr values this IdP is trusted to assert for MFA (empty = Config.AMRValues)
+	AcceptACR    []string
 	IPRanges     []string // optional CIDRs the IdP calls back-channel logout from (spec 7); empty = any
 }
 
@@ -32,6 +35,9 @@ type Config struct {
 	SCIM           bool
 	BaseURL        string
 	Providers      []Provider
+	// SCIMGrantable (sso.scim_grantable_permissions) is the permission set a SCIM token acts with when feeding
+	// groups (EXT2 R2-S4): SCIM may add members only to groups whose every active role binding is within it.
+	SCIMGrantable []string
 }
 
 func LoadConfig(c *config.Config) Config {
@@ -39,24 +45,52 @@ func LoadConfig(c *config.Config) Config {
 		Mode: c.String("sso.mode", "off"), Provisioning: c.String("sso.provisioning", "invite_only"),
 		MFASource: c.String("sso.mfa_source", "app"), RPLogout: c.Bool("sso.rp_logout", true),
 		GroupMapping: c.Feature("sso_group_mapping"), SCIM: c.Bool("features.scim", false), BaseURL: strings.TrimRight(c.App.BaseURL, "/"),
-		AMRValues: c.List("sso.mfa_amr_values", []string{"mfa", "otp", "hwk"}),
+		AMRValues:     c.List("sso.mfa_amr_values", []string{"mfa", "otp", "hwk"}),
+		SCIMGrantable: c.List("sso.scim_grantable_permissions", nil),
 	}
 	for _, d := range c.List("sso.allowed_domains", nil) {
 		if d = strings.ToLower(strings.TrimSpace(d)); d != "" {
 			cfg.AllowedDomains = append(cfg.AllowedDomains, d)
 		}
 	}
+	// W1: the standard YAML form is the list sso.providers[] (spec 8.1); provider_ids + map form stays as a legacy fallback.
+	for _, sp := range c.SSO.Providers {
+		id := strings.TrimSpace(sp.ID)
+		if id == "" {
+			continue
+		}
+		p := Provider{ID: id, Name: sp.Name, Issuer: sp.Issuer, ClientID: sp.ClientID, ClientSecret: providerSecret(id),
+			Scopes: sp.Scopes, GroupsClaim: sp.GroupClaim,
+			ClientAuth: sp.ClientAuth, AcceptAMR: sp.AcceptAMR, AcceptACR: sp.AcceptACR, IPRanges: sp.IPRanges}
+		if p.Name == "" {
+			p.Name = id
+		}
+		if len(p.Scopes) == 0 {
+			p.Scopes = []string{"openid", "profile", "email"}
+		}
+		if p.GroupsClaim == "" {
+			p.GroupsClaim = "groups"
+		}
+		cfg.Providers = append(cfg.Providers, p)
+	}
 	for _, id := range c.List("sso.provider_ids", nil) {
+		if len(c.SSO.Providers) > 0 {
+			break
+		}
 		id = strings.TrimSpace(id)
 		if id == "" {
 			continue
 		}
 		k := "sso.providers." + id + "."
 		cfg.Providers = append(cfg.Providers, Provider{ID: id, Name: c.String(k+"name", id), Issuer: c.String(k+"issuer", ""),
-			ClientID: c.String(k+"client_id", ""), ClientSecret: os.Getenv("WEBKIT_SSO_" + strings.ToUpper(strings.NewReplacer("-", "_").Replace(id)) + "_CLIENT_KEY"),
+			ClientID: c.String(k+"client_id", ""), ClientSecret: providerSecret(id),
 			Scopes: c.List(k+"scopes", []string{"openid", "profile", "email"}), GroupsClaim: c.String(k+"groups_claim", "groups"), IPRanges: c.List(k+"ip_ranges", nil)})
 	}
 	return cfg
+}
+
+func providerSecret(id string) string {
+	return os.Getenv("WEBKIT_SSO_" + strings.ToUpper(strings.NewReplacer("-", "_").Replace(id)) + "_CLIENT_KEY")
 }
 
 func (c Config) Enabled() bool { return c.Mode != "off" && len(c.Providers) > 0 }

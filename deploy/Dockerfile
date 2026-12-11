@@ -36,7 +36,7 @@ LABEL org.opencontainers.image.title="webkit" \
 WORKDIR /app
 COPY --from=go-builder /out/webkit /webkit
 COPY --from=web-builder /src/web/apps/demo/dist /app/web
-COPY webkit.yaml /app/webkit.yaml
+COPY deploy/webkit.image.yaml /app/webkit.yaml
 ENV WEBKIT_WEB_DIR=/app/web
 EXPOSE 8080 9090
 USER 65532:65532

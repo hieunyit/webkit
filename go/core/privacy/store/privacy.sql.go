@@ -169,6 +169,30 @@ func (q *Queries) DeleteAllSessions(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
+const deleteUserAuthSecrets = `-- name: DeleteUserAuthSecrets :exec
+WITH c AS (DELETE FROM core.credentials WHERE user_id = $2),
+     f AS (DELETE FROM core.mfa_factors WHERE user_id = $2),
+     rc AS (DELETE FROM core.recovery_codes WHERE user_id = $2),
+     pr AS (DELETE FROM core.password_resets WHERE user_id = $2),
+     inv AS (DELETE FROM core.invitations WHERE user_id = $2),
+     ec AS (DELETE FROM core.email_changes WHERE user_id = $2),
+     kd AS (DELETE FROM core.known_devices WHERE user_id = $2)
+UPDATE core.api_tokens SET revoked_at = COALESCE(revoked_at, $1::timestamptz)
+WHERE owner_type = 'user' AND owner_id = $2
+`
+
+type DeleteUserAuthSecretsParams struct {
+	Now    time.Time
+	UserID uuid.UUID
+}
+
+// EXT M7: an anonymized account can never authenticate again: drop password, MFA factors (webauthn cascades),
+// recovery codes, pending one-time links, known devices, and revoke its API tokens, in one statement.
+func (q *Queries) DeleteUserAuthSecrets(ctx context.Context, arg DeleteUserAuthSecretsParams) error {
+	_, err := q.db.Exec(ctx, deleteUserAuthSecrets, arg.Now, arg.UserID)
+	return err
+}
+
 const deleteUserIdentities = `-- name: DeleteUserIdentities :exec
 DELETE FROM core.identities WHERE user_id = $1
 `

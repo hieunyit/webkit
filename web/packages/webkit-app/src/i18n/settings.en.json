@@ -1,0 +1,27 @@
+{
+  "settings": {
+    "profile": {
+      "loginHistoryTitle": "Login history (30 days)",
+      "loginWhen": "When",
+      "loginMethod": "Method",
+      "loginDevice": "Device",
+      "loadMore": "Load more",
+      "changeEmail": "Change email",
+      "changeEmailTitle": "Change email",
+      "changeEmailDesc": "We send a confirmation link to the new address. The email changes only after you open it.",
+      "newEmail": "New email",
+      "sendConfirmLink": "Send confirmation link",
+      "changeEmailSent": "A confirmation link was sent to {{email}}.",
+      "notifByType": "Notifications by type",
+      "notifType": "Type",
+      "notifMandatory": "Mandatory, cannot be turned off",
+      "channelInApp": "In-app",
+      "channelEmail": "Email",
+      "channelDigest": "Weekly digest",
+      "prefsSaved": "Notification preferences saved",
+      "rename": "Rename",
+      "renameFilterTitle": "Rename filter",
+      "filterName": "Filter name"
+    }
+  }
+}

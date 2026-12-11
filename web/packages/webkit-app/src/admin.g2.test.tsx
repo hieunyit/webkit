@@ -102,8 +102,8 @@ describe('G2: quản trị người dùng', () => {
     await waitFor(() => expect(calls.find((c) => c.method === 'PATCH' && c.path === '/users/u2')?.body).toMatchObject({ name: 'Bob Mới' }));
   });
 
-  it('thiếu quyền user:manage: route quản trị người dùng trả trang 403', async () => {
-    setup({ entry: '/admin/iam?user=u2', permissions: ['group:manage'] });
+  it('không có quyền quản trị IAM nào: route trả trang 403 (group:manage thì vào được, xem TestEXT_F3)', async () => {
+    setup({ entry: '/admin/iam?user=u2', permissions: ['resource:read'] });
     expect(await screen.findByTestId('wk-page-403')).toBeInTheDocument();
   });
 });

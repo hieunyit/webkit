@@ -50,13 +50,17 @@
     "adminSystem": "System",
     "collapseSidebar": "Collapse sidebar",
     "expandSidebar": "Expand sidebar",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
+    "openSearch": "Search"
   },
   "banners": {
     "maintenance": "System is currently in maintenance mode. Some write operations may be paused.",
     "relaxedSecurity": "Warning: Security settings are currently relaxed.",
     "sessionExpiring": "Your session is expiring soon. Please save your work.",
-    "rateLimited": "Too many requests. Please wait {{seconds}} second(s)."
+    "rateLimited": "Too many requests. Please wait {{seconds}} second(s).",
+    "extendSession": "Stay signed in"
   },
   "auth": {
     "loginTitle": "Sign in",
@@ -101,11 +105,14 @@
     "reactivateDesc": "Set a new password, then enroll two-factor authentication again to finish.",
     "reactivateSubmit": "Activate account",
     "passwordMismatch": "Passwords do not match",
-    "signInAgain": "Sign in again"
+    "signInAgain": "Sign in again",
+    "emailConfirmAction": "Confirm email change"
   },
   "settings": {
     "title": "Personal Settings",
-    "profile": "Profile",
+    "profile": {
+      "title": "Profile"
+    },
     "security": "Security",
     "appearance": "Appearance",
     "notifications": "Notifications",
@@ -141,12 +148,25 @@
     "createToken": "Create API token",
     "tokenCreatedOnce": "Copy this token now. It will not be displayed again.",
     "timezoneHint": "Times are shown in {{tz}}",
-    "timezoneAuto": "Browser default ({{tz}})"
+    "timezoneAuto": "Browser default ({{tz}})",
+    "tokenPermissions": "Token permissions",
+    "tokenPermissionsHint": "Only permissions you currently hold are listed; a token cannot exceed your access.",
+    "tokenScope": "Scope (optional)",
+    "tokenScopeHint": "Format module.type:id, empty = global",
+    "tokenScopeInvalid": "Scope must look like module.type:id",
+    "tokenNeedPermission": "Select at least one permission",
+    "tokenMaxExpiry": "Maximum 90 days"
   },
   "admin": {
-    "users": "Users",
-    "groups": "Groups",
-    "serviceAccounts": "Service Accounts",
+    "users": {
+      "title": "Users"
+    },
+    "groups": {
+      "title": "Groups"
+    },
+    "serviceAccounts": {
+      "title": "Service Accounts"
+    },
     "roles": "Roles",
     "roleBindings": "Role Bindings",
     "auditLog": "Audit Log",
@@ -239,7 +259,8 @@
     "tokenGlobal": "System-wide",
     "revokeUserTokenTitle": "Revoke token {{name}}",
     "revokeUserTokenDesc": "The token stops working immediately. The secret is never shown again.",
-    "userTokenRevoked": "Token revoked"
+    "userTokenRevoked": "Token revoked",
+    "testEmailTo": "Send test email to"
   },
   "errors": {
     "forbiddenTitle": "Access Denied (403)",

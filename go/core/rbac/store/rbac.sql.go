@@ -112,6 +112,34 @@ func (q *Queries) DeleteScopeBindings(ctx context.Context, arg DeleteScopeBindin
 	return result.RowsAffected(), nil
 }
 
+const deleteSessionsOfRoleHolders = `-- name: DeleteSessionsOfRoleHolders :execrows
+DELETE FROM core.sessions s
+WHERE s.user_id IN (
+	SELECT b.subject_id FROM core.role_bindings b
+	WHERE b.role_id = $1 AND b.subject_type = 'user' AND (b.expires_at IS NULL OR b.expires_at > $2::timestamptz)
+	UNION
+	SELECT gm.user_id FROM core.role_bindings rb
+	JOIN core.group_members gm ON gm.group_id = rb.subject_id
+	WHERE rb.role_id = $1 AND rb.subject_type = 'group'
+	  AND (rb.expires_at IS NULL OR rb.expires_at > $2::timestamptz)
+	  AND (gm.expires_at IS NULL OR gm.expires_at > $2::timestamptz))
+`
+
+type DeleteSessionsOfRoleHoldersParams struct {
+	RoleID uuid.UUID
+	Now    time.Time
+}
+
+// EXT2 R2-S3 / AUTH-13: an admin role's permissions changed; every user holding it (directly or through an active
+// group membership) loses its sessions at once.
+func (q *Queries) DeleteSessionsOfRoleHolders(ctx context.Context, arg DeleteSessionsOfRoleHoldersParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSessionsOfRoleHolders, arg.RoleID, arg.Now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteUserSessions = `-- name: DeleteUserSessions :exec
 DELETE FROM core.sessions WHERE user_id = $1
 `
@@ -423,6 +451,61 @@ func (q *Queries) LockRole(ctx context.Context, id uuid.UUID) (LockRoleRow, erro
 	return i, err
 }
 
+const permissionsGlobalOnly = `-- name: PermissionsGlobalOnly :many
+SELECT code FROM core.permissions WHERE code = ANY($1::text[]) AND is_global_only = true
+`
+
+func (q *Queries) PermissionsGlobalOnly(ctx context.Context, codes []string) ([]string, error) {
+	rows, err := q.db.Query(ctx, permissionsGlobalOnly, codes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var code string
+		if err := rows.Scan(&code); err != nil {
+			return nil, err
+		}
+		items = append(items, code)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const roleBoundToSubject = `-- name: RoleBoundToSubject :one
+SELECT EXISTS(
+	SELECT 1 FROM core.role_bindings rb
+	WHERE rb.role_id = $1 AND (rb.expires_at IS NULL OR rb.expires_at > $2::timestamptz)
+	  AND ((rb.subject_type = $3::text AND rb.subject_id = $4::uuid)
+	       OR ($3::text = 'user' AND rb.subject_type = 'group' AND rb.subject_id IN (
+	           SELECT gm.group_id FROM core.group_members gm
+	           WHERE gm.user_id = $4::uuid AND (gm.expires_at IS NULL OR gm.expires_at > $2::timestamptz))))
+) AS bound
+`
+
+type RoleBoundToSubjectParams struct {
+	RoleID      uuid.UUID
+	Now         time.Time
+	SubjectType string
+	SubjectID   uuid.UUID
+}
+
+// EXT C1: is this role currently granted to the subject, directly or (for a user) through an active group membership?
+func (q *Queries) RoleBoundToSubject(ctx context.Context, arg RoleBoundToSubjectParams) (bool, error) {
+	row := q.db.QueryRow(ctx, roleBoundToSubject,
+		arg.RoleID,
+		arg.Now,
+		arg.SubjectType,
+		arg.SubjectID,
+	)
+	var bound bool
+	err := row.Scan(&bound)
+	return bound, err
+}
+
 const roleHasGlobalOnlyPerm = `-- name: RoleHasGlobalOnlyPerm :one
 SELECT EXISTS(
 	SELECT 1 FROM core.role_permissions rp
@@ -436,6 +519,17 @@ func (q *Queries) RoleHasGlobalOnlyPerm(ctx context.Context, roleID uuid.UUID) (
 	var has_global_only bool
 	err := row.Scan(&has_global_only)
 	return has_global_only, err
+}
+
+const roleHasScopedBinding = `-- name: RoleHasScopedBinding :one
+SELECT EXISTS(SELECT 1 FROM core.role_bindings WHERE role_id = $1 AND scope_id IS NOT NULL) AS scoped
+`
+
+func (q *Queries) RoleHasScopedBinding(ctx context.Context, roleID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, roleHasScopedBinding, roleID)
+	var scoped bool
+	err := row.Scan(&scoped)
+	return scoped, err
 }
 
 const roleIDByName = `-- name: RoleIDByName :one
@@ -481,6 +575,27 @@ func (q *Queries) ScopeMembersWithPerm(ctx context.Context, arg ScopeMembersWith
 		return nil, err
 	}
 	return items, nil
+}
+
+const serviceAccountControlledBy = `-- name: ServiceAccountControlledBy :one
+SELECT (EXISTS(SELECT 1 FROM core.service_accounts sa WHERE sa.id = $1::uuid AND sa.owner_user_id = $2::uuid)
+    OR EXISTS(SELECT 1 FROM core.audit_events ae
+              WHERE ae.actor_type = 'user' AND ae.actor_id = $2::uuid
+                AND ((ae.action = 'service_account.created' AND ae.target_type = 'service_account' AND ae.target_id = $1::uuid)
+                  OR (ae.action = 'service_account.token_created' AND ae.changes->>'service_account_id' = ($1::uuid)::text))))::boolean AS controlled
+`
+
+type ServiceAccountControlledByParams struct {
+	SaID   uuid.UUID
+	UserID uuid.UUID
+}
+
+// EXT3 R2-S2: the user owns the service account, created it, or minted one of its tokens (it can act as the SA).
+func (q *Queries) ServiceAccountControlledBy(ctx context.Context, arg ServiceAccountControlledByParams) (bool, error) {
+	row := q.db.QueryRow(ctx, serviceAccountControlledBy, arg.SaID, arg.UserID)
+	var controlled bool
+	err := row.Scan(&controlled)
+	return controlled, err
 }
 
 const serviceAccountSubjectExists = `-- name: ServiceAccountSubjectExists :one
@@ -788,6 +903,8 @@ SET description = EXCLUDED.description,
     is_global_only = EXCLUDED.is_global_only,
     default_roles = EXCLUDED.default_roles,
     updated_at = now()
+WHERE (core.permissions.description, core.permissions.module, core.permissions.is_global_only, core.permissions.default_roles)
+      IS DISTINCT FROM (EXCLUDED.description, EXCLUDED.module, EXCLUDED.is_global_only, EXCLUDED.default_roles)
 `
 
 type UpsertPermissionParams struct {
@@ -1031,6 +1148,25 @@ func (q *Queries) UserHasPermInScopes(ctx context.Context, arg UserHasPermInScop
 	var allowed bool
 	err := row.Scan(&allowed)
 	return allowed, err
+}
+
+const userInGroup = `-- name: UserInGroup :one
+SELECT EXISTS(SELECT 1 FROM core.group_members
+              WHERE group_id = $1 AND user_id = $2 AND (expires_at IS NULL OR expires_at > $3::timestamptz))::boolean
+`
+
+type UserInGroupParams struct {
+	GroupID uuid.UUID
+	UserID  uuid.UUID
+	Now     time.Time
+}
+
+// EXT2 R2-S2: active membership of the caller in the subject group of a binding.
+func (q *Queries) UserInGroup(ctx context.Context, arg UserInGroupParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userInGroup, arg.GroupID, arg.UserID, arg.Now)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const userIsAdmin = `-- name: UserIsAdmin :one

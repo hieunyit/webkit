@@ -12,8 +12,16 @@ let sharedI18n: I18nInstance | null = null;
 
 export function createWebkitI18n(defaultLocale: SupportedLocale = 'vi'): I18nInstance {
   const instance = i18next.createInstance();
+  // Cache cục bộ (server vẫn là nguồn chuẩn, PreferencesSync ghi đè sau khi đăng nhập): vẽ đúng ngôn ngữ ngay khi tải trang.
+  let cached: string | null = null;
+  try {
+    cached = typeof window === 'undefined' ? null : window.localStorage.getItem('wk.locale');
+  } catch {
+    cached = null;
+  }
+  const initial = (SUPPORTED_LOCALES as readonly string[]).includes(cached ?? '') ? (cached as SupportedLocale) : defaultLocale;
   void instance.use(initReactI18next).init({
-    lng: defaultLocale,
+    lng: initial,
     fallbackLng: 'vi',
     supportedLngs: [...SUPPORTED_LOCALES],
     defaultNS: CORE_NAMESPACE,

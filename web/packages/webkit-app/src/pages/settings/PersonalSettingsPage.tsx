@@ -18,10 +18,12 @@ import { z } from 'zod';
 import {
   Slot,
   useAuth,
+  usePermissions,
   useSlot,
   useTheme,
   type MfaFactor,
   type UserPreferences,
+  usePreferenceActions,
   useUserTimeZone,
 } from '@hieuny/webkit-core';
 import {
@@ -45,9 +47,15 @@ import {
   SettingsLayout,
   Switch,
   applyProblemErrorsToForm,
+  useToast,
   useWebkitForm,
   type SettingsNavItem,
 } from '@hieuny/webkit-ui';
+import { createAttestation } from '../../lib/webauthn';
+import { datePlus } from '../../lib/formDates';
+import { parseScope } from '../../lib/scope';
+import { PermissionPicker } from '../admin/rbac/PermissionPicker';
+import { ChangeEmailButton, LoginHistoryCard, NotificationPreferencesCard, RenameFilterButton } from './ProfileExtras';
 
 type PersonalSettingsSection =
   | 'profile'
@@ -59,7 +67,7 @@ type PersonalSettingsSection =
 
 const profileSchema = z.object({ name: z.string().min(1), locale: z.enum(['vi', 'en']) });
 const passwordSchema = z.object({ current_password: z.string().min(1), new_password: z.string().min(12) });
-const tokenSchema = z.object({ name: z.string().min(1), expires_at: z.string().min(1) });
+const tokenSchema = z.object({ name: z.string().min(1), expires_at: z.string().min(1), scope: z.string().optional() });
 
 function ProfileTab() {
   const { t, i18n } = useTranslation('core');
@@ -91,14 +99,17 @@ function ProfileTab() {
     <div className="space-y-4">
       <Card>
         <CardHeader bordered>
-          <CardTitle>{t('settings.profile')}</CardTitle>
+          <CardTitle>{t('settings.profile.title')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <FormErrorSummary errors={errors} />
           {savedMsg && <Alert variant="success">{t('app.save')}</Alert>}
           <form onSubmit={onSubmit} className="space-y-4" noValidate>
             <FormField label={t('auth.email')}>
-              <Input value={user?.email ?? ''} readOnly disabled />
+              <div className="flex items-center gap-2">
+                <Input value={user?.email ?? ''} readOnly disabled />
+                <ChangeEmailButton />
+              </div>
             </FormField>
             <FormField label={t('auth.fullName')} error={form.formState.errors.name?.message} required>
               <Input {...form.register('name')} />
@@ -188,14 +199,10 @@ function SecurityTab() {
       const created = (await api.POST('/me/mfa-factors', {
         body: { type: 'webauthn', label: passkeyName.trim() },
       })) as { id: string; creation_options?: unknown };
-      const parse = (PublicKeyCredential as unknown as {
-        parseCreationOptionsFromJSON?: (o: unknown) => PublicKeyCredentialCreationOptions;
-      }).parseCreationOptionsFromJSON;
-      const publicKey = parse ? parse(created.creation_options) : (created.creation_options as PublicKeyCredentialCreationOptions);
-      const cred = (await navigator.credentials.create({ publicKey })) as (Credential & { toJSON?: () => unknown }) | null;
+      const attestation = await createAttestation(created.creation_options);
       await api.POST('/me/mfa-factors/{factor_id}:confirm', {
         path: { factor_id: created.id },
-        body: { attestation: (cred?.toJSON ? cred.toJSON() : cred) as Record<string, unknown> },
+        body: { attestation },
       });
       setAddOpen(false);
       setPasskeyName('');
@@ -503,14 +510,20 @@ function SecurityTab() {
           </DataRegion>
         </CardContent>
       </Card>
+      <LoginHistoryCard />
     </div>
   );
 }
 
 function AppearanceTab() {
   const { t, i18n } = useTranslation('core');
-  const { theme, density, setTheme, setDensity } = useTheme();
-  const { preferences, updatePreferences } = useAuth();
+  const { theme, density } = useTheme();
+  const { preferences } = useAuth();
+  // Lưu lên server (PATCH /me/preferences, PATCH /me); localStorage chỉ là cache. Lỗi: toast, giá trị tự hoàn lại.
+  const actions = usePreferenceActions();
+  const { toast } = useToast();
+  const persist = (p: Promise<unknown>) =>
+    void p.catch((err) => toast({ title: err instanceof Error ? err.message : t('errors.generic'), tone: 'danger' }));
   const effectiveTz = useUserTimeZone();
   const zones = React.useMemo(() => {
     let list: string[] = [];
@@ -529,14 +542,14 @@ function AppearanceTab() {
       </CardHeader>
       <CardContent className="space-y-4">
         <FormField label={t('settings.theme')}>
-          <Select value={theme} onChange={(e) => setTheme(e.target.value as any)}>
+          <Select value={theme} onChange={(e) => persist(actions.setTheme(e.target.value as 'light' | 'dark' | 'system'))}>
             <option value="light">{t('settings.themeLight')}</option>
             <option value="dark">{t('settings.themeDark')}</option>
             <option value="system">{t('settings.themeSystem')}</option>
           </Select>
         </FormField>
         <FormField label={t('settings.density')}>
-          <Select value={density} onChange={(e) => setDensity(e.target.value as any)}>
+          <Select value={density} onChange={(e) => persist(actions.setDensity(e.target.value as 'comfortable' | 'compact'))}>
             <option value="comfortable">{t('settings.densityComfortable')}</option>
             <option value="compact">{t('settings.densityCompact')}</option>
           </Select>
@@ -544,7 +557,7 @@ function AppearanceTab() {
         <FormField label={t('settings.timezone')} description={t('settings.timezoneHint', { tz: effectiveTz })}>
           <Select
             value={preferences?.timezone ?? ''}
-            onChange={(e) => void updatePreferences({ timezone: e.target.value || undefined })}
+            onChange={(e) => persist(actions.setTimezone(e.target.value || effectiveTz))}
           >
             <option value="">{t('settings.timezoneAuto', { tz: effectiveTz })}</option>
             {zones.map((z) => (
@@ -557,7 +570,7 @@ function AppearanceTab() {
         <FormField label={t('settings.language')}>
           <Select
             value={i18n.language}
-            onChange={(e) => void i18n.changeLanguage(e.target.value)}
+            onChange={(e) => persist(actions.setLocale(e.target.value === 'en' ? 'en' : 'vi'))}
           >
             <option value="vi">Tiếng Việt</option>
             <option value="en">English</option>
@@ -586,6 +599,7 @@ function NotificationsTab() {
   };
 
   return (
+    <div className="space-y-4">
     <Card>
       <CardHeader bordered>
         <CardTitle>{t('settings.notifications')}</CardTitle>
@@ -609,6 +623,8 @@ function NotificationsTab() {
         </div>
       </CardContent>
     </Card>
+    <NotificationPreferencesCard />
+    </div>
   );
 }
 
@@ -642,6 +658,8 @@ function SavedFiltersTab() {
                     {f.target}: {f.query}
                   </div>
                 </div>
+                <span className="flex items-center gap-2">
+                <RenameFilterButton filter={f} />
                 <Button
                   size="sm"
                   variant="danger"
@@ -653,6 +671,7 @@ function SavedFiltersTab() {
                 >
                   {t('app.delete')}
                 </Button>
+                </span>
               </li>
             ))}
           </ul>
@@ -676,25 +695,40 @@ function ApiTokensTab() {
   });
 
   const form = useWebkitForm(tokenSchema, {
-    defaultValues: { name: '', expires_at: '' },
+    defaultValues: { name: '', expires_at: '', scope: '' },
   });
+  const { permissions: myPerms } = usePermissions();
+  const [tokenPerms, setTokenPerms] = useState<string[]>([]);
+  const [permError, setPermError] = useState<string | null>(null);
 
   const onCreate = form.handleSubmit(async (values) => {
     setErrors([]);
+    setPermError(null);
+    const scope = (values.scope ?? '').trim();
+    if (scope && !parseScope(scope)) {
+      form.setError('scope', { message: t('settings.tokenScopeInvalid') });
+      return;
+    }
+    if (tokenPerms.length === 0) {
+      setPermError(t('settings.tokenNeedPermission'));
+      return;
+    }
     try {
       const res = await api.POST('/me/api-tokens', {
         body: {
           name: values.name,
-          permissions: [],
+          permissions: tokenPerms,
+          ...(scope ? { scope } : {}),
           expires_at: new Date(values.expires_at).toISOString(),
         },
       });
       setCreatedToken(res.token ?? null);
       setOpenCreate(false);
       form.reset();
+      setTokenPerms([]);
       await qc.invalidateQueries({ queryKey: ['me', 'api-tokens'] });
     } catch (err) {
-      setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'expires_at']));
+      setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'expires_at', 'scope']));
     }
   });
 
@@ -758,8 +792,14 @@ function ApiTokensTab() {
         <FormField label={t('settings.tokenName')} error={form.formState.errors.name?.message} required>
           <Input {...form.register('name')} />
         </FormField>
-        <FormField label={t('settings.tokenExpiresAt')} error={form.formState.errors.expires_at?.message} required>
-          <Input type="date" {...form.register('expires_at')} />
+        <FormField label={t('settings.tokenExpiresAt')} description={t('settings.tokenMaxExpiry')} error={form.formState.errors.expires_at?.message} required>
+          <Input type="date" min={datePlus(1)} max={datePlus(90)} {...form.register('expires_at')} />
+        </FormField>
+        <FormField label={t('settings.tokenScope')} description={t('settings.tokenScopeHint')} error={form.formState.errors.scope?.message}>
+          <Input placeholder="module.type:id" {...form.register('scope')} />
+        </FormField>
+        <FormField label={t('settings.tokenPermissions')} description={t('settings.tokenPermissionsHint')} error={permError ?? undefined} required>
+          <PermissionPicker value={tokenPerms} onChange={setTokenPerms} allowedCodes={myPerms} />
         </FormField>
       </FormDialog>
     </Card>
@@ -779,7 +819,7 @@ export default function PersonalSettingsPage({
   const navItems: SettingsNavItem[] = [
     {
       id: 'profile',
-      label: t('settings.profile'),
+      label: t('settings.profile.title'),
       icon: <UserIcon className="h-4 w-4" />,
       active: !activeExtra && section === 'profile',
       onClick: () => {
@@ -848,7 +888,7 @@ export default function PersonalSettingsPage({
   return (
     <SettingsLayout title={t('settings.title')} navItems={navItems}>
       {activeExtra ? (
-        <Slot name="settings.personal.tabs" slotProps={{ activeId: activeExtra }} />
+        <Slot name="settings.personal.tabs" onlyId={activeExtra} slotProps={{ activeId: activeExtra }} />
       ) : section === 'profile' ? (
         <ProfileTab />
       ) : section === 'security' ? (

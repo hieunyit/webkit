@@ -11,9 +11,10 @@ import {
   useNavigate,
   type RouterHistory,
 } from '@tanstack/react-router';
-import { I18nextProvider } from 'react-i18next';
+import { I18nextProvider, useTranslation } from 'react-i18next';
 import {
   AuthProvider,
+  PreferencesSync,
   PermissionProvider,
   SlotProvider,
   ThemeProvider,
@@ -21,6 +22,7 @@ import {
   createWebkitI18n,
   registerModuleI18n,
   useAuth,
+  useHasAnyPermission,
   usePermission,
   validateModules,
   type MetaSeed,
@@ -34,9 +36,12 @@ import {
 } from '@hieuny/webkit-core';
 import { LoadingState, ToastProvider, useToast } from '@hieuny/webkit-ui';
 import { createMutationCache, type ErrorSink } from './lib/mutationErrors';
-import { installZodErrorMap } from './i18n/zodVi';
 import { EN_MOCKUP_OVERRIDES, VI_MOCKUP_OVERRIDES } from './i18n/mockupOverrides';
+import { RequireBundle, type LazyBundleName } from './i18n/lazyBundles';
+import { ADMIN_ACCESS } from './shell/adminAccess';
 import { AppShell, type AppShellOverlays } from './shell/AppShell';
+import { pushResolver, settleAll, type Resolver } from './lib/resolverQueue';
+import { safeInternalPath } from './lib/safePath';
 import { sanitizeSearch, useScopeUrlSync } from './lib/urlState';
 import { installGlobalErrorReporting, reportUncaught, useOnlineStatus } from './lib/clientErrors';
 import {
@@ -97,19 +102,31 @@ export interface CreateAppOptions {
   };
 }
 
-function LazyPage({ children }: { children: React.ReactNode }) {
-  return <Suspense fallback={<LoadingState rows={4} />}>{children}</Suspense>;
+function LazyPage({ children, bundle }: { children: React.ReactNode; bundle?: LazyBundleName }) {
+  return (
+    <Suspense fallback={<LoadingState rows={4} />}>
+      {bundle ? <RequireBundle name={bundle}>{children}</RequireBundle> : children}
+    </Suspense>
+  );
 }
 
 function ProtectedRouteGuard({
   permission,
+  anyPermission,
+  bundle,
   children,
 }: {
   permission?: string;
+  /** Có BẤT KỲ quyền nào trong danh sách là vào được (dùng chung danh sách với sidebar). */
+  anyPermission?: readonly string[];
+  bundle?: LazyBundleName;
   children: React.ReactNode;
 }) {
   const { status, scope } = useAuth();
-  const { allowed, isLoading } = usePermission(permission, scope);
+  const single = usePermission(permission, scope);
+  const anyAllowed = useHasAnyPermission(anyPermission ? [...anyPermission] : [], scope);
+  const allowed = anyPermission ? anyAllowed : single.allowed;
+  const isLoading = single.isLoading;
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -131,7 +148,7 @@ function ProtectedRouteGuard({
     }
   }, [status, navigate]);
 
-  if (status === 'loading' || (status === 'active' && isLoading && permission)) {
+  if (status === 'loading' || (status === 'active' && isLoading && (permission || anyPermission))) {
     return <LoadingState rows={4} />;
   }
 
@@ -139,28 +156,38 @@ function ProtectedRouteGuard({
     return <LoadingState rows={2} />;
   }
 
-  if (permission && !allowed) {
+  if ((permission || anyPermission) && !allowed) {
     return (
       <ForbiddenPage
-        requiredPermission={permission}
+        requiredPermission={permission ?? anyPermission!.join(' | ')}
         scope={scope}
         onGoHome={() => void navigate({ to: '/' })}
       />
     );
   }
 
-  return <LazyPage>{children}</LazyPage>;
+  return <LazyPage bundle={bundle}>{children}</LazyPage>;
 }
 
 /** Nối lỗi mutation (QueryClient) với toast: gắn sink khi mount, gỡ khi unmount. */
-function MutationErrorToasts({ sink }: { sink: ErrorSink }) {
+function MutationErrorToasts({
+  sink,
+  waitSink,
+}: {
+  sink: ErrorSink;
+  waitSink: { current: ((seconds: number) => void) | null };
+}) {
   const { toast } = useToast();
+  const { t } = useTranslation('core');
   useEffect(() => {
     sink.current = (title) => toast({ title, tone: 'danger' });
+    // 429 tự chờ rồi gửi lại: báo "Đang chờ…" trong lúc chờ Retry-After.
+    waitSink.current = (seconds) => toast({ title: t('rateLimit.waiting', { seconds }), tone: 'warning', duration: seconds * 1000 });
     return () => {
       sink.current = null;
+      waitSink.current = null;
     };
-  }, [sink, toast]);
+  }, [sink, waitSink, toast, t]);
   return null;
 }
 
@@ -171,8 +198,10 @@ export function createApp(options: CreateAppOptions) {
   const i18n = createWebkitI18n(options.defaultLocale ?? 'vi');
   i18n.addResourceBundle('vi', 'core', VI_MOCKUP_OVERRIDES, true, true);
   i18n.addResourceBundle('en', 'core', EN_MOCKUP_OVERRIDES, true, true);
-  installZodErrorMap(() => i18n.language || 'vi');
+  // zod chỉ cần khi có form: nạp lười để khỏi nằm trong bundle ban đầu.
+  void import('./i18n/zodVi').then((m) => m.installZodErrorMap(() => i18n.language || 'vi'));
   const errorSink: ErrorSink = { current: null };
+  const rateWaitSink: { current: ((seconds: number) => void) | null } = { current: null };
   const queryClient = new QueryClient({
     mutationCache: createMutationCache(errorSink),
     defaultOptions: {
@@ -191,9 +220,9 @@ export function createApp(options: CreateAppOptions) {
   interface InternalOverlayState {
     maintenanceMessage: string | null;
     rateLimitSeconds: number | null;
-    reauthResolver: ((ok: boolean) => void) | null;
+    reauthResolvers: Resolver[];
     privacyNotice: PrivacyNotice | null;
-    privacyResolver: ((ok: boolean) => void) | null;
+    privacyResolvers: Resolver[];
   }
 
   const appVersion = options.appVersion ?? 'dev';
@@ -314,7 +343,7 @@ export function createApp(options: CreateAppOptions) {
         <main className="flex min-h-screen items-center justify-center bg-[var(--wk-bg)] p-4">
           <SessionExpiredPage
             onSignIn={() => {
-              const returnTo = new URLSearchParams(window.location.search).get('return_to') ?? '/';
+              const returnTo = safeInternalPath(new URLSearchParams(window.location.search).get('return_to'));
               void navigate({ to: '/login', search: { return_to: returnTo } as any });
             }}
           />
@@ -347,9 +376,9 @@ export function createApp(options: CreateAppOptions) {
       const [overlay, setOverlay] = useState<InternalOverlayState>({
         maintenanceMessage: null,
         rateLimitSeconds: null,
-        reauthResolver: null,
+        reauthResolvers: [],
         privacyNotice: null,
-        privacyResolver: null,
+        privacyResolvers: [],
       });
       const overlaySetterRef = useRef(setOverlay);
       overlaySetterRef.current = setOverlay;
@@ -371,17 +400,13 @@ export function createApp(options: CreateAppOptions) {
       }
 
       const overlays: AppShellOverlays = {
-        reauthOpen: Boolean(overlay.reauthResolver),
+        reauthOpen: overlay.reauthResolvers.length > 0,
         onReauthSubmit: async (code: string) => {
           await reauthenticate(code);
-          const resolve = overlay.reauthResolver;
-          setOverlay((prev) => ({ ...prev, reauthResolver: null }));
-          resolve?.(true);
+          setOverlay((prev) => ({ ...prev, reauthResolvers: settleAll(prev.reauthResolvers, true) }));
         },
         onReauthCancel: () => {
-          const resolve = overlay.reauthResolver;
-          setOverlay((prev) => ({ ...prev, reauthResolver: null }));
-          resolve?.(false);
+          setOverlay((prev) => ({ ...prev, reauthResolvers: settleAll(prev.reauthResolvers, false) }));
         },
         privacyNotice: overlay.privacyNotice,
         onPrivacyAcknowledge: async () => {
@@ -390,9 +415,7 @@ export function createApp(options: CreateAppOptions) {
               version: overlay.privacyNotice.version,
             });
           }
-          const resolve = overlay.privacyResolver;
-          setOverlay((prev) => ({ ...prev, privacyNotice: null, privacyResolver: null }));
-          resolve?.(true);
+          setOverlay((prev) => ({ ...prev, privacyNotice: null, privacyResolvers: settleAll(prev.privacyResolvers, true) }));
         },
         rateLimitSeconds: overlay.rateLimitSeconds,
       };
@@ -435,7 +458,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
       path: `/settings/${section}`,
       component: () => (
-        <ProtectedRouteGuard>
+        <ProtectedRouteGuard bundle="settings">
           <PersonalSettingsPage section={section} />
         </ProtectedRouteGuard>
       ),
@@ -447,7 +470,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
     path: '/admin/iam',
     component: () => (
-      <ProtectedRouteGuard permission="user:manage">
+      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.iam} bundle="admin">
         <AdminIamPage />
       </ProtectedRouteGuard>
     ),
@@ -457,7 +480,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
     path: '/admin/rbac',
     component: () => (
-      <ProtectedRouteGuard permission="role:manage">
+      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.rbac} bundle="admin">
         <AdminRbacPage />
       </ProtectedRouteGuard>
     ),
@@ -467,7 +490,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
     path: '/admin/security',
     component: () => (
-      <ProtectedRouteGuard permission="audit:read">
+      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.security} bundle="admin">
         <AdminSecurityPage />
       </ProtectedRouteGuard>
     ),
@@ -477,7 +500,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
     path: '/admin/system',
     component: () => (
-      <ProtectedRouteGuard permission="system:manage">
+      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.system} bundle="admin">
         <AdminSystemPage />
       </ProtectedRouteGuard>
     ),
@@ -547,7 +570,7 @@ export function createApp(options: CreateAppOptions) {
           resolve(false);
           return;
         }
-        setOverlayState((prev) => ({ ...prev, reauthResolver: resolve }));
+        setOverlayState((prev) => ({ ...prev, reauthResolvers: pushResolver(prev.reauthResolvers, resolve) }));
       }),
     onPrivacyNoticeRequired: async () => {
       if (!setOverlayState) return false;
@@ -557,13 +580,14 @@ export function createApp(options: CreateAppOptions) {
           setOverlayState?.((prev) => ({
             ...prev,
             privacyNotice: notice,
-            privacyResolver: resolve,
+            privacyResolvers: pushResolver(prev.privacyResolvers, resolve),
           }));
         });
       } catch {
         return false;
       }
     },
+    onRateLimitWait: (seconds) => rateWaitSink.current?.(seconds),
     onRateLimited: (_err, seconds) => {
       setOverlayState?.((prev) => ({ ...prev, rateLimitSeconds: seconds }));
       setTimeout(() => {
@@ -596,7 +620,8 @@ export function createApp(options: CreateAppOptions) {
               >
                 <SlotProvider modules={options.modules}>
                   <ToastProvider>
-                    <MutationErrorToasts sink={errorSink} />
+                    <MutationErrorToasts sink={errorSink} waitSink={rateWaitSink} />
+                    <PreferencesSync />
                     <RouterProvider router={router} />
                   </ToastProvider>
                 </SlotProvider>

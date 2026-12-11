@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -203,6 +204,7 @@ func TestAUTH08_OriginAndCSRF(t *testing.T) {
 
 func TestAUTH08_MiddlewareRejectsBeforeDB(t *testing.T) {
 	s := testSvc()
+	s.Cfg.APITokens = true
 	called := false
 	h := s.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { called = true }))
 	cases := []struct {
@@ -382,4 +384,51 @@ func TestCFG81_TokenMaxDays(t *testing.T) {
 	if d.Cfg.PersonalTokenMaxDays != 90 || d.Cfg.SATokenMaxDays != 365 {
 		t.Fatalf("defaults must stay 90/365: %+v", d.Cfg)
 	}
+}
+
+// EXT M1: a client-supplied X-Forwarded-For line followed by the proxy's own line must not win.
+func TestEXT_M1_XFFMultipleHeaderLines(t *testing.T) {
+	s := testSvc()
+	s.Cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "10.1.1.1:80"
+	r.Header.Add("X-Forwarded-For", "6.6.6.6")      // sent by the client
+	r.Header.Add("X-Forwarded-For", "198.51.100.7") // appended by the trusted proxy as a separate line
+	if got := s.ClientIP(r); got != "198.51.100.7" {
+		t.Fatalf("got %s want 198.51.100.7", got)
+	}
+}
+
+// EXT2 R2-S7: CSRF tokens minted under a previous WEBKIT_KEYS_CSRF version still verify after rotation; other keys do not.
+func TestEXT2_S7_CSRFKeyRotation(t *testing.T) {
+	old := testSvc()
+	sess := &Session{IDHash: randBytes(32)}
+	tok := old.CSRFToken(sess)
+	rotated := testSvc()
+	if rotated.CheckCSRF(sess, tok) {
+		t.Fatal("token from an unknown key must fail")
+	}
+	rotated.Cfg.CSRFOldKeys = [][]byte{old.Cfg.CSRFKey}
+	if !rotated.CheckCSRF(sess, tok) {
+		t.Fatal("token from the previous key must verify")
+	}
+	if rotated.CSRFToken(sess) == tok {
+		t.Fatal("new tokens must use the current key")
+	}
+}
+
+// EXT2 R2-S7: the auth middleware wrapper initializes once without a data race (run with -race to see the old bug).
+func TestEXT2_S7_MiddlewareInitConcurrent(t *testing.T) {
+	c := Component(nil)
+	h := c.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) }))
+	c.SetService(testSvc())
+	var wg sync.WaitGroup
+	for i := 0; i < 32; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+		}()
+	}
+	wg.Wait()
 }

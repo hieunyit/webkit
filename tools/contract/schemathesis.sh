@@ -3,6 +3,8 @@
 # Env: BASE (default http://localhost:28080, WITHOUT /api/v1), TOKEN (admin API token, required),
 #      EXAMPLES (per operation, default 50), RATE (default 20/s), OUT (report dir, default .orch/contract), EXTRA (extra CLI args).
 # The server should run with a high limits.api_per_minute (e.g. WEBKIT_LIMITS_API_PER_MINUTE=100000) and a throwaway DB.
+# /healthz, /readyz, /metrics and /api/docs live OUTSIDE /api/v1 (spec: per-path `servers: /`), schemathesis only knows one --url,
+# so they are excluded here (probes are covered by Go tests and curl smoke in CI).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${TOKEN:?set TOKEN to an admin API token}"
@@ -13,5 +15,6 @@ docker run --rm --network host --user "$(id -u):$(id -g)" -v "$PWD/api":/api:ro 
   $IMG run /api/core.openapi.yaml --url "$BASE/api/v1" \
   -H "Authorization: Bearer $TOKEN" \
   --checks not_a_server_error,status_code_conformance,response_schema_conformance,content_type_conformance,response_headers_conformance \
+  --exclude-path-regex '^/(healthz|readyz|metrics|api/docs)$' \
   --max-examples "$EXAMPLES" --seed "${SEED:-1}" --rate-limit "$RATE" \
   --generation-database none --report junit --report-dir /out ${EXTRA:-} 2>&1 | tee "$OUT/report.txt"

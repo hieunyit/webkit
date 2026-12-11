@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,7 +13,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/core/auth"
 	"github.com/hieunyit/webkit/go/core/notify/store"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -282,6 +285,23 @@ func (m *Module) handlePutTemplate(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.Validation(apierr.Field("/subject", "required", "subject và body_text bắt buộc")))
 		return
 	}
+	// EXT H2 / SET-02: email templates are a system setting: changing them needs a step-up session.
+	if !m.svc.isElevated(r.Context()) {
+		httpx.Fail(w, r, apierr.New("reauthentication_required"))
+		return
+	}
+	// EXT3 H2: link/token fields only as standalone {{.field}} values (no www.evil/?u={{.reset_url}}, no | urlquery).
+	for _, f := range []struct{ ptr, text string }{{"/subject", body.Subject}, {"/body_text", body.BodyText}, {"/body_html", body.BodyHTML}} {
+		if err := CheckTemplateLinkUsage(f.text); err != nil {
+			httpx.Fail(w, r, apierr.Validation(apierr.Field(f.ptr, "invalid_format", "Mẫu email không hợp lệ: "+err.Error())))
+			return
+		}
+	}
+	// SEC-26: a template may not hard-code links outside app.base_url (e.g. https://evil/{{.token}}).
+	if err := CheckEmailLinks(m.svc.BaseURL, EmailMessage{Subject: body.Subject, BodyText: body.BodyText + "\n" + body.BodyHTML}); err != nil {
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/body_text", "invalid_format", "Link trong mẫu email phải trỏ về app.base_url (SEC-26)")))
+		return
+	}
 	now := m.svc.now()
 	// PUT creates the template when absent; replacing an existing one needs If-Match (428/412).
 	dbq := store.New(m.svc.DB)
@@ -298,9 +318,32 @@ func (m *Module) handlePutTemplate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	row, err := dbq.UpsertEmailTemplate(r.Context(), store.UpsertEmailTemplateParams{
-		Code: code, Locale: locale, Subject: body.Subject, BodyText: body.BodyText, BodyHtml: body.BodyHTML, Now: now, ExpectedVersion: curVer,
-	})
+	var row store.CoreEmailTemplate
+	var err error
+	upsert := func(q store.DBTX) error {
+		var e error
+		row, e = store.New(q).UpsertEmailTemplate(r.Context(), store.UpsertEmailTemplateParams{
+			Code: code, Locale: locale, Subject: body.Subject, BodyText: body.BodyText, BodyHtml: body.BodyHTML, Now: now, ExpectedVersion: curVer,
+		})
+		return e
+	}
+	if m.svc.Tx != nil {
+		err = m.svc.Tx.WithTx(r.Context(), func(tx pgx.Tx) error {
+			if e := upsert(tx); e != nil {
+				return e
+			}
+			if m.svc.Audit == nil {
+				return nil
+			}
+			// EXT H2: template changes are audited in the same transaction (AUD-01).
+			return m.svc.Audit.InTx(r.Context(), tx, module.AuditEntry{
+				Action: "email_template.updated", TargetType: "email_template", TargetID: uuid.NewSHA1(uuid.NameSpaceURL, []byte("email_template:"+code+"/"+locale)),
+				Changes: map[string]any{"code": code, "locale": locale, "subject": body.Subject, "body_text": body.BodyText, "version_before": curVer},
+			})
+		})
+	} else {
+		err = upsert(m.svc.DB)
+	}
 	if db.IsNoRows(err) {
 		httpx.Fail(w, r, apierr.ETagMismatch())
 		return
@@ -317,4 +360,14 @@ func (m *Module) handlePutTemplate(w http.ResponseWriter, r *http.Request) {
 
 func toEmailTemplate(t store.CoreEmailTemplate) EmailTemplate {
 	return EmailTemplate{Code: t.Code, Locale: t.Locale, Subject: t.Subject, BodyText: t.BodyText, BodyHTML: t.BodyHtml, Version: t.Version, UpdatedAt: t.UpdatedAt}
+}
+
+// isElevated reports whether the caller's session re-authenticated recently (SET-02). Wired by the framework through
+// ElevatedCheck; the fallback reads the cookie session the auth middleware resolved.
+func (s *Service) isElevated(ctx context.Context) bool {
+	if s.ElevatedCheck != nil {
+		return s.ElevatedCheck(ctx)
+	}
+	sess, ok := auth.SessionFrom(ctx)
+	return ok && sess.State == auth.StateActive && sess.Elevated(s.now())
 }

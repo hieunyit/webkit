@@ -1,23 +1,51 @@
-// Sinh type TS từ api/core.openapi.yaml. `--check`: sinh vào file tạm và so với bản đã commit.
+// Sinh type TS từ api/core.openapi.yaml và từ spec của module (examples/<mod>/api/*.openapi.yaml).
+// `--check`: sinh vào file tạm và so với bản đã commit.
+// Đích của module: examples/<mod>/web/api/schema.d.ts (bản chuẩn đi kèm module) và
+// apps/demo/src/modules/<mod>/api/schema.d.ts (bản dùng trong workspace web để typecheck; chỉ khi thư mục module tồn tại).
 import { execFileSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, readdirSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const spec = join(root, '..', 'api', 'core.openapi.yaml');
-const target = join(root, 'packages/webkit-core/src/api/schema.d.ts');
+const repo = join(root, '..');
 const bin = join(root, 'node_modules/.bin/openapi-typescript');
 const check = process.argv.includes('--check');
-const out = check ? join(mkdtempSync(join(tmpdir(), 'wk-api-')), 'schema.d.ts') : target;
-execFileSync(bin, [spec, '-o', out], { stdio: 'inherit' });
-if (check) {
-  const same = readFileSync(out, 'utf8') === readFileSync(target, 'utf8');
-  rmSync(dirname(out), { recursive: true, force: true });
-  if (!same) {
-    console.error('schema.d.ts lệch api/core.openapi.yaml. Chạy `npm run gen:api` rồi commit.');
-    process.exit(1);
+
+/** @type {{spec: string, targets: string[]}[]} */
+const jobs = [{ spec: join(repo, 'api', 'core.openapi.yaml'), targets: [join(root, 'packages/webkit-core/src/api/schema.d.ts')] }];
+const exDir = join(repo, 'examples');
+if (existsSync(exDir)) {
+  for (const mod of readdirSync(exDir)) {
+    const apiDir = join(exDir, mod, 'api');
+    if (!existsSync(apiDir)) continue;
+    for (const f of readdirSync(apiDir).filter((n) => n.endsWith('.openapi.yaml'))) {
+      const targets = [join(exDir, mod, 'web', 'api', 'schema.d.ts')];
+      const demoMod = join(root, 'apps/demo/src/modules', mod);
+      if (existsSync(demoMod)) targets.push(join(demoMod, 'api', 'schema.d.ts'));
+      jobs.push({ spec: join(apiDir, f), targets });
+    }
   }
+}
+
+const tmp = mkdtempSync(join(tmpdir(), 'wk-api-'));
+let bad = false;
+jobs.forEach((j, i) => {
+  const out = join(tmp, `${i}.d.ts`);
+  execFileSync(bin, [j.spec, '-o', out], { stdio: 'inherit' });
+  for (const t of j.targets) {
+    if (!check) {
+      mkdirSync(dirname(t), { recursive: true });
+      copyFileSync(out, t);
+    } else if (!existsSync(t) || readFileSync(out, 'utf8') !== readFileSync(t, 'utf8')) {
+      console.error(`${t} lệch ${j.spec}. Chạy \`npm run gen:api\` rồi commit.`);
+      bad = true;
+    }
+  }
+});
+rmSync(tmp, { recursive: true, force: true });
+if (check) {
+  if (bad) process.exit(1);
   console.log('check:api OK');
 }

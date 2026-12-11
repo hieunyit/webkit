@@ -78,10 +78,13 @@ export interface SlotProps {
   slotProps?: Record<string, unknown>;
   fallback?: React.ReactNode;
   className?: string;
+  /** Slot dạng tab: chỉ render entry có id này (các tab còn lại không được mount/tải). */
+  onlyId?: string;
 }
 
-export function Slot({ name, slotProps, fallback = null, className }: SlotProps) {
-  const entries = useSlot(name);
+export function Slot({ name, slotProps, fallback = null, className, onlyId }: SlotProps) {
+  const all = useSlot(name);
+  const entries = onlyId === undefined ? all : all.filter((e) => e.id === onlyId);
   if (entries.length === 0) return null;
 
   return (

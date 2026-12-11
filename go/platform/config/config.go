@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"net/url"
 	"os"
@@ -27,6 +28,7 @@ type SSOProviderConfig struct {
 	GroupClaim string   `yaml:"group_claim" json:"group_claim"`
 	AcceptAMR  []string `yaml:"accept_amr" json:"accept_amr"`
 	AcceptACR  []string `yaml:"accept_acr" json:"accept_acr"`
+	IPRanges   []string `yaml:"ip_ranges" json:"ip_ranges"` // CIDRs the IdP calls back-channel logout from
 }
 
 type Config struct {
@@ -74,7 +76,7 @@ type Config struct {
 	Audit struct {
 		RetentionMonths int
 		Forward         string
-		TamperEvidence  string // none | hash_chain | object_lock
+		TamperEvidence  string // none | hash_chain
 	}
 	Limits struct {
 		ImportMaxMB   int
@@ -170,6 +172,10 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	c.populate()
+	if c.Audit.TamperEvidence == "object_lock" { // AUD-07: removed option; old files keep starting (hash chain stays on)
+		slog.Warn("config audit.tamper_evidence=object_lock is unsupported, ignored (using hash_chain)")
+		c.Audit.TamperEvidence = "hash_chain"
+	}
 	return c, nil
 }
 
@@ -328,8 +334,8 @@ func (c *Config) Validate() error {
 			}
 		}
 	}
-	if c.Audit.TamperEvidence != "" && !slices.Contains([]string{"none", "hash_chain", "object_lock"}, c.Audit.TamperEvidence) {
-		addErr("audit.tamper_evidence", "must be one of none, hash_chain, object_lock")
+	if c.Audit.TamperEvidence != "" && !slices.Contains([]string{"none", "hash_chain"}, c.Audit.TamperEvidence) {
+		addErr("audit.tamper_evidence", "must be one of none, hash_chain")
 	}
 	if c.Audit.RetentionMonths < 0 {
 		addErr("audit.retention_months", "must be >= 0")

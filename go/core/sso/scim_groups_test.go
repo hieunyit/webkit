@@ -53,6 +53,7 @@ func TestSSO10_SCIMGroupsCRUD(t *testing.T) {
 	pool.Exec(ctx, `INSERT INTO core.scim_tokens(name,token_hash,expires_at) VALUES('t',$1,now()+interval '1 day')`, auth.HashToken(raw))
 	u1 := addUser(t, pool, "g1@corp.vn", false)
 	u2 := addUser(t, pool, "g2@corp.vn", false)
+	pool.Exec(ctx, `UPDATE core.users SET scim_managed=true WHERE id IN ($1,$2)`, u1, u2) // EXT2 R2-S4
 	var gid string
 	do := func(method, path, body string) (int, map[string]any) {
 		r := httptest.NewRequest(method, "/api/v1/scim/v2"+path, strings.NewReader(body))

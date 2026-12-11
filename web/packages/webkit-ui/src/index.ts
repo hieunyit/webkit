@@ -1,5 +1,6 @@
 export * from './lib/cn';
 export * from './components/primitives';
+export * from './components/ConfirmDialog';
 export * from './components/DataStates';
 export * from './components/DataTable';
 export * from './components/Form';

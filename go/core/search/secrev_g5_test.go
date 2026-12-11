@@ -53,10 +53,11 @@ func TestSECREV_L5_EmailNotMatchedWithoutPermission(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	if body := run(permsAuthz{"user:read": true}); strings.Contains(body, id.String()) {
+	// EXT2 R2-S7: user:read does not exist; role assigners (member:manage) search without emails.
+	if body := run(permsAuthz{"member:manage": true}); strings.Contains(body, id.String()) {
 		t.Fatalf("email oracle: user matched by hidden email: %s", body)
 	}
-	if body := run(permsAuthz{"user:read": true, "user:manage": true}); !strings.Contains(body, id.String()) {
+	if body := run(permsAuthz{"user:manage": true}); !strings.Contains(body, id.String()) {
 		t.Fatalf("manager should still find the user by email: %s", body)
 	}
 }

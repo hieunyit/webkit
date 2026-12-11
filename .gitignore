@@ -9,8 +9,19 @@ coverage/
 storybook-static/
 
 # orchestration scratch (agent logs, binaries, perf data)
-.orch/tmp/
-.orch/g6/
-.orch/logs/
-.orch/*/server
+.orch/*
+!.orch/*.md
+!.orch/prompts/
+!.orch/run_agy.sh
+!.orch/agy-settings.json
 *.log
+
+# e2e artefacts
+web/test-results/
+web/test-results-real/
+web/playwright-report/
+web/e2e/real/.state.json
+web/test-results/
+web/test-results-real/
+web/e2e/real/.state.json
+web/playwright-report/

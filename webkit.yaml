@@ -26,7 +26,7 @@ policies:                  # initial values of the System-page settings (a DB ov
   inactive_lock_days: 90   # IAM-11; 0 disables (SET-03 warning)
 audit:
   retention_months: 12     # AUD-05
-  tamper_evidence: none    # none | hash_chain | object_lock (hash_chain needs env WEBKIT_KEYS_AUDIT_HMAC)
+  tamper_evidence: none    # none | hash_chain (hash_chain needs env WEBKIT_KEYS_AUDIT_HMAC)
 privacy:
   notice: true             # PRIV-01 -> privacy-notice routes and gate
 limits:

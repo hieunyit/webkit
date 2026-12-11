@@ -102,7 +102,8 @@ func (s *Service) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		q := store.New(tx)
 		if err := q.InsertGroup(r.Context(), store.InsertGroupParams{ID: id, Name: in.Name, Description: in.Description}); err != nil {
 			if db.IsUniqueViolation(err) {
-				if cid, e := q.GroupIDByName(r.Context(), in.Name); e == nil && cid != uuid.Nil {
+				// EXT W6: tx is aborted after 23505; look the conflicting row up on the pool.
+				if cid, e := store.New(s.DB).GroupIDByName(r.Context(), in.Name); e == nil && cid != uuid.Nil {
 					return apierr.AlreadyExists(cid.String())
 				}
 				return apierr.AlreadyExists("")
@@ -383,6 +384,9 @@ func (s *Service) handleAddGroupMember(w http.ResponseWriter, r *http.Request) {
 	}
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
 		q := store.New(tx)
+		if err := q.DeleteExpiredGroupMember(r.Context(), store.DeleteExpiredGroupMemberParams{GroupID: groupID, UserID: in.UserID, Now: s.now()}); err != nil {
+			return err
+		}
 		if err := q.InsertGroupMember(r.Context(), store.InsertGroupMemberParams{GroupID: groupID, UserID: in.UserID, ExpiresAt: in.ExpiresAt, AddedBy: addedBy}); err != nil {
 			if db.IsUniqueViolation(err) {
 				return apierr.AlreadyExists(in.UserID.String())
@@ -446,16 +450,27 @@ func (s *Service) handlePatchGroupMember(w http.ResponseWriter, r *http.Request)
 		httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "out_of_range", "Hạn thành viên phải ở tương lai")))
 		return
 	}
+	// EXT H3 / RBAC-04: changing a member's term (e.g. making a temporary member permanent) is granting the group's
+	// roles again, so the same anti-escalation check as adding a member applies (incl. no self-extension).
+	actor, _ := module.ActorFrom(r.Context())
+	if err := s.checkGroupGrantable(r.Context(), actor, groupID, userID); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	err := s.withTx(r.Context(), func(tx pgx.Tx) error {
 		if err := s.ifMatchTx(r, tx, "groups", groupID); err != nil {
 			return err
 		}
 		q := store.New(tx)
-		src, err := q.LockGroupMemberSource(r.Context(), store.LockGroupMemberSourceParams{GroupID: groupID, UserID: userID})
+		mem, err := q.LockGroupMemberSource(r.Context(), store.LockGroupMemberSourceParams{GroupID: groupID, UserID: userID})
 		if err != nil {
 			return db.NotFound(err)
 		}
-		if src != "manual" {
+		// EXT H3 / RBAC-05: an expired membership is gone; it cannot be revived by moving its term (re-add via POST).
+		if mem.ExpiresAt != nil && !mem.ExpiresAt.After(s.now()) {
+			return apierr.NotFound()
+		}
+		if mem.Source != "manual" {
 			return apierr.New("idp_managed")
 		}
 		if err := q.UpdateGroupMemberExpiry(r.Context(), store.UpdateGroupMemberExpiryParams{GroupID: groupID, UserID: userID, ExpiresAt: in.ExpiresAt.Value}); err != nil {
@@ -497,7 +512,7 @@ func (s *Service) handleRemoveGroupMember(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			return db.NotFound(err)
 		}
-		if src != "manual" {
+		if src.Source != "manual" {
 			return apierr.New("idp_managed")
 		}
 		if err := q.DeleteGroupMember(r.Context(), store.DeleteGroupMemberParams{GroupID: groupID, UserID: userID}); err != nil {

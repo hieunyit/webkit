@@ -14,6 +14,8 @@ import {
   applyProblemErrorsToForm,
   useWebkitForm,
 } from '@hieuny/webkit-ui';
+import { getAssertion } from '../../lib/webauthn';
+import { safeInternalPath } from '../../lib/safePath';
 import { AuthCardShell } from './AuthCardShell';
 
 const mfaSchema = z.object({
@@ -29,7 +31,7 @@ export default function MfaPage() {
 
   const returnTo =
     typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('return_to') ?? '/'
+      ? safeInternalPath(new URLSearchParams(window.location.search).get('return_to'))
       : '/';
 
   const form = useWebkitForm(mfaSchema, { defaultValues: { code: '' } });
@@ -38,8 +40,7 @@ export default function MfaPage() {
     setTopErrors([]);
     try {
       await verifyMfa(useRecovery ? { recovery_code: code } : { code });
-      const safe = returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/';
-      await navigate({ to: safe as any });
+      await navigate({ to: returnTo as any });
     } catch (err) {
       setTopErrors(applyProblemErrorsToForm(err, form.setError, ['code']));
     }
@@ -53,11 +54,10 @@ export default function MfaPage() {
         autoIdempotency: false,
         skipErrorHooks: true,
       });
-      if (typeof navigator !== 'undefined' && navigator.credentials?.get) {
-        const assertion = await navigator.credentials.get({ publicKey: challenge as unknown as PublicKeyCredentialRequestOptions });
-        await verifyMfa({ webauthn_assertion: assertion as unknown as Record<string, unknown> });
-        const safe = returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/';
-        await navigate({ to: safe as any });
+      if (typeof navigator !== 'undefined' && navigator.credentials) {
+        const assertion = await getAssertion(challenge);
+        await verifyMfa({ webauthn_assertion: assertion });
+        await navigate({ to: returnTo as any });
       }
     } catch (err) {
       setTopErrors(applyProblemErrorsToForm(err, form.setError));

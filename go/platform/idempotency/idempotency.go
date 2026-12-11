@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -218,11 +219,9 @@ func (m *MemoryStore) Cleanup(_ context.Context, now time.Time) (int64, error) {
 // secretPathSuffixes are the routes whose 2xx responses contain one-time secrets (SECREV-M1).
 var secretPathSuffixes = []string{"/api-tokens", "/scim-tokens", "/tokens", "/mfa-factors", "/recovery-codes:regenerate"}
 
-// carriesSecret reports whether the response must not be stored: Cache-Control no-store, or a known secret-issuing route.
-func carriesSecret(r *http.Request, h http.Header) bool {
-	if strings.Contains(strings.ToLower(h.Get("Cache-Control")), "no-store") {
-		return true
-	}
+// carriesSecret reports whether the response must not be stored: only the known secret-issuing routes (W4: a bare
+// Cache-Control no-store is the API default and must not disable idempotency for /imports, /exports, /settings...).
+func carriesSecret(r *http.Request, _ http.Header) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
@@ -236,18 +235,23 @@ func carriesSecret(r *http.Request, h http.Header) bool {
 }
 
 type Options struct {
-	TTL      time.Duration
-	MaxBody  int64
-	Now      func() time.Time
+	TTL     time.Duration
+	MaxBody int64 // JSON bodies are buffered up to this size (default 1 MB)
+	// MaxUploadBody caps non-JSON bodies (multipart/CSV uploads), which are hashed as a stream and spooled to a temp
+	// file instead of RAM (default 11 MB: 10 MB file + multipart framing).
+	MaxUploadBody int64
+	Now           func() time.Time
+	// CallerFn identifies the caller; "" means anonymous, for which the Idempotency-Key is ignored (EXT3).
 	CallerFn func(r *http.Request) string
 }
 
 // Middleware enforces Idempotency-Key semantics when the header is provided on mutating requests (spec 5.2).
 func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 	cfg := Options{
-		TTL:     DefaultTTL,
-		MaxBody: httpx.MaxBody,
-		Now:     func() time.Time { return time.Now().UTC() },
+		TTL:           DefaultTTL,
+		MaxBody:       httpx.MaxBody,
+		MaxUploadBody: 11 << 20,
+		Now:           func() time.Time { return time.Now().UTC() },
 	}
 	if len(opts) > 0 {
 		o := opts[0]
@@ -256,6 +260,9 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 		}
 		if o.MaxBody > 0 {
 			cfg.MaxBody = o.MaxBody
+		}
+		if o.MaxUploadBody > 0 {
+			cfg.MaxUploadBody = o.MaxUploadBody
 		}
 		if o.Now != nil {
 			cfg.Now = o.Now
@@ -285,24 +292,28 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			}
 			key := parsedKey.String()
 
-			body, err := io.ReadAll(io.LimitReader(r.Body, cfg.MaxBody+1))
+			// EXT3: /auth/* responses (login, MFA enrolment with the TOTP secret, recovery codes, password reset) and
+			// anonymous callers (who would share a RemoteAddr-based key behind a proxy) are never stored or replayed:
+			// the key is ignored and the request runs as is.
+			caller := cfg.CallerFn(r)
+			if caller == "" || strings.Contains(r.URL.Path, "/auth/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			fpBody, cleanup, err := readBody(r, cfg)
 			if err != nil {
 				var mbe *http.MaxBytesError
-				if errors.As(err, &mbe) {
+				if errors.Is(err, errTooLarge) || errors.As(err, &mbe) {
 					apierr.Write(w, r, apierr.PayloadTooLarge())
 					return
 				}
 				apierr.Write(w, r, apierr.InvalidRequest("Không thể đọc nội dung yêu cầu").WithCause(err))
 				return
 			}
-			if int64(len(body)) > cfg.MaxBody {
-				apierr.Write(w, r, apierr.PayloadTooLarge())
-				return
-			}
-			r.Body = io.NopCloser(bytes.NewReader(body))
+			defer cleanup()
 
-			caller := cfg.CallerFn(r)
-			fp := Fingerprint(caller, r.Method, r.URL.Path, body)
+			fp := fpBody(caller)
 			now := cfg.Now()
 
 			existing, acquired, err := store.Begin(r.Context(), caller, key, fp, now, cfg.TTL)
@@ -378,6 +389,48 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 	}
 }
 
+var errTooLarge = errors.New("idempotency: body too large")
+
+// readBody returns a fingerprint function over the request body and restores r.Body. JSON bodies are buffered (<= MaxBody);
+// other content types (multipart/CSV uploads) are hashed while streaming into a temp file, so memory stays O(1).
+func readBody(r *http.Request, cfg Options) (func(caller string) []byte, func(), error) {
+	noop := func() {}
+	ct := strings.ToLower(r.Header.Get("Content-Type"))
+	if ct == "" || strings.Contains(ct, "json") || r.Body == nil || r.Body == http.NoBody {
+		body, err := io.ReadAll(io.LimitReader(r.Body, cfg.MaxBody+1))
+		if err != nil {
+			return nil, noop, err
+		}
+		if int64(len(body)) > cfg.MaxBody {
+			return nil, noop, errTooLarge
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		return func(c string) []byte { return Fingerprint(c, r.Method, r.URL.Path, body) }, noop, nil
+	}
+	f, err := os.CreateTemp("", "idem-*")
+	if err != nil {
+		return nil, noop, err
+	}
+	cleanup := func() { _ = f.Close(); _ = os.Remove(f.Name()) }
+	bh := sha256.New()
+	n, err := io.Copy(io.MultiWriter(f, bh), io.LimitReader(r.Body, cfg.MaxUploadBody+1))
+	if err != nil {
+		cleanup()
+		return nil, noop, err
+	}
+	if n > cfg.MaxUploadBody {
+		cleanup()
+		return nil, noop, errTooLarge
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		cleanup()
+		return nil, noop, err
+	}
+	r.Body = io.NopCloser(f)
+	sum := bh.Sum(nil)
+	return func(c string) []byte { return Fingerprint(c, r.Method, r.URL.Path, sum) }, cleanup, nil
+}
+
 // Fingerprint computes SHA-256(caller, method, path, body) per spec 5.2.
 func Fingerprint(caller, method, path string, body []byte) []byte {
 	h := sha256.New()
@@ -395,7 +448,7 @@ func defaultCallerKey(r *http.Request) string {
 	if a, ok := module.ActorFrom(r.Context()); ok {
 		return a.SubjectType + ":" + a.ID.String()
 	}
-	return "anon:" + r.RemoteAddr
+	return "" // anonymous: idempotency does not apply (EXT3)
 }
 
 func cloneReplayHeaders(h http.Header) http.Header {

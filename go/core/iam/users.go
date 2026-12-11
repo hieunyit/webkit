@@ -68,7 +68,7 @@ func (s *Service) handleListUsers(w http.ResponseWriter, r *http.Request) {
 				limit = n
 			}
 		}
-		rows, err := store.New(s.DB).SearchUserDirectory(r.Context(), store.SearchUserDirectoryParams{Pattern: "%" + search + "%", RowLimit: int32(limit)})
+		rows, err := store.New(s.DB).SearchUserDirectory(r.Context(), store.SearchUserDirectoryParams{Pattern: containsPattern(search), RowLimit: int32(limit)})
 		if err != nil {
 			httpx.Fail(w, r, err)
 			return
@@ -301,7 +301,8 @@ func (s *Service) insertInvitedUserTx(ctx context.Context, tx pgx.Tx, actor modu
 	}
 	if err := q.InsertInvitedUser(ctx, store.InsertInvitedUserParams{ID: uid, Email: in.Email, Name: in.Name, Locale: in.Locale, IsSuperAdmin: isSuper}); err != nil {
 		if db.IsUniqueViolation(err) {
-			if cid, e := q.UserIDByEmail(ctx, in.Email); e == nil && cid != uuid.Nil {
+			// EXT W6: tx is aborted after 23505; look the conflicting row up on the pool.
+			if cid, e := store.New(s.DB).UserIDByEmail(ctx, in.Email); e == nil && cid != uuid.Nil {
 				return uuid.Nil, "", apierr.AlreadyExists(cid.String())
 			}
 			return uuid.Nil, "", apierr.AlreadyExists("")
@@ -530,6 +531,12 @@ func (s *Service) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
+		// EXT2 R2-S1: scheduling the disable of a super admin is disabling it; same guard as :disable.
+		if in.DisableAt.Set && in.DisableAt.Value != nil {
+			if err := s.checkSuperAdminTarget(r.Context(), tx, id); err != nil {
+				return err
+			}
+		}
 		n, err := store.New(tx).UpdateUserProfile(r.Context(), store.UpdateUserProfileParams{ID: id, Name: name, Locale: locale, DisableAt: disableAt, Version: u.Version})
 		if err != nil {
 			return err
@@ -684,7 +691,7 @@ func (s *Service) handleLockUser(w http.ResponseWriter, r *http.Request) {
 		if st != "active" {
 			return apierr.New("invalid_state_transition")
 		}
-		if err := s.checkNotLastSuperAdmin(r.Context(), tx, id); err != nil {
+		if err := s.checkSuperAdminTarget(r.Context(), tx, id); err != nil { // EXT2 R2-S1
 			return err
 		}
 		if err := q.LockUser(r.Context(), store.LockUserParams{ID: id, Reason: &in.Reason}); err != nil {
@@ -807,7 +814,7 @@ func (s *Service) disableUserTx(ctx context.Context, id uuid.UUID, reason string
 		if st == "disabled" {
 			return apierr.New("invalid_state_transition")
 		}
-		if err := s.checkNotLastSuperAdmin(ctx, tx, id); err != nil {
+		if err := s.checkSuperAdminTarget(ctx, tx, id); err != nil { // EXT2 R2-S1
 			return err
 		}
 		if transferTo != nil {
@@ -954,6 +961,12 @@ func (s *Service) handleEnableUser(w http.ResponseWriter, r *http.Request) {
 		if st != "disabled" {
 			return apierr.New("invalid_state_transition")
 		}
+		// EXT M7 / PRIV-04: anonymization is irreversible; an anonymized account is never re-enabled.
+		if anon, err := q.UserIsAnonymized(r.Context(), id); err != nil {
+			return err
+		} else if anon {
+			return apierr.New("invalid_state_transition").WithDetail("User đã ẩn danh hoá, không kích hoạt lại được")
+		}
 		if err := q.EnableUser(r.Context(), id); err != nil {
 			return err
 		}
@@ -1007,6 +1020,9 @@ func (s *Service) handleResetMFA(w http.ResponseWriter, r *http.Request) {
 		if email, err = store.New(tx).LockUserEmail(r.Context(), id); err != nil {
 			return db.NotFound(err)
 		}
+		if err := s.checkSuperAdminTarget(r.Context(), tx, id); err != nil { // EXT M3
+			return err
+		}
 		var e error
 		tok, e = s.auth().ResetMFA(r.Context(), tx, id)
 		if e != nil {
@@ -1053,6 +1069,9 @@ func (s *Service) handleSendPasswordReset(w http.ResponseWriter, r *http.Request
 		email = row.Email
 		if row.Status != "active" {
 			return apierr.New("invalid_state_transition")
+		}
+		if err := s.checkSuperAdminTargetOthers(r.Context(), tx, id); err != nil { // EXT3: user:manage vs super admin
+			return err
 		}
 		var e error
 		tok, e = s.auth().IssuePasswordReset(r.Context(), tx, id)
@@ -1160,6 +1179,9 @@ func (s *Service) handleRevokeAllUserSessions(w http.ResponseWriter, r *http.Req
 	}
 	var count int64
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
+		if err := s.checkSuperAdminTargetOthers(r.Context(), tx, id); err != nil { // EXT3: user:manage vs super admin
+			return err
+		}
 		var e error
 		count, e = s.auth().RevokeUserSessions(r.Context(), tx, id)
 		if e != nil {

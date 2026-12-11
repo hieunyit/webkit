@@ -33,6 +33,7 @@ type CoreApiToken struct {
 	LastUsedAt  *time.Time
 	CreatedAt   time.Time
 	Prefix      string
+	Version     int64
 }
 
 type CoreAuditChainHead struct {
@@ -166,6 +167,12 @@ type CoreExport struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	TokenRestriction []byte
+}
+
+type CoreExportsChunk struct {
+	ExportID uuid.UUID
+	Seq      int32
+	Data     []byte
 }
 
 type CoreGroup struct {
