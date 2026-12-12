@@ -120,6 +120,9 @@ func (x *router) DELETE(p string, h http.HandlerFunc, o ...module.RouteOption) {
 	x.Handle("DELETE", p, h, o...)
 }
 func (x *router) Group(string) module.Router { return x }
+func (x *router) Batch(p string, h http.HandlerFunc, o ...module.RouteOption) {
+	x.Handle("POST", p, h, o...)
+}
 
 func (e *env) do(method, path, body string, hdr map[string]string, anon bool) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))

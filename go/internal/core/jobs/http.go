@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/jobs/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
@@ -145,6 +146,62 @@ func (m *Module) handleGet(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, j)
 }
 
+// cancelJobIn cancels job id in tx (POST /jobs/{id}:cancel and :batchCancel): only its creator or a
+// system:manage holder (a job the caller may not see is not_found), then pre (If-Match of the single endpoint), only
+// a cancellable queued/running job; audited as job.cancelled.
+func (m *Module) cancelJobIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, pre func() error) error {
+	j, err := m.svc.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if !m.canAccessJob(ctx, j) {
+		return apierr.NotFound()
+	}
+	if pre != nil {
+		if err := pre(); err != nil {
+			return err
+		}
+	}
+	if !j.Cancellable || (j.Status != StatusQueued && j.Status != StatusRunning) {
+		return apierr.New("invalid_state_transition")
+	}
+	n, err := store.New(tx).CancelJob(ctx, store.CancelJobParams{ID: id, Now: m.svc.now()})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return apierr.New("invalid_state_transition")
+	}
+	return m.svc.audit(ctx, tx, module.AuditEntry{Action: "job.cancelled", TargetType: "job", TargetID: id,
+		Changes: map[string]any{"kind": j.Kind, "status": j.Status}})
+}
+
+// retryJobIn re-queues failed job id in tx (POST /jobs/{id}:retry and :batchRetry; system:manage is the route's),
+// after pre (If-Match of the single endpoint); audited as job.retried.
+func (m *Module) retryJobIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, pre func() error) error {
+	j, err := m.svc.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if pre != nil {
+		if err := pre(); err != nil {
+			return err
+		}
+	}
+	if j.Status != StatusFailed {
+		return apierr.New("invalid_state_transition")
+	}
+	n, err := store.New(tx).RetryJob(ctx, store.RetryJobParams{ID: id, Now: m.svc.now()})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return apierr.New("invalid_state_transition")
+	}
+	return m.svc.audit(ctx, tx, module.AuditEntry{Action: "job.retried", TargetType: "job", TargetID: id,
+		Changes: map[string]any{"kind": j.Kind, "attempt": j.Attempt}})
+}
+
 func (m *Module) handleCancel(w http.ResponseWriter, r *http.Request) {
 	if _, ok := module.ActorFrom(r.Context()); !ok {
 		httpx.Fail(w, r, apierr.Unauthenticated())
@@ -155,41 +212,10 @@ func (m *Module) handleCancel(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.InvalidRequest("job_id không hợp lệ"))
 		return
 	}
-	j, err := m.svc.Get(r.Context(), id)
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	if !m.canAccessJob(r.Context(), j) {
-		httpx.Fail(w, r, apierr.NotFound())
-		return
-	}
-	if err := m.checkJobIfMatch(r, id); err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	if !j.Cancellable || (j.Status != StatusQueued && j.Status != StatusRunning) {
-		httpx.Fail(w, r, apierr.New("invalid_state_transition"))
-		return
-	}
-	now := m.svc.now()
-	n, err := store.New(m.svc.DB).CancelJob(r.Context(), store.CancelJobParams{ID: id, Now: now})
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	if n == 0 {
-		httpx.Fail(w, r, apierr.New("invalid_state_transition"))
-		return
-	}
-	j, err = m.svc.Get(r.Context(), id)
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	m.setJobETag(r, w, id)
-	httpx.JSON(w, http.StatusOK, j)
+	err = m.svc.withTx(r.Context(), func(tx pgx.Tx) error {
+		return m.cancelJobIn(r.Context(), tx, id, func() error { return m.checkJobIfMatch(r, id) })
+	})
+	m.replyJob(w, r, id, err)
 }
 
 func (m *Module) handleRetry(w http.ResponseWriter, r *http.Request) {
@@ -198,30 +224,19 @@ func (m *Module) handleRetry(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.InvalidRequest("job_id không hợp lệ"))
 		return
 	}
+	err = m.svc.withTx(r.Context(), func(tx pgx.Tx) error {
+		return m.retryJobIn(r.Context(), tx, id, func() error { return m.checkJobIfMatch(r, id) })
+	})
+	m.replyJob(w, r, id, err)
+}
+
+// replyJob answers the job after a state change (with its ETag), or err.
+func (m *Module) replyJob(w http.ResponseWriter, r *http.Request, id uuid.UUID, err error) {
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	j, err := m.svc.Get(r.Context(), id)
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	if err := m.checkJobIfMatch(r, id); err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	if j.Status != StatusFailed {
-		httpx.Fail(w, r, apierr.New("invalid_state_transition"))
-		return
-	}
-	now := m.svc.now()
-	n, err := store.New(m.svc.DB).RetryJob(r.Context(), store.RetryJobParams{ID: id, Now: now})
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	if n == 0 {
-		httpx.Fail(w, r, apierr.New("invalid_state_transition"))
-		return
-	}
-	j, err = m.svc.Get(r.Context(), id)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -248,4 +263,20 @@ func (m *Module) setJobETag(r *http.Request, w http.ResponseWriter, id uuid.UUID
 	if v, err := m.jobVersion(r.Context(), id); err == nil {
 		etag.Set(w, v)
 	}
+}
+
+// withTx runs fn in a transaction (Deps.Tx, else the pool).
+func (s *Service) withTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	if s.Tx != nil {
+		return s.Tx.WithTx(ctx, fn)
+	}
+	return pgx.BeginFunc(ctx, s.DB, fn)
+}
+
+// audit writes e in tx (no-op without Deps.Audit, e.g. unit tests).
+func (s *Service) audit(ctx context.Context, tx pgx.Tx, e module.AuditEntry) error {
+	if s.Audit == nil {
+		return nil
+	}
+	return s.Audit.InTx(ctx, tx, e)
 }

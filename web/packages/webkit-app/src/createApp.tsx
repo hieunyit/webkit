@@ -27,6 +27,7 @@ import {
   usePermission,
   validateModules,
   type MetaSeed,
+  type PreferencesSeed,
   type BrandConfig,
   type PrivacyNotice,
   type SessionSeed,
@@ -98,6 +99,8 @@ export interface CreateAppOptions {
     session?: SessionSeed | null;
     user?: UserSeed | null;
     meta?: MetaSeed | null;
+    /** Tuỳ chọn người dùng có sẵn (SSR/test), vd. `table_layouts`. */
+    preferences?: PreferencesSeed | null;
     permissions?: string[];
     skipInitialFetch?: boolean;
   };
@@ -623,6 +626,7 @@ export function createApp(options: CreateAppOptions) {
               initialSession={options.initialAuth?.session ?? null}
               initialUser={options.initialAuth?.user ?? null}
               initialMeta={options.initialAuth?.meta ?? null}
+              initialPreferences={options.initialAuth?.preferences ?? null}
               skipInitialFetch={options.initialAuth?.skipInitialFetch ?? false}
             >
               <PermissionProvider

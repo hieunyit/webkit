@@ -6,6 +6,8 @@ import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   Slot,
+  batchTarget,
+  defineBulkAction,
   isApiError,
   useAuth,
   useHasAnyPermission,
@@ -45,6 +47,7 @@ import {
   type StatusDotTone,
 } from '@hieuny/webkit-ui';
 import { ExportDialog } from '../../dataio/ExportDialog';
+import { useBulkTable } from '../../bulk/useBulkTable';
 import { CsvTooLargeError, downloadListCsv } from '../../dataio/api';
 import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../../lib/urlState';
 import { useBreadcrumbTail } from '../../shell/BreadcrumbTail';
@@ -237,6 +240,55 @@ function UsersSection() {
       setSelectedUser(null);
       void qc.invalidateQueries({ queryKey: ['admin', 'users'] });
     },
+  });
+
+  const userBulkActions = useMemo(
+    () => [
+      defineBulkAction<User, { reason: string }>({
+        id: 'disable',
+        label: t('admin.actionDisable'),
+        permission: 'user:manage',
+        variant: 'danger',
+        supportsFilter: true,
+        appliesTo: (u) => u.status !== 'disabled',
+        initialParams: { reason: t('admin.bulk.disableReasonDefault') },
+        validateParams: (p) => (p.reason.trim() ? undefined : t('admin.bulk.reasonRequired')),
+        paramsForm: ({ value, onChange }) => (
+          <FormField label={t('admin.bulk.disableReason')} required>
+            <Input value={value.reason} onChange={(e) => onChange({ reason: e.target.value })} />
+          </FormField>
+        ),
+        run: ({ api: c, params, idempotencyKey, ...ctx }) =>
+          c.POST('/users:batchDisable', { body: { ...batchTarget(ctx), reason: params.reason.trim() }, idempotencyKey }),
+      }),
+      defineBulkAction<User>({
+        id: 'enable',
+        label: t('admin.bulk.enable'),
+        permission: 'user:manage',
+        confirm: { danger: false },
+        supportsFilter: true,
+        appliesTo: (u) => u.status === 'disabled',
+        run: ({ api: c, idempotencyKey, ...ctx }) => c.POST('/users:batchEnable', { body: batchTarget(ctx), idempotencyKey }),
+      }),
+      defineBulkAction<User>({
+        id: 'resend-invitation',
+        label: t('admin.bulk.resendInvitation'),
+        permission: 'user:manage',
+        mode: 'per_item',
+        confirm: { danger: false },
+        appliesTo: (u) => u.status === 'invited',
+        run: ({ api: c, ids, idempotencyKey }) => c.POST('/users:batchResendInvitation', { body: { ids }, idempotencyKey }),
+      }),
+    ],
+    [t],
+  );
+  const listFilter = { q: q.length >= 2 ? q : undefined, status: status || undefined, group_id: groupId || undefined };
+  const bulk = useBulkTable<User>({
+    tableId: 'admin.users',
+    actions: userBulkActions,
+    filter: listFilter,
+    getRowLabel: (u) => u.email,
+    onDone: () => void qc.invalidateQueries({ queryKey: ['admin', 'users'] }),
   });
 
   const columns = useMemo<ColumnDef<User, any>[]>(
@@ -465,6 +517,7 @@ function UsersSection() {
   return (
     <>
       {disableDialog}
+      {bulk.element}
       <ListPage
         primaryActionTarget={header.target}
         searchValue={q}
@@ -540,18 +593,9 @@ function UsersSection() {
           data: usersQuery.data?.items ?? [],
           columns,
           enableSelection: true,
-          bulkActions: [
-            {
-              id: 'disable',
-              label: t('admin.actionDisable'),
-              disabledReason: canManage.allowed
-                ? undefined
-                : t('admin.requiresPermission', { permission: 'user:manage' }),
-              onAction: (rows) => {
-                if (rows.length > 0) setDisableTargets(rows);
-              },
-            },
-          ],
+          bulkActions: bulk.bulkActions,
+          selectionResetKey: JSON.stringify(listFilter),
+          getRowLabel: (u: User) => u.email,
           isLoading: usersQuery.isLoading,
           error: usersQuery.error,
           ...pagerProps(pager),

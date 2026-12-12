@@ -49,6 +49,8 @@ const (
 	CodeRateLimited              = "rate_limited"
 	CodeInternal                 = "internal"
 	CodeUnavailable              = "unavailable"
+	CodeBatchTooLarge            = "batch_too_large" // 422: more than 200 ids, or a filter matching more than 200 (extensions count, max)
+	CodeBatchFailed              = "batch_failed"    // 422: all-or-nothing batch rolled back; errors[] = {id, code, message} per failing id
 )
 
 // Stable field error codes for 422 validation_failed (tab API, section 6.2).
@@ -169,6 +171,8 @@ var (
 		CodeRateLimited:              {429, "Vượt giới hạn yêu cầu", "Rate limit exceeded"},
 		CodeInternal:                 {500, "Lỗi hệ thống", "Internal server error"},
 		CodeUnavailable:              {503, "Hệ thống đang bảo trì", "Service unavailable"},
+		CodeBatchTooLarge:            {422, "Lô quá lớn", "Batch too large"},
+		CodeBatchFailed:              {422, "Lô bị từ chối", "Batch rejected"},
 	}
 	baseURL string
 )
@@ -269,7 +273,9 @@ func isDBOverload(err error) bool {
 		return true
 	}
 	var pe *pgconn.PgError
-	return stderrors.As(err, &pe) && (pe.Code == "57014" || pe.Code == "55P03")
+	// 57014 statement timeout, 55P03 lock timeout, 40P01 deadlock, 40001 serialization failure (J1): all safe to
+	// retry, answered 503 with Retry-After instead of 500.
+	return stderrors.As(err, &pe) && (pe.Code == "57014" || pe.Code == "55P03" || pe.Code == "40P01" || pe.Code == "40001")
 }
 func RateLimited(retryAfterSeconds int) *Error {
 	if retryAfterSeconds < 1 {

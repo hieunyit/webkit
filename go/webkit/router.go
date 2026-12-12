@@ -45,6 +45,15 @@ func (c *collector) Group(prefix string) module.Router {
 	return &collector{app: c.app, module: c.module, prefix: c.prefix + prefix, root: c.top()}
 }
 
+// Batch registers a bulk action (module.Router.Batch): POST path, path must name a ":batch<Action>" custom method.
+func (c *collector) Batch(path string, h http.HandlerFunc, opts ...module.RouteOption) {
+	if h == nil || !strings.Contains(path, ":batch") {
+		c.top().fail(fmt.Errorf("route POST /api/v1%s%s: Batch needs a handler and a \":batch<Action>\" path", c.prefix, path))
+		return
+	}
+	c.Handle(http.MethodPost, path, h, opts...)
+}
+
 func (c *collector) Handle(method, path string, h http.Handler, opts ...module.RouteOption) {
 	t := c.top()
 	var spec module.RouteSpec

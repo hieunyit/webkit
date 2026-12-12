@@ -165,5 +165,6 @@ func (m *Module) Routes(r module.Router) {
 	r.GET("/role-bindings", requireAuth(m.svc.handleListBindings), module.Authenticated())
 	r.POST("/role-bindings", requireAuth(m.svc.handleCreateBinding), anyMember...)
 	r.PATCH("/role-bindings/{role_binding_id}", requireAuth(m.svc.handlePatchBinding), anyMember...)
+	r.Batch("/role-bindings:batchDelete", requireAuth(m.svc.handleBatchDeleteBindings), anyMember...)
 	r.DELETE("/role-bindings/{role_binding_id}", requireAuth(m.svc.handleDeleteBinding), anyMember...)
 }

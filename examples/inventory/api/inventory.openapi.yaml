@@ -143,6 +143,110 @@ paths:
         '422':
           $ref: '../../../api/core.openapi.yaml#/components/responses/ValidationFailed'
 
+  /resources:batchUpdate:
+    post:
+      operationId: batchUpdateResources
+      summary: Cập nhật hàng loạt nhãn hoặc trạng thái tài nguyên
+      description: >-
+        Tất cả hoặc không gì. Nhận ids (1-200) hoặc filter (tham số lọc của GET /resources; khớp quá 200 thì 422 batch_too_large kèm count). Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}; không dùng If-Match.
+      tags: [inventory]
+      x-permission: resource:write
+      x-batch-mode: all_or_nothing
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              oneOf:
+                - required: [ids]
+                - required: [filter]
+              properties:
+                ids:
+                  $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchIds'
+                filter:
+                  $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchFilter'
+                labels:
+                  description: Merge vào nhãn hiện có (null = xoá nhãn)
+                  type: object
+                  maxProperties: 50
+                  additionalProperties:
+                    type: ['string', 'null']
+                    maxLength: 255
+                status:
+                  description: Chỉ hỗ trợ archived (lưu trữ, cần thêm resource:archive trên phạm vi của từng tài nguyên)
+                  type: string
+                  enum: [archived]
+                reason:
+                  description: Bắt buộc khi status = archived
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '200':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BatchOk'
+        '400':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '422':
+          description: Lô bị từ chối - batch_failed (errors[] theo từng id), batch_too_large hoặc validation_failed
+          content:
+            application/problem+json:
+              schema:
+                oneOf:
+                  - $ref: '../../../api/core.openapi.yaml#/components/schemas/Problem'
+                  - $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchFailedProblem'
+
+  /resources:batchDelete:
+    post:
+      operationId: batchDeleteResources
+      summary: Xoá hẳn hàng loạt tài nguyên đã lưu trữ
+      description: >-
+        Tất cả hoặc không gì. Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
+      tags: [inventory]
+      x-permission: resource:archive
+      x-batch-mode: all_or_nothing
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              oneOf:
+                - required: [ids]
+                - required: [filter]
+              properties:
+                ids:
+                  $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchIds'
+                filter:
+                  $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchFilter'
+      responses:
+        '200':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BatchOk'
+        '400':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '422':
+          description: Lô bị từ chối - batch_failed (errors[] theo từng id), batch_too_large hoặc validation_failed
+          content:
+            application/problem+json:
+              schema:
+                oneOf:
+                  - $ref: '../../../api/core.openapi.yaml#/components/schemas/Problem'
+                  - $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchFailedProblem'
+
   /resources/{resource_id}:
     x-has-history: true
     parameters:

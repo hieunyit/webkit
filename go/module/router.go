@@ -15,6 +15,11 @@ type Router interface {
 	PATCH(path string, h http.HandlerFunc, opts ...RouteOption)
 	DELETE(path string, h http.HandlerFunc, opts ...RouteOption)
 	Group(prefix string) Router
+	// Batch registers a bulk action POST <path>, path "/<collection>:batch<Action>" (J1). Build h with
+	// batch.Handler (go/platform/batch) and give the route the options of the single-object route: Require(perm)
+	// system-wide, or Require(perm) + AnyScope(kind) when the handler checks perm on every object's scope
+	// (batch.Spec.Scope). See docs/guides/bulk-actions.md.
+	Batch(path string, h http.HandlerFunc, opts ...RouteOption)
 }
 
 // RouteSpec is the collected metadata of one route.

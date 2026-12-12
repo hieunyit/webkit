@@ -202,6 +202,9 @@ func (m *Module) Routes(r module.Router) {
 	r.GET("/users", requireAuth(m.svc.handleListUsers), pub)
 	r.POST("/users", m.svc.handleInviteUser, reqUser)
 	r.POST("/users:batchInvite", m.svc.handleBatchInviteUsers, reqUser)
+	r.Batch("/users:batchDisable", m.svc.handleBatchDisableUsers, reqUser)
+	r.Batch("/users:batchEnable", m.svc.handleBatchEnableUsers, reqUser)
+	r.Batch("/users:batchResendInvitation", m.svc.handleBatchResendInvitation, reqUser)
 	// Spec 8.3: user:manage or the user themself (handler decides).
 	r.GET("/users/{user_id}", requireAuth(m.svc.handleGetUser), pub)
 	r.PATCH("/users/{user_id}", m.svc.handlePatchUser, reqUser)
@@ -229,6 +232,8 @@ func (m *Module) Routes(r module.Router) {
 	// group:manage, or member:manage at the scopes the group is bound to (handler decides): any of the two at any scope.
 	r.GET("/groups/{group_id}/members", requireAuth(m.svc.handleListGroupMembers), module.Require("group:manage", "member:manage"), module.AnyScope(module.AnyScopeAll))
 	r.POST("/groups/{group_id}/members", m.svc.handleAddGroupMember, reqGroup)
+	r.Batch("/groups/{group_id}/members:batchAdd", m.svc.handleBatchAddGroupMembers, reqGroup)
+	r.Batch("/groups/{group_id}/members:batchRemove", m.svc.handleBatchRemoveGroupMembers, reqGroup)
 	r.PATCH("/groups/{group_id}/members/{user_id}", m.svc.handlePatchGroupMember, reqGroup)
 	r.DELETE("/groups/{group_id}/members/{user_id}", m.svc.handleRemoveGroupMember, reqGroup)
 

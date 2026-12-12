@@ -352,5 +352,17 @@
       "cancelled": "Đã huỷ",
       "expired": "Đã hết hạn"
     }
+  },
+  "bulk": {
+    "barLabel": "Thao tác hàng loạt",
+    "selectPage": "Chọn tất cả các dòng trên trang",
+    "selectRow": "Chọn dòng {{label}}",
+    "pageSelected": "Đã chọn cả {{count}} dòng trên trang này.",
+    "selectAllMatching": "Chọn tất cả {{count}} kết quả khớp bộ lọc",
+    "allMatchingSelected": "Đã chọn tất cả {{count}} kết quả khớp bộ lọc.",
+    "allMatchingCount": "Đã chọn tất cả {{count}} kết quả",
+    "clearSelection": "Bỏ chọn",
+    "filterUnsupported": "Chỉ áp dụng cho các dòng đã tải; hãy chọn theo trang",
+    "requiresPermission": "Cần quyền {{permission}}"
   }
 }

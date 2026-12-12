@@ -119,3 +119,35 @@ test('export CSV người dùng tải được file (users.csv) chứa dữ li�
   expect(csv).toContain('thu.ha@e2e.test');
   expect(csv).toContain('e2e-admin@example.test');
 });
+
+// J: thao tác hàng loạt thật: chọn 2 user -> vô hiệu hoá (1 lô, all_or_nothing) -> DB đổi trạng thái -> bật lại.
+test('thao tác hàng loạt: vô hiệu hoá rồi bật lại 2 người dùng qua :batchDisable/:batchEnable', async () => {
+  const targets = ['minh.anh@e2e.test', 'bao.tran@e2e.test'];
+  const run = async (action: RegExp, endpoint: string) => {
+    await page.goto('/admin/iam');
+    for (const email of targets) await page.getByLabel(`Chọn dòng ${email}`).click();
+    const bar = page.getByRole('toolbar', { name: 'Thao tác hàng loạt' });
+    await expect(bar).toBeVisible();
+    const resp = page.waitForResponse((r) => r.url().includes(endpoint) && r.request().method() === 'POST');
+    await bar.getByRole('button', { name: action }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Thực hiện' }).click();
+    const r = await resp;
+    expect(r.status()).toBe(200);
+    const body = (await r.json()) as { succeeded: number; failed: number; batch_id: string };
+    expect(body).toMatchObject({ succeeded: 2, failed: 0 });
+    expect(body.batch_id).toBeTruthy();
+    return body.batch_id;
+  };
+  const batchId = await run(/^Vô hiệu hoá$/, '/api/v1/users:batchDisable');
+  for (const email of targets) {
+    const u = await page.request.get(`/api/v1/users?q=${encodeURIComponent(email)}`);
+    const list = (await u.json()) as { items: Array<{ email: string; status: string }> };
+    expect(list.items.find((x) => x.email === email)?.status).toBe('disabled');
+  }
+  await run(/^Bật lại$/, '/api/v1/users:batchEnable');
+  // audit: mỗi user một sự kiện, chung batch_id
+  const a = await page.request.get(`/api/v1/audit-events?batch_id=${batchId}`);
+  expect(a.status()).toBe(200);
+  const ev = (await a.json()) as { items: Array<{ action: string; batch_id: string }> };
+  expect(ev.items.filter((e) => e.action === 'user.disabled' && e.batch_id === batchId)).toHaveLength(2);
+});

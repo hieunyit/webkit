@@ -12,3 +12,5 @@ export * from './i18n/index';
 export * from './theme/ThemeContext';
 export * from './prefs/userPrefs';
 export * from './prefs/prefCache';
+export * from './bulk/bulk';
+export * from './prefs/tableLayouts';

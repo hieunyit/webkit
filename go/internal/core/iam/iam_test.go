@@ -27,6 +27,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/migrations"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/batch"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/testkit/contract"
@@ -38,7 +39,10 @@ type auditSpy struct {
 	entries []module.AuditEntry
 }
 
-func (a *auditSpy) InTx(_ context.Context, _ pgx.Tx, e module.AuditEntry) error {
+func (a *auditSpy) InTx(ctx context.Context, _ pgx.Tx, e module.AuditEntry) error {
+	if id, ok := batch.ID(ctx); ok && e.BatchID == uuid.Nil { // J1: what the audit core reads from ctx
+		e.BatchID = id
+	}
 	a.mu.Lock()
 	a.entries = append(a.entries, e)
 	a.mu.Unlock()

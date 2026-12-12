@@ -876,91 +876,113 @@ func (s *Service) handlePatchBinding(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, updated)
 }
 
+// deleteBindingIn deletes one role binding (IAM-09 last-super-admin guard, session strip, audit) in a transaction
+// the caller owns; authorization and If-Match are the caller's job (DELETE /role-bindings/{id} and :batchDelete).
+func (s *Service) deleteBindingIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, bv *RoleBindingView, scope *module.ScopeRef, roleCode string, isAdminRole bool) error {
+	q := store.New(tx)
+	if roleCode == RoleSuperAdmin && bv.SubjectType == "user" {
+		// IAM-09: lock active super admin users in the same tx to guarantee >= 1 remains.
+		actor, _ := module.ActorFrom(ctx)
+		uids, err := q.LockActiveSuperAdmins(ctx)
+		if err != nil {
+			return err
+		}
+		others := 0
+		callerIsSuper := false
+		for _, uid := range uids {
+			if uid != bv.SubjectID {
+				others++
+			}
+			if uid == actor.ID {
+				callerIsSuper = true
+			}
+		}
+		if !callerIsSuper { // EXT M2: re-checked on the locked rows, not on the (possibly stale) actor flag
+			return apierr.PermissionDenied("super_admin")
+		}
+		if others == 0 {
+			return apierr.New("last_super_admin")
+		}
+		if others < 2 {
+			s.Log.Warn("active super admin count below 2", "remaining", others)
+		}
+	}
+
+	n, err := q.DeleteBinding(ctx, id)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return apierr.NotFound()
+	}
+	if roleCode == RoleSuperAdmin && bv.SubjectType == "user" {
+		if err := q.SetSuperAdminFlag(ctx, store.SetSuperAdminFlagParams{ID: bv.SubjectID, IsSuperAdmin: false}); err != nil {
+			return err
+		}
+	}
+	if isAdminRole && bv.SubjectType == "user" {
+		_ = q.DeleteUserSessions(ctx, bv.SubjectID)
+	}
+	return s.auditInTx(ctx, tx, module.AuditEntry{
+		Action:     "role_binding.deleted",
+		TargetType: "role_binding",
+		TargetID:   id,
+		Changes:    map[string]any{"subject_type": bv.SubjectType, "subject_id": bv.SubjectID, "role_id": bv.RoleID, "scope": scope},
+	})
+}
+
+// bindingDeletion is a role binding authorized for deletion (prepareDeleteBinding).
+type bindingDeletion struct {
+	bv          *RoleBindingView
+	scope       *module.ScopeRef
+	roleCode    string
+	isAdminRole bool
+}
+
+// prepareDeleteBinding loads binding id and authorizes its deletion, for DELETE /role-bindings/{id} and
+// :batchDelete: member:manage on the binding's scope (RBAC-04), then pre (If-Match of the single endpoint), then
+// for a super admin binding a super admin caller in a step-up session (EXT M2 / IAM-09).
+func (s *Service) prepareDeleteBinding(ctx context.Context, id uuid.UUID, pre func(*RoleBindingView) error) (*bindingDeletion, error) {
+	bv, scope, roleCode, err := s.loadBinding(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Check(ctx, "member:manage", scope); err != nil {
+		return nil, apierr.PermissionDenied("member:manage")
+	}
+	if pre != nil {
+		if err := pre(bv); err != nil {
+			return nil, err
+		}
+	}
+	role, _ := s.loadRole(ctx, bv.RoleID)
+	isAdminRole := roleCode == RoleSuperAdmin || (role != nil && slices.ContainsFunc(role.Permissions, isAdminPermission))
+	if roleCode == RoleSuperAdmin {
+		// EXT M2 / IAM-09: only a super admin in a step-up session may take super admin away (granting it needs
+		// the same); member:manage alone must not demote the platform owners.
+		if actor, _ := module.ActorFrom(ctx); actor.SubjectType != "user" || !actor.Super {
+			return nil, apierr.PermissionDenied("super_admin")
+		}
+		if err := s.requireElevated(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return &bindingDeletion{bv: bv, scope: scope, roleCode: roleCode, isAdminRole: isAdminRole}, nil
+}
+
 func (s *Service) handleDeleteBinding(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "role_binding_id"))
 	if err != nil {
 		httpx.Fail(w, r, apierr.NotFound())
 		return
 	}
-	bv, scope, roleCode, err := s.loadBinding(r.Context(), id)
+	d, err := s.prepareDeleteBinding(r.Context(), id, func(bv *RoleBindingView) error { return etag.CheckIfMatch(r, bv.Version) })
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	if err := s.Check(r.Context(), "member:manage", scope); err != nil {
-		httpx.Fail(w, r, apierr.PermissionDenied("member:manage"))
-		return
-	}
-	if err := etag.CheckIfMatch(r, bv.Version); err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	role, _ := s.loadRole(r.Context(), bv.RoleID)
-	isAdminRole := roleCode == RoleSuperAdmin || (role != nil && slices.ContainsFunc(role.Permissions, isAdminPermission))
-	actor, _ := module.ActorFrom(r.Context())
-	if roleCode == RoleSuperAdmin {
-		// EXT M2 / IAM-09: only a super admin in a step-up session may take super admin away (granting it needs
-		// the same); member:manage alone must not demote the platform owners.
-		if actor.SubjectType != "user" || !actor.Super {
-			httpx.Fail(w, r, apierr.PermissionDenied("super_admin"))
-			return
-		}
-		if err := s.requireElevated(r.Context()); err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
-	}
-
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
-		q := store.New(tx)
-		if roleCode == RoleSuperAdmin && bv.SubjectType == "user" {
-			// IAM-09: lock active super admin users in the same tx to guarantee >= 1 remains.
-			uids, err := q.LockActiveSuperAdmins(r.Context())
-			if err != nil {
-				return err
-			}
-			others := 0
-			callerIsSuper := false
-			for _, uid := range uids {
-				if uid != bv.SubjectID {
-					others++
-				}
-				if uid == actor.ID {
-					callerIsSuper = true
-				}
-			}
-			if !callerIsSuper { // EXT M2: re-checked on the locked rows, not on the (possibly stale) actor flag
-				return apierr.PermissionDenied("super_admin")
-			}
-			if others == 0 {
-				return apierr.New("last_super_admin")
-			}
-			if others < 2 {
-				s.Log.Warn("active super admin count below 2", "remaining", others)
-			}
-		}
-
-		n, err := q.DeleteBinding(r.Context(), id)
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return apierr.NotFound()
-		}
-		if roleCode == RoleSuperAdmin && bv.SubjectType == "user" {
-			if err := q.SetSuperAdminFlag(r.Context(), store.SetSuperAdminFlagParams{ID: bv.SubjectID, IsSuperAdmin: false}); err != nil {
-				return err
-			}
-		}
-		if isAdminRole && bv.SubjectType == "user" {
-			_ = q.DeleteUserSessions(r.Context(), bv.SubjectID)
-		}
-		return s.auditInTx(r.Context(), tx, module.AuditEntry{
-			Action:     "role_binding.deleted",
-			TargetType: "role_binding",
-			TargetID:   id,
-			Changes:    map[string]any{"subject_type": bv.SubjectType, "subject_id": bv.SubjectID, "role_id": bv.RoleID, "scope": scope},
-		})
+		return s.deleteBindingIn(r.Context(), tx, id, d.bv, d.scope, d.roleCode, d.isAdminRole)
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)

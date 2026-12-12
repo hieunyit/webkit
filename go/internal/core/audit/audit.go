@@ -64,6 +64,47 @@ func WithScope(ctx context.Context, s *module.ScopeRef) context.Context {
 func WithBatchID(ctx context.Context, id uuid.UUID) context.Context {
 	return context.WithValue(ctx, batchKey, id)
 }
+
+// Deferred buffers the audit entries written with a context from WithDeferred (J1, go/platform/batch): a batch
+// would otherwise take the chain head (FOR UPDATE) at its first object and hold it, blocking every audit write in
+// the system and deadlocking with single-object writes that lock their row first and the chain head last. The batch
+// drops the entries of objects that roll back (Truncate) and appends the rest at the end (Flush), in its
+// transaction: the chain head is held only for those last appends, one entry per object as before.
+type Deferred struct{ items []deferred }
+
+type deferred struct {
+	ctx   context.Context
+	e     module.AuditEntry
+	write func(context.Context, pgx.Tx, module.AuditEntry) error
+}
+
+type deferKey struct{}
+
+// WithDeferred makes audit.Service.InTx buffer entries into d instead of writing them.
+func WithDeferred(ctx context.Context, d *Deferred) context.Context {
+	return context.WithValue(ctx, deferKey{}, d)
+}
+
+// Len is the number of buffered entries (a mark for Truncate).
+func (d *Deferred) Len() int { return len(d.items) }
+
+// Truncate drops the entries buffered after mark (an object rolled back to its savepoint).
+func (d *Deferred) Truncate(mark int) {
+	clear(d.items[mark:])
+	d.items = d.items[:mark]
+}
+
+// Flush writes the buffered entries in tx, in order, with the context each was written with.
+func (d *Deferred) Flush(tx pgx.Tx) error {
+	for _, it := range d.items {
+		if err := it.write(context.WithValue(it.ctx, deferKey{}, (*Deferred)(nil)), tx, it.e); err != nil {
+			return err
+		}
+	}
+	d.items = nil
+	return nil
+}
+
 func WithActorInfo(ctx context.Context, name, email string) context.Context {
 	return context.WithValue(ctx, actorInfoKey, actorInfo{Name: name, Email: email})
 }
@@ -375,6 +416,10 @@ func ResolveHMACKey(envVal, cfgVal, deployEnv string, tamperEvidence bool) ([]by
 func (s *Service) InTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry) error {
 	if tx == nil {
 		return errors.New("audit.InTx requires an active transaction")
+	}
+	if d, ok := ctx.Value(deferKey{}).(*Deferred); ok && d != nil { // J1: appended at the end of the batch
+		d.items = append(d.items, deferred{ctx: ctx, e: e, write: s.InTx})
+		return nil
 	}
 	if e.Action == "" {
 		return errors.New("audit action is required")

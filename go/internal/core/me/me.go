@@ -280,6 +280,10 @@ func (m *Module) patchPrefs(w http.ResponseWriter, r *http.Request) {
 	if n, ok := next["notifications"].(map[string]any); ok {
 		n["security_alerts"] = true
 	}
+	if err := validateTableLayouts(next["table_layouts"]); err != nil { // J1: size, key count, column schema
+		httpx.Fail(w, r, err)
+		return
+	}
 	b, _ := json.Marshal(next)
 	if len(b) > 64<<10 {
 		httpx.Fail(w, r, apierr.New("payload_too_large"))

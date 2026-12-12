@@ -17,5 +17,13 @@
     "requiresWrite": "Requires resource:write",
     "allEnv": "All environments",
     "kind": "Kind"
+  },
+  "bulk": {
+    "setEnv": "Change environment",
+    "newEnv": "New environment",
+    "archive": "Archive",
+    "archiveReason": "Archive reason",
+    "reasonRequired": "Reason is required",
+    "delete": "Delete permanently (archived)"
   }
 }

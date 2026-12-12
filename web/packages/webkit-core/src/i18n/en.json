@@ -352,5 +352,17 @@
       "cancelled": "Cancelled",
       "expired": "Expired"
     }
+  },
+  "bulk": {
+    "barLabel": "Bulk actions",
+    "selectPage": "Select all rows on this page",
+    "selectRow": "Select row {{label}}",
+    "pageSelected": "All {{count}} rows on this page are selected.",
+    "selectAllMatching": "Select all {{count}} matching results",
+    "allMatchingSelected": "All {{count}} matching results are selected.",
+    "allMatchingCount": "All {{count}} results selected",
+    "clearSelection": "Clear selection",
+    "filterUnsupported": "Only works on loaded rows; select by page instead",
+    "requiresPermission": "Requires {{permission}}"
   }
 }

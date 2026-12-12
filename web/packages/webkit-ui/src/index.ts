@@ -3,6 +3,7 @@ export * from './components/primitives';
 export * from './components/ConfirmDialog';
 export * from './components/DataStates';
 export * from './components/DataTable';
+export * from './components/BulkActionBar';
 export * from './components/Form';
 export * from './components/FormField';
 export * from './templates/PageTemplates';

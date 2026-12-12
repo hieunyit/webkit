@@ -251,6 +251,19 @@
       "expiresAt": "Expires",
       "download": "Download",
       "downloadFailed": "Could not download the file"
+    },
+    "bulk": {
+      "enable": "Re-enable",
+      "resendInvitation": "Resend invitation",
+      "disableReason": "Reason for disabling",
+      "disableReasonDefault": "Disabled in bulk by an administrator",
+      "reasonRequired": "Reason is required",
+      "removeMembers": "Remove from group",
+      "revokeBindings": "Revoke",
+      "cancelJobs": "Cancel jobs",
+      "retryJobs": "Retry",
+      "addSelected": "Add {{count}} people",
+      "picked": "{{count}} people selected"
     }
   }
 }

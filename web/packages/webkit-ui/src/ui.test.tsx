@@ -151,13 +151,17 @@ describe('UI-06 DataTable & UI-07 Form 422/412 & UI-03 Templates', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Name' }));
     expect(onOrderBy).toHaveBeenCalledWith('name');
 
-    fireEvent.click(screen.getByLabelText('Select row 1'));
+    fireEvent.click(screen.getByLabelText('Chọn dòng 1'));
     expect(screen.getByTestId('wk-bulk-bar')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }));
-    expect(onBulk).toHaveBeenCalledWith([{ id: '1', name: 'Alpha' }]);
+    expect(onBulk).toHaveBeenCalledWith([{ id: '1', name: 'Alpha' }], expect.objectContaining({ selection: { kind: 'ids', rows: [{ id: '1', name: 'Alpha' }] } }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Xuất CSV' }));
     expect(onExport).toHaveBeenCalledTimes(1);
+    // Bố cục chỉ được lưu (cache cục bộ, server nếu có) khi người dùng đổi cột.
+    expect(window.localStorage.getItem('wk.table.test.items')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Cột hiển thị' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Name' }));
     expect(window.localStorage.getItem('wk.table.test.items')).toBeTruthy();
   });
 

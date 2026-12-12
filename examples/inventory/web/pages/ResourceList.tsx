@@ -1,9 +1,9 @@
-import { ExportDialog, ImportWizard, useUrlPagination, useUrlState } from '@hieuny/webkit-app';
+import { ExportDialog, ImportWizard, useBulkTable, useUrlPagination, useUrlState } from '@hieuny/webkit-app';
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
-import { useAuth, usePermission } from '@hieuny/webkit-core';
+import { batchTarget, defineBulkAction, useAuth, usePermission } from '@hieuny/webkit-core';
 import { useInventoryApi, type Resource } from '../api/client';
 import {
   Badge,
@@ -66,6 +66,7 @@ export default function ResourceList() {
           // Môi trường là nhãn `env` của tài nguyên (spec: label=key:value).
           label: envFilter ? `env:${envFilter}` : undefined,
           order_by: orderBy || undefined,
+          include_total: true,
           scope: scope || undefined,
           page_token: urlState.page_token || undefined,
         },
@@ -123,12 +124,70 @@ export default function ResourceList() {
     [t],
   );
 
+  // Bộ lọc của danh sách = BatchFilter khi người dùng chọn "tất cả N kết quả".
+  const listFilter = { q: q.length >= 2 ? q : undefined, label: envFilter ? `env:${envFilter}` : undefined };
+  const actions = useMemo(
+    () => [
+      defineBulkAction<Resource, { env: string }>({
+        id: 'set-env',
+        label: t('bulk.setEnv'),
+        permission: 'resource:write',
+        confirm: { danger: false },
+        supportsFilter: true,
+        initialParams: { env: 'dev' },
+        paramsForm: ({ value, onChange }) => (
+          <FormField label={t('bulk.newEnv')}>
+            <Select value={value.env} onChange={(e) => onChange({ env: e.target.value })}>
+              <option value="dev">DEV</option>
+              <option value="staging">STAGING</option>
+              <option value="prod">PROD</option>
+            </Select>
+          </FormField>
+        ),
+        // labels là merge patch: chỉ đổi nhãn env, giữ các nhãn khác.
+        run: ({ api: _api, params, idempotencyKey, ...ctx }) =>
+          inventoryApi.POST('/resources:batchUpdate', { body: { ...batchTarget(ctx), labels: { env: params.env } }, idempotencyKey }),
+      }),
+      defineBulkAction<Resource, { reason: string }>({
+        id: 'archive',
+        label: t('bulk.archive'),
+        permission: 'resource:archive',
+        variant: 'danger',
+        supportsFilter: true,
+        appliesTo: (r) => r.status === 'active',
+        initialParams: { reason: '' },
+        validateParams: (p) => (p.reason.trim() ? undefined : t('bulk.reasonRequired')),
+        paramsForm: ({ value, onChange }) => (
+          <FormField label={t('bulk.archiveReason')} required>
+            <Input value={value.reason} onChange={(e) => onChange({ reason: e.target.value })} />
+          </FormField>
+        ),
+        run: ({ api: _api, params, idempotencyKey, ...ctx }) =>
+          inventoryApi.POST('/resources:batchUpdate', {
+            body: { ...batchTarget(ctx), status: 'archived', reason: params.reason.trim() },
+            idempotencyKey,
+          }),
+      }),
+    ],
+    [t, inventoryApi],
+  );
+  // Thêm action "Xoá hẳn" do module góp qua slot `list.bulkActions` (xem ../bulk.ts) — useBulkTable tự gộp.
+  const bulk = useBulkTable<Resource>({
+    tableId: 'inventory.resources',
+    actions,
+    filter: listFilter,
+    scope,
+    getRowLabel: (r) => r.name,
+    onDone: () => void qc.invalidateQueries({ queryKey: ['inventory', 'resources'] }),
+  });
+
   const chips = envFilter
     ? [{ key: 'env', label: t('resources.env'), value: envFilter, onRemove: () => setEnvFilter('') }]
     : [];
 
   return (
     <>
+      {bulk.element}
       <ListPage
         title={t('resources.title')}
         description={t('resources.description')}
@@ -176,6 +235,10 @@ export default function ResourceList() {
           isLoading: query.isLoading,
           error: query.error,
           enableSelection: true,
+          bulkActions: bulk.bulkActions,
+          selectionResetKey: JSON.stringify(listFilter),
+          getRowLabel: (r: Resource) => r.name,
+          totalSize: query.data?.total_size,
           orderBy,
           onOrderByChange: setOrderBy,
           onRetry: () => void query.refetch(),

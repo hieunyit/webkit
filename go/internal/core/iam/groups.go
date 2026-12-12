@@ -2,6 +2,7 @@ package iam
 
 import (
 	"context"
+	"fmt"
 	"github.com/hieunyit/webkit/go/platform/etag"
 	"net/http"
 	"strings"
@@ -330,6 +331,81 @@ func (s *Service) loadGroupMember(ctx context.Context, groupID, userID uuid.UUID
 	return &GroupMemberView{User: UserRef{ID: r.ID, Name: r.Name, Email: r.Email}, Source: r.Source, ExpiresAt: r.ExpiresAt, AddedBy: r.AddedBy, AddedAt: r.AddedAt}, nil
 }
 
+// checkAddGroupMember is the pre-check of adding userID to groupID (POST /groups/{id}/members and :batchAdd): the
+// user must be active, and the actor may not grant the group's roles beyond its own (SECREV H3).
+func (s *Service) checkAddGroupMember(ctx context.Context, actor module.Actor, groupID, userID uuid.UUID) error {
+	userExists, err := store.New(s.DB).ActiveUserExists(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if !userExists {
+		return apierr.Validation(apierr.Field("/user_id", "not_found_reference", "User không tồn tại hoặc đã bị vô hiệu hoá"))
+	}
+	return s.checkGroupGrantable(ctx, actor, groupID, userID) // H3
+}
+
+// addGroupMemberIn inserts a manual member, audits it and notifies the member managers of a privileged group, in a
+// transaction the caller owns (POST /groups/{id}/members and :batchAdd). Authorization is the caller's job.
+func (s *Service) addGroupMemberIn(ctx context.Context, tx pgx.Tx, actor module.Actor, groupName string, groupID, userID uuid.UUID, expiresAt *time.Time, notify bool) error {
+	var addedBy *uuid.UUID
+	if actor.SubjectType == "user" && actor.ID != uuid.Nil {
+		aid := actor.ID
+		addedBy = &aid
+	}
+	q := store.New(tx)
+	if err := q.DeleteExpiredGroupMember(ctx, store.DeleteExpiredGroupMemberParams{GroupID: groupID, UserID: userID, Now: s.now()}); err != nil {
+		return err
+	}
+	if err := q.InsertGroupMember(ctx, store.InsertGroupMemberParams{GroupID: groupID, UserID: userID, ExpiresAt: expiresAt, AddedBy: addedBy}); err != nil {
+		if db.IsUniqueViolation(err) {
+			return apierr.AlreadyExists(userID.String())
+		}
+		return err
+	}
+	if err := s.auditInTx(ctx, tx, module.AuditEntry{
+		Action:     "group.member_added",
+		TargetType: "group",
+		TargetID:   groupID,
+		Changes:    map[string]any{"user_id": userID, "expires_at": expiresAt},
+	}); err != nil {
+		return err
+	}
+	if !notify {
+		return nil
+	}
+	return s.notifyGroupMembersAdded(ctx, tx, actor, groupName, groupID, 1)
+}
+
+// notifyGroupMembersAdded tells the users holding member:manage that a group holding role bindings gained n members
+// (IAM-07): once per POST /groups/{id}/members, once per :batchAdd (J1).
+func (s *Service) notifyGroupMembersAdded(ctx context.Context, tx pgx.Tx, actor module.Actor, groupName string, groupID uuid.UUID, n int) error {
+	if s.Notify == nil || n == 0 {
+		return nil
+	}
+	q := store.New(tx)
+	if hasBindings, _ := q.GroupHasActiveBindings(ctx, store.GroupHasActiveBindingsParams{GroupID: groupID, Now: s.now()}); !hasBindings {
+		return nil
+	}
+	managers, err := q.ListMemberManagers(ctx, store.ListMemberManagersParams{Now: s.now(), ExceptUserID: actor.ID})
+	if err != nil {
+		return nil //nolint:nilerr // best effort, like before: a notification never fails the membership change
+	}
+	bodyVI, bodyEN := "Nhóm "+groupName+" vừa có thêm thành viên mới.", "A new member was added to group "+groupName+"."
+	if n > 1 {
+		bodyVI = fmt.Sprintf("Nhóm %s vừa có thêm %d thành viên mới.", groupName, n)
+		bodyEN = fmt.Sprintf("%d new members were added to group %s.", n, groupName)
+	}
+	for _, mid := range managers {
+		_ = s.Notify.Send(ctx, tx, module.Notification{
+			UserID: mid,
+			Type:   "core.group_member_added",
+			Title:  module.I18n{"vi": "Nhóm có quyền vừa thêm thành viên", "en": "Member added to privileged group"},
+			Body:   module.I18n{"vi": bodyVI, "en": bodyEN},
+		})
+	}
+	return nil
+}
+
 // POST /groups/{group_id}/members (IAM-07)
 func (s *Service) handleAddGroupMember(w http.ResponseWriter, r *http.Request) {
 	actor, _ := module.ActorFrom(r.Context())
@@ -362,62 +438,13 @@ func (s *Service) handleAddGroupMember(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.Validation(fe...))
 		return
 	}
-	userExists, err := store.New(s.DB).ActiveUserExists(r.Context(), in.UserID)
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	if !userExists {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/user_id", "not_found_reference", "User không tồn tại hoặc đã bị vô hiệu hoá")))
-		return
-	}
-
-	if err := s.checkGroupGrantable(r.Context(), actor, groupID, in.UserID); err != nil { // H3
+	if err := s.checkAddGroupMember(r.Context(), actor, groupID, in.UserID); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
 
-	var addedBy *uuid.UUID
-	if actor.SubjectType == "user" && actor.ID != uuid.Nil {
-		aid := actor.ID
-		addedBy = &aid
-	}
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
-		q := store.New(tx)
-		if err := q.DeleteExpiredGroupMember(r.Context(), store.DeleteExpiredGroupMemberParams{GroupID: groupID, UserID: in.UserID, Now: s.now()}); err != nil {
-			return err
-		}
-		if err := q.InsertGroupMember(r.Context(), store.InsertGroupMemberParams{GroupID: groupID, UserID: in.UserID, ExpiresAt: in.ExpiresAt, AddedBy: addedBy}); err != nil {
-			if db.IsUniqueViolation(err) {
-				return apierr.AlreadyExists(in.UserID.String())
-			}
-			return err
-		}
-		if err := s.auditInTx(r.Context(), tx, module.AuditEntry{
-			Action:     "group.member_added",
-			TargetType: "group",
-			TargetID:   groupID,
-			Changes:    map[string]any{"user_id": in.UserID, "expires_at": in.ExpiresAt},
-		}); err != nil {
-			return err
-		}
-		// IAM-07: notify users with member:manage when a group that holds role bindings gains a member.
-		if s.Notify != nil {
-			hasBindings, _ := q.GroupHasActiveBindings(r.Context(), store.GroupHasActiveBindingsParams{GroupID: groupID, Now: s.now()})
-			if hasBindings {
-				if managers, e := q.ListMemberManagers(r.Context(), store.ListMemberManagersParams{Now: s.now(), ExceptUserID: actor.ID}); e == nil {
-					for _, mid := range managers {
-						_ = s.Notify.Send(r.Context(), tx, module.Notification{
-							UserID: mid,
-							Type:   "core.group_member_added",
-							Title:  module.I18n{"vi": "Nhóm có quyền vừa thêm thành viên", "en": "Member added to privileged group"},
-							Body:   module.I18n{"vi": "Nhóm " + g.Name + " vừa có thêm thành viên mới.", "en": "A new member was added to group " + g.Name + "."},
-						})
-					}
-				}
-			}
-		}
-		return nil
+		return s.addGroupMemberIn(r.Context(), tx, actor, g.Name, groupID, in.UserID, in.ExpiresAt, true)
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)
@@ -507,27 +534,33 @@ func (s *Service) handleRemoveGroupMember(w http.ResponseWriter, r *http.Request
 		if err := s.ifMatchTx(r, tx, "groups", groupID); err != nil {
 			return err
 		}
-		q := store.New(tx)
-		src, err := q.LockGroupMemberSource(r.Context(), store.LockGroupMemberSourceParams{GroupID: groupID, UserID: userID})
-		if err != nil {
-			return db.NotFound(err)
-		}
-		if src.Source != "manual" {
-			return apierr.New("idp_managed")
-		}
-		if err := q.DeleteGroupMember(r.Context(), store.DeleteGroupMemberParams{GroupID: groupID, UserID: userID}); err != nil {
-			return err
-		}
-		return s.auditInTx(r.Context(), tx, module.AuditEntry{
-			Action:     "group.member_removed",
-			TargetType: "group",
-			TargetID:   groupID,
-			Changes:    map[string]any{"user_id": userID},
-		})
+		return s.removeGroupMemberIn(r.Context(), tx, groupID, userID)
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
 	httpx.NoContent(w)
+}
+
+// removeGroupMemberIn removes a manual membership (IdP/SCIM ones are idp_managed) and audits it, in a transaction
+// the caller owns (DELETE /groups/{id}/members/{user_id} and :batchRemove).
+func (s *Service) removeGroupMemberIn(ctx context.Context, tx pgx.Tx, groupID, userID uuid.UUID) error {
+	q := store.New(tx)
+	src, err := q.LockGroupMemberSource(ctx, store.LockGroupMemberSourceParams{GroupID: groupID, UserID: userID})
+	if err != nil {
+		return db.NotFound(err)
+	}
+	if src.Source != "manual" {
+		return apierr.New("idp_managed")
+	}
+	if err := q.DeleteGroupMember(ctx, store.DeleteGroupMemberParams{GroupID: groupID, UserID: userID}); err != nil {
+		return err
+	}
+	return s.auditInTx(ctx, tx, module.AuditEntry{
+		Action:     "group.member_removed",
+		TargetType: "group",
+		TargetID:   groupID,
+		Changes:    map[string]any{"user_id": userID},
+	})
 }

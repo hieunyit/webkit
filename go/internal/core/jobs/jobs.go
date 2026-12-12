@@ -58,6 +58,7 @@ type JobRecord struct {
 type Service struct {
 	DB            *pgxpool.Pool
 	Tx            module.TxRunner
+	Audit         module.Audit
 	Authz         module.Authz
 	Notify        module.Notifier
 	Clock         module.Clock
@@ -539,6 +540,14 @@ func (m *Module) Name() string      { return "jobs" }
 func (m *Module) IsCore()           {}
 func (m *Module) Service() *Service { return m.svc }
 
+// AuditActions declares the audit actions of the bulk job endpoints (:batchCancel, :batchRetry).
+func (m *Module) AuditActions() []module.AuditAction {
+	return []module.AuditAction{
+		module.Action("job.cancelled", "Huỷ tác vụ nền", "Job cancelled"),
+		module.Action("job.retried", "Chạy lại tác vụ nền", "Job retried"),
+	}
+}
+
 func (m *Module) Jobs() []module.JobHandler {
 	return []module.JobHandler{
 		{
@@ -591,6 +600,7 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	m.svc.DB = d.DB
 	m.svc.Tx = d.Tx
 	m.svc.Authz = d.Authz
+	m.svc.Audit = d.Audit
 	m.svc.Notify = d.Notify
 	m.svc.Clock = d.Clock
 	m.svc.Log = d.Log
@@ -688,6 +698,8 @@ func (m *Module) Routes(r module.Router) {
 	r.GET("/jobs/{job_id}", m.handleGet, module.Authenticated())
 	r.POST("/jobs/{job_id}:cancel", m.handleCancel, module.Authenticated())
 	r.POST("/jobs/{job_id}:retry", m.handleRetry, module.Require("system:manage"))
+	r.Batch("/jobs:batchCancel", m.handleBatchCancel, module.Authenticated())
+	r.Batch("/jobs:batchRetry", m.handleBatchRetry, module.Require("system:manage"))
 }
 
 // UnmarshalJSON reads what MarshalJSON writes (tests and clients of the Go types).

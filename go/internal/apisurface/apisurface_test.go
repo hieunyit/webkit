@@ -16,6 +16,7 @@ import (
 var public = []string{
 	"api/coreapi",
 	"module",
+	"platform/batch",
 	"platform/config",
 	"platform/crud",
 	"platform/db",

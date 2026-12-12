@@ -259,6 +259,12 @@ func (m *Module) applyUser(ctx context.Context, id uuid.UUID, name *string, emai
 		if !cur.ScimManaged && (changesEmail || changesName) {
 			return &scimFail{403, "mutability", "Tên và email chỉ do SCIM sửa với tài khoản SCIM cấp"}
 		}
+		// Decision 2026-12-12: an account created locally and only later linked to the IdP stays owned by local
+		// admins: SCIM may not disable/reactivate it (which would also strip its bindings and memberships).
+		changesActive := active != nil && (*active == (st == "disabled"))
+		if !cur.ScimManaged && changesActive {
+			return &scimFail{403, "mutability", "SCIM không được khoá/mở tài khoản tạo cục bộ (chỉ tài khoản do SCIM cấp)"}
+		}
 		// SEC-REV H4: SCIM never touches super admins (this also protects the last one).
 		if sup, e := q.ScimUserIsSuper(ctx, id); e != nil {
 			return e

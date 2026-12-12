@@ -93,15 +93,22 @@ func reply(w http.ResponseWriter, r *http.Request, status int, res Resource, err
 // ---- GET /resources (sort keys read from the db tags of Resource; unknown expand is 400) ----
 
 func (m *InventoryModule) handleList(w http.ResponseWriter, r *http.Request) {
-	pagination.ServeList(w, r, m.deps.Pages, listSchema, pagination.ListSource[Resource]{
+	src := m.listSource("resource:read")
+	src.Expand = map[string]func(context.Context, []Resource) error{"owner_user": m.expandOwners}
+	pagination.ServeList(w, r, m.deps.Pages, listSchema, src)
+}
+
+// listSource is the list query of GET /resources narrowed to the scopes where the caller holds perm (resource:read
+// for the list; the bulk actions' filter mode uses their own permission).
+func (m *InventoryModule) listSource(perm string) pagination.ListSource[Resource] {
+	return pagination.ListSource[Resource]{
 		Prepare: func(ctx context.Context, l *pagination.List) error {
-			set, err := m.deps.Authz.ScopeFilter(ctx, "resource:read", scopeKind)
+			set, err := m.deps.Authz.ScopeFilter(ctx, perm, scopeKind)
 			l.AndScope(set, "r.scope_id") // permission filter inside SQL (spec 10.3)
 			return err
 		},
 		Fetch: m.queryResources, Count: m.countResources,
-		Expand: map[string]func(context.Context, []Resource) error{"owner_user": m.expandOwners},
-	})
+	}
 }
 
 // expandOwners fills owner_user; a failing user lookup is logged and the page is served without it.
@@ -201,14 +208,7 @@ func (m *InventoryModule) handleArchive(w http.ResponseWriter, r *http.Request) 
 		httpx.Fail(w, r, err)
 		return
 	}
-	now := m.now()
-	archive := func(next *Resource) error {
-		if next.Status == "archived" {
-			return apierr.New("inventory.already_archived")
-		}
-		next.Status, next.ArchivedAt, next.ArchiveReason = "archived", &now, &body.Reason
-		return nil
-	}
+	archive := m.archiveEdit(body.Reason)
 	res, err := module.Write(r.Context(), m.deps, func(tx pgx.Tx) (Resource, *module.Change, error) {
 		if body.DryRun { // preview only: nothing is written, nothing is audited
 			res, err := m.rows().Preview(r, tx, resourceID(r), archive)
@@ -222,4 +222,16 @@ func (m *InventoryModule) handleArchive(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	reply(w, r, http.StatusOK, res, err)
+}
+
+// archiveEdit is the change of :archive (and of :batchUpdate with status archived): archived, with time and reason.
+func (m *InventoryModule) archiveEdit(reason string) func(next *Resource) error {
+	now := m.now()
+	return func(next *Resource) error {
+		if next.Status == "archived" {
+			return apierr.New("inventory.already_archived")
+		}
+		next.Status, next.ArchivedAt, next.ArchiveReason = "archived", &now, &reason
+		return nil
+	}
 }

@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { isApiError, useAuth, usePermission, type RoleBinding } from '@hieuny/webkit-core';
+import { defineBulkAction, isApiError, useAuth, usePermission, type RoleBinding } from '@hieuny/webkit-core';
+import { useBulkTable } from '../../../bulk/useBulkTable';
 import { Alert, Badge, Button, CopyableValue, Dialog, FormField, Input, ListPage, RelativeTime, Select } from '@hieuny/webkit-ui';
 import { formatScope, parseScope } from '../../../lib/scope';
 import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
@@ -202,6 +203,26 @@ export function BindingsSection() {
     [t, roleNames, reason],
   );
 
+  const bindingActions = useMemo(
+    () => [
+      defineBulkAction<RoleBinding>({
+        id: 'revoke',
+        label: t('admin.bulk.revokeBindings'),
+        permission: 'member:manage',
+        variant: 'danger',
+        confirm: { description: t('admin.rbac.binding.revokeDesc') },
+        run: ({ api: c, ids, idempotencyKey }) => c.POST('/role-bindings:batchDelete', { body: { ids }, idempotencyKey }),
+      }),
+    ],
+    [t],
+  );
+  const bulk = useBulkTable<RoleBinding>({
+    tableId: 'admin.role-bindings',
+    actions: bindingActions,
+    getRowLabel: (b) => `${b.subject_type}:${b.subject_id} → ${roleNames.get(b.role_id) ?? b.role_id}`,
+    onDone: () => void refresh(),
+  });
+
   const roleOptions = (roles.data?.items ?? []).map((r) => (
     <option key={r.id} value={r.id}>
       {r.name}
@@ -210,6 +231,7 @@ export function BindingsSection() {
 
   return (
     <>
+      {bulk.element}
       <ListPage
         primaryAction={
           <Button disabledReason={reason} onClick={() => setCreate(true)}>
@@ -239,6 +261,10 @@ export function BindingsSection() {
           tableId: 'admin.role-bindings',
           data: query.data?.items ?? [],
           columns,
+          enableSelection: true,
+          bulkActions: bulk.bulkActions,
+          selectionResetKey: [url.bsubject, url.bsid, url.brole, scopeFilter].join('|'),
+          getRowLabel: (b: RoleBinding) => `${b.subject_type}:${b.subject_id}`,
           isLoading: query.isLoading,
           error: query.error,
           onRetry: () => void query.refetch(),

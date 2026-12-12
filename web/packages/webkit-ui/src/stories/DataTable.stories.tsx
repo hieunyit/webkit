@@ -1,6 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { DataTable } from '../components/DataTable';
 
+const many = Array.from({ length: 8 }, (_, i) => ({ id: `u${i + 10}`, name: `Người dùng ${i + 1}`, status: i % 3 ? 'Hoạt động' : 'Bị khoá' }));
+const bulkActions = [
+  { id: 'disable', label: 'Vô hiệu hoá', variant: 'danger' as const, supportsFilter: true, onAction: () => undefined },
+  { id: 'resend', label: 'Gửi lại lời mời', onAction: () => undefined },
+];
+
 interface Row {
   id: string;
   name: string;
@@ -25,3 +31,11 @@ export const Default: Story = {
 };
 export const Loading: Story = { args: { tableId: 'sb.loading', data: [], columns, isLoading: true } };
 export const Empty: Story = { args: { tableId: 'sb.empty', data: [], columns } };
+
+/**
+ * Bảng có chọn dòng: ô chọn đầu dòng, chọn cả trang (ô tiêu đề), Shift+click chọn dải, Esc bỏ chọn.
+ * Chọn đủ trang và có action `supportsFilter` → banner "Chọn tất cả N kết quả khớp bộ lọc".
+ */
+export const Selectable: Story = {
+  args: { tableId: 'sb.selectable', data: many, columns, enableSelection: true, totalSize: 1234, bulkActions },
+};

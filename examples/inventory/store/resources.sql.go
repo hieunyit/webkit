@@ -23,6 +23,18 @@ func (q *Queries) CountActiveOwned(ctx context.Context, ownerUserID uuid.UUID) (
 	return count, err
 }
 
+const deleteResource = `-- name: DeleteResource :execrows
+DELETE FROM inventory.resources WHERE id = $1
+`
+
+func (q *Queries) DeleteResource(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteResource, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getActiveResourceByName = `-- name: GetActiveResourceByName :one
 SELECT id, name, kind, status, owner_user_id, labels, version, created_at, updated_at, scope_id, archived_at, archive_reason FROM inventory.resources WHERE lower(name) = lower($1::text) AND status = 'active'
 `
@@ -115,6 +127,36 @@ func (q *Queries) GetResourceScope(ctx context.Context, id uuid.UUID) (*uuid.UUI
 	var scope_id *uuid.UUID
 	err := row.Scan(&scope_id)
 	return scope_id, err
+}
+
+const getResourceScopes = `-- name: GetResourceScopes :many
+SELECT id, scope_id FROM inventory.resources WHERE id = ANY($1::uuid[])
+`
+
+type GetResourceScopesRow struct {
+	ID      uuid.UUID  `db:"id" json:"id"`
+	ScopeID *uuid.UUID `db:"scope_id" json:"scope_id"`
+}
+
+// Permission scope of many resources in one query (bulk actions, J1).
+func (q *Queries) GetResourceScopes(ctx context.Context, ids []uuid.UUID) ([]GetResourceScopesRow, error) {
+	rows, err := q.db.Query(ctx, getResourceScopes, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetResourceScopesRow
+	for rows.Next() {
+		var i GetResourceScopesRow
+		if err := rows.Scan(&i.ID, &i.ScopeID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertResource = `-- name: InsertResource :one

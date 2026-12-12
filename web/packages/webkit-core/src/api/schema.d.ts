@@ -744,6 +744,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users:batchDisable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Vô hiệu hoá hàng loạt người dùng
+         * @description Chế độ all_or_nothing. Nhận `ids` (1-200) hoặc `filter` (cùng tham số lọc của danh sách; khớp quá 200 thì 422 batch_too_large kèm `count`). Mỗi id chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin); không dùng If-Match.
+         */
+        post: operations["batchDisableUsers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users:batchEnable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Kích hoạt lại hàng loạt người dùng
+         * @description Chế độ all_or_nothing. Nhận `ids` (1-200) hoặc `filter` (cùng tham số lọc của danh sách; khớp quá 200 thì 422 batch_too_large kèm `count`).
+         */
+        post: operations["batchEnableUsers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users:batchResendInvitation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Gửi lại lời mời hàng loạt
+         * @description Chế độ per_item. Nhận `ids` (1-200). Mỗi id chạy và commit riêng; trả 200 với kết quả từng id.
+         */
+        post: operations["batchResendUserInvitations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users/{user_id}": {
         parameters: {
             query?: never;
@@ -1131,6 +1191,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/groups/{group_id}/members:batchAdd": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Thêm hàng loạt thành viên vào nhóm
+         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id.
+         */
+        post: operations["batchAddGroupMembers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/groups/{group_id}/members:batchRemove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Gỡ hàng loạt thành viên khỏi nhóm
+         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id.
+         */
+        post: operations["batchRemoveGroupMembers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/groups/{group_id}/members/{user_id}": {
         parameters: {
             query?: never;
@@ -1386,6 +1490,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/role-bindings:batchDelete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Xoá hàng loạt phân quyền
+         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). Quyền member:manage được kiểm tra trên phạm vi của từng binding; gỡ super admin cần super admin trong phiên step-up.
+         */
+        post: operations["batchDeleteRoleBindings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/role-bindings/{role_binding_id}": {
         parameters: {
             query?: never;
@@ -1623,6 +1747,46 @@ export interface paths {
         get: operations["listJobs"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs:batchCancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Huỷ hàng loạt job
+         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel.
+         */
+        post: operations["batchCancelJobs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs:batchRetry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Chạy lại hàng loạt job thất bại
+         * @description Chế độ per_item. Nhận `ids` (1-200).
+         */
+        post: operations["batchRetryJobs"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2167,7 +2331,7 @@ export interface components {
             total_size?: number;
         };
         /** @enum {string} */
-        ErrorCode: "invalid_request" | "unauthenticated" | "mfa_required" | "session_expired" | "invalid_credentials" | "account_locked" | "csrf_failed" | "permission_denied" | "reauthentication_required" | "local_login_disabled" | "privacy_notice_required" | "not_found" | "method_not_allowed" | "already_exists" | "invalid_state_transition" | "in_use" | "immutable" | "last_super_admin" | "self_action_forbidden" | "idempotency_key_in_progress" | "not_ready" | "idp_managed" | "etag_mismatch" | "payload_too_large" | "unsupported_media_type" | "validation_failed" | "idempotency_key_reused" | "if_match_required" | "rate_limited" | "internal" | "unavailable";
+        ErrorCode: "invalid_request" | "unauthenticated" | "mfa_required" | "session_expired" | "invalid_credentials" | "account_locked" | "csrf_failed" | "permission_denied" | "reauthentication_required" | "local_login_disabled" | "privacy_notice_required" | "not_found" | "method_not_allowed" | "already_exists" | "invalid_state_transition" | "in_use" | "immutable" | "last_super_admin" | "self_action_forbidden" | "idempotency_key_in_progress" | "not_ready" | "idp_managed" | "etag_mismatch" | "payload_too_large" | "unsupported_media_type" | "validation_failed" | "idempotency_key_reused" | "if_match_required" | "rate_limited" | "internal" | "unavailable" | "batch_too_large" | "batch_failed";
         FieldError: {
             pointer?: string;
             parameter?: string;
@@ -2188,6 +2352,56 @@ export interface components {
             required_permission?: string;
             conflicting_id?: components["schemas"]["Id"];
             violating_count?: number;
+            /** @description batch_too_large - số mục khớp (filter) hoặc số id gửi lên */
+            count?: number;
+            /** @description batch_too_large - số mục tối đa của một lô */
+            max?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description Danh sách id cần thao tác (1-200, không trùng) */
+        BatchIds: components["schemas"]["Id"][];
+        /** @description "Chọn tất cả kết quả khớp bộ lọc": cùng tham số query của endpoint danh sách (không gồm page_size, page_token, include_total, order_by, fields, expand). Server tìm id bằng đúng truy vấn và phân quyền của danh sách; khớp quá 200 thì 422 batch_too_large kèm count để client chia lô theo ids. */
+        BatchFilter: {
+            [key: string]: string | string[];
+        };
+        BatchItemResult: {
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            status: "ok" | "error";
+            /** @description Mã lỗi ổn định (như problem+json code) khi status = error */
+            code?: string;
+            message?: string;
+        };
+        BatchResult: {
+            /** @description Id lô; mọi sự kiện audit của lô mang cùng batch_id (GET /audit-events?batch_id=) */
+            batch_id: components["schemas"]["Id"];
+            /** @enum {string} */
+            mode: "all_or_nothing" | "per_item";
+            total: number;
+            succeeded: number;
+            failed: number;
+            results: components["schemas"]["BatchItemResult"][];
+        };
+        BatchItemError: {
+            id: components["schemas"]["Id"];
+            code: string;
+            message: string;
+        };
+        /** @description 422 batch_failed của lô all_or_nothing (đã rollback toàn bộ): errors[] theo từng id lỗi {id, code, message}. Các lỗi khác của endpoint lô (validation_failed, batch_too_large kèm count và max) là Problem thường. */
+        BatchFailedProblem: {
+            /** Format: uri */
+            type: string;
+            title: string;
+            /** @enum {integer} */
+            status: 422;
+            detail?: string;
+            instance?: string;
+            /** @enum {string} */
+            code: "batch_failed";
+            request_id: string;
+            errors: components["schemas"]["BatchItemError"][];
+            count?: number;
         } & {
             [key: string]: unknown;
         };
@@ -2312,13 +2526,18 @@ export interface components {
                 scope?: string;
             }[];
         };
+        /** @description Bố cục một bảng (thứ tự mọi cột, cột ẩn, độ rộng, cột ghim), lưu theo user trong preferences.table_layouts[<khoá bảng>]. Server kiểm tra: tối đa 50 bảng, mỗi bảng tối đa 100 cột, id cột ^[A-Za-z0-9_.:-]{1,64}$ không trùng, độ rộng 40-2000; toàn bộ table_layouts tối đa 32 KB. */
         TableLayoutConfig: {
-            columns: string[];
+            columns: components["schemas"]["TableColumnId"][];
             widths?: {
                 [key: string]: number;
             };
-            pinned?: string[];
+            /** @description Cột ghim; phải nằm trong columns */
+            pinned?: components["schemas"]["TableColumnId"][];
+            /** @description Cột người dùng ẩn; phải nằm trong columns. columns là thứ tự của MỌI cột biết lúc lưu; cột có trong code nhưng không có trong columns (thêm sau) hiện mặc định. Vắng hidden = mọi cột trong columns đều hiện (payload cũ). */
+            hidden?: components["schemas"]["TableColumnId"][];
         };
+        TableColumnId: string;
         UserPreferences: {
             /** @default Asia/Ho_Chi_Minh */
             timezone: string;
@@ -2346,8 +2565,9 @@ export interface components {
             /** @enum {string} */
             table_density?: "comfortable" | "compact";
             landing_page?: string;
+            /** @description JSON merge patch theo khoá bảng; null xoá bố cục của bảng đó */
             table_layouts?: {
-                [key: string]: components["schemas"]["TableLayoutConfig"];
+                [key: string]: components["schemas"]["TableLayoutConfig"] | null;
             };
             notifications?: {
                 [key: string]: boolean | ("off" | "weekly");
@@ -2832,6 +3052,24 @@ export interface components {
             };
             content: {
                 "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Kết quả lô (all_or_nothing đã commit tất cả; per_item có thể có dòng status=error) */
+        BatchOk: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["BatchResult"];
+            };
+        };
+        /** @description Lô bị từ chối (422) - batch_failed, batch_too_large hoặc validation_failed */
+        BatchFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"] | components["schemas"]["BatchFailedProblem"];
             };
         };
         /** @description Thiếu header If-Match (428) */
@@ -4556,6 +4794,87 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    batchDisableUsers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids?: components["schemas"]["BatchIds"];
+                    filter?: components["schemas"]["BatchFilter"];
+                    reason: string;
+                } & (unknown | unknown);
+            };
+        };
+        responses: {
+            200: components["responses"]["BatchOk"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["BatchFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    batchEnableUsers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids?: components["schemas"]["BatchIds"];
+                    filter?: components["schemas"]["BatchFilter"];
+                } & (unknown | unknown);
+            };
+        };
+        responses: {
+            200: components["responses"]["BatchOk"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["BatchFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    batchResendUserInvitations: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: components["schemas"]["BatchIds"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["BatchOk"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["BatchFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     getUser: {
         parameters: {
             query?: never;
@@ -5553,6 +5872,65 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    batchAddGroupMembers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                group_id: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: components["schemas"]["BatchIds"];
+                    expires_at?: components["schemas"]["Timestamp"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["BatchOk"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["BatchFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    batchRemoveGroupMembers: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                group_id: components["parameters"]["GroupId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: components["schemas"]["BatchIds"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["BatchOk"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["BatchFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     removeGroupMember: {
         parameters: {
             query?: never;
@@ -6347,6 +6725,32 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    batchDeleteRoleBindings: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: components["schemas"]["BatchIds"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["BatchOk"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["BatchFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     deleteRoleBinding: {
         parameters: {
             query?: never;
@@ -6936,6 +7340,58 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    batchCancelJobs: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: components["schemas"]["BatchIds"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["BatchOk"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["BatchFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    batchRetryJobs: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: components["schemas"]["BatchIds"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["BatchOk"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["BatchFailed"];
             429: components["responses"]["RateLimited"];
         };
     };

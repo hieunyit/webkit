@@ -2004,6 +2004,127 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /users:batchDisable:
+    post:
+      operationId: batchDisableUsers
+      summary: Vô hiệu hoá hàng loạt người dùng
+      description: >-
+        Chế độ all_or_nothing. Nhận `ids` (1-200) hoặc `filter` (cùng tham số lọc của danh sách; khớp quá 200 thì 422 batch_too_large kèm `count`). Mỗi id chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin); không dùng If-Match.
+      tags: [users]
+      x-permission: user:manage
+      x-batch-mode: all_or_nothing
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              oneOf:
+                - required: [ids]
+                - required: [filter]
+              properties:
+                ids:
+                  $ref: '#/components/schemas/BatchIds'
+                filter:
+                  $ref: '#/components/schemas/BatchFilter'
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/BatchFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /users:batchEnable:
+    post:
+      operationId: batchEnableUsers
+      summary: Kích hoạt lại hàng loạt người dùng
+      description: >-
+        Chế độ all_or_nothing. Nhận `ids` (1-200) hoặc `filter` (cùng tham số lọc của danh sách; khớp quá 200 thì 422 batch_too_large kèm `count`). 
+      tags: [users]
+      x-permission: user:manage
+      x-batch-mode: all_or_nothing
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              oneOf:
+                - required: [ids]
+                - required: [filter]
+              properties:
+                ids:
+                  $ref: '#/components/schemas/BatchIds'
+                filter:
+                  $ref: '#/components/schemas/BatchFilter'
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/BatchFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /users:batchResendInvitation:
+    post:
+      operationId: batchResendUserInvitations
+      summary: Gửi lại lời mời hàng loạt
+      description: >-
+        Chế độ per_item. Nhận `ids` (1-200). Mỗi id chạy và commit riêng; trả 200 với kết quả từng id.
+      tags: [users]
+      x-permission: user:manage
+      x-batch-mode: per_item
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              additionalProperties: false
+              properties:
+                ids:
+                  $ref: '#/components/schemas/BatchIds'
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/BatchFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /users/{user_id}:
     x-has-history: true
     parameters:
@@ -3099,6 +3220,88 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /groups/{group_id}/members:batchAdd:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    post:
+      operationId: batchAddGroupMembers
+      summary: Thêm hàng loạt thành viên vào nhóm
+      description: >-
+        Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id.
+      tags: [groups]
+      x-permission: group:manage
+      x-batch-mode: all_or_nothing
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              additionalProperties: false
+              properties:
+                ids:
+                  $ref: '#/components/schemas/BatchIds'
+                expires_at:
+                  $ref: '#/components/schemas/Timestamp'
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/BatchFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /groups/{group_id}/members:batchRemove:
+    parameters:
+      - $ref: '#/components/parameters/GroupId'
+    post:
+      operationId: batchRemoveGroupMembers
+      summary: Gỡ hàng loạt thành viên khỏi nhóm
+      description: >-
+        Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id.
+      tags: [groups]
+      x-permission: group:manage
+      x-batch-mode: all_or_nothing
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              additionalProperties: false
+              properties:
+                ids:
+                  $ref: '#/components/schemas/BatchIds'
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/BatchFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /groups/{group_id}/members/{user_id}:
     parameters:
       - $ref: '#/components/parameters/GroupId'
@@ -3989,6 +4192,42 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /role-bindings:batchDelete:
+    post:
+      operationId: batchDeleteRoleBindings
+      summary: Xoá hàng loạt phân quyền
+      description: >-
+        Chế độ all_or_nothing. Nhận `ids` (1-200). Quyền member:manage được kiểm tra trên phạm vi của từng binding; gỡ super admin cần super admin trong phiên step-up.
+      tags: [rbac]
+      x-permission: member:manage
+      x-batch-mode: all_or_nothing
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              additionalProperties: false
+              properties:
+                ids:
+                  $ref: '#/components/schemas/BatchIds'
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/BatchFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /role-bindings/{role_binding_id}:
     parameters:
       - name: role_binding_id
@@ -4692,6 +4931,78 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+
+  /jobs:batchCancel:
+    post:
+      operationId: batchCancelJobs
+      summary: Huỷ hàng loạt job
+      description: >-
+        Chế độ all_or_nothing. Nhận `ids` (1-200). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel.
+      tags: [dataio]
+      x-permission: authenticated
+      x-batch-mode: all_or_nothing
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              additionalProperties: false
+              properties:
+                ids:
+                  $ref: '#/components/schemas/BatchIds'
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/BatchFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
+  /jobs:batchRetry:
+    post:
+      operationId: batchRetryJobs
+      summary: Chạy lại hàng loạt job thất bại
+      description: >-
+        Chế độ per_item. Nhận `ids` (1-200). 
+      tags: [dataio]
+      x-permission: system:manage
+      x-batch-mode: per_item
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              additionalProperties: false
+              properties:
+                ids:
+                  $ref: '#/components/schemas/BatchIds'
+      responses:
+        '200':
+          $ref: '#/components/responses/BatchOk'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/BatchFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /jobs/{job_id}:
     get:
@@ -6205,6 +6516,20 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    BatchOk:
+      description: Kết quả lô (all_or_nothing đã commit tất cả; per_item có thể có dòng status=error)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/BatchResult'
+    BatchFailed:
+      description: Lô bị từ chối (422) - batch_failed, batch_too_large hoặc validation_failed
+      content:
+        application/problem+json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/Problem'
+              - $ref: '#/components/schemas/BatchFailedProblem'
     PreconditionRequired:
       description: Thiếu header If-Match (428)
       content:
@@ -6335,6 +6660,8 @@ components:
         - rate_limited
         - internal
         - unavailable
+        - batch_too_large
+        - batch_failed
 
     FieldError:
       type: object
@@ -6399,6 +6726,127 @@ components:
           $ref: '#/components/schemas/Id'
         violating_count:
           type: integer
+        count:
+          description: batch_too_large - số mục khớp (filter) hoặc số id gửi lên
+          type: integer
+          minimum: 0
+        max:
+          description: batch_too_large - số mục tối đa của một lô
+          type: integer
+          minimum: 1
+
+    BatchIds:
+      description: Danh sách id cần thao tác (1-200, không trùng)
+      type: array
+      minItems: 1
+      maxItems: 200
+      uniqueItems: true
+      items:
+        $ref: '#/components/schemas/Id'
+    BatchFilter:
+      description: >-
+        "Chọn tất cả kết quả khớp bộ lọc": cùng tham số query của endpoint danh sách (không gồm page_size, page_token,
+        include_total, order_by, fields, expand). Server tìm id bằng đúng truy vấn và phân quyền của danh sách; khớp quá
+        200 thì 422 batch_too_large kèm count để client chia lô theo ids.
+      type: object
+      x-not-resource: true
+      maxProperties: 20
+      additionalProperties:
+        oneOf:
+          - type: string
+            maxLength: 500
+          - type: array
+            maxItems: 50
+            items:
+              type: string
+              maxLength: 500
+    BatchItemResult:
+      type: object
+      x-not-resource: true
+      required: [id, status]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        status:
+          type: string
+          enum: [ok, error]
+        code:
+          description: Mã lỗi ổn định (như problem+json code) khi status = error
+          type: string
+        message:
+          type: string
+    BatchResult:
+      type: object
+      x-not-resource: true
+      required: [batch_id, mode, total, succeeded, failed, results]
+      additionalProperties: false
+      properties:
+        batch_id:
+          description: Id lô; mọi sự kiện audit của lô mang cùng batch_id (GET /audit-events?batch_id=)
+          $ref: '#/components/schemas/Id'
+        mode:
+          type: string
+          enum: [all_or_nothing, per_item]
+        total:
+          type: integer
+          minimum: 0
+        succeeded:
+          type: integer
+          minimum: 0
+        failed:
+          type: integer
+          minimum: 0
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/BatchItemResult'
+    BatchItemError:
+      type: object
+      x-not-resource: true
+      required: [id, code, message]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        code:
+          type: string
+        message:
+          type: string
+    BatchFailedProblem:
+      description: >-
+        422 batch_failed của lô all_or_nothing (đã rollback toàn bộ): errors[] theo từng id lỗi {id, code, message}.
+        Các lỗi khác của endpoint lô (validation_failed, batch_too_large kèm count và max) là Problem thường.
+      type: object
+      x-not-resource: true
+      required: [type, title, status, code, request_id, errors]
+      additionalProperties: true
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          enum: [422]
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          enum: [batch_failed]
+        request_id:
+          type: string
+        errors:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/BatchItemError'
+        count:
+          type: integer
+          minimum: 0
 
     # --- Dạng tóm tắt ---
     UserRef:
@@ -6701,6 +7149,10 @@ components:
                 type: string
 
     TableLayoutConfig:
+      description: >-
+        Bố cục một bảng (thứ tự mọi cột, cột ẩn, độ rộng, cột ghim), lưu theo user trong preferences.table_layouts[<khoá bảng>].
+        Server kiểm tra: tối đa 50 bảng, mỗi bảng tối đa 100 cột, id cột ^[A-Za-z0-9_.:-]{1,64}$ không trùng, độ rộng 40-2000;
+        toàn bộ table_layouts tối đa 32 KB.
       type: object
       x-not-resource: true
       required: [columns]
@@ -6708,17 +7160,39 @@ components:
       properties:
         columns:
           type: array
+          maxItems: 100
+          uniqueItems: true
           items:
-            type: string
+            $ref: '#/components/schemas/TableColumnId'
         widths:
           type: object
+          maxProperties: 100
+          propertyNames:
+            pattern: '^[A-Za-z0-9_.:-]{1,64}$'
           additionalProperties:
             type: integer
             minimum: 40
+            maximum: 2000
         pinned:
+          description: Cột ghim; phải nằm trong columns
           type: array
+          maxItems: 100
+          uniqueItems: true
           items:
-            type: string
+            $ref: '#/components/schemas/TableColumnId'
+        hidden:
+          description: >-
+            Cột người dùng ẩn; phải nằm trong columns. columns là thứ tự của MỌI cột biết lúc lưu; cột có trong code
+            nhưng không có trong columns (thêm sau) hiện mặc định. Vắng hidden = mọi cột trong columns đều hiện
+            (payload cũ).
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/TableColumnId'
+    TableColumnId:
+      type: string
+      pattern: '^[A-Za-z0-9_.:-]{1,64}$'
 
     UserPreferences:
       type: object
@@ -6743,6 +7217,9 @@ components:
           maxLength: 255
         table_layouts:
           type: object
+          maxProperties: 50
+          propertyNames:
+            pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$'
           additionalProperties:
             $ref: '#/components/schemas/TableLayoutConfig'
         notifications:
@@ -6777,8 +7254,14 @@ components:
           maxLength: 255
         table_layouts:
           type: object
+          maxProperties: 50
+          propertyNames:
+            pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$'
+          description: JSON merge patch theo khoá bảng; null xoá bố cục của bảng đó
           additionalProperties:
-            $ref: '#/components/schemas/TableLayoutConfig'
+            oneOf:
+              - $ref: '#/components/schemas/TableLayoutConfig'
+              - type: 'null'
         notifications:
           type: object
           additionalProperties:

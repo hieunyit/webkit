@@ -17,5 +17,13 @@
     "requiresWrite": "Cần quyền resource:write",
     "allEnv": "Mọi môi trường",
     "kind": "Loại"
+  },
+  "bulk": {
+    "setEnv": "Đổi môi trường",
+    "newEnv": "Môi trường mới",
+    "archive": "Lưu trữ",
+    "archiveReason": "Lý do lưu trữ",
+    "reasonRequired": "Cần nhập lý do",
+    "delete": "Xoá hẳn (đã lưu trữ)"
   }
 }

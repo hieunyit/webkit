@@ -2,6 +2,7 @@ import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../
 import { DataHistorySection } from './system/DataHistorySection';
 import { EmailTemplatesSection } from './system/EmailTemplatesSection';
 import { JobDetailDialog } from './system/JobDetailDialog';
+import { useBulkTable } from '../../bulk/useBulkTable';
 import { PrivacyNoticeSection } from './system/PrivacyNoticeSection';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +12,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import {
   ERROR_CODES,
   Slot,
+  defineBulkAction,
   isApiError,
   useAuth,
   type JobItem,
@@ -286,12 +288,44 @@ function JobsSection() {
     [t, retryMutation, cancelMutation, setDetailId],
   );
 
+  const jobActions = useMemo(
+    () => [
+      defineBulkAction<JobItem>({
+        id: 'cancel',
+        label: t('admin.bulk.cancelJobs'),
+        variant: 'danger',
+        appliesTo: (j) => j.status === 'queued' || j.status === 'running',
+        run: ({ api: c, ids, idempotencyKey }) => c.POST('/jobs:batchCancel', { body: { ids }, idempotencyKey }),
+      }),
+      defineBulkAction<JobItem>({
+        id: 'retry',
+        label: t('admin.bulk.retryJobs'),
+        permission: 'system:manage',
+        mode: 'per_item',
+        confirm: { danger: false },
+        appliesTo: (j) => j.status === 'failed',
+        run: ({ api: c, ids, idempotencyKey }) => c.POST('/jobs:batchRetry', { body: { ids }, idempotencyKey }),
+      }),
+    ],
+    [t],
+  );
+  const bulk = useBulkTable<JobItem>({
+    tableId: 'admin.jobs',
+    actions: jobActions,
+    getRowLabel: (j) => `${j.kind} (${j.id})`,
+    onDone: () => void qc.invalidateQueries({ queryKey: ['admin', 'jobs'] }),
+  });
+
   return (
     <>
+      {bulk.element}
       <DataTable
         tableId="admin.jobs"
         data={query.data?.items ?? []}
         columns={cols}
+        enableSelection
+        bulkActions={bulk.bulkActions}
+        getRowLabel={(j) => `${j.kind} ${j.id}`}
         isLoading={query.isLoading}
         error={query.error}
         onRetry={() => void query.refetch()}

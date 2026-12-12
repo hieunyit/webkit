@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { SearchResultItem } from '../api/types';
+import type { BulkActionContribution } from '../bulk/bulk';
 
 export const PUBLIC_SLOTS = [
   'topbar.actions',
@@ -11,6 +12,9 @@ export const PUBLIC_SLOTS = [
 ] as const;
 
 export type PublicSlotName = (typeof PUBLIC_SLOTS)[number];
+
+/** Slot dữ liệu (không phải component): action hàng loạt module góp vào DataTable theo `tables` (tableId). */
+export const BULK_ACTIONS_SLOT = 'list.bulkActions' as const;
 
 export const RESERVED_ROUTE_PREFIXES = [
   '/login',
@@ -59,7 +63,10 @@ export interface SlotContribution {
   permission?: string;
 }
 
-export type ModuleSlotsMap = Partial<Record<PublicSlotName, SlotContribution[]>>;
+export type ModuleSlotsMap = Partial<Record<PublicSlotName, SlotContribution[]>> & {
+  /** Action hàng loạt cho bảng (khai bằng `defineBulkAction({ tables: ['inventory.resources'], ... })`). */
+  'list.bulkActions'?: BulkActionContribution[];
+};
 
 export interface SearchResultRenderProps {
   item: SearchResultItem;

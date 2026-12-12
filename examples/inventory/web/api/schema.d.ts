@@ -22,6 +22,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/resources:batchUpdate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cập nhật hàng loạt nhãn hoặc trạng thái tài nguyên
+         * @description Tất cả hoặc không gì. Nhận ids (1-200) hoặc filter (tham số lọc của GET /resources; khớp quá 200 thì 422 batch_too_large kèm count). Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}; không dùng If-Match.
+         */
+        post: operations["batchUpdateResources"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resources:batchDelete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Xoá hẳn hàng loạt tài nguyên đã lưu trữ
+         * @description Tất cả hoặc không gì. Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
+         */
+        post: operations["batchDeleteResources"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/resources/{resource_id}": {
         parameters: {
             query?: never;
@@ -127,6 +167,56 @@ export interface components {
             required_permission?: string;
             conflicting_id?: components["schemas"]["Id"];
             violating_count?: number;
+            /** @description batch_too_large - số mục khớp (filter) hoặc số id gửi lên */
+            count?: number;
+            /** @description batch_too_large - số mục tối đa của một lô */
+            max?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description Danh sách id cần thao tác (1-200, không trùng) */
+        BatchIds: components["schemas"]["Id"][];
+        /** @description "Chọn tất cả kết quả khớp bộ lọc": cùng tham số query của endpoint danh sách (không gồm page_size, page_token, include_total, order_by, fields, expand). Server tìm id bằng đúng truy vấn và phân quyền của danh sách; khớp quá 200 thì 422 batch_too_large kèm count để client chia lô theo ids. */
+        BatchFilter: {
+            [key: string]: string | string[];
+        };
+        BatchItemResult: {
+            id: components["schemas"]["Id"];
+            /** @enum {string} */
+            status: "ok" | "error";
+            /** @description Mã lỗi ổn định (như problem+json code) khi status = error */
+            code?: string;
+            message?: string;
+        };
+        BatchResult: {
+            /** @description Id lô; mọi sự kiện audit của lô mang cùng batch_id (GET /audit-events?batch_id=) */
+            batch_id: components["schemas"]["Id"];
+            /** @enum {string} */
+            mode: "all_or_nothing" | "per_item";
+            total: number;
+            succeeded: number;
+            failed: number;
+            results: components["schemas"]["BatchItemResult"][];
+        };
+        BatchItemError: {
+            id: components["schemas"]["Id"];
+            code: string;
+            message: string;
+        };
+        /** @description 422 batch_failed của lô all_or_nothing (đã rollback toàn bộ): errors[] theo từng id lỗi {id, code, message}. Các lỗi khác của endpoint lô (validation_failed, batch_too_large kèm count và max) là Problem thường. */
+        BatchFailedProblem: {
+            /** Format: uri */
+            type: string;
+            title: string;
+            /** @enum {integer} */
+            status: 422;
+            detail?: string;
+            instance?: string;
+            /** @enum {string} */
+            code: "batch_failed";
+            request_id: string;
+            errors: components["schemas"]["BatchItemError"][];
+            count?: number;
         } & {
             [key: string]: unknown;
         };
@@ -177,6 +267,15 @@ export interface components {
             };
             content: {
                 "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Kết quả lô (all_or_nothing đã commit tất cả; per_item có thể có dòng status=error) */
+        BatchOk: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["BatchResult"];
             };
         };
         /** @description Không tìm thấy hoặc không có quyền xem (404) */
@@ -322,6 +421,85 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
+        };
+    };
+    batchUpdateResources: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids?: components["schemas"]["BatchIds"];
+                    filter?: components["schemas"]["BatchFilter"];
+                    /** @description Merge vào nhãn hiện có (null = xoá nhãn) */
+                    labels?: {
+                        [key: string]: string | null;
+                    };
+                    /**
+                     * @description Chỉ hỗ trợ archived (lưu trữ, cần thêm resource:archive trên phạm vi của từng tài nguyên)
+                     * @enum {string}
+                     */
+                    status?: "archived";
+                    /** @description Bắt buộc khi status = archived */
+                    reason?: string;
+                } & (unknown | unknown);
+            };
+        };
+        responses: {
+            200: components["responses"]["BatchOk"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Lô bị từ chối - batch_failed (errors[] theo từng id), batch_too_large hoặc validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] | components["schemas"]["BatchFailedProblem"];
+                };
+            };
+        };
+    };
+    batchDeleteResources: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids?: components["schemas"]["BatchIds"];
+                    filter?: components["schemas"]["BatchFilter"];
+                } & (unknown | unknown);
+            };
+        };
+        responses: {
+            200: components["responses"]["BatchOk"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Lô bị từ chối - batch_failed (errors[] theo từng id), batch_too_large hoặc validation_failed */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"] | components["schemas"]["BatchFailedProblem"];
+                };
+            };
         };
     };
     getResource: {

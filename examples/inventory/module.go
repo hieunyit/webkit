@@ -74,6 +74,7 @@ func (*InventoryModule) AuditActions() []module.AuditAction {
 		module.Action("resource.create", "Tạo tài nguyên", "Create resource"),
 		module.Action("resource.update", "Cập nhật tài nguyên", "Update resource"),
 		module.Action("resource.archive", "Lưu trữ tài nguyên", "Archive resource"),
+		module.Action("resource.delete", "Xoá tài nguyên đã lưu trữ", "Delete archived resource"),
 		module.Action("resource.transfer_owner", "Chuyển người phụ trách tài nguyên", "Transfer resource owner"),
 	}
 }
@@ -144,6 +145,12 @@ func (m *InventoryModule) Routes(r module.Router) {
 		module.MergePatch(), module.RequireIfMatch(), module.Summary("Update resource"))
 	r.POST("/resources/{resource_id}:archive", m.handleArchive, module.Require("resource:archive"), byID,
 		module.RequireIfMatch(), module.Summary("Archive resource"))
+	// Bulk actions (J1): per-resource permission on its scope inside the handler (batch.Spec.Scope), so the router
+	// only needs the permission on some customer (AnyScope), like the list.
+	r.Batch("/resources:batchUpdate", m.handleBatchUpdate, module.Require("resource:write"), module.AnyScope(scopeKind),
+		module.Summary("Bulk update resources"))
+	r.Batch("/resources:batchDelete", m.handleBatchDelete, module.Require("resource:archive"), module.AnyScope(scopeKind),
+		module.Summary("Bulk delete archived resources"))
 	// History: core GET /audit-events?target_type=resource&target_id=<id> (audit rows are written by every mutation).
 }
 

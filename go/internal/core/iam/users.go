@@ -3,6 +3,7 @@ package iam
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -99,7 +100,29 @@ func (s *Service) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	uf, err := s.parseUserFilter(q)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+
+	pg, err := s.queryUsers(r.Context(), uf, sortCols, limit, after, includeTotal)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, keysetResponse(s.PageKey, fhash, pg, limit, includeTotal))
+}
+
+// parseUserFilter reads the filters of GET /users (status, group_id, role_id, q, inactive_days); shared with the
+// filter mode of the user bulk actions (J1).
+func (s *Service) parseUserFilter(q url.Values) (userFilter, error) {
 	var uf userFilter
+	statusParam := strings.TrimSpace(q.Get("status"))
+	groupIDStr := strings.TrimSpace(q.Get("group_id"))
+	roleIDStr := strings.TrimSpace(q.Get("role_id"))
+	inactiveStr := strings.TrimSpace(q.Get("inactive_days"))
+	search := strings.TrimSpace(q.Get("q"))
 	if statusParam != "" {
 		uf.Statuses = strings.Split(statusParam, ",")
 		for i := range uf.Statuses {
@@ -109,42 +132,33 @@ func (s *Service) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	if groupIDStr != "" {
 		gid, err := uuid.Parse(groupIDStr)
 		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("group_id không hợp lệ"))
-			return
+			return uf, apierr.InvalidRequest("group_id không hợp lệ")
 		}
 		uf.GroupID = &gid
 	}
 	if roleIDStr != "" {
 		rid, err := uuid.Parse(roleIDStr)
 		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("role_id không hợp lệ"))
-			return
+			return uf, apierr.InvalidRequest("role_id không hợp lệ")
 		}
 		uf.RoleID = &rid
 	}
 	if search != "" {
 		if len([]rune(search)) < 2 {
-			httpx.Fail(w, r, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "Tối thiểu 2 ký tự"}))
-			return
+			return uf, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "Tối thiểu 2 ký tự"})
 		}
 		uf.Search = search
 	}
 	if inactiveStr != "" {
 		days, err := strconv.Atoi(inactiveStr)
 		if err != nil || days <= 0 {
-			httpx.Fail(w, r, apierr.InvalidRequest("inactive_days phải là số nguyên dương"))
-			return
+			return uf, apierr.InvalidRequest("inactive_days phải là số nguyên dương")
 		}
 		cutoff := s.now().AddDate(0, 0, -days)
 		uf.InactiveCutoff = &cutoff
 	}
 
-	pg, err := s.queryUsers(r.Context(), uf, sortCols, limit, after, includeTotal)
-	if err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
-	httpx.JSON(w, http.StatusOK, keysetResponse(s.PageKey, fhash, pg, limit, includeTotal))
+	return uf, nil
 }
 
 func parseUserOrderBy(raw string) ([]pagination.SortCol, error) {
@@ -564,6 +578,21 @@ func (s *Service) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, updated)
 }
 
+// resendInvitationIn is the body of :resendInvitation inside a transaction the caller owns; the caller sends the mail.
+func (s *Service) resendInvitationIn(ctx context.Context, tx pgx.Tx, id uuid.UUID) (email, tok string, err error) {
+	row, err := store.New(tx).LockUserEmailStatus(ctx, id)
+	if err != nil {
+		return "", "", db.NotFound(err)
+	}
+	if row.Status != "invited" {
+		return "", "", apierr.New("invalid_state_transition")
+	}
+	if tok, err = s.auth().IssueInvitation(ctx, tx, id); err != nil {
+		return "", "", err
+	}
+	return row.Email, tok, s.auditInTx(ctx, tx, module.AuditEntry{Action: "user.invitation_resent", TargetType: "user", TargetID: id})
+}
+
 // POST /users/{user_id}:resendInvitation
 func (s *Service) handleResendInvitation(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "user_id"))
@@ -576,24 +605,9 @@ func (s *Service) handleResendInvitation(w http.ResponseWriter, r *http.Request)
 		if err := s.ifMatchTx(r, tx, "users", id); err != nil {
 			return err
 		}
-		row, err := store.New(tx).LockUserEmailStatus(r.Context(), id)
-		if err != nil {
-			return db.NotFound(err)
-		}
-		email = row.Email
-		if row.Status != "invited" {
-			return apierr.New("invalid_state_transition")
-		}
 		var e error
-		tok, e = s.auth().IssueInvitation(r.Context(), tx, id)
-		if e != nil {
-			return e
-		}
-		return s.auditInTx(r.Context(), tx, module.AuditEntry{
-			Action:     "user.invitation_resent",
-			TargetType: "user",
-			TargetID:   id,
-		})
+		email, tok, e = s.resendInvitationIn(r.Context(), tx, id)
+		return e
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)
@@ -806,98 +820,107 @@ func (s *Service) disableUserTx(ctx context.Context, id uuid.UUID, reason string
 				return err
 			}
 		}
-		q := store.New(tx)
-		st, err := q.LockUserStatus(ctx, id)
+		return s.disableUserIn(ctx, tx, id, reason, transferTo)
+	})
+}
+
+// disableUserIn is the body of :disable inside a transaction the caller owns (also used by :batchDisable).
+// A user never disables itself (self_action_forbidden); a super admin target needs a super admin (EXT2 R2-S1).
+func (s *Service) disableUserIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, transferTo *uuid.UUID) error {
+	if actor, _ := module.ActorFrom(ctx); actor.SubjectType == "user" && actor.ID == id {
+		return apierr.New("self_action_forbidden")
+	}
+	q := store.New(tx)
+	st, err := q.LockUserStatus(ctx, id)
+	if err != nil {
+		return db.NotFound(err)
+	}
+	if st == "disabled" {
+		return apierr.New("invalid_state_transition")
+	}
+	if err := s.checkSuperAdminTarget(ctx, tx, id); err != nil { // EXT2 R2-S1
+		return err
+	}
+	if transferTo != nil {
+		if *transferTo == id {
+			return apierr.Validation(apierr.Field("/transfer_to_user_id", "invalid_format", "Không thể chuyển giao cho chính user bị vô hiệu hoá"))
+		}
+		targetStatus, err := q.GetUserStatus(ctx, *transferTo)
 		if err != nil {
-			return db.NotFound(err)
-		}
-		if st == "disabled" {
-			return apierr.New("invalid_state_transition")
-		}
-		if err := s.checkSuperAdminTarget(ctx, tx, id); err != nil { // EXT2 R2-S1
+			if db.IsNoRows(err) {
+				return apierr.Validation(apierr.Field("/transfer_to_user_id", "not_found_reference", "User nhận chuyển giao không tồn tại"))
+			}
 			return err
 		}
-		if transferTo != nil {
-			if *transferTo == id {
-				return apierr.Validation(apierr.Field("/transfer_to_user_id", "invalid_format", "Không thể chuyển giao cho chính user bị vô hiệu hoá"))
-			}
-			targetStatus, err := q.GetUserStatus(ctx, *transferTo)
-			if err != nil {
-				if db.IsNoRows(err) {
-					return apierr.Validation(apierr.Field("/transfer_to_user_id", "not_found_reference", "User nhận chuyển giao không tồn tại"))
-				}
+		if targetStatus != "active" {
+			return apierr.Validation(apierr.Field("/transfer_to_user_id", "invalid_format", "User nhận chuyển giao phải đang hoạt động"))
+		}
+		// Transfer owned service accounts.
+		moved, err := q.TransferServiceAccounts(ctx, store.TransferServiceAccountsParams{FromUserID: id, ToUserID: *transferTo})
+		if err != nil {
+			return err
+		}
+		if moved > 0 {
+			if err := s.auditInTx(ctx, tx, module.AuditEntry{
+				Action:     "user.ownership_transferred",
+				TargetType: "user",
+				TargetID:   id,
+				Changes:    map[string]any{"kind": "service_account", "module": "iam", "to_user_id": *transferTo, "count": moved},
+			}); err != nil {
 				return err
 			}
-			if targetStatus != "active" {
-				return apierr.Validation(apierr.Field("/transfer_to_user_id", "invalid_format", "User nhận chuyển giao phải đang hoạt động"))
-			}
-			// Transfer owned service accounts.
-			moved, err := q.TransferServiceAccounts(ctx, store.TransferServiceAccountsParams{FromUserID: id, ToUserID: *transferTo})
+		}
+		// Transfer module-owned objects via OwnershipProvider (IAM-04).
+		for _, oe := range s.getOwnershipProviders() {
+			n, err := oe.Provider.Transfer(ctx, tx, id, *transferTo)
 			if err != nil {
 				return err
 			}
-			if moved > 0 {
+			if n > 0 {
 				if err := s.auditInTx(ctx, tx, module.AuditEntry{
 					Action:     "user.ownership_transferred",
 					TargetType: "user",
 					TargetID:   id,
-					Changes:    map[string]any{"kind": "service_account", "module": "iam", "to_user_id": *transferTo, "count": moved},
+					Changes:    map[string]any{"kind": oe.Provider.Kind(), "module": oe.Module, "to_user_id": *transferTo, "count": n},
 				}); err != nil {
 					return err
 				}
 			}
-			// Transfer module-owned objects via OwnershipProvider (IAM-04).
-			for _, oe := range s.getOwnershipProviders() {
-				n, err := oe.Provider.Transfer(ctx, tx, id, *transferTo)
-				if err != nil {
-					return err
-				}
-				if n > 0 {
-					if err := s.auditInTx(ctx, tx, module.AuditEntry{
-						Action:     "user.ownership_transferred",
-						TargetType: "user",
-						TargetID:   id,
-						Changes:    map[string]any{"kind": oe.Provider.Kind(), "module": oe.Module, "to_user_id": *transferTo, "count": n},
-					}); err != nil {
-						return err
-					}
-				}
-			}
 		}
+	}
 
-		// Revoke sessions, tokens, invitations.
-		if _, err := s.auth().RevokeUserSessions(ctx, tx, id); err != nil {
-			return err
-		}
-		if err := s.auth().RevokeOwnerTokens(ctx, tx, auth.OwnerUser, id); err != nil {
-			return err
-		}
-		_ = q.RevokeInvitations(ctx, id)
+	// Revoke sessions, tokens, invitations.
+	if _, err := s.auth().RevokeUserSessions(ctx, tx, id); err != nil {
+		return err
+	}
+	if err := s.auth().RevokeOwnerTokens(ctx, tx, auth.OwnerUser, id); err != nil {
+		return err
+	}
+	_ = q.RevokeInvitations(ctx, id)
 
-		// Strip bindings & group memberships (auditing each).
-		if err := s.stripUserAccessTx(ctx, tx, id); err != nil {
-			return err
-		}
+	// Strip bindings & group memberships (auditing each).
+	if err := s.stripUserAccessTx(ctx, tx, id); err != nil {
+		return err
+	}
 
-		if err := q.DisableUser(ctx, store.DisableUserParams{ID: id, Reason: &reason}); err != nil {
+	if err := q.DisableUser(ctx, store.DisableUserParams{ID: id, Reason: &reason}); err != nil {
+		return err
+	}
+	if err := s.auditInTx(ctx, tx, module.AuditEntry{
+		Action:     "user.disabled",
+		TargetType: "user",
+		TargetID:   id,
+		Reason:     reason,
+		Changes:    map[string]any{"transfer_to_user_id": transferTo},
+	}); err != nil {
+		return err
+	}
+	if s.Events != nil {
+		if err := s.Events.Publish(ctx, tx, "core.user.disabled", map[string]any{"user_id": id, "transfer_to_user_id": transferTo}); err != nil {
 			return err
 		}
-		if err := s.auditInTx(ctx, tx, module.AuditEntry{
-			Action:     "user.disabled",
-			TargetType: "user",
-			TargetID:   id,
-			Reason:     reason,
-			Changes:    map[string]any{"transfer_to_user_id": transferTo},
-		}); err != nil {
-			return err
-		}
-		if s.Events != nil {
-			if err := s.Events.Publish(ctx, tx, "core.user.disabled", map[string]any{"user_id": id, "transfer_to_user_id": transferTo}); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // POST /users/{user_id}:disable (IAM-03, IAM-04, IAM-09)
@@ -937,6 +960,28 @@ func (s *Service) handleDisableUser(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, u)
 }
 
+// enableUserIn is the body of :enable inside a transaction the caller owns (also :batchEnable).
+func (s *Service) enableUserIn(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	q := store.New(tx)
+	st, err := q.LockUserStatus(ctx, id)
+	if err != nil {
+		return db.NotFound(err)
+	}
+	if st != "disabled" {
+		return apierr.New("invalid_state_transition")
+	}
+	// EXT M7 / PRIV-04: anonymization is irreversible; an anonymized account is never re-enabled.
+	if anon, err := q.UserIsAnonymized(ctx, id); err != nil {
+		return err
+	} else if anon {
+		return apierr.New("invalid_state_transition").WithDetail("User đã ẩn danh hoá, không kích hoạt lại được")
+	}
+	if err := q.EnableUser(ctx, id); err != nil {
+		return err
+	}
+	return s.auditInTx(ctx, tx, module.AuditEntry{Action: "user.enabled", TargetType: "user", TargetID: id})
+}
+
 // POST /users/{user_id}:enable (IAM-03)
 func (s *Service) handleEnableUser(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "user_id"))
@@ -953,28 +998,7 @@ func (s *Service) handleEnableUser(w http.ResponseWriter, r *http.Request) {
 		if err := s.ifMatchTx(r, tx, "users", id); err != nil {
 			return err
 		}
-		q := store.New(tx)
-		st, err := q.LockUserStatus(r.Context(), id)
-		if err != nil {
-			return db.NotFound(err)
-		}
-		if st != "disabled" {
-			return apierr.New("invalid_state_transition")
-		}
-		// EXT M7 / PRIV-04: anonymization is irreversible; an anonymized account is never re-enabled.
-		if anon, err := q.UserIsAnonymized(r.Context(), id); err != nil {
-			return err
-		} else if anon {
-			return apierr.New("invalid_state_transition").WithDetail("User đã ẩn danh hoá, không kích hoạt lại được")
-		}
-		if err := q.EnableUser(r.Context(), id); err != nil {
-			return err
-		}
-		return s.auditInTx(r.Context(), tx, module.AuditEntry{
-			Action:     "user.enabled",
-			TargetType: "user",
-			TargetID:   id,
-		})
+		return s.enableUserIn(r.Context(), tx, id)
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)

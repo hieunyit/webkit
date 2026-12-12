@@ -3,6 +3,7 @@
 // Copy this folder into your app's web/src/modules/ and keep it in sync by running `diff -r` against the demo.
 import { defineModule } from '@hieuny/webkit-core';
 import { ResourceSearchItem } from './slots/ResourceSearchItem';
+import { deleteArchivedResources } from './bulk';
 
 export default defineModule({
   id: 'inventory',
@@ -30,6 +31,7 @@ export default defineModule({
         component: () => import('./slots/ResourcesSummary'),
       },
     ],
+    'list.bulkActions': [deleteArchivedResources],
   },
   contextSwitcher: () => import('./slots/CustomerSwitcher'),
   search: { renderResult: ResourceSearchItem },

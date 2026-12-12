@@ -251,6 +251,19 @@
       "expiresAt": "Hết hạn",
       "download": "Tải xuống",
       "downloadFailed": "Không tải được file"
+    },
+    "bulk": {
+      "enable": "Bật lại",
+      "resendInvitation": "Gửi lại lời mời",
+      "disableReason": "Lý do vô hiệu hoá",
+      "disableReasonDefault": "Quản trị viên vô hiệu hoá hàng loạt",
+      "reasonRequired": "Cần nhập lý do",
+      "removeMembers": "Gỡ khỏi nhóm",
+      "revokeBindings": "Thu hồi",
+      "cancelJobs": "Huỷ tác vụ",
+      "retryJobs": "Chạy lại",
+      "addSelected": "Thêm {{count}} người",
+      "picked": "Đã chọn {{count}} người"
     }
   }
 }

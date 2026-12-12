@@ -1,4 +1,6 @@
+import type { BulkActionContribution } from '../bulk/bulk';
 import {
+  BULK_ACTIONS_SLOT,
   PUBLIC_SLOTS,
   RESERVED_ROUTE_PREFIXES,
   type PublicSlotName,
@@ -36,6 +38,32 @@ export function assertModulePermissions(mod: WebkitModuleDefinition): void {
   for (const n of mod.nav ?? []) assertPermissionDeclared(mod.id, `nav "${n.to}"`, n);
 }
 
+function assertBulkActions(moduleId: string, actions: BulkActionContribution[]): void {
+  const seen = new Set<string>();
+  for (const a of actions) {
+    const where = `Module "${moduleId}" bulk action "${a?.id ?? '?'}"`;
+    if (!a || typeof a.id !== 'string' || !a.id) throw new ModuleValidationError(`Module "${moduleId}" bulk action thiếu id`);
+    if (seen.has(a.id)) throw new ModuleValidationError(`${where}: id trùng`);
+    seen.add(a.id);
+    if (typeof a.run !== 'function') throw new ModuleValidationError(`${where}: run phải là hàm`);
+    if (typeof a.permission !== 'string' || !a.permission) {
+      throw new ModuleValidationError(`${where}: thiếu permission (action hàng loạt luôn phải khai quyền)`);
+    }
+    if (!Array.isArray(a.tables) || a.tables.length === 0) {
+      throw new ModuleValidationError(`${where}: thiếu tables (tableId của DataTable)`);
+    }
+  }
+}
+
+/** Action hàng loạt từ mọi module, kèm moduleId (namespace i18n của nhãn). */
+export function collectBulkActions(modules: WebkitModule[]): Array<BulkActionContribution & { moduleId: string }> {
+  const out: Array<BulkActionContribution & { moduleId: string }> = [];
+  for (const mod of modules) {
+    for (const a of mod.slots[BULK_ACTIONS_SLOT] ?? []) out.push({ ...a, moduleId: mod.id });
+  }
+  return out;
+}
+
 export function defineModule(def: WebkitModuleDefinition): WebkitModule {
   if (!MODULE_ID_RE.test(def.id)) {
     throw new ModuleValidationError(
@@ -67,6 +95,10 @@ export function defineModule(def: WebkitModuleDefinition): WebkitModule {
 
   const slots: WebkitModule['slots'] = { ...(def.slots ?? {}) };
   for (const slotName of Object.keys(slots)) {
+    if (slotName === BULK_ACTIONS_SLOT) {
+      assertBulkActions(def.id, slots[BULK_ACTIONS_SLOT] ?? []);
+      continue;
+    }
     if (!VALID_SLOT_SET.has(slotName)) {
       throw new ModuleValidationError(
         `Module "${def.id}" targets unknown slot "${slotName}"`,

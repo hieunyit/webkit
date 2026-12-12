@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
-import { isApiError, useAuth, usePermission, type GroupMember } from '@hieuny/webkit-core';
+import { defineBulkAction, isApiError, useAuth, usePermission, type GroupMember } from '@hieuny/webkit-core';
 import {
   Alert,
   Badge,
@@ -12,30 +13,41 @@ import {
   CardHeader,
   CardTitle,
   ConfirmDialog,
-  DataRegion,
+  DataTable,
   Dialog,
   FormField,
   Input,
   RelativeTime,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   useToast,
 } from '@hieuny/webkit-ui';
+import { useBulkTable } from '../../../bulk/useBulkTable';
 import { freshGroupIfMatch } from '../../../lib/concurrency';
 import { toIso, toLocalInput } from '../../../lib/formDates';
 
 /** Hộp thoại thêm thành viên: tìm user (GET /users?q=), chọn một, đặt hạn tuỳ chọn. 403 (chặn leo thang quyền) hiện rõ trong hộp thoại. */
-function AddMemberDialog({ groupId, open, onClose }: { groupId: string; open: boolean; onClose: () => void }) {
+type PickedUser = { id: string; name: string; email: string };
+
+/**
+ * Chọn MỘT người: POST đơn lẻ (lỗi 403 chặn leo thang hiện ngay trong hộp thoại).
+ * Chọn NHIỀU người: giao cho `onAddMany` (POST :batchAdd, có tiến độ và kết quả từng dòng).
+ */
+function AddMemberDialog({
+  groupId,
+  open,
+  onClose,
+  onAddMany,
+}: {
+  groupId: string;
+  open: boolean;
+  onClose: () => void;
+  onAddMany: (users: PickedUser[], expiresAt?: string) => void;
+}) {
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
   const { toast } = useToast();
   const [q, setQ] = useState('');
-  const [picked, setPicked] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [picked, setPicked] = useState<PickedUser[]>([]);
   const [expires, setExpires] = useState('');
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -45,11 +57,11 @@ function AddMemberDialog({ groupId, open, onClose }: { groupId: string; open: bo
     enabled: open && q.trim().length >= 2,
     queryFn: () => api.GET('/users', { query: { q: q.trim(), page_size: 8 } }),
   });
-  const results = (search.data?.items ?? []) as Array<{ id: string; name: string; email: string }>;
+  const results = ((search.data?.items ?? []) as PickedUser[]).filter((u) => !picked.some((p) => p.id === u.id));
 
   const reset = () => {
     setQ('');
-    setPicked(null);
+    setPicked([]);
     setExpires('');
     setError(null);
   };
@@ -58,13 +70,21 @@ function AddMemberDialog({ groupId, open, onClose }: { groupId: string; open: bo
     onClose();
   };
   const submit = async () => {
-    if (!picked) return;
+    if (picked.length === 0) return;
+    if (picked.length > 1) {
+      const users = picked;
+      const exp = expires ? toIso(expires) : undefined;
+      close();
+      onAddMany(users, exp);
+      return;
+    }
+    const one = picked[0]!;
     setError(null);
     setBusy(true);
     try {
       await api.POST('/groups/{group_id}/members', {
         path: { group_id: groupId },
-        body: { user_id: picked.id, ...(expires ? { expires_at: toIso(expires) } : {}) },
+        body: { user_id: one.id, ...(expires ? { expires_at: toIso(expires) } : {}) },
         idempotencyKey: crypto.randomUUID(),
       });
       toast({ title: t('admin.groups.member.added'), tone: 'success' });
@@ -89,8 +109,8 @@ function AddMemberDialog({ groupId, open, onClose }: { groupId: string; open: bo
           <Button variant="outline" onClick={close}>
             {t('app.cancel')}
           </Button>
-          <Button disabled={!picked || busy} onClick={() => void submit()}>
-            {t('admin.groups.member.add')}
+          <Button disabled={picked.length === 0 || busy} onClick={() => void submit()}>
+            {picked.length > 1 ? t('admin.bulk.addSelected', { count: picked.length }) : t('admin.groups.member.add')}
           </Button>
         </>
       }
@@ -105,19 +125,26 @@ function AddMemberDialog({ groupId, open, onClose }: { groupId: string; open: bo
         <FormField label={t('admin.groups.member.searchUser')} description={t('admin.groups.member.searchHelp')}>
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('admin.groups.member.searchPlaceholder')} />
         </FormField>
-        {picked ? (
-          <div className="flex items-center justify-between gap-3 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] px-3 py-2 text-[length:var(--wk-text-sm)]">
-            <span>
-              <span className="font-semibold">{picked.name}</span>{' '}
-              <span className="text-[var(--wk-muted-fg)]">{picked.email}</span>
-            </span>
-            <Button size="sm" variant="ghost" onClick={() => setPicked(null)}>
-              {t('admin.groups.member.change')}
-            </Button>
-          </div>
-        ) : (
-          q.trim().length >= 2 && (
-            <ul role="listbox" aria-label={t('admin.groups.member.searchUser')} className="divide-y divide-[var(--wk-border)] rounded-[var(--wk-r-2)] border border-[var(--wk-border)]">
+        {picked.length > 0 && (
+          <ul aria-label={t('admin.bulk.picked', { count: picked.length })} className="space-y-1">
+            {picked.map((u) => (
+              <li
+                key={u.id}
+                className="flex items-center justify-between gap-3 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] px-3 py-2 text-[length:var(--wk-text-sm)]"
+              >
+                <span>
+                  <span className="font-semibold">{u.name}</span>{' '}
+                  <span className="text-[var(--wk-muted-fg)]">{u.email}</span>
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => setPicked((p) => p.filter((x) => x.id !== u.id))}>
+                  {t('admin.groups.member.remove')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {q.trim().length >= 2 && (
+            <ul role="listbox" aria-multiselectable="true" aria-label={t('admin.groups.member.searchUser')} className="divide-y divide-[var(--wk-border)] rounded-[var(--wk-r-2)] border border-[var(--wk-border)]">
               {search.isLoading && <li className="px-3 py-2 text-[var(--wk-muted-fg)]">{t('app.loading')}</li>}
               {!search.isLoading && results.length === 0 && (
                 <li className="px-3 py-2 text-[var(--wk-muted-fg)]">{t('admin.groups.member.noResults')}</li>
@@ -127,7 +154,7 @@ function AddMemberDialog({ groupId, open, onClose }: { groupId: string; open: bo
                   <button
                     type="button"
                     className="flex w-full flex-col px-3 py-2 text-left text-[length:var(--wk-text-sm)] hover:bg-[var(--wk-subtle)]"
-                    onClick={() => setPicked(u)}
+                    onClick={() => setPicked((p) => [...p, u])}
                   >
                     <span className="font-semibold">{u.name}</span>
                     <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{u.email}</span>
@@ -135,7 +162,6 @@ function AddMemberDialog({ groupId, open, onClose }: { groupId: string; open: bo
                 </li>
               ))}
             </ul>
-          )
         )}
         <FormField label={t('admin.groups.member.expiresAt')} description={t('admin.groups.member.expiresHelp')}>
           <Input type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} />
@@ -205,6 +231,8 @@ function EditExpiryDialog({ groupId, member, onClose }: { groupId: string; membe
   );
 }
 
+type MemberRow = GroupMember & { id: string };
+
 /** Tab "Thành viên" của nhóm: GET /groups/{id}/members, thêm, sửa hạn, gỡ (group:manage). */
 export function GroupMembersTab({ groupId, groupName }: { groupId: string; groupName: string }) {
   const { t } = useTranslation('core');
@@ -235,9 +263,93 @@ export function GroupMembersTab({ groupId, groupName }: { groupId: string; group
     },
   });
 
-  const items = query.data?.items ?? [];
+  const items = useMemo<MemberRow[]>(() => (query.data?.items ?? []).map((m) => ({ ...m, id: m.user.id })), [query.data]);
   const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'group:manage' });
   const sourceLocked = (m: GroupMember) => (m.source === 'manual' ? undefined : t('admin.groups.member.sourceLocked', { source: m.source }));
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['admin', 'groups'] });
+
+  const memberActions = useMemo(
+    () => [
+      defineBulkAction<MemberRow>({
+        id: 'remove',
+        label: t('admin.bulk.removeMembers'),
+        permission: 'group:manage',
+        variant: 'danger',
+        // Thành viên đồng bộ từ IdP/SCIM không gỡ tay được.
+        appliesTo: (m) => m.source === 'manual',
+        confirm: { description: t('admin.groups.member.removeDesc', { group: groupName }) },
+        run: ({ api: c, ids, idempotencyKey }) =>
+          c.POST('/groups/{group_id}/members:batchRemove', { path: { group_id: groupId }, body: { ids }, idempotencyKey }),
+      }),
+    ],
+    [t, groupId, groupName],
+  );
+  const bulk = useBulkTable<MemberRow>({
+    tableId: 'admin.group-members',
+    actions: memberActions,
+    getRowLabel: (m) => m.user.email,
+    onDone: refresh,
+  });
+  const adder = useBulkTable<PickedUser>({ tableId: 'admin.group-members.add', getRowLabel: (u) => u.email, onDone: refresh });
+  const addMany = (users: PickedUser[], expiresAt?: string) =>
+    adder.start(
+      defineBulkAction<PickedUser>({
+        id: 'add',
+        label: t('admin.groups.member.add'),
+        permission: 'group:manage',
+        confirm: false,
+        run: ({ api: c, ids, idempotencyKey }) =>
+          c.POST('/groups/{group_id}/members:batchAdd', {
+            path: { group_id: groupId },
+            body: { ids, ...(expiresAt ? { expires_at: expiresAt } : {}) },
+            idempotencyKey,
+          }),
+      }),
+      users,
+    );
+
+  const columns = useMemo<ColumnDef<MemberRow, any>[]>(
+    () => [
+      {
+        id: 'user',
+        header: t('admin.colUser'),
+        cell: ({ row }) => (
+          <span className="flex flex-col">
+            <span className="font-semibold">{row.original.user.name}</span>
+            <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{row.original.user.email}</span>
+          </span>
+        ),
+      },
+      { id: 'source', header: t('admin.colSource'), cell: ({ row }) => <Badge>{row.original.source}</Badge> },
+      {
+        id: 'expires_at',
+        header: t('admin.groups.member.expiresAt'),
+        cell: ({ row }) =>
+          row.original.expires_at ? (
+            <RelativeTime value={row.original.expires_at} />
+          ) : (
+            <span className="text-[var(--wk-muted-fg)]">{t('admin.groups.member.noExpiry')}</span>
+          ),
+      },
+      { id: 'added_at', header: t('admin.groups.member.addedAt'), cell: ({ row }) => <RelativeTime value={row.original.added_at} /> },
+      {
+        id: 'actions',
+        header: () => <span className="sr-only">{t('admin.common.actions')}</span>,
+        enableHiding: false,
+        cell: ({ row }) => (
+          <span className="flex gap-2">
+            <Button size="sm" variant="outline" disabledReason={denied ?? sourceLocked(row.original)} onClick={() => setEditing(row.original)}>
+              {t('admin.groups.member.editExpiry')}
+            </Button>
+            <Button size="sm" variant="danger" disabledReason={denied ?? sourceLocked(row.original)} onClick={() => setRemoving(row.original)}>
+              {t('admin.groups.member.remove')}
+            </Button>
+          </span>
+        ),
+      },
+    ],
+    [t, denied],
+  );
 
   return (
     <Card>
@@ -248,61 +360,24 @@ export function GroupMembersTab({ groupId, groupName }: { groupId: string; group
           {t('admin.groups.member.add')}
         </Button>
       </CardHeader>
-      <CardContent className="p-0">
-        <DataRegion
+      <CardContent className="p-4">
+        <DataTable
+          tableId="admin.group-members"
+          data={items}
+          columns={columns}
           isLoading={query.isLoading}
           error={query.error}
-          isEmpty={items.length === 0}
           onRetry={() => void query.refetch()}
           requiredPermission="group:manage"
-        >
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('admin.colUser')}</TableHead>
-                <TableHead>{t('admin.colSource')}</TableHead>
-                <TableHead>{t('admin.groups.member.expiresAt')}</TableHead>
-                <TableHead>{t('admin.groups.member.addedAt')}</TableHead>
-                <TableHead>
-                  <span className="sr-only">{t('admin.common.actions')}</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((m) => (
-                <TableRow key={m.user.id}>
-                  <TableCell>
-                    <span className="flex flex-col">
-                      <span className="font-semibold">{m.user.name}</span>
-                      <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{m.user.email}</span>
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <Badge>{m.source}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    {m.expires_at ? <RelativeTime value={m.expires_at} /> : <span className="text-[var(--wk-muted-fg)]">{t('admin.groups.member.noExpiry')}</span>}
-                  </TableCell>
-                  <TableCell>
-                    <RelativeTime value={m.added_at} />
-                  </TableCell>
-                  <TableCell>
-                    <span className="flex gap-2">
-                      <Button size="sm" variant="outline" disabledReason={denied ?? sourceLocked(m)} onClick={() => setEditing(m)}>
-                        {t('admin.groups.member.editExpiry')}
-                      </Button>
-                      <Button size="sm" variant="danger" disabledReason={denied ?? sourceLocked(m)} onClick={() => setRemoving(m)}>
-                        {t('admin.groups.member.remove')}
-                      </Button>
-                    </span>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </DataRegion>
+          enableSelection
+          bulkActions={bulk.bulkActions}
+          getRowLabel={(m) => m.user.email}
+          selectionResetKey={groupId}
+        />
       </CardContent>
-      <AddMemberDialog groupId={groupId} open={addOpen} onClose={() => setAddOpen(false)} />
+      {bulk.element}
+      {adder.element}
+      <AddMemberDialog groupId={groupId} open={addOpen} onClose={() => setAddOpen(false)} onAddMany={addMany} />
       <EditExpiryDialog groupId={groupId} member={editing} onClose={() => setEditing(null)} />
       <ConfirmDialog
         open={removing !== null}

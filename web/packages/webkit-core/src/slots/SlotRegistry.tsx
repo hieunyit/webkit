@@ -1,5 +1,6 @@
 import React, { createContext, lazy, Suspense, useContext, useMemo } from 'react';
-import { collectSlots } from '../modules/defineModule';
+import { collectBulkActions, collectSlots } from '../modules/defineModule';
+import type { BulkActionContribution } from '../bulk/bulk';
 import type { PublicSlotName, SlotContribution, WebkitModule } from '../modules/types';
 import { usePermissions } from '../permissions/PermissionContext';
 
@@ -11,6 +12,9 @@ export interface RegisteredSlotEntry extends SlotContribution {
 type SlotMap = Record<PublicSlotName, RegisteredSlotEntry[]>;
 
 const SlotContext = createContext<SlotMap | null>(null);
+
+export type RegisteredBulkAction = BulkActionContribution & { moduleId: string };
+const BulkSlotContext = createContext<RegisteredBulkAction[]>([]);
 
 class SlotErrorBoundary extends React.Component<
   { slotId: string; children: React.ReactNode },
@@ -61,7 +65,22 @@ export function SlotProvider({
     return out;
   }, [modules]);
 
-  return <SlotContext.Provider value={slotMap}>{children}</SlotContext.Provider>;
+  const bulk = useMemo(() => collectBulkActions(modules), [modules]);
+
+  return (
+    <SlotContext.Provider value={slotMap}>
+      <BulkSlotContext.Provider value={bulk}>{children}</BulkSlotContext.Provider>
+    </SlotContext.Provider>
+  );
+}
+
+/**
+ * Action hàng loạt module góp qua slot `list.bulkActions` cho bảng `tableId`.
+ * KHÔNG lọc theo quyền: bảng hiện nút bị vô hiệu kèm lý do khi thiếu quyền.
+ */
+export function useBulkActionSlot(tableId: string): RegisteredBulkAction[] {
+  const all = useContext(BulkSlotContext);
+  return useMemo(() => all.filter((a) => a.tables.includes(tableId)), [all, tableId]);
 }
 
 export function useSlot(name: PublicSlotName): RegisteredSlotEntry[] {

@@ -281,6 +281,26 @@ pagination.ServeList(w, r, m.deps.Pages, schema, pagination.ListSource[Item]{
 
 Test: `TestL4_RowKeyFromTags`, `TestL4_ServeListExpandAndDefaultKey`.
 
+## Thao tác hàng loạt: `r.Batch` + `platform/batch` (J1)
+
+`POST /<collection>:batch<Action>` với body `{ids: [...]}` hoặc `{filter: {...}}`, tối đa 200 mục. Viết hàm làm trên
+MỘT đối tượng trong tx (tách từ handler đơn lẻ để hai nơi dùng chung), rồi:
+
+```go
+r.Batch("/resources:batchDelete", batch.Handler(batch.Spec[batch.None]{
+	Deps:       func() module.Deps { return m.deps },
+	Permission: "resource:archive",           // kiểm trên scope của TỪNG đối tượng
+	Scope:      m.batchScopes,                // ids -> scope, một query
+	Filter:     m.batchFilter("resource:archive"), // tuỳ chọn: "chọn tất cả N kết quả"
+	Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, _ *batch.None) (*module.Change, error) {
+		return m.deleteIn(ctx, tx, id)
+	},
+}), module.Require("resource:archive"), module.AnyScope(scopeKind))
+```
+
+`Mode: batch.PerItem` cho action mà từng mục độc lập; email/việc ngoài DB đặt trong `batch.AfterCommit`. Chi tiết,
+hợp đồng HTTP và OpenAPI mẫu: [bulk-actions.md](bulk-actions.md). Ví dụ đầy đủ: `examples/inventory/batch.go`.
+
 ## Worked example: inventory (L3, L4)
 
 `examples/inventory` là module mẫu dùng các API trên. Nên chép từ đây khi viết module mới:
@@ -366,3 +386,9 @@ Ví dụ đầy đủ ở `examples/inventory/web/pages/ResourceList.tsx`.
 - `user.detail.tabs` và `settings.personal.tabs`: chỉ entry của tab đang mở được mount và tải lười (`<Slot onlyId>`), các tab khác không tải chunk.
 - Icon: khai `icons: { box: BoxIcon }` trong `defineModule`, rồi dùng `nav[].icon: 'box'`. Icon của module bổ sung hoặc ghi đè bộ icon mặc định của shell.
 - Breadcrumb: `routes[].title` là key i18n trong namespace của module (`title: 'title.detail'` → `inventory:title.detail`) hoặc chữ thường. Route có tham số (`/resources/$id`) cũng nhận nhãn này. Nhãn cập nhật khi đổi ngôn ngữ.
+
+## Chọn nhiều dòng và thao tác hàng loạt trên giao diện (J2)
+- Bảng: `enableSelection` + `bulkActions` trên `DataTable` (Shift+click chọn dải, Esc bỏ chọn, banner "chọn tất cả N kết quả"). Bố cục cột tự lưu vào `preferences.table_layouts[tableId]`.
+- Action: `defineBulkAction({ id, label, icon, permission, mode, confirm, supportsFilter, appliesTo, paramsForm, run })` trong trang, rồi `useBulkTable({ tableId, actions, filter })` (webkit-app). Hook này lo kiểm quyền, xác nhận, chia lô ≤200, tiến độ, kết quả từng dòng và thử lại.
+- Module góp action vào bảng bất kỳ qua slot `list.bulkActions`: `defineBulkAction({ tables: ['inventory.resources'], permission, ... })`. Bắt buộc khai `permission` và `tables`.
+- Chi tiết và ví dụ: [bulk-actions.md › Frontend](bulk-actions.md#frontend). Ví dụ đầy đủ: `examples/inventory/web/bulk.ts` và `pages/ResourceList.tsx`.

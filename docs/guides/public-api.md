@@ -4,12 +4,13 @@ Module Go: `github.com/hieunyit/webkit`. App và module nghiệp vụ ở downst
 Mọi gói khác nằm trong `go/internal/...`; quy tắc `internal` của Go chặn import từ ngoài cây `go/` (kể cả `examples/`,
 `cmd/` và project sinh bởi `create-webkit-app`).
 
-## Danh sách gói public (15)
+## Danh sách gói public (16)
 
 | Gói | Dùng cho |
 |---|---|
 | `go/webkit` | `webkit.New(webkit.MustLoadConfig()).Use(mods...).Run()`, CLI, `App.Build/Handler` cho test |
-| `go/module` | Hợp đồng module: `Module`, `Base`, `Router`, `Require/Public/Authenticated/Scoped`, `Deps` và interface dịch vụ, `Extensions`, `OpenAPIProvider`, helper ghi (`write.go`), services |
+| `go/module` | Hợp đồng module: `Module`, `Base`, `Router` (kể cả `Batch`), `Require/Public/Authenticated/Scoped`, `Deps` và interface dịch vụ, `Extensions`, `OpenAPIProvider`, helper ghi (`write.go`), services |
+| `go/platform/batch` | Thao tác hàng loạt `POST /<collection>:batch<Action>`: `Handler(Spec)`, `Mode` (`AllOrNothing`/`PerItem`), `MaxItems`, `FilterFunc`, `AfterCommit`, `ID`, `TooLarge`; đăng ký bằng `Router.Batch` (xem bulk-actions.md) |
 | `go/platform/config` | `config.Config` (tham số của `webkit.New`), section cấu hình module |
 | `go/platform/db` | `Connect`, `WithTx`, `Tx`, `IsNoRows`, `IsUniqueViolation`, `NewID` |
 | `go/platform/errors` (bí danh `apierr`) | Lỗi problem+json: mã ổn định dành cho module, `New/Register/RegisterI18n`, `Validation/Field/Param`, `NotFound`, `AlreadyExists`, `ETagMismatch`... (facade) |

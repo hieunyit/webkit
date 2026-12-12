@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/oapi-codegen/runtime"
@@ -55,10 +56,78 @@ func (e AuditEventResult) Valid() bool {
 	}
 }
 
+// Defines values for BatchFailedProblemCode.
+const (
+	BatchFailedProblemCodeBatchFailed BatchFailedProblemCode = "batch_failed"
+)
+
+// Valid indicates whether the value is a known member of the BatchFailedProblemCode enum.
+func (e BatchFailedProblemCode) Valid() bool {
+	switch e {
+	case BatchFailedProblemCodeBatchFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BatchFailedProblemStatus.
+const (
+	N422 BatchFailedProblemStatus = 422
+)
+
+// Valid indicates whether the value is a known member of the BatchFailedProblemStatus enum.
+func (e BatchFailedProblemStatus) Valid() bool {
+	switch e {
+	case N422:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BatchItemResultStatus.
+const (
+	BatchItemResultStatusError BatchItemResultStatus = "error"
+	BatchItemResultStatusOk    BatchItemResultStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the BatchItemResultStatus enum.
+func (e BatchItemResultStatus) Valid() bool {
+	switch e {
+	case BatchItemResultStatusError:
+		return true
+	case BatchItemResultStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BatchResultMode.
+const (
+	AllOrNothing BatchResultMode = "all_or_nothing"
+	PerItem      BatchResultMode = "per_item"
+)
+
+// Valid indicates whether the value is a known member of the BatchResultMode enum.
+func (e BatchResultMode) Valid() bool {
+	switch e {
+	case AllOrNothing:
+		return true
+	case PerItem:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
 	ErrorCodeAccountLocked            ErrorCode = "account_locked"
 	ErrorCodeAlreadyExists            ErrorCode = "already_exists"
+	ErrorCodeBatchFailed              ErrorCode = "batch_failed"
+	ErrorCodeBatchTooLarge            ErrorCode = "batch_too_large"
 	ErrorCodeCsrfFailed               ErrorCode = "csrf_failed"
 	ErrorCodeEtagMismatch             ErrorCode = "etag_mismatch"
 	ErrorCodeIdempotencyKeyInProgress ErrorCode = "idempotency_key_in_progress"
@@ -96,6 +165,10 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeAccountLocked:
 		return true
 	case ErrorCodeAlreadyExists:
+		return true
+	case ErrorCodeBatchFailed:
+		return true
+	case ErrorCodeBatchTooLarge:
 		return true
 	case ErrorCodeCsrfFailed:
 		return true
@@ -1335,6 +1408,80 @@ type AuditTarget struct {
 	Type string `json:"type"`
 }
 
+// BatchFailedProblem 422 batch_failed của lô all_or_nothing (đã rollback toàn bộ): errors[] theo từng id lỗi {id, code, message}. Các lỗi khác của endpoint lô (validation_failed, batch_too_large kèm count và max) là Problem thường.
+type BatchFailedProblem struct {
+	Code                 BatchFailedProblemCode   `json:"code"`
+	Count                *int                     `json:"count,omitempty"`
+	Detail               *string                  `json:"detail,omitempty"`
+	Errors               []BatchItemError         `json:"errors"`
+	Instance             *string                  `json:"instance,omitempty"`
+	RequestId            string                   `json:"request_id"`
+	Status               BatchFailedProblemStatus `json:"status"`
+	Title                string                   `json:"title"`
+	Type                 string                   `json:"type"`
+	AdditionalProperties map[string]any           `json:"-"`
+}
+
+// BatchFailedProblemCode defines model for BatchFailedProblem.Code.
+type BatchFailedProblemCode string
+
+// BatchFailedProblemStatus defines model for BatchFailedProblem.Status.
+type BatchFailedProblemStatus int
+
+// BatchFilter "Chọn tất cả kết quả khớp bộ lọc": cùng tham số query của endpoint danh sách (không gồm page_size, page_token, include_total, order_by, fields, expand). Server tìm id bằng đúng truy vấn và phân quyền của danh sách; khớp quá 200 thì 422 batch_too_large kèm count để client chia lô theo ids.
+type BatchFilter map[string]BatchFilter_AdditionalProperties
+
+// BatchFilter0 defines model for BatchFilter.0.
+type BatchFilter0 = string
+
+// BatchFilter1 defines model for BatchFilter.1.
+type BatchFilter1 = []string
+
+// BatchFilter_AdditionalProperties defines model for BatchFilter.AdditionalProperties.
+type BatchFilter_AdditionalProperties struct {
+	union json.RawMessage
+}
+
+// BatchIds Danh sách id cần thao tác (1-200, không trùng)
+type BatchIds = []Id
+
+// BatchItemError defines model for BatchItemError.
+type BatchItemError struct {
+	Code string `json:"code"`
+
+	// Id Chuỗi UUIDv7
+	Id      Id     `json:"id"`
+	Message string `json:"message"`
+}
+
+// BatchItemResult defines model for BatchItemResult.
+type BatchItemResult struct {
+	// Code Mã lỗi ổn định (như problem+json code) khi status = error
+	Code *string `json:"code,omitempty"`
+
+	// Id Chuỗi UUIDv7
+	Id      Id                    `json:"id"`
+	Message *string               `json:"message,omitempty"`
+	Status  BatchItemResultStatus `json:"status"`
+}
+
+// BatchItemResultStatus defines model for BatchItemResult.Status.
+type BatchItemResultStatus string
+
+// BatchResult defines model for BatchResult.
+type BatchResult struct {
+	// BatchId Id lô; mọi sự kiện audit của lô mang cùng batch_id (GET /audit-events?batch_id=)
+	BatchId   Id                `json:"batch_id"`
+	Failed    int               `json:"failed"`
+	Mode      BatchResultMode   `json:"mode"`
+	Results   []BatchItemResult `json:"results"`
+	Succeeded int               `json:"succeeded"`
+	Total     int               `json:"total"`
+}
+
+// BatchResultMode defines model for BatchResult.Mode.
+type BatchResultMode string
+
 // EmailTemplate defines model for EmailTemplate.
 type EmailTemplate struct {
 	BodyHtml *string `json:"body_html,omitempty"`
@@ -1764,10 +1911,16 @@ type Problem struct {
 	Code string `json:"code"`
 
 	// ConflictingId Chuỗi UUIDv7
-	ConflictingId        *Id            `json:"conflicting_id,omitempty"`
-	Detail               *string        `json:"detail,omitempty"`
-	Errors               *[]FieldError  `json:"errors,omitempty"`
-	Instance             *string        `json:"instance,omitempty"`
+	ConflictingId *Id `json:"conflicting_id,omitempty"`
+
+	// Count batch_too_large - số mục khớp (filter) hoặc số id gửi lên
+	Count    *int          `json:"count,omitempty"`
+	Detail   *string       `json:"detail,omitempty"`
+	Errors   *[]FieldError `json:"errors,omitempty"`
+	Instance *string       `json:"instance,omitempty"`
+
+	// Max batch_too_large - số mục tối đa của một lô
+	Max                  *int           `json:"max,omitempty"`
 	RequestId            string         `json:"request_id"`
 	RequiredPermission   *string        `json:"required_permission,omitempty"`
 	Status               int            `json:"status"`
@@ -2019,11 +2172,19 @@ type SsoProvider struct {
 // SsoProviderStatus defines model for SsoProvider.Status.
 type SsoProviderStatus string
 
-// TableLayoutConfig defines model for TableLayoutConfig.
+// TableColumnId defines model for TableColumnId.
+type TableColumnId = string
+
+// TableLayoutConfig Bố cục một bảng (thứ tự mọi cột, cột ẩn, độ rộng, cột ghim), lưu theo user trong preferences.table_layouts[<khoá bảng>]. Server kiểm tra: tối đa 50 bảng, mỗi bảng tối đa 100 cột, id cột ^[A-Za-z0-9_.:-]{1,64}$ không trùng, độ rộng 40-2000; toàn bộ table_layouts tối đa 32 KB.
 type TableLayoutConfig struct {
-	Columns []string        `json:"columns"`
-	Pinned  *[]string       `json:"pinned,omitempty"`
-	Widths  *map[string]int `json:"widths,omitempty"`
+	Columns []TableColumnId `json:"columns"`
+
+	// Hidden Cột người dùng ẩn; phải nằm trong columns. columns là thứ tự của MỌI cột biết lúc lưu; cột có trong code nhưng không có trong columns (thêm sau) hiện mặc định. Vắng hidden = mọi cột trong columns đều hiện (payload cũ).
+	Hidden *[]TableColumnId `json:"hidden,omitempty"`
+
+	// Pinned Cột ghim; phải nằm trong columns
+	Pinned *[]TableColumnId `json:"pinned,omitempty"`
+	Widths *map[string]int  `json:"widths,omitempty"`
 }
 
 // Timestamp RFC 3339 UTC có hậu tố Z
@@ -2164,9 +2325,11 @@ type UserPreferencesPatch struct {
 	LandingPage   *string                                                             `json:"landing_page,omitempty"`
 	Notifications *map[string]UserPreferencesPatch_Notifications_AdditionalProperties `json:"notifications,omitempty"`
 	TableDensity  *UserPreferencesPatchTableDensity                                   `json:"table_density,omitempty"`
-	TableLayouts  *map[string]TableLayoutConfig                                       `json:"table_layouts,omitempty"`
-	Theme         *UserPreferencesPatchTheme                                          `json:"theme,omitempty"`
-	Timezone      *string                                                             `json:"timezone,omitempty"`
+
+	// TableLayouts JSON merge patch theo khoá bảng; null xoá bố cục của bảng đó
+	TableLayouts *map[string]*TableLayoutConfig `json:"table_layouts,omitempty"`
+	Theme        *UserPreferencesPatchTheme     `json:"theme,omitempty"`
+	Timezone     *string                        `json:"timezone,omitempty"`
 }
 
 // UserPreferencesPatchDateFormat defines model for UserPreferencesPatch.DateFormat.
@@ -2251,6 +2414,14 @@ type UserId = Id
 
 // BadRequest defines model for BadRequest.
 type BadRequest = Problem
+
+// BatchFailed defines model for BatchFailed.
+type BatchFailed struct {
+	union json.RawMessage
+}
+
+// BatchOk defines model for BatchOk.
+type BatchOk = BatchResult
 
 // Conflict defines model for Conflict.
 type Conflict = Problem
@@ -2562,6 +2733,33 @@ type UpdateGroupMemberParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// BatchAddGroupMembersJSONBody defines body for BatchAddGroupMembers for application/json ContentType.
+type BatchAddGroupMembersJSONBody struct {
+	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
+
+	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	Ids BatchIds `json:"ids"`
+}
+
+// BatchAddGroupMembersParams defines parameters for BatchAddGroupMembers.
+type BatchAddGroupMembersParams struct {
+	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// BatchRemoveGroupMembersJSONBody defines body for BatchRemoveGroupMembers for application/json ContentType.
+type BatchRemoveGroupMembersJSONBody struct {
+	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	Ids BatchIds `json:"ids"`
+}
+
+// BatchRemoveGroupMembersParams defines parameters for BatchRemoveGroupMembers.
+type BatchRemoveGroupMembersParams struct {
+	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
 // GetHealthz200JSONResponseBodyStatus defines model for GetHealthz200JSONResponseBody.Status.
 type GetHealthz200JSONResponseBodyStatus string
 
@@ -2680,6 +2878,30 @@ type RetryJobJSONBody = map[string]any
 type RetryJobParams struct {
 	// IfMatch ETag phiên bản hiện tại để chống ghi đè
 	IfMatch IfMatch `json:"If-Match"`
+}
+
+// BatchCancelJobsJSONBody defines body for BatchCancelJobs for application/json ContentType.
+type BatchCancelJobsJSONBody struct {
+	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	Ids BatchIds `json:"ids"`
+}
+
+// BatchCancelJobsParams defines parameters for BatchCancelJobs.
+type BatchCancelJobsParams struct {
+	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// BatchRetryJobsJSONBody defines body for BatchRetryJobs for application/json ContentType.
+type BatchRetryJobsJSONBody struct {
+	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	Ids BatchIds `json:"ids"`
+}
+
+// BatchRetryJobsParams defines parameters for BatchRetryJobs.
+type BatchRetryJobsParams struct {
+	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // UpdateMeApplicationMergePatchPlusJSONBody defines body for UpdateMe for application/merge-patch+json ContentType.
@@ -2978,6 +3200,18 @@ type UpdateRoleBindingApplicationMergePatchPlusJSONBody struct {
 type UpdateRoleBindingParams struct {
 	// IfMatch ETag phiên bản hiện tại để chống ghi đè
 	IfMatch IfMatch `json:"If-Match"`
+}
+
+// BatchDeleteRoleBindingsJSONBody defines body for BatchDeleteRoleBindings for application/json ContentType.
+type BatchDeleteRoleBindingsJSONBody struct {
+	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	Ids BatchIds `json:"ids"`
+}
+
+// BatchDeleteRoleBindingsParams defines parameters for BatchDeleteRoleBindings.
+type BatchDeleteRoleBindingsParams struct {
+	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // ListRolesParams defines parameters for ListRoles.
@@ -3499,6 +3733,51 @@ type UnlockUserParams struct {
 	IfMatch IfMatch `json:"If-Match"`
 }
 
+// BatchDisableUsersJSONBody defines body for BatchDisableUsers for application/json ContentType.
+type BatchDisableUsersJSONBody struct {
+	// Filter "Chọn tất cả kết quả khớp bộ lọc": cùng tham số query của endpoint danh sách (không gồm page_size, page_token, include_total, order_by, fields, expand). Server tìm id bằng đúng truy vấn và phân quyền của danh sách; khớp quá 200 thì 422 batch_too_large kèm count để client chia lô theo ids.
+	Filter *BatchFilter `json:"filter,omitempty"`
+
+	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	Ids    *BatchIds `json:"ids,omitempty"`
+	Reason string    `json:"reason"`
+	union  json.RawMessage
+}
+
+// BatchDisableUsersParams defines parameters for BatchDisableUsers.
+type BatchDisableUsersParams struct {
+	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// BatchDisableUsersJSONBody0 defines model for BatchDisableUsersJSONBody.0.
+type BatchDisableUsersJSONBody0 = any
+
+// BatchDisableUsersJSONBody1 defines model for BatchDisableUsersJSONBody.1.
+type BatchDisableUsersJSONBody1 = any
+
+// BatchEnableUsersJSONBody defines body for BatchEnableUsers for application/json ContentType.
+type BatchEnableUsersJSONBody struct {
+	// Filter "Chọn tất cả kết quả khớp bộ lọc": cùng tham số query của endpoint danh sách (không gồm page_size, page_token, include_total, order_by, fields, expand). Server tìm id bằng đúng truy vấn và phân quyền của danh sách; khớp quá 200 thì 422 batch_too_large kèm count để client chia lô theo ids.
+	Filter *BatchFilter `json:"filter,omitempty"`
+
+	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	Ids   *BatchIds `json:"ids,omitempty"`
+	union json.RawMessage
+}
+
+// BatchEnableUsersParams defines parameters for BatchEnableUsers.
+type BatchEnableUsersParams struct {
+	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// BatchEnableUsersJSONBody0 defines model for BatchEnableUsersJSONBody.0.
+type BatchEnableUsersJSONBody0 = any
+
+// BatchEnableUsersJSONBody1 defines model for BatchEnableUsersJSONBody.1.
+type BatchEnableUsersJSONBody1 = any
+
 // BatchInviteUsersJSONBody defines body for BatchInviteUsers for application/json ContentType.
 type BatchInviteUsersJSONBody struct {
 	Items []UserInviteRequest `json:"items"`
@@ -3506,6 +3785,18 @@ type BatchInviteUsersJSONBody struct {
 
 // BatchInviteUsersParams defines parameters for BatchInviteUsers.
 type BatchInviteUsersParams struct {
+	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// BatchResendUserInvitationsJSONBody defines body for BatchResendUserInvitations for application/json ContentType.
+type BatchResendUserInvitationsJSONBody struct {
+	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	Ids BatchIds `json:"ids"`
+}
+
+// BatchResendUserInvitationsParams defines parameters for BatchResendUserInvitations.
+type BatchResendUserInvitationsParams struct {
 	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
@@ -3567,6 +3858,12 @@ type AddGroupMemberJSONRequestBody AddGroupMemberJSONBody
 // UpdateGroupMemberApplicationMergePatchPlusJSONRequestBody defines body for UpdateGroupMember for application/merge-patch+json ContentType.
 type UpdateGroupMemberApplicationMergePatchPlusJSONRequestBody UpdateGroupMemberApplicationMergePatchPlusJSONBody
 
+// BatchAddGroupMembersJSONRequestBody defines body for BatchAddGroupMembers for application/json ContentType.
+type BatchAddGroupMembersJSONRequestBody BatchAddGroupMembersJSONBody
+
+// BatchRemoveGroupMembersJSONRequestBody defines body for BatchRemoveGroupMembers for application/json ContentType.
+type BatchRemoveGroupMembersJSONRequestBody BatchRemoveGroupMembersJSONBody
+
 // CreateImportMultipartRequestBody defines body for CreateImport for multipart/form-data ContentType.
 type CreateImportMultipartRequestBody CreateImportMultipartBody
 
@@ -3581,6 +3878,12 @@ type CancelJobJSONRequestBody = CancelJobJSONBody
 
 // RetryJobJSONRequestBody defines body for RetryJob for application/json ContentType.
 type RetryJobJSONRequestBody = RetryJobJSONBody
+
+// BatchCancelJobsJSONRequestBody defines body for BatchCancelJobs for application/json ContentType.
+type BatchCancelJobsJSONRequestBody BatchCancelJobsJSONBody
+
+// BatchRetryJobsJSONRequestBody defines body for BatchRetryJobs for application/json ContentType.
+type BatchRetryJobsJSONRequestBody BatchRetryJobsJSONBody
 
 // UpdateMeApplicationMergePatchPlusJSONRequestBody defines body for UpdateMe for application/merge-patch+json ContentType.
 type UpdateMeApplicationMergePatchPlusJSONRequestBody UpdateMeApplicationMergePatchPlusJSONBody
@@ -3632,6 +3935,9 @@ type CreateRoleBindingJSONRequestBody CreateRoleBindingJSONBody
 
 // UpdateRoleBindingApplicationMergePatchPlusJSONRequestBody defines body for UpdateRoleBinding for application/merge-patch+json ContentType.
 type UpdateRoleBindingApplicationMergePatchPlusJSONRequestBody UpdateRoleBindingApplicationMergePatchPlusJSONBody
+
+// BatchDeleteRoleBindingsJSONRequestBody defines body for BatchDeleteRoleBindings for application/json ContentType.
+type BatchDeleteRoleBindingsJSONRequestBody BatchDeleteRoleBindingsJSONBody
 
 // CreateRoleJSONRequestBody defines body for CreateRole for application/json ContentType.
 type CreateRoleJSONRequestBody CreateRoleJSONBody
@@ -3723,8 +4029,211 @@ type SendUserPasswordResetJSONRequestBody = SendUserPasswordResetJSONBody
 // UnlockUserJSONRequestBody defines body for UnlockUser for application/json ContentType.
 type UnlockUserJSONRequestBody = UnlockUserJSONBody
 
+// BatchDisableUsersJSONRequestBody defines body for BatchDisableUsers for application/json ContentType.
+type BatchDisableUsersJSONRequestBody BatchDisableUsersJSONBody
+
+func (t BatchDisableUsersJSONRequestBody) MarshalJSON() ([]byte, error) {
+	return BatchDisableUsersJSONBody(t).MarshalJSON()
+}
+
+func (t *BatchDisableUsersJSONRequestBody) UnmarshalJSON(b []byte) error {
+	return (*BatchDisableUsersJSONBody)(t).UnmarshalJSON(b)
+}
+
+// BatchEnableUsersJSONRequestBody defines body for BatchEnableUsers for application/json ContentType.
+type BatchEnableUsersJSONRequestBody BatchEnableUsersJSONBody
+
+func (t BatchEnableUsersJSONRequestBody) MarshalJSON() ([]byte, error) {
+	return BatchEnableUsersJSONBody(t).MarshalJSON()
+}
+
+func (t *BatchEnableUsersJSONRequestBody) UnmarshalJSON(b []byte) error {
+	return (*BatchEnableUsersJSONBody)(t).UnmarshalJSON(b)
+}
+
 // BatchInviteUsersJSONRequestBody defines body for BatchInviteUsers for application/json ContentType.
 type BatchInviteUsersJSONRequestBody BatchInviteUsersJSONBody
+
+// BatchResendUserInvitationsJSONRequestBody defines body for BatchResendUserInvitations for application/json ContentType.
+type BatchResendUserInvitationsJSONRequestBody BatchResendUserInvitationsJSONBody
+
+// Getter for additional properties for BatchFailedProblem. Returns the specified
+// element and whether it was found
+func (a BatchFailedProblem) Get(fieldName string) (value any, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for BatchFailedProblem
+func (a *BatchFailedProblem) Set(fieldName string, value any) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]any)
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for BatchFailedProblem to handle AdditionalProperties
+func (a *BatchFailedProblem) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["code"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Code)
+		if err != nil {
+			return fmt.Errorf("error reading 'code': %w", err)
+		}
+		delete(object, "code")
+	}
+
+	if raw, found := object["count"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Count)
+		if err != nil {
+			return fmt.Errorf("error reading 'count': %w", err)
+		}
+		delete(object, "count")
+	}
+
+	if raw, found := object["detail"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Detail)
+		if err != nil {
+			return fmt.Errorf("error reading 'detail': %w", err)
+		}
+		delete(object, "detail")
+	}
+
+	if raw, found := object["errors"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Errors)
+		if err != nil {
+			return fmt.Errorf("error reading 'errors': %w", err)
+		}
+		delete(object, "errors")
+	}
+
+	if raw, found := object["instance"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Instance)
+		if err != nil {
+			return fmt.Errorf("error reading 'instance': %w", err)
+		}
+		delete(object, "instance")
+	}
+
+	if raw, found := object["request_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.RequestId)
+		if err != nil {
+			return fmt.Errorf("error reading 'request_id': %w", err)
+		}
+		delete(object, "request_id")
+	}
+
+	if raw, found := object["status"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Status)
+		if err != nil {
+			return fmt.Errorf("error reading 'status': %w", err)
+		}
+		delete(object, "status")
+	}
+
+	if raw, found := object["title"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Title)
+		if err != nil {
+			return fmt.Errorf("error reading 'title': %w", err)
+		}
+		delete(object, "title")
+	}
+
+	if raw, found := object["type"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Type)
+		if err != nil {
+			return fmt.Errorf("error reading 'type': %w", err)
+		}
+		delete(object, "type")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]any)
+		for fieldName, fieldBuf := range object {
+			var fieldVal any
+			err := runtime.JSONUnmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for BatchFailedProblem to handle AdditionalProperties
+func (a BatchFailedProblem) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["code"], err = runtime.JSONMarshal(a.Code)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'code': %w", err)
+	}
+
+	if a.Count != nil {
+		object["count"], err = runtime.JSONMarshal(a.Count)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'count': %w", err)
+		}
+	}
+
+	if a.Detail != nil {
+		object["detail"], err = runtime.JSONMarshal(a.Detail)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'detail': %w", err)
+		}
+	}
+
+	if a.Errors != nil {
+		object["errors"], err = runtime.JSONMarshal(a.Errors)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'errors': %w", err)
+		}
+	}
+
+	if a.Instance != nil {
+		object["instance"], err = runtime.JSONMarshal(a.Instance)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'instance': %w", err)
+		}
+	}
+
+	object["request_id"], err = runtime.JSONMarshal(a.RequestId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'request_id': %w", err)
+	}
+
+	object["status"], err = runtime.JSONMarshal(a.Status)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'status': %w", err)
+	}
+
+	object["title"], err = runtime.JSONMarshal(a.Title)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'title': %w", err)
+	}
+
+	object["type"], err = runtime.JSONMarshal(a.Type)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'type': %w", err)
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = runtime.JSONMarshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return runtime.JSONMarshal(object)
+}
 
 // Getter for additional properties for PermissionSource_Via. Returns the specified
 // element and whether it was found
@@ -3876,6 +4385,14 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 		delete(object, "conflicting_id")
 	}
 
+	if raw, found := object["count"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Count)
+		if err != nil {
+			return fmt.Errorf("error reading 'count': %w", err)
+		}
+		delete(object, "count")
+	}
+
 	if raw, found := object["detail"]; found {
 		err = runtime.JSONUnmarshal(raw, &a.Detail)
 		if err != nil {
@@ -3898,6 +4415,14 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 			return fmt.Errorf("error reading 'instance': %w", err)
 		}
 		delete(object, "instance")
+	}
+
+	if raw, found := object["max"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Max)
+		if err != nil {
+			return fmt.Errorf("error reading 'max': %w", err)
+		}
+		delete(object, "max")
 	}
 
 	if raw, found := object["request_id"]; found {
@@ -3979,6 +4504,13 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		}
 	}
 
+	if a.Count != nil {
+		object["count"], err = runtime.JSONMarshal(a.Count)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'count': %w", err)
+		}
+	}
+
 	if a.Detail != nil {
 		object["detail"], err = runtime.JSONMarshal(a.Detail)
 		if err != nil {
@@ -3997,6 +4529,13 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		object["instance"], err = runtime.JSONMarshal(a.Instance)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'instance': %w", err)
+		}
+	}
+
+	if a.Max != nil {
+		object["max"], err = runtime.JSONMarshal(a.Max)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'max': %w", err)
 		}
 	}
 
@@ -4041,6 +4580,68 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		}
 	}
 	return runtime.JSONMarshal(object)
+}
+
+// AsBatchFilter0 returns the union data inside the BatchFilter_AdditionalProperties as a BatchFilter0
+func (t BatchFilter_AdditionalProperties) AsBatchFilter0() (BatchFilter0, error) {
+	var body BatchFilter0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBatchFilter0 overwrites any union data inside the BatchFilter_AdditionalProperties as the provided BatchFilter0
+func (t *BatchFilter_AdditionalProperties) FromBatchFilter0(v BatchFilter0) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBatchFilter0 performs a merge with any union data inside the BatchFilter_AdditionalProperties, using the provided BatchFilter0
+func (t *BatchFilter_AdditionalProperties) MergeBatchFilter0(v BatchFilter0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBatchFilter1 returns the union data inside the BatchFilter_AdditionalProperties as a BatchFilter1
+func (t BatchFilter_AdditionalProperties) AsBatchFilter1() (BatchFilter1, error) {
+	var body BatchFilter1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBatchFilter1 overwrites any union data inside the BatchFilter_AdditionalProperties as the provided BatchFilter1
+func (t *BatchFilter_AdditionalProperties) FromBatchFilter1(v BatchFilter1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBatchFilter1 performs a merge with any union data inside the BatchFilter_AdditionalProperties, using the provided BatchFilter1
+func (t *BatchFilter_AdditionalProperties) MergeBatchFilter1(v BatchFilter1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BatchFilter_AdditionalProperties) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *BatchFilter_AdditionalProperties) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
 }
 
 // AsUserPreferencesNotifications0 returns the union data inside the UserPreferences_Notifications_AdditionalProperties as a UserPreferencesNotifications0
@@ -4219,6 +4820,68 @@ func (t *UserPreferencesPatch_Notifications_AdditionalProperties) UnmarshalJSON(
 	return err
 }
 
+// AsProblem returns the union data inside the BatchFailed as a Problem
+func (t BatchFailed) AsProblem() (Problem, error) {
+	var body Problem
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromProblem overwrites any union data inside the BatchFailed as the provided Problem
+func (t *BatchFailed) FromProblem(v Problem) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeProblem performs a merge with any union data inside the BatchFailed, using the provided Problem
+func (t *BatchFailed) MergeProblem(v Problem) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBatchFailedProblem returns the union data inside the BatchFailed as a BatchFailedProblem
+func (t BatchFailed) AsBatchFailedProblem() (BatchFailedProblem, error) {
+	var body BatchFailedProblem
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBatchFailedProblem overwrites any union data inside the BatchFailed as the provided BatchFailedProblem
+func (t *BatchFailed) FromBatchFailedProblem(v BatchFailedProblem) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBatchFailedProblem performs a merge with any union data inside the BatchFailed, using the provided BatchFailedProblem
+func (t *BatchFailed) MergeBatchFailedProblem(v BatchFailedProblem) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BatchFailed) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *BatchFailed) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsRole returns the union data inside the UpdateRole200JSONResponseBody as a Role
 func (t UpdateRole200JSONResponseBody) AsRole() (Role, error) {
 	var body Role
@@ -4340,5 +5003,277 @@ func (t ListUsers200JSONResponseBody_Items_Item) MarshalJSON() ([]byte, error) {
 
 func (t *ListUsers200JSONResponseBody_Items_Item) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// adoptUnion reconciles BatchDisableUsersJSONBody's own fields with the union data b that From*
+// or Merge* just put in place of previous.
+// A property that MarshalJSON always writes, and that is unset or still holds the
+// value previous had for it, takes b's value; one the caller has set to something else
+// keeps it. Otherwise a zero value, or an earlier variant's value, would overwrite b's
+// when marshaling.
+func (t *BatchDisableUsersJSONBody) adoptUnion(previous, b json.RawMessage) {
+	object := make(map[string]json.RawMessage)
+	if runtime.JSONUnmarshal(b, &object) != nil {
+		return
+	}
+	held := make(map[string]json.RawMessage)
+	_ = runtime.JSONUnmarshal(previous, &held)
+	if raw, found := object["reason"]; found {
+		var old, next string
+		unchanged := runtime.JSONUnmarshal(held["reason"], &old) == nil && reflect.DeepEqual(old, t.Reason)
+		current := reflect.ValueOf(t.Reason)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.Reason = next
+		}
+	}
+}
+
+// AsBatchDisableUsersJSONBody0 returns the union data inside the BatchDisableUsersJSONBody as a BatchDisableUsersJSONBody0
+func (t BatchDisableUsersJSONBody) AsBatchDisableUsersJSONBody0() (BatchDisableUsersJSONBody0, error) {
+	var body BatchDisableUsersJSONBody0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBatchDisableUsersJSONBody0 overwrites any union data inside the BatchDisableUsersJSONBody as the provided BatchDisableUsersJSONBody0
+func (t *BatchDisableUsersJSONBody) FromBatchDisableUsersJSONBody0(v BatchDisableUsersJSONBody0) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeBatchDisableUsersJSONBody0 performs a merge with any union data inside the BatchDisableUsersJSONBody, using the provided BatchDisableUsersJSONBody0
+func (t *BatchDisableUsersJSONBody) MergeBatchDisableUsersJSONBody0(v BatchDisableUsersJSONBody0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// AsBatchDisableUsersJSONBody1 returns the union data inside the BatchDisableUsersJSONBody as a BatchDisableUsersJSONBody1
+func (t BatchDisableUsersJSONBody) AsBatchDisableUsersJSONBody1() (BatchDisableUsersJSONBody1, error) {
+	var body BatchDisableUsersJSONBody1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBatchDisableUsersJSONBody1 overwrites any union data inside the BatchDisableUsersJSONBody as the provided BatchDisableUsersJSONBody1
+func (t *BatchDisableUsersJSONBody) FromBatchDisableUsersJSONBody1(v BatchDisableUsersJSONBody1) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeBatchDisableUsersJSONBody1 performs a merge with any union data inside the BatchDisableUsersJSONBody, using the provided BatchDisableUsersJSONBody1
+func (t *BatchDisableUsersJSONBody) MergeBatchDisableUsersJSONBody1(v BatchDisableUsersJSONBody1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+func (t BatchDisableUsersJSONBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = runtime.JSONUnmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if t.Filter != nil {
+		object["filter"], err = runtime.JSONMarshal(t.Filter)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'filter': %w", err)
+		}
+	}
+
+	if t.Ids != nil {
+		object["ids"], err = runtime.JSONMarshal(t.Ids)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'ids': %w", err)
+		}
+	}
+
+	object["reason"], err = runtime.JSONMarshal(t.Reason)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'reason': %w", err)
+	}
+
+	b, err = runtime.JSONMarshal(object)
+	return b, err
+}
+
+func (t *BatchDisableUsersJSONBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["filter"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Filter)
+		if err != nil {
+			return fmt.Errorf("error reading 'filter': %w", err)
+		}
+	}
+
+	if raw, found := object["ids"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Ids)
+		if err != nil {
+			return fmt.Errorf("error reading 'ids': %w", err)
+		}
+	}
+
+	if raw, found := object["reason"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Reason)
+		if err != nil {
+			return fmt.Errorf("error reading 'reason': %w", err)
+		}
+	}
+
+	return err
+}
+
+// AsBatchEnableUsersJSONBody0 returns the union data inside the BatchEnableUsersJSONBody as a BatchEnableUsersJSONBody0
+func (t BatchEnableUsersJSONBody) AsBatchEnableUsersJSONBody0() (BatchEnableUsersJSONBody0, error) {
+	var body BatchEnableUsersJSONBody0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBatchEnableUsersJSONBody0 overwrites any union data inside the BatchEnableUsersJSONBody as the provided BatchEnableUsersJSONBody0
+func (t *BatchEnableUsersJSONBody) FromBatchEnableUsersJSONBody0(v BatchEnableUsersJSONBody0) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBatchEnableUsersJSONBody0 performs a merge with any union data inside the BatchEnableUsersJSONBody, using the provided BatchEnableUsersJSONBody0
+func (t *BatchEnableUsersJSONBody) MergeBatchEnableUsersJSONBody0(v BatchEnableUsersJSONBody0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsBatchEnableUsersJSONBody1 returns the union data inside the BatchEnableUsersJSONBody as a BatchEnableUsersJSONBody1
+func (t BatchEnableUsersJSONBody) AsBatchEnableUsersJSONBody1() (BatchEnableUsersJSONBody1, error) {
+	var body BatchEnableUsersJSONBody1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromBatchEnableUsersJSONBody1 overwrites any union data inside the BatchEnableUsersJSONBody as the provided BatchEnableUsersJSONBody1
+func (t *BatchEnableUsersJSONBody) FromBatchEnableUsersJSONBody1(v BatchEnableUsersJSONBody1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeBatchEnableUsersJSONBody1 performs a merge with any union data inside the BatchEnableUsersJSONBody, using the provided BatchEnableUsersJSONBody1
+func (t *BatchEnableUsersJSONBody) MergeBatchEnableUsersJSONBody1(v BatchEnableUsersJSONBody1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t BatchEnableUsersJSONBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = runtime.JSONUnmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if t.Filter != nil {
+		object["filter"], err = runtime.JSONMarshal(t.Filter)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'filter': %w", err)
+		}
+	}
+
+	if t.Ids != nil {
+		object["ids"], err = runtime.JSONMarshal(t.Ids)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'ids': %w", err)
+		}
+	}
+	b, err = runtime.JSONMarshal(object)
+	return b, err
+}
+
+func (t *BatchEnableUsersJSONBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["filter"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Filter)
+		if err != nil {
+			return fmt.Errorf("error reading 'filter': %w", err)
+		}
+	}
+
+	if raw, found := object["ids"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Ids)
+		if err != nil {
+			return fmt.Errorf("error reading 'ids': %w", err)
+		}
+	}
+
 	return err
 }

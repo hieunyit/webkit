@@ -65,7 +65,7 @@ func TestEXT_H1_MappingAntiEscalation(t *testing.T) {
 	}
 }
 
-// EXT M4: SCIM only manages SCIM-provisioned or IdP-linked accounts, never anonymized ones, and does not feed groups
+// EXT M4: SCIM only manages SCIM-provisioned accounts (IdP-linked local ones: group feeds only), never anonymized ones, and does not feed groups
 // that grant audit permissions.
 func TestEXT_M4_SCIMSourceScope(t *testing.T) {
 	_, _, _, pool, h := setup(t, nil)
@@ -94,11 +94,28 @@ func TestEXT_M4_SCIMSourceScope(t *testing.T) {
 	if w := scimDo(h, raw, "PATCH", "/Users/"+prov.String(), disable); w.Code != 200 {
 		t.Fatalf("lock SCIM account: %d %s", w.Code, w.Body.String())
 	}
-	// IdP-linked local account: may be (de)activated, but not renamed
+	// IdP-linked local account (decision 2026-12-12): neither (de)activated nor renamed by SCIM; access stays intact
 	linked := addUser(t, pool, "linked@corp.vn", false)
 	pool.Exec(ctx, `INSERT INTO core.identities(user_id,provider_id,issuer,subject,email_at_link) VALUES($1,'kc','iss','sub-linked','linked@corp.vn')`, linked)
-	if w := scimDo(h, raw, "PATCH", "/Users/"+linked.String(), disable); w.Code != 200 {
-		t.Fatalf("lock IdP-linked account: %d %s", w.Code, w.Body.String())
+	var lrole uuid.UUID
+	pool.QueryRow(ctx, `INSERT INTO core.roles(code,name) VALUES('ext_lnk','L') RETURNING id`).Scan(&lrole)
+	pool.Exec(ctx, `INSERT INTO core.role_bindings(subject_type,subject_id,role_id) VALUES('user',$1,$2)`, linked, lrole)
+	if w := scimDo(h, raw, "PATCH", "/Users/"+linked.String(), disable); w.Code != 403 {
+		t.Fatalf("lock IdP-linked local account: %d %s", w.Code, w.Body.String())
+	}
+	if w := scimDo(h, raw, "DELETE", "/Users/"+linked.String(), ""); w.Code != 403 {
+		t.Fatalf("delete IdP-linked local account: %d %s", w.Code, w.Body.String())
+	}
+	var lst string
+	var nb int
+	pool.QueryRow(ctx, `SELECT status FROM core.users WHERE id=$1`, linked).Scan(&lst)
+	pool.QueryRow(ctx, `SELECT count(*) FROM core.role_bindings WHERE subject_id=$1`, linked).Scan(&nb)
+	if lst == "disabled" || nb != 1 {
+		t.Fatalf("IdP-linked local account touched: status=%s bindings=%d", lst, nb)
+	}
+	// a no-op (active=true on an active account) is still accepted so IdP full syncs don't fail
+	if w := scimDo(h, raw, "PATCH", "/Users/"+linked.String(), `{"Operations":[{"op":"replace","path":"active","value":true}]}`); w.Code != 200 {
+		t.Fatalf("no-op on IdP-linked account: %d %s", w.Code, w.Body.String())
 	}
 	if w := scimDo(h, raw, "PATCH", "/Users/"+linked.String(), `{"Operations":[{"op":"replace","path":"userName","value":"other@corp.vn"}]}`); w.Code != 403 {
 		t.Fatalf("rename IdP-linked local account: %d %s", w.Code, w.Body.String())

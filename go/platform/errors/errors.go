@@ -37,6 +37,8 @@ const (
 	CodeRateLimited            = impl.CodeRateLimited
 	CodeInternal               = impl.CodeInternal
 	CodeUnavailable            = impl.CodeUnavailable
+	CodeBatchTooLarge          = impl.CodeBatchTooLarge
+	CodeBatchFailed            = impl.CodeBatchFailed
 )
 
 // Stable field error codes for 422 validation_failed (tab API, section 6.2).

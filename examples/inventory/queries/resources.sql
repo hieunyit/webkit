@@ -43,3 +43,10 @@ SELECT * FROM inventory.resources WHERE lower(name) = lower(@name::text) AND sta
 
 -- name: ListOwnedResources :many
 SELECT * FROM inventory.resources WHERE owner_user_id = $1 ORDER BY created_at, id;
+
+-- name: GetResourceScopes :many
+-- Permission scope of many resources in one query (bulk actions, J1).
+SELECT id, scope_id FROM inventory.resources WHERE id = ANY(@ids::uuid[]);
+
+-- name: DeleteResource :execrows
+DELETE FROM inventory.resources WHERE id = $1;

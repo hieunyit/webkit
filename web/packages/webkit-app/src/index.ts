@@ -8,3 +8,4 @@ export * from './dataio/ImportWizard';
 export * from './dataio/ExportDialog';
 export * from './dataio/api';
 export * from './dataio/csv';
+export * from './bulk/useBulkTable';

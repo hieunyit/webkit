@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   flexRender,
   getCoreRowModel,
@@ -8,6 +8,7 @@ import {
   type ColumnPinningState,
   type ColumnSizingState,
   type RowSelectionState,
+  type Updater,
   type VisibilityState,
 } from '@tanstack/react-table';
 import {
@@ -19,12 +20,13 @@ import {
   Download,
   Pin,
   PinOff,
-  X,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { readTableLayoutCache, useTableLayoutStore, writeTableLayoutCache, type TableLayoutConfig } from '@hieuny/webkit-core';
 import { cn } from '../lib/cn';
 import { Button, Checkbox, Input, Select } from './primitives';
 import { DataRegion } from './DataStates';
+import { BulkActionBar } from './BulkActionBar';
 
 export interface TableColumnPrefs {
   visibility?: VisibilityState;
@@ -33,12 +35,97 @@ export interface TableColumnPrefs {
   pinning?: ColumnPinningState;
 }
 
+/** Lựa chọn hiện tại: danh sách dòng đã tải (có thể qua nhiều trang), hoặc "tất cả N kết quả khớp bộ lọc". */
+export type TableSelection<T> = { kind: 'ids'; rows: T[] } | { kind: 'filter'; count: number };
+
+export interface BulkActionContext<T> {
+  selection: TableSelection<T>;
+  /** Bỏ chọn (gọi sau khi chạy xong). */
+  clear: () => void;
+}
+
 export interface BulkAction<T> {
   id: string;
   label: string;
+  icon?: React.ComponentType<{ className?: string }>;
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
   disabledReason?: string;
-  onAction: (rows: T[]) => void | Promise<void>;
+  /** Nhận được lựa chọn "tất cả N kết quả" (server lọc thay vì nhận id). Không có thì nút khoá ở chế độ đó. */
+  supportsFilter?: boolean;
+  onAction: (rows: T[], ctx: BulkActionContext<T>) => void | Promise<void>;
+}
+
+/**
+ * Chuyển bố cục nội bộ ↔ TableLayoutConfig của server/cache:
+ * `columns` = thứ tự của MỌI cột biết lúc lưu, `hidden` = cột người dùng ẩn (con của columns).
+ */
+export function prefsToLayout(prefs: TableColumnPrefs, allIds: string[]): TableLayoutConfig {
+  // Giới hạn giống server: id cột ^[A-Za-z0-9_.:-]{1,64}$, ≤100 cột, độ rộng 40..2000.
+  const ids = allIds.filter((id) => id !== SELECT_COL && LAYOUT_COL_RE.test(id)).slice(0, LAYOUT_MAX_COLS);
+  const order = prefs.order && prefs.order.length > 0 ? prefs.order.filter((id) => ids.includes(id)) : [];
+  for (const id of ids) if (!order.includes(id)) order.push(id);
+  const widths: Record<string, number> = {};
+  for (const [id, w] of Object.entries(prefs.sizing ?? {})) {
+    if (ids.includes(id) && Number.isFinite(w)) widths[id] = Math.min(LAYOUT_MAX_WIDTH, Math.max(LAYOUT_MIN_WIDTH, Math.round(w)));
+  }
+  const out: TableLayoutConfig = { columns: order, hidden: order.filter((id) => prefs.visibility?.[id] === false) };
+  if (Object.keys(widths).length > 0) out.widths = widths;
+  const pinned = (prefs.pinning?.left ?? []).filter((id) => ids.includes(id));
+  if (pinned.length > 0) out.pinned = pinned;
+  return out;
+}
+
+/**
+ * Ngược lại. Cột có trong code nhưng không có trong `columns` (thêm sau khi lưu) được HIỆN và chèn ở vị trí mặc định
+ * (ngay sau cột đứng trước nó trong code). Payload cũ (không có `hidden`): cột không có trong `columns` là ẩn.
+ */
+export function layoutToPrefs(layout: TableLayoutConfig, allIds: string[]): TableColumnPrefs {
+  const ids = allIds.filter((id) => id !== SELECT_COL);
+  const listed = layout.columns.filter((id) => ids.includes(id));
+  const legacy = !Array.isArray(layout.hidden);
+  const hidden = new Set(legacy ? ids.filter((id) => !listed.includes(id)) : (layout.hidden ?? []));
+  const order = [...listed];
+  ids.forEach((id, i) => {
+    if (order.includes(id)) return;
+    if (legacy) {
+      order.push(id); // dạng cũ: cột vắng mặt bị ẩn, xếp cuối như trước
+      return;
+    }
+    let at = 0;
+    for (let j = i - 1; j >= 0; j--) {
+      const k = order.indexOf(ids[j]!);
+      if (k >= 0) {
+        at = k + 1;
+        break;
+      }
+    }
+    order.splice(at, 0, id);
+  });
+  const visibility: VisibilityState = {};
+  for (const id of ids) if (hidden.has(id)) visibility[id] = false;
+  return {
+    visibility,
+    order: [...(allIds.includes(SELECT_COL) ? [SELECT_COL] : []), ...order],
+    sizing: { ...(layout.widths ?? {}) },
+    pinning: { left: (layout.pinned ?? []).filter((id) => ids.includes(id)), right: [] },
+  };
+}
+
+function isLayout(x: unknown): x is TableLayoutConfig {
+  return Boolean(x) && Array.isArray((x as { columns?: unknown }).columns);
+}
+
+const SELECT_COL = '__select';
+const LAYOUT_COL_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const LAYOUT_MAX_COLS = 100;
+const LAYOUT_MIN_WIDTH = 40;
+const LAYOUT_MAX_WIDTH = 2000;
+const SAVE_DEBOUNCE_MS = 600;
+
+function columnIds<T>(columns: ColumnDef<T, any>[]): string[] {
+  return columns
+    .map((c) => c.id ?? ((c as { accessorKey?: unknown }).accessorKey as string | undefined))
+    .filter((x): x is string => typeof x === 'string');
 }
 
 export interface DataTableProps<T extends { id: string }> {
@@ -70,29 +157,14 @@ export interface DataTableProps<T extends { id: string }> {
   initialPrefs?: TableColumnPrefs;
   onPrefsChange?: (tableId: string, prefs: TableColumnPrefs) => void;
   onRowClick?: (row: T) => void;
+  /** Đổi giá trị này (vd. chuỗi bộ lọc) thì bỏ chọn — lựa chọn "tất cả N kết quả" gắn với bộ lọc hiện tại. */
+  selectionResetKey?: string;
+  /** Nhãn dòng cho aria-label của ô chọn (mặc định: id). */
+  getRowLabel?: (row: T) => string;
   onInlineEdit?: (row: T, columnId: string, value: string) => Promise<void>;
   toolbarLeft?: React.ReactNode;
   /** Phần tử đặt bên phải toolbar, trước các nút Xuất CSV/cột/mật độ (ví dụ "Bộ lọc đã lưu"). */
   toolbarRight?: React.ReactNode;
-}
-
-function loadLocalPrefs(tableId: string): TableColumnPrefs | undefined {
-  if (typeof window === 'undefined') return undefined;
-  try {
-    const raw = window.localStorage.getItem(`wk.table.${tableId}`);
-    return raw ? (JSON.parse(raw) as TableColumnPrefs) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function saveLocalPrefs(tableId: string, prefs: TableColumnPrefs): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(`wk.table.${tableId}`, JSON.stringify(prefs));
-  } catch {
-    // Ignore storage quota errors
-  }
 }
 
 export function DataTable<T extends { id: string }>({
@@ -124,26 +196,79 @@ export function DataTable<T extends { id: string }>({
   initialPrefs,
   onPrefsChange,
   onRowClick,
+  selectionResetKey,
+  getRowLabel,
   onInlineEdit,
   toolbarLeft,
   toolbarRight,
 }: DataTableProps<T>) {
   const { t } = useTranslation('core');
-  const saved = useMemo(() => initialPrefs ?? loadLocalPrefs(tableId), [initialPrefs, tableId]);
-
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
-    saved?.visibility ?? {},
+  const layoutStore = useTableLayoutStore(tableId);
+  const allIds = useMemo(
+    () => (enableSelection ? [SELECT_COL, ...columnIds(columns)] : columnIds(columns)),
+    [columns, enableSelection],
   );
-  const [columnOrder, setColumnOrder] = useState<ColumnOrderState>(saved?.order ?? []);
-  const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(saved?.sizing ?? {});
-  const [columnPinning, setColumnPinning] = useState<ColumnPinningState>(
+  const serverLayout = layoutStore?.layout;
+  const saved = useMemo<TableColumnPrefs | undefined>(
+    () =>
+      initialPrefs ??
+      (() => {
+        // Cache cục bộ cùng dạng với server (TableLayoutConfig); dạng cũ bị bỏ qua.
+        const layout = serverLayout ?? readTableLayoutCache<unknown>(tableId);
+        return isLayout(layout) ? layoutToPrefs(layout, allIds) : undefined;
+      })(),
+    // Chỉ tính lúc mount; bố cục server về sau được áp ở effect bên dưới.
+    [initialPrefs, tableId],
+  );
+
+  const [columnVisibility, setColumnVisibilityRaw] = useState<VisibilityState>(saved?.visibility ?? {});
+  const [columnOrder, setColumnOrderRaw] = useState<ColumnOrderState>(saved?.order ?? []);
+  const [columnSizing, setColumnSizingRaw] = useState<ColumnSizingState>(saved?.sizing ?? {});
+  const [columnPinning, setColumnPinningRaw] = useState<ColumnPinningState>(
     saved?.pinning ?? { left: [], right: [] },
   );
-  const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
+  // dirty = người dùng đã đổi bố cục ở phiên này → mới lưu lên server, và không bị bố cục server ghi đè.
+  const dirty = useRef(false);
+  const touch = <S,>(set: React.Dispatch<React.SetStateAction<S>>) =>
+    (u: Updater<S>) => {
+      dirty.current = true;
+      set(u as React.SetStateAction<S>);
+    };
+  const setColumnVisibility = touch(setColumnVisibilityRaw);
+  const setColumnOrder = touch(setColumnOrderRaw);
+  const setColumnSizing = touch(setColumnSizingRaw);
+  const setColumnPinning = touch(setColumnPinningRaw);
+
+  // Tuỳ chọn server về sau khi bảng đã vẽ (lần tải đầu): áp nếu người dùng chưa đổi gì.
+  const appliedServer = useRef(Boolean(serverLayout));
+  useEffect(() => {
+    if (!serverLayout || appliedServer.current || dirty.current || initialPrefs) return;
+    appliedServer.current = true;
+    const p = layoutToPrefs(serverLayout, allIds);
+    setColumnVisibilityRaw(p.visibility ?? {});
+    setColumnOrderRaw(p.order ?? []);
+    setColumnSizingRaw(p.sizing ?? {});
+    setColumnPinningRaw(p.pinning ?? { left: [], right: [] });
+  }, [serverLayout, allIds, initialPrefs]);
+
+  const [selected, setSelected] = useState<Map<string, T>>(() => new Map());
+  const [allMatching, setAllMatching] = useState(false);
+  const lastClicked = useRef<number | null>(null);
+  const clearSelection = useCallback(() => {
+    setSelected(new Map());
+    setAllMatching(false);
+    lastClicked.current = null;
+  }, []);
+  useEffect(() => {
+    clearSelection();
+  }, [selectionResetKey, clearSelection]);
+
   const [showColumnMenu, setShowColumnMenu] = useState(false);
   const [compactDensity, setCompactDensity] = useState(false);
   const [editingCell, setEditingCell] = useState<{ rowId: string; colId: string; value: string } | null>(null);
 
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const storeSave = layoutStore?.save;
   useEffect(() => {
     const next: TableColumnPrefs = {
       visibility: columnVisibility,
@@ -151,35 +276,122 @@ export function DataTable<T extends { id: string }>({
       sizing: columnSizing,
       pinning: columnPinning,
     };
-    saveLocalPrefs(tableId, next);
     onPrefsChange?.(tableId, next);
-  }, [tableId, columnVisibility, columnOrder, columnSizing, columnPinning, onPrefsChange]);
+    if (!dirty.current) return;
+    const layout = prefsToLayout(next, allIds);
+    writeTableLayoutCache(tableId, layout);
+    if (!storeSave) return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void storeSave(layout), SAVE_DEBOUNCE_MS);
+  }, [tableId, columnVisibility, columnOrder, columnSizing, columnPinning, onPrefsChange, storeSave, allIds]);
+  useEffect(() => () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+  }, []);
 
-  const allColumns = useMemo<ColumnDef<T, any>[]>(() => {
-    if (!enableSelection) return columns;
-    const selectCol: ColumnDef<T, any> = {
-      id: '__select',
+  const resetLayout = () => {
+    dirty.current = false;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    setColumnVisibilityRaw({});
+    setColumnOrderRaw([]);
+    setColumnSizingRaw({});
+    setColumnPinningRaw({ left: [], right: [] });
+    writeTableLayoutCache(tableId, null);
+    void storeSave?.(null);
+  };
+
+  const pageSelectedCount = data.reduce((n, r) => n + (selected.has(r.id) ? 1 : 0), 0);
+  const pageAllSelected = data.length > 0 && (allMatching || pageSelectedCount === data.length);
+  const pageSomeSelected = !pageAllSelected && pageSelectedCount > 0;
+  const selectedCount = allMatching && totalSize !== undefined ? totalSize : selected.size;
+
+  const togglePage = () => {
+    setAllMatching(false);
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (pageAllSelected) for (const r of data) next.delete(r.id);
+      else for (const r of data) next.set(r.id, r);
+      return next;
+    });
+  };
+
+  const toggleRow = (index: number, shift: boolean) => {
+    const row = data[index];
+    if (!row) return;
+    const wasMatching = allMatching;
+    // Đọc mốc trước khi cập nhật: updater của setState chạy muộn hơn dòng gán lastClicked bên dưới.
+    const anchor = shift ? lastClicked.current : null;
+    const from = anchor !== null ? Math.min(anchor, index) : index;
+    const to = anchor !== null ? Math.max(anchor, index) : index;
+    setAllMatching(false);
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (wasMatching) for (const r of data) next.set(r.id, r);
+      const target = !(wasMatching || prev.has(row.id));
+      for (let i = from; i <= to; i++) {
+        const r = data[i];
+        if (!r) continue;
+        if (target) next.set(r.id, r);
+        else next.delete(r.id);
+      }
+      return next;
+    });
+    lastClicked.current = index;
+  };
+
+
+  const rowSelection = useMemo<RowSelectionState>(() => {
+    const out: RowSelectionState = {};
+    for (const r of data) if (allMatching || selected.has(r.id)) out[r.id] = true;
+    return out;
+  }, [data, selected, allMatching]);
+
+  // Hàm vẽ cột chọn phải giữ nguyên danh tính (flexRender coi hàm là component: đổi hàm = mount lại ô,
+  // mất focus/click đang diễn ra). Trạng thái mới nhất đọc qua ref.
+  const sel = useRef({ togglePage, toggleRow, pageAllSelected, pageSomeSelected, t, getRowLabel });
+  sel.current = { togglePage, toggleRow, pageAllSelected, pageSomeSelected, t, getRowLabel };
+  const selectCol = useMemo<ColumnDef<T, any>>(
+    () => ({
+      id: SELECT_COL,
       size: 40,
       enableHiding: false,
       enableSorting: false,
-      header: ({ table }) => (
+      enableResizing: false,
+      header: () => (
         <Checkbox
-          aria-label={t('app.selectAllRows', 'Chọn tất cả các dòng')}
-          checked={table.getIsAllRowsSelected()}
-          onChange={table.getToggleAllRowsSelectedHandler()}
+          ref={(el) => {
+            if (el) el.indeterminate = sel.current.pageSomeSelected;
+          }}
+          aria-label={sel.current.t('bulk.selectPage')}
+          checked={sel.current.pageAllSelected}
+          onChange={() => sel.current.togglePage()}
         />
       ),
       cell: ({ row }) => (
         <Checkbox
-          aria-label={`Select row ${row.original.id}`}
+          aria-label={sel.current.t('bulk.selectRow', { label: sel.current.getRowLabel?.(row.original) ?? row.original.id })}
           checked={row.getIsSelected()}
-          onChange={row.getToggleSelectedHandler()}
-          onClick={(e) => e.stopPropagation()}
+          onChange={() => undefined}
+          onClick={(e) => {
+            e.stopPropagation();
+            sel.current.toggleRow(row.index, e.shiftKey);
+          }}
+          onKeyDown={(e) => {
+            // Space đã được trình duyệt chuyển thành click; Shift+Space vẫn chọn dải.
+            if (e.key === ' ' && e.shiftKey) {
+              e.preventDefault();
+              sel.current.toggleRow(row.index, true);
+            }
+          }}
+          data-row-index={row.index}
         />
       ),
-    };
-    return [selectCol, ...columns];
-  }, [columns, enableSelection, t]);
+    }),
+    [],
+  );
+  const allColumns = useMemo<ColumnDef<T, any>[]>(
+    () => (enableSelection ? [selectCol, ...columns] : columns),
+    [columns, enableSelection, selectCol],
+  );
 
   const table = useReactTable({
     data,
@@ -198,13 +410,21 @@ export function DataTable<T extends { id: string }>({
     onColumnOrderChange: setColumnOrder,
     onColumnSizingChange: setColumnSizing,
     onColumnPinningChange: setColumnPinning,
-    onRowSelectionChange: setRowSelection,
     getCoreRowModel: getCoreRowModel(),
   });
 
   // Chỉ cột chọn và cột người dùng đã kéo giãn mới có độ rộng cố định; còn lại bảng tự chia (khớp mockup).
-  const explicitWidth = (id: string) => id === '__select' || columnSizing[id] !== undefined;
-  const selectedRows = table.getSelectedRowModel().rows.map((r) => r.original);
+  const explicitWidth = (id: string) => id === SELECT_COL || columnSizing[id] !== undefined;
+  const selectedRows = useMemo(() => [...selected.values()], [selected]);
+  const selection: TableSelection<T> =
+    allMatching && totalSize !== undefined ? { kind: 'filter', count: totalSize } : { kind: 'ids', rows: selectedRows };
+  const canSelectAllMatching =
+    enableSelection &&
+    pageAllSelected &&
+    !allMatching &&
+    totalSize !== undefined &&
+    totalSize > selected.size &&
+    bulkActions.some((a) => a.supportsFilter);
 
   const toggleSort = (colId: string) => {
     if (!onOrderByChange) return;
@@ -243,6 +463,13 @@ export function DataTable<T extends { id: string }>({
       className="space-y-4"
       data-table-id={tableId}
       data-density={compactDensity ? 'compact' : undefined}
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || selectedCount === 0) return;
+        const el = e.target as HTMLElement;
+        if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'checkbox')) return;
+        e.preventDefault();
+        clearSelection();
+      }}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">{toolbarLeft}</div>
@@ -286,12 +513,7 @@ export function DataTable<T extends { id: string }>({
                 <button
                   type="button"
                   className="text-[length:var(--wk-text-xs)] text-[var(--wk-primary)] hover:underline"
-                  onClick={() => {
-                    setColumnVisibility({});
-                    setColumnOrder([]);
-                    setColumnSizing({});
-                    setColumnPinning({ left: [], right: [] });
-                  }}
+                  onClick={resetLayout}
                 >
                   {t('app.resetColumns')}
                 </button>
@@ -346,36 +568,31 @@ export function DataTable<T extends { id: string }>({
         </div>
       </div>
 
-      {selectedRows.length > 0 && (
+      {enableSelection && (canSelectAllMatching || allMatching) && (
         <div
-          className="flex flex-wrap items-center gap-1 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] py-1 pl-4 pr-2 text-[length:var(--wk-text-sm)] [box-shadow:var(--wk-shadow-2)]"
-          data-testid="wk-bulk-bar"
+          role="status"
+          data-testid="wk-select-all-banner"
+          className="flex flex-wrap items-center justify-center gap-2 rounded-[var(--wk-r-2)] bg-[var(--wk-primary-soft)] px-4 py-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)]"
         >
-          <span className="mr-2 font-semibold text-[var(--wk-fg)]">
-            {t('app.selectedCount', { count: selectedRows.length })}
-          </span>
-          <span className="mr-1 h-5 w-px bg-[var(--wk-border)]" aria-hidden="true" />
-          {bulkActions.map((act) => (
-            <Button
-              key={act.id}
-              size="sm"
-              variant={act.variant ?? 'ghost'}
-              disabledReason={act.disabledReason}
-              showDisabledReasonInline={Boolean(act.disabledReason)}
-              onClick={() => void act.onAction(selectedRows)}
-              className="text-[length:var(--wk-text-sm)]"
-            >
-              {act.label}
-            </Button>
-          ))}
-          <button
-            type="button"
-            aria-label={t('app.close')}
-            onClick={() => setRowSelection({})}
-            className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-[var(--wk-r-1)] text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          {allMatching ? (
+            <>
+              <span>{t('bulk.allMatchingSelected', { count: totalSize })}</span>
+              <button type="button" className="font-semibold text-[var(--wk-primary)] hover:underline" onClick={clearSelection}>
+                {t('bulk.clearSelection')}
+              </button>
+            </>
+          ) : (
+            <>
+              <span>{t('bulk.pageSelected', { count: data.length })}</span>
+              <button
+                type="button"
+                className="font-semibold text-[var(--wk-primary)] hover:underline"
+                onClick={() => setAllMatching(true)}
+              >
+                {t('bulk.selectAllMatching', { count: totalSize })}
+              </button>
+            </>
+          )}
         </div>
       )}
 
@@ -516,6 +733,21 @@ export function DataTable<T extends { id: string }>({
             </tbody>
           </table>
         </div>
+
+        <BulkActionBar
+          count={selectedCount}
+          countLabel={allMatching ? t('bulk.allMatchingCount', { count: selectedCount }) : undefined}
+          onClear={clearSelection}
+          actions={bulkActions.map((act) => ({
+            id: act.id,
+            label: act.label,
+            icon: act.icon,
+            variant: act.variant,
+            disabledReason:
+              act.disabledReason ?? (selection.kind === 'filter' && !act.supportsFilter ? t('bulk.filterUnsupported') : undefined),
+            onClick: () => void act.onAction(selection.kind === 'ids' ? selection.rows : [], { selection, clear: clearSelection }),
+          }))}
+        />
 
         {(onPrevPage || onNextPage || onPageSizeChange || totalSize !== undefined) && (
           <div className="flex flex-wrap items-center gap-2 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
