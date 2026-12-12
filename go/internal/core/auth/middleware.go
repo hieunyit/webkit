@@ -193,7 +193,10 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			}
 			ctx = context.WithValue(ctx, sessionKey, sess)
 			if sess.State == StateActive {
-				ctx = module.WithActor(ctx, module.Actor{SubjectType: "user", ID: sess.UserID, SessionID: uuidFromHash(sess.IDHash), Super: s.isSuper(ctx, sess.UserID), IP: meta.IP, RequestID: meta.RequestID})
+				// is_super_admin, name and email come from the session lookup's JOIN (P2): no extra query, and audit
+				// needs no GetUserRef per write.
+				ctx = module.WithActor(ctx, module.Actor{SubjectType: "user", ID: sess.UserID, SessionID: uuidFromHash(sess.IDHash), Super: sess.userSuper, IP: meta.IP, RequestID: meta.RequestID})
+				ctx = audit.WithActorInfo(ctx, sess.userName, sess.userEmail)
 			}
 		default:
 			if isUnsafe(r.Method) && !s.OriginOK(r, false) {
@@ -209,11 +212,6 @@ func uuidFromHash(h []byte) uuid.UUID {
 	var u uuid.UUID
 	copy(u[:], h)
 	return u
-}
-
-func (s *Service) isSuper(ctx context.Context, id uuid.UUID) bool {
-	b, _ := s.q().UserIsSuper(ctx, id)
-	return b
 }
 
 // SetCookie / ClearCookie: __Host- prefix requires Secure, Path=/, no Domain (AUTH-06).

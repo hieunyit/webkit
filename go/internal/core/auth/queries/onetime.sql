@@ -24,3 +24,8 @@ INSERT INTO core.email_changes(user_id,new_email,token_hash,expires_at) VALUES(@
 
 -- name: EmailChangeUse :one
 UPDATE core.email_changes SET used_at=now() WHERE token_hash= @token_hash AND used_at IS NULL AND expires_at> @now RETURNING user_id,new_email;
+
+-- name: InvitationInsertMany :exec
+-- P3b: one statement for every invitation of a :batchInvite (users are new, so there is nothing to revoke).
+INSERT INTO core.invitations(user_id,token_hash,expires_at)
+SELECT unnest(@user_ids::uuid[]), unnest(@token_hashes::bytea[]), @expires_at;

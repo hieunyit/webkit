@@ -68,6 +68,7 @@ Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên b�
 | Pod không Ready | `kubectl logs`, `/readyz` trên cổng 9090 (DB, migration), Job migrate có thành công không |
 | 503 `unavailable` ở API ghi | Chế độ bảo trì đang bật (super admin vẫn vào được) |
 | Backlog job | `webkit_job_queue_depth`, `webkit_jobs_running`; kiểm worker log, kết nối SMTP |
+| Request chậm, pool DB đầy | `webkit_db_pool_wait_*`, alert WebkitDBPoolWaiting; xem mục 10.1 |
 | Không tạo được admin đầu tiên | `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`; lệnh in liên kích hoạt dùng một lần |
 | Audit không xoá được dữ liệu cũ | CronJob `partitions` chưa chạy / thiếu quyền role migrate |
 
@@ -153,6 +154,24 @@ Bật bằng `metrics.prometheusRule.enabled=true`.
 | WebkitFailedLoginSpike | critical | Đăng nhập thất bại tăng vọt, có thể brute force. Xem mục 5, khoá IP/tài khoản, kiểm rate limit. |
 | WebkitSLOErrorBudgetFastBurn | critical | Đốt ngân sách lỗi 14,4x (1 giờ và 5 phút). Trực ngay. |
 | WebkitSLOErrorBudgetSlowBurn | warning | Đốt 6x trong 6 giờ. Xử lý trong giờ làm việc, cân nhắc đóng băng phát hành. |
+| WebkitDBPoolWaiting | warning | Một pod có request chờ kết nối DB (pool đầy) kéo dài 10 phút. Xem mục 10.1. |
+
+### 10.1 Pool DB chờ kết nối
+Metric (P4a, lấy từ pgxpool Stat, cộng dồn từ lúc pod chạy):
+- `webkit_db_pool_wait_count_total`: số lần lấy kết nối phải chờ vì pool rỗng (thành công sau khi chờ cộng bị huỷ khi đang chờ).
+- `webkit_db_pool_wait_duration_seconds_total`: tổng thời gian chờ. `rate(...)` bằng số request chờ trung bình.
+- `webkit_db_pool_canceled_acquire_total`: request hết hạn hoặc client ngắt khi đang chờ. Tăng đều nghĩa là người dùng đã thấy lỗi.
+- `webkit_db_pool_empty_acquire_total`: số lần chờ thành công (EmptyAcquireCount của pgx).
+
+Xử lý `WebkitDBPoolWaiting`:
+1. Xem panel "Pool DB" trên dashboard. Nếu in-use gần 100% và wait > 0 thì pool đang nghẽn.
+2. Tìm nguyên nhân giữ kết nối lâu trước khi tăng pool:
+   - truy vấn chậm hoặc khoá: `pg_stat_activity` (`state`, `wait_event`, `now()-xact_start`);
+   - job nền: `jobs.concurrency` chiếm tối đa bấy nhiêu kết nối mỗi pod;
+   - export/import lớn;
+   - migration hoặc ANALYZE đang chạy (xem H3 trong docs/PERF.md).
+3. Nếu tải thật sự tăng: tăng `config.db.max_conns` hoặc `replicaCount`. Tổng kết nối là `replicaCount x (max_conns + 1)` cộng các Job, phải nhỏ hơn `max_connections` của Postgres (hoặc pool PgBouncer), chừa khoảng 20%. Xem docs/PERF.md mục "Sizing".
+4. `canceled_acquire` tăng mà DB vẫn rảnh: kiểm `statement_timeout` và mạng tới DB (health check `db.health_check_period`).
 
 Cảnh báo chứng chỉ TLS (cần cert-manager, bật `metrics.prometheusRule.enabled=true` và `monitoring.certManagerAlerts.enabled=true`; ngưỡng `warnDays` 21, `criticalDays` 7):
 | Alert | Mức | Ý nghĩa và hành động |

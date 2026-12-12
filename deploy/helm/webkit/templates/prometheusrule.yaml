@@ -40,6 +40,18 @@ spec:
             severity: warning
           annotations:
             summary: "Hàng đợi job nền ứ đọng trên {{ include "webkit.fullname" . }}"
+        # P4a: requests queue for a DB connection (pool exhausted) on a pod for 10 minutes. rate(wait seconds) is the
+        # average number of waiters; it stays 0 while the pool has room. Runbook: docs/runbook.md "Pool DB chờ kết nối".
+        - alert: WebkitDBPoolWaiting
+          expr: |
+            sum by (namespace, pod) (rate(webkit_db_pool_wait_duration_seconds_total[5m]))
+            > {{ .Values.metrics.prometheusRule.thresholds.dbPoolWaitSecondsPerSecond | default 0.05 }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Pod {{ "{{ $labels.pod }}" }} chờ kết nối DB kéo dài (pool đầy) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#pool-db-chờ-kết-nối"
         - alert: WebkitFailedLoginSpike
           expr: sum(increase(webkit_auth_login_failures_total[5m])) > {{ .Values.metrics.prometheusRule.thresholds.failedLoginsPer5m }}
           for: 5m

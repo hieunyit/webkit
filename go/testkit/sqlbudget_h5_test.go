@@ -153,4 +153,36 @@ func TestSpec92_SQLPerRequestBudget(t *testing.T) {
 		check("GET /users", "GET", "/api/v1/users?page_size=20&q=budget", nil, 200)
 		check("POST /resources", "POST", "/api/v1/resources", map[string]any{"name": "budget-" + uuid.NewString()[:8], "kind": "server"}, 201)
 	}
+	t.Run("TestP_P2_CookieWrite", func(t *testing.T) {
+		testP_P2CookieWrite(t, counter, func() {
+			resp, b := do("POST", "/api/v1/resources", map[string]any{"name": "budget-" + uuid.NewString()[:8], "kind": "server"}, cookie, csrf)
+			if resp.StatusCode != 201 {
+				t.Errorf("cookie write: status %d: %s", resp.StatusCode, b)
+			}
+		})
+	})
+}
+
+// testP_P2CookieWrite (TestP_P2 part of the budget test): a cookie-authenticated write reads is_super_admin, name and email
+// in the session lookup (one JOINed query) and passes them to audit via WithActorInfo, so neither UserIsSuper nor an
+// audit actor lookup runs. Before P2 the same POST /resources ran 10 statements (SessionGet, UserIsSuper, ..., GetUserRef).
+func testP_P2CookieWrite(t *testing.T, counter *testkit.QueryCounter, write func()) {
+	t.Helper()
+	n := counter.Measure(write)
+	stmts := counter.Statements()
+	for _, q := range stmts {
+		for _, bad := range []string{"-- name: UserIsSuper", "-- name: GetUserRef", "-- name: UserEmailName"} {
+			if strings.Contains(q, bad) {
+				t.Errorf("cookie write ran %q; P2 reads it in the session JOIN", bad)
+			}
+		}
+	}
+	if !strings.Contains(strings.Join(stmts, "\n"), "JOIN core.users u ON u.id = s.user_id") {
+		t.Errorf("cookie write did not use the JOINed SessionGet:\n  %s", strings.Join(stmts, "\n  "))
+	}
+	const want = 8 // was 10 before P2
+	if n > want {
+		t.Errorf("TestP_P2: cookie POST /resources ran %d SQL statements, want <= %d:\n  %s", n, want, strings.Join(stmts, "\n  "))
+	}
+	t.Logf("TestP_P2 cookie POST /resources: %d SQL statements:\n  %s", n, strings.Join(stmts, "\n  "))
 }

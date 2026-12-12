@@ -146,3 +146,10 @@ WHERE id = @id AND status IN ('queued','running') AND cancellable = true;
 UPDATE core.jobs
 SET status = 'queued', attempt = 0, run_at = @now, finished_at = NULL, last_error = NULL, lease_until = NULL, updated_at = @now
 WHERE id = @id AND status = 'failed';
+
+-- name: NextJobDue :one
+-- P4b: when the next queued job is due, so an idle worker with a live LISTEN connection sleeps exactly until then.
+SELECT run_at FROM core.jobs WHERE status = 'queued' ORDER BY run_at LIMIT 1;
+
+-- name: NextDeliveryDue :one
+SELECT next_attempt_at FROM core.event_deliveries WHERE status = 'pending' ORDER BY next_attempt_at LIMIT 1;

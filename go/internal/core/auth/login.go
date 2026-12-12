@@ -468,6 +468,20 @@ func (s *Service) IssueInvitation(ctx context.Context, q dbq, userID uuid.UUID) 
 	return s.issueOneTime(ctx, q, "invitations", "", userID, 72*time.Hour)
 }
 
+// IssueInvitations is IssueInvitation for many brand-new users at once (POST /users:batchInvite, P3b): one INSERT for
+// every token instead of a revoke + insert pair per user. The users must have no open invitation (they were just created
+// in tx). Tokens are returned in the order of userIDs.
+func (s *Service) IssueInvitations(ctx context.Context, q dbq, userIDs []uuid.UUID) ([]string, error) {
+	toks := make([]string, len(userIDs))
+	hashes := make([][]byte, len(userIDs))
+	for i := range userIDs {
+		toks[i] = randToken(32)
+		hashes[i] = sha([]byte(toks[i]))
+	}
+	err := store.New(q).InvitationInsertMany(ctx, store.InvitationInsertManyParams{UserIds: userIDs, TokenHashes: hashes, ExpiresAt: s.now().Add(72 * time.Hour)})
+	return toks, err
+}
+
 // IssueReactivation creates a 24 h activation token that sets password and MFA anew (AUTH-11).
 func (s *Service) IssueReactivation(ctx context.Context, q dbq, userID uuid.UUID) (string, error) {
 	return s.issueOneTime(ctx, q, "password_resets", "reactivate", userID, 24*time.Hour)

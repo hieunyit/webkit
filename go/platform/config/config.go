@@ -61,6 +61,13 @@ type Config struct {
 		MigrateURL       string // secret: env only (WEBKIT_DB_MIGRATE_URL)
 		MaxConns         int
 		StatementTimeout time.Duration
+		// Pool tuning (P4a, docs/PERF.md "Sizing"): MinConns warm connections kept open; MaxConnLifetime recycles
+		// connections (failover, PgBouncer rebalancing, server memory); MaxConnIdleTime closes idle ones;
+		// HealthCheckPeriod is how often idle connections are checked and min_conns is topped up.
+		MinConns          int
+		MaxConnLifetime   time.Duration
+		MaxConnIdleTime   time.Duration
+		HealthCheckPeriod time.Duration
 	}
 	SMTP struct {
 		URL  string // secret: env only (WEBKIT_SMTP_URL)
@@ -223,6 +230,10 @@ func (c *Config) populate() {
 	c.DB.MigrateURL = c.String("db.migrate_url", "")
 	c.DB.MaxConns = c.Int("db.max_conns", 10)
 	c.DB.StatementTimeout = c.Duration("db.statement_timeout", 10*time.Second)
+	c.DB.MinConns = c.Int("db.min_conns", 0)
+	c.DB.MaxConnLifetime = c.Duration("db.max_conn_lifetime", 30*time.Minute)
+	c.DB.MaxConnIdleTime = c.Duration("db.max_conn_idle_time", 5*time.Minute)
+	c.DB.HealthCheckPeriod = c.Duration("db.health_check_period", time.Minute)
 
 	c.SMTP.URL = c.String("smtp.url", "")
 	c.SMTP.From = c.String("smtp.from", "")
@@ -369,6 +380,25 @@ func (c *Config) Validate() error {
 				addErr(pfx+".client_auth", "must be private_key_jwt or client_secret_post")
 			}
 		}
+	}
+	// P4a: pool settings. Every replica opens up to max_conns (plus 1 for the LISTEN connection), see docs/PERF.md.
+	if c.DB.MaxConns < 1 || c.DB.MaxConns > 1000 {
+		addErr("db.max_conns", "must be between 1 and 1000")
+	}
+	if c.DB.MinConns < 0 || c.DB.MinConns > c.DB.MaxConns {
+		addErr("db.min_conns", "must be between 0 and db.max_conns")
+	}
+	if c.DB.MaxConnLifetime < time.Minute {
+		addErr("db.max_conn_lifetime", "must be >= 1m")
+	}
+	if c.DB.MaxConnIdleTime < time.Second {
+		addErr("db.max_conn_idle_time", "must be >= 1s")
+	}
+	if c.DB.HealthCheckPeriod < time.Second || c.DB.HealthCheckPeriod > c.DB.MaxConnLifetime {
+		addErr("db.health_check_period", "must be >= 1s and <= db.max_conn_lifetime")
+	}
+	if c.DB.StatementTimeout < 0 {
+		addErr("db.statement_timeout", "must be >= 0")
 	}
 	if c.Limits.PageSizeMax < 1 || c.Limits.PageSizeMax > 200 {
 		addErr("limits.page_size_max", "must be between 1 and 200")

@@ -11,6 +11,14 @@ SELECT u.id, u.email, u.name, u.locale, u.status,
 FROM core.users u
 WHERE u.id = @id;
 
+-- name: ListUserViewsByIDs :many
+-- P3b: the response of POST /users:batchInvite in one query (was one GetUserView per user).
+SELECT u.id, u.email, u.name, u.locale, u.status,
+       EXISTS(SELECT 1 FROM core.mfa_factors f WHERE f.user_id = u.id AND f.confirmed_at IS NOT NULL) AS is_mfa_enrolled,
+       u.disable_at, u.last_login_at, u.version, u.created_at, u.updated_at, u.scim_managed
+FROM core.users u
+WHERE u.id = ANY(@ids::uuid[]);
+
 -- name: SearchUserDirectory :many
 SELECT id, name, email FROM core.users
 WHERE status IN ('active','invited','locked')
@@ -39,6 +47,26 @@ INSERT INTO core.users(id, email, name, locale, status, is_super_admin) VALUES (
 
 -- name: UserIDByEmail :one
 SELECT id FROM core.users WHERE email = @email;
+
+-- name: UsersByEmails :many
+-- P3b: one existence check for a whole :batchInvite (was one UserEmailExists per item).
+SELECT id, email::text AS email FROM core.users WHERE email = ANY(sqlc.arg('emails')::citext[]);
+
+-- name: InsertInvitedUsers :exec
+-- P3b: one multi-row insert for a whole :batchInvite.
+INSERT INTO core.users(id, email, name, locale, status, is_super_admin)
+SELECT unnest(@ids::uuid[]), unnest(@emails::text[]), unnest(@names::text[]), unnest(@locales::text[]), 'invited', unnest(@supers::bool[]);
+
+-- name: AddManualGroupMembers :exec
+INSERT INTO core.group_members(group_id, user_id, source, added_by)
+SELECT unnest(@group_ids::uuid[]), unnest(@user_ids::uuid[]), 'manual', sqlc.narg('added_by')::uuid
+ON CONFLICT DO NOTHING;
+
+-- name: InsertInvitedBindings :batchexec
+-- P3b: pgx batch (one round trip) for the role bindings of a :batchInvite; scope/expiry are nullable per row.
+INSERT INTO core.role_bindings(id, subject_type, subject_id, role_id, scope_module, scope_kind, scope_id, expires_at, created_by)
+VALUES (@id, 'user', @subject_id, @role_id, @scope_module, @scope_kind, @scope_id, @expires_at, @created_by)
+ON CONFLICT DO NOTHING;
 
 -- name: UserEmailExists :one
 SELECT EXISTS(SELECT 1 FROM core.users WHERE email = @email) AS ok;

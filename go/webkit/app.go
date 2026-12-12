@@ -165,9 +165,12 @@ func (a *App) Connect(ctx context.Context) error {
 	return nil
 }
 
-// dbOptions maps db.max_conns / db.statement_timeout from config to the pool (PERF G6b).
+// dbOptions maps db.max_conns / db.statement_timeout (PERF G6b) and db.min_conns / max_conn_lifetime /
+// max_conn_idle_time / health_check_period (P4a) from config to the pool.
 func (a *App) dbOptions() db.Options {
-	return db.Options{MaxConns: int32(a.cfg.DB.MaxConns), StatementTimeout: a.cfg.DB.StatementTimeout, Tracer: a.dbTracer}
+	return db.Options{MaxConns: int32(a.cfg.DB.MaxConns), MinConns: int32(a.cfg.DB.MinConns), StatementTimeout: a.cfg.DB.StatementTimeout,
+		MaxConnLifetime: a.cfg.DB.MaxConnLifetime, MaxConnIdleTime: a.cfg.DB.MaxConnIdleTime, HealthCheckPeriod: a.cfg.DB.HealthCheckPeriod,
+		Tracer: a.dbTracer}
 }
 
 // SetDBTracer attaches a pgx query tracer to the pool Connect opens (testkit.QueryCounter); call before Start/Connect.

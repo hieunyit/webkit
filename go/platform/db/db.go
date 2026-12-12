@@ -18,6 +18,11 @@ type Options struct {
 	MaxConns         int32
 	MinConns         int32
 	StatementTimeout time.Duration
+	// MaxConnLifetime, MaxConnIdleTime and HealthCheckPeriod override the pgx defaults (1h, 30m, 1m) when > 0 (P4a).
+	// A lifetime jitter of 10% spreads reconnects so all connections of a pod are not recycled at once.
+	MaxConnLifetime   time.Duration
+	MaxConnIdleTime   time.Duration
+	HealthCheckPeriod time.Duration
 	// Tracer, when set, observes every query (tests count statements per request: testkit.QueryCounter).
 	Tracer pgx.QueryTracer
 }
@@ -40,6 +45,16 @@ func ConnectWithOptions(ctx context.Context, url string, opts Options) (*pgxpool
 	}
 	if opts.MinConns > 0 {
 		cfg.MinConns = opts.MinConns
+	}
+	if opts.MaxConnLifetime > 0 {
+		cfg.MaxConnLifetime = opts.MaxConnLifetime
+		cfg.MaxConnLifetimeJitter = opts.MaxConnLifetime / 10
+	}
+	if opts.MaxConnIdleTime > 0 {
+		cfg.MaxConnIdleTime = opts.MaxConnIdleTime
+	}
+	if opts.HealthCheckPeriod > 0 {
+		cfg.HealthCheckPeriod = opts.HealthCheckPeriod
 	}
 	if opts.Tracer != nil {
 		cfg.ConnConfig.Tracer = opts.Tracer

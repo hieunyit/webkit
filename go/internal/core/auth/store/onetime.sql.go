@@ -69,6 +69,23 @@ func (q *Queries) InvitationInsert(ctx context.Context, arg InvitationInsertPara
 	return err
 }
 
+const invitationInsertMany = `-- name: InvitationInsertMany :exec
+INSERT INTO core.invitations(user_id,token_hash,expires_at)
+SELECT unnest($1::uuid[]), unnest($2::bytea[]), $3
+`
+
+type InvitationInsertManyParams struct {
+	UserIds     []uuid.UUID
+	TokenHashes [][]byte
+	ExpiresAt   time.Time
+}
+
+// P3b: one statement for every invitation of a :batchInvite (users are new, so there is nothing to revoke).
+func (q *Queries) InvitationInsertMany(ctx context.Context, arg InvitationInsertManyParams) error {
+	_, err := q.db.Exec(ctx, invitationInsertMany, arg.UserIds, arg.TokenHashes, arg.ExpiresAt)
+	return err
+}
+
 const invitationOpenUser = `-- name: InvitationOpenUser :one
 SELECT user_id FROM core.invitations WHERE token_hash= $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at> $2
 `

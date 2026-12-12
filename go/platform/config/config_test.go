@@ -114,6 +114,17 @@ sso:
 		{"bad_tamper", func(x *Config) { x.Audit.TamperEvidence = "magic" }},
 		{"bad_sso_mode", func(x *Config) { x.SSO.Mode = "always" }},
 		{"abs_lt_idle", func(x *Config) { x.Policies.SessionAbsolute = 10 * time.Minute }},
+		// TestP_P4a: pool settings
+		{"max_conns_zero", func(x *Config) { x.DB.MaxConns = 0 }},
+		{"min_gt_max", func(x *Config) { x.DB.MinConns = x.DB.MaxConns + 1 }},
+		{"min_negative", func(x *Config) { x.DB.MinConns = -1 }},
+		{"lifetime_too_short", func(x *Config) { x.DB.MaxConnLifetime = 10 * time.Second }},
+		{"idle_zero", func(x *Config) { x.DB.MaxConnIdleTime = 0 }},
+		{"health_zero", func(x *Config) { x.DB.HealthCheckPeriod = 0 }},
+		{"health_gt_lifetime", func(x *Config) { x.DB.HealthCheckPeriod = 2 * time.Hour }},
+	}
+	if c.DB.MaxConns != 10 || c.DB.MinConns != 0 || c.DB.MaxConnLifetime != 30*time.Minute || c.DB.MaxConnIdleTime != 5*time.Minute || c.DB.HealthCheckPeriod != time.Minute {
+		t.Fatalf("pool defaults = %+v", c.DB)
 	}
 	for _, tc := range bad {
 		t.Run(tc.name, func(t *testing.T) {

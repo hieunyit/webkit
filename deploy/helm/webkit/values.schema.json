@@ -285,6 +285,42 @@
             }
           }
         },
+        "db": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "pgx pool per pod (P4a). Server connections = replicaCount x (max_conns + 1 LISTEN conn) + migrate/partitions Jobs; keep below Postgres max_connections. db.url comes only from the Secret.",
+          "properties": {
+            "max_conns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "min_conns": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "max_conn_lifetime": {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "description": ">= 1m"
+            },
+            "max_conn_idle_time": {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "description": ">= 1s"
+            },
+            "health_check_period": {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+              "description": ">= 1s and <= max_conn_lifetime"
+            },
+            "statement_timeout": {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            }
+          }
+        },
         "jobs": {
           "type": "object",
           "additionalProperties": false,

@@ -3,7 +3,7 @@
 # Usage: tools/perf/setup.sh   (from repo root; needs docker + the compose db up). Writes .orch/g6/{env.sh,tokens.env}.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-DB=${PERF_DB:-webkit_g6}; OUT=.orch/g6; mkdir -p $OUT
+DB=${PERF_DB:-webkit_g6}; OUT=${PERF_OUT:-.orch/g6}; mkdir -p $OUT
 GO="docker run --rm --network host -v $PWD:/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false golang:1.26"
 PSQL="docker compose exec -T db psql -v ON_ERROR_STOP=1 -U webkit"
 docker compose exec -T db dropdb -U webkit --if-exists --force "$DB"

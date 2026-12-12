@@ -68,6 +68,19 @@ func (c *Collector) RegisterDBPool(pool *pgxpool.Pool) {
 		max: prometheus.NewDesc(
 			"webkit_db_pool_max_conns", "Configured max connections in pgx pool.", nil, nil,
 		),
+		// P4a: acquire waits (pgxpool Stat, cumulative since start, so counters).
+		waitCount: prometheus.NewDesc(
+			"webkit_db_pool_wait_count_total", "Acquires that had to wait because the pool was empty: successful after waiting plus canceled while waiting.", nil, nil,
+		),
+		waitDuration: prometheus.NewDesc(
+			"webkit_db_pool_wait_duration_seconds_total", "Total time successful acquires waited for a connection because the pool was empty.", nil, nil,
+		),
+		canceled: prometheus.NewDesc(
+			"webkit_db_pool_canceled_acquire_total", "Acquires canceled by their context (request deadline or client gone) before getting a connection.", nil, nil,
+		),
+		emptyAcquire: prometheus.NewDesc(
+			"webkit_db_pool_empty_acquire_total", "Successful acquires that waited because the pool was empty (pgx EmptyAcquireCount).", nil, nil,
+		),
 	})
 }
 
@@ -127,6 +140,8 @@ type poolCollector struct {
 	acquired *prometheus.Desc
 	idle     *prometheus.Desc
 	max      *prometheus.Desc
+
+	waitCount, waitDuration, canceled, emptyAcquire *prometheus.Desc
 }
 
 func (p *poolCollector) Describe(ch chan<- *prometheus.Desc) {
@@ -134,6 +149,10 @@ func (p *poolCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- p.acquired
 	ch <- p.idle
 	ch <- p.max
+	ch <- p.waitCount
+	ch <- p.waitDuration
+	ch <- p.canceled
+	ch <- p.emptyAcquire
 }
 
 func (p *poolCollector) Collect(ch chan<- prometheus.Metric) {
@@ -142,4 +161,8 @@ func (p *poolCollector) Collect(ch chan<- prometheus.Metric) {
 	ch <- prometheus.MustNewConstMetric(p.acquired, prometheus.GaugeValue, float64(st.AcquiredConns()))
 	ch <- prometheus.MustNewConstMetric(p.idle, prometheus.GaugeValue, float64(st.IdleConns()))
 	ch <- prometheus.MustNewConstMetric(p.max, prometheus.GaugeValue, float64(st.MaxConns()))
+	ch <- prometheus.MustNewConstMetric(p.waitCount, prometheus.CounterValue, float64(st.EmptyAcquireCount()+st.CanceledAcquireCount()))
+	ch <- prometheus.MustNewConstMetric(p.waitDuration, prometheus.CounterValue, st.EmptyAcquireWaitTime().Seconds())
+	ch <- prometheus.MustNewConstMetric(p.canceled, prometheus.CounterValue, float64(st.CanceledAcquireCount()))
+	ch <- prometheus.MustNewConstMetric(p.emptyAcquire, prometheus.CounterValue, float64(st.EmptyAcquireCount()))
 }

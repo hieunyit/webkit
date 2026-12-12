@@ -70,6 +70,12 @@ type Service struct {
 	MaxBackoff    time.Duration
 	Concurrency   int           // S2: parallel job workers (jobs.concurrency, default 4)
 	IdleMax       time.Duration // S2: idle poll backoff ceiling (default 5s)
+	// ListenFallback is the safety poll while the LISTEN connection is up (P4b, default 30s); NoListen disables
+	// LISTEN/NOTIFY wake-up entirely (polling only, as before P4b).
+	ListenFallback time.Duration
+	NoListen       bool
+
+	wake atomic.Pointer[waker]
 
 	lastReclaim atomic.Int64 // unix nanos of the last lease reclaim (throttled, S2)
 
@@ -637,10 +643,24 @@ func (m *Module) Run(ctx context.Context) error {
 		n = 4
 	}
 	var wg sync.WaitGroup
-	loop := func(name string, step func(context.Context) (bool, error)) {
+	var w *waker
+	if !m.svc.NoListen { // P4b: NOTIFY wakes idle loops at once; polling stays as the fallback (wake.go)
+		w = newWaker()
+		m.svc.wake.Store(w)
+		wg.Add(1)
+		go func() { defer wg.Done(); m.svc.listen(ctx, w) }()
+	}
+	loop := func(name, channel string, step func(context.Context) (bool, error)) {
 		defer wg.Done()
 		wait := poll
 		for ctx.Err() == nil {
+			var woken <-chan struct{} // taken before the step so a NOTIFY during the step is not lost
+			if w != nil {
+				woken = w.jobs.C()
+				if channel == chanEvents {
+					woken = w.events.C()
+				}
+			}
 			worked, err := m.svc.safeStep(ctx, step)
 			if err != nil && ctx.Err() == nil {
 				m.svc.logger().Error(name+" failed", "err", err)
@@ -652,17 +672,20 @@ func (m *Module) Run(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(wait):
+			case <-woken:
+				wait = poll
+				continue
+			case <-time.After(m.svc.idleWait(ctx, w, channel, wait, poll)):
 			}
 			wait = min(wait*2, idleMax)
 		}
 	}
 	for i := 0; i < n; i++ {
 		wg.Add(1)
-		go loop("job process", m.svc.ProcessOnce)
+		go loop("job process", chanJobs, m.svc.ProcessOnce)
 	}
 	wg.Add(1)
-	go loop("event dispatch", m.svc.DispatchEventsOnce)
+	go loop("event dispatch", chanEvents, m.svc.DispatchEventsOnce)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

@@ -27,6 +27,23 @@ func (q *Queries) AddManualGroupMember(ctx context.Context, arg AddManualGroupMe
 	return err
 }
 
+const addManualGroupMembers = `-- name: AddManualGroupMembers :exec
+INSERT INTO core.group_members(group_id, user_id, source, added_by)
+SELECT unnest($1::uuid[]), unnest($2::uuid[]), 'manual', $3::uuid
+ON CONFLICT DO NOTHING
+`
+
+type AddManualGroupMembersParams struct {
+	GroupIds []uuid.UUID
+	UserIds  []uuid.UUID
+	AddedBy  *uuid.UUID
+}
+
+func (q *Queries) AddManualGroupMembers(ctx context.Context, arg AddManualGroupMembersParams) error {
+	_, err := q.db.Exec(ctx, addManualGroupMembers, arg.GroupIds, arg.UserIds, arg.AddedBy)
+	return err
+}
+
 const countUserSessionsTotal = `-- name: CountUserSessionsTotal :one
 SELECT count(*) FROM core.sessions WHERE user_id = $1 AND state = 'active' AND expires_at > $2::timestamptz
 `
@@ -374,6 +391,31 @@ func (q *Queries) InsertInvitedUser(ctx context.Context, arg InsertInvitedUserPa
 	return err
 }
 
+const insertInvitedUsers = `-- name: InsertInvitedUsers :exec
+INSERT INTO core.users(id, email, name, locale, status, is_super_admin)
+SELECT unnest($1::uuid[]), unnest($2::text[]), unnest($3::text[]), unnest($4::text[]), 'invited', unnest($5::bool[])
+`
+
+type InsertInvitedUsersParams struct {
+	Ids     []uuid.UUID
+	Emails  []string
+	Names   []string
+	Locales []string
+	Supers  []bool
+}
+
+// P3b: one multi-row insert for a whole :batchInvite.
+func (q *Queries) InsertInvitedUsers(ctx context.Context, arg InsertInvitedUsersParams) error {
+	_, err := q.db.Exec(ctx, insertInvitedUsers,
+		arg.Ids,
+		arg.Emails,
+		arg.Names,
+		arg.Locales,
+		arg.Supers,
+	)
+	return err
+}
+
 const listActiveSuperAdminsForUpdate = `-- name: ListActiveSuperAdminsForUpdate :many
 SELECT u.id FROM core.users u
 WHERE u.status = 'active' AND (
@@ -552,6 +594,63 @@ func (q *Queries) ListUserAPITokens(ctx context.Context, arg ListUserAPITokensPa
 	for rows.Next() {
 		var i ListUserAPITokensRow
 		if err := rows.Scan(&i.ID, &i.Name, &i.ExpiresAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserViewsByIDs = `-- name: ListUserViewsByIDs :many
+SELECT u.id, u.email, u.name, u.locale, u.status,
+       EXISTS(SELECT 1 FROM core.mfa_factors f WHERE f.user_id = u.id AND f.confirmed_at IS NOT NULL) AS is_mfa_enrolled,
+       u.disable_at, u.last_login_at, u.version, u.created_at, u.updated_at, u.scim_managed
+FROM core.users u
+WHERE u.id = ANY($1::uuid[])
+`
+
+type ListUserViewsByIDsRow struct {
+	ID            uuid.UUID
+	Email         string
+	Name          string
+	Locale        string
+	Status        string
+	IsMfaEnrolled bool
+	DisableAt     *time.Time
+	LastLoginAt   *time.Time
+	Version       int64
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ScimManaged   bool
+}
+
+// P3b: the response of POST /users:batchInvite in one query (was one GetUserView per user).
+func (q *Queries) ListUserViewsByIDs(ctx context.Context, ids []uuid.UUID) ([]ListUserViewsByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listUserViewsByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserViewsByIDsRow{}
+	for rows.Next() {
+		var i ListUserViewsByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Name,
+			&i.Locale,
+			&i.Status,
+			&i.IsMfaEnrolled,
+			&i.DisableAt,
+			&i.LastLoginAt,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ScimManaged,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -894,4 +993,34 @@ func (q *Queries) UserIsAnonymized(ctx context.Context, id uuid.UUID) (bool, err
 	var anonymized bool
 	err := row.Scan(&anonymized)
 	return anonymized, err
+}
+
+const usersByEmails = `-- name: UsersByEmails :many
+SELECT id, email::text AS email FROM core.users WHERE email = ANY($1::citext[])
+`
+
+type UsersByEmailsRow struct {
+	ID    uuid.UUID
+	Email string
+}
+
+// P3b: one existence check for a whole :batchInvite (was one UserEmailExists per item).
+func (q *Queries) UsersByEmails(ctx context.Context, emails []string) ([]UsersByEmailsRow, error) {
+	rows, err := q.db.Query(ctx, usersByEmails, emails)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UsersByEmailsRow{}
+	for rows.Next() {
+		var i UsersByEmailsRow
+		if err := rows.Scan(&i.ID, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

@@ -415,19 +415,11 @@ func (q *Queries) InsertImport(ctx context.Context, arg InsertImportParams) erro
 	return err
 }
 
-const insertImportRow = `-- name: InsertImportRow :exec
-INSERT INTO core.import_rows (import_id, line, status, raw_data) VALUES ($1, $2, 'unchanged', $3)
-`
-
-type InsertImportRowParams struct {
+type InsertImportRowsParams struct {
 	ImportID uuid.UUID
 	Line     int32
+	Status   string
 	RawData  []byte
-}
-
-func (q *Queries) InsertImportRow(ctx context.Context, arg InsertImportRowParams) error {
-	_, err := q.db.Exec(ctx, insertImportRow, arg.ImportID, arg.Line, arg.RawData)
-	return err
 }
 
 const listExports = `-- name: ListExports :many
@@ -773,33 +765,27 @@ func (q *Queries) MarkImportReady(ctx context.Context, arg MarkImportReadyParams
 	return err
 }
 
-const markImportRowError = `-- name: MarkImportRowError :exec
-UPDATE core.import_rows SET status = 'error', errors = $1 WHERE import_id = $2 AND line = $3
+const markImportRowsValidated = `-- name: MarkImportRowsValidated :exec
+UPDATE core.import_rows r SET status = u.status, errors = u.errors::jsonb
+FROM (SELECT unnest($2::int[]) AS line, unnest($3::text[]) AS status, unnest($4::text[]) AS errors) u
+WHERE r.import_id = $1 AND r.line = u.line
 `
 
-type MarkImportRowErrorParams struct {
-	Errors   []byte
+type MarkImportRowsValidatedParams struct {
 	ImportID uuid.UUID
-	Line     int32
+	Lines    []int32
+	Statuses []string
+	Errors   []string
 }
 
-func (q *Queries) MarkImportRowError(ctx context.Context, arg MarkImportRowErrorParams) error {
-	_, err := q.db.Exec(ctx, markImportRowError, arg.Errors, arg.ImportID, arg.Line)
-	return err
-}
-
-const markImportRowStatus = `-- name: MarkImportRowStatus :exec
-UPDATE core.import_rows SET status = $1, errors = '[]' WHERE import_id = $2 AND line = $3
-`
-
-type MarkImportRowStatusParams struct {
-	Status   string
-	ImportID uuid.UUID
-	Line     int32
-}
-
-func (q *Queries) MarkImportRowStatus(ctx context.Context, arg MarkImportRowStatusParams) error {
-	_, err := q.db.Exec(ctx, markImportRowStatus, arg.Status, arg.ImportID, arg.Line)
+// P3a: one UPDATE for every row of the import (was one per row). errors is '[]' for non-error rows.
+func (q *Queries) MarkImportRowsValidated(ctx context.Context, arg MarkImportRowsValidatedParams) error {
+	_, err := q.db.Exec(ctx, markImportRowsValidated,
+		arg.ImportID,
+		arg.Lines,
+		arg.Statuses,
+		arg.Errors,
+	)
 	return err
 }
 

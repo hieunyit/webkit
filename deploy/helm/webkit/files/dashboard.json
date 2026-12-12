@@ -736,6 +736,15 @@
             "type": "prometheus",
             "uid": "${datasource}"
           }
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(webkit_db_pool_wait_duration_seconds_total{namespace=\"$namespace\"}[5m]))",
+          "legendFormat": "wait s/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
         }
       ],
       "fieldConfig": {
@@ -757,7 +766,7 @@
           "mode": "multi"
         }
       },
-      "description": "wait/s cần metric webkit_db_pool_wait_count_total (chưa có trong app). Tỉ lệ dùng gần 100% cho thấy pool nghẽn."
+      "description": "wait/s = rate(webkit_db_pool_wait_count_total): số lần lấy kết nối phải chờ (pool rỗng) mỗi giây, kể cả lần bị huỷ. wait s/s = rate(webkit_db_pool_wait_duration_seconds_total) = số request chờ trung bình. Tỉ lệ dùng gần 100% kèm wait > 0 nghĩa là pool nghẽn (alert WebkitDBPoolWaiting)."
     },
     {
       "id": 19,

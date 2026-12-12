@@ -193,6 +193,9 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 
 	err = s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
 		q := store.New(tx)
+		// P3a: results are collected and written with one UPDATE ... FROM unnest(...) (was one UPDATE per row).
+		upd := store.MarkImportRowsValidatedParams{ImportID: importID, Lines: make([]int32, 0, len(list)),
+			Statuses: make([]string, 0, len(list)), Errors: make([]string, 0, len(list))}
 		for _, r := range list {
 			ferrs, action, verr := validateRow(actCtx, kind, req, r.data)
 			if verr != nil {
@@ -205,9 +208,7 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 					errArr = append(errArr, map[string]any{"column": col, "message": msg})
 				}
 				eb, _ := json.Marshal(errArr)
-				if err := q.MarkImportRowError(ctx, store.MarkImportRowErrorParams{ImportID: importID, Line: int32(r.line), Errors: eb}); err != nil {
-					return err
-				}
+				upd.Lines, upd.Statuses, upd.Errors = append(upd.Lines, int32(r.line)), append(upd.Statuses, "error"), append(upd.Errors, string(eb))
 				continue
 			}
 			// Legacy kinds count every valid row as a create; module.ImportKindV2 reports create/update/unchanged.
@@ -220,7 +221,10 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 				action = "create"
 				toCreate++
 			}
-			if err := q.MarkImportRowStatus(ctx, store.MarkImportRowStatusParams{ImportID: importID, Line: int32(r.line), Status: action}); err != nil {
+			upd.Lines, upd.Statuses, upd.Errors = append(upd.Lines, int32(r.line)), append(upd.Statuses, action), append(upd.Errors, "[]")
+		}
+		if len(upd.Lines) > 0 {
+			if err := q.MarkImportRowsValidated(ctx, upd); err != nil {
 				return err
 			}
 		}

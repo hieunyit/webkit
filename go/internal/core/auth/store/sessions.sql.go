@@ -64,13 +64,37 @@ func (q *Queries) SessionElevate(ctx context.Context, arg SessionElevateParams) 
 }
 
 const sessionGet = `-- name: SessionGet :one
-SELECT id_hash,user_id,state,created_at,last_seen_at,expires_at,ip,user_agent,mfa_attempts,elevated_until,auth_method,amr,sso_issuer,sso_sid,pending
-FROM core.sessions WHERE id_hash= $1
+SELECT s.id_hash,s.user_id,s.state,s.created_at,s.last_seen_at,s.expires_at,s.ip,s.user_agent,s.mfa_attempts,s.elevated_until,s.auth_method,s.amr,s.sso_issuer,s.sso_sid,s.pending,
+  u.name AS user_name, u.email AS user_email, u.is_super_admin AS user_super
+FROM core.sessions s JOIN core.users u ON u.id = s.user_id WHERE s.id_hash= $1
 `
 
-func (q *Queries) SessionGet(ctx context.Context, idHash []byte) (CoreSession, error) {
+type SessionGetRow struct {
+	IDHash        []byte
+	UserID        uuid.UUID
+	State         string
+	CreatedAt     time.Time
+	LastSeenAt    time.Time
+	ExpiresAt     time.Time
+	Ip            string
+	UserAgent     string
+	MfaAttempts   int32
+	ElevatedUntil *time.Time
+	AuthMethod    string
+	Amr           []string
+	SsoIssuer     *string
+	SsoSid        *string
+	Pending       []byte
+	UserName      string
+	UserEmail     string
+	UserSuper     bool
+}
+
+// JOINs the owner so the cookie path needs no extra UserIsSuper/GetUserRef query (P2): is_super_admin is read fresh with
+// the session on every request and never cached beyond it.
+func (q *Queries) SessionGet(ctx context.Context, idHash []byte) (SessionGetRow, error) {
 	row := q.db.QueryRow(ctx, sessionGet, idHash)
-	var i CoreSession
+	var i SessionGetRow
 	err := row.Scan(
 		&i.IDHash,
 		&i.UserID,
@@ -87,6 +111,9 @@ func (q *Queries) SessionGet(ctx context.Context, idHash []byte) (CoreSession, e
 		&i.SsoIssuer,
 		&i.SsoSid,
 		&i.Pending,
+		&i.UserName,
+		&i.UserEmail,
+		&i.UserSuper,
 	)
 	return i, err
 }

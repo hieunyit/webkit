@@ -514,6 +514,29 @@ func (q *Queries) MarkJobSucceeded(ctx context.Context, arg MarkJobSucceededPara
 	return err
 }
 
+const nextDeliveryDue = `-- name: NextDeliveryDue :one
+SELECT next_attempt_at FROM core.event_deliveries WHERE status = 'pending' ORDER BY next_attempt_at LIMIT 1
+`
+
+func (q *Queries) NextDeliveryDue(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, nextDeliveryDue)
+	var next_attempt_at time.Time
+	err := row.Scan(&next_attempt_at)
+	return next_attempt_at, err
+}
+
+const nextJobDue = `-- name: NextJobDue :one
+SELECT run_at FROM core.jobs WHERE status = 'queued' ORDER BY run_at LIMIT 1
+`
+
+// P4b: when the next queued job is due, so an idle worker with a live LISTEN connection sleeps exactly until then.
+func (q *Queries) NextJobDue(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, nextJobDue)
+	var run_at time.Time
+	err := row.Scan(&run_at)
+	return run_at, err
+}
+
 const reclaimExpiredLeases = `-- name: ReclaimExpiredLeases :exec
 UPDATE core.jobs
 SET status = 'queued', worker_id = '', lease_until = NULL, updated_at = $1::timestamptz

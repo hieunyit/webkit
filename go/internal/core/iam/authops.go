@@ -31,6 +31,28 @@ type AuthOps interface {
 	RevokeServiceAccountToken(ctx context.Context, tx pgx.Tx, saID, tokenID uuid.UUID) error
 }
 
+// batchInvitationIssuer is optionally implemented by an AuthOps to issue the invitations of POST /users:batchInvite in
+// one statement (P3b). Without it each user gets IssueInvitation.
+type batchInvitationIssuer interface {
+	IssueInvitations(ctx context.Context, tx pgx.Tx, userIDs []uuid.UUID) ([]string, error)
+}
+
+// issueInvitations uses batchInvitationIssuer when ops has it, else one IssueInvitation per user.
+func issueInvitations(ctx context.Context, ops AuthOps, tx pgx.Tx, userIDs []uuid.UUID) ([]string, error) {
+	if b, ok := ops.(batchInvitationIssuer); ok {
+		return b.IssueInvitations(ctx, tx, userIDs)
+	}
+	toks := make([]string, 0, len(userIDs))
+	for _, id := range userIDs {
+		tok, err := ops.IssueInvitation(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		toks = append(toks, tok)
+	}
+	return toks, nil
+}
+
 // authServiceAdapter wraps A2's *auth.Service to implement AuthOps.
 type authServiceAdapter struct {
 	svc *auth.Service
@@ -46,6 +68,10 @@ func (a *authServiceAdapter) RequireElevated(ctx context.Context) error {
 
 func (a *authServiceAdapter) IssueInvitation(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (string, error) {
 	return a.svc.IssueInvitation(ctx, tx, userID)
+}
+
+func (a *authServiceAdapter) IssueInvitations(ctx context.Context, tx pgx.Tx, userIDs []uuid.UUID) ([]string, error) {
+	return a.svc.IssueInvitations(ctx, tx, userIDs)
 }
 
 func (a *authServiceAdapter) SendLink(ctx context.Context, to, template, path, token string) error {

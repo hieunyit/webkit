@@ -9,11 +9,11 @@ FROM core.imports WHERE id = @id AND status = 'committing';
 -- name: ListImportRawRows :many
 SELECT line, status, raw_data FROM core.import_rows WHERE import_id = @import_id ORDER BY line ASC;
 
--- name: MarkImportRowError :exec
-UPDATE core.import_rows SET status = 'error', errors = @errors WHERE import_id = @import_id AND line = @line;
-
--- name: MarkImportRowStatus :exec
-UPDATE core.import_rows SET status = @status, errors = '[]' WHERE import_id = @import_id AND line = @line;
+-- name: MarkImportRowsValidated :exec
+-- P3a: one UPDATE for every row of the import (was one per row). errors is '[]' for non-error rows.
+UPDATE core.import_rows r SET status = u.status, errors = u.errors::jsonb
+FROM (SELECT unnest(@lines::int[]) AS line, unnest(@statuses::text[]) AS status, unnest(@errors::text[]) AS errors) u
+WHERE r.import_id = @import_id AND r.line = u.line;
 
 -- name: MarkImportReady :exec
 UPDATE core.imports
@@ -72,8 +72,9 @@ INSERT INTO core.imports
 VALUES (@id, @kind, @mode, @scope_module, @scope_kind, @scope_id, @params, @filename, @file_size, @content_sha256,
         'validating', 1, @created_by, @token_restriction, @expires_at, @now, @now);
 
--- name: InsertImportRow :exec
-INSERT INTO core.import_rows (import_id, line, status, raw_data) VALUES (@import_id, @line, 'unchanged', @raw_data);
+-- name: InsertImportRows :copyfrom
+-- P3a: all staged rows go in with one COPY (pgx CopyFrom) instead of one INSERT per row.
+INSERT INTO core.import_rows (import_id, line, status, raw_data) VALUES (@import_id, @line, @status, @raw_data);
 
 -- name: GetImport :one
 SELECT id, kind, mode, scope_module, scope_kind, scope_id, filename, file_size, status,

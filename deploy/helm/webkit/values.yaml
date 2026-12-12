@@ -202,6 +202,9 @@ metrics:
       p95LatencySeconds: 0.3
       jobQueueBacklog: 500
       failedLoginsPer5m: 50
+      # P4a: average number of requests waiting for a DB connection per pod (seconds waited per second, 10m).
+      # 0.05 = 50 ms of waiting every second; raise db.max_conns or add replicas (docs/runbook.md "Pool DB chờ kết nối").
+      dbPoolWaitSecondsPerSecond: 0.05
 
 monitoring:
   grafanaDashboard:
@@ -257,6 +260,17 @@ config:
     # S4: "memory" keeps rate-limit counters per pod. With replicaCount > 1 set "postgres" so the sensitive route
     # limits (search, imports/exports, client-errors, SSO) are shared across pods via core.rate_limits.
     rate_limit_store: memory
+  db:
+    # P4a: pgx pool of EACH pod (db.url comes only from the Secret). Connections opened on Postgres:
+    #   replicaCount x (max_conns + 1 dedicated LISTEN connection) + migrate Job + partitions CronJob
+    # Keep that under Postgres max_connections (or the PgBouncer pool size) with ~20% headroom; see docs/PERF.md "Sizing".
+    # Jobs (jobs.concurrency) and requests share max_conns, so max_conns must exceed jobs.concurrency.
+    max_conns: 10
+    min_conns: 0               # warm connections per pod; 0 = none held while idle (safest with many replicas)
+    max_conn_lifetime: 30m     # recycle (failover, PgBouncer rebalancing); 10% jitter avoids all reconnecting at once; >= 1m
+    max_conn_idle_time: 5m     # close idle connections above min_conns; >= 1s
+    health_check_period: 1m    # idle-connection check and min_conns top-up; <= max_conn_lifetime
+    statement_timeout: 10s     # SEC-20 / spec 8.4
   jobs:
     # S2: job worker goroutines per pod. Each running job holds one DB connection.
     concurrency: 4

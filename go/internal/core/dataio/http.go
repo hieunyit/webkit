@@ -187,6 +187,8 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 		}); err != nil {
 			return err
 		}
+		// P3a: stage every row with one COPY in this tx (was one INSERT per row); line = CSV line (header is line 1).
+		rows := make([]store.InsertImportRowsParams, 0, len(dataRows))
 		for i, rec := range dataRows {
 			rowMap := make(map[string]string, len(header))
 			for idx, colName := range header {
@@ -198,7 +200,10 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 				rowMap[colName] = val
 			}
 			rb, _ := json.Marshal(rowMap)
-			if err := q.InsertImportRow(r.Context(), store.InsertImportRowParams{ImportID: id, Line: int32(i + 2), RawData: rb}); err != nil {
+			rows = append(rows, store.InsertImportRowsParams{ImportID: id, Line: int32(i + 2), Status: "unchanged", RawData: rb})
+		}
+		if len(rows) > 0 {
+			if _, err := q.InsertImportRows(r.Context(), rows); err != nil {
 				return err
 			}
 		}

@@ -44,6 +44,10 @@ type Session struct {
 	SSOSid        string
 	Pending       map[string]json.RawMessage
 	user          *userRow // set by Login so View does not reload the user (spec 9.2 SQL budget)
+	// owner fields read in the same query as the session (P2); they live only as long as this *Session, i.e. one
+	// request, so is_super_admin is as fresh as before (no cross-request cache).
+	userName, userEmail string
+	userSuper           bool
 }
 
 func (s *Session) Elevated(now time.Time) bool {
@@ -144,7 +148,8 @@ func (s *Service) loadSession(ctx context.Context, q dbq, h []byte) (*Session, e
 		return nil, err
 	}
 	x := Session{IDHash: r.IDHash, UserID: r.UserID, State: r.State, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt, ExpiresAt: r.ExpiresAt,
-		IP: r.Ip, UserAgent: r.UserAgent, MFAAttempts: int(r.MfaAttempts), ElevatedUntil: r.ElevatedUntil, AuthMethod: r.AuthMethod, AMR: r.Amr}
+		IP: r.Ip, UserAgent: r.UserAgent, MFAAttempts: int(r.MfaAttempts), ElevatedUntil: r.ElevatedUntil, AuthMethod: r.AuthMethod, AMR: r.Amr,
+		userName: r.UserName, userEmail: r.UserEmail, userSuper: r.UserSuper}
 	if r.SsoIssuer != nil {
 		x.SSOIssuer = *r.SsoIssuer
 	}

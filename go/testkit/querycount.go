@@ -11,7 +11,7 @@ import (
 
 // QueryCounter is a pgx tracer that counts the SQL statements a pool runs (spec 9.2: at most 10 SQL per request).
 // Attach it with webkit.App.SetDBTracer (or pgxpool config ConnConfig.Tracer), then wrap the request in Budget/Measure.
-// The job/delivery poller statements are ignored. Transaction control (BEGIN, COMMIT, ROLLBACK) is not counted; every other statement, including those inside a
+// The job/delivery poller statements (claims and the P4b next-due probes) are ignored. Transaction control (BEGIN, COMMIT, ROLLBACK) is not counted; every other statement, including those inside a
 // transaction and those of background goroutines on the same pool, is. Run budget tests sequentially (go test -p 1).
 type QueryCounter struct {
 	n   atomic.Int64
@@ -20,7 +20,7 @@ type QueryCounter struct {
 
 // backgroundSQL are statements of the worker loops (job and webhook-delivery pollers), which run on their own timer
 // and belong to no request.
-var backgroundSQL = []string{"-- name: ReclaimExpiredLeases", "-- name: ClaimDueJob", "-- name: ClaimDueDelivery"}
+var backgroundSQL = []string{"-- name: ReclaimExpiredLeases", "-- name: ClaimDueJob", "-- name: ClaimDueDelivery", "-- name: NextJobDue", "-- name: NextDeliveryDue"}
 
 var _ pgx.QueryTracer = (*QueryCounter)(nil)
 

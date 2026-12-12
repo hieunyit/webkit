@@ -414,58 +414,179 @@ func (s *Service) handleBatchInviteUsers(w http.ResponseWriter, r *http.Request)
 		httpx.Fail(w, r, apierr.Validation(apierr.Field("/items", "out_of_range", "Số lượng mời từ 1 đến 200")))
 		return
 	}
-	var allFE []apierr.FieldError
+	// Per-item validation (incl. the H3 escalation check checkInviteGroups) is unchanged; the existence check is one
+	// query for the whole batch (P3b, was one UserEmailExists per item). Errors keep their per-item order.
+	perItem := make([][]apierr.FieldError, len(in.Items))
 	seenEmails := map[string]bool{}
+	emails := make([]string, 0, len(in.Items))
 	for i := range in.Items {
 		fe, err := s.validateInviteInput(r.Context(), "/items/"+itoa(i), &in.Items[i])
 		if err != nil {
 			httpx.Fail(w, r, err)
 			return
 		}
-		allFE = append(allFE, fe...)
-		if in.Items[i].Email != "" {
-			if seenEmails[in.Items[i].Email] {
-				allFE = append(allFE, apierr.Field("/items/"+itoa(i)+"/email", "duplicate", "Trùng email trong lô mời"))
+		if e := in.Items[i].Email; e != "" {
+			if seenEmails[e] {
+				fe = append(fe, apierr.Field("/items/"+itoa(i)+"/email", "duplicate", "Trùng email trong lô mời"))
 			}
-			seenEmails[in.Items[i].Email] = true
-			if exists, err := store.New(s.DB).UserEmailExists(r.Context(), in.Items[i].Email); err == nil && exists {
-				allFE = append(allFE, apierr.Field("/items/"+itoa(i)+"/email", "duplicate", "Email đã tồn tại"))
-			}
+			seenEmails[e] = true
+			emails = append(emails, e)
 		}
+		perItem[i] = fe
+	}
+	existing, err := s.existingEmails(r.Context(), emails)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	var allFE []apierr.FieldError
+	for i, fe := range perItem {
+		if e := in.Items[i].Email; e != "" && existing[e] != uuid.Nil {
+			fe = append(fe, apierr.Field("/items/"+itoa(i)+"/email", "duplicate", "Email đã tồn tại"))
+		}
+		allFE = append(allFE, fe...)
 	}
 	if len(allFE) > 0 {
 		httpx.Fail(w, r, apierr.Validation(allFE...))
 		return
 	}
 
-	type invited struct {
-		id    uuid.UUID
-		email string
-		tok   string
-	}
-	created := make([]invited, 0, len(in.Items))
-	err := s.withTx(r.Context(), func(tx pgx.Tx) error {
-		for _, item := range in.Items {
-			uid, tok, e := s.insertInvitedUserTx(r.Context(), tx, actor, item)
-			if e != nil {
-				return e
-			}
-			created = append(created, invited{id: uid, email: item.Email, tok: tok})
-		}
-		return nil
+	var ids []uuid.UUID
+	var toks []string
+	err = s.withTx(r.Context(), func(tx pgx.Tx) error { // all-or-nothing (spec 5.3)
+		var e error
+		ids, toks, e = s.insertInvitedUsersTx(r.Context(), tx, actor, in.Items)
+		return e
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	users := make([]UserView, 0, len(created))
-	for _, c := range created {
-		_ = s.auth().SendLink(r.Context(), c.email, "auth.invitation", "/invite", c.tok)
-		if u, _, err := s.loadUser(r.Context(), c.id); err == nil {
-			users = append(users, *u)
+	for i := range ids {
+		_ = s.auth().SendLink(r.Context(), in.Items[i].Email, "auth.invitation", "/invite", toks[i])
+	}
+	users := make([]UserView, 0, len(ids))
+	if rows, err := store.New(s.DB).ListUserViewsByIDs(r.Context(), ids); err == nil {
+		byID := make(map[uuid.UUID]UserView, len(rows))
+		for _, r := range rows {
+			byID[r.ID] = UserView{ID: r.ID, Email: r.Email, Name: r.Name, Locale: r.Locale, Status: r.Status, IsMFAEnrolled: r.IsMfaEnrolled,
+				DisableAt: r.DisableAt, LastLoginAt: r.LastLoginAt, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+		}
+		for _, id := range ids { // request order
+			if u, ok := byID[id]; ok {
+				users = append(users, u)
+			}
 		}
 	}
 	httpx.Created(w, "/api/v1/users", map[string]any{"items": users})
+}
+
+// existingEmails maps each of emails that already belongs to a user to that user's id (one query, P3b).
+func (s *Service) existingEmails(ctx context.Context, emails []string) (map[string]uuid.UUID, error) {
+	out := map[string]uuid.UUID{}
+	if len(emails) == 0 {
+		return out, nil
+	}
+	rows, err := store.New(s.DB).UsersByEmails(ctx, emails)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		out[strings.ToLower(r.Email)] = r.ID
+	}
+	return out, nil
+}
+
+// insertInvitedUsersTx is insertInvitedUserTx for a validated batch (P3b): one multi-row INSERT for the users, one for
+// the group memberships, one pgx batch for the role bindings and one INSERT for the invitations; the audit event stays
+// one per user (each is a link of the audit hash chain). Returns ids and invitation tokens in item order.
+func (s *Service) insertInvitedUsersTx(ctx context.Context, tx pgx.Tx, actor module.Actor, items []inviteUserInput) ([]uuid.UUID, []string, error) {
+	q := store.New(tx)
+	n := len(items)
+	users := store.InsertInvitedUsersParams{Ids: make([]uuid.UUID, n), Emails: make([]string, n), Names: make([]string, n),
+		Locales: make([]string, n), Supers: make([]bool, n)}
+	roleCodes := map[uuid.UUID]string{}
+	for i, in := range items {
+		users.Ids[i], users.Emails[i], users.Names[i], users.Locales[i] = newID(), in.Email, in.Name, in.Locale
+		for _, rb := range in.RoleBindings {
+			code, ok := roleCodes[rb.RoleID]
+			if !ok {
+				code, _ = q.GetRoleCode(ctx, rb.RoleID)
+				roleCodes[rb.RoleID] = code
+			}
+			if code == rbac.RoleSuperAdmin {
+				users.Supers[i] = true
+			}
+		}
+	}
+	if err := q.InsertInvitedUsers(ctx, users); err != nil {
+		if db.IsUniqueViolation(err) {
+			// EXT W6: tx is aborted after 23505 (a concurrent invite won the race); look the conflict up on the pool.
+			if ex, e := s.existingEmails(ctx, users.Emails); e == nil {
+				for _, em := range users.Emails {
+					if cid := ex[em]; cid != uuid.Nil {
+						return nil, nil, apierr.AlreadyExists(cid.String())
+					}
+				}
+			}
+			return nil, nil, apierr.AlreadyExists("")
+		}
+		return nil, nil, err
+	}
+	var addedBy *uuid.UUID
+	if actor.SubjectType == "user" && actor.ID != uuid.Nil {
+		id := actor.ID
+		addedBy = &id
+	}
+	var gm store.AddManualGroupMembersParams
+	var binds []store.InsertInvitedBindingsParams
+	for i, in := range items {
+		for _, gid := range in.GroupIDs {
+			gm.GroupIds, gm.UserIds = append(gm.GroupIds, gid), append(gm.UserIds, users.Ids[i])
+		}
+		for _, rb := range in.RoleBindings {
+			sc := rb.Scope.toRef()
+			var sm, sk *string
+			var sid *uuid.UUID
+			if sc != nil {
+				sm, sk, sid = &sc.Module, &sc.Kind, &sc.ID
+			}
+			binds = append(binds, store.InsertInvitedBindingsParams{ID: newID(), SubjectID: users.Ids[i], RoleID: rb.RoleID,
+				ScopeModule: sm, ScopeKind: sk, ScopeID: sid, ExpiresAt: rb.ExpiresAt, CreatedBy: addedBy})
+		}
+	}
+	if len(gm.GroupIds) > 0 {
+		gm.AddedBy = addedBy
+		if err := q.AddManualGroupMembers(ctx, gm); err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(binds) > 0 {
+		var berr error
+		q.InsertInvitedBindings(ctx, binds).Exec(func(_ int, err error) {
+			if err != nil && berr == nil {
+				berr = err
+			}
+		})
+		if berr != nil {
+			return nil, nil, berr
+		}
+	}
+	toks, err := issueInvitations(ctx, s.auth(), tx, users.Ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i, in := range items {
+		if err := s.auditInTx(ctx, tx, module.AuditEntry{
+			Action:     "user.invited",
+			TargetType: "user",
+			TargetID:   users.Ids[i],
+			Changes:    map[string]any{"locale": in.Locale, "group_ids": in.GroupIDs, "role_bindings_count": len(in.RoleBindings)},
+		}); err != nil {
+			return nil, nil, err
+		}
+	}
+	return users.Ids, toks, nil
 }
 
 // GET /users/{user_id}
