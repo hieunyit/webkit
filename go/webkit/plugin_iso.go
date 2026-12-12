@@ -6,6 +6,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
 	"github.com/hieunyit/webkit/go/internal/plugins"
@@ -49,6 +51,9 @@ func (a *App) pluginTx(mod string) (module.TxRunner, bool) {
 	if !a.isPluginModule(mod) {
 		return nil, false
 	}
+	if a.pluginIsolation(mod) == module.IsolationTrusted { // R1: the core pool, like a core module
+		return a.deps.Tx, true
+	}
 	b, ok := a.pluginDeps.(*pluginiso.Builder)
 	if !ok { // SharedDeps fallback: the plugin runs on the core pool anyway
 		return a.deps.Tx, true
@@ -57,6 +62,23 @@ func (a *App) pluginTx(mod string) (module.TxRunner, bool) {
 		return a.pm().DrainingTx(db.Tx{Pool: p}), true // P7: queued plugin audit entries chained after the commit
 	}
 	return nil, true
+}
+
+// pluginIsolation is the effective isolation of compiled plugin name ("" when it is not a plugin).
+func (a *App) pluginIsolation(name string) string {
+	if a.plugins != nil {
+		if p := a.plugins.Get(name); p != nil {
+			return p.Manifest.EffectiveIsolation()
+		}
+	}
+	for _, c := range a.comps {
+		if p, ok := c.mod.(module.Plugin); ok && c.plugin && c.mod.Name() == name {
+			if m, err := module.ParseManifest(p.Manifest()); err == nil {
+				return m.EffectiveIsolation()
+			}
+		}
+	}
+	return ""
 }
 
 func (a *App) isPluginModule(name string) bool {
@@ -82,7 +104,7 @@ func (a *App) pluginDBPool(m *module.PluginManifest) int {
 	ceil := a.cfg.Int("plugins.max_db_pool", 8)
 	n := m.Limits.DBPool
 	if n <= 0 {
-		n = plugins.DefaultDBPool
+		n = plugins.TierDBPool(m.EffectiveTier(), ceil) // R1: the tier's default
 	}
 	return min(n, ceil)
 }
@@ -95,8 +117,8 @@ func (a *App) provisionPlugins(ctx context.Context) error {
 		// Only modules registered with UsePlugin: a plugin type wired with Use (tests, single-binary apps) is a plain
 		// module on the core pool and gets no role.
 		p, ok := c.mod.(module.Plugin)
-		if !ok || !c.plugin {
-			continue
+		if !ok || !c.plugin || a.pluginIsolation(p.Name()) != module.IsolationIsolated {
+			continue // R1: trusted plugins use the core role, remote ones have no database role here
 		}
 		g, pw, err := a.pluginGrants(p)
 		if err != nil {
@@ -106,7 +128,54 @@ func (a *App) provisionPlugins(ctx context.Context) error {
 			return err
 		}
 	}
+	// R1: plugin_read grants of the recorded pairs, per plugin state and approval (no-op before the first start).
+	if _, err := pluginiso.ApplyPluginRead(ctx, a.pool); err != nil {
+		return err
+	}
 	return nil
+}
+
+// pluginProvisioning is plugins.provisioning (R1, plugin-contract §R.6): "managed" (default) or "external".
+func (a *App) pluginProvisioning() (string, error) {
+	switch v := a.cfg.String("plugins.provisioning", "managed"); v {
+	case "managed", "external":
+		return v, nil
+	default:
+		return "", fmt.Errorf("plugins.provisioning: %q must be managed or external", v)
+	}
+}
+
+// PluginProvisionSQL returns the DBA script of every isolated plugin of this build (R1, plugins.provisioning:
+// external): roles, CONNECTION LIMIT, ALTER ROLE guards and search_path, grants. `server migrate --plugin-sql
+// <file|->` writes it; no database connection is needed (database and migrate role come from db.migrate_url).
+func (a *App) PluginProvisionSQL() (string, error) {
+	a.installCore()
+	var gs []pluginiso.Grants
+	for _, c := range a.comps {
+		p, ok := c.mod.(module.Plugin)
+		if !ok || !c.plugin || a.pluginIsolation(p.Name()) != module.IsolationIsolated {
+			continue
+		}
+		m, err := module.ParseManifest(p.Manifest())
+		if err != nil {
+			return "", fmt.Errorf("plugin %s: manifest: %w", p.Name(), err)
+		}
+		g := a.pluginGrantsFor(m, p)
+		gs = append(gs, g)
+	}
+	dsn := a.cfg.DB.MigrateURL
+	if dsn == "" {
+		dsn = a.cfg.DB.URL
+	}
+	dbname, migrateRole := "webkit", ""
+	if pc, err := pgx.ParseConfig(dsn); err == nil {
+		dbname, migrateRole = pc.Database, pc.User
+	}
+	appRole := ""
+	if pc, err := pgx.ParseConfig(a.cfg.DB.URL); err == nil && pc.User != migrateRole {
+		appRole = pc.User
+	}
+	return pluginiso.ProvisionSQL(gs, dbname, migrateRole, appRole)
 }
 
 // pluginGrants derives the migrate-time grants and the DB password of plugin p from its manifest.
@@ -119,9 +188,20 @@ func (a *App) pluginGrants(p module.Plugin) (pluginiso.Grants, string, error) {
 	if err != nil {
 		return pluginiso.Grants{}, "", err
 	}
+	mode, err := a.pluginProvisioning()
+	if err != nil {
+		return pluginiso.Grants{}, "", err
+	}
+	g := a.pluginGrantsFor(m, p)
+	g.External = mode == "external"
+	return g, pw, nil
+}
+
+// pluginGrantsFor derives the migrate-time grants of plugin p from its manifest m.
+func (a *App) pluginGrantsFor(m *module.PluginManifest, p module.Plugin) pluginiso.Grants {
 	g := pluginiso.GrantsFor(m, p, a.pluginDBPool(m))
 	g.MaxPods = a.cfg.Int("plugins.max_pods", 10)
 	g.AuditMaxPending = a.cfg.Int("plugins.audit_max_pending", 10000)
 	g.Guards = pluginiso.Guards(m.Limits, a.pluginGuardCeilings()) // Q2: role statement/lock/idle-in-tx timeouts
-	return g, pw, nil
+	return g
 }

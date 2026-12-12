@@ -338,6 +338,11 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100000
+            },
+            "upload_max_mb": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "R3: multipart body ceiling of every route (default max(10, import_max_mb))."
             }
           }
         },
@@ -621,6 +626,87 @@
             "max_idle_in_transaction_timeout": {
               "type": "string",
               "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            }
+          }
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "R3: Deps.Storage backend, ceilings, orphan GC and antivirus (secrets via env WEBKIT_STORAGE_S3_*).",
+          "properties": {
+            "backend": {
+              "type": "string",
+              "enum": [
+                "db",
+                "s3"
+              ]
+            },
+            "s3": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "endpoint": {
+                  "type": "string"
+                },
+                "region": {
+                  "type": "string"
+                },
+                "bucket": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                },
+                "virtual_host": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "max_quota_mb": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_object_mb": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_objects": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "pending_ttl": {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            },
+            "orphan_gc": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "schedule": {
+                  "type": "string"
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "timeout": {
+                  "type": "string",
+                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+                }
+              }
+            },
+            "scan": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "clamav_addr": {
+                  "type": "string"
+                },
+                "timeout": {
+                  "type": "string",
+                  "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+                }
+              }
             }
           }
         }

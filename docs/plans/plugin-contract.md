@@ -384,3 +384,180 @@ P2: `webkit_plugin_db_pool_{acquired,idle,max}{plugin}`, `webkit_plugin_egress_d
 - Name prefixes (id + resources) are unique across plugins (startup, provisioning, `core.plugin_caller`); the jobs
   dispatcher runs a job only for the module that registered its handler.
 
+
+---
+
+## R. Isolation levels, approval, provisioning, tiers (wave R, owner R1, v1.7, 2026-12-23)
+
+Source: DECISIONS 2026-12-12 "Ba mức cách ly plugin". R2 (datasets, stats views) and R3 (storage) build on the
+names below; they edit `go/module/plugin.go` in small separate edits.
+
+### R.1 New manifest fields (`go/module/plugin.go`, schema `tools/webkit-plugin/plugin.schema.json`)
+
+```go
+type PluginManifest struct {
+    ...
+    Isolation    string `yaml:"isolation" json:"isolation"`         // trusted | isolated | remote; "" = isolated
+    ApprovalMode string `yaml:"approval_mode" json:"approval_mode"` // git | ui; "" = git (in-process), ui (remote)
+    Tier         string `yaml:"tier" json:"tier"`                   // light | standard | heavy; "" = standard
+    Dependencies []string // unchanged; enforced (error) only for remote, a warning for isolated, ignored for trusted
+}
+type Capabilities struct {
+    ...
+    PluginRead     []string `yaml:"plugin_read" json:"plugin_read"`         // "<plugin>.<object>": SELECT on <plugin>_api.<object>
+    Exports        []string `yaml:"exports" json:"exports"`                 // objects of <id>_api other plugins may read
+    CoreReferences []string `yaml:"core_references" json:"core_references"` // ⊆ {users, groups}: REFERENCES core.<t>(id)
+    Datasets       []string `yaml:"datasets" json:"datasets"`               // R2: "<id>.<name>", checked against Extensions.Datasets
+}
+const (IsolationTrusted = "trusted"; IsolationIsolated = "isolated"; IsolationRemote = "remote")
+const (ApprovalGit = "git"; ApprovalUI = "ui")
+const (TierLight = "light"; TierStandard = "standard"; TierHeavy = "heavy")
+func (m *PluginManifest) EffectiveIsolation() string   // default applied
+func (m *PluginManifest) EffectiveApprovalMode() string
+func (m *PluginManifest) EffectiveTier() string
+```
+
+`isolation`, `approval_mode`, `tier`, `plugin_read`, `exports`, `core_references` (and R2's `datasets`) are part of
+`ApprovalHash` (a change needs an approval). `Validate` rules:
+- `isolation: trusted` requires `approval_mode: git` (explicit or default). Trusted + `ui` is a manifest error.
+- `isolation: remote` requires `approval_mode: ui` (default); remote + `git` is a manifest error. Trusted can never be
+  remote (one field, mutually exclusive). The remote runtime is not in this build: a compiled plugin (`UsePlugin`)
+  with `isolation: remote` is `failed`, `state_reason: incompatible`, violation `{kind: isolation, value: "remote runtime not available"}`.
+- `plugin_read` entries are `<plugin>.<object>` with `<plugin>` in `requires` and `<plugin> != id`; `<object>` matches
+  `^[a-z][a-z0-9_]{0,62}$`. The target plugin must list `<object>` in its `capabilities.exports` (checked at startup
+  and by `webkit-plugin check`; an undeclared pair is violation kind `plugin_read`).
+- `core_references` ⊆ `{users, groups}`. Only for `isolation: isolated` (trusted already has the core role; remote has no DB).
+- `plugin_read`/`exports`/`core_references` are refused for `remote`.
+
+### R.2 What each level means
+
+| | `trusted` | `isolated` (default) | `remote` (placeholder) |
+|---|---|---|---|
+| Who | core extensions written by the team | internal / reviewed plugins | third party, untrusted |
+| `Deps.DB`, `Deps.Tx` | **core pool and role** (exactly a core module's Deps): JOIN, FK and one transaction with `core.*` | own login role `webkit_plugin_<id>` + own pool (`search_path <id>, core_api`) | none (API token, out of process) |
+| `Deps.Audit/Events/Jobs` | core services directly (same chain/tx as core) | `core_api.*` functions (P2/P7) | over HTTP |
+| Migrations | as the migrate role, like a core module (`migrations.Up` on schema `<id>`); no SQL guard, `check` warns | as the plugin role (`MigrateAsPlugin`) + `CheckPluginSchema` guard (P7) with the R.4 relaxations | n/a |
+| Gate, breaker, limits, recover, Init timeout, obligations, audit, CSP, egress SSRF block | **yes** | yes | yes |
+| Capability checks at startup (routes, perms, slots…) | yes | yes | yes |
+| `Deps` sealing (`Manager.Seal`) | yes (closures over the core services) | yes | n/a |
+| pluginlint | every rule a **warning** | errors only for the dangerous set (R.3) | n/a (not linked) |
+| plugin ESLint config | every rule a **warning** | errors (unchanged) | errors + iframe sandbox |
+| `dependencies:` | ignored (go.sum review) | ignored (go.sum review, CODEOWNERS) | required |
+| Approval | `git` only; refused unless CODEOWNERS covers `plugins/<id>/` (`check`) | `git` (default) or `ui` | `ui` always |
+
+Trusted is refused (manifest error / `check` error / startup `failed` `incompatible`) when: `approval_mode` is not
+`git`; the plugin is `remote`; or (`webkit-plugin check`) no CODEOWNERS rule covers `plugins/<id>/`. A trusted plugin is
+never approved in the UI: `:approveCapabilities` on it returns 409 `capability_not_approved` with `approval_mode: git`;
+it is approved only by a deploy whose `plugins.capabilities.json` matches (R.5).
+
+### R.3 pluginlint severities (`tools/webkit-plugin/analyzer/pluginlint`, `webkit-plugin check`)
+
+Isolation is read from the plugin's manifest (`check` passes it; the analyzer flag `-isolation=trusted|isolated`).
+- **Error for isolated (the dangerous set):** `unsafe`, `//go:linkname`, cgo / `import "C"`, build-constraint files,
+  reading core env/config (`os.Getenv`/`LookupEnv`/`Environ` of non-`WEBKIT_PLUGIN_<ID>_*`, `/proc/self/environ`,
+  procfs, `go/platform/config`, `go/webkit`), opening DB connections (`pgx.Connect*`, `pgxpool.New*`, `sql.Open`,
+  `goose.OpenDB*`, `db.Connect*`), `http.DefaultClient`/`DefaultTransport`/`http.Get|Post|Head|PostForm`, raw
+  `net.Dial*`/`net.Listen*`/`net.File*`/`os.NewFile`/`httputil`/`httptest`, `oauth2.NewClient`,
+  `http.ServerContextKey`/`LocalAddrContextKey`, `reflect` (reflect into Deps).
+- **Warning for isolated:** everything else (bare `go`, `runtime/debug`, `encoding/gob`, the webkit package allowlist,
+  third-party imports not in `dependencies:` …).
+- **Trusted:** every finding is a warning. `check` exits 0 on warnings.
+- Analyzer output: `{"<pkg>": {"pluginlint": [{posn, message, severity: "error"|"warning"}]}}`; the message carries
+  the `[warning]` prefix in text mode.
+
+### R.4 DB grants for `isolated`
+
+- **`plugin_read`.** Each plugin gets a second schema `<id>_api` (created and owned by the migrate role; the plugin role
+  has `CREATE` there only while its migrations run, like `<id>`). Objects in `<id>_api` (views over `<id>.*`, owned by
+  the plugin role, so they read with the exporter's privileges) are the exportable surface. For a reader R with
+  `plugin_read: [T.obj]`, `T` in R's `requires`, `obj` in T's `exports` and both approved, provisioning grants
+  `SELECT ON T_api.obj TO webkit_plugin_R`. `USAGE ON SCHEMA T_api` is granted to R only while T **and** R are enabled
+  and present: `core.plugin_read_apply()` (SECURITY DEFINER, owner = migrate role, EXECUTE to `webkit_app`) re-applies
+  USAGE from `core.plugin_read_grants` (written by the migrate job) and `core.plugins.enabled`; the core calls it after
+  `:enable`, `:disable` and at startup sync. Uninstall (T missing from the build) removes the row at the next migrate and
+  revokes. Never a grant on `<id>.*` itself. Search path of R stays `<R>, core_api` (qualify `T_api.obj`).
+- **REFERENCES.** `core_references: [users]` → `GRANT REFERENCES (id) ON core.users TO webkit_plugin_<id>`,
+  `[groups]` → the same on `core.groups(id)` (column-level, nothing else). Resolving `core.users` in the DDL needs
+  `USAGE ON SCHEMA core`: `MigrateAsPlugin` grants it only for the duration of the plugin's migrations (like `CREATE`
+  on `<id>`) and revokes it after; at runtime the role has no `USAGE` on `core` (the FK check runs with the referenced
+  table owner's rights, a cascade with the plugin table owner's). `verifyIsolation` accepts exactly
+  `REFERENCES(id)` on the declared tables and nothing else on `core.*`. The migration guard allows exactly
+  `REFERENCES core.users(id)` and `REFERENCES core.groups(id)` (any spacing/quoting of `id`), each followed by
+  `ON DELETE CASCADE` or `ON DELETE SET NULL` (a plugin FK must never block a core delete); any other `core.` /
+  `core_api.` reference is still refused.
+- **More `core_api` views.** R2 adds (migration 202612231100, granted via `core_read`, one capability each, no PII):
+  `stats_users_by_status(status,n)`, `stats_logins_daily(day,result,n)`,
+  `stats_audit_daily(day,module,action,result,scope_module,scope_kind,scope_id,n)`, `stats_jobs(state,kind,n)`,
+  `stats_plugins(state,n)`. R1 adds (migration 20261223100x): `group_member_counts(group_id,n)` and
+  `users_directory(id,name,status,created_at)` (no e-mail). `pluginiso.CoreViews` is the single list.
+- Everything else of PLUGIN-SECURITY-REVIEW stays: no `core` table privilege beyond the above, migrations logged in as
+  the plugin role, `DO`/`EXECUTE`/`$$`/`SECURITY DEFINER`/GRANT/SET ROLE refused, sealed Deps, approved-capability
+  narrowing in Go and DB, watchdog, egress blocks.
+
+### R.5 `approval_mode`
+
+- `git` (default for in-process): `webkit-plugin sync` writes, per plugin in `plugins.capabilities.json` (CODEOWNERS),
+  the approval-relevant manifest fields (`version, isolation, approval_mode, tier, capabilities, requires, can_disable,
+  critical, security_relevant, default_enabled, provides_services, requires_services, dependencies, limits,
+  csv_lists, webkit_compat`) and emits `app.PluginGitApprovals("<file sha256>", <file JSON>)` in
+  `cmd/server/plugins_gen.go`. At startup, when the compiled manifest's `ApprovalHash()` equals the hash of the
+  committed entry (Go decodes the entry as a manifest) and the stored approved hash differs, the core approves:
+  `approved_capabilities_hash` updated, audit `plugin.capabilities_approved` with `approved_by: "deploy"`,
+  `file_sha256`, `commit` (`vcs.revision` of the build when known), previous and new hash; no `pending_approval`.
+  A mismatch (file stale) falls back to `pending_approval` (isolated: UI approval allowed; trusted: deploy only).
+- `ui`: today's flow (super admin, elevated, `:approveCapabilities`). `remote` is always `ui`.
+- API: `Plugin` gains `isolation`, `approval_mode`, `tier` (readOnly strings, x-changelog 2026-12-23).
+
+### R.6 Provisioning: `plugins.provisioning: managed | external` (webkit.yaml, deployment-wide)
+
+A deployment property (the DBA, not the plugin author, decides), so it is config, not manifest.
+- `managed` (default): today (`App.Migrate` creates/updates roles, grants, guards).
+- `external`: `server migrate` does not CREATE/ALTER roles or GRANT; it runs plugin migrations (as the plugin role,
+  which must exist) and **verifies** (`pluginiso.Verify`: attributes, membership, CONNECTION LIMIT ≥ plan, guards,
+  grants equal to the manifest, nothing on `core`), failing with the SQL to run. `server migrate --plugin-sql <file|->`
+  (and `webkit-plugin sync --dba-sql <file>`, which calls it through `go run ./cmd/server migrate --plugin-sql`)
+  writes the whole script for the DBA: `CREATE ROLE … CONNECTION LIMIT n`, `ALTER ROLE … SET statement_timeout/
+  lock_timeout/idle_in_transaction_session_timeout/search_path`, schema creation, grants, `core.plugin_grants` rows,
+  the `plugin_read` grants. Passwords are placeholders (`:'webkit_plugin_<id>_password'` psql variables).
+- Matrix RDS / Cloud SQL / Azure Flexible: docs/guides/plugin-isolation.md › Managed Postgres.
+
+### R.7 `tier`
+
+Default limits (manifest `limits.*` overrides each, always clamped by the core ceilings):
+
+| tier | db_pool | concurrency | job_workers | rate_limit (req/s) | burst |
+|---|---|---|---|---|---|
+| light | 2 | 16 | 1 | 200 | 400 |
+| standard (default) | 4 | 64 | 2 | 500 | 1000 |
+| heavy | `plugins.max_db_pool` | `plugins.max_concurrency` | `jobs.concurrency` | 2000 | 4000 |
+
+Core ceilings: `plugins.max_rate_limit` default raised 1000 → 5000; others unchanged. Was: 50 req/s for every plugin
+(inventory was throttled at 200 req/s in the Q1 run, PERF.md). Guards (Q2) unchanged.
+`plugins.Limits` gains `Tier string`; `Plugin.limits` in the API gains `tier`.
+
+### R.8 `module.Deps` additions (placeholders, filled by their owners)
+
+```go
+Storage  Storage         // R3: module.Storage (go/module/storage.go); namespace = module name (core ceilings) or
+                         // plugin id with capabilities.storage {quota_mb, max_object_mb, max_objects} (*StorageCapability,
+                         // omitempty: in the approval hash only when present); objects keyed (namespace, key) in core.storage_objects
+Datasets DatasetRegistry // R2: datasets the module may query (go/module/dataset.go)
+```
+Trusted plugins get the same per-plugin `Storage` (namespace and quota) and `Datasets` as isolated ones. R3 also adds
+`Extensions.OrphanCollectors`, reserved names `storage`/`files` and the core route prefix `/files`.
+New capability fields must not change the approval hash of a manifest that does not use them (`omitempty` in JSON,
+nil in `Canonical`); R1's `plugin_read`/`exports`/`core_references` and the top-level `isolation`/`approval_mode`/`tier`
+follow that rule.
+
+### R.9 CLI
+
+- `webkit-plugin new <id> [--isolation trusted|isolated] [--tier light|standard|heavy]` writes the fields; trusted adds a
+  CODEOWNERS line `/plugins/<id>/ <owners of /go/module/>`.
+- `sync` writes the R.5 snapshot and `PluginGitApprovals`; `--dba-sql <file>` for R.6.
+- `check` respects isolation: pluginlint/ESLint severities (R.3), the SQL guard (trusted: warnings), `dependencies`
+  diff only reported (warning), trusted needs CODEOWNERS coverage and `approval_mode: git`, `plugin_read` targets
+  exported and required.
+
+### Changelog v1.7 (R1, 2026-12-23)
+- Section R added: `isolation`, `approval_mode`, `tier`, `plugin_read`/`exports`, `core_references`,
+  `plugins.provisioning`, tier limits, `Deps.Storage`/`Deps.Datasets` placeholders.

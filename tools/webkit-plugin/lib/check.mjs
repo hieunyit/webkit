@@ -49,9 +49,53 @@ export function checkGenerated(root, { log = console, apiCheck = true } = {}) {
       if (!l.packages?.[`../plugins/${p.id}/frontend`]) problems.push(`web/package-lock.json lacks workspace ../plugins/${p.id}/frontend (npm install in web/)`);
     }
   }
+  // R1: a trusted plugin runs on the core role: its tree must be CODEOWNERS-reviewed like core code.
+  for (const p of plugins.filter((x) => isolationOf(x) === 'trusted')) {
+    if (!codeownersCovers(root, `plugins/${p.id}/plugin.yaml`)) {
+      problems.push(`plugins/${p.id}: isolation: trusted needs a CODEOWNERS rule with owners covering plugins/${p.id}/ (e.g. \`/plugins/${p.id}/ @owner\` in .github/CODEOWNERS)`);
+    }
+  }
   if (problems.length) throw new CliError(`${problems.join('\n')}\nrun \`make plugin-sync\` (webkit-plugin sync) and commit the result`);
   if (apiCheck && plugins.some((p) => p.manifest.openapi && p.hasFrontend)) genApi(root, { check: true, log });
   return plugins;
+}
+
+/** CODEOWNERS files GitHub reads, in its order. */
+const CODEOWNERS_FILES = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'];
+
+/** Converts a CODEOWNERS (gitignore-style) pattern to a RegExp over repo-relative paths. */
+export function codeownersPattern(pat) {
+  let p = pat;
+  const anchored = p.startsWith('/') || p.slice(0, -1).includes('/');
+  p = p.replace(/^\//, '');
+  const dir = p.endsWith('/');
+  if (dir) p = p.slice(0, -1);
+  let re = '';
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === '*' && p[i + 1] === '*') {
+      re += '.*';
+      i++;
+      if (p[i + 1] === '/') i++;
+    } else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`${anchored ? '^' : '(^|/)'}${re}(/.*)?$`);
+}
+
+/** Whether the last CODEOWNERS rule matching file has at least one owner (GitHub: the last match wins). */
+export function codeownersCovers(root, file) {
+  const f = CODEOWNERS_FILES.map((x) => path.join(root, x)).find((x) => fs.existsSync(x));
+  if (!f) return false;
+  let owners = null;
+  for (const line of fs.readFileSync(f, 'utf8').split('\n')) {
+    const t = line.replace(/(^|\s)#.*$/, '').trim();
+    if (!t) continue;
+    const [pat, ...who] = t.split(/\s+/);
+    if (codeownersPattern(pat).test(file)) owners = who;
+  }
+  return !!owners?.length;
 }
 
 // ---------------------------------------------------------------- sql
@@ -194,6 +238,10 @@ export function stripSql(s) {
 export function scanSql(text, { ownSchema = '' } = {}) {
   const lexed = lexSql(text);
   let t = lexed.text;
+  // R1 (plugin-contract §R.4): exactly REFERENCES core.users(id) / core.groups(id) ... ON DELETE CASCADE | SET NULL is
+  // allowed (the database grants REFERENCES only for capabilities.core_references); blank the "core" of those.
+  t = t.replace(/\breferences\s+"?core"?\s*\.\s*"?(?:users|groups)"?\s*\(\s*"?id"?\s*\)[^,;()]*?\bon\s+delete\s+(?:cascade|set\s+null)\b/gi,
+    (m) => m.replace(/"?core"?(?=\s*\.)/i, (c) => ' '.repeat(c.length)));
   if (ownSchema) {
     const re = new RegExp(`\\bcreate\\s+schema\\s+(if\\s+not\\s+exists\\s+)?"?${ownSchema}"?\\s*(;|$)`, 'gi');
     t = t.replace(re, (m) => m.replace(/[^\n]/g, ' '));
@@ -209,9 +257,14 @@ export function scanSql(text, { ownSchema = '' } = {}) {
   return out.sort((a, b) => a.line - b.line);
 }
 
-export function checkSql(root, plugins) {
+/** Effective isolation of a loaded plugin (plugin-contract §R.2; default isolated). */
+export const isolationOf = (p) => p.manifest?.isolation || 'isolated';
+
+export function checkSql(root, plugins, { log = console } = {}) {
   const problems = [];
   for (const p of plugins) {
+    // R1: a trusted plugin's migrations run as the migrate role like a core module's: the rules only warn.
+    const sink = isolationOf(p) === 'trusted' ? { push: (m) => log.warn(`warning: ${m}`) } : problems;
     for (const sub of ['backend/queries', 'backend/migrations', 'backend/sqlc']) {
       const dir = path.join(p.dir, sub);
       if (!fs.existsSync(dir)) continue;
@@ -219,7 +272,7 @@ export function checkSql(root, plugins) {
         const abs = path.join(dir, String(f));
         // backend/sqlc holds sqlc-only preludes (never run): declaring the plugin's own schema there is allowed.
         for (const { line, why } of scanSql(fs.readFileSync(abs, 'utf8'), { ownSchema: sub === 'backend/sqlc' ? p.id : '' })) {
-          problems.push(`${rel(root, abs)}:${line}: ${why}`);
+          sink.push(`${rel(root, abs)}:${line}: ${why}`);
         }
       }
     }
@@ -273,8 +326,8 @@ export function runGo(root, script, { goMode = 'docker' } = {}) {
 
 const goPkgs = (plugins) => plugins.map((p) => `./plugins/${p.id}/...`).join(' ');
 
-/** Parses `webkit-plugin-lint -json` output into { errors, warnings }. Since P7 every diagnostic is an error,
- * bare `go` statements (webkitplugingo) included; warnings stays for callers and is always empty. */
+/** Parses `webkit-plugin-lint -json` output into { errors, warnings }. The severity is the diagnostic's category
+ * (R1: "warning" for every finding of a trusted plugin and for the non-dangerous rules of an isolated one). */
 export function parseAnalyzerJSON(out) {
   const errors = [];
   const warnings = [];
@@ -290,7 +343,7 @@ export function parseAnalyzerJSON(out) {
         errors.push(`${pkg}: ${name}: ${diags?.error || JSON.stringify(diags)}`);
         continue;
       }
-      for (const d of diags) errors.push(`${d.posn.replace(/^\/src\//, '')}: ${d.message}`);
+      for (const d of diags) (d.category === 'warning' || d.message.startsWith('[warning]') ? warnings : errors).push(`${d.posn.replace(/^\/src\//, '')}: ${d.message}`);
     }
   }
   // A package with tests is analyzed twice (plain + test variant): drop the duplicates.
@@ -307,15 +360,21 @@ export function analyzerDepsFlag(plugins) {
     .join(';');
 }
 
+/** -webkitplugin.isolation value: "<id>=<isolation>;..." (R1: severities per plugin). */
+export function analyzerIsolationFlag(plugins) {
+  return plugins.map((p) => `${p.id}=${isolationOf(p)}`).join(';');
+}
+
 export function checkAnalyzer(root, plugins, { goMode, log = console } = {}) {
   if (!plugins.length) return;
   const bin = goMode === 'local' ? '"${TMPDIR:-/tmp}/webkit-plugin-lint"' : '/tmp/webkit-plugin-lint';
   // P7 re-review: analyze the production build configuration (CGO_ENABLED=0 linux/amd64), and pass each plugin's
   // declared third-party modules (plugin.yaml dependencies) to the import allowlist.
   const deps = analyzerDepsFlag(plugins);
+  const iso = analyzerIsolationFlag(plugins);
   const r = runGo(
     root,
-    `set -e; (cd '${analyzerDir(root, goMode)}' && go build -o ${bin} ./cmd/webkit-plugin-lint); ${PROD_GOENV} ${bin} -json -webkitplugin.deps='${deps}' ${goPkgs(plugins)}`,
+    `set -e; (cd '${analyzerDir(root, goMode)}' && go build -o ${bin} ./cmd/webkit-plugin-lint); ${PROD_GOENV} ${bin} -json -webkitplugin.deps='${deps}' -webkitplugin.isolation='${iso}' -webkitplugingo.isolation='${iso}' ${goPkgs(plugins)}`,
     { goMode },
   );
   if (!r.stdout.includes('{')) throw new CliError(`analyzer failed:\n${r.stderr}${r.stdout}`);
@@ -339,7 +398,7 @@ export function checkGoTools(root, plugins, { goMode } = {}) {
 
 // ---------------------------------------------------------------- eslint / npm audit
 
-export function checkEslint(root, plugins) {
+export function checkEslint(root, plugins, { log = console } = {}) {
   const fe = plugins.filter((p) => fs.existsSync(path.join(p.dir, 'frontend'))).map((p) => `plugins/${p.id}/frontend`);
   if (!fe.length) return;
   // The project's own eslint, else the one of the webkit checkout this tool lives in (a create-webkit-app project
@@ -347,8 +406,10 @@ export function checkEslint(root, plugins) {
   const bin = [path.join(root, 'web', 'node_modules', '.bin', 'eslint'), path.join(TOOL_DIR, '..', '..', 'web', 'node_modules', '.bin', 'eslint')].find((b) => fs.existsSync(b));
   if (!bin) throw new CliError('web/node_modules is not installed (npm ci in web/)');
   const cfg = path.join(TOOL_DIR, 'eslint', 'eslint.config.mjs');
-  const r = spawnSync(bin, ['-c', cfg, '--max-warnings', '0', ...fe], { cwd: root, encoding: 'utf8' });
+  // R1: the config turns every rule into a warning for trusted plugins; errors (isolated) fail the step.
+  const r = spawnSync(bin, ['-c', cfg, ...fe], { cwd: root, encoding: 'utf8' });
   if (r.status !== 0) throw new CliError(`${r.stdout}${r.stderr}`.trim());
+  if (r.stdout.trim()) log.warn(r.stdout.trim());
 }
 
 export function checkAudit(root, plugins) {
@@ -616,10 +677,10 @@ export function check(root, { skip = [], goMode = 'docker', base = '', sbomOut =
     generated: () => {
       plugins = checkGenerated(root, { log });
     },
-    sql: () => checkSql(root, plugins),
+    sql: () => checkSql(root, plugins, { log }),
     analyzer: () => checkAnalyzer(root, plugins, { goMode, log }),
     go: () => checkGoTools(root, plugins, { goMode }),
-    eslint: () => checkEslint(root, plugins),
+    eslint: () => checkEslint(root, plugins, { log }),
     audit: () => checkAudit(root, plugins),
     licenses: () => {
       inventory();

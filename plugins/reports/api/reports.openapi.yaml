@@ -1,0 +1,434 @@
+openapi: 3.1.0
+info:
+  title: Reports plugin API
+  version: 1.0.0
+  summary: Plugin mẫu báo cáo (R2) - định nghĩa báo cáo lưu trong schema reports, chạy qua registry dataset của lõi
+  x-changelog: # newest first; add an entry with every API change (Spectral wk-changelog, shown in /api/docs)
+    - version: 1.0.0
+      date: '2026-12-23'
+      changes:
+        - 'Bản đầu tiên của plugin reports: GET/POST /reports, GET /reports/datasets, POST /reports:preview, GET/PATCH/DELETE /reports/{report_id} (PATCH và DELETE cần If-Match), GET /reports/{report_id}/results. Mỗi nguồn chạy qua registry dataset với quyền của người xem; nguồn không được phép trả error riêng (permission_denied, not_found), các nguồn khác vẫn hiển thị.'
+x-module: reports
+x-permissions:
+  - reports:read
+  - reports:write
+servers:
+  - url: /api/v1
+tags:
+  - name: reports
+    description: Báo cáo dựng từ dataset (bảng, cột, đường)
+
+paths:
+  /reports:
+    get:
+      operationId: listReports
+      summary: Báo cáo của tôi, báo cáo chia sẻ và báo cáo có sẵn
+      tags: [reports]
+      x-permission: reports:read
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/PageSize'
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Trang báo cáo (của tôi trước, rồi theo updated_at giảm dần)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Report'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '400':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '422':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/ValidationFailed'
+    post:
+      operationId: createReport
+      summary: Lưu báo cáo mới (mọi dataset phải là dataset người gọi được xem)
+      tags: [reports]
+      x-permission: reports:write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportCreate'
+      responses:
+        '201':
+          description: Báo cáo đã lưu
+          headers:
+            Location:
+              $ref: '../../../api/core.openapi.yaml#/components/headers/Location'
+            ETag:
+              $ref: '../../../api/core.openapi.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '422':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/ValidationFailed'
+
+  /reports/datasets:
+    get:
+      operationId: listReportDatasets
+      summary: Dataset dùng được trong báo cáo (người gọi đủ quyền và nằm trong datasets_read của plugin)
+      tags: [reports]
+      x-permission: reports:read
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/PageSize'
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh mục dataset
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '../../../api/core.openapi.yaml#/components/schemas/Dataset'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '400':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '422':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/ValidationFailed'
+
+  /reports:preview:
+    post:
+      operationId: previewReport
+      summary: Chạy thử một định nghĩa chưa lưu (trình dựng báo cáo)
+      tags: [reports]
+      x-permission: reports:read
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [definition]
+              additionalProperties: false
+              properties:
+                definition:
+                  $ref: '#/components/schemas/ReportDefinition'
+      responses:
+        '200':
+          description: Kết quả từng nguồn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRun'
+        '400':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '422':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/ValidationFailed'
+
+  /reports/{report_id}:
+    parameters:
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+    get:
+      operationId: getReport
+      summary: Xem báo cáo (của tôi, chia sẻ hoặc có sẵn)
+      tags: [reports]
+      x-permission: reports:read
+      responses:
+        '200':
+          description: Báo cáo
+          headers:
+            ETag:
+              $ref: '../../../api/core.openapi.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/NotFound'
+    patch:
+      operationId: updateReport
+      summary: Sửa báo cáo của tôi (JSON Merge Patch, If-Match)
+      tags: [reports]
+      x-permission: reports:write
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                description:
+                  type: string
+                  maxLength: 500
+                is_shared:
+                  type: boolean
+                definition:
+                  $ref: '#/components/schemas/ReportDefinition'
+      responses:
+        '200':
+          description: Báo cáo sau khi sửa
+          headers:
+            ETag:
+              $ref: '../../../api/core.openapi.yaml#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '400':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/NotFound'
+        '412':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionFailed'
+        '415':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/BadRequest'
+        '422':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/ValidationFailed'
+        '428':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionRequired'
+    delete:
+      operationId: deleteReport
+      summary: Xoá báo cáo của tôi (báo cáo có sẵn hoặc của người khác trả 403)
+      tags: [reports]
+      x-permission: reports:write
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IfMatch'
+      responses:
+        '204':
+          description: Đã xoá
+        '412':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionRequired'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/NotFound'
+
+  /reports/{report_id}/results:
+    parameters:
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+    get:
+      operationId: getReportResults
+      summary: Chạy báo cáo với quyền của người gọi (không lưu kết quả)
+      description: >-
+        Mỗi nguồn chạy qua registry dataset của lõi với người gọi làm actor: quyền của dataset được kiểm, dữ liệu thu hẹp
+        theo phạm vi người gọi. Nguồn không được phép hoặc không có trả error riêng; các nguồn khác vẫn có kết quả.
+      tags: [reports]
+      x-permission: reports:read
+      responses:
+        '200':
+          description: Kết quả từng nguồn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportRun'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/NotFound'
+
+components:
+  schemas:
+    ReportSource:
+      type: object
+      required: [dataset_id, query]
+      additionalProperties: false
+      properties:
+        dataset_id:
+          type: string
+          maxLength: 94
+        query:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/DatasetQuery'
+
+    ReportDefinition:
+      type: object
+      required: [chart, sources]
+      additionalProperties: false
+      properties:
+        chart:
+          type: string
+          enum: [table, bar, line]
+        range_days:
+          type: integer
+          minimum: 0
+          maximum: 366
+          description: Nếu có, thay khoảng thời gian của mọi nguồn có time_dimension bằng range_days ngày gần nhất (UTC) lúc chạy
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/ReportSource'
+
+    ReportCreate:
+      type: object
+      required: [name, definition]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        description:
+          type: string
+          maxLength: 500
+        is_shared:
+          type: boolean
+        definition:
+          $ref: '#/components/schemas/ReportDefinition'
+
+    Report:
+      type: object
+      required: [id, name, description, owner_user_id, is_shared, is_builtin, is_mine, definition, version, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+          readOnly: true
+        name:
+          type: string
+        description:
+          type: string
+        owner_user_id:
+          type: ['string', 'null']
+          format: uuid
+          readOnly: true
+        is_shared:
+          type: boolean
+        is_builtin:
+          type: boolean
+          readOnly: true
+        is_mine:
+          type: boolean
+          readOnly: true
+        definition:
+          $ref: '#/components/schemas/ReportDefinition'
+        version:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+
+    ReportSourceResult:
+      type: object
+      required: [dataset_id]
+      additionalProperties: false
+      properties:
+        dataset_id:
+          type: string
+        title:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/I18n'
+        columns:
+          type: array
+          items:
+            type: object
+            required: [name, type, role]
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+              type:
+                $ref: '../../../api/core.openapi.yaml#/components/schemas/DatasetFieldType'
+              role:
+                type: string
+                enum: [dimension, metric]
+        rows:
+          type: array
+          items:
+            type: array
+            items:
+              type: [string, number, boolean, 'null']
+        is_truncated:
+          type: boolean
+        error:
+          type: object
+          required: [code]
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              enum: [permission_denied, not_found, validation_failed, unavailable]
+            required_permission:
+              type: string
+            detail:
+              type: string
+
+    ReportRun:
+      type: object
+      x-not-resource: true
+      required: [chart, sources]
+      additionalProperties: false
+      properties:
+        report_id:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+        chart:
+          type: string
+          enum: [table, bar, line]
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReportSourceResult'

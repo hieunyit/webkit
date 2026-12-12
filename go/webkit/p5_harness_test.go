@@ -34,6 +34,12 @@ type p5Env struct {
 // p5DBApp builds and starts the app with plugins ps. Plugin state rows of ids are reset first.
 func p5DBApp(t *testing.T, ids []string, ps ...module.Plugin) *p5Env {
 	t.Helper()
+	return p5DBAppWith(t, nil, ids, ps...)
+}
+
+// p5DBAppWith is p5DBApp with setup run on the app before Start (R1: App.PluginGitApprovals).
+func p5DBAppWith(t *testing.T, setup func(*App), ids []string, ps ...module.Plugin) *p5Env {
+	t.Helper()
 	dsn := os.Getenv("WEBKIT_TEST_DB")
 	if dsn == "" {
 		t.Skip("WEBKIT_TEST_DB not set")
@@ -56,6 +62,9 @@ func p5DBApp(t *testing.T, ids []string, ps ...module.Plugin) *p5Env {
 		_, _ = app.Pool().Exec(ctx, `DELETE FROM core.plugins WHERE id = $1`, id)
 		_, _ = app.Pool().Exec(ctx, `DELETE FROM core.jobs WHERE name LIKE $1`, id+".%")
 		_, _ = app.Pool().Exec(ctx, `DELETE FROM core.event_deliveries WHERE subscription LIKE $1`, id+".%")
+	}
+	if setup != nil {
+		setup(app)
 	}
 	if err := app.Start(ctx, true); err != nil {
 		t.Fatal(err)

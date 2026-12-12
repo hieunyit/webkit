@@ -115,7 +115,8 @@
         "saved_filters": "Bộ lọc đã lưu",
         "slots": "Tiện ích giao diện",
         "settings": "Cài đặt",
-        "notify": "Gửi thông báo"
+        "notify": "Gửi thông báo",
+        "storage": "Hạn mức lưu trữ file"
       },
       "risk": {
         "high": "Nhạy cảm",

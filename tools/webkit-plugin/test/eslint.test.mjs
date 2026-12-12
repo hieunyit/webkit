@@ -38,6 +38,10 @@ const cases = [
   ['window.eval', 'window.eval("1");', 'no-restricted-properties'],
   ['fetch', 'fetch("/api/v1/x");', 'no-restricted-globals'],
   ['window.fetch', 'window.fetch("/api/v1/x");', 'no-restricted-properties'],
+  // R3: uploads go through api.upload (XHR inside webkit-core: progress, CSRF, problem+json); raw XHR stays banned
+  ['R3 api.upload is fine', "import { api } from '@hieunyit/webkit-core';\nconst fd = new FormData();\nvoid api.upload('/resources/x/attachments', fd, { onProgress: () => {} });", null],
+  ['R3 raw XMLHttpRequest', 'const x = new XMLHttpRequest(); x.open("POST", "/api/v1/x");', 'no-restricted-globals'],
+  ['R3 window.XMLHttpRequest', 'new window.XMLHttpRequest();', 'no-restricted-properties'],
   // P7: computed access on the global objects hides the global being used
   ['P7 window[computed]', "window['fe' + 'tch']('/x');", 'webkit-plugin/no-computed-global'],
   ['P7 globalThis[var]', 'const k = "fetch"; globalThis[k]("/x");', 'webkit-plugin/no-computed-global'],

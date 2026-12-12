@@ -42,6 +42,16 @@ type Grants struct {
 	MaxPods int
 	// Guards are the role's statement/lock/idle-in-transaction timeouts (Q2, see Guards); zero fields are not set.
 	Guards DBGuards
+	// PluginRead are "<plugin>.<object>" entries (R1): SELECT on <plugin>_api.<object>, applied by
+	// core.plugin_read_apply() while both plugins are enabled and the pair is approved (see ApplyPluginRead).
+	PluginRead []string
+	// Exports are the objects of <id>_api other plugins may read (R1).
+	Exports []string
+	// CoreReferences ⊆ {users, groups} (R1): REFERENCES (id) on core.users / core.groups for foreign keys.
+	CoreReferences []string
+	// External (R1, plugins.provisioning: external): the DBA created the role and ran the role-level grants
+	// (ProvisionSQL); the migrate job does not CREATE/ALTER roles or grant on core/core_api, it verifies them.
+	External bool
 	// AuditMaxPending bounds the plugin's queued audit entries (core_api.audit_append refuses more, 54000); default
 	// 10000 (plugins.audit_max_pending, P7 re-review).
 	AuditMaxPending int
@@ -73,6 +83,16 @@ func (g Grants) validate() error {
 	for _, v := range g.CoreRead {
 		if !slices.Contains(CoreViews, v) {
 			return fmt.Errorf("pluginiso: plugin %s: core_read %q is not a core_api view (%v)", g.ID, v, CoreViews)
+		}
+	}
+	for _, r := range g.CoreReferences {
+		if r != "users" && r != "groups" {
+			return fmt.Errorf("pluginiso: plugin %s: core_references %q must be users or groups", g.ID, r)
+		}
+	}
+	for _, e := range g.PluginRead {
+		if t, _, ok := module.PluginReadTarget(e); !ok || t == g.ID {
+			return fmt.Errorf("pluginiso: plugin %s: invalid plugin_read %q", g.ID, e)
 		}
 	}
 	return nil
@@ -192,53 +212,39 @@ func provision(ctx context.Context, tx pgx.Tx, g Grants, verifier string) error 
 		}
 		return nil
 	}
-	if err := ensureRole(ctx, tx, g, verifier); err != nil {
-		return err
-	}
-	if err := revokePublicReach(ctx, tx, role); err != nil {
-		return err
-	}
-	if err := exec(`ALTER ROLE ` + ident(role) + ` SET search_path = ` + ident(schema) + `, core_api`); err != nil {
-		return err
-	}
-	for _, st := range g.Guards.roleSettings(role) { // Q2: per-plugin session guards
-		if err := exec(st); err != nil {
+	if !g.External {
+		if err := ensureRole(ctx, tx, g, verifier); err != nil {
 			return err
 		}
+		if err := revokePublicReach(ctx, tx, role); err != nil {
+			return err
+		}
+	} else if err := externalRoleReady(ctx, tx, g); err != nil {
+		return err
 	}
 	var dbname string
 	if err := tx.QueryRow(ctx, `SELECT current_database()`).Scan(&dbname); err != nil {
 		return err
 	}
-	stmts := []string{
-		"GRANT CONNECT ON DATABASE " + ident(dbname) + " TO " + ident(role),
-		// nothing on the core, whatever default privileges or earlier grants said
-		"REVOKE ALL ON SCHEMA core FROM " + ident(role),
-		"REVOKE ALL ON ALL TABLES IN SCHEMA core FROM " + ident(role),
-		"REVOKE ALL ON ALL SEQUENCES IN SCHEMA core FROM " + ident(role),
-		"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA core FROM " + ident(role),
-		// own schema: usage, no CREATE (no DDL from the pod); its objects are handed over below
-		"CREATE SCHEMA IF NOT EXISTS " + ident(schema),
-		"REVOKE ALL ON SCHEMA " + ident(schema) + " FROM PUBLIC",
-		"GRANT USAGE ON SCHEMA " + ident(schema) + " TO " + ident(role),
-		// core_api: usage + the declared views + the functions
-		"GRANT USAGE ON SCHEMA core_api TO " + ident(role),
-		"REVOKE ALL ON ALL TABLES IN SCHEMA core_api FROM " + ident(role),
-		// P7: core_api.audit_append queues (no chain-head lock); core_api.audit_chain_head no longer exists.
-		"GRANT EXECUTE ON FUNCTION core_api.publish_event(uuid, text, jsonb), " +
-			"core_api.enqueue_job(uuid, text, jsonb, timestamptz, text, uuid), core_api.audit_append(uuid, timestamptz, text, uuid, " +
-			"bytea, text, text, uuid, text, text, uuid, text, jsonb, text, uuid, text, bytea, text, text, text, text, boolean, bytea), " +
-			"core_api.notify_send(uuid, text, jsonb, jsonb, text, jsonb) TO " + ident(role),
+	if !g.External { // R1: plugins.provisioning external: the DBA ran these (ProvisionSQL); verified below
+		for _, st := range g.roleStatements(dbname) {
+			if err := exec(st); err != nil {
+				return err
+			}
+		}
 	}
-	for _, v := range g.CoreRead {
-		stmts = append(stmts, "GRANT SELECT ON core_api."+ident(v)+" TO "+ident(role))
-	}
-	for _, s := range stmts {
-		if err := exec(s); err != nil {
+	for _, st := range g.schemaStatements() {
+		if err := exec(st); err != nil {
 			return err
 		}
 	}
 	if err := handOver(ctx, tx, schema, role); err != nil {
+		return fmt.Errorf("pluginiso: provision %s: %w", g.ID, err)
+	}
+	if err := handOver(ctx, tx, schema+"_api", role); err != nil {
+		return fmt.Errorf("pluginiso: provision %s: %w", g.ID, err)
+	}
+	if err := recordPluginRead(ctx, tx, g); err != nil {
 		return fmt.Errorf("pluginiso: provision %s: %w", g.ID, err)
 	}
 	// P7 (review H4): a name prefix (plugin id or declared resource) belongs to one plugin only.
@@ -266,7 +272,61 @@ func provision(ctx context.Context, tx pgx.Tx, g Grants, verifier string) error 
 		append([]string{g.ID}, g.Resources...), g.Notify, notifyRate(g.NotifyPerMinute), auditMaxPending(g.AuditMaxPending)); err != nil {
 		return fmt.Errorf("pluginiso: provision %s: plugin_grants: %w", g.ID, err)
 	}
-	return verifyIsolation(ctx, tx, role)
+	if g.External {
+		if err := verifyExternal(ctx, tx, g, dbname); err != nil {
+			return err
+		}
+	}
+	return verifyIsolation(ctx, tx, role, g.CoreReferences)
+}
+
+// roleStatements are the role-level statements of the provisioning (session settings, database, core and core_api
+// grants): the migrate role runs them in managed mode; in external mode ProvisionSQL hands them to the DBA.
+func (g Grants) roleStatements(dbname string) []string {
+	role := RoleName(g.ID)
+	stmts := []string{`ALTER ROLE ` + ident(role) + ` SET search_path = ` + ident(g.ID) + `, core_api`}
+	stmts = append(stmts, g.Guards.roleSettings(role)...) // Q2: per-plugin session guards
+	stmts = append(stmts,
+		"GRANT CONNECT ON DATABASE "+ident(dbname)+" TO "+ident(role),
+		// nothing on the core, whatever default privileges or earlier grants said
+		"REVOKE ALL ON SCHEMA core FROM "+ident(role),
+		"REVOKE ALL ON ALL TABLES IN SCHEMA core FROM "+ident(role),
+		"REVOKE ALL ON ALL SEQUENCES IN SCHEMA core FROM "+ident(role),
+		"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA core FROM "+ident(role),
+		// core_api: usage + the declared views + the functions
+		"GRANT USAGE ON SCHEMA core_api TO "+ident(role),
+		"REVOKE ALL ON ALL TABLES IN SCHEMA core_api FROM "+ident(role),
+		// P7: core_api.audit_append queues (no chain-head lock); core_api.audit_chain_head no longer exists.
+		"GRANT EXECUTE ON FUNCTION "+strings.Join(coreAPIFuncs, ", ")+" TO "+ident(role),
+	)
+	for _, v := range g.CoreRead {
+		stmts = append(stmts, "GRANT SELECT ON core_api."+ident(v)+" TO "+ident(role))
+	}
+	// R1: foreign keys to core.users(id) / core.groups(id), nothing else on core (no USAGE at runtime: the FK check
+	// runs with the referenced table owner's rights).
+	for _, t := range g.CoreReferences {
+		stmts = append(stmts, "GRANT REFERENCES (id) ON core."+ident(t)+" TO "+ident(role))
+	}
+	return stmts
+}
+
+// coreAPIFuncs are the core_api functions every plugin role may execute.
+var coreAPIFuncs = []string{"core_api.publish_event(uuid, text, jsonb)",
+	"core_api.enqueue_job(uuid, text, jsonb, timestamptz, text, uuid)",
+	"core_api.audit_append(uuid, timestamptz, text, uuid, bytea, text, text, uuid, text, text, uuid, text, jsonb, text, " +
+		"uuid, text, bytea, text, text, text, text, boolean, bytea)",
+	"core_api.notify_send(uuid, text, jsonb, jsonb, text, jsonb)"}
+
+// schemaStatements create the plugin's schemas (owned by the migrate role) and grant the plugin role USAGE on them
+// (never CREATE: no DDL from a pod, SEC-14). <id>_api holds the objects other plugins may read (R1, plugin_read).
+func (g Grants) schemaStatements() []string {
+	role := ident(RoleName(g.ID))
+	var out []string
+	for _, sch := range []string{g.ID, g.ID + "_api"} {
+		out = append(out, "CREATE SCHEMA IF NOT EXISTS "+ident(sch), "REVOKE ALL ON SCHEMA "+ident(sch)+" FROM PUBLIC",
+			"GRANT USAGE ON SCHEMA "+ident(sch)+" TO "+role)
+	}
+	return out
 }
 
 // handOver makes role the owner of every object in schema except goose's version table, and removes PUBLIC grants.
@@ -337,7 +397,7 @@ func handOver(ctx context.Context, tx pgx.Tx, schema, role string) error {
 }
 
 // verifyIsolation fails the provisioning when the role could still reach the core (a PUBLIC grant, a membership).
-func verifyIsolation(ctx context.Context, tx pgx.Tx, role string) error {
+func verifyIsolation(ctx context.Context, tx pgx.Tx, role string, refs []string) error {
 	var bad string
 	err := tx.QueryRow(ctx, `
 	SELECT coalesce(string_agg(x, ', '), '') FROM (
@@ -349,7 +409,13 @@ func verifyIsolation(ctx context.Context, tx pgx.Tx, role string) error {
 	  UNION ALL SELECT 'privilege on core.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 	     WHERE n.nspname = 'core' AND c.relkind IN ('r','p','v','m')
 	       AND has_table_privilege($1, c.oid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
-	) s`, role).Scan(&bad)
+	  -- R1: column privileges: only REFERENCES on core.users(id) / core.groups(id) when declared (core_references)
+	  UNION ALL SELECT 'column privilege on core.' || c.relname || '.' || a.attname || ' (' || x.privilege_type || ')'
+	     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace,
+	          LATERAL aclexplode(a.attacl) x
+	    WHERE n.nspname = 'core' AND a.attacl IS NOT NULL AND x.grantee = (SELECT oid FROM pg_roles WHERE rolname = $1)
+	      AND NOT (x.privilege_type = 'REFERENCES' AND a.attname = 'id' AND c.relname = ANY($2::text[]))
+	) s`, role, nonNil(refs)).Scan(&bad)
 	if err != nil {
 		return err
 	}

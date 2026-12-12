@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"slices"
 	"sync"
 	"time"
@@ -83,6 +84,12 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 	}
 	if d.Secrets != nil {
 		out.Secrets = secretsFunc(d.Secrets.Get)
+	}
+	if d.Storage != nil { // R3: closures only, the namespace and quota stay in the core implementation
+		out.Storage = SealStorage(d.Storage)
+	}
+	if d.Datasets != nil { // R2: closures only; ids outside the approved capabilities.datasets_read are hidden/refused
+		out.Datasets = m.sealDatasets(id, d.Datasets)
 	}
 	if wg != nil {
 		out.Go = m.pluginGo(life, id, wg)
@@ -286,3 +293,74 @@ func (f servicesFunc) Lookup(name string) (any, error) { return f(name) }
 type secretsFunc func(name string) (string, error)
 
 func (f secretsFunc) Get(name string) (string, error) { return f(name) }
+
+// SealStorage wraps a module.Storage in a closure-only adapter (R3, same rule as the other sealed Deps fields).
+func SealStorage(s module.Storage) module.Storage {
+	return storageFuncs{put: s.Put, get: s.Get, stat: s.Stat, del: s.Delete, list: s.List, presign: s.PresignGet, usage: s.Usage}
+}
+
+type storageFuncs struct {
+	put     func(context.Context, string, io.Reader, module.PutOptions) (module.ObjectInfo, error)
+	get     func(context.Context, string) (io.ReadCloser, module.ObjectInfo, error)
+	stat    func(context.Context, string) (module.ObjectInfo, error)
+	del     func(context.Context, string) error
+	list    func(context.Context, string, string, int) (module.ObjectPage, error)
+	presign func(context.Context, string, module.PresignOptions) (string, error)
+	usage   func(context.Context) (module.StorageUsage, error)
+}
+
+func (f storageFuncs) Put(ctx context.Context, k string, r io.Reader, o module.PutOptions) (module.ObjectInfo, error) {
+	return f.put(ctx, k, r, o)
+}
+func (f storageFuncs) Get(ctx context.Context, k string) (io.ReadCloser, module.ObjectInfo, error) {
+	return f.get(ctx, k)
+}
+func (f storageFuncs) Stat(ctx context.Context, k string) (module.ObjectInfo, error) {
+	return f.stat(ctx, k)
+}
+func (f storageFuncs) Delete(ctx context.Context, k string) error { return f.del(ctx, k) }
+func (f storageFuncs) List(ctx context.Context, p, t string, n int) (module.ObjectPage, error) {
+	return f.list(ctx, p, t, n)
+}
+func (f storageFuncs) PresignGet(ctx context.Context, k string, o module.PresignOptions) (string, error) {
+	return f.presign(ctx, k, o)
+}
+func (f storageFuncs) Usage(ctx context.Context) (module.StorageUsage, error) { return f.usage(ctx) }
+
+// sealDatasets wraps Deps.Datasets for plugin id (R2): Catalog keeps the ids covered by the approved
+// capabilities.datasets_read, Query answers ErrNotFound for any other id before the registry runs it. The
+// registry still checks the actor's permissions on every call.
+func (m *Manager) sealDatasets(id string, r module.DatasetRegistry) module.DatasetRegistry {
+	catalog, query := r.Catalog, r.Query
+	allowed := func(ds string) bool { return module.MatchCapability(m.Capabilities(id).DatasetsRead, ds) }
+	return datasetsFuncs{
+		catalog: func(ctx context.Context) ([]module.DatasetSpec, error) {
+			all, err := catalog(ctx)
+			out := make([]module.DatasetSpec, 0, len(all))
+			for _, s := range all {
+				if allowed(s.ID) {
+					out = append(out, s)
+				}
+			}
+			return out, err
+		},
+		query: func(ctx context.Context, ds string, q module.DatasetQuery) (*module.DatasetResult, error) {
+			if !allowed(ds) { // not a violation: plugins pass ids chosen by their users (reports); same answer as unknown
+				return nil, fmt.Errorf("dataset %q not in capabilities.datasets_read: %w", ds, module.ErrNotFound)
+			}
+			return query(ctx, ds, q)
+		},
+	}
+}
+
+type datasetsFuncs struct {
+	catalog func(context.Context) ([]module.DatasetSpec, error)
+	query   func(context.Context, string, module.DatasetQuery) (*module.DatasetResult, error)
+}
+
+func (f datasetsFuncs) Catalog(ctx context.Context) ([]module.DatasetSpec, error) {
+	return f.catalog(ctx)
+}
+func (f datasetsFuncs) Query(ctx context.Context, id string, q module.DatasetQuery) (*module.DatasetResult, error) {
+	return f.query(ctx, id, q)
+}

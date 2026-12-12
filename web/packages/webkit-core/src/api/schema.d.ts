@@ -1759,6 +1759,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/files/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
+         * @description Token là quyền truy cập: ký HMAC, ngắn hạn (mặc định 5 phút, tối đa 1 giờ), gắn với đúng phiên bản object. Lõi tự stream nội dung (trình duyệt không nói chuyện với bucket). Sai, hết hạn, object đã bị thay hay xoá đều trả 404. Phản hồi luôn có X-Content-Type-Options nosniff và CSP sandbox; Content-Disposition là attachment, trừ ảnh/PDF khi URL được ký với inline.
+         */
+        get: operations["downloadStoredFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs": {
         parameters: {
             query?: never;
@@ -1878,6 +1898,43 @@ export interface paths {
         get: operations["globalSearch"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật) */
+        get: operations["listDatasets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{dataset_id}:query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
+         * @description Mọi tên chỉ số, chiều và bộ lọc phải có trong khai báo của dataset; giá trị bộ lọc được kiểm theo kiểu. Dataset có time_dimension nhận start_at (gồm) và end_at (không gồm), mặc định default_days ngày gần nhất, tối đa max_days ngày. limit mặc định và tối đa là max_rows; is_truncated=true khi còn nhóm vượt limit. Người chỉ có quyền theo phạm vi (dataset scoped) chỉ thấy dữ liệu trong phạm vi của mình. Kết quả có thể được dùng lại tối đa 15 giây cho cùng người gọi và cùng truy vấn khi người gọi có quyền toàn hệ thống.
+         */
+        post: operations["queryDataset"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2474,7 +2531,7 @@ export interface components {
             hidden_count?: number;
         };
         /** @enum {string} */
-        ErrorCode: "invalid_request" | "unauthenticated" | "mfa_required" | "session_expired" | "invalid_credentials" | "account_locked" | "csrf_failed" | "permission_denied" | "reauthentication_required" | "local_login_disabled" | "privacy_notice_required" | "not_found" | "method_not_allowed" | "already_exists" | "invalid_state_transition" | "in_use" | "immutable" | "last_super_admin" | "self_action_forbidden" | "idempotency_key_in_progress" | "not_ready" | "idp_managed" | "etag_mismatch" | "payload_too_large" | "unsupported_media_type" | "validation_failed" | "idempotency_key_reused" | "if_match_required" | "rate_limited" | "internal" | "unavailable" | "batch_too_large" | "batch_failed" | "plugin_disabled" | "plugin_unavailable" | "dependency_disabled" | "plugin_required_by" | "plugin_cannot_disable" | "plugin_failed" | "capability_not_approved" | "capability_hash_mismatch";
+        ErrorCode: "invalid_request" | "unauthenticated" | "mfa_required" | "session_expired" | "invalid_credentials" | "account_locked" | "csrf_failed" | "permission_denied" | "reauthentication_required" | "local_login_disabled" | "privacy_notice_required" | "not_found" | "method_not_allowed" | "already_exists" | "invalid_state_transition" | "in_use" | "immutable" | "last_super_admin" | "self_action_forbidden" | "idempotency_key_in_progress" | "not_ready" | "idp_managed" | "etag_mismatch" | "payload_too_large" | "unsupported_media_type" | "validation_failed" | "idempotency_key_reused" | "if_match_required" | "rate_limited" | "internal" | "unavailable" | "batch_too_large" | "batch_failed" | "plugin_disabled" | "plugin_unavailable" | "dependency_disabled" | "plugin_required_by" | "plugin_cannot_disable" | "plugin_failed" | "capability_not_approved" | "capability_hash_mismatch" | "storage_quota_exceeded" | "file_type_not_allowed" | "file_infected";
         FieldError: {
             pointer?: string;
             parameter?: string;
@@ -3067,6 +3124,96 @@ export interface components {
             scope?: components["schemas"]["ScopeRef"];
             link_path: string;
         };
+        Dataset: {
+            /** @description <module>.<name> (dataset lõi là core.*) */
+            readonly id: string;
+            /** @description Module cung cấp (core cho dataset lõi) */
+            module: string;
+            title: components["schemas"]["I18n"];
+            description?: components["schemas"]["I18n"];
+            metrics: {
+                name: string;
+                label: components["schemas"]["I18n"];
+                /** @enum {string} */
+                type: "integer" | "number";
+                /** @enum {string} */
+                aggregation: "count" | "count_distinct" | "sum" | "avg" | "min" | "max";
+            }[];
+            dimensions: {
+                name: string;
+                label: components["schemas"]["I18n"];
+                type: components["schemas"]["DatasetFieldType"];
+                values?: string[];
+            }[];
+            filters: {
+                name: string;
+                label: components["schemas"]["I18n"];
+                type: components["schemas"]["DatasetFieldType"];
+                /** @description Mặc định eq, ne, in */
+                ops?: ("eq" | "ne" | "in" | "gte" | "lte")[];
+                /** @description Tập giá trị cho phép (enum) */
+                values?: string[];
+            }[];
+            /** @description Mọi quyền đều cần; is_scoped=true thì giữ quyền ở một phạm vi bất kỳ là đủ (dữ liệu bị thu hẹp theo phạm vi) */
+            permissions: string[];
+            is_scoped: boolean;
+            time_dimension?: string;
+            default_days?: number;
+            max_days?: number;
+            max_rows: number;
+            row_level_permission?: string;
+            timeout_ms: number;
+        };
+        /** @enum {string} */
+        DatasetFieldType: "string" | "integer" | "number" | "boolean" | "date" | "uuid";
+        DatasetQuery: {
+            /** @description Rỗng = mọi chỉ số */
+            metrics?: string[];
+            group_by?: string[];
+            filters?: {
+                field: string;
+                /**
+                 * @default eq
+                 * @enum {string}
+                 */
+                op: "eq" | "ne" | "in" | "gte" | "lte";
+                values: string[];
+            }[];
+            /**
+             * Format: date-time
+             * @description Gồm (mặc định end_at trừ default_days ngày)
+             */
+            start_at?: string;
+            /**
+             * Format: date-time
+             * @description Không gồm (mặc định đầu ngày UTC mai)
+             */
+            end_at?: string;
+            /** @description 0 hoặc vắng = max_rows của dataset */
+            limit?: number;
+            order_by?: {
+                field: string;
+                is_desc?: boolean;
+            }[];
+            /** @description Chỉ với dataset có row_level_permission và người gọi giữ quyền đó toàn hệ thống */
+            is_row_level?: boolean;
+        };
+        DatasetResult: {
+            dataset_id: string;
+            columns: {
+                name: string;
+                type: components["schemas"]["DatasetFieldType"];
+                /** @enum {string} */
+                role: "dimension" | "metric";
+            }[];
+            /** @description Mỗi dòng một giá trị cho mỗi cột (chuỗi, số, boolean hoặc null), theo thứ tự columns */
+            rows: (string | number | boolean | null)[][];
+            is_truncated: boolean;
+            /** Format: date-time */
+            start_at?: string;
+            /** Format: date-time */
+            end_at?: string;
+        };
         MetaModule: {
             name: string;
             version: string;
@@ -3131,10 +3278,40 @@ export interface components {
             slots: string[];
             settings: string[];
             notify: boolean;
+            /** @description R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai */
+            plugin_read?: string[];
+            /** @description R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai */
+            exports?: string[];
+            /** @description R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai */
+            core_references?: ("users" | "groups")[];
+            /** @description R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai */
+            storage?: {
+                /** Format: int64 */
+                quota_mb: number;
+                /** Format: int64 */
+                max_object_mb: number;
+                /** Format: int64 */
+                max_objects: number;
+            };
         };
         /** @description Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>", dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6). */
         Plugin: {
             readonly id: string;
+            /**
+             * @description R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)
+             * @enum {string}
+             */
+            readonly isolation: "trusted" | "isolated" | "remote";
+            /**
+             * @description R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)
+             * @enum {string}
+             */
+            readonly approval_mode: "git" | "ui";
+            /**
+             * @description R1: hạng tài nguyên, quyết định giới hạn mặc định
+             * @enum {string}
+             */
+            readonly tier: "light" | "standard" | "heavy";
             name: {
                 [key: string]: string;
             };
@@ -3170,6 +3347,8 @@ export interface components {
             approved_capabilities?: components["schemas"]["PluginCapabilities"] | null;
             approved_capabilities_hash: string;
             limits: {
+                /** @enum {string} */
+                tier: "light" | "standard" | "heavy";
                 concurrency: number;
                 /** Format: int64 */
                 timeout_ms: number;
@@ -7905,6 +8084,35 @@ export interface operations {
             429: components["responses"]["RateLimited"];
         };
     };
+    downloadStoredFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nội dung file */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
     listJobs: {
         parameters: {
             query?: {
@@ -8136,6 +8344,79 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
+        };
+    };
+    listDatasets: {
+        parameters: {
+            query?: {
+                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh mục dataset, sắp theo id */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Dataset"][];
+                        next_page_token?: string;
+                        total_size?: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    queryDataset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatasetQuery"];
+            };
+        };
+        responses: {
+            /** @description Kết quả đã gộp */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatasetResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            /** @description Truy vấn quá thời gian hoặc hệ thống đang bận (kèm Retry-After) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getMeta: {

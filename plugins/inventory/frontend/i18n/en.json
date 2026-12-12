@@ -29,5 +29,18 @@
   },
   "errors": {
     "already_archived": "The resource is already archived."
+  },
+  "attachments": {
+    "column": "Files",
+    "open": "Files of {{name}}",
+    "title": "Files of {{name}}",
+    "loading": "Loading files…",
+    "empty": "No files yet.",
+    "listLabel": "Attached files",
+    "upload": "Add files (drop or choose)",
+    "hint": "Images, PDF, text, CSV, Word or Excel.",
+    "delete": "Delete {{name}}",
+    "deleteShort": "Delete",
+    "deleted": "{{name}} deleted"
   }
 }

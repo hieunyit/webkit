@@ -35,5 +35,13 @@ limits:
   import_max_rows: 5000
   page_size_max: 200
   api_per_minute: 600
+  upload_max_mb: 10        # R3: multipart body ceiling of every route (upload.Options.MaxBytes lowers it per route)
+storage:                   # R3: Deps.Storage (docs/guides/module-authoring.md "Lưu trữ file")
+  backend: db              # db (core.storage_chunks) | s3 (storage.s3.*, env WEBKIT_STORAGE_S3_ACCESS_KEY_ID/_SECRET_ACCESS_KEY)
+  max_quota_mb: 10240      # ceilings of every namespace (plugin capabilities.storage is clamped to them)
+  max_object_mb: 100
+  max_objects: 100000
+  scan:
+    clamav_addr: ""        # host:port of clamd; set = PutOptions.Scan enforced, fail-closed (docs/guides/plugin-sidecars.md)
 migrate:
   on_start: true           # dev only: migrate at boot. The binary default is false (OPS-03): production runs the Helm migrate Job

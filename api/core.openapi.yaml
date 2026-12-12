@@ -6,6 +6,12 @@ info:
   # Changelog shown in /api/docs (newest first; Spectral wk-changelog). Add an entry with every API change.
   x-changelog:
     - version: 1.0.0
+      date: '2026-12-23'
+      changes:
+        - 'Lưu trữ (R3): GET /files/{token} tải file qua URL ký sẵn do Deps.Storage.PresignGet cấp (không cần phiên; token HMAC ngắn hạn gắn với đúng phiên bản object; 404 khi sai, hết hạn hoặc object đã đổi/xoá; luôn nosniff, CSP sandbox, mặc định attachment). PluginCapabilities có thêm storage {quota_mb, max_object_mb, max_objects} (chỉ có khi plugin khai). ErrorCode thêm storage_quota_exceeded (409), file_type_not_allowed (415), file_infected (422).'
+        - 'Plugin (R1): Plugin có thêm isolation (trusted|isolated|remote), approval_mode (git|ui), tier (light|standard|heavy) và limits.tier; PluginCapabilities có thêm plugin_read, exports, core_references (chỉ có khi plugin khai). Plugin trusted chỉ được duyệt qua deploy (plugins.capabilities.json, CODEOWNERS): :approveCapabilities trả 409 capability_not_approved kèm approval_mode git. Ở approval_mode git, bộ năng lực khớp file đã commit được duyệt lúc khởi động (audit plugin.capabilities_approved với approved_by deploy). violations có thêm kind isolation và plugin_read.'
+        - 'Báo cáo (R2): GET /datasets (danh mục dataset người gọi được truy vấn: chỉ số, chiều, bộ lọc, quyền, giới hạn) và POST /datasets/{dataset_id}:query (metrics + group_by + filters + start_at/end_at + limit + order_by; chỉ trả dữ liệu đã gộp; 403 permission_denied khi thiếu quyền của dataset, 404 dataset không có hoặc plugin không bật, 422 validation_failed với pointer cho tên ngoài allowlist, giá trị sai kiểu, khoảng thời gian hoặc limit vượt trần; 503 khi truy vấn quá thời gian). Dataset lõi: core.users_by_status, core.logins_daily, core.audit_daily (theo phạm vi audit:read), core.jobs, core.plugins.'
+    - version: 1.0.0
       date: '2026-12-22'
       changes:
         - 'Plugin (P7): capabilities_hash là sha256v2:<hex>, phủ cả can_disable, critical, security_relevant, default_enabled, requires, provides/requires_services, limits, backend.csv_lists, webkit_compat; đổi một trong các trường này cũng cần duyệt lại. Bản duyệt cũ (sha256:) của cùng bộ năng lực được chuyển sang tự động.'
@@ -108,6 +114,8 @@ tags:
     description: Tìm kiếm, siêu dữ liệu, cài đặt hệ thống và sức khoẻ
   - name: plugins
     description: Plugin - trạng thái, bật/tắt, duyệt năng lực, cài đặt
+  - name: reporting
+    description: Dataset báo cáo (chỉ số đã gộp, lọc theo quyền người xem)
   - name: sso
     description: Cấu hình SSO, ánh xạ nhóm và SCIM
   - name: privacy
@@ -5147,6 +5155,50 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /files/{token}:
+    get:
+      operationId: downloadStoredFile
+      summary: Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
+      description: >-
+        Token là quyền truy cập: ký HMAC, ngắn hạn (mặc định 5 phút, tối đa 1 giờ), gắn với đúng phiên bản object. Lõi
+        tự stream nội dung (trình duyệt không nói chuyện với bucket). Sai, hết hạn, object đã bị thay hay xoá đều trả 404.
+        Phản hồi luôn có X-Content-Type-Options nosniff và CSP sandbox; Content-Disposition là attachment, trừ ảnh/PDF
+        khi URL được ký với inline.
+      tags: [dataio]
+      x-public: true
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 1024
+      responses:
+        '200':
+          description: Nội dung file
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+
   /jobs:
     get:
       operationId: listJobs
@@ -5440,6 +5492,92 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
+  /datasets:
+    get:
+      operationId: listDatasets
+      summary: Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật)
+      tags: [reporting]
+      x-permission: authenticated
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Danh mục dataset, sắp theo id
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Dataset'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+
+  /datasets/{dataset_id}:query:
+    post:
+      operationId: queryDataset
+      summary: Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
+      description: >-
+        Mọi tên chỉ số, chiều và bộ lọc phải có trong khai báo của dataset; giá trị bộ lọc được kiểm theo kiểu. Dataset
+        có time_dimension nhận start_at (gồm) và end_at (không gồm), mặc định default_days ngày gần nhất, tối đa max_days ngày.
+        limit mặc định và tối đa là max_rows; is_truncated=true khi còn nhóm vượt limit. Người chỉ có quyền theo phạm vi
+        (dataset scoped) chỉ thấy dữ liệu trong phạm vi của mình. Kết quả có thể được dùng lại tối đa 15 giây cho cùng
+        người gọi và cùng truy vấn khi người gọi có quyền toàn hệ thống.
+      tags: [reporting]
+      x-permission: authenticated
+      x-rate-limit: 60/min/user
+      parameters:
+        - name: dataset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z][a-z0-9_]{1,30}\.[a-z][a-z0-9_]{0,62}$'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatasetQuery'
+      responses:
+        '200':
+          description: Kết quả đã gộp
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DatasetResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          description: Truy vấn quá thời gian hoặc hệ thống đang bận (kèm Retry-After)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 
   /meta:
     get:
@@ -7257,6 +7395,9 @@ components:
         - plugin_failed
         - capability_not_approved
         - capability_hash_mismatch
+        - storage_quota_exceeded
+        - file_type_not_allowed
+        - file_infected
 
     FieldError:
       type: object
@@ -8690,6 +8831,215 @@ components:
         link_path:
           type: string
 
+    Dataset:
+      type: object
+      x-not-resource: true
+      required: [id, module, title, metrics, dimensions, filters, permissions, is_scoped, max_rows, timeout_ms]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          readOnly: true
+          description: <module>.<name> (dataset lõi là core.*)
+        module:
+          type: string
+          description: Module cung cấp (core cho dataset lõi)
+        title:
+          $ref: '#/components/schemas/I18n'
+        description:
+          $ref: '#/components/schemas/I18n'
+        metrics:
+          type: array
+          items:
+            type: object
+            required: [name, label, type, aggregation]
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+              label:
+                $ref: '#/components/schemas/I18n'
+              type:
+                type: string
+                enum: [integer, number]
+              aggregation:
+                type: string
+                enum: [count, count_distinct, sum, avg, min, max]
+        dimensions:
+          type: array
+          items:
+            type: object
+            required: [name, label, type]
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+              label:
+                $ref: '#/components/schemas/I18n'
+              type:
+                $ref: '#/components/schemas/DatasetFieldType'
+              values:
+                type: array
+                items:
+                  type: string
+        filters:
+          type: array
+          items:
+            type: object
+            required: [name, label, type]
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+              label:
+                $ref: '#/components/schemas/I18n'
+              type:
+                $ref: '#/components/schemas/DatasetFieldType'
+              ops:
+                type: array
+                description: Mặc định eq, ne, in
+                items:
+                  type: string
+                  enum: [eq, ne, in, gte, lte]
+              values:
+                type: array
+                description: Tập giá trị cho phép (enum)
+                items:
+                  type: string
+        permissions:
+          type: array
+          description: Mọi quyền đều cần; is_scoped=true thì giữ quyền ở một phạm vi bất kỳ là đủ (dữ liệu bị thu hẹp theo phạm vi)
+          items:
+            type: string
+        is_scoped:
+          type: boolean
+        time_dimension:
+          type: string
+        default_days:
+          type: integer
+          minimum: 0
+        max_days:
+          type: integer
+          minimum: 0
+        max_rows:
+          type: integer
+          minimum: 1
+        row_level_permission:
+          type: string
+        timeout_ms:
+          type: integer
+          minimum: 1
+
+    DatasetFieldType:
+      type: string
+      enum: [string, integer, number, boolean, date, uuid]
+
+    DatasetQuery:
+      type: object
+      additionalProperties: false
+      properties:
+        metrics:
+          type: array
+          description: Rỗng = mọi chỉ số
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 63
+        group_by:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            maxLength: 63
+        filters:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [field, values]
+            additionalProperties: false
+            properties:
+              field:
+                type: string
+                maxLength: 63
+              op:
+                type: string
+                enum: [eq, ne, in, gte, lte]
+                default: eq
+              values:
+                type: array
+                minItems: 1
+                maxItems: 100
+                items:
+                  type: string
+                  maxLength: 200
+        start_at:
+          type: string
+          format: date-time
+          description: Gồm (mặc định end_at trừ default_days ngày)
+        end_at:
+          type: string
+          format: date-time
+          description: Không gồm (mặc định đầu ngày UTC mai)
+        limit:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: 0 hoặc vắng = max_rows của dataset
+        order_by:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [field]
+            additionalProperties: false
+            properties:
+              field:
+                type: string
+              is_desc:
+                type: boolean
+        is_row_level:
+          type: boolean
+          description: Chỉ với dataset có row_level_permission và người gọi giữ quyền đó toàn hệ thống
+
+    DatasetResult:
+      type: object
+      x-not-resource: true
+      required: [dataset_id, columns, rows, is_truncated]
+      additionalProperties: false
+      properties:
+        dataset_id:
+          type: string
+        columns:
+          type: array
+          items:
+            type: object
+            required: [name, type, role]
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+              type:
+                $ref: '#/components/schemas/DatasetFieldType'
+              role:
+                type: string
+                enum: [dimension, metric]
+        rows:
+          type: array
+          description: Mỗi dòng một giá trị cho mỗi cột (chuỗi, số, boolean hoặc null), theo thứ tự columns
+          items:
+            type: array
+            items:
+              type: [string, number, boolean, 'null']
+        is_truncated:
+          type: boolean
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+
     MetaModule:
       type: object
       x-not-resource: true
@@ -8829,6 +9179,27 @@ components:
         slots: {type: array, items: {type: string}}
         settings: {type: array, items: {type: string}}
         notify: {type: boolean}
+        plugin_read:
+          description: 'R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai'
+          type: array
+          items: {type: string}
+        exports:
+          description: 'R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai'
+          type: array
+          items: {type: string}
+        core_references:
+          description: 'R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai'
+          type: array
+          items: {type: string, enum: [users, groups]}
+        storage:
+          description: 'R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai'
+          type: object
+          required: [quota_mb, max_object_mb, max_objects]
+          additionalProperties: false
+          properties:
+            quota_mb: {type: integer, format: int64, minimum: 1}
+            max_object_mb: {type: integer, format: int64, minimum: 1}
+            max_objects: {type: integer, format: int64, minimum: 0}
 
     Plugin:
       description: >-
@@ -8837,12 +9208,28 @@ components:
       type: object
       required: [id, name, description, plugin_version, version_installed, state, is_enabled, is_disableable, is_critical,
                  is_security_relevant, is_default_enabled, requires, required_by, capabilities, capabilities_hash,
-                 approved_capabilities_hash, permissions, routes, jobs, subscriptions, limits, updated_at, version]
+                 approved_capabilities_hash, permissions, routes, jobs, subscriptions, limits, updated_at, version,
+                 isolation, approval_mode, tier]
       additionalProperties: false
       properties:
         id:
           type: string
           pattern: '^[a-z][a-z0-9_]{1,30}$'
+          readOnly: true
+        isolation:
+          description: 'R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)'
+          type: string
+          enum: [trusted, isolated, remote]
+          readOnly: true
+        approval_mode:
+          description: 'R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)'
+          type: string
+          enum: [git, ui]
+          readOnly: true
+        tier:
+          description: 'R1: hạng tài nguyên, quyết định giới hạn mặc định'
+          type: string
+          enum: [light, standard, heavy]
           readOnly: true
         name:
           type: object
@@ -8902,9 +9289,10 @@ components:
           type: string
         limits:
           type: object
-          required: [concurrency, timeout_ms, db_pool, job_workers, rate_limit, burst]
+          required: [concurrency, timeout_ms, db_pool, job_workers, rate_limit, burst, tier]
           additionalProperties: false
           properties:
+            tier: {type: string, enum: [light, standard, heavy]}
             concurrency: {type: integer}
             timeout_ms: {type: integer, format: int64}
             db_pool: {type: integer}

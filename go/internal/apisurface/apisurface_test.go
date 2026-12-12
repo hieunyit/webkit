@@ -19,6 +19,7 @@ var public = []string{
 	"platform/batch",
 	"platform/config",
 	"platform/crud",
+	"platform/dataset", // R2
 	"platform/db",
 	"platform/errors",
 	"platform/etag",
@@ -26,6 +27,8 @@ var public = []string{
 	"platform/idempotency",
 	"platform/pagination",
 	"platform/query",
+	"platform/twophase", // R3
+	"platform/upload",   // R3
 	"platform/validate",
 	"testkit",
 	"testkit/contract",

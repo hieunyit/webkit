@@ -38,6 +38,26 @@ export function sync(root, { genApi: runGenApi = true, log = console } = {}) {
   return { plugins, changed };
 }
 
+/**
+ * `sync --dba-sql <file>` (R1, plugins.provisioning: external): writes the DBA script (roles, CONNECTION LIMIT,
+ * ALTER ROLE guards, grants) with `go run ./cmd/server migrate --plugin-sql <file>` (docker golang by default). The
+ * config (webkit.yaml / WEBKIT_* env) gives the database and the migrate role.
+ */
+export function dbaSql(root, file, { goMode = 'docker', log = console } = {}) {
+  const out = path.resolve(root, file);
+  const relOut = path.relative(root, out);
+  if (relOut.startsWith('..')) throw new CliError('--dba-sql: the file must be inside the project');
+  const script = `go run ./cmd/server migrate --plugin-sql '${relOut.split(path.sep).join('/')}'`;
+  const r = goMode === 'local'
+    ? spawnSync('sh', ['-c', script], { cwd: root, encoding: 'utf8', env: { ...process.env, GOFLAGS: '-buildvcs=false' } })
+    : spawnSync('docker', ['run', '--rm', '-u', `${process.getuid?.() ?? 1000}:${process.getgid?.() ?? 1000}`, '-v', `${root}:/src`, '-w', '/src', '-v', 'webkit-gomod:/go/pkg/mod',
+      '-e', 'GOFLAGS=-buildvcs=false', '-e', 'GOCACHE=/tmp/gocache', '-e', 'HOME=/tmp', ...Object.entries(process.env).filter(([k]) => k.startsWith('WEBKIT_')).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+      process.env.WEBKIT_GO_IMAGE || 'golang:1.26', 'sh', '-c', script], { encoding: 'utf8' });
+  if (r.error || r.status !== 0) throw new CliError(`--dba-sql failed: ${r.error?.message || ''}${r.stdout || ''}${r.stderr || ''}`.trim());
+  log.log(`webkit-plugin sync: wrote ${relOut} (DBA script for plugins.provisioning: external)`);
+  return out;
+}
+
 /** Things sync cannot fix itself. */
 export function warnings(root, plugins) {
   const out = [];

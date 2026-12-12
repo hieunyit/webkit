@@ -37,7 +37,7 @@ export WEBKIT_SMTP_URL=${WEBKIT_SMTP_URL:-smtp://localhost:1025?tls=none}
 # Plugin (runbook §2.1b): mỗi plugin một login role webkit_plugin_<id>. Như production, mật khẩu đặt qua env (Helm Secret
 # <release>-plugin-db); `migrate` tạo/cập nhật role, grant và core_api allowlist, `serve` mở pool riêng bằng role đó.
 pw() { printf 'e2e-%s-%s' "$1" "$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"; }
-export WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(pw inventory)" WEBKIT_PLUGIN_E2EDEP_DB_PASSWORD="$(pw e2edep)"
+export WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(pw inventory)" WEBKIT_PLUGIN_E2EDEP_DB_PASSWORD="$(pw e2edep)" WEBKIT_PLUGIN_REPORTS_DB_PASSWORD="$(pw reports)"
 cd "$ROOT"
 "$SERVER" migrate
 INVITE=$("$SERVER" create-admin "${E2E_ADMIN_EMAIL:-e2e-admin@example.test}" "E2E Admin" | tail -1)

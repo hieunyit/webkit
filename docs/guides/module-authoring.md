@@ -402,6 +402,114 @@ Kết quả đo (Go viết tay, bỏ `*_test.go` và `store/`; "dòng code" là 
 
 Test: `TestL_L3_*` trong `plugins/inventory/backend/l3_test.go`, `TestL4_InventoryValidationAndPatchDiff` trong `l4_test.go`, cùng các test INV hiện có (contract OpenAPI). Chạy như plugin cách ly (role và pool riêng): `TestP_5_InventoryPluginIsolated` (go/webkit).
 
+## Lưu trữ file: `Deps.Storage` (R3)
+
+`Deps.Storage` (`module.Storage`) là kho object của module. Mỗi key nằm trong namespace riêng (tên module hoặc id
+plugin), nên hai plugin dùng cùng key cũng không thấy object của nhau. Byte được lưu ở nơi người vận hành cấu hình:
+bảng `core.storage_chunks` (mặc định) hoặc bucket tương thích S3 (`storage.backend: s3`, ký SigV4 bằng client và
+credential của lõi). Plugin không bao giờ thấy credential, tên bucket hay URL nội bộ. Vì vậy luật egress/SSRF không áp
+cho Storage.
+
+```go
+info, err := d.Storage.Put(ctx, "reports/2026-12.pdf", r, module.PutOptions{ContentType: "application/pdf", Filename: "Báo cáo.pdf", MaxSize: 5 << 20})
+rc, info, err := d.Storage.Get(ctx, key)            // stream, nhớ Close
+info, err = d.Storage.Stat(ctx, key)                 // module.ErrNotFound khi không có
+page, err := d.Storage.List(ctx, "reports/", token, 100)
+url, err := d.Storage.PresignGet(ctx, key, module.PresignOptions{TTL: 10 * time.Minute}) // "/api/v1/files/<token>"
+err = d.Storage.Delete(ctx, key)                     // audit storage.object.delete (namespace, key, size)
+```
+
+- `Put` chạy theo luồng (stream): byte ghi vào kho trước dưới dạng phiên bản `pending`. Phiên bản này chỉ hiện ra
+  (`committed`) khi quota được kiểm trong transaction có khoá dòng namespace. Ghi đè thì nguyên tử: người đọc thấy bản
+  cũ hoặc bản mới, không bao giờ thấy lẫn. Các lỗi có thể gặp: `ErrObjectTooLarge`, `ErrStorageQuota` (byte hoặc số
+  object), `ErrInvalidObjectKey`. Với `PutOptions.Scan` còn có `ErrInfected` và `ErrScanUnavailable`.
+- `PresignGet` trả URL cùng origin. Token ký HMAC, hết hạn mặc định sau 5 phút (tối đa 1 giờ) và gắn với đúng phiên bản
+  object: sau khi object bị Put lại hoặc Delete, URL cũ trả 404. Lõi tự stream file; trình duyệt không nói chuyện với
+  bucket. Phản hồi luôn kèm `nosniff`, CSP `sandbox` và mặc định `attachment`. Chỉ ảnh và PDF được hiện inline khi gọi
+  với `Inline: true`.
+- Plugin cần khai `capabilities.storage: {quota_mb, max_object_mb, max_objects}`. Giá trị bị kẹp bởi trần của lõi
+  (`storage.max_quota_mb`, `storage.max_object_mb`, `storage.max_objects`). Năng lực này hiện trong phần khác biệt khi
+  duyệt và bị giao với bản đã duyệt: bản cập nhật tăng quota chưa có hiệu lực cho tới khi được duyệt. Plugin không khai
+  thì mọi lời gọi trả `ErrStorageNotDeclared`. Module lõi và module thường dùng trần của lõi.
+- Metric: `webkit_storage_operations_total{namespace,op,result}`, `webkit_storage_usage_{bytes,objects}`,
+  `webkit_storage_quota_bytes`, `webkit_storage_bytes_{written,read}_total`, `webkit_storage_scans_total`.
+- Ghi dở dang (crash giữa lúc ghi, ghi đè, xoá) để lại dòng `pending`/`deleting`. Job `storage.reconcile` (5 phút một
+  lần) xoá byte của các dòng này rồi xoá dòng.
+
+### Upload: `platform/upload`
+
+```go
+r.POST("/items/{id}/files", m.upload, module.Require("item:write"), byID, module.WithTimeout(2*time.Minute))
+
+f, err := upload.Store(r, m.deps.Storage, key, upload.Options{MaxBytes: 10 << 20, Allowed: upload.Images, Scan: true})
+if err != nil { apierr.Write(w, r, err); return } // lỗi đã ở dạng problem+json
+```
+
+`Store`/`Receive` đọc multipart theo luồng, không đệm cả file. Gói này:
+- kiểm `MaxBytes` (413 `payload_too_large` kèm `max_bytes`);
+- đoán loại file từ magic bytes và so với allowlist (415 `file_type_not_allowed`). Content-Type và đuôi file do client
+  gửi bị bỏ qua; HTML, SVG và XML chỉ qua được khi có mục khớp chính xác;
+- làm sạch tên file (chỉ lấy base name, bỏ ký tự điều khiển và ký tự đảo chiều bidi);
+- quét virus khi có `Scan` (422 `file_infected`; 503 khi đã cấu hình ClamAV mà ClamAV không phản hồi, tức fail-closed);
+- trả 409 `storage_quota_exceeded` khi hết quota.
+
+Trần body multipart của mọi route là `limits.upload_max_mb` (mặc định 10). Idempotency-Key vẫn hoạt động: middleware
+spool body và lấy fingerprint theo từng phần (part), không theo boundary. Nhờ vậy client thử lại với boundary mới vẫn
+nhận lại phản hồi cũ. Ở web dùng `api.upload(path, formData, { onProgress, signal, idempotencyKey })` (webkit-core,
+XHR có tiến độ, CSRF, lỗi theo `code`) và `UploadField` (webkit-ui, nạp lười, có kéo thả, tiến độ, huỷ, thử lại cùng
+khoá, aria-live).
+
+### Nhất quán qua nhiều bước: `platform/twophase` (pending → committed)
+
+Dùng khi một thao tác ghi vừa vào DB vừa ra ngoài: một lần Storage put, một service của plugin khác, một HTTP call.
+
+```go
+runner := &twophase.Runner{Tx: d.Tx, Table: "inventory.pending_ops", Handlers: map[string]twophase.Handler{
+	"attachment.put": {External: verify, Commit: commit, Undo: deleteObject, Rollback: deletePendingRow, MaxAttempts: 3},
+}}
+op, err := runner.RunWith(ctx, "attachment.put", key, payload, insertPendingRow, streamUploadIntoStorage)
+```
+
+Các bước:
+1. Một transaction ghi operation `pending` (khoá `(kind, idem_key)` là unique) và chạy `prepare` (dòng nghiệp vụ ở
+   trạng thái pending).
+2. Bước ngoài chạy ngoài transaction và phải idempotent theo `Op.ID`.
+3. Transaction thứ hai chạy `Commit` (đánh dấu committed, audit, event) rồi chuyển operation sang `committed`.
+
+Lỗi, crash hay timeout giữa chừng đều để operation ở `pending`. Reconciler (`runner.Job(name, schedule, grace)`, hoặc
+`Reconcile` trong job của bạn; plugin phải khai tên job trong `capabilities.jobs`) xử lý các operation này: thử lại
+`External` + `Commit` tối đa `MaxAttempts` lần, quá số lần đó (hoặc gặp lỗi `twophase.Permanent`) thì gọi `Undo` +
+`Rollback`. Các pod lease operation bằng `FOR UPDATE SKIP LOCKED`. Gọi `Run` lần nữa với cùng key sẽ tiếp tục operation
+đang pending, phát lại operation đã committed, hoặc trả `ErrRolledBack`. Bảng nằm trong schema của module (DDL:
+`twophase.Schema("<schema>.pending_ops")`) vì role plugin không được ghi `core.*`. Metric:
+`webkit_twophase_reconciled_total{table,outcome}`. Test các kịch bản crash giữa các bước: `go/platform/twophase/r3_test.go`.
+
+### Dọn mồ côi: `Extensions.OrphanCollectors`
+
+```go
+OrphanCollectors: []module.OrphanCollector{{Name: "inventory.attachments", MinAge: time.Hour, Collect: m.collectOrphans}},
+```
+
+Job lõi `storage.orphan_gc` (mặc định `*/15 * * * *`) lần lượt chạy mọi collector. Mỗi collector có deadline
+(`storage.orphan_gc.timeout`) và giới hạn số mục mỗi lần chạy (`storage.orphan_gc.limit`). Lỗi hoặc panic của một
+collector không chặn các collector khác. Collector của plugin chỉ chạy khi plugin đang bật, và tên phải bắt đầu bằng
+`<id>.`. Metric: `webkit_orphan_gc_{collected_total,errors_total,duration_seconds}{collector}`.
+
+### Saga qua event: xoá tệp đính kèm (inventory)
+
+1. Handler `DELETE` đánh dấu dòng `deleting`, publish `inventory.attachment.deleted` và ghi audit `inventory.file_deleted`,
+   cả ba trong một transaction.
+2. Subscription `inventory.attachment_cleanup` gọi `Storage.Delete(key)` rồi xoá dòng.
+
+Cả hai bước đều idempotent và event được giao ít nhất một lần, nên crash ở bất cứ điểm nào cũng được lần giao lại hoàn
+tất. Cùng khuôn đó áp cho các luồng như "báo cáo lưu file vào Storage rồi cập nhật dòng lịch": event mang key xác định
+(theo id lịch + kỳ), bước 1 Put (idempotent theo key), bước 2 cập nhật dòng `WHERE last_key IS DISTINCT FROM key`.
+Collector dọn những file mà dòng lịch không còn trỏ tới.
+
+Toàn bộ ví dụ nằm ở `plugins/inventory/backend/attachments.go`. Test tích hợp `TestR_3_InventoryAttachmentsPlugin`
+(go/webkit) cho plugin cách ly bao gồm upload, Idempotency-Key, URL ký sẵn, saga xoá, collector và reconciler sau crash.
+Sidecar (ffmpeg, Chrome PDF, ClamAV): [plugin-sidecars.md](plugin-sidecars.md).
+
 # Frontend & API docs
 
 ## OpenAPI của module trong /api/docs (L2, X5)
@@ -466,3 +574,13 @@ Ví dụ đầy đủ ở `plugins/inventory/frontend/pages/ResourceList.tsx`.
 - Action: `defineBulkAction({ id, label, icon, permission, mode, confirm, supportsFilter, appliesTo, paramsForm, run })` trong trang, rồi `useBulkTable({ tableId, actions, filter })` (webkit-app). Hook này lo kiểm quyền, xác nhận, chia lô ≤200, tiến độ, kết quả từng dòng và thử lại.
 - Module góp action vào bảng bất kỳ qua slot `list.bulkActions`: `defineBulkAction({ tables: ['inventory.resources'], permission, ... })`. Bắt buộc khai `permission` và `tables`.
 - Chi tiết và ví dụ: [bulk-actions.md › Frontend](bulk-actions.md#frontend). Ví dụ đầy đủ: `plugins/inventory/frontend/bulk.ts` và `pages/ResourceList.tsx`.
+
+## Dataset báo cáo: `module.DatasetProvider` (R2)
+
+Module khai dataset (chỉ số, chiều, bộ lọc có kiểu, quyền, trần dòng) bằng `Extensions.Datasets`. Registry của lõi
+kiểm quyền cho người xem hiện tại, kiểm truy vấn theo allowlist, chạy provider với timeout và chỉ trả dữ liệu đã gộp
+(`GET /datasets`, `POST /datasets/{dataset_id}:query`, `Deps.Datasets`). Provider của dataset `Scoped` tự thu hẹp dòng
+theo phạm vi của người xem (`Authz.ScopeFilter`); dựng SQL bằng `go/platform/dataset` (`Source`, `Run`). Plugin khai id
+trong `capabilities.datasets` (cung cấp) và `capabilities.datasets_read` (truy vấn). Chi tiết và quy tắc phân quyền:
+docs/guides/reporting.md.
+

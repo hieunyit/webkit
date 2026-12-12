@@ -6,9 +6,12 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"strings"
@@ -430,9 +433,49 @@ func readBody(r *http.Request, cfg Options) (func(caller string) []byte, func(),
 		cleanup()
 		return nil, noop, err
 	}
-	r.Body = io.NopCloser(f)
 	sum := bh.Sum(nil)
+	// R3: a multipart body is fingerprinted by its parts (names, file names, part content types and bytes), not its
+	// raw bytes: a client retrying the same upload sends a new random boundary (browsers, XHR), which must replay
+	// rather than be refused as idempotency_key_reused.
+	if mt, params, perr := mime.ParseMediaType(r.Header.Get("Content-Type")); perr == nil && mt == "multipart/form-data" && params["boundary"] != "" {
+		if d, ok := multipartDigest(f, params["boundary"]); ok {
+			sum = d
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			cleanup()
+			return nil, noop, err
+		}
+	}
+	r.Body = io.NopCloser(f)
 	return func(c string) []byte { return Fingerprint(c, r.Method, fingerprintTarget(r), sum) }, cleanup, nil
+}
+
+// multipartDigest hashes the parts of a spooled multipart body independently of its boundary; ok=false when the body
+// does not parse (the raw-bytes hash is kept).
+func multipartDigest(f io.Reader, boundary string) ([]byte, bool) {
+	h := sha256.New()
+	h.Write([]byte("multipart-v1\x00"))
+	mr := multipart.NewReader(f, boundary)
+	for {
+		p, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			return h.Sum(nil), true
+		}
+		if err != nil {
+			return nil, false
+		}
+		for _, k := range []string{p.FormName(), p.FileName(), p.Header.Get("Content-Type")} {
+			h.Write([]byte(k))
+			h.Write([]byte{0})
+		}
+		var n [8]byte
+		c, err := io.Copy(h, p)
+		if err != nil {
+			return nil, false
+		}
+		binary.BigEndian.PutUint64(n[:], uint64(c))
+		h.Write(n[:])
+	}
 }
 
 // Fingerprint computes SHA-256(caller, method, path, body) per spec 5.2; the middleware passes the path with its raw

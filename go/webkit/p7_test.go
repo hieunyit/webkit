@@ -170,7 +170,7 @@ func TestP_7_UnapprovedCriticalDoesNotStopStartup(t *testing.T) {
 	crit := &p1Fake{id: "p7crit", block: make(chan struct{}), initErr: errors.New("boom"),
 		manifest: strings.NewReplacer("id: p1fake", "id: p7crit", "p1fake", "p7crit").Replace(p1FakeManifest) +
 			"critical: true\n"}
-	crit.manifest = strings.Replace(crit.manifest, "  concurrency: 2\n", "  concurrency: 64\n", 1)
+	crit.manifest = strings.Replace(crit.manifest, "  concurrency: 2\n", "  concurrency: 100\n", 1) // R1: not the standard-tier default (64)
 	app := New(cfg)
 	app.SetLogger(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	app.UsePlugin(crit)
@@ -193,7 +193,7 @@ func TestP_7_UnapprovedCriticalDoesNotStopStartup(t *testing.T) {
 	if r, _ := p.Failed(); r != plugins.ReasonInitFailed {
 		t.Fatalf("plugin state reason %q", r)
 	}
-	if app.pm().Critical("p7crit") || p.Limits.Concurrency == 64 {
+	if app.pm().Critical("p7crit") || p.Limits.Concurrency == 100 {
 		t.Fatalf("unapproved manifest fields in effect: critical=%v concurrency=%d", app.pm().Critical("p7crit"), p.Limits.Concurrency)
 	}
 }

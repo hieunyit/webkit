@@ -29,5 +29,18 @@
   },
   "errors": {
     "already_archived": "Tài nguyên đã được lưu trữ."
+  },
+  "attachments": {
+    "column": "Tệp",
+    "open": "Tệp của {{name}}",
+    "title": "Tệp của {{name}}",
+    "loading": "Đang tải danh sách tệp…",
+    "empty": "Chưa có tệp nào.",
+    "listLabel": "Tệp đính kèm",
+    "upload": "Thêm tệp (kéo thả hoặc chọn)",
+    "hint": "Ảnh, PDF, văn bản, CSV, Word hoặc Excel.",
+    "delete": "Xoá {{name}}",
+    "deleteShort": "Xoá",
+    "deleted": "Đã xoá {{name}}"
   }
 }

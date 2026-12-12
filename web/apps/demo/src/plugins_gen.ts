@@ -6,4 +6,5 @@ import type { PluginLoader } from '@hieunyit/webkit-core';
 
 export const plugins: PluginLoader[] = [
   () => import('@webkit-plugin/inventory'),
+  () => import('@webkit-plugin/reports'),
 ];

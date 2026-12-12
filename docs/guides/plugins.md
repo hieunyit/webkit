@@ -111,6 +111,53 @@ Residual risks (accepted, documented):
 6. **Frontend.** A plugin bundle runs in the app origin: ESLint and the CSP block the obvious paths, the
    ErrorBoundary contains crashes, but a malicious bundle could still call the API as the user. Same trust as backend.
 
+## Isolation levels, tiers and approval (R1)
+
+Every manifest picks one level (`isolation:`, DECISIONS 2026-12-12 "Ba mức cách ly plugin", contract §R). Recover,
+breaker, limits and timeouts, the gate with its data obligations, audit, CSP and the egress SSRF block apply to all.
+
+| | `trusted` | `isolated` (default) | `remote` |
+|---|---|---|---|
+| For | core extensions written by the team | internal or reviewed plugins | third-party / untrusted (runtime not in this build) |
+| Database | core role and pool, exactly a core module's `Deps`: JOIN, FK and one transaction with `core.*`; migrations as the migrate role | own role `webkit_plugin_<id>` and pool; plus `plugin_read`, `core_references`, more `core_api` views | none (API token) |
+| `pluginlint` / ESLint | warnings only | errors only for the dangerous set (unsafe, linkname, cgo, core env/config/files, DB connections, raw network and default HTTP clients, `ServerContextKey`, reflect); other rules warn | n/a |
+| `dependencies:` | not needed (go.sum review) | not needed (go.sum review; an undeclared module is a warning) | required |
+| Approval | `git` only, and `check` fails unless a CODEOWNERS rule with owners covers `plugins/<id>/` | `git` (default) or `ui` | `ui` |
+
+```yaml
+isolation: isolated          # trusted | isolated | remote
+approval_mode: git           # git (default in process) | ui (default and only value for remote)
+tier: standard               # light | standard | heavy
+requires: [inventory]
+capabilities:
+  plugin_read: [inventory.resources_summary]   # SELECT on inventory_api.resources_summary (inventory must export it)
+  exports: [totals]                            # views in schema <id>_api other plugins may read
+  core_references: [users]                     # FK: REFERENCES core.users(id) ON DELETE CASCADE | SET NULL
+```
+
+**Approval mode `git`.** `webkit-plugin sync` writes the approval-relevant manifest fields of every plugin to
+`plugins.capabilities.json` (CODEOWNERS) and embeds that file in `cmd/server/plugins_gen.go`
+(`app.PluginGitApprovals`). At startup a plugin whose manifest equals its committed entry is approved by the deploy:
+no `pending_approval`, audit `plugin.capabilities_approved` with `approved_by: deploy`, the file's sha256 and the build
+commit. Otherwise the plugin waits in `pending_approval`; an isolated plugin can then be approved in the UI (super
+admin), a trusted one only by a deploy (`:approveCapabilities` → 409 `capability_not_approved`, `approval_mode: git`).
+
+**Tiers** set the default limits; any `limits.*` overrides them, always within the core ceilings:
+
+| tier | db_pool | concurrency | job_workers | rate_limit req/s | burst |
+|---|---|---|---|---|---|
+| light | 2 | 16 | 1 | 200 | 400 |
+| standard (default) | 4 | 64 | 2 | 500 | 1000 |
+| heavy | `plugins.max_db_pool` | `plugins.max_concurrency` | `jobs.concurrency` | 2000 | 4000 |
+
+`plugins.max_rate_limit` now defaults to 5000 (was 1000); the old default of 50 req/s per plugin throttled inventory
+in the Q1 load test (PERF.md). A pending plugin runs with the standard tier.
+
+**Provisioning** `plugins.provisioning: managed | external` (webkit.yaml): with `external` the migrate job creates no
+role and grants nothing on core/core_api; `server migrate --plugin-sql <file|->` (or `webkit-plugin sync --dba-sql
+<file>`) writes the script for the DBA, and the migrate job verifies the role. Matrix for RDS / Cloud SQL / Azure:
+plugin-isolation.md › Managed Postgres.
+
 ## Authoring
 
 ```sh
@@ -130,6 +177,13 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
   lazy chunk (`() => import('@webkit-plugin/<id>')`); the app entry calls `loadPlugins(plugins)` (webkit-core) before
   `createApp`, so adding a plugin does not grow the initial bundle. Still lazy-load pages, slots and heavy renderers.
 - ESLint runs with `noInlineConfig`: `/* eslint-disable */` comments do not switch the plugin rules off.
+- Files (R3): `Deps.Storage` needs `capabilities.storage: {quota_mb, max_object_mb, max_objects}` (clamped by
+  `storage.max_*`, shown in the approval diff; without it every call is `ErrStorageNotDeclared`). Objects live in the
+  plugin's namespace, the core owns the bucket client and credentials (no `egress` entry). Uploads: `go/platform/upload`
+  on the server, `api.upload` + `UploadField` on the web (raw `fetch`/`XMLHttpRequest` stay banned); crash-safe
+  multi-step writes: `go/platform/twophase`; leftovers: `Extensions.OrphanCollectors` (names `<id>.*`). Heavy work
+  (ffmpeg, PDF, antivirus) runs in a sidecar: [plugin-sidecars.md](plugin-sidecars.md). Reference:
+  `plugins/inventory/backend/attachments.go`, module-authoring.md › "Lưu trữ file".
 - DB limits (Q2): `limits.db_pool` sizes the plugin's own pool (default 2, core ceiling `plugins.max_db_pool` 8; the
   pool keeps no idle connection and closes idle ones after 2 minutes). `limits.statement_timeout`,
   `limits.lock_timeout` and `limits.idle_in_transaction_timeout` (durations, e.g. `2s`) are set on the plugin's login
@@ -200,6 +254,12 @@ plugins/<id>/
 ```
 
 The spec, migration, list page and i18n come from the `create-webkit-app` templates.
+
+`new <id> --isolation isolated|trusted --tier light|standard|heavy` writes both fields (defaults isolated, standard);
+`--isolation trusted` also appends `/plugins/<id>/ <owners of /go/module/>` to CODEOWNERS (and fails when there is
+no CODEOWNERS file). `check` honours the level: pluginlint, ESLint and the SQL scan only warn for trusted plugins;
+for isolated ones the analyzer errors only on the dangerous set (`-webkitplugin.isolation`, diagnostic category
+`warning` otherwise).
 
 ### `sync`
 

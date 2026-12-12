@@ -3,13 +3,15 @@
 // outside its declared capabilities (env of the core, raw sockets, the core database, arbitrary files) is stopped
 // here, in CI, before it is built into the binary.
 //
-// Analyzer (webkitplugin) and GoAnalyzer (webkitplugingo) both report errors: a bare `go` statement is an error since
-// P7 (a panic in it crashes the whole server; use Deps.Go, which ties the goroutine to the plugin state and the app
-// lifetime and recovers panics with the plugin label).
+// Severity depends on the plugin's isolation (R1, -webkitplugin.isolation, see Severity): for a trusted plugin every
+// finding is a warning; for an isolated plugin only the dangerous set (unsafe, linkname, cgo, core env/config,
+// database connections, raw network, ServerContextKey, reflect) is an error and the rest (bare `go` statements,
+// the webkit package allowlist, undeclared dependencies…) is a warning. Diagnostic.Category carries the severity.
 // _test.go files are not checked: they are not linked into the server.
 package pluginlint
 
 import (
+	"fmt"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -35,8 +37,93 @@ var Analyzer = &analysis.Analyzer{
 // non-std, non-webkit import of a plugin package is an error (deny by default).
 var depsFlag string
 
+// isolationFlag is -webkitplugin.isolation (R1, plugin-contract §R.3): "<id>=trusted;<id>=isolated". For a trusted
+// plugin every finding is a warning; for an isolated one (the default) only the dangerous set is an error (Severity).
+var isolationFlag string
+
 func init() {
 	Analyzer.Flags.StringVar(&depsFlag, "deps", "", `third-party modules per plugin: "<id>=<mod>,<mod>;<id>=..." (plugin.yaml dependencies)`)
+	Analyzer.Flags.StringVar(&isolationFlag, "isolation", "", `isolation per plugin: "<id>=trusted;<id>=isolated" (plugin.yaml isolation; default isolated)`)
+	GoAnalyzer.Flags.StringVar(&isolationFlag, "isolation", "", `isolation per plugin (see webkitplugin)`)
+}
+
+// Severities of a diagnostic (Diagnostic.Category; the message of a warning starts with "[warning] ").
+const (
+	SeverityError   = "error"
+	SeverityWarning = "warning"
+)
+
+// isolationOf returns the isolation of plugin id from isolationFlag ("isolated" when unlisted).
+func isolationOf(id string) string {
+	for _, part := range strings.Split(isolationFlag, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if ok && k == id && v != "" {
+			return v
+		}
+	}
+	return "isolated"
+}
+
+// warnOnlyImports are imports that are only warnings for an isolated plugin: they touch process-wide state or core
+// conventions but neither read the core's memory, environment or configuration, nor open a database or network path.
+var warnOnlyImports = []string{"runtime/debug", "runtime/pprof", "runtime/trace", "encoding/gob", "expvar",
+	"net/http/pprof", "log/syslog", "os/signal", "debug/"}
+
+// warnOnlyObjects (prefixes of forbiddenObjects keys) are only warnings for an isolated plugin.
+var warnOnlyObjects = []string{"os.Exit ", "os.Chdir ", "log.Fatal", "(*log.Logger).Fatal", "runtime.GOMAXPROCS ",
+	"runtime/debug.Set", "net/http.Handle", "net/http.DefaultServeMux ", webkitRoot + "go/platform/pagination.SetMaxPageSize ",
+	webkitRoot + "go/platform/errors.SetBaseURL "}
+
+// Severity classifies a finding for a plugin with the given isolation (R1, plugin-contract §R.3). trusted: every
+// finding is a warning. isolated: errors for the dangerous set (unsafe, linkname, cgo and non-Go sources, build
+// constraints, core env/config/files, opening database connections, raw network and default HTTP clients,
+// ServerContextKey, reflect, exec/syscall, go/webkit and go/platform/config); everything else is a warning (bare go
+// statements, the webkit package allowlist, undeclared third-party modules, process-wide settings…).
+func Severity(isolation, msg string) string {
+	if isolation == "trusted" {
+		return SeverityWarning
+	}
+	switch {
+	case strings.HasPrefix(msg, "bare go statement"),
+		strings.Contains(msg, "is not declared: list its module"),
+		strings.Contains(msg, "reaches into plugin"),
+		strings.Contains(msg, "may only register constant error codes"):
+		return SeverityWarning
+	case strings.Contains(msg, "only go/module and the plugin-safe go/platform packages"):
+		if strings.Contains(msg, `"`+webkitRoot+"go/webkit") || strings.Contains(msg, `"`+webkitRoot+"go/platform/config") {
+			return SeverityError
+		}
+		return SeverityWarning
+	}
+	if strings.HasPrefix(msg, `import "`) {
+		path, _, _ := strings.Cut(strings.TrimPrefix(msg, `import "`), `"`)
+		for _, w := range warnOnlyImports {
+			if path == w || (strings.HasSuffix(w, "/") && strings.HasPrefix(path, w)) {
+				return SeverityWarning
+			}
+		}
+		return SeverityError
+	}
+	for _, w := range warnOnlyObjects {
+		if strings.HasPrefix(msg, w) {
+			return SeverityWarning
+		}
+	}
+	return SeverityError
+}
+
+// report emits a diagnostic with the severity of the package's plugin (Category; "[warning] " message prefix).
+func report(pass *analysis.Pass, pos token.Pos, format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	id := ""
+	if m := pluginPathRE.FindStringSubmatch(pass.Pkg.Path()); m != nil {
+		id = m[1]
+	}
+	sev := Severity(isolationOf(id), msg)
+	if sev == SeverityWarning {
+		msg = "[warning] " + msg
+	}
+	pass.Report(analysis.Diagnostic{Pos: pos, Category: sev, Message: msg})
 }
 
 // parseDeps parses depsFlag.
@@ -160,6 +247,9 @@ var webkitAllowed = map[string]bool{
 	webkitRoot + "go/platform/batch":       true,
 	webkitRoot + "go/platform/etag":        true,
 	webkitRoot + "go/platform/idempotency": true,
+	webkitRoot + "go/platform/upload":      true, // R3: multipart upload into Deps.Storage
+	webkitRoot + "go/platform/twophase":    true, // R3: pending -> committed operations in the plugin schema
+	webkitRoot + "go/platform/dataset":     true, // R2: DatasetProvider SQL on the plugin's own pool
 	webkitRoot + "go/platform/db":          true, // symbols restricted by dbAllowed
 }
 
@@ -350,7 +440,7 @@ func run(pass *analysis.Pass) (any, error) {
 	for _, name := range pass.OtherFiles {
 		switch strings.ToLower(filepath.Ext(name)) {
 		case ".s", ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".m", ".f", ".syso", ".swig":
-			pass.Reportf(token.NoPos, "%s: non-Go source in a plugin package is not allowed (assembly/cgo bypasses the analyzer)", filepath.Base(name))
+			report(pass, token.NoPos, "%s: non-Go source in a plugin package is not allowed (assembly/cgo bypasses the analyzer)", filepath.Base(name))
 		}
 	}
 	for _, name := range pass.IgnoredFiles {
@@ -359,7 +449,7 @@ func run(pass *analysis.Pass) (any, error) {
 			if len(pass.Files) > 0 {
 				pos = pass.Files[0].Package
 			}
-			pass.Reportf(pos, "%s: excluded by build constraints under this configuration; build-tag-conditional files are not allowed in plugins (they may reach the production build unchecked)", filepath.Base(name))
+			report(pass, pos, "%s: excluded by build constraints under this configuration; build-tag-conditional files are not allowed in plugins (they may reach the production build unchecked)", filepath.Base(name))
 		}
 	}
 	temps := tempVars(pass)
@@ -373,7 +463,7 @@ func run(pass *analysis.Pass) (any, error) {
 		for _, cg := range f.Comments {
 			for _, c := range cg.List {
 				if strings.HasPrefix(c.Text, "//go:linkname") || strings.HasPrefix(c.Text, "//go:cgo_") {
-					pass.Reportf(c.Pos(), "%s is not allowed in plugins (it reaches unexported core symbols)", strings.Fields(c.Text)[0])
+					report(pass, c.Pos(), "%s is not allowed in plugins (it reaches unexported core symbols)", strings.Fields(c.Text)[0])
 				}
 			}
 		}
@@ -382,11 +472,11 @@ func run(pass *analysis.Pass) (any, error) {
 			case *ast.Ident:
 				obj := pass.TypesInfo.Uses[n]
 				if obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == dbPkg && obj.Parent() == obj.Pkg().Scope() && !dbAllowed[obj.Name()] {
-					pass.Reportf(n.Pos(), "db.%s is forbidden in plugins: only the pure helpers of go/platform/db may be used (the plugin's pool is Deps.DB)", obj.Name())
+					report(pass, n.Pos(), "db.%s is forbidden in plugins: only the pure helpers of go/platform/db may be used (the plugin's pool is Deps.DB)", obj.Name())
 				}
 				if name := objName(obj); name != "" {
 					if why, ok := forbiddenObjects[name]; ok {
-						pass.Reportf(n.Pos(), "%s is forbidden in plugins: %s", name, why)
+						report(pass, n.Pos(), "%s is forbidden in plugins: %s", name, why)
 					}
 				}
 			case *ast.CompositeLit:
@@ -410,7 +500,7 @@ func run(pass *analysis.Pass) (any, error) {
 				if (name == errorsPkg+".Register" || name == errorsPkg+".RegisterI18n") && len(n.Args) > 0 {
 					tv := pass.TypesInfo.Types[n.Args[0]]
 					if tv.Value == nil || tv.Value.Kind() != constant.String || ownID == "" || !strings.HasPrefix(constant.StringVal(tv.Value), ownID+".") {
-						pass.Reportf(n.Pos(), "%s: a plugin may only register constant error codes prefixed with %q (core codes must not be overwritten)", name, ownID+".")
+						report(pass, n.Pos(), "%s: a plugin may only register constant error codes prefixed with %q (core codes must not be overwritten)", name, ownID+".")
 					}
 				}
 				for _, idx := range fsCalls[name] {
@@ -422,7 +512,7 @@ func run(pass *analysis.Pass) (any, error) {
 						continue
 					}
 					if !isTemp(pass, arg, temps) {
-						pass.Reportf(n.Pos(), "%s outside the temp dir is forbidden in plugins: use os.MkdirTemp/os.CreateTemp (os.OpenRoot(dir) for names not known at compile time), or go:embed for static files", name)
+						report(pass, n.Pos(), "%s outside the temp dir is forbidden in plugins: use os.MkdirTemp/os.CreateTemp (os.OpenRoot(dir) for names not known at compile time), or go:embed for static files", name)
 						break
 					}
 				}
@@ -457,7 +547,7 @@ var goosArchRE = regexp.MustCompile(`_(aix|android|darwin|dragonfly|freebsd|hurd
 func checkBuildConstraints(pass *analysis.Pass, f *ast.File) {
 	name := filepath.Base(pass.Fset.File(f.Pos()).Name())
 	if goosArchRE.MatchString(name) {
-		pass.Reportf(f.Package, "%s: GOOS/GOARCH file-name constraints are not allowed in plugins", name)
+		report(pass, f.Package, "%s: GOOS/GOARCH file-name constraints are not allowed in plugins", name)
 	}
 	for _, cg := range f.Comments {
 		if cg.Pos() >= f.Package {
@@ -465,7 +555,7 @@ func checkBuildConstraints(pass *analysis.Pass, f *ast.File) {
 		}
 		for _, c := range cg.List {
 			if strings.HasPrefix(c.Text, "//go:build") || strings.HasPrefix(c.Text, "// +build") {
-				pass.Reportf(f.Package, "build constraints are not allowed in plugins (%s): every plugin file must be analyzed as built", c.Text)
+				report(pass, f.Package, "build constraints are not allowed in plugins (%s): every plugin file must be analyzed as built", c.Text)
 			}
 		}
 	}
@@ -479,13 +569,13 @@ func checkImports(pass *analysis.Pass, f *ast.File, ownID string) {
 			continue
 		}
 		if why, ok := forbiddenImports[path]; ok {
-			pass.Reportf(imp.Pos(), "import %q is forbidden in plugins: %s", path, why)
+			report(pass, imp.Pos(), "import %q is forbidden in plugins: %s", path, why)
 			continue
 		}
 		prefixHit := false
 		for prefix, why := range forbiddenImportPrefixes {
 			if strings.HasPrefix(path, prefix) {
-				pass.Reportf(imp.Pos(), "import %q is forbidden in plugins: %s", path, why)
+				report(pass, imp.Pos(), "import %q is forbidden in plugins: %s", path, why)
 				prefixHit = true
 			}
 		}
@@ -493,12 +583,12 @@ func checkImports(pass *analysis.Pass, f *ast.File, ownID string) {
 			continue
 		}
 		if m := pluginPathRE.FindStringSubmatch(path); m != nil && ownID != "" && m[1] != ownID && strings.Contains(path, "/plugins/"+m[1]) {
-			pass.Reportf(imp.Pos(), "import %q reaches into plugin %q: call it through a service (requires_services)", path, m[1])
+			report(pass, imp.Pos(), "import %q reaches into plugin %q: call it through a service (requires_services)", path, m[1])
 			continue
 		}
 		if strings.HasPrefix(path, webkitRoot) && !webkitAllowed[path] && !strings.HasPrefix(path, webkitInternal) &&
 			!(ownID != "" && strings.HasPrefix(path, webkitRoot+"plugins/"+ownID) && (len(path) == len(webkitRoot+"plugins/"+ownID) || path[len(webkitRoot+"plugins/"+ownID)] == '/')) {
-			pass.Reportf(imp.Pos(), "import %q is forbidden in plugins: only go/module and the plugin-safe go/platform packages "+
+			report(pass, imp.Pos(), "import %q is forbidden in plugins: only go/module and the plugin-safe go/platform packages "+
 				"(errors, httpx, validate, crud, pagination, query, batch, etag, idempotency, db helpers) may be imported", path)
 		}
 		if path != "C" && !isStd(path) && !strings.HasPrefix(path, webkitRoot) && pluginPathRE.FindStringSubmatch(path) == nil {
@@ -509,7 +599,7 @@ func checkImports(pass *analysis.Pass, f *ast.File, ownID string) {
 				}
 			}
 			if bad != "" {
-				pass.Reportf(imp.Pos(), "import %q is forbidden in plugins: %s", path, bad)
+				report(pass, imp.Pos(), "import %q is forbidden in plugins: %s", path, bad)
 				continue
 			}
 			listed := false
@@ -517,7 +607,7 @@ func checkImports(pass *analysis.Pass, f *ast.File, ownID string) {
 				listed = listed || underModule(path, m)
 			}
 			if !listed {
-				pass.Reportf(imp.Pos(), "import %q is not declared: list its module in plugin.yaml `dependencies:` (approved with the capabilities)", path)
+				report(pass, imp.Pos(), "import %q is not declared: list its module in plugin.yaml `dependencies:` (approved with the capabilities)", path)
 				continue
 			}
 		}
@@ -537,7 +627,7 @@ func checkLiteral(pass *analysis.Pass, pos token.Pos, t types.Type) {
 	}
 	name := named.Obj().Pkg().Path() + "." + named.Obj().Name()
 	if why, ok := forbiddenLiterals[name]; ok {
-		pass.Reportf(pos, "constructing %s is forbidden in plugins: %s", name, why)
+		report(pass, pos, "constructing %s is forbidden in plugins: %s", name, why)
 	}
 }
 
@@ -584,7 +674,7 @@ func forbiddenValue(t types.Type, seen map[types.Type]bool) string {
 // http.Server by value: its zero value is usable and has no egress allowlist (pointers are fine: Deps.HTTP).
 func checkValueType(pass *analysis.Pass, pos token.Pos, t types.Type, what string) {
 	if name := forbiddenValue(t, map[types.Type]bool{}); name != "" {
-		pass.Reportf(pos, "%s %s is forbidden in plugins: %s", what, name, forbiddenLiterals[name])
+		report(pass, pos, "%s %s is forbidden in plugins: %s", what, name, forbiddenLiterals[name])
 	}
 }
 
@@ -600,7 +690,7 @@ func checkHostFSConversion(pass *analysis.Pass, call *ast.CallExpr, temps map[ty
 	}
 	name := named.Obj().Pkg().Path() + "." + named.Obj().Name()
 	if why, ok := hostFSTypes[name]; ok && !isTemp(pass, call.Args[0], temps) {
-		pass.Reportf(call.Pos(), "%s on a host path is forbidden in plugins: %s", name, why)
+		report(pass, call.Pos(), "%s on a host path is forbidden in plugins: %s", name, why)
 	}
 }
 
@@ -726,7 +816,7 @@ func runGo(pass *analysis.Pass) (any, error) {
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			if g, ok := n.(*ast.GoStmt); ok {
-				pass.Reportf(g.Pos(), "bare go statement is forbidden in plugins: start goroutines with Deps.Go so they stop with the app, recover panics and carry the plugin label")
+				report(pass, g.Pos(), "bare go statement is forbidden in plugins: start goroutines with Deps.Go so they stop with the app, recover panics and carry the plugin label")
 			}
 			return true
 		})
@@ -750,7 +840,7 @@ func checkTempReassign(pass *analysis.Pass, temps map[types.Object]bool) {
 			return
 		}
 		if seen[obj] {
-			pass.Reportf(id.Pos(), "reassigning %s, which holds a temp-dir path, is forbidden in plugins: use a new variable (os.OpenRoot for dynamic names)", id.Name)
+			report(pass, id.Pos(), "reassigning %s, which holds a temp-dir path, is forbidden in plugins: use a new variable (os.OpenRoot for dynamic names)", id.Name)
 		}
 		seen[obj] = true
 	}
@@ -778,7 +868,7 @@ func checkTempReassign(pass *analysis.Pass, temps map[types.Object]bool) {
 				}
 			case *ast.UnaryExpr:
 				if id, ok := ast.Unparen(n.X).(*ast.Ident); ok && n.Op == token.AND && temps[pass.TypesInfo.ObjectOf(id)] {
-					pass.Reportf(n.Pos(), "taking the address of %s, which holds a temp-dir path, is forbidden in plugins", id.Name)
+					report(pass, n.Pos(), "taking the address of %s, which holds a temp-dir path, is forbidden in plugins", id.Name)
 				}
 			}
 			return true

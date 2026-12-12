@@ -3,7 +3,9 @@ package migrations
 import (
 	"fmt"
 	"io/fs"
+	"regexp"
 	"strings"
+	"testing/fstest"
 )
 
 // CheckPluginSchema is CheckModuleSchema plus the plugin rules (P7, docs/review-ext/PLUGIN-SECURITY-REVIEW.md C1).
@@ -16,15 +18,19 @@ import (
 //     allowed: it is SECURITY INVOKER and owned by the plugin role);
 //   - GRANT / REVOKE of any kind, ALTER DEFAULT PRIVILEGES, SET/RESET ROLE, SET/RESET SESSION AUTHORIZATION, RESET ALL;
 //   - LISTEN / NOTIFY / UNLISTEN, pg_notify(), advisory locks (pg_advisory_*), large objects (lo_*);
-//   - any reference to core.* or core_api.* (no foreign key to the core, no read of it: Deps.Users and friends).
+//   - any reference to core.* or core_api.* (no read of the core: Deps.Users and friends), except exactly
+//     REFERENCES core.users(id) / core.groups(id) followed by ON DELETE CASCADE or ON DELETE SET NULL (R1: a foreign
+//     key that can never block a core delete; the database grants REFERENCES only for capabilities.core_references).
+//
+// Objects may live in schema <schema> or <schema>_api (R1: the views other plugins read with plugin_read).
 func CheckPluginSchema(schema string, fsys fs.FS) error {
-	if err := CheckModuleSchema(schema, fsys); err != nil {
-		return err
-	}
 	if fsys == nil {
 		return nil
 	}
 	schema = strings.ToLower(schema)
+	if err := CheckModuleSchema(schema, apiAsOwnSchema(schema, fsys)); err != nil {
+		return err
+	}
 	return fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".sql") {
 			return err
@@ -49,6 +55,66 @@ func CheckPluginSchema(schema string, fsys fs.FS) error {
 		}
 		return nil
 	})
+}
+
+// apiAsOwnSchema returns fsys with every "<schema>_api." qualifier read as "<schema>." for CheckModuleSchema: a
+// plugin migration may create objects in both schemas (the database grants CREATE on exactly these two while the
+// plugin's migrations run). Only .sql files are copied.
+func apiAsOwnSchema(schema string, fsys fs.FS) fs.FS {
+	re := regexp.MustCompile(`(?i)("?)\b` + regexp.QuoteMeta(schema) + `_api("?)\s*\.`)
+	out := fstest.MapFS{}
+	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".sql") {
+			return err
+		}
+		b, err := fs.ReadFile(fsys, p)
+		if err != nil {
+			return err
+		}
+		out[p] = &fstest.MapFile{Data: re.ReplaceAll(b, []byte("${1}"+schema+"${2}."))}
+		return nil
+	})
+	return out
+}
+
+// coreReferenceOK: toks[i] is "core" of "REFERENCES core.users(id)" or "core.groups(id)" and the column definition or
+// constraint goes on with ON DELETE CASCADE / ON DELETE SET NULL before its end (",", ";" or ")" at depth 0).
+func coreReferenceOK(toks []sqlTok, i int) bool {
+	at := func(i int) sqlTok {
+		if i < 0 || i >= len(toks) {
+			return sqlTok{}
+		}
+		return toks[i]
+	}
+	kw := func(i int, w string) bool { return at(i).k == 'i' && at(i).v == w }
+	op := func(i int, v string) bool { return at(i).k == 'o' && at(i).v == v }
+	name := func(i int) string {
+		if !at(i).isName() {
+			return ""
+		}
+		return strings.ToLower(at(i).v)
+	}
+	if !kw(i-1, "references") || !op(i+1, ".") || (name(i+2) != "users" && name(i+2) != "groups") ||
+		!op(i+3, "(") || name(i+4) != "id" || !op(i+5, ")") {
+		return false
+	}
+	depth := 0
+	for j := i + 6; j < len(toks); j++ {
+		switch {
+		case op(j, "("):
+			depth++
+		case op(j, ")"):
+			if depth == 0 {
+				return false
+			}
+			depth--
+		case depth == 0 && (op(j, ",") || op(j, ";")):
+			return false
+		case depth == 0 && kw(j, "on") && kw(j+1, "delete"):
+			return kw(j+2, "cascade") || (kw(j+2, "set") && kw(j+3, "null"))
+		}
+	}
+	return false
 }
 
 // hasDollarQuote reports whether s contains a dollar-quoted string outside comments, '...' strings and "identifiers".
@@ -115,6 +181,9 @@ func checkPluginTokens(toks []sqlTok) string {
 	op := func(i int, v string) bool { return at(i).k == 'o' && at(i).v == v }
 	stmtStart := func(i int) bool { return i == 0 || op(i-1, ";") || kw(i-1, "begin", "then", "else", "loop", "as") }
 	for i, t := range toks {
+		if t.isName() && strings.ToLower(t.v) == "core" && op(i+1, ".") && coreReferenceOK(toks, i) {
+			continue
+		}
 		if t.isName() && (strings.ToLower(t.v) == "core" || strings.ToLower(t.v) == "core_api") && op(i+1, ".") {
 			return "a reference to " + strings.ToLower(t.v) + "." + at(i+2).v + " (a plugin reads the core through Deps only)"
 		}

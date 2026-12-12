@@ -18,6 +18,7 @@ const CAPABILITY_KINDS = [
   'events_publish',
   'jobs',
   'notify',
+  'storage',
   'csv_exports',
   'search',
   'saved_filters',
@@ -51,6 +52,10 @@ function capabilityValues(caps: PluginCapabilities | null | undefined, kind: Cap
   const v = caps?.[kind];
   if (v === undefined || v === null || v === false) return [];
   if (v === true) return ['✓'];
+  if (kind === 'storage' && typeof v === 'object' && !Array.isArray(v) && 'quota_mb' in v) {
+    // R3: một giá trị so sánh được, để phần khác biệt hiện việc tăng/giảm hạn mức.
+    return [`quota ${v.quota_mb} MB · max object ${v.max_object_mb} MB · max objects ${v.max_objects || 'core default'}`];
+  }
   if (!Array.isArray(v)) return [];
   return v
     .map((x) => {

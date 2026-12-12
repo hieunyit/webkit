@@ -40,7 +40,11 @@ func URLEnv(id string) string { return EnvPrefix(id) + "DB_URL" }
 
 // CoreViews are the core_api views a plugin may declare in capabilities.core_read.
 // users_contact (P5) adds e-mail to users_public, for plugins whose API returns a UserRef.
-var CoreViews = []string{"users_public", "users_contact", "groups_public", "group_members_public"}
+// R1: users_directory (id, name, status, created_at; no e-mail) and group_member_counts (group_id, n).
+// R2: the aggregate-only stats_* views (migration 202612231100, no PII; see docs/guides/reporting.md).
+var CoreViews = []string{"users_public", "users_contact", "groups_public", "group_members_public",
+	"users_directory", "group_member_counts",
+	"stats_users_by_status", "stats_logins_daily", "stats_audit_daily", "stats_jobs", "stats_plugins"}
 
 // ValidID reports whether id can name a plugin role and schema.
 func ValidID(id string) error {
@@ -49,6 +53,9 @@ func ValidID(id string) error {
 	}
 	if module.IsReservedPluginName(id) {
 		return fmt.Errorf("pluginiso: plugin id %q is reserved by the core", id)
+	}
+	if strings.HasSuffix(id, "_api") { // R1: <id>_api is the export schema of plugin <id>
+		return fmt.Errorf("pluginiso: plugin id %q must not end in _api", id)
 	}
 	return nil
 }

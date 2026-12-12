@@ -115,7 +115,8 @@
         "saved_filters": "Saved filters",
         "slots": "UI widgets",
         "settings": "Settings",
-        "notify": "Sends notifications"
+        "notify": "Sends notifications",
+        "storage": "File storage quota"
       },
       "risk": {
         "high": "Sensitive",

@@ -99,10 +99,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/resources/{resource_id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Danh sách tệp đính kèm của tài nguyên (tối đa 50, một trang) */
+        get: operations["listResourceAttachments"];
+        put?: never;
+        /** Tải lên tệp đính kèm (multipart/form-data, trường file) */
+        post: operations["uploadResourceAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/resources/{resource_id}/attachments/{attachment_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource_id: components["schemas"]["Id"];
+                attachment_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Xoá tệp đính kèm (object được xoá bất đồng bộ qua sự kiện) */
+        delete: operations["deleteResourceAttachment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Attachment: {
+            readonly id: components["schemas"]["Id"];
+            readonly resource_id: components["schemas"]["Id"];
+            readonly filename: string;
+            /** @description Loại file đoán từ magic bytes (không lấy từ client) */
+            readonly content_type: string;
+            /** Format: int64 */
+            readonly size: number;
+            readonly sha256: string;
+            readonly created_at: components["schemas"]["Timestamp"];
+            /** @description URL cùng origin (GET /api/v1/files/{token}), không cần phiên, hết hạn lúc download_expires_at */
+            readonly download_url: string;
+            readonly download_expires_at: components["schemas"]["Timestamp"];
+        };
         Resource: {
             /**
              * Format: int64
@@ -321,6 +375,15 @@ export interface components {
         };
         /** @description If-Match không khớp (412) */
         PreconditionFailed: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Tệp hoặc payload vượt giới hạn (413) */
+        PayloadTooLarge: {
             headers: {
                 [name: string]: unknown;
             };
@@ -655,6 +718,120 @@ export interface operations {
             412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    listResourceAttachments: {
+        parameters: {
+            query?: {
+                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path: {
+                resource_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tệp đính kèm, mỗi tệp có download_url ký sẵn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Attachment"][];
+                        next_page_token?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    uploadResourceAttachment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                resource_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Tệp đã lưu */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            /** @description file_type_not_allowed (loại file đoán được không thuộc allowlist) hoặc không phải multipart/form-data */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+            /** @description Máy quét virus đã cấu hình nhưng không phản hồi (fail-closed) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteResourceAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                resource_id: components["schemas"]["Id"];
+                attachment_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Đã xoá */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

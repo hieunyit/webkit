@@ -121,6 +121,156 @@ func (e BatchResultMode) Valid() bool {
 	}
 }
 
+// Defines values for DatasetFiltersOps.
+const (
+	DatasetFiltersOpsEq  DatasetFiltersOps = "eq"
+	DatasetFiltersOpsGte DatasetFiltersOps = "gte"
+	DatasetFiltersOpsIn  DatasetFiltersOps = "in"
+	DatasetFiltersOpsLte DatasetFiltersOps = "lte"
+	DatasetFiltersOpsNe  DatasetFiltersOps = "ne"
+)
+
+// Valid indicates whether the value is a known member of the DatasetFiltersOps enum.
+func (e DatasetFiltersOps) Valid() bool {
+	switch e {
+	case DatasetFiltersOpsEq:
+		return true
+	case DatasetFiltersOpsGte:
+		return true
+	case DatasetFiltersOpsIn:
+		return true
+	case DatasetFiltersOpsLte:
+		return true
+	case DatasetFiltersOpsNe:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetMetricsAggregation.
+const (
+	Avg           DatasetMetricsAggregation = "avg"
+	Count         DatasetMetricsAggregation = "count"
+	CountDistinct DatasetMetricsAggregation = "count_distinct"
+	Max           DatasetMetricsAggregation = "max"
+	Min           DatasetMetricsAggregation = "min"
+	Sum           DatasetMetricsAggregation = "sum"
+)
+
+// Valid indicates whether the value is a known member of the DatasetMetricsAggregation enum.
+func (e DatasetMetricsAggregation) Valid() bool {
+	switch e {
+	case Avg:
+		return true
+	case Count:
+		return true
+	case CountDistinct:
+		return true
+	case Max:
+		return true
+	case Min:
+		return true
+	case Sum:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetMetricsType.
+const (
+	DatasetMetricsTypeInteger DatasetMetricsType = "integer"
+	DatasetMetricsTypeNumber  DatasetMetricsType = "number"
+)
+
+// Valid indicates whether the value is a known member of the DatasetMetricsType enum.
+func (e DatasetMetricsType) Valid() bool {
+	switch e {
+	case DatasetMetricsTypeInteger:
+		return true
+	case DatasetMetricsTypeNumber:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetFieldType.
+const (
+	DatasetFieldTypeBoolean DatasetFieldType = "boolean"
+	DatasetFieldTypeDate    DatasetFieldType = "date"
+	DatasetFieldTypeInteger DatasetFieldType = "integer"
+	DatasetFieldTypeNumber  DatasetFieldType = "number"
+	DatasetFieldTypeString  DatasetFieldType = "string"
+	DatasetFieldTypeUuid    DatasetFieldType = "uuid"
+)
+
+// Valid indicates whether the value is a known member of the DatasetFieldType enum.
+func (e DatasetFieldType) Valid() bool {
+	switch e {
+	case DatasetFieldTypeBoolean:
+		return true
+	case DatasetFieldTypeDate:
+		return true
+	case DatasetFieldTypeInteger:
+		return true
+	case DatasetFieldTypeNumber:
+		return true
+	case DatasetFieldTypeString:
+		return true
+	case DatasetFieldTypeUuid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetQueryFiltersOp.
+const (
+	DatasetQueryFiltersOpEq  DatasetQueryFiltersOp = "eq"
+	DatasetQueryFiltersOpGte DatasetQueryFiltersOp = "gte"
+	DatasetQueryFiltersOpIn  DatasetQueryFiltersOp = "in"
+	DatasetQueryFiltersOpLte DatasetQueryFiltersOp = "lte"
+	DatasetQueryFiltersOpNe  DatasetQueryFiltersOp = "ne"
+)
+
+// Valid indicates whether the value is a known member of the DatasetQueryFiltersOp enum.
+func (e DatasetQueryFiltersOp) Valid() bool {
+	switch e {
+	case DatasetQueryFiltersOpEq:
+		return true
+	case DatasetQueryFiltersOpGte:
+		return true
+	case DatasetQueryFiltersOpIn:
+		return true
+	case DatasetQueryFiltersOpLte:
+		return true
+	case DatasetQueryFiltersOpNe:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetResultColumnsRole.
+const (
+	Dimension DatasetResultColumnsRole = "dimension"
+	Metric    DatasetResultColumnsRole = "metric"
+)
+
+// Valid indicates whether the value is a known member of the DatasetResultColumnsRole enum.
+func (e DatasetResultColumnsRole) Valid() bool {
+	switch e {
+	case Dimension:
+		return true
+	case Metric:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
 	ErrorCodeAccountLocked            ErrorCode = "account_locked"
@@ -132,6 +282,8 @@ const (
 	ErrorCodeCsrfFailed               ErrorCode = "csrf_failed"
 	ErrorCodeDependencyDisabled       ErrorCode = "dependency_disabled"
 	ErrorCodeEtagMismatch             ErrorCode = "etag_mismatch"
+	ErrorCodeFileInfected             ErrorCode = "file_infected"
+	ErrorCodeFileTypeNotAllowed       ErrorCode = "file_type_not_allowed"
 	ErrorCodeIdempotencyKeyInProgress ErrorCode = "idempotency_key_in_progress"
 	ErrorCodeIdempotencyKeyReused     ErrorCode = "idempotency_key_reused"
 	ErrorCodeIdpManaged               ErrorCode = "idp_managed"
@@ -160,6 +312,7 @@ const (
 	ErrorCodeReauthenticationRequired ErrorCode = "reauthentication_required"
 	ErrorCodeSelfActionForbidden      ErrorCode = "self_action_forbidden"
 	ErrorCodeSessionExpired           ErrorCode = "session_expired"
+	ErrorCodeStorageQuotaExceeded     ErrorCode = "storage_quota_exceeded"
 	ErrorCodeUnauthenticated          ErrorCode = "unauthenticated"
 	ErrorCodeUnavailable              ErrorCode = "unavailable"
 	ErrorCodeUnsupportedMediaType     ErrorCode = "unsupported_media_type"
@@ -186,6 +339,10 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeDependencyDisabled:
 		return true
 	case ErrorCodeEtagMismatch:
+		return true
+	case ErrorCodeFileInfected:
+		return true
+	case ErrorCodeFileTypeNotAllowed:
 		return true
 	case ErrorCodeIdempotencyKeyInProgress:
 		return true
@@ -242,6 +399,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeSelfActionForbidden:
 		return true
 	case ErrorCodeSessionExpired:
+		return true
+	case ErrorCodeStorageQuotaExceeded:
 		return true
 	case ErrorCodeUnauthenticated:
 		return true
@@ -601,6 +760,66 @@ func (e PermissionSourceViaType) Valid() bool {
 	}
 }
 
+// Defines values for PluginApprovalMode.
+const (
+	Git PluginApprovalMode = "git"
+	Ui  PluginApprovalMode = "ui"
+)
+
+// Valid indicates whether the value is a known member of the PluginApprovalMode enum.
+func (e PluginApprovalMode) Valid() bool {
+	switch e {
+	case Git:
+		return true
+	case Ui:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginIsolation.
+const (
+	Isolated PluginIsolation = "isolated"
+	Remote   PluginIsolation = "remote"
+	Trusted  PluginIsolation = "trusted"
+)
+
+// Valid indicates whether the value is a known member of the PluginIsolation enum.
+func (e PluginIsolation) Valid() bool {
+	switch e {
+	case Isolated:
+		return true
+	case Remote:
+		return true
+	case Trusted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginLimitsTier.
+const (
+	PluginLimitsTierHeavy    PluginLimitsTier = "heavy"
+	PluginLimitsTierLight    PluginLimitsTier = "light"
+	PluginLimitsTierStandard PluginLimitsTier = "standard"
+)
+
+// Valid indicates whether the value is a known member of the PluginLimitsTier enum.
+func (e PluginLimitsTier) Valid() bool {
+	switch e {
+	case PluginLimitsTierHeavy:
+		return true
+	case PluginLimitsTierLight:
+		return true
+	case PluginLimitsTierStandard:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PluginState.
 const (
 	PluginStateDisabled        PluginState = "disabled"
@@ -655,6 +874,45 @@ func (e PluginStateReason) Valid() bool {
 	case Incompatible:
 		return true
 	case InitFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginTier.
+const (
+	PluginTierHeavy    PluginTier = "heavy"
+	PluginTierLight    PluginTier = "light"
+	PluginTierStandard PluginTier = "standard"
+)
+
+// Valid indicates whether the value is a known member of the PluginTier enum.
+func (e PluginTier) Valid() bool {
+	switch e {
+	case PluginTierHeavy:
+		return true
+	case PluginTierLight:
+		return true
+	case PluginTierStandard:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginCapabilitiesCoreReferences.
+const (
+	Groups PluginCapabilitiesCoreReferences = "groups"
+	Users  PluginCapabilitiesCoreReferences = "users"
+)
+
+// Valid indicates whether the value is a known member of the PluginCapabilitiesCoreReferences enum.
+func (e PluginCapabilitiesCoreReferences) Valid() bool {
+	switch e {
+	case Groups:
+		return true
+	case Users:
 		return true
 	default:
 		return false
@@ -1690,6 +1948,113 @@ type BatchResult struct {
 // BatchResultMode defines model for BatchResult.Mode.
 type BatchResultMode string
 
+// Dataset defines model for Dataset.
+type Dataset struct {
+	DefaultDays *int  `json:"default_days,omitempty"`
+	Description *I18n `json:"description,omitempty"`
+	Dimensions  []struct {
+		Label  I18n             `json:"label"`
+		Name   string           `json:"name"`
+		Type   DatasetFieldType `json:"type"`
+		Values *[]string        `json:"values,omitempty"`
+	} `json:"dimensions"`
+	Filters []struct {
+		Label I18n   `json:"label"`
+		Name  string `json:"name"`
+
+		// Ops Mặc định eq, ne, in
+		Ops  *[]DatasetFiltersOps `json:"ops,omitempty"`
+		Type DatasetFieldType     `json:"type"`
+
+		// Values Tập giá trị cho phép (enum)
+		Values *[]string `json:"values,omitempty"`
+	} `json:"filters"`
+
+	// Id <module>.<name> (dataset lõi là core.*)
+	Id       string `json:"id"`
+	IsScoped bool   `json:"is_scoped"`
+	MaxDays  *int   `json:"max_days,omitempty"`
+	MaxRows  int    `json:"max_rows"`
+	Metrics  []struct {
+		Aggregation DatasetMetricsAggregation `json:"aggregation"`
+		Label       I18n                      `json:"label"`
+		Name        string                    `json:"name"`
+		Type        DatasetMetricsType        `json:"type"`
+	} `json:"metrics"`
+
+	// Module Module cung cấp (core cho dataset lõi)
+	Module string `json:"module"`
+
+	// Permissions Mọi quyền đều cần; is_scoped=true thì giữ quyền ở một phạm vi bất kỳ là đủ (dữ liệu bị thu hẹp theo phạm vi)
+	Permissions        []string `json:"permissions"`
+	RowLevelPermission *string  `json:"row_level_permission,omitempty"`
+	TimeDimension      *string  `json:"time_dimension,omitempty"`
+	TimeoutMs          int      `json:"timeout_ms"`
+	Title              I18n     `json:"title"`
+}
+
+// DatasetFiltersOps defines model for Dataset.Filters.Ops.
+type DatasetFiltersOps string
+
+// DatasetMetricsAggregation defines model for Dataset.Metrics.Aggregation.
+type DatasetMetricsAggregation string
+
+// DatasetMetricsType defines model for Dataset.Metrics.Type.
+type DatasetMetricsType string
+
+// DatasetFieldType defines model for DatasetFieldType.
+type DatasetFieldType string
+
+// DatasetQuery defines model for DatasetQuery.
+type DatasetQuery struct {
+	// EndAt Không gồm (mặc định đầu ngày UTC mai)
+	EndAt   *time.Time `json:"end_at,omitempty"`
+	Filters *[]struct {
+		Field  string                 `json:"field"`
+		Op     *DatasetQueryFiltersOp `json:"op,omitempty"`
+		Values []string               `json:"values"`
+	} `json:"filters,omitempty"`
+	GroupBy *[]string `json:"group_by,omitempty"`
+
+	// IsRowLevel Chỉ với dataset có row_level_permission và người gọi giữ quyền đó toàn hệ thống
+	IsRowLevel *bool `json:"is_row_level,omitempty"`
+
+	// Limit 0 hoặc vắng = max_rows của dataset
+	Limit *int `json:"limit,omitempty"`
+
+	// Metrics Rỗng = mọi chỉ số
+	Metrics *[]string `json:"metrics,omitempty"`
+	OrderBy *[]struct {
+		Field  string `json:"field"`
+		IsDesc *bool  `json:"is_desc,omitempty"`
+	} `json:"order_by,omitempty"`
+
+	// StartAt Gồm (mặc định end_at trừ default_days ngày)
+	StartAt *time.Time `json:"start_at,omitempty"`
+}
+
+// DatasetQueryFiltersOp defines model for DatasetQuery.Filters.Op.
+type DatasetQueryFiltersOp string
+
+// DatasetResult defines model for DatasetResult.
+type DatasetResult struct {
+	Columns []struct {
+		Name string                   `json:"name"`
+		Role DatasetResultColumnsRole `json:"role"`
+		Type DatasetFieldType         `json:"type"`
+	} `json:"columns"`
+	DatasetId   string     `json:"dataset_id"`
+	EndAt       *time.Time `json:"end_at,omitempty"`
+	IsTruncated bool       `json:"is_truncated"`
+
+	// Rows Mỗi dòng một giá trị cho mỗi cột (chuỗi, số, boolean hoặc null), theo thứ tự columns
+	Rows    [][]*any   `json:"rows"`
+	StartAt *time.Time `json:"start_at,omitempty"`
+}
+
+// DatasetResultColumnsRole defines model for DatasetResult.Columns.Role.
+type DatasetResultColumnsRole string
+
 // EmailTemplate defines model for EmailTemplate.
 type EmailTemplate struct {
 	BodyHtml *string `json:"body_html,omitempty"`
@@ -2130,6 +2495,8 @@ type PermissionSource_Via struct {
 
 // Plugin Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>", dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6).
 type Plugin struct {
+	// ApprovalMode R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)
+	ApprovalMode             PluginApprovalMode  `json:"approval_mode"`
 	ApprovedCapabilities     *PluginCapabilities `json:"approved_capabilities"`
 	ApprovedCapabilitiesHash string              `json:"approved_capabilities_hash"`
 
@@ -2151,17 +2518,21 @@ type Plugin struct {
 
 	// IsSecurityRelevant security_relevant của manifest (tắt plugin sinh cảnh báo bảo mật)
 	IsSecurityRelevant bool `json:"is_security_relevant"`
-	Jobs               []struct {
+
+	// Isolation R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)
+	Isolation PluginIsolation `json:"isolation"`
+	Jobs      []struct {
 		Kind     string `json:"kind"`
 		Schedule string `json:"schedule"`
 	} `json:"jobs"`
 	Limits struct {
-		Burst       int     `json:"burst"`
-		Concurrency int     `json:"concurrency"`
-		DbPool      int     `json:"db_pool"`
-		JobWorkers  int     `json:"job_workers"`
-		RateLimit   float32 `json:"rate_limit"`
-		TimeoutMs   int64   `json:"timeout_ms"`
+		Burst       int              `json:"burst"`
+		Concurrency int              `json:"concurrency"`
+		DbPool      int              `json:"db_pool"`
+		JobWorkers  int              `json:"job_workers"`
+		RateLimit   float32          `json:"rate_limit"`
+		Tier        PluginLimitsTier `json:"tier"`
+		TimeoutMs   int64            `json:"timeout_ms"`
 	} `json:"limits"`
 	Name        map[string]string `json:"name"`
 	Permissions []struct {
@@ -2190,6 +2561,9 @@ type Plugin struct {
 		Event string `json:"event"`
 		Name  string `json:"name"`
 	} `json:"subscriptions"`
+
+	// Tier R1: hạng tài nguyên, quyết định giới hạn mặc định
+	Tier      PluginTier `json:"tier"`
 	TrippedAt *time.Time `json:"tripped_at"`
 
 	// UpdatedAt RFC 3339 UTC có hậu tố Z
@@ -2203,28 +2577,49 @@ type Plugin struct {
 	} `json:"violations,omitempty"`
 }
 
+// PluginApprovalMode R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)
+type PluginApprovalMode string
+
+// PluginIsolation R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)
+type PluginIsolation string
+
+// PluginLimitsTier defines model for Plugin.Limits.Tier.
+type PluginLimitsTier string
+
 // PluginState defines model for Plugin.State.
 type PluginState string
 
 // PluginStateReason defines model for Plugin.StateReason.
 type PluginStateReason string
 
+// PluginTier R1: hạng tài nguyên, quyết định giới hạn mặc định
+type PluginTier string
+
 // PluginCapabilities Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
 type PluginCapabilities struct {
 	AuditActions []string `json:"audit_actions"`
 	CoreRead     []string `json:"core_read"`
-	CsvExports   []string `json:"csv_exports"`
-	Egress       []struct {
+
+	// CoreReferences R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai
+	CoreReferences *[]PluginCapabilitiesCoreReferences `json:"core_references,omitempty"`
+	CsvExports     []string                            `json:"csv_exports"`
+	Egress         []struct {
 		Host  string `json:"host"`
 		Ports []int  `json:"ports"`
 	} `json:"egress"`
 	EventsPublish   []string `json:"events_publish"`
 	EventsSubscribe []string `json:"events_subscribe"`
-	Jobs            []string `json:"jobs"`
-	Notify          bool     `json:"notify"`
-	Permissions     []string `json:"permissions"`
-	PersonalData    bool     `json:"personal_data"`
-	PublicRoutes    []struct {
+
+	// Exports R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai
+	Exports      *[]string `json:"exports,omitempty"`
+	Jobs         []string  `json:"jobs"`
+	Notify       bool      `json:"notify"`
+	Permissions  []string  `json:"permissions"`
+	PersonalData bool      `json:"personal_data"`
+
+	// PluginRead R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai
+	PluginRead   *[]string `json:"plugin_read,omitempty"`
+	PublicRoutes []struct {
 		Method string `json:"method"`
 		Path   string `json:"path"`
 		Reason string `json:"reason"`
@@ -2236,7 +2631,17 @@ type PluginCapabilities struct {
 	Secrets      []string `json:"secrets"`
 	Settings     []string `json:"settings"`
 	Slots        []string `json:"slots"`
+
+	// Storage R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai
+	Storage *struct {
+		MaxObjectMb int64 `json:"max_object_mb"`
+		MaxObjects  int64 `json:"max_objects"`
+		QuotaMb     int64 `json:"quota_mb"`
+	} `json:"storage,omitempty"`
 }
+
+// PluginCapabilitiesCoreReferences defines model for PluginCapabilities.CoreReferences.
+type PluginCapabilitiesCoreReferences string
 
 // PluginSettings defines model for PluginSettings.
 type PluginSettings struct {
@@ -3260,6 +3665,15 @@ type ReportClientErrorJSONBody struct {
 	Message    string  `json:"message"`
 	Stack      *string `json:"stack,omitempty"`
 	UrlPath    string  `json:"url_path"`
+}
+
+// ListDatasetsParams defines parameters for ListDatasets.
+type ListDatasetsParams struct {
+	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListEmailTemplatesParams defines parameters for ListEmailTemplates.
@@ -4556,6 +4970,9 @@ type BackchannelLogoutSsoFormdataRequestBody BackchannelLogoutSsoFormdataBody
 
 // ReportClientErrorJSONRequestBody defines body for ReportClientError for application/json ContentType.
 type ReportClientErrorJSONRequestBody ReportClientErrorJSONBody
+
+// QueryDatasetJSONRequestBody defines body for QueryDataset for application/json ContentType.
+type QueryDatasetJSONRequestBody = DatasetQuery
 
 // PutEmailTemplateJSONRequestBody defines body for PutEmailTemplate for application/json ContentType.
 type PutEmailTemplateJSONRequestBody = EmailTemplate

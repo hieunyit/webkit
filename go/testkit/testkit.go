@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/core/reporting"
 	"github.com/hieunyit/webkit/go/internal/migrations"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
@@ -154,7 +155,12 @@ func NewUser(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
 // NewWithDB already does this for you.
 func AuditCore() module.Module { return audit.New() }
 
-// NewWithDB builds an app on the test database (with the runtime contract check of the core OpenAPI document; for a module's own
+// ReportingCore returns the framework's dataset registry core component on its own (R2): GET /datasets, POST
+// /datasets/{id}:query and Deps.Datasets over the Extensions.Datasets of the app's modules, for tests that hand-build
+// an app with webkit.New(cfg).UseCore(testkit.AuditCore(), testkit.ReportingCore()).Use(mod).
+func ReportingCore() module.Module { return reporting.New() }
+
+// NewWithDB builds an app on the test database (core audit + storage, R3; with the runtime contract check of the core OpenAPI document; for a module's own
 // document add contract.Middleware(t, "api/<module>.openapi.yaml") to your app): core + audit, module schemas freshly migrated, a fake
 // Actor taken from the X-Actor header, Idempotency-Key middleware, and the fake permissions.
 func NewWithDB(t *testing.T, authz Authz, mods ...module.Module) *Env {
@@ -166,8 +172,8 @@ func NewWithDB(t *testing.T, authz Authz, mods ...module.Module) *Env {
 	}
 	e := &Env{T: t, Pool: pool}
 	e.Actor = NewUser(t, pool)
-	app := webkit.New(&config.Config{}).UseCore(audit.New()).Use(mods...).
-		Middleware(
+	app := webkit.New(&config.Config{}).UseCore(audit.New(), webkit.StorageComponent()).Use(mods...). // R3: Deps.Storage
+														Middleware(
 			contract.Middleware(t), // every exchange of a core route is validated against api/core.openapi.yaml
 			func(next http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -5,18 +5,33 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"regexp"
+	"strings"
 
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
 )
 
 // Up applies fsys into schema (created if missing) with its own <schema>.goose_db_version table.
+//
+// R2: a module may also create objects in <schema>_api (the views a plugin exports for plugin_read, R.4); Up creates
+// that schema too when a migration names it, so the same plugin also migrates as a plain module (app.Use, tests).
 func Up(ctx context.Context, sdb *sql.DB, schema string, fsys fs.FS) error {
-	if err := CheckModuleSchema(schema, fsys); err != nil {
+	api := schema != "core" && fsys != nil && namesAPISchema(schema, fsys)
+	check := fsys
+	if api {
+		check = apiAsOwnSchema(schema, fsys)
+	}
+	if err := CheckModuleSchema(schema, check); err != nil {
 		return err
 	}
 	if _, err := sdb.ExecContext(ctx, `CREATE SCHEMA IF NOT EXISTS `+schema); err != nil {
 		return fmt.Errorf("schema %s: %w", schema, err)
+	}
+	if api {
+		if _, err := sdb.ExecContext(ctx, `CREATE SCHEMA IF NOT EXISTS `+schema+`_api`); err != nil {
+			return fmt.Errorf("schema %s_api: %w", schema, err)
+		}
 	}
 	store, err := database.NewStore(goose.DialectPostgres, schema+".goose_db_version")
 	if err != nil {
@@ -74,4 +89,19 @@ func pluginProvider(sdb *sql.DB, schema string, fsys fs.FS) (*goose.Provider, er
 		return nil, fmt.Errorf("%s: %w", schema, err)
 	}
 	return p, nil
+}
+
+// namesAPISchema reports whether a .sql file of fsys qualifies a name with "<schema>_api." (R2).
+func namesAPISchema(schema string, fsys fs.FS) bool {
+	re := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(schema) + `_api"?\s*\.`)
+	found := false
+	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".sql") || found {
+			return err
+		}
+		b, err := fs.ReadFile(fsys, p)
+		found = err == nil && re.Match(b)
+		return nil
+	})
+	return found
 }

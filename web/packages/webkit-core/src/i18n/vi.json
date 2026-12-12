@@ -481,7 +481,10 @@
     "technicalDetail": "Chi tiết kỹ thuật",
     "pluginCrashed": "Plugin {{plugin}} gặp lỗi",
     "plugin_disabled": "Tính năng này đang tắt.",
-    "plugin_unavailable": "Tính năng đang quá tải, hãy thử lại sau ít phút."
+    "plugin_unavailable": "Tính năng đang quá tải, hãy thử lại sau ít phút.",
+    "storage_quota_exceeded": "Dung lượng lưu trữ của tính năng này đã đầy. Hãy xoá bớt file rồi thử lại.",
+    "file_type_not_allowed": "Loại file này không được phép.",
+    "file_infected": "File bị từ chối khi quét virus."
   },
   "shortcuts": {
     "title": "Phím tắt bàn phím",
@@ -596,5 +599,23 @@
       "security_api_token_created": "Tạo token API",
       "security_api_token_revoked": "Thu hồi token API"
     }
+  },
+  "upload": {
+    "label": "Kéo thả file vào đây hoặc chọn file",
+    "hint": "Loại file được kiểm tra ở máy chủ.",
+    "max": "Tối đa {{max}}.",
+    "listLabel": "Danh sách tải lên",
+    "started": "Đang tải lên {{name}}",
+    "done": "Đã tải lên {{name}}",
+    "failed": "Tải lên {{name}} thất bại: {{error}}",
+    "cancelled": "Đã huỷ tải lên {{name}}",
+    "cancelledShort": "Đã huỷ",
+    "tooLarge": "File lớn hơn {{max}}.",
+    "cancel": "Huỷ",
+    "retry": "Thử lại",
+    "cancelFile": "Huỷ tải lên {{name}}",
+    "retryFile": "Thử tải lên lại {{name}}",
+    "removeFile": "Bỏ {{name}} khỏi danh sách",
+    "progress": "Tiến độ tải lên {{name}}"
   }
 }

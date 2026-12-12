@@ -62,7 +62,7 @@ export const PageSchema = /* @__PURE__ */ (() =>
   }))();
 
 export const ErrorCodeSchema = /* @__PURE__ */ (() =>
-  z.enum(['invalid_request', 'unauthenticated', 'mfa_required', 'session_expired', 'invalid_credentials', 'account_locked', 'csrf_failed', 'permission_denied', 'reauthentication_required', 'local_login_disabled', 'privacy_notice_required', 'not_found', 'method_not_allowed', 'already_exists', 'invalid_state_transition', 'in_use', 'immutable', 'last_super_admin', 'self_action_forbidden', 'idempotency_key_in_progress', 'not_ready', 'idp_managed', 'etag_mismatch', 'payload_too_large', 'unsupported_media_type', 'validation_failed', 'idempotency_key_reused', 'if_match_required', 'rate_limited', 'internal', 'unavailable', 'batch_too_large', 'batch_failed', 'plugin_disabled', 'plugin_unavailable', 'dependency_disabled', 'plugin_required_by', 'plugin_cannot_disable', 'plugin_failed', 'capability_not_approved', 'capability_hash_mismatch']))();
+  z.enum(['invalid_request', 'unauthenticated', 'mfa_required', 'session_expired', 'invalid_credentials', 'account_locked', 'csrf_failed', 'permission_denied', 'reauthentication_required', 'local_login_disabled', 'privacy_notice_required', 'not_found', 'method_not_allowed', 'already_exists', 'invalid_state_transition', 'in_use', 'immutable', 'last_super_admin', 'self_action_forbidden', 'idempotency_key_in_progress', 'not_ready', 'idp_managed', 'etag_mismatch', 'payload_too_large', 'unsupported_media_type', 'validation_failed', 'idempotency_key_reused', 'if_match_required', 'rate_limited', 'internal', 'unavailable', 'batch_too_large', 'batch_failed', 'plugin_disabled', 'plugin_unavailable', 'dependency_disabled', 'plugin_required_by', 'plugin_cannot_disable', 'plugin_failed', 'capability_not_approved', 'capability_hash_mismatch', 'storage_quota_exceeded', 'file_type_not_allowed', 'file_infected']))();
 
 export const FieldErrorSchema = /* @__PURE__ */ (() =>
   z.strictObject({
@@ -742,6 +742,83 @@ export const SearchResultSchema = /* @__PURE__ */ (() =>
     link_path: z.string(),
   }))();
 
+export const DatasetFieldTypeSchema = /* @__PURE__ */ (() =>
+  z.enum(['string', 'integer', 'number', 'boolean', 'date', 'uuid']))();
+
+export const DatasetSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    id: z.string(),
+    module: z.string(),
+    title: I18nSchema,
+    description: I18nSchema.optional(),
+    metrics: z.array(z.strictObject({
+      name: z.string(),
+      label: I18nSchema,
+      type: z.enum(['integer', 'number']),
+      aggregation: z.enum(['count', 'count_distinct', 'sum', 'avg', 'min', 'max']),
+    })),
+    dimensions: z.array(z.strictObject({
+      name: z.string(),
+      label: I18nSchema,
+      type: DatasetFieldTypeSchema,
+      values: z.array(z.string()).optional(),
+    })),
+    filters: z.array(z.strictObject({
+      name: z.string(),
+      label: I18nSchema,
+      type: DatasetFieldTypeSchema,
+      ops: z.array(z.enum(['eq', 'ne', 'in', 'gte', 'lte'])).optional(),
+      values: z.array(z.string()).optional(),
+    })),
+    permissions: z.array(z.string()),
+    is_scoped: z.boolean(),
+    time_dimension: z.string().optional(),
+    default_days: z.int().min(0).optional(),
+    max_days: z.int().min(0).optional(),
+    max_rows: z.int().min(1),
+    row_level_permission: z.string().optional(),
+    timeout_ms: z.int().min(1),
+  }))();
+
+/** Dataset phía request (bỏ trường readOnly). */
+export const DatasetInputSchema = /* @__PURE__ */ (() =>
+  DatasetSchema.omit({
+    id: true,
+  }))();
+
+export const DatasetQuerySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    metrics: z.array(z.string().max(63)).max(20).optional(),
+    group_by: z.array(z.string().max(63)).max(5).optional(),
+    filters: z.array(z.strictObject({
+      field: z.string().max(63),
+      op: z.enum(['eq', 'ne', 'in', 'gte', 'lte']).optional(),
+      values: z.array(z.string().max(200)).min(1).max(100),
+    })).max(20).optional(),
+    start_at: z.iso.datetime({ offset: true }).optional(),
+    end_at: z.iso.datetime({ offset: true }).optional(),
+    limit: z.int().min(0).max(10000).optional(),
+    order_by: z.array(z.strictObject({
+      field: z.string(),
+      is_desc: z.boolean().optional(),
+    })).max(5).optional(),
+    is_row_level: z.boolean().optional(),
+  }))();
+
+export const DatasetResultSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    dataset_id: z.string(),
+    columns: z.array(z.strictObject({
+      name: z.string(),
+      type: DatasetFieldTypeSchema,
+      role: z.enum(['dimension', 'metric']),
+    })),
+    rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean()]).nullable())),
+    is_truncated: z.boolean(),
+    start_at: z.iso.datetime({ offset: true }).optional(),
+    end_at: z.iso.datetime({ offset: true }).optional(),
+  }))();
+
 export const MetaModuleSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     name: z.string(),
@@ -809,11 +886,22 @@ export const PluginCapabilitiesSchema = /* @__PURE__ */ (() =>
     slots: z.array(z.string()),
     settings: z.array(z.string()),
     notify: z.boolean(),
+    plugin_read: z.array(z.string()).optional(),
+    exports: z.array(z.string()).optional(),
+    core_references: z.array(z.enum(['users', 'groups'])).optional(),
+    storage: z.strictObject({
+      quota_mb: z.int().min(1),
+      max_object_mb: z.int().min(1),
+      max_objects: z.int().min(0),
+    }).optional(),
   }))();
 
 export const PluginSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     id: z.string().regex(new RegExp('^[a-z][a-z0-9_]{1,30}$')),
+    isolation: z.enum(['trusted', 'isolated', 'remote']),
+    approval_mode: z.enum(['git', 'ui']),
+    tier: z.enum(['light', 'standard', 'heavy']),
     name: z.record(z.string(), z.string()),
     description: z.record(z.string(), z.string()),
     plugin_version: z.string(),
@@ -837,6 +925,7 @@ export const PluginSchema = /* @__PURE__ */ (() =>
     approved_capabilities: PluginCapabilitiesSchema.nullable().optional(),
     approved_capabilities_hash: z.string(),
     limits: z.strictObject({
+      tier: z.enum(['light', 'standard', 'heavy']),
       concurrency: z.int(),
       timeout_ms: z.int(),
       db_pool: z.int(),
@@ -874,6 +963,9 @@ export const PluginSchema = /* @__PURE__ */ (() =>
 export const PluginInputSchema = /* @__PURE__ */ (() =>
   PluginSchema.omit({
     id: true,
+    isolation: true,
+    approval_mode: true,
+    tier: true,
     updated_at: true,
     version: true,
   }))();

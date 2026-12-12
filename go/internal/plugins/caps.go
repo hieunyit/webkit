@@ -51,9 +51,13 @@ func IntersectCapabilities(c, approved module.Capabilities) module.Capabilities 
 		Jobs: keep(c.Jobs, approved.Jobs), CoreRead: keep(c.CoreRead, approved.CoreRead), Secrets: keep(c.Secrets, approved.Secrets),
 		CSVExports: keep(c.CSVExports, approved.CSVExports), SavedFilters: keep(c.SavedFilters, approved.SavedFilters),
 		Slots: keep(c.Slots, approved.Slots), Settings: keep(c.Settings, approved.Settings),
-		PersonalData: c.PersonalData && approved.PersonalData, Search: c.Search && approved.Search,
+		Datasets: keep(c.Datasets, approved.Datasets), DatasetsRead: keep(c.DatasetsRead, approved.DatasetsRead),
+		PluginRead: keepOpt(c.PluginRead, approved.PluginRead), Exports: keepOpt(c.Exports, approved.Exports),
+		CoreReferences: keepOpt(c.CoreReferences, approved.CoreReferences),
+		PersonalData:   c.PersonalData && approved.PersonalData, Search: c.Search && approved.Search,
 		Notify: c.Notify && approved.Notify,
 	}
+	o.Storage = intersectStorage(c.Storage, approved.Storage)
 	for _, pr := range c.PublicRoutes {
 		for _, a := range approved.PublicRoutes {
 			if strings.EqualFold(a.Method, pr.Method) && a.Path == pr.Path {
@@ -88,6 +92,17 @@ func IntersectCapabilities(c, approved module.Capabilities) module.Capabilities 
 	return o
 }
 
+// keepOpt keeps the exact entries of vals that ok lists (R1: plugin_read, exports, core_references); nil when none.
+func keepOpt(vals, ok []string) []string {
+	var out []string
+	for _, v := range vals {
+		if slices.Contains(ok, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // Pending reports whether the shipped manifest of plugin id differs from the approved one (its core.plugins row has
 // another approval hash). A legacy "sha256:" approval of the same capabilities counts as approved, as in Sync.
 func (m *Manager) Pending(id string) bool {
@@ -115,11 +130,25 @@ func (m *Manager) Critical(id string) bool {
 func (m *Manager) ApplyApproval() {
 	for _, id := range m.order {
 		p := m.plugins[id]
-		l := p.Manifest.Limits
+		l, tier := p.Manifest.Limits, p.Manifest.EffectiveTier()
 		if m.Pending(id) {
-			l = module.PluginLimits{}
+			l, tier = module.PluginLimits{}, module.TierStandard
 		}
-		p.Limits = m.cfg.effective(l)
+		p.Limits = m.cfg.effective(l, tier)
 		p.rt = newRuntime(m, p)
 	}
+}
+
+// intersectStorage keeps the smaller of each storage quota field (R3): an update cannot raise its quota before the
+// approval. nil on either side = no storage.
+func intersectStorage(c, approved *module.StorageCapability) *module.StorageCapability {
+	if c == nil || approved == nil {
+		return nil
+	}
+	mo := min(c.MaxObjects, approved.MaxObjects)
+	if c.MaxObjects == 0 || approved.MaxObjects == 0 { // 0 = the core ceiling: the other side is the smaller one
+		mo = max(c.MaxObjects, approved.MaxObjects)
+	}
+	return &module.StorageCapability{QuotaMB: min(c.QuotaMB, approved.QuotaMB),
+		MaxObjectMB: min(c.MaxObjectMB, approved.MaxObjectMB), MaxObjects: mo}
 }

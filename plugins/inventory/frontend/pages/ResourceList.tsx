@@ -7,6 +7,7 @@ import { batchItems, collectPages, defineBulkAction, useAuth, usePermission } fr
 import { useInventoryApi, type Resource } from '../api/client';
 import { CreateResourceBodySchema } from '../api/schema.zod';
 import { ResourceEditDialog } from './ResourceEditDialog';
+import { ResourceAttachmentsDialog } from './ResourceAttachmentsDialog';
 import {
   Badge,
   Button,
@@ -56,6 +57,7 @@ export default function ResourceList() {
   const [openImport, setOpenImport] = useState(false);
   const [openExport, setOpenExport] = useState(false);
   const [editing, setEditing] = useState<Resource | null>(null);
+  const [attachmentsOf, setAttachmentsOf] = useState<Resource | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const idem = useIdempotencyKey(openCreate);
 
@@ -121,6 +123,24 @@ export default function ResourceList() {
           <Badge variant={getValue() === 'active' ? 'success' : 'default'}>
             {String(getValue())}
           </Badge>
+        ),
+      },
+      {
+        id: 'attachments',
+        header: t('attachments.column'),
+        enableSorting: false,
+        cell: ({ row }: { row: { original: Resource } }) => (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={(e: React.MouseEvent) => {
+              e.stopPropagation(); // không mở hộp sửa của dòng
+              setAttachmentsOf(row.original);
+            }}
+            aria-label={t('attachments.open', { name: row.original.name })}
+          >
+            {t('attachments.column')}
+          </Button>
         ),
       },
     ],
@@ -302,6 +322,7 @@ export default function ResourceList() {
       </FormDialog>
 
       <ResourceEditDialog resource={editing} onClose={() => setEditing(null)} />
+      <ResourceAttachmentsDialog resource={attachmentsOf} canWrite={canWrite.allowed} onClose={() => setAttachmentsOf(null)} />
 
       <Dialog open={openImport} onClose={() => setOpenImport(false)} title={t('resources.importCsv')} maxWidthClass="max-w-2xl">
         <ImportWizard

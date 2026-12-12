@@ -5,6 +5,10 @@ info:
   summary: Module mẫu minh hoạ hợp đồng OpenAPI-first của webkit 1.0
   x-changelog:
     - version: 1.0.0
+      date: '2026-12-23'
+      changes:
+        - 'Tệp đính kèm (R3): GET/POST /resources/{resource_id}/attachments (multipart/form-data, trường file, tối đa 10 MB; loại file đoán từ magic bytes: ảnh, PDF, text, CSV, DOCX, XLSX; 415 file_type_not_allowed, 413 payload_too_large, 409 storage_quota_exceeded, 422 file_infected, 503 khi máy quét virus không phản hồi), DELETE /resources/{resource_id}/attachments/{attachment_id} (xoá theo saga qua sự kiện inventory.attachment.deleted). Mỗi tệp có download_url ký sẵn (GET /files/{token} của lõi, hết hạn sau 10 phút).'
+    - version: 1.0.0
       date: '2026-12-16'
       changes:
         - 'GET /resources và GET /resources/{resource_id} nhận fields (chọn trường, id luôn có; trường ngoài danh sách trả 400); GET /resources/{resource_id} chỉ nhúng owner_user khi gửi expand=owner_user; GET trả ETag yếu và 304 khi If-None-Match trùng.'
@@ -397,8 +401,159 @@ paths:
         '428':
           $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionRequired'
 
+  /resources/{resource_id}/attachments:
+    parameters:
+      - name: resource_id
+        in: path
+        required: true
+        schema:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+    get:
+      operationId: listResourceAttachments
+      summary: Danh sách tệp đính kèm của tài nguyên (tối đa 50, một trang)
+      tags: [inventory]
+      x-permission: resource:read
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/PageSize'
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/PageToken'
+      responses:
+        '200':
+          description: Tệp đính kèm, mỗi tệp có download_url ký sẵn
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                additionalProperties: false
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Attachment'
+                  next_page_token:
+                    type: string
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/NotFound'
+    post:
+      operationId: uploadResourceAttachment
+      summary: Tải lên tệp đính kèm (multipart/form-data, trường file)
+      tags: [inventory]
+      x-permission: resource:write
+      parameters:
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Tệp đã lưu
+          headers:
+            Location:
+              $ref: '../../../api/core.openapi.yaml#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Attachment'
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Conflict'
+        '413':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PayloadTooLarge'
+        '415':
+          description: file_type_not_allowed (loại file đoán được không thuộc allowlist) hoặc không phải multipart/form-data
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../../api/core.openapi.yaml#/components/schemas/Problem'
+        '422':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/ValidationFailed'
+        '503':
+          description: Máy quét virus đã cấu hình nhưng không phản hồi (fail-closed)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../../../api/core.openapi.yaml#/components/schemas/Problem'
+  /resources/{resource_id}/attachments/{attachment_id}:
+    parameters:
+      - name: resource_id
+        in: path
+        required: true
+        schema:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+      - name: attachment_id
+        in: path
+        required: true
+        schema:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+    delete:
+      operationId: deleteResourceAttachment
+      summary: Xoá tệp đính kèm (object được xoá bất đồng bộ qua sự kiện)
+      tags: [inventory]
+      x-permission: resource:write
+      responses:
+        '204':
+          description: Đã xoá
+        '401':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/NotFound'
+
 components:
   schemas:
+    Attachment:
+      type: object
+      required: [id, resource_id, filename, content_type, size, sha256, created_at, download_url, download_expires_at]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+          readOnly: true
+        resource_id:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
+          readOnly: true
+        filename:
+          type: string
+          readOnly: true
+        content_type:
+          description: Loại file đoán từ magic bytes (không lấy từ client)
+          type: string
+          readOnly: true
+        size:
+          type: integer
+          format: int64
+          readOnly: true
+        sha256:
+          type: string
+          readOnly: true
+        created_at:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Timestamp'
+          readOnly: true
+        download_url:
+          description: URL cùng origin (GET /api/v1/files/{token}), không cần phiên, hết hạn lúc download_expires_at
+          type: string
+          readOnly: true
+        download_expires_at:
+          $ref: '../../../api/core.openapi.yaml#/components/schemas/Timestamp'
+          readOnly: true
     Resource:
       type: object
       required: [id, name, kind, status, owner_user_id, scope_id, labels, created_at, updated_at]

@@ -65,6 +65,9 @@ func (a *App) Build(ctx context.Context) error {
 		if d.Go == nil {
 			d.Go = a.pm().GoFunc(a.lifetime(), c.mod.Name(), &a.goWG)
 		}
+		if d.Storage == nil { // R3: per-module namespace and quota
+			d.Storage = a.storageFor(c)
+		}
 		if c.plugin { // P1: isolated Deps, failure marks the plugin failed instead of stopping the app
 			if err := a.initPlugin(ctx, c.mod, d); err != nil {
 				return err

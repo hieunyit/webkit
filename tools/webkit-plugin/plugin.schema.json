@@ -106,6 +106,32 @@
         "pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(/[A-Za-z0-9._~-]+)+$"
       }
     },
+    "isolation": {
+      "type": "string",
+      "enum": [
+        "trusted",
+        "isolated",
+        "remote"
+      ],
+      "description": "plugin-contract §R.2; default isolated. trusted: core role and pool (needs approval_mode git and CODEOWNERS on plugins/<id>/); remote: out of process (not in this build)."
+    },
+    "approval_mode": {
+      "type": "string",
+      "enum": [
+        "git",
+        "ui"
+      ],
+      "description": "plugin-contract §R.5; default git in process, ui for remote."
+    },
+    "tier": {
+      "type": "string",
+      "enum": [
+        "light",
+        "standard",
+        "heavy"
+      ],
+      "description": "plugin-contract §R.7: default limits; default standard."
+    },
     "limits": {
       "type": "object",
       "additionalProperties": false,
@@ -295,6 +321,29 @@
           "type": "boolean",
           "description": "contract v1.2: may send notifications (Deps.Notify -> core_api.notify_send); notification codes start with <id>."
         },
+        "storage": {
+          "type": "object",
+          "description": "R3: Deps.Storage quota of the plugin (namespace = id), clamped by storage.max_quota_mb / max_object_mb / max_objects.",
+          "additionalProperties": false,
+          "required": [
+            "quota_mb",
+            "max_object_mb"
+          ],
+          "properties": {
+            "quota_mb": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_object_mb": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_objects": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
         "csv_exports": {
           "type": "array",
           "uniqueItems": true,
@@ -324,6 +373,53 @@
         },
         "settings": {
           "$ref": "#/$defs/codes"
+        },
+        "plugin_read": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,30}\\.[a-z][a-z0-9_]{0,62}$"
+          },
+          "description": "R1: <plugin>.<object> of another plugin's <plugin>_api schema; <plugin> must be in requires and export the object. isolated only."
+        },
+        "exports": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,62}$"
+          },
+          "description": "R1: objects of schema <id>_api other plugins may read with plugin_read. isolated only."
+        },
+        "core_references": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "users",
+              "groups"
+            ]
+          },
+          "description": "R1: REFERENCES core.users(id) / core.groups(id) for foreign keys (ON DELETE CASCADE or SET NULL). isolated only."
+        },
+        "datasets": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,30}\\.[a-z][a-z0-9_]{0,62}$"
+          },
+          "description": "R2: ids <id>.<name> of the reporting datasets the plugin serves (Extensions.Datasets); each provider must be listed."
+        },
+        "datasets_read": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(\\*|[a-z][a-z0-9_]{1,30}\\.(\\*|[a-z][a-z0-9_]{0,62}))$"
+          },
+          "description": "R2: dataset ids the plugin may query through Deps.Datasets for the current actor (exact, <module>.* or *)."
         }
       }
     }

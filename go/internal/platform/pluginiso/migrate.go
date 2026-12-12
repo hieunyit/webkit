@@ -50,11 +50,36 @@ func MigrateAsPlugin(ctx context.Context, core *pgxpool.Pool, g Grants, password
 	}
 	role, schema := RoleName(g.ID), g.ID
 	if err := pgx.BeginFunc(ctx, core, func(tx pgx.Tx) error {
-		if err := ensureRole(ctx, tx, g, verifier); err != nil {
+		if g.External { // R1: the DBA created the role (ProvisionSQL)
+			if err := externalRoleReady(ctx, tx, g); err != nil {
+				return err
+			}
+		} else if err := ensureRole(ctx, tx, g, verifier); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+ident(schema))
-		return err
+		if _, err := tx.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+ident(schema)); err != nil {
+			return err
+		}
+		// R1: <id>_api (exports for plugin_read) and the REFERENCES grants of core_references exist before the
+		// migrations that create the views and the foreign keys.
+		if _, err := tx.Exec(ctx, "CREATE SCHEMA IF NOT EXISTS "+ident(schema+"_api")); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "REVOKE ALL ON SCHEMA "+ident(schema+"_api")+" FROM PUBLIC"); err != nil {
+			return err
+		}
+		for _, t := range g.CoreReferences {
+			if t != "users" && t != "groups" {
+				return fmt.Errorf("core_references %q must be users or groups", t)
+			}
+			if g.External {
+				continue // granted by the DBA script, verified by Provision
+			}
+			if _, err := tx.Exec(ctx, "GRANT REFERENCES (id) ON core."+ident(t)+" TO "+ident(role)); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		return fmt.Errorf("pluginiso: migrate %s: prepare: %w", g.ID, err)
 	}
@@ -68,11 +93,20 @@ func MigrateAsPlugin(ctx context.Context, core *pgxpool.Pool, g Grants, password
 		var stmts []string
 		if on {
 			stmts = []string{"GRANT USAGE, CREATE ON SCHEMA " + ident(schema) + " TO " + ident(role),
+				"GRANT USAGE, CREATE ON SCHEMA " + ident(schema+"_api") + " TO " + ident(role),
 				"GRANT SELECT, INSERT, UPDATE, DELETE ON " + ident(schema) + ".goose_db_version TO " + ident(role),
 				"GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA " + ident(schema) + " TO " + ident(role)}
 		} else {
 			stmts = []string{"REVOKE CREATE ON SCHEMA " + ident(schema) + " FROM " + ident(role),
+				"REVOKE CREATE ON SCHEMA " + ident(schema+"_api") + " FROM " + ident(role),
 				"REVOKE ALL ON " + ident(schema) + ".goose_db_version FROM " + ident(role)}
+		}
+		if len(g.CoreReferences) > 0 { // R1: resolving core.users in the FK DDL needs USAGE, only while migrating
+			if on {
+				stmts = append(stmts, "GRANT USAGE ON SCHEMA core TO "+ident(role))
+			} else {
+				stmts = append(stmts, "REVOKE USAGE ON SCHEMA core FROM "+ident(role))
+			}
 		}
 		return pgx.BeginFunc(context.WithoutCancel(ctx), core, func(tx pgx.Tx) error {
 			for _, s := range stmts {

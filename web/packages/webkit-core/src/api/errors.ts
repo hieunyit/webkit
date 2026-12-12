@@ -32,6 +32,9 @@ export const ERROR_CODES = {
   RATE_LIMITED: 'rate_limited',
   INTERNAL: 'internal',
   UNAVAILABLE: 'unavailable',
+  STORAGE_QUOTA_EXCEEDED: 'storage_quota_exceeded',
+  FILE_TYPE_NOT_ALLOWED: 'file_type_not_allowed',
+  FILE_INFECTED: 'file_infected',
   NETWORK_ERROR: 'network_error',
 } as const satisfies Record<string, ErrorCode | 'network_error'>; // mã phải thuộc enum ErrorCode của spec
 

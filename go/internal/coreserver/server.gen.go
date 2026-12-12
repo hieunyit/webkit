@@ -127,6 +127,156 @@ func (e BatchResultMode) Valid() bool {
 	}
 }
 
+// Defines values for DatasetFiltersOps.
+const (
+	DatasetFiltersOpsEq  DatasetFiltersOps = "eq"
+	DatasetFiltersOpsGte DatasetFiltersOps = "gte"
+	DatasetFiltersOpsIn  DatasetFiltersOps = "in"
+	DatasetFiltersOpsLte DatasetFiltersOps = "lte"
+	DatasetFiltersOpsNe  DatasetFiltersOps = "ne"
+)
+
+// Valid indicates whether the value is a known member of the DatasetFiltersOps enum.
+func (e DatasetFiltersOps) Valid() bool {
+	switch e {
+	case DatasetFiltersOpsEq:
+		return true
+	case DatasetFiltersOpsGte:
+		return true
+	case DatasetFiltersOpsIn:
+		return true
+	case DatasetFiltersOpsLte:
+		return true
+	case DatasetFiltersOpsNe:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetMetricsAggregation.
+const (
+	Avg           DatasetMetricsAggregation = "avg"
+	Count         DatasetMetricsAggregation = "count"
+	CountDistinct DatasetMetricsAggregation = "count_distinct"
+	Max           DatasetMetricsAggregation = "max"
+	Min           DatasetMetricsAggregation = "min"
+	Sum           DatasetMetricsAggregation = "sum"
+)
+
+// Valid indicates whether the value is a known member of the DatasetMetricsAggregation enum.
+func (e DatasetMetricsAggregation) Valid() bool {
+	switch e {
+	case Avg:
+		return true
+	case Count:
+		return true
+	case CountDistinct:
+		return true
+	case Max:
+		return true
+	case Min:
+		return true
+	case Sum:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetMetricsType.
+const (
+	DatasetMetricsTypeInteger DatasetMetricsType = "integer"
+	DatasetMetricsTypeNumber  DatasetMetricsType = "number"
+)
+
+// Valid indicates whether the value is a known member of the DatasetMetricsType enum.
+func (e DatasetMetricsType) Valid() bool {
+	switch e {
+	case DatasetMetricsTypeInteger:
+		return true
+	case DatasetMetricsTypeNumber:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetFieldType.
+const (
+	DatasetFieldTypeBoolean DatasetFieldType = "boolean"
+	DatasetFieldTypeDate    DatasetFieldType = "date"
+	DatasetFieldTypeInteger DatasetFieldType = "integer"
+	DatasetFieldTypeNumber  DatasetFieldType = "number"
+	DatasetFieldTypeString  DatasetFieldType = "string"
+	DatasetFieldTypeUuid    DatasetFieldType = "uuid"
+)
+
+// Valid indicates whether the value is a known member of the DatasetFieldType enum.
+func (e DatasetFieldType) Valid() bool {
+	switch e {
+	case DatasetFieldTypeBoolean:
+		return true
+	case DatasetFieldTypeDate:
+		return true
+	case DatasetFieldTypeInteger:
+		return true
+	case DatasetFieldTypeNumber:
+		return true
+	case DatasetFieldTypeString:
+		return true
+	case DatasetFieldTypeUuid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetQueryFiltersOp.
+const (
+	DatasetQueryFiltersOpEq  DatasetQueryFiltersOp = "eq"
+	DatasetQueryFiltersOpGte DatasetQueryFiltersOp = "gte"
+	DatasetQueryFiltersOpIn  DatasetQueryFiltersOp = "in"
+	DatasetQueryFiltersOpLte DatasetQueryFiltersOp = "lte"
+	DatasetQueryFiltersOpNe  DatasetQueryFiltersOp = "ne"
+)
+
+// Valid indicates whether the value is a known member of the DatasetQueryFiltersOp enum.
+func (e DatasetQueryFiltersOp) Valid() bool {
+	switch e {
+	case DatasetQueryFiltersOpEq:
+		return true
+	case DatasetQueryFiltersOpGte:
+		return true
+	case DatasetQueryFiltersOpIn:
+		return true
+	case DatasetQueryFiltersOpLte:
+		return true
+	case DatasetQueryFiltersOpNe:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DatasetResultColumnsRole.
+const (
+	Dimension DatasetResultColumnsRole = "dimension"
+	Metric    DatasetResultColumnsRole = "metric"
+)
+
+// Valid indicates whether the value is a known member of the DatasetResultColumnsRole enum.
+func (e DatasetResultColumnsRole) Valid() bool {
+	switch e {
+	case Dimension:
+		return true
+	case Metric:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
 	ErrorCodeAccountLocked            ErrorCode = "account_locked"
@@ -138,6 +288,8 @@ const (
 	ErrorCodeCsrfFailed               ErrorCode = "csrf_failed"
 	ErrorCodeDependencyDisabled       ErrorCode = "dependency_disabled"
 	ErrorCodeEtagMismatch             ErrorCode = "etag_mismatch"
+	ErrorCodeFileInfected             ErrorCode = "file_infected"
+	ErrorCodeFileTypeNotAllowed       ErrorCode = "file_type_not_allowed"
 	ErrorCodeIdempotencyKeyInProgress ErrorCode = "idempotency_key_in_progress"
 	ErrorCodeIdempotencyKeyReused     ErrorCode = "idempotency_key_reused"
 	ErrorCodeIdpManaged               ErrorCode = "idp_managed"
@@ -166,6 +318,7 @@ const (
 	ErrorCodeReauthenticationRequired ErrorCode = "reauthentication_required"
 	ErrorCodeSelfActionForbidden      ErrorCode = "self_action_forbidden"
 	ErrorCodeSessionExpired           ErrorCode = "session_expired"
+	ErrorCodeStorageQuotaExceeded     ErrorCode = "storage_quota_exceeded"
 	ErrorCodeUnauthenticated          ErrorCode = "unauthenticated"
 	ErrorCodeUnavailable              ErrorCode = "unavailable"
 	ErrorCodeUnsupportedMediaType     ErrorCode = "unsupported_media_type"
@@ -192,6 +345,10 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeDependencyDisabled:
 		return true
 	case ErrorCodeEtagMismatch:
+		return true
+	case ErrorCodeFileInfected:
+		return true
+	case ErrorCodeFileTypeNotAllowed:
 		return true
 	case ErrorCodeIdempotencyKeyInProgress:
 		return true
@@ -248,6 +405,8 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodeSelfActionForbidden:
 		return true
 	case ErrorCodeSessionExpired:
+		return true
+	case ErrorCodeStorageQuotaExceeded:
 		return true
 	case ErrorCodeUnauthenticated:
 		return true
@@ -607,6 +766,66 @@ func (e PermissionSourceViaType) Valid() bool {
 	}
 }
 
+// Defines values for PluginApprovalMode.
+const (
+	Git PluginApprovalMode = "git"
+	Ui  PluginApprovalMode = "ui"
+)
+
+// Valid indicates whether the value is a known member of the PluginApprovalMode enum.
+func (e PluginApprovalMode) Valid() bool {
+	switch e {
+	case Git:
+		return true
+	case Ui:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginIsolation.
+const (
+	Isolated PluginIsolation = "isolated"
+	Remote   PluginIsolation = "remote"
+	Trusted  PluginIsolation = "trusted"
+)
+
+// Valid indicates whether the value is a known member of the PluginIsolation enum.
+func (e PluginIsolation) Valid() bool {
+	switch e {
+	case Isolated:
+		return true
+	case Remote:
+		return true
+	case Trusted:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginLimitsTier.
+const (
+	PluginLimitsTierHeavy    PluginLimitsTier = "heavy"
+	PluginLimitsTierLight    PluginLimitsTier = "light"
+	PluginLimitsTierStandard PluginLimitsTier = "standard"
+)
+
+// Valid indicates whether the value is a known member of the PluginLimitsTier enum.
+func (e PluginLimitsTier) Valid() bool {
+	switch e {
+	case PluginLimitsTierHeavy:
+		return true
+	case PluginLimitsTierLight:
+		return true
+	case PluginLimitsTierStandard:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PluginState.
 const (
 	PluginStateDisabled        PluginState = "disabled"
@@ -661,6 +880,45 @@ func (e PluginStateReason) Valid() bool {
 	case Incompatible:
 		return true
 	case InitFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginTier.
+const (
+	PluginTierHeavy    PluginTier = "heavy"
+	PluginTierLight    PluginTier = "light"
+	PluginTierStandard PluginTier = "standard"
+)
+
+// Valid indicates whether the value is a known member of the PluginTier enum.
+func (e PluginTier) Valid() bool {
+	switch e {
+	case PluginTierHeavy:
+		return true
+	case PluginTierLight:
+		return true
+	case PluginTierStandard:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginCapabilitiesCoreReferences.
+const (
+	Groups PluginCapabilitiesCoreReferences = "groups"
+	Users  PluginCapabilitiesCoreReferences = "users"
+)
+
+// Valid indicates whether the value is a known member of the PluginCapabilitiesCoreReferences enum.
+func (e PluginCapabilitiesCoreReferences) Valid() bool {
+	switch e {
+	case Groups:
+		return true
+	case Users:
 		return true
 	default:
 		return false
@@ -1696,6 +1954,113 @@ type BatchResult struct {
 // BatchResultMode defines model for BatchResult.Mode.
 type BatchResultMode string
 
+// Dataset defines model for Dataset.
+type Dataset struct {
+	DefaultDays *int  `json:"default_days,omitempty"`
+	Description *I18n `json:"description,omitempty"`
+	Dimensions  []struct {
+		Label  I18n             `json:"label"`
+		Name   string           `json:"name"`
+		Type   DatasetFieldType `json:"type"`
+		Values *[]string        `json:"values,omitempty"`
+	} `json:"dimensions"`
+	Filters []struct {
+		Label I18n   `json:"label"`
+		Name  string `json:"name"`
+
+		// Ops Mặc định eq, ne, in
+		Ops  *[]DatasetFiltersOps `json:"ops,omitempty"`
+		Type DatasetFieldType     `json:"type"`
+
+		// Values Tập giá trị cho phép (enum)
+		Values *[]string `json:"values,omitempty"`
+	} `json:"filters"`
+
+	// Id <module>.<name> (dataset lõi là core.*)
+	Id       string `json:"id"`
+	IsScoped bool   `json:"is_scoped"`
+	MaxDays  *int   `json:"max_days,omitempty"`
+	MaxRows  int    `json:"max_rows"`
+	Metrics  []struct {
+		Aggregation DatasetMetricsAggregation `json:"aggregation"`
+		Label       I18n                      `json:"label"`
+		Name        string                    `json:"name"`
+		Type        DatasetMetricsType        `json:"type"`
+	} `json:"metrics"`
+
+	// Module Module cung cấp (core cho dataset lõi)
+	Module string `json:"module"`
+
+	// Permissions Mọi quyền đều cần; is_scoped=true thì giữ quyền ở một phạm vi bất kỳ là đủ (dữ liệu bị thu hẹp theo phạm vi)
+	Permissions        []string `json:"permissions"`
+	RowLevelPermission *string  `json:"row_level_permission,omitempty"`
+	TimeDimension      *string  `json:"time_dimension,omitempty"`
+	TimeoutMs          int      `json:"timeout_ms"`
+	Title              I18n     `json:"title"`
+}
+
+// DatasetFiltersOps defines model for Dataset.Filters.Ops.
+type DatasetFiltersOps string
+
+// DatasetMetricsAggregation defines model for Dataset.Metrics.Aggregation.
+type DatasetMetricsAggregation string
+
+// DatasetMetricsType defines model for Dataset.Metrics.Type.
+type DatasetMetricsType string
+
+// DatasetFieldType defines model for DatasetFieldType.
+type DatasetFieldType string
+
+// DatasetQuery defines model for DatasetQuery.
+type DatasetQuery struct {
+	// EndAt Không gồm (mặc định đầu ngày UTC mai)
+	EndAt   *time.Time `json:"end_at,omitempty"`
+	Filters *[]struct {
+		Field  string                 `json:"field"`
+		Op     *DatasetQueryFiltersOp `json:"op,omitempty"`
+		Values []string               `json:"values"`
+	} `json:"filters,omitempty"`
+	GroupBy *[]string `json:"group_by,omitempty"`
+
+	// IsRowLevel Chỉ với dataset có row_level_permission và người gọi giữ quyền đó toàn hệ thống
+	IsRowLevel *bool `json:"is_row_level,omitempty"`
+
+	// Limit 0 hoặc vắng = max_rows của dataset
+	Limit *int `json:"limit,omitempty"`
+
+	// Metrics Rỗng = mọi chỉ số
+	Metrics *[]string `json:"metrics,omitempty"`
+	OrderBy *[]struct {
+		Field  string `json:"field"`
+		IsDesc *bool  `json:"is_desc,omitempty"`
+	} `json:"order_by,omitempty"`
+
+	// StartAt Gồm (mặc định end_at trừ default_days ngày)
+	StartAt *time.Time `json:"start_at,omitempty"`
+}
+
+// DatasetQueryFiltersOp defines model for DatasetQuery.Filters.Op.
+type DatasetQueryFiltersOp string
+
+// DatasetResult defines model for DatasetResult.
+type DatasetResult struct {
+	Columns []struct {
+		Name string                   `json:"name"`
+		Role DatasetResultColumnsRole `json:"role"`
+		Type DatasetFieldType         `json:"type"`
+	} `json:"columns"`
+	DatasetId   string     `json:"dataset_id"`
+	EndAt       *time.Time `json:"end_at,omitempty"`
+	IsTruncated bool       `json:"is_truncated"`
+
+	// Rows Mỗi dòng một giá trị cho mỗi cột (chuỗi, số, boolean hoặc null), theo thứ tự columns
+	Rows    [][]*any   `json:"rows"`
+	StartAt *time.Time `json:"start_at,omitempty"`
+}
+
+// DatasetResultColumnsRole defines model for DatasetResult.Columns.Role.
+type DatasetResultColumnsRole string
+
 // EmailTemplate defines model for EmailTemplate.
 type EmailTemplate struct {
 	BodyHtml *string `json:"body_html,omitempty"`
@@ -2136,6 +2501,8 @@ type PermissionSource_Via struct {
 
 // Plugin Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>", dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6).
 type Plugin struct {
+	// ApprovalMode R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)
+	ApprovalMode             PluginApprovalMode  `json:"approval_mode"`
 	ApprovedCapabilities     *PluginCapabilities `json:"approved_capabilities"`
 	ApprovedCapabilitiesHash string              `json:"approved_capabilities_hash"`
 
@@ -2157,17 +2524,21 @@ type Plugin struct {
 
 	// IsSecurityRelevant security_relevant của manifest (tắt plugin sinh cảnh báo bảo mật)
 	IsSecurityRelevant bool `json:"is_security_relevant"`
-	Jobs               []struct {
+
+	// Isolation R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)
+	Isolation PluginIsolation `json:"isolation"`
+	Jobs      []struct {
 		Kind     string `json:"kind"`
 		Schedule string `json:"schedule"`
 	} `json:"jobs"`
 	Limits struct {
-		Burst       int     `json:"burst"`
-		Concurrency int     `json:"concurrency"`
-		DbPool      int     `json:"db_pool"`
-		JobWorkers  int     `json:"job_workers"`
-		RateLimit   float32 `json:"rate_limit"`
-		TimeoutMs   int64   `json:"timeout_ms"`
+		Burst       int              `json:"burst"`
+		Concurrency int              `json:"concurrency"`
+		DbPool      int              `json:"db_pool"`
+		JobWorkers  int              `json:"job_workers"`
+		RateLimit   float32          `json:"rate_limit"`
+		Tier        PluginLimitsTier `json:"tier"`
+		TimeoutMs   int64            `json:"timeout_ms"`
 	} `json:"limits"`
 	Name        map[string]string `json:"name"`
 	Permissions []struct {
@@ -2196,6 +2567,9 @@ type Plugin struct {
 		Event string `json:"event"`
 		Name  string `json:"name"`
 	} `json:"subscriptions"`
+
+	// Tier R1: hạng tài nguyên, quyết định giới hạn mặc định
+	Tier      PluginTier `json:"tier"`
 	TrippedAt *time.Time `json:"tripped_at"`
 
 	// UpdatedAt RFC 3339 UTC có hậu tố Z
@@ -2209,28 +2583,49 @@ type Plugin struct {
 	} `json:"violations,omitempty"`
 }
 
+// PluginApprovalMode R1: git (duyệt qua deploy, plugins.capabilities.json + CODEOWNERS) hoặc ui (super admin duyệt)
+type PluginApprovalMode string
+
+// PluginIsolation R1: mức cách ly (trusted: role và pool của lõi; isolated: role riêng; remote: ngoài process)
+type PluginIsolation string
+
+// PluginLimitsTier defines model for Plugin.Limits.Tier.
+type PluginLimitsTier string
+
 // PluginState defines model for Plugin.State.
 type PluginState string
 
 // PluginStateReason defines model for Plugin.StateReason.
 type PluginStateReason string
 
+// PluginTier R1: hạng tài nguyên, quyết định giới hạn mặc định
+type PluginTier string
+
 // PluginCapabilities Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
 type PluginCapabilities struct {
 	AuditActions []string `json:"audit_actions"`
 	CoreRead     []string `json:"core_read"`
-	CsvExports   []string `json:"csv_exports"`
-	Egress       []struct {
+
+	// CoreReferences R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai
+	CoreReferences *[]PluginCapabilitiesCoreReferences `json:"core_references,omitempty"`
+	CsvExports     []string                            `json:"csv_exports"`
+	Egress         []struct {
 		Host  string `json:"host"`
 		Ports []int  `json:"ports"`
 	} `json:"egress"`
 	EventsPublish   []string `json:"events_publish"`
 	EventsSubscribe []string `json:"events_subscribe"`
-	Jobs            []string `json:"jobs"`
-	Notify          bool     `json:"notify"`
-	Permissions     []string `json:"permissions"`
-	PersonalData    bool     `json:"personal_data"`
-	PublicRoutes    []struct {
+
+	// Exports R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai
+	Exports      *[]string `json:"exports,omitempty"`
+	Jobs         []string  `json:"jobs"`
+	Notify       bool      `json:"notify"`
+	Permissions  []string  `json:"permissions"`
+	PersonalData bool      `json:"personal_data"`
+
+	// PluginRead R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai
+	PluginRead   *[]string `json:"plugin_read,omitempty"`
+	PublicRoutes []struct {
 		Method string `json:"method"`
 		Path   string `json:"path"`
 		Reason string `json:"reason"`
@@ -2242,7 +2637,17 @@ type PluginCapabilities struct {
 	Secrets      []string `json:"secrets"`
 	Settings     []string `json:"settings"`
 	Slots        []string `json:"slots"`
+
+	// Storage R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai
+	Storage *struct {
+		MaxObjectMb int64 `json:"max_object_mb"`
+		MaxObjects  int64 `json:"max_objects"`
+		QuotaMb     int64 `json:"quota_mb"`
+	} `json:"storage,omitempty"`
 }
+
+// PluginCapabilitiesCoreReferences defines model for PluginCapabilities.CoreReferences.
+type PluginCapabilitiesCoreReferences string
 
 // PluginSettings defines model for PluginSettings.
 type PluginSettings struct {
@@ -3266,6 +3671,15 @@ type ReportClientErrorJSONBody struct {
 	Message    string  `json:"message"`
 	Stack      *string `json:"stack,omitempty"`
 	UrlPath    string  `json:"url_path"`
+}
+
+// ListDatasetsParams defines parameters for ListDatasets.
+type ListDatasetsParams struct {
+	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListEmailTemplatesParams defines parameters for ListEmailTemplates.
@@ -4562,6 +4976,9 @@ type BackchannelLogoutSsoFormdataRequestBody BackchannelLogoutSsoFormdataBody
 
 // ReportClientErrorJSONRequestBody defines body for ReportClientError for application/json ContentType.
 type ReportClientErrorJSONRequestBody ReportClientErrorJSONBody
+
+// QueryDatasetJSONRequestBody defines body for QueryDataset for application/json ContentType.
+type QueryDatasetJSONRequestBody = DatasetQuery
 
 // PutEmailTemplateJSONRequestBody defines body for PutEmailTemplate for application/json ContentType.
 type PutEmailTemplateJSONRequestBody = EmailTemplate
@@ -6140,6 +6557,12 @@ type ServerInterface interface {
 	// ReportClientError Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log)
 	// (POST /client-errors)
 	ReportClientError(w http.ResponseWriter, r *http.Request)
+	// ListDatasets Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật)
+	// (GET /datasets)
+	ListDatasets(w http.ResponseWriter, r *http.Request, params ListDatasetsParams)
+	// QueryDataset Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
+	// (POST /datasets/{dataset_id}:query)
+	QueryDataset(w http.ResponseWriter, r *http.Request, datasetId string)
 	// ListEmailTemplates Danh sách mẫu email ghi đè (theo mã và ngôn ngữ; tập nhỏ, không phân trang)
 	// (GET /email-templates)
 	ListEmailTemplates(w http.ResponseWriter, r *http.Request, params ListEmailTemplatesParams)
@@ -6158,6 +6581,9 @@ type ServerInterface interface {
 	// DownloadExportFile Tải file đã xuất (lưu giữ 24 giờ)
 	// (GET /exports/{export_id}/file)
 	DownloadExportFile(w http.ResponseWriter, r *http.Request, exportId ExportId)
+	// DownloadStoredFile Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
+	// (GET /files/{token})
+	DownloadStoredFile(w http.ResponseWriter, r *http.Request, token string)
 	// ListGroups Danh sách nhóm
 	// (GET /groups)
 	ListGroups(w http.ResponseWriter, r *http.Request, params ListGroupsParams)
@@ -6736,6 +7162,18 @@ func (_ Unimplemented) ReportClientError(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListDatasets Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật)
+// (GET /datasets)
+func (_ Unimplemented) ListDatasets(w http.ResponseWriter, r *http.Request, params ListDatasetsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// QueryDataset Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
+// (POST /datasets/{dataset_id}:query)
+func (_ Unimplemented) QueryDataset(w http.ResponseWriter, r *http.Request, datasetId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListEmailTemplates Danh sách mẫu email ghi đè (theo mã và ngôn ngữ; tập nhỏ, không phân trang)
 // (GET /email-templates)
 func (_ Unimplemented) ListEmailTemplates(w http.ResponseWriter, r *http.Request, params ListEmailTemplatesParams) {
@@ -6769,6 +7207,12 @@ func (_ Unimplemented) GetExport(w http.ResponseWriter, r *http.Request, exportI
 // DownloadExportFile Tải file đã xuất (lưu giữ 24 giờ)
 // (GET /exports/{export_id}/file)
 func (_ Unimplemented) DownloadExportFile(w http.ResponseWriter, r *http.Request, exportId ExportId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DownloadStoredFile Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
+// (GET /files/{token})
+func (_ Unimplemented) DownloadStoredFile(w http.ResponseWriter, r *http.Request, token string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -8324,6 +8768,78 @@ func (siw *ServerInterfaceWrapper) ReportClientError(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListDatasets operation middleware
+func (siw *ServerInterfaceWrapper) ListDatasets(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDatasetsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDatasets(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// QueryDataset operation middleware
+func (siw *ServerInterfaceWrapper) QueryDataset(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "dataset_id" -------------
+	var datasetId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "dataset_id", chi.URLParam(r, "dataset_id"), &datasetId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "dataset_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.QueryDataset(w, r, datasetId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListEmailTemplates operation middleware
 func (siw *ServerInterfaceWrapper) ListEmailTemplates(w http.ResponseWriter, r *http.Request) {
 
@@ -8587,6 +9103,32 @@ func (siw *ServerInterfaceWrapper) DownloadExportFile(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DownloadExportFile(w, r, exportId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DownloadStoredFile operation middleware
+func (siw *ServerInterfaceWrapper) DownloadStoredFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "token" -------------
+	var token string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "token", chi.URLParam(r, "token"), &token, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DownloadStoredFile(w, r, token)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15584,6 +16126,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/exports/{export_id}/file", wrapper.DownloadExportFile)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/files/{token}", wrapper.DownloadStoredFile)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/jobs", wrapper.ListJobs)
 	})
 	r.Group(func(r chi.Router) {
@@ -15603,6 +16148,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/search", wrapper.GlobalSearch)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/datasets", wrapper.ListDatasets)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/datasets/{dataset_id}:query", wrapper.QueryDataset)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/meta", wrapper.GetMeta)
@@ -18635,6 +19186,270 @@ func (response ReportClientError429ApplicationProblemPlusJSONResponse) VisitRepo
 	return err
 }
 
+type ListDatasetsRequestObject struct {
+	Params ListDatasetsParams
+}
+
+type ListDatasetsResponseObject interface {
+	VisitListDatasetsResponse(w http.ResponseWriter) error
+}
+
+type ListDatasets200JSONResponse struct {
+	Items         []Dataset `json:"items"`
+	NextPageToken *string   `json:"next_page_token,omitempty"`
+	TotalSize     *int      `json:"total_size,omitempty"`
+}
+
+func (response ListDatasets200JSONResponse) VisitListDatasetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDatasets400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListDatasets400ApplicationProblemPlusJSONResponse) VisitListDatasetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDatasets400TextResponse BadRequestTextResponse
+
+func (response ListDatasets400TextResponse) VisitListDatasetsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type ListDatasets401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListDatasets401ApplicationProblemPlusJSONResponse) VisitListDatasetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDatasets422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response ListDatasets422ApplicationProblemPlusJSONResponse) VisitListDatasetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryDatasetRequestObject struct {
+	DatasetId string `json:"dataset_id"`
+	Body      *QueryDatasetJSONRequestBody
+}
+
+type QueryDatasetResponseObject interface {
+	VisitQueryDatasetResponse(w http.ResponseWriter) error
+}
+
+type QueryDataset200JSONResponse DatasetResult
+
+func (response QueryDataset200JSONResponse) VisitQueryDatasetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryDataset400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response QueryDataset400ApplicationProblemPlusJSONResponse) VisitQueryDatasetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryDataset400TextResponse BadRequestTextResponse
+
+func (response QueryDataset400TextResponse) VisitQueryDatasetResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type QueryDataset401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response QueryDataset401ApplicationProblemPlusJSONResponse) VisitQueryDatasetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryDataset403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response QueryDataset403ApplicationProblemPlusJSONResponse) VisitQueryDatasetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryDataset404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response QueryDataset404ApplicationProblemPlusJSONResponse) VisitQueryDatasetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryDataset422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response QueryDataset422ApplicationProblemPlusJSONResponse) VisitQueryDatasetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryDataset429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response QueryDataset429ApplicationProblemPlusJSONResponse) VisitQueryDatasetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type QueryDataset503ApplicationProblemPlusJSONResponse Problem
+
+func (t QueryDataset503ApplicationProblemPlusJSONResponse) MarshalJSON() ([]byte, error) {
+	return Problem(t).MarshalJSON()
+}
+
+func (t *QueryDataset503ApplicationProblemPlusJSONResponse) UnmarshalJSON(b []byte) error {
+	return (*Problem)(t).UnmarshalJSON(b)
+}
+
+func (response QueryDataset503ApplicationProblemPlusJSONResponse) VisitQueryDatasetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListEmailTemplatesRequestObject struct {
 	Params ListEmailTemplatesParams
 }
@@ -19542,6 +20357,167 @@ type DownloadExportFile429ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response DownloadExportFile429ApplicationProblemPlusJSONResponse) VisitDownloadExportFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadStoredFileRequestObject struct {
+	Token string `json:"token"`
+}
+
+type DownloadStoredFileResponseObject interface {
+	VisitDownloadStoredFileResponse(w http.ResponseWriter) error
+}
+
+type DownloadStoredFile200ResponseHeaders struct {
+	ContentDisposition *string
+	ETag               *string
+}
+
+type DownloadStoredFile200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	Headers       DownloadStoredFile200ResponseHeaders
+	ContentLength int64
+}
+
+func (response DownloadStoredFile200ApplicationoctetStreamResponse) VisitDownloadStoredFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.ContentDisposition != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", *response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+			}
+			w.Header().Set("Content-Disposition", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type DownloadStoredFile400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response DownloadStoredFile400ApplicationProblemPlusJSONResponse) VisitDownloadStoredFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadStoredFile400TextResponse BadRequestTextResponse
+
+func (response DownloadStoredFile400TextResponse) VisitDownloadStoredFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type DownloadStoredFile401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DownloadStoredFile401ApplicationProblemPlusJSONResponse) VisitDownloadStoredFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadStoredFile403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DownloadStoredFile403ApplicationProblemPlusJSONResponse) VisitDownloadStoredFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadStoredFile404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DownloadStoredFile404ApplicationProblemPlusJSONResponse) VisitDownloadStoredFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadStoredFile429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response DownloadStoredFile429ApplicationProblemPlusJSONResponse) VisitDownloadStoredFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -40458,6 +41434,12 @@ type StrictServerInterface interface {
 	// ReportClientError Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log)
 	// (POST /client-errors)
 	ReportClientError(ctx context.Context, request ReportClientErrorRequestObject) (ReportClientErrorResponseObject, error)
+	// ListDatasets Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật)
+	// (GET /datasets)
+	ListDatasets(ctx context.Context, request ListDatasetsRequestObject) (ListDatasetsResponseObject, error)
+	// QueryDataset Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
+	// (POST /datasets/{dataset_id}:query)
+	QueryDataset(ctx context.Context, request QueryDatasetRequestObject) (QueryDatasetResponseObject, error)
 	// ListEmailTemplates Danh sách mẫu email ghi đè (theo mã và ngôn ngữ; tập nhỏ, không phân trang)
 	// (GET /email-templates)
 	ListEmailTemplates(ctx context.Context, request ListEmailTemplatesRequestObject) (ListEmailTemplatesResponseObject, error)
@@ -40476,6 +41458,9 @@ type StrictServerInterface interface {
 	// DownloadExportFile Tải file đã xuất (lưu giữ 24 giờ)
 	// (GET /exports/{export_id}/file)
 	DownloadExportFile(ctx context.Context, request DownloadExportFileRequestObject) (DownloadExportFileResponseObject, error)
+	// DownloadStoredFile Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
+	// (GET /files/{token})
+	DownloadStoredFile(ctx context.Context, request DownloadStoredFileRequestObject) (DownloadStoredFileResponseObject, error)
 	// ListGroups Danh sách nhóm
 	// (GET /groups)
 	ListGroups(ctx context.Context, request ListGroupsRequestObject) (ListGroupsResponseObject, error)
@@ -41621,6 +42606,65 @@ func (sh *strictHandler) ReportClientError(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// ListDatasets operation middleware
+func (sh *strictHandler) ListDatasets(w http.ResponseWriter, r *http.Request, params ListDatasetsParams) {
+	var request ListDatasetsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDatasets(ctx, request.(ListDatasetsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDatasets")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDatasetsResponseObject); ok {
+		if err := validResponse.VisitListDatasetsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// QueryDataset operation middleware
+func (sh *strictHandler) QueryDataset(w http.ResponseWriter, r *http.Request, datasetId string) {
+	var request QueryDatasetRequestObject
+
+	request.DatasetId = datasetId
+
+	var body QueryDatasetJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.QueryDataset(ctx, request.(QueryDatasetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "QueryDataset")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(QueryDatasetResponseObject); ok {
+		if err := validResponse.VisitQueryDatasetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListEmailTemplates operation middleware
 func (sh *strictHandler) ListEmailTemplates(w http.ResponseWriter, r *http.Request, params ListEmailTemplatesParams) {
 	var request ListEmailTemplatesRequestObject
@@ -41787,6 +42831,32 @@ func (sh *strictHandler) DownloadExportFile(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DownloadExportFileResponseObject); ok {
 		if err := validResponse.VisitDownloadExportFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DownloadStoredFile operation middleware
+func (sh *strictHandler) DownloadStoredFile(w http.ResponseWriter, r *http.Request, token string) {
+	var request DownloadStoredFileRequestObject
+
+	request.Token = token
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DownloadStoredFile(ctx, request.(DownloadStoredFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DownloadStoredFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DownloadStoredFileResponseObject); ok {
+		if err := validResponse.VisitDownloadStoredFileResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

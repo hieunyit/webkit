@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"runtime/debug"
+	"slices"
 	"time"
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/platform/csvlist"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
+	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
 	"github.com/hieunyit/webkit/go/internal/plugins"
 	"github.com/hieunyit/webkit/go/module"
 )
@@ -64,6 +66,9 @@ func (a *App) pluginConfig() plugins.Config {
 func (a *App) setupPlugins() error {
 	m := a.pm()
 	m.SetLogger(a.log)
+	if a.gitApprovalsErr != nil {
+		return a.gitApprovalsErr
+	}
 	if !a.pluginsReady {
 		m.Configure(a.pluginConfig())
 		for _, c := range a.comps {
@@ -93,6 +98,12 @@ func (a *App) setupPlugins() error {
 		m.ApplyApproval()
 	}
 	for _, p := range m.Plugins() {
+		if p.Manifest.EffectiveIsolation() == module.IsolationRemote { // R1: the remote runtime is not in this build
+			if err := a.failPlugin(p, plugins.ReasonIncompatible, "isolation: remote needs the out-of-process runtime",
+				plugins.Violation{Kind: "isolation", Value: "remote runtime not available"}); err != nil {
+				return err
+			}
+		}
 		if r := p.Manifest.WebkitCompat; r != "" {
 			if rng, err := module.ParseSemverRange(r); err == nil && !rng.Contains(Version) {
 				if err := a.failPlugin(p, plugins.ReasonIncompatible, "webkit "+Version+" outside "+r); err != nil {
@@ -115,7 +126,9 @@ func (a *App) setupPlugins() error {
 			reg.Requires = cs.Requires()
 		}
 		reg.FrontendSlots = a.pluginSlots[p.ID]
-		if v := append(a.collided[p.ID], plugins.Verify(p, reg)...); len(v) > 0 {
+		v := append(a.collided[p.ID], plugins.Verify(p, reg)...)
+		v = append(v, verifyPluginRead(m, p)...)
+		if len(v) > 0 {
 			if err := a.failPlugin(p, plugins.ReasonCapabilityViolation, fmt.Sprintf("%d registrations outside the declared capabilities", len(v)), v...); err != nil {
 				return err
 			}
@@ -137,6 +150,19 @@ func (a *App) setupPlugins() error {
 		}
 	}
 	return nil
+}
+
+// verifyPluginRead (R1): every plugin_read entry names a compiled plugin that exports the object.
+func verifyPluginRead(m *plugins.Manager, p *plugins.Plugin) []plugins.Violation {
+	var out []plugins.Violation
+	for _, e := range p.Manifest.Capabilities.PluginRead {
+		t, obj, _ := module.PluginReadTarget(e)
+		tp := m.Get(t)
+		if tp == nil || !slices.Contains(tp.Manifest.Capabilities.Exports, obj) {
+			out = append(out, plugins.Violation{Kind: "plugin_read", Value: e + " (not exported by " + t + ")"})
+		}
+	}
+	return out
 }
 
 // checkPluginNamespaces (P7, review H4): the name prefixes of a plugin (its id and capabilities.resources) are its own.
@@ -202,10 +228,19 @@ func (a *App) initPlugin(ctx context.Context, mod module.Module, d module.Deps) 
 		a.pluginRowsLoaded = true
 	}
 	var b plugins.DepsBuilder = plugins.SharedDeps{}
-	if a.pluginDeps != nil {
+	trusted := p.Manifest.EffectiveIsolation() == module.IsolationTrusted
+	if a.pluginDeps != nil && !trusted {
 		b = a.pluginDeps
 	}
-	pd, derr := b.Deps(ctx, m.SpecFor(p.ID), d)
+	// R1: a trusted plugin keeps the core Deps (core pool and role), with the Go capability checks, the gate, the
+	// breaker, the limits and the sealing of every plugin; isolated plugins get their own role and pool.
+	spec := m.SpecFor(p.ID)
+	pd, derr := b.Deps(ctx, spec, d)
+	if derr == nil && trusted {
+		if iso, ok := a.pluginDeps.(*pluginiso.Builder); ok {
+			pd = iso.BuildTrusted(p.ID, p.Manifest, pd, spec.Capabilities)
+		}
+	}
 	if derr != nil {
 		return a.failPlugin(p, plugins.ReasonDepsFailed, derr.Error())
 	}

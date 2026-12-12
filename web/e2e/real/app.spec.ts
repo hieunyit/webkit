@@ -1,7 +1,7 @@
 // E2E thật (R2): đăng nhập + MFA -> Users (lọc) -> tạo nhóm + thêm thành viên -> RBAC gán vai trò -> audit -> export CSV.
 // Toàn bộ đi qua trình duyệt -> binary Go -> Postgres; không có mockApi. Chạy tuần tự, dùng chung một phiên đăng nhập.
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, request, test, type Page } from '@playwright/test';
 import { totpBase32 } from '../lib/totp';
 import { STATE_FILE, type RealState } from './global-setup';
 
@@ -287,4 +287,37 @@ test('plugin: chặn tắt theo phụ thuộc, tắt inventory (menu mất, 404 
   const on = await page.request.get('/api/v1/resources/01900000-0000-7000-8000-0000000e2ea1');
   expect(on.status()).toBe(200);
   expect(((await on.json()) as { name: string; labels: Record<string, string> })).toMatchObject({ name: 'e2e-db-chinh', labels: { env: 'prod' } });
+});
+
+// R3: Deps.Storage thật (bảng core.storage_*): tải lên qua api.upload (multipart, kiểm magic bytes) rồi tải xuống qua
+// URL ký sẵn GET /api/v1/files/{token} của lõi, kể cả từ một client không có phiên.
+test('tệp đính kèm: tải lên ảnh rồi tải xuống qua URL ký sẵn; file .exe bị từ chối', async () => {
+  await page.goto('/resources');
+  await expect(page.getByText('e2e-db-chinh').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Tệp của e2e-db-chinh' }).click();
+  const dlg = page.getByTestId('inventory-attachments');
+  const name = `so-do-${Date.now().toString(36)}.png`;
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(4096, 7)]);
+  const up = page.waitForResponse((r) => /\/attachments$/.test(r.url()) && r.request().method() === 'POST');
+  await dlg.getByLabel('Thêm tệp (kéo thả hoặc chọn)').setInputFiles({ name, mimeType: 'image/png', buffer: png });
+  const res = await up;
+  expect(res.status()).toBe(201);
+  expect(((await res.json()) as { content_type: string }).content_type).toBe('image/png');
+  const link = dlg.getByRole('link', { name });
+  await expect(link).toBeVisible();
+  const href = (await link.getAttribute('href'))!;
+  expect(href).toMatch(/^\/api\/v1\/files\//);
+
+  const dl = await page.request.get(href);
+  expect(dl.status()).toBe(200);
+  expect(Buffer.from(await dl.body()).equals(png)).toBe(true);
+  expect(dl.headers()['x-content-type-options']).toBe('nosniff');
+  const anon = await request.newContext({ baseURL: new URL(page.url()).origin, ignoreHTTPSErrors: true });
+  const dl2 = await anon.get(href);
+  expect(dl2.status()).toBe(200);
+  await anon.dispose();
+
+  await dlg.getByLabel('Thêm tệp (kéo thả hoặc chọn)').setInputFiles({ name: 'cai-dat.png', mimeType: 'image/png', buffer: Buffer.from('MZ\x90\x00 not an image') });
+  await expect(dlg.getByRole('alert')).toHaveText('Loại file này không được phép.');
+  await page.keyboard.press('Escape');
 });

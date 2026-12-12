@@ -21,6 +21,12 @@ type Extensions struct {
 	PersonalData []PersonalDataProvider
 	// Anonymize scrubs the module's rows about a user inside POST /users/{id}:anonymize (L1).
 	Anonymize []AnonymizeProvider
+	// OrphanCollectors clean up after interrupted multi-step writes on the storage.orphan_gc schedule (R3). A
+	// plugin's collector names must start with "<id>.".
+	OrphanCollectors []OrphanCollector
+	// Datasets are the module's reporting datasets (R2, dataset.go): GET /datasets, POST /datasets/{id}:query and
+	// Deps.Datasets. A plugin lists every id in capabilities.datasets.
+	Datasets []DatasetProvider
 }
 
 // SearchProvider feeds GET /search (SRCH-01). Implementation must itself restrict to what the actor may see.

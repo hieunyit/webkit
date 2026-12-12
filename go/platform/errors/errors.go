@@ -39,6 +39,10 @@ const (
 	CodeUnavailable            = impl.CodeUnavailable
 	CodeBatchTooLarge          = impl.CodeBatchTooLarge
 	CodeBatchFailed            = impl.CodeBatchFailed
+	// R3: storage and uploads (module.Storage, go/platform/upload).
+	CodeStorageQuotaExceeded = impl.CodeStorageQuotaExceeded
+	CodeFileTypeNotAllowed   = impl.CodeFileTypeNotAllowed
+	CodeFileInfected         = impl.CodeFileInfected
 )
 
 // Stable field error codes for 422 validation_failed (tab API, section 6.2).

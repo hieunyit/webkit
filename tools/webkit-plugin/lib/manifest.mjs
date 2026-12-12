@@ -79,6 +79,7 @@ function semanticErrors(root, p) {
   const at = `plugins/${p.id}/plugin.yaml`;
   const gomod = goModulePath(root);
   if (m.id !== p.id) errs.push(`${at}: id "${m.id}" must equal the directory name "${p.id}"`);
+  if (m.id.endsWith('_api')) errs.push(`${at}: id "${m.id}" must not end in _api (schema <id>_api holds a plugin's exports)`);
   if (!m.backend.package.startsWith(`${gomod}/plugins/${p.id}/`)) {
     errs.push(`${at}: backend.package "${m.backend.package}" must be inside plugins/${p.id}/ (${gomod}/plugins/${p.id}/...)`);
   }
@@ -110,6 +111,19 @@ function semanticErrors(root, p) {
   own('settings', '.', c.settings);
   const secretPrefix = `WEBKIT_PLUGIN_${m.id.toUpperCase()}_`;
   for (const s of c.secrets || []) if (!s.startsWith(secretPrefix)) errs.push(`${at}: capabilities.secrets: "${s}" must start with ${secretPrefix}`);
+  // R1 (plugin-contract §R.1), as module.PluginManifest.Validate
+  const iso = m.isolation || 'isolated';
+  const mode = m.approval_mode || (iso === 'remote' ? 'ui' : 'git');
+  if (iso === 'trusted' && mode !== 'git') errs.push(`${at}: isolation: trusted requires approval_mode: git (approved by the CODEOWNERS review)`);
+  if (iso === 'remote' && mode !== 'ui') errs.push(`${at}: isolation: remote requires approval_mode: ui`);
+  if (iso !== 'isolated' && (c.plugin_read?.length || c.exports?.length || c.core_references?.length)) {
+    errs.push(`${at}: capabilities.plugin_read, exports and core_references are for isolation: isolated only`);
+  }
+  for (const e of c.plugin_read || []) {
+    const [pid] = e.split('.');
+    if (pid === m.id) errs.push(`${at}: capabilities.plugin_read: "${e}" names the plugin itself`);
+    else if (!m.requires.includes(pid)) errs.push(`${at}: capabilities.plugin_read: "${e}" needs "${pid}" in requires`);
+  }
   for (const l of m.backend.csv_lists || []) {
     if (!(c.csv_exports || []).includes(l)) errs.push(`${at}: backend.csv_lists "${l}" is not in capabilities.csv_exports`);
   }
@@ -151,12 +165,28 @@ export function checkRequires(plugins) {
   return { errors: [...new Set(errors)], order };
 }
 
+/** plugin_read (R1): every "<plugin>.<object>" names a plugin of the tree that lists <object> in capabilities.exports. */
+export function checkPluginRead(plugins) {
+  const errors = [];
+  const byId = new Map(plugins.filter((p) => p.manifest).map((p) => [p.id, p]));
+  for (const p of byId.values()) {
+    for (const e of p.manifest.capabilities.plugin_read || []) {
+      const [pid, obj] = e.split('.');
+      const t = byId.get(pid);
+      if (t && !(t.manifest.capabilities.exports || []).includes(obj)) {
+        errors.push(`plugins/${p.id}/plugin.yaml: capabilities.plugin_read "${e}": plugin ${pid} does not list "${obj}" in capabilities.exports`);
+      }
+    }
+  }
+  return errors;
+}
+
 /** Loads and validates everything; throws a CliError listing all problems. */
 export function loadValid(root) {
   const plugins = loadPlugins(root);
   const errors = plugins.flatMap((p) => p.errors);
   const { errors: reqErrors } = checkRequires(plugins);
-  errors.push(...reqErrors);
+  errors.push(...reqErrors, ...checkPluginRead(plugins));
   if (errors.length) throw new CliError(`invalid plugins:\n  - ${errors.join('\n  - ')}`);
   return plugins;
 }

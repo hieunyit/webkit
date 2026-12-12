@@ -1,0 +1,39 @@
+# Plugin manifest (docs/plans/plugin-contract.md §2 and §R; schema: tools/webkit-plugin/plugin.schema.json).
+# reports is the sample reporting plugin (R2, docs/guides/reporting.md): saved report definitions in its own schema,
+# executed only through the dataset registry (Deps.Datasets) as the current user. It never reads another schema:
+# every number comes from a DatasetProvider that applies the viewer's permissions and scopes.
+id: reports
+name:
+  vi: Báo cáo
+  en: Reports
+description:
+  vi: Plugin mẫu báo cáo - dựng báo cáo từ các dataset (chỉ số, chiều, bộ lọc), xem dạng bảng, cột hoặc đường
+  en: Sample reporting plugin - build reports from datasets (metrics, dimensions, filters) as a table, bar or line chart
+version: 0.1.0
+webkit_compat: ">=1.0.0 <2.0.0"
+default_enabled: true
+can_disable: true
+requires: []
+backend:
+  package: github.com/hieunyit/webkit/plugins/reports/backend
+  constructor: New
+frontend:
+  entry: frontend/index.ts
+openapi: api/reports.openapi.yaml
+# plugin-contract §R: isolated = own DB role and pool; light tier (pool 2, 200 req/s): a report runs a few dataset
+# queries, each on the provider's own pool and under the registry's timeout.
+isolation: isolated
+tier: light
+dependencies:
+  - github.com/go-chi/chi/v5
+  - github.com/google/uuid
+  - github.com/jackc/pgx/v5
+limits:
+  timeout: 30s
+capabilities:
+  # GET/POST /reports, GET /reports/datasets, POST /reports:preview, GET/PATCH/DELETE /reports/{id}, GET /reports/{id}/results
+  routes: [/reports]
+  permissions: ["reports:*"]
+  audit_actions: ["reports.*"]
+  # Deps.Datasets: the core datasets and inventory's (R2); the viewer's own permissions still apply to each query
+  datasets_read: ["core.*", "inventory.*"]

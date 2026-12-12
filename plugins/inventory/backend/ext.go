@@ -10,6 +10,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/crud"
+	"github.com/hieunyit/webkit/go/platform/dataset"
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/platform/validate"
 	"github.com/hieunyit/webkit/plugins/inventory/backend/store"
@@ -207,4 +208,51 @@ func idOf(p *uuid.UUID) uuid.UUID {
 		return uuid.Nil
 	}
 	return *p
+}
+
+// resourcesDataset is the reporting dataset "inventory.resources" (R2, docs/guides/reporting.md): resource counts by
+// kind, status and env label, narrowed to the customers where the actor holds resource:read (scope-aware, like the
+// list). It has the shape of the exported view inventory_api.resources_summary but reads the table on the plugin's
+// own pool (Deps.DB), so the time it takes counts against the plugin's limits, not the core's.
+type resourcesDataset struct{ m *InventoryModule }
+
+var (
+	resourceKinds    = []string{"server", "database", "cluster"}
+	resourceStatuses = []string{"active", "archived"}
+)
+
+func (resourcesDataset) Dataset() module.DatasetSpec {
+	l := func(vi, en string) module.I18n { return module.I18n{"vi": vi, "en": en} }
+	return module.DatasetSpec{
+		ID: "inventory.resources", Title: l("Tài nguyên theo loại, trạng thái, môi trường", "Resources by kind, status and env"),
+		Description: l("Số tài nguyên trong các khách hàng bạn được xem.", "Number of resources in the customers you may read."),
+		Metrics:     []module.DatasetMetric{{Name: "count", Label: l("Số lượng", "Count"), Type: module.DatasetInteger, Aggregation: module.AggCount}},
+		Dimensions: []module.DatasetDimension{
+			{Name: "kind", Label: l("Loại", "Kind"), Type: module.DatasetString, Values: resourceKinds},
+			{Name: "status", Label: l("Trạng thái", "Status"), Type: module.DatasetString, Values: resourceStatuses},
+			{Name: "env", Label: l("Môi trường", "Environment"), Type: module.DatasetString},
+		},
+		Filters: []module.DatasetFilter{
+			{Name: "kind", Label: l("Loại", "Kind"), Type: module.DatasetString, Values: resourceKinds},
+			{Name: "status", Label: l("Trạng thái", "Status"), Type: module.DatasetString, Values: resourceStatuses},
+			{Name: "env", Label: l("Môi trường", "Environment"), Type: module.DatasetString},
+		},
+		Permissions: []string{"resource:read"}, Scoped: true, MaxRows: 500,
+	}
+}
+
+func (d resourcesDataset) Query(ctx context.Context, q module.DatasetQuery) (*module.DatasetResult, error) {
+	set, err := d.m.deps.Authz.ScopeFilter(ctx, "resource:read", scopeKind)
+	if err != nil {
+		return nil, err
+	}
+	src := dataset.Source{
+		From:    "inventory.resources r",
+		Columns: map[string]string{"kind": "r.kind", "status": "r.status", "env": "COALESCE(r.labels->>'env', '')"},
+		Metrics: map[string]string{"count": "count(*)"},
+	}
+	if !set.All { // resources without a customer are visible to system-wide readers only, like GET /resources
+		src.Where, src.Args = []string{"r.scope_id = ANY($1)"}, []any{append([]uuid.UUID{}, set.IDs...)}
+	}
+	return dataset.Run(ctx, d.m.pool, d.Dataset(), q, src)
 }

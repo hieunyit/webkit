@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -23,7 +24,7 @@ func (a *App) RunCommand(ctx context.Context, cmd string, args []string) error {
 	case "serve":
 		return a.serve(ctx)
 	case "migrate":
-		return a.cliMigrate(ctx)
+		return a.cliMigrate(ctx, args)
 	case "partitions":
 		return a.cliPartitions(ctx, args)
 	case "create-admin", "reset-mfa":
@@ -45,7 +46,25 @@ func (a *App) RunCommand(ctx context.Context, cmd string, args []string) error {
 	return fmt.Errorf("unknown command %q (%s)", cmd, commands)
 }
 
-func (a *App) cliMigrate(ctx context.Context) error {
+func (a *App) cliMigrate(ctx context.Context, args []string) error {
+	if len(args) >= 1 && strings.HasPrefix(args[0], "--plugin-sql") { // R1: DBA script, no database connection
+		out := strings.TrimPrefix(strings.TrimPrefix(args[0], "--plugin-sql"), "=")
+		if out == "" && len(args) >= 2 {
+			out = args[1]
+		}
+		if out == "" {
+			return errors.New("usage: migrate --plugin-sql <file|->")
+		}
+		sql, err := a.PluginProvisionSQL()
+		if err != nil {
+			return err
+		}
+		if out == "-" {
+			fmt.Print(sql)
+			return nil
+		}
+		return os.WriteFile(out, []byte(sql), 0o600)
+	}
 	if u := a.cfg.DB.MigrateURL; u != "" {
 		a.cfg.DB.URL = u
 	}

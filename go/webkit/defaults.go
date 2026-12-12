@@ -17,9 +17,11 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/notify"
 	"github.com/hieunyit/webkit/go/internal/core/privacy"
 	"github.com/hieunyit/webkit/go/internal/core/rbac"
+	"github.com/hieunyit/webkit/go/internal/core/reporting"
 	"github.com/hieunyit/webkit/go/internal/core/search"
 	"github.com/hieunyit/webkit/go/internal/core/settings"
 	"github.com/hieunyit/webkit/go/internal/core/sso"
+	"github.com/hieunyit/webkit/go/internal/core/storage"
 	"github.com/hieunyit/webkit/go/internal/core/system"
 	"github.com/hieunyit/webkit/go/internal/platform/keys"
 	"github.com/hieunyit/webkit/go/internal/platform/mail"
@@ -52,6 +54,7 @@ type core struct {
 	notify   *notify.Module
 	system   *system.Module
 	plugins  *plugins.Component
+	storage  *storage.Module // R3: Deps.Storage of every module
 }
 
 // installCore registers the 13 core components (UseCore order = Provide/SetRegistry/Init order) in front of
@@ -82,6 +85,10 @@ func (a *App) installCore() {
 		return ssoCfg.Mode
 	}
 	c.settings.Service().RuntimeWarnings = a.relaxedWarnings
+	c.storage = storage.New(storageConfig(cfg))
+	c.storage.Active = func(mod string) bool { // a plugin's orphan collector runs only while the plugin is enabled
+		return a.plugins == nil || !a.plugins.IsPlugin(mod) || a.plugins.Active(mod)
+	}
 	c.plugins = plugins.NewComponent(a.pm(), c.settings.Service())
 	if a.hasPlugins() {
 		a.pluginDeps = a.newPluginIso() // P2: isolated login role + pool per plugin (plugin-contract §8)
@@ -109,7 +116,7 @@ func (a *App) installCore() {
 	mods := []module.Module{
 		c.settings, c.jobs, audit.Component(), c.notify,
 		c.rbac, c.auth, sso.Component(ssoCfg, c.auth), me.Component(c.auth), c.iam,
-		c.dataio, search.Component(), c.privacy, c.system, c.plugins, coreExports{pool: a.Pool},
+		c.dataio, c.storage, search.Component(), reporting.Component(), c.privacy, c.system, c.plugins, coreExports{pool: a.Pool},
 	}
 	pre := make([]component, 0, len(mods)+len(a.comps))
 	for _, m := range mods {

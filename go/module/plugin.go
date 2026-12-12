@@ -45,7 +45,16 @@ type PluginManifest struct {
 	RequiresServices []string       `yaml:"requires_services" json:"requires_services"`
 	// Dependencies are the third-party Go module paths the plugin backend may import (P7 re-review): pluginlint
 	// refuses any other non-std, non-webkit import. Part of ApprovalHash, so a new dependency needs an approval.
-	Dependencies []string     `yaml:"dependencies" json:"dependencies"`
+	Dependencies []string `yaml:"dependencies" json:"dependencies"`
+	// Isolation is trusted | isolated | remote ("" = isolated), plugin-contract §R.2: trusted plugins run on the core
+	// role and pool like a core module; isolated plugins get their own role and pool; remote plugins run out of
+	// process (not available in this build: a compiled remote plugin is failed).
+	Isolation string `yaml:"isolation" json:"isolation"`
+	// ApprovalMode is git | ui ("" = git in process, ui for remote), §R.5: in git mode a capability set equal to the
+	// committed plugins.capabilities.json is approved at startup by the deploy.
+	ApprovalMode string `yaml:"approval_mode" json:"approval_mode"`
+	// Tier is light | standard | heavy ("" = standard), §R.7: the default limits (pool, concurrency, rate limit).
+	Tier         string       `yaml:"tier" json:"tier"`
 	Limits       PluginLimits `yaml:"limits" json:"limits"`
 	Capabilities Capabilities `yaml:"capabilities" json:"capabilities"`
 }
@@ -106,6 +115,76 @@ type Capabilities struct {
 	// Notify lets the plugin send in-app/email notifications (Deps.Notify, core_api.notify_send): recipients are
 	// users only and every NotificationType code must start with "<id>.". Without it Deps.Notify is refused.
 	Notify bool `yaml:"notify" json:"notify"`
+	// Storage is the plugin's object-store quota (R3, Deps.Storage); nil = no storage. A pointer with omitempty so the
+	// approval hash of a plugin without storage is unchanged.
+	Storage *StorageCapability `yaml:"storage" json:"storage,omitempty"`
+	// PluginRead are "<plugin>.<object>" entries (isolated plugins, §R.4): SELECT on <plugin>_api.<object>, an object
+	// the other plugin lists in its Exports; <plugin> must be in requires.
+	PluginRead []string `yaml:"plugin_read" json:"plugin_read,omitempty"`
+	// Exports are the objects of schema <id>_api other plugins may read with plugin_read (§R.4).
+	Exports []string `yaml:"exports" json:"exports,omitempty"`
+	// CoreReferences ⊆ {users, groups}: REFERENCES on core.users(id) / core.groups(id), so a plugin migration may
+	// declare a foreign key to them (ON DELETE CASCADE or SET NULL only), §R.4.
+	CoreReferences []string `yaml:"core_references" json:"core_references,omitempty"`
+	// Datasets are the "<id>.<name>" ids of the reporting datasets the plugin serves (Extensions.Datasets, R2);
+	// each registered DatasetProvider must be listed.
+	Datasets []string `yaml:"datasets" json:"datasets,omitempty"`
+	// DatasetsRead are the dataset ids the plugin may query through Deps.Datasets on behalf of the current actor
+	// (exact, "<module>.*" or "*"; R2). The actor's own permissions still apply.
+	DatasetsRead []string `yaml:"datasets_read" json:"datasets_read,omitempty"`
+}
+
+// Isolation levels of a plugin (PluginManifest.Isolation, plugin-contract §R.2).
+const (
+	IsolationTrusted  = "trusted"
+	IsolationIsolated = "isolated"
+	IsolationRemote   = "remote"
+)
+
+// Approval modes (PluginManifest.ApprovalMode, plugin-contract §R.5).
+const (
+	ApprovalGit = "git"
+	ApprovalUI  = "ui"
+)
+
+// Tiers (PluginManifest.Tier, plugin-contract §R.7).
+const (
+	TierLight    = "light"
+	TierStandard = "standard"
+	TierHeavy    = "heavy"
+)
+
+// EffectiveIsolation is Isolation with its default (isolated).
+func (m *PluginManifest) EffectiveIsolation() string {
+	if m.Isolation == "" {
+		return IsolationIsolated
+	}
+	return m.Isolation
+}
+
+// EffectiveApprovalMode is ApprovalMode with its default (git in process, ui for remote).
+func (m *PluginManifest) EffectiveApprovalMode() string {
+	if m.ApprovalMode != "" {
+		return m.ApprovalMode
+	}
+	if m.EffectiveIsolation() == IsolationRemote {
+		return ApprovalUI
+	}
+	return ApprovalGit
+}
+
+// EffectiveTier is Tier with its default (standard).
+func (m *PluginManifest) EffectiveTier() string {
+	if m.Tier == "" {
+		return TierStandard
+	}
+	return m.Tier
+}
+
+// PluginReadTarget splits a plugin_read entry "<plugin>.<object>".
+func PluginReadTarget(entry string) (plugin, object string, ok bool) {
+	plugin, object, ok = strings.Cut(entry, ".")
+	return plugin, object, ok && pluginIDRe.MatchString(plugin) && objectNameRe.MatchString(object)
 }
 
 // PublicRoute is a route reachable without authentication; Reason is mandatory.
@@ -134,6 +213,8 @@ var (
 	semverRe    = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
 	capNameRe   = regexp.MustCompile(`^[a-z][a-z0-9_]*([.:][a-z0-9_*]+)*([.:]\*)?$`)
 	routePathRe = regexp.MustCompile(`^(/[A-Za-z0-9_.{}:-]+)+$`)
+	// objectNameRe: a table or view name of a plugin's <id>_api schema (plugin_read, exports).
+	objectNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 )
 
 // corePrefixes are the /api/v1 path prefixes owned by the core; plugin route prefixes must not overlap them.
@@ -141,7 +222,7 @@ var corePrefixes = []string{"/auth", "/me", "/users", "/groups", "/service-accou
 	"/permissions", "/audit-events", "/settings", "/jobs", "/imports", "/exports", "/search", "/saved-filters",
 	"/notifications", "/meta", "/plugins", "/sso-providers", "/sso-group-mappings", "/scim", "/privacy-notice",
 	"/client-errors", "/api-tokens", "/unused-api-tokens", "/sessions", "/invitations", "/scopes", "/dashboard",
-	"/nav", "/health", "/system", "/api"}
+	"/nav", "/health", "/system", "/api", "/files", "/datasets"}
 
 // reservedPluginNames are the core's permission/audit/event/job prefixes and names: no plugin id or
 // capabilities.resources entry may use one, or its actions would pass for core ones ("user.updated"). Shared with
@@ -150,7 +231,7 @@ var reservedPluginNames = []string{
 	"api_token", "audit", "auth", "authz", "core", "core_api", "dataio", "email_template", "export", "group", "iam",
 	"import", "invitation", "job", "jobs", "me", "meta", "notification", "notify", "plugin", "plugins", "privacy",
 	"public", "rbac", "role", "role_binding", "saved_filter", "scim", "search", "security", "service_account",
-	"session", "settings", "sso", "system", "user", "webkit",
+	"session", "settings", "sso", "storage", "system", "user", "webkit",
 }
 
 // IsReservedPluginName reports whether name is reserved by the core and cannot be a plugin id or resource.
@@ -189,6 +270,8 @@ func (m *PluginManifest) Validate() error {
 		bad("id %q must match %s", m.ID, pluginIDRe)
 	} else if IsReservedPluginName(m.ID) {
 		bad("id %q is reserved by the core", m.ID)
+	} else if strings.HasSuffix(m.ID, "_api") {
+		bad("id %q must not end in _api (schema <id>_api holds a plugin's exports, R1)", m.ID)
 	}
 	if m.Name["en"] == "" || m.Name["vi"] == "" {
 		bad("name needs vi and en")
@@ -279,7 +362,71 @@ func (m *PluginManifest) Validate() error {
 			bad("backend.csv_lists: %q is not declared in capabilities.csv_exports", p)
 		}
 	}
+	if st := c.Storage; st != nil { // R3
+		if st.QuotaMB <= 0 || st.MaxObjectMB <= 0 || st.MaxObjects < 0 {
+			bad("capabilities.storage: quota_mb and max_object_mb must be positive, max_objects >= 0")
+		} else if st.MaxObjectMB > st.QuotaMB {
+			bad("capabilities.storage: max_object_mb %d is larger than quota_mb %d", st.MaxObjectMB, st.QuotaMB)
+		}
+	}
+	m.validateIsolation(bad)
 	return errors.Join(errs...)
+}
+
+// validateIsolation checks isolation, approval_mode, tier, plugin_read, exports and core_references (§R.1).
+func (m *PluginManifest) validateIsolation(bad func(string, ...any)) {
+	iso := m.EffectiveIsolation()
+	if !slices.Contains([]string{IsolationTrusted, IsolationIsolated, IsolationRemote}, iso) {
+		bad("isolation %q must be trusted, isolated or remote", m.Isolation)
+	}
+	if mode := m.EffectiveApprovalMode(); mode != ApprovalGit && mode != ApprovalUI {
+		bad("approval_mode %q must be git or ui", m.ApprovalMode)
+	} else if iso == IsolationTrusted && mode != ApprovalGit {
+		bad("isolation: trusted requires approval_mode: git (a trusted plugin is approved by the CODEOWNERS review)")
+	} else if iso == IsolationRemote && mode != ApprovalUI {
+		bad("isolation: remote requires approval_mode: ui")
+	}
+	if t := m.EffectiveTier(); !slices.Contains([]string{TierLight, TierStandard, TierHeavy}, t) {
+		bad("tier %q must be light, standard or heavy", m.Tier)
+	}
+	c := m.Capabilities
+	if iso != IsolationIsolated {
+		if len(c.PluginRead) > 0 || len(c.Exports) > 0 || len(c.CoreReferences) > 0 {
+			bad("capabilities.plugin_read, exports and core_references are for isolation: isolated only (trusted uses the core role)")
+		}
+	}
+	for _, e := range c.PluginRead {
+		pid, _, ok := PluginReadTarget(e)
+		switch {
+		case !ok:
+			bad("capabilities.plugin_read: %q must be <plugin>.<table_or_view>", e)
+		case pid == m.ID:
+			bad("capabilities.plugin_read: %q names the plugin itself", e)
+		case !slices.Contains(m.Requires, pid):
+			bad("capabilities.plugin_read: %q needs %q in requires", e, pid)
+		}
+	}
+	for _, e := range c.Exports {
+		if !objectNameRe.MatchString(e) {
+			bad("capabilities.exports: %q must be a table or view name of schema %s_api", e, m.ID)
+		}
+	}
+	for _, r := range c.CoreReferences {
+		if r != "users" && r != "groups" {
+			bad("capabilities.core_references: %q must be users or groups", r)
+		}
+	}
+	for _, d := range c.Datasets { // R2: datasets served, "<id>.<name>"
+		if !datasetIDRe.MatchString(d) || !strings.HasPrefix(d, m.ID+".") {
+			bad("capabilities.datasets: %q must be %s.<name>", d, m.ID)
+		}
+	}
+	for _, d := range c.DatasetsRead { // R2: datasets queried through Deps.Datasets
+		prefix, isPrefix := strings.CutSuffix(d, ".*")
+		if d != "*" && !datasetIDRe.MatchString(d) && (!isPrefix || !pluginIDRe.MatchString(prefix)) {
+			bad("capabilities.datasets_read: %q must be a dataset id, <module>.* or *", d)
+		}
+	}
 }
 
 // ownsName: v starts with "<id><sep>" or "<resource><sep>" for a declared resource.
@@ -314,6 +461,19 @@ func (c Capabilities) Canonical() Capabilities {
 	o.Routes, o.Permissions, o.Resources, o.AuditActions = s(c.Routes), s(c.Permissions), s(c.Resources), s(c.AuditActions)
 	o.EventsPublish, o.EventsSubscribe, o.Jobs, o.CoreRead = s(c.EventsPublish), s(c.EventsSubscribe), s(c.Jobs), s(c.CoreRead)
 	o.Secrets, o.CSVExports, o.SavedFilters, o.Slots, o.Settings = s(c.Secrets), s(c.CSVExports), s(c.SavedFilters), s(c.Slots), s(c.Settings)
+	// R1: omitted when empty, so the hash of a set without them is unchanged (no re-approval on upgrade).
+	opt := func(v []string) []string {
+		if len(v) == 0 {
+			return nil
+		}
+		return s(v)
+	}
+	o.PluginRead, o.Exports, o.CoreReferences = opt(c.PluginRead), opt(c.Exports), opt(c.CoreReferences)
+	o.Datasets, o.DatasetsRead = opt(c.Datasets), opt(c.DatasetsRead)
+	if c.Storage != nil { // R3: a copy, so the canonical form never aliases the manifest
+		st := *c.Storage
+		o.Storage = &st
+	}
 	o.PublicRoutes = slices.Clone(c.PublicRoutes)
 	slices.SortFunc(o.PublicRoutes, func(a, b PublicRoute) int { return strings.Compare(a.Method+" "+a.Path, b.Method+" "+b.Path) })
 	if o.PublicRoutes == nil {
@@ -355,9 +515,13 @@ type approvalDoc struct {
 	ProvidesServices []string     `json:"provides_services"`
 	RequiresServices []string     `json:"requires_services"`
 	Dependencies     []string     `json:"dependencies"`
-	Limits           PluginLimits `json:"limits"`
-	CSVLists         []string     `json:"csv_lists"`
-	WebkitCompat     string       `json:"webkit_compat"`
+	// R1: as written (omitted when unset), so a manifest without them keeps its approved hash.
+	Isolation    string       `json:"isolation,omitempty"`
+	ApprovalMode string       `json:"approval_mode,omitempty"`
+	Tier         string       `json:"tier,omitempty"`
+	Limits       PluginLimits `json:"limits"`
+	CSVLists     []string     `json:"csv_lists"`
+	WebkitCompat string       `json:"webkit_compat"`
 }
 
 // ApprovalHash is "sha256v2:<hex>" of the canonical JSON of the capabilities plus every other security-relevant
@@ -377,7 +541,8 @@ func (m *PluginManifest) ApprovalHash() string {
 	b, _ := json.Marshal(approvalDoc{
 		Capabilities: m.Capabilities.Canonical(), CanDisable: m.Disablable(), Critical: m.Critical,
 		SecurityRelevant: m.SecurityRelevant, DefaultEnabled: m.DefaultEnabled, Requires: sorted(m.Requires),
-		ProvidesServices: sorted(m.ProvidesServices), RequiresServices: sorted(m.RequiresServices), Dependencies: sorted(m.Dependencies), Limits: m.Limits,
+		ProvidesServices: sorted(m.ProvidesServices), RequiresServices: sorted(m.RequiresServices), Dependencies: sorted(m.Dependencies),
+		Isolation: m.Isolation, ApprovalMode: m.ApprovalMode, Tier: m.Tier, Limits: m.Limits,
 		CSVLists: sorted(m.Backend.CSVLists), WebkitCompat: m.WebkitCompat,
 	})
 	sum := sha256.Sum256(b)

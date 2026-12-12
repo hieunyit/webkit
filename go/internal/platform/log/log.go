@@ -65,6 +65,10 @@ var defaultAllowedKeys = []string{
 	"plugin", "cause", "detail", "value", "backoff",
 	// DB connection budget and session settings at start (Q2)
 	"plan", "ratio", "replicas", "max_pods", "statement_timeout", "jit", "plan_cache_mode", "want",
+	// object storage, antivirus and orphan collectors (R3)
+	"namespace", "key", "signature", "collector",
+	// reporting datasets (R2)
+	"dataset",
 }
 
 // DefaultAllowedKeys returns the built-in allowlist (a copy).

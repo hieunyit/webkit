@@ -94,7 +94,7 @@ type Config struct {
 	RequestTimeout   time.Duration // ceiling of limits.timeout (server.request_timeout)
 	MaxDBPool        int           // ceiling of limits.db_pool (default 8, Q2)
 	MaxJobWorkers    int           // ceiling of limits.job_workers (jobs.concurrency)
-	MaxRateLimit     float64       // ceiling of limits.rate_limit (default 1000)
+	MaxRateLimit     float64       // ceiling of limits.rate_limit (default 5000, R1; was 1000)
 	BreakerThreshold int           // panics/5xx within BreakerWindow that trip the plugin (default 20)
 	BreakerWindow    time.Duration // default 60s
 	CacheTTL         time.Duration // gate cache TTL when NOTIFY is lost (default 30s)
@@ -115,7 +115,7 @@ func (c *Config) defaults() {
 		c.MaxJobWorkers = 4
 	}
 	if c.MaxRateLimit <= 0 {
-		c.MaxRateLimit = 1000
+		c.MaxRateLimit = 5000
 	}
 	if c.BreakerThreshold <= 0 {
 		c.BreakerThreshold = 20
@@ -128,11 +128,40 @@ func (c *Config) defaults() {
 	}
 }
 
-// DefaultDBPool is the plugin pool size when the manifest sets no limits.db_pool (Q2: 2, was 4).
+// DefaultDBPool is the plugin pool size of the light tier (Q2: 2). A manifest without a tier is standard (R1).
 const DefaultDBPool = 2
+
+// TierDefaults are the default limits of a tier (plugin-contract §R.7); 0 = the core ceiling (heavy). A manifest's
+// limits.* override each value, always clamped by the core ceilings.
+type TierDefaults struct {
+	DBPool, Concurrency, JobWorkers int
+	RateLimit                       float64
+	Burst                           int
+}
+
+// Tiers are the defaults per tier: light (small, mostly idle plugins), standard (the default; was 50 req/s for every
+// plugin, which throttled inventory at 200 req/s in the Q1 run) and heavy (up to the core ceilings).
+var Tiers = map[string]TierDefaults{
+	module.TierLight:    {DBPool: 2, Concurrency: 16, JobWorkers: 1, RateLimit: 200, Burst: 400},
+	module.TierStandard: {DBPool: 4, Concurrency: 64, JobWorkers: 2, RateLimit: 500, Burst: 1000},
+	module.TierHeavy:    {DBPool: 0, Concurrency: 0, JobWorkers: 0, RateLimit: 2000, Burst: 4000},
+}
+
+// TierDBPool is the default pool size of tier (DefaultDBPool → max for heavy), before the ceiling maxDBPool.
+func TierDBPool(tier string, maxDBPool int) int {
+	t, ok := Tiers[tier]
+	if !ok {
+		t = Tiers[module.TierStandard]
+	}
+	if t.DBPool == 0 {
+		return maxDBPool
+	}
+	return min(t.DBPool, maxDBPool)
+}
 
 // Limits are the effective per-plugin limits after the core ceilings.
 type Limits struct {
+	Tier        string
 	Concurrency int
 	Timeout     time.Duration
 	DBPool      int
@@ -141,17 +170,25 @@ type Limits struct {
 	Burst       int
 }
 
-func (c Config) effective(l module.PluginLimits) Limits {
+func (c Config) effective(l module.PluginLimits, tier string) Limits {
+	t, ok := Tiers[tier]
+	if !ok {
+		tier, t = module.TierStandard, Tiers[module.TierStandard]
+	}
 	pick := func(v, def, ceil int) int {
 		if v <= 0 {
 			v = def
 		}
+		if v <= 0 { // heavy: the ceiling
+			v = ceil
+		}
 		return min(v, ceil)
 	}
 	out := Limits{
-		Concurrency: pick(l.Concurrency, 32, c.MaxConcurrency),
-		DBPool:      pick(l.DBPool, DefaultDBPool, c.MaxDBPool),
-		JobWorkers:  pick(l.JobWorkers, 2, c.MaxJobWorkers),
+		Tier:        tier,
+		Concurrency: pick(l.Concurrency, t.Concurrency, c.MaxConcurrency),
+		DBPool:      pick(l.DBPool, t.DBPool, c.MaxDBPool),
+		JobWorkers:  pick(l.JobWorkers, t.JobWorkers, c.MaxJobWorkers),
 		Timeout:     c.RequestTimeout,
 		RateLimit:   l.RateLimit,
 	}
@@ -159,13 +196,17 @@ func (c Config) effective(l module.PluginLimits) Limits {
 		out.Timeout = l.Timeout
 	}
 	if out.RateLimit <= 0 {
-		out.RateLimit = 50
+		out.RateLimit = t.RateLimit
 	}
 	out.RateLimit = min(out.RateLimit, c.MaxRateLimit)
 	out.Burst = l.Burst
 	if out.Burst <= 0 {
-		out.Burst = max(int(2*out.RateLimit), 1)
+		out.Burst = t.Burst
+		if l.RateLimit > 0 || out.RateLimit < t.RateLimit {
+			out.Burst = int(2 * out.RateLimit)
+		}
 	}
+	out.Burst = max(out.Burst, 1)
 	return out
 }
 
@@ -173,6 +214,8 @@ func (c Config) effective(l module.PluginLimits) Limits {
 type Hooks struct {
 	// OnTrip writes the plugin.tripped audit row (system actor) once a breaker opens.
 	OnTrip func(ctx context.Context, tx pgx.Tx, id string, cause string) error
+	// OnGitApprove writes plugin.capabilities_approved for an approval by the deploy (R1, approval_mode git).
+	OnGitApprove func(ctx context.Context, tx pgx.Tx, id, prevHash, newHash, fileSHA256, commit string) error
 }
 
 // Manager owns the compiled plugins and their cluster-wide state. It implements plugingate.Gate and
@@ -184,6 +227,7 @@ type Manager struct {
 	// listenURL is db.listen_url (Q2): the DSN of the LISTEN webkit_plugins connection ("" = the pool's).
 	listenURL string
 	hooks     Hooks
+	git       *GitApprovals // R1: committed plugins.capabilities.json (nil = none)
 	now       func() time.Time
 	trip      func(ctx context.Context, id, cause string) error // nil = Trip; tests inject failures
 
@@ -250,7 +294,7 @@ func (m *Manager) Register(mod module.Plugin) (*Plugin, error) {
 	if _, dup := m.plugins[man.ID]; dup {
 		return nil, fmt.Errorf("plugin %s registered twice", man.ID)
 	}
-	p := &Plugin{ID: man.ID, Manifest: man, Module: mod, Limits: m.cfg.effective(man.Limits), Hash: man.ApprovalHash()}
+	p := &Plugin{ID: man.ID, Manifest: man, Module: mod, Limits: m.cfg.effective(man.Limits, man.EffectiveTier()), Hash: man.ApprovalHash()}
 	p.rt = newRuntime(m, p)
 	m.plugins[p.ID] = p
 	m.order = append(m.order, p.ID)
@@ -484,6 +528,15 @@ func (m *Manager) Sync(ctx context.Context) error {
 				}
 				r.ApprovedHash = p.Hash
 			}
+			if r.ApprovedHash != p.Hash && m.GitApproved(id) { // R1: approval_mode git, file reviewed via CODEOWNERS
+				if err := m.gitApprove(ctx, tx, p, r.ApprovedHash); err != nil {
+					return err
+				}
+				r.ApprovedHash = p.Hash
+				if r.State == plugingate.PendingApproval {
+					r.State = dbActive
+				}
+			}
 			state, why := dbActive, ""
 			switch {
 			case reason != "":
@@ -513,7 +566,7 @@ func (m *Manager) Sync(ctx context.Context) error {
 				}
 			}
 		}
-		return nil
+		return m.applyPluginRead(ctx, tx) // R1: plugin_read grants follow the states and approvals
 	})
 	if err != nil {
 		return fmt.Errorf("plugins: sync core.plugins: %w", err)

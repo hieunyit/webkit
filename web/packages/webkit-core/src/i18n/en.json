@@ -481,7 +481,10 @@
     "technicalDetail": "Technical detail",
     "pluginCrashed": "Plugin {{plugin}} ran into an error",
     "plugin_disabled": "This feature is turned off.",
-    "plugin_unavailable": "This feature is busy, try again in a few minutes."
+    "plugin_unavailable": "This feature is busy, try again in a few minutes.",
+    "storage_quota_exceeded": "The storage space for this feature is full. Delete some files and try again.",
+    "file_type_not_allowed": "This file type is not allowed.",
+    "file_infected": "The file was rejected by the virus scan."
   },
   "shortcuts": {
     "title": "Keyboard Shortcuts",
@@ -596,5 +599,23 @@
       "security_api_token_created": "API token created",
       "security_api_token_revoked": "API token revoked"
     }
+  },
+  "upload": {
+    "label": "Drop a file here or choose one",
+    "hint": "The file type is checked on the server.",
+    "max": "Max {{max}}.",
+    "listLabel": "Uploads",
+    "started": "Uploading {{name}}",
+    "done": "{{name}} uploaded",
+    "failed": "{{name}} failed: {{error}}",
+    "cancelled": "{{name}} cancelled",
+    "cancelledShort": "Cancelled",
+    "tooLarge": "The file is larger than {{max}}.",
+    "cancel": "Cancel",
+    "retry": "Retry",
+    "cancelFile": "Cancel upload of {{name}}",
+    "retryFile": "Retry upload of {{name}}",
+    "removeFile": "Remove {{name}} from the list",
+    "progress": "Upload progress of {{name}}"
   }
 }

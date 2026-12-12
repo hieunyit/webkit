@@ -29,6 +29,15 @@ func (a *App) Migrate(ctx context.Context) error {
 			continue
 		}
 		if p, ok := c.mod.(module.Plugin); ok && c.plugin {
+			switch a.pluginIsolation(p.Name()) {
+			case module.IsolationTrusted: // R1: migrated like a core module, as the migrate role
+				if err := up(ctx, sdb, c.mod.Name(), fsys); err != nil {
+					return err
+				}
+				continue
+			case module.IsolationRemote: // R1: out of process, its own database
+				continue
+			}
 			// P7 (review C1): a plugin's migrations run logged in as its own role, never as the migrate role.
 			if err := a.migratePlugin(ctx, p, fsys); err != nil {
 				return err

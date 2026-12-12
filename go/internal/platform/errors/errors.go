@@ -61,6 +61,11 @@ const (
 	CodePluginFailed           = "plugin_failed"            // 409: failed at startup (extension state_reason)
 	CodeCapabilityNotApproved  = "capability_not_approved"  // 409: capabilities changed since the last approval
 	CodeCapabilityHashMismatch = "capability_hash_mismatch" // 409: approve sent a hash that is not the current one
+
+	// Storage and uploads (R3, module.Storage, go/platform/upload).
+	CodeStorageQuotaExceeded = "storage_quota_exceeded" // 409: the module's storage quota (bytes or objects) is used up
+	CodeFileTypeNotAllowed   = "file_type_not_allowed"  // 415: the sniffed file type is not in the route's allowlist
+	CodeFileInfected         = "file_infected"          // 422: the antivirus rejected the file
 )
 
 // Stable field error codes for 422 validation_failed (tab API, section 6.2).
@@ -210,6 +215,9 @@ var (
 		CodePluginFailed:             {status: 409, titleEN: "Plugin failed to start"},
 		CodeCapabilityNotApproved:    {status: 409, titleEN: "Plugin capabilities changed and need approval"},
 		CodeCapabilityHashMismatch:   {status: 409, titleEN: "Plugin capabilities changed since you loaded them"},
+		CodeStorageQuotaExceeded:     {status: 409, titleEN: "Storage quota exceeded"},
+		CodeFileTypeNotAllowed:       {status: 415, titleEN: "File type not allowed"},
+		CodeFileInfected:             {status: 422, titleEN: "File rejected by the antivirus"},
 	}
 	baseURL string
 )

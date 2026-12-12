@@ -9,7 +9,8 @@ import { parseSemver } from './semver.mjs';
 
 export const ID_RE = /^[a-z][a-z0-9_]{1,30}$/;
 
-export function pluginFiles(root, id, { name } = {}) {
+export function pluginFiles(root, id, opts = {}) {
+  const { name } = opts;
   if (!ID_RE.test(id)) throw new CliError(`invalid plugin id "${id}" (expected ${ID_RE})`);
   const gomod = goModulePath(root);
   const resource = id.replace(/_/g, '-');
@@ -58,10 +59,13 @@ backend:
 frontend:
   entry: frontend/index.ts
 openapi: api/${id}.openapi.yaml
+# plugin-contract §R: isolated = own DB role and pool (default); trusted = core role and pool (team-written core
+# extension: approval_mode git + a CODEOWNERS rule on plugins/${id}/). tier sets the default limits
+# (light: pool 2, 200 req/s; standard: pool 4, 500 req/s; heavy: up to the core ceilings).
+isolation: ${opts.isolation || 'isolated'}
+tier: ${opts.tier || 'standard'}
 limits:
-  concurrency: 16
   timeout: 10s
-  db_pool: 2   # Q2: plugin pool default 2 (core ceiling plugins.max_db_pool 8); raise only when webkit_db_pool_wait_*{plugin} shows waits
 capabilities:
   routes: [/${resource}]
   permissions: ["${id}:*"]
@@ -271,14 +275,37 @@ After editing the manifest or the spec: \`make plugin-sync\`, then \`make plugin
   };
 }
 
+export const ISOLATIONS = ['isolated', 'trusted'];
+export const TIERS = ['light', 'standard', 'heavy'];
+
+/** Adds `/plugins/<id>/ <owners>` to CODEOWNERS (owners of /go/module/, else of the first rule) for a trusted plugin. */
+export function addCodeowners(root, id) {
+  const f = ['.github/CODEOWNERS', 'CODEOWNERS', 'docs/CODEOWNERS'].map((x) => path.join(root, x)).find((x) => fs.existsSync(x));
+  if (!f) throw new CliError(`isolation trusted: no CODEOWNERS file; create .github/CODEOWNERS with a rule for /plugins/${id}/`);
+  const text = fs.readFileSync(f, 'utf8');
+  const rules = text.split('\n').map((l) => l.replace(/(^|\s)#.*$/, '').trim().split(/\s+/)).filter((r) => r[0] && r.length > 1);
+  const owners = (rules.find((r) => r[0] === '/go/module/') || rules[0])?.slice(1);
+  if (!owners?.length) throw new CliError(`isolation trusted: cannot find owners in ${path.relative(root, f)}; add a rule for /plugins/${id}/`);
+  const line = `/plugins/${id}/ ${owners.join(' ')}`;
+  if (!text.split('\n').some((l) => l.trim().startsWith(`/plugins/${id}/ `))) {
+    fs.writeFileSync(f, `${text.replace(/\n*$/, '\n')}# trusted plugin (isolation: trusted runs on the core role): reviewed like core code\n${line}\n`);
+  }
+  return path.relative(root, f);
+}
+
 export function newPlugin(root, id, opts = {}) {
   const dir = path.join(root, 'plugins', id);
   if (fs.existsSync(dir)) throw new CliError(`plugins/${id} already exists`);
+  if (opts.isolation && !ISOLATIONS.includes(opts.isolation)) throw new CliError(`--isolation must be ${ISOLATIONS.join(' or ')}`);
+  if (opts.tier && !TIERS.includes(opts.tier)) throw new CliError(`--tier must be ${TIERS.join(', ')}`);
   const files = pluginFiles(root, id, opts);
+  const owners = opts.isolation === 'trusted' ? addCodeowners(root, id) : ''; // before writing: fails without CODEOWNERS
   for (const [f, content] of Object.entries(files)) {
     const abs = path.join(dir, f);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, content);
   }
-  return Object.keys(files).sort();
+  const out = Object.keys(files).sort();
+  if (owners) out.push(`(CODEOWNERS: ${owners})`);
+  return out;
 }

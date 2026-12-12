@@ -855,7 +855,8 @@ func isSecretKey(k string) bool {
 		return true
 	}
 	switch lk {
-	case "db.url", "db.migrate_url", "db.listen_url", "smtp.url":
+	case "db.url", "db.migrate_url", "db.listen_url", "smtp.url",
+		"storage.s3.access_key_id", "storage.s3.secret_access_key": // R3: env WEBKIT_STORAGE_S3_*
 		return true
 	}
 	for _, s := range []string{"secret", "password", "private_key", "client_key", "api_key", "hmac_key"} {

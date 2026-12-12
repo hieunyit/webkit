@@ -102,6 +102,16 @@ func Verify(p *Plugin, reg Registrations) []Violation {
 			add("notify", n.Code)
 		}
 	}
+	for _, d := range ext.Datasets { // R2: every DatasetProvider declared in capabilities.datasets
+		if id := d.Dataset().ID; !slices.Contains(c.Datasets, id) {
+			add("dataset", id)
+		}
+	}
+	for _, oc := range ext.OrphanCollectors { // R3
+		if !strings.HasPrefix(oc.Name, p.ID+".") {
+			add("orphan_collector", oc.Name)
+		}
+	}
 	for _, sf := range ext.SavedFilters {
 		if !slices.Contains(c.SavedFilters, sf.Code) {
 			add("saved_filter", sf.Code)

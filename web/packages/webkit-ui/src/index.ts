@@ -19,4 +19,5 @@ export * from './components/Tabs';
 export * from './components/Tooltip';
 export * from './components/DropdownMenu';
 export * from './components/Toast';
+export * from './components/UploadField';
 export * from './components/Table';

@@ -99,6 +99,9 @@ func (a *App) connBudget(ctx context.Context) (ConnBudget, error) {
 			if err != nil {
 				continue // the plugin fails at Build; it opens no pool
 			}
+			if m.EffectiveIsolation() != module.IsolationIsolated {
+				continue // R1: trusted uses the core pool, remote has none
+			}
 			b.PluginPools[m.ID] = a.pluginDBPool(m)
 		}
 	}

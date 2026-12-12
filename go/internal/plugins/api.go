@@ -58,7 +58,7 @@ func (c *Component) AuditActions() []module.AuditAction {
 		module.Action(ActionDisabled, "Tắt plugin", "Plugin disabled").WithFields("plugin", "security_relevant"),
 		module.Action(ActionSettingsUpdated, "Cập nhật cài đặt plugin", "Plugin settings updated").WithFields("plugin", "keys"),
 		module.Action(ActionCapabilitiesApproved, "Duyệt năng lực plugin", "Plugin capabilities approved").
-			WithFields("plugin", "capabilities_hash", "previous_hash"),
+			WithFields("plugin", "capabilities_hash", "previous_hash", "approved_by", "file_sha256", "commit"),
 		module.Action(ActionTripped, "Plugin bị ngắt (cầu dao)", "Plugin tripped by the circuit breaker").WithFields("plugin", "cause"),
 	}
 }
@@ -75,6 +75,13 @@ func (c *Component) Init(_ context.Context, d module.Deps) error {
 		}
 		return c.audit.InTx(ctx, tx, module.AuditEntry{Action: ActionTripped, TargetType: "plugin",
 			Changes: map[string]any{"plugin": id, "cause": cause}})
+	}, OnGitApprove: func(ctx context.Context, tx pgx.Tx, id, prev, hash, file, commit string) error {
+		if c.audit == nil {
+			return nil
+		}
+		return c.audit.InTx(ctx, tx, module.AuditEntry{Action: ActionCapabilitiesApproved, TargetType: "plugin",
+			Changes: map[string]any{"plugin": id, "capabilities_hash": hash, "previous_hash": prev,
+				"approved_by": "deploy", "file_sha256": file, "commit": commit}})
 	}})
 	return nil
 }
@@ -94,6 +101,7 @@ func (c *Component) Routes(r module.Router) {
 // ---- view ----
 
 type limitsView struct {
+	Tier        string  `json:"tier"`
 	Concurrency int     `json:"concurrency"`
 	TimeoutMS   int64   `json:"timeout_ms"`
 	DBPool      int     `json:"db_pool"`
@@ -129,6 +137,9 @@ type subView struct {
 // View is the API Plugin object (contract §6).
 type View struct {
 	ID                       string               `json:"id"`
+	Isolation                string               `json:"isolation"`
+	ApprovalMode             string               `json:"approval_mode"`
+	Tier                     string               `json:"tier"`
 	Name                     module.I18n          `json:"name"`
 	Description              module.I18n          `json:"description"`
 	PluginVersion            string               `json:"plugin_version"`
@@ -167,6 +178,8 @@ func (c *Component) view(id string) (*View, bool) {
 			return nil, false
 		}
 		v := &View{ID: id, Name: module.I18n{"vi": id, "en": id}, Description: module.I18n{}, State: plugingate.Missing,
+			Isolation: module.IsolationIsolated, ApprovalMode: module.ApprovalGit, Tier: module.TierStandard,
+			Limits:           limitsView{Tier: module.TierStandard},
 			VersionInstalled: row.VersionInstalled, Enabled: row.Enabled, CanDisable: true, Requires: []string{},
 			RequiredBy: []string{}, Capabilities: module.Capabilities{}.Canonical(), Permissions: []permView{},
 			Routes: []routeView{}, Jobs: []jobView{}, Subscriptions: []subView{}, TrippedAt: row.TrippedAt,
@@ -181,7 +194,8 @@ func (c *Component) view(id string) (*View, bool) {
 		Critical: man.Critical, SecurityRelevant: man.SecurityRelevant, DefaultEnabled: man.DefaultEnabled,
 		Requires: nonNilStrings(man.Requires), RequiredBy: c.m.RequiredBy(id),
 		Capabilities: man.Capabilities.Canonical(), CapabilitiesHash: p.Hash, ApprovedCapabilitiesHash: p.Hash,
-		Limits: limitsView{Concurrency: p.Limits.Concurrency, TimeoutMS: p.Limits.Timeout.Milliseconds(),
+		Isolation: man.EffectiveIsolation(), ApprovalMode: man.EffectiveApprovalMode(), Tier: man.EffectiveTier(),
+		Limits: limitsView{Tier: p.Limits.Tier, Concurrency: p.Limits.Concurrency, TimeoutMS: p.Limits.Timeout.Milliseconds(),
 			DBPool: p.Limits.DBPool, JobWorkers: p.Limits.JobWorkers, RateLimit: p.Limits.RateLimit, Burst: p.Limits.Burst},
 		Permissions: []permView{}, Routes: []routeView{}, Jobs: []jobView{}, Subscriptions: []subView{}, Version: 1}
 	caps := v.Capabilities
@@ -352,6 +366,9 @@ func (c *Component) write(w http.ResponseWriter, r *http.Request, fn func(ctx co
 		if err := fn(r.Context(), tx, p, row); err != nil {
 			return err
 		}
+		if err := c.m.applyPluginRead(r.Context(), tx); err != nil { // R1: plugin_read follows enable/disable/approval
+			return err
+		}
 		updated, err = scanRow(tx.QueryRow(r.Context(), `SELECT `+rowCols+` FROM core.plugins WHERE id=$1`, id))
 		return err
 	})
@@ -496,6 +513,11 @@ func (c *Component) handleApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.write(w, r, func(ctx context.Context, tx pgx.Tx, p *Plugin, row Row) error {
+		if p.Manifest.EffectiveIsolation() == module.IsolationTrusted {
+			// R1: a trusted plugin is approved only by a deploy whose plugins.capabilities.json matches (CODEOWNERS).
+			return apierr.New(apierr.CodeCapabilityNotApproved).With("plugin", p.ID).With("capabilities_hash", p.Hash).
+				With("approval_mode", module.ApprovalGit)
+		}
 		if body.CapabilitiesHash != p.Hash {
 			return apierr.New(apierr.CodeCapabilityHashMismatch).With("capabilities_hash", p.Hash)
 		}

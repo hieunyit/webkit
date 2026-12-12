@@ -33,6 +33,24 @@ export interface ApiRequestOptions {
   rateLimitState?: { attempts: number; waitedMs: number };
 }
 
+/** Tiến độ của api.upload: số byte đã gửi / tổng (total = 0 khi trình duyệt không biết), percent 0–100. */
+export interface UploadProgress {
+  loaded: number;
+  total: number;
+  percent: number;
+}
+
+export interface UploadOptions {
+  /** Gọi mỗi khi có tiến độ gửi (XHR upload.onprogress). */
+  onProgress?: (progress: UploadProgress) => void;
+  /** Huỷ upload: Promise bị từ chối với DOMException AbortError. */
+  signal?: AbortSignal;
+  /** Mặc định tự sinh; truyền lại cùng khoá khi "thử lại" để server trả lại kết quả cũ thay vì lưu hai lần. */
+  idempotencyKey?: string;
+  method?: 'POST' | 'PUT';
+  skipErrorHooks?: boolean;
+}
+
 /** Giới hạn tự gửi lại sau 429: tối đa 2 lần, tổng thời gian chờ không quá 30 giây. */
 export const RATE_LIMIT_MAX_RETRIES = 2;
 export const RATE_LIMIT_MAX_TOTAL_WAIT_MS = 30_000;
@@ -112,10 +130,12 @@ export class WebkitApiClient {
   private etagCache = new Map<string, string>();
   private hooks: ApiClientHooks = {};
   private fetchImpl: typeof fetch;
+  private xhrImpl: () => XMLHttpRequest;
 
-  constructor(options?: { baseUrl?: string; fetchImpl?: typeof fetch; hooks?: ApiClientHooks }) {
+  constructor(options?: { baseUrl?: string; fetchImpl?: typeof fetch; hooks?: ApiClientHooks; xhrImpl?: () => XMLHttpRequest }) {
     this.baseUrl = (options?.baseUrl ?? '/api/v1').replace(/\/$/, '');
     this.fetchImpl = options?.fetchImpl ?? ((...args) => globalThis.fetch(...args));
+    this.xhrImpl = options?.xhrImpl ?? (() => new XMLHttpRequest());
     if (options?.hooks) {
       this.hooks = options.hooks;
     }
@@ -471,6 +491,103 @@ export class WebkitApiClient {
     return { blob: await response.blob(), filename: m?.[1] ? decodeURIComponent(m[1]) : undefined };
   }
 
+  /**
+   * Tải file lên (multipart/form-data) có tiến độ: XHR vì fetch chưa báo tiến độ gửi. Cùng quy ước với client có kiểu:
+   * CSRF, Accept-Language, Idempotency-Key (tự sinh; truyền lại khi thử lại), lỗi problem+json thành ApiError theo
+   * `code` (i18n theo mã), hook 401/403 xác thực lại (gửi lại cùng khoá)/503. Không tự gửi lại sau 429.
+   */
+  async upload<T = unknown>(path: string, formData: FormData, options: UploadOptions = {}): Promise<T> {
+    const method = options.method ?? 'POST';
+    const url = path.startsWith('http') ? path : `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+    const idempotencyKey = options.idempotencyKey ?? generateIdempotencyKey();
+    const { signal } = options;
+    if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+    const result = await new Promise<{ status: number; body: string; contentType: string; requestId?: string; retryAfter: string | null }>(
+      (resolve, reject) => {
+        const xhr = this.xhrImpl();
+        xhr.open(method, url, true);
+        xhr.withCredentials = true;
+        xhr.setRequestHeader('Accept', 'application/json');
+        xhr.setRequestHeader('Accept-Language', this.hooks.getLocale?.() ?? 'vi');
+        xhr.setRequestHeader('Idempotency-Key', idempotencyKey);
+        if (this.csrfToken) xhr.setRequestHeader('Csrf-Token', this.csrfToken);
+        const onAbort = () => xhr.abort();
+        signal?.addEventListener('abort', onAbort, { once: true });
+        const done = () => signal?.removeEventListener('abort', onAbort);
+        if (options.onProgress && xhr.upload) {
+          xhr.upload.onprogress = (ev: ProgressEvent) => {
+            const total = ev.lengthComputable ? ev.total : 0;
+            options.onProgress?.({ loaded: ev.loaded, total, percent: total ? Math.min(100, Math.round((ev.loaded / total) * 100)) : 0 });
+          };
+        }
+        xhr.onload = () => {
+          done();
+          resolve({
+            status: xhr.status,
+            body: typeof xhr.responseText === 'string' ? xhr.responseText : '',
+            contentType: xhr.getResponseHeader('Content-Type') ?? '',
+            requestId: xhr.getResponseHeader('Request-Id') ?? undefined,
+            retryAfter: xhr.getResponseHeader('Retry-After'),
+          });
+        };
+        xhr.onerror = () => {
+          done();
+          reject(
+            new ApiError({
+              status: 0,
+              isNetworkError: true,
+              problem: { type: 'about:blank', title: 'Network error', status: 0, code: ERROR_CODES.NETWORK_ERROR, request_id: '' },
+            }),
+          );
+        };
+        xhr.onabort = () => {
+          done();
+          reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+        };
+        xhr.send(formData);
+      },
+    );
+    if (result.status >= 200 && result.status < 300) {
+      if (!result.body) return undefined as T;
+      return (result.contentType.includes('json') ? JSON.parse(result.body) : result.body) as T;
+    }
+    let problem: ApiProblem = {
+      type: 'about:blank',
+      title: 'Error',
+      status: result.status,
+      code: result.status === 503 ? ERROR_CODES.UNAVAILABLE : ERROR_CODES.INTERNAL,
+      request_id: result.requestId ?? '',
+    };
+    if (result.contentType.includes('json')) {
+      try {
+        const parsed = JSON.parse(result.body) as Partial<ApiProblem>;
+        problem = { ...problem, ...parsed, code: parsed.code ?? problem.code, request_id: parsed.request_id ?? problem.request_id };
+      } catch {
+        // thân không phải JSON
+      }
+    }
+    const err = new ApiError({
+      status: result.status,
+      problem,
+      requestId: problem.request_id || result.requestId,
+      retryAfterSeconds: parseRetryAfter(result.retryAfter),
+    });
+    if (!options.skipErrorHooks) {
+      if (result.status === 401) {
+        this.hooks.onUnauthenticated?.(err);
+      } else if (result.status === 403 && problem.code === ERROR_CODES.REAUTH_REQUIRED && this.hooks.onReauthRequired) {
+        if (await this.hooks.onReauthRequired(err)) {
+          return this.upload<T>(path, formData, { ...options, idempotencyKey, skipErrorHooks: true });
+        }
+      } else if (result.status === 429) {
+        this.hooks.onRateLimited?.(err, err.retryAfterSeconds ?? 1);
+      } else if (result.status === 503) {
+        this.hooks.onMaintenance?.(err);
+      }
+    }
+    throw err;
+  }
+
   async pollOperation<T extends { status: string } = JobItem>(
     locationPath: string,
     options?: {
@@ -524,6 +641,7 @@ export function createApiClient(options?: {
   baseUrl?: string;
   fetchImpl?: typeof fetch;
   hooks?: ApiClientHooks;
+  xhrImpl?: () => XMLHttpRequest;
 }): WebkitApiClient {
   return new WebkitApiClient(options);
 }

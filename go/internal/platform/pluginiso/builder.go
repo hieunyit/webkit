@@ -123,6 +123,21 @@ func (b *Builder) BuildWith(ctx context.Context, id string, m *module.PluginMani
 	return d, nil
 }
 
+// BuildTrusted returns base (the core Deps: core pool and role, core audit/events/jobs already wrapped with the
+// capability checks of plugins.SharedDeps) with the egress-allowlisted Deps.HTTP and the declared Deps.Secrets of
+// plugin id: a trusted plugin (plugin-contract §R.2) shares the core's database access but not an open network.
+func (b *Builder) BuildTrusted(id string, m *module.PluginManifest, base module.Deps, caps func() module.Capabilities) module.Deps {
+	eo := b.cfg.Egress
+	eo.Rules = nil
+	for _, r := range m.Capabilities.Egress {
+		eo.Rules = append(eo.Rules, EgressRule{Host: r.Host, Ports: r.Ports, AllowPrivate: privateHost(r.Host)})
+	}
+	eo.Allow = func(host string, port int) bool { return egressAllowed(caps().Egress, host, port) }
+	base.HTTP = NewHTTPClient(id, eo)
+	base.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv}
+	return base
+}
+
 type auditFunc func(ctx context.Context, tx pgx.Tx, e module.AuditEntry) error
 
 func (f auditFunc) InTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry) error {

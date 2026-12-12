@@ -46,7 +46,7 @@ func (a *App) serve(ctx context.Context) error {
 	for _, mw := range preAuthChain(middleware.StandardPreAuthOptions{
 		ServiceName: cfg.App.Name, BaseURL: cfg.App.BaseURL, TrustedProxies: cfg.Server.TrustedProxyPrefixes,
 		Logger: a.log, Metrics: mx, SecurityHeaders: apiSecure,
-		JSONMaxBytes: 1 << 20, UploadMaxBytes: 10 << 20, RequestTimeout: a.requestTimeout(),
+		JSONMaxBytes: 1 << 20, UploadMaxBytes: uploadMaxBytes(cfg), RequestTimeout: a.requestTimeout(),
 	}) {
 		a.Middleware(Middleware(mw))
 	}
@@ -109,7 +109,8 @@ func (a *App) serve(ctx context.Context) error {
 		Middleware(bulkRead),
 		Middleware(ratelimit.Middleware(limiter, ratelimit.RegularAPIRule(cfg.Limits.APIPerMinute, ipFn))),
 		func(next http.Handler) http.Handler { // pool exists when Build applies the chain
-			return idempotency.Middleware(idempotency.NewPGStore(a.Pool()))(next)
+			// R3: a multipart upload with an Idempotency-Key is spooled up to the upload limit plus multipart framing
+			return idempotency.Middleware(idempotency.NewPGStore(a.Pool()), idempotency.Options{MaxUploadBody: uploadMaxBytes(cfg) + 1<<20})(next)
 		},
 	)
 

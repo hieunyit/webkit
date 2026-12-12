@@ -8,6 +8,11 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Phá vỡ
+- R1: giới hạn mặc định của plugin theo `tier` (mặc định standard: pool 4, 64 đồng thời, 500 req/s, burst 1000;
+  trước đây là 50 req/s, pool 2, 32 đồng thời); trần `plugins.max_rate_limit` mặc định 5000 (trước là 1000).
+  Plugin cần giới hạn cũ thì đặt `tier: light` hoặc `limits.*`. `plugins.capabilities.json` có thêm các trường
+  manifest liên quan tới duyệt, nên sau khi nâng cấp phải chạy `webkit-plugin sync`. Id plugin không được kết thúc
+  bằng `_api`.
 - P7 (review bảo mật plugin): migration của plugin chạy bằng login role `webkit_plugin_<id>` (pg_hba phải cho role plugin
   đăng nhập từ Job migrate) và bị từ chối nếu có `DO`, `EXECUTE`, `$$`, `SECURITY DEFINER`, `GRANT/REVOKE`,
   `SET/RESET ROLE` hay tham chiếu `core.*`; `core_api.audit_append` đổi chữ ký (xếp hàng, có MAC) và
@@ -23,6 +28,20 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   Server cần `WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD` ở production (Helm tự sinh).
 
 ### Thêm
+- Đợt R1, ba mức cách ly plugin (`isolation: trusted | isolated | remote`, contract §R):
+  - **trusted**: dùng role và pool của lõi (JOIN, FK, transaction chung với lõi). pluginlint, ESLint và quét SQL chỉ
+    cảnh báo. Bắt buộc `approval_mode: git` và có CODEOWNERS phủ `plugins/<id>/`.
+  - **isolated** (mặc định): thêm `plugin_read` (đọc view mà plugin khác xuất ở `<id>_api`; quyền theo trạng thái bật
+    và bản duyệt, qua `core.plugin_read_apply()`), `core_references` (FK tới `core.users(id)` hoặc `core.groups(id)`,
+    chỉ với ON DELETE CASCADE hoặc SET NULL), và view `core_api.users_directory`, `group_member_counts`.
+    pluginlint chỉ báo lỗi với nhóm nguy hiểm thật. Không cần khai `dependencies:`.
+  - **remote**: placeholder; plugin biên dịch vào bản build sẽ `failed`.
+  - `approval_mode: git`: bản manifest khớp `plugins.capabilities.json` đã commit thì được duyệt lúc khởi động (audit
+    `approved_by: deploy`). `webkit-plugin sync` nhúng file này vào `plugins_gen.go`.
+  - `tier` (light, standard, heavy) đặt giới hạn mặc định.
+  - `plugins.provisioning: external`: `server migrate --plugin-sql` (hoặc `webkit-plugin sync --dba-sql`) sinh script
+    cho DBA; migrate chỉ kiểm tra. Bảng cho RDS, Cloud SQL và Azure nằm trong docs/guides/plugin-isolation.md.
+  - CLI: `webkit-plugin new --isolation --tier`.
 - Đợt P (plugin, cách ly chặt): manifest `plugin.yaml` khai năng lực, registry/gate/API `/plugins` và trang quản trị
   Plugin, role DB + pool riêng cho từng plugin (`core_api`), egress/secrets, CLI `webkit-plugin` (new/sync/add/check),
   ErrorBoundary riêng cho plugin. **P5:** `examples/inventory` chuyển thành plugin mẫu `plugins/inventory` (hợp đồng

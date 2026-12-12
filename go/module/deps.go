@@ -61,6 +61,13 @@ type Deps struct {
 	// Go runs fn in a goroutine bound to the app lifetime with panic recovery and the module label; ctx is cancelled
 	// at shutdown. Plugins must use it instead of bare `go` statements. Always set by the framework.
 	Go PluginGoFunc
+	// Storage is the module's object store (R3, go/module/storage.go): namespace = module or plugin id, quota from
+	// capabilities.storage for a plugin (the core ceilings for core components and plain modules). nil only when
+	// the app has no storage component (unit tests that build Deps by hand).
+	Storage Storage
+	// Datasets queries the reporting datasets of every active module for the actor in ctx (R2, dataset.go). A
+	// plugin only reaches the ids in capabilities.datasets_read. nil only when the app has no reporting component.
+	Datasets DatasetRegistry
 }
 
 // PageCodec signs opaque keyset page tokens: a token carries the sort-key values (as text) of the last row of a page

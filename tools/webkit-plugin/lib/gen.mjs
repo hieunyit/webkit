@@ -33,6 +33,9 @@ var Manifest []byte
 export function pluginsGenGo(plugins) {
   const sorted = [...plugins].sort((a, b) => (a.id < b.id ? -1 : 1));
   const imports = sorted.map((p) => `\t${p.id}backend "${p.manifest.backend.package}"`);
+  // R1 (plugin-contract §R.5): the committed plugins.capabilities.json, for approval_mode git at startup.
+  const caps = sorted.length ? capabilitiesJson(sorted) : '';
+  const capsLit = caps.includes('`') ? JSON.stringify(caps) : `\`${caps}\``;
   const body = sorted.flatMap((p) => [
     `\tapp.UsePlugin(${p.id}backend.${p.manifest.backend.constructor}())`,
     // frontend slots for the startup check against capabilities.slots (App.PluginFrontendSlots)
@@ -48,8 +51,11 @@ import (
 )
 
 // registerPlugins registers every plugin under plugins/ (sorted by id; the core orders them by requires).
-func registerPlugins(${sorted.length ? 'app' : '_'} *webkit.App) {${body.length ? '\n' + body.join('\n') + '\n' : ''}}
-`;
+func registerPlugins(${sorted.length ? 'app' : '_'} *webkit.App) {${body.length ? '\n' + body.join('\n') + '\n' : ''}${sorted.length ? '\tapp.PluginGitApprovals(pluginCapabilities) // approval_mode git: the CODEOWNERS-reviewed snapshot\n' : ''}}
+${sorted.length ? `
+// pluginCapabilities is ${CAPS_FILE} (approval-relevant manifest fields of every plugin).
+const pluginCapabilities = ${capsLit}
+` : ''}`;
 }
 
 export function pluginsGenTs(plugins) {
@@ -111,15 +117,28 @@ export function tailwindConfig(root, app, plugins, current) {
   return lines.join('\n');
 }
 
+/** Manifest fields besides capabilities that module.PluginManifest.ApprovalHash covers (R1: the snapshot carries
+ * them so the core can approve a git-mode plugin whose compiled manifest equals the committed entry). */
+export const APPROVAL_FIELDS = ['isolation', 'approval_mode', 'tier', 'can_disable', 'critical', 'security_relevant', 'default_enabled',
+  'provides_services', 'requires_services', 'dependencies', 'limits', 'webkit_compat'];
+
+const sortList = (v) => [...v].sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+
 /** Capability snapshot; lists sorted so reordering a manifest is not a change. */
 export function capabilitiesJson(plugins) {
   const out = {};
   for (const p of plugins) {
     const c = structuredClone(p.manifest.capabilities);
     for (const [k, v] of Object.entries(c)) {
-      if (Array.isArray(v)) c[k] = [...v].sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+      if (Array.isArray(v)) c[k] = sortList(v);
     }
-    out[p.id] = { version: p.manifest.version, capabilities: c, requires: [...p.manifest.requires].sort() };
+    const e = { version: p.manifest.version, capabilities: c, requires: [...p.manifest.requires].sort() };
+    for (const k of APPROVAL_FIELDS) {
+      const v = p.manifest[k];
+      if (v !== undefined && v !== null) e[k] = Array.isArray(v) ? sortList(v) : structuredClone(v);
+    }
+    if (p.manifest.backend?.csv_lists?.length) e.backend = { csv_lists: sortList(p.manifest.backend.csv_lists) };
+    out[p.id] = e;
   }
   return stableJSON({ plugins: out });
 }

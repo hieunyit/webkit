@@ -4,12 +4,12 @@ Module Go: `github.com/hieunyit/webkit`. App và module nghiệp vụ ở downst
 Mọi gói khác nằm trong `go/internal/...`; quy tắc `internal` của Go chặn import từ ngoài cây `go/` (kể cả `examples/`,
 `cmd/` và project sinh bởi `create-webkit-app`).
 
-## Danh sách gói public (16)
+## Danh sách gói public (18)
 
 | Gói | Dùng cho |
 |---|---|
-| `go/webkit` | `webkit.New(webkit.MustLoadConfig()).Use(mods...).Run()`, `UsePlugin(plugins...)` (plugin drop-in, P1), `PluginFrontendSlots(id, slots...)` (do `webkit-plugin sync` sinh, P6), CLI, `App.Build/Handler` cho test |
-| `go/module` | Hợp đồng module: `Module`, `Base`, `Router` (kể cả `Batch`), `Require/Public/Authenticated/Scoped`, `Deps` và interface dịch vụ, `Extensions`, `OpenAPIProvider`, helper ghi (`write.go`), services; plugin (P1): `Plugin`, `PluginManifest`, `Capabilities` (+ `Hash`, `Canonical`, `AllowsRoute`, `AllowsPublicRoute`), `PluginManifest.ApprovalHash` + `ApprovalHashPrefix` (P7), `PublicRoute`, `EgressRule`, `PluginLimits`, `ParseManifest`, `MatchCapability`, `ParseSemverRange`, `IsReservedPluginName`, `SecretReader`, `ErrSecretNotDeclared`, `PluginGoFunc`, `Deps.HTTP/Secrets/Go`, `JobHandler.Obligation` |
+| `go/webkit` | `webkit.New(webkit.MustLoadConfig()).Use(mods...).Run()`, `UsePlugin(plugins...)` (plugin drop-in, P1), `PluginFrontendSlots(id, slots...)` (do `webkit-plugin sync` sinh, P6), `PluginGitApprovals(capabilitiesJSON)` (do sync sinh, R1: duyệt theo git) và `PluginProvisionSQL()` (R1: script cho DBA, `migrate --plugin-sql`), CLI, `App.Build/Handler` cho test, `StorageComponent()` (R3: component lưu trữ cho app tự lắp lõi, như testkit) |
+| `go/module` | Hợp đồng module: `Module`, `Base`, `Router` (kể cả `Batch`), `Require/Public/Authenticated/Scoped`, `Deps` và interface dịch vụ, `Extensions`, `OpenAPIProvider`, helper ghi (`write.go`), services; plugin (P1): `Plugin`, `PluginManifest`, `Capabilities` (+ `Hash`, `Canonical`, `AllowsRoute`, `AllowsPublicRoute`), `PluginManifest.ApprovalHash` + `ApprovalHashPrefix` (P7), `PublicRoute`, `EgressRule`, `PluginLimits`, `ParseManifest`, `MatchCapability`, `ParseSemverRange`, `IsReservedPluginName`, `SecretReader`, `ErrSecretNotDeclared`, `PluginGoFunc`, `Deps.HTTP/Secrets/Go`, `JobHandler.Obligation`; R3: `Storage` (`Deps.Storage`), `PutOptions`, `PresignOptions`, `ObjectInfo`, `ObjectPage`, `StorageUsage`, `StorageCapability` (`Capabilities.Storage`), `OrphanCollector` (`Extensions.OrphanCollectors`), `ErrStorage*`/`ErrObjectTooLarge`/`ErrInvalidObjectKey`/`ErrInfected`/`ErrScanUnavailable`; R2: `DatasetProvider`, `DatasetRegistry` (`Deps.Datasets`, `Extensions.Datasets`), `DatasetSpec` (+ `Validate`, `Normalize`, `Columns`, `Metric/Dimension/Filter`, `EffectiveMaxRows/EffectiveTimeout`), `DatasetMetric/Dimension/Filter/Query/FilterValue/Order/Column/Result`, `DatasetQueryError`, `DatasetFieldType`/`DatasetAggregation` constants, `Filter*`, `Dataset*` limits, `NormalizeDatasetValue`, `Capabilities.Datasets/DatasetsRead`; R1: `PluginManifest.Isolation/ApprovalMode/Tier` (+ `EffectiveIsolation/EffectiveApprovalMode/EffectiveTier`), hằng `Isolation*`, `Approval*`, `Tier*`, `Capabilities.PluginRead/Exports/CoreReferences`, `PluginReadTarget` |
 | `go/platform/batch` | Thao tác hàng loạt `POST /<collection>:batch<Action>`: `Handler(Spec)`, `Mode` (`AllOrNothing`/`PerItem`), `MaxItems`, `FilterFunc`, `AfterCommit`, `ID`, `TooLarge`; đăng ký bằng `Router.Batch` (xem bulk-actions.md) |
 | `go/platform/config` | `config.Config` (tham số của `webkit.New`), section cấu hình module |
 | `go/platform/db` | `Connect`, `WithTx`, `Tx`, `IsNoRows`, `IsUniqueViolation`, `NewID` |
@@ -19,8 +19,11 @@ Mọi gói khác nằm trong `go/internal/...`; quy tắc `internal` của Go ch
 | `go/platform/crud` | `Apply` (merge-patch), `Diff`, `ImportKind` |
 | `go/platform/etag` | `If-Match` / `ETag` |
 | `go/platform/query` | `Schema`, `FieldSpec`, `SortTerm` (allowlist lọc/sắp xếp) |
+| `go/platform/dataset` | R2: SQL của một `module.DatasetProvider`: `Source` (ánh xạ chỉ số/chiều/bộ lọc sang biểu thức SQL tin cậy), `Build`, `Run`, `Querier`; mọi giá trị người dùng là tham số bind (docs/guides/reporting.md) |
 | `go/platform/pagination` | `ServeList`, `RunList`, `Page`, page token |
 | `go/platform/idempotency` | Middleware `Idempotency-Key` (dùng trong test/app tự lắp) |
+| `go/platform/upload` | R3: nhận file từ multipart/form-data theo luồng (stream): `Store`, `Receive`, `Options` (giới hạn dung lượng, allowlist MIME đoán từ magic bytes, `Scan`), `Sniff`, `SanitizeFilename`, `Problem`, `Images`, `Documents` |
+| `go/platform/twophase` | R3: thao tác hai pha pending → committed có idempotency key: `Runner` (`Run`, `Abort`, `Reconcile`, `Job`), `Handler`, `Op`, `Schema` (DDL của bảng trong schema riêng của module) |
 | `go/testkit`, `go/testkit/contract` | Test module: `testkit.New/NewWithDB`, `AuditCore`, kiểm tra hợp đồng OpenAPI |
 | `go/api/coreapi` | Model Go sinh từ `api/core.openapi.yaml` |
 

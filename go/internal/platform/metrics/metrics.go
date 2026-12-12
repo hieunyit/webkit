@@ -50,6 +50,7 @@ func New() *Collector {
 		SecurityEvents, AuditForwarded, AuditForwardFailures, RequestValidationFailures, DeprecatedCalls, ExportFileDeleteFailures, newAuditOutboxCollector())
 	reg.MustRegister(pluginCollectors()...)
 	reg.MustRegister(pluginIsoCollectors()...) // P2: egress + plugin DB pools
+	reg.MustRegister(storageCollectors()...)   // R3: Deps.Storage, orphan GC
 	return c
 }
 

@@ -30,6 +30,69 @@ What P7 changed so that a plugin that stays inside pluginlint's rules finds noth
 - plugin migrations run logged in as the plugin role;
 - the audit HMAC key is used only inside the core audit service; plugin entries are chained by the core.
 
+## Isolation levels (R1)
+
+Three levels (contract §R, DECISIONS 2026-12-12 "Ba mức cách ly plugin"). This guide describes `isolated`, the
+default. `trusted` plugins get the **core** `Deps` (core role and pool; migrations as the migrate role like a core
+module; no `webkit_plugin_<id>` role) and keep everything else: gate, breaker, limits, recover, Init deadline,
+obligations, sealed Deps, egress allowlist and secrets. Trusted is refused unless `approval_mode: git` and a
+CODEOWNERS rule covers `plugins/<id>/` (`webkit-plugin check`), and it can never be `remote`. A compiled plugin with
+`isolation: remote` is `failed` (`incompatible`, violation `isolation`): the out-of-process runtime is not in this build.
+
+What `isolated` gained in R1, without reopening a PLUGIN-SECURITY-REVIEW fix (no table privilege on `core.*` beyond
+the column grants below, migrations still logged in as the plugin role, the same SQL guard, sealed Deps, approval
+narrowing in Go and in the database):
+
+- **`plugin_read`.** Schema `<id>_api` (created and owned by the migrate role; the plugin role has `CREATE` there only
+  while its migrations run) holds the views a plugin exports (`capabilities.exports`). The views belong to the
+  exporter's role, so they read its tables with its rights; nothing in `<id>` itself is ever granted. A reader with
+  `plugin_read: [<target>.<object>]` (and `<target>` in `requires`) is recorded in `core.plugin_read_grants` by the
+  migrate job; `core.plugin_read_apply()` (SECURITY DEFINER, owned by the migrate role, EXECUTE for `webkit_app`)
+  grants `USAGE` on `<target>_api` and `SELECT` on the object only while both plugins are enabled and present and
+  the pair is approved (reader `approved_capabilities.plugin_read`, target `approved_capabilities.exports`), and
+  revokes otherwise. The core runs it after `:enable`, `:disable`, `:approveCapabilities` (same transaction) and at
+  startup; the migrate job after provisioning. Test: `TestR_1_IsolationLevels`.
+- **Foreign keys to the core.** `core_references: [users, groups]` grants `REFERENCES (id)` on `core.users` /
+  `core.groups` (column privilege, nothing else). The migration guard allows exactly `REFERENCES core.users(id)` /
+  `core.groups(id)` followed by `ON DELETE CASCADE` or `ON DELETE SET NULL`, so a plugin row never blocks a core
+  delete. `USAGE` on schema `core` is granted only while the plugin's migrations run (the DDL must resolve the name);
+  at run time the FK check uses the referenced table owner's rights. `verifyIsolation` accepts exactly these column
+  grants. Residual: an FK insert takes `FOR KEY SHARE` on the user/group row, so a plugin transaction can delay a core
+  delete of that row; the watchdog's blocking ceiling (`plugins.max_lock_timeout`) covers it. A core migration that dropped and recreated `core.users` / `core.groups` (`DROP ... CASCADE`) would drop the plugin FKs with it: core migrations never do that (append-only), and a plugin that needs the FK re-creates it in a new migration if it is ever lost.
+- **More `core_api` views** (each its own `core_read` entry, granted only when declared, filtered by the approved set):
+  `users_directory(id, name, status, created_at)` (no e-mail, phone or login; for pickers and "created by") and
+  `group_member_counts(group_id, n)` (non-expired memberships, no member identities). R2 adds the PII-free stats views
+  `stats_users_by_status`, `stats_logins_daily`, `stats_audit_daily`, `stats_jobs`, `stats_plugins`.
+  `users_contact` stays the only view with an e-mail. A plugin that did not declare a view gets `42501`
+  (`TestR_1_IsolationLevels` checks `users_directory`).
+- **Dependencies.** `dependencies:` is no longer required: an undeclared third-party module is an analyzer warning;
+  `go.mod`/`go.sum` stay CODEOWNERS-reviewed and `check` still lists new modules (dependency diff, govulncheck).
+
+## Managed Postgres (`plugins.provisioning`)
+
+`managed` (default): the migrate role creates and updates the plugin roles (needs `CREATEROLE`, see "The database
+role"). `external`: the migrate job never runs `CREATE/ALTER ROLE` or grants on `core`/`core_api`; it runs the plugin
+migrations (as the plugin role), creates the schemas, hands objects over, writes `core.plugin_grants`, and verifies the
+role (`CONNECTION LIMIT ≥ pool × plugins.max_pods + 2`, `search_path`, the three guards, `CONNECT`, `core_api` usage,
+functions, exactly the declared views, `REFERENCES`); any gap fails the job with the statement that fixes it.
+The DBA script: `server migrate --plugin-sql plugins.sql` (or `webkit-plugin sync --dba-sql plugins.sql`), then
+`psql -v webkit_plugin_<id>_password='…' -f plugins.sql` (passwords are psql variables, never in the file). It is
+idempotent; rerun it after a manifest change (new `core_read`, tier, limits).
+
+| | Amazon RDS / Aurora PostgreSQL | Google Cloud SQL | Azure Database for PostgreSQL Flexible Server |
+|---|---|---|---|
+| Superuser | none; `rds_superuser` is the admin group | none; `cloudsqlsuperuser` | none; `azure_pg_admin` |
+| Role that runs the DBA script | the master user (member of `rds_superuser`, has `CREATEROLE`) | the default `postgres` user (`cloudsqlsuperuser`, `CREATEROLE`) | the server admin (member of `azure_pg_admin`, `CREATEROLE`) |
+| `managed` mode possible? | yes: give the migrate role `CREATEROLE` (`ALTER ROLE webkit_migrate CREATEROLE`) and DB ownership; PG16 ADMIN OPTION rule applies | yes, same | yes, same |
+| Revoke advisory-lock / `lo_*` functions from PUBLIC | allowed for `rds_superuser` on PG16 (functions in `pg_catalog` owned by `rdsadmin`: if refused, skip, the watchdog covers advisory locks) | usually refused (owned by `cloudsqladmin`): skip those lines, watchdog | usually refused: skip those lines, watchdog |
+| `REVOKE TEMPORARY ON DATABASE … FROM PUBLIC` | database owner | database owner | database owner |
+| Membership `GRANT webkit_plugin_<id> TO <migrate> WITH INHERIT TRUE, SET TRUE` | needed (object hand-over, `plugin_read` grants) | needed | needed |
+| Notes | `rds_superuser` cannot grant `SUPERUSER`/`REPLICATION`/`BYPASSRLS`, which the plugin role never needs; `rds.force_ssl` does not affect the plugin DSN (`sslmode` comes from `db.url`) | IAM database users are not supported for plugin roles (password login, SCRAM) | Entra ID roles are not supported for plugin roles (password login); `azure.extensions` is irrelevant (plugins create no extension) |
+
+Privileges the migrate role needs in `external` mode: ownership of the database (or `CREATE` on it, for the schemas),
+ownership of `core` / `core_api` (it ran the core migrations) and membership in each plugin role. It never needs
+`CREATEROLE`.
+
 ## What a plugin gets in `module.Deps`
 
 | Field | Plugin implementation |

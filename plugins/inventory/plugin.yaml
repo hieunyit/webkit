@@ -26,20 +26,28 @@ dependencies:
   - github.com/go-chi/chi/v5
   - github.com/google/uuid
   - github.com/jackc/pgx/v5
+# plugin-contract §R: own DB role and pool (isolated, the default), approved by the deploy (approval_mode git, the
+# default: plugins.capabilities.json is CODEOWNERS-reviewed). tier standard: pool 4, 64 in flight, 500 req/s (the old
+# explicit 200 req/s throttled inventory in the Q1 load test).
+isolation: isolated
+tier: standard
 limits:
-  concurrency: 32
   timeout: 30s
-  db_pool: 4
-  job_workers: 2
-  rate_limit: 200
 capabilities:
   # GET/POST /resources, /resources/{id}, :archive, :batchUpdate, :batchDelete
   routes: [/resources]
   # permission resource "resource" (resource:read|write|archive) and audit actions resource.*
   resources: [resource]
   permissions: ["resource:*"]
-  audit_actions: ["resource.*"]
-  events_publish: ["inventory.resource.*"]
+  # R3: inventory.file_uploaded / inventory.file_deleted (attachments)
+  audit_actions: ["resource.*", inventory.file_uploaded, inventory.file_deleted]
+  events_publish: ["inventory.resource.*", inventory.attachment.deleted]
+  # R3: step 2 of the attachment delete saga (delete the object, then the row)
+  events_subscribe: [inventory.attachment.deleted]
+  # R3: twophase reconciler of attachment uploads
+  jobs: [inventory.attachments_reconcile]
+  # R3: Deps.Storage for attachments (10 MB per file)
+  storage: {quota_mb: 1024, max_object_mb: 10, max_objects: 20000}
   # owner_user in the list: Deps.Users over core_api.users_public (id, name, status) and users_contact (+ e-mail,
   # the UserRef of the HTTP contract)
   core_read: [users_public, users_contact]
@@ -53,3 +61,7 @@ capabilities:
   saved_filters: [resources]
   settings: ["inventory.*"]
   slots: [home.widgets, list.bulkActions, context.switcher, search.result]
+  # R2 (docs/guides/reporting.md): reporting dataset inventory.resources (Extensions.Datasets) and the view
+  # inventory_api.resources_summary other plugins may read with plugin_read: [inventory.resources_summary]
+  datasets: [inventory.resources]
+  exports: [resources_summary]

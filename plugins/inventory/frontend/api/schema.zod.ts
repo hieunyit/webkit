@@ -6,6 +6,23 @@ import { z } from 'zod';
 const CoreIdSchema = /* @__PURE__ */ (() =>
   z.uuid())();
 
+/** Timestamp từ core.openapi.yaml */
+const CoreTimestampSchema = /* @__PURE__ */ (() =>
+  z.iso.datetime({ offset: true }))();
+
+export const AttachmentSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    id: CoreIdSchema,
+    resource_id: CoreIdSchema,
+    filename: z.string(),
+    content_type: z.string(),
+    size: z.int(),
+    sha256: z.string(),
+    created_at: CoreTimestampSchema,
+    download_url: z.string(),
+    download_expires_at: CoreTimestampSchema,
+  }))();
+
 /** UserRef từ core.openapi.yaml */
 const CoreUserRefSchema = /* @__PURE__ */ (() =>
   z.strictObject({
@@ -17,10 +34,6 @@ const CoreUserRefSchema = /* @__PURE__ */ (() =>
 /** Labels từ core.openapi.yaml */
 const CoreLabelsSchema = /* @__PURE__ */ (() =>
   z.record(z.string().regex(new RegExp('^[a-z0-9_.-]{1,63}$')), z.string().max(255)))();
-
-/** Timestamp từ core.openapi.yaml */
-const CoreTimestampSchema = /* @__PURE__ */ (() =>
-  z.iso.datetime({ offset: true }))();
 
 export const ResourceSchema = /* @__PURE__ */ (() =>
   z.strictObject({

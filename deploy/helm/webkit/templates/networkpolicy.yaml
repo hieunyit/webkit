@@ -46,7 +46,7 @@ spec:
         - protocol: TCP
           port: {{ .Values.networkPolicy.egress.dns.port }}
     {{- end }}
-    {{- range $name := list "postgres" "smtp" "idp" "kms" "otel" "siem" "auditArchive" }}
+    {{- range $name := list "postgres" "smtp" "idp" "kms" "otel" "siem" "auditArchive" "objectStorage" }}
     {{- $rule := index $.Values.networkPolicy.egress $name }}
     {{- if and $rule.enabled (gt (len $rule.cidrs) 0) }}
     - to:
@@ -57,6 +57,21 @@ spec:
       ports:
         - protocol: TCP
           port: {{ $rule.port }}
+    {{- end }}
+    {{- end }}
+    {{- with .Values.networkPolicy.egress.clamav }}
+    {{- if .enabled }}
+    # R3: antivirus sidecar of config.storage.scan.clamav_addr (fail-closed when unreachable)
+    - to:
+        - podSelector:
+            {{- toYaml .podSelector | nindent 12 }}
+          {{- if .namespaceSelector }}
+          namespaceSelector:
+            {{- toYaml .namespaceSelector | nindent 12 }}
+          {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .port }}
     {{- end }}
     {{- end }}
     {{- with .Values.networkPolicy.extraEgress }}

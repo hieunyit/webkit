@@ -1,0 +1,387 @@
+// Package twophase makes a write that spans the database and something outside it (a Storage put, another plugin's
+// service, an HTTP call) crash-safe with a "pending → committed" record (R3):
+//
+//  1. one transaction inserts a pending operation (kind + idempotency key, unique) and, with Prepare, the module's
+//     own pending business row;
+//  2. the external step runs outside any transaction (it must be idempotent per Op.ID: a Storage key derived from
+//     Op.ID, a request with Idempotency-Key: Op.ID);
+//  3. a second transaction runs Commit (mark the business row committed, audit, events) and marks the operation
+//     committed.
+//
+// A crash, a timeout or a failed step leaves the operation pending. The reconciler (Runner.Job, a scheduled job)
+// picks pending operations older than a grace period: it retries External + Commit up to MaxAttempts, then runs
+// Undo (compensate the external step) and Rollback (remove the pending business row) and marks it rolled_back.
+// Calling Run again with the same key resumes a pending operation and replays a committed one.
+//
+// The table lives in the module's own schema (a plugin cannot write core tables); create it with the DDL of
+// Schema in a migration. See docs/guides/module-authoring.md › "Consistency".
+package twophase
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"github.com/hieunyit/webkit/go/module"
+)
+
+// Operation states.
+const (
+	StatePending    = "pending"
+	StateCommitted  = "committed"
+	StateRolledBack = "rolled_back"
+)
+
+// Errors.
+var (
+	// ErrRolledBack: Run with a key whose operation was rolled back; use a new key to try again.
+	ErrRolledBack = errors.New("twophase: operation was rolled back")
+	// ErrUnknownKind: no Handler registered for the operation kind.
+	ErrUnknownKind = errors.New("twophase: no handler for this kind")
+	// ErrPermanent marks an external failure that a retry cannot fix (wrap with Permanent): the reconciler rolls the
+	// operation back at once instead of retrying it.
+	ErrPermanent = errors.New("twophase: permanent failure")
+)
+
+// Permanent wraps err so that errors.Is(err, ErrPermanent) (see ErrPermanent).
+func Permanent(err error) error { return fmt.Errorf("%w: %w", ErrPermanent, err) }
+
+// Op is one recorded operation.
+type Op struct {
+	ID        uuid.UUID
+	Kind      string
+	Key       string
+	State     string
+	Payload   json.RawMessage
+	Attempts  int
+	LastError string
+	CreatedAt time.Time
+	// Replayed is true when Run found the operation already committed (same kind and key).
+	Replayed bool
+}
+
+// Decode unmarshals the payload into v.
+func (o Op) Decode(v any) error { return json.Unmarshal(o.Payload, v) }
+
+// Handler is the code of one operation kind. External and Commit are required.
+type Handler struct {
+	// External is the side effect outside the database. It must be idempotent for the same Op.ID.
+	External func(ctx context.Context, op Op) error
+	// Commit finishes the operation in tx (mark rows committed, audit, events). It shares the transaction of the
+	// state change, so it takes effect at most once even when Run and the reconciler race.
+	Commit func(ctx context.Context, tx pgx.Tx, op Op) error
+	// Undo compensates External (delete the object) before Rollback; nil = nothing to undo. Idempotent.
+	Undo func(ctx context.Context, op Op) error
+	// Rollback removes what Prepare wrote, in tx; nil = nothing.
+	Rollback func(ctx context.Context, tx pgx.Tx, op Op) error
+	// MaxAttempts of the external step before the reconciler rolls back (default 5).
+	MaxAttempts int
+}
+
+// Runner runs and reconciles the operations recorded in Table.
+type Runner struct {
+	// Tx runs the transactions (Deps.Tx).
+	Tx module.TxRunner
+	// Table is the schema-qualified operations table ("inventory.pending_ops"), created with Schema.
+	Table    string
+	Handlers map[string]Handler
+	Log      *slog.Logger
+	Now      func() time.Time
+}
+
+var tableRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}\.[a-z][a-z0-9_]{0,62}$`)
+
+// Schema returns the DDL of the operations table (table is "<schema>.<name>"); put it in a migration.
+func Schema(table string) string {
+	return `CREATE TABLE IF NOT EXISTS ` + table + ` (
+    id         uuid        PRIMARY KEY,
+    kind       text        NOT NULL,
+    idem_key   text        NOT NULL,
+    state      text        NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'committed', 'rolled_back')),
+    payload    jsonb       NOT NULL DEFAULT '{}',
+    attempts   int         NOT NULL DEFAULT 0,
+    last_error text        NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (kind, idem_key)
+);`
+}
+
+func (r *Runner) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
+	}
+	return time.Now()
+}
+
+func (r *Runner) log() *slog.Logger {
+	if r.Log != nil {
+		return r.Log
+	}
+	return slog.Default()
+}
+
+func (r *Runner) check(kind string) (Handler, error) {
+	if !tableRe.MatchString(r.Table) {
+		return Handler{}, fmt.Errorf("twophase: table %q must be <schema>.<name>", r.Table)
+	}
+	h, ok := r.Handlers[kind]
+	if !ok || h.External == nil || h.Commit == nil {
+		return Handler{}, fmt.Errorf("%w: %q", ErrUnknownKind, kind)
+	}
+	return h, nil
+}
+
+const opCols = `id, kind, idem_key, state, payload, attempts, last_error, created_at`
+
+func scanOp(row pgx.Row) (Op, error) {
+	var o Op
+	err := row.Scan(&o.ID, &o.Kind, &o.Key, &o.State, &o.Payload, &o.Attempts, &o.LastError, &o.CreatedAt)
+	return o, err
+}
+
+// Run records the operation (kind, key) with payload, runs prepare in the same transaction, then the external step
+// and the commit. key "" means a random key (no deduplication). With an existing key: a pending operation is resumed
+// (prepare is not run again), a committed one is returned with Replayed=true, a rolled-back one is ErrRolledBack.
+//
+// When External fails the operation stays pending and Run returns the error: the reconciler retries it later, or
+// rolls it back after MaxAttempts. Call Abort to roll back at once (a validation error from the external system).
+func (r *Runner) Run(ctx context.Context, kind, key string, payload any, prepare func(ctx context.Context, tx pgx.Tx, op Op) error) (Op, error) {
+	return r.RunWith(ctx, kind, key, payload, prepare, nil)
+}
+
+// RunWith is Run with the external step of this call given by external instead of Handler.External, for a step
+// that can only run in the request: streaming an upload body into Storage. Handler.External is then what the
+// reconciler runs after a crash, typically a check that the step happened (Storage.Stat: found = commit, not found =
+// Permanent error = roll back).
+func (r *Runner) RunWith(ctx context.Context, kind, key string, payload any, prepare func(ctx context.Context, tx pgx.Tx, op Op) error,
+	external func(ctx context.Context, op Op) error) (Op, error) {
+	h, err := r.check(kind)
+	if err != nil {
+		return Op{}, err
+	}
+	if external != nil {
+		h.External = external
+	}
+	if key == "" {
+		key = uuid.NewString()
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return Op{}, err
+	}
+	var op Op
+	err = r.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		o, err := scanOp(tx.QueryRow(ctx, `INSERT INTO `+r.Table+` (id, kind, idem_key, payload) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (kind, idem_key) DO NOTHING RETURNING `+opCols, uuid.New(), kind, key, raw))
+		if errors.Is(err, pgx.ErrNoRows) {
+			op, err = scanOp(tx.QueryRow(ctx, `SELECT `+opCols+` FROM `+r.Table+` WHERE kind = $1 AND idem_key = $2`, kind, key))
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		op = o
+		if prepare != nil {
+			return prepare(ctx, tx, op)
+		}
+		return nil
+	})
+	if err != nil {
+		return Op{}, err
+	}
+	switch op.State {
+	case StateCommitted:
+		op.Replayed = true
+		return op, nil
+	case StateRolledBack:
+		return op, ErrRolledBack
+	}
+	return r.finish(ctx, h, op)
+}
+
+// finish runs External then Commit for a pending op.
+func (r *Runner) finish(ctx context.Context, h Handler, op Op) (Op, error) {
+	if err := h.External(ctx, op); err != nil {
+		r.fail(context.WithoutCancel(ctx), op, err)
+		return op, err
+	}
+	err := r.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		var state string
+		if err := tx.QueryRow(ctx, `SELECT state FROM `+r.Table+` WHERE id = $1 FOR UPDATE`, op.ID).Scan(&state); err != nil {
+			return err
+		}
+		if state != StatePending { // the reconciler (or a concurrent retry) got there first
+			op.State = state
+			return nil
+		}
+		if err := h.Commit(ctx, tx, op); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE `+r.Table+` SET state = 'committed', updated_at = now(), last_error = '' WHERE id = $1`, op.ID)
+		op.State = StateCommitted
+		return err
+	})
+	if err != nil {
+		r.fail(context.WithoutCancel(ctx), op, err)
+		return op, err
+	}
+	if op.State == StateRolledBack {
+		return op, ErrRolledBack
+	}
+	return op, nil
+}
+
+func (r *Runner) fail(ctx context.Context, op Op, cause error) {
+	msg := cause.Error()
+	if len(msg) > 500 {
+		msg = msg[:500]
+	}
+	_ = r.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE `+r.Table+` SET attempts = attempts + 1, last_error = $2, updated_at = now() WHERE id = $1 AND state = 'pending'`, op.ID, msg)
+		return err
+	})
+}
+
+// Abort rolls back a pending operation now: Undo, then Rollback and the state change in one transaction. Aborting a
+// committed operation is an error; a rolled-back one is a no-op.
+func (r *Runner) Abort(ctx context.Context, op Op) error {
+	h, err := r.check(op.Kind)
+	if err != nil {
+		return err
+	}
+	return r.rollback(ctx, h, op)
+}
+
+func (r *Runner) rollback(ctx context.Context, h Handler, op Op) error {
+	if h.Undo != nil {
+		if err := h.Undo(ctx, op); err != nil {
+			r.fail(ctx, op, fmt.Errorf("undo: %w", err))
+			return err
+		}
+	}
+	return r.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		var state string
+		if err := tx.QueryRow(ctx, `SELECT state FROM `+r.Table+` WHERE id = $1 FOR UPDATE`, op.ID).Scan(&state); err != nil {
+			return err
+		}
+		switch state {
+		case StateRolledBack:
+			return nil
+		case StateCommitted:
+			return fmt.Errorf("twophase: %s %s is committed, cannot roll back", op.Kind, op.ID)
+		}
+		if h.Rollback != nil {
+			if err := h.Rollback(ctx, tx, op); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `UPDATE `+r.Table+` SET state = 'rolled_back', updated_at = now() WHERE id = $1`, op.ID)
+		return err
+	})
+}
+
+// Result counts what one reconcile pass did.
+type Result struct {
+	Committed, RolledBack, Failed int
+}
+
+// Reconcile resolves at most limit pending operations not touched for olderThan: each is leased (updated_at bumped
+// under FOR UPDATE SKIP LOCKED, so concurrent pods split the work), then retried (External + Commit) while attempts
+// < MaxAttempts, else rolled back (Undo + Rollback). Committed operations older than keep are deleted (0 = keep
+// forever) so the table stays small; their idempotency keys then stop deduplicating.
+func (r *Runner) Reconcile(ctx context.Context, olderThan time.Duration, limit int, keep time.Duration) (Result, error) {
+	var res Result
+	if !tableRe.MatchString(r.Table) {
+		return res, fmt.Errorf("twophase: table %q must be <schema>.<name>", r.Table)
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	var ops []Op
+	err := r.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE `+r.Table+` SET updated_at = now() WHERE id IN (
+			SELECT id FROM `+r.Table+` WHERE state = 'pending' AND updated_at < $1 ORDER BY updated_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+			RETURNING `+opCols, r.now().Add(-olderThan), limit)
+		if err != nil {
+			return err
+		}
+		ops, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Op, error) { return scanOp(row) })
+		return err
+	})
+	if err != nil {
+		return res, err
+	}
+	for _, op := range ops {
+		outcome := r.reconcileOne(ctx, op)
+		metrics.TwoPhaseReconciled.WithLabelValues(r.Table, outcome).Inc()
+		switch outcome {
+		case "committed":
+			res.Committed++
+		case "rolled_back":
+			res.RolledBack++
+		default:
+			res.Failed++
+		}
+	}
+	if keep > 0 {
+		err = r.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `DELETE FROM `+r.Table+` WHERE state <> 'pending' AND updated_at < $1`, r.now().Add(-keep))
+			return err
+		})
+	}
+	return res, err
+}
+
+func (r *Runner) reconcileOne(ctx context.Context, op Op) string {
+	h, err := r.check(op.Kind)
+	if err != nil {
+		r.log().Error("twophase: pending operation of an unknown kind", "table", r.Table, "kind", op.Kind, "id", op.ID)
+		return "error"
+	}
+	maxAttempts := h.MaxAttempts
+	if maxAttempts <= 0 {
+		maxAttempts = 5
+	}
+	if op.Attempts < maxAttempts {
+		done, err := r.finish(ctx, h, op)
+		if err == nil && done.State == StateCommitted {
+			return "committed"
+		}
+		if errors.Is(err, ErrRolledBack) {
+			return "rolled_back"
+		}
+		if op.Attempts+1 < maxAttempts && !errors.Is(err, ErrPermanent) {
+			r.log().Warn("twophase: retry failed", "table", r.Table, "kind", op.Kind, "id", op.ID, "attempt", op.Attempts+1, "err", err)
+			return "error"
+		}
+	}
+	if err := r.rollback(ctx, h, op); err != nil {
+		r.log().Error("twophase: rollback failed", "table", r.Table, "kind", op.Kind, "id", op.ID, "err", err)
+		return "error"
+	}
+	return "rolled_back"
+}
+
+// Job returns the reconciler as a scheduled job (declare name in capabilities.jobs for a plugin): every run
+// resolves up to 100 pending operations idle for grace (default 5m) and deletes finished ones older than 7 days.
+func (r *Runner) Job(name, schedule string, grace time.Duration) module.JobHandler {
+	if grace <= 0 {
+		grace = 5 * time.Minute
+	}
+	if schedule == "" {
+		schedule = "*/5 * * * *"
+	}
+	return module.JobHandler{Name: name, Schedule: schedule, Handle: func(ctx context.Context, _ module.Job) error {
+		_, err := r.Reconcile(ctx, grace, 100, 7*24*time.Hour)
+		return err
+	}}
+}
