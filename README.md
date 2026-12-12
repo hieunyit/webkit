@@ -1,0 +1,223 @@
+# webkit
+
+webkit là khung (framework) dựng ứng dụng web quản trị nội bộ theo kiểu **modular monolith**: một binary Go
+(`github.com/hieunyit/webkit`) chứa sẵn lõi (đăng nhập, IAM, RBAC, audit, jobs, import/export, privacy...) và
+nạp các module nghiệp vụ của bạn, cộng một shell React (`@hieuny/webkit-*`) dựng sẵn giao diện quản trị theo mockup
+chuẩn. Dự án mới viết module nghiệp vụ (schema Postgres riêng, route, quyền, trang UI) mà không phải sửa lõi.
+Phiên bản hiện tại: **1.0.0** ([CHANGELOG](CHANGELOG.md)).
+
+> Đóng gói và publish (Go module private, npm GitHub Packages, Helm OCI) **đang tạm dừng**. Hướng dẫn hiện tại
+> dùng repo này trực tiếp. Quy trình tương lai: [docs/RELEASING.md](docs/RELEASING.md) (chưa kích hoạt).
+
+## Tính năng
+
+| Nhóm | Có gì |
+|---|---|
+| Xác thực | Mật khẩu (argon2), MFA TOTP và passkey (WebAuthn), API token cá nhân và service account, SSO OpenID Connect (PKCE, back-channel logout), SCIM v2 provisioning, chống dò mật khẩu theo (tài khoản, IP) |
+| IAM / RBAC | User, group, service account; vai trò hệ thống và vai trò tuỳ chỉnh; quyền theo phạm vi (scope) của module; chặn tự leo quyền |
+| Audit | Ghi audit trong cùng transaction với thao tác; chuỗi hash HMAC chống sửa (`audit.tamper_evidence: hash_chain`); retention, partition theo tháng |
+| Jobs / events | Hàng đợi job trong Postgres (retry, cron, huỷ, tiến độ), event outbox, đánh thức bằng `LISTEN/NOTIFY`; payload email được seal |
+| Dữ liệu | Import CSV (dry-run, upsert theo khoá tự nhiên), export, tìm kiếm Ctrl+K, bộ lọc đã lưu |
+| Privacy | Thông báo quyền riêng tư (gate), xuất dữ liệu cá nhân (DSAR), ẩn danh hoá, `anonymize-copy` cho DB non-prod |
+| Bulk actions | `POST /<collection>:batch<Action>` theo danh sách id hoặc theo bộ lọc; DataTable chọn nhiều dòng, thanh thao tác hàng loạt |
+| Admin UI | Shell React: người dùng, nhóm, vai trò, audit, jobs, import, cài đặt hệ thống, inbox thông báo; i18n vi/en; Storybook có kiểm tra axe |
+| Observability | `/metrics` Prometheus trên cổng ops riêng, OpenTelemetry tracing, log có che dữ liệu nhạy cảm, dashboard Grafana và PrometheusRule trong Helm chart |
+
+## Kiến trúc
+
+```
+cmd/server (main của bạn)
+  webkit.New(webkit.MustLoadConfig()).Use(inventory.Module()).Run()
+      │
+      ├── lõi (go/internal/core/*): auth, sso, me, iam, rbac, audit, notify, jobs, dataio, search, settings, privacy, system
+      │      ▲ implement interface của go/module
+      └── module nghiệp vụ ──► chỉ import go/module + go/platform/* (bề mặt public)
+             mỗi module: schema Postgres riêng, migration goose riêng, route /api/v1/..., quyền, audit action, extension
+```
+
+- **Hợp đồng module** nằm ở `go/module`: `Module` (nhúng `module.Base`), `Router` (mỗi route phải khai đúng một trong
+  `module.Require(...)`, `module.Authenticated()`, `module.Public()`), `Deps` (DB, Tx, Authz, Audit, Jobs, Events,
+  Notify, Settings, Config...), `Extensions`. Chi tiết: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- **Bề mặt API public** có 16 gói (`go/webkit`, `go/module`, `go/platform/{batch,config,db,errors,httpx,validate,crud,etag,query,pagination,idempotency}`,
+  `go/testkit`, `go/testkit/contract`, `go/api/coreapi`). Mọi thứ khác nằm trong `go/internal` và có thể đổi bất kỳ lúc nào.
+  Xem [docs/guides/public-api.md](docs/guides/public-api.md).
+- API theo OpenAPI-first: `api/core.openapi.yaml` sinh model Go (`make gen-api`) và type TypeScript (`npm run gen:api`);
+  spec của module được gộp vào `/api/docs`.
+
+## Bắt đầu nhanh
+
+Yêu cầu: Docker, Node.js ≥ 20 (CI dùng 24), Go 1.26 (hoặc dùng image `golang:1.26` qua `make`). Phiên bản chi tiết:
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+
+### 1. Hạ tầng dev
+
+```sh
+docker compose up -d          # Postgres 16 (localhost:5432, user/pass/db = webkit) + Mailpit (SMTP :1025, UI http://localhost:8025)
+make db                       # chỉ Postgres
+```
+
+### 2. Build và test Go (chạy trong Docker, không cần cài Go)
+
+| Lệnh | Việc |
+|---|---|
+| `make build` | `go build ./... && go vet ./...` |
+| `make test` | `go test ./...` (test cần DB chạy khi có `WEBKIT_TEST_DB`) |
+| `make lint` | gofmt + go vet + `make golangci` (golangci-lint v2.6.2, `.golangci.yml`) |
+| `make gen-api` / `make check-gen-api` | sinh lại / kiểm tra `go/api/coreapi/models.gen.go` |
+| `make tidy` | `go mod tidy` |
+
+### 3. Chạy server demo (lõi + `examples/inventory`)
+
+Cấu hình đọc từ `webkit.yaml` (đổi bằng `WEBKIT_CONFIG`), env `WEBKIT_<KHOÁ>` ghi đè. Bí mật chỉ đặt qua env.
+Khoá có dạng `<phiên bản>:<base64 32 byte>`:
+
+```sh
+k() { echo "1:$(openssl rand -base64 32)"; }
+export WEBKIT_DB_URL='postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable'
+export WEBKIT_KEYS_PAGE_TOKEN="$(k)" WEBKIT_KEYS_TOTP="$(k)" WEBKIT_KEYS_CSRF="$(k)" WEBKIT_KEYS_SSO_COOKIE="$(k)"
+export WEBKIT_SMTP_URL='smtp://localhost:1025?tls=none'   # Mailpit; tls=none chỉ hợp lệ khi app.deploy_env=dev
+
+go run ./cmd/server migrate
+go run ./cmd/server create-admin admin@example.test "Admin"   # in ra link mời để đặt mật khẩu
+go run ./cmd/server serve                                     # :8080 (API, SPA, /api/docs), ops :9090 (/metrics, /readyz)
+```
+
+Lệnh CLI khác: `partitions`, `reset-mfa`, `anonymize-copy`, `rotate-keys`, `routes` (xem [docs/runbook.md](docs/runbook.md)).
+
+### 4. Web
+
+```sh
+cd web
+npm ci
+npm run build                                  # build các gói + apps/demo/dist
+npm run dev -w @hieuny/webkit-demo             # Vite dev server, chỉ giao diện (vite.config không proxy /api)
+npm run storybook                              # Storybook của @hieuny/webkit-ui
+```
+
+Chạy giao diện nối với server thật: cookie phiên luôn `Secure`/`__Host-`, nên phục vụ SPA qua HTTPS cùng origin với API.
+Script `web/e2e/real/serve.mjs` làm việc đó (chứng chỉ tự ký, proxy `/api` tới Go):
+
+```sh
+export WEBKIT_APP_BASE_URL=https://localhost:4174          # đặt trước khi chạy `serve` ở bước 3
+cd web && E2E_API=http://127.0.0.1:8080 node e2e/real/serve.mjs   # mở https://localhost:4174
+```
+
+Hoặc đặt `WEBKIT_WEB_DIR=web/apps/demo/dist` để server Go tự phục vụ SPA (như trong image Docker).
+
+### 5. Tạo dự án mới: `create-webkit-app`
+
+```sh
+node tools/create-webkit-app/index.mjs my-app --module orders [--dir ../my-app] [--go-module example.com/my-app] \
+  [--base-url https://my-app.example.com] [--primary '#2563eb'] [--webkit-path /path/to/webkit]
+```
+
+Sinh repo theo spec mục 2: `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`, `webkit.yaml`, `README.md`.
+`go.mod` require `github.com/hieunyit/webkit v1.0.0`; khi gói chưa publish, dùng `--webkit-path` trỏ tới checkout này
+(sinh `replace` cho Go và dependency `file:` cho npm).
+
+## Viết module
+
+Đọc [docs/guides/module-authoring.md](docs/guides/module-authoring.md) (hợp đồng, pagination, `module.Write`,
+validate, crud, import, service, OpenAPI, frontend) và [docs/guides/bulk-actions.md](docs/guides/bulk-actions.md).
+Module mẫu để chép: `examples/inventory`; module nhỏ nhất: `examples/hello`.
+
+```go
+// examples/inventory/module.go (rút gọn)
+type InventoryModule struct {
+	module.Base
+	deps module.Deps
+}
+
+func Module() module.Module                  { return &InventoryModule{} }
+func (*InventoryModule) Name() string        { return "inventory" }           // = tên schema Postgres
+func (*InventoryModule) OpenAPI() []byte     { return openAPISpec }           // gộp vào /api/docs
+func (*InventoryModule) Migrations() fs.FS   { sub, _ := fs.Sub(migrationFS, "migrations"); return sub }
+
+func (*InventoryModule) Permissions() []module.Permission {
+	return []module.Permission{
+		module.Perm("resource:read", "Xem tài nguyên", "Read resources", module.RoleOwner, module.RoleEditor, module.RoleViewer),
+		module.Perm("resource:write", "Tạo và sửa tài nguyên", "Create and update resources", module.RoleOwner, module.RoleEditor),
+	}
+}
+```
+
+```go
+// cmd/server/main.go
+app := webkit.New(webkit.MustLoadConfig())
+app.Use(inventory.Module())
+app.Run()
+```
+
+Trong handler: danh sách dùng `pagination.ServeList`, ghi dùng `module.Write(ctx, m.deps, fn)` (ghi + audit + event
+trong một transaction), PATCH dùng `crud.Apply` với `module.MergePatch()` và `module.RequireIfMatch()`, thao tác hàng
+loạt dùng `r.Batch` + `go/platform/batch`. Bảng đối chiếu từng việc với file trong inventory ở mục
+"Worked example: inventory" của module-authoring.md.
+
+## Triển khai
+
+- Image: `deploy/Dockerfile` (multi-stage: build SPA bằng Node 24, binary Go tĩnh, runtime distroless non-root).
+- Helm chart: `deploy/helm/webkit` (Job migrate hook `pre-install,pre-upgrade` với role DDL riêng, Deployment ≥ 2 replica,
+  PDB, NetworkPolicy, Ingress, ServiceMonitor, PrometheusRule, dashboard Grafana, CronJob partitions).
+
+```sh
+helm lint deploy/helm/webkit --strict
+helm template w deploy/helm/webkit --set secrets.existingSecret=s
+helm upgrade --install webkit deploy/helm/webkit -n <ns> -f my-values.yaml
+```
+
+Trước khi cài: tạo Secret ứng dụng (`secrets.existingSecret`) và Secret `webkit-migrate-secrets` chứa
+`WEBKIT_DB_MIGRATE_URL`. Vận hành, rollback, xoay khoá, backup/PITR, cảnh báo: [docs/runbook.md](docs/runbook.md).
+
+## Kiểm thử
+
+| Loại | Lệnh |
+|---|---|
+| Go unit + tích hợp | `make test`; CI: `go test -p 1 -count=1 -race ./...` với `WEBKIT_TEST_DB`/`WEBKIT_TEST_DB_URL` trỏ Postgres |
+| Lint Go | `make lint` |
+| Web (đủ bộ) | `cd web && npm run verify`: check:api, lint, typecheck, vitest, build, check:i18n, check:budget (JS shell ≤ 200 KB gzip), storybook:build, knip |
+| E2E (mock API) | `cd web && npm run test:e2e` (Playwright + axe trên `vite preview`) |
+| E2E thật | `cd web && WEBKIT_DB_URL=postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable npm run test:e2e:real` (trình duyệt → Go → Postgres, không mock; DB phải rỗng, `E2E_RECREATE_DB=1` để tạo lại) |
+| a11y Storybook | `cd web && npm run storybook:build && npm run test:storybook-a11y` |
+| Contract / fuzz | `TOKEN=<admin token> tools/contract/schemathesis.sh` (schemathesis 4.4.1 trong Docker, chạy vào server đang chạy) |
+| Hiệu năng (k6) | `tools/perf/setup.sh` rồi `tools/perf/run.sh [label]`; soak: `tools/perf/soak.sh`; kết quả trong [docs/PERF.md](docs/PERF.md) |
+| create-webkit-app | `node --test tools/create-webkit-app/test.mjs` |
+
+CI (`.github/workflows/ci.yml`) chạy thêm: Spectral lint OpenAPI, oasdiff phát hiện breaking change, helm lint +
+kubeconform, actionlint, gitleaks, govulncheck, gosec, OSV-Scanner, npm audit, go-licenses, Trivy, SBOM, cosign.
+
+## Bảo mật
+
+- Kết quả review bảo mật và trạng thái từng phát hiện: [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md).
+- Các quyết định thiết kế và đánh đổi (kể cả thay đổi phá vỡ API): [docs/DECISIONS.md](docs/DECISIONS.md).
+- Production (`app.deploy_env=production`, mặc định) bắt buộc `sslmode=verify-full`, SMTP STARTTLS và `WEBKIT_KEYS_PAGE_TOKEN`;
+  khoá bí mật trong `webkit.yaml` làm app từ chối khởi động.
+- Báo lỗ hổng: theo `/.well-known/security.txt` do server phục vụ.
+
+## Bố cục repo
+
+```
+api/                 OpenAPI lõi (core.openapi.yaml) + luật Spectral
+cmd/server/          binary tham chiếu: lõi + examples/inventory
+go/                  khung Go: module/, webkit/, platform/, testkit/, api/coreapi/ (public); internal/ (lõi, migrations, platform nội bộ)
+examples/            inventory (module mẫu đầy đủ), hello (module nhỏ nhất)
+web/                 npm workspaces: packages/webkit-{core,ui,app,testkit}, apps/demo, e2e/, scripts/, .changeset/
+deploy/              Dockerfile, helm/webkit, webkit.image.yaml
+tools/               create-webkit-app, contract (schemathesis), perf (k6), vendor-redoc.sh
+docs/                kiến trúc, hướng dẫn, runbook, bảo mật, tương thích, phát hành
+webkit.yaml          cấu hình demo (không chứa bí mật)
+docker-compose.yml   Postgres 16 + Mailpit cho dev
+Makefile             build/test/lint/gen-api qua Docker
+```
+
+## Tài liệu
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): bản đồ gói, hợp đồng module, vòng đời, migration, cấu hình
+- [docs/guides/module-authoring.md](docs/guides/module-authoring.md), [docs/guides/bulk-actions.md](docs/guides/bulk-actions.md), [docs/guides/public-api.md](docs/guides/public-api.md)
+- [docs/CONVENTIONS.md](docs/CONVENTIONS.md): quy ước code và API
+- [docs/runbook.md](docs/runbook.md): vận hành
+- [docs/PERF.md](docs/PERF.md): hiệu năng và sizing
+- [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md), [docs/DECISIONS.md](docs/DECISIONS.md)
+- [docs/COMPLIANCE.md](docs/COMPLIANCE.md): độ phủ so với spec (`docs/spec.md`)
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): ma trận tương thích và chính sách version
+- [docs/RELEASING.md](docs/RELEASING.md): quy trình phát hành (chưa kích hoạt)
+- [CHANGELOG.md](CHANGELOG.md)

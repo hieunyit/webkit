@@ -22,13 +22,15 @@
     "knip": "knip",
     "gen:api": "node scripts/gen-api.mjs",
     "check:api": "node scripts/gen-api.mjs --check",
-    "verify": "npm run check:api && npm run lint && npm run typecheck && npm test && npm run build && npm run check:i18n && npm run check:budget && npm run storybook:build && npm run knip"
+    "verify": "npm run check:api && npm run lint && npm run typecheck && npm test && npm run build && npm run check:i18n && npm run check:budget && npm run storybook:build && npm run knip",
+    "changeset": "changeset"
   },
   "engines": {
     "node": ">=20"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@changesets/cli": "3.2.0",
     "@eslint/js": "^9.17.0",
     "@playwright/test": "^1.49.1",
     "@storybook/addon-a11y": "8.6.19",

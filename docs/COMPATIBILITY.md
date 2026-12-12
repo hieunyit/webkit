@@ -1,0 +1,103 @@
+# Ma trận tương thích (webkit 1.0.0)
+
+Mọi giá trị dưới đây lấy từ file trong repo (cột "Nguồn"). Khi đổi các file đó, cập nhật bảng này cùng commit.
+"Đã kiểm" là bản CI/dev thực sự chạy; "Hỗ trợ" là phạm vi được cam kết.
+
+## Backend
+
+| Thành phần | Hỗ trợ | Đã kiểm | Nguồn |
+|---|---|---|---|
+| Go | ≥ 1.26.0 | 1.26 (`golang:1.26`, `golang:1.26-alpine`) | `go.mod` (`go 1.26.0`), `Makefile` (`GO_IMG`), `deploy/Dockerfile`, CI `GO_VERSION` |
+| golangci-lint | v2.6.2 | v2.6.2 | `Makefile` (`GOLANGCI_VERSION`), CI |
+| PostgreSQL | 16 trở lên | 16 (`postgres:16`, `postgres:16-alpine`) | `docker-compose.yml`, CI service, `docs/spec.txt` ("PostgreSQL 16+") |
+| Extension Postgres | `ltree`, `pg_trgm`, `citext` (contrib) | như trên | `go/internal/migrations/core/202612010000_init.sql` |
+| Driver / migration | pgx v5.13, goose v3.30 | | `go.mod` |
+| Kiến trúc image | `linux/amd64`, binary tĩnh (`CGO_ENABLED=0`), runtime `distroless/static-debian12:nonroot` | | `deploy/Dockerfile` |
+
+Lưu ý Postgres:
+- Migration đầu (`CREATE EXTENSION IF NOT EXISTS ...`) chạy bằng role migrate (`WEBKIT_DB_MIGRATE_URL` trên Helm), nên
+  role này cần quyền tạo extension, hoặc DBA tạo sẵn ba extension trước lần cài đầu. DB managed (RDS, Cloud SQL,
+  Azure, CloudNativePG) đều có sẵn ba extension contrib này.
+- Production bắt buộc `sslmode=verify-full` (`app.deploy_env=production`).
+- Chưa kiểm trên Postgres 17/18; chưa có test ma trận nhiều phiên bản trong CI.
+
+## Frontend (npm workspaces `web/`)
+
+| Thành phần | Hỗ trợ | Đã kiểm | Nguồn |
+|---|---|---|---|
+| Node.js | ≥ 20 | 24 (CI, `node:24-alpine`), 24.x dev | `web/package.json` `engines`, CI `NODE_VERSION`, `deploy/Dockerfile` |
+| npm | ≥ 7 (workspaces, `lockfileVersion: 3`) | 11.x | `web/package-lock.json` |
+| React / React DOM | `^18.3.0 \|\| ^19.0.0` (peer của mọi gói `@hieuny/webkit-*`) | 19.3.1 (workspace), 18.3.1 (`apps/demo`) | `web/packages/*/package.json`, `web/package-lock.json` |
+| `@tanstack/react-query` | `^5.62.7` | 5.108.7 | `web/packages/webkit-app/package.json`, lockfile |
+| `@tanstack/react-router` | `^1.93.2` | 1.171.0 | như trên |
+| `@tanstack/react-table` | `^8.20.6` | 8.21.3 | `webkit-app`, `webkit-ui` |
+| zod | `^4.6.7` | 4.6.7 | `webkit-app`, `webkit-ui` |
+| react-hook-form | `^7.54.2` | 7.93.0 | `webkit-app`, `webkit-ui` |
+| i18next / react-i18next | `^26.7.2` / `^16.6.6` | 26.7.2 / 16.6.6 | `webkit-core` |
+| TypeScript | ^5.7 | 5.9.3 | `web/package.json`, lockfile |
+| Vite | ^6 | 6.4.6 | như trên |
+| Tailwind CSS | ^3.4 (preset của ứng dụng) | 3.4.19 | như trên |
+| Storybook | 8.6.19 | 8.6.19 | như trên |
+
+Các gói `@hieuny/webkit-*` phát hành dạng ESM (`"type": "module"`, `exports` → `dist/`), kèm `.d.ts`.
+
+## Trình duyệt
+
+Bundle build với `target: 'es2022'` (`web/apps/demo/vite.config.ts`, `web/tsconfig.base.json`), không có polyfill.
+
+| Trình duyệt | Tối thiểu (theo ES2022) | Kiểm tự động |
+|---|---|---|
+| Chrome / Edge | 94+ | Chromium qua Playwright 1.49.1 (`npm run test:e2e`, `test:e2e:real`, axe Storybook) |
+| Firefox | 93+ | không |
+| Safari (macOS/iOS) | 16.4+ | không |
+
+Passkey (WebAuthn) cần trình duyệt có WebAuthn Level 2; không dùng được thì vẫn đăng nhập bằng mật khẩu + TOTP.
+Không hỗ trợ Internet Explorer và trình duyệt không có ES2022.
+
+## Kubernetes / Helm
+
+| Thành phần | Hỗ trợ | Nguồn |
+|---|---|---|
+| Kubernetes | ≥ 1.26 | `deploy/helm/webkit/Chart.yaml` (`kubeVersion: ">=1.26.0-0"`) |
+| Helm | 3.x (chart `apiVersion: v2`); OCI registry cần Helm ≥ 3.8 | `Chart.yaml` |
+| API dùng | `apps/v1`, `batch/v1` (Job, CronJob), `policy/v1` (PDB), `networking.k8s.io/v1` (Ingress, NetworkPolicy), `v1` | `deploy/helm/webkit/templates/` |
+| Tuỳ chọn | `monitoring.coreos.com/v1` (ServiceMonitor, PrometheusRule): cần Prometheus Operator, bật bằng `metrics.serviceMonitor.enabled`, `metrics.prometheusRule.enabled`; dashboard Grafana bằng `monitoring.grafanaDashboard.enabled` | `values.yaml` |
+| Kiểm trong CI | `helm lint --strict`, `helm template` + kubeconform `-strict` | `.github/workflows/ci.yml` |
+
+Chart `webkit` 1.0.0, `appVersion: "1.0.0"`.
+
+## Chính sách version
+
+webkit dùng [SemVer 2.0](https://semver.org/). Có ba thứ được phát hành:
+
+| Sản phẩm | Version | Tag / nơi đặt |
+|---|---|---|
+| Go module `github.com/hieunyit/webkit` | `vMAJOR.MINOR.PATCH` | git tag `v1.0.0` ở gốc repo (go.mod ở gốc, nên không có tiền tố thư mục) |
+| Gói npm `@hieuny/webkit-core`, `-ui`, `-app`, `-testkit` | cùng một version (`fixed` trong `web/.changeset/config.json`) | quản lý bằng changesets |
+| Helm chart `webkit` | `version` của chart; `appVersion` = version image | `deploy/helm/webkit/Chart.yaml` |
+
+- Trong 1.x, Go module và các gói npm **đi cùng MAJOR.MINOR**: `@hieuny/webkit-* 1.N.x` dùng được với server
+  `github.com/hieunyit/webkit v1.N.x`. PATCH có thể lệch nhau (sửa lỗi riêng một phía).
+- Gói npm luôn tăng version cùng nhau (một nhóm fixed), kể cả gói không đổi, để người dùng chỉ phải nhớ một số.
+- Chart có thể tăng PATCH riêng khi chỉ sửa template; tăng MINOR khi thêm khoá values; `appVersion` theo bản Go.
+- Lên MAJOR (`v2`) của Go module nghĩa là đổi import path thành `github.com/hieunyit/webkit/v2` theo quy tắc Go modules.
+
+### Thế nào là thay đổi phá vỡ (cần MAJOR)
+
+- Đổi chữ ký hoặc xoá định danh export trong 16 gói Go public (`docs/guides/public-api.md`).
+- Đổi hoặc xoá endpoint, trường, mã lỗi trong `api/core.openapi.yaml` (CI chạy oasdiff `breaking` trên PR).
+- Đổi hoặc xoá export của `@hieuny/webkit-*`, đổi props bắt buộc của component, bỏ hỗ trợ một major React.
+- Migration không chỉ mở rộng (xoá/đổi cột, bảng trong schema `core`). Bản MINOR chỉ có migration mở rộng để
+  rollback image an toàn (`docs/runbook.md` mục 2).
+- Nâng phiên bản tối thiểu của Go, Postgres, Node, Kubernetes trong bảng trên.
+
+### Cam kết ổn định API public
+
+Theo `docs/guides/public-api.md`:
+- Trong một MAJOR, gói public chỉ **thêm** (tên mới, trường mới, interface tuỳ chọn mới); không đổi chữ ký, không xoá.
+  Xoá hoặc đổi phải đánh dấu `// Deprecated:` ít nhất một bản MINOR trước và ghi vào `docs/DECISIONS.md`.
+- Mã lỗi `apierr.Code*` / `Field*` và JSON problem+json là hợp đồng API, không đổi trong một MAJOR.
+- `go/internal/...` không có cam kết nào, có thể đổi bất kỳ lúc nào.
+- Gói public mới phải khai báo trong `go/internal/apisurface/apisurface_test.go`, `docs/guides/public-api.md` và
+  `docs/DECISIONS.md`.
+- Với npm: chỉ những gì export từ entry của mỗi gói (`src/index.ts`, `src/index.tsx` với testkit) là public; import sâu vào `dist/...` không được cam kết.
