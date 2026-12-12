@@ -16,6 +16,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/system"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/internal/platform/reqvalidate"
+	"github.com/hieunyit/webkit/go/internal/plugins"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/pagination"
 )
@@ -27,6 +28,9 @@ var paramRe = regexp.MustCompile(`\{[^}/]*\}`)
 // builds the HTTP handler. It needs no DB unless components use it, so it is usable in tests (see SetDeps).
 func (a *App) Build(ctx context.Context) error {
 	if err := a.collect(); err != nil {
+		return err
+	}
+	if err := a.setupPlugins(); err != nil { // P1: manifests, capability check, gate for the core components
 		return err
 	}
 	for _, c := range a.comps {
@@ -43,6 +47,7 @@ func (a *App) Build(ctx context.Context) error {
 			}
 		}
 	}
+	a.wirePluginAudit()
 	svcs := &serviceRegistry{}
 	if _, own := a.deps.Services.(*serviceRegistry); a.deps.Services == nil || own { // keep a registry injected by SetDeps
 		a.deps.Services = svcs
@@ -57,11 +62,37 @@ func (a *App) Build(ctx context.Context) error {
 		if d.Pages == nil { // L1: module-namespaced keyset page tokens signed with the app page-token key
 			d.Pages = pagination.NewKeysetCodec(pagination.KeyFor(c.mod.Name()))
 		}
+		if d.Go == nil {
+			d.Go = a.pm().GoFunc(a.lifetime(), c.mod.Name(), &a.goWG)
+		}
+		if c.plugin { // P1: isolated Deps, failure marks the plugin failed instead of stopping the app
+			if err := a.initPlugin(ctx, c.mod, d); err != nil {
+				return err
+			}
+			continue
+		}
 		if err := c.mod.Init(ctx, d); err != nil {
 			return fmt.Errorf("%s: init: %w", c.mod.Name(), err)
 		}
 	}
+	if a.plugins != nil { // P5: plugin services follow the gate; a broken plugin provider never stops Build
+		svcs.gate = a.plugins
+		svcs.soft = func(mod string, err error) bool {
+			p := a.plugins.Get(mod)
+			if p == nil || a.plugins.Critical(mod) {
+				return false
+			}
+			if r, _ := p.Failed(); r == "" {
+				a.plugins.Fail(mod, plugins.ReasonInitFailed, err.Error())
+			}
+			a.log.Error("plugin service unavailable", "plugin", mod, "err", err)
+			return true
+		}
+	}
 	if err := svcs.resolve(a.svcDefs); err != nil {
+		return err
+	}
+	if err := a.syncPlugins(ctx); err != nil {
 		return err
 	}
 	v, err := a.requestValidator()
@@ -84,6 +115,12 @@ type serviceRegistry struct {
 	mu    sync.RWMutex
 	ready bool
 	impls map[string]any
+	owner map[string]string // service -> exporting module
+	// gate (P5): a plugin's service is not found while the plugin is not active (disabled, tripped, failed...).
+	gate interface{ Active(string) bool }
+	// soft (P5): called when a provider of mod fails to resolve; true = leave the service out (a non-critical
+	// plugin, marked failed) instead of failing Build.
+	soft func(mod string, err error) bool
 }
 
 func (s *serviceRegistry) Lookup(name string) (any, error) {
@@ -96,30 +133,50 @@ func (s *serviceRegistry) Lookup(name string) (any, error) {
 	if !ok {
 		return nil, module.ErrServiceNotFound
 	}
+	if mod := s.owner[name]; s.gate != nil && mod != "" && !s.gate.Active(mod) {
+		return nil, fmt.Errorf("%w: plugin %s is not enabled", module.ErrServiceNotFound, mod)
+	}
 	return v, nil
 }
 
 // resolve calls every ServiceDef.Get and checks the result is a non-nil value of the declared type.
 func (s *serviceRegistry) resolve(defs []svcDef) error {
 	impls := make(map[string]any, len(defs))
+	owner := make(map[string]string, len(defs))
 	for _, d := range defs {
-		v := d.def.Get()
-		rv := reflect.ValueOf(v)
-		if v == nil || ((rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface || rv.Kind() == reflect.Map ||
-			rv.Kind() == reflect.Func) && rv.IsNil()) {
-			return fmt.Errorf("%s: service %q resolved to nil (set it up in Init)", d.module, d.def.Name)
-		}
-		if t := d.def.Type; t != nil {
-			if (t.Kind() == reflect.Interface && !rv.Type().Implements(t)) || (t.Kind() != reflect.Interface && rv.Type() != t) {
-				return fmt.Errorf("%s: service %q is %T, declared as %v", d.module, d.def.Name, v, t)
+		v, err := resolveOne(d)
+		if err != nil {
+			if s.soft != nil && s.soft(d.module, err) {
+				continue
 			}
+			return err
 		}
-		impls[d.def.Name] = v
+		impls[d.def.Name], owner[d.def.Name] = v, d.module
 	}
 	s.mu.Lock()
-	s.impls, s.ready = impls, true
+	s.impls, s.owner, s.ready = impls, owner, true
 	s.mu.Unlock()
 	return nil
+}
+
+func resolveOne(d svcDef) (v any, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("%s: service %q getter panicked: %v", d.module, d.def.Name, p)
+		}
+	}()
+	v = d.def.Get()
+	rv := reflect.ValueOf(v)
+	if v == nil || ((rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface || rv.Kind() == reflect.Map ||
+		rv.Kind() == reflect.Func) && rv.IsNil()) {
+		return nil, fmt.Errorf("%s: service %q resolved to nil (set it up in Init)", d.module, d.def.Name)
+	}
+	if t := d.def.Type; t != nil {
+		if (t.Kind() == reflect.Interface && !rv.Type().Implements(t)) || (t.Kind() != reflect.Interface && rv.Type() != t) {
+			return nil, fmt.Errorf("%s: service %q is %T, declared as %v", d.module, d.def.Name, v, t)
+		}
+	}
+	return v, nil
 }
 
 // checkServices validates the static service graph: every required name has a provider and the module-level
@@ -190,12 +247,24 @@ func (a *App) collect() error {
 	a.reg = module.Registry{}
 	a.routers = nil
 	a.svcDefs = nil
+	a.collided = nil
 	requires := map[string][]string{}
 	var order []string
 	for _, c := range a.comps {
 		m, n := c.mod, c.mod.Name()
 		if !nameRe.MatchString(n) {
 			return fmt.Errorf("invalid module name %q", n)
+		}
+		var pre *collector
+		if c.plugin { // P5: a plugin that collides with the core or another module is failed, it never stops the app
+			var v []plugins.Violation
+			if pre, v = a.pluginCollisions(seen, m); len(v) > 0 {
+				if a.collided == nil {
+					a.collided = map[string][]plugins.Violation{}
+				}
+				a.collided[n] = v
+				continue
+			}
 		}
 		if err := dup("module", n, n); err != nil {
 			return err
@@ -247,8 +316,11 @@ func (a *App) collect() error {
 		}
 		order = append(order, n)
 		a.reg.Extensions = append(a.reg.Extensions, module.NamedExtensions{Module: n, Extensions: m.Extensions()})
-		rc := &collector{app: a, module: n}
-		m.Routes(rc)
+		rc := pre
+		if rc == nil {
+			rc = &collector{app: a, module: n}
+			m.Routes(rc)
+		}
 		if rc.err != nil {
 			return fmt.Errorf("%s: %w", n, rc.err)
 		}
@@ -261,6 +333,47 @@ func (a *App) collect() error {
 		a.routers = append(a.routers, rc)
 	}
 	return checkServices(a.svcDefs, requires, order)
+}
+
+// pluginCollisions checks, before anything of plugin m is registered, every name it would register against seen
+// (kind:key -> module, filled by the modules before it). A collision with the core (a core permission, route, audit
+// action, job...) is an attempt to take over or shadow a core contribution: the plugin is left out of the registry
+// and marked failed (capability_violation) in setupPlugins. It returns the plugin's route collector for reuse.
+func (a *App) pluginCollisions(seen map[string]string, m module.Module) (*collector, []plugins.Violation) {
+	n := m.Name()
+	var out []plugins.Violation
+	check := func(kind, vkind, key string) {
+		if o, ok := seen[kind+":"+key]; ok {
+			out = append(out, plugins.Violation{Kind: vkind, Value: key + " (already registered by " + o + ")"})
+		}
+	}
+	check("module", "route", n)
+	for _, p := range m.Permissions() {
+		check("permission", "permission", p.Code)
+	}
+	for _, j := range m.Jobs() {
+		check("job", "job", j.Name)
+	}
+	for _, s := range m.Events() {
+		check("subscription", "event_subscribe", s.Name)
+	}
+	for _, x := range m.AuditActions() {
+		check("audit action", "audit_action", x.Code)
+	}
+	for _, s := range m.Settings() {
+		check("setting", "setting", s.Key)
+	}
+	if ex, ok := m.(module.ServiceExporter); ok {
+		for _, d := range ex.Provides() {
+			check("service", "service", d.Name)
+		}
+	}
+	rc := &collector{app: a, module: n}
+	m.Routes(rc)
+	for _, ri := range rc.infos {
+		check("route", "route", ri.Method+" "+paramRe.ReplaceAllString(ri.Path, "{}"))
+	}
+	return rc, out
 }
 
 func (a *App) handler() http.Handler {
@@ -277,7 +390,10 @@ func (a *App) handler() http.Handler {
 			if r.info.Method == http.MethodGet && !r.info.Spec.Streaming { // A34/A62: weak ETag + 304 on 200 JSON
 				h = httpx.ConditionalGET(h)
 			}
-			h = a.deprecation(r.info, h) // 10.3/A43: Deprecation/Sunset/Link + webkit_deprecated_calls_total
+			h = a.deprecation(r.info, h)                           // 10.3/A43: Deprecation/Sunset/Link + webkit_deprecated_calls_total
+			if a.plugins != nil && a.plugins.IsPlugin(rc.module) { // P1: gate + isolation, outermost
+				h = a.plugins.WrapHTTP(rc.module, r.info.Spec.Streaming, h)
+			}
 			api.Method(r.info.Method, strings.TrimPrefix(r.info.Path, "/api/v1"), h)
 		}
 	}

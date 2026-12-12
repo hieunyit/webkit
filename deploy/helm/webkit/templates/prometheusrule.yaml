@@ -48,18 +48,100 @@ spec:
             severity: warning
           annotations:
             summary: "Hàng đợi job nền ứ đọng trên {{ include "webkit.fullname" . }}"
+        # Q1 / spec 7.3: the partitions CronJob keeps 3 months ahead; warn 7 days before the next month has none (the
+        # rows would go to the DEFAULT partition, which also blocks DETACH PARTITION CONCURRENTLY). Every pod reports
+        # the same value: min, not sum.
+        - alert: WebkitAuditPartitionMissing
+          expr: min(webkit_audit_partition_coverage_seconds) < 7 * 86400
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Partition audit của tháng tới chưa được tạo trên {{ include "webkit.fullname" . }} (CronJob partitions)"
         # P4a: requests queue for a DB connection (pool exhausted) on a pod for 10 minutes. rate(wait seconds) is the
         # average number of waiters; it stays 0 while the pool has room. Runbook: docs/runbook.md "Pool DB chờ kết nối".
+        # Q2: per pool: plugin="" is the core pool, plugin="<id>" a plugin's own pool (raise its limits.db_pool instead).
         - alert: WebkitDBPoolWaiting
           expr: |
-            sum by (namespace, pod) (rate(webkit_db_pool_wait_duration_seconds_total[5m]))
+            sum by (namespace, pod, plugin) (rate(webkit_db_pool_wait_duration_seconds_total[5m]))
             > {{ .Values.metrics.prometheusRule.thresholds.dbPoolWaitSecondsPerSecond | default 0.05 }}
           for: 10m
           labels:
             severity: warning
           annotations:
-            summary: "Pod {{ "{{ $labels.pod }}" }} chờ kết nối DB kéo dài (pool đầy) trên {{ include "webkit.fullname" . }}"
+            summary: "Pod {{ "{{ $labels.pod }}" }} chờ kết nối DB kéo dài (pool đầy{{ "{{ if $labels.plugin }}, plugin {{ $labels.plugin }}{{ end }}" }}) trên {{ include "webkit.fullname" . }}"
             runbook: "docs/runbook.md#pool-db-chờ-kết-nối"
+        # Q2: planned Postgres connections (db.expected_replicas x (max_conns + LISTEN + plugin pools) + reserved) above
+        # 80% of max_connections (or of the app role's CONNECTION LIMIT). Above 100% the pods refuse to start unless
+        # db.allow_overcommit. One value per pod, identical: max, never sum. docs/PERF.md "Sizing".
+        - alert: WebkitDBConnectionBudgetHigh
+          expr: max by (namespace) (webkit_db_connection_budget_ratio) > {{ .Values.metrics.prometheusRule.thresholds.dbConnectionBudgetRatio | default 0.8 }}
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Kế hoạch kết nối Postgres chiếm {{ "{{ $value | humanizePercentage }}" }} max_connections trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#pool-db-chờ-kết-nối"
+        # P1 (PLATFORM-EXT-PLAN §1.9.3): a plugin circuit breaker opened (N panics/5xx in the window). The plugin is
+        # gated like a disabled one until an admin re-enables it (POST /plugins/{id}:enable). Audit: plugin.tripped.
+        - alert: WebkitPluginTripped
+          expr: max by (plugin) (webkit_plugin_tripped) > 0
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Plugin {{ "{{ $labels.plugin }}" }} bị ngắt (cầu dao) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+        # P1: a plugin failed at startup (Init/DB error, capability violation, incompatible, missing dependency).
+        - alert: WebkitPluginFailed
+          expr: max by (plugin) (webkit_plugin_state{state="failed"}) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Plugin {{ "{{ $labels.plugin }}" }} không khởi động được trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+        # P1: events and jobs held back while a plugin is not enabled (they run after it is enabled again).
+        - alert: WebkitPluginBacklog
+          expr: max by (plugin) (webkit_plugin_backlog) > {{ .Values.metrics.prometheusRule.thresholds.pluginBacklog | default 1000 }}
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Plugin {{ "{{ $labels.plugin }}" }} đang tắt và tồn đọng event/job trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+        # P7 (review H1): the core watchdog terminated a plugin DB session (idle in transaction, a statement past the
+        # ceiling, an advisory lock held, a core session blocked). Each one also counts toward the plugin's breaker.
+        - alert: WebkitPluginWatchdogTerminations
+          expr: sum by (plugin, reason) (increase(webkit_plugin_watchdog_terminations_total[15m])) > 0
+          for: 0m
+          labels:
+            severity: warning
+            category: security
+          annotations:
+            summary: "Watchdog đã ngắt phiên DB của plugin {{ "{{ $labels.plugin }}" }} ({{ "{{ $labels.reason }}" }}) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+        # P7 re-review: queued plugin audit entries the core could not chain (duplicate/replay, append error) were moved
+        # to core.audit_plugin_quarantine. Nothing is lost, but the entries are outside the chain until reviewed.
+        - alert: WebkitAuditPluginQuarantined
+          expr: sum by (plugin, reason) (increase(webkit_audit_plugin_quarantined_total{reason!="mac"}[15m])) > 0
+          for: 0m
+          labels:
+            severity: warning
+            category: security
+          annotations:
+            summary: "Audit của plugin {{ "{{ $labels.plugin }}" }} bị cách ly ({{ "{{ $labels.reason }}" }}) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+        # P7 (review C2/Low): a queued plugin audit entry did not carry a valid entry MAC (raw SQL on core_api.audit_append).
+        - alert: WebkitAuditPluginForged
+          expr: sum by (plugin) (increase(webkit_audit_plugin_forged_total[15m])) > 0
+          for: 0m
+          labels:
+            severity: critical
+            category: security
+          annotations:
+            summary: "Plugin {{ "{{ $labels.plugin }}" }} ghi audit giả (MAC sai) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         - alert: WebkitFailedLoginSpike
           expr: sum(increase(webkit_auth_login_failures_total[5m])) > {{ .Values.metrics.prometheusRule.thresholds.failedLoginsPer5m }}
           for: 5m

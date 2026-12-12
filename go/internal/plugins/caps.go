@@ -1,0 +1,125 @@
+package plugins
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"github.com/hieunyit/webkit/go/module"
+)
+
+// Capabilities returns the effective capabilities of plugin id (P7, review H3): the shipped manifest narrowed to the
+// set an administrator approved (core.plugins.approved_capabilities). A plugin whose manifest grew since the last
+// approval (pending_approval) keeps only what was approved: its Deps (core_read, egress, secrets, notify, audit,
+// events, jobs) are checked against this set on every call, so an update cannot use a new capability before the
+// approval, and an approval takes effect on the next cache refresh (NOTIFY) without a restart. A plugin without a
+// core.plugins row yet (first start: Sync approves the shipped set) gets its manifest.
+func (m *Manager) Capabilities(id string) module.Capabilities {
+	p := m.plugins[id]
+	if p == nil {
+		return module.Capabilities{}
+	}
+	c := p.Manifest.Capabilities
+	r, ok := m.row(id)
+	if !ok || r.ApprovedHash == p.Hash {
+		return c
+	}
+	var approved module.Capabilities
+	if len(r.Approved) == 0 || json.Unmarshal(r.Approved, &approved) != nil {
+		return module.Capabilities{} // unreadable approval: nothing beyond the gate
+	}
+	return IntersectCapabilities(c, approved)
+}
+
+// IntersectCapabilities keeps the entries of c that approved covers: an exact entry, or one under an approved
+// "<prefix>.*" / "<prefix>:*" pattern (a manifest pattern broader than the approved entries is dropped); booleans are
+// and-ed; egress keeps the approved hosts with the approved ports.
+func IntersectCapabilities(c, approved module.Capabilities) module.Capabilities {
+	keep := func(vals, ok []string) []string {
+		out := []string{}
+		for _, v := range vals {
+			if slices.Contains(ok, v) || (!strings.HasSuffix(v, "*") && module.MatchCapability(ok, v)) {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	o := module.Capabilities{
+		Routes: keep(c.Routes, approved.Routes), Permissions: keep(c.Permissions, approved.Permissions),
+		Resources: keep(c.Resources, approved.Resources), AuditActions: keep(c.AuditActions, approved.AuditActions),
+		EventsPublish: keep(c.EventsPublish, approved.EventsPublish), EventsSubscribe: keep(c.EventsSubscribe, approved.EventsSubscribe),
+		Jobs: keep(c.Jobs, approved.Jobs), CoreRead: keep(c.CoreRead, approved.CoreRead), Secrets: keep(c.Secrets, approved.Secrets),
+		CSVExports: keep(c.CSVExports, approved.CSVExports), SavedFilters: keep(c.SavedFilters, approved.SavedFilters),
+		Slots: keep(c.Slots, approved.Slots), Settings: keep(c.Settings, approved.Settings),
+		PersonalData: c.PersonalData && approved.PersonalData, Search: c.Search && approved.Search,
+		Notify: c.Notify && approved.Notify,
+	}
+	for _, pr := range c.PublicRoutes {
+		for _, a := range approved.PublicRoutes {
+			if strings.EqualFold(a.Method, pr.Method) && a.Path == pr.Path {
+				o.PublicRoutes = append(o.PublicRoutes, pr)
+				break
+			}
+		}
+	}
+	for _, e := range c.Egress {
+		for _, a := range approved.Egress {
+			if !strings.EqualFold(a.Host, e.Host) {
+				continue
+			}
+			want, have := e.Ports, a.Ports
+			if len(want) == 0 {
+				want = []int{443}
+			}
+			if len(have) == 0 {
+				have = []int{443}
+			}
+			var ports []int
+			for _, p := range want {
+				if slices.Contains(have, p) {
+					ports = append(ports, p)
+				}
+			}
+			if len(ports) > 0 {
+				o.Egress = append(o.Egress, module.EgressRule{Host: e.Host, Ports: ports})
+			}
+		}
+	}
+	return o
+}
+
+// Pending reports whether the shipped manifest of plugin id differs from the approved one (its core.plugins row has
+// another approval hash). A legacy "sha256:" approval of the same capabilities counts as approved, as in Sync.
+func (m *Manager) Pending(id string) bool {
+	p := m.plugins[id]
+	if p == nil {
+		return false
+	}
+	r, ok := m.row(id)
+	if !ok || r.ApprovedHash == p.Hash {
+		return false
+	}
+	legacy := r.ApprovedHash == p.Manifest.Capabilities.Hash() && approvedEqual(r.Approved, p.Manifest)
+	return !legacy
+}
+
+// Critical is manifest.critical, only once approved (P7 re-review, M1): an update that sets critical: true is not
+// critical before a super admin approves it, so a failing Init of that update cannot stop the server.
+func (m *Manager) Critical(id string) bool {
+	p := m.plugins[id]
+	return p != nil && p.Manifest.Critical && !m.Pending(id)
+}
+
+// ApplyApproval recomputes the runtime limits after the core.plugins rows were loaded (before any plugin runs): a
+// pending plugin runs with the core default limits, not the ones its unapproved manifest asks for (P7 re-review, M1).
+func (m *Manager) ApplyApproval() {
+	for _, id := range m.order {
+		p := m.plugins[id]
+		l := p.Manifest.Limits
+		if m.Pending(id) {
+			l = module.PluginLimits{}
+		}
+		p.Limits = m.cfg.effective(l)
+		p.rt = newRuntime(m, p)
+	}
+}

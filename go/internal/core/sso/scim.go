@@ -19,6 +19,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/sso/store"
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -89,7 +90,7 @@ func (m *Module) scimAuth(next http.HandlerFunc) http.HandlerFunc {
 			scimErr(w, 429, "", "rate_limited")
 			return
 		}
-		ctx := module.WithActor(r.Context(), module.Actor{SubjectType: "scim", ID: id, IP: m.svc.ClientIP(r)})
+		ctx := actorctx.With(r.Context(), module.Actor{SubjectType: "scim", ID: id, IP: m.svc.ClientIP(r)})
 		middleware.SetLogActor(ctx, "scim", id) // OPS-02: SCIM bypasses auth.Middleware
 		next(w, r.WithContext(context.WithValue(ctx, scimKey{}, scimCtx{id})))
 	}

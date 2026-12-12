@@ -91,3 +91,114 @@ tests:
       - eval_time: 30m
         alertname: WebkitBulkRead
         exp_alerts: []
+  # P1: plugin circuit breaker (fires at once), plugin failed at startup (5m), backlog of a disabled plugin (30m)
+  - interval: 1m
+    input_series:
+      - series: 'webkit_plugin_tripped{plugin="inventory",pod="a"}'
+        values: '0 0 1x40'
+      - series: 'webkit_plugin_tripped{plugin="hello",pod="a"}'
+        values: '0x40'
+      - series: 'webkit_plugin_state{plugin="hello",state="failed",pod="a"}'
+        values: '1x40'
+      - series: 'webkit_plugin_backlog{plugin="inventory",pod="a"}'
+        values: '0 0 5000x60'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: WebkitPluginTripped
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: WebkitPluginTripped
+        exp_alerts:
+          - exp_labels: {plugin: inventory, severity: critical}
+            exp_annotations: {summary: "Plugin inventory bị ngắt (cầu dao) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+      - eval_time: 3m
+        alertname: WebkitPluginFailed
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: WebkitPluginFailed
+        exp_alerts:
+          - exp_labels: {plugin: hello, severity: warning}
+            exp_annotations: {summary: "Plugin hello không khởi động được trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+      - eval_time: 20m
+        alertname: WebkitPluginBacklog
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: WebkitPluginBacklog
+        exp_alerts:
+          - exp_labels: {plugin: inventory, severity: warning}
+            exp_annotations: {summary: "Plugin inventory đang tắt và tồn đọng event/job trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+  # P7: watchdog terminations and forged plugin audit entries fire at once
+  - interval: 1m
+    input_series:
+      - series: 'webkit_plugin_watchdog_terminations_total{plugin="inventory",reason="idle_in_transaction",pod="a"}'
+        values: '0x5 1x20'
+      - series: 'webkit_audit_plugin_forged_total{plugin="evil",pod="a"}'
+        values: '0x5 2x20'
+      - series: 'webkit_audit_plugin_quarantined_total{plugin="inventory",reason="duplicate",pod="a"}'
+        values: '0x5 1x20'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: WebkitPluginWatchdogTerminations
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: WebkitPluginWatchdogTerminations
+        exp_alerts:
+          - exp_labels: {plugin: inventory, reason: idle_in_transaction, severity: warning, category: security}
+            exp_annotations: {summary: "Watchdog đã ngắt phiên DB của plugin inventory (idle_in_transaction) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+      - eval_time: 3m
+        alertname: WebkitAuditPluginQuarantined
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: WebkitAuditPluginQuarantined
+        exp_alerts:
+          - exp_labels: {plugin: inventory, reason: duplicate, severity: warning, category: security}
+            exp_annotations: {summary: "Audit của plugin inventory bị cách ly (duplicate) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+      - eval_time: 3m
+        alertname: WebkitAuditPluginForged
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: WebkitAuditPluginForged
+        exp_alerts:
+          - exp_labels: {plugin: evil, severity: critical, category: security}
+            exp_annotations: {summary: "Plugin evil ghi audit giả (MAC sai) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+  # Q1: next month's audit partition missing 7 days ahead (two pods report the same coverage; min, not sum)
+  - interval: 1m
+    input_series:
+      - series: 'webkit_audit_partition_coverage_seconds{pod="a"}'
+        values: '700000x30 500000x60'
+      - series: 'webkit_audit_partition_coverage_seconds{pod="b"}'
+        values: '700000x30 500000x60'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: WebkitAuditPartitionMissing
+        exp_alerts: []
+      - eval_time: 80m
+        alertname: WebkitAuditPartitionMissing
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Partition audit của tháng tới chưa được tạo trên w-webkit (CronJob partitions)"}
+  # Q2: connection budget above 80% for 15 minutes (one identical value per pod: max, not sum); per-plugin pool waits
+  - interval: 1m
+    input_series:
+      - series: 'webkit_db_connection_budget_ratio{namespace="n",pod="a"}'
+        values: '0.7x10 0.9x30'
+      - series: 'webkit_db_connection_budget_ratio{namespace="n",pod="b"}'
+        values: '0.7x10 0.9x30'
+      - series: 'webkit_db_pool_wait_duration_seconds_total{namespace="n",pod="a",plugin="crm"}'
+        values: '0+12x30'
+      - series: 'webkit_db_pool_wait_duration_seconds_total{namespace="n",pod="a"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: WebkitDBConnectionBudgetHigh
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: WebkitDBConnectionBudgetHigh
+        exp_alerts:
+          - exp_labels: {namespace: n, severity: warning}
+            exp_annotations: {runbook: "docs/runbook.md#pool-db-chờ-kết-nối", summary: "Kế hoạch kết nối Postgres chiếm 90% max_connections trên w-webkit"}
+      - eval_time: 20m
+        alertname: WebkitDBPoolWaiting
+        exp_alerts:
+          - exp_labels: {namespace: n, pod: a, plugin: crm, severity: warning}
+            exp_annotations: {runbook: "docs/runbook.md#pool-db-chờ-kết-nối", summary: "Pod a chờ kết nối DB kéo dài (pool đầy, plugin crm) trên w-webkit"}

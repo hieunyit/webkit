@@ -107,7 +107,7 @@ func TestEXT3_R2S5_GuardBypasses(t *testing.T) {
 func TestEXT3_R2S5_InventoryMigrationsPass(t *testing.T) {
 	inv := fstest.MapFS{}
 	for _, name := range []string{"202612100001_init.sql", "202612110001_resources_v2.sql", "202612111351_resources_sort_indexes.sql"} {
-		b, err := readRepoFile("../../../examples/inventory/migrations/" + name)
+		b, err := readRepoFile("../../../plugins/inventory/backend/migrations/" + name)
 		if err != nil {
 			t.Skip("examples not available:", err)
 		}

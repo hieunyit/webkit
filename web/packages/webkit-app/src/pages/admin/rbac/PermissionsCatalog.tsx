@@ -30,7 +30,22 @@ export function PermissionsCatalog() {
         cell: ({ getValue }) => <code className="font-mono text-[length:var(--wk-text-xs)]">{String(getValue())}</code>,
       },
       { id: 'description', accessorFn: (p) => loc(p.description), header: t('admin.colDescription') },
-      { id: 'module', accessorKey: 'module', header: t('admin.rbac.colModule') },
+      {
+        id: 'module',
+        accessorFn: (p) => p.plugin ?? p.module,
+        header: t('admin.rbac.colModule'),
+        cell: ({ row }) => (
+          <span className="flex flex-wrap items-center gap-1">
+            {row.original.plugin ?? row.original.module}
+            {row.original.plugin && <Badge>{t('rolePerm.pluginTag')}</Badge>}
+            {row.original.is_plugin_disabled && (
+              <Badge variant="warning" title={t('rolePerm.pluginOffHint')}>
+                {t('rolePerm.pluginOff')}
+              </Badge>
+            )}
+          </span>
+        ),
+      },
       {
         id: 'is_global_only',
         accessorKey: 'is_global_only',

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 bin/
+/server
 *.test
 .env
 webkit.local.yaml

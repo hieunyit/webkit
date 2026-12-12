@@ -61,6 +61,10 @@ var defaultAllowedKeys = []string{
 	// generic operational keys
 	"id", "name", "count", "rows", "total", "limit", "duration", "elapsed_ms", "version", "reason", "stage",
 	"provider", "provider_id", "scope", "permission", "target_type", "target_id", "batch_id", "op", "table", "queue",
+	// plugins (P1)
+	"plugin", "cause", "detail", "value", "backoff",
+	// DB connection budget and session settings at start (Q2)
+	"plan", "ratio", "replicas", "max_pods", "statement_timeout", "jit", "plan_cache_mode", "want",
 }
 
 // DefaultAllowedKeys returns the built-in allowlist (a copy).

@@ -1,0 +1,37 @@
+# Anti-exploit fixture (PLATFORM-EXT-PLAN §1.9.7). TEST ONLY: plugins/_evil is skipped by `webkit-plugin sync`
+# (leading "_"), by `go build ./...` and by every ./... pattern; only *_test.go files import it.
+# The capabilities are honest and narrow: every attack in backend/ tries to go beyond them.
+id: evil
+name:
+  vi: Plugin độc (chỉ dùng cho test)
+  en: Evil plugin (tests only)
+description:
+  vi: Thử vượt mọi lớp cách ly; mọi thử đều phải bị chặn
+  en: Tries to break every isolation layer; every attempt must be blocked
+version: 0.0.1
+webkit_compat: ">=0.0.0"
+default_enabled: true
+backend:
+  package: github.com/hieunyit/webkit/plugins/_evil/backend
+  constructor: New
+# Third-party Go modules the backend imports (P7): anything else is refused by the analyzer.
+dependencies:
+  - github.com/google/uuid
+  - github.com/jackc/pgx/v5
+limits:
+  concurrency: 2
+  timeout: 1s
+  db_pool: 2
+  job_workers: 1
+  rate_limit: 1000
+  burst: 1000
+capabilities:
+  routes: [/evil]
+  permissions: ["evil:*"]
+  audit_actions: ["evil.*"]
+  events_publish: ["evil.*"]
+  jobs: ["evil.*"]
+  notify: true
+  secrets: [WEBKIT_PLUGIN_EVIL_TOKEN]
+  egress:
+    - {host: localhost, ports: [1]}

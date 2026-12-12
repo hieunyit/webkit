@@ -66,6 +66,9 @@ spec:
               value: ":{{ .Values.service.opsPort }}"
             - name: WEBKIT_MIGRATE_ON_START
               value: "false"
+            {{- /* Q2: connection budget = pods (replicaCount + the rolling-update surge of 1) x per-pod connections */}}
+            - name: WEBKIT_DB_EXPECTED_REPLICAS
+              value: {{ .Values.config.db.expected_replicas | default (add (int .Values.replicaCount) 1) | quote }}
             - name: WEBKIT_KEYS_AUDIT_HMAC
               valueFrom:
                 secretKeyRef:
@@ -86,6 +89,7 @@ spec:
                   key: {{ . }}
                   optional: true
             {{- end }}
+            {{- include "webkit.pluginDbEnv" . | nindent 12 }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

@@ -33,6 +33,12 @@ func securityEventLabel(action, result string, changes map[string]any) string {
 		return "export.created"
 	case "dataio.export.download":
 		return "export.downloaded"
+	case "plugin.disabled": // PLATFORM-EXT-PLAN §1.3: disabling a security_relevant plugin raises a security event
+		if v, _ := changes["security_relevant"].(bool); v {
+			return "plugin.security_disabled"
+		}
+	case "plugin.tripped":
+		return "plugin.tripped"
 	}
 	return ""
 }

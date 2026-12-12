@@ -2,7 +2,9 @@
 # E2E thật (R2): Postgres thật + binary Go thật + trình duyệt, không mockApi.
 #   WEBKIT_DB_URL      (bắt buộc) DB rỗng, ví dụ postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable
 #   E2E_RECREATE_DB=1  drop/create DB trước khi chạy (cần quyền; dùng cục bộ)
-#   E2E_SERVER         đường dẫn binary đã build (mặc định: go build ./cmd/server -> .orch/e2e/server)
+#   E2E_SERVER         đường dẫn binary đã build (mặc định: go build -tags e2e ./cmd/server -> .orch/e2e/server).
+#                      Bản e2e có thêm plugin plugins/_e2edep (requires: [inventory]) cho luồng chặn tắt theo phụ thuộc;
+#                      binary tự build ở ngoài cũng phải dùng `-tags e2e`.
 #   E2E_DOCKER=1       chạy Playwright trong mcr.microsoft.com/playwright:v<bản @playwright/test đã cài>-noble --network host (như CI cục bộ)
 #   E2E_PSQL           lệnh psql (mặc định: psql; nếu không có thì docker exec webkit-db-1 psql -U webkit)
 # Cần: bản build apps/demo (`npm run build` trong web/).
@@ -24,7 +26,7 @@ if [ "${E2E_RECREATE_DB:-}" = 1 ]; then
 fi
 
 SERVER=${E2E_SERVER:-$WORK/server}
-if [ -z "${E2E_SERVER:-}" ]; then (cd "$ROOT" && CGO_ENABLED=0 go build -o "$SERVER" ./cmd/server); fi
+if [ -z "${E2E_SERVER:-}" ]; then (cd "$ROOT" && CGO_ENABLED=0 go build -tags e2e -o "$SERVER" ./cmd/server); fi
 
 k() { echo "1:$(head -c 32 /dev/zero | tr '\0' "$1" | base64)"; }
 export WEBKIT_KEYS_PAGE_TOKEN="$(k a)" WEBKIT_KEYS_TOTP="$(k b)" WEBKIT_KEYS_CSRF="$(k c)" WEBKIT_KEYS_SSO_COOKIE="$(k d)"
@@ -32,6 +34,10 @@ export WEBKIT_KEYS_AUDIT_HMAC=0123456789abcdef0123456789abcdef
 export WEBKIT_APP_BASE_URL="https://localhost:$PORT" WEBKIT_HTTP_ADDR=":$API_PORT" WEBKIT_SERVER_OPS_ADDR=":$OPS_PORT"
 export WEBKIT_SERVER_TRUSTED_PROXIES=127.0.0.0/8 WEBKIT_LIMITS_API_PER_MINUTE=100000
 export WEBKIT_SMTP_URL=${WEBKIT_SMTP_URL:-smtp://localhost:1025?tls=none}
+# Plugin (runbook §2.1b): mỗi plugin một login role webkit_plugin_<id>. Như production, mật khẩu đặt qua env (Helm Secret
+# <release>-plugin-db); `migrate` tạo/cập nhật role, grant và core_api allowlist, `serve` mở pool riêng bằng role đó.
+pw() { printf 'e2e-%s-%s' "$1" "$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"; }
+export WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(pw inventory)" WEBKIT_PLUGIN_E2EDEP_DB_PASSWORD="$(pw e2edep)"
 cd "$ROOT"
 "$SERVER" migrate
 INVITE=$("$SERVER" create-admin "${E2E_ADMIN_EMAIL:-e2e-admin@example.test}" "E2E Admin" | tail -1)

@@ -13,9 +13,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hieunyit/webkit/examples/inventory"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/webkit"
+	inventory "github.com/hieunyit/webkit/plugins/inventory/backend"
 )
 
 // startFullServer runs the whole server (migrations, default core + inventory, standard middleware, `serve`) on a

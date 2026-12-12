@@ -11,6 +11,10 @@
 FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS web-builder
 WORKDIR /src/web
 COPY web/ ./
+# Plugin frontends are npm workspaces (../plugins/<id>/frontend, `webkit-plugin sync`); their bare imports resolve
+# through plugins/node_modules -> ../web/node_modules (a committed symlink, excluded by .dockerignore: recreated here).
+COPY plugins/ /src/plugins/
+RUN ln -sfn ../web/node_modules /src/plugins/node_modules
 RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 RUN npm run build --if-present
 
@@ -28,8 +32,8 @@ RUN go mod download
 COPY go/ ./go/
 COPY cmd/ ./cmd/
 COPY examples/ ./examples/
+COPY plugins/ ./plugins/
 COPY api/ ./api/
-COPY --from=web-builder /src/web/ ./web/
 
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath \

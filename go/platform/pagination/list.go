@@ -292,10 +292,13 @@ func RunList[T any](r *http.Request, codec module.PageCodec, s query.Schema, src
 	}
 	var total *int64
 	if l.IncludeTotal && src.Count != nil {
-		cw, ca := l.CountWhere()
-		n, err := src.Count(ctx, cw, ca)
-		if err != nil {
-			return Page[T]{}, l, err
+		// Q1: a first page that holds the whole result is the exact total; count(*) only runs past one page.
+		n := int64(len(items))
+		if len(l.after) > 0 || len(items) > l.PageSize {
+			cw, ca := l.CountWhere()
+			if n, err = src.Count(ctx, cw, ca); err != nil {
+				return Page[T]{}, l, err
+			}
 		}
 		total = &n
 	}

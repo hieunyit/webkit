@@ -231,3 +231,165 @@ Máy chạy chung với các container khác và các agent khác chạy test so
 - Bậc tăng này trùng lúc máy chạy test nặng song song. Cách giải thích hợp lý: độ trễ tăng làm k6 mở thêm VU và kết nối keep-alive, mỗi kết nối giữ một goroutine. Đây không phải dấu hiệu rò rỉ.
 - Chưa xác nhận được nguyên nhân bằng goroutine dump, vì binary không mở pprof.
 - **Đề xuất:** thêm `/debug/pprof` trên cổng ops, sau cấu hình `observability.pprof` (mặc định tắt). Có pprof thì lần soak sau so được dump đầu và cuối.
+
+## Q — DBA: Q2 (vận hành DB, ngân sách kết nối, PgBouncer, plugin)
+
+### Điều kiện đo
+- Máy: Xeon E5-2696 v4, 16 vCPU, chạy chung với container và agent khác (load average 20–50 lúc đo). Số đo chỉ để so sánh giữa các cấu hình trong cùng đợt, không phải cam kết.
+- Postgres 16.15 riêng cho đợt đo (container `q2-pg`, `max_connections=100`, `shared_buffers=512MB`, `pg_stat_statements`), DB `webkit_q2perf` seed bằng `tools/perf/seed.sql` (50k users, 50k resources, 200k audit, 50k jobs) cộng 20k dòng cho mỗi plugin lt1..lt5.
+- Server: 1 pod, `db.max_conns` 10, `limits.rate_limit_store=postgres` (để đo bộ đếm bulk-read dùng chung), build từ cây tạm có 5 plugin tổng hợp (mục dưới).
+- Tải: `tools/perf/k6-plugins.js`, tốc độ đến cố định 500 req/s trong 45 s (22.507 request), 1 actor (token admin). Trộn: core 40% (GET /users 20, GET /users/{id} 5, GET /resources 10, POST /resources 5), plugin 60% (mỗi plugin: list 7, get 3, create kèm audit 2).
+- Mỗi cấu hình chạy 3 lần, bảng ghi trung vị. Lệnh: `OUT=<dir> DUR=45 RATE=500 tools/perf/plugins-run.sh <nhãn>`.
+- Kết nối = max `pg_stat_activity` của DB (lấy mẫu 1 s), trong ngoặc là phần của role plugin. CPU DB = `usage_usec` cgroup của container Postgres (chỉ Postgres này). WAL = `pg_current_wal_lsn()` chênh lệch. Chờ pool = tăng của `webkit_db_pool_wait_count_total` (core `plugin=""` / tổng các pool plugin).
+
+### 5 plugin tổng hợp
+`tools/perf/plugins-lt.sh` chép repo vào thư mục tạm, chạy `webkit-plugin new lt1..lt5` (sinh skeleton, sync `cmd/server/plugins_gen.go` trong cây tạm), thêm route `GET /ltN/{id}` và `POST /ltN` (INSERT + audit trong một transaction, qua `Deps.Tx`/`Deps.Audit`), index `created_at`, rồi build server. Repo thật không bị đổi. Mỗi plugin có role và pool riêng như production (`webkit_plugin_ltN`), `rate_limit: 500` để giới hạn 50 req/s mặc định của plugin không cắt tải đo.
+
+### Kết quả (trung vị 3 lần)
+| Cấu hình | Kết nối (plugin) | Chờ pool core / plugin | p95 core đọc / ghi (ms) | p95 plugin đọc / ghi (ms) | CPU DB s/s (ms/req) | WAL MB/s (KB/req) | Ghi `core.rate_limits` |
+|---|---|---|---|---|---|---|---|
+| A. Mặc định cũ: pool plugin 4, mỗi request danh sách UPSERT 1 lần | 37 (24) | 1285 (tổng) | 30,3 / 38,0 | 19,9 / 30,7 | 2,26 (4,87) | 0,22 (0,46) | 14.591 |
+| B. Mặc định Q2: pool plugin 2, bộ đếm bulk-read gộp 5 s | 27 (14) | 305 / 64 | 25,6 / 38,8 | 16,0 / 28,4 | 1,64 (3,58) | 0,16 (0,35) | 10 |
+| C. B + PgBouncer 1.25 transaction, `cache_describe`, `max_prepared_statements=0` | 24 phía server | 504 / 38 | 27,3 / 34,5 | 17,1 / 27,6 | 2,31 (5,06) | 0,19 (0,41) | 10 |
+| D. B + PgBouncer 1.25 transaction, `cache_statement`, `max_prepared_statements=200` | 23 phía server | 1686 / 94 | 31,2 / 39,7 | 19,7 / 32,0 | 1,80 (3,87) | 0,17 (0,35) | 10 |
+| E. B + `db.max_conns` 16 (tinh chỉnh) | 33 (14) | 3 / 115 | 30,4 / 42,5 | 18,9 / 33,1 | 1,64 (3,54) | 0,16 (0,34) | 10 |
+
+Lỗi 0% ở mọi lần đo hợp lệ. Lần đo A đầu tiên có 7,9% lỗi 503: giới hạn mặc định 50 req/s mỗi plugin (`limits.rate_limit`) chứ không phải DB; đã loại và đo lại với `rate_limit: 500`.
+
+Nhận xét:
+- **Bộ đếm bulk-read** (A → B): ghi vào `core.rate_limits` từ 14.591 dòng (1 UPSERT cho mỗi request danh sách) xuống 10 câu lệnh (1 UPSERT nhiều dòng mỗi 5 s mỗi pod). CPU DB mỗi request giảm khoảng 25% (4,87 → 3,58 ms) và WAL mỗi request giảm khoảng 25% (0,46 → 0,35 KB): đây là phần lớn chênh lệch giữa A và B. Test `TestQ2_BulkReadBatcherSharedAndBatched`: 6.000 lượt đọc của 2 pod → 6 câu UPSERT, đúng một cảnh báo.
+- **Pool plugin 2** (A → B): 10 kết nối ít hơn ở 1 pod với 5 plugin, p95 plugin không xấu đi (16,0 so với 19,9 ms đọc). Pool plugin vẫn có chờ ngắn (64 lần/22.507 request) nhưng không làm tăng p95. Nhân theo replica, đây là mục chính của bảng sizing dưới.
+- **Chờ pool core** dao động mạnh giữa các lần (44–1.900) vì máy dùng chung; `max_conns` 16 (E) gần như xoá chờ core nhưng p95 không tốt hơn: nút cổ chai lúc đo là CPU máy chứ không phải pool. Không đổi mặc định 10.
+- **PgBouncer** (C, D): số kết nối server bị chặn ở `max_db_connections` (24) bất kể số pod. `cache_describe` gửi lại toàn bộ SQL mỗi lần (Parse không tái dùng plan) nên tốn CPU DB hơn khoảng 40% so với B; `cache_statement` với PgBouncer ≥ 1.21 và `max_prepared_statements` gần như ngang B. Với 1 pod, PgBouncer không có lợi; lợi ích nằm ở bảng sizing khi replica × pool vượt `max_connections`.
+
+### PgBouncer: tương thích (Go integration qua PgBouncer 1.25.2, transaction mode)
+Gói: `internal/core/auth`, `internal/core/rbac`, `internal/core/jobs`, `internal/core/iam`, `internal/platform/pluginiso`, `webkit`, `plugins/inventory/backend` (`WEBKIT_TEST_DB` trỏ vào PgBouncer, migrate đã chạy thẳng vào Postgres trước). Chi tiết và cấu hình mẫu: docs/guides/pgbouncer.md.
+| `default_query_exec_mode` | PgBouncer | Kết quả |
+|---|---|---|
+| `cache_statement` (mặc định) | `max_prepared_statements=0` | Hỏng: `prepared statement "stmtcache_…" does not exist` (phần lớn test auth, rbac) |
+| `cache_statement` | `max_prepared_statements=200` (≥ 1.21) | Đạt |
+| `cache_describe` | `max_prepared_statements=0` | Đạt |
+| `describe_exec` | `max_prepared_statements=0` | Gần đạt: 1 test auth hỏng do unnamed statement đổi kết nối server giữa 2 round trip |
+| `exec`, `simple_protocol` | bất kỳ | Hỏng: tham số jsonb truyền dạng `[]byte` (sqlc) bị mã hoá thành bytea (`invalid input syntax for type json`) |
+Lỗi còn lại ở mọi chế độ là có chủ đích: `TestP_P4b_*` và `TestP_P1_DBNotifyAcrossPods` LISTEN qua DSN của pool (qua PgBouncer thì không nhận NOTIFY; server dùng `db.listen_url`, test `TestQ2_ListenURLBypassesPooler` đạt), `TestDBStatementTimeoutWired` (PgBouncer bỏ startup parameter; đặt bằng `ALTER ROLE ... SET`, server ghi log ERROR khi phát hiện).
+
+### Sizing: replicas × plugins → kết nối Postgres
+Công thức (server tính lúc khởi động, metric `webkit_db_connection_budget_*`): `pods × (db.max_conns + LISTEN + Σ pool plugin) + db.reserved_conns`, LISTEN = 1 (+1 khi có plugin), pods = `db.expected_replicas` (Helm: `replicaCount + 1` surge). Mặc định Q2: max_conns 10, pool plugin 2, reserved 3. Trong ngoặc: mặc định cũ (pool plugin 4).
+| pods \ plugins | 0 | 1 | 5 | 10 | 20 |
+|---|---|---|---|---|---|
+| 2 | 25 (25) | 31 (35) | 47 (67) | 67 (107) | 107 (187) |
+| 4 | 47 (47) | 59 (67) | 91 (131) | 131 (211) | 211 (371) |
+| 8 | 91 (91) | 115 (131) | 179 (259) | 259 (419) | 419 (739) |
+| 16 | 179 (179) | 227 (259) | 355 (515) | 515 (835) | 835 (1475) |
+So với `max_connections` 100 (97 dùng được): trên 80% server cảnh báo (alert `WebkitDBConnectionBudgetHigh`), trên 100% server từ chối khởi động trừ khi `db.allow_overcommit: true`. Quá ngưỡng thì: giảm `db.max_conns` hoặc `limits.db_pool` của plugin ít dùng, tăng `max_connections` (mỗi kết nối ~10 MB + work_mem), hoặc đặt PgBouncer (khi đó số kết nối server = `max_db_connections` của PgBouncer, đặt `db.allow_overcommit: true`).
+
+### Các thay đổi khác của Q2
+- `core.rate_limits`: job `jobs.rate_limits_cleanup` mỗi 5 phút xoá cửa sổ hết hạn theo lô 1.000 dòng (`FOR UPDATE SKIP LOCKED`, quét `rate_limits_window_start_idx` theo thứ tự, không cần index mới). Test: `TestQ2_RateLimitCleanupBatches`, `TestQ2_RateLimitCleanupUsesIndex`, `TestQ2_RateLimitsCleanupJob`.
+- Bộ đếm bulk-read gộp: độ trễ cảnh báo tối đa `limits.bulk_read_flush_interval` (5 s), cảnh báo vẫn đúng một lần mỗi actor mỗi giờ trên cả cụm; actor vượt ngưỡng chỉ trên một pod được flush ngay. Flush khi tắt pod (graceful). `0s` = hành vi cũ.
+- Role plugin: `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout` đặt bằng `ALTER ROLE` lúc migrate (manifest `limits.*` kẹp bởi trần core), cùng `CONNECTION LIMIT`.
+- Pool plugin: mặc định 2 (trần `plugins.max_db_pool` 8), `min_conns` 0, đóng kết nối rảnh sau 2 phút, lifetime 30 phút + jitter 20%. Metric `webkit_db_pool_*{plugin}`.
+
+## Q — DBA: Q1 (review mọi truy vấn, index, khoá, sức khoẻ bảng, include_total, search)
+**Điều kiện đo.**
+- Máy: Xeon E5-2696 v4, 16 vCPU, Postgres 16 (docker compose, cấu hình mặc định của image: `shared_buffers` 128 MB, `random_page_cost` 4).
+- Máy dùng chung với các agent khác: load average 8–35 trong lúc đo. Mỗi số tải là trung vị 3 lần chạy, mỗi lần ghi kèm load.
+- DB webkit_q1perf: `tools/perf/setup.sh` cộng `tools/perf/seed_scale.sql`:
+  - 50k user, 50k resource, 50k job;
+  - 2M audit event trên 5 partition tháng (08–12/2026), mỗi event có 1 dòng audit_pii;
+  - 50k session, 200k notification, 300k login_events, 30k idempotency key, 100k outbox/delivery, 20k auth_throttle, 20k invitation.
+- Server: `server.before` (build trước Q1) và `server.after`. Pool 10 kết nối. `audit.tamper_evidence=hash_chain`, trừ dòng "none".
+
+**Chạy lại:**
+```
+PERF_DB=webkit_q1perf PERF_OUT=.orch/q1 PERF_HTTP_PORT=28580 PERF_OPS_PORT=29590 tools/perf/setup.sh
+docker compose exec -T db psql -U webkit webkit_q1perf -v audit_rows=1800000 < tools/perf/seed_scale.sql
+PERF_DB=webkit_q1perf PERF_OUT=.orch/q1 tools/perf/explain-all.sh <nhãn>   # 1) GENERIC_PLAN cho cả 428 truy vấn sqlc, 2) ANALYZE ~130 dạng
+PERF_DB=webkit_q1perf RUNS=3 tools/perf/explain-median.sh A10 Q-X5b ...    # trung vị N lần cho từng mục của explain.sql
+PERF_DB=... PERF_OUT=... BASE=http://localhost:28580 tools/perf/chain-bench.sh <nhãn>   # ghi có audit 10/40/80 VU x3
+PERF_OUT=... BASE=... tools/perf/chain-batch.sh <nhãn>   # write_core + batchInvite 200 user chạy song song
+```
+
+### Kiểm kê (pass 1, GENERIC_PLAN, 428 truy vấn)
+- Truy vấn có seq scan trên bảng ≥ 5.000 dòng: 24 trước Q1, 17 sau.
+- 17 truy vấn còn lại đều chấp nhận được:
+  - đếm toàn bảng mà spec bắt buộc (CountJobs, ScimUsersCount);
+  - retention hoặc privacy chạy hằng ngày, hoặc theo yêu cầu;
+  - VerifyChain, vốn phải đọc toàn bộ chain;
+  - CountActiveOwned của inventory: seq scan chỉ vì seed gán mọi resource cho 1 owner.
+- Không truy vấn nào lỗi khi lập kế hoạch.
+
+### EXPLAIN (ANALYZE) trước → sau (ms)
+Chỉ liệt kê dòng thay đổi do Q1. Dòng có ‡ là trung vị 3 lần đo bằng `explain-median.sh`.
+
+| Truy vấn | Trước | Sau | Thay đổi |
+|---|---|---|---|
+| Super admin FOR UPDATE (chốt chặn admin cuối, Lock/List…ForUpdate) | 32,8 (seq scan users) | 0,9 ‡ | `IN (cờ UNION binding)` + `users_super_admin_idx` |
+| SuperAdminEmails | 7,5 | 0,4 ‡ | index partial |
+| InvitationRevokeOpen / RevokeInvitations | 14,3 (seq scan) | 0,3 ‡ | `invitations_user_open_idx` |
+| ForwardOutboxStats (mỗi lần scrape metrics, mỗi pod) | 197 | 43 ‡ | chỉ đọc delivery mở/failed; seed có 2.007 dead-letter, bình thường gần 0 |
+| SearchUsers "an nguyen" (10k user khớp) | 135 (GIN; 152–277 khi máy bận) | 12 ‡ | GiST(siglen=64) KNN, tối đa 50 ứng viên mỗi nhánh |
+| SearchUsers "user7" | 13,5 | 5,0 ‡ | như trên |
+| SearchGroups (bảng 51k nhóm, lúc đo có rác bench) | 495 (seq scan, `name %` không dùng được index `lower(name)`) | 1,5–3 | truy vấn dùng `lower(name)` |
+| Retention login_events (1 ngày quá hạn, trạng thái ổn định) | 113–190 (seq scan) | 21–37 | BRIN `login_events_at_brin` |
+| DeletePIIRange (1 tuần) | seq scan toàn audit_pii | 800 (BRIN, 101k dòng) | BRIN `audit_pii_occurred_brin`; xoá cả tháng (22% bảng) vẫn seq scan, đúng lựa chọn |
+| Audit `include_total`, kết quả vừa một trang (lọc target/request/batch) | 1 câu đếm | 0 câu | tổng = số dòng của trang (audit + `pagination.RunList`) |
+| Audit count 7 ngày / 92 ngày (index-only, 0 heap fetch) | 119 / 513 | 94 / 412 ‡ | không đổi về bản chất: ~0,35 µs mỗi event khớp, xem DECISIONS |
+
+Ghi chú về số đo:
+- Số "trước" của search đo bằng GIN. Bản GiST mặc định (siglen 12) chậm với chuỗi không khớp (30–45 ms cho 'zzqx' hoặc 'res-4' trên users), nên chọn siglen=64.
+- Giữ cả GIN lẫn GiST không giúp được: planner chọn GiST cho bitmap.
+- Danh sách `GET /users?q=` dùng GiST (siglen=64): 'user1234' 2,6–3,9 ms, 'an nguyen' 1,6–2,5, 'phuc' 2,6, không khớp 'zzz' 16–26 ms. Với GIN trước đó: 3,3–4,6, 1,1–2,9, 1,7–5,5, 23–28. Hai loại index tương đương cho bộ lọc.
+
+### Hash chain: ghi đồng thời (POST /groups, 1 audit event mỗi request, pool 10)
+| VU | none: RPS / p95 | hash_chain trước: RPS / p95 | hash_chain sau: RPS / p95 | Backend chờ khoá / active (trung bình) |
+|---|---|---|---|---|
+| 10 | 600 / 26 | 211 / 118 | 222 / 105 | 3,6–4,2 / 5,5 |
+| 40 | 650 / 82 | 243 / 251 | 204 / 288 | 3,3–4,2 / 5,8 |
+| 80 | 711 / 141 | 203 / 511 | 207 / 556 | 3,4–4,0 / 5,5 |
+
+- **Trần ghi khi `hash_chain` bật: khoảng 200–245 ghi có audit mỗi giây trên máy này.** Con số không phụ thuộc số VU. Khi tắt chain, cùng kịch bản đạt 600–710/giây (giới hạn bởi pool).
+- Một lần ghi giữ khoá dòng đầu chuỗi trong thời gian: LockChainHead (1 round trip), append (INSERT event với 9 index + audit_pii + UPDATE head), rồi COMMIT (fsync). Tổng khoảng 4–5 ms trên máy này.
+- Không rút ngắn thêm được nếu vẫn giữ AUD-05:
+  - Hash dùng khoá HMAC chỉ có trong app. Tính hash trong SQL thì phải gửi khoá vào câu lệnh, và khoá sẽ lộ qua log tham số.
+  - Không UPDATE được audit_events sau khi đã ghi.
+- Với một lần ghi đơn, thứ tự đã tối ưu sẵn: audit là câu cuối trước COMMIT. Q1 đổi thêm `module.Deps.Record` để publish event trước rồi mới ghi audit.
+- Ước lượng production: với COMMIT dưới 1 ms (NVMe, cùng AZ), trần sẽ nằm khoảng 600–1.000 ghi/giây.
+
+**Ghi hàng loạt không còn chặn người khác.**
+- Đo A/B xen kẽ, cùng DB, 3 cặp. Tải: write_core 10 VU, chạy song song với vòng lặp `users:batchInvite` 200 user.
+- Trước Q1: batch giữ chain head từ event đầu tới COMMIT, 2 round trip cho mỗi event.
+- Sau Q1: `audit.Deferred.Flush` khoá một lần và gửi một pgx batch. Import commit và batchInvite dùng cơ chế này.
+
+| | write_core RPS | p95 ms | p99 ms | batchInvite trung vị ms | số batch / 30 s |
+|---|---|---|---|---|---|
+| trước | 153,6 | 138,6 | 600,8 | 1.323 | 22 |
+| sau | 197,2 | 131,2 | 278,8 | 1.016 | 28 |
+
+### Khoá, transaction dài
+- **Job worker:** claim bằng FOR UPDATE SKIP LOCKED trong transaction ngắn, chạy handler ngoài transaction và dùng lease.
+- **Event batch:** commit trước khi gọi mạng.
+- **Export:** audit đọc theo trang keyset 200 dòng. Riêng `streamResources` của inventory là một SELECT dài: giữ snapshot suốt thời gian xuất và chạm `statement_timeout` 10 s khi bảng rất lớn. Đây là vùng của P5, chỉ ghi nhận.
+- **Advisory lock:** chỉ có loại `pg_advisory_xact_lock` lúc đồng bộ khởi động.
+- **Import commit:** trước Q1 giữ chain head suốt vòng lặp các dòng; nay giữ trong một batch.
+- **DDL partition:** dùng `lock_timeout` 2 s và thử lại. DETACH một partition 450k event giữ ACCESS EXCLUSIVE 1,6 s, do phải kiểm FK từ audit_pii.
+
+### Sức khoẻ bảng
+- Migration `202612211001_q1_table_health.sql`: autovacuum và fillfactor riêng cho từng bảng; lý do ghi trong file.
+- Retention bổ sung: login_events 90 ngày, auth_throttle cũ hơn 48 giờ, token một lần quá hạn 24 giờ.
+- Retention đo bằng EXPLAIN với dữ liệu seed:
+  - sessions: 23 ms;
+  - auth_throttle: 34 ms;
+  - delivered outbox: 500 ms;
+  - notifications: 200 ms.
+- Partition audit:
+  - Partition mới được tạo kèm autovacuum theo lượng insert.
+  - Có thêm metric coverage và alert `WebkitAuditPartitionMissing`.
+
+### pg_stat_user_indexes sau tải k6 (reset trước khi chạy)
+- `users_last_login_idx`: 0 scan, và không truy vấn nào dùng được, vì bộ lọc là `COALESCE(last_login_at, created_at)`. Đã bỏ.
+- Các index 0 scan khác chỉ là phần k6 không chạm tới (notifications, sessions, jobs, label…). Không có index nào thừa theo prefix (đã kiểm bằng truy vấn trên `pg_index`).
+- `users_status_idx` được giữ: đếm status=disabled mất 22–39 ms khi không có index, 2–5 ms khi có.
+
+### k6 toàn bộ (DUR=15): không dùng để so sánh trước/sau
+- Load lúc chạy dao động từ 7 đến 27, và inventory bị chặn ở 200 req/s bởi `limits.rate_limit` của plugin (503 ở `resources`, 88%).
+- Thay đổi DB được đánh giá bằng EXPLAIN trung vị và A/B xen kẽ ở trên.

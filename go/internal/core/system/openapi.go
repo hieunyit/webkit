@@ -22,6 +22,8 @@ type OpenAPIProvider = module.OpenAPIProvider
 type ModuleSpec struct {
 	Module string // namespace for components; the module Name()
 	Spec   []byte // YAML or JSON OpenAPI 3.x document
+	// Plugin marks a plugin's document: each of its operations is tagged x-plugin: <Module> (API catalog, P1/P4).
+	Plugin bool
 }
 
 var (
@@ -132,6 +134,9 @@ func MergeOpenAPI(core []byte, mods []ModuleSpec) ([]byte, error) {
 						errs = append(errs, fmt.Errorf("openapi: module %s: operationId %q already used by %s", ms.Module, id, owner))
 					}
 					opIDs[id] = ms.Module
+				}
+				if ms.Plugin {
+					opm["x-plugin"] = ms.Module
 				}
 				if _, has := opm["security"]; !has && hasModSecurity {
 					opm["security"] = modSecurity

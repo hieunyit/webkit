@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"sync"
@@ -23,9 +24,12 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/dataio/store"
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	logx "github.com/hieunyit/webkit/go/internal/platform/log"
+	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -114,11 +118,24 @@ type Service struct {
 	Jobs    module.Jobs
 	Clock   module.Clock
 	Enabled bool
-	Files   FileStore // finished export files; default PGFileStore on core.exports_chunks (S3)
+	Files   FileStore    // finished export files; default PGFileStore on core.exports_chunks (S3)
+	Log     *slog.Logger // nil = slog.Default()
 
 	mu          sync.RWMutex
 	importKinds map[string]module.ImportKind
 	exportKinds map[string]module.ExportKind
+	kindModule  map[string]string // "import:<code>" / "export:<code>" -> module (plugin gate)
+	// Plugins hides the kinds of plugins that are not enabled from new imports/exports (P1). nil = no plugins.
+	Plugins plugingate.Gate
+	// PluginTx returns the TxRunner of a plugin's own pool (nil while it has none) and whether module is a plugin (P5).
+	PluginTx func(module string) (module.TxRunner, bool)
+}
+
+func (s *Service) logger() *slog.Logger {
+	if s.Log != nil {
+		return s.Log
+	}
+	return slog.Default()
 }
 
 func (s *Service) now() time.Time {
@@ -158,7 +175,10 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 	if !ok {
 		return s.failImport(ctx, importID, publicMsg("unknown import kind "+kindCode))
 	}
-	actCtx := withTokenRestriction(module.WithActor(ctx, module.Actor{SubjectType: "user", ID: createdBy}), imp.TokenRestriction)
+	if s.KindGate("import", kindCode) != nil { // P5: the plugin of this kind was disabled/tripped meanwhile
+		return s.failImport(ctx, importID, publicMsg("plugin_disabled: the plugin of import kind "+kindCode+" is not enabled"))
+	}
+	actCtx := withTokenRestriction(actorctx.With(ctx, module.Actor{SubjectType: "user", ID: createdBy}), imp.TokenRestriction)
 
 	rawRows, err := dbq.ListImportRawRows(ctx, importID)
 	if err != nil {
@@ -281,7 +301,10 @@ func (s *Service) CommitImport(ctx context.Context, importID uuid.UUID, skipErro
 	if !ok {
 		return s.failImport(ctx, importID, publicMsg("unknown import kind "+kindCode))
 	}
-	actCtx := withTokenRestriction(module.WithActor(ctx, module.Actor{SubjectType: "user", ID: createdBy}), imp.TokenRestriction)
+	if s.KindGate("import", kindCode) != nil { // P5: the plugin of this kind was disabled/tripped meanwhile
+		return s.failImport(ctx, importID, publicMsg("plugin_disabled: the plugin of import kind "+kindCode+" is not enabled"))
+	}
+	actCtx := withTokenRestriction(actorctx.With(ctx, module.Actor{SubjectType: "user", ID: createdBy}), imp.TokenRestriction)
 	var scopeRef *module.ScopeRef
 	if scopeMod != nil && scopeKind != nil && scopeID != nil {
 		scopeRef = &module.ScopeRef{Module: *scopeMod, Kind: *scopeKind, ID: *scopeID}
@@ -332,7 +355,14 @@ func (s *Service) CommitImport(ctx context.Context, importID uuid.UUID, skipErro
 	committed := 0
 	skipped := 0
 
-	err = s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+	// Q1: the row audit entries are buffered and appended at the end of the rows (audit.Deferred), so under
+	// tamper_evidence=hash_chain the chain head is locked once for one batched append instead of from the first row
+	// to the commit (an import of 5000 rows held it for the whole loop, blocking every audited write in the system).
+	rowAudits := &audit.Deferred{}
+	rowCtx := audit.WithDeferred(commitCtx, rowAudits)
+	commitRows := func(tx pgx.Tx) error {
+		committed, skipped = 0, 0
+		rowAudits.Truncate(0)
 		for _, it := range items {
 			if it.status == "error" {
 				if !skipErrors {
@@ -344,10 +374,31 @@ func (s *Service) CommitImport(ctx context.Context, importID uuid.UUID, skipErro
 			if it.status == "unchanged" {
 				continue
 			}
-			if err := commitRow(commitCtx, tx, kind, req, it.data); err != nil {
+			if err := commitRow(rowCtx, tx, kind, req, it.data); err != nil {
 				return rowError{line: it.line, err: err}
 			}
 			committed++
+		}
+		return rowAudits.Flush(tx)
+	}
+	// P5: a plugin's rows belong to its own login role, so its rows (and their audit entries, through core_api) are
+	// committed in one transaction on the plugin pool first; the core bookkeeping (summary audit, status) follows in
+	// a core transaction. The two never overlap: both take the audit chain head lock.
+	pluginRows := false
+	if tr, isPlugin := s.pluginRunner("import", kindCode); isPlugin {
+		if tr == nil {
+			return fmt.Errorf("dataio: plugin of import kind %s has no database pool yet (retried)", kindCode)
+		}
+		if err := tr.WithTx(ctx, commitRows); err != nil {
+			return s.failImport(ctx, importID, err)
+		}
+		pluginRows = true
+	}
+	err = s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		if !pluginRows {
+			if err := commitRows(tx); err != nil {
+				return err
+			}
 		}
 		if s.Audit != nil {
 			if err := s.Audit.InTx(commitCtx, tx, module.AuditEntry{
@@ -412,9 +463,12 @@ func (s *Service) RunExport(ctx context.Context, exportID uuid.UUID) error {
 	if !ok {
 		return s.failExport(ctx, exportID, publicMsg("unknown export kind "+kindCode))
 	}
+	if s.KindGate("export", kindCode) != nil { // P5: the plugin of this kind was disabled/tripped meanwhile
+		return s.failExport(ctx, exportID, publicMsg("plugin_disabled: the plugin of export kind "+kindCode+" is not enabled"))
+	}
 	params := map[string]any{}
 	_ = json.Unmarshal(filterRaw, &params)
-	actCtx := withTokenRestriction(module.WithActor(ctx, module.Actor{SubjectType: "user", ID: createdBy}), exp.TokenRestriction)
+	actCtx := withTokenRestriction(actorctx.With(ctx, module.Actor{SubjectType: "user", ID: createdBy}), exp.TokenRestriction)
 	cols := kind.Columns()
 
 	// Stream: rows go from the ExportKind straight into a chunk writer that appends to core.exports.file_data, so memory
@@ -605,25 +659,32 @@ func (s *Service) RunRetention(ctx context.Context) (int64, error) {
 	var total int64
 
 	q := store.New(s.DB)
-	// R2-S7: stored files go through FileStore.Delete (an object-storage store has no cascade).
-	if rows, err := s.DB.Query(ctx, `SELECT id FROM core.exports WHERE expires_at < $1 AND status <> 'expired'`, now); err == nil {
-		var ids []uuid.UUID
-		for rows.Next() {
-			var id uuid.UUID
-			if rows.Scan(&id) == nil {
-				ids = append(ids, id)
-			}
-		}
-		rows.Close()
-		for _, id := range ids {
-			_ = s.fileStore().Delete(ctx, id)
+	// R2-S7: stored files go through FileStore.Delete (an object-storage store has no cascade). An export whose file
+	// could not be deleted is logged, counted (webkit_export_file_delete_failures_total) and left unexpired, so the
+	// next run retries it; its row is never marked expired or purged while the file may still exist (P6).
+	rows, err := s.DB.Query(ctx, `SELECT id FROM core.exports WHERE expires_at < $1 AND status <> 'expired'`, now)
+	if err != nil {
+		return total, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return total, err
+	}
+	skip := []uuid.UUID{} // never nil: `id <> ALL(NULL)` would match nothing
+	for _, id := range ids {
+		if err := s.fileStore().Delete(ctx, id); err != nil {
+			metrics.ExportFileDeleteFailures.Inc()
+			s.logger().Error("export file delete failed; retried on the next retention run", "target_type", "export", "target_id", id, "err", err)
+			skip = append(skip, id)
 		}
 	}
 	for _, run := range []func() (int64, error){
 		func() (int64, error) { return q.ExpireImports(ctx, now) },
 		func() (int64, error) { return q.PurgeImportRows(ctx, now) },
-		func() (int64, error) { return q.ExpireExports(ctx, now) },
-		func() (int64, error) { return q.PurgeExports(ctx, purgeBefore) },
+		func() (int64, error) { return q.ExpireExports(ctx, store.ExpireExportsParams{Now: now, Skip: skip}) },
+		func() (int64, error) {
+			return q.PurgeExports(ctx, store.PurgeExportsParams{PurgeBefore: purgeBefore, Skip: skip})
+		},
 	} {
 		n, err := run()
 		if err != nil {
@@ -734,16 +795,60 @@ func (m *Module) SetRegistry(r module.Registry) error {
 	defer m.svc.mu.Unlock()
 	m.svc.importKinds = map[string]module.ImportKind{}
 	m.svc.exportKinds = map[string]module.ExportKind{}
+	m.svc.kindModule = map[string]string{}
 	for _, ext := range r.Extensions {
 		for _, ik := range ext.ImportKinds {
 			m.svc.importKinds[ik.Code()] = ik
+			m.svc.kindModule["import:"+ik.Code()] = ext.Module
 		}
 		for _, ek := range ext.ExportKinds {
 			m.svc.exportKinds[ek.Code()] = ek
+			m.svc.kindModule["export:"+ek.Code()] = ext.Module
 		}
 	}
 	return nil
 }
+
+// SetPluginTx installs the plugin pool lookup (P5, the same lookup as privacy.Module.SetPluginTx): the import
+// kinds of plugins then commit their rows on the plugin's own pool instead of inside the core transaction.
+func (m *Module) SetPluginTx(f func(module string) (module.TxRunner, bool)) { m.svc.PluginTx = f }
+
+// pluginRunner returns the plugin pool of the module owning kind code (dir "import"/"export") and whether it is a
+// plugin.
+func (s *Service) pluginRunner(dir, code string) (module.TxRunner, bool) {
+	if s.PluginTx == nil {
+		return nil, false
+	}
+	s.mu.RLock()
+	mod := s.kindModule[dir+":"+code]
+	s.mu.RUnlock()
+	if mod == "" {
+		return nil, false
+	}
+	return s.PluginTx(mod)
+}
+
+// SetPluginGate implements plugingate.Aware.
+func (m *Module) SetPluginGate(g plugingate.Gate) { m.svc.Plugins = g }
+
+// KindGate returns the 404 plugin_disabled problem when the import ("import") or export ("export") kind code
+// belongs to a plugin that is not enabled; nil otherwise. New imports/exports and :commit are refused, and the
+// validate/commit/export jobs fail the record when the plugin was gated after it was queued (P5).
+func (s *Service) KindGate(dir, code string) error {
+	if s.Plugins == nil {
+		return nil
+	}
+	s.mu.RLock()
+	mod := s.kindModule[dir+":"+code]
+	s.mu.RUnlock()
+	if mod == "" || s.Plugins.Active(mod) {
+		return nil
+	}
+	return apierr.New(apierr.CodePluginDisabled).With("plugin", mod).With("state", s.Plugins.State(mod))
+}
+
+// KindActive reports whether the kind's module is active (GET /meta lists only those).
+func (s *Service) KindActive(dir, code string) bool { return s.KindGate(dir, code) == nil }
 
 func (m *Module) Init(_ context.Context, d module.Deps) error {
 	m.svc.DB = d.DB
@@ -752,6 +857,7 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 	m.svc.Audit = d.Audit
 	m.svc.Jobs = d.Jobs
 	m.svc.Clock = d.Clock
+	m.svc.Log = d.Log
 	if root := config.RootOf(d.Config); root != nil {
 		m.svc.Enabled = root.Feature("csv_import") // features.csv_import (CSV-01)
 	} else if d.Config != nil {

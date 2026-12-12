@@ -57,6 +57,7 @@ type Service struct {
 	Authz      module.Authz
 	Audit      module.Audit
 	Events     module.Events
+	Jobs       module.Jobs
 	Notify     module.Notifier
 	Settings   module.Settings
 	Log        *slog.Logger
@@ -70,9 +71,71 @@ type Service struct {
 	// UnusedTokenDays is policies.unused_token_days (IAM-11 unused-token list; 0 = off, default 90).
 	UnusedTokenDays int
 
+	// PluginTx returns the TxRunner of a plugin's own pool (nil while it has none) and whether module is a plugin
+	// (P5, the same lookup as privacy.Module.SetPluginTx). A plugin's OwnershipProvider then runs as
+	// JobTransferPlugin on its own pool instead of inside the core transaction (its tables belong to its role).
+	PluginTx func(module string) (module.TxRunner, bool)
+
 	mu         sync.RWMutex
 	ownerships []ownershipEntry
 	scopes     map[string]scopeEntry
+}
+
+// JobTransferPlugin transfers the objects a plugin's OwnershipProvider holds for a disabled user (IAM-04) on the
+// plugin's own pool (P5). :disable enqueues it in its transaction (outbox), so the transfer is never lost; the job
+// retries until the plugin's pool is reachable, whatever the plugin state (a data obligation is never gated).
+// Providers must be idempotent (moving "rows owned by from" twice moves nothing the second time).
+const JobTransferPlugin = "iam.transfer_plugin_ownership"
+
+func (s *Service) pluginRunner(mod string) (module.TxRunner, bool) {
+	if s.PluginTx == nil {
+		return nil, false
+	}
+	return s.PluginTx(mod)
+}
+
+// countOwned calls CountOwned with panic recovery (a plugin whose Init failed has no usable state).
+func (s *Service) countOwned(ctx context.Context, oe ownershipEntry, id uuid.UUID) (n int, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("ownership provider %s.%s panicked: %v", oe.Module, oe.Provider.Kind(), v)
+		}
+	}()
+	return oe.Provider.CountOwned(ctx, id)
+}
+
+// transferPlugin is the JobTransferPlugin handler.
+func (s *Service) transferPlugin(ctx context.Context, j module.Job) (err error) {
+	defer func() {
+		if v := recover(); v != nil { // a plugin not usable yet (failed Init): retried like a missing pool
+			err = fmt.Errorf("iam: plugin ownership transfer panicked (retried): %v", v)
+		}
+	}()
+	var p struct {
+		Module string    `json:"module"`
+		Kind   string    `json:"kind"`
+		From   uuid.UUID `json:"from_user_id"`
+		To     uuid.UUID `json:"to_user_id"`
+	}
+	if err := json.Unmarshal(j.Payload, &p); err != nil {
+		return err
+	}
+	tr, isPlugin := s.pluginRunner(p.Module)
+	if !isPlugin {
+		return nil // no longer a plugin in this build: nothing to move here
+	}
+	if tr == nil {
+		return fmt.Errorf("iam: plugin %s has no database pool yet (retried)", p.Module)
+	}
+	for _, oe := range s.getOwnershipProviders() {
+		if oe.Module == p.Module && oe.Provider.Kind() == p.Kind {
+			return tr.WithTx(ctx, func(tx pgx.Tx) error {
+				_, err := oe.Provider.Transfer(ctx, tx, p.From, p.To)
+				return err
+			})
+		}
+	}
+	return nil // provider no longer in this build (plugin removed)
 }
 
 func NewService(db *pgxpool.Pool, tx module.TxRunner, log *slog.Logger) *Service {

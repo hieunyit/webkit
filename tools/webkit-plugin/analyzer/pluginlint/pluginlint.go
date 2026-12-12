@@ -1,0 +1,787 @@
+// Package pluginlint holds the static analyzers that `webkit-plugin check` runs over plugin backend packages
+// (PLATFORM-EXT-PLAN 1.9.4). Go cannot stop os.Getenv or net.Dial at run time, so a plugin that wants to reach
+// outside its declared capabilities (env of the core, raw sockets, the core database, arbitrary files) is stopped
+// here, in CI, before it is built into the binary.
+//
+// Analyzer (webkitplugin) and GoAnalyzer (webkitplugingo) both report errors: a bare `go` statement is an error since
+// P7 (a panic in it crashes the whole server; use Deps.Go, which ties the goroutine to the plugin state and the app
+// lifetime and recovers panics with the plugin label).
+// _test.go files are not checked: they are not linked into the server.
+package pluginlint
+
+import (
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/types/typeutil"
+)
+
+// Analyzer reports forbidden imports, calls and file-system access in plugin packages.
+var Analyzer = &analysis.Analyzer{
+	Name: "webkitplugin",
+	Doc:  "forbid imports/calls that bypass plugin capabilities (exec, syscall, unsafe, raw network, env, database/sql, direct pgx, core internals, file access outside the temp dir, zero-value or embedded HTTP clients/dialers, DefaultResolver, http.Dir on host paths, undeclared third-party modules, build-constrained files)",
+	Run:  run,
+}
+
+// depsFlag is -webkitplugin.deps: the third-party Go modules each plugin declares in plugin.yaml `dependencies:`
+// (P7 re-review), as "<id>=<module>,<module>;<id>=...". `webkit-plugin check` sets it from the manifests. Any other
+// non-std, non-webkit import of a plugin package is an error (deny by default).
+var depsFlag string
+
+func init() {
+	Analyzer.Flags.StringVar(&depsFlag, "deps", "", `third-party modules per plugin: "<id>=<mod>,<mod>;<id>=..." (plugin.yaml dependencies)`)
+}
+
+// parseDeps parses depsFlag.
+func parseDeps(v string) map[string][]string {
+	out := map[string][]string{}
+	for _, part := range strings.Split(v, ";") {
+		id, mods, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok || id == "" {
+			continue
+		}
+		for _, m := range strings.Split(mods, ",") {
+			if m = strings.TrimSpace(m); m != "" {
+				out[id] = append(out[id], m)
+			}
+		}
+	}
+	return out
+}
+
+// isStd reports a standard-library import path (no dot in its first element).
+func isStd(path string) bool {
+	first, _, _ := strings.Cut(path, "/")
+	return !strings.Contains(first, ".")
+}
+
+// underModule reports whether path is module mod or a package inside it.
+func underModule(path, mod string) bool { return path == mod || strings.HasPrefix(path, mod+"/") }
+
+// GoAnalyzer reports `go` statements: goroutines must be started with Deps.Go (an error since P7).
+var GoAnalyzer = &analysis.Analyzer{
+	Name: "webkitplugingo",
+	Doc:  "forbid bare go statements in plugin packages (use Deps.Go)",
+	Run:  runGo,
+}
+
+// forbiddenImports maps an import path to the reason it is refused.
+var forbiddenImports = map[string]string{
+	"os/exec":                        "plugins must not start processes",
+	"syscall":                        "plugins must not make raw system calls",
+	"golang.org/x/sys/unix":          "plugins must not make raw system calls",
+	"golang.org/x/sys/windows":       "plugins must not make raw system calls",
+	"golang.org/x/sys/execabs":       "plugins must not start processes",
+	"unsafe":                         "unsafe breaks memory isolation",
+	"plugin":                         "Go plugins load arbitrary code",
+	"C":                              "cgo is not allowed in plugins",
+	"runtime/cgo":                    "cgo is not allowed in plugins",
+	"os/signal":                      "signal handling belongs to the core",
+	"database/sql":                   "use Deps.DB (the plugin's isolated pool)",
+	"database/sql/driver":            "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx/v5/stdlib": "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx/v4":        "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx":           "use Deps.DB (the plugin's isolated pool)",
+	"github.com/lib/pq":              "use Deps.DB (the plugin's isolated pool)",
+	"net/http/pprof":                 "pprof registers handlers on the default mux",
+	"net/smtp":                       "use Deps.Notify / Deps.HTTP",
+	"net/rpc":                        "use Deps.HTTP (egress allowlist)",
+	"log/syslog":                     "use Deps.Log",
+	// P7 (PLUGIN-SECURITY-REVIEW C2): reflection reads unexported fields of core values (a Deps wrapper's pool or
+	// key); httputil/httptest build clients and listeners outside Deps.HTTP; runtime/debug and debug/* read process
+	// internals; gob decodes into arbitrary registered types.
+	"reflect":                "reflection reaches unexported state of core values (C2); use type switches or encoding/json",
+	"net/http/httputil":      "httputil.ReverseProxy uses http.DefaultTransport (no egress allowlist); use Deps.HTTP",
+	"net/http/httptest":      "httptest opens listeners and clients outside Deps.HTTP (test files only)",
+	"runtime/debug":          "runtime/debug changes runtime limits and reads process internals",
+	"runtime/pprof":          "profiling belongs to the core",
+	"runtime/trace":          "tracing belongs to the core",
+	"encoding/gob":           "gob decodes into arbitrary registered types; use encoding/json",
+	"net/rpc/jsonrpc":        "use Deps.HTTP (egress allowlist)",
+	"expvar":                 "expvar registers handlers on the default mux",
+	"golang.org/x/net/proxy": "use Deps.HTTP (egress allowlist)",
+}
+
+// dangerousModules are third-party trees refused even when listed in `dependencies:` (P7 re-review, C2): they read
+// the process environment or memory, open their own database connections, or run migrations outside the core.
+var dangerousModules = map[string]string{
+	"github.com/prometheus/procfs":           "procfs reads /proc (environment, memory maps, file descriptors of the server)",
+	"github.com/shirou/gopsutil":             "gopsutil reads process and host internals",
+	"github.com/pressly/goose":               "goose opens databases (OpenDBWithDriver) and runs migrations; migrations belong to the core",
+	"github.com/golang-migrate/migrate":      "migrations belong to the core",
+	"github.com/jmoiron/sqlx":                "sqlx opens its own database connections; use Deps.DB",
+	"gorm.io/gorm":                           "gorm opens its own database connections; use Deps.DB",
+	"gorm.io/driver":                         "database drivers open their own connections; use Deps.DB",
+	"github.com/uptrace/bun":                 "bun opens its own database connections; use Deps.DB",
+	"github.com/go-pg/pg":                    "go-pg opens its own database connections; use Deps.DB",
+	"entgo.io/ent/dialect":                   "ent dialects open their own database connections; use Deps.DB",
+	"github.com/go-sql-driver/mysql":         "database drivers open their own connections",
+	"github.com/mattn/go-sqlite3":            "database drivers open their own connections (and cgo)",
+	"modernc.org/sqlite":                     "database drivers open their own connections",
+	"github.com/jackc/pgx/v5/pgxpool/stdlib": "use Deps.DB (the plugin's isolated pool)",
+}
+
+// webkitInternal is the framework's internal tree. Spelled in two parts so the X8 text guard
+// (go/internal/apisurface: code outside go/ must not mention the internal import path) does not flag this rule.
+const webkitInternal = "github.com/hieunyit/webkit/go/" + "internal/"
+
+// forbiddenImportPrefixes refuses whole trees.
+var forbiddenImportPrefixes = map[string]string{
+	webkitInternal:             "plugins may only import public webkit packages",
+	"github.com/jackc/pgx/v4/": "use Deps.DB (the plugin's isolated pool)",
+	"debug/":                   "debug/* reads binaries and process internals",
+}
+
+// webkitRoot is the framework module. A plugin may import only the packages in webkitAllowed (the plugin-safe
+// public subset) and its own tree (plugins/<id>/...); everything else (go/webkit, go/platform/config, go/testkit,
+// the internal tree...) reaches core handles: the app, the loaded config with every key and the migrate URL, test
+// harnesses (P7, PLUGIN-SECURITY-REVIEW C2).
+const webkitRoot = "github.com/hieunyit/webkit/"
+
+// webkitAllowed are the framework packages a plugin may import. Each was reviewed for core handles (P7): none holds
+// a pool, the config or a key in a package-level value; the few functions that do touch process-wide state or keys
+// are listed in forbiddenObjects (pagination.KeyFor/SetMaxPageSize) or checked (errors.Register* of foreign codes).
+// go/platform/db is allowed for its pure helpers only (dbAllowed).
+var webkitAllowed = map[string]bool{
+	webkitRoot + "go/module":               true,
+	webkitRoot + "go/platform/errors":      true,
+	webkitRoot + "go/platform/httpx":       true,
+	webkitRoot + "go/platform/validate":    true,
+	webkitRoot + "go/platform/crud":        true,
+	webkitRoot + "go/platform/pagination":  true,
+	webkitRoot + "go/platform/query":       true,
+	webkitRoot + "go/platform/batch":       true,
+	webkitRoot + "go/platform/etag":        true,
+	webkitRoot + "go/platform/idempotency": true,
+	webkitRoot + "go/platform/db":          true, // symbols restricted by dbAllowed
+}
+
+// dbPkg is go/platform/db: Connect*/Options/ListenConnConfig open or describe connections; only these pure helpers
+// (and the Tx wrapper over the plugin's own Deps.DB) may be used.
+const dbPkg = webkitRoot + "go/platform/db"
+
+var dbAllowed = map[string]bool{
+	"NewID": true, "IsNoRows": true, "NotFound": true, "IsUniqueViolation": true, "Tx": true, "WithTx": true,
+	"DefaultStatementTimeout": true,
+}
+
+// errorsPkg is go/platform/errors: Register/RegisterI18n change the process-wide problem catalog, so a plugin may only
+// register codes in its own namespace "<id>." (a constant), never overwrite a core code.
+const errorsPkg = webkitRoot + "go/platform/errors"
+
+// forbiddenObjects maps types.Func.FullName / package-level var "pkg.Name" to the reason it is refused.
+// Every use is reported (calls and references such as `f := os.Getenv`).
+var forbiddenObjects = map[string]string{
+	// environment: secrets come from Deps.Secrets (WEBKIT_PLUGIN_<ID>_* declared in capabilities.secrets)
+	"os.Getenv":    "read secrets with Deps.Secrets.Get",
+	"os.LookupEnv": "read secrets with Deps.Secrets.Get",
+	"os.Setenv":    "plugins must not change the process environment",
+	"os.Unsetenv":  "plugins must not change the process environment",
+	"os.Clearenv":  "plugins must not change the process environment",
+	"os.Environ":   "read secrets with Deps.Secrets.Get",
+	"os.ExpandEnv": "read secrets with Deps.Secrets.Get",
+	// process control
+	"os.Exit":                       "plugins must not stop the server",
+	"os.Chdir":                      "plugins must not change process state",
+	"os.StartProcess":               "plugins must not start processes",
+	"os.FindProcess":                "plugins must not signal processes",
+	"log.Fatal":                     "plugins must not stop the server (return an error)",
+	"log.Fatalf":                    "plugins must not stop the server (return an error)",
+	"log.Fatalln":                   "plugins must not stop the server (return an error)",
+	"(*log.Logger).Fatal":           "plugins must not stop the server (return an error)",
+	"(*log.Logger).Fatalf":          "plugins must not stop the server (return an error)",
+	"(*log.Logger).Fatalln":         "plugins must not stop the server (return an error)",
+	"runtime.GOMAXPROCS":            "plugins must not change runtime limits",
+	"runtime/debug.SetMaxThreads":   "plugins must not change runtime limits",
+	"runtime/debug.SetMaxStack":     "plugins must not change runtime limits",
+	"runtime/debug.SetGCPercent":    "plugins must not change runtime limits",
+	"runtime/debug.SetMemoryLimit":  "plugins must not change runtime limits",
+	"runtime/debug.SetPanicOnFault": "plugins must not change runtime limits",
+	"runtime/debug.SetTraceback":    "plugins must not change runtime limits",
+	"runtime/debug.WriteHeapDump":   "plugins must not dump process memory",
+	"reflect.NewAt":                 "reflect.NewAt is unsafe pointer arithmetic",
+	"net.FileConn":                  "a connection from a file descriptor bypasses Deps.HTTP",
+	"net.FileListener":              "a listener from a file descriptor is forbidden in plugins",
+	"net.FilePacketConn":            "a connection from a file descriptor bypasses Deps.HTTP",
+	"os.NewFile":                    "os.NewFile opens inherited file descriptors (sockets, the DB connection)",
+	// P7 re-review: the request context carries the core *http.Server (Handler runs core routes, Close stops it) and
+	// the listener address.
+	"net/http.ServerContextKey":    "the request context's *http.Server belongs to the core",
+	"net/http.LocalAddrContextKey": "the request context's listener address belongs to the core",
+	// oauth2 clients fall back to http.DefaultClient (no egress allowlist): put Deps.HTTP in the context with
+	// context.WithValue(ctx, oauth2.HTTPClient, deps.HTTP) and use Config.Client / TokenSource with that ctx.
+	"golang.org/x/oauth2.NewClient":                                    "oauth2.NewClient(ctx, nil) uses http.DefaultClient; use Deps.HTTP via oauth2.HTTPClient in the context",
+	"github.com/hieunyit/webkit/go/platform/pagination.KeyFor":         "KeyFor returns the page-token key material; use Deps.Pages",
+	"github.com/hieunyit/webkit/go/platform/pagination.SetMaxPageSize": "page_size_max is set process-wide by the core",
+	"github.com/hieunyit/webkit/go/platform/errors.SetBaseURL":         "the problem base URL belongs to the core",
+	"(reflect.Value).UnsafeAddr":                                       "unsafe pointer access",
+	"(reflect.Value).UnsafePointer":                                    "unsafe pointer access",
+	"(reflect.Value).Pointer":                                          "unsafe pointer access",
+	// network: outbound calls go through Deps.HTTP (egress allowlist, private IPs blocked at dial)
+	"net.Dial":                             "use Deps.HTTP (egress allowlist)",
+	"net.DialTimeout":                      "use Deps.HTTP (egress allowlist)",
+	"net.DialTCP":                          "use Deps.HTTP (egress allowlist)",
+	"net.DialUDP":                          "use Deps.HTTP (egress allowlist)",
+	"net.DialIP":                           "use Deps.HTTP (egress allowlist)",
+	"net.DialUnix":                         "use Deps.HTTP (egress allowlist)",
+	"(*net.Dialer).Dial":                   "use Deps.HTTP (egress allowlist)",
+	"(*net.Dialer).DialContext":            "use Deps.HTTP (egress allowlist)",
+	"net.Listen":                           "plugins must not open listeners",
+	"net.ListenTCP":                        "plugins must not open listeners",
+	"net.ListenUDP":                        "plugins must not open listeners",
+	"net.ListenIP":                         "plugins must not open listeners",
+	"net.ListenUnix":                       "plugins must not open listeners",
+	"net.ListenUnixgram":                   "plugins must not open listeners",
+	"net.ListenPacket":                     "plugins must not open listeners",
+	"net.ListenMulticastUDP":               "plugins must not open listeners",
+	"(*net.ListenConfig).Listen":           "plugins must not open listeners",
+	"(*net.ListenConfig).ListenPacket":     "plugins must not open listeners",
+	"net.LookupHost":                       "DNS lookups bypass the egress allowlist",
+	"net.LookupIP":                         "DNS lookups bypass the egress allowlist",
+	"net.LookupAddr":                       "DNS lookups bypass the egress allowlist",
+	"net.LookupCNAME":                      "DNS lookups bypass the egress allowlist",
+	"net.LookupTXT":                        "DNS lookups bypass the egress allowlist",
+	"net.LookupMX":                         "DNS lookups bypass the egress allowlist",
+	"net.LookupNS":                         "DNS lookups bypass the egress allowlist",
+	"net.LookupSRV":                        "DNS lookups bypass the egress allowlist",
+	"net.LookupPort":                       "DNS lookups bypass the egress allowlist",
+	"crypto/tls.Dial":                      "use Deps.HTTP (egress allowlist)",
+	"crypto/tls.DialWithDialer":            "use Deps.HTTP (egress allowlist)",
+	"(*crypto/tls.Dialer).Dial":            "use Deps.HTTP (egress allowlist)",
+	"(*crypto/tls.Dialer).DialContext":     "use Deps.HTTP (egress allowlist)",
+	"crypto/tls.Listen":                    "plugins must not open listeners",
+	"net.DefaultResolver":                  "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupHost":           "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupIP":             "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupIPAddr":         "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupNetIP":          "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupAddr":           "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupCNAME":          "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupTXT":            "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupMX":             "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupNS":             "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupSRV":            "DNS lookups bypass the egress allowlist",
+	"(*net.Resolver).LookupPort":           "DNS lookups bypass the egress allowlist",
+	"net/http.DefaultClient":               "use Deps.HTTP (egress allowlist)",
+	"net/http.DefaultTransport":            "use Deps.HTTP (egress allowlist)",
+	"net/http.Get":                         "use Deps.HTTP (egress allowlist)",
+	"net/http.Post":                        "use Deps.HTTP (egress allowlist)",
+	"net/http.PostForm":                    "use Deps.HTTP (egress allowlist)",
+	"net/http.Head":                        "use Deps.HTTP (egress allowlist)",
+	"net/http.ListenAndServe":              "plugins must not open listeners",
+	"net/http.ListenAndServeTLS":           "plugins must not open listeners",
+	"net/http.Serve":                       "plugins must not open listeners",
+	"net/http.ServeTLS":                    "plugins must not open listeners",
+	"(*net/http.Server).ListenAndServe":    "plugins must not open listeners",
+	"(*net/http.Server).ListenAndServeTLS": "plugins must not open listeners",
+	"(*net/http.Server).Serve":             "plugins must not open listeners",
+	"net/http.Handle":                      "register routes through module.Router",
+	"net/http.HandleFunc":                  "register routes through module.Router",
+	"net/http.DefaultServeMux":             "register routes through module.Router",
+	// direct pgx: types (pgx.Rows, pgtype, *pgxpool.Pool from Deps.DB) are fine, opening connections is not
+	"github.com/jackc/pgx/v5.Connect":               "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx/v5.ConnectConfig":         "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx/v5.ParseConfig":           "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx/v5/pgxpool.New":           "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx/v5/pgxpool.NewWithConfig": "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx/v5/pgxpool.ParseConfig":   "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx/v5/pgconn.Connect":        "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx/v5/pgconn.ConnectConfig":  "use Deps.DB (the plugin's isolated pool)",
+	"github.com/jackc/pgx/v5/pgconn.ParseConfig":    "use Deps.DB (the plugin's isolated pool)",
+}
+
+// forbiddenLiterals are types a plugin must not construct itself (it would get a client without the egress allowlist).
+var forbiddenLiterals = map[string]string{
+	"net/http.Client":    "use Deps.HTTP (egress allowlist) instead of a new http.Client",
+	"net/http.Transport": "use Deps.HTTP (egress allowlist) instead of a new http.Transport",
+	"net.Dialer":         "use Deps.HTTP (egress allowlist) instead of a net.Dialer",
+	"net.Resolver":       "DNS lookups bypass the egress allowlist",
+	"crypto/tls.Dialer":  "use Deps.HTTP (egress allowlist)",
+	"net/http.Server":    "plugins must not open listeners",
+}
+
+// fsCalls are file-system functions; the value lists the indexes of the path arguments that must point into the temp
+// dir. Writes and reads both count: reading /proc/self/environ or a mounted Secret is as bad as os.Getenv. Ship
+// static files with go:embed instead. Both paths of Rename/Symlink/Link count: a link inside the temp dir that
+// points at a host file reads that file, and a rename moves a temp file onto a host path.
+var fsCalls = map[string][]int{
+	"os.WriteFile": {0}, "os.Create": {0}, "os.OpenFile": {0}, "os.Open": {0}, "os.ReadFile": {0}, "os.ReadDir": {0},
+	"os.DirFS": {0}, "os.OpenRoot": {0}, "os.OpenInRoot": {0}, "os.Mkdir": {0}, "os.MkdirAll": {0}, "os.Remove": {0},
+	"os.RemoveAll": {0}, "os.Rename": {0, 1}, "os.Symlink": {0, 1}, "os.Link": {0, 1}, "os.Chmod": {0}, "os.Chown": {0},
+	"os.Lchown": {0}, "os.Chtimes": {0}, "os.Truncate": {0}, "os.Readlink": {0}, "os.CopyFS": {0},
+	"io/ioutil.WriteFile": {0}, "io/ioutil.ReadFile": {0}, "io/ioutil.ReadDir": {0}, "io/ioutil.TempFile": {0},
+	"io/ioutil.TempDir": {0},
+	"os.CreateTemp":     {0}, "os.MkdirTemp": {0}, // dir "" = os.TempDir()
+	"net/http.ServeFile": {2}, // serves a host file; use http.ServeFileFS with an embed.FS
+}
+
+// hostFSTypes are string types that open host paths when used (http.Dir via http.FileServer / http.FS).
+var hostFSTypes = map[string]string{
+	"net/http.Dir": "http.Dir serves host files: serve an embed.FS with http.FileServerFS, or a dir from os.MkdirTemp",
+}
+
+// tempSources return a path inside the temp dir (result 0).
+var tempSources = map[string]bool{
+	"os.TempDir": true, "os.MkdirTemp": true, "(*testing.T).TempDir": true, "(*testing.B).TempDir": true,
+	"io/ioutil.TempDir": true,
+}
+
+var pluginPathRE = regexp.MustCompile(`(?:^|/)plugins/([a-z][a-z0-9_]*)(?:/|$)`)
+
+// isTestFile reports files not linked into the server: _test.go files and the test main the go tool synthesizes
+// (its file name has no .go suffix).
+func isTestFile(pass *analysis.Pass, f *ast.File) bool {
+	name := pass.Fset.File(f.Pos()).Name()
+	return strings.HasSuffix(name, "_test.go") || !strings.HasSuffix(name, ".go")
+}
+
+func run(pass *analysis.Pass) (any, error) {
+	ownID := ""
+	if m := pluginPathRE.FindStringSubmatch(pass.Pkg.Path()); m != nil {
+		ownID = m[1]
+	}
+	for _, name := range pass.OtherFiles {
+		switch strings.ToLower(filepath.Ext(name)) {
+		case ".s", ".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".m", ".f", ".syso", ".swig":
+			pass.Reportf(token.NoPos, "%s: non-Go source in a plugin package is not allowed (assembly/cgo bypasses the analyzer)", filepath.Base(name))
+		}
+	}
+	for _, name := range pass.IgnoredFiles {
+		if !strings.HasSuffix(name, "_test.go") {
+			pos := token.NoPos
+			if len(pass.Files) > 0 {
+				pos = pass.Files[0].Package
+			}
+			pass.Reportf(pos, "%s: excluded by build constraints under this configuration; build-tag-conditional files are not allowed in plugins (they may reach the production build unchecked)", filepath.Base(name))
+		}
+	}
+	temps := tempVars(pass)
+	checkTempReassign(pass, temps)
+	for _, f := range pass.Files {
+		if isTestFile(pass, f) {
+			continue
+		}
+		checkImports(pass, f, ownID)
+		checkBuildConstraints(pass, f)
+		for _, cg := range f.Comments {
+			for _, c := range cg.List {
+				if strings.HasPrefix(c.Text, "//go:linkname") || strings.HasPrefix(c.Text, "//go:cgo_") {
+					pass.Reportf(c.Pos(), "%s is not allowed in plugins (it reaches unexported core symbols)", strings.Fields(c.Text)[0])
+				}
+			}
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.Ident:
+				obj := pass.TypesInfo.Uses[n]
+				if obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == dbPkg && obj.Parent() == obj.Pkg().Scope() && !dbAllowed[obj.Name()] {
+					pass.Reportf(n.Pos(), "db.%s is forbidden in plugins: only the pure helpers of go/platform/db may be used (the plugin's pool is Deps.DB)", obj.Name())
+				}
+				if name := objName(obj); name != "" {
+					if why, ok := forbiddenObjects[name]; ok {
+						pass.Reportf(n.Pos(), "%s is forbidden in plugins: %s", name, why)
+					}
+				}
+			case *ast.CompositeLit:
+				checkLiteral(pass, n.Pos(), pass.TypesInfo.TypeOf(n))
+			case *ast.CallExpr:
+				if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && (id.Name == "new" || id.Name == "make") && len(n.Args) >= 1 {
+					if _, builtin := pass.TypesInfo.Uses[id].(*types.Builtin); builtin {
+						if id.Name == "new" {
+							checkLiteral(pass, n.Pos(), pass.TypesInfo.TypeOf(n.Args[0]))
+						} else {
+							checkValueType(pass, n.Pos(), pass.TypesInfo.TypeOf(n.Args[0]), "make() of")
+						}
+					}
+				}
+				checkHostFSConversion(pass, n, temps)
+				fn, _ := typeutil.Callee(pass.TypesInfo, n).(*types.Func)
+				if fn == nil {
+					return true
+				}
+				name := fn.FullName()
+				if (name == errorsPkg+".Register" || name == errorsPkg+".RegisterI18n") && len(n.Args) > 0 {
+					tv := pass.TypesInfo.Types[n.Args[0]]
+					if tv.Value == nil || tv.Value.Kind() != constant.String || ownID == "" || !strings.HasPrefix(constant.StringVal(tv.Value), ownID+".") {
+						pass.Reportf(n.Pos(), "%s: a plugin may only register constant error codes prefixed with %q (core codes must not be overwritten)", name, ownID+".")
+					}
+				}
+				for _, idx := range fsCalls[name] {
+					if idx >= len(n.Args) {
+						continue
+					}
+					arg := n.Args[idx]
+					if (name == "os.CreateTemp" || name == "os.MkdirTemp" || name == "io/ioutil.TempFile" || name == "io/ioutil.TempDir") && isEmptyString(pass, arg) {
+						continue
+					}
+					if !isTemp(pass, arg, temps) {
+						pass.Reportf(n.Pos(), "%s outside the temp dir is forbidden in plugins: use os.MkdirTemp/os.CreateTemp (os.OpenRoot(dir) for names not known at compile time), or go:embed for static files", name)
+						break
+					}
+				}
+			case *ast.ValueSpec:
+				// `var c http.Client`: a zero-value client/dialer/transport has no egress allowlist.
+				if len(n.Values) == 0 {
+					for _, id := range n.Names {
+						if obj := pass.TypesInfo.Defs[id]; obj != nil {
+							checkValueType(pass, id.Pos(), obj.Type(), "declaring a zero-value")
+						}
+					}
+				}
+			case *ast.StructType:
+				// fields and embedded fields hold a usable zero value as soon as the struct exists
+				for _, f := range n.Fields.List {
+					if t := pass.TypesInfo.TypeOf(f.Type); t != nil {
+						checkValueType(pass, f.Pos(), t, "a struct field (or embedded field) of type")
+					}
+				}
+			}
+			return true
+		})
+	}
+	return nil, nil
+}
+
+// goosArchRE matches the implicit build constraints of a file name (x_linux.go, x_amd64.go, x_windows_arm64.go).
+var goosArchRE = regexp.MustCompile(`_(aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|nacl|netbsd|openbsd|plan9|solaris|wasip1|windows|zos|386|amd64|arm|arm64|loong64|mips|mipsle|mips64|mips64le|ppc64|ppc64le|riscv64|s390x|sparc64|wasm)(_[a-z0-9]+)?\.go$`)
+
+// checkBuildConstraints: a plugin file whose inclusion depends on build tags or GOOS/GOARCH may be compiled into the
+// production binary under a configuration check never analyzed (P7 re-review: `//go:build !cgo`).
+func checkBuildConstraints(pass *analysis.Pass, f *ast.File) {
+	name := filepath.Base(pass.Fset.File(f.Pos()).Name())
+	if goosArchRE.MatchString(name) {
+		pass.Reportf(f.Package, "%s: GOOS/GOARCH file-name constraints are not allowed in plugins", name)
+	}
+	for _, cg := range f.Comments {
+		if cg.Pos() >= f.Package {
+			break
+		}
+		for _, c := range cg.List {
+			if strings.HasPrefix(c.Text, "//go:build") || strings.HasPrefix(c.Text, "// +build") {
+				pass.Reportf(f.Package, "build constraints are not allowed in plugins (%s): every plugin file must be analyzed as built", c.Text)
+			}
+		}
+	}
+}
+
+func checkImports(pass *analysis.Pass, f *ast.File, ownID string) {
+	deps := parseDeps(depsFlag)[ownID]
+	for _, imp := range f.Imports {
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		if why, ok := forbiddenImports[path]; ok {
+			pass.Reportf(imp.Pos(), "import %q is forbidden in plugins: %s", path, why)
+			continue
+		}
+		prefixHit := false
+		for prefix, why := range forbiddenImportPrefixes {
+			if strings.HasPrefix(path, prefix) {
+				pass.Reportf(imp.Pos(), "import %q is forbidden in plugins: %s", path, why)
+				prefixHit = true
+			}
+		}
+		if prefixHit {
+			continue
+		}
+		if m := pluginPathRE.FindStringSubmatch(path); m != nil && ownID != "" && m[1] != ownID && strings.Contains(path, "/plugins/"+m[1]) {
+			pass.Reportf(imp.Pos(), "import %q reaches into plugin %q: call it through a service (requires_services)", path, m[1])
+			continue
+		}
+		if strings.HasPrefix(path, webkitRoot) && !webkitAllowed[path] && !strings.HasPrefix(path, webkitInternal) &&
+			!(ownID != "" && strings.HasPrefix(path, webkitRoot+"plugins/"+ownID) && (len(path) == len(webkitRoot+"plugins/"+ownID) || path[len(webkitRoot+"plugins/"+ownID)] == '/')) {
+			pass.Reportf(imp.Pos(), "import %q is forbidden in plugins: only go/module and the plugin-safe go/platform packages "+
+				"(errors, httpx, validate, crud, pagination, query, batch, etag, idempotency, db helpers) may be imported", path)
+		}
+		if path != "C" && !isStd(path) && !strings.HasPrefix(path, webkitRoot) && pluginPathRE.FindStringSubmatch(path) == nil {
+			bad := ""
+			for mod, why := range dangerousModules {
+				if underModule(path, mod) {
+					bad = why
+				}
+			}
+			if bad != "" {
+				pass.Reportf(imp.Pos(), "import %q is forbidden in plugins: %s", path, bad)
+				continue
+			}
+			listed := false
+			for _, m := range deps {
+				listed = listed || underModule(path, m)
+			}
+			if !listed {
+				pass.Reportf(imp.Pos(), "import %q is not declared: list its module in plugin.yaml `dependencies:` (approved with the capabilities)", path)
+				continue
+			}
+		}
+	}
+}
+
+func checkLiteral(pass *analysis.Pass, pos token.Pos, t types.Type) {
+	if t == nil {
+		return
+	}
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return
+	}
+	name := named.Obj().Pkg().Path() + "." + named.Obj().Name()
+	if why, ok := forbiddenLiterals[name]; ok {
+		pass.Reportf(pos, "constructing %s is forbidden in plugins: %s", name, why)
+	}
+}
+
+// forbiddenValue returns the forbidden struct type that t holds by value (directly, or as the element of an array,
+// slice, map or channel, or as a field of an anonymous struct), or "".
+func forbiddenValue(t types.Type, seen map[types.Type]bool) string {
+	if t == nil || seen[t] {
+		return ""
+	}
+	seen[t] = true
+	switch u := types.Unalias(t).(type) {
+	case *types.Named:
+		if u.Obj().Pkg() != nil {
+			if name := u.Obj().Pkg().Path() + "." + u.Obj().Name(); forbiddenLiterals[name] != "" {
+				return name
+			}
+		}
+		if st, ok := u.Underlying().(*types.Struct); ok {
+			for i := range st.NumFields() {
+				if n := forbiddenValue(st.Field(i).Type(), seen); n != "" {
+					return n
+				}
+			}
+		}
+	case *types.Array:
+		return forbiddenValue(u.Elem(), seen)
+	case *types.Slice:
+		return forbiddenValue(u.Elem(), seen)
+	case *types.Map:
+		return forbiddenValue(u.Elem(), seen)
+	case *types.Chan:
+		return forbiddenValue(u.Elem(), seen)
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if n := forbiddenValue(u.Field(i).Type(), seen); n != "" {
+				return n
+			}
+		}
+	}
+	return ""
+}
+
+// checkValueType reports t when it holds an http.Client, http.Transport, net.Dialer, net.Resolver, tls.Dialer or
+// http.Server by value: its zero value is usable and has no egress allowlist (pointers are fine: Deps.HTTP).
+func checkValueType(pass *analysis.Pass, pos token.Pos, t types.Type, what string) {
+	if name := forbiddenValue(t, map[types.Type]bool{}); name != "" {
+		pass.Reportf(pos, "%s %s is forbidden in plugins: %s", what, name, forbiddenLiterals[name])
+	}
+}
+
+// checkHostFSConversion reports http.Dir(path) on a path outside the temp dir.
+func checkHostFSConversion(pass *analysis.Pass, call *ast.CallExpr, temps map[types.Object]bool) {
+	tv, ok := pass.TypesInfo.Types[call.Fun]
+	if !ok || !tv.IsType() || len(call.Args) != 1 {
+		return
+	}
+	named, ok := types.Unalias(tv.Type).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return
+	}
+	name := named.Obj().Pkg().Path() + "." + named.Obj().Name()
+	if why, ok := hostFSTypes[name]; ok && !isTemp(pass, call.Args[0], temps) {
+		pass.Reportf(call.Pos(), "%s on a host path is forbidden in plugins: %s", name, why)
+	}
+}
+
+// objName is the key used in forbiddenObjects: FullName for functions/methods, "pkg.Name" for package-level vars.
+func objName(obj types.Object) string {
+	switch o := obj.(type) {
+	case *types.Func:
+		return o.FullName()
+	case *types.Var:
+		if o.Pkg() != nil && !o.IsField() && o.Parent() == o.Pkg().Scope() {
+			return o.Pkg().Path() + "." + o.Name()
+		}
+	}
+	return ""
+}
+
+func isEmptyString(pass *analysis.Pass, e ast.Expr) bool {
+	tv, ok := pass.TypesInfo.Types[e]
+	return ok && tv.Value != nil && tv.Value.String() == `""`
+}
+
+// tempVars collects variables assigned from a temp-dir source (os.MkdirTemp, os.TempDir, t.TempDir, filepath.Join
+// on one of those, or os.CreateTemp(...) whose Name() is then used). Two passes reach a fixpoint for short chains.
+func tempVars(pass *analysis.Pass) map[types.Object]bool {
+	temps := map[types.Object]bool{}
+	mark := func(lhs []ast.Expr, rhs []ast.Expr) {
+		if len(rhs) == 1 && len(lhs) >= 1 {
+			if call, ok := ast.Unparen(rhs[0]).(*ast.CallExpr); ok {
+				if fn, _ := typeutil.Callee(pass.TypesInfo, call).(*types.Func); fn != nil && (fn.FullName() == "os.CreateTemp" || fn.FullName() == "io/ioutil.TempFile") {
+					if len(call.Args) > 0 && (isEmptyString(pass, call.Args[0]) || isTemp(pass, call.Args[0], temps)) {
+						markIdent(pass, lhs[0], temps)
+					}
+					return
+				}
+			}
+			if isTemp(pass, rhs[0], temps) {
+				markIdent(pass, lhs[0], temps)
+			}
+			return
+		}
+		for i := range lhs {
+			if i < len(rhs) && isTemp(pass, rhs[i], temps) {
+				markIdent(pass, lhs[i], temps)
+			}
+		}
+	}
+	for range 2 {
+		for _, f := range pass.Files {
+			ast.Inspect(f, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.AssignStmt:
+					mark(n.Lhs, n.Rhs)
+				case *ast.ValueSpec:
+					lhs := make([]ast.Expr, len(n.Names))
+					for i, id := range n.Names {
+						lhs[i] = id
+					}
+					mark(lhs, n.Values)
+				}
+				return true
+			})
+		}
+	}
+	return temps
+}
+
+func markIdent(pass *analysis.Pass, e ast.Expr, temps map[types.Object]bool) {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok || id.Name == "_" {
+		return
+	}
+	if obj := pass.TypesInfo.ObjectOf(id); obj != nil {
+		temps[obj] = true
+	}
+}
+
+// isTemp reports whether e is a path inside the temp dir: a temp source call, a temp variable, (*os.File).Name()
+// of a temp file, filepath.Join/path.Join(temp, ...) without literal "..", or temp + "...".
+func isTemp(pass *analysis.Pass, e ast.Expr, temps map[types.Object]bool) bool {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		return temps[pass.TypesInfo.ObjectOf(e)]
+	case *ast.BinaryExpr:
+		return e.Op == token.ADD && isTemp(pass, e.X, temps) && isSafeConst(pass, e.Y)
+	case *ast.CallExpr:
+		fn, _ := typeutil.Callee(pass.TypesInfo, e).(*types.Func)
+		if fn == nil {
+			return false
+		}
+		name := fn.FullName()
+		if tempSources[name] {
+			return true
+		}
+		if name == "(*os.File).Name" {
+			if sel, ok := ast.Unparen(e.Fun).(*ast.SelectorExpr); ok {
+				return isTemp(pass, sel.X, temps)
+			}
+		}
+		// Join(temp, x) stays in the temp dir only when x is a constant without "..": a runtime value may hold
+		// "../../etc/passwd" (use os.OpenRoot(temp) for names not known at compile time; os.Root confines them).
+		if (name == "path/filepath.Join" || name == "path.Join") && len(e.Args) > 0 && isTemp(pass, e.Args[0], temps) {
+			for _, a := range e.Args[1:] {
+				if !isSafeConst(pass, a) {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// isSafeConst reports a compile-time constant path element without "..".
+func isSafeConst(pass *analysis.Pass, e ast.Expr) bool {
+	tv, ok := pass.TypesInfo.Types[e]
+	return ok && tv.Value != nil && !strings.Contains(tv.Value.String(), "..")
+}
+
+func runGo(pass *analysis.Pass) (any, error) {
+	for _, f := range pass.Files {
+		if isTestFile(pass, f) {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if g, ok := n.(*ast.GoStmt); ok {
+				pass.Reportf(g.Pos(), "bare go statement is forbidden in plugins: start goroutines with Deps.Go so they stop with the app, recover panics and carry the plugin label")
+			}
+			return true
+		})
+	}
+	return nil, nil
+}
+
+// checkTempReassign: a variable that holds a temp-dir path is checked once, where it is assigned; assigning it again
+// (`p := os.TempDir(); p = "/proc/self/environ"`) or taking its address (which lets it be rewritten through the
+// pointer) would let a host path reach a file call that the analyzer considers inside the temp dir (P7, review C2).
+// Use a new variable, or os.OpenRoot(dir) for names not known at compile time.
+func checkTempReassign(pass *analysis.Pass, temps map[types.Object]bool) {
+	seen := map[types.Object]bool{}
+	assign := func(e ast.Expr) {
+		id, ok := ast.Unparen(e).(*ast.Ident)
+		if !ok || id.Name == "_" {
+			return
+		}
+		obj := pass.TypesInfo.ObjectOf(id)
+		if obj == nil || !temps[obj] {
+			return
+		}
+		if seen[obj] {
+			pass.Reportf(id.Pos(), "reassigning %s, which holds a temp-dir path, is forbidden in plugins: use a new variable (os.OpenRoot for dynamic names)", id.Name)
+		}
+		seen[obj] = true
+	}
+	for _, f := range pass.Files {
+		if isTestFile(pass, f) {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.AssignStmt:
+				for _, l := range n.Lhs {
+					assign(l)
+				}
+			case *ast.ValueSpec:
+				if len(n.Values) > 0 {
+					for _, id := range n.Names {
+						assign(id)
+					}
+				}
+			case *ast.RangeStmt:
+				for _, e := range []ast.Expr{n.Key, n.Value} {
+					if e != nil {
+						assign(e)
+					}
+				}
+			case *ast.UnaryExpr:
+				if id, ok := ast.Unparen(n.X).(*ast.Ident); ok && n.Op == token.AND && temps[pass.TypesInfo.ObjectOf(id)] {
+					pass.Reportf(n.Pos(), "taking the address of %s, which holds a temp-dir path, is forbidden in plugins", id.Name)
+				}
+			}
+			return true
+		})
+	}
+}

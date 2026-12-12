@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"net"
 	"net/http"
 	"net/netip"
@@ -166,11 +167,11 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				return
 			}
 			ctx = context.WithValue(ctx, tokenKey, ti)
-			ctx = module.WithActor(ctx, module.Actor{SubjectType: ti.OwnerType, ID: ti.OwnerID, IP: meta.IP, RequestID: meta.RequestID, Super: false})
+			ctx = actorctx.With(ctx, module.Actor{SubjectType: ti.OwnerType, ID: ti.OwnerID, IP: meta.IP, RequestID: meta.RequestID, Super: false})
 			if ti.OwnerType == OwnerUser {
 				a, _ := module.ActorFrom(ctx)
 				a.Super = ti.OwnerSuper
-				ctx = module.WithActor(ctx, a)
+				ctx = actorctx.With(ctx, a)
 				ctx = audit.WithActorInfo(ctx, ti.OwnerName, ti.OwnerEmail) // audit needs no extra user lookup
 			}
 		case ck != nil:
@@ -196,7 +197,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			if sess.State == StateActive {
 				// is_super_admin, name and email come from the session lookup's JOIN (P2): no extra query, and audit
 				// needs no GetUserRef per write.
-				ctx = module.WithActor(ctx, module.Actor{SubjectType: "user", ID: sess.UserID, SessionID: uuidFromHash(sess.IDHash), Super: sess.userSuper, IP: meta.IP, RequestID: meta.RequestID})
+				ctx = actorctx.With(ctx, module.Actor{SubjectType: "user", ID: sess.UserID, SessionID: uuidFromHash(sess.IDHash), Super: sess.userSuper, IP: meta.IP, RequestID: meta.RequestID})
 				ctx = audit.WithActorInfo(ctx, sess.userName, sess.userEmail)
 			}
 		default:

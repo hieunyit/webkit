@@ -224,7 +224,7 @@ SELECT count(*) FILTER (WHERE d.status IN ('pending', 'running'))::bigint AS pen
        coalesce(extract(epoch FROM now() - min(e.occurred_at) FILTER (WHERE d.status IN ('pending', 'running'))), 0)::float8 AS oldest_seconds
 FROM core.event_deliveries d
 JOIN core.outbox_events e ON e.id = d.event_id
-WHERE d.subscription = 'audit.forward'
+WHERE d.subscription = 'audit.forward' AND d.status IN ('pending', 'running', 'failed')
 `
 
 type ForwardOutboxStatsRow struct {
@@ -234,6 +234,8 @@ type ForwardOutboxStatsRow struct {
 }
 
 // M1 (AUD-05): state of the audit.forward outbox subscription for webkit_audit_outbox_*.
+// Q1: only the open/dead-letter deliveries (partial index event_deliveries_open); delivered rows (99%+ of the table,
+// kept 30 days) were read on every metrics scrape (~200 ms at 100k deliveries).
 func (q *Queries) ForwardOutboxStats(ctx context.Context) (ForwardOutboxStatsRow, error) {
 	row := q.db.QueryRow(ctx, forwardOutboxStats)
 	var i ForwardOutboxStatsRow

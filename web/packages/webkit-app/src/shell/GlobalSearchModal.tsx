@@ -3,11 +3,27 @@ import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import {
+  PluginErrorBoundary,
   useAuth,
   type SearchResultItem,
   type WebkitModule,
 } from '@hieunyit/webkit-core';
 import { safeInternalPath } from '../lib/safePath';
+import { reportUncaught } from '../lib/clientErrors';
+
+/** Dòng kết quả mặc định (tiêu đề + phụ đề); cũng là phương án dự phòng khi renderer của plugin ném lỗi. */
+function DefaultResult({ item, onSelect }: { item: SearchResultItem; onSelect: () => void }) {
+  return (
+    // Không lồng nút trong option (axe nested-interactive): bàn phím đi qua combobox, chuột bấm cả dòng.
+    <div
+      onClick={onSelect}
+      className="flex w-full cursor-pointer flex-col items-start gap-0.5 px-2 py-2 text-left hover:bg-[var(--wk-subtle)]"
+    >
+      <span className="text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">{item.title}</span>
+      {item.subtitle && <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{item.subtitle}</span>}
+    </div>
+  );
+}
 import { Alert, Button, Dialog, Input } from '@hieunyit/webkit-ui';
 
 export function GlobalSearchModal({
@@ -20,7 +36,7 @@ export function GlobalSearchModal({
   modules: WebkitModule[];
 }) {
   const { t } = useTranslation('core');
-  const { api, scope } = useAuth();
+  const { api, scope, meta } = useAuth();
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResultItem[]>([]);
@@ -180,22 +196,17 @@ export function GlobalSearchModal({
                 className={isActive ? 'bg-[var(--wk-subtle)]' : undefined}
               >
                 {CustomRenderer ? (
-                  <CustomRenderer item={item} onSelect={() => selectItem(item)} />
-                ) : (
-                  // Không lồng nút trong option (axe nested-interactive): bàn phím đi qua combobox, chuột bấm cả dòng.
-                  <div
-                    onClick={() => selectItem(item)}
-                    className="flex w-full cursor-pointer flex-col items-start gap-0.5 px-2 py-2 text-left hover:bg-[var(--wk-subtle)]"
+                  // EXTERNAL-6 P1-7: renderer của plugin ném lỗi chỉ làm hỏng dòng của nó (hiện dòng mặc định),
+                  // không làm sập hộp tìm kiếm hay cả shell.
+                  <PluginErrorBoundary
+                    pluginId={item.module}
+                    fallback={() => <DefaultResult item={item} onSelect={() => selectItem(item)} />}
+                    onError={(err) => reportUncaught(api, err, { appVersion: meta?.version ?? 'dev' })}
                   >
-                    <span className="text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">
-                      {item.title}
-                    </span>
-                    {item.subtitle && (
-                      <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-                        {item.subtitle}
-                      </span>
-                    )}
-                  </div>
+                    <CustomRenderer item={item} onSelect={() => selectItem(item)} />
+                  </PluginErrorBoundary>
+                ) : (
+                  <DefaultResult item={item} onSelect={() => selectItem(item)} />
                 )}
               </li>
             );

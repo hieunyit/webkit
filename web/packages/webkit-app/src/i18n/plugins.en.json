@@ -1,0 +1,180 @@
+{
+  "plugins": {
+    "off": {
+      "title": "This feature is turned off",
+      "desc": "An administrator turned off the {{plugin}} plugin. Its data is kept."
+    },
+    "tab": "Plugins",
+    "apiTab": "API catalog",
+    "listHint": "Plugins are trusted code compiled into the app. Turning one on or off applies on every server at once; turning off never deletes data or role bindings.",
+    "search": "Search plugins",
+    "back": "Plugin list",
+    "col": {
+      "name": "Name",
+      "version": "Version",
+      "state": "State",
+      "requires": "Depends on",
+      "usedBy": "Used by",
+      "toggle": "On/off",
+      "description": "Description"
+    },
+    "state": {
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "failed": "Failed to start",
+      "tripped": "Tripped",
+      "missing": "Not in this build",
+      "pending_approval": "Awaiting approval"
+    },
+    "reason": {
+      "init_failed": "The plugin failed to initialise.",
+      "deps_failed": "Could not build the plugin's resources (DB, secrets...).",
+      "capability_violation": "The plugin registered more than its declared capabilities.",
+      "incompatible": "The plugin version is not compatible with the core.",
+      "dependency_missing": "A required plugin is missing.",
+      "breaker_tripped": "The plugin failed too often and was tripped automatically. Enable it to try again."
+    },
+    "none": "—",
+    "noneRequired": "No plugin dependencies",
+    "toggleOn": "Enable {{name}}",
+    "toggleOff": "Disable {{name}}",
+    "cannotDisable": "This plugin cannot be disabled.",
+    "missingCannotToggle": "The plugin is not in the current build.",
+    "approveFirst": "Approve its capabilities before enabling.",
+    "confirm": {
+      "enableTitle": "Enable plugin {{name}}?",
+      "enableDesc": "Its routes, menus, background jobs and events start working again on every server. Events queued while it was off are processed.",
+      "disableTitle": "Disable plugin {{name}}?",
+      "disableDesc": "Its routes return 404, menus and widgets disappear and background jobs pause. Data and role bindings are kept; data obligations (DSAR, anonymisation, retention) keep running.",
+      "securityWarning": "This plugin is security relevant: disabling it raises a security warning.",
+      "enable": "Enable",
+      "disable": "Disable"
+    },
+    "enabledToast": "Plugin {{name}} enabled",
+    "disabledToast": "Plugin {{name}} disabled",
+    "usedByBlock": "In use by: {{list}}",
+    "missingDeps": "Enable first: {{list}}",
+    "tabs": {
+      "overview": "Overview",
+      "capabilities": "Capabilities",
+      "permissions": "Permissions",
+      "routes": "Routes & jobs",
+      "settings": "Settings"
+    },
+    "overview": {
+      "id": "ID",
+      "version": "Version",
+      "installed": "Installed version",
+      "critical": "Critical",
+      "securityRelevant": "Security relevant",
+      "defaultEnabled": "Enabled by default",
+      "updatedAt": "Updated",
+      "trippedAt": "Tripped at",
+      "limits": "Resource limits",
+      "violations": "Registrations beyond the declaration",
+      "yes": "Yes",
+      "no": "No",
+      "limit": {
+        "concurrency": "Concurrent requests",
+        "timeout_ms": "Timeout (ms)",
+        "db_pool": "DB connections",
+        "job_workers": "Job workers",
+        "rate_limit": "Requests/second",
+        "burst": "Burst"
+      }
+    },
+    "cap": {
+      "hint": "What the plugin may do, as declared in plugin.yaml. The core blocks every registration outside this list.",
+      "pendingTitle": "Capabilities changed since the last approval",
+      "pendingDesc": "The plugin stays off until you review the difference and approve it.",
+      "approve": "Approve capabilities",
+      "approveTitle": "Approve the new capabilities of {{name}}?",
+      "approveDesc": "This requires re-authentication and is audited (plugin.capabilities_approved).",
+      "approved": "Capabilities approved",
+      "added": "Added",
+      "removed": "Removed",
+      "pii": "personal data: user e-mail",
+      "noDiff": "No difference.",
+      "none": "None declared",
+      "yes": "Yes",
+      "kind": {
+        "routes": "Route prefixes",
+        "public_routes": "Public routes (no sign-in)",
+        "permissions": "Permissions",
+        "resources": "Permission resources",
+        "audit_actions": "Audit actions",
+        "events_publish": "Publishes events",
+        "events_subscribe": "Subscribes to events",
+        "jobs": "Background jobs",
+        "core_read": "Reads core data",
+        "egress": "Outbound calls",
+        "secrets": "Secret variables",
+        "personal_data": "Processes personal data",
+        "csv_exports": "CSV import/export",
+        "search": "Global search",
+        "saved_filters": "Saved filters",
+        "slots": "UI widgets",
+        "settings": "Settings",
+        "notify": "Sends notifications"
+      },
+      "risk": {
+        "high": "Sensitive",
+        "normal": "Normal"
+      }
+    },
+    "perm": {
+      "empty": "The plugin declares no permissions.",
+      "disabledMark": "Plugin off"
+    },
+    "routes": {
+      "method": "Method",
+      "path": "Path",
+      "permissions": "Permissions",
+      "access": "Access",
+      "public": "Public",
+      "authenticated": "Signed in",
+      "empty": "No routes.",
+      "jobs": "Background jobs",
+      "kind": "Kind",
+      "schedule": "Schedule",
+      "enqueueOnly": "Only when enqueued",
+      "subscriptions": "Event subscriptions",
+      "event": "Event",
+      "noJobs": "No background jobs."
+    },
+    "settings": {
+      "title": "{{name}} settings",
+      "empty": "The plugin has no settings.",
+      "secretEnv": "Set via environment",
+      "secretEnvVar": "Variable: {{name}}",
+      "listHint": "One value per line",
+      "saved": "Settings saved"
+    },
+    "api": {
+      "hint": "Every endpoint of the core and plugins, from the merged OpenAPI document (read-only).",
+      "search": "Search by path or permission",
+      "method": "Method",
+      "path": "Path",
+      "permission": "Permission",
+      "plugin": "Plugin",
+      "deprecated": "Deprecated",
+      "core": "Core",
+      "yes": "Deprecated",
+      "onlyDeprecated": "Deprecated endpoints only",
+      "sunset": "Sunset {{date}}",
+      "summary": "Summary",
+      "pluginOff": "plugin off"
+    }
+  },
+  "errors": {
+    "dependency_disabled": "Enable the required plugins first: {{list}}.",
+    "plugin_required_by": "Cannot disable: in use by {{list}}.",
+    "plugin_cannot_disable": "This plugin cannot be disabled.",
+    "plugin_failed": "The plugin failed to start, so it cannot be enabled. See the reason on its detail page.",
+    "capability_not_approved": "The plugin's capabilities are not approved. Approve them before enabling.",
+    "capability_hash_mismatch": "The plugin's capabilities just changed. Review the difference and approve again."
+  },
+  "validation": {
+    "secret_env_only": "Secret values can only be set through environment variables."
+  }
+}

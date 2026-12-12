@@ -91,6 +91,9 @@ type JobHandler struct {
 	Name     string // unique across modules
 	Schedule string // cron expr, empty = enqueue-only
 	Handle   func(ctx context.Context, j Job) error
+	// Obligation marks a data-obligation job (retention, export cleanup): it keeps running while its plugin is
+	// disabled, failed, tripped or pending approval (PLATFORM-EXT-PLAN §0). Ignored for non-plugin modules.
+	Obligation bool
 }
 
 // Subscription listens to core/module events. Handlers MUST be idempotent.

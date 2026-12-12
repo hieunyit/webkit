@@ -1,0 +1,33 @@
+# Optional dev override (Q1, docs/guides/postgres-tuning.md): pg_stat_statements, auto_explain and the slow query log
+# on the local Postgres. Restarts the db container once; the data volume is kept.
+#   docker compose -f docker-compose.yml -f docker-compose.pgstat.yml up -d db
+#   docker compose exec db psql -U webkit <db> -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
+#   docker compose logs -f db        # slow statements and their plans
+services:
+  db:
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements,auto_explain
+      - -c
+      - pg_stat_statements.track=top
+      - -c
+      - auto_explain.log_min_duration=200ms
+      - -c
+      - auto_explain.log_analyze=on
+      - -c
+      - auto_explain.log_buffers=on
+      - -c
+      - auto_explain.log_timing=off
+      - -c
+      - log_min_duration_statement=100ms
+      - -c
+      - log_lock_waits=on
+      - -c
+      - log_temp_files=0
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - jit=off
+      - -c
+      - track_io_timing=on

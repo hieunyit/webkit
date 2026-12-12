@@ -1,0 +1,180 @@
+{
+  "plugins": {
+    "off": {
+      "title": "Tính năng đang tắt",
+      "desc": "Quản trị viên đã tắt plugin {{plugin}}. Dữ liệu vẫn được giữ nguyên."
+    },
+    "tab": "Plugin",
+    "apiTab": "Danh mục API",
+    "listHint": "Plugin là code tin cậy biên dịch cùng ứng dụng. Bật/tắt có hiệu lực ngay trên mọi máy chủ; tắt không xoá dữ liệu và không xoá phân quyền.",
+    "search": "Tìm plugin",
+    "back": "Danh sách plugin",
+    "col": {
+      "name": "Tên",
+      "version": "Phiên bản",
+      "state": "Trạng thái",
+      "requires": "Phụ thuộc",
+      "usedBy": "Được dùng bởi",
+      "toggle": "Bật/tắt",
+      "description": "Mô tả"
+    },
+    "state": {
+      "enabled": "Đang bật",
+      "disabled": "Đang tắt",
+      "failed": "Lỗi khởi động",
+      "tripped": "Ngắt tự động",
+      "missing": "Không có trong bản build",
+      "pending_approval": "Chờ duyệt năng lực"
+    },
+    "reason": {
+      "init_failed": "Khởi tạo plugin bị lỗi.",
+      "deps_failed": "Không dựng được tài nguyên (DB, bí mật...) cho plugin.",
+      "capability_violation": "Plugin đăng ký vượt năng lực đã khai báo.",
+      "incompatible": "Phiên bản plugin không tương thích với lõi.",
+      "dependency_missing": "Thiếu plugin phụ thuộc.",
+      "breaker_tripped": "Plugin lỗi quá nhiều lần nên đã bị ngắt tự động. Bật lại để thử lại."
+    },
+    "none": "—",
+    "noneRequired": "Không phụ thuộc plugin nào",
+    "toggleOn": "Bật {{name}}",
+    "toggleOff": "Tắt {{name}}",
+    "cannotDisable": "Plugin này không cho phép tắt.",
+    "missingCannotToggle": "Plugin không có trong bản build hiện tại.",
+    "approveFirst": "Cần duyệt năng lực trước khi bật.",
+    "confirm": {
+      "enableTitle": "Bật plugin {{name}}?",
+      "enableDesc": "Route, menu, tác vụ nền và sự kiện của plugin sẽ hoạt động lại ngay trên mọi máy chủ. Sự kiện tồn đọng trong lúc tắt sẽ được xử lý tiếp.",
+      "disableTitle": "Tắt plugin {{name}}?",
+      "disableDesc": "Route của plugin trả 404, menu và tiện ích biến mất, tác vụ nền tạm dừng. Dữ liệu và phân quyền được giữ nguyên; nghĩa vụ dữ liệu (DSAR, ẩn danh, lưu trữ) vẫn chạy.",
+      "securityWarning": "Plugin này liên quan đến bảo mật: việc tắt sẽ được ghi cảnh báo bảo mật.",
+      "enable": "Bật",
+      "disable": "Tắt"
+    },
+    "enabledToast": "Đã bật plugin {{name}}",
+    "disabledToast": "Đã tắt plugin {{name}}",
+    "usedByBlock": "Đang được dùng bởi: {{list}}",
+    "missingDeps": "Cần bật trước: {{list}}",
+    "tabs": {
+      "overview": "Tổng quan",
+      "capabilities": "Năng lực",
+      "permissions": "Quyền",
+      "routes": "Route & Job",
+      "settings": "Cài đặt"
+    },
+    "overview": {
+      "id": "Mã",
+      "version": "Phiên bản",
+      "installed": "Phiên bản đã cài",
+      "critical": "Thiết yếu",
+      "securityRelevant": "Liên quan bảo mật",
+      "defaultEnabled": "Bật mặc định",
+      "updatedAt": "Cập nhật",
+      "trippedAt": "Ngắt lúc",
+      "limits": "Giới hạn tài nguyên",
+      "violations": "Đăng ký vượt khai báo",
+      "yes": "Có",
+      "no": "Không",
+      "limit": {
+        "concurrency": "Request đồng thời",
+        "timeout_ms": "Timeout (ms)",
+        "db_pool": "Kết nối DB",
+        "job_workers": "Worker tác vụ",
+        "rate_limit": "Request/giây",
+        "burst": "Burst"
+      }
+    },
+    "cap": {
+      "hint": "Những gì plugin được phép làm, khai trong plugin.yaml. Lõi chặn mọi đăng ký vượt danh sách này.",
+      "pendingTitle": "Năng lực đã thay đổi so với lần duyệt trước",
+      "pendingDesc": "Plugin không tự bật lại cho tới khi bạn xem phần khác biệt và duyệt.",
+      "approve": "Duyệt năng lực",
+      "approveTitle": "Duyệt năng lực mới của {{name}}?",
+      "approveDesc": "Thao tác cần xác thực lại và được ghi audit (plugin.capabilities_approved).",
+      "approved": "Đã duyệt năng lực",
+      "added": "Thêm",
+      "removed": "Bỏ",
+      "pii": "dữ liệu cá nhân: e-mail người dùng",
+      "noDiff": "Không có khác biệt.",
+      "none": "Không khai báo",
+      "yes": "Có",
+      "kind": {
+        "routes": "Tiền tố route",
+        "public_routes": "Route công khai (không cần đăng nhập)",
+        "permissions": "Quyền",
+        "resources": "Tài nguyên quyền",
+        "audit_actions": "Hành động audit",
+        "events_publish": "Phát sự kiện",
+        "events_subscribe": "Nghe sự kiện",
+        "jobs": "Tác vụ nền",
+        "core_read": "Đọc dữ liệu lõi",
+        "egress": "Gọi ra ngoài",
+        "secrets": "Biến bí mật",
+        "personal_data": "Xử lý dữ liệu cá nhân",
+        "csv_exports": "Xuất/nhập CSV",
+        "search": "Tìm kiếm toàn cục",
+        "saved_filters": "Bộ lọc đã lưu",
+        "slots": "Tiện ích giao diện",
+        "settings": "Cài đặt",
+        "notify": "Gửi thông báo"
+      },
+      "risk": {
+        "high": "Nhạy cảm",
+        "normal": "Thường"
+      }
+    },
+    "perm": {
+      "empty": "Plugin không khai báo quyền nào.",
+      "disabledMark": "Plugin tắt"
+    },
+    "routes": {
+      "method": "Method",
+      "path": "Đường dẫn",
+      "permissions": "Quyền",
+      "access": "Truy cập",
+      "public": "Công khai",
+      "authenticated": "Đã đăng nhập",
+      "empty": "Không có route.",
+      "jobs": "Tác vụ nền",
+      "kind": "Loại",
+      "schedule": "Lịch",
+      "enqueueOnly": "Chỉ khi được xếp hàng",
+      "subscriptions": "Đăng ký sự kiện",
+      "event": "Sự kiện",
+      "noJobs": "Không có tác vụ nền."
+    },
+    "settings": {
+      "title": "Cài đặt {{name}}",
+      "empty": "Plugin không có cài đặt.",
+      "secretEnv": "Đặt qua biến môi trường",
+      "secretEnvVar": "Biến: {{name}}",
+      "listHint": "Mỗi dòng một giá trị",
+      "saved": "Đã lưu cài đặt"
+    },
+    "api": {
+      "hint": "Mọi endpoint của lõi và plugin, lấy từ đặc tả OpenAPI đã gộp (chỉ xem).",
+      "search": "Tìm theo đường dẫn hoặc quyền",
+      "method": "Method",
+      "path": "Đường dẫn",
+      "permission": "Quyền",
+      "plugin": "Plugin",
+      "deprecated": "Ngừng hỗ trợ",
+      "core": "Lõi",
+      "yes": "Ngừng hỗ trợ",
+      "onlyDeprecated": "Chỉ endpoint ngừng hỗ trợ",
+      "sunset": "Hết hạn {{date}}",
+      "summary": "Mô tả",
+      "pluginOff": "plugin đang tắt"
+    }
+  },
+  "errors": {
+    "dependency_disabled": "Cần bật plugin phụ thuộc trước: {{list}}.",
+    "plugin_required_by": "Không thể tắt: đang được dùng bởi {{list}}.",
+    "plugin_cannot_disable": "Plugin này không cho phép tắt.",
+    "plugin_failed": "Plugin đang lỗi khởi động nên không bật được. Xem lý do ở trang chi tiết.",
+    "capability_not_approved": "Năng lực của plugin chưa được duyệt. Hãy duyệt trước khi bật.",
+    "capability_hash_mismatch": "Năng lực của plugin vừa thay đổi. Hãy xem lại phần khác biệt rồi duyệt lại."
+  },
+  "validation": {
+    "secret_env_only": "Giá trị bí mật chỉ đặt được qua biến môi trường."
+  }
+}

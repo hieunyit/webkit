@@ -24,7 +24,10 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/notify/store"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	logx "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/mail"
+	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
@@ -169,6 +172,8 @@ type EmailTemplate struct {
 }
 
 type Service struct {
+	// Plugins (P5): a queued plugin notification is dropped while its plugin is not enabled (disabled, tripped...).
+	Plugins      plugingate.Gate
 	DB           *pgxpool.Pool
 	Tx           module.TxRunner
 	Jobs         module.Jobs
@@ -240,6 +245,38 @@ func (s *Service) effectivePrefs(ctx context.Context, q store.DBTX, userID uuid.
 }
 
 // Send implements module.Notifier (NTF-01/02/03): writes in-app notification and/or enqueues email job in tx.
+// JobPluginSend delivers a notification a plugin sent through core_api.notify_send (P2): the function validated
+// the capability, the "<plugin>." type, the recipient, the link and the rate, and queued this job in the plugin's
+// transaction; delivery then follows the core path (preferences, inbox, e-mail with SEC-26 links).
+const JobPluginSend = "notify.plugin_send"
+
+// HandlePluginSend is the JobPluginSend handler. It re-checks what the queueing function guaranteed (defence in
+// depth: the payload is written by core_api.notify_send only, but a job row is still data).
+func (s *Service) HandlePluginSend(ctx context.Context, j module.Job) error {
+	var p struct {
+		Plugin string         `json:"plugin"`
+		UserID uuid.UUID      `json:"user_id"`
+		Type   string         `json:"type"`
+		Title  module.I18n    `json:"title"`
+		Body   module.I18n    `json:"body"`
+		Link   string         `json:"link"`
+		Data   map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(j.Payload, &p); err != nil {
+		return err
+	}
+	if p.Plugin == "" || !strings.HasPrefix(p.Type, p.Plugin+".") ||
+		(p.Link != "" && (!strings.HasPrefix(p.Link, "/") || strings.HasPrefix(p.Link, "//"))) {
+		return fmt.Errorf("notify: invalid plugin notification (plugin %q, type %q)", p.Plugin, p.Type)
+	}
+	if !plugingate.Active(s.Plugins, p.Plugin) { // P5: a disabled/tripped plugin does not reach users
+		metrics.PluginNotifications.WithLabelValues(p.Plugin, "gated").Inc()
+		logx.FromContext(ctx).Info("plugin notification dropped: plugin not enabled", "plugin", p.Plugin, "kind", p.Type)
+		return nil
+	}
+	return s.Send(ctx, nil, module.Notification{UserID: p.UserID, Type: p.Type, Title: p.Title, Body: p.Body, Link: p.Link, Data: p.Data})
+}
+
 func (s *Service) Send(ctx context.Context, tx pgx.Tx, n module.Notification) error {
 	if n.UserID == uuid.Nil || n.Type == "" {
 		return errors.New("notification user_id and type are required")
@@ -512,6 +549,9 @@ func (s *Service) RunRetention(ctx context.Context) (int64, error) {
 }
 
 // Module is the core notifications component.
+// SetPluginGate implements plugingate.Aware (P5).
+func (m *Module) SetPluginGate(g plugingate.Gate) { m.svc.Plugins = g }
+
 type Module struct {
 	module.Base
 	svc *Service
@@ -554,6 +594,7 @@ func (m *Module) Extensions() module.Extensions {
 func (m *Module) Jobs() []module.JobHandler {
 	return []module.JobHandler{
 		{Name: JobSendEmail, Handle: m.svc.HandleSendEmail},
+		{Name: JobPluginSend, Handle: m.svc.HandlePluginSend},
 		{Name: JobWeeklyDigest, Schedule: "0 8 * * 1", Handle: func(ctx context.Context, _ module.Job) error {
 			_, err := m.svc.RunWeeklyDigest(ctx)
 			return err

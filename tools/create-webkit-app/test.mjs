@@ -29,9 +29,11 @@ test('scaffoldApp generates complete spec-compliant project layout without secre
 
   const expected = [
     'cmd/server/main.go',
+    'cmd/server/plugins_gen.go',
     'web/index.html',
     'modules/orders/module.go',
     'web/src/main.tsx',
+    'web/src/plugins_gen.ts',
     'web/src/modules/orders/index.ts',
     'api/orders.openapi.yaml',
     'brand/logo.svg',
@@ -121,4 +123,50 @@ test('generated project compiles against the real webkit API (go build) and its 
   execFileSync('npm', ['install', '--no-audit', '--no-fund'], { cwd: path.join(target, 'web'), stdio: 'inherit' });
   execFileSync('npm', ['run', 'build'], { cwd: path.join(target, 'web'), stdio: 'inherit' });
   assert.ok(fs.existsSync(path.join(target, 'web/dist/index.html')));
+});
+
+// P6 (EXTERNAL-6 item 8): the generated layout is what `webkit-plugin` expects. A project with one plugin
+// (`webkit-plugin new` + `sync`) passes the generated/sql check steps, compiles (go build/vet/test) and its web app,
+// plugin chunk included, builds.
+test('TestP_6_generated_project_with_plugin_syncs_and_builds', { timeout: 900000 }, (t) => {
+  const target = path.join(tmpRoot, 'plugin-app');
+  scaffoldApp(parseArgs(['plugin-app', '--module', 'orders', '--dir', target, '--webkit-path', wsRoot]));
+  const wp = path.join(wsRoot, 'tools/webkit-plugin/bin/webkit-plugin.mjs');
+  const env = { ...process.env };
+  delete env.WEBKIT_CORE_VERSION;
+  delete env.WEBKIT_ROOT;
+  const cli = (...args) => execFileSync(process.execPath, [wp, '--root', target, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
+
+  assert.match(cli('sync', '--no-gen-api'), /0 plugin\(s\); up to date/, 'a fresh project is already in sync');
+  cli('new', 'tickets');
+  const out = cli('sync', '--no-gen-api');
+  assert.match(out, /1 plugin\(s\) \(tickets\)/);
+  assert.match(fs.readFileSync(path.join(target, 'cmd/server/plugins_gen.go'), 'utf8'), /app\.UsePlugin\(ticketsbackend\.New\(\)\)/);
+  assert.match(fs.readFileSync(path.join(target, 'web/src/plugins_gen.ts'), 'utf8'), /@webkit-plugin\/tickets/);
+  assert.match(cli('check', '--only', 'generated,sql'), /ok\s+generated[\s\S]*ok\s+sql/);
+
+  const goCmd = 'go mod tidy && go build -o /dev/null ./... && go vet ./... && go test ./plugins/...';
+  if (hasCmd('go')) {
+    execFileSync('sh', ['-c', goCmd], { cwd: target, stdio: 'inherit' });
+  } else if (hasCmd('docker')) {
+    execFileSync(
+      'docker',
+      ['run', '--rm', '--network', 'host', '-v', `${target}:/p`, '-v', `${wsRoot}:${wsRoot}:ro`, '-v', 'webkit-gomod:/go/pkg/mod',
+        '-e', 'GOFLAGS=-buildvcs=false', '-w', '/p', 'golang:1.26', 'sh', '-c', goCmd],
+      { stdio: 'inherit' }
+    );
+  } else {
+    t.skip('neither go nor docker available');
+    return;
+  }
+
+  execFileSync('npm', ['install', '--no-audit', '--no-fund'], { cwd: path.join(target, 'web'), stdio: 'inherit' });
+  assert.ok(fs.existsSync(path.join(target, 'web/node_modules/@webkit-plugin/tickets')), 'plugin frontend is a workspace');
+  assert.match(cli('sync', '--no-gen-api'), /up to date/, 'npm install does not make the generated files stale');
+  execFileSync('npm', ['run', 'build'], { cwd: path.join(target, 'web'), stdio: 'inherit' });
+  const assets = fs.readdirSync(path.join(target, 'web/dist/assets'));
+  assert.ok(
+    assets.some((f) => f.endsWith('.js') && fs.readFileSync(path.join(target, 'web/dist/assets', f), 'utf8').includes('tickets')),
+    'the plugin chunk is in the build'
+  );
 });

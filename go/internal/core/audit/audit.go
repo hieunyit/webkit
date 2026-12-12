@@ -13,9 +13,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -73,9 +75,10 @@ func WithBatchID(ctx context.Context, id uuid.UUID) context.Context {
 type Deferred struct{ items []deferred }
 
 type deferred struct {
-	ctx   context.Context
-	e     module.AuditEntry
-	write func(context.Context, pgx.Tx, module.AuditEntry) error
+	ctx    context.Context
+	e      module.AuditEntry
+	svc    *Service
+	plugin string
 }
 
 type deferKey struct{}
@@ -94,12 +97,35 @@ func (d *Deferred) Truncate(mark int) {
 	d.items = d.items[:mark]
 }
 
-// Flush writes the buffered entries in tx, in order, with the context each was written with.
+// Flush writes the buffered entries in tx, in order, with the context each was written with. Q1: every entry is
+// prepared (redaction, digests, outbox event) before the chain head is locked; the head is then locked once and all
+// core entries go out in one pgx batch, so the lock is held for two round trips plus commit whatever the entry count.
 func (d *Deferred) Flush(tx pgx.Tx) error {
+	var run []prepared
+	var svc *Service
+	flush := func() error {
+		if len(run) == 0 {
+			return nil
+		}
+		err := svc.appendPrepared(context.WithValue(run[0].ctx, deferKey{}, (*Deferred)(nil)), tx, run)
+		run = run[:0]
+		return err
+	}
 	for _, it := range d.items {
-		if err := it.write(context.WithValue(it.ctx, deferKey{}, (*Deferred)(nil)), tx, it.e); err != nil {
+		if it.svc != svc {
+			if err := flush(); err != nil {
+				return err
+			}
+			svc = it.svc
+		}
+		p, err := it.svc.prepare(context.WithValue(it.ctx, deferKey{}, (*Deferred)(nil)), tx, it.e, it.plugin)
+		if err != nil {
 			return err
 		}
+		run = append(run, p)
+	}
+	if err := flush(); err != nil {
+		return err
 	}
 	d.items = nil
 	return nil
@@ -364,6 +390,14 @@ type Service struct {
 	HMACKey        []byte
 	TamperEvidence bool
 	ForwardEvents  bool
+	// OnForged is called (outside the transaction) with the plugin id of a queued plugin entry whose entry MAC does
+	// not verify (P7): the app feeds it to the plugin's breaker.
+	OnForged func(plugin string)
+	// OnDrainError is called when a queued plugin entry cannot be appended and is quarantined (P7 re-review).
+	OnDrainError func(plugin string, err error)
+	// PrevHMACKeys are previous audit HMAC keys (WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS, comma-separated) still accepted for
+	// the entry MAC of queued plugin entries during a key rotation; never used to sign.
+	PrevHMACKeys [][]byte
 
 	mu             sync.RWMutex
 	actions        []ActionCatalogItem
@@ -416,18 +450,53 @@ func ResolveHMACKey(envVal, cfgVal, deployEnv string, tamperEvidence bool) ([]by
 
 // InTx writes an immutable audit_events row + audit_pii row in the caller's transaction (AUD-01..07).
 func (s *Service) InTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry) error {
+	return s.inTx(ctx, tx, e, "")
+}
+
+// InTxPlugin is InTx for plugin id, whose tx runs on the plugin's own login role (P2, pluginiso). Redaction, the
+// keyed hash and the chain are computed here exactly as for the core; the row is written through
+// core_api.audit_chain_head / core_api.audit_append (SECURITY DEFINER), which re-check the action prefix and allowlist,
+// the AUD-04 field rules and the chain continuity. Differences from InTx: module is always id; AuditEntry.Fields can
+// only narrow the allowlist the plugin declared with its action (the database enforces the declared one).
+func (s *Service) InTxPlugin(ctx context.Context, tx pgx.Tx, id string, e module.AuditEntry) error {
+	if id == "" {
+		return errors.New("audit.InTxPlugin: plugin id is required")
+	}
+	return s.inTx(ctx, tx, e, id)
+}
+
+func (s *Service) inTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry, plugin string) error {
 	if tx == nil {
 		return errors.New("audit.InTx requires an active transaction")
 	}
 	if d, ok := ctx.Value(deferKey{}).(*Deferred); ok && d != nil { // J1: appended at the end of the batch
-		d.items = append(d.items, deferred{ctx: ctx, e: e, write: s.InTx})
+		d.items = append(d.items, deferred{ctx: ctx, e: e, svc: s, plugin: plugin})
 		return nil
 	}
+	p, err := s.prepare(ctx, tx, e, plugin)
+	if err != nil {
+		return err
+	}
+	return s.appendPrepared(ctx, tx, []prepared{p})
+}
+
+// prepared is one audit entry with everything computed that does not depend on the chain head (Q1: done before the
+// head lock is taken).
+type prepared struct {
+	ctx       context.Context
+	plugin    string
+	row       store.AppendChainedEventParams
+	sanitized map[string]any
+}
+
+// prepare validates e and builds its row: actor, scope, redaction, canonical changes, PII digest. For a core entry it
+// also publishes core.audit.recorded (outbox insert), so that statement is not inside the head lock either.
+func (s *Service) prepare(ctx context.Context, tx pgx.Tx, e module.AuditEntry, plugin string) (prepared, error) {
 	if e.Action == "" {
-		return errors.New("audit action is required")
+		return prepared{}, errors.New("audit action is required")
 	}
 	if len(s.hmacKey()) == 0 {
-		return ErrNoHMACKey
+		return prepared{}, ErrNoHMACKey
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -439,7 +508,11 @@ func (s *Service) InTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry) erro
 	var actorID *uuid.UUID
 	var sessHash []byte
 	var ip, reqID string
-	if a, ok := module.ActorFrom(ctx); ok {
+	a, ok := module.ActorFrom(ctx)
+	if plugin != "" { // P7: a plugin entry records the actor the core authenticated, never one the plugin put in ctx
+		a, ok = actorctx.From(ctx)
+	}
+	if ok {
 		if a.SubjectType != "" {
 			actorType = a.SubjectType
 		} else {
@@ -514,61 +587,159 @@ func (s *Service) InTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry) erro
 		batchID = &b
 	}
 
+	if plugin != "" {
+		mod = plugin
+		e.Fields = s.pluginFields(e)
+	}
 	sanitized := s.redact(e) // AUD-04/SEC-11: allowlist of the action, then the denylist
 	changesJSON, err := CanonicalJSON(sanitized)
 	if err != nil {
-		return err
+		return prepared{}, err
 	}
 
 	piiDigest := ComputePIIDigest(s.hmacKey(), ip, ua, actorName, actorEmail)
 
-	q := store.New(tx)
-	// S1: everything that does not depend on the chain goes before the head lock (event publish, hashing inputs); the lock
-	// (FOR UPDATE on the single head row) is then held only for the one append statement (event + pii + head) plus commit.
-	s.publishRecorded(ctx, tx, id, e.Action, now, res)
-	var seq int64
-	if s.TamperEvidence {
-		head, err := q.LockChainHead(ctx)
-		if err != nil {
-			return fmt.Errorf("lock audit chain head: %w", err)
-		}
-		seq = head.LastSeq + 1
-		prevHash := head.LastHash
-		eventHash := ComputeEventHashV2(s.hmacKey(), EventHashInput{
-			PrevHash: prevHash, Seq: seq, OccurredAt: now, ActorType: actorType, ActorID: actorID, SessionIDHash: sessHash,
-			Action: e.Action, Module: mod, TargetType: e.TargetType, TargetID: targetID,
-			ScopeModule: scopeMod, ScopeKind: scopeKind, ScopeID: scopeID, Result: res, CanonicalChanges: changesJSON,
-			Reason: e.Reason, BatchID: batchID, RequestID: reqID, PIIDigest: piiDigest,
-		})
-		if err := q.AppendChainedEvent(ctx, store.AppendChainedEventParams{
-			ID: id, Seq: seq, OccurredAt: now, ActorType: actorType, ActorID: actorID, SessionIDHash: sessHash,
-			Action: e.Action, Module: mod, TargetType: e.TargetType, TargetID: targetID,
-			ScopeModule: scopeMod, ScopeKind: scopeKind, ScopeID: scopeID, Result: res, Changes: changesJSON,
-			Reason: e.Reason, BatchID: batchID, RequestID: reqID, PiiDigest: piiDigest, PrevHash: prevHash, EventHash: eventHash,
-			Ip: ip, UserAgent: ua, ActorName: actorName, ActorEmail: actorEmail,
-		}); err != nil {
-			return fmt.Errorf("insert audit_events: %w", err)
-		}
-	} else {
-		var err error
-		_, err = q.InsertPlainEvent(ctx, store.InsertPlainEventParams{
-			ID: id, OccurredAt: now, ActorType: actorType, ActorID: actorID, SessionIDHash: sessHash,
-			Action: e.Action, Module: mod, TargetType: e.TargetType, TargetID: targetID,
-			ScopeModule: scopeMod, ScopeKind: scopeKind, ScopeID: scopeID, Result: res, Changes: changesJSON,
-			Reason: e.Reason, BatchID: batchID, RequestID: reqID, PiiDigest: piiDigest,
-		})
-		if err != nil {
-			return fmt.Errorf("insert audit_events: %w", err)
-		}
+	row := store.AppendChainedEventParams{
+		ID: id, OccurredAt: now, ActorType: actorType, ActorID: actorID, SessionIDHash: sessHash,
+		Action: e.Action, Module: mod, TargetType: e.TargetType, TargetID: targetID,
+		ScopeModule: scopeMod, ScopeKind: scopeKind, ScopeID: scopeID, Result: res, Changes: changesJSON,
+		Reason: e.Reason, BatchID: batchID, RequestID: reqID, PiiDigest: piiDigest,
+		Ip: ip, UserAgent: ua, ActorName: actorName, ActorEmail: actorEmail,
 	}
+	if plugin == "" {
+		s.publishRecorded(ctx, tx, id, e.Action, now, res)
+	}
+	return prepared{ctx: ctx, plugin: plugin, row: row, sanitized: sanitized}, nil
+}
 
+// appendPrepared writes prepared entries in order. Plugin entries go through core_api one by one (it locks the head
+// itself). With tamper evidence, the core entries lock the chain head (FOR UPDATE on its single row) once, are hashed
+// in Go and appended in one statement (one entry) or one pgx batch (several): the lock is held for those two round
+// trips plus the rest of the caller's transaction (S1, Q1).
+func (s *Service) appendPrepared(ctx context.Context, tx pgx.Tx, items []prepared) error {
+	q := store.New(tx)
+	var core []prepared
+	for _, it := range items {
+		if it.plugin != "" {
+			if err := s.appendPlugin(it.ctx, tx, it.plugin, it.row); err != nil {
+				return err
+			}
+			continue
+		}
+		core = append(core, it)
+	}
+	if len(core) == 0 {
+		return s.countAll(items)
+	}
 	if !s.TamperEvidence {
-		if err := q.InsertPII(ctx, store.InsertPIIParams{AuditEventID: id, OccurredAt: now, Ip: ip, UserAgent: ua, ActorName: actorName, ActorEmail: actorEmail}); err != nil {
-			return fmt.Errorf("insert audit_pii: %w", err)
+		for _, it := range core {
+			r := it.row
+			if _, err := q.InsertPlainEvent(ctx, store.InsertPlainEventParams{
+				ID: r.ID, OccurredAt: r.OccurredAt, ActorType: r.ActorType, ActorID: r.ActorID, SessionIDHash: r.SessionIDHash,
+				Action: r.Action, Module: r.Module, TargetType: r.TargetType, TargetID: r.TargetID,
+				ScopeModule: r.ScopeModule, ScopeKind: r.ScopeKind, ScopeID: r.ScopeID, Result: r.Result, Changes: r.Changes,
+				Reason: r.Reason, BatchID: r.BatchID, RequestID: r.RequestID, PiiDigest: r.PiiDigest,
+			}); err != nil {
+				return fmt.Errorf("insert audit_events: %w", err)
+			}
+			if err := q.InsertPII(ctx, store.InsertPIIParams{AuditEventID: r.ID, OccurredAt: r.OccurredAt, Ip: r.Ip, UserAgent: r.UserAgent, ActorName: r.ActorName, ActorEmail: r.ActorEmail}); err != nil {
+				return fmt.Errorf("insert audit_pii: %w", err)
+			}
+		}
+		return s.countAll(items)
+	}
+	head, err := q.LockChainHead(ctx)
+	if err != nil {
+		return fmt.Errorf("lock audit chain head: %w", err)
+	}
+	seq, prev := head.LastSeq, head.LastHash
+	rows := make([]store.AppendChainedEventParams, len(core))
+	for i, it := range core {
+		r := it.row
+		seq++
+		r.Seq, r.PrevHash = seq, prev
+		r.EventHash = ComputeEventHashV2(s.hmacKey(), EventHashInput{
+			PrevHash: prev, Seq: seq, OccurredAt: r.OccurredAt, ActorType: r.ActorType, ActorID: r.ActorID, SessionIDHash: r.SessionIDHash,
+			Action: r.Action, Module: r.Module, TargetType: r.TargetType, TargetID: r.TargetID,
+			ScopeModule: r.ScopeModule, ScopeKind: r.ScopeKind, ScopeID: r.ScopeID, Result: r.Result, CanonicalChanges: r.Changes,
+			Reason: r.Reason, BatchID: r.BatchID, RequestID: r.RequestID, PIIDigest: r.PiiDigest,
+		})
+		prev = r.EventHash
+		rows[i] = r
+	}
+	if len(rows) == 1 {
+		if err := q.AppendChainedEvent(ctx, rows[0]); err != nil {
+			return fmt.Errorf("insert audit_events: %w", err)
+		}
+		return s.countAll(items)
+	}
+	batch := make([]store.AppendChainedEventBatchParams, len(rows))
+	for i, r := range rows {
+		batch[i] = store.AppendChainedEventBatchParams(r)
+	}
+	var berr error
+	br := q.AppendChainedEventBatch(ctx, batch)
+	br.Exec(func(_ int, err error) {
+		if err != nil && berr == nil {
+			berr = err
+		}
+	})
+	if err := br.Close(); err != nil && berr == nil {
+		berr = err
+	}
+	if berr != nil {
+		return fmt.Errorf("insert audit_events: %w", berr)
+	}
+	return s.countAll(items)
+}
+
+// countAll updates the audit metrics once the entries are written.
+func (s *Service) countAll(items []prepared) error {
+	for _, it := range items {
+		metrics.AuditEvents.WithLabelValues(it.row.Result).Inc()
+		countSecurityEvent(it.row.Action, it.row.Result, it.sanitized)
+	}
+	return nil
+}
+
+// pluginFields is the allowlist of a plugin entry: the fields declared with the action (AuditAction.WithFields),
+// narrowed by AuditEntry.Fields; nil (unregistered default rules) when the action declared none.
+func (s *Service) pluginFields(e module.AuditEntry) []string {
+	s.mu.RLock()
+	declared, ok := s.actionFields[e.Action]
+	s.mu.RUnlock()
+	if !ok {
+		return nil
+	}
+	if e.Fields == nil {
+		return declared
+	}
+	out := []string{}
+	for _, f := range e.Fields {
+		if slices.Contains(declared, f) {
+			out = append(out, f)
 		}
 	}
-	metrics.AuditEvents.WithLabelValues(res).Inc()
-	countSecurityEvent(e.Action, res, sanitized)
+	return out
+}
+
+// appendPlugin queues r through core_api.audit_append in the plugin's transaction (P2, P7). The plugin never locks
+// the chain head: the core chains the entry later on its own pool (DrainPlugin), after checking the entry MAC
+// computed here with a key derived from the audit HMAC key, which never leaves this service.
+func (s *Service) appendPlugin(ctx context.Context, tx pgx.Tx, plugin string, r store.AppendChainedEventParams) error {
+	forward := s.ForwardEvents && r.Action != "audit.forward"
+	r.Module = plugin
+	mac, err := pluginEntryMAC(s.hmacKey(), r, forward)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT core_api.audit_append($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,
+		$19,$20,$21,$22,$23)`,
+		r.ID, r.OccurredAt, r.ActorType, r.ActorID, r.SessionIDHash, r.Action, r.TargetType, r.TargetID,
+		r.ScopeModule, r.ScopeKind, r.ScopeID, r.Result, string(r.Changes), r.Reason, r.BatchID, r.RequestID, r.PiiDigest,
+		r.Ip, r.UserAgent, r.ActorName, r.ActorEmail, forward, mac); err != nil {
+		return fmt.Errorf("core_api.audit_append: %w", err)
+	}
 	return nil
 }
 
@@ -850,6 +1021,17 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 		return err
 	}
 	m.svc.HMACKey = key
+	m.svc.PrevHMACKeys = nil
+	for _, v := range strings.Split(os.Getenv("WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS"), ",") {
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		k, err := ResolveHMACKey(v, "", deployEnv, false)
+		if err != nil {
+			return fmt.Errorf("WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS: %w", err)
+		}
+		m.svc.PrevHMACKeys = append(m.svc.PrevHMACKeys, k)
+	}
 	return nil
 }
 

@@ -8,8 +8,8 @@ Mọi gói khác nằm trong `go/internal/...`; quy tắc `internal` của Go ch
 
 | Gói | Dùng cho |
 |---|---|
-| `go/webkit` | `webkit.New(webkit.MustLoadConfig()).Use(mods...).Run()`, CLI, `App.Build/Handler` cho test |
-| `go/module` | Hợp đồng module: `Module`, `Base`, `Router` (kể cả `Batch`), `Require/Public/Authenticated/Scoped`, `Deps` và interface dịch vụ, `Extensions`, `OpenAPIProvider`, helper ghi (`write.go`), services |
+| `go/webkit` | `webkit.New(webkit.MustLoadConfig()).Use(mods...).Run()`, `UsePlugin(plugins...)` (plugin drop-in, P1), `PluginFrontendSlots(id, slots...)` (do `webkit-plugin sync` sinh, P6), CLI, `App.Build/Handler` cho test |
+| `go/module` | Hợp đồng module: `Module`, `Base`, `Router` (kể cả `Batch`), `Require/Public/Authenticated/Scoped`, `Deps` và interface dịch vụ, `Extensions`, `OpenAPIProvider`, helper ghi (`write.go`), services; plugin (P1): `Plugin`, `PluginManifest`, `Capabilities` (+ `Hash`, `Canonical`, `AllowsRoute`, `AllowsPublicRoute`), `PluginManifest.ApprovalHash` + `ApprovalHashPrefix` (P7), `PublicRoute`, `EgressRule`, `PluginLimits`, `ParseManifest`, `MatchCapability`, `ParseSemverRange`, `IsReservedPluginName`, `SecretReader`, `ErrSecretNotDeclared`, `PluginGoFunc`, `Deps.HTTP/Secrets/Go`, `JobHandler.Obligation` |
 | `go/platform/batch` | Thao tác hàng loạt `POST /<collection>:batch<Action>`: `Handler(Spec)`, `Mode` (`AllOrNothing`/`PerItem`), `MaxItems`, `FilterFunc`, `AfterCommit`, `ID`, `TooLarge`; đăng ký bằng `Router.Batch` (xem bulk-actions.md) |
 | `go/platform/config` | `config.Config` (tham số của `webkit.New`), section cấu hình module |
 | `go/platform/db` | `Connect`, `WithTx`, `Tx`, `IsNoRows`, `IsUniqueViolation`, `NewID` |
@@ -30,10 +30,22 @@ Mọi gói khác nằm trong `go/internal/...`; quy tắc `internal` của Go ch
 `MapJSONError`, và constructor/mã của lõi (đăng nhập, MFA, CSRF, SSO, `LastSuperAdmin`, `IdPManaged`, idempotency...).
 Module vẫn nhận các lỗi đó qua `apierr.As/HasCode` vì kiểu là một.
 
+### Ghi chú P5 (không thêm gói public)
+
+- Plugin mẫu `plugins/inventory` chỉ import gói public ở trên (kiểm bằng `webkit-plugin check`, analyzer). Gói của nó
+  (`plugins/inventory`, `plugins/inventory/backend`, `.../store`) là code ứng dụng, không phải API của khung.
+- `go/platform/idempotency`: không lưu (nên không phát lại) phản hồi 401, 403 và 429, như 5xx. Client gửi lại cùng
+  `Idempotency-Key` sau khi xác thực lại (403 `reauth_required`) giờ chạy handler thật. Chỉ thêm hành vi, không đổi chữ ký.
+- `Deps.Events` của plugin có thêm `SetBatchHandler(name, size, maxAttempts, fn)` (type assertion, như audit forwarder),
+  chỉ nhận subscription của chính plugin. `Deps.Users` của plugin khai `core_read: [users_contact]` thì trả cả email.
+- Fixture `plugins/_evil` và `plugins/_e2edep` (thư mục bắt đầu bằng `_`) không bao giờ nằm trong bản build: chỉ file
+  `*_test.go` hoặc file có build tag `e2e` import chúng (`TestP_5_EvilNeverInProductionBuild`).
+
 ## Bên trong (`go/internal`, không ổn định)
 
 `go/internal/core/*` (auth, iam, rbac, audit, notify, jobs, dataio, search, settings, privacy, sso, me, system và
-`store` sqlc), `go/internal/migrations`, `go/internal/platform/*` (csvlist, keys, log, longop, mail, metrics,
+`store` sqlc), `go/internal/migrations`, `go/internal/plugins` (registry, gate, cách ly lỗi, API /plugins của plugin),
+`go/internal/platform/*` (plugingate, pluginiso, csvlist, keys, log, longop, mail, metrics,
 middleware, ops, otel, ratelimit, bản cài đặt errors/httpx), `go/internal/cmd/hashpw` (công cụ perf).
 Lõi được cài qua `webkit.New(...)`; module dùng lõi qua interface trong `module.Deps`, không import trực tiếp.
 

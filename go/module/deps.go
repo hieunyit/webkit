@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,6 +52,15 @@ type Deps struct {
 	// Look services up with module.GetService / module.MustService from handlers, jobs or Runners: they are
 	// resolved only after every module's Init returned (L1).
 	Services Services
+
+	// HTTP is the outbound client of a plugin: egress allowlisted by capabilities.egress (private, link-local and
+	// metadata addresses blocked at dial time). nil for core components and plain modules (P2, plugin-contract §4).
+	HTTP *http.Client
+	// Secrets returns a plugin's declared WEBKIT_PLUGIN_<ID>_* environment secrets; nil for non-plugins.
+	Secrets SecretReader
+	// Go runs fn in a goroutine bound to the app lifetime with panic recovery and the module label; ctx is cancelled
+	// at shutdown. Plugins must use it instead of bare `go` statements. Always set by the framework.
+	Go PluginGoFunc
 }
 
 // PageCodec signs opaque keyset page tokens: a token carries the sort-key values (as text) of the last row of a page

@@ -29,7 +29,7 @@
       "entry": [
         "src/**/*.test.tsx",
         "src/modules/*/index.ts",
-        "src/modules/*/api/schema.zod.ts"
+        "src/plugins_gen.ts"
       ]
     }
   },

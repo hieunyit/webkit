@@ -54,3 +54,20 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{ include "webkit.selectorLabels" . }}
 app.kubernetes.io/component: web
 {{- end -}}
+
+{{/* P2: Secret holding WEBKIT_PLUGIN_<ID>_DB_PASSWORD of every plugin. */}}
+{{- define "webkit.pluginDbSecret" -}}
+{{- default (printf "%s-plugin-db" (include "webkit.fullname" .)) .Values.pluginDB.existingSecret -}}
+{{- end -}}
+
+{{/* P2: env of the plugin DB passwords (app pods and the migrate Job). Indent with nindent. */}}
+{{- define "webkit.pluginDbEnv" -}}
+{{- $secret := include "webkit.pluginDbSecret" . -}}
+{{- range .Values.pluginDB.ids }}
+- name: WEBKIT_PLUGIN_{{ upper . }}_DB_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ $secret }}
+      key: WEBKIT_PLUGIN_{{ upper . }}_DB_PASSWORD
+{{- end }}
+{{- end -}}

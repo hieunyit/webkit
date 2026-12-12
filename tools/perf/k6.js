@@ -85,6 +85,15 @@ export function write() {
   check(r, { '201': (x) => x.status === 201 });
 }
 
+// Q1: an audited CORE write (POST /groups -> group.created audit event in the same transaction), opt-in with
+// ONLY=write_core. Measures the audit chain head under tamper_evidence=hash_chain without the inventory plugin's own
+// limits (rate_limit 200/s and a 4-connection pool, which cap POST /resources before the database does).
+export function write_core() {
+  const n = `q1-${exec.vu.idInTest}-${exec.scenario.iterationInTest}-${Date.now()}`;
+  const r = http.post(`${BASE}/api/v1/groups`, JSON.stringify({ name: n }), JSONH);
+  check(r, { '201': (x) => x.status === 201 });
+}
+
 // setup: ids for user_get/soak (first 1000 users of the seeded 50k, read once with the admin token).
 export function setup() {
   const ids = [];

@@ -27,9 +27,10 @@ SET status = 'queued', worker_id = '', lease_until = NULL, updated_at = @now::ti
 WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < @now::timestamptz;
 
 -- name: ClaimDueJob :one
-SELECT id, name, payload, attempt, max_attempts, created_by
+-- skip_names: jobs of plugins that are not enabled (or at their worker cap) stay queued (plugin gate, P1).
+SELECT id, name, module, payload, attempt, max_attempts, created_by
 FROM core.jobs
-WHERE status = 'queued' AND run_at <= @now
+WHERE status = 'queued' AND run_at <= @now AND NOT (name = ANY(@skip_names::text[]))
 ORDER BY run_at ASC, id ASC
 FOR UPDATE SKIP LOCKED
 LIMIT 1;
@@ -63,6 +64,7 @@ SELECT d.event_id, d.subscription, d.attempt, d.max_attempts, e.type, e.source, 
 FROM core.event_deliveries d
 JOIN core.outbox_events e ON e.id = d.event_id
 WHERE d.status = 'pending' AND d.next_attempt_at <= @now
+  AND NOT (d.subscription = ANY(@skip_subscriptions::text[])) -- deliveries of gated plugins stay pending (P1)
 ORDER BY d.next_attempt_at ASC
 FOR UPDATE OF d SKIP LOCKED
 LIMIT 1;
@@ -119,6 +121,26 @@ DELETE FROM core.sessions WHERE expires_at < @cutoff;
 
 -- name: DeleteExpiredIdempotencyKeys :execrows
 DELETE FROM core.idempotency_keys WHERE expires_at < @cutoff;
+
+-- name: DeleteOldLoginEvents :execrows
+-- Q1: login history (personal data: IP, user agent) is shown for 30 days and kept 90 (DECISIONS 2026-12-21); the
+-- session.login audit events stay for audit.retention_months. BRIN login_events_at_brin serves the range.
+DELETE FROM core.login_events WHERE at < @cutoff;
+
+-- name: DeleteStaleAuthThrottle :execrows
+-- Q1: one row per (scope, key) ever throttled, including every client IP that logged in. A row whose window started
+-- before @cutoff (longer than the longest window, 24 h) and that holds no pending delay is equivalent to no row.
+DELETE FROM core.auth_throttle WHERE window_start < @cutoff AND (next_allowed_at IS NULL OR next_allowed_at < @now::timestamptz);
+
+-- name: DeleteExpiredPasswordResets :execrows
+-- Q1: one-time tokens past expiry are never valid again (spec 7.4: 24 h after expiry); same for the two below.
+DELETE FROM core.password_resets WHERE expires_at < @cutoff;
+
+-- name: DeleteExpiredEmailChanges :execrows
+DELETE FROM core.email_changes WHERE expires_at < @cutoff;
+
+-- name: DeleteExpiredInvitations :execrows
+DELETE FROM core.invitations WHERE expires_at < @cutoff;
 
 -- name: GetJob :one
 SELECT id, name, module, payload, status, attempt, max_attempts, run_at, started_at, finished_at,

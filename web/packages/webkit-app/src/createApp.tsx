@@ -16,6 +16,7 @@ import {
   AuthProvider,
   PreferencesSync,
   PermissionProvider,
+  PluginSurface,
   SlotProvider,
   ThemeProvider,
   createApiClient,
@@ -34,6 +35,8 @@ import {
   type SupportedLocale,
   type UserSeed,
   type WebkitApiClient,
+  type LazyComponentLoader,
+  type PluginCrashInfo,
   type WebkitModule,
 } from '@hieunyit/webkit-core';
 import { LoadingState, NavigationGuardContext, ToastProvider, useToast } from '@hieunyit/webkit-ui';
@@ -41,6 +44,14 @@ import { RouterNavigationGuard } from './shell/NavigationGuard';
 import { createMutationCache, type ErrorSink } from './lib/mutationErrors';
 import { RequireBundle, type LazyBundleName } from './i18n/lazyBundles';
 import { ADMIN_ACCESS } from './shell/adminAccess';
+import {
+  PluginI18nGate,
+  PluginRuntimeContext,
+  isPluginEnabled,
+  useActiveModules,
+  useEnabledPlugins,
+  type PluginRuntime,
+} from './shell/plugins';
 import { AppShell, type AppShellOverlays } from './shell/AppShell';
 import { pushResolver, settleAll, type Resolver } from './lib/resolverQueue';
 import { safeInternalPath } from './lib/safePath';
@@ -48,11 +59,9 @@ import { sanitizeSearch, useScopeUrlSync } from './lib/urlState';
 import { installGlobalErrorReporting, reportUncaught, useOnlineStatus } from './lib/clientErrors';
 import {
   ForbiddenPage,
-  MaintenancePage,
   NotFoundPage,
   OfflinePage,
   ServerErrorPage,
-  SessionExpiredPage,
 } from './pages/errors/ErrorPages';
 
 // Lazy-loaded standard pages (every page MUST be lazy-loaded)
@@ -85,9 +94,20 @@ const AdminIamPage = lazy(() => import('./pages/admin/AdminIamPage'));
 const AdminRbacPage = lazy(() => import('./pages/admin/AdminRbacPage'));
 const AdminSecurityPage = lazy(() => import('./pages/admin/AdminSecurityPage'));
 const AdminSystemPage = lazy(() => import('./pages/admin/AdminSystemPage'));
+const MaintenancePage = lazy(() => import('./pages/errors/RareErrorPages').then((m) => ({ default: m.MaintenancePage })));
+const SessionExpiredPage = lazy(() =>
+  import('./pages/errors/RareErrorPages').then((m) => ({ default: m.SessionExpiredPage })),
+);
+const PluginDisabledPage = lazy(() => import('./pages/errors/PluginDisabledPage'));
 
 export interface CreateAppOptions {
+  /** Module luôn bật. */
   modules: WebkitModule[];
+  /**
+   * Plugin (thường từ `plugins_gen.ts`): route, menu, slot, tìm kiếm và i18n chỉ hoạt động khi id nằm trong
+   * `/meta.enabled_plugins`. Route của plugin đang tắt hiện trang "Tính năng đang tắt".
+   */
+  plugins?: WebkitModule[];
   brand: BrandConfig;
   apiBaseUrl?: string;
   apiClient?: WebkitApiClient;
@@ -202,8 +222,19 @@ function MutationErrorToasts({
   return null;
 }
 
+/** Trang (route) của plugin ném lỗi: "Plugin X gặp lỗi" + request id + thử lại. */
+const PluginCrashPage = ({ pluginId, requestId, retry }: PluginCrashInfo) => (
+  <ServerErrorPage plugin={pluginId} requestId={requestId} onRetry={retry} />
+);
+
+/** Slot chỉ gồm module đang hoạt động (plugin tắt thì widget của nó biến mất ngay khi /meta đổi). */
+function ActiveSlotProvider({ children }: { children: React.ReactNode }) {
+  return <SlotProvider modules={useActiveModules()}>{children}</SlotProvider>;
+}
+
 export function createApp(options: CreateAppOptions) {
-  validateModules(options.modules);
+  const plugins = options.plugins ?? [];
+  validateModules([...options.modules, ...plugins]);
 
   const api = options.apiClient ?? createApiClient({ baseUrl: options.apiBaseUrl ?? '/api/v1' });
   const i18n = createWebkitI18n(options.defaultLocale ?? 'vi');
@@ -226,6 +257,13 @@ export function createApp(options: CreateAppOptions) {
 
   // X7: module i18n starts loading now; the shell renders behind <ModuleI18nGate> (Suspense) so no raw keys flash.
   const moduleI18n = createModuleI18nResource(i18n, options.modules);
+
+  const pluginRuntime: PluginRuntime = {
+    modules: options.modules,
+    plugins,
+    assumeAll: options.initialAuth?.skipInitialFetch,
+    i18n: { instance: i18n, loaded: new Map() },
+  };
 
   let setOverlayState: ((updater: (prev: InternalOverlayState) => InternalOverlayState) => void) | null = null;
 
@@ -358,12 +396,14 @@ export function createApp(options: CreateAppOptions) {
       const navigate = useNavigate();
       return (
         <main className="flex min-h-screen items-center justify-center bg-[var(--wk-bg)] p-4">
-          <SessionExpiredPage
-            onSignIn={() => {
-              const returnTo = safeInternalPath(new URLSearchParams(window.location.search).get('return_to'));
-              void navigate({ to: '/login', search: { return_to: returnTo } as any });
-            }}
-          />
+          <LazyPage>
+            <SessionExpiredPage
+              onSignIn={() => {
+                const returnTo = safeInternalPath(new URLSearchParams(window.location.search).get('return_to'));
+                void navigate({ to: '/login', search: { return_to: returnTo } as any });
+              }}
+            />
+          </LazyPage>
         </main>
       );
     },
@@ -386,6 +426,7 @@ export function createApp(options: CreateAppOptions) {
     id: '_shell',
     component: function ShellLayout() {
       const { api: ctxApi, reauthenticate, status: authStatus } = useAuth();
+      const activeModules = useActiveModules();
       useScopeUrlSync();
       useEffect(() => {
         if (authStatus === 'active') sessionWasActive = true;
@@ -409,10 +450,12 @@ export function createApp(options: CreateAppOptions) {
 
       if (overlay.maintenanceMessage !== null) {
         return (
-          <MaintenancePage
-            message={overlay.maintenanceMessage || undefined}
-            onRetry={() => setOverlay((prev) => ({ ...prev, maintenanceMessage: null }))}
-          />
+          <LazyPage>
+            <MaintenancePage
+              message={overlay.maintenanceMessage || undefined}
+              onRetry={() => setOverlay((prev) => ({ ...prev, maintenanceMessage: null }))}
+            />
+          </LazyPage>
         );
       }
 
@@ -440,9 +483,11 @@ export function createApp(options: CreateAppOptions) {
       return (
         <Suspense fallback={<LoadingState rows={4} />}>
           <ModuleI18nGate resource={moduleI18n}>
-            <AppShell modules={options.modules} overlays={overlays}>
-              <Outlet />
-            </AppShell>
+            <PluginI18nGate>
+              <AppShell modules={activeModules} overlays={overlays}>
+                <Outlet />
+              </AppShell>
+            </PluginI18nGate>
           </ModuleI18nGate>
         </Suspense>
       );
@@ -527,21 +572,46 @@ export function createApp(options: CreateAppOptions) {
     ),
   });
 
-  // Module routes (each lazy-loaded and guarded by declared permission)
-  const moduleRoutes = options.modules.flatMap((mod) =>
-    mod.routes.map((routeDef) => {
-      const LazyModulePage = lazy(routeDef.page);
-      return createRoute({
+  /**
+   * Trang của module/plugin: ranh giới lỗi riêng ("Plugin X gặp lỗi" + request id + thử lại, không trắng trang).
+   * Plugin đang tắt (theo /meta.enabled_plugins) hiện "Tính năng đang tắt"; /meta chưa tải xong thì chờ.
+   */
+  function ModulePage({ moduleId, loader, plugin }: { moduleId: string; loader: LazyComponentLoader<any>; plugin: boolean }) {
+    const enabled = isPluginEnabled(useEnabledPlugins(), moduleId);
+    if (plugin && !enabled)
+      return (
+        <LazyPage bundle="plugins">
+          {enabled === undefined ? <LoadingState rows={4} /> : <PluginDisabledPage plugin={moduleId} />}
+        </LazyPage>
+      );
+    return (
+      <PluginSurface
+        pluginId={moduleId}
+        loader={loader}
+        fallback={<LoadingState rows={4} />}
+        onError={(err) => reportUncaught(api, err, { appVersion, pathname: router.state.location.pathname })}
+        crash={PluginCrashPage}
+      />
+    );
+  }
+
+  // Module/plugin routes: plugin tắt vẫn đăng ký route (để báo "đang tắt" thay vì 404), lọc ở ModulePage.
+  const moduleRoutes = [
+    ...options.modules.map((mod) => [mod, false] as const),
+    ...plugins.map((mod) => [mod, true] as const),
+  ].flatMap(([mod, plugin]) =>
+    mod.routes.map((routeDef) =>
+      createRoute({
         getParentRoute: () => shellLayoutRoute,
-    validateSearch: sanitizeSearch,
+        validateSearch: sanitizeSearch,
         path: routeDef.path,
         component: () => (
           <ProtectedRouteGuard permission={routeDef.public ? undefined : routeDef.permission}>
-            <LazyModulePage />
+            <ModulePage moduleId={mod.id} loader={routeDef.page} plugin={plugin} />
           </ProtectedRouteGuard>
         ),
-      });
-    }),
+      }),
+    ),
   );
 
   const routeTree = rootRoute.addChildren([
@@ -640,13 +710,15 @@ export function createApp(options: CreateAppOptions) {
                 initialPermissions={options.initialAuth?.permissions}
                 skipInitialFetch={options.initialAuth?.skipInitialFetch ?? false}
               >
-                <SlotProvider modules={options.modules}>
-                  <ToastProvider>
-                    <MutationErrorToasts sink={errorSink} waitSink={rateWaitSink} />
-                    <PreferencesSync />
-                    <RouterProvider router={router} />
-                  </ToastProvider>
-                </SlotProvider>
+                <PluginRuntimeContext.Provider value={pluginRuntime}>
+                  <ActiveSlotProvider>
+                    <ToastProvider>
+                      <MutationErrorToasts sink={errorSink} waitSink={rateWaitSink} />
+                      <PreferencesSync />
+                      <RouterProvider router={router} />
+                    </ToastProvider>
+                  </ActiveSlotProvider>
+                </PluginRuntimeContext.Provider>
               </PermissionProvider>
             </AuthProvider>
           </ThemeProvider>

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/settings/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -60,6 +62,35 @@ type Service struct {
 	cache   valueCache // short-TTL read cache of GetSettingValue (PERF G6b)
 	defs    map[string]module.SettingDef
 	initial map[string]json.RawMessage
+	// gate and pluginKeys (P5): settings declared by a plugin are served only by /plugins/{id}/settings (gated,
+	// secrets env-only); the core /settings endpoints neither list nor accept them.
+	gate       plugingate.Gate
+	pluginKeys map[string]string // key -> plugin id
+}
+
+// coreOwned reports whether key is served by the core /settings endpoints (not a plugin's setting).
+func (s *Service) coreOwned(key string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	_, plugin := s.pluginKeys[key]
+	return !plugin
+}
+
+// IsSecretSchema: a setting marked x-secret, writeOnly or format password is environment-only (SEC-06): never
+// returned by an API, refused on write (secret_env_only).
+func IsSecretSchema(schema []byte) bool {
+	var m map[string]any
+	if json.Unmarshal(schema, &m) != nil {
+		return false
+	}
+	if b, _ := m["x-secret"].(bool); b {
+		return true
+	}
+	if b, _ := m["writeOnly"].(bool); b {
+		return true
+	}
+	f, _ := m["format"].(string)
+	return f == "password"
 }
 
 // InitialFromConfig maps webkit.yaml keys (spec 8.1) to the initial value of runtime settings.
@@ -261,6 +292,9 @@ func (s *Service) snapshot(ctx context.Context) (*SettingsResponse, error) {
 
 	sections := map[string]map[string]any{}
 	for key, def := range defs {
+		if !s.coreOwned(key) || IsSecretSchema(def.Schema) { // plugin settings: /plugins/{id}/settings; secrets: env only
+			continue
+		}
 		raw := s.defaultFor(key, def)
 		if ov, ok := overrides[key]; ok {
 			raw = ov
@@ -427,7 +461,23 @@ func (m *Module) SetRegistry(r module.Registry) error {
 	for _, sd := range r.Settings {
 		m.svc.defs[sd.Key] = sd
 	}
+	m.svc.pluginKeys = map[string]string{}
+	for _, mod := range r.Modules {
+		if m.svc.gate == nil || !m.svc.gate.IsPlugin(mod.Name()) {
+			continue
+		}
+		for _, sd := range mod.Settings() {
+			m.svc.pluginKeys[sd.Key] = mod.Name()
+		}
+	}
 	return nil
+}
+
+// SetPluginGate implements plugingate.Aware (P5): plugin settings are left to /plugins/{id}/settings.
+func (m *Module) SetPluginGate(g plugingate.Gate) {
+	m.svc.mu.Lock()
+	m.svc.gate = g
+	m.svc.mu.Unlock()
 }
 
 func (m *Module) Init(_ context.Context, d module.Deps) error {
@@ -499,8 +549,12 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
 			m.svc.mu.RLock()
 			def, known := m.svc.defs[key]
 			m.svc.mu.RUnlock()
-			if !known {
+			if !known || !m.svc.coreOwned(key) { // P5: a plugin's setting is changed through /plugins/{id}/settings
 				ferrs = append(ferrs, apierr.Field("/"+sec+"/"+field, "unknown_field", "Unknown setting"))
+				continue
+			}
+			if IsSecretSchema(def.Schema) {
+				ferrs = append(ferrs, apierr.Field("/"+sec+"/"+field, "secret_env_only", "Secrets are set through environment variables only"))
 				continue
 			}
 			curRaw, _ := m.svc.Get(r.Context(), key)
@@ -643,4 +697,77 @@ func mergeValue(cur, patch any) any {
 		out[k] = mergeValue(out[k], v)
 	}
 	return out
+}
+
+// Version is the settings ETag counter (shared by GET /settings and GET /plugins/{id}/settings).
+func (s *Service) Version(ctx context.Context) int64 { return s.version(ctx) }
+
+// DefsWithPrefix returns the registered SettingDefs whose key starts with prefix (a plugin's "<id>."), by key.
+func (s *Service) DefsWithPrefix(prefix string) []module.SettingDef {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []module.SettingDef
+	for k, d := range s.defs {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, d)
+		}
+	}
+	slices.SortFunc(out, func(a, b module.SettingDef) int { return strings.Compare(a.Key, b.Key) })
+	return out
+}
+
+// MergeAndValidate merges patch (RFC 7396) into the current value of key and validates the result against the
+// SettingDef schema; pointer prefixes the field errors.
+func (s *Service) MergeAndValidate(ctx context.Context, pointer, key string, patch any) (json.RawMessage, []apierr.FieldError) {
+	s.mu.RLock()
+	def, known := s.defs[key]
+	s.mu.RUnlock()
+	if !known {
+		return nil, []apierr.FieldError{apierr.Field(pointer, "unknown_field", "Unknown setting")}
+	}
+	curRaw, _ := s.Get(ctx, key)
+	var cur any
+	if len(curRaw) > 0 {
+		_ = json.Unmarshal(curRaw, &cur)
+	}
+	next := mergeValue(cur, patch)
+	if errs := validateAgainstSchema(pointer, def.Schema, next); len(errs) > 0 {
+		return nil, errs
+	}
+	b, err := json.Marshal(next)
+	if err != nil {
+		return nil, []apierr.FieldError{apierr.Field(pointer, "invalid_format", "Invalid value")}
+	}
+	return b, nil
+}
+
+// Store writes values (key -> JSON) under the settings version curVer (412 etag_mismatch when it moved) and runs
+// audit in the same transaction. It returns the new settings version.
+func (s *Service) Store(ctx context.Context, curVer int64, values map[string]json.RawMessage, audit func(tx pgx.Tx) error) (int64, error) {
+	a, _ := module.ActorFrom(ctx)
+	now := s.now()
+	err := s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		n, err := q.BumpSettingsVersion(ctx, store.BumpSettingsVersionParams{Now: now, Version: curVer})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return apierr.New("etag_mismatch")
+		}
+		for k, v := range values {
+			if err := q.UpsertSetting(ctx, store.UpsertSettingParams{Key: k, Value: v, UpdatedBy: &a.ID, UpdatedAt: now}); err != nil {
+				return err
+			}
+		}
+		if audit != nil {
+			return audit(tx)
+		}
+		return nil
+	})
+	s.cache.invalidate()
+	if err != nil {
+		return 0, err
+	}
+	return s.version(ctx), nil
 }

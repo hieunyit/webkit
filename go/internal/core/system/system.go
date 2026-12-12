@@ -21,6 +21,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/settings"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
@@ -65,9 +66,27 @@ type Module struct {
 	modules      []coreapi.MetaModule
 	importKinds  []coreapi.MetaKind
 	exportKinds  []coreapi.MetaKind
+	importMods   []string // module of importKinds[i] (plugin gate)
+	exportMods   []string
 	settings     module.Settings
 	authz        module.Authz
 	openapi      []byte // merged core+module OpenAPI (JSON), built by SetRegistry; see docs.go
+
+	// Plugins: GET /meta lists enabled_plugins and hides the import/export kinds of plugins not enabled (P1).
+	Plugins interface {
+		plugingate.Gate
+		EnabledIDs() []string
+	}
+}
+
+// SetPluginGate implements plugingate.Aware.
+func (m *Module) SetPluginGate(g plugingate.Gate) {
+	if p, ok := g.(interface {
+		plugingate.Gate
+		EnabledIDs() []string
+	}); ok {
+		m.Plugins = p
+	}
 }
 
 func New(info ...BuildInfo) *Module {
@@ -124,6 +143,10 @@ func (m *Module) SetRegistry(r module.Registry) error {
 		v := m.Build.Version // modules ship with the framework unless they declare their own version
 		if vm, ok := mod.(interface{ Version() string }); ok && vm.Version() != "" {
 			v = vm.Version()
+		} else if p, ok := mod.(module.Plugin); ok { // plugins report their manifest version
+			if man, err := module.ParseManifest(p.Manifest()); err == nil {
+				v = man.Version
+			}
 		}
 		m.modules = append(m.modules, coreapi.MetaModule{Name: mod.Name(), Version: v})
 	}
@@ -132,14 +155,15 @@ func (m *Module) SetRegistry(r module.Registry) error {
 		return err // X5: conflicting module OpenAPI fails startup
 	}
 	m.openapi = spec
-	m.importKinds = nil
-	m.exportKinds = nil
+	m.importKinds, m.exportKinds, m.importMods, m.exportMods = nil, nil, nil, nil
 	for _, ext := range r.Extensions {
 		for _, ik := range ext.ImportKinds {
 			m.importKinds = append(m.importKinds, metaKind(ik.Code(), ik.Permission(), ik))
+			m.importMods = append(m.importMods, ext.Module)
 		}
 		for _, ek := range ext.ExportKinds {
 			m.exportKinds = append(m.exportKinds, metaKind(ek.Code(), ek.Permission(), ek))
+			m.exportMods = append(m.exportMods, ext.Module)
 		}
 	}
 	return nil
@@ -201,9 +225,13 @@ func (m *Module) handleMeta(w http.ResponseWriter, r *http.Request) {
 	}
 	m.mu.RLock()
 	mods := append([]coreapi.MetaModule{}, m.modules...)
-	iks := append([]coreapi.MetaKind{}, m.importKinds...)
-	eks := append([]coreapi.MetaKind{}, m.exportKinds...)
+	iks := m.activeKinds(m.importKinds, m.importMods)
+	eks := m.activeKinds(m.exportKinds, m.exportMods)
 	m.mu.RUnlock()
+	enabled := []string{}
+	if m.Plugins != nil {
+		enabled = m.Plugins.EnabledIDs()
+	}
 	locales := make([]coreapi.MetaLocales, 0, len(m.Build.Locales))
 	for _, l := range m.Build.Locales {
 		locales = append(locales, coreapi.MetaLocales(l))
@@ -218,17 +246,30 @@ func (m *Module) handleMeta(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, http.StatusOK, MetaResponse{
-		Version:     m.Build.Version,
-		Commit:      m.Build.Commit,
-		BuiltAt:     built,
-		DeployEnv:   m.Build.DeployEnv,
-		Locales:     locales,
-		Features:    features,
-		Modules:     mods,
-		ImportKinds: iks,
-		ExportKinds: eks,
-		Banners:     m.banners(r.Context()),
+		Version:        m.Build.Version,
+		Commit:         m.Build.Commit,
+		BuiltAt:        built,
+		DeployEnv:      m.Build.DeployEnv,
+		Locales:        locales,
+		Features:       features,
+		Modules:        mods,
+		ImportKinds:    iks,
+		ExportKinds:    eks,
+		EnabledPlugins: enabled,
+		Banners:        m.banners(r.Context()),
 	})
+}
+
+// activeKinds drops the kinds of plugins that are not enabled (caller holds m.mu).
+func (m *Module) activeKinds(kinds []coreapi.MetaKind, mods []string) []coreapi.MetaKind {
+	out := make([]coreapi.MetaKind, 0, len(kinds))
+	for i, k := range kinds {
+		if i < len(mods) && m.Plugins != nil && !m.Plugins.Active(mods[i]) {
+			continue
+		}
+		out = append(out, k)
+	}
+	return out
 }
 
 // banners derives the global banners (spec 5, 8.4) from the core.maintenance and core.banner settings and, for callers

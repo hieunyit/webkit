@@ -1,0 +1,15 @@
+{
+  "name": "@webkit-plugin/evil",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "peerDependencies": {
+    "@hieunyit/webkit-core": "^1.0.0",
+    "react": "^18.3.1"
+  }
+}

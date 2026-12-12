@@ -5,7 +5,7 @@ import { render, screen } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { createApiClient } from '@hieunyit/webkit-core';
 import { createApp } from '@hieunyit/webkit-app';
-import inventory from './modules/inventory';
+import inventory from '@webkit-plugin/inventory';
 
 function jsonRes(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {

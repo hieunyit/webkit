@@ -132,10 +132,10 @@ func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Reque
    `items: BatchItems` (core), 200 `BatchOk`, 428 `PreconditionRequired`. Lỗi 422 của module viết
    `oneOf [Problem, BatchFailedProblem]` (core dùng `responses/BatchFailed`). Spectral `wk-if-match` bắt lô trên đối
    tượng có version mà nhận `ids`/`filter` hoặc thiếu 428; action chỉ tạo mới khai `x-batch-creates: true`. Xem
-   `examples/inventory/api/inventory.openapi.yaml`.
+   `plugins/inventory/api/inventory.openapi.yaml`.
 7. Test: lô trộn id được phép và bị cấm, kiểm 422 `batch_failed` và không có gì thay đổi. Thêm cap 201 mục,
    `ids` → 428, một version cũ → `etag_mismatch` và rollback, replay `Idempotency-Key`, `batch_id` trong audit.
-   Xem `examples/inventory/j1_test.go`, `examples/inventory/m4_batch_ifmatch_test.go`.
+   Xem `plugins/inventory/backend/j1_test.go`, `plugins/inventory/backend/m4_batch_ifmatch_test.go`.
 
 ## Bố cục bảng lưu trên server
 

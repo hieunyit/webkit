@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"log/slog"
 	"math"
 	"runtime/debug"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/jobs/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/ratelimit"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -77,6 +79,8 @@ type Service struct {
 	// LISTEN/NOTIFY wake-up entirely (polling only, as before P4b).
 	ListenFallback time.Duration
 	NoListen       bool
+	// ListenURL is db.listen_url (Q2): the LISTEN connection's DSN when the pool goes through a transaction pooler.
+	ListenURL string
 
 	wake atomic.Pointer[waker]
 
@@ -93,6 +97,34 @@ type Service struct {
 	subsByEvent map[string][]module.Subscription
 	subsByName  map[string]module.Subscription
 	batchSubs   map[string]batchSub // M1: subscriptions delivered in batches (SetBatchHandler); kept across SetRegistry
+	subModules  map[string]string   // subscription name -> module (plugin gate)
+
+	// Plugins gates the jobs and deliveries of plugins that are not enabled and wraps their handlers with the
+	// plugin isolation (recover, worker cap, breaker). nil = no plugins (P1, plugin-contract §5).
+	Plugins plugingate.Jobs
+}
+
+// skipLists returns the job names and subscription names that must not be claimed now (gated plugins, or plugins
+// at their worker cap). Always non-nil: NOT (x = ANY(NULL)) would exclude every row.
+func (s *Service) skipLists() (jobs, subs []string) {
+	jobs, subs = []string{}, []string{}
+	g := s.Plugins
+	if g == nil {
+		return
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for name, mod := range s.jobModules {
+		if g.IsPlugin(mod) && !g.Claimable(mod, s.handlers[name].Obligation) {
+			jobs = append(jobs, name)
+		}
+	}
+	for name, mod := range s.subModules {
+		if g.IsPlugin(mod) && !g.Claimable(mod, false) {
+			subs = append(subs, name)
+		}
+	}
+	return
 }
 
 func (s *Service) now() time.Time {
@@ -177,6 +209,20 @@ func (s *Service) EnqueueID(ctx context.Context, tx pgx.Tx, req module.EnqueueRe
 	return exec(s.DB)
 }
 
+// Subscriptions returns the registered event subscriptions (event type -> subscription names). The plugin isolation
+// layer mirrors them into core.event_subscriptions so core_api.publish_event can fan plugin events out (P2).
+func (s *Service) Subscriptions() map[string][]string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string][]string, len(s.subsByEvent))
+	for t, subs := range s.subsByEvent {
+		for _, sub := range subs {
+			out[t] = append(out[t], sub.Name)
+		}
+	}
+	return out
+}
+
 // Publish implements module.Events: writes event + per-subscription delivery rows inside tx (JOB-02).
 func (s *Service) Publish(ctx context.Context, tx pgx.Tx, eventType string, data any) error {
 	if eventType == "" {
@@ -257,7 +303,8 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	rec, err := store.New(tx).ClaimDueJob(ctx, now)
+	skipJobs, _ := s.skipLists()
+	rec, err := store.New(tx).ClaimDueJob(ctx, store.ClaimDueJobParams{Now: now, SkipNames: skipJobs})
 	if db.IsNoRows(err) {
 		return false, nil
 	}
@@ -277,11 +324,20 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 
 	s.mu.RLock()
 	h, ok := s.handlers[rec.Name]
+	owner := s.jobModules[rec.Name]
 	s.mu.RUnlock()
 
 	var runErr error
 	if !ok || h.Handle == nil {
 		runErr = fmt.Errorf("unknown job handler %q", rec.Name)
+	} else if g := s.Plugins; g != nil && owner != "" && rec.Module != "" && rec.Module != owner &&
+		(g.IsPlugin(owner) || g.IsPlugin(rec.Module)) {
+		// P7 (review H4): a plugin may only enqueue its own job kinds; a job queued under another module's name never
+		// reaches that module's handler (core_api.enqueue_job also refuses another plugin's prefix).
+		s.logger().Error("job refused: enqueued by a module that does not own it", "job_id", rec.ID.String(), "job", rec.Name,
+			"module", rec.Module, "plugin", owner)
+		rec.MaxAttempts = rec.Attempt
+		runErr = fmt.Errorf("job %q belongs to %s, enqueued by %s", rec.Name, owner, rec.Module)
 	} else {
 		runErr = s.runHandler(ctx, h, rec.ID, module.Job{ID: rec.ID, Name: rec.Name, Payload: rec.Payload, Attempt: int(rec.Attempt)}, lease)
 	}
@@ -393,7 +449,8 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	row, err := store.New(tx).ClaimDueDelivery(ctx, now)
+	_, skipSubs := s.skipLists()
+	row, err := store.New(tx).ClaimDueDelivery(ctx, store.ClaimDueDeliveryParams{Now: now, SkipSubscriptions: skipSubs})
 	if db.IsNoRows(err) {
 		return false, nil
 	}
@@ -512,6 +569,10 @@ func (s *Service) TickSchedules(ctx context.Context) (int, error) {
 			if cron == nil {
 				return nil
 			}
+			if s.cronGated(name) { // plugin not enabled: this slot is skipped, not queued (plugin gate, P1)
+				enqueued = true
+				return q.AdvanceSchedule(ctx, store.AdvanceScheduleParams{Name: name, Now: now, NextRunAt: cron.Next(now)})
+			}
 			slotKey := fmt.Sprintf("cron:%s:%d", name, nextRun.UTC().Unix())
 			if _, err := s.EnqueueID(ctx, tx, module.EnqueueRequest{Name: name, RunAt: now, Key: slotKey}); err != nil {
 				return err
@@ -534,7 +595,19 @@ func (s *Service) TickSchedules(ctx context.Context) (int, error) {
 	return count, nil
 }
 
-// RunRetention deletes finished jobs >30d, delivered outbox events >30d, and expired sessions >24h (spec 7.4).
+// cronGated reports whether the scheduled job belongs to a plugin that is not enabled (obligation jobs still run).
+func (s *Service) cronGated(name string) bool {
+	if s.Plugins == nil {
+		return false
+	}
+	s.mu.RLock()
+	mod, h := s.jobModules[name], s.handlers[name]
+	s.mu.RUnlock()
+	return s.Plugins.IsPlugin(mod) && !h.Obligation && !s.Plugins.Active(mod)
+}
+
+// RunRetention deletes finished jobs >30d, delivered outbox events >30d, expired sessions and idempotency keys >24h
+// (spec 7.4), and (Q1) login events >90d, stale auth_throttle rows and one-time tokens >24h past expiry.
 func (s *Service) RunRetention(ctx context.Context) (int64, error) {
 	now := s.now()
 	cutoff30d := now.AddDate(0, 0, -30)
@@ -558,7 +631,33 @@ func (s *Service) RunRetention(ctx context.Context) (int64, error) {
 	if n, err := q.DeleteExpiredIdempotencyKeys(ctx, cutoff24h); err == nil {
 		total += n
 	}
+	// Q1: the other high-churn tables that had no cleanup path (best effort, like the two above).
+	for _, del := range []func() (int64, error){
+		func() (int64, error) {
+			return q.DeleteOldLoginEvents(ctx, now.AddDate(0, 0, -LoginEventsRetentionDays))
+		},
+		func() (int64, error) {
+			return q.DeleteStaleAuthThrottle(ctx, store.DeleteStaleAuthThrottleParams{Cutoff: now.Add(-48 * time.Hour), Now: now})
+		},
+		func() (int64, error) { return q.DeleteExpiredPasswordResets(ctx, cutoff24h) },
+		func() (int64, error) { return q.DeleteExpiredEmailChanges(ctx, cutoff24h) },
+		func() (int64, error) { return q.DeleteExpiredInvitations(ctx, cutoff24h) },
+	} {
+		if n, err := del(); err == nil {
+			total += n
+		}
+	}
 	return total, nil
+}
+
+// LoginEventsRetentionDays is how long core.login_events (IP, user agent of each login) is kept: the UI shows 30 days
+// (spec "Lịch sử đăng nhập 30 ngày"), 90 leaves room for an investigation; session.login audit events stay for
+// audit.retention_months (Q1, docs/DECISIONS.md).
+const LoginEventsRetentionDays = 90
+
+// CleanupRateLimits deletes the expired windows of core.rate_limits (jobs.rate_limits_cleanup, every 5 minutes).
+func (s *Service) CleanupRateLimits(ctx context.Context) (int64, error) {
+	return ratelimit.NewPGLimiter(s.DB).Cleanup(ctx, s.now())
 }
 
 // Module is the core jobs & events component.
@@ -606,6 +705,23 @@ func (m *Module) Jobs() []module.JobHandler {
 				return err
 			},
 		},
+		{
+			// Q2: core.rate_limits grows by one row per (scope, key) ever limited (PG store, bulk-read counter);
+			// expired windows are deleted every 5 minutes in short batches (ratelimit.PGLimiter.Cleanup).
+			Name:     "jobs.rate_limits_cleanup",
+			Schedule: "*/5 * * * *",
+			Handle: func(ctx context.Context, _ module.Job) error {
+				_, err := m.svc.CleanupRateLimits(ctx)
+				return err
+			},
+		},
+	}
+}
+
+// SetPluginGate implements plugingate.Aware: gate and isolate plugin jobs and subscriptions.
+func (m *Module) SetPluginGate(g plugingate.Gate) {
+	if j, ok := g.(plugingate.Jobs); ok {
+		m.svc.Plugins = j
 	}
 }
 
@@ -623,12 +739,16 @@ func (m *Module) SetRegistry(r module.Registry) error {
 	m.svc.schedules = map[string]*CronExpr{}
 	m.svc.subsByEvent = map[string][]module.Subscription{}
 	m.svc.subsByName = map[string]module.Subscription{}
+	m.svc.subModules = map[string]string{}
 	if m.svc.batchSubs == nil {
 		m.svc.batchSubs = map[string]batchSub{}
 	}
 
 	for _, mod := range r.Modules {
 		for _, j := range mod.Jobs() {
+			if m.svc.Plugins != nil {
+				j = m.svc.Plugins.WrapJob(mod.Name(), j)
+			}
 			m.svc.handlers[j.Name] = j
 			m.svc.jobModules[j.Name] = mod.Name()
 			if j.Schedule != "" {
@@ -640,8 +760,12 @@ func (m *Module) SetRegistry(r module.Registry) error {
 			}
 		}
 		for _, sub := range mod.Events() {
+			if m.svc.Plugins != nil {
+				sub = m.svc.Plugins.WrapSubscription(mod.Name(), sub)
+			}
 			m.svc.subsByEvent[sub.Event] = append(m.svc.subsByEvent[sub.Event], sub)
 			m.svc.subsByName[sub.Name] = sub
+			m.svc.subModules[sub.Name] = mod.Name()
 		}
 	}
 	return nil
@@ -657,6 +781,7 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	m.svc.Log = d.Log
 	if root := config.RootOf(d.Config); root != nil { // root key jobs.concurrency (not modules.jobs.*)
 		m.svc.Concurrency = root.Int("jobs.concurrency", 4)
+		m.svc.ListenURL = root.DB.ListenURL
 	}
 	if d.DB != nil {
 		if err := m.svc.SyncSchedules(ctx); err != nil {

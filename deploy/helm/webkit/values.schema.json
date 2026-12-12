@@ -329,13 +329,22 @@
                 "memory",
                 "postgres"
               ]
+            },
+            "bulk_read_flush_interval": {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            },
+            "bulk_read_flush_keys": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
             }
           }
         },
         "db": {
           "type": "object",
           "additionalProperties": false,
-          "description": "pgx pool per pod (P4a). Server connections = replicaCount x (max_conns + 1 LISTEN conn) + migrate/partitions Jobs; keep below Postgres max_connections. db.url comes only from the Secret.",
+          "description": "pgx pool per pod (P4a, Q2). Server connections = (replicaCount + maxSurge) x (max_conns + LISTEN + plugin pools) + reserved_conns; checked at start against max_connections (warn > 80%, refuse > 100% unless allow_overcommit). db.url / db.listen_url come only from the Secret.",
           "properties": {
             "max_conns": {
               "type": "integer",
@@ -365,6 +374,30 @@
             "statement_timeout": {
               "type": "string",
               "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            },
+            "query_exec_mode": {
+              "type": "string",
+              "enum": [
+                "cache_statement",
+                "cache_describe",
+                "describe_exec",
+                "exec",
+                "simple_protocol"
+              ],
+              "description": "pgx exec mode; PgBouncer transaction pooling needs exec or simple_protocol (or PgBouncer >= 1.21 with max_prepared_statements)."
+            },
+            "reserved_conns": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "allow_overcommit": {
+              "type": "boolean"
+            },
+            "expected_replicas": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Injected by the chart (replicaCount + 1 surge) as WEBKIT_DB_EXPECTED_REPLICAS; set only to override."
             }
           }
         },
@@ -563,6 +596,33 @@
         "modules": {
           "type": "object",
           "additionalProperties": true
+        },
+        "plugins": {
+          "type": "object",
+          "description": "Plugin runtime (P1) and isolation (P2) settings.",
+          "properties": {
+            "max_db_pool": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "max_pods": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "db_pool_idle_time": {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            },
+            "max_lock_timeout": {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            },
+            "max_idle_in_transaction_timeout": {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            }
+          }
         }
       }
     },
@@ -610,6 +670,26 @@
               }
             }
           }
+        }
+      }
+    },
+    "pluginDB": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,30}$"
+          },
+          "uniqueItems": true
+        },
+        "existingSecret": {
+          "type": "string"
+        },
+        "generate": {
+          "type": "boolean"
         }
       }
     }

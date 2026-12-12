@@ -68,6 +68,20 @@ type Config struct {
 		MaxConnLifetime   time.Duration
 		MaxConnIdleTime   time.Duration
 		HealthCheckPeriod time.Duration
+		// Q2 (docs/guides/pgbouncer.md): ListenURL is the DSN of the dedicated LISTEN connections (jobs wake-up,
+		// plugin state); "" = URL. Behind a transaction pooler it must point at Postgres directly (secret: env only,
+		// WEBKIT_DB_LISTEN_URL). QueryExecMode is the pgx exec mode: cache_statement (default) | cache_describe |
+		// describe_exec | exec | simple_protocol; transaction pooling needs exec or simple_protocol (or PgBouncer
+		// >= 1.21 with max_prepared_statements).
+		ListenURL     string
+		QueryExecMode string
+		// Q2 connection budget, checked at serve start: ExpectedReplicas pods (Helm: replicaCount, or
+		// autoscaling.maxReplicas, plus maxSurge) × (max_conns + LISTEN + Σ plugin pools) + ReservedConns (migrate Job,
+		// partitions CronJob, psql) against max_connections and the role's CONNECTION LIMIT: warn above 80%, refuse
+		// above 100% unless AllowOvercommit (e.g. behind PgBouncer, whose pool bounds the server connections).
+		ExpectedReplicas int
+		ReservedConns    int
+		AllowOvercommit  bool
 	}
 	SMTP struct {
 		URL  string // secret: env only (WEBKIT_SMTP_URL)
@@ -235,6 +249,11 @@ func (c *Config) populate() {
 	c.DB.MaxConnLifetime = c.Duration("db.max_conn_lifetime", 30*time.Minute)
 	c.DB.MaxConnIdleTime = c.Duration("db.max_conn_idle_time", 5*time.Minute)
 	c.DB.HealthCheckPeriod = c.Duration("db.health_check_period", time.Minute)
+	c.DB.ListenURL = c.String("db.listen_url", "")
+	c.DB.QueryExecMode = c.String("db.query_exec_mode", "cache_statement")
+	c.DB.ExpectedReplicas = c.Int("db.expected_replicas", 1)
+	c.DB.ReservedConns = c.Int("db.reserved_conns", 3)
+	c.DB.AllowOvercommit = c.Bool("db.allow_overcommit", false)
 
 	c.SMTP.URL = c.String("smtp.url", "")
 	c.SMTP.From = c.String("smtp.from", "")
@@ -399,6 +418,17 @@ func (c *Config) Validate() error {
 	if c.DB.HealthCheckPeriod < time.Second || c.DB.HealthCheckPeriod > c.DB.MaxConnLifetime {
 		addErr("db.health_check_period", "must be >= 1s and <= db.max_conn_lifetime")
 	}
+	switch c.DB.QueryExecMode {
+	case "cache_statement", "cache_describe", "describe_exec", "exec", "simple_protocol":
+	default:
+		addErr("db.query_exec_mode", "must be one of cache_statement, cache_describe, describe_exec, exec, simple_protocol")
+	}
+	if c.DB.ExpectedReplicas < 1 || c.DB.ExpectedReplicas > 1000 {
+		addErr("db.expected_replicas", "must be between 1 and 1000")
+	}
+	if c.DB.ReservedConns < 0 {
+		addErr("db.reserved_conns", "must be >= 0")
+	}
 	if c.DB.StatementTimeout < 0 {
 		addErr("db.statement_timeout", "must be >= 0")
 	}
@@ -446,7 +476,7 @@ func (c *Config) Validate() error {
 	}
 	// SEC-18: Postgres must be verified TLS in production; SMTP must use STARTTLS/TLS (tls=none only in dev).
 	if c.IsProduction() {
-		for _, u := range []struct{ key, val string }{{"db.url", c.DB.URL}, {"db.migrate_url", c.DB.MigrateURL}} {
+		for _, u := range []struct{ key, val string }{{"db.url", c.DB.URL}, {"db.migrate_url", c.DB.MigrateURL}, {"db.listen_url", c.DB.ListenURL}} {
 			if strings.TrimSpace(u.val) == "" {
 				continue
 			}
@@ -825,7 +855,7 @@ func isSecretKey(k string) bool {
 		return true
 	}
 	switch lk {
-	case "db.url", "db.migrate_url", "smtp.url":
+	case "db.url", "db.migrate_url", "db.listen_url", "smtp.url":
 		return true
 	}
 	for _, s := range []string{"secret", "password", "private_key", "client_key", "api_key", "hmac_key"} {

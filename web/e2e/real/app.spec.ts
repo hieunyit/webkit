@@ -10,6 +10,9 @@ const GROUP = `E2E nhóm ${Date.now().toString(36)}`;
 
 test.describe.configure({ mode: 'serial' });
 
+// Bước TOTP đã dùng gần nhất (server chống dùng lại mã của cùng bước): xác thực lại phải dùng một bước mới hơn.
+let usedStep = 0;
+
 // Một phiên đăng nhập duy nhất cho cả file: mã TOTP dùng lại trong cùng bước 30 s sẽ bị từ chối (chống replay).
 let page: Page;
 test.beforeAll(async ({ browser }) => {
@@ -31,6 +34,7 @@ async function login(page: Page) {
   await expect(page).toHaveURL(/\/login\/mfa/);
   // Mã TOTP đã dùng ở bước kích hoạt (cùng cửa sổ 30 s) bị từ chối chống replay: dùng mã của bước kế tiếp (server chấp nhận lệch ±1 bước).
   await page.getByRole('textbox').first().click();
+  usedStep = Math.floor(Date.now() / 30_000) + 1;
   await page.keyboard.type(totpBase32(s.totpSecret, Date.now(), 1));
   const verify = page.getByRole('button', { name: /Xác nhận/ });
   if (await verify.isVisible().catch(() => false)) await verify.click();
@@ -199,4 +203,88 @@ test('thao tác hàng loạt: vô hiệu hoá (có xung đột version, thử l�
   expect(a.status()).toBe(200);
   const ev = (await a.json()) as { items: Array<{ action: string; batch_id: string }> };
   expect(ev.items.filter((e) => e.action === 'user.disabled' && e.batch_id === batchId)).toHaveLength(2);
+});
+
+// P5 (PLATFORM-EXT-PLAN §1.6): inventory là plugin thật (role DB riêng, pool riêng). Trong trang Hệ thống › Plugin:
+// tắt inventory khi plugin e2edep (chỉ có trong bản build e2e, requires: [inventory]) còn bật -> bị chặn, hiện
+// "Đang được dùng bởi"; tắt e2edep rồi tắt inventory -> menu "Tài nguyên" mất, /api/v1/resources trả 404
+// plugin_disabled; bật lại -> dữ liệu còn nguyên.
+test('plugin: chặn tắt theo phụ thuộc, tắt inventory (menu mất, 404 plugin_disabled), bật lại dữ liệu còn nguyên', async () => {
+  test.setTimeout(150_000); // the first write may wait for a fresh TOTP step (re-auth)
+  // Thao tác nhạy cảm (phiên elevated): lần đầu server trả 403 và app tự mở hộp "Xác nhận lại danh tính" (mã MFA).
+  const reauth = async () => {
+    const dlg = page.getByRole('dialog', { name: 'Xác nhận lại danh tính' });
+    if (!(await dlg.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false))) return;
+    while (Math.floor(Date.now() / 30_000) + 1 <= usedStep) await page.waitForTimeout(1_000);
+    usedStep = Math.floor(Date.now() / 30_000) + 1;
+    await dlg.getByRole('textbox').fill(totpBase32(state().totpSecret, Date.now(), 1));
+    await dlg.getByRole('button', { name: 'Xác nhận' }).click();
+  };
+  // Elevate the session once up front (POST :reauthenticate with a fresh TOTP step), so the toggles below show the
+  // server's answer directly; reauth() still handles a 403 if the elevated window ran out.
+  const elevate = async () => {
+    while (Math.floor(Date.now() / 30_000) + 1 <= usedStep) await page.waitForTimeout(1_000);
+    usedStep = Math.floor(Date.now() / 30_000) + 1;
+    const code = totpBase32(state().totpSecret, Date.now(), 1);
+    const status = await page.evaluate(async (c) => {
+      const csrf = ((await (await fetch('/api/v1/auth/sessions/current')).json()) as { csrf_token: string }).csrf_token;
+      const r = await fetch('/api/v1/auth/sessions/current:reauthenticate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Csrf-Token': csrf }, body: JSON.stringify({ code: c }),
+      });
+      return r.status;
+    }, code);
+    expect(status).toBe(200);
+  };
+  const toggle = async (name: string, verb: 'Tắt' | 'Bật', expectOk = true) => {
+    await page.goto('/admin/system?tab=plugins');
+    const sw = page.getByRole('switch', { name: `${verb} ${name}` });
+    await expect(sw).toBeVisible();
+    await sw.click();
+    const dlg = page.getByRole('dialog').first();
+    const done = page.waitForResponse((r) => /\/api\/v1\/plugins\/[a-z0-9_]+:(enable|disable)$/.test(r.url()) && r.request().method() === 'POST' && r.status() !== 403);
+    await dlg.getByTestId('wk-confirm-submit').click();
+    await reauth();
+    const res = await done;
+    if (expectOk) {
+      expect(res.status()).toBe(200);
+      await expect(dlg).toHaveCount(0);
+    }
+    return { res, dlg };
+  };
+  const nav = () => page.getByRole('navigation').getByText('Tài nguyên', { exact: true });
+
+  await page.goto('/resources');
+  await expect(page.getByText('e2e-db-chinh').first()).toBeVisible();
+  await expect(nav().first()).toBeVisible();
+  await elevate();
+
+  // inventory đang được e2edep dùng: server từ chối 409 plugin_required_by, UI nói rõ ai đang dùng
+  const blocked = await toggle('Kho tài nguyên', 'Tắt', false);
+  expect(blocked.res.status()).toBe(409);
+  expect(((await blocked.res.json()) as { code: string }).code).toBe('plugin_required_by');
+  await expect(blocked.dlg).toContainText('e2edep');
+  await page.keyboard.press('Escape');
+
+  await toggle('Báo cáo tài nguyên (e2e)', 'Tắt');
+  await toggle('Kho tài nguyên', 'Tắt');
+
+  // menu mất ngay (không cần F5), API của plugin trả 404 plugin_disabled
+  await page.goto('/');
+  await expect(page.getByRole('navigation').first()).toBeVisible();
+  await expect(nav()).toHaveCount(0);
+  const off = await page.request.get('/api/v1/resources');
+  expect(off.status()).toBe(404);
+  expect(((await off.json()) as { code: string; plugin: string }).code).toBe('plugin_disabled');
+  await page.goto('/resources');
+  await expect(page.getByTestId('wk-plugin-disabled')).toBeVisible();
+
+  // bật lại: inventory trước (e2edep cần nó), rồi e2edep; dữ liệu còn nguyên
+  await toggle('Kho tài nguyên', 'Bật');
+  await toggle('Báo cáo tài nguyên (e2e)', 'Bật');
+  await page.goto('/resources');
+  await expect(page.getByText('e2e-db-chinh').first()).toBeVisible();
+  await expect(nav().first()).toBeVisible();
+  const on = await page.request.get('/api/v1/resources/01900000-0000-7000-8000-0000000e2ea1');
+  expect(on.status()).toBe(200);
+  expect(((await on.json()) as { name: string; labels: Record<string, string> })).toMatchObject({ name: 'e2e-db-chinh', labels: { env: 'prod' } });
 });

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -159,9 +160,22 @@ func TestEXT_OPS06_RotateKeys(t *testing.T) {
 	oldJob, _ := keys.Parse("1:" + k(3))
 	newJob, _ := keys.Parse("1:" + k(3) + ",2:" + k(4))
 	_, _ = pool.Exec(ctx, `DELETE FROM core.mfa_factors WHERE label='ext-ops06'`)
-	_, _ = pool.Exec(ctx, `DELETE FROM core.jobs WHERE name='ext.ops06'`)
+	_, _ = pool.Exec(ctx, `DELETE FROM core.jobs WHERE name IN ('ext.ops06','ext.ops06_foreign')`)
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM core.jobs WHERE name='ext.ops06'`) })
 	uid := extUser(t, pool)
+	// P6: the database is shared with other packages, whose rows (sealed jobs, TOTP secrets under other test keys)
+	// this keyring cannot open. They are not this test's rows: take them as a baseline and only check that rotating
+	// adds no failure of its own (the flake was a foreign sealed job counted in rep.Failed).
+	foreign, _ := keys.Parse("1:" + k(9)) // another package's key: a row this keyring cannot open
+	fs, _ := foreign.Seal(sealPurposeEmail, []byte(`{"subject":"other"}`))
+	if _, err := pool.Exec(ctx, `INSERT INTO core.jobs (id,name,payload,status,finished_at) VALUES ($1,'ext.ops06_foreign',jsonb_build_object('sealed',$2::text),'succeeded',now())`, uuid.New(), fs); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM core.jobs WHERE name='ext.ops06_foreign'`) })
+	base, err := RotateKeys(ctx, pool, RotateKeysInput{TOTP: newRing, JobSeal: newJob, DryRun: true, Batch: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var ids []uuid.UUID
 	for i := 0; i < 5; i++ {
 		id := uuid.New()
@@ -192,8 +206,8 @@ func TestEXT_OPS06_RotateKeys(t *testing.T) {
 	}
 	in.DryRun = false
 	rep, err = RotateKeys(ctx, pool, in)
-	if err != nil || rep.Rotated["totp:v1"] < 5 || rep.Rotated["job_seal:v1"] < 3 || len(rep.Failed) != 0 {
-		t.Fatalf("rotate report %+v err=%v", rep, err)
+	if err != nil || rep.Rotated["totp:v1"] < 5 || rep.Rotated["job_seal:v1"] < 3 || !maps.Equal(rep.Failed, base.Failed) {
+		t.Fatalf("rotate report %+v (foreign failures before: %v) err=%v", rep, base.Failed, err)
 	}
 	// rotated rows open with the new keyring (and the old one still lists v1 for rollback)
 	var ct []byte

@@ -12,31 +12,29 @@ import (
 // J1 review M1: in a batch, Service.InTx only buffers (the chain head is not touched per object); entries of an
 // object that rolled back are dropped (Truncate); Flush writes the rest once, at the end, without re-buffering.
 func TestJ_M1_DeferredAuditBuffersTruncatesFlushes(t *testing.T) {
-	var written []string
-	write := func(ctx context.Context, _ pgx.Tx, e module.AuditEntry) error {
-		if d, _ := ctx.Value(deferKey{}).(*Deferred); d != nil {
-			t.Fatal("Flush must write with the deferral switched off")
-		}
-		written = append(written, e.Action)
-		return nil
-	}
 	d := &Deferred{}
 	ctx := WithDeferred(context.Background(), d)
 	s := &Service{}
 	var tx pgx.Tx = fakeTx{}
-	if err := s.InTx(ctx, tx, module.AuditEntry{Action: "a.ok"}); err != nil || d.Len() != 1 || len(written) != 0 {
-		t.Fatalf("buffer: err=%v len=%d written=%v", err, d.Len(), written)
+	if err := s.InTx(ctx, tx, module.AuditEntry{Action: "a.ok"}); err != nil || d.Len() != 1 {
+		t.Fatalf("buffer: err=%v len=%d", err, d.Len())
 	}
 	mark := d.Len()
 	_ = s.InTx(ctx, tx, module.AuditEntry{Action: "b.rolled_back"})
 	d.Truncate(mark)
 	_ = s.InTx(ctx, tx, module.AuditEntry{Action: "c.ok"})
-	for i := range d.items {
-		d.items[i].write = write
+	var got []string
+	for _, it := range d.items {
+		if it.svc != s {
+			t.Fatal("a buffered entry must remember its service")
+		}
+		got = append(got, it.e.Action)
 	}
-	if err := d.Flush(tx); err != nil || len(written) != 2 || written[0] != "a.ok" || written[1] != "c.ok" || d.Len() != 0 {
-		t.Fatalf("flush: err=%v written=%v", err, written)
+	if len(got) != 2 || got[0] != "a.ok" || got[1] != "c.ok" {
+		t.Fatalf("buffered %v", got)
 	}
+	// Flush itself (one head lock, one pgx batch, deferral switched off) is covered against Postgres by
+	// TestQ1_DeferredFlushOneBatchValidChain.
 }
 
 type fakeTx struct{ pgx.Tx }

@@ -62,13 +62,13 @@ export const PageSchema = /* @__PURE__ */ (() =>
   }))();
 
 export const ErrorCodeSchema = /* @__PURE__ */ (() =>
-  z.enum(['invalid_request', 'unauthenticated', 'mfa_required', 'session_expired', 'invalid_credentials', 'account_locked', 'csrf_failed', 'permission_denied', 'reauthentication_required', 'local_login_disabled', 'privacy_notice_required', 'not_found', 'method_not_allowed', 'already_exists', 'invalid_state_transition', 'in_use', 'immutable', 'last_super_admin', 'self_action_forbidden', 'idempotency_key_in_progress', 'not_ready', 'idp_managed', 'etag_mismatch', 'payload_too_large', 'unsupported_media_type', 'validation_failed', 'idempotency_key_reused', 'if_match_required', 'rate_limited', 'internal', 'unavailable', 'batch_too_large', 'batch_failed']))();
+  z.enum(['invalid_request', 'unauthenticated', 'mfa_required', 'session_expired', 'invalid_credentials', 'account_locked', 'csrf_failed', 'permission_denied', 'reauthentication_required', 'local_login_disabled', 'privacy_notice_required', 'not_found', 'method_not_allowed', 'already_exists', 'invalid_state_transition', 'in_use', 'immutable', 'last_super_admin', 'self_action_forbidden', 'idempotency_key_in_progress', 'not_ready', 'idp_managed', 'etag_mismatch', 'payload_too_large', 'unsupported_media_type', 'validation_failed', 'idempotency_key_reused', 'if_match_required', 'rate_limited', 'internal', 'unavailable', 'batch_too_large', 'batch_failed', 'plugin_disabled', 'plugin_unavailable', 'dependency_disabled', 'plugin_required_by', 'plugin_cannot_disable', 'plugin_failed', 'capability_not_approved', 'capability_hash_mismatch']))();
 
 export const FieldErrorSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     pointer: z.string().optional(),
     parameter: z.string().optional(),
-    code: z.enum(['required', 'invalid_format', 'too_short', 'too_long', 'out_of_range', 'not_in_enum', 'unknown_field', 'read_only_field', 'duplicate', 'not_found_reference', 'not_allowed_parent', 'not_allowed_type', 'invalid_token', 'weak_password', 'breached_password', 'forbidden']),
+    code: z.enum(['required', 'invalid_format', 'too_short', 'too_long', 'out_of_range', 'not_in_enum', 'unknown_field', 'read_only_field', 'duplicate', 'not_found_reference', 'not_allowed_parent', 'not_allowed_type', 'invalid_token', 'weak_password', 'breached_password', 'forbidden', 'secret_env_only']),
     message: z.string(),
   }))();
 
@@ -85,6 +85,10 @@ export const ProblemSchema = /* @__PURE__ */ (() =>
     required_permission: z.string().optional(),
     required_role: z.string().optional(),
     conflicting_id: IdSchema.optional(),
+    plugin: z.string().optional(),
+    state: z.string().optional(),
+    missing: z.array(z.string()).optional(),
+    required_by: z.array(z.string()).optional(),
     violating_count: z.int().optional(),
     count: z.int().min(0).optional(),
     max: z.int().min(1).optional(),
@@ -520,6 +524,8 @@ export const PermissionSchema = /* @__PURE__ */ (() =>
     description: I18nSchema,
     module: z.string(),
     is_global_only: z.boolean(),
+    plugin: z.string().optional(),
+    is_plugin_disabled: z.boolean().optional(),
   }))();
 
 export const PermissionSourceSchema = /* @__PURE__ */ (() =>
@@ -772,7 +778,110 @@ export const MetaSchema = /* @__PURE__ */ (() =>
     locales: z.array(z.enum(['vi', 'en'])),
     import_kinds: z.array(MetaKindSchema),
     export_kinds: z.array(MetaKindSchema),
+    enabled_plugins: z.array(z.string()),
     banners: MetaBannersSchema.optional(),
+  }))();
+
+export const PluginCapabilitiesSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    routes: z.array(z.string()),
+    public_routes: z.array(z.strictObject({
+      method: z.string(),
+      path: z.string(),
+      reason: z.string(),
+    })),
+    permissions: z.array(z.string()),
+    resources: z.array(z.string()),
+    audit_actions: z.array(z.string()),
+    events_publish: z.array(z.string()),
+    events_subscribe: z.array(z.string()),
+    jobs: z.array(z.string()),
+    core_read: z.array(z.string()),
+    egress: z.array(z.strictObject({
+      host: z.string(),
+      ports: z.array(z.int()),
+    })),
+    secrets: z.array(z.string()),
+    personal_data: z.boolean(),
+    csv_exports: z.array(z.string()),
+    search: z.boolean(),
+    saved_filters: z.array(z.string()),
+    slots: z.array(z.string()),
+    settings: z.array(z.string()),
+    notify: z.boolean(),
+  }))();
+
+export const PluginSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    id: z.string().regex(new RegExp('^[a-z][a-z0-9_]{1,30}$')),
+    name: z.record(z.string(), z.string()),
+    description: z.record(z.string(), z.string()),
+    plugin_version: z.string(),
+    version_installed: z.string(),
+    state: z.enum(['enabled', 'disabled', 'failed', 'tripped', 'missing', 'pending_approval']),
+    state_reason: z.enum(['init_failed', 'deps_failed', 'capability_violation', 'incompatible', 'dependency_missing', 'breaker_tripped']).optional(),
+    is_enabled: z.boolean(),
+    is_disableable: z.boolean(),
+    is_critical: z.boolean(),
+    is_security_relevant: z.boolean(),
+    is_default_enabled: z.boolean(),
+    requires: z.array(z.string()),
+    required_by: z.array(z.string()),
+    violations: z.array(z.strictObject({
+      kind: z.string(),
+      value: z.string(),
+    })).optional(),
+    tripped_at: z.iso.datetime({ offset: true }).nullable().optional(),
+    capabilities: PluginCapabilitiesSchema,
+    capabilities_hash: z.string(),
+    approved_capabilities: PluginCapabilitiesSchema.nullable().optional(),
+    approved_capabilities_hash: z.string(),
+    limits: z.strictObject({
+      concurrency: z.int(),
+      timeout_ms: z.int(),
+      db_pool: z.int(),
+      job_workers: z.int(),
+      rate_limit: z.number(),
+      burst: z.int(),
+    }),
+    permissions: z.array(z.strictObject({
+      code: z.string(),
+      description: z.record(z.string(), z.string()),
+      is_plugin_disabled: z.boolean(),
+    })),
+    routes: z.array(z.strictObject({
+      method: z.string(),
+      path: z.string(),
+      permissions: z.array(z.string()),
+      is_public: z.boolean(),
+      is_authenticated: z.boolean(),
+    })),
+    jobs: z.array(z.strictObject({
+      kind: z.string(),
+      schedule: z.string(),
+    })),
+    subscriptions: z.array(z.strictObject({
+      name: z.string(),
+      event: z.string(),
+    })),
+    settings_schema: z.record(z.string(), z.unknown()).nullable().optional(),
+    updated_by: IdSchema.nullable().optional(),
+    updated_at: TimestampSchema,
+    version: z.int(),
+  }))();
+
+/** Plugin phía request (bỏ trường readOnly). */
+export const PluginInputSchema = /* @__PURE__ */ (() =>
+  PluginSchema.omit({
+    id: true,
+    updated_at: true,
+    version: true,
+  }))();
+
+export const PluginSettingsSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    values: z.record(z.string(), z.unknown()),
+    version: z.int(),
   }))();
 
 export const SettingsPasswordPolicySchema = /* @__PURE__ */ (() =>
@@ -1359,6 +1468,16 @@ export const BatchRetryJobsBodySchema = /* @__PURE__ */ (() =>
   z.strictObject({
     items: BatchItemsSchema,
   }))();
+
+/** Body của POST /plugins/{plugin_id}:approveCapabilities. */
+export const ApprovePluginCapabilitiesBodySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    capabilities_hash: z.string().regex(new RegExp('^sha256(v2)?:[0-9a-f]{64}$')),
+  }))();
+
+/** Body của PATCH /plugins/{plugin_id}/settings. */
+export const UpdatePluginSettingsBodySchema = /* @__PURE__ */ (() =>
+  z.record(z.string(), z.unknown()))();
 
 /** Body của POST /settings:testEmail. */
 export const SendTestEmailBodySchema = /* @__PURE__ */ (() =>

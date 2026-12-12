@@ -18,7 +18,7 @@ import (
 	"github.com/hieunyit/webkit/go/testkit"
 	"github.com/hieunyit/webkit/go/webkit"
 
-	"github.com/hieunyit/webkit/examples/inventory"
+	inventory "github.com/hieunyit/webkit/plugins/inventory/backend"
 )
 
 // RBAC-07: every route in the OpenAPI documents has a matching x-permission in the router, and vice versa.
@@ -42,7 +42,7 @@ func TestRBAC07_XPermissionMatchesRouter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inv, err := os.ReadFile("../../examples/inventory/api/inventory.openapi.yaml")
+	inv, err := os.ReadFile("../../plugins/inventory/api/inventory.openapi.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

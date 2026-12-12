@@ -1,9 +1,9 @@
 import React from 'react';
-import { ArrowLeft, Clock, Compass, Lock, RefreshCw, Server, WifiOff, Wrench } from 'lucide-react';
+import { ArrowLeft, Compass, Lock, RefreshCw, Server, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Button, Card, CopyableValue } from '@hieunyit/webkit-ui';
 
-function ErrorShell({
+export function ErrorShell({
   icon,
   iconToneClass,
   title,
@@ -116,18 +116,21 @@ export function ServerErrorPage({
   requestId,
   onRetry,
   onGoHome,
+  plugin,
 }: {
   requestId?: string;
   onRetry?: () => void;
   onGoHome?: () => void;
+  /** Trang của plugin ném lỗi lúc render (1.9.5): tiêu đề "Plugin X gặp lỗi". */
+  plugin?: string;
 }) {
   const { t } = useTranslation('core');
   return (
     <ErrorShell
-      testId="wk-page-500"
+      testId={plugin ? 'wk-plugin-crash' : 'wk-page-500'}
       icon={<Server className="h-6 w-6" aria-hidden="true" />}
       iconToneClass="text-[var(--wk-danger)]"
-      title={t('errors.serverErrorTitle')}
+      title={plugin ? t('errors.pluginCrashed', { plugin }) : t('errors.serverErrorTitle')}
       description={t('errors.serverErrorDesc')}
       requestId={requestId}
       action={
@@ -171,54 +174,5 @@ export function OfflinePage({ onRetry }: { onRetry?: () => void }) {
   );
 }
 
-export function MaintenancePage({
-  message,
-  onRetry,
-}: {
-  message?: string;
-  onRetry?: () => void;
-}) {
-  const { t } = useTranslation('core');
-  return (
-    <ErrorShell
-      testId="wk-page-503"
-      icon={<Wrench className="h-6 w-6" aria-hidden="true" />}
-      iconToneClass="text-[var(--wk-primary)]"
-      title={t('errors.maintenanceTitle')}
-      description={message || t('errors.maintenanceDesc')}
-      action={
-        onRetry ? (
-          <Button variant="outline" onClick={onRetry}>
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('app.retry')}
-          </Button>
-        ) : (
-          <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-            {t('errors.maintenanceFooter')}
-          </span>
-        )
-      }
-    />
-  );
-}
-
-export function SessionExpiredPage({ onSignIn }: { onSignIn?: () => void }) {
-  const { t } = useTranslation('core');
-  return (
-    <ErrorShell
-      testId="wk-page-session-expired"
-      icon={<Clock className="h-6 w-6" aria-hidden="true" />}
-      iconToneClass="text-[var(--wk-muted-fg)]"
-      title={t('errors.sessionExpiredTitle')}
-      description={t('errors.sessionExpiredDesc')}
-      action={
-        onSignIn && (
-          <Button variant="primary" onClick={onSignIn}>
-            {t('auth.signInAgain')}
-          </Button>
-        )
-      }
-    />
-  );
-}
-
+// Trang hiếm gặp (bảo trì, phiên hết hạn) ở chunk riêng: createApp nạp lười, vẫn export ở đây cho API cũ.
+export { MaintenancePage, SessionExpiredPage } from './RareErrorPages';

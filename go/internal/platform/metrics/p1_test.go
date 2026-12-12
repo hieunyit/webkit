@@ -58,7 +58,7 @@ func TestP_P4a_PoolWaitMetrics(t *testing.T) {
 	c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
 	body := rec.Body.String()
 	val := func(name string) string {
-		m := regexp.MustCompile(`(?m)^` + name + ` (\S+)$`).FindStringSubmatch(body)
+		m := regexp.MustCompile(`(?m)^` + name + `(?:\{plugin=""\})? (\S+)$`).FindStringSubmatch(body) // Q2: core pool = plugin=""
 		if m == nil {
 			t.Fatalf("missing %s in:\n%s", name, body)
 		}
@@ -85,7 +85,7 @@ func TestP_P4a_PoolWaitMetrics(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, name := range regexp.MustCompile(`webkit_db_pool_[a-z_]+`).FindAllString(string(b), -1) {
-			if !strings.Contains(body, "\n"+name+" ") {
+			if !strings.Contains(body, "\n"+name+" ") && !strings.Contains(body, "\n"+name+"{") {
 				t.Errorf("%s uses %s, which the app does not export", f, name)
 			}
 		}

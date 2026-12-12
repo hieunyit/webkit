@@ -1,0 +1,373 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hieunyit/webkit/tools/webkit-plugin/plugin.schema.json",
+  "title": "webkit plugin manifest (plugins/<id>/plugin.yaml)",
+  "description": "Mirrors module.PluginManifest (docs/plans/plugin-contract.md section 2). Unknown keys are errors, as in module.ParseManifest.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "name",
+    "version"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,30}$"
+    },
+    "name": {
+      "$ref": "#/$defs/i18n"
+    },
+    "description": {
+      "$ref": "#/$defs/i18n"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
+    "webkit_compat": {
+      "type": "string",
+      "pattern": "^\\s*((>=|<=|>|<|=|\\^|~)?v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?|\\*|x)?([\\s,]+((>=|<=|>|<|=|\\^|~)?v?[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?|\\*|x))*\\s*$",
+      "description": "Space/comma separated AND of comparators (>=,<=,>,<,=,^,~), as module.ParseSemverRange; no ||."
+    },
+    "default_enabled": {
+      "type": "boolean"
+    },
+    "can_disable": {
+      "type": "boolean"
+    },
+    "critical": {
+      "type": "boolean"
+    },
+    "security_relevant": {
+      "type": "boolean"
+    },
+    "requires": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/pluginId"
+      }
+    },
+    "backend": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "package": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._~/-]+$"
+        },
+        "constructor": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Za-z0-9_]*$"
+        },
+        "csv_lists": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^/"
+          }
+        }
+      }
+    },
+    "frontend": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "entry": {
+          "$ref": "#/$defs/relPath"
+        }
+      }
+    },
+    "openapi": {
+      "$ref": "#/$defs/relPath"
+    },
+    "provides_services": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/dotted"
+      }
+    },
+    "requires_services": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "#/$defs/dotted"
+      }
+    },
+    "dependencies": {
+      "description": "Third-party Go modules the backend may import (P7). Any other non-std, non-webkit import is refused by the analyzer; part of the approval hash.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}(/[A-Za-z0-9._~-]+)+$"
+      }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "concurrency": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeout": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ]
+        },
+        "db_pool": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "job_workers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "rate_limit": {
+          "type": "number",
+          "minimum": 0
+        },
+        "burst": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "statement_timeout": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ]
+        },
+        "lock_timeout": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ]
+        },
+        "idle_in_transaction_timeout": {
+          "oneOf": [
+            {
+              "type": "string",
+              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ]
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "routes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^(/[A-Za-z0-9_.:-]+)+$"
+          }
+        },
+        "public_routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "method",
+              "path",
+              "reason"
+            ],
+            "properties": {
+              "method": {
+                "type": "string",
+                "enum": [
+                  "GET",
+                  "POST",
+                  "PUT",
+                  "PATCH",
+                  "DELETE",
+                  "HEAD"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "pattern": "^/"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 3
+              }
+            }
+          }
+        },
+        "permissions": {
+          "$ref": "#/$defs/codes"
+        },
+        "resources": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/pluginId"
+          }
+        },
+        "audit_actions": {
+          "$ref": "#/$defs/codes"
+        },
+        "events_publish": {
+          "$ref": "#/$defs/codes"
+        },
+        "events_subscribe": {
+          "$ref": "#/$defs/codes"
+        },
+        "jobs": {
+          "$ref": "#/$defs/codes"
+        },
+        "core_read": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          }
+        },
+        "egress": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "host"
+            ],
+            "properties": {
+              "host": {
+                "type": "string",
+                "pattern": "^[^/:@\\s]+$"
+              },
+              "ports": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              }
+            }
+          }
+        },
+        "secrets": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^WEBKIT_PLUGIN_[A-Z0-9_]+$"
+          }
+        },
+        "personal_data": {
+          "type": "boolean"
+        },
+        "notify": {
+          "type": "boolean",
+          "description": "contract v1.2: may send notifications (Deps.Notify -> core_api.notify_send); notification codes start with <id>."
+        },
+        "csv_exports": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "search": {
+          "type": "boolean"
+        },
+        "saved_filters": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "slots": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "settings": {
+          "$ref": "#/$defs/codes"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "pluginId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{1,30}$"
+    },
+    "i18n": {
+      "type": "object",
+      "required": [
+        "vi",
+        "en"
+      ],
+      "additionalProperties": {
+        "type": "string"
+      },
+      "properties": {
+        "vi": {
+          "type": "string",
+          "minLength": 1
+        },
+        "en": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "relPath": {
+      "type": "string",
+      "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+$"
+    },
+    "dotted": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$"
+    },
+    "codes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*([.:][a-z0-9_*]+)*([.:]\\*)?$"
+      }
+    }
+  }
+}

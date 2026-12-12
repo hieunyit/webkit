@@ -1,0 +1,55 @@
+# Plugin manifest (docs/plans/plugin-contract.md §2; schema: tools/webkit-plugin/plugin.schema.json).
+# inventory is the reference plugin: everything it registers is declared below, and a capability change needs
+# CODEOWNERS review (plugins.capabilities.json) and a super admin re-approval in the Plugins page.
+id: inventory
+name:
+  vi: Kho tài nguyên
+  en: Inventory
+description:
+  vi: Plugin mẫu quản lý tài nguyên (CRUD, phạm vi khách hàng, import/export CSV, tìm kiếm, thao tác hàng loạt)
+  en: Reference plugin managing resources (CRUD, customer scopes, CSV import/export, search, bulk actions)
+version: 1.0.0
+webkit_compat: ">=1.0.0 <2.0.0"
+default_enabled: true
+can_disable: true
+requires: []
+backend:
+  package: github.com/hieunyit/webkit/plugins/inventory/backend
+  constructor: New
+  csv_lists: [/resources]
+frontend:
+  entry: frontend/index.ts
+openapi: api/inventory.openapi.yaml
+provides_services: [inventory.resources]
+# Third-party Go modules the backend imports (P7): anything else is refused by the analyzer.
+dependencies:
+  - github.com/go-chi/chi/v5
+  - github.com/google/uuid
+  - github.com/jackc/pgx/v5
+limits:
+  concurrency: 32
+  timeout: 30s
+  db_pool: 4
+  job_workers: 2
+  rate_limit: 200
+capabilities:
+  # GET/POST /resources, /resources/{id}, :archive, :batchUpdate, :batchDelete
+  routes: [/resources]
+  # permission resource "resource" (resource:read|write|archive) and audit actions resource.*
+  resources: [resource]
+  permissions: ["resource:*"]
+  audit_actions: ["resource.*"]
+  events_publish: ["inventory.resource.*"]
+  # owner_user in the list: Deps.Users over core_api.users_public (id, name, status) and users_contact (+ e-mail,
+  # the UserRef of the HTTP contract)
+  core_read: [users_public, users_contact]
+  # notification type inventory.resource_expiring (Extensions.Notifications)
+  notify: true
+  # DSAR export of owned resources (no AnonymizeProvider: rows only reference the anonymized user)
+  personal_data: true
+  # import/export kind "resources" and the CSV list GET /resources (Accept: text/csv)
+  csv_exports: [/resources, resources]
+  search: true
+  saved_filters: [resources]
+  settings: ["inventory.*"]
+  slots: [home.widgets, list.bulkActions, context.switcher, search.result]

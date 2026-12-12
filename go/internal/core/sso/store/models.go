@@ -19,6 +19,17 @@ type CoreAnonymizationRequest struct {
 	CreatedAt   time.Time
 }
 
+type CoreApiGroupMembersPublic struct {
+	GroupID uuid.UUID
+	UserID  uuid.UUID
+}
+
+type CoreApiGroupsPublic struct {
+	ID     uuid.UUID
+	Name   string
+	Source string
+}
+
 type CoreApiToken struct {
 	ID               uuid.UUID
 	OwnerType        string
@@ -35,6 +46,19 @@ type CoreApiToken struct {
 	Prefix           string
 	Version          int64
 	UnusedNotifiedAt *time.Time
+}
+
+type CoreApiUsersContact struct {
+	ID     uuid.UUID
+	Name   string
+	Email  string
+	Status string
+}
+
+type CoreApiUsersPublic struct {
+	ID     uuid.UUID
+	Name   string
+	Status string
 }
 
 type CoreAuditChainHead struct {
@@ -106,6 +130,64 @@ type CoreAuditPii struct {
 	AnonymizedAt *time.Time
 }
 
+type CoreAuditPluginPending struct {
+	ID            uuid.UUID
+	PluginID      string
+	QueuedAt      time.Time
+	OccurredAt    time.Time
+	ActorType     string
+	ActorID       *uuid.UUID
+	SessionIDHash []byte
+	Action        string
+	TargetType    string
+	TargetID      *uuid.UUID
+	ScopeModule   *string
+	ScopeKind     *string
+	ScopeID       *uuid.UUID
+	Result        string
+	Changes       []byte
+	Reason        string
+	BatchID       *uuid.UUID
+	RequestID     string
+	PiiDigest     []byte
+	Ip            string
+	UserAgent     string
+	ActorName     string
+	ActorEmail    string
+	Forward       bool
+	EntryMac      []byte
+}
+
+type CoreAuditPluginQuarantine struct {
+	ID               uuid.UUID
+	PluginID         string
+	QueuedAt         time.Time
+	OccurredAt       time.Time
+	ActorType        string
+	ActorID          *uuid.UUID
+	SessionIDHash    []byte
+	Action           string
+	TargetType       string
+	TargetID         *uuid.UUID
+	ScopeModule      *string
+	ScopeKind        *string
+	ScopeID          *uuid.UUID
+	Result           string
+	Changes          []byte
+	Reason           string
+	BatchID          *uuid.UUID
+	RequestID        string
+	PiiDigest        []byte
+	Ip               string
+	UserAgent        string
+	ActorName        string
+	ActorEmail       string
+	Forward          bool
+	EntryMac         []byte
+	QuarantineReason string
+	QuarantinedAt    time.Time
+}
+
 type CoreAuthThrottle struct {
 	Scope         string
 	Key           string
@@ -149,6 +231,12 @@ type CoreEventDelivery struct {
 	DeliveredAt   *time.Time
 	LastError     string
 	StartedAt     *time.Time
+}
+
+type CoreEventSubscription struct {
+	EventType    string
+	Subscription string
+	UpdatedAt    time.Time
 }
 
 type CoreExport struct {
@@ -314,6 +402,10 @@ type CoreKnownDevice struct {
 	LastSeen    time.Time
 }
 
+type CoreLock struct {
+	Name string
+}
+
 type CoreLoginEvent struct {
 	ID        int64
 	UserID    uuid.UUID
@@ -384,6 +476,49 @@ type CorePermission struct {
 	DefaultRoles []string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+type CorePlugin struct {
+	ID                       string
+	Enabled                  bool
+	State                    string
+	StateReason              string
+	Violations               []byte
+	VersionInstalled         string
+	ApprovedCapabilitiesHash string
+	ApprovedCapabilities     []byte
+	TrippedAt                *time.Time
+	UpdatedBy                *uuid.UUID
+	UpdatedAt                time.Time
+	Version                  int64
+}
+
+type CorePluginGrant struct {
+	PluginID        string
+	RoleName        string
+	AuditActions    []string
+	AuditFields     []byte
+	EventsPublish   []string
+	Jobs            []string
+	CoreRead        []string
+	Prefixes        []string
+	Notify          bool
+	NotifyPerMinute int32
+	UpdatedAt       time.Time
+	AuditMaxPending int32
+}
+
+type CorePluginMigrating struct {
+	Pid          int32
+	PluginID     string
+	StartedAt    time.Time
+	BackendStart *time.Time
+}
+
+type CorePluginNotifyRate struct {
+	PluginID    string
+	WindowStart time.Time
+	Sent        int32
 }
 
 type CorePrivacyAcknowledgement struct {

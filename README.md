@@ -66,7 +66,7 @@ make db                       # chỉ Postgres
 | `make gen-api` / `make check-gen-api` | sinh lại / kiểm tra `go/api/coreapi/models.gen.go` |
 | `make tidy` | `go mod tidy` |
 
-### 3. Chạy server demo (lõi + `examples/inventory`)
+### 3. Chạy server demo (lõi + plugin `plugins/inventory`)
 
 Cấu hình đọc từ `webkit.yaml` (đổi bằng `WEBKIT_CONFIG`), env `WEBKIT_<KHOÁ>` ghi đè. Bí mật chỉ đặt qua env.
 Khoá có dạng `<phiên bản>:<base64 32 byte>`:
@@ -77,7 +77,7 @@ export WEBKIT_DB_URL='postgres://webkit:webkit@localhost:5432/webkit?sslmode=dis
 export WEBKIT_KEYS_PAGE_TOKEN="$(k)" WEBKIT_KEYS_TOTP="$(k)" WEBKIT_KEYS_CSRF="$(k)" WEBKIT_KEYS_SSO_COOKIE="$(k)"
 export WEBKIT_SMTP_URL='smtp://localhost:1025?tls=none'   # Mailpit; tls=none chỉ hợp lệ khi app.deploy_env=dev
 
-go run ./cmd/server migrate
+go run ./cmd/server migrate                                   # lõi + plugin: tạo role webkit_plugin_inventory (dev: mật khẩu dẫn xuất)
 go run ./cmd/server create-admin admin@example.test "Admin"   # in ra link mời để đặt mật khẩu
 go run ./cmd/server serve                                     # :8080 (API, SPA, /api/docs), ops :9090 (/metrics, /readyz)
 ```
@@ -119,18 +119,21 @@ Sinh repo theo spec mục 2: `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`
 
 Đọc [docs/guides/module-authoring.md](docs/guides/module-authoring.md) (hợp đồng, pagination, `module.Write`,
 validate, crud, import, service, OpenAPI, frontend) và [docs/guides/bulk-actions.md](docs/guides/bulk-actions.md).
-Module mẫu để chép: `examples/inventory`; module nhỏ nhất: `examples/hello`.
+Plugin mẫu để chép: `plugins/inventory` (module đóng gói thành plugin: `plugin.yaml` khai năng lực, role DB và pool
+riêng, bật/tắt trên UI; xem [docs/guides/plugins.md](docs/guides/plugins.md)); module nhỏ nhất: `examples/hello`.
 
 ```go
-// examples/inventory/module.go (rút gọn)
+// plugins/inventory/backend/module.go (rút gọn)
 type InventoryModule struct {
 	module.Base
 	deps module.Deps
 }
 
-func Module() module.Module                  { return &InventoryModule{} }
-func (*InventoryModule) Name() string        { return "inventory" }           // = tên schema Postgres
-func (*InventoryModule) OpenAPI() []byte     { return openAPISpec }           // gộp vào /api/docs
+func Module() module.Module                  { return &InventoryModule{} }       // app.Use(...) trong test
+func New() module.Plugin                     { return &InventoryModule{} }       // plugins_gen.go: app.UsePlugin(New())
+func (*InventoryModule) Manifest() []byte    { return inventory.Manifest }       // plugin.yaml (go:embed)
+func (*InventoryModule) Name() string        { return "inventory" }           // = tên schema Postgres = id plugin
+func (*InventoryModule) OpenAPI() []byte     { return inventory.OpenAPISpec }    // gộp vào /api/docs (x-plugin)
 func (*InventoryModule) Migrations() fs.FS   { sub, _ := fs.Sub(migrationFS, "migrations"); return sub }
 
 func (*InventoryModule) Permissions() []module.Permission {
@@ -142,9 +145,9 @@ func (*InventoryModule) Permissions() []module.Permission {
 ```
 
 ```go
-// cmd/server/main.go
+// cmd/server/main.go: module thường thì app.Use(mod); plugin do `make plugin-sync` sinh vào plugins_gen.go
 app := webkit.New(webkit.MustLoadConfig())
-app.Use(inventory.Module())
+registerPlugins(app) // app.UsePlugin(inventorybackend.New())
 app.Run()
 ```
 
@@ -197,9 +200,10 @@ kubeconform, actionlint, gitleaks, govulncheck, gosec, OSV-Scanner, npm audit, g
 
 ```
 api/                 OpenAPI lõi (core.openapi.yaml) + luật Spectral
-cmd/server/          binary tham chiếu: lõi + examples/inventory
+cmd/server/          binary tham chiếu: lõi + plugin (plugins_gen.go do `make plugin-sync` sinh)
 go/                  khung Go: module/, webkit/, platform/, testkit/, api/coreapi/ (public); internal/ (lõi, migrations, platform nội bộ)
-examples/            inventory (module mẫu đầy đủ), hello (module nhỏ nhất)
+plugins/             inventory (plugin mẫu đầy đủ); _evil, _e2edep: fixture test/e2e, không vào bản build
+examples/            hello (module nhỏ nhất)
 web/                 npm workspaces: packages/webkit-{core,ui,app,testkit}, apps/demo, e2e/, scripts/, .changeset/
 deploy/              Dockerfile, helm/webkit, webkit.image.yaml
 tools/               create-webkit-app, contract (schemathesis), perf (k6), vendor-redoc.sh

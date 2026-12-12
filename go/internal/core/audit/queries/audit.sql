@@ -16,6 +16,22 @@ VALUES ($1,$3,$22,$23,$24,$25)
 )
 UPDATE core.audit_chain_head h SET last_seq = ins.seq, last_hash = ins.event_hash FROM ins WHERE h.id = 1;
 
+-- name: AppendChainedEventBatch :batchexec
+-- Q1: AppendChainedEvent for several events in ONE round trip (pgx batch): a deferred flush (batch endpoints, import
+-- commit) locks the head once, hashes every event in Go, then sends all appends together, so the head lock no longer
+-- grows by a round trip per event.
+WITH ins AS (
+INSERT INTO core.audit_events
+	(id, seq, occurred_at, actor_type, actor_id, session_id_hash, action, module, target_type, target_id,
+	 scope_module, scope_kind, scope_id, result, changes, reason, batch_id, request_id, pii_digest, prev_hash, event_hash)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+RETURNING seq, event_hash
+), pii AS (
+INSERT INTO core.audit_pii (audit_event_id, occurred_at, ip, user_agent, actor_name, actor_email)
+VALUES ($1,$3,$22,$23,$24,$25)
+)
+UPDATE core.audit_chain_head h SET last_seq = ins.seq, last_hash = ins.event_hash FROM ins WHERE h.id = 1;
+
 -- name: UpdateChainHead :exec
 UPDATE core.audit_chain_head SET last_seq = $1, last_hash = $2 WHERE id = 1;
 
@@ -78,4 +94,6 @@ SELECT count(*) FILTER (WHERE d.status IN ('pending', 'running'))::bigint AS pen
        coalesce(extract(epoch FROM now() - min(e.occurred_at) FILTER (WHERE d.status IN ('pending', 'running'))), 0)::float8 AS oldest_seconds
 FROM core.event_deliveries d
 JOIN core.outbox_events e ON e.id = d.event_id
-WHERE d.subscription = 'audit.forward';
+-- Q1: only the open/dead-letter deliveries (partial index event_deliveries_open); delivered rows (99%+ of the table,
+-- kept 30 days) were read on every metrics scrape (~200 ms at 100k deliveries).
+WHERE d.subscription = 'audit.forward' AND d.status IN ('pending', 'running', 'failed');

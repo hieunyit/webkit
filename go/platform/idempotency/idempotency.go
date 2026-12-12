@@ -363,10 +363,14 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 				status = http.StatusOK
 			}
 
-			// Do not cache 5xx responses so transient server failures remain safely retryable.
+			// Do not cache 5xx responses so transient server failures remain safely retryable. Nor 401/403/429 (P5):
+			// they are a decision about the caller at that moment, not the outcome of the operation. The client retries
+			// a 403 reauth_required with the same key right after re-authenticating; replaying the stored 403 would
+			// make every elevated write fail once.
 			finCtx, finCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 			defer finCancel()
-			if status >= 500 || carriesSecret(r, rec.header) {
+			if status >= 500 || status == http.StatusUnauthorized || status == http.StatusForbidden ||
+				status == http.StatusTooManyRequests || carriesSecret(r, rec.header) {
 				// SECREV-M1: never persist responses that carry one-time secrets (API tokens, TOTP secrets, recovery
 				// codes). The in-progress marker is dropped, so a retry re-executes instead of replaying a stored secret.
 				_ = store.Abort(finCtx, caller, key)

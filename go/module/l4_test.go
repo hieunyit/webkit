@@ -69,8 +69,10 @@ func TestL4_WriteTxAuditEvent(t *testing.T) {
 		{name: "ok", change: chg, wantCommit: 1, wantAudit: 1, wantEvents: 1},
 		{name: "no change", wantCommit: 1},
 		{name: "fn error", fnErr: boom, change: chg, wantErr: boom},
-		{name: "audit error", auditErr: boom, change: chg, wantErr: boom},
-		{name: "publish error", pErr: boom, change: chg, wantAudit: 1, wantErr: boom},
+		// Q1: the event is published first and the audit entry written last (shortest chain head lock); either error
+		// rolls everything back.
+		{name: "audit error", auditErr: boom, change: chg, wantEvents: 1, wantErr: boom},
+		{name: "publish error", pErr: boom, change: chg, wantErr: boom},
 		{name: "no audit dep", change: chg, noAudit: true, wantErr: module.ErrNoAudit},
 	} {
 		tx, au, ev := &fakeTx{}, &fakeAudit{err: c.auditErr}, &fakeEvents{err: c.pErr}

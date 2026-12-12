@@ -138,9 +138,9 @@ paths: {}`,
 	}
 }
 
-// The real example module spec (examples/inventory/api) merges cleanly with the real core spec.
+// The real example module spec (plugins/inventory/api) merges cleanly with the real core spec.
 func TestL_X5_MergeInventoryExample(t *testing.T) {
-	spec, err := os.ReadFile("../../../../examples/inventory/api/inventory.openapi.yaml")
+	spec, err := os.ReadFile("../../../../plugins/inventory/api/inventory.openapi.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestL_X5_DocsCoreYAML(t *testing.T) {
 
 // M5 (A69, PLT-07): /api/docs shows a changelog built from info.x-changelog of the core and every module spec.
 func TestM_8_DocsChangelog(t *testing.T) {
-	spec, err := os.ReadFile("../../../../examples/inventory/api/inventory.openapi.yaml")
+	spec, err := os.ReadFile("../../../../plugins/inventory/api/inventory.openapi.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

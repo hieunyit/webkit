@@ -165,6 +165,8 @@ type PersonalDataProvider interface {
 
 // AnonymizeProvider scrubs a module's rows about a user when an admin anonymizes them (POST /users/{id}:anonymize).
 // It runs inside the anonymization transaction: an error aborts the whole anonymization. It must be idempotent.
+// A plugin's provider runs instead in a job on the plugin's own pool and transaction, committed with the
+// anonymization and retried until it succeeds, whatever the plugin state (P2): tx is then the plugin's.
 type AnonymizeProvider interface {
 	Kind() string
 	AnonymizeUser(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error

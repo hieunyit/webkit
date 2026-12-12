@@ -127,7 +127,10 @@ const (
 	ErrorCodeAlreadyExists            ErrorCode = "already_exists"
 	ErrorCodeBatchFailed              ErrorCode = "batch_failed"
 	ErrorCodeBatchTooLarge            ErrorCode = "batch_too_large"
+	ErrorCodeCapabilityHashMismatch   ErrorCode = "capability_hash_mismatch"
+	ErrorCodeCapabilityNotApproved    ErrorCode = "capability_not_approved"
 	ErrorCodeCsrfFailed               ErrorCode = "csrf_failed"
+	ErrorCodeDependencyDisabled       ErrorCode = "dependency_disabled"
 	ErrorCodeEtagMismatch             ErrorCode = "etag_mismatch"
 	ErrorCodeIdempotencyKeyInProgress ErrorCode = "idempotency_key_in_progress"
 	ErrorCodeIdempotencyKeyReused     ErrorCode = "idempotency_key_reused"
@@ -147,6 +150,11 @@ const (
 	ErrorCodeNotReady                 ErrorCode = "not_ready"
 	ErrorCodePayloadTooLarge          ErrorCode = "payload_too_large"
 	ErrorCodePermissionDenied         ErrorCode = "permission_denied"
+	ErrorCodePluginCannotDisable      ErrorCode = "plugin_cannot_disable"
+	ErrorCodePluginDisabled           ErrorCode = "plugin_disabled"
+	ErrorCodePluginFailed             ErrorCode = "plugin_failed"
+	ErrorCodePluginRequiredBy         ErrorCode = "plugin_required_by"
+	ErrorCodePluginUnavailable        ErrorCode = "plugin_unavailable"
 	ErrorCodePrivacyNoticeRequired    ErrorCode = "privacy_notice_required"
 	ErrorCodeRateLimited              ErrorCode = "rate_limited"
 	ErrorCodeReauthenticationRequired ErrorCode = "reauthentication_required"
@@ -169,7 +177,13 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeBatchTooLarge:
 		return true
+	case ErrorCodeCapabilityHashMismatch:
+		return true
+	case ErrorCodeCapabilityNotApproved:
+		return true
 	case ErrorCodeCsrfFailed:
+		return true
+	case ErrorCodeDependencyDisabled:
 		return true
 	case ErrorCodeEtagMismatch:
 		return true
@@ -208,6 +222,16 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodePayloadTooLarge:
 		return true
 	case ErrorCodePermissionDenied:
+		return true
+	case ErrorCodePluginCannotDisable:
+		return true
+	case ErrorCodePluginDisabled:
+		return true
+	case ErrorCodePluginFailed:
+		return true
+	case ErrorCodePluginRequiredBy:
+		return true
+	case ErrorCodePluginUnavailable:
 		return true
 	case ErrorCodePrivacyNoticeRequired:
 		return true
@@ -264,6 +288,7 @@ const (
 	FieldErrorCodeOutOfRange        FieldErrorCode = "out_of_range"
 	FieldErrorCodeReadOnlyField     FieldErrorCode = "read_only_field"
 	FieldErrorCodeRequired          FieldErrorCode = "required"
+	FieldErrorCodeSecretEnvOnly     FieldErrorCode = "secret_env_only"
 	FieldErrorCodeTooLong           FieldErrorCode = "too_long"
 	FieldErrorCodeTooShort          FieldErrorCode = "too_short"
 	FieldErrorCodeUnknownField      FieldErrorCode = "unknown_field"
@@ -296,6 +321,8 @@ func (e FieldErrorCode) Valid() bool {
 	case FieldErrorCodeReadOnlyField:
 		return true
 	case FieldErrorCodeRequired:
+		return true
+	case FieldErrorCodeSecretEnvOnly:
 		return true
 	case FieldErrorCodeTooLong:
 		return true
@@ -568,6 +595,66 @@ func (e PermissionSourceViaType) Valid() bool {
 	case PermissionSourceViaTypeDirect:
 		return true
 	case PermissionSourceViaTypeGroup:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginState.
+const (
+	PluginStateDisabled        PluginState = "disabled"
+	PluginStateEnabled         PluginState = "enabled"
+	PluginStateFailed          PluginState = "failed"
+	PluginStateMissing         PluginState = "missing"
+	PluginStatePendingApproval PluginState = "pending_approval"
+	PluginStateTripped         PluginState = "tripped"
+)
+
+// Valid indicates whether the value is a known member of the PluginState enum.
+func (e PluginState) Valid() bool {
+	switch e {
+	case PluginStateDisabled:
+		return true
+	case PluginStateEnabled:
+		return true
+	case PluginStateFailed:
+		return true
+	case PluginStateMissing:
+		return true
+	case PluginStatePendingApproval:
+		return true
+	case PluginStateTripped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginStateReason.
+const (
+	BreakerTripped      PluginStateReason = "breaker_tripped"
+	CapabilityViolation PluginStateReason = "capability_violation"
+	DependencyMissing   PluginStateReason = "dependency_missing"
+	DepsFailed          PluginStateReason = "deps_failed"
+	Incompatible        PluginStateReason = "incompatible"
+	InitFailed          PluginStateReason = "init_failed"
+)
+
+// Valid indicates whether the value is a known member of the PluginStateReason enum.
+func (e PluginStateReason) Valid() bool {
+	switch e {
+	case BreakerTripped:
+		return true
+	case CapabilityViolation:
+		return true
+	case DependencyMissing:
+		return true
+	case DepsFailed:
+		return true
+	case Incompatible:
+		return true
+	case InitFailed:
 		return true
 	default:
 		return false
@@ -1894,15 +1981,18 @@ type Meta struct {
 	Banners *MetaBanners `json:"banners,omitempty"`
 
 	// BuiltAt RFC 3339 UTC có hậu tố Z
-	BuiltAt     Timestamp       `json:"built_at"`
-	Commit      string          `json:"commit"`
-	DeployEnv   string          `json:"deploy_env"`
-	ExportKinds []MetaKind      `json:"export_kinds"`
-	Features    map[string]bool `json:"features"`
-	ImportKinds []MetaKind      `json:"import_kinds"`
-	Locales     []MetaLocales   `json:"locales"`
-	Modules     []MetaModule    `json:"modules"`
-	Version     string          `json:"version"`
+	BuiltAt   Timestamp `json:"built_at"`
+	Commit    string    `json:"commit"`
+	DeployEnv string    `json:"deploy_env"`
+
+	// EnabledPlugins Id các plugin đang bật (state enabled). UI chỉ kích hoạt route, nav, slot của các plugin này.
+	EnabledPlugins []string        `json:"enabled_plugins"`
+	ExportKinds    []MetaKind      `json:"export_kinds"`
+	Features       map[string]bool `json:"features"`
+	ImportKinds    []MetaKind      `json:"import_kinds"`
+	Locales        []MetaLocales   `json:"locales"`
+	Modules        []MetaModule    `json:"modules"`
+	Version        string          `json:"version"`
 }
 
 // MetaLocales defines model for Meta.Locales.
@@ -1995,7 +2085,13 @@ type Permission struct {
 	Code         string `json:"code"`
 	Description  I18n   `json:"description"`
 	IsGlobalOnly bool   `json:"is_global_only"`
-	Module       string `json:"module"`
+
+	// IsPluginDisabled true khi plugin sở hữu đang không bật; quyền vẫn nằm trong vai trò
+	IsPluginDisabled *bool  `json:"is_plugin_disabled,omitempty"`
+	Module           string `json:"module"`
+
+	// Plugin Id plugin sở hữu quyền (chỉ có với quyền của plugin)
+	Plugin *string `json:"plugin,omitempty"`
 }
 
 // PermissionSource Một nguồn cấp quyền (vai trò gán trực tiếp hoặc qua nhóm), kèm phạm vi và các quyền hiệu lực của nguồn đó
@@ -2032,6 +2128,123 @@ type PermissionSource_Via struct {
 	AdditionalProperties map[string]any          `json:"-"`
 }
 
+// Plugin Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>", dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6).
+type Plugin struct {
+	ApprovedCapabilities     *PluginCapabilities `json:"approved_capabilities"`
+	ApprovedCapabilitiesHash string              `json:"approved_capabilities_hash"`
+
+	// Capabilities Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
+	Capabilities     PluginCapabilities `json:"capabilities"`
+	CapabilitiesHash string             `json:"capabilities_hash"`
+	Description      map[string]string  `json:"description"`
+	Id               string             `json:"id"`
+
+	// IsCritical critical của manifest (lỗi lúc khởi động làm dừng server)
+	IsCritical       bool `json:"is_critical"`
+	IsDefaultEnabled bool `json:"is_default_enabled"`
+
+	// IsDisableable can_disable của manifest
+	IsDisableable bool `json:"is_disableable"`
+
+	// IsEnabled Ý định của quản trị viên; state vẫn có thể là failed, tripped hoặc pending_approval
+	IsEnabled bool `json:"is_enabled"`
+
+	// IsSecurityRelevant security_relevant của manifest (tắt plugin sinh cảnh báo bảo mật)
+	IsSecurityRelevant bool `json:"is_security_relevant"`
+	Jobs               []struct {
+		Kind     string `json:"kind"`
+		Schedule string `json:"schedule"`
+	} `json:"jobs"`
+	Limits struct {
+		Burst       int     `json:"burst"`
+		Concurrency int     `json:"concurrency"`
+		DbPool      int     `json:"db_pool"`
+		JobWorkers  int     `json:"job_workers"`
+		RateLimit   float32 `json:"rate_limit"`
+		TimeoutMs   int64   `json:"timeout_ms"`
+	} `json:"limits"`
+	Name        map[string]string `json:"name"`
+	Permissions []struct {
+		Code             string            `json:"code"`
+		Description      map[string]string `json:"description"`
+		IsPluginDisabled bool              `json:"is_plugin_disabled"`
+	} `json:"permissions"`
+	PluginVersion string `json:"plugin_version"`
+
+	// RequiredBy Các plugin trong bản build khai requires plugin này
+	RequiredBy []string `json:"required_by"`
+	Requires   []string `json:"requires"`
+	Routes     []struct {
+		IsAuthenticated bool     `json:"is_authenticated"`
+		IsPublic        bool     `json:"is_public"`
+		Method          string   `json:"method"`
+		Path            string   `json:"path"`
+		Permissions     []string `json:"permissions"`
+	} `json:"routes"`
+
+	// SettingsSchema JSON Schema (object) dựng từ SettingDef của plugin để UI sinh form; trường bí mật đánh x-secret/writeOnly
+	SettingsSchema *map[string]any    `json:"settings_schema"`
+	State          PluginState        `json:"state"`
+	StateReason    *PluginStateReason `json:"state_reason,omitempty"`
+	Subscriptions  []struct {
+		Event string `json:"event"`
+		Name  string `json:"name"`
+	} `json:"subscriptions"`
+	TrippedAt *time.Time `json:"tripped_at"`
+
+	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	UpdatedAt        Timestamp `json:"updated_at"`
+	UpdatedBy        *Id       `json:"updated_by"`
+	Version          int64     `json:"version"`
+	VersionInstalled string    `json:"version_installed"`
+	Violations       *[]struct {
+		Kind  string `json:"kind"`
+		Value string `json:"value"`
+	} `json:"violations,omitempty"`
+}
+
+// PluginState defines model for Plugin.State.
+type PluginState string
+
+// PluginStateReason defines model for Plugin.StateReason.
+type PluginStateReason string
+
+// PluginCapabilities Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
+type PluginCapabilities struct {
+	AuditActions []string `json:"audit_actions"`
+	CoreRead     []string `json:"core_read"`
+	CsvExports   []string `json:"csv_exports"`
+	Egress       []struct {
+		Host  string `json:"host"`
+		Ports []int  `json:"ports"`
+	} `json:"egress"`
+	EventsPublish   []string `json:"events_publish"`
+	EventsSubscribe []string `json:"events_subscribe"`
+	Jobs            []string `json:"jobs"`
+	Notify          bool     `json:"notify"`
+	Permissions     []string `json:"permissions"`
+	PersonalData    bool     `json:"personal_data"`
+	PublicRoutes    []struct {
+		Method string `json:"method"`
+		Path   string `json:"path"`
+		Reason string `json:"reason"`
+	} `json:"public_routes"`
+	Resources    []string `json:"resources"`
+	Routes       []string `json:"routes"`
+	SavedFilters []string `json:"saved_filters"`
+	Search       bool     `json:"search"`
+	Secrets      []string `json:"secrets"`
+	Settings     []string `json:"settings"`
+	Slots        []string `json:"slots"`
+}
+
+// PluginSettings defines model for PluginSettings.
+type PluginSettings struct {
+	// Values Giá trị hiệu lực theo khoá (bỏ tiền tố "<plugin_id>."), không gồm trường bí mật
+	Values  map[string]any `json:"values"`
+	Version int64          `json:"version"`
+}
+
 // PrivacyNotice defines model for PrivacyNotice.
 type PrivacyNotice struct {
 	Content string `json:"content"`
@@ -2058,14 +2271,26 @@ type Problem struct {
 	Max *int `json:"max,omitempty"`
 
 	// MaxRows 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv)
-	MaxRows   *int   `json:"max_rows,omitempty"`
-	RequestId string `json:"request_id"`
+	MaxRows *int `json:"max_rows,omitempty"`
+
+	// Missing dependency_disabled - các plugin trong requires chưa bật
+	Missing *[]string `json:"missing,omitempty"`
+
+	// Plugin plugin_disabled, plugin_unavailable, plugin_failed, plugin_cannot_disable - id plugin
+	Plugin    *string `json:"plugin,omitempty"`
+	RequestId string  `json:"request_id"`
+
+	// RequiredBy plugin_required_by - các plugin đang bật phụ thuộc plugin này
+	RequiredBy *[]string `json:"required_by,omitempty"`
 
 	// RequiredPermission 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò)
 	RequiredPermission *string `json:"required_permission,omitempty"`
 
 	// RequiredRole 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin)
-	RequiredRole         *string        `json:"required_role,omitempty"`
+	RequiredRole *string `json:"required_role,omitempty"`
+
+	// State plugin_disabled - trạng thái plugin (disabled, failed, tripped, missing, pending_approval)
+	State                *string        `json:"state,omitempty"`
 	Status               int            `json:"status"`
 	Title                string         `json:"title"`
 	Type                 string         `json:"type"`
@@ -2845,6 +3070,9 @@ type PageSize = int
 // PageToken defines model for PageToken.
 type PageToken = string
 
+// PluginId defines model for PluginId.
+type PluginId = string
+
 // RoleId Chuỗi UUIDv7
 type RoleId = Id
 
@@ -3580,6 +3808,47 @@ type ListPermissionsParams struct {
 
 	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// ListPluginsParams defines parameters for ListPlugins.
+type ListPluginsParams struct {
+	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// UpdatePluginSettingsApplicationMergePatchPlusJSONBody defines body for UpdatePluginSettings for application/merge-patch+json ContentType.
+type UpdatePluginSettingsApplicationMergePatchPlusJSONBody map[string]any
+
+// UpdatePluginSettingsParams defines parameters for UpdatePluginSettings.
+type UpdatePluginSettingsParams struct {
+	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ApprovePluginCapabilitiesJSONBody defines body for ApprovePluginCapabilities for application/json ContentType.
+type ApprovePluginCapabilitiesJSONBody struct {
+	CapabilitiesHash string `json:"capabilities_hash"`
+}
+
+// ApprovePluginCapabilitiesParams defines parameters for ApprovePluginCapabilities.
+type ApprovePluginCapabilitiesParams struct {
+	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// DisablePluginParams defines parameters for DisablePlugin.
+type DisablePluginParams struct {
+	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// EnablePluginParams defines parameters for EnablePlugin.
+type EnablePluginParams struct {
+	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PublishPrivacyNoticeJSONBody defines body for PublishPrivacyNotice for application/json ContentType.
@@ -4375,6 +4644,12 @@ type UpdateMySavedFilterApplicationMergePatchPlusJSONRequestBody UpdateMySavedFi
 // RevokeOtherMySessionsJSONRequestBody defines body for RevokeOtherMySessions for application/json ContentType.
 type RevokeOtherMySessionsJSONRequestBody = RevokeOtherMySessionsJSONBody
 
+// UpdatePluginSettingsApplicationMergePatchPlusJSONRequestBody defines body for UpdatePluginSettings for application/merge-patch+json ContentType.
+type UpdatePluginSettingsApplicationMergePatchPlusJSONRequestBody UpdatePluginSettingsApplicationMergePatchPlusJSONBody
+
+// ApprovePluginCapabilitiesJSONRequestBody defines body for ApprovePluginCapabilities for application/json ContentType.
+type ApprovePluginCapabilitiesJSONRequestBody ApprovePluginCapabilitiesJSONBody
+
 // PublishPrivacyNoticeJSONRequestBody defines body for PublishPrivacyNotice for application/json ContentType.
 type PublishPrivacyNoticeJSONRequestBody PublishPrivacyNoticeJSONBody
 
@@ -4865,12 +5140,36 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 		delete(object, "max_rows")
 	}
 
+	if raw, found := object["missing"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Missing)
+		if err != nil {
+			return fmt.Errorf("error reading 'missing': %w", err)
+		}
+		delete(object, "missing")
+	}
+
+	if raw, found := object["plugin"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Plugin)
+		if err != nil {
+			return fmt.Errorf("error reading 'plugin': %w", err)
+		}
+		delete(object, "plugin")
+	}
+
 	if raw, found := object["request_id"]; found {
 		err = runtime.JSONUnmarshal(raw, &a.RequestId)
 		if err != nil {
 			return fmt.Errorf("error reading 'request_id': %w", err)
 		}
 		delete(object, "request_id")
+	}
+
+	if raw, found := object["required_by"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.RequiredBy)
+		if err != nil {
+			return fmt.Errorf("error reading 'required_by': %w", err)
+		}
+		delete(object, "required_by")
 	}
 
 	if raw, found := object["required_permission"]; found {
@@ -4887,6 +5186,14 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 			return fmt.Errorf("error reading 'required_role': %w", err)
 		}
 		delete(object, "required_role")
+	}
+
+	if raw, found := object["state"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.State)
+		if err != nil {
+			return fmt.Errorf("error reading 'state': %w", err)
+		}
+		delete(object, "state")
 	}
 
 	if raw, found := object["status"]; found {
@@ -4994,9 +5301,30 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		}
 	}
 
+	if a.Missing != nil {
+		object["missing"], err = runtime.JSONMarshal(a.Missing)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'missing': %w", err)
+		}
+	}
+
+	if a.Plugin != nil {
+		object["plugin"], err = runtime.JSONMarshal(a.Plugin)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'plugin': %w", err)
+		}
+	}
+
 	object["request_id"], err = runtime.JSONMarshal(a.RequestId)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling 'request_id': %w", err)
+	}
+
+	if a.RequiredBy != nil {
+		object["required_by"], err = runtime.JSONMarshal(a.RequiredBy)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'required_by': %w", err)
+		}
 	}
 
 	if a.RequiredPermission != nil {
@@ -5010,6 +5338,13 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		object["required_role"], err = runtime.JSONMarshal(a.RequiredRole)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'required_role': %w", err)
+		}
+	}
+
+	if a.State != nil {
+		object["state"], err = runtime.JSONMarshal(a.State)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'state': %w", err)
 		}
 	}
 

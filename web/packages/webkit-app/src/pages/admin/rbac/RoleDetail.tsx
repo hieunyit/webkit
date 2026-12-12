@@ -26,7 +26,8 @@ import {
 } from '@hieunyit/webkit-ui';
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { PermissionPicker } from './PermissionPicker';
-import { groupByModule, useLocalized, usePermissionCatalog } from './permissions';
+import { groupPermissionTree, useLocalized, usePermissionCatalog } from './permissions';
+import { VisibleMenuPreview } from './VisibleMenuPreview';
 import { errorText } from './RolesSection';
 
 interface DryRun {
@@ -295,7 +296,7 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
       ? undefined
       : t('admin.requiresPermission', { permission: 'role:manage' });
   const byCode = new Map((catalog.data ?? []).map((p) => [p.code, p]));
-  const groups = groupByModule(role.permissions.map((c) => byCode.get(c) ?? { code: c, module: '—', description: { vi: '', en: '' }, is_global_only: false }));
+  const groups = groupPermissionTree(role.permissions.map((c) => byCode.get(c) ?? { code: c, module: '—', description: { vi: '', en: '' }, is_global_only: false }));
 
   return (
     <>
@@ -332,11 +333,19 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
                   <CardTitle>{t('admin.rbac.role.permissionsCount', { count: role.permissions.length })}</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  {groups.map(([module, items]) => (
-                    <div key={module}>
-                      <div className="mb-1 text-[length:var(--wk-text-sm)] font-semibold">{module}</div>
+                  {groups.map((g) => (
+                    <div key={g.key} data-group={g.key}>
+                      <div className="mb-1 flex items-center gap-2 text-[length:var(--wk-text-sm)] font-semibold">
+                        {g.label}
+                        {g.plugin && <Badge>{t('rolePerm.pluginTag')}</Badge>}
+                        {g.pluginDisabled && (
+                          <Badge variant="warning" title={t('rolePerm.pluginOffHint')} data-testid="wk-perm-plugin-off">
+                            {t('rolePerm.pluginOff')}
+                          </Badge>
+                        )}
+                      </div>
                       <ul className="space-y-1 pl-2">
-                        {items.map((p) => (
+                        {g.items.map((p) => (
                           <li key={p.code} className="text-[length:var(--wk-text-sm)]">
                             <span className="font-mono text-[length:var(--wk-text-xs)]">{p.code}</span>
                             {p.is_global_only && (
@@ -353,6 +362,11 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
                 </CardContent>
               </Card>
             ),
+          },
+          {
+            id: 'menu',
+            label: t('rolePerm.menuTab'),
+            content: <VisibleMenuPreview permissions={role.permissions} />,
           },
           ...(canHistory.allowed || canManage.allowed
             ? [{ id: 'history', label: t('admin.historyTab'), content: <RoleHistory roleId={role.id} /> }]

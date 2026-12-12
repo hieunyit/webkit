@@ -28,6 +28,8 @@ export interface AuthContextValue {
   scope: string | null;
   setScope: (scope: string | null) => void;
   refreshSession: () => Promise<void>;
+  /** Tải lại GET /meta (vd. sau khi bật/tắt plugin: enabled_plugins đổi → menu/route cập nhật không cần F5). */
+  refreshMeta: () => Promise<void>;
   login: (email: string, password: string) => Promise<SessionInfo>;
   verifyMfa: (payload: { code?: string; recovery_code?: string; webauthn_assertion?: Record<string, unknown> }) => Promise<SessionInfo>;
   enrollMfa: () => Promise<{ otpauth_uri: string; secret: string }>;
@@ -77,6 +79,10 @@ export function AuthProvider({
     if (meRes.status === 'fulfilled') setUser(meRes.value);
     if (metaRes.status === 'fulfilled') setMeta(metaRes.value as AppMeta);
     if (prefRes.status === 'fulfilled') setPreferences(prefRes.value);
+  }, [api]);
+
+  const refreshMeta = useCallback(async () => {
+    setMeta((await api.GET('/meta')) as AppMeta);
   }, [api]);
 
   const refreshSession = useCallback(async () => {
@@ -247,6 +253,7 @@ export function AuthProvider({
       scope,
       setScope,
       refreshSession,
+      refreshMeta,
       login,
       verifyMfa,
       enrollMfa,
@@ -265,6 +272,7 @@ export function AuthProvider({
       preferences,
       scope,
       refreshSession,
+      refreshMeta,
       login,
       verifyMfa,
       enrollMfa,

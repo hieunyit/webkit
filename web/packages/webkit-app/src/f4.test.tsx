@@ -125,7 +125,8 @@ describe('UI-08: trang 500, offline, reportClientError', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const { App, fetchMock } = setup({ entry: '/res', page: async () => ({ default: Boom }) });
     render(<App />);
-    expect(await screen.findByTestId('wk-page-500')).toBeInTheDocument();
+    // P4 (1.9.5): trang module lỗi hiện "Plugin X gặp lỗi" (ErrorBoundary riêng), vẫn báo POST /client-errors.
+    expect(await screen.findByTestId('wk-plugin-crash')).toBeInTheDocument();
     await waitFor(() => {
       const call = fetchMock.mock.calls.find(([u]) => String(u).endsWith('/client-errors'));
       expect(call).toBeTruthy();

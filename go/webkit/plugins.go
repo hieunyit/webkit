@@ -1,0 +1,322 @@
+package webkit
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime/debug"
+	"time"
+
+	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/platform/csvlist"
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
+	"github.com/hieunyit/webkit/go/internal/plugins"
+	"github.com/hieunyit/webkit/go/module"
+)
+
+// UsePlugin registers drop-in plugins (plugins/<id>, PLATFORM-EXT-PLAN §1): modules with an embedded plugin.yaml.
+// They are initialised after the core and plain modules' order, like Use, but the core gates them by state
+// (enabled, disabled, failed, tripped, missing, pending_approval), checks at startup that every registration lies in
+// the manifest's capabilities, isolates their faults (recover, concurrency, rate limit, circuit breaker) and serves
+// them through GET/POST /plugins. A manifest that does not parse, or whose id differs from Name(), stops Build.
+func (a *App) UsePlugin(ps ...module.Plugin) *App {
+	for _, p := range ps {
+		a.comps = append(a.comps, component{mod: p, plugin: true})
+	}
+	return a
+}
+
+// pm returns the plugin manager (created on first use).
+func (a *App) pm() *plugins.Manager {
+	if a.plugins == nil {
+		a.plugins = plugins.New(plugins.Config{}, a.log)
+	}
+	return a.plugins
+}
+
+func (a *App) hasPlugins() bool {
+	for _, c := range a.comps {
+		if c.plugin {
+			return true
+		}
+	}
+	return false
+}
+
+// pluginConfig maps webkit.yaml plugins.* (core ceilings and breaker) to the manager config.
+func (a *App) pluginConfig() plugins.Config {
+	c := plugins.Config{RequestTimeout: a.requestTimeout(), CoreVersion: Version}
+	if a.cfg != nil {
+		c.MaxConcurrency = a.cfg.Int("plugins.max_concurrency", 256)
+		c.MaxDBPool = a.cfg.Int("plugins.max_db_pool", 8)
+		c.MaxJobWorkers = a.cfg.Int("jobs.concurrency", 4)
+		c.MaxRateLimit = float64(a.cfg.Int("plugins.max_rate_limit", 1000))
+		c.BreakerThreshold = a.cfg.Int("plugins.breaker.threshold", 20)
+		c.BreakerWindow = a.cfg.Duration("plugins.breaker.window", time.Minute)
+		c.CacheTTL = a.cfg.Duration("plugins.cache_ttl", 30*time.Second)
+	}
+	return c
+}
+
+// setupPlugins runs after collect, before Provide: it parses the manifests, checks webkit_compat, requires and the
+// capabilities against the actual registrations, opts the declared CSV lists in and hands the gate to the core
+// components (plugingate.Aware). A failing critical plugin stops Build; any other is marked failed.
+func (a *App) setupPlugins() error {
+	m := a.pm()
+	m.SetLogger(a.log)
+	if !a.pluginsReady {
+		m.Configure(a.pluginConfig())
+		for _, c := range a.comps {
+			if !c.plugin {
+				continue
+			}
+			p, err := m.Register(c.mod.(module.Plugin))
+			if err != nil {
+				return err
+			}
+			for _, path := range p.Manifest.Backend.CSVLists {
+				a.csvRoutes = append(a.csvRoutes, csvlist.Route{Path: path})
+			}
+		}
+		a.pluginsReady = true
+	}
+	m.SetDB(a.pool)
+	m.SetListenURL(a.cfg.DB.ListenURL)
+	if a.pool != nil { // P7 (M1, H3): the approval state decides critical and the limits before anything runs
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := m.Refresh(ctx); err != nil {
+			a.log.Warn("plugin state not loaded at startup; treating plugins as approved", "err", err)
+		} else {
+			a.pluginRowsLoaded = true
+		}
+		cancel()
+		m.ApplyApproval()
+	}
+	for _, p := range m.Plugins() {
+		if r := p.Manifest.WebkitCompat; r != "" {
+			if rng, err := module.ParseSemverRange(r); err == nil && !rng.Contains(Version) {
+				if err := a.failPlugin(p, plugins.ReasonIncompatible, "webkit "+Version+" outside "+r); err != nil {
+					return err
+				}
+			}
+		}
+		reg := plugins.Registrations{}
+		for _, ri := range a.reg.Routes {
+			if ri.Module == p.ID {
+				reg.Routes = append(reg.Routes, ri)
+			}
+		}
+		if ex, ok := p.Module.(module.ServiceExporter); ok {
+			for _, d := range ex.Provides() {
+				reg.Provides = append(reg.Provides, d.Name)
+			}
+		}
+		if cs, ok := p.Module.(module.ServiceConsumer); ok {
+			reg.Requires = cs.Requires()
+		}
+		reg.FrontendSlots = a.pluginSlots[p.ID]
+		if v := append(a.collided[p.ID], plugins.Verify(p, reg)...); len(v) > 0 {
+			if err := a.failPlugin(p, plugins.ReasonCapabilityViolation, fmt.Sprintf("%d registrations outside the declared capabilities", len(v)), v...); err != nil {
+				return err
+			}
+		}
+	}
+	m.CheckRequires()
+	a.checkPluginNamespaces()
+	if a.nsErr != nil {
+		return a.nsErr
+	}
+	for _, p := range m.Plugins() {
+		if r, _ := p.Failed(); r != "" && m.Critical(p.ID) {
+			return fmt.Errorf("plugin %s (critical) failed: %s", p.ID, r)
+		}
+	}
+	for _, c := range a.comps {
+		if g, ok := c.mod.(plugingate.Aware); ok {
+			g.SetPluginGate(m)
+		}
+	}
+	return nil
+}
+
+// checkPluginNamespaces (P7, review H4): the name prefixes of a plugin (its id and capabilities.resources) are its own.
+// A plugin whose prefix is the name of another module or core component, or the id or a declared resource of a plugin
+// registered before it, is failed (capability_violation): its events, jobs, settings and permissions would pass for
+// the other one's. Its database grants are refused too (pluginiso.Provision, core.plugin_caller).
+func (a *App) checkPluginNamespaces() {
+	m := a.pm()
+	a.nsErr = nil
+	owner := map[string]string{}
+	for _, c := range a.comps {
+		if !c.plugin {
+			owner[c.mod.Name()] = c.mod.Name()
+		}
+	}
+	for _, p := range m.Plugins() {
+		var v []plugins.Violation
+		prefixes := append([]string{p.ID}, p.Manifest.Capabilities.Resources...)
+		for _, pre := range prefixes {
+			if o, ok := owner[pre]; ok && o != p.ID {
+				v = append(v, plugins.Violation{Kind: "resource", Value: pre + " (namespace of " + o + ")"})
+			}
+		}
+		if len(v) > 0 {
+			if err := a.failPlugin(p, plugins.ReasonCapabilityViolation, "name prefix owned by another module or plugin", v...); err != nil {
+				a.nsErr = err
+			}
+			continue
+		}
+		for _, pre := range prefixes {
+			owner[pre] = p.ID
+		}
+	}
+}
+
+// failPlugin marks p failed; a critical plugin turns the failure into a startup error.
+func (a *App) failPlugin(p *plugins.Plugin, reason, detail string, v ...plugins.Violation) error {
+	if a.pm().Critical(p.ID) {
+		return fmt.Errorf("plugin %s (critical): %s: %s %v", p.ID, reason, detail, v)
+	}
+	a.pm().Fail(p.ID, reason, detail, v...)
+	return nil
+}
+
+// initPlugin builds the plugin's Deps (P2 isolated builder, or the shared-pool fallback) from the approved
+// capabilities, seals them (closure-backed adapters only, P7) and runs Init with panic recovery and a deadline
+// (plugins.init_timeout, default 30s). A failure or a timeout marks the plugin failed and the core keeps going,
+// unless the manifest says critical: true.
+func (a *App) initPlugin(ctx context.Context, mod module.Module, d module.Deps) (err error) {
+	m := a.pm()
+	p := m.Get(mod.Name())
+	if p == nil {
+		return mod.Init(ctx, d)
+	}
+	if r, _ := p.Failed(); r != "" {
+		a.log.Warn("plugin not initialised", "plugin", p.ID, "reason", r)
+		return nil
+	}
+	if !a.pluginRowsLoaded && a.pool != nil { // P7 (H3): the approved capabilities must be known before Init
+		if rerr := m.Refresh(ctx); rerr != nil {
+			a.log.Warn("plugin state not loaded before Init; capabilities from the manifests", "err", rerr)
+		}
+		a.pluginRowsLoaded = true
+	}
+	var b plugins.DepsBuilder = plugins.SharedDeps{}
+	if a.pluginDeps != nil {
+		b = a.pluginDeps
+	}
+	pd, derr := b.Deps(ctx, m.SpecFor(p.ID), d)
+	if derr != nil {
+		return a.failPlugin(p, plugins.ReasonDepsFailed, derr.Error())
+	}
+	pd = m.Seal(a.lifetime(), p.ID, pd, &a.goWG)
+	timeout := 30 * time.Second
+	if a.cfg != nil {
+		timeout = a.cfg.Duration("plugins.init_timeout", timeout)
+	}
+	ictx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	type result struct {
+		err      error
+		panicked any
+	}
+	done := make(chan result, 1)
+	go func() { // the core cannot stop a goroutine: a plugin that ignores ctx keeps it until it returns (documented)
+		defer func() {
+			if v := recover(); v != nil {
+				a.log.Error("plugin Init panicked", "plugin", p.ID, "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+				done <- result{panicked: v}
+			}
+		}()
+		done <- result{err: mod.Init(ictx, pd)}
+	}()
+	select {
+	case r := <-done:
+		switch {
+		case r.panicked != nil:
+			return a.failPlugin(p, plugins.ReasonInitFailed, fmt.Sprintf("panic: %v", r.panicked))
+		case r.err != nil:
+			return a.failPlugin(p, plugins.ReasonInitFailed, r.err.Error())
+		}
+		return nil
+	case <-ictx.Done():
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return a.failPlugin(p, plugins.ReasonInitFailed, fmt.Sprintf("Init did not return within %s (plugins.init_timeout)", timeout))
+	}
+}
+
+// wirePluginAudit (P7): the core audit service chains the plugin audit entries queued by core_api.audit_append
+// (after each plugin Deps.Tx commit, on NOTIFY, every second), and a forged queued entry counts toward the plugin's
+// breaker. It also configures the DB watchdog (plugins.watchdog.*).
+func (a *App) wirePluginAudit() {
+	if !a.hasPlugins() {
+		return
+	}
+	m := a.pm()
+	if s, ok := a.deps.Audit.(*audit.Service); ok {
+		s.OnForged = func(id string) { m.Violate(id, "audit_forged", "queued audit entry whose MAC does not verify") }
+		m.SetAuditDrain(s.DrainPlugin)
+	}
+	if a.cfg == nil {
+		m.SetWatchdog(plugins.WatchdogConfig{})
+		return
+	}
+	ceil := a.pluginGuardCeilings()
+	m.SetWatchdog(plugins.WatchdogConfig{IdleInTx: ceil.IdleInTxTimeout, Blocking: ceil.LockTimeout,
+		Statement:    max(2*a.cfg.DB.StatementTimeout, 30*time.Second),
+		MaxXact:      a.cfg.Duration("plugins.watchdog.max_transaction_age", 5*time.Minute),
+		Interval:     a.cfg.Duration("plugins.watchdog.interval", 5*time.Second),
+		AdvisoryHold: a.cfg.Duration("plugins.watchdog.advisory_hold", 30*time.Second),
+		Disabled:     !a.cfg.Bool("plugins.watchdog.enabled", true)})
+}
+
+// syncPlugins records the startup result in core.plugins (after every Init).
+func (a *App) syncPlugins(ctx context.Context) error {
+	if !a.hasPlugins() || a.pool == nil {
+		return nil
+	}
+	return a.pm().Sync(ctx)
+}
+
+// lifetime returns the app-lifetime context of Deps.Go goroutines (cancelled when Serve shuts down).
+func (a *App) lifetime() context.Context {
+	if a.lifeCtx == nil {
+		a.lifeCtx, a.lifeCancel = context.WithCancel(context.Background())
+	}
+	return a.lifeCtx
+}
+
+// stopGoroutines cancels Deps.Go goroutines and waits for them until ctx ends.
+func (a *App) stopGoroutines(ctx context.Context) {
+	if a.lifeCancel == nil {
+		return
+	}
+	a.lifeCancel()
+	done := make(chan struct{})
+	go func() { a.goWG.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		a.log.Warn("shutdown: Deps.Go goroutines did not stop within timeout")
+	}
+}
+
+// pluginRunnable: a plugin Runner starts unless the plugin failed at startup (it has no usable Deps then).
+func (a *App) pluginRunnable(name string) bool {
+	if a.plugins == nil || !a.plugins.IsPlugin(name) {
+		return true
+	}
+	r, _ := a.plugins.Get(name).Failed()
+	return r == ""
+}
+
+// closePlugins releases the plugin pools after the Runners stopped.
+func (a *App) closePlugins(ctx context.Context) {
+	if a.pluginDeps != nil {
+		if err := a.pluginDeps.Close(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			a.log.Warn("plugin deps close failed", "err", err)
+		}
+	}
+}

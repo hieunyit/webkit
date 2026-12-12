@@ -29,8 +29,24 @@ export function useLocalized() {
   return (v?: { vi: string; en: string }) => (v ? v[lang] || v.vi || v.en : '');
 }
 
-export function groupByModule(items: PermissionEntry[]): Array<[string, PermissionEntry[]]> {
-  const m = new Map<string, PermissionEntry[]>();
-  for (const p of items) m.set(p.module, [...(m.get(p.module) ?? []), p]);
-  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+/** Nhóm của cây quyền: theo plugin (nếu quyền thuộc plugin) hoặc module lõi; lõi trước, plugin sau. */
+interface PermissionGroup {
+  key: string;
+  label: string;
+  plugin?: string;
+  /** Plugin sở hữu đang tắt: quyền vẫn trong vai trò nhưng chưa có tác dụng. */
+  pluginDisabled: boolean;
+  items: PermissionEntry[];
+}
+
+export function groupPermissionTree(items: PermissionEntry[]): PermissionGroup[] {
+  const m = new Map<string, PermissionGroup>();
+  for (const p of items) {
+    const key = p.plugin ? `plugin:${p.plugin}` : `module:${p.module}`;
+    let g = m.get(key);
+    if (!g) m.set(key, (g = { key, label: p.plugin ?? p.module, plugin: p.plugin, pluginDisabled: false, items: [] }));
+    g.items.push(p);
+    if (p.is_plugin_disabled) g.pluginDisabled = true;
+  }
+  return [...m.values()].sort((a, b) => Number(Boolean(a.plugin)) - Number(Boolean(b.plugin)) || a.label.localeCompare(b.label));
 }

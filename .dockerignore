@@ -7,3 +7,6 @@ docs
 *.docx
 *.html
 web/**/*.tsbuildinfo
+/server
+/ls
+/sh

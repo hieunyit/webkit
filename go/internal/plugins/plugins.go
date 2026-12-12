@@ -1,0 +1,607 @@
+// Package plugins is the plugin runtime of the core (PLATFORM-EXT-PLAN §1.3, §1.9; docs/plans/plugin-contract.md):
+// the startup registry synced with core.plugins, the capability check, the gate consulted by the router and the core
+// components, fault isolation (recover, semaphore, rate limit, worker cap, circuit breaker), LISTEN/NOTIFY cache
+// invalidation across pods and the /plugins admin API.
+package plugins
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sort"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
+	"github.com/hieunyit/webkit/go/module"
+)
+
+// DB values of core.plugins.state (the API state adds enabled/disabled from the enabled column).
+const (
+	dbActive = "active"
+)
+
+// State reasons (API state_reason).
+const (
+	ReasonInitFailed          = "init_failed"
+	ReasonDepsFailed          = "deps_failed"
+	ReasonCapabilityViolation = "capability_violation"
+	ReasonIncompatible        = "incompatible"
+	ReasonDependencyMissing   = "dependency_missing"
+	ReasonBreakerTripped      = "breaker_tripped"
+)
+
+// AllStates lists the API states (metrics, OpenAPI enum).
+var AllStates = []string{plugingate.Enabled, plugingate.Disabled, plugingate.Failed, plugingate.Tripped,
+	plugingate.Missing, plugingate.PendingApproval}
+
+// Violation is one registration or call outside the declared capabilities.
+type Violation struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+// Row is one core.plugins row.
+type Row struct {
+	ID               string
+	Enabled          bool
+	State            string
+	StateReason      string
+	Violations       []Violation
+	VersionInstalled string
+	ApprovedHash     string
+	Approved         json.RawMessage
+	TrippedAt        *time.Time
+	UpdatedBy        *uuid.UUID
+	UpdatedAt        time.Time
+	Version          int64
+}
+
+// Plugin is one compiled plugin.
+type Plugin struct {
+	ID       string
+	Manifest *module.PluginManifest
+	Module   module.Module
+	Limits   Limits
+	Hash     string
+
+	mu         sync.Mutex
+	failReason string // local startup failure (this build/pod); takes precedence over the DB state
+	violations []Violation
+	failDetail string
+	rt         *runtime
+}
+
+// Failed returns the local startup failure ("" when healthy).
+func (p *Plugin) Failed() (reason string, violations []Violation) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.failReason, slices.Clone(p.violations)
+}
+
+// Config are the core ceilings and breaker settings (webkit.yaml plugins.*).
+type Config struct {
+	MaxConcurrency   int           // ceiling of limits.concurrency (default 256)
+	RequestTimeout   time.Duration // ceiling of limits.timeout (server.request_timeout)
+	MaxDBPool        int           // ceiling of limits.db_pool (default 8, Q2)
+	MaxJobWorkers    int           // ceiling of limits.job_workers (jobs.concurrency)
+	MaxRateLimit     float64       // ceiling of limits.rate_limit (default 1000)
+	BreakerThreshold int           // panics/5xx within BreakerWindow that trip the plugin (default 20)
+	BreakerWindow    time.Duration // default 60s
+	CacheTTL         time.Duration // gate cache TTL when NOTIFY is lost (default 30s)
+	CoreVersion      string        // webkit version checked against webkit_compat
+}
+
+func (c *Config) defaults() {
+	if c.MaxConcurrency <= 0 {
+		c.MaxConcurrency = 256
+	}
+	if c.RequestTimeout <= 0 {
+		c.RequestTimeout = 30 * time.Second
+	}
+	if c.MaxDBPool <= 0 {
+		c.MaxDBPool = 8
+	}
+	if c.MaxJobWorkers <= 0 {
+		c.MaxJobWorkers = 4
+	}
+	if c.MaxRateLimit <= 0 {
+		c.MaxRateLimit = 1000
+	}
+	if c.BreakerThreshold <= 0 {
+		c.BreakerThreshold = 20
+	}
+	if c.BreakerWindow <= 0 {
+		c.BreakerWindow = time.Minute
+	}
+	if c.CacheTTL <= 0 {
+		c.CacheTTL = 30 * time.Second
+	}
+}
+
+// DefaultDBPool is the plugin pool size when the manifest sets no limits.db_pool (Q2: 2, was 4).
+const DefaultDBPool = 2
+
+// Limits are the effective per-plugin limits after the core ceilings.
+type Limits struct {
+	Concurrency int
+	Timeout     time.Duration
+	DBPool      int
+	JobWorkers  int
+	RateLimit   float64
+	Burst       int
+}
+
+func (c Config) effective(l module.PluginLimits) Limits {
+	pick := func(v, def, ceil int) int {
+		if v <= 0 {
+			v = def
+		}
+		return min(v, ceil)
+	}
+	out := Limits{
+		Concurrency: pick(l.Concurrency, 32, c.MaxConcurrency),
+		DBPool:      pick(l.DBPool, DefaultDBPool, c.MaxDBPool),
+		JobWorkers:  pick(l.JobWorkers, 2, c.MaxJobWorkers),
+		Timeout:     c.RequestTimeout,
+		RateLimit:   l.RateLimit,
+	}
+	if l.Timeout > 0 && l.Timeout < c.RequestTimeout {
+		out.Timeout = l.Timeout
+	}
+	if out.RateLimit <= 0 {
+		out.RateLimit = 50
+	}
+	out.RateLimit = min(out.RateLimit, c.MaxRateLimit)
+	out.Burst = l.Burst
+	if out.Burst <= 0 {
+		out.Burst = max(int(2*out.RateLimit), 1)
+	}
+	return out
+}
+
+// Hooks are the callbacks the app wires (audit of plugin.tripped).
+type Hooks struct {
+	// OnTrip writes the plugin.tripped audit row (system actor) once a breaker opens.
+	OnTrip func(ctx context.Context, tx pgx.Tx, id string, cause string) error
+}
+
+// Manager owns the compiled plugins and their cluster-wide state. It implements plugingate.Gate and
+// plugingate.Jobs. All methods are safe for concurrent use.
+type Manager struct {
+	cfg Config
+	log *slog.Logger
+	db  *pgxpool.Pool
+	// listenURL is db.listen_url (Q2): the DSN of the LISTEN webkit_plugins connection ("" = the pool's).
+	listenURL string
+	hooks     Hooks
+	now       func() time.Time
+	trip      func(ctx context.Context, id, cause string) error // nil = Trip; tests inject failures
+
+	plugins map[string]*Plugin
+	order   []string
+
+	mu         sync.RWMutex
+	rows       map[string]Row
+	fetched    time.Time
+	refreshing atomic.Bool
+	listening  atomic.Bool
+
+	// P7: plugin audit entries are chained by the core (audit.Service.DrainPlugin), see SetAuditDrain.
+	auditMu    sync.RWMutex
+	auditDrain func(context.Context) (int, error)
+	auditWake  chan struct{}
+	watchdog   WatchdogConfig
+}
+
+// New returns an empty manager.
+func New(cfg Config, log *slog.Logger) *Manager {
+	cfg.defaults()
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Manager{cfg: cfg, log: log, plugins: map[string]*Plugin{}, rows: map[string]Row{}, now: time.Now,
+		auditWake: make(chan struct{}, 1)}
+}
+
+// Configure replaces the ceilings (before Register).
+func (m *Manager) Configure(cfg Config) { cfg.defaults(); m.cfg = cfg }
+
+// Config returns the effective configuration.
+func (m *Manager) Config() Config { return m.cfg }
+
+// SetDB attaches the pool used for core.plugins (nil = memory only, tests without a database).
+func (m *Manager) SetDB(p *pgxpool.Pool) { m.db = p }
+
+// SetListenURL sets the DSN of the LISTEN connection (db.listen_url, Q2); "" uses the pool's config.
+func (m *Manager) SetListenURL(u string) { m.listenURL = u }
+
+// SetHooks sets the app callbacks.
+func (m *Manager) SetHooks(h Hooks) { m.hooks = h }
+
+// SetLogger sets the logger.
+func (m *Manager) SetLogger(l *slog.Logger) {
+	if l != nil {
+		m.log = l
+	}
+}
+
+// SetClock overrides time (tests).
+func (m *Manager) SetClock(f func() time.Time) { m.now = f }
+
+// Register parses and validates a plugin's manifest. A broken manifest or id != Name() is a startup error.
+func (m *Manager) Register(mod module.Plugin) (*Plugin, error) {
+	man, err := module.ParseManifest(mod.Manifest())
+	if err != nil {
+		return nil, fmt.Errorf("plugin %s: %w", mod.Name(), err)
+	}
+	if man.ID != mod.Name() {
+		return nil, fmt.Errorf("plugin %s: manifest id %q differs from Module.Name()", mod.Name(), man.ID)
+	}
+	if _, dup := m.plugins[man.ID]; dup {
+		return nil, fmt.Errorf("plugin %s registered twice", man.ID)
+	}
+	p := &Plugin{ID: man.ID, Manifest: man, Module: mod, Limits: m.cfg.effective(man.Limits), Hash: man.ApprovalHash()}
+	p.rt = newRuntime(m, p)
+	m.plugins[p.ID] = p
+	m.order = append(m.order, p.ID)
+	return p, nil
+}
+
+// Plugins returns the compiled plugins in registration order.
+func (m *Manager) Plugins() []*Plugin {
+	out := make([]*Plugin, 0, len(m.order))
+	for _, id := range m.order {
+		out = append(out, m.plugins[id])
+	}
+	return out
+}
+
+// Get returns a compiled plugin.
+func (m *Manager) Get(id string) *Plugin { return m.plugins[id] }
+
+// Fail marks a plugin failed locally (startup). Critical plugins are the caller's concern.
+func (m *Manager) Fail(id, reason, detail string, v ...Violation) {
+	p := m.plugins[id]
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	if p.failReason == "" {
+		p.failReason, p.failDetail = reason, detail
+	}
+	p.violations = append(p.violations, v...)
+	p.mu.Unlock()
+	m.log.Error("plugin failed", "plugin", id, "reason", reason, "detail", detail, "violations", len(v))
+	m.publishStateMetrics()
+}
+
+// ---- Gate ----
+
+// IsPlugin implements plugingate.Gate.
+func (m *Manager) IsPlugin(mod string) bool { _, ok := m.plugins[mod]; return ok }
+
+// Active implements plugingate.Gate.
+func (m *Manager) Active(mod string) bool {
+	p, ok := m.plugins[mod]
+	if !ok {
+		return true
+	}
+	// P5: like WrapHTTP, a plugin whose `requires` (transitively) is not enabled is not active either: its menu,
+	// slots, search hits and jobs disappear together with its routes.
+	return m.State(mod) == plugingate.Enabled && m.requiresActive(p, 0)
+}
+
+// State implements plugingate.Gate.
+func (m *Manager) State(mod string) string {
+	p, ok := m.plugins[mod]
+	if !ok {
+		if r, ok := m.row(mod); ok && r.State == plugingate.Missing {
+			return plugingate.Missing
+		}
+		return ""
+	}
+	if reason, _ := p.Failed(); reason != "" {
+		return plugingate.Failed
+	}
+	r, ok := m.row(mod)
+	return m.stateFromRow(p, r, ok)
+}
+
+// stateFromRow is State for a given row (ok = the row exists): the API write path evaluates rows it locked in its
+// transaction instead of the cache.
+func (m *Manager) stateFromRow(p *Plugin, r Row, ok bool) string {
+	if reason, _ := p.Failed(); reason != "" {
+		return plugingate.Failed
+	}
+	if !ok {
+		if p.Manifest.DefaultEnabled {
+			return plugingate.Enabled
+		}
+		return plugingate.Disabled
+	}
+	switch r.State {
+	case plugingate.Tripped, plugingate.PendingApproval:
+		return r.State
+	}
+	// DB "failed" written by another pod is informational: this pod's own startup check is authoritative.
+	if r.Enabled {
+		return plugingate.Enabled
+	}
+	return plugingate.Disabled
+}
+
+// EnabledIDs returns the ids of compiled plugins in state enabled (GET /meta enabled_plugins).
+func (m *Manager) EnabledIDs() []string {
+	out := []string{}
+	for _, id := range m.order {
+		if m.Active(id) { // enabled and every (transitive) requirement enabled
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// row returns the cached row, refreshing the cache in the background when it is older than the TTL.
+func (m *Manager) row(id string) (Row, bool) {
+	m.mu.RLock()
+	r, ok := m.rows[id]
+	stale := m.db != nil && m.now().Sub(m.fetched) > m.cfg.CacheTTL
+	m.mu.RUnlock()
+	if stale && m.refreshing.CompareAndSwap(false, true) {
+		go func() {
+			defer m.refreshing.Store(false)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := m.Refresh(ctx); err != nil {
+				m.log.Warn("plugin state refresh failed", "err", err)
+			}
+		}()
+	}
+	return r, ok
+}
+
+// Rows returns a snapshot of the cached rows (API).
+func (m *Manager) Rows() map[string]Row {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make(map[string]Row, len(m.rows))
+	for k, v := range m.rows {
+		out[k] = v
+	}
+	return out
+}
+
+// Refresh reloads core.plugins into the cache.
+func (m *Manager) Refresh(ctx context.Context) error {
+	if m.db == nil {
+		return nil
+	}
+	rows, err := loadRows(ctx, m.db)
+	if err != nil {
+		return err
+	}
+	m.mu.Lock()
+	prev := m.rows
+	m.rows, m.fetched = rows, m.now()
+	m.mu.Unlock()
+	for id, r := range rows {
+		if p := m.plugins[id]; p != nil && r.State != plugingate.Tripped && prev[id].State == plugingate.Tripped {
+			p.rt.resetBreaker()
+		}
+	}
+	m.publishStateMetrics()
+	return nil
+}
+
+// setRow updates one cached row (after a local write; the NOTIFY refresh follows).
+func (m *Manager) setRow(r Row) {
+	m.mu.Lock()
+	m.rows[r.ID] = r
+	m.mu.Unlock()
+	m.publishStateMetrics()
+}
+
+func (m *Manager) publishStateMetrics() {
+	ids := slices.Clone(m.order)
+	m.mu.RLock()
+	for id, r := range m.rows {
+		if _, ok := m.plugins[id]; !ok && r.State == plugingate.Missing {
+			ids = append(ids, id)
+		}
+	}
+	m.mu.RUnlock()
+	for _, id := range ids {
+		st := m.State(id)
+		for _, s := range AllStates {
+			v := 0.0
+			if s == st {
+				v = 1
+			}
+			metrics.PluginState.WithLabelValues(id, s).Set(v)
+		}
+		t := 0.0
+		if st == plugingate.Tripped {
+			t = 1
+		}
+		metrics.PluginTripped.WithLabelValues(id).Set(t)
+	}
+}
+
+// ---- startup sync ----
+
+// Sync reconciles the compiled plugins with core.plugins (contract §3): inserts new plugins (enabled =
+// default_enabled, current capabilities approved), records failures and version changes, puts plugins whose
+// capabilities hash changed in pending_approval and marks rows of plugins absent from this build missing.
+func (m *Manager) Sync(ctx context.Context) error {
+	if m.db == nil {
+		return nil
+	}
+	now := m.now().UTC()
+	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+		// One sync at a time across pods starting together.
+		if _, err := tx.Exec(ctx, `INSERT INTO core.locks (name) VALUES ('plugins.sync') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name`); err != nil {
+			return err
+		}
+		rows, err := loadRows(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, id := range m.order {
+			p := m.plugins[id]
+			reason, viol := p.Failed()
+			caps, _ := json.Marshal(p.Manifest.Capabilities.Canonical())
+			vj, _ := json.Marshal(nonNil(viol))
+			r, ok := rows[id]
+			if !ok {
+				state := dbActive
+				if reason != "" {
+					state = plugingate.Failed
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO core.plugins (id, enabled, state, state_reason, violations,
+					version_installed, approved_capabilities_hash, approved_capabilities, updated_at)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING`,
+					id, p.Manifest.DefaultEnabled, state, reason, vj, p.Manifest.Version, p.Hash, caps, now); err != nil {
+					return err
+				}
+				continue
+			}
+			if r.ApprovedHash != p.Hash && r.ApprovedHash == p.Manifest.Capabilities.Hash() && approvedEqual(r.Approved, p.Manifest) {
+				// P7: approved before the approval hash covered the other security fields (legacy "sha256:" hash of the
+				// same capabilities): carry the approval over to the v2 hash once, instead of asking every installation
+				// to re-approve unchanged plugins.
+				if _, err := tx.Exec(ctx, `UPDATE core.plugins SET approved_capabilities_hash=$2 WHERE id=$1`, id, p.Hash); err != nil {
+					return err
+				}
+				r.ApprovedHash = p.Hash
+			}
+			state, why := dbActive, ""
+			switch {
+			case reason != "":
+				state, why = plugingate.Failed, reason
+			case r.State == plugingate.Tripped:
+				state, why = plugingate.Tripped, r.StateReason
+			case r.ApprovedHash != p.Hash:
+				state = plugingate.PendingApproval
+			}
+			if !ok || r.State != state || r.StateReason != why || r.VersionInstalled != p.Manifest.Version ||
+				!sameViolations(r.Violations, viol) {
+				if state == plugingate.PendingApproval && r.State != plugingate.PendingApproval {
+					m.log.Warn("plugin capabilities changed since the last approval; waiting for approval", "plugin", id)
+				}
+				if _, err := tx.Exec(ctx, `UPDATE core.plugins SET state=$2, state_reason=$3, violations=$4,
+					version_installed=$5, updated_at=$6, version=version+1 WHERE id=$1`,
+					id, state, why, vj, p.Manifest.Version, now); err != nil {
+					return err
+				}
+			}
+		}
+		for id, r := range rows {
+			if _, ok := m.plugins[id]; !ok && r.State != plugingate.Missing {
+				if _, err := tx.Exec(ctx, `UPDATE core.plugins SET state='missing', state_reason='', updated_at=$2,
+					version=version+1 WHERE id=$1`, id, now); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("plugins: sync core.plugins: %w", err)
+	}
+	return m.Refresh(ctx)
+}
+
+// approvedEqual: the approved capabilities stored in core.plugins are exactly the manifest's (canonical form).
+func approvedEqual(raw json.RawMessage, man *module.PluginManifest) bool {
+	var c module.Capabilities
+	if len(raw) == 0 || json.Unmarshal(raw, &c) != nil {
+		return false
+	}
+	return c.Hash() == man.Capabilities.Hash()
+}
+
+func nonNil(v []Violation) []Violation {
+	if v == nil {
+		return []Violation{}
+	}
+	return v
+}
+
+func sameViolations(a, b []Violation) bool {
+	return len(a) == len(b) && (len(a) == 0 || slices.Equal(a, b))
+}
+
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+const rowCols = `id, enabled, state, state_reason, violations, version_installed, approved_capabilities_hash,
+	approved_capabilities, tripped_at, updated_by, updated_at, version`
+
+func scanRow(s pgx.Row) (Row, error) {
+	var r Row
+	var viol []byte
+	err := s.Scan(&r.ID, &r.Enabled, &r.State, &r.StateReason, &viol, &r.VersionInstalled, &r.ApprovedHash,
+		&r.Approved, &r.TrippedAt, &r.UpdatedBy, &r.UpdatedAt, &r.Version)
+	if err == nil && len(viol) > 0 {
+		_ = json.Unmarshal(viol, &r.Violations)
+	}
+	return r, err
+}
+
+func loadRows(ctx context.Context, q querier) (map[string]Row, error) {
+	rs, err := q.Query(ctx, `SELECT `+rowCols+` FROM core.plugins`)
+	if err != nil {
+		return nil, err
+	}
+	defer rs.Close()
+	out := map[string]Row{}
+	for rs.Next() {
+		r, err := scanRow(rs)
+		if err != nil {
+			return nil, err
+		}
+		out[r.ID] = r
+	}
+	return out, rs.Err()
+}
+
+// RequiredBy returns the compiled plugins whose requires lists id, sorted.
+func (m *Manager) RequiredBy(id string) []string {
+	out := []string{}
+	for _, o := range m.order {
+		if slices.Contains(m.plugins[o].Manifest.Requires, id) {
+			out = append(out, o)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// CheckRequires marks plugins failed (dependency_missing) when a required plugin is not compiled in.
+func (m *Manager) CheckRequires() {
+	for _, id := range m.order {
+		var missing []Violation
+		for _, r := range m.plugins[id].Manifest.Requires {
+			if _, ok := m.plugins[r]; !ok {
+				missing = append(missing, Violation{Kind: "requires", Value: r})
+			}
+		}
+		if len(missing) > 0 {
+			m.Fail(id, ReasonDependencyMissing, "required plugin not in this build", missing...)
+		}
+	}
+}
+
+// errNoDB is returned by write operations when no database is attached.
+var errNoDB = errors.New("plugins: no database")

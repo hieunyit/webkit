@@ -91,6 +91,10 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.Validation(apierr.Field("/kind", "not_found_reference", "Unknown import kind")))
 		return
 	}
+	if err := m.svc.KindGate("import", kindCode); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	if !SupportsMode(kind, mode) {
 		httpx.Fail(w, r, apierr.Validation(apierr.Field("/mode", "not_in_enum", "This import kind does not support mode "+mode)))
 		return
@@ -454,6 +458,10 @@ func (m *Module) handleCommitImport(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.New("invalid_state_transition"))
 		return
 	}
+	if err := m.svc.KindGate("import", rec.Kind); err != nil { // P5: no commit into a disabled/tripped plugin
+		httpx.Fail(w, r, err)
+		return
+	}
 	// EXT M6: the caller must still hold the kind's permission at the import scope (and the creating token, if any,
 	// must still be live) when committing, not only when the file was uploaded.
 	if kind, ok := m.svc.ImportKind(rec.Kind); ok {
@@ -581,6 +589,10 @@ func (m *Module) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.NotFound())
 		return
 	}
+	if err := m.svc.KindGate("import", kindCode); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	cols := kind.Columns()
 	hdr := make([]string, len(cols))
 	for i, c := range cols {
@@ -615,6 +627,10 @@ func (m *Module) handleCreateExport(w http.ResponseWriter, r *http.Request) {
 	kind, ok := m.svc.ExportKind(body.Kind)
 	if !ok {
 		httpx.Fail(w, r, apierr.Validation(apierr.Field("/kind", "not_found_reference", "Unknown export kind")))
+		return
+	}
+	if err := m.svc.KindGate("export", body.Kind); err != nil {
+		httpx.Fail(w, r, err)
 		return
 	}
 	if body.Format == "" {

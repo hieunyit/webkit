@@ -18,8 +18,9 @@ const pairs = [
   ['packages/webkit-app/src/i18n/admin.vi.json', 'packages/webkit-app/src/i18n/admin.en.json'],
   ['packages/webkit-app/src/i18n/settings.vi.json', 'packages/webkit-app/src/i18n/settings.en.json'],
   ['packages/webkit-app/src/i18n/bulk.vi.json', 'packages/webkit-app/src/i18n/bulk.en.json'],
+  ['packages/webkit-app/src/i18n/plugins.vi.json', 'packages/webkit-app/src/i18n/plugins.en.json'],
   ['packages/webkit-core/src/i18n/vi.json', 'packages/webkit-core/src/i18n/en.json'],
-  ['apps/demo/src/modules/inventory/i18n/vi.json', 'apps/demo/src/modules/inventory/i18n/en.json'],
+  ['../plugins/inventory/frontend/i18n/vi.json', '../plugins/inventory/frontend/i18n/en.json'],
 ];
 
 let failed = false;
@@ -47,7 +48,7 @@ console.log('i18n key completeness check passed.');
 // O2 (C4): key dùng trong code (t('a.b'), i18n.t("a.b"), i18nKey="a.b") phải có trong bundle vi của namespace tương ứng.
 // Namespace: tiền tố `ns:` của key, hoặc useTranslation('<ns>') của file; mặc định core (core + admin/settings/bulk).
 // Key động (template literal) không kiểm được ở đây; dùng helper có fallback (enumLabel, describeError...).
-const coreBundles = pairs.slice(0, 4).map(([vi]) => vi);
+const coreBundles = pairs.slice(0, 5).map(([vi]) => vi);
 const nsBundles = { core: coreBundles };
 for (const dir of fs.existsSync('apps/demo/src/modules') ? fs.readdirSync('apps/demo/src/modules') : []) {
   const vi = `apps/demo/src/modules/${dir}/i18n/vi.json`;

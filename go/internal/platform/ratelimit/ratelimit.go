@@ -229,16 +229,38 @@ func (p *PGLimiter) Add(ctx context.Context, scope, key string, n int, window ti
 	return total, err
 }
 
-// Cleanup deletes expired rows from core.rate_limits.
+// CleanupBatch is the number of rows Cleanup deletes per statement (Q2): each batch is its own short transaction,
+// so a large backlog never holds row locks or a long snapshot (autovacuum keeps up between batches).
+const CleanupBatch = 1000
+
+// Cleanup deletes the expired rows of core.rate_limits (window ended at or before now) in batches of CleanupBatch,
+// until a batch comes back short or ctx ends, and returns the number deleted. Live windows are never touched.
+//
+// The candidate scan walks rate_limits_window_start_idx from the oldest window (ORDER BY window_start, LIMIT): rows
+// older than the longest window are all expired, so each batch reads about CleanupBatch index entries; only the last
+// batch meets the live rows of long windows (1 h), which the expiry predicate skips. FOR UPDATE SKIP LOCKED leaves a
+// row an upsert is renewing to that upsert (the predicate is re-checked on the locked version). The jobs module runs
+// it every 5 minutes (jobs.rate_limits_cleanup).
 func (p *PGLimiter) Cleanup(ctx context.Context, now time.Time) (int64, error) {
-	tag, err := p.pool.Exec(ctx,
-		`DELETE FROM core.rate_limits WHERE window_start + make_interval(secs => window_seconds) <= $1`,
-		now,
-	)
-	if err != nil {
-		return 0, err
+	var total int64
+	for {
+		tag, err := p.pool.Exec(ctx, `
+			WITH victims AS (
+				SELECT scope, key FROM core.rate_limits
+				 WHERE window_start < $1 AND window_start + make_interval(secs => window_seconds) <= $1
+				 ORDER BY window_start
+				 LIMIT $2
+				   FOR UPDATE SKIP LOCKED)
+			DELETE FROM core.rate_limits r USING victims v WHERE r.scope = v.scope AND r.key = v.key`,
+			now, CleanupBatch)
+		if err != nil {
+			return total, err
+		}
+		total += tag.RowsAffected()
+		if tag.RowsAffected() < CleanupBatch || ctx.Err() != nil {
+			return total, nil
+		}
 	}
-	return tag.RowsAffected(), nil
 }
 
 // WriteHeaders emits RateLimit-Policy and RateLimit response headers per spec section 3.3.

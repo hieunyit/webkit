@@ -51,6 +51,16 @@ const (
 	CodeUnavailable              = "unavailable"
 	CodeBatchTooLarge            = "batch_too_large" // 422: more than 200 ids, or a filter matching more than 200 (extensions count, max)
 	CodeBatchFailed              = "batch_failed"    // 422: all-or-nothing batch rolled back; errors[] = {id, code, message} per failing id
+
+	// Plugins (docs/plans/plugin-contract.md §6).
+	CodePluginDisabled         = "plugin_disabled"          // 404: plugin not enabled (extensions plugin, state)
+	CodePluginUnavailable      = "plugin_unavailable"       // 503 + Retry-After: plugin concurrency/rate ceiling hit
+	CodeDependencyDisabled     = "dependency_disabled"      // 409: requires[] not enabled (extension missing[])
+	CodePluginRequiredBy       = "plugin_required_by"       // 409: enabled plugins depend on it (extension required_by[])
+	CodePluginCannotDisable    = "plugin_cannot_disable"    // 409: can_disable: false
+	CodePluginFailed           = "plugin_failed"            // 409: failed at startup (extension state_reason)
+	CodeCapabilityNotApproved  = "capability_not_approved"  // 409: capabilities changed since the last approval
+	CodeCapabilityHashMismatch = "capability_hash_mismatch" // 409: approve sent a hash that is not the current one
 )
 
 // Stable field error codes for 422 validation_failed (tab API, section 6.2).
@@ -192,6 +202,14 @@ var (
 		CodeUnavailable:              {status: 503, titleEN: "Service unavailable"},
 		CodeBatchTooLarge:            {status: 422, titleEN: "Batch too large"},
 		CodeBatchFailed:              {status: 422, titleEN: "Batch rejected"},
+		CodePluginDisabled:           {status: 404, titleEN: "Plugin is disabled"},
+		CodePluginUnavailable:        {status: 503, titleEN: "Plugin is overloaded, retry later"},
+		CodeDependencyDisabled:       {status: 409, titleEN: "A required plugin is not enabled"},
+		CodePluginRequiredBy:         {status: 409, titleEN: "Other enabled plugins require this plugin"},
+		CodePluginCannotDisable:      {status: 409, titleEN: "This plugin cannot be disabled"},
+		CodePluginFailed:             {status: 409, titleEN: "Plugin failed to start"},
+		CodeCapabilityNotApproved:    {status: 409, titleEN: "Plugin capabilities changed and need approval"},
+		CodeCapabilityHashMismatch:   {status: 409, titleEN: "Plugin capabilities changed since you loaded them"},
 	}
 	baseURL string
 )

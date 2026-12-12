@@ -478,7 +478,10 @@
     "http_412": "Someone else changed this item. Reload and try again.",
     "http_422": "The data is invalid.",
     "http_5xx": "Something went wrong on the server. Try again later.",
-    "technicalDetail": "Technical detail"
+    "technicalDetail": "Technical detail",
+    "pluginCrashed": "Plugin {{plugin}} ran into an error",
+    "plugin_disabled": "This feature is turned off.",
+    "plugin_unavailable": "This feature is busy, try again in a few minutes."
   },
   "shortcuts": {
     "title": "Keyboard Shortcuts",

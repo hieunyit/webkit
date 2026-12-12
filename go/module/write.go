@@ -29,10 +29,14 @@ func (d Deps) Record(ctx context.Context, tx pgx.Tx, c *Change) error {
 	if d.Audit == nil {
 		return ErrNoAudit
 	}
-	if err := d.Audit.InTx(ctx, tx, c.Audit); err != nil || c.Event == "" || d.Events == nil {
-		return err
+	// Q1: the event goes first and the audit entry last, so with audit.tamper_evidence=hash_chain the chain head lock
+	// (taken by the audit append) is held only for that append and the commit, not for the outbox insert too.
+	if c.Event != "" && d.Events != nil {
+		if err := d.Events.Publish(ctx, tx, c.Event, c.Data); err != nil {
+			return err
+		}
 	}
-	return d.Events.Publish(ctx, tx, c.Event, c.Data)
+	return d.Audit.InTx(ctx, tx, c.Audit)
 }
 
 // Write runs fn in one transaction (Deps.Tx, or a transaction on Deps.DB when Tx is nil) and records the Change

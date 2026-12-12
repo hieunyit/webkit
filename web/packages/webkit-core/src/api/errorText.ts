@@ -53,6 +53,10 @@ function problemParams(problem: Record<string, unknown>): Record<string, unknown
   if (typeof problem.count === 'number') p.count = problem.count;
   if (typeof problem.max === 'number') p.max = problem.max;
   if (typeof problem.conflicting_id === 'string') p.id = problem.conflicting_id;
+  // Plugin: 409 dependency_disabled {missing[]}, plugin_required_by {required_by[]}.
+  const list = problem.missing ?? problem.required_by;
+  if (Array.isArray(list)) p.list = list.join(', ');
+  if (typeof problem.plugin === 'string') p.plugin = problem.plugin;
   return p;
 }
 

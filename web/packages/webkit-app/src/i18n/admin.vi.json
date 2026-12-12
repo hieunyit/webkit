@@ -277,7 +277,9 @@
       "rows": "Số dòng",
       "expiresAt": "Hết hạn",
       "download": "Tải xuống",
-      "downloadFailed": "Không tải được file"
+      "downloadFailed": "Không tải được file",
+      "pluginsTab": "Plugin",
+      "apiCatalogTab": "Danh mục API"
     },
     "bulk": {
       "enable": "Bật lại",
@@ -367,5 +369,22 @@
       "user": "Người dùng",
       "service_account": "Service account"
     }
+  },
+  "rolePerm": {
+    "tree": "Cây quyền",
+    "expandAll": "Mở tất cả",
+    "collapseAll": "Thu gọn",
+    "selectGroup": "Chọn cả nhóm {{group}}",
+    "pluginOff": "Plugin đang tắt",
+    "pluginOffHint": "Quyền vẫn nằm trong vai trò nhưng chưa có tác dụng tới khi plugin được bật lại.",
+    "core": "Lõi",
+    "menuTab": "Menu thấy được",
+    "menuHint": "Xem trước các mục menu người chỉ có vai trò này sẽ thấy (chỉ tính quyền của vai trò; menu không bao giờ nới quyền).",
+    "menuMain": "Chính",
+    "menuAdmin": "Quản trị",
+    "menuNone": "Vai trò này không mở thêm mục menu nào ngoài Trang chủ.",
+    "menuNeeds": "Cần: {{permission}}",
+    "menuHiddenPluginOff": "Ẩn vì plugin đang tắt",
+    "pluginTag": "Plugin"
   }
 }

@@ -5,7 +5,7 @@ import { EmailTemplatesSection, type Tpl } from './system/EmailTemplatesSection'
 import { JobDetailDialog } from './system/JobDetailDialog';
 import { useBulkTable } from '../../bulk/useBulkTable';
 import { PrivacyNoticeSection } from './system/PrivacyNoticeSection';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
@@ -37,6 +37,7 @@ import {
   HubPage,
   Input,
   ListPage,
+  LoadingState,
   RelativeTime,
   Switch,
   applyProblemErrorsToForm,
@@ -44,6 +45,21 @@ import {
   useToast,
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
+
+import { RequireBundle } from '../../i18n/lazyBundles';
+
+// P4: Plugin, chi tiết plugin và Danh mục API nạp lười (chunk + bundle i18n `plugins` riêng).
+const PluginsSection = lazy(() => import('./plugins/PluginsSection'));
+const PluginDetail = lazy(() => import('./plugins/PluginDetail'));
+const ApiCatalogSection = lazy(() => import('./plugins/ApiCatalogSection'));
+
+function PluginsLazy({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<LoadingState rows={4} />}>
+      <RequireBundle name="plugins">{children}</RequireBundle>
+    </Suspense>
+  );
+}
 
 // Schema form dựng từ schema zod sinh từ OpenAPI (Settings* của GET/PATCH /settings, spec §5 #31): mọi ràng buộc
 // (min/max, pattern tên máy, email hoặc rỗng, tối đa 500 ký tự) lấy từ spec, không viết tay. Tên trường lồng theo
@@ -372,7 +388,8 @@ function JobsSection() {
 export default function AdminSystemPage() {
   const { t } = useTranslation('core');
   const [urlState, setUrl] = useUrlState({
-    tab: { default: 'settings', oneOf: ['settings', 'jobs', 'email-templates', 'privacy', 'data-history'] },
+    tab: { default: 'settings', oneOf: ['settings', 'jobs', 'email-templates', 'privacy', 'data-history', 'plugins', 'api-catalog'] },
+    plugin: { default: '' },
   });
   // Mẫu email đang sửa (null: danh sách, {}: tạo mới) — nút "Mẫu mới" ở header hub.
   const [template, setTemplate] = useState<Tpl | null>(null);
@@ -384,6 +401,13 @@ export default function AdminSystemPage() {
         setTemplate(null);
         setUrl({ tab: id }, { reset: true });
       }}
+      detail={
+        urlState.plugin ? (
+          <PluginsLazy>
+            <PluginDetail pluginId={urlState.plugin} onBack={() => setUrl({ plugin: '' })} />
+          </PluginsLazy>
+        ) : undefined
+      }
       tabs={[
         { id: 'settings', label: t('admin.systemSettings'), content: <SystemSettingsSection /> },
         { id: 'jobs', label: t('admin.jobs'), content: <JobsSection /> },
@@ -400,6 +424,24 @@ export default function AdminSystemPage() {
         },
         { id: 'privacy', label: t('admin.system.privacyTitle'), content: <PrivacyNoticeSection /> },
         { id: 'data-history', label: t('admin.system.dataHistory'), content: <DataHistorySection /> },
+        {
+          id: 'plugins',
+          label: t('admin.system.pluginsTab'),
+          content: (
+            <PluginsLazy>
+              <PluginsSection onOpen={(id) => setUrl({ plugin: id })} />
+            </PluginsLazy>
+          ),
+        },
+        {
+          id: 'api-catalog',
+          label: t('admin.system.apiCatalogTab'),
+          content: (
+            <PluginsLazy>
+              <ApiCatalogSection />
+            </PluginsLazy>
+          ),
+        },
       ]}
     />
   );

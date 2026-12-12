@@ -1,0 +1,20 @@
+# E2E-only fixture: a plugin that requires inventory, so the real e2e can check that the Plugin UI blocks disabling
+# inventory while it is in use (409 plugin_required_by). Compiled only into the e2e server binary
+# (`go build -tags e2e ./cmd/server`, web/e2e/real/run.sh); the leading "_" keeps it out of `webkit-plugin sync`.
+id: e2edep
+name:
+  vi: Báo cáo tài nguyên (e2e)
+  en: Resource report (e2e)
+description:
+  vi: Plugin phụ thuộc inventory, chỉ có trong bản build e2e
+  en: Depends on inventory; only in the e2e build
+version: 0.1.0
+webkit_compat: ">=0.0.0"
+default_enabled: true
+requires: [inventory]
+backend:
+  package: github.com/hieunyit/webkit/plugins/_e2edep/backend
+  constructor: New
+capabilities:
+  routes: [/e2edep]
+  permissions: ["e2edep:*"]

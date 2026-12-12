@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
@@ -118,6 +119,9 @@ func (m *Module) Provide(d *module.Deps) error {
 	d.Authz = m.svc
 	return nil
 }
+
+// SetPluginGate implements plugingate.Aware.
+func (m *Module) SetPluginGate(g plugingate.Gate) { m.svc.Plugins = g }
 
 func (m *Module) SetRegistry(r module.Registry) error {
 	m.svc.setRegistry(r)

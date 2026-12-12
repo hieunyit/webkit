@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -34,10 +35,11 @@ func ensurePartition(ctx context.Context, db execer, t time.Time) error {
 	end := start.AddDate(0, 1, 0)
 	name := fmt.Sprintf("audit_events_%04d_%02d", start.Year(), int(start.Month()))
 	sql := fmt.Sprintf(
-		`CREATE TABLE IF NOT EXISTS core.%s PARTITION OF core.audit_events FOR VALUES FROM (%s) TO (%s)`,
+		`CREATE TABLE IF NOT EXISTS core.%s PARTITION OF core.audit_events FOR VALUES FROM (%s) TO (%s)
+		 WITH (autovacuum_vacuum_insert_scale_factor = 0.02, autovacuum_vacuum_insert_threshold = 10000)`,
 		name, quoteLit(start.Format(time.RFC3339)), quoteLit(end.Format(time.RFC3339)),
 	)
-	if _, err := db.Exec(ctx, sql); err != nil {
+	if err := ddl(ctx, db, sql); err != nil {
 		return err
 	}
 	// Defence in depth (SEC-14): default privileges must not give the app role UPDATE/DELETE on a partition.
@@ -50,6 +52,41 @@ func ensurePartition(ctx context.Context, db execer, t time.Time) error {
 
 type execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// DDLLockTimeout bounds how long partition DDL waits for its lock on core.audit_events; DDLAttempts is how many
+// times it tries (Q1). CREATE TABLE ... PARTITION OF and DETACH PARTITION take an ACCESS EXCLUSIVE lock on the
+// parent: queued behind a long count/export page, they would block every audit write and read queued behind them.
+// With a short lock_timeout the DDL gives up instead, and retries after a pause (worst case ~1 min, inside the
+// CronJob's activeDeadlineSeconds of 300). Once granted, DETACH holds the lock while it checks that no audit_pii row
+// references the partition (~1.6 s for a 450k-event month, docs/PERF.md "Q — DBA"): run the CronJob off-peak.
+var (
+	DDLLockTimeout = 2 * time.Second
+	DDLAttempts    = 5
+	ddlRetryPause  = 5 * time.Second
+)
+
+// ddl runs one DDL statement in its own transaction with SET LOCAL lock_timeout, retrying on lock_not_available.
+func ddl(ctx context.Context, db execer, sql string) error {
+	for attempt := 1; ; attempt++ {
+		err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", DDLLockTimeout.Milliseconds())); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, sql)
+			return err
+		})
+		var pgErr *pgconn.PgError
+		if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "55P03" || attempt >= DDLAttempts {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(ddlRetryPause * time.Duration(attempt)):
+		}
+	}
 }
 
 // PartitionsAhead is how many future months are pre-created (spec 7.3: 3 months ahead).
@@ -120,7 +157,7 @@ func (s *Service) RunRetention(ctx context.Context, db *pgxpool.Pool, retentionM
 		if err := store.New(db).DeletePIIRange(ctx, store.DeletePIIRangeParams{FromTs: o.start, ToTs: o.end}); err != nil {
 			return done, err
 		}
-		if _, err := db.Exec(ctx, fmt.Sprintf(`ALTER TABLE core.audit_events DETACH PARTITION core.%s`, o.name)); err != nil {
+		if err := ddl(ctx, db, fmt.Sprintf(`ALTER TABLE core.audit_events DETACH PARTITION core.%s`, o.name)); err != nil {
 			return done, err
 		}
 		if drop {
@@ -245,14 +282,6 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 	}
 
 	baseWhere, args := l.CountWhere()
-	var totalPtr *int64
-	if f.IncludeTotal {
-		var total int64
-		if err := s.DB.QueryRow(ctx, "SELECT count(*) FROM core.audit_events e WHERE "+baseWhere, args...).Scan(&total); err != nil {
-			return nil, err
-		}
-		totalPtr = &total
-	}
 	var hiddenPtr *int64
 	if f.IncludeHiddenCount {
 		var hidden int64
@@ -300,11 +329,25 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 		return nil, err
 	}
 
+	more := len(items) > f.PageSize
 	var nextTok string
-	if len(items) > f.PageSize {
+	if more {
 		items = items[:f.PageSize]
 		last := items[len(items)-1]
 		nextTok = s.signCursor(cursorPayload{T: last.OccurredAt.UTC().UnixMicro(), I: last.ID.String(), F: fhash})
+	}
+	var totalPtr *int64
+	if f.IncludeTotal {
+		// Q1: total_size stays an exact count (spec 4, docs/DECISIONS.md). A first page that holds the whole result IS
+		// the count, so the count(*) - linear in the matching events, ~0.35 us per row as an index-only scan, 0.1-0.5 s
+		// over a 7-92 day window at 2M events - only runs when there is more than one page.
+		total := int64(len(items))
+		if hasCursor || more {
+			if err := s.DB.QueryRow(ctx, "SELECT count(*) FROM core.audit_events e WHERE "+baseWhere, args...).Scan(&total); err != nil {
+				return nil, err
+			}
+		}
+		totalPtr = &total
 	}
 	return &ListResult{Items: items, NextPageToken: nextTok, TotalSize: totalPtr, HiddenCount: hiddenPtr}, nil
 }

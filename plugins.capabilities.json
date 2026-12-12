@@ -1,0 +1,48 @@
+{
+  "plugins": {
+    "inventory": {
+      "capabilities": {
+        "audit_actions": [
+          "resource.*"
+        ],
+        "core_read": [
+          "users_contact",
+          "users_public"
+        ],
+        "csv_exports": [
+          "/resources",
+          "resources"
+        ],
+        "events_publish": [
+          "inventory.resource.*"
+        ],
+        "notify": true,
+        "permissions": [
+          "resource:*"
+        ],
+        "personal_data": true,
+        "resources": [
+          "resource"
+        ],
+        "routes": [
+          "/resources"
+        ],
+        "saved_filters": [
+          "resources"
+        ],
+        "search": true,
+        "settings": [
+          "inventory.*"
+        ],
+        "slots": [
+          "context.switcher",
+          "home.widgets",
+          "list.bulkActions",
+          "search.result"
+        ]
+      },
+      "requires": [],
+      "version": "1.0.0"
+    }
+  }
+}

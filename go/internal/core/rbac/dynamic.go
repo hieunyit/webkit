@@ -89,6 +89,10 @@ func (s *Service) queryPermissions(ctx context.Context, modFilter, search string
 		if p.Description == nil {
 			p.Description = module.I18n{}
 		}
+		if g := s.Plugins; g != nil && g.IsPlugin(p.Module) {
+			off := !g.Active(p.Module)
+			p.Plugin, p.PluginDisabled = p.Module, &off
+		}
 		pg.Items = append(pg.Items, p)
 		pg.Keys = append(pg.Keys, kv)
 	}

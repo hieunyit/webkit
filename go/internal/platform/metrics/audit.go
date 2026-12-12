@@ -13,7 +13,7 @@ import (
 // increase() sees the first event.
 var SecurityEventActions = []string{
 	"sso.break_glass", "rbac.super_admin_granted", "mfa.disabled", "mfa.reset", "security.bulk_read",
-	"export.created", "export.downloaded", "sso.id_token_invalid",
+	"export.created", "export.downloaded", "sso.id_token_invalid", "plugin.security_disabled", "plugin.tripped",
 }
 
 // Security and audit-forwarding counters (M1: SEC-27, AUD-05).

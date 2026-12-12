@@ -18,7 +18,7 @@ print('%-18s %8s %8s %8s %8s %8s'%('api','RPS','p50','p95','p99','err%'))
 def secs(s):
     mult={'h':3600,'m':60,'s':1}
     return float(s[:-1])*mult[s[-1]] if s[-1] in mult else float(s)
-for n in ['login','users','resources','resources_scoped','search','write','badtoken','user_get','soak']:
+for n in ['login','users','resources','resources_scoped','search','write','write_core','badtoken','user_get','soak']:
     d=m.get('http_req_duration{api:%s}'%n); r=m.get('http_reqs{api:%s}'%n); f=m.get('http_req_failed{api:%s}'%n,{})
     if not d: continue
     dur=secs(os.environ.get('SOAK_DUR','10m')) if n=='soak' else DUR

@@ -75,7 +75,7 @@ jobs:
         run: |
           npx --yes @stoplight/spectral-cli lint --ruleset api/.spectral.yaml \
             api/core.openapi.yaml \
-            examples/inventory/api/inventory.openapi.yaml
+            plugins/inventory/api/inventory.openapi.yaml
 
       - name: Helm chart lint
         uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
@@ -192,6 +192,63 @@ jobs:
         run: |
           node --test tools/create-webkit-app/test.mjs api/spectral/rules.test.mjs
 
+  # PLATFORM-EXT-PLAN 1.4 / 1.9.4-1.9.6: plugin gate. `webkit-plugin check` fails on stale generated files or
+  # plugins.lock, forbidden SQL / Go imports+calls (go/analysis) / frontend patterns (ESLint), go vet, gosec,
+  # govulncheck, npm audit and non-allowlisted licenses; it reports the capability diff against the PR base
+  # (plugins.capabilities.json is CODEOWNERS-owned) and writes a CycloneDX SBOM.
+  plugins:
+    name: Plugins (webkit-plugin check)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web workspace (ESLint, openapi-typescript, yaml)
+        working-directory: web
+        run: npm ci
+
+      - name: webkit-plugin CLI tests (node --test) and analyzer tests (go/analysis)
+        run: |
+          node --test tools/webkit-plugin/test/*.test.mjs
+          cd tools/webkit-plugin/analyzer && go vet ./... && go test -count=1 ./...
+
+      - name: Spectral lint of plugin specs
+        run: |
+          specs=$(find plugins -mindepth 3 -maxdepth 3 -path 'plugins/[!_.]*/api/*.openapi.yaml' 2>/dev/null | sort)
+          if [ -n "$specs" ]; then
+            # shellcheck disable=SC2086
+            npx --yes @stoplight/spectral-cli lint --ruleset api/.spectral.yaml $specs
+          fi
+
+      - name: webkit-plugin check
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base=""
+          if [ -n "$BASE_REF" ]; then base="--base origin/${BASE_REF}"; fi
+          # shellcheck disable=SC2086
+          node tools/webkit-plugin/bin/webkit-plugin.mjs check --go local $base
+
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plugins-sbom
+          path: dist/plugins.sbom.cdx.json
+          if-no-files-found: ignore
+
   test-web:
     name: Frontend Tests & Bundle Budget
     runs-on: ubuntu-latest
@@ -238,7 +295,7 @@ jobs:
       - run: |
           pip install --quiet schemathesis
           python3 -c "import schemathesis; schemathesis.openapi.from_path('api/core.openapi.yaml')"
-          python3 -c "import schemathesis; schemathesis.openapi.from_path('examples/inventory/api/inventory.openapi.yaml')"
+          python3 -c "import schemathesis; schemathesis.openapi.from_path('plugins/inventory/api/inventory.openapi.yaml')"
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -348,7 +405,7 @@ jobs:
       - name: gosec SAST
         uses: securego/gosec@4d3f35919d6561487c5a1f528f3086c8f35c34b3 # master
         with:
-          args: "-no-fail=false ./go/... ./examples/..."
+          args: "-no-fail=false ./go/... ./examples/... ./plugins/..."
 
       - name: OSV-Scanner dependency vulnerabilities
         uses: google/osv-scanner-action/osv-scanner-action@764c91816374ff2d8fc2095dab36eecd42d61638 # v1.9.2
@@ -368,7 +425,7 @@ jobs:
       contents: read
       packages: write      # push to ghcr.io
       id-token: write      # cosign keyless signing
-    needs: [lint, test-go, test-web, test-contract, e2e-real, security-scan, contract-fuzz]
+    needs: [lint, test-go, test-web, test-contract, e2e-real, security-scan, contract-fuzz, plugins]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 

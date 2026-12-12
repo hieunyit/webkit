@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "editable": true,
   "refresh": "30s",
   "time": {
@@ -140,6 +140,18 @@
         "includeAll": false,
         "multi": false,
         "description": "Spec 9.2: p95 ≤ 300 ms (API danh sách/ghi), ≤ 100 ms (đọc một đối tượng). Phải là một bucket của webkit_http_request_duration_seconds"
+      },
+      {
+        "name": "database",
+        "label": "Database (postgres_exporter)",
+        "type": "custom",
+        "query": "webkit",
+        "current": {
+          "text": "webkit",
+          "value": "webkit"
+        },
+        "hide": 0,
+        "description": "datname của webkit trong metric postgres_exporter (pg_stat_statements_*, pg_stat_activity_count)."
       }
     ]
   },
@@ -740,7 +752,7 @@
     },
     {
       "id": 17,
-      "title": "Pool DB: in-use / idle / max",
+      "title": "Pool DB core: in-use / idle / max",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -755,7 +767,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(webkit_db_pool_acquired_conns{namespace=\"$namespace\"})",
+          "expr": "sum(webkit_db_pool_acquired_conns{namespace=\"$namespace\",plugin=\"\"})",
           "legendFormat": "in-use",
           "datasource": {
             "type": "prometheus",
@@ -764,7 +776,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum(webkit_db_pool_idle_conns{namespace=\"$namespace\"})",
+          "expr": "sum(webkit_db_pool_idle_conns{namespace=\"$namespace\",plugin=\"\"})",
           "legendFormat": "idle",
           "datasource": {
             "type": "prometheus",
@@ -773,7 +785,7 @@
         },
         {
           "refId": "C",
-          "expr": "sum(webkit_db_pool_max_conns{namespace=\"$namespace\"})",
+          "expr": "sum(webkit_db_pool_max_conns{namespace=\"$namespace\",plugin=\"\"})",
           "legendFormat": "max",
           "datasource": {
             "type": "prometheus",
@@ -804,7 +816,7 @@
     },
     {
       "id": 18,
-      "title": "Pool DB: tỉ lệ dùng (%) / chờ kết nối",
+      "title": "Pool DB core: tỉ lệ dùng (%) / chờ kết nối",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -819,7 +831,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "100 * sum(webkit_db_pool_acquired_conns{namespace=\"$namespace\"}) / clamp_min(sum(webkit_db_pool_max_conns{namespace=\"$namespace\"}), 1)",
+          "expr": "100 * sum(webkit_db_pool_acquired_conns{namespace=\"$namespace\",plugin=\"\"}) / clamp_min(sum(webkit_db_pool_max_conns{namespace=\"$namespace\",plugin=\"\"}), 1)",
           "legendFormat": "in-use %",
           "datasource": {
             "type": "prometheus",
@@ -828,7 +840,7 @@
         },
         {
           "refId": "B",
-          "expr": "sum(rate(webkit_db_pool_wait_count_total{namespace=\"$namespace\"}[5m]))",
+          "expr": "sum(rate(webkit_db_pool_wait_count_total{namespace=\"$namespace\",plugin=\"\"}[5m]))",
           "legendFormat": "wait/s",
           "datasource": {
             "type": "prometheus",
@@ -837,7 +849,7 @@
         },
         {
           "refId": "C",
-          "expr": "sum(rate(webkit_db_pool_wait_duration_seconds_total{namespace=\"$namespace\"}[5m]))",
+          "expr": "sum(rate(webkit_db_pool_wait_duration_seconds_total{namespace=\"$namespace\",plugin=\"\"}[5m]))",
           "legendFormat": "wait s/s",
           "datasource": {
             "type": "prometheus",
@@ -1454,6 +1466,409 @@
         }
       },
       "description": "Burn rate độ trễ = tỉ lệ request chậm hơn $slo_latency_le s / (1 - đích). Ngưỡng 6 và 14.4 như cảnh báo khả dụng."
+    },
+    {
+      "id": 30,
+      "title": "Plugin",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 71,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 31,
+      "title": "Trạng thái plugin",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 72,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (plugin, state) (webkit_plugin_state{namespace=\"$namespace\"}) > 0",
+          "legendFormat": "{{plugin}}: {{state}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 32,
+      "title": "Request plugin theo mã (req/s)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 72,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (plugin, code) (rate(webkit_plugin_requests_total{namespace=\"$namespace\"}[5m]))",
+          "legendFormat": "{{plugin}} {{code}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 33,
+      "title": "Panic và từ chối (503/404 gate)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 72,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (plugin, kind) (increase(webkit_plugin_panics_total{namespace=\"$namespace\"}[5m]))",
+          "legendFormat": "panic {{plugin}} {{kind}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (plugin, reason) (increase(webkit_plugin_rejected_total{namespace=\"$namespace\"}[5m]))",
+          "legendFormat": "rejected {{plugin}} {{reason}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 34,
+      "title": "Đang xử lý và tồn đọng",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 80,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (plugin) (webkit_plugin_inflight{namespace=\"$namespace\"})",
+          "legendFormat": "inflight {{plugin}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "max by (plugin) (webkit_plugin_backlog{namespace=\"$namespace\"})",
+          "legendFormat": "backlog {{plugin}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 35,
+      "title": "Cầu dao và vi phạm năng lực",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 80,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (plugin) (webkit_plugin_tripped{namespace=\"$namespace\"})",
+          "legendFormat": "tripped {{plugin}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (plugin, kind) (increase(webkit_plugin_capability_violations_total{namespace=\"$namespace\"}[1h]))",
+          "legendFormat": "violation {{plugin}} {{kind}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ]
+    },
+    {
+      "id": 36,
+      "type": "row",
+      "title": "Kết nối DB theo pool và role (Q2)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 88,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 37,
+      "title": "Kết nối theo pool (core / plugin) và ngân sách",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 89,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (plugin) (webkit_db_pool_total_conns{namespace=\"$namespace\"})",
+          "legendFormat": "pool {{plugin}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "max(webkit_db_connection_budget_planned{namespace=\"$namespace\"})",
+          "legendFormat": "budget planned",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "max(webkit_db_connection_budget_limit{namespace=\"$namespace\"})",
+          "legendFormat": "server usable",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Kết nối mở của mọi pod theo pool: nhãn plugin rỗng là pool core, plugin=<id> là pool riêng của plugin. budget planned = db.expected_replicas × (max_conns + LISTEN + Σ pool plugin) + reserved (tính lúc khởi động); server usable = max_connections - superuser_reserved_connections - reserved_connections. Alert WebkitDBConnectionBudgetHigh > 80%."
+    },
+    {
+      "id": 38,
+      "title": "Chờ kết nối theo pool (s/s)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 89,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (plugin) (rate(webkit_db_pool_wait_duration_seconds_total{namespace=\"$namespace\"}[5m]))",
+          "legendFormat": "wait {{plugin}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "100 * sum by (plugin) (webkit_db_pool_acquired_conns{namespace=\"$namespace\"}) / clamp_min(sum by (plugin) (webkit_db_pool_max_conns{namespace=\"$namespace\"}), 1)",
+          "legendFormat": "in-use % {{plugin}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Số request chờ kết nối trung bình mỗi pool. Pool plugin chờ kéo dài: tăng limits.db_pool của plugin (trần plugins.max_db_pool) hoặc tối ưu truy vấn của plugin; pool core chờ: db.max_conns (alert WebkitDBPoolWaiting, nhãn plugin)."
+    },
+    {
+      "id": 39,
+      "title": "Thời gian DB theo role (pg_stat_statements)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 97,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (user) (rate(pg_stat_statements_seconds_total{datname=~\"$database\"}[5m]))",
+          "legendFormat": "{{user}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Cần postgres_exporter (>= 0.15) với --collector.stat_statements và extension pg_stat_statements (docs/guides/pgbouncer.md, mục Quan sát). Mỗi plugin đăng nhập bằng role riêng webkit_plugin_<id>, nên tải DB của từng plugin tách khỏi core (role của app). Đơn vị: giây DB mỗi giây (≈ số lõi CPU DB bận)."
+    },
+    {
+      "id": 40,
+      "title": "Kết nối theo role và trạng thái (pg_stat_activity)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 97,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (usename, state) (pg_stat_activity_count{datname=~\"$database\"})",
+          "legendFormat": "{{usename}} {{state}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "rate(webkit_bulk_read_flushes_total{namespace=\"$namespace\"}[5m]) / clamp_min(rate(webkit_bulk_read_counted_reads_total{namespace=\"$namespace\"}[5m]), 1e-9)",
+          "legendFormat": "bulk-read UPSERT / list read",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Kết nối Postgres theo role (core, webkit_plugin_<id>, migrate) từ postgres_exporter; 'idle in transaction' kéo dài của một role plugin bị cắt bởi idle_in_transaction_session_timeout đặt trên role. Dòng cuối: số UPSERT core.rate_limits trên mỗi request danh sách (gộp theo lô, Q2)."
     }
   ]
 }

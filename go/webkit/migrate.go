@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/hieunyit/webkit/go/internal/migrations"
+	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/module"
 )
 
 // Migrate runs core migrations first, then each module's own, in Use order.
@@ -22,13 +24,32 @@ func (a *App) Migrate(ctx context.Context) error {
 		if c.core {
 			continue
 		}
-		if fsys := c.mod.Migrations(); fsys != nil {
-			if err := up(ctx, sdb, c.mod.Name(), fsys); err != nil {
+		fsys := c.mod.Migrations()
+		if fsys == nil {
+			continue
+		}
+		if p, ok := c.mod.(module.Plugin); ok && c.plugin {
+			// P7 (review C1): a plugin's migrations run logged in as its own role, never as the migrate role.
+			if err := a.migratePlugin(ctx, p, fsys); err != nil {
 				return err
 			}
+			continue
+		}
+		if err := up(ctx, sdb, c.mod.Name(), fsys); err != nil {
+			return err
 		}
 	}
-	return nil
+	return a.provisionPlugins(ctx) // P2: plugin login roles, grants, core_api allowlists
+}
+
+// migratePlugin runs the migrations of plugin p as webkit_plugin_<id> (pluginiso.MigrateAsPlugin, P7).
+func (a *App) migratePlugin(ctx context.Context, p module.Plugin, fsys fs.FS) error {
+	g, pw, err := a.pluginGrants(p)
+	if err != nil {
+		return err
+	}
+	return pluginiso.MigrateAsPlugin(ctx, a.pool, g, pw, fsys, pluginiso.MigrateFuncs{
+		EnsureVersionTable: migrations.EnsureVersionTable, Up: migrations.UpPlugin})
 }
 
 func up(ctx context.Context, sdb *sql.DB, schema string, fsys fs.FS) error {

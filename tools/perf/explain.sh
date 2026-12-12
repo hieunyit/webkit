@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Usage: tools/perf/explain.sh <label>   -> .orch/g6/explain-<label>.txt + summary (query, ms, Seq Scan?, Sort?)
+# Usage: tools/perf/explain.sh <label>   -> $PERF_OUT (.orch/g6)/explain-<label>.txt + summary (query, ms, Seq Scan?, Sort?)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-L=${1:-run}; DB=${PERF_DB:-webkit_g6}; O=.orch/g6/explain-$L.txt
+L=${1:-run}; DB=${PERF_DB:-webkit_g6}; O=${PERF_OUT:-.orch/g6}/explain-$L.txt
 docker compose exec -T db psql -U webkit "$DB" -q -c 'ANALYZE' >/dev/null
 docker compose exec -T db psql -U webkit "$DB" -q -f - < tools/perf/explain.sql > "$O" 2>&1
 python3 - "$O" <<'PY'

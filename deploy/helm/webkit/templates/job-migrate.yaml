@@ -45,6 +45,8 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secrets.migrateSecret }}
                   key: {{ .Values.secrets.dbMigrateUrlKey }}
+            {{- /* P2: migrate creates the plugin login roles with these passwords (needs CREATEROLE). */}}
+            {{- include "webkit.pluginDbEnv" . | nindent 12 }}
           resources:
             {{- toYaml .Values.migrate.resources | nindent 12 }}
           volumeMounts:

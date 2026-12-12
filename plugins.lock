@@ -1,0 +1,9 @@
+{
+  "lockfileVersion": 1,
+  "plugins": {
+    "inventory": {
+      "source": "local",
+      "tree_sha256": "sha256:f5e9caf5aa492092b07cbc6e11d63782c1a66ea1e34baa2f7e2e9fe810106905"
+    }
+  }
+}

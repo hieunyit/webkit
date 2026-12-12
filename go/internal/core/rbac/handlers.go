@@ -45,6 +45,10 @@ type PermissionView struct {
 	Description  module.I18n `json:"description"`
 	Module       string      `json:"module"`
 	IsGlobalOnly bool        `json:"is_global_only"`
+	// Plugin / PluginDisabled (is_plugin_disabled) are set for permissions of a plugin (role editor marks those of a plugin that is not
+	// enabled; the permission stays assignable and bound, PLATFORM-EXT-PLAN §1.3).
+	Plugin         string `json:"plugin,omitempty"`
+	PluginDisabled *bool  `json:"is_plugin_disabled,omitempty"`
 }
 
 func (s *Service) handleListPermissions(w http.ResponseWriter, r *http.Request) {

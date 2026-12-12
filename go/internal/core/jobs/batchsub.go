@@ -67,7 +67,14 @@ func (s *Service) dispatchBatch(ctx context.Context, tx pgx.Tx, subName string, 
 	for i, c := range items {
 		evs[i] = c.ev
 	}
-	handleErr := s.safeBatch(ctx, bs.fn, evs)
+	fn := bs.fn
+	s.mu.RLock()
+	mod, gate := s.subModules[subName], s.Plugins
+	s.mu.RUnlock()
+	if gate != nil && gate.IsPlugin(mod) { // P5: a plugin's batch handler runs isolated like its single subscriptions
+		fn = gate.WrapBatch(mod, fn)
+	}
+	handleErr := s.safeBatch(ctx, fn, evs)
 	dbq := store.New(s.DB)
 	doneAt := s.now()
 	if handleErr == nil {

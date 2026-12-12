@@ -25,6 +25,50 @@ type Options struct {
 	HealthCheckPeriod time.Duration
 	// Tracer, when set, observes every query (tests count statements per request: testkit.QueryCounter).
 	Tracer pgx.QueryTracer
+	// QueryExecMode is the pgx exec mode (zero = the URL's or pgx's default cache_statement, see ParseQueryExecMode). Q2: behind PgBouncer in
+	// transaction mode use exec or simple_protocol (docs/guides/pgbouncer.md).
+	QueryExecMode pgx.QueryExecMode
+	// LifetimeJitter overrides the 10% default jitter of MaxConnLifetime when > 0.
+	LifetimeJitter time.Duration
+}
+
+// ParseQueryExecMode maps db.query_exec_mode to pgx: cache_statement (default, ""), cache_describe, describe_exec,
+// exec, simple_protocol.
+func ParseQueryExecMode(s string) (pgx.QueryExecMode, error) {
+	switch s {
+	case "", "cache_statement":
+		return pgx.QueryExecModeCacheStatement, nil
+	case "cache_describe":
+		return pgx.QueryExecModeCacheDescribe, nil
+	case "describe_exec":
+		return pgx.QueryExecModeDescribeExec, nil
+	case "exec":
+		return pgx.QueryExecModeExec, nil
+	case "simple_protocol":
+		return pgx.QueryExecModeSimpleProtocol, nil
+	}
+	return 0, fmt.Errorf("db: unknown query_exec_mode %q", s)
+}
+
+// ListenConnConfig is the config of a dedicated LISTEN connection (jobs wake-up, plugin state): listenURL when set
+// (db.listen_url: Postgres directly, bypassing a transaction pooler where LISTEN does not work), else a copy of the
+// pool's own config. The tracer is dropped (background connection, not part of any request's SQL budget).
+func ListenConnConfig(pool *pgxpool.Pool, listenURL string) (*pgx.ConnConfig, error) {
+	var cc *pgx.ConnConfig
+	if listenURL != "" {
+		c, err := pgx.ParseConfig(listenURL)
+		if err != nil {
+			return nil, fmt.Errorf("db.listen_url: %w", err)
+		}
+		cc = c
+	} else {
+		cc = pool.Config().ConnConfig.Copy()
+	}
+	cc.Tracer = nil
+	if cc.RuntimeParams == nil {
+		cc.RuntimeParams = map[string]string{}
+	}
+	return cc, nil
 }
 
 // Connect opens a pgxpool with default 10s statement_timeout (SEC-20).
@@ -49,6 +93,13 @@ func ConnectWithOptions(ctx context.Context, url string, opts Options) (*pgxpool
 	if opts.MaxConnLifetime > 0 {
 		cfg.MaxConnLifetime = opts.MaxConnLifetime
 		cfg.MaxConnLifetimeJitter = opts.MaxConnLifetime / 10
+		if opts.LifetimeJitter > 0 {
+			cfg.MaxConnLifetimeJitter = opts.LifetimeJitter
+		}
+	}
+	// zero (unset) and the default cache_statement keep the URL's default_query_exec_mode (pgx default otherwise)
+	if opts.QueryExecMode != 0 && opts.QueryExecMode != pgx.QueryExecModeCacheStatement {
+		cfg.ConnConfig.DefaultQueryExecMode = opts.QueryExecMode
 	}
 	if opts.MaxConnIdleTime > 0 {
 		cfg.MaxConnIdleTime = opts.MaxConnIdleTime

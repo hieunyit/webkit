@@ -147,6 +147,8 @@ func (m *Module) Jobs() []module.JobHandler {
 				return m.svc.RunUnusedTokenReport(ctx)
 			},
 		},
+		// P5: a plugin's OwnershipProvider runs on the plugin pool (never gated: a data obligation).
+		{Name: JobTransferPlugin, Handle: m.svc.transferPlugin, Obligation: true},
 		{
 			Name:     "iam.inactive_lock",
 			Schedule: "0 2 * * *",
@@ -178,6 +180,7 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 	m.svc.Authz = d.Authz
 	m.svc.Audit = d.Audit
 	m.svc.Events = d.Events
+	m.svc.Jobs = d.Jobs
 	m.svc.Notify = d.Notify
 	m.svc.Settings = d.Settings
 	if d.Log != nil {

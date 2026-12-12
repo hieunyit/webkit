@@ -2,7 +2,8 @@ import '@testing-library/jest-dom/vitest';
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, act } from '@testing-library/react';
 import { checkRoutePermissions, renderModule } from '@hieunyit/webkit-testkit';
-import inventory from './modules/inventory';
+import inventory from '@webkit-plugin/inventory';
+import showcase from './modules/showcase';
 
 const item = { id: 'r1', name: 'pg-main-01', kind: 'database', status: 'active', labels: { env: 'prod' } };
 
@@ -14,7 +15,9 @@ describe('inventory module with @hieunyit/webkit-testkit', () => {
       expect(r.deniedWithout, r.path).toBe(true);
       expect(r.allowedWith, r.path).toBe(true);
     }
-    expect(res.find((r) => r.path === '/showcase')?.permission).toBeNull();
+    // the demo-only /showcase page moved to the demo app's own module (inventory is a plugin now)
+    const demo = await checkRoutePermissions(showcase, { api: {} });
+    expect(demo.find((r) => r.path === '/showcase')?.permission).toBeNull();
   });
 
   it('5.1: filter/sort state is restored from the URL and follows back/forward', async () => {

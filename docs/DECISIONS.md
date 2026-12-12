@@ -199,3 +199,180 @@ Bảng đổi hash, dùng cho các tài liệu còn ghi hash cũ (COMPLIANCE v3�
 - **PATCH /role-bindings/{id}:** `expires_at` có ba trạng thái: không gửi là giữ nguyên, `null` là bỏ hạn, thời điểm là đặt hạn mới. `{}` trả binding hiện tại (vẫn kiểm quyền và If-Match).
 - **GET /me/permissions:** `scope=<module>.<type>:<id>` như mọi endpoint, dạng cũ `module:type:id` vẫn nhận. Scope trả về là ScopeRef `{module, type, id, name, path?}`, trong đó `name` là `""` khi module không đặt tên.
 - **POST /users/{id}:disable không có `dry_run`** (B1; N5 đã gỡ khỏi spec, O1 giữ nguyên). spec.txt 1.4 chỉ bắt buộc `dry_run` cho thao tác có hậu quả rộng như `:move`, `:archive`. `:disable` tác động lên một người dùng: hậu quả (binding, nhóm, quyền sở hữu bị gỡ) xem trước được qua GET /users/{id}/effective-permissions. Handler từ chối trường lạ (422 unknown_field), nên spec và handler khớp nhau. Nếu sau này cần thì thêm `dry_run` vào body theo quy tắc vị trí ở trên.
+
+## 2026-12-20 (P2): Cách ly plugin ở tầng Postgres
+- **Role plugin sở hữu các object trong schema `<id>`, không sở hữu chính schema.** Thiết kế 1.9.2 ghi "role chỉ sở hữu schema `<id>`". P2 chọn mức chặt hơn:
+  - Mọi bảng, view, sequence, hàm, type trong schema (trừ `goose_db_version`) được giao cho `webkit_plugin_<id>` mỗi lần migrate. Nhờ vậy view hoặc hàm SECURITY DEFINER do migration plugin tạo (chạy bằng role migrate) chạy với quyền của plugin, không với quyền migrate.
+  - Schema vẫn thuộc role migrate, role plugin chỉ có USAGE, không có CREATE. Pod plugin không có DDL tạo object (SEC-14) và không xoá được bảng version của goose.
+- **Hash chain audit tính trong Go, trong transaction của plugin.** Khoá HMAC (`WEBKIT_KEYS_AUDIT_HMAC`) không bao giờ vào DB, nên `audit_append` không tự tính hash được. `audit.Service.InTxPlugin` khoá head bằng `core_api.audit_chain_head()`, tính HMAC rồi gọi `core_api.audit_append`. Hàm này kiểm lại tên, allowlist trường (AUD-04 bằng SQL), module, scope, thời điểm, tính liên tục của chuỗi, và từ chối dòng không vào chuỗi khi chuỗi đang dùng. Hash giả thì VerifyChain phát hiện. Rủi ro còn lại (actor do code trong tiến trình khẳng định; plugin dùng SQL thô có thể bỏ forward cho dòng của chính nó) ghi ở docs/guides/plugin-isolation.md.
+- **Mật khẩu dev dẫn xuất từ id plugin, không từ mật khẩu DB chính.** Lệnh migrate thay `db.url` bằng `db.migrate_url`, nên hai tiến trình không có chung mật khẩu chính để dẫn xuất. Chỉ áp dụng khi `app.deploy_env` ∈ {dev, development, local, test, ci}. Production (kể cả deploy_env rỗng) bắt buộc có `WEBKIT_PLUGIN_<ID>_DB_PASSWORD`.
+- **Anonymize của plugin chạy bằng job trên pool của plugin.** `AnonymizeProvider.AnonymizeUser` của plugin không thể chạy trong transaction lõi, vì bảng của plugin thuộc role plugin. Anonymize lõi xếp job `privacy.anonymize_plugin` (Obligation, thuộc lõi nên không bị gate) vào cùng transaction. Job retry tới khi pool plugin sẵn sàng. Đánh đổi: phần của plugin được xoá sau commit (vài giây) thay vì trong cùng transaction.
+- **Notify của plugin đi qua job lõi.** `core_api.notify_send` kiểm năng lực, tiền tố `<id>.`, người nhận là user active, link tương đối, rate limit, rồi xếp job `notify.plugin_send`. Đường notify lõi (prefs, inbox, email, link base_url theo SEC-26) xử lý tiếp. Không chép lại logic prefs/email sang SQL. Inbox xuất hiện sau khi job chạy, không ngay lúc commit.
+- **Fan-out event của plugin dùng bảng `core.event_subscriptions`**, đồng bộ từ registry của jobs lúc khởi động. Plugin không tự chọn được subscription nhận event. Khi rolling upgrade, pod khởi động sau cùng ghi đè; nếu delivery tới subscription mà một pod không biết thì delivery lỗi và retry.
+
+## 2026-12-20 (P5): inventory thành plugin, cách ly batch, bộ test chống khai thác, provisioning production
+- **Inventory bỏ FK `owner_user_id → core.users`.** Plugin không được tham chiếu schema lõi (luật `check` sql, role plugin
+  không có quyền trên `core`). Người phụ trách kiểm bằng `Deps.Users` (`core_api.users_public`), giữ nguyên 422
+  `not_found_reference`. Migration gốc `202612110001` được sửa để bản cài mới không tạo FK; bản cài cũ gỡ FK bằng
+  `202612201201` (plugin migration). Sửa migration đã chạy là ngoại lệ có chủ đích: nội dung mới tương đương với bản cũ
+  cộng migration gỡ.
+- **View mới `core_api.users_contact(id, name, email, status)`** thay vì nới `users_public`. `owner_user` của inventory
+  là `UserRef` có `email` bắt buộc trong hợp đồng HTTP; giữ hợp đồng nguyên vẹn thì cần email, nhưng mặc định plugin
+  không đọc email. Đây là năng lực riêng, khai trong `core_read`, hiện trên trang Plugin như loại nhạy cảm.
+- **Chuyển người phụ trách (IAM-04) và import CSV của plugin chạy trên pool plugin**, không trong transaction lõi.
+  Bảng plugin thuộc role plugin, và `core_api.audit_append` chỉ nhận lời gọi từ role plugin, nên đường cũ hỏng ngay
+  khi app chạy bằng role không phải superuser. Ownership: job nghĩa vụ `iam.transfer_plugin_ownership` (outbox trong
+  transaction `:disable`, thử lại tới khi xong, giống `privacy.anonymize_plugin`); audit `user.ownership_transferred`
+  ghi số đếm lúc xếp hàng. Import: commit các dòng (kèm audit) trên pool plugin trước, rồi mới ghi trạng thái và audit
+  tổng ở lõi; hai transaction không lồng nhau vì cùng khoá đầu chuỗi audit. Không nguyên tử giữa hai pool, ghi rõ ở
+  plugins.md (rủi ro còn lại 5).
+- **Plugin trùng tên với lõi bị `failed`, không chặn khởi động.** Trước đây quyền/route/job trùng làm `Build` lỗi, tức
+  một plugin có thể đánh sập server. Plugin trùng tên bị loại khỏi registry, được ghi `violations` có "already
+  registered by …", lõi giữ nguyên quyền và route của mình.
+- **Batch subscription của plugin**: plugin gọi `SetBatchHandler` qua `Deps.Events` của chính nó (bọc kiểm tên:
+  chỉ subscription của plugin), dispatcher bọc handler bằng `WrapBatch` (recover, `job_workers`, breaker) lúc dispatch,
+  nên thứ tự Init/SetPluginGate không quan trọng.
+- **Idempotency không lưu 401/403/429.** Real e2e P5 phát hiện: client gửi lại `:disable` với cùng
+  `Idempotency-Key` sau khi xác thực lại, middleware phát lại 403 `reauth_required` đã lưu. Đây là quyết định về người
+  gọi tại thời điểm đó, không phải kết quả thao tác, nên không lưu (như 5xx).
+- **Provisioning với role migrate không phải superuser** (CREATEROLE + chủ DB): không đặt lại
+  `SUPERUSER/REPLICATION/BYPASSRLS/CREATEDB` khi ALTER role có sẵn (PG từ chối); cấp tạm `CREATE` trên schema `<id>`
+  cho role plugin trong transaction để `ALTER … OWNER TO` chạy được, thu hồi trước commit; role plugin tạo bởi role khác
+  cần `GRANT … WITH ADMIN OPTION` một lần (PG16), Job báo đúng lệnh.
+- **Fixture trong `plugins/_evil`, `plugins/_e2edep`** (dấu `_`): `sync`, `go build ./...`, golangci đều bỏ qua; chỉ
+  `*_test.go` (evil) hoặc file có build tag `e2e` (`cmd/server/extra_e2e.go`, e2edep) import. `check` trên bản sao
+  `plugins/evil` chứng minh analyzer/ESLint/SQL bắt đúng mã xấu.
+- **Review ngoài EXTERNAL-6 (P0) đã xử lý trong P5:**
+  - Dockerfile copy `plugins/` vào cả web-builder (workspace frontend, tạo lại symlink `plugins/node_modules`) lẫn
+    go-builder; go-builder không còn copy `web/`.
+  - Search: mỗi provider có recover; panic của plugin được đếm (`panics_total{kind="search"}`) và tính vào cầu dao
+    qua `plugingate.PanicReporter`.
+  - ESLint plugin: `noInlineConfig: true`.
+  - Gate: `Runner` của plugin chỉ chạy khi plugin active (dừng khi bị gate, chạy lại khi bật); `Active`/`EnabledIDs`
+    xét `requires` bắc cầu như `WrapHTTP`; `:commit` và job validate/commit/export kiểm `KindGate` (job đánh dấu
+    failed); `notify.plugin_send` bỏ thông báo của plugin bị gate; `/settings` của lõi không đọc/ghi setting của plugin
+    và từ chối setting bí mật (`secret_env_only`); `Services.Lookup` trả `ErrServiceNotFound` cho service của plugin
+    không active; plugin không critical có getter service lỗi/panic chỉ bị `failed`; `/users/{id}/ownerships` bỏ qua
+    provider plugin lỗi thay vì 500.
+  - **Không làm: bỏ `Init` cho plugin disabled/tripped/pending_approval.** Nghĩa vụ dữ liệu (DSAR, ẩn danh, chuyển
+    người phụ trách, retention) chạy cả khi plugin tắt và cần Deps đã `Init`. Bật lại plugin không khởi động lại
+    process, nên `Init` lười sẽ phải chạy giữa lúc đang phục vụ. `Init` chỉ gắn Deps, không phục vụ traffic; plugin
+    `failed` vẫn không được `Init` (như P1).
+  - Bundle: `plugins_gen.ts` liệt kê plugin dạng chunk lười, app gọi `loadPlugins` (webkit-core) trước `createApp`.
+    Bundle tải đầu 151,86 → 150,43 KB.
+- **Web demo**: bản `web/apps/demo/src/modules/inventory` (bản đã typecheck) thành `plugins/inventory/frontend`;
+  bản `examples/inventory/web` bị xoá (trùng). Trang `/showcase` chỉ của demo nên tách thành module `showcase`.
+
+## 2026-12-20 (P3): CLI `webkit-plugin`, phân tích tĩnh, chuỗi cung ứng
+- **Analyzer Go là module riêng** (`tools/webkit-plugin/analyzer`, cần `golang.org/x/tools v0.54.0`). Lý do: không thêm dependency vào `go.mod` gốc, vốn là thứ dự án import. Hệ quả: `go test ./...` ở gốc không chạy test analyzer; `make plugin-test` và job CI `plugins` chạy riêng.
+- **"Cấm pgx trực tiếp" nghĩa là cấm mở kết nối**, không cấm dùng kiểu. Analyzer cấm `pgx.Connect*`, `pgx.ParseConfig`, `pgxpool.New*`/`ParseConfig`, `pgconn.Connect*`, `pgx/v5/stdlib`, pgx v4. Kiểu (`pgx.Rows`, `pgtype`, `*pgxpool.Pool` nhận từ `Deps.DB`) vẫn dùng được, vì code sqlc cần chúng. Lớp chặn chính vẫn là role Postgres riêng (P2).
+- **Cấm cả đọc file ngoài thư mục tạm** (`os.Open/ReadFile/ReadDir/DirFS`), không chỉ ghi, vì đọc `/proc/self/environ` hoặc Secret mount tương đương `os.Getenv`. File tĩnh dùng `go:embed`. "Trong thư mục tạm" là heuristic tĩnh (`os.TempDir`, `MkdirTemp`/`CreateTemp` với dir `""`, biến gán từ đó, `filepath.Join(temp, …)` không có `..` dạng literal), nên có thể báo nhầm. Không có cơ chế bỏ qua; muốn nới thì sửa analyzer, và CODEOWNERS sẽ duyệt.
+- **Khác biệt năng lực cần CODEOWNERS duyệt qua file `plugins.capabilities.json`.** `sync` sinh file này, chứa năng lực đã sắp xếp của mọi plugin, và `.github/CODEOWNERS` sở hữu nó. GitHub chỉ gán reviewer theo đường dẫn, nên mọi thay đổi năng lực, hoặc thêm plugin, đều buộc file này đổi và cần code owner duyệt. `check --base` in bảng khác biệt vào step summary. `plugins.lock` không thuộc CODEOWNERS, vì hash cây của plugin local đổi ở mọi lần sửa code.
+- **`plugins.lock` ghi cả plugin local** (`source: local`, `tree_sha256`; `sync` cập nhật). Plugin lấy bằng `add` có hash cố định: sửa tại chỗ thì `sync`/`check` báo lỗi. Thiết kế 1.4 có nhắc `plugins/<id>/.origin`; P3 không tạo file này, vì `plugins.lock` (theo 1.9.6) đã chứa nguồn, ref và commit.
+- **`plugins/node_modules` là symlink tới `../web/node_modules`, được commit.** Vite và tsc resolve import trần của plugin (react, `@hieunyit/webkit-*`) theo đường dẫn thật `plugins/<id>/frontend`, nằm ngoài `web/`. Không có link thì build hỏng (đã thử). Pattern `./...` của Go không đi theo symlink. Hash cây plugin không tính file này.
+- **Plugin frontend tên `@webkit-plugin/<id>`**, không dùng `@hieunyit/webkit-plugin-<id>`. Luật boundaries cho phép `@hieunyit/webkit-*`; nếu dùng tên thứ hai thì plugin có thể import plugin khác qua lỗ này.
+- **`plugins_gen.ts` được import bằng tay một lần** trong entry của app (`createApp({ modules, plugins })`, do P4 nối). `sync` chỉ cảnh báo khi entry chưa import, không sửa `main.tsx`. `knip.json` thêm `src/plugins_gen.ts` làm entry để file không bị coi là thừa trước khi P4 nối.
+
+## 2026-12-20 (P1): Registry plugin, gate, cách ly lỗi, API /plugins
+- **Lần cài đầu tiên coi như đã duyệt năng lực.** Khi plugin lần đầu được thêm vào `core.plugins`, lõi ghi `approved_capabilities_hash` bằng hash hiện tại và đặt `enabled = default_enabled`.
+  - Lý do: deploy đã qua CI, và CODEOWNERS đã duyệt `plugins.capabilities.json` (P3).
+  - Từ lần sau, chỉ cần hash đổi là plugin chuyển `pending_approval`. Plugin không tự bật lại; super admin phải gọi `:approveCapabilities` (bước này giữ nguyên `enabled`).
+- **`failed` được tính lại ở từng pod mỗi lần khởi động.** Trạng thái `failed` trong DB chỉ để hiển thị. Gate dựa vào kết quả kiểm của chính pod, nên một pod lỗi DB tạm thời không tắt plugin trên cả cụm. Ngược lại, `tripped` và `pending_approval` áp cho cả cụm và được đồng bộ qua NOTIFY.
+- **Plugin `failed` không được gọi `Init`.** Route, job và event của plugin bị chặn. Job nghĩa vụ (`JobHandler.Obligation`, như retention) vẫn chạy khi plugin `disabled`, `tripped` hoặc `pending_approval`. Riêng plugin `failed` do `init_failed` hoặc `deps_failed` thì job nghĩa vụ cũng không chạy, vì handler không có Deps.
+- **Gate route nằm ngoài cùng, trước bước kiểm quyền.** Plugin tắt trả 404 `plugin_disabled` kể cả với request chưa đăng nhập. Hệ quả là lộ tên plugin đang tắt, chấp nhận được vì tên plugin vốn đã có trong spec công khai.
+- **Rate limit của plugin là token bucket trong RAM, tính theo pod**, không đồng bộ giữa các pod như `ratelimit.PGLimiter`. Mục tiêu là chặn quá tải cục bộ; trần toàn cụm xấp xỉ bằng `rate_limit × số pod`.
+- **Cài đặt plugin lưu theo từng khoá SettingDef** (`<id>.<field>` trong `core.system_settings`), không gộp vào một dòng `plugins.<id>` như mục 1.3.
+  - Lý do: dùng lại nguyên `Settings.Get`, cache, ETag phiên bản chung và validate JSON Schema.
+  - Trường bí mật (`x-secret`, `writeOnly`, `format: password`) không trả ra qua API và bị từ chối khi ghi (`secret_env_only`).
+- **Tên trường boolean trong JSON của `Plugin` có tiền tố `is_`** (`is_enabled`, `is_disableable`...) theo luật Spectral `wk-boolean-prefix`, khác tên P4 đề xuất (contract v1.3). Riêng `capabilities` giữ nguyên tên khoá của plugin.yaml (`x-config-keys`).
+- **`App.UsePlugin` là cách đăng ký riêng** thay vì để `Use` tự nhận ra `module.Plugin`. Cách này giúp code tự sinh (`plugins_gen.go`) và người đọc thấy rõ module nào bị gate.
+
+## 2026-12-21 (Q1): DBA review — include_total, partition DDL, login history, search, CONCURRENTLY
+- **`include_total` của audit vẫn là đếm chính xác.** Spec mục 4 định nghĩa `total_size` là tổng số (Page<T>, "đếm tốn chi phí"), không có khái niệm "ước lượng" hay "đếm có trần". Phương án `count tới N` + `is_total_capped` là thêm trường vào hợp đồng API và đổi nghĩa `total_size`, nên không làm. Phương án "bắt buộc cửa sổ thời gian" đã có sẵn: mặc định 7 ngày, tối đa 92 ngày (spec dòng 2021), nên chi phí luôn bị chặn.
+  - Làm rẻ hơn mà vẫn chính xác: khi trang đầu đã chứa toàn bộ kết quả thì số dòng của trang chính là tổng, không chạy `count(*)`. Áp cho audit và mọi danh sách dùng `pagination.RunList`. Phần lọc hẹp (target_id, request_id, batch_id, actor) thường rơi vào trường hợp này.
+  - Khi phải đếm, câu đếm là index-only scan trên `audit_events_occurred` hoặc index của bộ lọc. Chi phí khoảng 0,35 µs mỗi event khớp: 7 ngày mặc định khoảng 90–120 ms, 92 ngày khoảng 0,4–0,5 s ở 2M event. Migration Q1 đặt autovacuum theo lượng insert cho từng partition để visibility map luôn mới, nên partition tháng hiện tại không phải đọc heap.
+  - UI không gửi `include_total` cho audit. Client API cần tổng của cửa sổ lớn thì thu hẹp thời gian hoặc bộ lọc.
+- **Giữ DEFAULT partition của audit_events, DETACH không CONCURRENTLY.** Postgres không cho `DETACH PARTITION CONCURRENTLY` khi có DEFAULT partition. Bỏ DEFAULT thì một lần CronJob `partitions` lỡ hẹn làm mọi ghi có audit thất bại (fail-closed toàn hệ thống). Giữ DEFAULT, và:
+  - DDL partition chạy với `lock_timeout = 2s`, thử lại tối đa 5 lần, để không xếp hàng sau một truy vấn dài rồi chặn mọi ghi audit phía sau.
+  - DETACH giữ ACCESS EXCLUSIVE trong lúc kiểm FK từ audit_pii, khoảng 1,6 s cho tháng 450k event. Chạy CronJob giờ thấp điểm (mặc định 02:17).
+  - Thêm metric `webkit_audit_partition_coverage_seconds` và alert `WebkitAuditPartitionMissing` (spec 7.3: cảnh báo trước 7 ngày khi chưa có partition tháng tới).
+- **Lịch sử đăng nhập (`core.login_events`) giữ 90 ngày.** Spec không ghi thời hạn; UI hiển thị 30 ngày ("Lịch sử đăng nhập 30 ngày"). Bảng chứa IP và user agent nên cần thời hạn; 90 ngày đủ cho điều tra. Sự kiện `session.login` trong audit vẫn giữ theo `audit.retention_months`. Cùng job retention hằng ngày còn xoá `auth_throttle` cũ hơn 48 giờ và không còn hạn chờ (cửa sổ dài nhất là 24 giờ), và token một lần (invitation, password reset, email change) quá hạn 24 giờ (spec 7.4).
+- **Tìm kiếm user dùng GiST trigram thay GIN.** SearchUsers xếp hạng một tập ứng viên có giới hạn, lấy theo thứ tự similarity (`ORDER BY name <-> q LIMIT n`, KNN), mà chỉ GiST làm được. GiST vẫn phục vụ bộ lọc `ILIKE` của `GET /users?q=` với thời gian tương đương. Vì vậy mỗi cột chỉ cần một index trigram. Thứ tự kết quả chỉ có thể khác bản cũ ở các dòng có cùng điểm tại vị trí cắt.
+- **Index trên bảng lớn: `CREATE INDEX CONCURRENTLY` trong migration `-- +goose NO TRANSACTION`** (spec 7.3; goose v3 chạy từng câu riêng, ngoài transaction). Mỗi index được `DROP INDEX CONCURRENTLY IF EXISTS` trước, để chạy lại sau một lần build hỏng (index INVALID) vẫn sạch. Ngoại lệ: `core.audit_events` là bảng partition, Postgres không hỗ trợ CONCURRENTLY trên bảng cha. Index mới cho audit phải build từng partition (`CREATE INDEX ... ON ONLY` + `CREATE INDEX CONCURRENTLY` trên partition + `ALTER INDEX ... ATTACH PARTITION`); tên partition phụ thuộc ngày cài nên không viết được bằng SQL tĩnh của goose. Q1 không thêm index nào cho audit_events.
+
+## 2026-12-21 (P6): EXTERNAL-6 P1 (mục 6–8) và các việc theo sau
+- **Slot của plugin kiểm lúc khởi động qua metadata do `sync` sinh.** `App.UsePlugin` đã là variadic nên không thêm
+  option được; thêm `App.PluginFrontendSlots(id, slots...)` (public, public-api.md), `plugins_gen.go` gọi nó ngay sau
+  `UsePlugin`. Slot đọc tĩnh từ `frontend/index.ts` (khoá của `slots`, `contextSwitcher` → `context.switcher`,
+  `search` → `search.result`); spread/khoá tính toán bị `check` từ chối vì không kiểm tĩnh được. Đăng ký viết tay không
+  gọi hàm này thì lõi không có metadata để kiểm (CI `check` vẫn kiểm mã nguồn).
+- **pluginlint:** đường dẫn `filepath.Join(temp, x)` / `temp + x` chỉ còn tính là trong thư mục tạm khi mọi phần sau là
+  hằng không chứa `..`; tên động phải đi qua `os.OpenRoot(temp)` (os.Root chặn `..`, đường tuyệt đối, symlink). Kiểu
+  `http.Client`/`http.Transport`/`net.Dialer`/`net.Resolver`/`tls.Dialer`/`http.Server` giữ theo giá trị (biến zero,
+  trường, trường nhúng, phần tử slice/map/mảng, `make`) đều bị chặn; con trỏ (Deps.HTTP) được phép.
+- **add.mjs:** chỉ nhận `https://`, `ssh://`, `git@host:path`; `GIT_ALLOW_PROTOCOL=https:ssh` cho cả submodule.
+  `file://` chỉ mở qua tham số `allowFile` của hàm `add()` cho test, CLI không có cờ này.
+- **Bật/tắt plugin:** một advisory lock (`webkit_plugins_state`) tuần tự hoá mọi thao tác ghi trạng thái plugin trong
+  cụm, cộng `FOR UPDATE` theo thứ tự id trên các dòng requires/required_by. Thao tác hiếm nên khoá toàn cục chấp nhận
+  được và tránh deadlock giữa "bật A" và "tắt B".
+- **`:approveCapabilities` chỉ super admin** (giống cấp super_admin): duyệt năng lực mở thêm dữ liệu cho code plugin
+  (vd. `users_contact` có e-mail).
+- **RunRetention của dataio:** file xuất xoá lỗi thì dòng export giữ nguyên trạng thái (không `expired`, không purge)
+  để lần chạy sau thử lại; metric `webkit_export_file_delete_failures_total`.
+
+## 2026-12-12: Hai chế độ plugin: in-process (tin cậy) và out-of-process (không tin cậy)
+Review bảo mật độc lập (docs/review-ext/PLUGIN-SECURITY-REVIEW.md) xác nhận giới hạn của plugin chạy chung process với lõi. Phân tích tĩnh không thể ngăn hết các cách lách: `unsafe`, `linkname`, cgo hay một dependency độc hại. Plugin nào lách được thì đọc được bộ nhớ của server, kể cả khoá HMAC và pool DB.
+
+Người dùng đã chọn:
+- **in-process**: chỉ dành cho plugin nội bộ hoặc đã review code. Cách ly ở mức "phòng lỗi và nâng rào", gồm role DB riêng, gate, cầu dao và phân tích tĩnh. P7 đóng các lỗ C1–H4.
+- **out-of-process**: dành cho plugin bên thứ ba hoặc không tin cậy. Plugin chạy trong container riêng và chỉ giao tiếp với lõi qua mạng, bằng token giới hạn đúng năng lực đã duyệt. Xem kế hoạch, mục 10.
+
+## 2026-12-22 (P7): Sửa review bảo mật plugin (C1–M6, Low)
+Chi tiết và bảng trạng thái: docs/review-ext/PLUGIN-SECURITY-REVIEW.md. Các quyết định:
+- **Migration plugin đăng nhập bằng role plugin** (`pluginiso.MigrateAsPlugin`), không dùng `SET LOCAL ROLE`: với `SET ROLE`, session_user vẫn là role migrate nên `RESET ROLE`/`SET ROLE` trong migration thoát ra được. Role migrate cấp tạm `CREATE` trên schema và DML trên `goose_db_version`, thu hồi sau khi chạy. Không dùng session lock của goose (role plugin không được dùng advisory lock); khoá bằng hàng `core.locks 'plugins.migrate'`.
+- **CREATE FUNCTION trong migration plugin**: cho phép `LANGUAGE sql/plpgsql`, thân viết bằng `'...'` (cấm `$$`), mặc định SECURITY INVOKER; cấm `SECURITY DEFINER`, `DO`, `EXECUTE`. Hàm thuộc role plugin nên không làm được gì hơn role plugin. Cấm mọi tham chiếu `core.*`/`core_api.*` trong migration plugin.
+- **Audit của plugin xếp hàng, lõi nối chuỗi**: `core_api.audit_append` chỉ ghi `core.audit_plugin_pending` (không khoá đầu chuỗi); `audit.Service.DrainPlugin` nối chuỗi trên pool lõi sau mỗi commit `Deps.Tx` của plugin, theo NOTIFY `webkit_audit_pending` và mỗi giây. Mỗi dòng có MAC (khoá dẫn xuất từ khoá audit) do lõi tính; MAC sai thì bỏ, đếm và báo cầu dao. Đánh đổi: dòng audit của plugin vào `core.audit_events` sau commit (không cùng transaction), crash giữa chừng thì còn trong hàng đợi và được nối ở lần drain sau. `core_api.audit_chain_head` bị xoá.
+- **Actor tin cậy**: `internal/platform/actorctx` (khoá context chỉ lõi đặt). Audit và `created_by` của job plugin lấy actor từ đây, không từ `module.WithActor`.
+- **Deps niêm phong** (`plugins.Manager.Seal`): mọi trường là closure; `Config` không có `Root()`, `Settings` chỉ khoá của plugin, `Services` chỉ `requires_services`, `Go` chạy khi plugin active.
+- **Năng lực hiệu lực = manifest ∩ bản đã duyệt**, ở Go (`Manager.Capabilities`, động theo cache) và ở DB (`core.plugin_caller`, `core.plugin_may_read`). Init vẫn chạy khi `pending_approval`, nhưng với Deps theo bản đã duyệt; route/job/runner/Deps.Go bị gate như trước.
+- **Hash duyệt v2** (`sha256v2:`) phủ thêm can_disable, critical, security_relevant, default_enabled, requires, provides/requires_services, limits, csv_lists, webkit_compat. Bản duyệt cũ `sha256:` của đúng bộ năng lực hiện tại được tự chuyển sang v2 một lần (không bắt duyệt lại khi chỉ nâng cấp lõi).
+- **Khoá lõi**: thay advisory lock bằng hàng `core.locks`. Không thu hồi được `pg_advisory_lock` riêng cho một role khi PUBLIC đang có quyền: provision thu hồi khỏi PUBLIC rồi cấp lại cho role lõi **chỉ khi role migrate là superuser**; còn lại dựa vào watchdog (runbook 2.1c).
+- **Watchdog** trong `plugins.Manager.Run`: `pg_terminate_backend` phiên `webkit_plugin_*` idle-in-tx, chạy quá trần, chặn phiên lõi hoặc giữ advisory lock quá hạn; trừ phiên đang chạy migration (`core.plugin_migrating`). Postgres không cấm được `SET statement_timeout`.
+- **Không làm được, ghi lại**: chặn đọc `pg_settings`, `pg_roles.rolconfig`, `pg_stat_activity` (chỉ thấy dòng, không thấy query của role khác) và `LISTEN/NOTIFY` theo kênh; kênh của lõi không mang dữ liệu được tin. Ranh giới thật cho code không tin cậy là chế độ out-of-process (quyết định 2026-12-12).
+
+## 2026-12-22 (P7, vòng 2): Sửa theo re-review
+- **Hàng đợi audit**: id dùng một lần (append từ chối id đã xếp hàng/đã ghi/đã cách ly, 23505); drain không bao giờ
+  kẹt: dòng MAC sai, trùng id hoặc ghi lỗi (không phải lỗi tạm thời) chuyển sang `core.audit_plugin_quarantine` kèm lý
+  do; lỗi tạm thời (lớp 40/53/55/57/08) giữ nguyên trong hàng. Khoá cũ `WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS` được chấp nhận
+  khi kiểm MAC (không bao giờ dùng để ký). Giới hạn: `audit_max_pending` mỗi plugin (đếm có LIMIT, không khoá hàng chung
+  để không tuần tự hoá transaction của plugin); drain tối đa 500/lô, 200/plugin/lô. Không làm rate limit theo phút: một
+  hàng đếm chung sẽ bị khoá tới khi transaction plugin kết thúc.
+- **Watchdog**: trần tuổi transaction (`max_transaction_age`, 5m); advisory lock và chặn lõi tính theo role;
+  `core.plugin_migrating` khoá theo (pid, backend_start).
+- **Migration lõi/module** dùng goose `WithLocker` với hàng `core.locks` thay cho session advisory lock (bảng được tạo
+  trước nếu chưa có).
+- **M1 phần còn lại**: khi plugin `pending_approval`, `critical` coi là false và limits là mặc định của lõi (lõi chỉ lưu
+  hash, không lưu các trường ngoài capabilities của bản đã duyệt; giá trị an toàn thay vì giá trị đã duyệt). Guard DB
+  của role (provision lúc migrate) vẫn theo manifest nhưng luôn bị kẹp bởi trần của lõi.
+
+
+## 2026-12-12: Ba mức cách ly plugin (`isolation:` trong plugin.yaml)
+Người dùng đã duyệt. Triển khai trong đợt R.
+
+**`trusted`:** plugin lõi mở rộng do chính đội viết.
+- DB: dùng role và pool của lõi, được JOIN, FK và transaction chung với lõi.
+- pluginlint, ESLint: chỉ cảnh báo, không chặn.
+- Duyệt: tự duyệt qua git (CODEOWNERS).
+
+**`isolated`:** mặc định, nới hơn bản trước.
+- DB: role riêng. Được đọc thêm:
+  - schema của plugin khác, nếu khai `plugin_read`;
+  - FK tới `core.users(id)` và `core.groups(id)`;
+  - nhiều view `core_api` hơn.
+- Dependency: không cần khai `dependencies:`, chỉ review `go.sum`.
+- pluginlint chỉ báo lỗi với nhóm nguy hiểm thật (unsafe, linkname, đọc env/config của lõi, tự mở kết nối DB, `http.DefaultClient`); các luật khác chỉ cảnh báo.
+- Duyệt: tự duyệt qua git.
+
+**`remote`:** out-of-process, bắt buộc cho plugin bên thứ ba hoặc không tin cậy. Duyệt trên UI. Plugin chạy trong container riêng; UI nằm trong iframe sandbox.
+
+**Áp cho mọi mức:** recover, cầu dao, các giới hạn và timeout, gate cùng nghĩa vụ dữ liệu, audit, CSP và chặn SSRF ở `egress`.

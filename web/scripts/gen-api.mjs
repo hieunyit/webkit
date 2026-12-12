@@ -47,6 +47,22 @@ for (const f of readdirSync(apiDir).filter((n) => n.endsWith('.openapi.yaml') &&
   jobs.push({ spec: join(apiDir, f), targets });
 }
 
+// Plugin (tools/webkit-plugin): plugins/<id>/api/<id>.openapi.yaml -> plugins/<id>/frontend/api/schema.d.ts (+ schema.zod.ts),
+// for every plugin with a frontend/ (directories starting with "_" or "." are test fixtures, skipped).
+// `--plugins-only` regenerates just these (`webkit-plugin sync`).
+const pluginJobs = [];
+const pluginsDir = join(repo, 'plugins');
+if (existsSync(pluginsDir)) {
+  for (const id of readdirSync(pluginsDir).sort()) {
+    if (id.startsWith('_') || id.startsWith('.')) continue;
+    const spec = join(pluginsDir, id, 'api', `${id}.openapi.yaml`);
+    const fe = join(pluginsDir, id, 'frontend');
+    if (existsSync(spec) && existsSync(fe)) pluginJobs.push({ spec, targets: [join(fe, 'api', 'schema.d.ts')] });
+  }
+}
+if (process.argv.includes('--plugins-only')) jobs.length = 0;
+jobs.push(...pluginJobs);
+
 const tmp = mkdtempSync(join(tmpdir(), 'wk-api-'));
 let bad = false;
 jobs.forEach((j, i) => {

@@ -5,6 +5,7 @@ package search
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -20,6 +21,8 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/search/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	logx "github.com/hieunyit/webkit/go/internal/platform/log"
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -66,6 +69,18 @@ type Service struct {
 	providers []module.SearchProvider
 	provMod   map[string]string // provider kind -> module name
 	targets   map[string]module.SavedFilterTarget
+	targetMod map[string]string // saved filter target code -> module (plugin gate)
+
+	// Plugins leaves the providers and saved-filter targets of plugins that are not enabled out (P1). nil = none.
+	Plugins plugingate.Gate
+}
+
+// targetActive reports whether a saved-filter target's module is active (plugin gate).
+func (s *Service) targetActive(code string) bool {
+	s.mu.RLock()
+	mod := s.targetMod[code]
+	s.mu.RUnlock()
+	return mod == "" || plugingate.Active(s.Plugins, mod)
 }
 
 func (s *Service) now() time.Time {
@@ -109,6 +124,9 @@ func (s *Service) Search(ctx context.Context, q string, types []string, scope *m
 		if len(typeSet) > 0 && !typeSet[p.Kind()] {
 			continue
 		}
+		if !plugingate.Active(s.Plugins, provMod[p.Kind()]) { // plugin not enabled: no hits from it
+			continue
+		}
 		prov := p
 		run := func() ([]module.SearchHit, error) { return prov.Search(sctx, q, MaxSearchResults) }
 		if scope != nil {
@@ -121,8 +139,20 @@ func (s *Service) Search(ctx context.Context, q string, types []string, scope *m
 			}
 		}
 		wg.Add(1)
+		mod := provMod[prov.Kind()]
 		go func() {
 			defer wg.Done()
+			// A provider (plugin code) that panics must not kill the process: drop its hits, report it (plugin label,
+			// webkit_plugin_panics_total{kind="search"}, breaker) and keep the other providers' results (P5).
+			defer func() {
+				if v := recover(); v != nil {
+					if r, ok := s.Plugins.(plugingate.PanicReporter); ok && s.Plugins.IsPlugin(mod) {
+						r.RecordPanic(mod, "search", v)
+					} else {
+						logx.FromContext(ctx).Error("search provider panicked", "module", mod, "kind", prov.Kind(), "panic", fmt.Sprint(v))
+					}
+				}
+			}()
 			hits, err := run()
 			if err != nil || len(hits) == 0 {
 				return
@@ -159,6 +189,10 @@ func (s *Service) Search(ctx context.Context, q string, types []string, scope *m
 	return results, nil
 }
 
+// searchCandidates is how many rows each KNN branch of SearchUsers hands to the ranking (Q1): 5x the page, at least 50,
+// so ties at the cut are mostly kept while the ranked set stays bounded.
+func searchCandidates(limit int) int { return max(5*limit, 50) }
+
 // coreUserSearchProvider implements pg_trgm fuzzy search over core.users (SRCH-01, SRCH-03, PRIV-05).
 type coreUserSearchProvider struct{ svc *Service }
 
@@ -181,7 +215,7 @@ func (p *coreUserSearchProvider) Search(ctx context.Context, q string, limit int
 		p.svc.Authz.Check(ctx, "user:manage", nil) == nil ||
 		p.svc.Authz.Check(ctx, "audit:read", nil) == nil
 
-	rows, err := store.New(p.svc.DB).SearchUsers(ctx, store.SearchUsersParams{WithEmail: canSeeEmail, Q: q, Pattern: containsPattern(q), MaxRows: int32(limit)})
+	rows, err := store.New(p.svc.DB).SearchUsers(ctx, store.SearchUsersParams{WithEmail: canSeeEmail, Q: q, Pattern: containsPattern(q), MaxRows: int32(limit), Candidates: int32(searchCandidates(limit))})
 	if err != nil {
 		return nil, err
 	}
@@ -276,12 +310,16 @@ func (m *Module) Extensions() module.Extensions {
 	}
 }
 
+// SetPluginGate implements plugingate.Aware.
+func (m *Module) SetPluginGate(g plugingate.Gate) { m.svc.Plugins = g }
+
 func (m *Module) SetRegistry(r module.Registry) error {
 	m.svc.mu.Lock()
 	defer m.svc.mu.Unlock()
 	m.svc.providers = nil
 	m.svc.provMod = map[string]string{}
 	m.svc.targets = map[string]module.SavedFilterTarget{}
+	m.svc.targetMod = map[string]string{}
 	for _, ext := range r.Extensions {
 		m.svc.providers = append(m.svc.providers, ext.Search...)
 		for _, sp := range ext.Search {
@@ -289,6 +327,7 @@ func (m *Module) SetRegistry(r module.Registry) error {
 		}
 		for _, t := range ext.SavedFilters {
 			m.svc.targets[t.Code] = t
+			m.svc.targetMod[t.Code] = ext.Module
 		}
 	}
 	return nil
@@ -367,6 +406,9 @@ func (m *Module) handleListFilters(w http.ResponseWriter, r *http.Request) {
 	items := make([]SavedFilter, 0, len(rows))
 	for _, row := range rows {
 		sf := toSavedFilter(row)
+		if !m.svc.targetActive(sf.Target) { // filters of a disabled plugin are kept but not listed
+			continue
+		}
 		sf.IsMine = sf.OwnerUserID == a.ID
 		items = append(items, sf)
 	}
@@ -405,6 +447,9 @@ func (m *Module) handleCreateFilter(w http.ResponseWriter, r *http.Request) {
 		m.svc.mu.RUnlock()
 		if hasTargets && !known {
 			ferrs = append(ferrs, apierr.Field("/target", "not_found_reference", "Unknown target"))
+		} else if known && !m.svc.targetActive(body.Target) {
+			httpx.Fail(w, r, apierr.New(apierr.CodePluginDisabled).With("target", body.Target))
+			return
 		}
 	}
 	if len(ferrs) > 0 {

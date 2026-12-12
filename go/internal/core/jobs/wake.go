@@ -93,10 +93,9 @@ func (s *Service) listen(ctx context.Context, w *waker) {
 }
 
 func (s *Service) listenOnce(ctx context.Context, w *waker) error {
-	cc := s.DB.Config().ConnConfig.Copy()
-	cc.Tracer = nil // background connection: not part of any request's SQL budget
-	if cc.RuntimeParams == nil {
-		cc.RuntimeParams = map[string]string{}
+	cc, err := db.ListenConnConfig(s.DB, s.ListenURL) // Q2: db.listen_url bypasses a transaction pooler
+	if err != nil {
+		return err
 	}
 	cc.RuntimeParams["application_name"] = listenAppName
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)

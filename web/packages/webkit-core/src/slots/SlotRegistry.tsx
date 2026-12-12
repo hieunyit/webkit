@@ -1,4 +1,5 @@
-import React, { createContext, lazy, Suspense, useContext, useMemo } from 'react';
+import React, { createContext, useContext, useMemo } from 'react';
+import { PluginSurface } from './PluginBoundary';
 import { collectBulkActions, collectSlots } from '../modules/defineModule';
 import type { BulkActionContribution } from '../bulk/bulk';
 import type { PublicSlotName, SlotContribution, WebkitModule } from '../modules/types';
@@ -6,7 +7,6 @@ import { usePermissions } from '../permissions/PermissionContext';
 
 export interface RegisteredSlotEntry extends SlotContribution {
   moduleId: string;
-  LazyComponent: React.LazyExoticComponent<React.ComponentType<any>>;
 }
 
 type SlotMap = Record<PublicSlotName, RegisteredSlotEntry[]>;
@@ -16,34 +16,6 @@ const SlotContext = createContext<SlotMap | null>(null);
 export type RegisteredBulkAction = BulkActionContribution & { moduleId: string };
 const BulkSlotContext = createContext<RegisteredBulkAction[]>([]);
 
-class SlotErrorBoundary extends React.Component<
-  { slotId: string; children: React.ReactNode },
-  { hasError: boolean }
-> {
-  constructor(props: { slotId: string; children: React.ReactNode }) {
-    super(props);
-    this.state = { hasError: false };
-  }
-
-  static getDerivedStateFromError(): { hasError: boolean } {
-    return { hasError: true };
-  }
-
-  render() {
-    if (this.state.hasError) {
-      return (
-        <div
-          role="alert"
-          className="rounded-md border border-[var(--wk-border)] p-3 text-sm text-[var(--wk-danger)]"
-        >
-          Widget unavailable ({this.props.slotId})
-        </div>
-      );
-    }
-    return this.props.children;
-  }
-}
-
 export function SlotProvider({
   modules,
   children,
@@ -51,19 +23,7 @@ export function SlotProvider({
   modules: WebkitModule[];
   children: React.ReactNode;
 }) {
-  const slotMap = useMemo<SlotMap>(() => {
-    const collected = collectSlots(modules);
-    const out = {} as SlotMap;
-    for (const [name, entries] of Object.entries(collected) as Array<
-      [PublicSlotName, typeof collected[PublicSlotName]]
-    >) {
-      out[name] = entries.map((entry) => ({
-        ...entry,
-        LazyComponent: lazy(entry.component),
-      }));
-    }
-    return out;
-  }, [modules]);
+  const slotMap = useMemo<SlotMap>(() => collectSlots(modules), [modules]);
 
   const bulk = useMemo(() => collectBulkActions(modules), [modules]);
 
@@ -108,16 +68,16 @@ export function Slot({ name, slotProps, fallback = null, className, onlyId }: Sl
 
   return (
     <div data-slot={name} className={className}>
-      {entries.map((entry) => {
-        const Comp = entry.LazyComponent;
-        return (
-          <SlotErrorBoundary key={`${entry.moduleId}:${entry.id}`} slotId={entry.id}>
-            <Suspense fallback={fallback}>
-              <Comp {...(slotProps ?? {})} />
-            </Suspense>
-          </SlotErrorBoundary>
-        );
-      })}
+      {entries.map((entry) => (
+        // 1.9.5: mỗi slot/widget có ranh giới lỗi riêng ("Plugin X gặp lỗi" + thử lại), không kéo sập trang.
+        <PluginSurface
+          key={`${entry.moduleId}:${entry.id}`}
+          pluginId={entry.moduleId}
+          loader={entry.component}
+          props={slotProps}
+          fallback={fallback}
+        />
+      ))}
     </div>
   );
 }

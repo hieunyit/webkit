@@ -4,12 +4,13 @@ import { useTranslation } from 'react-i18next';
 type I18nInstance = ReturnType<typeof useTranslation>['i18n'];
 
 /** Bundle i18n nạp lười theo vùng (admin, settings): chỉ tải khi vào route tương ứng. */
-export type LazyBundleName = 'admin' | 'settings' | 'bulk';
+export type LazyBundleName = 'admin' | 'settings' | 'bulk' | 'plugins';
 
 const loaders: Record<LazyBundleName, () => Promise<[unknown, unknown]>> = {
   admin: () => Promise.all([import('./admin.vi.json'), import('./admin.en.json')]),
   settings: () => Promise.all([import('./settings.vi.json'), import('./settings.en.json')]),
   bulk: () => Promise.all([import('./bulk.vi.json'), import('./bulk.en.json')]),
+  plugins: () => Promise.all([import('./plugins.vi.json'), import('./plugins.en.json')]),
 };
 
 // Khoá theo i18n.store (react-i18next trả về wrapper mới ở mỗi lần render nên không dùng chính instance).

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import { axe } from 'vitest-axe';
 import { renderModule } from '@hieunyit/webkit-testkit';
-import inventory from '../apps/demo/src/modules/inventory';
+import inventory from '@webkit-plugin/inventory';
 
 HTMLCanvasElement.prototype.getContext = (() => null) as never; // axe dò ligature icon qua canvas
 

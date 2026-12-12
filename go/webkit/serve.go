@@ -81,17 +81,32 @@ func (a *App) serve(ctx context.Context) error {
 	if rateLimitStore(cfg) == "postgres" {
 		routeLimiter = &lazyPGLimiter{pool: a.Pool, fallback: limiter, log: a.log}
 	}
+	bulkAlert := func(ctx context.Context, actor, path string, total int) {
+		a.log.Warn("security alert: bulk read over 20000 records/hour", "actor", actor, "records", total, "path", path)
+		if rec, ok := a.deps.Audit.(interface {
+			RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
+		}); ok {
+			_ = rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "security.bulk_read", TargetType: "actor", Changes: map[string]any{"actor": actor, "records": total}})
+		}
+	}
+	// A65 (gap #4): rows/hour counted in the route limiter's store (postgres: shared by every pod). Q2: with the
+	// postgres store the per-request UPSERT is replaced by per-actor sums flushed every limits.bulk_read_flush_interval
+	// (one multi-row UPSERT per flush per pod); the alert lags by at most that interval (docs/PERF.md "Q — DBA").
+	bulkRead := ratelimit.BulkReadAlertCounter(ratelimit.CounterOf(routeLimiter), ratelimit.BulkReadLimit, func(r *http.Request, actor string, total int) {
+		bulkAlert(r.Context(), actor, r.URL.Path, total)
+	})
+	// limits.bulk_read_flush_interval 0 = no batching (one UPSERT per list read, the pre-Q2 behaviour).
+	if bc, ok := routeLimiter.(ratelimit.BatchCounter); ok && cfg.Duration("limits.bulk_read_flush_interval", 5*time.Second) > 0 {
+		b := ratelimit.NewBulkReadBatcher(bc, ratelimit.BulkReadLimit, bulkAlert, ratelimit.BatcherOptions{
+			FlushInterval: cfg.Duration("limits.bulk_read_flush_interval", 5*time.Second),
+			MaxKeys:       cfg.Int("limits.bulk_read_flush_keys", 500)})
+		bulkRead = b.Middleware()
+		a.bulkReads = b
+		mx.RegisterBulkReadBatcher(func() (reads, flushes int64) { st := b.Stats(); return st.Reads, st.Flushes })
+	}
 	a.Middleware(
 		Middleware(ratelimit.RouteRules(routeLimiter, ipFn)), // spec 7: search, imports/exports, client-errors, SSO
-		// A65 (gap #4): rows/hour counted in the route limiter's store (postgres: shared by every pod).
-		Middleware(ratelimit.BulkReadAlertCounter(ratelimit.CounterOf(routeLimiter), ratelimit.BulkReadLimit, func(r *http.Request, actor string, total int) {
-			a.log.Warn("security alert: bulk read over 20000 records/hour", "actor", actor, "records", total, "path", r.URL.Path)
-			if rec, ok := a.deps.Audit.(interface {
-				RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-			}); ok {
-				_ = rec.RecordOutcome(r.Context(), audit.ResultSuccess, module.AuditEntry{Action: "security.bulk_read", TargetType: "actor", Changes: map[string]any{"actor": actor, "records": total}})
-			}
-		})),
+		Middleware(bulkRead),
 		Middleware(ratelimit.Middleware(limiter, ratelimit.RegularAPIRule(cfg.Limits.APIPerMinute, ipFn))),
 		func(next http.Handler) http.Handler { // pool exists when Build applies the chain
 			return idempotency.Middleware(idempotency.NewPGStore(a.Pool()))(next)
@@ -102,8 +117,25 @@ func (a *App) serve(ctx context.Context) error {
 		return err
 	}
 	defer a.Close()
+	if a.bulkReads != nil { // Q2: timed flushes while serving; the final flush runs before the pool closes
+		bctx, bcancel := context.WithCancel(ctx)
+		go a.bulkReads.Run(bctx)
+		defer func() {
+			bcancel()
+			fctx, fc := context.WithTimeout(context.Background(), 5*time.Second)
+			defer fc()
+			if err := a.bulkReads.Close(fctx); err != nil {
+				a.log.Warn("bulk-read counter final flush failed", "err", err)
+			}
+		}()
+	}
+	if err := a.checkConnBudget(ctx, mx.RegisterConnBudget); err != nil { // Q2: refuse a plan above max_connections
+		return err
+	}
+	a.checkSessionParams(ctx) // Q2: statement_timeout & co lost behind a transaction pooler
 	mx.RegisterDBPool(a.Pool())
 	mx.RegisterJobs(a.Pool(), 10*time.Second)
+	mx.RegisterAuditPartitions(a.Pool(), 5*time.Minute) // Q1: spec 7.3, alert WebkitAuditPartitionMissing
 	mx.RegisterBuildInfo(Version, Commit)
 
 	// OPS-01: /metrics and /readyz are cluster-internal only. With server.ops_addr set (default :9090) they are served on
@@ -263,6 +295,19 @@ func (l *lazyPGLimiter) Add(ctx context.Context, scope, key string, n int, windo
 		}
 	}
 	return total, err
+}
+
+// AddBatch implements ratelimit.BatchCounter (the bulk-read batcher, Q2) with the same fail-open per pod.
+func (l *lazyPGLimiter) AddBatch(ctx context.Context, scope string, keys []string, ns []int, window time.Duration) ([]int, error) {
+	l.once.Do(func() { l.pg = ratelimit.NewPGLimiter(l.pool()) })
+	totals, err := l.pg.AddBatch(ctx, scope, keys, ns, window)
+	if err != nil {
+		l.log.Warn("pg rate limiter failed, counting per pod", "err", err)
+		if c, ok := l.fallback.(ratelimit.BatchCounter); ok {
+			return c.AddBatch(ctx, scope, keys, ns, window)
+		}
+	}
+	return totals, err
 }
 
 // lazyAuthz reads Deps.Authz at call time (it is provided during Build, after the middleware chain is declared).

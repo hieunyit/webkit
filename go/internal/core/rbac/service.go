@@ -19,6 +19,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/rbac/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -60,6 +61,9 @@ type ElevationChecker func(ctx context.Context) error
 
 // Service implements module.Authz, me.PermissionSource and RBAC CRUD/binding operations.
 type Service struct {
+	// Plugins marks the permissions of plugins that are not enabled (plugin_disabled) in GET /permissions (P1).
+	Plugins plugingate.Gate
+
 	DB       *pgxpool.Pool
 	Tx       module.TxRunner
 	Audit    module.Audit
@@ -269,7 +273,7 @@ func (s *Service) SyncPermissions(ctx context.Context) error {
 
 	return s.withTx(ctx, func(tx pgx.Tx) error {
 		// S4: one replica syncs at a time during a rolling deploy; the others wait, then find nothing to change.
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('webkit.rbac.sync_permissions'))`); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO core.locks (name) VALUES ('rbac.sync_permissions') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name`); err != nil {
 			return err
 		}
 		q := store.New(tx)

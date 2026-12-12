@@ -60,14 +60,17 @@ DELETE FROM core.import_rows WHERE import_id IN (
 );
 
 -- name: ExpireExports :execrows
+-- skip: exports whose stored file could not be deleted (FileStore.Delete failed); they stay unexpired so the next
+-- retention run retries the file (P6).
 WITH gone AS (
-  DELETE FROM core.exports_chunks WHERE export_id IN (SELECT id FROM core.exports WHERE expires_at < @now::timestamptz AND status <> 'expired')
+  DELETE FROM core.exports_chunks WHERE export_id IN (SELECT id FROM core.exports WHERE expires_at < @now::timestamptz AND status <> 'expired'
+    AND id <> ALL(@skip::uuid[]))
 )
 UPDATE core.exports SET status = 'expired', file_data = NULL, updated_at = @now::timestamptz
-WHERE expires_at < @now::timestamptz AND status <> 'expired';
+WHERE expires_at < @now::timestamptz AND status <> 'expired' AND id <> ALL(@skip::uuid[]);
 
 -- name: PurgeExports :execrows
-DELETE FROM core.exports WHERE expires_at < @purge_before;
+DELETE FROM core.exports WHERE expires_at < @purge_before AND id <> ALL(@skip::uuid[]);
 
 -- name: InsertImport :exec
 INSERT INTO core.imports

@@ -277,7 +277,9 @@
       "rows": "Rows",
       "expiresAt": "Expires",
       "download": "Download",
-      "downloadFailed": "Could not download the file"
+      "downloadFailed": "Could not download the file",
+      "pluginsTab": "Plugins",
+      "apiCatalogTab": "API catalog"
     },
     "bulk": {
       "enable": "Re-enable",
@@ -367,5 +369,22 @@
       "user": "User",
       "service_account": "Service account"
     }
+  },
+  "rolePerm": {
+    "tree": "Permission tree",
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "selectGroup": "Select all of {{group}}",
+    "pluginOff": "Plugin off",
+    "pluginOffHint": "The permission stays in the role but has no effect until the plugin is enabled again.",
+    "core": "Core",
+    "menuTab": "Visible menu",
+    "menuHint": "Preview of the menu items a user holding only this role sees (role permissions only; menus never widen access).",
+    "menuMain": "Main",
+    "menuAdmin": "Administration",
+    "menuNone": "This role opens no menu items besides Home.",
+    "menuNeeds": "Needs: {{permission}}",
+    "menuHiddenPluginOff": "Hidden because the plugin is off",
+    "pluginTag": "Plugin"
   }
 }

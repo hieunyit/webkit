@@ -112,6 +112,22 @@ partitions:
       cpu: 250m
       memory: 128Mi
 
+# P2 (PLATFORM-EXT-PLAN 1.9.2, docs/guides/plugin-isolation.md): every compiled plugin logs in to Postgres as its own
+# role webkit_plugin_<id> (no privilege on core.*, its own pool). The migrate Job creates/updates the roles and grants,
+# so the migrate role (secrets.migrateSecret) needs CREATEROLE (or superuser); app pods never get DDL.
+# Non-superuser migrate role (tested, P5): LOGIN CREATEROLE + owner of the database is enough. On PostgreSQL 16+ a
+# plugin role that already exists but was created by another role (a DBA, an earlier migrate role) needs a one-time
+# `GRANT webkit_plugin_<id> TO <migrate role> WITH ADMIN OPTION`; the migrate Job fails with that exact hint otherwise.
+# The password of each role is WEBKIT_PLUGIN_<ID>_DB_PASSWORD, read by BOTH the migrate Job and the app pods.
+pluginDB:
+  # Plugin ids compiled into the image (plugins.lock / `webkit-plugin sync`). The reference image (cmd/server) ships
+  # plugins/inventory. Empty = no plugin.
+  ids: [inventory]
+  # Secret holding WEBKIT_PLUGIN_<ID>_DB_PASSWORD for every id. Empty = "<release>-plugin-db", created by the chart.
+  existingSecret: ""
+  # When existingSecret is empty: generate a random 32-char password per id once; later upgrades keep it (lookup).
+  generate: true
+
 # SEC-19 / Spec 8.2: Secrets must come from Kubernetes Secret, never webkit.yaml
 secrets:
   existingSecret: webkit-secrets
@@ -131,6 +147,7 @@ secrets:
     - WEBKIT_KEYS_SSO_COOKIE
     - WEBKIT_KEYS_JOB_SEAL                 # optional: seals queued job payloads; unset = HKDF sub-key of WEBKIT_KEYS_TOTP
     - WEBKIT_AUDIT_FORWARD_AUTH            # optional: auth header value for an http(s) audit.forward destination
+    - WEBKIT_DB_LISTEN_URL                 # optional (Q2): direct Postgres DSN for LISTEN when WEBKIT_DB_URL points at PgBouncer
   dbPrivacyUrlKey: WEBKIT_DB_PRIVACY_URL   # optional (role webkit_privacy)
   auditHmacKey: WEBKIT_KEYS_AUDIT_HMAC     # required in production (AUD-07)
 
@@ -206,6 +223,10 @@ metrics:
       # P4a: average number of requests waiting for a DB connection per pod (seconds waited per second, 10m).
       # 0.05 = 50 ms of waiting every second; raise db.max_conns or add replicas (docs/runbook.md "Pool DB chờ kết nối").
       dbPoolWaitSecondsPerSecond: 0.05
+      # Q2: planned / usable Postgres connections (webkit_db_connection_budget_ratio, 15m). > 1 refuses to start.
+      dbConnectionBudgetRatio: 0.8
+      # P1: pending events + queued jobs of a plugin that is not enabled (WebkitPluginBacklog, 30m).
+      pluginBacklog: 1000
     # SEC-27 / spec 9.4: security alerts over webkit_security_events_total{action} (for: 0m, fire on the event itself)
     # and the audit forwarder (gap #3). Runbook: docs/runbook.md section 10; SIEM equivalents: docs/guides/siem.md.
     securityAlerts:
@@ -289,10 +310,16 @@ config:
     # pods via core.rate_limits (replicaCount >= 2). "memory" keeps counters per pod: dev / single pod only.
     # Unset in webkit.yaml, the binary picks postgres when app.deploy_env=production, memory otherwise.
     rate_limit_store: postgres
+    # Q2: with the postgres store the bulk-read counter (20,000 rows/hour per actor) is summed in memory and written
+    # with one multi-row UPSERT per pod every bulk_read_flush_interval (or bulk_read_flush_keys actors); alert lag <= interval.
+    bulk_read_flush_interval: 5s
+    bulk_read_flush_keys: 500
   db:
-    # P4a: pgx pool of EACH pod (db.url comes only from the Secret). Connections opened on Postgres:
-    #   replicaCount x (max_conns + 1 dedicated LISTEN connection) + migrate Job + partitions CronJob
-    # Keep that under Postgres max_connections (or the PgBouncer pool size) with ~20% headroom; see docs/PERF.md "Sizing".
+    # P4a/Q2: pgx pool of EACH pod (db.url comes only from the Secret). Connections opened on Postgres:
+    #   (replicaCount + maxSurge) x (max_conns + LISTEN [1, 2 with plugins] + sum of plugin pools) + reserved_conns
+    # The binary computes this budget at start (db.expected_replicas is injected by the chart = replicaCount + 1 surge)
+    # and compares it with max_connections and the role's CONNECTION LIMIT: warning above 80%, refuses to start above
+    # 100% unless allow_overcommit. Metric webkit_db_connection_budget_ratio, alert WebkitDBConnectionBudgetHigh.
     # Jobs (jobs.concurrency) and requests share max_conns, so max_conns must exceed jobs.concurrency.
     max_conns: 10
     min_conns: 0               # warm connections per pod; 0 = none held while idle (safest with many replicas)
@@ -300,6 +327,11 @@ config:
     max_conn_idle_time: 5m     # close idle connections above min_conns; >= 1s
     health_check_period: 1m    # idle-connection check and min_conns top-up; <= max_conn_lifetime
     statement_timeout: 10s     # SEC-20 / spec 8.4
+    # Q2 PgBouncer (docs/guides/pgbouncer.md): transaction pooling needs exec or simple_protocol (or PgBouncer >= 1.21
+    # with max_prepared_statements > 0); the LISTEN connections then need WEBKIT_DB_LISTEN_URL (direct Postgres).
+    query_exec_mode: cache_statement   # cache_statement | cache_describe | describe_exec | exec | simple_protocol
+    reserved_conns: 3          # budget for the migrate Job, partitions CronJob and an operator psql
+    allow_overcommit: false    # true behind PgBouncer (its pool, not this budget, bounds server connections)
   jobs:
     # S2: job worker goroutines per pod. Each running job holds one DB connection.
     concurrency: 4
@@ -337,4 +369,30 @@ config:
     notice: true
   migrate:
     on_start: false
+  plugins:
+    # P2/Q2: ceiling of a plugin's own DB pool (manifest limits.db_pool, default 2). Postgres connections for plugins:
+    #   pods x sum(min(limits.db_pool, max_db_pool)) - part of the db connection budget above. Plugin pools keep no
+    #   idle connection (min 0) and close idle ones after db_pool_idle_time; lifetime = db.max_conn_lifetime + 20% jitter.
+    max_db_pool: 8
+    db_pool_idle_time: 2m
+    # Q2: session guards set on each plugin role at migrate time (manifest limits.statement_timeout / lock_timeout /
+    # idle_in_transaction_timeout, clamped to these ceilings; statement_timeout is clamped to db.statement_timeout).
+    max_lock_timeout: 10s
+    max_idle_in_transaction_timeout: 1m
+    # P2: pods that open a pool per plugin (max replicas incl. HPA surge); each plugin role gets
+    # CONNECTION LIMIT = min(limits.db_pool, max_db_pool) x max_pods + 2, set at migrate time.
+    max_pods: 10
+    # P7: deadline of a plugin's Init (failed after it, the core keeps starting).
+    init_timeout: 30s
+    # P7: DB watchdog - terminates plugin sessions idle in transaction past max_idle_in_transaction_timeout, a statement
+    # past max(2 x db.statement_timeout, 30s), blocking a core session past max_lock_timeout, or holding an advisory
+    # lock past advisory_hold (webkit_plugin_watchdog_terminations_total, alert WebkitPluginWatchdogTerminations).
+    watchdog:
+      enabled: true
+      interval: 5s
+      advisory_hold: 30s
+      # P7 re-review: a plugin transaction open longer than this is terminated (pg_sleep loops hold xmin).
+      max_transaction_age: 5m
+    # P7 re-review: queued audit entries per plugin before core_api.audit_append refuses (54000).
+    audit_max_pending: 10000
   modules: {}

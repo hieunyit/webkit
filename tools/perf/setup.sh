@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Perf environment (G6): fresh DB webkit_perf, migrate, seed (50k users/resources/jobs, 200k audit events), start server.
-# Usage: tools/perf/setup.sh   (from repo root; needs docker + the compose db up). Writes .orch/g6/{env.sh,tokens.env}.
+# Usage: tools/perf/setup.sh   (PERF_DB, PERF_OUT, PERF_HTTP_PORT, PERF_OPS_PORT optional; from repo root; needs docker + the compose db up). Writes .orch/g6/{env.sh,tokens.env}.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 DB=${PERF_DB:-webkit_g6}; OUT=${PERF_OUT:-.orch/g6}; mkdir -p $OUT
@@ -15,7 +15,7 @@ cat > $OUT/env.sh <<EOT
 export WEBKIT_DB_URL='postgres://webkit:webkit@localhost:5432/$DB?sslmode=disable'
 export WEBKIT_KEYS_PAGE_TOKEN='$(k a)' WEBKIT_KEYS_TOTP='$(k b)' WEBKIT_KEYS_CSRF='$(k c)' WEBKIT_KEYS_SSO_COOKIE='$(k d)'
 export WEBKIT_SMTP_URL='smtp://localhost:1025?tls=none'
-export WEBKIT_POLICIES_MFA_REQUIRED=false WEBKIT_HTTP_ADDR=:28080 WEBKIT_SERVER_OPS_ADDR=:29090 WEBKIT_SERVER_TRUSTED_PROXIES=127.0.0.0/8 WEBKIT_LIMITS_API_PER_MINUTE=100000
+export WEBKIT_POLICIES_MFA_REQUIRED=false WEBKIT_HTTP_ADDR=:${PERF_HTTP_PORT:-28080} WEBKIT_SERVER_OPS_ADDR=:${PERF_OPS_PORT:-29090} WEBKIT_SERVER_TRUSTED_PROXIES=127.0.0.0/8 WEBKIT_LIMITS_API_PER_MINUTE=100000
 EOT
 cp webkit.yaml $OUT/webkit.yaml
 . $OUT/env.sh

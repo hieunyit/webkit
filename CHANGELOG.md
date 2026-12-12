@@ -8,11 +8,56 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Phá vỡ
+- P7 (review bảo mật plugin): migration của plugin chạy bằng login role `webkit_plugin_<id>` (pg_hba phải cho role plugin
+  đăng nhập từ Job migrate) và bị từ chối nếu có `DO`, `EXECUTE`, `$$`, `SECURITY DEFINER`, `GRANT/REVOKE`,
+  `SET/RESET ROLE` hay tham chiếu `core.*`; `core_api.audit_append` đổi chữ ký (xếp hàng, có MAC) và
+  `core_api.audit_chain_head` bị xoá; `capabilities_hash` thành `sha256v2:` (bản duyệt cũ cùng năng lực tự chuyển);
+  pluginlint cấm `reflect`, `go/platform/config`, `go/webkit`, `httputil`, `httptest`, `go` trần (lỗi, không còn cảnh
+  báo) và chỉ cho import danh sách gói webkit an toàn. Trong lúc rolling upgrade, pod bản cũ ghi audit của plugin sẽ lỗi
+  (hàm cũ đã bị xoá vì chính nó là lỗ H1) cho tới khi được thay. Xem docs/review-ext/PLUGIN-SECURITY-REVIEW.md.
 - Thao tác lô nhận `items: [{id, version}]`; gửi `ids` hoặc `filter` → 428. `batchTarget` (webkit-core) đổi thành `batchItems`.
 - npm scope đổi từ `@hieuny` sang `@hieunyit`.
 - `migrate.on_start` mặc định `false` (OPS-03): bật bằng `WEBKIT_MIGRATE_ON_START=true` hoặc chạy lệnh `migrate`; Helm vẫn migrate qua Job.
+- `examples/inventory` chuyển sang `plugins/inventory` (gói Go `.../plugins/inventory/backend`, frontend
+  `@webkit-plugin/inventory`); bảng `inventory.resources` không còn FK sang `core.users` (migration `202612201201`).
+  Server cần `WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD` ở production (Helm tự sinh).
 
 ### Thêm
+- Đợt P (plugin, cách ly chặt): manifest `plugin.yaml` khai năng lực, registry/gate/API `/plugins` và trang quản trị
+  Plugin, role DB + pool riêng cho từng plugin (`core_api`), egress/secrets, CLI `webkit-plugin` (new/sync/add/check),
+  ErrorBoundary riêng cho plugin. **P5:** `examples/inventory` chuyển thành plugin mẫu `plugins/inventory` (hợp đồng
+  HTTP giữ nguyên; `cmd/server` đăng ký qua `plugins_gen.go`; web demo lấy qua `plugins_gen.ts`); batch subscription
+  của plugin được cách ly như subscription thường; bộ test chống khai thác `plugins/_evil` (PLATFORM-EXT-PLAN §1.9.7);
+  view `core_api.users_contact`; chuyển người phụ trách và import CSV của plugin chạy trên pool plugin; provisioning
+  chạy được với role migrate không phải superuser (chỉ `CREATEROLE` + chủ DB); Helm `pluginDB.ids` mặc định `[inventory]`.
+  Tài liệu: `docs/guides/plugins.md`, `docs/guides/plugin-isolation.md`.
+
+- Đợt Q2 (DB/vận hành): `db.query_exec_mode` (pgx exec mode, PgBouncer), `db.listen_url` (env `WEBKIT_DB_LISTEN_URL`,
+  kết nối LISTEN đi thẳng Postgres), ngân sách kết nối lúc khởi động (`db.expected_replicas`, `db.reserved_conns`,
+  `db.allow_overcommit`; cảnh báo > 80%, từ chối chạy > 100% `max_connections`; metric `webkit_db_connection_budget_*`,
+  alert `WebkitDBConnectionBudgetHigh`), job `jobs.rate_limits_cleanup` (5 phút), bộ đếm bulk-read gộp theo lô
+  (`limits.bulk_read_flush_interval`/`_keys`, metric `webkit_bulk_read_*`), timeout phiên cho role plugin
+  (manifest `limits.statement_timeout`/`lock_timeout`/`idle_in_transaction_timeout`, trần `plugins.max_lock_timeout`/
+  `plugins.max_idle_in_transaction_timeout`), `webkit_db_pool_*{plugin}` và hàng dashboard theo pool/role. Tài liệu:
+  `docs/guides/pgbouncer.md`, `docs/adr/ADR-redis-optional.md` (đề xuất, chưa duyệt), docs/PERF.md "Q — DBA: Q2".
+
+### Thay đổi
+- Q2: pool DB của plugin mặc định 2 (trước 4), trần `plugins.max_db_pool` mặc định 8 (trước 16); pool plugin không giữ
+  kết nối rảnh (`plugins.db_pool_idle_time` 2 phút, lifetime jitter 20%). `webkit_db_pool_*` nay có nhãn `plugin`
+  (`""` = pool core): truy vấn cộng gộp cũ nay tính cả pool plugin, lọc `{plugin=""}` để chỉ lấy pool core.
+  Pod cũ chạy với tổng kết nối vượt `max_connections` sẽ không khởi động được: giảm pool/replica, dùng PgBouncer hoặc
+  đặt `db.allow_overcommit: true`.
+
+### Sửa
+- Q2: `core.rate_limits` không còn phình mãi (`PGLimiter.Cleanup` trước đây không được gọi).
+- `Idempotency-Key`: phản hồi 401/403/429 không còn được lưu và phát lại; lần gửi lại sau khi xác thực lại (403
+  `reauth_required`) chạy thật thay vì nhận lại 403.
+- Plugin đăng ký trùng tên của lõi (quyền, route, job…) bị đánh dấu `failed` thay vì làm server không khởi động được.
+- Review EXTERNAL-6 (P0): Dockerfile build được plugin; search provider panic không còn làm sập process; ESLint plugin
+  bỏ qua comment `eslint-disable`; gate phủ Runner, import `:commit`/job, thông báo, `/settings`, service và
+  `requires` bắc cầu; plugin lỗi không làm `/users/{id}/ownerships` trả 500; `plugins_gen.ts` nạp plugin lười.
+
+### Thêm (đợt trước)
 - Đợt M (`d600c7c`, `d768b35`): audit lệnh ghi bị từ chối trong handler, forwarder audit (NDJSON `webkit.audit.v1`),
   allowlist trường audit, cảnh báo bảo mật + `docs/guides/siem.md`, limiter Postgres mặc định ở production,
   If-Match theo từng mục cho thao tác lô, `hidden_count`, kiểm request theo OpenAPI lúc chạy

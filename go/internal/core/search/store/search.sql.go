@@ -150,9 +150,9 @@ func (q *Queries) ListSavedFilters(ctx context.Context, arg ListSavedFiltersPara
 }
 
 const searchGroups = `-- name: SearchGroups :many
-SELECT id, name, similarity(name, $1::text)::float8 AS score
+SELECT id, name, similarity(lower(name), lower($1::text))::float8 AS score
 FROM core.groups
-WHERE name % $1::text OR name ILIKE $2::text
+WHERE lower(name) % lower($1::text) OR lower(name) ILIKE $2::text
 ORDER BY score DESC, name ASC
 LIMIT $3
 `
@@ -169,6 +169,8 @@ type SearchGroupsRow struct {
 	Score float64
 }
 
+// Q1: on lower(name), the expression of groups_name_trgm (pg_trgm folds case, so similarity and ILIKE are unchanged);
+// on the bare column the trigram index was never used.
 func (q *Queries) SearchGroups(ctx context.Context, arg SearchGroupsParams) ([]SearchGroupsRow, error) {
 	rows, err := q.db.Query(ctx, searchGroups, arg.Q, arg.Pattern, arg.MaxRows)
 	if err != nil {
@@ -190,19 +192,28 @@ func (q *Queries) SearchGroups(ctx context.Context, arg SearchGroupsParams) ([]S
 }
 
 const searchUsers = `-- name: SearchUsers :many
-SELECT id, name, email::text AS email,
-       GREATEST(similarity(name, $1::text), CASE WHEN $2::bool THEN similarity(email::text, $1::text) ELSE 0 END)::float8 AS score
-FROM core.users
-WHERE name % $1::text OR name ILIKE $3::text OR ($2::bool AND email::text ILIKE $3::text)
-ORDER BY score DESC, name ASC
-LIMIT $4
+WITH c AS (
+	(SELECT u.id FROM core.users u
+	 WHERE u.name % $1::text OR u.name ILIKE $4::text
+	 ORDER BY u.name <-> $1::text LIMIT $5::int)
+	UNION
+	(SELECT u.id FROM core.users u
+	 WHERE $2::bool AND u.email::text ILIKE $4::text
+	 ORDER BY u.email::text <-> $1::text LIMIT $5::int)
+)
+SELECT u.id, u.name, u.email::text AS email,
+       GREATEST(similarity(u.name, $1::text), CASE WHEN $2::bool THEN similarity(u.email::text, $1::text) ELSE 0 END)::float8 AS score
+FROM core.users u JOIN c ON c.id = u.id
+ORDER BY score DESC, u.name ASC
+LIMIT $3
 `
 
 type SearchUsersParams struct {
-	Q         string
-	WithEmail bool
-	Pattern   string
-	MaxRows   int32
+	Q          string
+	WithEmail  bool
+	MaxRows    int32
+	Pattern    string
+	Candidates int32
 }
 
 type SearchUsersRow struct {
@@ -214,12 +225,18 @@ type SearchUsersRow struct {
 
 // The email only takes part in matching and ranking when the caller may see it (@with_email), otherwise hit/miss
 // would be an oracle for the hidden address (SECREV L5).
+// Q1: the candidates are bounded before ranking. Each branch walks a GiST trigram index in similarity order
+// (KNN, ORDER BY <->) and stops after @candidates rows, so a common query ("nguyen": 10k matching users) ranks ~100
+// rows instead of computing two similarities for every match (EXPLAIN 104-277 ms -> 39-65 ms at 50k users). The
+// best @max_rows by GREATEST(name, email) similarity are among the best of each branch; only rows tied at the cut can
+// differ from a full sort.
 func (q *Queries) SearchUsers(ctx context.Context, arg SearchUsersParams) ([]SearchUsersRow, error) {
 	rows, err := q.db.Query(ctx, searchUsers,
 		arg.Q,
 		arg.WithEmail,
-		arg.Pattern,
 		arg.MaxRows,
+		arg.Pattern,
+		arg.Candidates,
 	)
 	if err != nil {
 		return nil, err

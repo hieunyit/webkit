@@ -478,7 +478,10 @@
     "http_412": "Người khác vừa sửa mục này. Hãy tải lại rồi thử lại.",
     "http_422": "Dữ liệu chưa hợp lệ.",
     "http_5xx": "Có lỗi phía máy chủ. Hãy thử lại sau.",
-    "technicalDetail": "Chi tiết kỹ thuật"
+    "technicalDetail": "Chi tiết kỹ thuật",
+    "pluginCrashed": "Plugin {{plugin}} gặp lỗi",
+    "plugin_disabled": "Tính năng này đang tắt.",
+    "plugin_unavailable": "Tính năng đang quá tải, hãy thử lại sau ít phút."
   },
   "shortcuts": {
     "title": "Phím tắt bàn phím",

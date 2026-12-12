@@ -24,3 +24,13 @@ HELM_IMG ?= alpine/helm:3.16.3@sha256:ed9dfc49d43d034df3f9880eb777caf0183e515650
 HELM ?= docker run --rm -v $(PWD)/deploy/helm:$(PWD)/deploy/helm:ro $(HELM_IMG)
 .PHONY: promtool
 promtool: ; HELM='$(HELM)' deploy/helm/promtool.sh
+
+# Plugins (tools/webkit-plugin, docs/guides/plugins.md). plugin-sync regenerates cmd/server/plugins_gen.go,
+# web/apps/*/src/plugins_gen.ts, workspaces, Tailwind globs, plugin API types, plugins.lock and plugins.capabilities.json.
+# plugin-check is the CI gate (manifests/generated/lock, SQL, go/analysis, go vet+gosec+govulncheck in $(GO_IMG),
+# ESLint, npm audit, licenses, capability diff vs PLUGIN_BASE, SBOM in dist/). PLUGIN_CHECK_ARGS e.g. --skip audit.
+PLUGIN_CLI = node tools/webkit-plugin/bin/webkit-plugin.mjs
+.PHONY: plugin-sync plugin-check plugin-test
+plugin-sync: ; $(PLUGIN_CLI) sync
+plugin-check: ; WEBKIT_GO_IMAGE=$(GO_IMG) $(PLUGIN_CLI) check $(if $(PLUGIN_BASE),--base $(PLUGIN_BASE)) $(PLUGIN_CHECK_ARGS)
+plugin-test: ; node --test tools/webkit-plugin/test/*.test.mjs && docker run --rm -v "$(PWD)":/src -w /src/tools/webkit-plugin/analyzer -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMG) sh -c 'go vet ./... && go test -count=1 ./...'

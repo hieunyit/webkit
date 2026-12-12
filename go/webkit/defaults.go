@@ -23,6 +23,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/system"
 	"github.com/hieunyit/webkit/go/internal/platform/keys"
 	"github.com/hieunyit/webkit/go/internal/platform/mail"
+	"github.com/hieunyit/webkit/go/internal/plugins"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
@@ -47,8 +48,10 @@ type core struct {
 	jobs     *jobs.Module
 	settings *settings.Module
 	privacy  *privacy.Module
+	dataio   *dataio.Module
 	notify   *notify.Module
 	system   *system.Module
+	plugins  *plugins.Component
 }
 
 // installCore registers the 13 core components (UseCore order = Provide/SetRegistry/Init order) in front of
@@ -65,7 +68,7 @@ func (a *App) installCore() {
 	cfg := a.cfg
 	c := &core{
 		auth: auth.Component(cfg), iam: iam.Component(), rbac: rbac.Component(), jobs: jobs.New(),
-		settings: settings.New(), privacy: privacy.New(),
+		settings: settings.New(), privacy: privacy.New(), dataio: dataio.New(),
 		system: system.New(system.BuildInfo{AppName: cfg.App.Name, Version: Version, Commit: Commit, BuildTime: BuildTime,
 			DeployEnv: cfg.App.DeployEnv, Locales: cfg.Locales, DefaultLocale: cfg.DefaultLocale, Features: cfg.Features}),
 	}
@@ -79,6 +82,10 @@ func (a *App) installCore() {
 		return ssoCfg.Mode
 	}
 	c.settings.Service().RuntimeWarnings = a.relaxedWarnings
+	c.plugins = plugins.NewComponent(a.pm(), c.settings.Service())
+	if a.hasPlugins() {
+		a.pluginDeps = a.newPluginIso() // P2: isolated login role + pool per plugin (plugin-contract §8)
+	}
 	c.notify = notify.New()
 	c.notify.Service().Opener = openEmail
 	if cfg.SMTP.URL != "" { // WEBKIT_SMTP_URL is the default transport; the core.smtp setting overrides it when host is set
@@ -95,12 +102,14 @@ func (a *App) installCore() {
 		s.IsAdmin = c.rbac.Service().IsAdminUser
 		c.settings.Service().ElevatedCheck = s.IsElevated
 		c.privacy.Service().ElevatedCheck = s.IsElevated
+		c.plugins.ElevatedCheck = s.IsElevated
 	}
 	a.core = c
+	a.wirePluginObligations() // P2: plugin anonymizers run on the plugin pool
 	mods := []module.Module{
 		c.settings, c.jobs, audit.Component(), c.notify,
 		c.rbac, c.auth, sso.Component(ssoCfg, c.auth), me.Component(c.auth), c.iam,
-		dataio.Component(), search.Component(), c.privacy, c.system, coreExports{pool: a.Pool},
+		c.dataio, search.Component(), c.privacy, c.system, c.plugins, coreExports{pool: a.Pool},
 	}
 	pre := make([]component, 0, len(mods)+len(a.comps))
 	for _, m := range mods {

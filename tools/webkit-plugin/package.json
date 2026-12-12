@@ -1,0 +1,19 @@
+{
+  "name": "@hieunyit/webkit-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "webkit plugin CLI: new, sync, add, check (PLATFORM-EXT-PLAN 1.4, 1.9)",
+  "type": "module",
+  "bin": {
+    "webkit-plugin": "./bin/webkit-plugin.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@webkit-plugin/inventory",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "./index.ts",
+  "types": "./index.ts",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "peerDependencies": {
+    "@hieunyit/webkit-app": "^1.0.0",
+    "@hieunyit/webkit-core": "^1.0.0",
+    "@hieunyit/webkit-ui": "^1.0.0",
+    "@tanstack/react-query": "^5.62.7",
+    "lucide-react": "^0.469.0",
+    "react": "^18.3.1",
+    "react-i18next": "^16.6.6",
+    "zod": "^4.6.7"
+  }
+}

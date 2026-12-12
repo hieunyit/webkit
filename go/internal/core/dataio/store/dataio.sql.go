@@ -67,14 +67,22 @@ func (q *Queries) CommitImportStart(ctx context.Context, arg CommitImportStartPa
 
 const expireExports = `-- name: ExpireExports :execrows
 WITH gone AS (
-  DELETE FROM core.exports_chunks WHERE export_id IN (SELECT id FROM core.exports WHERE expires_at < $1::timestamptz AND status <> 'expired')
+  DELETE FROM core.exports_chunks WHERE export_id IN (SELECT id FROM core.exports WHERE expires_at < $1::timestamptz AND status <> 'expired'
+    AND id <> ALL($2::uuid[]))
 )
 UPDATE core.exports SET status = 'expired', file_data = NULL, updated_at = $1::timestamptz
-WHERE expires_at < $1::timestamptz AND status <> 'expired'
+WHERE expires_at < $1::timestamptz AND status <> 'expired' AND id <> ALL($2::uuid[])
 `
 
-func (q *Queries) ExpireExports(ctx context.Context, now time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, expireExports, now)
+type ExpireExportsParams struct {
+	Now  time.Time
+	Skip []uuid.UUID
+}
+
+// skip: exports whose stored file could not be deleted (FileStore.Delete failed); they stay unexpired so the next
+// retention run retries the file (P6).
+func (q *Queries) ExpireExports(ctx context.Context, arg ExpireExportsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, expireExports, arg.Now, arg.Skip)
 	if err != nil {
 		return 0, err
 	}
@@ -805,11 +813,16 @@ func (q *Queries) MarkImportSucceeded(ctx context.Context, arg MarkImportSucceed
 }
 
 const purgeExports = `-- name: PurgeExports :execrows
-DELETE FROM core.exports WHERE expires_at < $1
+DELETE FROM core.exports WHERE expires_at < $1 AND id <> ALL($2::uuid[])
 `
 
-func (q *Queries) PurgeExports(ctx context.Context, purgeBefore time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, purgeExports, purgeBefore)
+type PurgeExportsParams struct {
+	PurgeBefore time.Time
+	Skip        []uuid.UUID
+}
+
+func (q *Queries) PurgeExports(ctx context.Context, arg PurgeExportsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeExports, arg.PurgeBefore, arg.Skip)
 	if err != nil {
 		return 0, err
 	}

@@ -322,14 +322,16 @@ UPDATE core.role_bindings SET expires_at = @expires_at, version = version + 1, u
 
 -- name: LockActiveSuperAdmins :many
 SELECT u.id FROM core.users u
-WHERE u.status = 'active' AND (
-	u.is_super_admin = true OR EXISTS (
-		SELECT 1 FROM core.role_bindings rb
-		JOIN core.roles r ON r.id = rb.role_id
-		WHERE rb.subject_type = 'user' AND rb.subject_id = u.id AND r.code = 'super_admin'
-	)
+-- Q1: "flag OR EXISTS(binding)" made Postgres read every user (seq scan, 50k rows) to find a handful of admins; the
+-- IN (flag UNION binding) form reads the partial index users_super_admin_idx and the bindings of the super_admin role.
+WHERE u.status = 'active' AND u.id IN (
+	SELECT su.id FROM core.users su WHERE su.is_super_admin
+	UNION
+	SELECT rb.subject_id FROM core.role_bindings rb
+	JOIN core.roles r ON r.id = rb.role_id
+	WHERE rb.subject_type = 'user' AND r.code = 'super_admin'
 )
-ORDER BY u.id FOR UPDATE;
+ORDER BY u.id FOR UPDATE OF u;
 
 -- name: DeleteBinding :execrows
 DELETE FROM core.role_bindings WHERE id = @id;

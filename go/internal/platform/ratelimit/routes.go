@@ -74,6 +74,20 @@ func BulkReadAlertCounter(c Counter, limit int, alert func(r *http.Request, acto
 	if c == nil {
 		c = NewMemoryLimiter()
 	}
+	return bulkReadMiddleware(func(r *http.Request, key string, n int) {
+		total, err := c.Add(r.Context(), BulkReadScope, key, n, time.Hour)
+		if err != nil {
+			return
+		}
+		if total > limit && total-n <= limit && alert != nil {
+			alert(r, key, total)
+		}
+	})
+}
+
+// bulkReadMiddleware counts the rows each list GET of an actor returned (see BulkReadAlert) and hands them to record
+// with the actor key "<subject_type>:<id>"; reads that returned no row are not recorded.
+func bulkReadMiddleware(record func(r *http.Request, key string, n int)) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet {
@@ -89,17 +103,8 @@ func BulkReadAlertCounter(c Counter, limit int, alert func(r *http.Request, acto
 			r = r.WithContext(ctx)
 			rw := &rowWriter{ResponseWriter: w, sink: sink}
 			next.ServeHTTP(rw, r)
-			n := rw.rows(r)
-			if n <= 0 {
-				return
-			}
-			key := act.SubjectType + ":" + act.ID.String()
-			total, err := c.Add(r.Context(), BulkReadScope, key, n, time.Hour)
-			if err != nil {
-				return
-			}
-			if total > limit && total-n <= limit && alert != nil {
-				alert(r, key, total)
+			if n := rw.rows(r); n > 0 {
+				record(r, act.SubjectType+":"+act.ID.String(), n)
 			}
 		})
 	}

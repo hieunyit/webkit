@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createTypedClient } from '@hieunyit/webkit-core';
-import type { paths } from './modules/inventory/api/schema';
+import type { paths } from '../../../../plugins/inventory/frontend/api/schema';
 
 // D2: client có kiểu cho spec của module (sinh bởi `npm run gen:api`).
 describe('createTypedClient<ModulePaths>', () => {

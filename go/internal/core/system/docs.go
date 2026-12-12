@@ -136,7 +136,8 @@ func MergeModuleSpecs(mods []module.Module) ([]byte, error) {
 	for _, mod := range mods {
 		if p, ok := mod.(OpenAPIProvider); ok {
 			if b := p.OpenAPI(); len(b) > 0 {
-				specs = append(specs, ModuleSpec{Module: mod.Name(), Spec: b})
+				_, plugin := mod.(module.Plugin)
+				specs = append(specs, ModuleSpec{Module: mod.Name(), Spec: b, Plugin: plugin})
 			}
 		}
 	}

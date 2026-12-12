@@ -10,6 +10,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/module"
@@ -74,7 +75,7 @@ func (m *Module) auditIDTokenInvalid(r *http.Request, provider, stage string, er
 		return
 	}
 	ctx := r.Context()
-	actx := module.WithActor(context.WithoutCancel(ctx), module.Actor{SubjectType: "system", IP: m.svc.ClientIP(r), RequestID: apierr.RequestID(ctx)})
+	actx := actorctx.With(context.WithoutCancel(ctx), module.Actor{SubjectType: "system", IP: m.svc.ClientIP(r), RequestID: apierr.RequestID(ctx)})
 	_ = rec.RecordOutcome(actx, "failure", module.AuditEntry{Action: "sso.id_token_invalid", TargetType: "idp", Changes: map[string]any{
 		"provider": provider, "stage": stage, "reason": idTokenFailureReason(err),
 	}})

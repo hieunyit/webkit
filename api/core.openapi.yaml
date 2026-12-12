@@ -6,6 +6,20 @@ info:
   # Changelog shown in /api/docs (newest first; Spectral wk-changelog). Add an entry with every API change.
   x-changelog:
     - version: 1.0.0
+      date: '2026-12-22'
+      changes:
+        - 'Plugin (P7): capabilities_hash là sha256v2:<hex>, phủ cả can_disable, critical, security_relevant, default_enabled, requires, provides/requires_services, limits, backend.csv_lists, webkit_compat; đổi một trong các trường này cũng cần duyệt lại. Bản duyệt cũ (sha256:) của cùng bộ năng lực được chuyển sang tự động.'
+    - version: 1.0.0
+      date: '2026-12-21'
+      changes:
+        - 'POST /plugins/{plugin_id}:approveCapabilities chỉ dành cho super admin (403 permission_denied, required_role super_admin). :enable/:disable kiểm requires/required_by trên các dòng core.plugins khoá trong cùng transaction (không theo cache), theo trạng thái enabled thực tế. Plugin.violations có thêm kind slot (slot giao diện ngoài capabilities.slots).'
+    - version: 1.0.0
+      date: '2026-12-20'
+      changes:
+        - 'Plugin (P1): GET /plugins, GET /plugins/{plugin_id}, POST :enable, :disable, :approveCapabilities (system:manage, phiên nâng cấp, If-Match, audit plugin.*), GET/PATCH /plugins/{plugin_id}/settings (merge-patch, kiểm theo JSON Schema của SettingDef; trường bí mật chỉ đặt qua env, mã trường secret_env_only).'
+        - 'Mã lỗi mới: plugin_disabled (404, route của plugin không bật), plugin_unavailable (503 kèm Retry-After khi plugin vượt trần đồng thời hoặc rate limit), dependency_disabled, plugin_required_by, plugin_cannot_disable, plugin_failed, capability_not_approved, capability_hash_mismatch (409).'
+        - 'GET /meta thêm enabled_plugins[]; import_kinds/export_kinds bỏ loại của plugin không bật. GET /permissions thêm plugin và is_plugin_disabled cho quyền của plugin. Tài liệu gộp đánh dấu thao tác của plugin bằng x-plugin.'
+    - version: 1.0.0
       date: '2026-12-17'
       changes:
         - 'API chỉ trả tiếng Anh: title, detail và errors[].message của mọi problem+json là tiếng Anh, không đổi theo Accept-Language; client dịch theo code và pointer/parameter.'
@@ -92,6 +106,8 @@ tags:
     description: Nhập CSV, xuất dữ liệu và hàng đợi job
   - name: system
     description: Tìm kiếm, siêu dữ liệu, cài đặt hệ thống và sức khoẻ
+  - name: plugins
+    description: Plugin - trạng thái, bật/tắt, duyệt năng lực, cài đặt
   - name: sso
     description: Cấu hình SSO, ánh xạ nhóm và SCIM
   - name: privacy
@@ -5510,6 +5526,287 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /plugins:
+    get:
+      operationId: listPlugins
+      summary: Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
+      description: >-
+        Mọi plugin biên dịch trong bản build cùng các plugin còn trong DB nhưng đã gỡ khỏi bản build (state missing).
+        Tập nhỏ, một trang duy nhất (không có next_page_token). state là trạng thái hiệu lực trên pod trả lời:
+        enabled | disabled | failed | tripped | missing | pending_approval (docs/plans/plugin-contract.md §3).
+      tags: [plugins]
+      x-permission: system:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '200':
+          description: Danh sách plugin
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Plugin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /plugins/{plugin_id}:
+    get:
+      operationId: getPlugin
+      summary: Chi tiết một plugin
+      tags: [plugins]
+      x-permission: system:manage
+      parameters:
+        - $ref: '#/components/parameters/PluginId'
+      responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '200':
+          description: Plugin
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plugin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /plugins/{plugin_id}:enable:
+    post:
+      operationId: enablePlugin
+      summary: Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
+      description: >-
+        Từ chối 409 dependency_disabled (kèm missing[]) khi một plugin trong requires chưa bật, 409 plugin_failed khi
+        plugin lỗi lúc khởi động (sửa và khởi động lại), 409 capability_not_approved khi năng lực đổi chưa được duyệt.
+        Ghi audit plugin.enabled. Mọi pod cập nhật qua LISTEN/NOTIFY (≤ 1 giây; TTL 30 giây dự phòng).
+      tags: [plugins]
+      x-permission: system:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/PluginId'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '200':
+          description: Plugin sau khi bật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plugin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /plugins/{plugin_id}:disable:
+    post:
+      operationId: disablePlugin
+      summary: Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
+      description: >-
+        Từ chối 409 plugin_cannot_disable (can_disable false) và 409 plugin_required_by (kèm required_by[]: các plugin
+        đang bật phụ thuộc plugin này). Khi tắt, route trả 404 plugin_disabled, job mới không được lấy ra chạy, event giữ
+        pending; DSAR, ẩn danh, retention và audit forward vẫn chạy. Ghi audit plugin.disabled (cảnh báo bảo mật khi
+        security_relevant).
+      tags: [plugins]
+      x-permission: system:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/PluginId'
+        - $ref: '#/components/parameters/IfMatch'
+      responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '200':
+          description: Plugin sau khi tắt
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plugin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /plugins/{plugin_id}:approveCapabilities:
+    post:
+      operationId: approvePluginCapabilities
+      summary: Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
+      description: >-
+        capabilities_hash phải bằng hash hiện tại (409 capability_hash_mismatch nếu manifest đã đổi kể từ lúc tải).
+        Plugin pending_approval trở lại trạng thái theo enabled. Ghi audit plugin.capabilities_approved.
+        Chỉ super admin (403 permission_denied, required_role super_admin): duyệt năng lực mở thêm quyền cho code
+        plugin (core_read như users_contact có e-mail, egress, secrets).
+      tags: [plugins]
+      x-permission: system:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/PluginId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [capabilities_hash]
+              additionalProperties: false
+              properties:
+                capabilities_hash:
+                  type: string
+                  pattern: '^sha256(v2)?:[0-9a-f]{64}$'
+      responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '200':
+          description: Plugin sau khi duyệt
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Plugin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /plugins/{plugin_id}/settings:
+    get:
+      operationId: getPluginSettings
+      summary: Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật)
+      tags: [plugins]
+      x-permission: system:manage
+      parameters:
+        - $ref: '#/components/parameters/PluginId'
+      responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '200':
+          description: Cài đặt plugin
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginSettings'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+    patch:
+      operationId: updatePluginSettings
+      summary: Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
+      description: >-
+        Khoá là tên cài đặt bỏ tiền tố "<plugin_id>."; mỗi giá trị được kiểm theo JSON Schema của SettingDef. Trường bí
+        mật (x-secret, writeOnly hoặc format password) chỉ đặt qua biến môi trường: gửi lên là 422 mã trường
+        secret_env_only. ETag dùng chung phiên bản cài đặt hệ thống. Ghi audit plugin.settings_updated.
+      tags: [plugins]
+      x-permission: system:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/PluginId'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '200':
+          description: Cài đặt plugin sau cập nhật
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginSettings'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
   /email-templates:
     get:
       operationId: listEmailTemplates
@@ -6652,6 +6949,13 @@ components:
       description: Phạm vi dạng <module>.<type>:<id> hoặc global
       schema:
         type: string
+    PluginId:
+      name: plugin_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-z][a-z0-9_]{1,30}$'
     IfMatch:
       name: If-Match
       in: header
@@ -6945,6 +7249,14 @@ components:
         - unavailable
         - batch_too_large
         - batch_failed
+        - plugin_disabled
+        - plugin_unavailable
+        - dependency_disabled
+        - plugin_required_by
+        - plugin_cannot_disable
+        - plugin_failed
+        - capability_not_approved
+        - capability_hash_mismatch
 
     FieldError:
       type: object
@@ -6974,6 +7286,7 @@ components:
             - weak_password
             - breached_password
             - forbidden
+            - secret_env_only
         message:
           type: string
 
@@ -7011,6 +7324,22 @@ components:
           type: string
         conflicting_id:
           $ref: '#/components/schemas/Id'
+        plugin:
+          description: plugin_disabled, plugin_unavailable, plugin_failed, plugin_cannot_disable - id plugin
+          type: string
+        state:
+          description: plugin_disabled - trạng thái plugin (disabled, failed, tripped, missing, pending_approval)
+          type: string
+        missing:
+          description: dependency_disabled - các plugin trong requires chưa bật
+          type: array
+          items:
+            type: string
+        required_by:
+          description: plugin_required_by - các plugin đang bật phụ thuộc plugin này
+          type: array
+          items:
+            type: string
         violating_count:
           type: integer
         count:
@@ -7874,6 +8203,12 @@ components:
           type: string
         is_global_only:
           type: boolean
+        plugin:
+          description: Id plugin sở hữu quyền (chỉ có với quyền của plugin)
+          type: string
+        is_plugin_disabled:
+          description: true khi plugin sở hữu đang không bật; quyền vẫn nằm trong vai trò
+          type: boolean
 
     PermissionSource:
       description: Một nguồn cấp quyền (vai trò gán trực tiếp hoặc qua nhóm), kèm phạm vi và các quyền hiệu lực của nguồn đó
@@ -8410,7 +8745,7 @@ components:
     Meta:
       type: object
       x-not-resource: true
-      required: [version, commit, built_at, deploy_env, modules, features, locales, import_kinds, export_kinds]
+      required: [version, commit, built_at, deploy_env, modules, features, locales, import_kinds, export_kinds, enabled_plugins]
       additionalProperties: false
       properties:
         version:
@@ -8442,8 +8777,211 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MetaKind'
+        enabled_plugins:
+          description: Id các plugin đang bật (state enabled). UI chỉ kích hoạt route, nav, slot của các plugin này.
+          type: array
+          items:
+            type: string
         banners:
           $ref: '#/components/schemas/MetaBanners'
+
+    PluginCapabilities:
+      description: Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      required: [routes, public_routes, permissions, resources, audit_actions, events_publish, events_subscribe, jobs,
+                 core_read, egress, secrets, personal_data, csv_exports, search, saved_filters, slots, settings, notify]
+      additionalProperties: false
+      properties:
+        routes: {type: array, items: {type: string}}
+        public_routes:
+          type: array
+          items:
+            type: object
+            required: [method, path, reason]
+            additionalProperties: false
+            properties:
+              method: {type: string}
+              path: {type: string}
+              reason: {type: string}
+        permissions: {type: array, items: {type: string}}
+        resources: {type: array, items: {type: string}}
+        audit_actions: {type: array, items: {type: string}}
+        events_publish: {type: array, items: {type: string}}
+        events_subscribe: {type: array, items: {type: string}}
+        jobs: {type: array, items: {type: string}}
+        core_read: {type: array, items: {type: string}}
+        egress:
+          type: array
+          items:
+            type: object
+            required: [host, ports]
+            additionalProperties: false
+            properties:
+              host: {type: string}
+              ports: {type: array, items: {type: integer}}
+        secrets: {type: array, items: {type: string}}
+        personal_data: {type: boolean}
+        csv_exports: {type: array, items: {type: string}}
+        search: {type: boolean}
+        saved_filters: {type: array, items: {type: string}}
+        slots: {type: array, items: {type: string}}
+        settings: {type: array, items: {type: string}}
+        notify: {type: boolean}
+
+    Plugin:
+      description: >-
+        Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>",
+        dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6).
+      type: object
+      required: [id, name, description, plugin_version, version_installed, state, is_enabled, is_disableable, is_critical,
+                 is_security_relevant, is_default_enabled, requires, required_by, capabilities, capabilities_hash,
+                 approved_capabilities_hash, permissions, routes, jobs, subscriptions, limits, updated_at, version]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{1,30}$'
+          readOnly: true
+        name:
+          type: object
+          additionalProperties: {type: string}
+        description:
+          type: object
+          additionalProperties: {type: string}
+        plugin_version:
+          type: string
+        version_installed:
+          type: string
+        state:
+          type: string
+          enum: [enabled, disabled, failed, tripped, missing, pending_approval]
+        state_reason:
+          type: string
+          enum: [init_failed, deps_failed, capability_violation, incompatible, dependency_missing, breaker_tripped]
+        is_enabled:
+          description: Ý định của quản trị viên; state vẫn có thể là failed, tripped hoặc pending_approval
+          type: boolean
+        is_disableable:
+          description: can_disable của manifest
+          type: boolean
+        is_critical:
+          description: critical của manifest (lỗi lúc khởi động làm dừng server)
+          type: boolean
+        is_security_relevant:
+          description: security_relevant của manifest (tắt plugin sinh cảnh báo bảo mật)
+          type: boolean
+        is_default_enabled: {type: boolean}
+        requires: {type: array, items: {type: string}}
+        required_by:
+          description: Các plugin trong bản build khai requires plugin này
+          type: array
+          items: {type: string}
+        violations:
+          type: array
+          items:
+            type: object
+            required: [kind, value]
+            additionalProperties: false
+            properties:
+              kind: {type: string}
+              value: {type: string}
+        tripped_at:
+          type: ['string', 'null']
+          format: date-time
+        capabilities:
+          $ref: '#/components/schemas/PluginCapabilities'
+        capabilities_hash:
+          type: string
+        approved_capabilities:
+          oneOf:
+            - $ref: '#/components/schemas/PluginCapabilities'
+            - type: 'null'
+        approved_capabilities_hash:
+          type: string
+        limits:
+          type: object
+          required: [concurrency, timeout_ms, db_pool, job_workers, rate_limit, burst]
+          additionalProperties: false
+          properties:
+            concurrency: {type: integer}
+            timeout_ms: {type: integer, format: int64}
+            db_pool: {type: integer}
+            job_workers: {type: integer}
+            rate_limit: {type: number}
+            burst: {type: integer}
+        permissions:
+          type: array
+          items:
+            type: object
+            required: [code, description, is_plugin_disabled]
+            additionalProperties: false
+            properties:
+              code: {type: string}
+              description:
+                type: object
+                additionalProperties: {type: string}
+              is_plugin_disabled: {type: boolean}
+        routes:
+          type: array
+          items:
+            type: object
+            required: [method, path, permissions, is_public, is_authenticated]
+            additionalProperties: false
+            properties:
+              method: {type: string}
+              path: {type: string}
+              permissions: {type: array, items: {type: string}}
+              is_public: {type: boolean}
+              is_authenticated: {type: boolean}
+        jobs:
+          type: array
+          items:
+            type: object
+            required: [kind, schedule]
+            additionalProperties: false
+            properties:
+              kind: {type: string}
+              schedule: {type: string}
+        subscriptions:
+          type: array
+          items:
+            type: object
+            required: [name, event]
+            additionalProperties: false
+            properties:
+              name: {type: string}
+              event: {type: string}
+        settings_schema:
+          description: JSON Schema (object) dựng từ SettingDef của plugin để UI sinh form; trường bí mật đánh x-secret/writeOnly
+          type: ['object', 'null']
+          additionalProperties: true
+        updated_by:
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
+        updated_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        version:
+          type: integer
+          format: int64
+          readOnly: true
+
+    PluginSettings:
+      type: object
+      x-not-resource: true
+      required: [values, version]
+      additionalProperties: false
+      properties:
+        values:
+          description: Giá trị hiệu lực theo khoá (bỏ tiền tố "<plugin_id>."), không gồm trường bí mật
+          type: object
+          additionalProperties: true
+        version:
+          type: integer
+          format: int64
 
     Settings:
       description: >-

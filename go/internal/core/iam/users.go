@@ -2,6 +2,7 @@ package iam
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/iam/store"
 	"github.com/hieunyit/webkit/go/internal/core/rbac"
@@ -688,12 +690,16 @@ func (s *Service) insertInvitedUsersTx(ctx context.Context, tx pgx.Tx, actor mod
 			superGroups[id] = true
 		}
 	}
+	// Q1: one audit event per user (a chain link each), buffered and appended together: with hash_chain the head is
+	// locked once for one batched append (2 round trips) instead of 2 round trips per invited user.
+	audits := &audit.Deferred{}
+	actx := audit.WithDeferred(ctx, audits)
 	for i, in := range items {
 		changes := map[string]any{"locale": in.Locale, "group_ids": in.GroupIDs, "role_bindings_count": len(in.RoleBindings)}
 		if users.Supers[i] || slices.ContainsFunc(in.GroupIDs, func(g uuid.UUID) bool { return superGroups[g] }) {
 			changes["grants_super_admin"] = true // SEC-27: the invitation binds super_admin directly or via a group
 		}
-		if err := s.auditInTx(ctx, tx, module.AuditEntry{
+		if err := s.auditInTx(actx, tx, module.AuditEntry{
 			Action:     "user.invited",
 			TargetType: "user",
 			TargetID:   users.Ids[i],
@@ -701,6 +707,9 @@ func (s *Service) insertInvitedUsersTx(ctx context.Context, tx pgx.Tx, actor mod
 		}); err != nil {
 			return nil, nil, err
 		}
+	}
+	if err := audits.Flush(tx); err != nil {
+		return nil, nil, err
 	}
 	return users.Ids, toks, nil
 }
@@ -1122,7 +1131,24 @@ func (s *Service) disableUserIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, re
 		}
 		// Transfer module-owned objects via OwnershipProvider (IAM-04).
 		for _, oe := range s.getOwnershipProviders() {
-			n, err := oe.Provider.Transfer(ctx, tx, id, *transferTo)
+			var n int
+			var err error
+			if _, isPlugin := s.pluginRunner(oe.Module); isPlugin {
+				// P5: a plugin's rows belong to its own login role; the transfer runs on its pool, via the outbox.
+				if s.Jobs == nil {
+					return errors.New("iam: plugin ownership transfer needs the job queue")
+				}
+				// The count is informative (audit); a plugin that cannot count right now (failed, pool down) still gets
+				// the job, which retries until the plugin can move its rows.
+				if n, err = s.countOwned(ctx, oe, id); err != nil {
+					s.Log.Warn("ownership count of a plugin failed; transfer queued anyway", "plugin", oe.Module, "err", err)
+					n = 0
+				}
+				err = s.Jobs.Enqueue(ctx, tx, module.EnqueueRequest{Name: JobTransferPlugin, Payload: map[string]any{
+					"module": oe.Module, "kind": oe.Provider.Kind(), "from_user_id": id, "to_user_id": *transferTo}})
+			} else {
+				n, err = oe.Provider.Transfer(ctx, tx, id, *transferTo)
+			}
 			if err != nil {
 				return err
 			}
@@ -1535,8 +1561,12 @@ func (s *Service) handleUserOwnerships(w http.ResponseWriter, r *http.Request) {
 	}
 	// 3. Module-provided ownerships via OwnershipProvider hooks (IAM-04)
 	for _, oe := range s.getOwnershipProviders() {
-		n, err := oe.Provider.CountOwned(r.Context(), id)
+		n, err := s.countOwned(r.Context(), oe, id)
 		if err != nil {
+			if _, isPlugin := s.pluginRunner(oe.Module); isPlugin { // P5: a broken plugin degrades, never a 500
+				s.Log.Warn("ownership count of a plugin failed; left out", "plugin", oe.Module, "kind", oe.Provider.Kind(), "err", err)
+				continue
+			}
 			httpx.Fail(w, r, err)
 			return
 		}

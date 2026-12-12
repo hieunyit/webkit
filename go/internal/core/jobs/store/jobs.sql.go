@@ -113,10 +113,16 @@ SELECT d.event_id, d.subscription, d.attempt, d.max_attempts, e.type, e.source, 
 FROM core.event_deliveries d
 JOIN core.outbox_events e ON e.id = d.event_id
 WHERE d.status = 'pending' AND d.next_attempt_at <= $1
+  AND NOT (d.subscription = ANY($2::text[])) -- deliveries of gated plugins stay pending (P1)
 ORDER BY d.next_attempt_at ASC
 FOR UPDATE OF d SKIP LOCKED
 LIMIT 1
 `
+
+type ClaimDueDeliveryParams struct {
+	Now               time.Time
+	SkipSubscriptions []string
+}
 
 type ClaimDueDeliveryRow struct {
 	EventID      uuid.UUID
@@ -129,8 +135,8 @@ type ClaimDueDeliveryRow struct {
 	Data         []byte
 }
 
-func (q *Queries) ClaimDueDelivery(ctx context.Context, now time.Time) (ClaimDueDeliveryRow, error) {
-	row := q.db.QueryRow(ctx, claimDueDelivery, now)
+func (q *Queries) ClaimDueDelivery(ctx context.Context, arg ClaimDueDeliveryParams) (ClaimDueDeliveryRow, error) {
+	row := q.db.QueryRow(ctx, claimDueDelivery, arg.Now, arg.SkipSubscriptions)
 	var i ClaimDueDeliveryRow
 	err := row.Scan(
 		&i.EventID,
@@ -146,29 +152,37 @@ func (q *Queries) ClaimDueDelivery(ctx context.Context, now time.Time) (ClaimDue
 }
 
 const claimDueJob = `-- name: ClaimDueJob :one
-SELECT id, name, payload, attempt, max_attempts, created_by
+SELECT id, name, module, payload, attempt, max_attempts, created_by
 FROM core.jobs
-WHERE status = 'queued' AND run_at <= $1
+WHERE status = 'queued' AND run_at <= $1 AND NOT (name = ANY($2::text[]))
 ORDER BY run_at ASC, id ASC
 FOR UPDATE SKIP LOCKED
 LIMIT 1
 `
 
+type ClaimDueJobParams struct {
+	Now       time.Time
+	SkipNames []string
+}
+
 type ClaimDueJobRow struct {
 	ID          uuid.UUID
 	Name        string
+	Module      string
 	Payload     []byte
 	Attempt     int32
 	MaxAttempts int32
 	CreatedBy   *uuid.UUID
 }
 
-func (q *Queries) ClaimDueJob(ctx context.Context, now time.Time) (ClaimDueJobRow, error) {
-	row := q.db.QueryRow(ctx, claimDueJob, now)
+// skip_names: jobs of plugins that are not enabled (or at their worker cap) stay queued (plugin gate, P1).
+func (q *Queries) ClaimDueJob(ctx context.Context, arg ClaimDueJobParams) (ClaimDueJobRow, error) {
+	row := q.db.QueryRow(ctx, claimDueJob, arg.Now, arg.SkipNames)
 	var i ClaimDueJobRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
+		&i.Module,
 		&i.Payload,
 		&i.Attempt,
 		&i.MaxAttempts,
@@ -231,12 +245,49 @@ func (q *Queries) DeleteDeliveredEvents(ctx context.Context, cutoff time.Time) (
 	return result.RowsAffected(), nil
 }
 
+const deleteExpiredEmailChanges = `-- name: DeleteExpiredEmailChanges :execrows
+DELETE FROM core.email_changes WHERE expires_at < $1
+`
+
+func (q *Queries) DeleteExpiredEmailChanges(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredEmailChanges, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteExpiredIdempotencyKeys = `-- name: DeleteExpiredIdempotencyKeys :execrows
 DELETE FROM core.idempotency_keys WHERE expires_at < $1
 `
 
 func (q *Queries) DeleteExpiredIdempotencyKeys(ctx context.Context, cutoff time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredIdempotencyKeys, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteExpiredInvitations = `-- name: DeleteExpiredInvitations :execrows
+DELETE FROM core.invitations WHERE expires_at < $1
+`
+
+func (q *Queries) DeleteExpiredInvitations(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredInvitations, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteExpiredPasswordResets = `-- name: DeleteExpiredPasswordResets :execrows
+DELETE FROM core.password_resets WHERE expires_at < $1
+`
+
+// Q1: one-time tokens past expiry are never valid again (spec 7.4: 24 h after expiry); same for the two below.
+func (q *Queries) DeleteExpiredPasswordResets(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredPasswordResets, cutoff)
 	if err != nil {
 		return 0, err
 	}
@@ -261,6 +312,39 @@ DELETE FROM core.jobs WHERE status IN ('succeeded','failed','cancelled') AND fin
 
 func (q *Queries) DeleteFinishedJobs(ctx context.Context, cutoff time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteFinishedJobs, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOldLoginEvents = `-- name: DeleteOldLoginEvents :execrows
+DELETE FROM core.login_events WHERE at < $1
+`
+
+// Q1: login history (personal data: IP, user agent) is shown for 30 days and kept 90 (DECISIONS 2026-12-21); the
+// session.login audit events stay for audit.retention_months. BRIN login_events_at_brin serves the range.
+func (q *Queries) DeleteOldLoginEvents(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldLoginEvents, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteStaleAuthThrottle = `-- name: DeleteStaleAuthThrottle :execrows
+DELETE FROM core.auth_throttle WHERE window_start < $1 AND (next_allowed_at IS NULL OR next_allowed_at < $2::timestamptz)
+`
+
+type DeleteStaleAuthThrottleParams struct {
+	Cutoff time.Time
+	Now    time.Time
+}
+
+// Q1: one row per (scope, key) ever throttled, including every client IP that logged in. A row whose window started
+// before @cutoff (longer than the longest window, 24 h) and that holds no pending delay is equivalent to no row.
+func (q *Queries) DeleteStaleAuthThrottle(ctx context.Context, arg DeleteStaleAuthThrottleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStaleAuthThrottle, arg.Cutoff, arg.Now)
 	if err != nil {
 		return 0, err
 	}

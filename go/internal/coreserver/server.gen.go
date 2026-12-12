@@ -133,7 +133,10 @@ const (
 	ErrorCodeAlreadyExists            ErrorCode = "already_exists"
 	ErrorCodeBatchFailed              ErrorCode = "batch_failed"
 	ErrorCodeBatchTooLarge            ErrorCode = "batch_too_large"
+	ErrorCodeCapabilityHashMismatch   ErrorCode = "capability_hash_mismatch"
+	ErrorCodeCapabilityNotApproved    ErrorCode = "capability_not_approved"
 	ErrorCodeCsrfFailed               ErrorCode = "csrf_failed"
+	ErrorCodeDependencyDisabled       ErrorCode = "dependency_disabled"
 	ErrorCodeEtagMismatch             ErrorCode = "etag_mismatch"
 	ErrorCodeIdempotencyKeyInProgress ErrorCode = "idempotency_key_in_progress"
 	ErrorCodeIdempotencyKeyReused     ErrorCode = "idempotency_key_reused"
@@ -153,6 +156,11 @@ const (
 	ErrorCodeNotReady                 ErrorCode = "not_ready"
 	ErrorCodePayloadTooLarge          ErrorCode = "payload_too_large"
 	ErrorCodePermissionDenied         ErrorCode = "permission_denied"
+	ErrorCodePluginCannotDisable      ErrorCode = "plugin_cannot_disable"
+	ErrorCodePluginDisabled           ErrorCode = "plugin_disabled"
+	ErrorCodePluginFailed             ErrorCode = "plugin_failed"
+	ErrorCodePluginRequiredBy         ErrorCode = "plugin_required_by"
+	ErrorCodePluginUnavailable        ErrorCode = "plugin_unavailable"
 	ErrorCodePrivacyNoticeRequired    ErrorCode = "privacy_notice_required"
 	ErrorCodeRateLimited              ErrorCode = "rate_limited"
 	ErrorCodeReauthenticationRequired ErrorCode = "reauthentication_required"
@@ -175,7 +183,13 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeBatchTooLarge:
 		return true
+	case ErrorCodeCapabilityHashMismatch:
+		return true
+	case ErrorCodeCapabilityNotApproved:
+		return true
 	case ErrorCodeCsrfFailed:
+		return true
+	case ErrorCodeDependencyDisabled:
 		return true
 	case ErrorCodeEtagMismatch:
 		return true
@@ -214,6 +228,16 @@ func (e ErrorCode) Valid() bool {
 	case ErrorCodePayloadTooLarge:
 		return true
 	case ErrorCodePermissionDenied:
+		return true
+	case ErrorCodePluginCannotDisable:
+		return true
+	case ErrorCodePluginDisabled:
+		return true
+	case ErrorCodePluginFailed:
+		return true
+	case ErrorCodePluginRequiredBy:
+		return true
+	case ErrorCodePluginUnavailable:
 		return true
 	case ErrorCodePrivacyNoticeRequired:
 		return true
@@ -270,6 +294,7 @@ const (
 	FieldErrorCodeOutOfRange        FieldErrorCode = "out_of_range"
 	FieldErrorCodeReadOnlyField     FieldErrorCode = "read_only_field"
 	FieldErrorCodeRequired          FieldErrorCode = "required"
+	FieldErrorCodeSecretEnvOnly     FieldErrorCode = "secret_env_only"
 	FieldErrorCodeTooLong           FieldErrorCode = "too_long"
 	FieldErrorCodeTooShort          FieldErrorCode = "too_short"
 	FieldErrorCodeUnknownField      FieldErrorCode = "unknown_field"
@@ -302,6 +327,8 @@ func (e FieldErrorCode) Valid() bool {
 	case FieldErrorCodeReadOnlyField:
 		return true
 	case FieldErrorCodeRequired:
+		return true
+	case FieldErrorCodeSecretEnvOnly:
 		return true
 	case FieldErrorCodeTooLong:
 		return true
@@ -574,6 +601,66 @@ func (e PermissionSourceViaType) Valid() bool {
 	case PermissionSourceViaTypeDirect:
 		return true
 	case PermissionSourceViaTypeGroup:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginState.
+const (
+	PluginStateDisabled        PluginState = "disabled"
+	PluginStateEnabled         PluginState = "enabled"
+	PluginStateFailed          PluginState = "failed"
+	PluginStateMissing         PluginState = "missing"
+	PluginStatePendingApproval PluginState = "pending_approval"
+	PluginStateTripped         PluginState = "tripped"
+)
+
+// Valid indicates whether the value is a known member of the PluginState enum.
+func (e PluginState) Valid() bool {
+	switch e {
+	case PluginStateDisabled:
+		return true
+	case PluginStateEnabled:
+		return true
+	case PluginStateFailed:
+		return true
+	case PluginStateMissing:
+		return true
+	case PluginStatePendingApproval:
+		return true
+	case PluginStateTripped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginStateReason.
+const (
+	BreakerTripped      PluginStateReason = "breaker_tripped"
+	CapabilityViolation PluginStateReason = "capability_violation"
+	DependencyMissing   PluginStateReason = "dependency_missing"
+	DepsFailed          PluginStateReason = "deps_failed"
+	Incompatible        PluginStateReason = "incompatible"
+	InitFailed          PluginStateReason = "init_failed"
+)
+
+// Valid indicates whether the value is a known member of the PluginStateReason enum.
+func (e PluginStateReason) Valid() bool {
+	switch e {
+	case BreakerTripped:
+		return true
+	case CapabilityViolation:
+		return true
+	case DependencyMissing:
+		return true
+	case DepsFailed:
+		return true
+	case Incompatible:
+		return true
+	case InitFailed:
 		return true
 	default:
 		return false
@@ -1900,15 +1987,18 @@ type Meta struct {
 	Banners *MetaBanners `json:"banners,omitempty"`
 
 	// BuiltAt RFC 3339 UTC có hậu tố Z
-	BuiltAt     Timestamp       `json:"built_at"`
-	Commit      string          `json:"commit"`
-	DeployEnv   string          `json:"deploy_env"`
-	ExportKinds []MetaKind      `json:"export_kinds"`
-	Features    map[string]bool `json:"features"`
-	ImportKinds []MetaKind      `json:"import_kinds"`
-	Locales     []MetaLocales   `json:"locales"`
-	Modules     []MetaModule    `json:"modules"`
-	Version     string          `json:"version"`
+	BuiltAt   Timestamp `json:"built_at"`
+	Commit    string    `json:"commit"`
+	DeployEnv string    `json:"deploy_env"`
+
+	// EnabledPlugins Id các plugin đang bật (state enabled). UI chỉ kích hoạt route, nav, slot của các plugin này.
+	EnabledPlugins []string        `json:"enabled_plugins"`
+	ExportKinds    []MetaKind      `json:"export_kinds"`
+	Features       map[string]bool `json:"features"`
+	ImportKinds    []MetaKind      `json:"import_kinds"`
+	Locales        []MetaLocales   `json:"locales"`
+	Modules        []MetaModule    `json:"modules"`
+	Version        string          `json:"version"`
 }
 
 // MetaLocales defines model for Meta.Locales.
@@ -2001,7 +2091,13 @@ type Permission struct {
 	Code         string `json:"code"`
 	Description  I18n   `json:"description"`
 	IsGlobalOnly bool   `json:"is_global_only"`
-	Module       string `json:"module"`
+
+	// IsPluginDisabled true khi plugin sở hữu đang không bật; quyền vẫn nằm trong vai trò
+	IsPluginDisabled *bool  `json:"is_plugin_disabled,omitempty"`
+	Module           string `json:"module"`
+
+	// Plugin Id plugin sở hữu quyền (chỉ có với quyền của plugin)
+	Plugin *string `json:"plugin,omitempty"`
 }
 
 // PermissionSource Một nguồn cấp quyền (vai trò gán trực tiếp hoặc qua nhóm), kèm phạm vi và các quyền hiệu lực của nguồn đó
@@ -2038,6 +2134,123 @@ type PermissionSource_Via struct {
 	AdditionalProperties map[string]any          `json:"-"`
 }
 
+// Plugin Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>", dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6).
+type Plugin struct {
+	ApprovedCapabilities     *PluginCapabilities `json:"approved_capabilities"`
+	ApprovedCapabilitiesHash string              `json:"approved_capabilities_hash"`
+
+	// Capabilities Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
+	Capabilities     PluginCapabilities `json:"capabilities"`
+	CapabilitiesHash string             `json:"capabilities_hash"`
+	Description      map[string]string  `json:"description"`
+	Id               string             `json:"id"`
+
+	// IsCritical critical của manifest (lỗi lúc khởi động làm dừng server)
+	IsCritical       bool `json:"is_critical"`
+	IsDefaultEnabled bool `json:"is_default_enabled"`
+
+	// IsDisableable can_disable của manifest
+	IsDisableable bool `json:"is_disableable"`
+
+	// IsEnabled Ý định của quản trị viên; state vẫn có thể là failed, tripped hoặc pending_approval
+	IsEnabled bool `json:"is_enabled"`
+
+	// IsSecurityRelevant security_relevant của manifest (tắt plugin sinh cảnh báo bảo mật)
+	IsSecurityRelevant bool `json:"is_security_relevant"`
+	Jobs               []struct {
+		Kind     string `json:"kind"`
+		Schedule string `json:"schedule"`
+	} `json:"jobs"`
+	Limits struct {
+		Burst       int     `json:"burst"`
+		Concurrency int     `json:"concurrency"`
+		DbPool      int     `json:"db_pool"`
+		JobWorkers  int     `json:"job_workers"`
+		RateLimit   float32 `json:"rate_limit"`
+		TimeoutMs   int64   `json:"timeout_ms"`
+	} `json:"limits"`
+	Name        map[string]string `json:"name"`
+	Permissions []struct {
+		Code             string            `json:"code"`
+		Description      map[string]string `json:"description"`
+		IsPluginDisabled bool              `json:"is_plugin_disabled"`
+	} `json:"permissions"`
+	PluginVersion string `json:"plugin_version"`
+
+	// RequiredBy Các plugin trong bản build khai requires plugin này
+	RequiredBy []string `json:"required_by"`
+	Requires   []string `json:"requires"`
+	Routes     []struct {
+		IsAuthenticated bool     `json:"is_authenticated"`
+		IsPublic        bool     `json:"is_public"`
+		Method          string   `json:"method"`
+		Path            string   `json:"path"`
+		Permissions     []string `json:"permissions"`
+	} `json:"routes"`
+
+	// SettingsSchema JSON Schema (object) dựng từ SettingDef của plugin để UI sinh form; trường bí mật đánh x-secret/writeOnly
+	SettingsSchema *map[string]any    `json:"settings_schema"`
+	State          PluginState        `json:"state"`
+	StateReason    *PluginStateReason `json:"state_reason,omitempty"`
+	Subscriptions  []struct {
+		Event string `json:"event"`
+		Name  string `json:"name"`
+	} `json:"subscriptions"`
+	TrippedAt *time.Time `json:"tripped_at"`
+
+	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	UpdatedAt        Timestamp `json:"updated_at"`
+	UpdatedBy        *Id       `json:"updated_by"`
+	Version          int64     `json:"version"`
+	VersionInstalled string    `json:"version_installed"`
+	Violations       *[]struct {
+		Kind  string `json:"kind"`
+		Value string `json:"value"`
+	} `json:"violations,omitempty"`
+}
+
+// PluginState defines model for Plugin.State.
+type PluginState string
+
+// PluginStateReason defines model for Plugin.StateReason.
+type PluginStateReason string
+
+// PluginCapabilities Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml
+type PluginCapabilities struct {
+	AuditActions []string `json:"audit_actions"`
+	CoreRead     []string `json:"core_read"`
+	CsvExports   []string `json:"csv_exports"`
+	Egress       []struct {
+		Host  string `json:"host"`
+		Ports []int  `json:"ports"`
+	} `json:"egress"`
+	EventsPublish   []string `json:"events_publish"`
+	EventsSubscribe []string `json:"events_subscribe"`
+	Jobs            []string `json:"jobs"`
+	Notify          bool     `json:"notify"`
+	Permissions     []string `json:"permissions"`
+	PersonalData    bool     `json:"personal_data"`
+	PublicRoutes    []struct {
+		Method string `json:"method"`
+		Path   string `json:"path"`
+		Reason string `json:"reason"`
+	} `json:"public_routes"`
+	Resources    []string `json:"resources"`
+	Routes       []string `json:"routes"`
+	SavedFilters []string `json:"saved_filters"`
+	Search       bool     `json:"search"`
+	Secrets      []string `json:"secrets"`
+	Settings     []string `json:"settings"`
+	Slots        []string `json:"slots"`
+}
+
+// PluginSettings defines model for PluginSettings.
+type PluginSettings struct {
+	// Values Giá trị hiệu lực theo khoá (bỏ tiền tố "<plugin_id>."), không gồm trường bí mật
+	Values  map[string]any `json:"values"`
+	Version int64          `json:"version"`
+}
+
 // PrivacyNotice defines model for PrivacyNotice.
 type PrivacyNotice struct {
 	Content string `json:"content"`
@@ -2064,14 +2277,26 @@ type Problem struct {
 	Max *int `json:"max,omitempty"`
 
 	// MaxRows 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv)
-	MaxRows   *int   `json:"max_rows,omitempty"`
-	RequestId string `json:"request_id"`
+	MaxRows *int `json:"max_rows,omitempty"`
+
+	// Missing dependency_disabled - các plugin trong requires chưa bật
+	Missing *[]string `json:"missing,omitempty"`
+
+	// Plugin plugin_disabled, plugin_unavailable, plugin_failed, plugin_cannot_disable - id plugin
+	Plugin    *string `json:"plugin,omitempty"`
+	RequestId string  `json:"request_id"`
+
+	// RequiredBy plugin_required_by - các plugin đang bật phụ thuộc plugin này
+	RequiredBy *[]string `json:"required_by,omitempty"`
 
 	// RequiredPermission 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò)
 	RequiredPermission *string `json:"required_permission,omitempty"`
 
 	// RequiredRole 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin)
-	RequiredRole         *string        `json:"required_role,omitempty"`
+	RequiredRole *string `json:"required_role,omitempty"`
+
+	// State plugin_disabled - trạng thái plugin (disabled, failed, tripped, missing, pending_approval)
+	State                *string        `json:"state,omitempty"`
 	Status               int            `json:"status"`
 	Title                string         `json:"title"`
 	Type                 string         `json:"type"`
@@ -2851,6 +3076,9 @@ type PageSize = int
 // PageToken defines model for PageToken.
 type PageToken = string
 
+// PluginId defines model for PluginId.
+type PluginId = string
+
 // RoleId Chuỗi UUIDv7
 type RoleId = Id
 
@@ -3586,6 +3814,47 @@ type ListPermissionsParams struct {
 
 	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// ListPluginsParams defines parameters for ListPlugins.
+type ListPluginsParams struct {
+	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// UpdatePluginSettingsApplicationMergePatchPlusJSONBody defines body for UpdatePluginSettings for application/merge-patch+json ContentType.
+type UpdatePluginSettingsApplicationMergePatchPlusJSONBody map[string]any
+
+// UpdatePluginSettingsParams defines parameters for UpdatePluginSettings.
+type UpdatePluginSettingsParams struct {
+	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// ApprovePluginCapabilitiesJSONBody defines body for ApprovePluginCapabilities for application/json ContentType.
+type ApprovePluginCapabilitiesJSONBody struct {
+	CapabilitiesHash string `json:"capabilities_hash"`
+}
+
+// ApprovePluginCapabilitiesParams defines parameters for ApprovePluginCapabilities.
+type ApprovePluginCapabilitiesParams struct {
+	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// DisablePluginParams defines parameters for DisablePlugin.
+type DisablePluginParams struct {
+	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// EnablePluginParams defines parameters for EnablePlugin.
+type EnablePluginParams struct {
+	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	IfMatch IfMatch `json:"If-Match"`
 }
 
 // PublishPrivacyNoticeJSONBody defines body for PublishPrivacyNotice for application/json ContentType.
@@ -4381,6 +4650,12 @@ type UpdateMySavedFilterApplicationMergePatchPlusJSONRequestBody UpdateMySavedFi
 // RevokeOtherMySessionsJSONRequestBody defines body for RevokeOtherMySessions for application/json ContentType.
 type RevokeOtherMySessionsJSONRequestBody = RevokeOtherMySessionsJSONBody
 
+// UpdatePluginSettingsApplicationMergePatchPlusJSONRequestBody defines body for UpdatePluginSettings for application/merge-patch+json ContentType.
+type UpdatePluginSettingsApplicationMergePatchPlusJSONRequestBody UpdatePluginSettingsApplicationMergePatchPlusJSONBody
+
+// ApprovePluginCapabilitiesJSONRequestBody defines body for ApprovePluginCapabilities for application/json ContentType.
+type ApprovePluginCapabilitiesJSONRequestBody ApprovePluginCapabilitiesJSONBody
+
 // PublishPrivacyNoticeJSONRequestBody defines body for PublishPrivacyNotice for application/json ContentType.
 type PublishPrivacyNoticeJSONRequestBody PublishPrivacyNoticeJSONBody
 
@@ -4871,12 +5146,36 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 		delete(object, "max_rows")
 	}
 
+	if raw, found := object["missing"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Missing)
+		if err != nil {
+			return fmt.Errorf("error reading 'missing': %w", err)
+		}
+		delete(object, "missing")
+	}
+
+	if raw, found := object["plugin"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Plugin)
+		if err != nil {
+			return fmt.Errorf("error reading 'plugin': %w", err)
+		}
+		delete(object, "plugin")
+	}
+
 	if raw, found := object["request_id"]; found {
 		err = runtime.JSONUnmarshal(raw, &a.RequestId)
 		if err != nil {
 			return fmt.Errorf("error reading 'request_id': %w", err)
 		}
 		delete(object, "request_id")
+	}
+
+	if raw, found := object["required_by"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.RequiredBy)
+		if err != nil {
+			return fmt.Errorf("error reading 'required_by': %w", err)
+		}
+		delete(object, "required_by")
 	}
 
 	if raw, found := object["required_permission"]; found {
@@ -4893,6 +5192,14 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 			return fmt.Errorf("error reading 'required_role': %w", err)
 		}
 		delete(object, "required_role")
+	}
+
+	if raw, found := object["state"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.State)
+		if err != nil {
+			return fmt.Errorf("error reading 'state': %w", err)
+		}
+		delete(object, "state")
 	}
 
 	if raw, found := object["status"]; found {
@@ -5000,9 +5307,30 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		}
 	}
 
+	if a.Missing != nil {
+		object["missing"], err = runtime.JSONMarshal(a.Missing)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'missing': %w", err)
+		}
+	}
+
+	if a.Plugin != nil {
+		object["plugin"], err = runtime.JSONMarshal(a.Plugin)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'plugin': %w", err)
+		}
+	}
+
 	object["request_id"], err = runtime.JSONMarshal(a.RequestId)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling 'request_id': %w", err)
+	}
+
+	if a.RequiredBy != nil {
+		object["required_by"], err = runtime.JSONMarshal(a.RequiredBy)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'required_by': %w", err)
+		}
 	}
 
 	if a.RequiredPermission != nil {
@@ -5016,6 +5344,13 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		object["required_role"], err = runtime.JSONMarshal(a.RequiredRole)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'required_role': %w", err)
+		}
+	}
+
+	if a.State != nil {
+		object["state"], err = runtime.JSONMarshal(a.State)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'state': %w", err)
 		}
 	}
 
@@ -6003,6 +6338,27 @@ type ServerInterface interface {
 	// ListPermissions Danh mục quyền của lõi và mọi module
 	// (GET /permissions)
 	ListPermissions(w http.ResponseWriter, r *http.Request, params ListPermissionsParams)
+	// ListPlugins Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
+	// (GET /plugins)
+	ListPlugins(w http.ResponseWriter, r *http.Request, params ListPluginsParams)
+	// GetPlugin Chi tiết một plugin
+	// (GET /plugins/{plugin_id})
+	GetPlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId)
+	// GetPluginSettings Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật)
+	// (GET /plugins/{plugin_id}/settings)
+	GetPluginSettings(w http.ResponseWriter, r *http.Request, pluginId PluginId)
+	// UpdatePluginSettings Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
+	// (PATCH /plugins/{plugin_id}/settings)
+	UpdatePluginSettings(w http.ResponseWriter, r *http.Request, pluginId PluginId, params UpdatePluginSettingsParams)
+	// ApprovePluginCapabilities Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
+	// (POST /plugins/{plugin_id}:approveCapabilities)
+	ApprovePluginCapabilities(w http.ResponseWriter, r *http.Request, pluginId PluginId, params ApprovePluginCapabilitiesParams)
+	// DisablePlugin Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
+	// (POST /plugins/{plugin_id}:disable)
+	DisablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params DisablePluginParams)
+	// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
+	// (POST /plugins/{plugin_id}:enable)
+	EnablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params EnablePluginParams)
 	// GetPrivacyNotice Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân
 	// (GET /privacy-notice)
 	GetPrivacyNotice(w http.ResponseWriter, r *http.Request)
@@ -6773,6 +7129,48 @@ func (_ Unimplemented) GetMetrics(w http.ResponseWriter, r *http.Request) {
 // ListPermissions Danh mục quyền của lõi và mọi module
 // (GET /permissions)
 func (_ Unimplemented) ListPermissions(w http.ResponseWriter, r *http.Request, params ListPermissionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListPlugins Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
+// (GET /plugins)
+func (_ Unimplemented) ListPlugins(w http.ResponseWriter, r *http.Request, params ListPluginsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPlugin Chi tiết một plugin
+// (GET /plugins/{plugin_id})
+func (_ Unimplemented) GetPlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPluginSettings Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật)
+// (GET /plugins/{plugin_id}/settings)
+func (_ Unimplemented) GetPluginSettings(w http.ResponseWriter, r *http.Request, pluginId PluginId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdatePluginSettings Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
+// (PATCH /plugins/{plugin_id}/settings)
+func (_ Unimplemented) UpdatePluginSettings(w http.ResponseWriter, r *http.Request, pluginId PluginId, params UpdatePluginSettingsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ApprovePluginCapabilities Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
+// (POST /plugins/{plugin_id}:approveCapabilities)
+func (_ Unimplemented) ApprovePluginCapabilities(w http.ResponseWriter, r *http.Request, pluginId PluginId, params ApprovePluginCapabilitiesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DisablePlugin Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
+// (POST /plugins/{plugin_id}:disable)
+func (_ Unimplemented) DisablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params DisablePluginParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
+// (POST /plugins/{plugin_id}:enable)
+func (_ Unimplemented) EnablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params EnablePluginParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -10738,6 +11136,320 @@ func (siw *ServerInterfaceWrapper) ListPermissions(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListPermissions(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPlugins operation middleware
+func (siw *ServerInterfaceWrapper) ListPlugins(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPluginsParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPlugins(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPlugin operation middleware
+func (siw *ServerInterfaceWrapper) GetPlugin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "plugin_id" -------------
+	var pluginId PluginId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "plugin_id", chi.URLParam(r, "plugin_id"), &pluginId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "plugin_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPlugin(w, r, pluginId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPluginSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetPluginSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "plugin_id" -------------
+	var pluginId PluginId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "plugin_id", chi.URLParam(r, "plugin_id"), &pluginId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "plugin_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPluginSettings(w, r, pluginId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdatePluginSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdatePluginSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "plugin_id" -------------
+	var pluginId PluginId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "plugin_id", chi.URLParam(r, "plugin_id"), &pluginId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "plugin_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdatePluginSettingsParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdatePluginSettings(w, r, pluginId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ApprovePluginCapabilities operation middleware
+func (siw *ServerInterfaceWrapper) ApprovePluginCapabilities(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "plugin_id" -------------
+	var pluginId PluginId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "plugin_id", chi.URLParam(r, "plugin_id"), &pluginId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "plugin_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ApprovePluginCapabilitiesParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApprovePluginCapabilities(w, r, pluginId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisablePlugin operation middleware
+func (siw *ServerInterfaceWrapper) DisablePlugin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "plugin_id" -------------
+	var pluginId PluginId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "plugin_id", chi.URLParam(r, "plugin_id"), &pluginId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "plugin_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DisablePluginParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisablePlugin(w, r, pluginId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EnablePlugin operation middleware
+func (siw *ServerInterfaceWrapper) EnablePlugin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "plugin_id" -------------
+	var pluginId PluginId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "plugin_id", chi.URLParam(r, "plugin_id"), &pluginId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "plugin_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EnablePluginParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = IfMatch
+
+	} else {
+		err := fmt.Errorf("Header parameter If-Match is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "If-Match", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EnablePlugin(w, r, pluginId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14900,6 +15612,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/settings", wrapper.UpdateSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/plugins", wrapper.ListPlugins)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/plugins/{plugin_id}", wrapper.GetPlugin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/plugins/{plugin_id}:enable", wrapper.EnablePlugin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/plugins/{plugin_id}:disable", wrapper.DisablePlugin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/plugins/{plugin_id}:approveCapabilities", wrapper.ApprovePluginCapabilities)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/plugins/{plugin_id}/settings", wrapper.GetPluginSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/plugins/{plugin_id}/settings", wrapper.UpdatePluginSettings)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/email-templates", wrapper.ListEmailTemplates)
@@ -27687,6 +28420,1239 @@ func (response ListPermissions429ApplicationProblemPlusJSONResponse) VisitListPe
 	return err
 }
 
+type ListPluginsRequestObject struct {
+	Params ListPluginsParams
+}
+
+type ListPluginsResponseObject interface {
+	VisitListPluginsResponse(w http.ResponseWriter) error
+}
+
+type ListPlugins200JSONResponse struct {
+	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	HiddenCount   *int     `json:"hidden_count,omitempty"`
+	Items         []Plugin `json:"items"`
+	NextPageToken *string  `json:"next_page_token,omitempty"`
+	TotalSize     *int     `json:"total_size,omitempty"`
+}
+
+func (response ListPlugins200JSONResponse) VisitListPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlugins400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListPlugins400ApplicationProblemPlusJSONResponse) VisitListPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlugins400TextResponse BadRequestTextResponse
+
+func (response ListPlugins400TextResponse) VisitListPluginsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type ListPlugins401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListPlugins401ApplicationProblemPlusJSONResponse) VisitListPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlugins403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListPlugins403ApplicationProblemPlusJSONResponse) VisitListPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlugins422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response ListPlugins422ApplicationProblemPlusJSONResponse) VisitListPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlugins429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response ListPlugins429ApplicationProblemPlusJSONResponse) VisitListPluginsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginRequestObject struct {
+	PluginId PluginId `json:"plugin_id"`
+}
+
+type GetPluginResponseObject interface {
+	VisitGetPluginResponse(w http.ResponseWriter) error
+}
+
+type GetPlugin200ResponseHeaders struct {
+	ETag *string
+}
+
+type GetPlugin200JSONResponse struct {
+	Body    Plugin
+	Headers GetPlugin200ResponseHeaders
+}
+
+func (response GetPlugin200JSONResponse) VisitGetPluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlugin400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlugin400ApplicationProblemPlusJSONResponse) VisitGetPluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlugin400TextResponse BadRequestTextResponse
+
+func (response GetPlugin400TextResponse) VisitGetPluginResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type GetPlugin401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlugin401ApplicationProblemPlusJSONResponse) VisitGetPluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlugin403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlugin403ApplicationProblemPlusJSONResponse) VisitGetPluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlugin404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlugin404ApplicationProblemPlusJSONResponse) VisitGetPluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlugin429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPlugin429ApplicationProblemPlusJSONResponse) VisitGetPluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSettingsRequestObject struct {
+	PluginId PluginId `json:"plugin_id"`
+}
+
+type GetPluginSettingsResponseObject interface {
+	VisitGetPluginSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetPluginSettings200ResponseHeaders struct {
+	ETag *string
+}
+
+type GetPluginSettings200JSONResponse struct {
+	Body    PluginSettings
+	Headers GetPluginSettings200ResponseHeaders
+}
+
+func (response GetPluginSettings200JSONResponse) VisitGetPluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSettings400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetPluginSettings400ApplicationProblemPlusJSONResponse) VisitGetPluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSettings400TextResponse BadRequestTextResponse
+
+func (response GetPluginSettings400TextResponse) VisitGetPluginSettingsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type GetPluginSettings401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPluginSettings401ApplicationProblemPlusJSONResponse) VisitGetPluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSettings403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetPluginSettings403ApplicationProblemPlusJSONResponse) VisitGetPluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSettings404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetPluginSettings404ApplicationProblemPlusJSONResponse) VisitGetPluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSettings429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPluginSettings429ApplicationProblemPlusJSONResponse) VisitGetPluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSettingsRequestObject struct {
+	PluginId PluginId `json:"plugin_id"`
+	Params   UpdatePluginSettingsParams
+	Body     *UpdatePluginSettingsApplicationMergePatchPlusJSONRequestBody
+}
+
+type UpdatePluginSettingsResponseObject interface {
+	VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error
+}
+
+type UpdatePluginSettings200ResponseHeaders struct {
+	ETag *string
+}
+
+type UpdatePluginSettings200JSONResponse struct {
+	Body    PluginSettings
+	Headers UpdatePluginSettings200ResponseHeaders
+}
+
+func (response UpdatePluginSettings200JSONResponse) VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSettings400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response UpdatePluginSettings400ApplicationProblemPlusJSONResponse) VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSettings400TextResponse BadRequestTextResponse
+
+func (response UpdatePluginSettings400TextResponse) VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type UpdatePluginSettings401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response UpdatePluginSettings401ApplicationProblemPlusJSONResponse) VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSettings403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response UpdatePluginSettings403ApplicationProblemPlusJSONResponse) VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSettings404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response UpdatePluginSettings404ApplicationProblemPlusJSONResponse) VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSettings412ApplicationProblemPlusJSONResponse struct {
+	PreconditionFailedApplicationProblemPlusJSONResponse
+}
+
+func (response UpdatePluginSettings412ApplicationProblemPlusJSONResponse) VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PreconditionFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(412)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSettings422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response UpdatePluginSettings422ApplicationProblemPlusJSONResponse) VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSettings428ApplicationProblemPlusJSONResponse struct {
+	PreconditionRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response UpdatePluginSettings428ApplicationProblemPlusJSONResponse) VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PreconditionRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(428)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePluginSettings429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response UpdatePluginSettings429ApplicationProblemPlusJSONResponse) VisitUpdatePluginSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApprovePluginCapabilitiesRequestObject struct {
+	PluginId PluginId `json:"plugin_id"`
+	Params   ApprovePluginCapabilitiesParams
+	Body     *ApprovePluginCapabilitiesJSONRequestBody
+}
+
+type ApprovePluginCapabilitiesResponseObject interface {
+	VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error
+}
+
+type ApprovePluginCapabilities200ResponseHeaders struct {
+	ETag *string
+}
+
+type ApprovePluginCapabilities200JSONResponse struct {
+	Body    Plugin
+	Headers ApprovePluginCapabilities200ResponseHeaders
+}
+
+func (response ApprovePluginCapabilities200JSONResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApprovePluginCapabilities400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ApprovePluginCapabilities400ApplicationProblemPlusJSONResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApprovePluginCapabilities400TextResponse BadRequestTextResponse
+
+func (response ApprovePluginCapabilities400TextResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type ApprovePluginCapabilities401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ApprovePluginCapabilities401ApplicationProblemPlusJSONResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApprovePluginCapabilities403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ApprovePluginCapabilities403ApplicationProblemPlusJSONResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApprovePluginCapabilities404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ApprovePluginCapabilities404ApplicationProblemPlusJSONResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApprovePluginCapabilities409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response ApprovePluginCapabilities409ApplicationProblemPlusJSONResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApprovePluginCapabilities412ApplicationProblemPlusJSONResponse struct {
+	PreconditionFailedApplicationProblemPlusJSONResponse
+}
+
+func (response ApprovePluginCapabilities412ApplicationProblemPlusJSONResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PreconditionFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(412)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApprovePluginCapabilities422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response ApprovePluginCapabilities422ApplicationProblemPlusJSONResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApprovePluginCapabilities428ApplicationProblemPlusJSONResponse struct {
+	PreconditionRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response ApprovePluginCapabilities428ApplicationProblemPlusJSONResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PreconditionRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(428)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApprovePluginCapabilities429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response ApprovePluginCapabilities429ApplicationProblemPlusJSONResponse) VisitApprovePluginCapabilitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisablePluginRequestObject struct {
+	PluginId PluginId `json:"plugin_id"`
+	Params   DisablePluginParams
+}
+
+type DisablePluginResponseObject interface {
+	VisitDisablePluginResponse(w http.ResponseWriter) error
+}
+
+type DisablePlugin200ResponseHeaders struct {
+	ETag *string
+}
+
+type DisablePlugin200JSONResponse struct {
+	Body    Plugin
+	Headers DisablePlugin200ResponseHeaders
+}
+
+func (response DisablePlugin200JSONResponse) VisitDisablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisablePlugin400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response DisablePlugin400ApplicationProblemPlusJSONResponse) VisitDisablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisablePlugin400TextResponse BadRequestTextResponse
+
+func (response DisablePlugin400TextResponse) VisitDisablePluginResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type DisablePlugin401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response DisablePlugin401ApplicationProblemPlusJSONResponse) VisitDisablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisablePlugin403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DisablePlugin403ApplicationProblemPlusJSONResponse) VisitDisablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisablePlugin404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DisablePlugin404ApplicationProblemPlusJSONResponse) VisitDisablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisablePlugin409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response DisablePlugin409ApplicationProblemPlusJSONResponse) VisitDisablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisablePlugin412ApplicationProblemPlusJSONResponse struct {
+	PreconditionFailedApplicationProblemPlusJSONResponse
+}
+
+func (response DisablePlugin412ApplicationProblemPlusJSONResponse) VisitDisablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PreconditionFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(412)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisablePlugin428ApplicationProblemPlusJSONResponse struct {
+	PreconditionRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response DisablePlugin428ApplicationProblemPlusJSONResponse) VisitDisablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PreconditionRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(428)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisablePlugin429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response DisablePlugin429ApplicationProblemPlusJSONResponse) VisitDisablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnablePluginRequestObject struct {
+	PluginId PluginId `json:"plugin_id"`
+	Params   EnablePluginParams
+}
+
+type EnablePluginResponseObject interface {
+	VisitEnablePluginResponse(w http.ResponseWriter) error
+}
+
+type EnablePlugin200ResponseHeaders struct {
+	ETag *string
+}
+
+type EnablePlugin200JSONResponse struct {
+	Body    Plugin
+	Headers EnablePlugin200ResponseHeaders
+}
+
+func (response EnablePlugin200JSONResponse) VisitEnablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnablePlugin400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response EnablePlugin400ApplicationProblemPlusJSONResponse) VisitEnablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnablePlugin400TextResponse BadRequestTextResponse
+
+func (response EnablePlugin400TextResponse) VisitEnablePluginResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type EnablePlugin401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response EnablePlugin401ApplicationProblemPlusJSONResponse) VisitEnablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnablePlugin403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response EnablePlugin403ApplicationProblemPlusJSONResponse) VisitEnablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnablePlugin404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response EnablePlugin404ApplicationProblemPlusJSONResponse) VisitEnablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnablePlugin409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response EnablePlugin409ApplicationProblemPlusJSONResponse) VisitEnablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnablePlugin412ApplicationProblemPlusJSONResponse struct {
+	PreconditionFailedApplicationProblemPlusJSONResponse
+}
+
+func (response EnablePlugin412ApplicationProblemPlusJSONResponse) VisitEnablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PreconditionFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(412)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnablePlugin428ApplicationProblemPlusJSONResponse struct {
+	PreconditionRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response EnablePlugin428ApplicationProblemPlusJSONResponse) VisitEnablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PreconditionRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(428)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnablePlugin429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response EnablePlugin429ApplicationProblemPlusJSONResponse) VisitEnablePluginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetPrivacyNoticeRequestObject struct {
 }
 
@@ -38690,6 +40656,27 @@ type StrictServerInterface interface {
 	// ListPermissions Danh mục quyền của lõi và mọi module
 	// (GET /permissions)
 	ListPermissions(ctx context.Context, request ListPermissionsRequestObject) (ListPermissionsResponseObject, error)
+	// ListPlugins Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
+	// (GET /plugins)
+	ListPlugins(ctx context.Context, request ListPluginsRequestObject) (ListPluginsResponseObject, error)
+	// GetPlugin Chi tiết một plugin
+	// (GET /plugins/{plugin_id})
+	GetPlugin(ctx context.Context, request GetPluginRequestObject) (GetPluginResponseObject, error)
+	// GetPluginSettings Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật)
+	// (GET /plugins/{plugin_id}/settings)
+	GetPluginSettings(ctx context.Context, request GetPluginSettingsRequestObject) (GetPluginSettingsResponseObject, error)
+	// UpdatePluginSettings Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
+	// (PATCH /plugins/{plugin_id}/settings)
+	UpdatePluginSettings(ctx context.Context, request UpdatePluginSettingsRequestObject) (UpdatePluginSettingsResponseObject, error)
+	// ApprovePluginCapabilities Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
+	// (POST /plugins/{plugin_id}:approveCapabilities)
+	ApprovePluginCapabilities(ctx context.Context, request ApprovePluginCapabilitiesRequestObject) (ApprovePluginCapabilitiesResponseObject, error)
+	// DisablePlugin Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
+	// (POST /plugins/{plugin_id}:disable)
+	DisablePlugin(ctx context.Context, request DisablePluginRequestObject) (DisablePluginResponseObject, error)
+	// EnablePlugin Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
+	// (POST /plugins/{plugin_id}:enable)
+	EnablePlugin(ctx context.Context, request EnablePluginRequestObject) (EnablePluginResponseObject, error)
 	// GetPrivacyNotice Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân
 	// (GET /privacy-notice)
 	GetPrivacyNotice(ctx context.Context, request GetPrivacyNoticeRequestObject) (GetPrivacyNoticeResponseObject, error)
@@ -41562,6 +43549,206 @@ func (sh *strictHandler) ListPermissions(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListPermissionsResponseObject); ok {
 		if err := validResponse.VisitListPermissionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPlugins operation middleware
+func (sh *strictHandler) ListPlugins(w http.ResponseWriter, r *http.Request, params ListPluginsParams) {
+	var request ListPluginsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListPlugins(ctx, request.(ListPluginsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPlugins")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPluginsResponseObject); ok {
+		if err := validResponse.VisitListPluginsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPlugin operation middleware
+func (sh *strictHandler) GetPlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId) {
+	var request GetPluginRequestObject
+
+	request.PluginId = pluginId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPlugin(ctx, request.(GetPluginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlugin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPluginResponseObject); ok {
+		if err := validResponse.VisitGetPluginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPluginSettings operation middleware
+func (sh *strictHandler) GetPluginSettings(w http.ResponseWriter, r *http.Request, pluginId PluginId) {
+	var request GetPluginSettingsRequestObject
+
+	request.PluginId = pluginId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPluginSettings(ctx, request.(GetPluginSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPluginSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPluginSettingsResponseObject); ok {
+		if err := validResponse.VisitGetPluginSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdatePluginSettings operation middleware
+func (sh *strictHandler) UpdatePluginSettings(w http.ResponseWriter, r *http.Request, pluginId PluginId, params UpdatePluginSettingsParams) {
+	var request UpdatePluginSettingsRequestObject
+
+	request.PluginId = pluginId
+	request.Params = params
+
+	var body UpdatePluginSettingsApplicationMergePatchPlusJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdatePluginSettings(ctx, request.(UpdatePluginSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdatePluginSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdatePluginSettingsResponseObject); ok {
+		if err := validResponse.VisitUpdatePluginSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ApprovePluginCapabilities operation middleware
+func (sh *strictHandler) ApprovePluginCapabilities(w http.ResponseWriter, r *http.Request, pluginId PluginId, params ApprovePluginCapabilitiesParams) {
+	var request ApprovePluginCapabilitiesRequestObject
+
+	request.PluginId = pluginId
+	request.Params = params
+
+	var body ApprovePluginCapabilitiesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ApprovePluginCapabilities(ctx, request.(ApprovePluginCapabilitiesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ApprovePluginCapabilities")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ApprovePluginCapabilitiesResponseObject); ok {
+		if err := validResponse.VisitApprovePluginCapabilitiesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DisablePlugin operation middleware
+func (sh *strictHandler) DisablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params DisablePluginParams) {
+	var request DisablePluginRequestObject
+
+	request.PluginId = pluginId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DisablePlugin(ctx, request.(DisablePluginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisablePlugin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisablePluginResponseObject); ok {
+		if err := validResponse.VisitDisablePluginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EnablePlugin operation middleware
+func (sh *strictHandler) EnablePlugin(w http.ResponseWriter, r *http.Request, pluginId PluginId, params EnablePluginParams) {
+	var request EnablePluginRequestObject
+
+	request.PluginId = pluginId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EnablePlugin(ctx, request.(EnablePluginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EnablePlugin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EnablePluginResponseObject); ok {
+		if err := validResponse.VisitEnablePluginResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

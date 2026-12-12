@@ -361,11 +361,13 @@ r.Batch("/resources:batchDelete", batch.Handler(batch.Spec[batch.None]{
 ```
 
 `Mode: batch.PerItem` cho action mà từng mục độc lập; email/việc ngoài DB đặt trong `batch.AfterCommit`. Chi tiết,
-hợp đồng HTTP và OpenAPI mẫu: [bulk-actions.md](bulk-actions.md). Ví dụ đầy đủ: `examples/inventory/batch.go`.
+hợp đồng HTTP và OpenAPI mẫu: [bulk-actions.md](bulk-actions.md). Ví dụ đầy đủ: `plugins/inventory/backend/batch.go`.
 
 ## Worked example: inventory (L3, L4)
 
-`examples/inventory` là module mẫu dùng các API trên. Nên chép từ đây khi viết module mới:
+`plugins/inventory` là plugin mẫu dùng các API trên (Go ở `backend/`, giao diện ở `frontend/`). Nên chép từ đây khi viết
+module hoặc plugin mới. Code module không đổi khi đóng gói thành plugin; phần riêng của plugin (manifest, năng lực, cách
+ly, vòng đời) ở [plugins.md](plugins.md).
 
 | Việc | Cách làm trong inventory | File |
 |---|---|---|
@@ -382,7 +384,9 @@ hợp đồng HTTP và OpenAPI mẫu: [bulk-actions.md](bulk-actions.md). Ví d�
 | Service | `Provides()` → `inventory.resources` (interface `inventory.Resources`) | module.go, ext.go |
 | DSAR | `PersonalData` xuất các tài nguyên user sở hữu; không có `Anonymize` vì chỉ giữ `owner_user_id` | ext.go |
 | Cấu hình | `Config{SearchLimit}` đọc bằng `Deps.Config.Decode`, đặt được chỉ qua env `WEBKIT_MODULES_INVENTORY_SEARCH_LIMIT` | module.go |
-| API docs | `//go:embed api/inventory.openapi.yaml` + `OpenAPI() []byte` | module.go |
+| API docs | `plugins/inventory/openapi.go`: `//go:embed api/inventory.openapi.yaml`; backend `OpenAPI() []byte { return inventory.OpenAPISpec }` | module.go |
+| Người phụ trách | `checkOwner` qua `Deps.Users` (`core_api.users_public`), không FK sang `core.users`; `owner_user` (UserRef có email) qua `core_read: users_contact` | store.go, handlers.go |
+| Plugin | `New() module.Plugin` + `Manifest()`; `plugin.yaml` khai năng lực; `cmd/server/plugins_gen.go` đăng ký | module.go, ../plugin.yaml |
 
 Inventory không cài `ScopeProvider`: nó không lưu bảng khách hàng, scope chỉ là UUID. Module có bảng scope thì cài thêm `BatchGet` (xem mục ScopeProvider.BatchGet).
 
@@ -396,7 +400,7 @@ Kết quả đo (Go viết tay, bỏ `*_test.go` và `store/`; "dòng code" là 
 
 "Cùng tính năng" bỏ ra các phần thêm sau baseline: service `Resources` (interface + `Get`), PersonalData, Config env-only, OpenAPI embed và import. Cách đếm và script ở `docs/progress/L4.md`.
 
-Test: `TestL_L3_*` trong `examples/inventory/l3_test.go`, `TestL4_InventoryValidationAndPatchDiff` trong `l4_test.go`, cùng các test INV hiện có (contract OpenAPI).
+Test: `TestL_L3_*` trong `plugins/inventory/backend/l3_test.go`, `TestL4_InventoryValidationAndPatchDiff` trong `l4_test.go`, cùng các test INV hiện có (contract OpenAPI). Chạy như plugin cách ly (role và pool riêng): `TestP_5_InventoryPluginIsolated` (go/webkit).
 
 # Frontend & API docs
 
@@ -445,7 +449,7 @@ await inv.GET('/resources', { query: { label: 'env:prod', page_token } });   // 
 await inv.POST('/resources', { body: { name, kind, labels }, idempotencyKey }); // sai field là lỗi tsc
 ```
 
-Ví dụ đầy đủ ở `examples/inventory/web/pages/ResourceList.tsx`.
+Ví dụ đầy đủ ở `plugins/inventory/frontend/pages/ResourceList.tsx`.
 
 ## i18n của module và route trùng (L2, X7)
 - Bundle `i18n.vi/en` của mọi module được nạp song song ngay khi gọi `createApp`. Shell chỉ vẽ sau khi nạp xong: nó chờ trong `<Suspense>` qua `createModuleI18nResource`, nên không còn nháy key thô. Nếu một bundle lỗi, app không bị chặn (lỗi ghi ra console, giao diện hiện key).
@@ -461,4 +465,4 @@ Ví dụ đầy đủ ở `examples/inventory/web/pages/ResourceList.tsx`.
 - Bảng: `enableSelection` + `bulkActions` trên `DataTable` (Shift+click chọn dải, Esc bỏ chọn, banner "chọn tất cả N kết quả"). Bố cục cột tự lưu vào `preferences.table_layouts[tableId]`.
 - Action: `defineBulkAction({ id, label, icon, permission, mode, confirm, supportsFilter, appliesTo, paramsForm, run })` trong trang, rồi `useBulkTable({ tableId, actions, filter })` (webkit-app). Hook này lo kiểm quyền, xác nhận, chia lô ≤200, tiến độ, kết quả từng dòng và thử lại.
 - Module góp action vào bảng bất kỳ qua slot `list.bulkActions`: `defineBulkAction({ tables: ['inventory.resources'], permission, ... })`. Bắt buộc khai `permission` và `tables`.
-- Chi tiết và ví dụ: [bulk-actions.md › Frontend](bulk-actions.md#frontend). Ví dụ đầy đủ: `examples/inventory/web/bulk.ts` và `pages/ResourceList.tsx`.
+- Chi tiết và ví dụ: [bulk-actions.md › Frontend](bulk-actions.md#frontend). Ví dụ đầy đủ: `plugins/inventory/frontend/bulk.ts` và `pages/ResourceList.tsx`.

@@ -6,6 +6,7 @@ package privacy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -31,6 +32,12 @@ import (
 )
 
 const JobAnonymizeAuditPII = "privacy.anonymize_audit_pii"
+
+// JobAnonymizePlugin runs a plugin's AnonymizeProvider on the plugin's own pool (P2): a plugin's rows belong to its
+// own login role, so they cannot be scrubbed in the core transaction. The anonymize request enqueues this job in its
+// transaction (outbox); the job retries until the plugin's pool is reachable, whatever the plugin state (disabled,
+// tripped, failed): a data obligation is never gated. Providers must be idempotent.
+const JobAnonymizePlugin = "privacy.anonymize_plugin"
 
 func init() {
 }
@@ -237,6 +244,52 @@ type Module struct {
 
 	personal  []namedPersonal  // module.PersonalDataProvider of every module (L1)
 	anonymize []namedAnonymize // module.AnonymizeProvider of every module (L1)
+
+	// pluginTx returns the TxRunner of a plugin's own pool (nil while it has none) and whether module is a plugin.
+	pluginTx func(module string) (module.TxRunner, bool)
+}
+
+// SetPluginTx installs the plugin pool lookup (P2, pluginiso): the anonymizers of plugins then run as
+// JobAnonymizePlugin jobs on the plugin pool instead of inside the core transaction.
+func (m *Module) SetPluginTx(f func(module string) (module.TxRunner, bool)) { m.pluginTx = f }
+
+func (m *Module) isPlugin(mod string) bool {
+	if m.pluginTx == nil {
+		return false
+	}
+	_, ok := m.pluginTx(mod)
+	return ok
+}
+
+// ModulePersonalData runs every module's PersonalDataProvider for userID (bundle.modules of the DSAR export). Plugin
+// providers run whatever the plugin state: their own Deps (plugin pool) stay open while gated (P2).
+func (m *Module) ModulePersonalData(ctx context.Context, userID uuid.UUID) map[string]map[string]any {
+	return m.modulePersonalData(ctx, userID)
+}
+
+// anonymizePlugin is the JobAnonymizePlugin handler.
+func (m *Module) anonymizePlugin(ctx context.Context, j module.Job) error {
+	var p struct {
+		UserID uuid.UUID `json:"user_id"`
+		Module string    `json:"module"`
+		Kind   string    `json:"kind"`
+	}
+	if err := json.Unmarshal(j.Payload, &p); err != nil {
+		return err
+	}
+	if m.pluginTx == nil {
+		return errors.New("privacy: plugin anonymize without a plugin pool lookup")
+	}
+	tr, _ := m.pluginTx(p.Module)
+	if tr == nil {
+		return fmt.Errorf("privacy: plugin %s has no database pool yet (retried)", p.Module)
+	}
+	for _, na := range m.anonymize {
+		if na.module == p.Module && na.p.Kind() == p.Kind {
+			return tr.WithTx(ctx, func(tx pgx.Tx) error { return na.p.AnonymizeUser(ctx, tx, p.UserID) })
+		}
+	}
+	return nil // provider no longer in this build (plugin removed): nothing left to scrub here
 }
 
 type namedPersonal struct {
@@ -304,6 +357,7 @@ func (m *Module) AuditActions() []module.AuditAction {
 
 func (m *Module) Jobs() []module.JobHandler {
 	return []module.JobHandler{
+		{Name: JobAnonymizePlugin, Handle: m.anonymizePlugin, Obligation: true},
 		{
 			Name: JobAnonymizeAuditPII,
 			Handle: func(ctx context.Context, j module.Job) error {
@@ -397,7 +451,7 @@ func (m *Module) handlePutNotice(w http.ResponseWriter, r *http.Request) {
 	err := m.svc.Tx.WithTx(r.Context(), func(tx pgx.Tx) error {
 		// O1 C: If-Match is the version of the notice being replaced (ETag of GET /privacy-notice), compared under a
 		// lock so two admins publishing at once do not both win; the very first publish has nothing to match.
-		if _, err := tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(hashtext('core.privacy_notices'))"); err != nil {
+		if _, err := tx.Exec(r.Context(), "INSERT INTO core.locks (name) VALUES ('privacy.notices') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name"); err != nil {
 			return err
 		}
 		var cur int64
@@ -630,6 +684,16 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 		_ = q.ClearUserLoginEventPII(r.Context(), targetID)
 		reqID, _ := uuid.NewV7()
 		for _, na := range m.anonymize { // L1: module rows about the user, same tx (an error aborts everything)
+			if m.isPlugin(na.module) { // P2: the plugin's rows are scrubbed on its own pool, via the outbox
+				if m.svc.Jobs == nil {
+					return errors.New("privacy: plugin anonymizers need the job queue")
+				}
+				if err := m.svc.Jobs.Enqueue(r.Context(), tx, module.EnqueueRequest{Name: JobAnonymizePlugin,
+					Payload: map[string]any{"user_id": targetID, "module": na.module, "kind": na.p.Kind()}}); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := na.p.AnonymizeUser(r.Context(), tx, targetID); err != nil {
 				return fmt.Errorf("anonymize %s.%s: %w", na.module, na.p.Kind(), err)
 			}

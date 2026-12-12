@@ -8,7 +8,6 @@ import (
 
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
-	"github.com/pressly/goose/v3/lock"
 )
 
 // Up applies fsys into schema (created if missing) with its own <schema>.goose_db_version table.
@@ -23,11 +22,8 @@ func Up(ctx context.Context, sdb *sql.DB, schema string, fsys fs.FS) error {
 	if err != nil {
 		return err
 	}
-	locker, err := lock.NewPostgresSessionLocker()
-	if err != nil {
-		return err
-	}
-	p, err := goose.NewProvider("", sdb, fsys, goose.WithStore(store), goose.WithSessionLocker(locker), goose.WithAllowOutofOrder(true))
+	// P7: a row of core.locks, not goose's advisory key (a plugin role could take that one, see rowLocker).
+	p, err := goose.NewProvider("", sdb, fsys, goose.WithStore(store), goose.WithLocker(newRowLocker(schema)), goose.WithAllowOutofOrder(true))
 	if err != nil {
 		return fmt.Errorf("%s: %w", schema, err)
 	}
@@ -35,4 +31,47 @@ func Up(ctx context.Context, sdb *sql.DB, schema string, fsys fs.FS) error {
 		return fmt.Errorf("migrate %s: %w", schema, err)
 	}
 	return nil
+}
+
+// UpPlugin applies the migrations of a plugin on sdb, a connection logged in as the plugin's own role (P7,
+// pluginiso.MigrateAsPlugin): CheckPluginSchema first, no CREATE SCHEMA (the migrate role created it) and no session
+// lock (the caller holds core.locks 'plugins.migrate'; plugin roles cannot use the core's lock). The version table
+// <schema>.goose_db_version must exist (EnsureVersionTable, as the migrate role).
+func UpPlugin(ctx context.Context, sdb *sql.DB, schema string, fsys fs.FS) error {
+	if err := CheckPluginSchema(schema, fsys); err != nil {
+		return err
+	}
+	p, err := pluginProvider(sdb, schema, fsys)
+	if err != nil {
+		return err
+	}
+	if _, err := p.Up(ctx); err != nil {
+		return fmt.Errorf("migrate %s: %w", schema, err)
+	}
+	return nil
+}
+
+// EnsureVersionTable creates <schema>.goose_db_version (with goose's version 0 row) when missing, on sdb (the migrate
+// role, which then owns it; the plugin role only gets DML on it while its migrations run).
+func EnsureVersionTable(ctx context.Context, sdb *sql.DB, schema string, fsys fs.FS) error {
+	p, err := pluginProvider(sdb, schema, fsys)
+	if err != nil {
+		return err
+	}
+	if _, err := p.GetDBVersion(ctx); err != nil {
+		return fmt.Errorf("%s: version table: %w", schema, err)
+	}
+	return nil
+}
+
+func pluginProvider(sdb *sql.DB, schema string, fsys fs.FS) (*goose.Provider, error) {
+	store, err := database.NewStore(goose.DialectPostgres, schema+".goose_db_version")
+	if err != nil {
+		return nil, err
+	}
+	p, err := goose.NewProvider("", sdb, fsys, goose.WithStore(store), goose.WithAllowOutofOrder(true))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", schema, err)
+	}
+	return p, nil
 }

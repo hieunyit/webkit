@@ -1919,6 +1919,124 @@ export interface paths {
         patch: operations["updateSettings"];
         trace?: never;
     };
+    "/plugins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
+         * @description Mọi plugin biên dịch trong bản build cùng các plugin còn trong DB nhưng đã gỡ khỏi bản build (state missing). Tập nhỏ, một trang duy nhất (không có next_page_token). state là trạng thái hiệu lực trên pod trả lời: enabled | disabled | failed | tripped | missing | pending_approval (docs/plans/plugin-contract.md §3).
+         */
+        get: operations["listPlugins"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{plugin_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Chi tiết một plugin */
+        get: operations["getPlugin"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{plugin_id}:enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
+         * @description Từ chối 409 dependency_disabled (kèm missing[]) khi một plugin trong requires chưa bật, 409 plugin_failed khi plugin lỗi lúc khởi động (sửa và khởi động lại), 409 capability_not_approved khi năng lực đổi chưa được duyệt. Ghi audit plugin.enabled. Mọi pod cập nhật qua LISTEN/NOTIFY (≤ 1 giây; TTL 30 giây dự phòng).
+         */
+        post: operations["enablePlugin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{plugin_id}:disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
+         * @description Từ chối 409 plugin_cannot_disable (can_disable false) và 409 plugin_required_by (kèm required_by[]: các plugin đang bật phụ thuộc plugin này). Khi tắt, route trả 404 plugin_disabled, job mới không được lấy ra chạy, event giữ pending; DSAR, ẩn danh, retention và audit forward vẫn chạy. Ghi audit plugin.disabled (cảnh báo bảo mật khi security_relevant).
+         */
+        post: operations["disablePlugin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{plugin_id}:approveCapabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
+         * @description capabilities_hash phải bằng hash hiện tại (409 capability_hash_mismatch nếu manifest đã đổi kể từ lúc tải). Plugin pending_approval trở lại trạng thái theo enabled. Ghi audit plugin.capabilities_approved. Chỉ super admin (403 permission_denied, required_role super_admin): duyệt năng lực mở thêm quyền cho code plugin (core_read như users_contact có e-mail, egress, secrets).
+         */
+        post: operations["approvePluginCapabilities"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plugins/{plugin_id}/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật) */
+        get: operations["getPluginSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
+         * @description Khoá là tên cài đặt bỏ tiền tố "<plugin_id>."; mỗi giá trị được kiểm theo JSON Schema của SettingDef. Trường bí mật (x-secret, writeOnly hoặc format password) chỉ đặt qua biến môi trường: gửi lên là 422 mã trường secret_env_only. ETag dùng chung phiên bản cài đặt hệ thống. Ghi audit plugin.settings_updated.
+         */
+        patch: operations["updatePluginSettings"];
+        trace?: never;
+    };
     "/email-templates": {
         parameters: {
             query?: never;
@@ -2356,12 +2474,12 @@ export interface components {
             hidden_count?: number;
         };
         /** @enum {string} */
-        ErrorCode: "invalid_request" | "unauthenticated" | "mfa_required" | "session_expired" | "invalid_credentials" | "account_locked" | "csrf_failed" | "permission_denied" | "reauthentication_required" | "local_login_disabled" | "privacy_notice_required" | "not_found" | "method_not_allowed" | "already_exists" | "invalid_state_transition" | "in_use" | "immutable" | "last_super_admin" | "self_action_forbidden" | "idempotency_key_in_progress" | "not_ready" | "idp_managed" | "etag_mismatch" | "payload_too_large" | "unsupported_media_type" | "validation_failed" | "idempotency_key_reused" | "if_match_required" | "rate_limited" | "internal" | "unavailable" | "batch_too_large" | "batch_failed";
+        ErrorCode: "invalid_request" | "unauthenticated" | "mfa_required" | "session_expired" | "invalid_credentials" | "account_locked" | "csrf_failed" | "permission_denied" | "reauthentication_required" | "local_login_disabled" | "privacy_notice_required" | "not_found" | "method_not_allowed" | "already_exists" | "invalid_state_transition" | "in_use" | "immutable" | "last_super_admin" | "self_action_forbidden" | "idempotency_key_in_progress" | "not_ready" | "idp_managed" | "etag_mismatch" | "payload_too_large" | "unsupported_media_type" | "validation_failed" | "idempotency_key_reused" | "if_match_required" | "rate_limited" | "internal" | "unavailable" | "batch_too_large" | "batch_failed" | "plugin_disabled" | "plugin_unavailable" | "dependency_disabled" | "plugin_required_by" | "plugin_cannot_disable" | "plugin_failed" | "capability_not_approved" | "capability_hash_mismatch";
         FieldError: {
             pointer?: string;
             parameter?: string;
             /** @enum {string} */
-            code: "required" | "invalid_format" | "too_short" | "too_long" | "out_of_range" | "not_in_enum" | "unknown_field" | "read_only_field" | "duplicate" | "not_found_reference" | "not_allowed_parent" | "not_allowed_type" | "invalid_token" | "weak_password" | "breached_password" | "forbidden";
+            code: "required" | "invalid_format" | "too_short" | "too_long" | "out_of_range" | "not_in_enum" | "unknown_field" | "read_only_field" | "duplicate" | "not_found_reference" | "not_allowed_parent" | "not_allowed_type" | "invalid_token" | "weak_password" | "breached_password" | "forbidden" | "secret_env_only";
             message: string;
         };
         Problem: {
@@ -2379,6 +2497,14 @@ export interface components {
             /** @description 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin) */
             required_role?: string;
             conflicting_id?: components["schemas"]["Id"];
+            /** @description plugin_disabled, plugin_unavailable, plugin_failed, plugin_cannot_disable - id plugin */
+            plugin?: string;
+            /** @description plugin_disabled - trạng thái plugin (disabled, failed, tripped, missing, pending_approval) */
+            state?: string;
+            /** @description dependency_disabled - các plugin trong requires chưa bật */
+            missing?: string[];
+            /** @description plugin_required_by - các plugin đang bật phụ thuộc plugin này */
+            required_by?: string[];
             violating_count?: number;
             /** @description batch_too_large - số mục khớp (filter) hoặc số id gửi lên */
             count?: number;
@@ -2735,6 +2861,10 @@ export interface components {
             description: components["schemas"]["I18n"];
             module: string;
             is_global_only: boolean;
+            /** @description Id plugin sở hữu quyền (chỉ có với quyền của plugin) */
+            plugin?: string;
+            /** @description true khi plugin sở hữu đang không bật; quyền vẫn nằm trong vai trò */
+            is_plugin_disabled?: boolean;
         };
         /** @description Một nguồn cấp quyền (vai trò gán trực tiếp hoặc qua nhóm), kèm phạm vi và các quyền hiệu lực của nguồn đó */
         PermissionSource: {
@@ -2970,7 +3100,122 @@ export interface components {
             locales: ("vi" | "en")[];
             import_kinds: components["schemas"]["MetaKind"][];
             export_kinds: components["schemas"]["MetaKind"][];
+            /** @description Id các plugin đang bật (state enabled). UI chỉ kích hoạt route, nav, slot của các plugin này. */
+            enabled_plugins: string[];
             banners?: components["schemas"]["MetaBanners"];
+        };
+        /** @description Năng lực plugin khai trong plugin.yaml (PLATFORM-EXT-PLAN §1.9.1), dạng chuẩn hoá (danh sách đã sắp xếp); tên khoá theo plugin.yaml */
+        PluginCapabilities: {
+            routes: string[];
+            public_routes: {
+                method: string;
+                path: string;
+                reason: string;
+            }[];
+            permissions: string[];
+            resources: string[];
+            audit_actions: string[];
+            events_publish: string[];
+            events_subscribe: string[];
+            jobs: string[];
+            core_read: string[];
+            egress: {
+                host: string;
+                ports: number[];
+            }[];
+            secrets: string[];
+            personal_data: boolean;
+            csv_exports: string[];
+            search: boolean;
+            saved_filters: string[];
+            slots: string[];
+            settings: string[];
+            notify: boolean;
+        };
+        /** @description Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>", dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6). */
+        Plugin: {
+            readonly id: string;
+            name: {
+                [key: string]: string;
+            };
+            description: {
+                [key: string]: string;
+            };
+            plugin_version: string;
+            version_installed: string;
+            /** @enum {string} */
+            state: "enabled" | "disabled" | "failed" | "tripped" | "missing" | "pending_approval";
+            /** @enum {string} */
+            state_reason?: "init_failed" | "deps_failed" | "capability_violation" | "incompatible" | "dependency_missing" | "breaker_tripped";
+            /** @description Ý định của quản trị viên; state vẫn có thể là failed, tripped hoặc pending_approval */
+            is_enabled: boolean;
+            /** @description can_disable của manifest */
+            is_disableable: boolean;
+            /** @description critical của manifest (lỗi lúc khởi động làm dừng server) */
+            is_critical: boolean;
+            /** @description security_relevant của manifest (tắt plugin sinh cảnh báo bảo mật) */
+            is_security_relevant: boolean;
+            is_default_enabled: boolean;
+            requires: string[];
+            /** @description Các plugin trong bản build khai requires plugin này */
+            required_by: string[];
+            violations?: {
+                kind: string;
+                value: string;
+            }[];
+            /** Format: date-time */
+            tripped_at?: string | null;
+            capabilities: components["schemas"]["PluginCapabilities"];
+            capabilities_hash: string;
+            approved_capabilities?: components["schemas"]["PluginCapabilities"] | null;
+            approved_capabilities_hash: string;
+            limits: {
+                concurrency: number;
+                /** Format: int64 */
+                timeout_ms: number;
+                db_pool: number;
+                job_workers: number;
+                rate_limit: number;
+                burst: number;
+            };
+            permissions: {
+                code: string;
+                description: {
+                    [key: string]: string;
+                };
+                is_plugin_disabled: boolean;
+            }[];
+            routes: {
+                method: string;
+                path: string;
+                permissions: string[];
+                is_public: boolean;
+                is_authenticated: boolean;
+            }[];
+            jobs: {
+                kind: string;
+                schedule: string;
+            }[];
+            subscriptions: {
+                name: string;
+                event: string;
+            }[];
+            /** @description JSON Schema (object) dựng từ SettingDef của plugin để UI sinh form; trường bí mật đánh x-secret/writeOnly */
+            settings_schema?: {
+                [key: string]: unknown;
+            } | null;
+            updated_by?: components["schemas"]["Id"] | null;
+            readonly updated_at: components["schemas"]["Timestamp"];
+            /** Format: int64 */
+            readonly version: number;
+        };
+        PluginSettings: {
+            /** @description Giá trị hiệu lực theo khoá (bỏ tiền tố "<plugin_id>."), không gồm trường bí mật */
+            values: {
+                [key: string]: unknown;
+            };
+            /** Format: int64 */
+            version: number;
         };
         /** @description Cài đặt hiệu lực theo mục (`core`, từng module; mỗi mục là các khoá cài đặt), cảnh báo khi mặc định bảo mật bị nới (SET-03) và version (cũng là ETag). */
         Settings: {
@@ -3342,6 +3587,7 @@ export interface components {
         Fields: string;
         /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
         ScopeQuery: string;
+        PluginId: string;
         /** @description ETag phiên bản hiện tại để chống ghi đè */
         IfMatch: string;
         /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */
@@ -7970,6 +8216,243 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listPlugins: {
+        parameters: {
+            query?: {
+                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh sách plugin */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        items?: components["schemas"]["Plugin"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getPlugin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: components["parameters"]["PluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plugin */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    enablePlugin: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                plugin_id: components["parameters"]["PluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plugin sau khi bật */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    disablePlugin: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                plugin_id: components["parameters"]["PluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Plugin sau khi tắt */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    approvePluginCapabilities: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                plugin_id: components["parameters"]["PluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    capabilities_hash: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Plugin sau khi duyệt */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plugin"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getPluginSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plugin_id: components["parameters"]["PluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cài đặt plugin */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    updatePluginSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                plugin_id: components["parameters"]["PluginId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Cài đặt plugin sau cập nhật */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PluginSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];

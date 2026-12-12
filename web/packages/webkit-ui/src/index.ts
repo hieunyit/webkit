@@ -7,6 +7,8 @@ export * from './components/HiddenCountNote';
 export * from './components/DataTable';
 export * from './components/BulkActionBar';
 export * from './components/Form';
+export * from './components/SchemaForm';
+export * from './components/PluginStateBadge';
 export * from './components/Conflict412Dialog';
 export * from './components/NavigationGuard';
 export * from './components/FormField';

@@ -16,6 +16,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -145,7 +146,7 @@ func (s *Service) auditOutcome(ctx context.Context, result, action string, userI
 		return
 	}
 	ctx = audit.WithUserAgent(ctx, meta.UserAgent)
-	ctx = module.WithActor(ctx, module.Actor{SubjectType: "user", ID: userID, IP: meta.IP, RequestID: meta.RequestID})
+	ctx = actorctx.With(ctx, module.Actor{SubjectType: "user", ID: userID, IP: meta.IP, RequestID: meta.RequestID})
 	if email != "" {
 		ctx = audit.WithActorInfo(ctx, "", email)
 	}
@@ -162,7 +163,7 @@ func asUser(ctx context.Context, id uuid.UUID, meta ReqMeta) context.Context {
 	if _, ok := module.ActorFrom(ctx); ok {
 		return ctx
 	}
-	return module.WithActor(ctx, module.Actor{SubjectType: "user", ID: id, IP: meta.IP, RequestID: meta.RequestID})
+	return actorctx.With(ctx, module.Actor{SubjectType: "user", ID: id, IP: meta.IP, RequestID: meta.RequestID})
 }
 
 // ReqMeta is the request context the flows need.
