@@ -2009,7 +2009,7 @@ paths:
       operationId: batchDisableUsers
       summary: Vô hiệu hoá hàng loạt người dùng
       description: >-
-        Chế độ all_or_nothing. Nhận `ids` (1-200) hoặc `filter` (cùng tham số lọc của danh sách; khớp quá 200 thì 422 batch_too_large kèm `count`). Mỗi id chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin); không dùng If-Match.
+        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter: "chọn tất cả N" lấy dòng (kèm version) qua GET /users rồi gửi items. Mỗi mục chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin).
       tags: [users]
       x-permission: user:manage
       x-batch-mode: all_or_nothing
@@ -2021,16 +2021,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [reason]
+              required: [items, reason]
               additionalProperties: false
-              oneOf:
-                - required: [ids]
-                - required: [filter]
               properties:
-                ids:
-                  $ref: '#/components/schemas/BatchIds'
-                filter:
-                  $ref: '#/components/schemas/BatchFilter'
+                items:
+                  $ref: '#/components/schemas/BatchItems'
                 reason:
                   type: string
                   minLength: 1
@@ -2046,6 +2041,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/BatchFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -2054,7 +2051,7 @@ paths:
       operationId: batchEnableUsers
       summary: Kích hoạt lại hàng loạt người dùng
       description: >-
-        Chế độ all_or_nothing. Nhận `ids` (1-200) hoặc `filter` (cùng tham số lọc của danh sách; khớp quá 200 thì 422 batch_too_large kèm `count`). 
+        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter (xem batchDisable).
       tags: [users]
       x-permission: user:manage
       x-batch-mode: all_or_nothing
@@ -2066,15 +2063,11 @@ paths:
           application/json:
             schema:
               type: object
+              required: [items]
               additionalProperties: false
-              oneOf:
-                - required: [ids]
-                - required: [filter]
               properties:
-                ids:
-                  $ref: '#/components/schemas/BatchIds'
-                filter:
-                  $ref: '#/components/schemas/BatchFilter'
+                items:
+                  $ref: '#/components/schemas/BatchItems'
       responses:
         '200':
           $ref: '#/components/responses/BatchOk'
@@ -2086,6 +2079,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/BatchFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -2094,7 +2089,7 @@ paths:
       operationId: batchResendUserInvitations
       summary: Gửi lại lời mời hàng loạt
       description: >-
-        Chế độ per_item. Nhận `ids` (1-200). Mỗi id chạy và commit riêng; trả 200 với kết quả từng id.
+        Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (chỉ mục đó lỗi). Mỗi mục chạy và commit riêng; trả 200 với kết quả từng id.
       tags: [users]
       x-permission: user:manage
       x-batch-mode: per_item
@@ -2106,11 +2101,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [ids]
+              required: [items]
               additionalProperties: false
               properties:
-                ids:
-                  $ref: '#/components/schemas/BatchIds'
+                items:
+                  $ref: '#/components/schemas/BatchItems'
       responses:
         '200':
           $ref: '#/components/responses/BatchOk'
@@ -2122,6 +2117,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/BatchFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -2640,6 +2637,12 @@ paths:
                   total_size:
                     type: integer
                     minimum: 0
+                  hidden_count:
+                    type: integer
+                    minimum: 0
+                    description: >-
+                      Số nguồn quyền nằm ở phạm vi mà người gọi không có member:manage (chỉ đếm, không lộ tên);
+                      luôn trả khi hệ thống dùng RBAC chuẩn
         '404':
           $ref: '#/components/responses/NotFound'
         '400':
@@ -3227,10 +3230,11 @@ paths:
       operationId: batchAddGroupMembers
       summary: Thêm hàng loạt thành viên vào nhóm
       description: >-
-        Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id.
+        Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id. Tạo thành viên mới (như POST /groups/{group_id}/members), không sửa đối tượng đã có nên không có version/If-Match.
       tags: [groups]
       x-permission: group:manage
       x-batch-mode: all_or_nothing
+      x-batch-creates: true
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -3269,12 +3273,13 @@ paths:
       operationId: batchRemoveGroupMembers
       summary: Gỡ hàng loạt thành viên khỏi nhóm
       description: >-
-        Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id.
+        Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id. Cần If-Match là ETag của nhóm, giống DELETE /groups/{group_id}/members/{user_id} (thành viên không có version riêng): thiếu là 428, cũ là 412 cho cả request.
       tags: [groups]
       x-permission: group:manage
       x-batch-mode: all_or_nothing
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -3297,8 +3302,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
         '422':
           $ref: '#/components/responses/BatchFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -4097,6 +4106,7 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
         - $ref: '#/components/parameters/ScopeQuery'
+        - $ref: '#/components/parameters/IncludeHiddenCount'
         - name: include_inherited
           in: query
           schema:
@@ -4197,7 +4207,7 @@ paths:
       operationId: batchDeleteRoleBindings
       summary: Xoá hàng loạt phân quyền
       description: >-
-        Chế độ all_or_nothing. Nhận `ids` (1-200). Quyền member:manage được kiểm tra trên phạm vi của từng binding; gỡ super admin cần super admin trong phiên step-up.
+        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback). Quyền member:manage được kiểm tra trên phạm vi của từng binding trước khi so version; gỡ super admin cần super admin trong phiên step-up.
       tags: [rbac]
       x-permission: member:manage
       x-batch-mode: all_or_nothing
@@ -4209,11 +4219,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [ids]
+              required: [items]
               additionalProperties: false
               properties:
-                ids:
-                  $ref: '#/components/schemas/BatchIds'
+                items:
+                  $ref: '#/components/schemas/BatchItems'
       responses:
         '200':
           $ref: '#/components/responses/BatchOk'
@@ -4225,6 +4235,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/BatchFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -4937,7 +4949,7 @@ paths:
       operationId: batchCancelJobs
       summary: Huỷ hàng loạt job
       description: >-
-        Chế độ all_or_nothing. Nhận `ids` (1-200). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel.
+        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel; version so sau bước kiểm quyền.
       tags: [dataio]
       x-permission: authenticated
       x-batch-mode: all_or_nothing
@@ -4949,11 +4961,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [ids]
+              required: [items]
               additionalProperties: false
               properties:
-                ids:
-                  $ref: '#/components/schemas/BatchIds'
+                items:
+                  $ref: '#/components/schemas/BatchItems'
       responses:
         '200':
           $ref: '#/components/responses/BatchOk'
@@ -4965,6 +4977,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/BatchFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -4973,7 +4987,7 @@ paths:
       operationId: batchRetryJobs
       summary: Chạy lại hàng loạt job thất bại
       description: >-
-        Chế độ per_item. Nhận `ids` (1-200). 
+        Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (chỉ job đó lỗi).
       tags: [dataio]
       x-permission: system:manage
       x-batch-mode: per_item
@@ -4985,11 +4999,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [ids]
+              required: [items]
               additionalProperties: false
               properties:
-                ids:
-                  $ref: '#/components/schemas/BatchIds'
+                items:
+                  $ref: '#/components/schemas/BatchItems'
       responses:
         '200':
           $ref: '#/components/responses/BatchOk'
@@ -5001,6 +5015,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/BatchFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
         '429':
           $ref: '#/components/responses/RateLimited'
 
@@ -6358,6 +6374,15 @@ components:
       schema:
         type: boolean
         default: false
+    IncludeHiddenCount:
+      name: include_hidden_count
+      in: query
+      description: >-
+        Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu
+        đếm, nên chỉ tính khi được yêu cầu)
+      schema:
+        type: boolean
+        default: false
     OrderBy:
       name: order_by
       in: query
@@ -6625,6 +6650,13 @@ components:
         total_size:
           type: integer
           minimum: 0
+        hidden_count:
+          type: integer
+          minimum: 0
+          description: >-
+            Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không
+            bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi
+            có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
 
     ErrorCode:
       type: string
@@ -6743,23 +6775,30 @@ components:
       uniqueItems: true
       items:
         $ref: '#/components/schemas/Id'
-    BatchFilter:
+    BatchItem:
       description: >-
-        "Chọn tất cả kết quả khớp bộ lọc": cùng tham số query của endpoint danh sách (không gồm page_size, page_token,
-        include_total, order_by, fields, expand). Server tìm id bằng đúng truy vấn và phân quyền của danh sách; khớp quá
-        200 thì 422 batch_too_large kèm count để client chia lô theo ids.
+        Một đối tượng của lô sửa đối tượng đã có, kèm phiên bản client đã đọc (spec 5.1: If-Match theo từng đối
+        tượng). `version` là trường version của đối tượng (ETag "v<version>").
       type: object
       x-not-resource: true
-      maxProperties: 20
-      additionalProperties:
-        oneOf:
-          - type: string
-            maxLength: 500
-          - type: array
-            maxItems: 50
-            items:
-              type: string
-              maxLength: 500
+      required: [id, version]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+    BatchItems:
+      description: >-
+        Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả
+        request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô).
+      type: array
+      minItems: 1
+      maxItems: 200
+      items:
+        $ref: '#/components/schemas/BatchItem'
     BatchItemResult:
       type: object
       x-not-resource: true
@@ -6772,7 +6811,9 @@ components:
           type: string
           enum: [ok, error]
         code:
-          description: Mã lỗi ổn định (như problem+json code) khi status = error
+          description: >-
+            Mã lỗi ổn định (như problem+json code) khi status = error; precondition_failed khi version gửi lên không
+            còn hiện hành (ngữ nghĩa 412 của If-Match)
           type: string
         message:
           type: string
@@ -6810,6 +6851,7 @@ components:
         id:
           $ref: '#/components/schemas/Id'
         code:
+          description: Mã lỗi ổn định như endpoint đơn lẻ; precondition_failed khi version không còn hiện hành
           type: string
         message:
           type: string
@@ -7788,6 +7830,12 @@ components:
       required: [id, kind, module, status, progress, created_at]
       additionalProperties: false
       properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          readOnly: true
+          description: Phiên bản bản ghi (nguồn của ETag/If-Match)
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true

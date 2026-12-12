@@ -122,6 +122,11 @@ type AuditEntry struct {
 	Scope      *ScopeRef // optional; falls back to the scope put in ctx by the audit package (AUD-06)
 	BatchID    uuid.UUID // optional; falls back to the batch id in ctx (CSV-04)
 	Result     string    // optional: success (default) | failure | denied (AUD-02)
+	// Fields is the allowlist of Changes keys this entry may record (AUD-04/SEC-11). When set it overrides the
+	// allowlist declared with the action (AuditAction.Fields). Keys outside it are dropped; inside {"before": {...},
+	// "after": {...}} the allowlist applies to the keys of before/after. The denylist (password, token, secret, ...)
+	// still applies to every level. nil: use the action's allowlist, or the safe default (see AuditAction.Fields).
+	Fields []string
 	// Actor/IP/RequestID are taken from ctx (Actor) by the implementation.
 }
 

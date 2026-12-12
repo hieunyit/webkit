@@ -63,6 +63,20 @@ type Role struct {
 type AuditAction struct {
 	Code  string // "resource.update"
 	Label I18n
+	// Fields is the allowlist of AuditEntry.Changes keys recorded for this action (AUD-04/SEC-11); other keys are
+	// dropped. Leave it nil for the backward-compatible default: scalar values and lists of scalars are kept (also as
+	// {"before","after"} pairs), free-form nested objects are dropped and a warning is logged once per action.
+	// Declare it with WithFields: module.Action("resource.update", "...", "...").WithFields("name", "status").
+	Fields []string
+}
+
+// WithFields returns a copy of a with the allowlist of recorded Changes keys set (AUD-04).
+func (a AuditAction) WithFields(fields ...string) AuditAction {
+	a.Fields = append([]string(nil), fields...)
+	if a.Fields == nil {
+		a.Fields = []string{}
+	}
+	return a
 }
 
 type SettingDef struct {

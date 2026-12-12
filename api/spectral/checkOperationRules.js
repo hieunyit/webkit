@@ -109,6 +109,54 @@ function resourceVersioned(root, pathKey) {
   return Boolean(schemaProps(root, media.schema).version);
 }
 
+// Item path of a collection ("/users" -> "/users/{user_id}"), if the document declares one.
+function itemPathOf(root, collection) {
+  const re = new RegExp('^' + collection.replace(/[.*+?^$()|[\]\\]/g, '\\$&') + '/\\{[^/}]+\\}$');
+  return Object.keys(root.paths || {}).find((k) => re.test(k)) || null;
+}
+
+function hasIfMatchParam(root, pathItem, op) {
+  return collectParams(root, pathItem, op).some(
+    (p) => p && p.in === 'header' && typeof p.name === 'string' && p.name.toLowerCase() === 'if-match'
+  );
+}
+
+// The objects of a collection are versioned when the GET of the item returns `version` or a write on the item
+// (PATCH/PUT/DELETE/custom method) demands If-Match: a bulk method on them must then carry the versions too.
+function collectionVersioned(root, collection) {
+  const item = itemPathOf(root, collection);
+  if (!item) return false;
+  if (resourceVersioned(root, item) === true) return true;
+  for (const [k, pi] of Object.entries(root.paths)) {
+    if (k !== item && !k.startsWith(item + ':')) continue;
+    for (const m of ['post', 'put', 'patch', 'delete']) {
+      if (pi && pi[m] && hasIfMatchParam(root, pi, pi[m])) return true;
+    }
+  }
+  return false;
+}
+
+function requestBodySchema(root, op) {
+  const rb = op.requestBody && op.requestBody.$ref ? resolveRef(root, op.requestBody.$ref) : op.requestBody;
+  const media = rb && rb.content && rb.content['application/json'];
+  return media ? media.schema : null;
+}
+
+// items[] whose entries require `version` (core BatchItems, or an inline/local equivalent).
+function itemsCarryVersion(root, itemsSchema) {
+  if (!itemsSchema || typeof itemsSchema !== 'object') return false;
+  if (typeof itemsSchema.$ref === 'string') {
+    if (/\/BatchItems$/.test(itemsSchema.$ref)) return true;
+    return itemsCarryVersion(root, resolveRef(root, itemsSchema.$ref));
+  }
+  let entry = itemsSchema.items;
+  if (entry && typeof entry.$ref === 'string') {
+    if (/\/BatchItem$/.test(entry.$ref)) return true;
+    entry = resolveRef(root, entry.$ref);
+  }
+  return Boolean(entry && Array.isArray(entry.required) && entry.required.includes('version'));
+}
+
 function schemaIsPage(root, schema) {
   if (!schema || typeof schema !== 'object') return false;
   if (typeof schema.$ref === 'string') {
@@ -223,8 +271,37 @@ module.exports = function checkOperationRules(doc, opts) {
         const mutatesExisting =
           method === 'patch' || method === 'put' || method === 'delete' || isCustomPost;
         if (!mutatesExisting) continue;
-        // Collection-level custom methods (/settings:testEmail, /sessions:revokeOthers) act on no single object.
-        if (isCustomPost && !/\}:[^/]+$/.test(pathKey)) continue;
+        // Collection-level custom methods act on no single object (/settings:testEmail, /sessions:revokeOthers),
+        // except bulk methods (x-batch-mode, or a body naming objects by ids/filter): when the objects of the
+        // collection are versioned, a bulk method that changes them must carry each version (body items[] whose
+        // entries require `version`, with 428) or the parent's If-Match header (with 412 and 428), and must not
+        // take bare ids/filter. A bulk method that only creates objects declares x-batch-creates: true.
+        if (isCustomPost && !/\}:[^/]+$/.test(pathKey)) {
+          const body = requestBodySchema(doc, op);
+          const props = schemaProps(doc, body);
+          const isBulk = Boolean(op['x-batch-mode']) || Boolean(props.ids) || Boolean(props.filter);
+          if (!isBulk || op['x-batch-creates'] === true) continue;
+          const collection = pathKey.slice(0, pathKey.lastIndexOf(':'));
+          if (!collectionVersioned(doc, collection)) continue;
+          const responses = op.responses || {};
+          const verb = `POST ${pathKey}`;
+          if (hasIfMatchParam(doc, pathItem, op)) {
+            if (!responses['412'] || !responses['428']) {
+              results.push({ message: `${verb} must declare 412 and 428 responses for If-Match`, path: [...opPath, 'responses'] });
+            }
+            continue;
+          }
+          if (props.ids || props.filter || !itemsCarryVersion(doc, props.items)) {
+            results.push({
+              message: `${verb} changes versioned objects in bulk and must take items [{id, version}] (not ids/filter) or an If-Match header`,
+              path: [...opPath, 'requestBody'],
+            });
+          }
+          if (!responses['428']) {
+            results.push({ message: `${verb} must declare a 428 response (missing versions)`, path: [...opPath, 'responses'] });
+          }
+          continue;
+        }
         // The object is versioned when the GET of its resource path returns a `version`; objects without one
         // (sessions, tokens, mappings) have no ETag to match. No escape flag: the schema decides.
         const versioned = resourceVersioned(doc, pathKey);

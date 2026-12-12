@@ -130,6 +130,7 @@ secrets:
     - WEBKIT_KEYS_CSRF
     - WEBKIT_KEYS_SSO_COOKIE
     - WEBKIT_KEYS_JOB_SEAL                 # optional: seals queued job payloads; unset = HKDF sub-key of WEBKIT_KEYS_TOTP
+    - WEBKIT_AUDIT_FORWARD_AUTH            # optional: auth header value for an http(s) audit.forward destination
   dbPrivacyUrlKey: WEBKIT_DB_PRIVACY_URL   # optional (role webkit_privacy)
   auditHmacKey: WEBKIT_KEYS_AUDIT_HMAC     # required in production (AUD-07)
 
@@ -205,6 +206,17 @@ metrics:
       # P4a: average number of requests waiting for a DB connection per pod (seconds waited per second, 10m).
       # 0.05 = 50 ms of waiting every second; raise db.max_conns or add replicas (docs/runbook.md "Pool DB chờ kết nối").
       dbPoolWaitSecondsPerSecond: 0.05
+    # SEC-27 / spec 9.4: security alerts over webkit_security_events_total{action} (for: 0m, fire on the event itself)
+    # and the audit forwarder (gap #3). Runbook: docs/runbook.md section 10; SIEM equivalents: docs/guides/siem.md.
+    securityAlerts:
+      enabled: true
+      eventWindow: 10m             # how long a single-event alert (break-glass, super admin, MFA, bulk read) stays firing
+      exportsPerHour: 20           # export.created + export.downloaded across all actors in 1h above which to warn
+      idTokenInvalidPer10m: 5      # sso.id_token_invalid in 10m above which to page (forged/misconfigured IdP keys)
+      auditOutboxLagSeconds: 900   # age of the oldest audit event not yet forwarded
+      auditOutboxPending: 1000     # audit events waiting to be forwarded (max over pods)
+      auditOutboxBacklogFor: 10m
+      auditForwardFailingFor: 15m  # forwarder failures (reason != disabled) without pause for this long
 
 monitoring:
   grafanaDashboard:
@@ -250,16 +262,28 @@ config:
     inactive_lock_days: 90
   audit:
     retention_months: 12
+    # AUD-05: copy of every audit event, delivered from the outbox (at-least-once, idempotency_key = event id).
+    # "" = off | "stdout" (JSON lines for the node log agent) | "https://..." (batched NDJSON POST). docs/guides/audit-forward.md
+    # For an http(s) destination also open networkPolicy.egress.siem.
     forward: ""
+    forward_include_pii: false       # add audit_pii (actor name/email, IP, user agent) to forwarded events
+    forward_batch_size: 100          # events per POST (1..1000)
+    forward_timeout: 10s             # per HTTP attempt
+    forward_max_attempts: 10         # outbox attempts before a delivery is dead-lettered
+    forward_tls_verify: true
+    forward_ca_file: ""              # extra PEM CA bundle (mount it via extraVolumes)
+    forward_auth_header: Authorization
+    forward_auth_env: WEBKIT_AUDIT_FORWARD_AUTH   # env var (secret, see secrets.appKeys) holding the header value
     tamper_evidence: none
   limits:
     import_max_mb: 10
     import_max_rows: 5000
     page_size_max: 200
     api_per_minute: 600
-    # S4: "memory" keeps rate-limit counters per pod. With replicaCount > 1 set "postgres" so the sensitive route
-    # limits (search, imports/exports, client-errors, SSO) are shared across pods via core.rate_limits.
-    rate_limit_store: memory
+    # PLT-06/A64: "postgres" shares the sensitive route limits (search, imports/exports, client-errors, SSO) across
+    # pods via core.rate_limits (replicaCount >= 2). "memory" keeps counters per pod: dev / single pod only.
+    # Unset in webkit.yaml, the binary picks postgres when app.deploy_env=production, memory otherwise.
+    rate_limit_store: postgres
   db:
     # P4a: pgx pool of EACH pod (db.url comes only from the Secret). Connections opened on Postgres:
     #   replicaCount x (max_conns + 1 dedicated LISTEN connection) + migrate Job + partitions CronJob

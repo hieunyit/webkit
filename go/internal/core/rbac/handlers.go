@@ -536,23 +536,9 @@ func (s *Service) handleListBindings(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				restrictByScope = true
-				s.mu.RLock()
-				var kinds []string
-				for full := range s.scopesByFull {
-					kinds = append(kinds, full)
-				}
-				s.mu.RUnlock()
-				for _, full := range kinds {
-					set, e := s.ScopeFilter(r.Context(), "member:manage", full)
-					if e == nil {
-						restrictScopes = append(restrictScopes, set.IDs...)
-					}
-				}
-				if len(restrictScopes) == 0 {
-					// Query raw scoped bindings directly if no ScopeProvider is registered.
-					if ids, e := store.New(s.DB).ScopeMembersWithPerm(r.Context(), store.ScopeMembersWithPermParams{Now: s.now(), UserID: actor.ID}); e == nil {
-						restrictScopes = append(restrictScopes, ids...)
-					}
+				if _, restrictScopes, e = s.memberManageScopes(r.Context()); e != nil {
+					httpx.Fail(w, r, e)
+					return
 				}
 			}
 		}
@@ -572,7 +558,8 @@ func (s *Service) handleListBindings(w http.ResponseWriter, r *http.Request) {
 	if scopeRef != nil && includeInherited && !scopeGlobal {
 		bf.AncestorIDs = s.resolveScopeAncestors(r.Context(), scopeRef)
 	}
-	pg, err := s.queryBindings(r.Context(), bf, limit, after, includeTotal)
+	includeHidden := strings.EqualFold(q.Get("include_hidden_count"), "true") // M4: opt-in, one more count query
+	pg, err := s.queryBindings(r.Context(), bf, limit, after, includeTotal, includeHidden)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -760,7 +747,7 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			Action:     "role_binding.created",
 			TargetType: "role_binding",
 			TargetID:   bindID,
-			Changes:    map[string]any{"subject_type": in.SubjectType, "subject_id": in.SubjectID, "role_id": role.ID, "scope": scope, "expires_at": in.ExpiresAt},
+			Changes:    map[string]any{"subject_type": in.SubjectType, "subject_id": in.SubjectID, "role_id": role.ID, "role_code": role.Code, "scope": scope, "expires_at": in.ExpiresAt},
 		}); err != nil {
 			return err
 		}

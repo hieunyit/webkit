@@ -19,6 +19,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  HiddenCountNote,
   useToast,
 } from '@hieunyit/webkit-ui';
 import { formatScope } from '../../lib/scope';
@@ -66,6 +67,7 @@ export function EffectivePermissionsTab({ userId }: { userId: string }) {
             </TableBody>
           </Table>
         </DataRegion>
+        <HiddenCountNote count={query.data?.hidden_count} className="px-4 py-3" />
       </CardContent>
     </Card>
   );

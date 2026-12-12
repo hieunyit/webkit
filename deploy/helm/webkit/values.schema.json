@@ -242,6 +242,34 @@
               "minimum": 1
             },
             "forward": {
+              "type": "string",
+              "pattern": "^(|stdout|https?://.+)$"
+            },
+            "forward_include_pii": {
+              "type": "boolean"
+            },
+            "forward_batch_size": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "forward_timeout": {
+              "type": "string"
+            },
+            "forward_max_attempts": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "forward_tls_verify": {
+              "type": "boolean"
+            },
+            "forward_ca_file": {
+              "type": "string"
+            },
+            "forward_auth_header": {
+              "type": "string"
+            },
+            "forward_auth_env": {
               "type": "string"
             },
             "tamper_evidence": {
@@ -516,6 +544,53 @@
         "modules": {
           "type": "object",
           "additionalProperties": true
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "properties": {
+        "prometheusRule": {
+          "type": "object",
+          "properties": {
+            "securityAlerts": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "eventWindow": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(s|m|h)$"
+                },
+                "exportsPerHour": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "idTokenInvalidPer10m": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "auditOutboxPending": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "auditOutboxLagSeconds": {
+                  "type": "integer",
+                  "minimum": 60
+                },
+                "auditOutboxBacklogFor": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(s|m|h)$"
+                },
+                "auditForwardFailingFor": {
+                  "type": "string",
+                  "pattern": "^[0-9]+(s|m|h)$"
+                }
+              }
+            }
+          }
         }
       }
     }

@@ -74,7 +74,7 @@ Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên b�
 
 ## 7. Quan sát và SIEM (SEC-27, SEC-29)
 - Log JSON stdout có `request_id`, `user_id`, `module`; thu thập bằng agent của cluster. Audit chuyển tiếp theo `audit.forward`.
-- Cảnh báo bắt buộc gửi SIEM: gán super admin, dùng tài khoản khẩn cấp (break-glass), tắt MFA, xuất dữ liệu bất thường, đăng nhập thất bại tăng vọt.
+- Cảnh báo bắt buộc gửi SIEM: gán super admin, dùng tài khoản khẩn cấp (break-glass), tắt MFA, xuất dữ liệu bất thường, đăng nhập thất bại tăng vọt. Có sẵn dưới dạng PrometheusRule (mục 10.2) và luật mẫu cho SIEM (docs/guides/siem.md).
 - CI chạy DAST (OWASP ZAP baseline) trên bản build, SAST/quét phụ thuộc/bí mật, SBOM SPDX gắn cosign.
 
 ## 8. Sao lưu và PITR bằng CloudNativePG hoặc DB managed (khuyến nghị)
@@ -155,6 +155,13 @@ Bật bằng `metrics.prometheusRule.enabled=true`.
 | WebkitSLOErrorBudgetFastBurn | critical | Đốt ngân sách lỗi 14,4x (1 giờ và 5 phút). Trực ngay. |
 | WebkitSLOErrorBudgetSlowBurn | warning | Đốt 6x trong 6 giờ. Xử lý trong giờ làm việc, cân nhắc đóng băng phát hành. |
 | WebkitDBPoolWaiting | warning | Một pod có request chờ kết nối DB (pool đầy) kéo dài 10 phút. Xem mục 10.1. |
+| WebkitBreakGlassUsed | critical | Có người dùng tài khoản khẩn cấp. Xem mục 10.3. |
+| WebkitSuperAdminGranted | warning | Vừa gán vai trò super_admin. Xem mục 10.4. |
+| WebkitMFADisabled | warning | MFA của một tài khoản bị tắt hoặc reset. Xem mục 10.5. |
+| WebkitBulkRead | warning | Một tài khoản đọc quá 20.000 bản ghi trong 1 giờ. Xem mục 10.6. |
+| WebkitExportRateHigh | warning | Số lượt tạo/tải export trong 1 giờ vượt ngưỡng. Xem mục 10.7. |
+| WebkitIDTokenInvalidSignature | critical | ID token SSO không hợp lệ hoặc sai chữ ký vượt ngưỡng trong 10 phút. Xem mục 10.8. |
+| WebkitAuditForwardBacklog / WebkitAuditForwardFailing / WebkitAuditForwardDeadLetter | warning / warning / critical | Audit không tới được SIEM. Xem mục 10.9. |
 
 ### 10.1 Pool DB chờ kết nối
 Metric (P4a, lấy từ pgxpool Stat, cộng dồn từ lúc pod chạy):
@@ -172,6 +179,81 @@ Xử lý `WebkitDBPoolWaiting`:
    - migration hoặc ANALYZE đang chạy (xem H3 trong docs/PERF.md).
 3. Nếu tải thật sự tăng: tăng `config.db.max_conns` hoặc `replicaCount`. Tổng kết nối là `replicaCount x (max_conns + 1)` cộng các Job, phải nhỏ hơn `max_connections` của Postgres (hoặc pool PgBouncer), chừa khoảng 20%. Xem docs/PERF.md mục "Sizing".
 4. `canceled_acquire` tăng mà DB vẫn rảnh: kiểm `statement_timeout` và mạng tới DB (health check `db.health_check_period`).
+
+### 10.2 Cảnh báo bảo mật (SEC-27)
+Nhóm `webkit.security` dựa trên counter `webkit_security_events_total{action}`. Counter này tăng cùng lúc ghi audit, nên mỗi cảnh báo luôn có bản ghi audit tương ứng (trang Audit, lọc theo action và thời điểm).
+- Bật hoặc tắt bằng `metrics.prometheusRule.securityAlerts.enabled`, mặc định bật khi PrometheusRule bật.
+- Cảnh báo theo sự kiện có `for: 0m`: chỉ một sự kiện là đã kêu. Cảnh báo giữ trạng thái firing trong `eventWindow` (mặc định 10m), sau đó tự hết.
+- Mọi alert có label `category: security`. Alertmanager nên route label này tới kênh trực bảo mật.
+- Luật SIEM tương đương, chạy trên audit được chuyển tiếp: docs/guides/siem.md.
+
+| Giá trị `action` | Alert | Ngưỡng (values.yaml) |
+|---|---|---|
+| `sso.break_glass` | WebkitBreakGlassUsed (critical) | 1 sự kiện |
+| `rbac.super_admin_granted` | WebkitSuperAdminGranted (warning) | 1 sự kiện |
+| `mfa.disabled`, `mfa.reset` | WebkitMFADisabled (warning) | 1 sự kiện |
+| `security.bulk_read` | WebkitBulkRead (warning) | 1 sự kiện. App tự phát sinh khi một actor nhận > 20.000 dòng/giờ; đếm số dòng thật trả về, không đếm page_size |
+| `export.created`, `export.downloaded` | WebkitExportRateHigh (warning) | `exportsPerHour` (20) trên toàn hệ thống trong 1 giờ |
+| `sso.id_token_invalid` | WebkitIDTokenInvalidSignature (critical) | `idTokenInvalidPer10m` (5) |
+
+Bước chung khi nhận cảnh báo:
+1. Mở Audit, lọc theo `action` và khoảng thời gian. Ghi lại actor, IP, User-Agent, `request_id`.
+2. Liên hệ người thực hiện qua kênh độc lập (điện thoại, chat công ty), không trả lời qua email trong cảnh báo.
+3. Nếu không xác nhận được người thực hiện, làm theo mục 5 (cô lập, thu hồi, giữ bằng chứng).
+
+### 10.3 Break-glass
+`sso.break_glass` nghĩa là có người đăng nhập bằng mật khẩu cục bộ trong khi SSO bắt buộc (`sso.break_glass_users`).
+1. Kiểm tra đang có sự cố IdP thật không. Nếu không có, coi như tài khoản bị chiếm.
+2. Nếu đúng người và đúng lý do: ghi lý do vào phiếu sự cố. Sau khi IdP hoạt động lại, đổi mật khẩu break-glass và niêm phong lại.
+3. Nếu không đúng: khoá user, thu hồi phiên và token (mục 5), đổi mật khẩu, rồi rà toàn bộ audit của actor đó từ thời điểm đăng nhập.
+
+### 10.4 Gán super admin
+1. Xác định người gán và người được gán: audit `role_binding.created` có `changes.role_code="super_admin"`.
+2. Đối chiếu với phiếu yêu cầu đã duyệt. Không có phiếu thì thu hồi binding ngay (trang RBAC) và xử lý như sự cố.
+3. Binding super_admin nên có `expires_at`.
+
+### 10.5 Tắt hoặc reset MFA
+- `mfa.reset` (audit `user.mfa_reset` hoặc `auth.mfa_reset`): admin reset MFA trên trang IAM, hoặc dùng lệnh CLI `reset-mfa`. Kiểm tra có phiếu hỗ trợ không, và người dùng đã tự đăng ký lại chưa.
+- `mfa.disabled` (audit `auth.mfa_factor_removed`): người dùng tự gỡ một yếu tố MFA. Nếu đó là yếu tố cuối cùng mà `policies.mfa_required=true` thì là bất thường.
+- Không xác nhận được: khoá tài khoản, thu hồi phiên (mục 5).
+
+### 10.6 Đọc hàng loạt
+`security.bulk_read` ghi actor và số bản ghi (`changes.records`). App đếm số dòng thật mà các API danh sách trả về, kể cả xuất CSV trực tiếp (`Accept: text/csv`); mỗi actor bị cảnh báo tối đa một lần mỗi giờ trên mỗi pod.
+1. Service account đồng bộ dữ liệu có thể đọc nhiều hợp lệ. Nếu là SA quen thuộc, ghi lại làm baseline.
+2. Với user: xem đã đọc những đường dẫn nào (access log theo `user_id`, `request_id`). Có dấu hiệu thu thập dữ liệu thì thu hồi token và phiên.
+
+### 10.7 Xuất dữ liệu bất thường
+Đếm trên toàn hệ thống trong 1 giờ: lượt tạo export (`export.created`, gồm audit `dataio.export.create` và CSV trực tiếp `dataio.export.sync`) và lượt tải file export (`export.downloaded`, audit `dataio.export.download` ở `GET /exports/{id}/file`).
+1. Xem ai tạo hoặc tải, loại dữ liệu (`changes.kind`), và có tải từ IP lạ không.
+2. Nếu đây là mẫu sử dụng bình thường của dự án (ví dụ báo cáo định kỳ), nâng `securityAlerts.exportsPerHour`.
+3. Nếu bất thường: thu hồi token và phiên của actor. Link tải đã cấp hết hạn theo cấu hình export.
+
+### 10.8 ID token sai chữ ký
+`sso.id_token_invalid` tăng khi ID token (callback) hoặc logout token (back-channel) sai chữ ký, sai `iss`/`aud`, hết hạn, hoặc sai nonce. Audit ghi actor `system`, `result=failure`, `changes{provider, stage, reason}`. Counter đếm mọi lần lỗi, còn audit giới hạn 10 bản ghi/phút cho mỗi provider trên mỗi pod, nên con số chính xác phải lấy từ metric.
+1. Nhiều lỗi cùng lúc ngay sau khi IdP xoay khoá: thường là JWKS cache cũ. Kiểm tra cấu hình `issuer`; pod tự tải lại JWKS khi gặp `kid` lạ.
+2. Lỗi từ một vài IP và không có thay đổi gì phía IdP: có thể là token giả mạo. Chặn IP ở ingress/WAF và báo đội bảo mật.
+3. Lệch đồng hồ: kiểm tra NTP trên node.
+
+### 10.9 Chuyển audit sang SIEM
+Metric của forwarder (gap #3). Mọi pod đọc cùng một bảng outbox, nên gauge dùng `max`, không dùng `sum`:
+- `webkit_audit_outbox_pending` (gauge): số sự kiện audit đang chờ chuyển.
+- `webkit_audit_outbox_oldest_pending_seconds` (gauge): tuổi của sự kiện cũ nhất chưa chuyển, tức độ trễ của SIEM.
+- `webkit_audit_outbox_dead_letter` (gauge): số sự kiện đã bỏ cuộc sau khi hết lượt thử lại.
+- `webkit_audit_forward_failures_total{reason}` (counter): lần gửi lỗi, sẽ thử lại. `reason` gồm `network`, `timeout`, `http_4xx`, `http_5xx`, `disabled`, `load`.
+- `webkit_audit_forwarded_total` (counter): số sự kiện đã chuyển.
+
+| Alert | Điều kiện (values.yaml `securityAlerts`) |
+|---|---|
+| WebkitAuditForwardBacklog | `max(oldest_pending_seconds) > auditOutboxLagSeconds` (900) hoặc `max(pending) > auditOutboxPending` (1000), kéo dài `auditOutboxBacklogFor` (10m) |
+| WebkitAuditForwardFailing | `rate(failures_total{reason!="disabled"}[10m]) > 0` kéo dài `auditForwardFailingFor` (15m) |
+| WebkitAuditForwardDeadLetter | `max(dead_letter) > 0`, `for: 0m` (critical) |
+
+Xử lý:
+1. Xem `reason` của `webkit_audit_forward_failures_total` và log pod. `network`/`timeout`: kiểm tra DNS, TLS và NetworkPolicy egress tới đích `audit.forward`. `http_4xx`: token hoặc định dạng bị đích từ chối. `http_5xx`: SIEM đang lỗi. `load`: lỗi đọc sự kiện từ DB.
+2. Backlog tăng nhưng không có lỗi: worker job đang dừng hoặc quá tải. Xem `webkit_job_queue_depth` và mục 10.1.
+3. Có dead-letter: audit vẫn còn đủ trong DB (`core.audit_events`); chỉ SIEM bị thiếu. Sau khi sửa đích, xuất lại khoảng thời gian bị thiếu (Audit, export) rồi nạp tay vào SIEM. Ghi lại vào phiếu sự cố, vì SIEM đã bị mù trong khoảng đó.
+
+Giới hạn tần suất (PLT-06/A64): `limits.rate_limit_store` mặc định `postgres` trong Helm, và trong binary khi `app.deploy_env=production` mà không đặt giá trị. Các giới hạn cho search, nhập/xuất, client-errors và SSO dùng chung giữa các pod qua `core.rate_limits`. Nếu DB lỗi, giới hạn tạm chuyển sang đếm theo từng pod (log `pg rate limiter failed`) thay vì chặn request. `memory` chỉ dùng cho dev hoặc chạy một pod.
 
 Cảnh báo chứng chỉ TLS (cần cert-manager, bật `metrics.prometheusRule.enabled=true` và `monitoring.certManagerAlerts.enabled=true`; ngưỡng `warnDays` 21, `criticalDays` 7):
 | Alert | Mức | Ý nghĩa và hành động |

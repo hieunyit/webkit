@@ -120,31 +120,77 @@ test('export CSV người dùng tải được file (users.csv) chứa dữ li�
   expect(csv).toContain('e2e-admin@example.test');
 });
 
-// J: thao tác hàng loạt thật: chọn 2 user -> vô hiệu hoá (1 lô, all_or_nothing) -> DB đổi trạng thái -> bật lại.
-test('thao tác hàng loạt: vô hiệu hoá rồi bật lại 2 người dùng qua :batchDisable/:batchEnable', async () => {
+// J + M3: thao tác hàng loạt thật: chọn 2 user -> vô hiệu hoá (1 lô, all_or_nothing, items [{id, version}]) -> một
+// user bị người khác sửa sau khi danh sách đã tải -> 422 precondition_failed, cả lô hoàn tác -> "Thử lại" tải lại
+// dòng (version mới) rồi gửi lại -> DB đổi trạng thái -> bật lại.
+test('thao tác hàng loạt: vô hiệu hoá (có xung đột version, thử lại) rồi bật lại 2 người dùng qua :batchDisable/:batchEnable', async () => {
   const targets = ['minh.anh@e2e.test', 'bao.tran@e2e.test'];
-  const run = async (action: RegExp, endpoint: string) => {
+  type BatchResp = { succeeded: number; failed: number; batch_id: string };
+  const select = async () => {
     await page.goto('/admin/iam');
     for (const email of targets) await page.getByLabel(`Chọn dòng ${email}`).click();
     const bar = page.getByRole('toolbar', { name: 'Thao tác hàng loạt' });
     await expect(bar).toBeVisible();
-    const resp = page.waitForResponse((r) => r.url().includes(endpoint) && r.request().method() === 'POST');
-    await bar.getByRole('button', { name: action }).click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Thực hiện' }).click();
-    const r = await resp;
-    expect(r.status()).toBe(200);
-    const body = (await r.json()) as { succeeded: number; failed: number; batch_id: string };
-    expect(body).toMatchObject({ succeeded: 2, failed: 0 });
-    expect(body.batch_id).toBeTruthy();
-    return body.batch_id;
+    return bar;
   };
-  const batchId = await run(/^Vô hiệu hoá$/, '/api/v1/users:batchDisable');
+  // Sửa một user ngoài lô (PATCH có If-Match, như người dùng khác): version của nó tăng.
+  const touch = (email: string) =>
+    page.evaluate(async (mail) => {
+      const csrf = ((await (await fetch('/api/v1/auth/sessions/current')).json()) as { csrf_token: string }).csrf_token;
+      const list = (await (await fetch(`/api/v1/users?q=${encodeURIComponent(mail)}`)).json()) as { items: Array<{ id: string; email: string; name: string }> };
+      const u = list.items.find((x) => x.email === mail)!;
+      const etag = (await fetch(`/api/v1/users/${u.id}`)).headers.get('ETag')!;
+      const r = await fetch(`/api/v1/users/${u.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/merge-patch+json', 'If-Match': etag, 'Csrf-Token': csrf },
+        body: JSON.stringify({ name: `${u.name} (đã sửa)` }),
+      });
+      return r.status;
+    }, email);
+
+  let bar = await select();
+  expect(await touch(targets[1]!)).toBe(200);
+  const stale = page.waitForResponse((r) => r.url().includes('/api/v1/users:batchDisable') && r.request().method() === 'POST');
+  await bar.getByRole('button', { name: /^Vô hiệu hoá$/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Thực hiện' }).click();
+  const r1 = await stale;
+  const sent = r1.request().postDataJSON() as { items: Array<{ id: string; version: number }> };
+  expect(sent.items).toHaveLength(2);
+  expect(sent.items.every((i) => Number.isInteger(i.version) && i.version > 0)).toBe(true);
+  expect(r1.status()).toBe(422);
+  const p1 = (await r1.json()) as { code: string; errors: Array<{ code: string }> };
+  expect(p1.code).toBe('batch_failed');
+  expect(p1.errors.map((e) => e.code)).toEqual(['precondition_failed']);
+  const result = page.getByTestId('wk-bulk-result');
+  await expect(result.getByText('Dữ liệu đã bị thay đổi, hãy tải lại')).toBeVisible();
+  for (const email of targets) {
+    const u = await page.request.get(`/api/v1/users?q=${encodeURIComponent(email)}`);
+    const list = (await u.json()) as { items: Array<{ email: string; status: string }> };
+    expect(list.items.find((x) => x.email === email)?.status).toBe('active'); // cả lô đã hoàn tác
+  }
+  // Thử lại: tải lại dòng (GET /users, version mới) rồi gửi lại.
+  const reload = page.waitForResponse((r) => /\/api\/v1\/users\?/.test(r.url()) && r.request().method() === 'GET');
+  const retry = page.waitForResponse((r) => r.url().includes('/api/v1/users:batchDisable') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Thử lại 2 mục chưa thành công' }).click();
+  await reload;
+  const r2 = await retry;
+  expect(r2.status()).toBe(200);
+  const body = (await r2.json()) as BatchResp;
+  expect(body).toMatchObject({ succeeded: 2, failed: 0 });
+  const batchId = body.batch_id;
   for (const email of targets) {
     const u = await page.request.get(`/api/v1/users?q=${encodeURIComponent(email)}`);
     const list = (await u.json()) as { items: Array<{ email: string; status: string }> };
     expect(list.items.find((x) => x.email === email)?.status).toBe('disabled');
   }
-  await run(/^Bật lại$/, '/api/v1/users:batchEnable');
+
+  bar = await select();
+  const en = page.waitForResponse((r) => r.url().includes('/api/v1/users:batchEnable') && r.request().method() === 'POST');
+  await bar.getByRole('button', { name: /^Bật lại$/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Thực hiện' }).click();
+  const r3 = await en;
+  expect(r3.status()).toBe(200);
+  expect((await r3.json()) as BatchResp).toMatchObject({ succeeded: 2, failed: 0 });
   // audit: mỗi user một sự kiện, chung batch_id
   const a = await page.request.get(`/api/v1/audit-events?batch_id=${batchId}`);
   expect(a.status()).toBe(200);

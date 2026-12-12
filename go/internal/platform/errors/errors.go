@@ -416,6 +416,9 @@ type problem struct {
 // Write renders err as application/problem+json. Internal errors never leak the cause.
 func Write(w http.ResponseWriter, r *http.Request, err error) {
 	e := From(err)
+	if o := outcomeFrom(r.Context()); o != nil {
+		o.record(e)
+	}
 	rid := RequestID(r.Context())
 	if rid == "" {
 		rid = w.Header().Get("Request-Id")

@@ -671,6 +671,7 @@ func (m *Module) AuditActions() []module.AuditAction {
 		{Code: "dataio.import.commit", Label: module.I18n{"vi": "Nhập dữ liệu CSV", "en": "Commit CSV import"}},
 		{Code: "dataio.export.create", Label: module.I18n{"vi": "Tạo yêu cầu xuất dữ liệu", "en": "Create data export"}},
 		{Code: "dataio.export.sync", Label: module.I18n{"vi": "Xuất dữ liệu CSV trực tiếp", "en": "Direct CSV export"}},
+		{Code: "dataio.export.download", Label: module.I18n{"vi": "Tải tệp xuất dữ liệu", "en": "Download data export"}},
 	}
 }
 

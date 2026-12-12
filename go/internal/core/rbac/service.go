@@ -720,23 +720,93 @@ type RoleSummary struct {
 
 // EffectivePermissionsForSubject computes all active permission grants for a user or service account (IAM-06).
 func (s *Service) EffectivePermissionsForSubject(ctx context.Context, subjectType string, subjectID uuid.UUID, scope *module.ScopeRef) ([]EffectiveGrant, error) {
-	now := s.now()
-	var ancIDs []uuid.UUID
-	var scopeMod string
-	if scope != nil {
-		scopeMod = scope.Module
-		if scopeMod == "" {
-			if e, ok := s.lookupScope("", scope.Kind); ok {
-				scopeMod = e.Module
-			}
-		}
-		ancIDs = s.resolveScopeAncestors(ctx, scope)
+	return s.effectivePermissions(ctx, subjectType, subjectID, scope, nil)
+}
+
+// VisibleEffectivePermissions is EffectivePermissionsForSubject as seen by the caller (M4, RBAC-06/SEC-09): a grant
+// is listed only when the caller holds member:manage globally or at the grant's scope (the rule of GET
+// /role-bindings), filtered in SQL. hidden is the number of other grants: counted, never named.
+func (s *Service) VisibleEffectivePermissions(ctx context.Context, subjectType string, subjectID uuid.UUID, scope *module.ScopeRef) (grants []EffectiveGrant, hidden int64, err error) {
+	all, visible, err := s.memberManageScopes(ctx)
+	if err != nil {
+		return nil, 0, err
 	}
+	if all {
+		grants, err = s.effectivePermissions(ctx, subjectType, subjectID, scope, nil)
+		return grants, 0, err
+	}
+	if visible == nil {
+		visible = []uuid.UUID{}
+	}
+	grants, err = s.effectivePermissions(ctx, subjectType, subjectID, scope, visible)
+	if err != nil {
+		return nil, 0, err
+	}
+	scopeMod, ancIDs := s.effectiveScope(ctx, scope)
+	hidden, err = store.New(s.DB).CountHiddenEffectiveGrants(ctx, store.CountHiddenEffectiveGrantsParams{
+		Now: s.now(), SubjectType: subjectType, SubjectID: subjectID, Scoped: scope != nil, ScopeModule: scopeMod,
+		ScopeIds: ancIDs, VisibleIds: visible})
+	return grants, hidden, err
+}
+
+// memberManageScopes is the caller's member:manage reach: all for a global holder, else the scope ids where it is
+// held (registered scope kinds via ScopeFilter, else the raw scoped bindings).
+func (s *Service) memberManageScopes(ctx context.Context) (all bool, ids []uuid.UUID, err error) {
+	if s.Check(ctx, "member:manage", nil) == nil {
+		return true, nil, nil
+	}
+	s.mu.RLock()
+	kinds := make([]string, 0, len(s.scopesByFull))
+	for full := range s.scopesByFull {
+		kinds = append(kinds, full)
+	}
+	s.mu.RUnlock()
+	for _, full := range kinds {
+		set, err := s.ScopeFilter(ctx, "member:manage", full)
+		if err != nil {
+			return false, nil, err // fail closed: no partial scope set
+		}
+		ids = append(ids, set.IDs...)
+	}
+	if len(ids) == 0 {
+		// No ScopeProvider registered: read the raw scoped bindings.
+		if actor, ok := module.ActorFrom(ctx); ok {
+			raw, err := store.New(s.DB).ScopeMembersWithPerm(ctx, store.ScopeMembersWithPermParams{Now: s.now(), UserID: actor.ID})
+			if err != nil {
+				return false, nil, err
+			}
+			ids = append(ids, raw...)
+		}
+	}
+	return false, ids, nil
+}
+
+// effectiveScope resolves the ?scope= narrowing of an effective-permissions query: the scope module and the ids of
+// the scope and its ancestors.
+func (s *Service) effectiveScope(ctx context.Context, scope *module.ScopeRef) (scopeMod string, ancIDs []uuid.UUID) {
+	if scope == nil {
+		return "", nil
+	}
+	scopeMod = scope.Module
+	if scopeMod == "" {
+		if e, ok := s.lookupScope("", scope.Kind); ok {
+			scopeMod = e.Module
+		}
+	}
+	return scopeMod, s.resolveScopeAncestors(ctx, scope)
+}
+
+// effectivePermissions lists the active grants of a subject; visible non-nil keeps only grants at those scope ids.
+func (s *Service) effectivePermissions(ctx context.Context, subjectType string, subjectID uuid.UUID, scope *module.ScopeRef, visible []uuid.UUID) ([]EffectiveGrant, error) {
+	now := s.now()
+	scopeMod, ancIDs := s.effectiveScope(ctx, scope)
+	restricted := visible != nil
 
 	q := store.New(s.DB)
 	var grants []effRow
 	if subjectType == "user" {
-		rows, err := q.UserEffectiveGrants(ctx, store.UserEffectiveGrantsParams{UserID: subjectID, Now: now, Scoped: scope != nil, ScopeModule: scopeMod, ScopeIds: ancIDs})
+		rows, err := q.UserEffectiveGrants(ctx, store.UserEffectiveGrantsParams{UserID: subjectID, Now: now, Scoped: scope != nil, ScopeModule: scopeMod, ScopeIds: ancIDs,
+			Restricted: restricted, VisibleIds: visible})
 		if err != nil {
 			return nil, err
 		}
@@ -745,7 +815,8 @@ func (s *Service) EffectivePermissionsForSubject(ctx context.Context, subjectTyp
 				r.BindingExpiresAt, r.SubjectType, r.GroupID, r.GroupName, r.MemberExpiresAt, r.Permissions})
 		}
 	} else {
-		rows, err := q.SubjectEffectiveGrants(ctx, store.SubjectEffectiveGrantsParams{SubjectType: subjectType, SubjectID: subjectID, Now: now, Scoped: scope != nil, ScopeModule: scopeMod, ScopeIds: ancIDs})
+		rows, err := q.SubjectEffectiveGrants(ctx, store.SubjectEffectiveGrantsParams{SubjectType: subjectType, SubjectID: subjectID, Now: now, Scoped: scope != nil, ScopeModule: scopeMod, ScopeIds: ancIDs,
+			Restricted: restricted, VisibleIds: visible})
 		if err != nil {
 			return nil, err
 		}

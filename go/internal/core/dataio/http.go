@@ -807,6 +807,16 @@ func (m *Module) handleDownloadExport(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.NotFound())
 		return
 	}
+	// AUD-02: every export is audited, the download included (M1: also counted in webkit_security_events_total).
+	if m.svc.Audit != nil && m.svc.Tx != nil {
+		if err := m.svc.Tx.WithTx(r.Context(), func(tx pgx.Tx) error {
+			return m.svc.Audit.InTx(r.Context(), tx, module.AuditEntry{Action: "dataio.export.download", TargetType: "export", TargetID: id,
+				Changes: map[string]any{"size": size, "content_type": contentType}})
+		}); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, sanitizeFilename(filename)))
 	w.Header().Set("Cache-Control", "no-store")

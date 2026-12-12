@@ -69,13 +69,17 @@ func (*InventoryModule) Migrations() fs.FS {
 	return sub
 }
 
+// resourceAuditFields are the resource fields an audit entry may carry (also inside its before/after diff).
+var resourceAuditFields = []string{"name", "kind", "status", "owner_user_id", "labels", "scope_id", "archive_reason"}
+
 func (*InventoryModule) AuditActions() []module.AuditAction {
 	return []module.AuditAction{
-		module.Action("resource.create", "Tạo tài nguyên", "Create resource"),
-		module.Action("resource.update", "Cập nhật tài nguyên", "Update resource"),
-		module.Action("resource.archive", "Lưu trữ tài nguyên", "Archive resource"),
-		module.Action("resource.delete", "Xoá tài nguyên đã lưu trữ", "Delete archived resource"),
-		module.Action("resource.transfer_owner", "Chuyển người phụ trách tài nguyên", "Transfer resource owner"),
+		// AUD-04: the Changes keys each action may record (allowlist); anything else is dropped by the audit core.
+		module.Action("resource.create", "Tạo tài nguyên", "Create resource").WithFields(resourceAuditFields...),
+		module.Action("resource.update", "Cập nhật tài nguyên", "Update resource").WithFields(resourceAuditFields...),
+		module.Action("resource.archive", "Lưu trữ tài nguyên", "Archive resource").WithFields(resourceAuditFields...),
+		module.Action("resource.delete", "Xoá tài nguyên đã lưu trữ", "Delete archived resource").WithFields(resourceAuditFields...),
+		module.Action("resource.transfer_owner", "Chuyển người phụ trách tài nguyên", "Transfer resource owner").WithFields("owner_user_id"),
 	}
 }
 

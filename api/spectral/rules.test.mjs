@@ -129,3 +129,118 @@ test('wk-snake-case, wk-timestamp-suffix, wk-boolean-prefix, wk-enum-snake, wk-r
   assert.equal(checkSchemaRules(badDoc, { mode: 'readonly' }).length, 2);
   assert.equal(checkSchemaRules(badDoc, { mode: 'error-code-prefix' }).length, 1);
 });
+
+test('wk-if-match: collection-level bulk methods on versioned objects must carry versions (M3, A54)', () => {
+  const okResponses = { '200': { description: 'ok' }, '428': { description: 'precondition required' } };
+  const doc = {
+    paths: {
+      '/items/{item_id}': {
+        get: {
+          responses: {
+            '200': { content: { 'application/json': { schema: { type: 'object', properties: { version: { type: 'integer' } } } } } },
+          },
+        },
+      },
+      // Bare ids, no 428: two findings.
+      '/items:batchDisable': {
+        post: {
+          'x-batch-mode': 'all_or_nothing',
+          requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { ids: { type: 'array' } } } } } },
+          responses: { '200': { description: 'ok' } },
+        },
+      },
+      // filter without x-batch-mode is still a bulk method: one finding (body).
+      '/items:batchEnable': {
+        post: {
+          requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { filter: { type: 'object' } } } } } },
+          responses: okResponses,
+        },
+      },
+      // items[] whose entries require version: ok.
+      '/items:batchArchive': {
+        post: {
+          'x-batch-mode': 'all_or_nothing',
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    items: { type: 'array', items: { type: 'object', required: ['id', 'version'], properties: { id: {}, version: {} } } },
+                  },
+                },
+              },
+            },
+          },
+          responses: okResponses,
+        },
+      },
+      // Core BatchItems by reference (module spec): ok.
+      '/items:batchDelete': {
+        post: {
+          'x-batch-mode': 'all_or_nothing',
+          requestBody: {
+            content: {
+              'application/json': {
+                schema: { type: 'object', properties: { items: { $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchItems' } } },
+              },
+            },
+          },
+          responses: okResponses,
+        },
+      },
+      // items without version: one finding.
+      '/items:batchTag': {
+        post: {
+          'x-batch-mode': 'per_item',
+          requestBody: {
+            content: { 'application/json': { schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'object' } } } } } },
+          },
+          responses: okResponses,
+        },
+      },
+      // Creation-only bulk method: exempt.
+      '/items:batchImport': {
+        post: {
+          'x-batch-mode': 'all_or_nothing',
+          'x-batch-creates': true,
+          requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { ids: { type: 'array' } } } } } },
+          responses: { '200': { description: 'ok' } },
+        },
+      },
+      // Parent If-Match header instead of items, missing 412: one finding.
+      '/items:batchRemove': {
+        post: {
+          'x-batch-mode': 'all_or_nothing',
+          parameters: [{ name: 'If-Match', in: 'header' }],
+          requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { ids: { type: 'array' } } } } } },
+          responses: okResponses,
+        },
+      },
+      // Not a bulk method (no x-batch-mode, no ids/filter): ignored.
+      '/items:testEmail': { post: { responses: { '204': { description: 'ok' } } } },
+      // Unversioned collection: ignored.
+      '/sessions/{session_id}': { get: { responses: { '200': { content: { 'application/json': { schema: { type: 'object' } } } } } } },
+      '/sessions:batchRevoke': {
+        post: {
+          'x-batch-mode': 'all_or_nothing',
+          requestBody: { content: { 'application/json': { schema: { type: 'object', properties: { ids: { type: 'array' } } } } } },
+          responses: { '200': { description: 'ok' } },
+        },
+      },
+    },
+  };
+  const res = checkOperationRules(doc, { mode: 'if-match' });
+  const at = (p) => res.filter((r) => r.message.includes(`POST ${p} `));
+  assert.equal(at('/items:batchDisable').length, 2);
+  assert.equal(at('/items:batchEnable').length, 1);
+  assert.equal(at('/items:batchArchive').length, 0);
+  assert.equal(at('/items:batchDelete').length, 0);
+  assert.equal(at('/items:batchTag').length, 1);
+  assert.equal(at('/items:batchImport').length, 0);
+  assert.equal(at('/items:batchRemove').length, 1);
+  assert.match(at('/items:batchRemove')[0].message, /412 and 428/);
+  assert.equal(at('/items:testEmail').length, 0);
+  assert.equal(at('/sessions:batchRevoke').length, 0);
+  assert.equal(res.length, 5);
+});

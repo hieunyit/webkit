@@ -3,7 +3,7 @@
     "confirmTitle": "{{action}}: {{count}} mục",
     "confirmTitleFilter": "{{action}}: tất cả {{count}} kết quả khớp bộ lọc",
     "affected": "Thao tác áp dụng cho {{count}} mục đã chọn.",
-    "affectedFilter": "Server sẽ áp dụng cho mọi kết quả khớp bộ lọc hiện tại ({{count}} mục).",
+    "affectedFilter": "Các mục khớp bộ lọc hiện tại ({{count}} mục) sẽ được tải kèm phiên bản dữ liệu rồi gửi theo lô.",
     "notApplicable": "{{count}} mục không phù hợp với thao tác này sẽ được bỏ qua.",
     "chunks": "Sẽ gửi thành {{chunks}} lô (tối đa {{size}} mục mỗi lô).",
     "noneApplicable": "Không mục nào đã chọn phù hợp với thao tác này.",
@@ -16,7 +16,6 @@
     "resultTitle": "Kết quả: {{action}}",
     "summary": "Thành công {{ok}} · Lỗi {{failed}} · Chưa áp dụng {{skipped}}",
     "allOk": "{{action}}: thành công {{count}} mục",
-    "filterDone": "{{action}}: đã xử lý các kết quả khớp bộ lọc",
     "rolledBackNote": "Lô chạy kiểu tất cả hoặc không: khi có mục lỗi, cả lô được hoàn tác. Sửa các mục lỗi rồi thử lại.",
     "colItem": "Mục",
     "colStatus": "Trạng thái",
@@ -40,7 +39,11 @@
       "duplicate": "Bị trùng",
       "idp_managed": "Do nhà cung cấp danh tính quản lý",
       "network_error": "Lỗi mạng",
-      "rate_limited": "Quá nhiều yêu cầu, thử lại sau"
-    }
+      "rate_limited": "Quá nhiều yêu cầu, thử lại sau",
+      "precondition_failed": "Dữ liệu đã bị thay đổi, hãy tải lại",
+      "if_match_required": "Thiếu phiên bản dữ liệu, hãy tải lại"
+    },
+    "loading": "Đang tải dữ liệu mới nhất…",
+    "staleNote": "Có mục đã bị người khác thay đổi sau khi bạn tải danh sách. \"Thử lại\" sẽ tải lại dữ liệu mới nhất trước khi gửi."
   }
 }

@@ -1,5 +1,7 @@
 // Thao tác hàng loạt (đợt J): khai báo action (`defineBulkAction`), chia lô ≤200 id và chuẩn hoá kết quả
 // theo từng dòng cho cả hai chế độ server: `all_or_nothing` (422 + errors[]) và `per_item` (200 + results[]).
+// Spec 5.1 (M3): action sửa đối tượng đã có gửi `items: [{id, version}]` (`batchItems`), version lấy từ dòng
+// (`version` hoặc `etag`). Version cũ → lỗi `precondition_failed` của dòng đó; thử lại phải tải lại dòng trước.
 import type { ComponentType, ReactNode } from 'react';
 import type { WebkitApiClient } from '../api/client';
 import { generateIdempotencyKey } from '../api/client';
@@ -7,6 +9,29 @@ import { isApiError } from '../api/errors';
 
 /** Server nhận tối đa 200 id mỗi request; client tự chia lô. */
 export const BULK_CHUNK_SIZE = 200;
+
+/** "Chọn tất cả N kết quả" tải tối đa chừng này dòng (kèm version) qua endpoint danh sách rồi gửi theo lô. */
+export const BULK_RESOLVE_MAX = 1000;
+
+/** Một đối tượng của lô kèm version client đã đọc (If-Match theo từng đối tượng, spec 5.1). */
+export interface BulkItemRef {
+  id: string;
+  version: number;
+}
+
+/**
+ * Version của một dòng danh sách: trường `version` (số), hoặc `etag` dạng `"v12"` / `W/"v12"`.
+ * Không có thì `undefined` (dòng đó không gửi được tới action cần version).
+ */
+export function rowVersion(row: unknown): number | undefined {
+  const r = row as { version?: unknown; etag?: unknown } | null | undefined;
+  if (typeof r?.version === 'number' && Number.isInteger(r.version) && r.version > 0) return r.version;
+  if (typeof r?.etag === 'string') {
+    const m = /^(?:W\/)?"v(\d+)"$/.exec(r.etag.trim());
+    if (m) return Number(m[1]);
+  }
+  return undefined;
+}
 
 /**
  * - `all_or_nothing` (mặc định): một transaction; 422 kèm `errors[]` theo id, các id còn lại không được áp dụng.
@@ -35,12 +60,12 @@ export interface BulkConfirmOptions {
 
 export interface BulkRunContext<T = unknown, P = unknown> {
   api: WebkitApiClient;
-  /** Id của lô hiện tại (≤ BULK_CHUNK_SIZE); rỗng khi chạy theo bộ lọc. */
+  /** Id của lô hiện tại (≤ BULK_CHUNK_SIZE). */
   ids: string[];
-  /** Các dòng tương ứng `ids` (để dựng body cần thêm trường, vd. `version`). */
+  /** `ids` kèm version của từng dòng: body `{items}` của action sửa đối tượng đã có (`batchItems`). */
+  items: BulkItemRef[];
+  /** Các dòng tương ứng `ids`. */
   rows: T[];
-  /** Có khi người dùng chọn "tất cả N kết quả" và action `supportsFilter`: gửi filter thay cho ids. */
-  filter?: Record<string, string | string[]>;
   params: P;
   /** Khoá idempotency riêng cho từng lô (gửi qua `Idempotency-Key`). */
   idempotencyKey: string;
@@ -62,8 +87,16 @@ export interface BulkActionDefinition<T = any, P = any> {
   mode?: BulkMode;
   /** false = chạy ngay; true/obj = hỏi xác nhận trước (mặc định true). */
   confirm?: boolean | BulkConfirmOptions;
-  /** Cho phép gửi bộ lọc thay cho danh sách id khi người dùng chọn "tất cả N kết quả". */
+  /**
+   * Cho phép chạy trên "tất cả N kết quả khớp bộ lọc": các dòng (kèm version) được tải qua endpoint danh sách
+   * (`useBulkTable({ loadAll })`) rồi gửi theo lô như dòng đã chọn. Server không nhận `filter` (không mang version).
+   */
   supportsFilter?: boolean;
+  /**
+   * Action sửa đối tượng đã có, cần version từng dòng (mặc định true). Dòng thiếu version bị báo lỗi
+   * `if_match_required` mà không gửi. false: action chỉ tạo mới (vd. thêm thành viên) và gửi `ids`.
+   */
+  versioned?: boolean;
   variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
   /** Dòng nào áp dụng được (vd. chỉ job đang chạy mới huỷ được); dòng khác bị bỏ qua trước khi gửi. */
   appliesTo?: (row: T) => boolean;
@@ -87,12 +120,44 @@ export function defineBulkAction<T = any, P = any>(def: BulkActionDefinition<T, 
 export function defineBulkAction<T, P>(def: BulkActionDefinition<T, P>): BulkActionDefinition<T, P> {
   if (!def.id || typeof def.id !== 'string') throw new Error('defineBulkAction: thiếu id');
   if (typeof def.run !== 'function') throw new Error(`defineBulkAction "${def.id}": run phải là hàm`);
-  return Object.freeze({ mode: 'all_or_nothing' as BulkMode, confirm: true, ...def });
+  return Object.freeze({ mode: 'all_or_nothing' as BulkMode, confirm: true, versioned: true, ...def });
 }
 
-/** Phần đích của body endpoint lô: `{ filter }` khi chạy theo bộ lọc, ngược lại `{ ids }`. */
-export function batchTarget(ctx: Pick<BulkRunContext, 'ids' | 'filter'>): { ids: string[] } | { filter: Record<string, string | string[]> } {
-  return ctx.filter ? { filter: ctx.filter } : { ids: ctx.ids };
+/** Phần đích của body endpoint lô sửa đối tượng đã có: `{ items: [{id, version}] }` (spec 5.1). */
+export function batchItems(ctx: Pick<BulkRunContext, 'items'>): { items: BulkItemRef[] } {
+  return { items: ctx.items };
+}
+
+export interface BulkPage<T> {
+  items: T[];
+  next_page_token?: string | null;
+  total_size?: number | null;
+}
+
+export interface BulkLoadResult<T> {
+  rows: T[];
+  /** Tổng số khớp (từ `total_size`, hoặc số dòng đã tải); lớn hơn `rows.length` khi vượt `max`. */
+  total: number;
+}
+
+/**
+ * Tải mọi dòng của một danh sách phân trang (tối đa `max`), dùng cho "chọn tất cả N" và tải lại trước khi thử lại.
+ * `fetchPage(pageToken)` gọi endpoint danh sách với cùng bộ lọc, `page_size` 200.
+ */
+export async function collectPages<T>(
+  fetchPage: (pageToken?: string) => Promise<BulkPage<T>>,
+  max = BULK_RESOLVE_MAX,
+): Promise<BulkLoadResult<T>> {
+  const rows: T[] = [];
+  let token: string | undefined;
+  let total: number | undefined;
+  do {
+    const page = await fetchPage(token);
+    rows.push(...page.items);
+    if (typeof page.total_size === 'number') total = page.total_size;
+    token = page.next_page_token || undefined;
+  } while (token && rows.length <= max);
+  return { rows: rows.slice(0, max), total: Math.max(total ?? 0, token ? rows.length + 1 : rows.length) };
 }
 
 export function chunkIds<X>(items: X[], size = BULK_CHUNK_SIZE): X[][] {
@@ -181,9 +246,7 @@ export interface BulkRunSummary {
   ok: number;
   failed: number;
   skipped: number;
-  /** Chạy theo bộ lọc: server có thể chỉ trả số dòng bị ảnh hưởng. */
-  affected?: number;
-  /** Lỗi cả request khi chạy theo bộ lọc (vd. `batch_too_large` kèm `count`/`max`). */
+  /** Lỗi trước khi gửi (vd. "chọn tất cả" khớp quá `BULK_RESOLVE_MAX`: `batch_too_large` kèm `count`/`max`). */
   error?: { code: string; message?: string; count?: number; max?: number };
 }
 
@@ -205,59 +268,40 @@ export interface RunBulkOptions<T, P> {
   rows: T[];
   getId: (row: T) => string;
   params: P;
-  filter?: Record<string, string | string[]>;
   chunkSize?: number;
   signal?: AbortSignal;
   onProgress?: (p: BulkProgress) => void;
 }
 
 /**
- * Chạy action: theo bộ lọc (một request) hoặc theo lô ≤200 id, tuần tự, báo tiến độ.
- * Không ném lỗi: mọi lỗi được quy về kết quả từng dòng.
+ * Chạy action theo lô ≤200 dòng, tuần tự, báo tiến độ. Action `versioned` (mặc định) gửi `items` kèm version của
+ * từng dòng; dòng thiếu version bị báo `if_match_required` mà không gửi. Không ném lỗi: mọi lỗi được quy về kết quả
+ * từng dòng.
  */
 export async function runBulk<T, P>(opts: RunBulkOptions<T, P>): Promise<BulkRunSummary> {
   const { api, action, params, signal } = opts;
-  if (opts.filter && action.supportsFilter) {
-    opts.onProgress?.({ done: 0, total: 1 });
-    try {
-      const data = await action.run({ api, ids: [], rows: [], filter: opts.filter, params, idempotencyKey: generateIdempotencyKey() });
-      const results = (data as { results?: unknown } | null)?.results;
-      const ids = Array.isArray(results)
-        ? (results as Array<{ id?: unknown }>).map((r) => r.id).filter((x): x is string => typeof x === 'string')
-        : [];
-      const s = summarize(normalizeBulkSuccess(ids, data));
-      const affected = (data as { affected?: unknown } | null)?.affected;
-      if (typeof affected === 'number') s.affected = affected;
-      opts.onProgress?.({ done: 1, total: 1 });
-      return s;
-    } catch (err) {
-      const s = summarize([]);
-      if (isApiError(err)) {
-        const p = err.problem as { count?: unknown; max?: unknown };
-        s.error = { code: err.code, message: err.problem.detail || err.problem.title };
-        if (typeof p.count === 'number') s.error.count = p.count;
-        if (typeof p.max === 'number') s.error.max = p.max;
-      } else {
-        s.error = { code: 'network_error', message: err instanceof Error ? err.message : String(err) };
-      }
-      opts.onProgress?.({ done: 1, total: 1 });
-      return s;
-    }
-  }
-
-  const rows = action.appliesTo ? opts.rows.filter(action.appliesTo) : opts.rows;
-  const chunks = chunkIds(rows, opts.chunkSize ?? BULK_CHUNK_SIZE);
-  const total = rows.length;
+  const versioned = action.versioned !== false;
+  const applicable = action.appliesTo ? opts.rows.filter(action.appliesTo) : opts.rows;
   const items: BulkItemResult[] = [];
-  opts.onProgress?.({ done: 0, total });
+  const rows = versioned
+    ? applicable.filter((r) => {
+        if (rowVersion(r) !== undefined) return true;
+        items.push({ id: opts.getId(r), status: 'error', code: 'if_match_required' });
+        return false;
+      })
+    : applicable;
+  const chunks = chunkIds(rows, opts.chunkSize ?? BULK_CHUNK_SIZE);
+  const total = applicable.length;
+  opts.onProgress?.({ done: items.length, total });
   for (const chunk of chunks) {
     const ids = chunk.map(opts.getId);
     if (signal?.aborted) {
       items.push(...ids.map((id) => ({ id, status: 'skipped' as const, code: 'cancelled' })));
       continue;
     }
+    const refs = versioned ? chunk.map((r, i) => ({ id: ids[i]!, version: rowVersion(r)! })) : [];
     try {
-      const data = await action.run({ api, ids, rows: chunk, params, idempotencyKey: generateIdempotencyKey() });
+      const data = await action.run({ api, ids, items: refs, rows: chunk, params, idempotencyKey: generateIdempotencyKey() });
       items.push(...normalizeBulkSuccess(ids, data));
     } catch (err) {
       items.push(...normalizeBulkError(ids, err));

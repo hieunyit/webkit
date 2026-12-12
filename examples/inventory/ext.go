@@ -45,8 +45,24 @@ func (p resources) CountOwned(ctx context.Context, userID uuid.UUID) (int, error
 }
 
 // ExportPersonalData lists the resources the user owns (GET /me/personal-data, section modules.inventory.resource).
+// The row version (concurrency metadata, the ETag source) is not personal data and stays out of the export.
 func (p resources) ExportPersonalData(ctx context.Context, userID uuid.UUID) (any, error) {
-	return p.m.q.ListOwnedResources(ctx, userID)
+	rows, err := p.m.q.ListOwnedResources(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]personalResource, len(rows))
+	for i, r := range rows {
+		out[i] = personalResource{InventoryResource: r}
+	}
+	return out, nil
+}
+
+// personalResource is a resource in the personal-data export: the shallower nil Version shadows (and, with
+// omitempty, drops) the embedded row's "version".
+type personalResource struct {
+	store.InventoryResource
+	Version *int64 `json:"version,omitempty"`
 }
 
 // Search is Ctrl+K (SRCH-01), restricted to the scopes the actor can read.

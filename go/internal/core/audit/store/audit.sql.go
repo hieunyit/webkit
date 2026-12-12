@@ -218,6 +218,29 @@ func (q *Queries) DeletePIIRange(ctx context.Context, arg DeletePIIRangeParams) 
 	return err
 }
 
+const forwardOutboxStats = `-- name: ForwardOutboxStats :one
+SELECT count(*) FILTER (WHERE d.status IN ('pending', 'running'))::bigint AS pending,
+       count(*) FILTER (WHERE d.status = 'failed')::bigint AS dead_letter,
+       coalesce(extract(epoch FROM now() - min(e.occurred_at) FILTER (WHERE d.status IN ('pending', 'running'))), 0)::float8 AS oldest_seconds
+FROM core.event_deliveries d
+JOIN core.outbox_events e ON e.id = d.event_id
+WHERE d.subscription = 'audit.forward'
+`
+
+type ForwardOutboxStatsRow struct {
+	Pending       int64
+	DeadLetter    int64
+	OldestSeconds float64
+}
+
+// M1 (AUD-05): state of the audit.forward outbox subscription for webkit_audit_outbox_*.
+func (q *Queries) ForwardOutboxStats(ctx context.Context) (ForwardOutboxStatsRow, error) {
+	row := q.db.QueryRow(ctx, forwardOutboxStats)
+	var i ForwardOutboxStatsRow
+	err := row.Scan(&i.Pending, &i.DeadLetter, &i.OldestSeconds)
+	return i, err
+}
+
 const getAuditSetting = `-- name: GetAuditSetting :one
 SELECT value FROM core.system_settings WHERE key = 'core.audit'
 `

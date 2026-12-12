@@ -4,7 +4,7 @@ import { EmailTemplatesSection } from './system/EmailTemplatesSection';
 import { JobDetailDialog } from './system/JobDetailDialog';
 import { useBulkTable } from '../../bulk/useBulkTable';
 import { PrivacyNoticeSection } from './system/PrivacyNoticeSection';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
@@ -12,6 +12,8 @@ import type { ColumnDef } from '@tanstack/react-table';
 import {
   ERROR_CODES,
   Slot,
+  batchItems,
+  collectPages,
   defineBulkAction,
   isApiError,
   useAuth,
@@ -295,7 +297,7 @@ function JobsSection() {
         label: t('admin.bulk.cancelJobs'),
         variant: 'danger',
         appliesTo: (j) => j.status === 'queued' || j.status === 'running',
-        run: ({ api: c, ids, idempotencyKey }) => c.POST('/jobs:batchCancel', { body: { ids }, idempotencyKey }),
+        run: ({ api: c, idempotencyKey, ...ctx }) => c.POST('/jobs:batchCancel', { body: batchItems(ctx), idempotencyKey }),
       }),
       defineBulkAction<JobItem>({
         id: 'retry',
@@ -304,14 +306,20 @@ function JobsSection() {
         mode: 'per_item',
         confirm: { danger: false },
         appliesTo: (j) => j.status === 'failed',
-        run: ({ api: c, ids, idempotencyKey }) => c.POST('/jobs:batchRetry', { body: { ids }, idempotencyKey }),
+        run: ({ api: c, idempotencyKey, ...ctx }) => c.POST('/jobs:batchRetry', { body: batchItems(ctx), idempotencyKey }),
       }),
     ],
     [t],
   );
+  // Thử lại sau lỗi "dữ liệu đã đổi": tải lại job (version mới) qua GET /jobs.
+  const loadAllJobs = useCallback(
+    (max: number) => collectPages((pageToken) => api.GET('/jobs', { query: { page_size: 200, page_token: pageToken } }), max),
+    [api],
+  );
   const bulk = useBulkTable<JobItem>({
     tableId: 'admin.jobs',
     actions: jobActions,
+    loadAll: loadAllJobs,
     getRowLabel: (j) => `${j.kind} (${j.id})`,
     onDone: () => void qc.invalidateQueries({ queryKey: ['admin', 'jobs'] }),
   });

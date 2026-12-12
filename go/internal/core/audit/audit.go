@@ -112,7 +112,7 @@ func WithActorInfo(ctx context.Context, name, email string) context.Context {
 var forbiddenFragments = []string{
 	"password", "passwd", "secret", "token", "private_key",
 	"mfa_code", "recovery_code", "totp", "api_key", "credential",
-	"authorization", "cookie", "session_id",
+	"authorization", "cookie", "session_id", "client_key", "csrf", "passphrase",
 }
 
 func isForbiddenKey(k string) bool {
@@ -368,7 +368,9 @@ type Service struct {
 	mu             sync.RWMutex
 	actions        []ActionCatalogItem
 	actionModules  map[string]string
+	actionFields   map[string][]string // AUD-04 allowlists declared with the actions (AuditAction.Fields)
 	scopeProviders []module.ScopeProvider
+	forwarder      *Forwarder
 }
 
 func (s *Service) now() time.Time {
@@ -512,7 +514,7 @@ func (s *Service) InTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry) erro
 		batchID = &b
 	}
 
-	sanitized := SanitizeChanges(e.Changes)
+	sanitized := s.redact(e) // AUD-04/SEC-11: allowlist of the action, then the denylist
 	changesJSON, err := CanonicalJSON(sanitized)
 	if err != nil {
 		return err
@@ -566,6 +568,7 @@ func (s *Service) InTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry) erro
 		}
 	}
 	metrics.AuditEvents.WithLabelValues(res).Inc()
+	countSecurityEvent(e.Action, res, sanitized)
 	return nil
 }
 
@@ -681,6 +684,9 @@ func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymiz
 // Errors are returned but callers on a failure path should ignore them (never mask the original error).
 func (s *Service) RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error {
 	e.Result = result
+	if result == ResultDenied {
+		apierr.MarkDeniedAudited(ctx) // the router does not record this refusal again (AUD-02, M1 gap #1)
+	}
 	run := func(tx pgx.Tx) error { return s.InTx(ctx, tx, e) }
 	if s.Tx != nil {
 		return s.Tx.WithTx(ctx, run)
@@ -773,11 +779,23 @@ func (m *Module) SetRegistry(r module.Registry) error {
 	defer m.svc.mu.Unlock()
 	m.svc.actions = nil
 	m.svc.actionModules = map[string]string{}
+	m.svc.actionFields = map[string][]string{}
 	for _, mod := range r.Modules {
 		for _, a := range mod.AuditActions() {
 			m.svc.actions = append(m.svc.actions, ActionCatalogItem{Code: a.Code, Label: a.Label, Module: mod.Name()})
 			m.svc.actionModules[a.Code] = mod.Name()
+			if a.Fields != nil {
+				m.svc.actionFields[a.Code] = a.Fields
+			}
 		}
+	}
+	// settings.update records the registered setting keys only (their values are schema-validated objects).
+	if _, ok := m.svc.actionFields["settings.update"]; !ok {
+		keys := make([]string, 0, len(r.Settings))
+		for _, sd := range r.Settings {
+			keys = append(keys, sd.Key)
+		}
+		m.svc.actionFields["settings.update"] = keys
 	}
 	m.svc.scopeProviders = nil
 	for _, ext := range r.Extensions {
@@ -805,6 +823,26 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 		if cfgKey == "" {
 			cfgKey = root.Keys.AuditHMAC
 		}
+		// AUD-05: the forwarder of core.audit.recorded to audit.forward (stdout or http(s)).
+		fc, err := ForwardConfigFrom(root)
+		if err != nil {
+			return err
+		}
+		if d.DB != nil {
+			f, err := NewForwarder(fc, d.DB)
+			if err != nil {
+				return err
+			}
+			m.svc.SetForwarder(f)
+		}
+		if b, ok := d.Events.(interface {
+			SetBatchHandler(string, int, int, func(context.Context, []module.Event) error)
+		}); ok {
+			b.SetBatchHandler(ForwardSubscription, fc.BatchSize, fc.MaxAttempts, m.svc.handleForward)
+		}
+	}
+	if d.DB != nil {
+		metrics.SetAuditOutboxSource(m.svc.forwardStats)
 	}
 	deployEnv := os.Getenv("WEBKIT_APP_DEPLOY_ENV")
 	key, err := ResolveHMACKey(os.Getenv("WEBKIT_KEYS_AUDIT_HMAC"), cfgKey, deployEnv, m.svc.TamperEvidence)

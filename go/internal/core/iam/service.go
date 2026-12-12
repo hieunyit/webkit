@@ -44,6 +44,12 @@ type EffectivePermProvider interface {
 	HasAnyScopePermission(ctx context.Context, perm string) (bool, error)
 }
 
+// VisibleEffectivePermProvider is optionally implemented by Deps.Authz (rbac.Service, M4): the effective permissions
+// the caller may see plus hidden_count for the others (RBAC-06/SEC-09).
+type VisibleEffectivePermProvider interface {
+	VisibleEffectivePermissions(ctx context.Context, subjectType string, subjectID uuid.UUID, scope *module.ScopeRef) ([]rbac.EffectiveGrant, int64, error)
+}
+
 // Service implements module.UserReader and IAM operations for users, groups and service accounts.
 type Service struct {
 	DB         *pgxpool.Pool

@@ -15,6 +15,7 @@ import {
   FormDialog,
   FormErrorSummary,
   FormField,
+  HiddenCountNote,
   Input,
   RelativeTime,
   Table,
@@ -39,7 +40,8 @@ function GroupRoleBindingsTab({ groupId }: { groupId: string }) {
   const { api } = useAuth();
   const query = useQuery({
     queryKey: ['admin', 'groups', groupId, 'role-bindings'],
-    queryFn: () => api.GET('/role-bindings', { query: { subject_type: 'group', subject_id: groupId } }),
+    queryFn: () =>
+      api.GET('/role-bindings', { query: { subject_type: 'group', subject_id: groupId, include_hidden_count: true } }),
   });
   const roles = useQuery({
     queryKey: ['admin', 'roles', 'names'],
@@ -80,6 +82,7 @@ function GroupRoleBindingsTab({ groupId }: { groupId: string }) {
             </TableBody>
           </Table>
         </DataRegion>
+        <HiddenCountNote count={query.data?.hidden_count} className="px-4 py-3" />
       </CardContent>
     </Card>
   );

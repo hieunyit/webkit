@@ -3,7 +3,7 @@
     "confirmTitle": "{{action}}: {{count}} items",
     "confirmTitleFilter": "{{action}}: all {{count}} matching results",
     "affected": "This applies to the {{count}} selected items.",
-    "affectedFilter": "The server will apply it to every result matching the current filter ({{count}} items).",
+    "affectedFilter": "The items matching the current filter ({{count}} items) will be loaded with their versions and sent in batches.",
     "notApplicable": "{{count}} items that don't fit this action will be skipped.",
     "chunks": "Will be sent in {{chunks}} batches (up to {{size}} items each).",
     "noneApplicable": "None of the selected items fit this action.",
@@ -16,7 +16,6 @@
     "resultTitle": "Result: {{action}}",
     "summary": "Succeeded {{ok}} · Failed {{failed}} · Not applied {{skipped}}",
     "allOk": "{{action}}: {{count}} items succeeded",
-    "filterDone": "{{action}}: matching results processed",
     "rolledBackNote": "Batches are all-or-nothing: when an item fails the whole batch is rolled back. Fix the failed items and retry.",
     "colItem": "Item",
     "colStatus": "Status",
@@ -40,7 +39,11 @@
       "duplicate": "Duplicate",
       "idp_managed": "Managed by the identity provider",
       "network_error": "Network error",
-      "rate_limited": "Too many requests, try later"
-    }
+      "rate_limited": "Too many requests, try later",
+      "precondition_failed": "Changed by someone else, reload",
+      "if_match_required": "Missing data version, reload"
+    },
+    "loading": "Loading the latest data…",
+    "staleNote": "Some items were changed by someone else after you loaded the list. \"Retry\" reloads the latest data before sending."
   }
 }

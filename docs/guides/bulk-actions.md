@@ -10,14 +10,25 @@ Frontend: `BulkActionBar`, `defineBulkAction`, slot `list.bulkActions` (J2, ph�
 
 | Trường | Ý nghĩa |
 |---|---|
-| `ids` | Mảng UUID, 1-200, không trùng. |
-| `filter` | Thay cho `ids`, chỉ với action khai báo (`x-batch-mode` + `filter` trong OpenAPI). Object gồm các tham số lọc của endpoint danh sách (chuỗi hoặc mảng chuỗi), chỉ những khoá trong allow-list của action (`Spec.FilterKeys`). Khoá lạ, filter rỗng hoặc giá trị enum sai đều trả 422. |
+| `items` | Action **sửa đối tượng đã có** (mặc định): mảng `{id, version}`, 1-200, id không trùng (schema `BatchItems`). `version` là trường version của đối tượng trong danh sách/GET, cùng nguồn với ETag `"v<version>"`. |
+| `ids` | Chỉ cho action **không sửa đối tượng đã có** (tạo mới, vd. `:batchAdd` thành viên) hoặc action lấy If-Match từ đối tượng cha (`:batchRemove` thành viên): mảng UUID, 1-200, không trùng. |
+| `filter` | Gói `batch` vẫn hỗ trợ (`Spec.Filter` + `Spec.FilterKeys`) cho action không cần version, nhưng **không action nào đang dùng**: filter không mang version (xem dưới). |
 | tham số khác | Riêng từng action (`reason`, `labels`, `expires_at`...), dùng chung cho mọi id. Trường lạ là 422. |
 
-Gửi cả `ids` và `filter`, hoặc không gửi cái nào, là 422 `validation_failed`.
+Gửi hai trong `items`/`ids`/`filter`, hoặc không gửi cái nào, là 422 `validation_failed`.
 
-**Giới hạn 200.** Quá 200 id, hoặc filter khớp quá 200 mục, trả 422 `batch_too_large` kèm `count` (số id gửi lên
-hoặc số mục khớp) và `max` (200). Client chia lô theo `ids` (lấy id qua danh sách) và gửi từng lô ≤ 200.
+**If-Match theo từng đối tượng (spec 5.1, M3).** Lô sửa đối tượng đã có phải mang version của từng đối tượng:
+
+- Gửi `ids` hoặc `filter`, hoặc một mục thiếu `version`, là **428 `if_match_required`** cho cả request (cả hai chế độ).
+- Version được so trên dòng đã khoá (`Spec.Lock`), sau kiểm quyền của đối tượng, trước `Apply`. Version không còn
+  hiện hành là lỗi của mục đó với mã **`precondition_failed`** ("Dữ liệu đã bị thay đổi, hãy tải lại"):
+  `all_or_nothing` rollback cả lô (422 `batch_failed`), `per_item` chỉ mục đó lỗi.
+- Client đọc lại dòng (version mới) rồi gửi lại; `useBulkTable` làm việc này khi bấm "Thử lại".
+- Không có chế độ filter: "chọn tất cả N kết quả" tải các dòng khớp (kèm version) qua endpoint danh sách rồi gửi
+  `items` theo lô 200 (luồng hai bước, DECISIONS 2026-12-15 M3).
+
+**Giới hạn 200.** Quá 200 mục trả 422 `batch_too_large` kèm `count` (số mục gửi lên) và `max` (200). Client chia
+lô và gửi từng lô ≤ 200.
 
 **Chế độ** (cố định theo action, ghi ở `x-batch-mode` của operation; client không gửi):
 
@@ -25,7 +36,7 @@ hoặc số mục khớp) và `max` (200). Client chia lô theo `ids` (lấy id 
   lỗi thì rollback tất cả và trả 422 `batch_failed`:
   `{"code": "batch_failed", "errors": [{"id", "code", "message"}], ...}` (schema `BatchFailedProblem`). `code` là mã
   lỗi ổn định như endpoint đơn lẻ (`permission_denied`, `not_found`, `self_action_forbidden`,
-  `invalid_state_transition`, `idp_managed`, `last_super_admin`...).
+  `invalid_state_transition`, `idp_managed`, `last_super_admin`...), hoặc `precondition_failed` khi version cũ.
 - `per_item`: id lỗi bị rollback về savepoint của nó, các id khác commit. Luôn 200.
 
 **200** (`BatchResult`): `{batch_id, mode, total, succeeded, failed, results: [{id, status: ok|error, code?, message?}]}`.
@@ -42,8 +53,8 @@ commit; nhờ vậy chain head của audit chỉ bị giữ trong lượt ghi cu
 không để lại audit. Deadlock hoặc serialization failure (40P01, 40001) trả 503 `unavailable` kèm `Retry-After`;
 client cứ gửi lại với cùng Idempotency-Key.
 
-**If-Match**: không có ETag theo từng đối tượng trong lô. Mọi kiểm tra khác (trạng thái, quyền, chặn tự thao tác,
-super admin) giữ nguyên.
+**If-Match**: theo từng đối tượng qua `items[].version` (xem trên). Mọi kiểm tra khác (trạng thái, quyền, chặn tự
+thao tác, super admin) giữ nguyên.
 
 ## Phân quyền: y hệt endpoint đơn lẻ
 
@@ -58,23 +69,24 @@ super admin) giữ nguyên.
   giữ nguyên, không viết lại.
 - Khi việc kiểm quyền của endpoint đơn lẻ phức tạp hơn một quyền trên một scope (role binding, job), để
   `Permission` rỗng và gọi chính hàm kiểm quyền đó trong `Apply` (`prepareDeleteBinding`, `cancelJobIn`).
-- Filter mode dùng đúng truy vấn của danh sách. Danh sách scope được thu theo quyền của action (vd. `resource:write`),
-  không theo quyền đọc, nên "chọn tất cả" chỉ gồm những mục người dùng được phép tác động.
+- Version được so sau kiểm quyền: người không được tác động lên một đối tượng nhận `permission_denied`/`not_found`,
+  không bao giờ `precondition_failed`, nên version cũ không tiết lộ đối tượng. Action tự kiểm quyền trong `Apply`
+  (`Permission ""`) gọi `batch.CheckVersion` ở đúng chỗ endpoint đơn lẻ so If-Match.
 
 ## Endpoint có sẵn
 
-| Endpoint | Quyền (route / từng mục) | Chế độ | filter |
+| Endpoint | Quyền (route / từng mục) | Chế độ | Đích / version |
 |---|---|---|---|
-| `POST /users:batchDisable` `{reason}` | user:manage | all_or_nothing | có (tham số của `GET /users`) |
-| `POST /users:batchEnable` | user:manage | all_or_nothing | có |
-| `POST /users:batchResendInvitation` | user:manage | per_item | không |
-| `POST /groups/{group_id}/members:batchAdd` `{expires_at?}` (ids là user_id) | group:manage | all_or_nothing | không |
-| `POST /groups/{group_id}/members:batchRemove` | group:manage | all_or_nothing | không |
-| `POST /role-bindings:batchDelete` | member:manage trên scope của từng binding; gỡ super admin cần super admin + step-up | all_or_nothing | không |
-| `POST /jobs:batchCancel` | người tạo job hoặc system:manage (job không thấy được là not_found) | all_or_nothing | không |
-| `POST /jobs:batchRetry` | system:manage | per_item | không |
-| `POST /resources:batchUpdate` `{labels?, status?: archived, reason?}` | resource:write (+ resource:archive khi lưu trữ) trên scope từng tài nguyên | all_or_nothing | có |
-| `POST /resources:batchDelete` (chỉ tài nguyên archived) | resource:archive trên scope từng tài nguyên | all_or_nothing | có |
+| `POST /users:batchDisable` `{reason}` | user:manage | all_or_nothing | `items` (version của user) |
+| `POST /users:batchEnable` | user:manage | all_or_nothing | `items` |
+| `POST /users:batchResendInvitation` | user:manage | per_item | `items` |
+| `POST /groups/{group_id}/members:batchAdd` `{expires_at?}` (ids là user_id) | group:manage | all_or_nothing | `ids` (tạo mới, `x-batch-creates`) |
+| `POST /groups/{group_id}/members:batchRemove` | group:manage | all_or_nothing | `ids` + header If-Match của nhóm (như DELETE thành viên) |
+| `POST /role-bindings:batchDelete` | member:manage trên scope của từng binding; gỡ super admin cần super admin + step-up | all_or_nothing | `items` |
+| `POST /jobs:batchCancel` | người tạo job hoặc system:manage (job không thấy được là not_found) | all_or_nothing | `items` (version của job) |
+| `POST /jobs:batchRetry` | system:manage | per_item | `items` |
+| `POST /resources:batchUpdate` `{labels?, status?: archived, reason?}` | resource:write (+ resource:archive khi lưu trữ) trên scope từng tài nguyên | all_or_nothing | `items` |
+| `POST /resources:batchDelete` (chỉ tài nguyên archived) | resource:archive trên scope từng tài nguyên | all_or_nothing | `items` |
 
 `labels` của `:batchUpdate` là merge patch (null xoá nhãn). Lưu trữ hàng loạt dùng đúng phép sửa của `:archive`.
 
@@ -92,8 +104,9 @@ func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Reque
 		Deps:            func() module.Deps { return m.deps },
 		Permission:      "resource:write",
 		MorePermissions: func(p *batchUpdateParams) []string { /* resource:archive khi lưu trữ */ },
-		Scope:           m.batchScopes,                   // func(ctx, tx, ids) (map[id]*ScopeRef, error)
-		Filter:          m.batchFilter("resource:write"), // nil = chỉ nhận ids
+		Scope:           m.batchScopes,                              // func(ctx, tx, ids) (map[id]*ScopeRef, error)
+		Lock:            batch.LockRows("inventory.resources"),      // khoá dòng theo thứ tự id
+		Versions:        batch.RowVersions("inventory.resources"),   // => body items [{id, version}], so như If-Match
 		Validate:        func(p *batchUpdateParams) []apierr.FieldError { ... }, // một lần, trước mọi id
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, p *batchUpdateParams) (*module.Change, error) {
 			// cùng phép sửa với PATCH / :archive, trên dòng khoá trong tx; trả Change để audit (batch_id tự gắn)
@@ -103,17 +116,21 @@ func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Reque
 ```
 
 3. `Apply` trả `*apierr.Error` (4xx) là lỗi của id đó. Lỗi khác (DB, bug) huỷ cả request với 500.
-4. Khai `Lock` (khoá dòng đích theo thứ tự id). Khai `Finish` nếu cần một việc chung cho cả lô, ví dụ một thông
+4. Khai `Lock` (khoá dòng đích theo thứ tự id). Action sửa đối tượng đã có khai `Versions` (thường là
+   `batch.RowVersions("<bảng>")`, đọc cột `version` của dòng đã khoá); nếu `Apply` tự kiểm quyền (`Permission ""`),
+   khai `Versioned: true` và gọi `batch.CheckVersion(ctx, current)` sau bước kiểm quyền đó. Action chỉ tạo mới để
+   trống cả hai (nhận `ids`). Khai `Finish` nếu cần một việc chung cho cả lô, ví dụ một thông
    báo tóm tắt thay vì mỗi mục một thông báo (`:batchAdd` thành viên nhóm). Việc ngoài DB (gửi email) phải gọi qua `batch.AfterCommit(ctx, fn)`. Hàm này chỉ chạy sau khi lô đã commit, và
    không chạy cho id bị rollback.
-5. Filter mode: `batch.FilterFunc(ctx, q url.Values, limit)` trả về id (≤ limit) và tổng số khớp. Dùng lại truy
-   vấn của danh sách, ví dụ `pagination.RunList` với `ListSource` của danh sách, đổi sang quyền của action.
-6. OpenAPI: khai báo operation với `x-batch-mode`, `Idempotency-Key`, body có `ids: BatchIds` (và
-   `filter: BatchFilter` + `oneOf required ids|filter` nếu nhận filter), 200 `BatchOk`. Lỗi 422 của module viết
-   `oneOf [Problem, BatchFailedProblem]` (core dùng `responses/BatchFailed`). Xem
+5. Danh sách phải trả `version` của từng dòng (client cần nó để dựng `items`).
+6. OpenAPI: khai báo operation với `x-batch-mode`, `Idempotency-Key`, body `required: [items]` với
+   `items: BatchItems` (core), 200 `BatchOk`, 428 `PreconditionRequired`. Lỗi 422 của module viết
+   `oneOf [Problem, BatchFailedProblem]` (core dùng `responses/BatchFailed`). Spectral `wk-if-match` bắt lô trên đối
+   tượng có version mà nhận `ids`/`filter` hoặc thiếu 428; action chỉ tạo mới khai `x-batch-creates: true`. Xem
    `examples/inventory/api/inventory.openapi.yaml`.
-7. Test: lô trộn id được phép và bị cấm, kiểm 422 `batch_failed` và không có gì thay đổi. Thêm cap 201 id,
-   replay `Idempotency-Key`, `batch_id` trong audit, và filter mode nếu có. Xem `examples/inventory/j1_test.go`.
+7. Test: lô trộn id được phép và bị cấm, kiểm 422 `batch_failed` và không có gì thay đổi. Thêm cap 201 mục,
+   `ids` → 428, một version cũ → `precondition_failed` và rollback, replay `Idempotency-Key`, `batch_id` trong audit.
+   Xem `examples/inventory/j1_test.go`, `examples/inventory/m4_batch_ifmatch_test.go`.
 
 ## Bố cục bảng lưu trên server
 
@@ -135,7 +152,7 @@ Ba lớp, đều opt-in, bảng cũ không đổi hành vi nếu không bật `e
 | Lớp | Gói | Việc |
 |---|---|---|
 | `DataTable` + `BulkActionBar` | `@hieunyit/webkit-ui` | Ô chọn, chọn cả trang, Shift+click, Esc, banner "chọn tất cả N", thanh thao tác dính đáy |
-| `defineBulkAction`, `runBulk`, slot `list.bulkActions` | `@hieunyit/webkit-core` | Khai báo action, chia lô ≤200, chuẩn hoá kết quả hai chế độ |
+| `defineBulkAction`, `runBulk`, `batchItems`, `collectPages`, slot `list.bulkActions` | `@hieunyit/webkit-core` | Khai báo action, chia lô ≤200, gửi `items` kèm version, chuẩn hoá kết quả hai chế độ |
 | `useBulkTable` | `@hieunyit/webkit-app` | Nối action vào bảng: kiểm quyền, hộp xác nhận, tiến độ, kết quả từng dòng, thử lại |
 
 ### Chọn dòng (DataTable)
@@ -144,14 +161,14 @@ Ba lớp, đều opt-in, bảng cũ không đổi hành vi nếu không bật `e
 - Shift+click (hoặc Shift+Space) chọn hoặc bỏ cả dải, tính từ dòng bấm trước đó.
 - Esc, khi focus nằm trong bảng hoặc trên thanh, sẽ bỏ chọn. Esc trong ô nhập (sửa inline, tìm kiếm) không bị bắt.
 - Lựa chọn giữ qua các trang, vì nó là danh sách dòng đã tải. Đổi `selectionResetKey` sẽ bỏ chọn; truyền chuỗi bộ lọc hiện tại vào đây.
-- Banner "Chọn tất cả N kết quả khớp bộ lọc" chỉ hiện khi đủ cả ba điều kiện: đã chọn đủ trang, `totalSize` lớn hơn số đã chọn, và có ít nhất một action `supportsFilter`. Khi đó lựa chọn là `{kind: 'filter', count}`. Action không hỗ trợ lọc bị khoá, kèm lý do "Chỉ áp dụng cho các dòng đã tải". Nếu không có action nào hỗ trợ lọc, việc chọn chỉ giới hạn trong các id đã tải.
+- Banner "Chọn tất cả N kết quả khớp bộ lọc" chỉ hiện khi đủ cả ba điều kiện: đã chọn đủ trang, `totalSize` lớn hơn số đã chọn, và có ít nhất một action `supportsFilter` (cần `useBulkTable({ loadAll })`). Khi đó lựa chọn là `{kind: 'filter', count}`; lúc chạy, các dòng khớp được tải qua `loadAll` (kèm version, tối đa `BULK_RESOLVE_MAX = 1000`) rồi gửi `items` theo lô. Action không hỗ trợ lọc bị khoá, kèm lý do "Chỉ áp dụng cho các dòng đã tải". Nếu không có action nào hỗ trợ lọc, việc chọn chỉ giới hạn trong các id đã tải.
 - `BulkActionBar` có `role="toolbar"`, số lượng đọc qua `aria-live`. Nút thiếu quyền vẫn hiện nhưng bị khoá, lý do in ngay cạnh để người dùng bàn phím hay trình đọc màn hình cũng thấy. Dùng riêng được: `<BulkActionBar count actions onClear />`.
 - `getRowLabel(row)` đặt nhãn cho ô chọn (`Chọn dòng <nhãn>`) và cho bảng kết quả.
 
 ### Khai báo action
 
 ```ts
-import { batchTarget, defineBulkAction } from '@hieunyit/webkit-core';
+import { batchItems, defineBulkAction } from '@hieunyit/webkit-core';
 
 const archive = defineBulkAction<Resource, { reason: string }>({
   id: 'archive',
@@ -160,27 +177,29 @@ const archive = defineBulkAction<Resource, { reason: string }>({
   permission: 'resource:archive',    // thiếu quyền → nút khoá + lý do
   mode: 'all_or_nothing',            // chỉ để mô tả; client xử lý được cả hai chế độ
   variant: 'danger',
-  supportsFilter: true,              // nhận "tất cả N kết quả" → gửi {filter}
+  supportsFilter: true,              // nhận "tất cả N kết quả": tải dòng qua loadAll rồi gửi items
+  // versioned: false                // chỉ cho action tạo mới: gửi ids, không cần version
   appliesTo: (r) => r.status === 'active', // dòng không phù hợp bị bỏ trước khi gửi (hộp xác nhận báo số)
   confirm: { requireText: 'ARCHIVE' }, // false = chạy ngay; mặc định true
   initialParams: { reason: '' },
   paramsForm: ({ value, onChange }) => <Input value={value.reason} onChange={(e) => onChange({ reason: e.target.value })} />,
   validateParams: (p) => (p.reason.trim() ? undefined : t('bulk.reasonRequired')),
-  run: ({ ids, rows, filter, params, idempotencyKey }) =>
+  run: ({ params, idempotencyKey, ...ctx }) =>
     inventoryApi.POST('/resources:batchUpdate', {
-      body: { ...batchTarget({ ids, filter }), status: 'archived', reason: params.reason },
+      body: { ...batchItems(ctx), status: 'archived', reason: params.reason }, // items: [{id, version}]
       idempotencyKey,
     }),
 });
 ```
 
-`run` gửi một lô (tối đa 200 id) qua typed client. Chỉ cần trả về body (hoặc để client tự ném `ApiError`); phần còn lại `runBulk` lo:
+`run` gửi một lô (tối đa 200 mục) qua typed client. Chỉ cần trả về body (hoặc để client tự ném `ApiError`); phần còn lại `runBulk` lo:
 
+- Action `versioned` (mặc định) nhận `ctx.items = [{id, version}]`, version lấy từ dòng (`rowVersion`: trường `version`, hoặc `etag` dạng `"v12"`). Dòng thiếu version báo `if_match_required` mà không gửi.
 - Chia lô theo `BULK_CHUNK_SIZE = 200`, gửi tuần tự. Mỗi lô có `Idempotency-Key` riêng; lần thử lại dùng key mới.
 - 2xx có `results[]` (chế độ per_item): mỗi id mang `ok` hoặc `error`. Không có `results` (204): mọi id coi là ok.
 - 422 có `errors[]` (`batch_failed`): mỗi id được gán lỗi theo `id`, hoặc theo `pointer` dạng `/ids/N`, `/items/N`, hoặc theo `failed_ids`. Các id còn lại của lô là `skipped` (`rolled_back`), vì cả lô đã bị hoàn tác.
-- Lỗi khác (403, mạng, 5xx): mọi id của lô đó là `error` với mã của lỗi. Các lô sau vẫn chạy.
-- Chạy theo bộ lọc chỉ gửi một request `{filter}`. Nếu server trả `batch_too_large`, hộp kết quả báo số khớp `count` và giới hạn `max`, rồi gợi ý thu hẹp bộ lọc hoặc chọn theo trang.
+- Lỗi khác (403, 428, mạng, 5xx): mọi id của lô đó là `error` với mã của lỗi. Các lô sau vẫn chạy.
+- `precondition_failed` (version cũ) hiện "Dữ liệu đã bị thay đổi, hãy tải lại".
 
 ### Nối vào bảng: `useBulkTable`
 
@@ -188,7 +207,8 @@ const archive = defineBulkAction<Resource, { reason: string }>({
 const bulk = useBulkTable<Resource>({
   tableId: 'inventory.resources',     // khớp DataTable và slot
   actions: [archive, setEnv],
-  filter: { q, label: env ? `env:${env}` : undefined }, // = BatchFilter khi "chọn tất cả N"
+  // "Chọn tất cả N" và "Thử lại": tải dòng (kèm version) qua danh sách với cùng bộ lọc
+  loadAll: (max) => collectPages((tok) => inventoryApi.GET('/resources', { query: { q, page_size: 200, page_token: tok } }), max),
   scope,                              // phạm vi kiểm quyền
   getRowLabel: (r) => r.name,
   onDone: () => qc.invalidateQueries({ queryKey: ['inventory', 'resources'] }),
@@ -201,7 +221,7 @@ const bulk = useBulkTable<Resource>({
 Luồng chạy: bấm action, rồi hộp xác nhận hiện số mục, số mục bị bỏ, số lô và form tham số. Khi chạy, thanh tiến độ (`role="progressbar"`) có nút "Dừng sau lô hiện tại" nếu có hơn một lô. Xong thì:
 
 - Tất cả thành công: hiện toast, bỏ chọn, gọi `onDone`.
-- Có lỗi: bảng kết quả liệt kê từng dòng chưa thành công (mục, trạng thái, lý do đã dịch theo `bulkRun.codes.<code>`). Nút "Thử lại N mục chưa thành công" chạy lại đúng các dòng đó.
+- Có lỗi: bảng kết quả liệt kê từng dòng chưa thành công (mục, trạng thái, lý do đã dịch theo `bulkRun.codes.<code>`). Nút "Thử lại N mục chưa thành công" **tải lại các dòng đó trước** (`reloadRows`, mặc định dùng `loadAll` rồi lấy theo id) để có version mới, rồi chạy lại.
 
 `bulk.start(action, rows)` chạy một action trên danh sách bất kỳ mà không cần bảng; ví dụ thêm nhiều thành viên vào nhóm.
 
@@ -219,7 +239,7 @@ export const deleteArchived = defineBulkAction<Resource>({
   supportsFilter: true,
   appliesTo: (r) => r.status === 'archived',
   run: ({ api, idempotencyKey, ...ctx }) =>
-    createTypedClient<paths>(api).POST('/resources:batchDelete', { body: batchTarget(ctx), idempotencyKey }),
+    createTypedClient<paths>(api).POST('/resources:batchDelete', { body: batchItems(ctx), idempotencyKey }),
 });
 // index.ts
 defineModule({ id: 'inventory', slots: { 'list.bulkActions': [deleteArchived] } });
@@ -255,6 +275,6 @@ defineModule({ id: 'inventory', slots: { 'list.bulkActions': [deleteArchived] } 
 
 ### Kiểm thử
 
-- Vitest: `webkit-core/src/bulk/bulk.test.ts` (chia lô, hai chế độ, filter, dừng, slot), `webkit-ui/src/bulk.test.tsx` (Shift+click, Esc, banner, axe, chuyển bố cục), `webkit-app/src/bulk/j2.test.tsx` (luồng đầy đủ trên trang admin, quyền, slot, bố cục lên server).
+- Vitest: `webkit-core/src/bulk/bulk.test.ts` (chia lô, hai chế độ, items/version, `collectPages`, dừng, slot), `webkit-ui/src/bulk.test.tsx` (Shift+click, Esc, banner, axe, chuyển bố cục), `webkit-app/src/bulk/j2.test.tsx` (luồng đầy đủ trên trang admin, quyền, slot, bố cục lên server).
 - Storybook: `Data/BulkActionBar` và `Data/DataTable › Selectable`, có axe qua `npm run test:storybook-a11y`.
 - E2E (API giả): `web/e2e/specs/bulk-actions.spec.ts`.

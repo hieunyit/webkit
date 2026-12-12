@@ -44,6 +44,8 @@ type keysetPage[T any] struct {
 	Items []T
 	Keys  [][]*string
 	Total int
+	// Hidden is hidden_count (M4): rows matching the filter outside the caller's scope; nil when not requested.
+	Hidden *int64
 }
 
 func (s *Service) queryPermissions(ctx context.Context, modFilter, search string, limit int, after []*string, includeTotal bool) (*keysetPage[PermissionView], error) {
@@ -155,7 +157,7 @@ type bindingFilter struct {
 	ExpiresBefore   *time.Time
 }
 
-func (s *Service) queryBindings(ctx context.Context, bf bindingFilter, limit int, after []*string, includeTotal bool) (*keysetPage[RoleBindingView], error) {
+func (s *Service) queryBindings(ctx context.Context, bf bindingFilter, limit int, after []*string, includeTotal, includeHidden bool) (*keysetPage[RoleBindingView], error) {
 	f := newListFilter()
 	f.where = []string{"(rb.expires_at IS NULL OR rb.expires_at > " + f.add(s.now()) + ")"}
 	switch {
@@ -165,8 +167,12 @@ func (s *Service) queryBindings(ctx context.Context, bf bindingFilter, limit int
 		f.and("(rb.scope_id IS NULL OR (rb.scope_module = " + f.add(bf.Scope.Module) + " AND rb.scope_id = ANY(" + f.add(bf.AncestorIDs) + ")))")
 	case bf.Scope != nil:
 		f.and("rb.scope_module = " + f.add(bf.Scope.Module) + " AND rb.scope_kind = " + f.add(bf.Scope.Kind) + " AND rb.scope_id = " + f.add(bf.Scope.ID))
-	case bf.RestrictByScope:
-		f.and("rb.scope_id = ANY(" + f.add(bf.RestrictScopes) + ")")
+	}
+	// scopeCond is the caller's permission scope (member:manage), kept apart from the filters so hidden_count can
+	// count the bindings it removes (RBAC-06/SEC-09: counted, never named).
+	scopeCond := ""
+	if bf.RestrictByScope && !bf.Global && bf.Scope == nil {
+		scopeCond = "rb.scope_id = ANY(" + f.add(bf.RestrictScopes) + ")"
 	}
 	if bf.SubjectType != "" {
 		f.and("rb.subject_type = " + f.add(bf.SubjectType))
@@ -180,8 +186,20 @@ func (s *Service) queryBindings(ctx context.Context, bf bindingFilter, limit int
 	if bf.ExpiresBefore != nil {
 		f.and("rb.expires_at IS NOT NULL AND rb.expires_at <= " + f.add(*bf.ExpiresBefore))
 	}
-	cond := f.cond()
 	pg := &keysetPage[RoleBindingView]{}
+	if includeHidden {
+		var n int64
+		if scopeCond != "" {
+			if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM core.role_bindings rb WHERE `+f.cond()+` AND NOT COALESCE(`+scopeCond+`, FALSE)`, f.args...).Scan(&n); err != nil {
+				return nil, err
+			}
+		}
+		pg.Hidden = &n
+	}
+	if scopeCond != "" {
+		f.and(scopeCond)
+	}
+	cond := f.cond()
 	if includeTotal {
 		if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM core.role_bindings rb WHERE `+cond, f.args...).Scan(&pg.Total); err != nil {
 			return nil, err
@@ -241,6 +259,9 @@ func keysetResponse[T any](key []byte, fhash string, pg *keysetPage[T], limit in
 	}
 	if includeTotal {
 		resp["total_size"] = pg.Total
+	}
+	if pg.Hidden != nil {
+		resp["hidden_count"] = *pg.Hidden
 	}
 	return resp
 }

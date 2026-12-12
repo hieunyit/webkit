@@ -3,8 +3,6 @@ package inventory
 import (
 	"context"
 	"net/http"
-	"net/url"
-	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -14,7 +12,6 @@ import (
 	"github.com/hieunyit/webkit/go/platform/batch"
 	"github.com/hieunyit/webkit/go/platform/crud"
 	apierr "github.com/hieunyit/webkit/go/platform/errors"
-	"github.com/hieunyit/webkit/go/platform/pagination"
 	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
@@ -24,8 +21,11 @@ import (
 //     package checks the permission on the scope of EVERY resource (Spec.Scope), like Scoped(scopeOf) does for one;
 //   - each resource goes through the same edit as the single endpoints (crud.Apply of PATCH, archiveEdit of :archive)
 //     on the row locked in the batch transaction, and returns its audit Change (one entry per resource, one batch_id);
-//   - filter mode ("select all N matching") resolves ids with the GET /resources query, narrowed to the scopes where
-//     the caller holds the action's permission.
+//   - If-Match (spec 5.1, M3): both actions change existing resources, so the body is items [{id, version}] (the
+//     resource's version, its ETag) compared on the locked row (batch.RowVersions) like PATCH and :archive compare
+//     If-Match; a stale resource fails with precondition_failed and the batch rolls back. There is no filter mode
+//     (a filter carries no versions): "select all N" lists the resources (GET /resources, with version) and sends
+//     items.
 
 // batchScopes is Spec.Scope: the permission scope of each resource in one query (missing ids are not_found).
 func (m *InventoryModule) batchScopes(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.UUID]*module.ScopeRef, error) {
@@ -40,44 +40,6 @@ func (m *InventoryModule) batchScopes(ctx context.Context, tx pgx.Tx, ids []uuid
 	return out, nil
 }
 
-// batchFilter is Spec.Filter: the list query (same filters, q, labels, scope) for the scopes where perm is held.
-func (m *InventoryModule) batchFilter(perm string) batch.FilterFunc {
-	return func(ctx context.Context, q url.Values, limit int) ([]uuid.UUID, int64, error) {
-		q = cloneValues(q)
-		q.Set("page_size", strconv.Itoa(limit))
-		q.Set("include_total", "true")
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/resources?"+q.Encode(), nil)
-		if err != nil {
-			return nil, 0, err
-		}
-		page, _, err := pagination.RunList(req, m.deps.Pages, listSchema, m.listSource(perm))
-		if err != nil {
-			return nil, 0, err
-		}
-		ids := make([]uuid.UUID, 0, len(page.Items))
-		for _, it := range page.Items {
-			ids = append(ids, it.ID)
-		}
-		total := int64(len(ids))
-		if page.TotalSize != nil {
-			total = *page.TotalSize
-		}
-		return ids, total, nil
-	}
-}
-
-// resourceFilterKeys are the filters of GET /resources accepted in filter mode (anything else is 422).
-var resourceFilterKeys = []string{"status", "kind", "owner_user_id", "label", "created_at_after", "created_at_before",
-	"updated_at_after", "updated_at_before", "q", "scope"}
-
-func cloneValues(q url.Values) url.Values {
-	out := make(url.Values, len(q)+2)
-	for k, v := range q {
-		out[k] = append([]string(nil), v...)
-	}
-	return out
-}
-
 // batchUpdateParams is the body of :batchUpdate besides ids/filter.
 type batchUpdateParams struct {
 	Labels map[string]*string `json:"labels" validate:"labels"`
@@ -87,7 +49,7 @@ type batchUpdateParams struct {
 
 func (p *batchUpdateParams) archives() bool { return p.Status != nil && *p.Status == "archived" }
 
-// POST /resources:batchUpdate {ids|filter, labels?, status?: archived, reason?}: all or nothing.
+// POST /resources:batchUpdate {items, labels?, status?: archived, reason?}: all or nothing.
 func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batchUpdateParams]{
 		Deps:       func() module.Deps { return m.deps },
@@ -98,9 +60,9 @@ func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Reque
 			}
 			return nil
 		},
-		Scope:  m.batchScopes,
-		Filter: m.batchFilter("resource:write"), FilterKeys: resourceFilterKeys,
-		Lock: batch.LockRows("inventory.resources"),
+		Scope:    m.batchScopes,
+		Lock:     batch.LockRows("inventory.resources"),
+		Versions: batch.RowVersions("inventory.resources"),
 		Validate: func(p *batchUpdateParams) []apierr.FieldError {
 			fe := validate.Fields(p)
 			switch {
@@ -142,16 +104,15 @@ func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Reque
 	})(w, r)
 }
 
-// POST /resources:batchDelete {ids|filter}: deletes archived resources for good (all or nothing). There is no
+// POST /resources:batchDelete {items}: deletes archived resources for good (all or nothing). There is no
 // single-resource DELETE (resources keep their history, x-has-history), so deleteIn is used by this action only.
 func (m *InventoryModule) handleBatchDelete(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batch.None]{
 		Deps:       func() module.Deps { return m.deps },
 		Permission: "resource:archive",
 		Scope:      m.batchScopes,
-		Filter:     m.batchFilter("resource:archive"),
-		FilterKeys: resourceFilterKeys,
 		Lock:       batch.LockRows("inventory.resources"),
+		Versions:   batch.RowVersions("inventory.resources"),
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, _ *batch.None) (*module.Change, error) {
 			return m.deleteIn(ctx, tx, id)
 		},

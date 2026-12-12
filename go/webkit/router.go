@@ -93,7 +93,7 @@ func (c *collector) Handle(method, path string, h http.Handler, opts ...module.R
 	h = preconditions(spec, h) // MergePatch (415) then RequireIfMatch (428), outside WithMiddleware
 	info := module.RouteInfo{Module: c.module, Method: method, Path: full, Spec: spec}
 	t.infos = append(t.infos, info)
-	t.routes = append(t.routes, route{info: info, h: t.app.deadline(spec, t.guard(spec, h))})
+	t.routes = append(t.routes, route{info: info, h: t.app.deadline(spec, t.guard(spec, info, h))})
 }
 
 // preconditions answers the request-only checks of MergePatch (415) and RequireIfMatch (428), in that order.
@@ -208,7 +208,7 @@ func (c *collector) fail(err error) {
 }
 
 // guard enforces perms using the app's Authz resolved at request time (providers fill it before Init).
-func (c *collector) guard(spec module.RouteSpec, h http.Handler) http.Handler {
+func (c *collector) guard(spec module.RouteSpec, info module.RouteInfo, h http.Handler) http.Handler {
 	if spec.Public {
 		return h
 	}
@@ -219,7 +219,7 @@ func (c *collector) guard(spec module.RouteSpec, h http.Handler) http.Handler {
 			return
 		}
 		if spec.Authenticated {
-			h.ServeHTTP(w, r)
+			app.serveAudited(w, r, info, nil, h)
 			return
 		}
 		var scope *module.ScopeRef
@@ -248,7 +248,7 @@ func (c *collector) guard(spec module.RouteSpec, h http.Handler) http.Handler {
 				apierr.Write(w, r, err)
 				return
 			}
-			h.ServeHTTP(w, r)
+			app.serveAudited(w, r, info, scope, h)
 			return
 		}
 		for _, p := range spec.Perms {
@@ -281,7 +281,7 @@ func (c *collector) guard(spec module.RouteSpec, h http.Handler) http.Handler {
 				return
 			}
 		}
-		h.ServeHTTP(w, r)
+		app.serveAudited(w, r, info, scope, h)
 	})
 }
 

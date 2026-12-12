@@ -70,3 +70,12 @@ SELECT last_seq, last_hash FROM core.audit_chain_head WHERE id = 1;
 
 -- name: GetHMACEpoch :one
 SELECT hmac_from_seq FROM core.audit_hash_epoch WHERE id = 1;
+
+-- name: ForwardOutboxStats :one
+-- M1 (AUD-05): state of the audit.forward outbox subscription for webkit_audit_outbox_*.
+SELECT count(*) FILTER (WHERE d.status IN ('pending', 'running'))::bigint AS pending,
+       count(*) FILTER (WHERE d.status = 'failed')::bigint AS dead_letter,
+       coalesce(extract(epoch FROM now() - min(e.occurred_at) FILTER (WHERE d.status IN ('pending', 'running'))), 0)::float8 AS oldest_seconds
+FROM core.event_deliveries d
+JOIN core.outbox_events e ON e.id = d.event_id
+WHERE d.subscription = 'audit.forward';

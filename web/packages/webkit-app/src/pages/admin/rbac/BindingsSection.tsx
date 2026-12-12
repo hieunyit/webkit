@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { defineBulkAction, isApiError, useAuth, usePermission, type RoleBinding } from '@hieunyit/webkit-core';
+import { batchItems, collectPages, defineBulkAction, isApiError, useAuth, usePermission, type RoleBinding } from '@hieunyit/webkit-core';
 import { useBulkTable } from '../../../bulk/useBulkTable';
 import { Alert, Badge, Button, CopyableValue, Dialog, FormField, Input, ListPage, RelativeTime, Select } from '@hieunyit/webkit-ui';
 import { formatScope, parseScope } from '../../../lib/scope';
@@ -61,6 +61,7 @@ export function BindingsSection() {
           role_id: url.brole || undefined,
           scope: scopeFilter || undefined,
           page_token: url.page_token || undefined,
+          include_hidden_count: true,
         },
       }),
   });
@@ -211,14 +212,34 @@ export function BindingsSection() {
         permission: 'member:manage',
         variant: 'danger',
         confirm: { description: t('admin.rbac.binding.revokeDesc') },
-        run: ({ api: c, ids, idempotencyKey }) => c.POST('/role-bindings:batchDelete', { body: { ids }, idempotencyKey }),
+        run: ({ api: c, idempotencyKey, ...ctx }) => c.POST('/role-bindings:batchDelete', { body: batchItems(ctx), idempotencyKey }),
       }),
     ],
     [t],
   );
+  // Thử lại sau lỗi "dữ liệu đã đổi": tải lại binding (version mới) với cùng bộ lọc.
+  const loadAllBindings = useCallback(
+    (max: number) =>
+      collectPages(
+        (pageToken) =>
+          api.GET('/role-bindings', {
+            query: {
+              subject_type: (url.bsubject || undefined) as SubjectType | undefined,
+              subject_id: url.bsid.trim() || undefined,
+              role_id: url.brole || undefined,
+              scope: scopeFilter || undefined,
+              page_size: 200,
+              page_token: pageToken,
+            },
+          }),
+        max,
+      ),
+    [api, url.bsubject, url.bsid, url.brole, scopeFilter],
+  );
   const bulk = useBulkTable<RoleBinding>({
     tableId: 'admin.role-bindings',
     actions: bindingActions,
+    loadAll: loadAllBindings,
     getRowLabel: (b) => `${b.subject_type}:${b.subject_id} → ${roleNames.get(b.role_id) ?? b.role_id}`,
     onDone: () => void refresh(),
   });
@@ -270,6 +291,7 @@ export function BindingsSection() {
           onRetry: () => void query.refetch(),
           ...pagerProps(pager),
         }}
+        hiddenCount={query.data?.hidden_count}
       />
       <Dialog
         open={create}

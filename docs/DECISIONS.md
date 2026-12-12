@@ -36,9 +36,51 @@ Test: `TestEXT_M4_SCIMSourceScope`.
 - Gói public mới `go/platform/batch` (gói thứ 16). Module khai báo việc làm trên MỘT đối tượng (`Spec.Apply`, dùng lại đúng hàm service của endpoint đơn lẻ) và quyền cần cho từng đối tượng; gói lo phần còn lại: ids hoặc filter, giới hạn 200 (422 `batch_too_large` kèm `count`, `max`), một transaction với savepoint cho từng đối tượng, kiểm quyền theo scope của từng đối tượng, `all_or_nothing` (422 `batch_failed`, `errors[]` `{id, code, message}`) hoặc `per_item` (200, `results[]`), audit chung `batch_id`.
 - `module.Router` thêm phương thức `Batch(path, h, opts...)`: phá vỡ cho ai tự cài đặt `module.Router` (chỉ fake trong test; module chỉ GỌI Router nên không bị ảnh hưởng). Router.Batch KHÔNG tự nới quyền (không tự thêm AnyScope): route mang đúng option của endpoint đơn lẻ.
 - Mã lỗi mới trong catalog: `batch_too_large`, `batch_failed` (422).
-- Không có If-Match theo từng đối tượng trong lô (một request nhắm nhiều đối tượng); mọi kiểm tra trạng thái/quyền khác giữ nguyên.
+- ~~Không có If-Match theo từng đối tượng trong lô~~ — **thay bởi M3 (2026-12-15, mục dưới)**: lô sửa đối tượng đã có nhận `items: [{id, version}]` và so version như If-Match; chế độ `filter` bị bỏ ở mọi action đang có.
 - Endpoint `/me/table-layouts/{key}` KHÔNG làm: bố cục bảng lưu qua `PATCH /me/preferences {table_layouts}` sẵn có; server kiểm tra kích thước (32 KB), số bảng (50), id cột, độ rộng 40-2000.
 - Inventory `:batchDelete` chỉ xoá tài nguyên đã lưu trữ và không có DELETE đơn lẻ (luật x-has-history); audit `resource.delete` giữ lịch sử.
 
 ## 2026-12-12: npm scope `@hieunyit`
 Tài khoản GitHub và npm của người dùng đều tên `hieunyit`. Vì vậy các gói npm đổi từ `@hieuny/webkit-*` sang `@hieunyit/webkit-*`, để khớp với điều kiện của GitHub Packages (scope phải trùng tên owner). Go module giữ nguyên `github.com/hieunyit/webkit`.
+
+## 2026-12-15: Audit — từ chối ở handler, forwarder, allowlist, sự kiện bảo mật (M1)
+- **AUD-02, thao tác ghi bị handler từ chối.**
+  - `apierr.Write` ghi problem vào một `Outcome` trong ctx. Router tạo `Outcome` cho mọi route không public dùng POST, PUT, PATCH hoặc DELETE.
+  - Sau khi handler trả về, nếu mã lỗi là `permission_denied` hoặc `self_action_forbidden` (chặn tự leo thang, IAM-09) thì router ghi `authz.permission_denied`. Entry ghi qua `RecordOutcome`, trong transaction riêng nên còn lại dù tx nghiệp vụ rollback. Changes gồm `route`, `code`, `permission`; target lấy từ `{x_id}` cuối của path.
+  - Không ghi trùng: router đã từ chối thì không gọi handler. Handler nào tự ghi outcome denied thì được đánh dấu qua `MarkDeniedAudited`. Đọc bị từ chối thì không ghi audit.
+- **AUD-05, forwarder.**
+  - Subscription outbox `audit.forward` nhận event `core.audit.recorded`. Đích: `stdout` hoặc `http(s)`.
+  - Jobs có thêm `SetBatchHandler` (nội bộ, gắn qua type assertion trên `Deps.Events`, không đổi `module.Subscription`). Dispatcher nhận cả lô delivery của cùng subscription. Lô thành công hay thất bại cùng nhau; từng delivery vào dead-letter khi hết `audit.forward_max_attempts`.
+  - Bên nhận dedupe theo `idempotency_key` (id của event audit). Mặc định không gửi PII.
+  - Định dạng `webkit.audit.v1`: xem docs/guides/audit-forward.md.
+- **AUD-04/SEC-11, allowlist.**
+  - Thêm `module.AuditAction.Fields` / `WithFields` và `module.AuditEntry.Fields` (đè allowlist của action). Allowlist của action lõi gom ở `coreAuditFields` để dễ review, không rải ra AuditActions của từng component. `settings.update` chỉ ghi các khoá setting đã đăng ký.
+  - `settings.test_email` không còn ghi địa chỉ nhận (dữ liệu cá nhân trực tiếp).
+  - Denylist vẫn là lớp thứ hai.
+  - Action chưa khai allowlist: giữ giá trị vô hướng và cặp before/after; bỏ object lồng tự do, cảnh báo một lần. Đây là thay đổi hành vi: object lồng của action chưa khai báo không còn vào audit.
+  - Log: denylist áp thêm vào map được log thành một thuộc tính. Không áp allowlist cho log, vì log không có schema theo action.
+- **SEC-27.**
+  - Thêm `webkit_security_events_total{action}`, đếm lúc ghi audit trong transaction. Tx rollback hiếm khi xảy ra nên có thể đếm dư; chấp nhận dương tính giả thay vì bỏ sót.
+  - `role_binding.created` có thêm `role_code`.
+  - Audit mới: `dataio.export.download` (AUD-02 yêu cầu ghi mọi lần xuất dữ liệu) và `sso.id_token_invalid` (actor system, result failure, giới hạn 10 bản ghi mỗi phút cho mỗi provider trên mỗi pod).
+
+## 2026-12-15: hidden_count cho danh sách lọc theo phạm vi (M4, gap #7)
+- **Cơ chế chung.** `pagination.List` tách điều kiện phạm vi (`AndScope`, `AndScopeCond`) khỏi bộ lọc. `HiddenWhere()` = bộ lọc `AND NOT COALESCE(<phạm vi>, FALSE)`, chạy bằng chính `ListSource.Count`. Đếm hoàn toàn trong SQL; chỉ con số rời server.
+- **Chỉ tính khi được yêu cầu.** Tham số `include_hidden_count=true` (thêm vào khoá dành riêng của `query.Schema`, nên không đổi filter checksum của page_token). Lý do: một câu `count(*)` trên toàn bộ tập lọc ở mỗi trang là đắt với bảng lớn. Ngoại lệ: không cần truy vấn khi người gọi thấy hết (trả 0). `GET /service-accounts` giữ hành vi cũ (luôn trả, cùng câu đếm total). `GET /users/{id}/effective-permissions` luôn trả, vì tập nhỏ (binding của một subject).
+- **Không lộ con số cho người không có quyền.** `ScopeSet` rỗng (không có phạm vi nào) thì bỏ trường. Role-bindings vẫn trả 403 khi không có member:manage ở đâu cả.
+- **Đã bật:** `GET /role-bindings` (member:manage theo phạm vi; binding toàn hệ thống và phạm vi khác bị đếm), `GET /users/{id}/effective-permissions` (nguồn quyền ở phạm vi người gọi không có member:manage, gồm cả qua nhóm và toàn hệ thống; lọc bằng `restricted/visible_ids` trong câu sqlc), `GET /resources` của inventory, `GET /service-accounts` (đã có từ trước).
+- **Thay đổi hành vi:** effective-permissions trước đây trả mọi nguồn quyền cho người có user:manage; nay chỉ trả nguồn ở phạm vi người gọi có member:manage (toàn hệ thống thì thấy hết), phần còn lại thành `hidden_count`. Lỗi khi tra phạm vi member:manage nay trả lỗi (fail closed) thay vì bỏ qua.
+
+## 2026-12-15: If-Match cho thao tác hàng loạt (M3, gap #4, A54): `items [{id, version}]`, bỏ chế độ filter
+Spec 5.1 "Thay đổi đối tượng đã có PHẢI gửi If-Match" áp cho cả lô; quyết định J1 "lô không có If-Match" bị thay.
+
+- **Hợp đồng.** Action sửa đối tượng đã có nhận `items: [{id, version}]` (1-200, schema `BatchItems`); `version` là trường version của đối tượng (cùng nguồn với ETag `"v<version>"` của endpoint đơn lẻ). Gửi `ids`, `filter`, hoặc một mục thiếu `version` là **428 `if_match_required` cho cả request**, ở cả hai chế độ (mặc định: mọi action đổi đối tượng đã có đều cần version). `version` < 1, id trùng, trường lạ trong mục là 422.
+- **So sánh.** Trên dòng đã khoá (`Spec.Lock`, id sắp xếp, `FOR UPDATE`), sau kiểm quyền của đối tượng, trước `Apply`. Version không còn hiện hành là lỗi của mục đó với mã **`precondition_failed`** (ngữ nghĩa 412; tách khỏi `etag_mismatch` của request đơn để client phân biệt "một mục cũ" với "cả request cũ"): `all_or_nothing` → 422 `batch_failed`, cả lô rollback; `per_item` → chỉ mục đó lỗi. Với action tự kiểm quyền trong `Apply` (`Permission ""`: thu hồi role binding, huỷ job), so version ở đúng chỗ endpoint đơn lẻ so If-Match, tức sau kiểm quyền/khả kiến, để version cũ không tiết lộ đối tượng người gọi không được thấy (`batch.CheckVersion`; gói báo 500 nếu `Apply` quên gọi).
+- **Theo action.** Cần items: `/users:batchDisable`, `:batchEnable`, `:batchResendInvitation`, `/role-bindings:batchDelete`, `/jobs:batchCancel`, `:batchRetry`, inventory `/resources:batchUpdate`, `:batchDelete`. `/groups/{id}/members:batchRemove` nhận `ids` + header **If-Match của nhóm** (428/412 cho cả request), giống `DELETE /groups/{id}/members/{user_id}`: thành viên không có version riêng. `/groups/{id}/members:batchAdd` chỉ tạo thành viên mới (như `POST /groups/{id}/members`, không If-Match) nên giữ `ids`, khai `x-batch-creates: true`.
+- **Bỏ chế độ filter (luồng hai bước), không ngoại lệ spec.** Filter không mang version nên không thoả 5.1. Phương án "chỉ cho filter với chuyển trạng thái idempotent (vô hiệu hoá user đang hoạt động)" bị loại: vẫn là ngoại lệ của một chữ PHẢI, và ghi đè thay đổi xen giữa (đổi tên, gán quyền) mà người duyệt không nhìn thấy; inventory `:batchUpdate` (nhãn) thì không idempotent. Thay vào đó "chọn tất cả N" ở client tải các dòng khớp qua endpoint danh sách (kèm version, `collectPages`, tối đa `BULK_RESOLVE_MAX = 1000`, vượt thì báo thu hẹp bộ lọc) rồi gửi items theo lô 200. Gói `batch` vẫn giữ `Spec.Filter` cho action không cần version (chưa có action nào dùng); action có `Versions`/`Versioned` luôn từ chối filter bằng 428.
+- **Danh sách mang version.** `Job` và inventory `Resource` thêm trường `version` (trước chỉ có ở ETag của GET đơn lẻ); `User`, `RoleBinding` đã có.
+- **Client.** `runBulk` gửi `items` với version của dòng (`version` hoặc `etag`); dòng thiếu version báo `if_match_required` mà không gửi. Mục `precondition_failed` hiện "Dữ liệu đã bị thay đổi, hãy tải lại"; "Thử lại" tải lại các dòng (version mới) qua `loadAll`/`reloadRows` của `useBulkTable` rồi mới gửi.
+- **Spectral.** `wk-if-match` bắt custom method mức collection mang `x-batch-mode` (hoặc body có `ids`/`filter`) trên tập đối tượng có version (GET đối tượng trả `version`, hoặc thao tác đơn lẻ trên đối tượng đòi If-Match): phải nhận `items` có `version` bắt buộc + 428, hoặc header If-Match + 412/428; `x-batch-creates: true` miễn cho action chỉ tạo mới.
+- Phá vỡ: client cũ gửi `ids`/`filter` nhận 428. `batchTarget` (webkit-core) thay bằng `batchItems`; `useBulkTable({filter})` thay bằng `loadAll`.
+
+Test: `TestM_4_*` (go/platform/batch, iam, jobs, examples/inventory), vitest `TestM_4_*` (webkit-core bulk, webkit-app j2), e2e giả `bulk-actions.spec.ts`, e2e thật `app.spec.ts` (xung đột version rồi thử lại).

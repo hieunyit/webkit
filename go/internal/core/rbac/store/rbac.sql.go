@@ -37,6 +37,51 @@ func (q *Queries) CountActiveRoleBindings(ctx context.Context, arg CountActiveRo
 	return count, err
 }
 
+const countHiddenEffectiveGrants = `-- name: CountHiddenEffectiveGrants :one
+SELECT count(DISTINCT rb.id)::bigint FROM core.role_bindings rb
+WHERE (rb.expires_at IS NULL OR rb.expires_at > $1::timestamptz)
+  AND (
+      (rb.subject_type = $2::text AND rb.subject_id = $3::uuid)
+      OR ($2::text = 'user' AND rb.subject_type = 'group' AND rb.subject_id IN (
+          SELECT gm.group_id FROM core.group_members gm
+          WHERE gm.user_id = $3::uuid AND (gm.expires_at IS NULL OR gm.expires_at > $1::timestamptz)))
+  )
+  AND (
+      $4::boolean = false
+      OR rb.scope_id IS NULL
+      OR (rb.scope_module = $5::text AND rb.scope_id = ANY($6::uuid[]))
+  )
+  AND NOT COALESCE(rb.scope_id = ANY($7::uuid[]), FALSE)
+`
+
+type CountHiddenEffectiveGrantsParams struct {
+	Now         time.Time
+	SubjectType string
+	SubjectID   uuid.UUID
+	Scoped      bool
+	ScopeModule string
+	ScopeIds    []uuid.UUID
+	VisibleIds  []uuid.UUID
+}
+
+// M4 (RBAC-06/SEC-09): grants of the effective-permissions list (same subject, expiry and ?scope= filter as
+// UserEffectiveGrants / SubjectEffectiveGrants) that lie outside the caller's visible scopes; counted, never named.
+// A user's grants include those of the groups it is an active member of.
+func (q *Queries) CountHiddenEffectiveGrants(ctx context.Context, arg CountHiddenEffectiveGrantsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countHiddenEffectiveGrants,
+		arg.Now,
+		arg.SubjectType,
+		arg.SubjectID,
+		arg.Scoped,
+		arg.ScopeModule,
+		arg.ScopeIds,
+		arg.VisibleIds,
+	)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countRoleBindings = `-- name: CountRoleBindings :one
 SELECT count(*) FROM core.role_bindings WHERE role_id = $1
 `
@@ -638,6 +683,7 @@ WHERE rb.subject_type = $1::text AND rb.subject_id = $2::uuid
       OR rb.scope_id IS NULL
       OR (rb.scope_module = $5::text AND rb.scope_id = ANY($6::uuid[]))
   )
+  AND ($7::boolean = false OR rb.scope_id = ANY($8::uuid[]))
 GROUP BY rb.id, r.id, r.code, r.name, r.is_system, rb.scope_module, rb.scope_kind, rb.scope_id,
          rb.expires_at, rb.subject_type
 ORDER BY r.is_system DESC, r.name, rb.created_at
@@ -650,6 +696,8 @@ type SubjectEffectiveGrantsParams struct {
 	Scoped      bool
 	ScopeModule string
 	ScopeIds    []uuid.UUID
+	Restricted  bool
+	VisibleIds  []uuid.UUID
 }
 
 type SubjectEffectiveGrantsRow struct {
@@ -674,6 +722,8 @@ func (q *Queries) SubjectEffectiveGrants(ctx context.Context, arg SubjectEffecti
 		arg.Scoped,
 		arg.ScopeModule,
 		arg.ScopeIds,
+		arg.Restricted,
+		arg.VisibleIds,
 	)
 	if err != nil {
 		return nil, err
@@ -973,6 +1023,7 @@ WHERE (rb.expires_at IS NULL OR rb.expires_at > $2::timestamptz)
       OR rb.scope_id IS NULL
       OR (rb.scope_module = $4::text AND rb.scope_id = ANY($5::uuid[]))
   )
+  AND ($6::boolean = false OR rb.scope_id = ANY($7::uuid[]))
 GROUP BY rb.id, r.id, r.code, r.name, r.is_system, rb.scope_module, rb.scope_kind, rb.scope_id,
          rb.expires_at, rb.subject_type, g.id, g.name, gm.expires_at
 ORDER BY r.is_system DESC, r.name, rb.created_at
@@ -984,6 +1035,8 @@ type UserEffectiveGrantsParams struct {
 	Scoped      bool
 	ScopeModule string
 	ScopeIds    []uuid.UUID
+	Restricted  bool
+	VisibleIds  []uuid.UUID
 }
 
 type UserEffectiveGrantsRow struct {
@@ -1010,6 +1063,8 @@ func (q *Queries) UserEffectiveGrants(ctx context.Context, arg UserEffectiveGran
 		arg.Scoped,
 		arg.ScopeModule,
 		arg.ScopeIds,
+		arg.Restricted,
+		arg.VisibleIds,
 	)
 	if err != nil {
 		return nil, err

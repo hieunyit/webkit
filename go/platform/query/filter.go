@@ -82,7 +82,7 @@ var (
 	scopeModRe   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,30}$`)
 	scopeTypeRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,30}$`)
 	reservedKeys = map[string]bool{
-		"page_size": true, "page_token": true, "include_total": true,
+		"page_size": true, "page_token": true, "include_total": true, "include_hidden_count": true,
 		"order_by": true, "fields": true, "expand": true,
 		"label": true, "scope": true, "recursive": true, "q": true,
 	}

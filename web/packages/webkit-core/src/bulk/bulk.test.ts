@@ -4,16 +4,18 @@ import type { WebkitApiClient } from '../api/client';
 import { defineModule, ModuleValidationError, collectBulkActions } from '../modules/defineModule';
 import {
   BULK_CHUNK_SIZE,
-  batchTarget,
+  batchItems,
   chunkIds,
+  collectPages,
   defineBulkAction,
   normalizeBulkError,
   normalizeBulkSuccess,
+  rowVersion,
   runBulk,
 } from './bulk';
 
 const api = {} as WebkitApiClient;
-const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `id${i}` }));
+const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `id${i}`, version: i + 1 }));
 const problem422 = (extra: Record<string, unknown>) =>
   new ApiError({ status: 422, problem: { type: 'x', title: 'Batch failed', status: 422, code: 'batch_failed', ...extra } });
 
@@ -66,26 +68,59 @@ describe('J2 bulk core', () => {
     expect(normalizeBulkSuccess(['a'], undefined)).toEqual([{ id: 'a', status: 'ok' }]);
   });
 
-  it('TestJ_J2_filter: chạy theo bộ lọc gửi filter (không ids); batch_too_large → error kèm count/max', async () => {
-    const run = vi.fn(async (ctx: { ids: string[]; filter?: Record<string, string | string[]> }) => {
-      expect(batchTarget(ctx)).toEqual({ filter: { status: 'active' } });
-      return { results: [{ id: 'u1', status: 'ok' }, { id: 'u2', status: 'error', code: 'self_action_forbidden' }] };
-    });
-    const action = defineBulkAction({ id: 'f', label: 'F', supportsFilter: true, run });
-    const s = await runBulk({ api, action, rows: [], getId: (r: { id: string }) => r.id, params: undefined, filter: { status: 'active' } });
-    expect(s).toMatchObject({ ok: 1, failed: 1 });
-
-    const tooLarge = defineBulkAction({
-      id: 't',
-      label: 'T',
-      supportsFilter: true,
-      run: async () => {
-        throw problem422({ code: 'batch_too_large', count: 950, max: 200 });
+  it('TestM_4_items: action sửa đối tượng đã có gửi items [{id, version}] (version/etag của dòng); dòng thiếu version không được gửi', async () => {
+    const sent: unknown[] = [];
+    const action = defineBulkAction<{ id: string; version?: number; etag?: string }>({
+      id: 'v',
+      label: 'V',
+      run: async (ctx) => {
+        sent.push(batchItems(ctx));
+        return { results: ctx.ids.map((id) => ({ id, status: 'ok' })) };
       },
     });
-    const s2 = await runBulk({ api, action: tooLarge, rows: [], getId: (r: { id: string }) => r.id, params: undefined, filter: { q: 'x' } });
-    expect(s2.error).toEqual({ code: 'batch_too_large', message: 'Batch failed', count: 950, max: 200 });
-    expect(batchTarget({ ids: ['a'] })).toEqual({ ids: ['a'] });
+    const data = [{ id: 'a', version: 3 }, { id: 'b', etag: '"v7"' }, { id: 'c' }];
+    const s = await runBulk({ api, action, rows: data, getId: (r) => r.id, params: undefined });
+    expect(sent).toEqual([{ items: [{ id: 'a', version: 3 }, { id: 'b', version: 7 }] }]);
+    expect(s).toMatchObject({ ok: 2, failed: 1 });
+    expect(s.items.find((i) => i.id === 'c')).toEqual({ id: 'c', status: 'error', code: 'if_match_required' });
+    expect(rowVersion({ etag: 'W/"v12"' })).toBe(12);
+    expect(rowVersion({ version: 0 })).toBeUndefined();
+    expect(rowVersion({ etag: 'v12' })).toBeUndefined();
+
+    // versioned: false (tạo mới, vd. thêm thành viên): gửi ids, không cần version.
+    const ids: string[][] = [];
+    const create = defineBulkAction<{ id: string }>({ id: 'c', label: 'C', versioned: false, run: async (ctx) => void ids.push(ctx.ids) });
+    expect((await runBulk({ api, action: create, rows: [{ id: 'x' }], getId: (r) => r.id, params: undefined })).ok).toBe(1);
+    expect(ids).toEqual([['x']]);
+  });
+
+  it('TestM_4_stale: precondition_failed theo dòng (all_or_nothing rollback), 428 cả request → mọi dòng if_match_required', () => {
+    const stale = problem422({ errors: [{ id: 'b', code: 'precondition_failed', message: 'Dữ liệu đã bị thay đổi, hãy tải lại' }] });
+    expect(normalizeBulkError(['a', 'b'], stale)).toEqual([
+      { id: 'a', status: 'skipped', code: 'rolled_back' },
+      { id: 'b', status: 'error', code: 'precondition_failed', message: 'Dữ liệu đã bị thay đổi, hãy tải lại' },
+    ]);
+    const missing = new ApiError({ status: 428, problem: { type: 'x', title: 'Thiếu If-Match', status: 428, code: 'if_match_required' } });
+    expect(normalizeBulkError(['a', 'b'], missing).map((r) => r.code)).toEqual(['if_match_required', 'if_match_required']);
+  });
+
+  it('TestM_4_collectPages: "chọn tất cả" tải qua danh sách theo page_token, dừng ở max và báo tổng', async () => {
+    const pages: Record<string, { items: { id: string }[]; next_page_token?: string; total_size?: number }> = {
+      '': { items: rows(200), next_page_token: 't2', total_size: 450 },
+      t2: { items: rows(200), next_page_token: 't3', total_size: 450 },
+      t3: { items: rows(50), total_size: 450 },
+    };
+    const fetchPage = vi.fn(async (tok?: string) => pages[tok ?? '']!);
+    expect(await collectPages(fetchPage, 1000)).toMatchObject({ total: 450 });
+    expect((await collectPages(fetchPage, 1000)).rows).toHaveLength(450);
+    fetchPage.mockClear();
+    const capped = await collectPages(fetchPage, 300);
+    expect(capped.rows).toHaveLength(300);
+    expect(capped.total).toBe(450);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    // Không có total_size: tổng vượt max khi còn trang.
+    const noTotal = await collectPages(async (tok) => (tok ? { items: rows(5) } : { items: rows(5), next_page_token: 'x' }), 4);
+    expect(noTotal.total).toBeGreaterThan(4);
   });
 
   it('TestJ_J2_appliesTo_abort: bỏ dòng không áp dụng; dừng giữa chừng → lô sau "cancelled"', async () => {

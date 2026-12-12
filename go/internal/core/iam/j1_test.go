@@ -42,6 +42,19 @@ func j1Errors(t *testing.T, rec *httptest.ResponseRecorder) map[uuid.UUID]string
 	return out
 }
 
+// items builds the items [{id, version}] of a version-checked batch (M3, spec 5.1) from the current row versions
+// of core.<table>; an id without a row gets version 1.
+func (e *iamEnv) items(t *testing.T, table string, ids ...uuid.UUID) []map[string]any {
+	t.Helper()
+	out := make([]map[string]any, 0, len(ids))
+	for _, id := range ids {
+		v := int64(1)
+		_ = e.pool.QueryRow(context.Background(), `SELECT version FROM core.`+table+` WHERE id=$1`, id).Scan(&v)
+		out = append(out, map[string]any{"id": id, "version": v})
+	}
+	return out
+}
+
 func (e *iamEnv) userStatus(t *testing.T, id uuid.UUID) string {
 	t.Helper()
 	var st string
@@ -79,7 +92,7 @@ func TestJ_UsersBatchDisableSelfSuperAdminAndAudit(t *testing.T) {
 	actor := &module.Actor{SubjectType: "user", ID: mgr}
 
 	rec := e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchDisable",
-		map[string]any{"ids": []uuid.UUID{u1, mgr, sup, u2}, "reason": "offboarding"}, nil)
+		map[string]any{"items": e.items(t, "users", u1, mgr, sup, u2), "reason": "offboarding"}, nil)
 	if rec.Code != http.StatusUnprocessableEntity || j1Body(t, rec)["code"] != "batch_failed" {
 		t.Fatalf("mixed batch: %d %s", rec.Code, rec.Body.String())
 	}
@@ -91,7 +104,7 @@ func TestJ_UsersBatchDisableSelfSuperAdminAndAudit(t *testing.T) {
 		t.Fatal("all_or_nothing: valid users must stay active when the batch fails")
 	}
 
-	rec = e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchDisable", map[string]any{"ids": []uuid.UUID{u1, u2}, "reason": "offboarding"}, nil)
+	rec = e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchDisable", map[string]any{"items": e.items(t, "users", u1, u2), "reason": "offboarding"}, nil)
 	if rec.Code != 200 || j1Body(t, rec)["succeeded"] != float64(2) {
 		t.Fatalf("valid batch: %d %s", rec.Code, rec.Body.String())
 	}
@@ -105,26 +118,26 @@ func TestJ_UsersBatchDisableSelfSuperAdminAndAudit(t *testing.T) {
 
 	// Without user:manage the router answers 403 before any object.
 	other := &module.Actor{SubjectType: "user", ID: e.createUser(t, "J1NoPerm", false)}
-	if rec := e.doReq(t, other, http.MethodPost, "/api/v1/users:batchEnable", map[string]any{"ids": []uuid.UUID{u1}}, nil); rec.Code != 403 {
+	if rec := e.doReq(t, other, http.MethodPost, "/api/v1/users:batchEnable", map[string]any{"items": e.items(t, "users", u1)}, nil); rec.Code != 403 {
 		t.Fatalf("no user:manage: %d", rec.Code)
 	}
-	rec = e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchEnable", map[string]any{"ids": []uuid.UUID{u1, u2}}, nil)
+	rec = e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchEnable", map[string]any{"items": e.items(t, "users", u1, u2)}, nil)
 	if rec.Code != 200 || e.userStatus(t, u1) != "active" {
 		t.Fatalf("batchEnable: %d %s", rec.Code, rec.Body.String())
 	}
-	// Cap: 201 ids.
-	many := make([]uuid.UUID, 201)
+	// Cap: 201 items.
+	many := make([]map[string]any, 201)
 	for i := range many {
-		many[i] = uuid.New()
+		many[i] = map[string]any{"id": uuid.New(), "version": 1}
 	}
-	rec = e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchEnable", map[string]any{"ids": many}, nil)
+	rec = e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchEnable", map[string]any{"items": many}, nil)
 	if b := j1Body(t, rec); rec.Code != 422 || b["code"] != "batch_too_large" || b["count"] != float64(201) {
 		t.Fatalf("cap: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
-// J1 filter mode on users: {"filter": {"q": ..., "status": ...}} is the GET /users query; more than 200 matches is
-// 422 batch_too_large with the count.
+// J1 filter mode on users is gone (M3): a filter carries no versions, so every user action answers 428
+// if_match_required for it and changes nothing; "select all N" lists the users (with versions) and sends items.
 func TestJ_UsersBatchFilterMode(t *testing.T) {
 	e := setupIAM(t)
 	mgr := e.createUser(t, "J1FMgr", false)
@@ -135,20 +148,12 @@ func TestJ_UsersBatchFilterMode(t *testing.T) {
 
 	rec := e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchDisable",
 		map[string]any{"filter": map[string]any{"q": tag, "status": "active"}, "reason": "cleanup"}, nil)
-	if rec.Code != 200 || j1Body(t, rec)["total"] != float64(2) || e.userStatus(t, a) != "disabled" || e.userStatus(t, b) != "disabled" {
+	if rec.Code != http.StatusPreconditionRequired || j1Body(t, rec)["code"] != "if_match_required" || e.userStatus(t, a) != "active" || e.userStatus(t, b) != "active" {
 		t.Fatalf("filter disable: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchResendInvitation",
-		map[string]any{"filter": map[string]any{"q": tag}}, nil); rec.Code != 422 {
-		t.Fatalf("filter on an ids-only action: %d", rec.Code)
-	}
-	if _, err := e.pool.Exec(context.Background(), `INSERT INTO core.users(id, email, name, status)
-		SELECT gen_random_uuid(), $1 || '-' || g || '@test.local', $1 || ' bulk ' || g, 'disabled' FROM generate_series(1, 201) g`, tag); err != nil {
-		t.Fatal(err)
-	}
-	rec = e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchEnable", map[string]any{"filter": map[string]any{"q": tag}}, nil)
-	if body := j1Body(t, rec); rec.Code != 422 || body["code"] != "batch_too_large" || body["count"] != float64(203) {
-		t.Fatalf("filter over the cap: %d %s", rec.Code, rec.Body.String())
+		map[string]any{"filter": map[string]any{"q": tag}}, nil); rec.Code != http.StatusPreconditionRequired {
+		t.Fatalf("filter on resend: %d", rec.Code)
 	}
 }
 
@@ -166,7 +171,7 @@ func TestJ_UsersBatchResendInvitationPerItem(t *testing.T) {
 	sentBefore := len(e.authOps.sent)
 	e.authOps.mu.Unlock()
 	rec := e.doReq(t, &module.Actor{SubjectType: "user", ID: mgr}, http.MethodPost, "/api/v1/users:batchResendInvitation",
-		map[string]any{"ids": []uuid.UUID{inv, act}}, nil)
+		map[string]any{"items": e.items(t, "users", inv, act)}, nil)
 	b := j1Body(t, rec)
 	if rec.Code != 200 || b["mode"] != "per_item" || b["succeeded"] != float64(1) || b["failed"] != float64(1) {
 		t.Fatalf("per_item: %d %s", rec.Code, rec.Body.String())
@@ -195,11 +200,11 @@ func TestJ_RoleBindingsAndGroupMembersBatch(t *testing.T) {
 	bA, bB := e.bind(t, "user", target, viewer, scA), e.bind(t, "user", target, viewer, scB)
 	actor := &module.Actor{SubjectType: "user", ID: mm}
 
-	rec := e.doReq(t, actor, http.MethodPost, "/api/v1/role-bindings:batchDelete", map[string]any{"ids": []uuid.UUID{bA, bB}}, nil)
+	rec := e.doReq(t, actor, http.MethodPost, "/api/v1/role-bindings:batchDelete", map[string]any{"items": e.items(t, "role_bindings", bA, bB)}, nil)
 	if errs := j1Errors(t, rec); rec.Code != 422 || len(errs) != 1 || errs[bB] != "permission_denied" {
 		t.Fatalf("mixed scopes: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = e.doReq(t, actor, http.MethodPost, "/api/v1/role-bindings:batchDelete", map[string]any{"ids": []uuid.UUID{bA}}, nil)
+	rec = e.doReq(t, actor, http.MethodPost, "/api/v1/role-bindings:batchDelete", map[string]any{"items": e.items(t, "role_bindings", bA)}, nil)
 	if rec.Code != 200 {
 		t.Fatalf("own scope: %d %s", rec.Code, rec.Body.String())
 	}
@@ -221,7 +226,7 @@ func TestJ_RoleBindingsAndGroupMembersBatch(t *testing.T) {
 	if rec = e.doReq(t, gActor, http.MethodPost, path+":batchAdd", map[string]any{"ids": []uuid.UUID{m1, m2}}, nil); rec.Code != 200 {
 		t.Fatalf("add: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec = e.doReq(t, gActor, http.MethodPost, path+":batchRemove", map[string]any{"ids": []uuid.UUID{m1, m2}}, nil); rec.Code != 200 {
+	if rec = e.doReq(t, gActor, http.MethodPost, path+":batchRemove", map[string]any{"ids": []uuid.UUID{m1, m2}}, e.ifm(t, "groups", g)); rec.Code != 200 {
 		t.Fatalf("remove: %d %s", rec.Code, rec.Body.String())
 	}
 	if c := e.audit.count("group.member_removed"); c < 2 {
@@ -241,8 +246,8 @@ func (n *notifySpy) Send(_ context.Context, _ pgx.Tx, m module.Notification) err
 	return nil
 }
 
-// J1 review M2: the users filter is allow-listed. A misspelt key, an empty filter or an unknown status is 422,
-// never "every user".
+// J1 review M2 (M3): no filter, misspelt or not, ever reaches "every user": the user actions take only items, so
+// any filter is 428 before it is even parsed.
 func TestJ_M2_UsersFilterAllowList(t *testing.T) {
 	e := setupIAM(t)
 	mgr := e.createUser(t, "J1M2Mgr", false)
@@ -250,7 +255,7 @@ func TestJ_M2_UsersFilterAllowList(t *testing.T) {
 	actor := &module.Actor{SubjectType: "user", ID: mgr}
 	for _, f := range []map[string]any{{"stauts": "invited"}, {}, {"status": "bogus"}, {"page_size": "5"}} {
 		rec := e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchEnable", map[string]any{"filter": f}, nil)
-		if rec.Code != 422 || j1Body(t, rec)["code"] != "validation_failed" {
+		if rec.Code != http.StatusPreconditionRequired || j1Body(t, rec)["code"] != "if_match_required" {
 			t.Errorf("filter %v: %d %s", f, rec.Code, rec.Body.String())
 		}
 	}

@@ -1,3 +1,11 @@
+{{- /*
+webkit.securityEventFired: true while a matching security event happened within window. increase() catches events on
+series that already existed; the "unless ... offset" arm catches the first event of a series born inside the window
+(a counter label seen for the first time has no earlier sample for increase()).
+*/ -}}
+{{- define "webkit.securityEventFired" -}}
+(sum by (action) (increase(webkit_security_events_total{ {{- .match -}} }[{{ .window }}])) > 0) or (sum by (action) (webkit_security_events_total{ {{- .match -}} }) > 0 unless sum by (action) (webkit_security_events_total{ {{- .match -}} } offset {{ .window }}))
+{{- end -}}
 {{- if .Values.metrics.prometheusRule.enabled }}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -81,6 +89,103 @@ spec:
             severity: warning
           annotations:
             summary: "Ngân sách lỗi SLO cháy chậm trên {{ include "webkit.fullname" . }}"
+{{- $sec := .Values.metrics.prometheusRule.securityAlerts | default dict }}
+{{- if $sec.enabled }}
+    # SEC-27 / spec 9.4: security events (webkit_security_events_total{action}, incremented when the audit entry is
+    # written). for: 0m — one event is enough. Runbook: docs/runbook.md section 10; SIEM rules: docs/guides/siem.md.
+    - name: webkit.security
+      rules:
+        - alert: WebkitBreakGlassUsed
+          expr: {{ include "webkit.securityEventFired" (dict "match" "action=\"sso.break_glass\"" "window" ($sec.eventWindow | default "10m")) }}
+          for: 0m
+          labels:
+            severity: critical
+            category: security
+          annotations:
+            summary: "Tài khoản khẩn cấp (break-glass) vừa được dùng trên {{ include "webkit.fullname" . }}"
+            description: "sso.break_glass: đăng nhập cục bộ khi SSO bắt buộc. Xác minh với người dùng ngay; xem audit_events action=sso.break_glass."
+            runbook: "docs/runbook.md#103-break-glass"
+        - alert: WebkitSuperAdminGranted
+          expr: {{ include "webkit.securityEventFired" (dict "match" "action=\"rbac.super_admin_granted\"" "window" ($sec.eventWindow | default "10m")) }}
+          for: 0m
+          labels:
+            severity: warning
+            category: security
+          annotations:
+            summary: "Vai trò super_admin vừa được gán trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#104-gán-super-admin"
+        - alert: WebkitMFADisabled
+          expr: {{ include "webkit.securityEventFired" (dict "match" "action=~\"mfa.disabled|mfa.reset\"" "window" ($sec.eventWindow | default "10m")) }}
+          for: 0m
+          labels:
+            severity: warning
+            category: security
+          annotations:
+            summary: "MFA của một tài khoản vừa bị tắt hoặc reset ({{ "{{ $labels.action }}" }}) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#105-tắt-hoặc-reset-mfa"
+        - alert: WebkitBulkRead
+          expr: {{ include "webkit.securityEventFired" (dict "match" "action=\"security.bulk_read\"" "window" ($sec.eventWindow | default "10m")) }}
+          for: 0m
+          labels:
+            severity: warning
+            category: security
+          annotations:
+            summary: "Một tài khoản đọc hơn 20.000 bản ghi trong 1 giờ trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#106-đọc-hàng-loạt"
+        - alert: WebkitExportRateHigh
+          expr: |
+            sum(increase(webkit_security_events_total{action=~"export.created|export.downloaded"}[1h]))
+            > {{ $sec.exportsPerHour | default 20 }}
+          for: 0m
+          labels:
+            severity: warning
+            category: security
+          annotations:
+            summary: "Số lượt tạo/tải file xuất dữ liệu trong 1 giờ vượt {{ $sec.exportsPerHour | default 20 }} trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#107-xuất-dữ-liệu-bất-thường"
+        - alert: WebkitIDTokenInvalidSignature
+          expr: |
+            sum(increase(webkit_security_events_total{action="sso.id_token_invalid"}[10m]))
+            > {{ $sec.idTokenInvalidPer10m | default 5 }}
+          for: 0m
+          labels:
+            severity: critical
+            category: security
+          annotations:
+            summary: "ID token SSO sai chữ ký/không hợp lệ vượt {{ $sec.idTokenInvalidPer10m | default 5 }} lần trong 10 phút trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#108-id-token-sai-chữ-ký"
+        # Audit forwarder (gap #3). The outbox is one shared table: max over pods, never sum.
+        - alert: WebkitAuditForwardBacklog
+          expr: |
+            max(webkit_audit_outbox_oldest_pending_seconds) > {{ $sec.auditOutboxLagSeconds | default 900 }}
+            or
+            max(webkit_audit_outbox_pending) > {{ $sec.auditOutboxPending | default 1000 }}
+          for: {{ $sec.auditOutboxBacklogFor | default "10m" }}
+          labels:
+            severity: warning
+            category: security
+          annotations:
+            summary: "Audit chuyển sang SIEM bị trễ (sự kiện cũ nhất chờ > {{ $sec.auditOutboxLagSeconds | default 900 }}s hoặc > {{ $sec.auditOutboxPending | default 1000 }} sự kiện) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#109-chuyển-audit-sang-siem"
+        - alert: WebkitAuditForwardFailing
+          expr: sum(rate(webkit_audit_forward_failures_total{reason!="disabled"}[10m])) > 0
+          for: {{ $sec.auditForwardFailingFor | default "15m" }}
+          labels:
+            severity: warning
+            category: security
+          annotations:
+            summary: "Chuyển audit sang SIEM lỗi liên tục trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#109-chuyển-audit-sang-siem"
+        - alert: WebkitAuditForwardDeadLetter
+          expr: max(webkit_audit_outbox_dead_letter) > 0
+          for: 0m
+          labels:
+            severity: critical
+            category: security
+          annotations:
+            summary: "Có sự kiện audit nằm trong dead-letter (không tới được SIEM) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#109-chuyển-audit-sang-siem"
+{{- end }}
 {{- if .Values.monitoring.certManagerAlerts.enabled }}
     - name: webkit.certificates
       rules:

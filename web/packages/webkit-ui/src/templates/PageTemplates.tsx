@@ -17,6 +17,7 @@ import { Dialog } from '../components/Dialog';
 import { Tabs, type TabItem } from '../components/Tabs';
 import { DataRegion } from '../components/DataStates';
 import { DataTable, type DataTableProps } from '../components/DataTable';
+import { HiddenCountNote } from '../components/HiddenCountNote';
 import { useUnsavedChangesWarning } from '../components/Form';
 
 const SavedFiltersMenu = lazy(() => import('./SavedFiltersMenu'));
@@ -46,6 +47,8 @@ export interface ListPageProps<T extends { id: string }> {
   /** Nếu có và đang có bộ lọc áp dụng, hiện nút "Lưu bộ lọc" (POST /me/saved-filters do trang chứa gọi). */
   onSaveFilter?: (name: string) => Promise<void> | void;
   tableProps: DataTableProps<T>;
+  /** `hidden_count` của danh sách (gửi include_hidden_count=true): hiện ghi chú nhỏ dưới bảng khi > 0. */
+  hiddenCount?: number | null;
 }
 
 export function ListPage<T extends { id: string }>({
@@ -64,6 +67,7 @@ export function ListPage<T extends { id: string }>({
   onApplySavedFilter,
   onSaveFilter,
   tableProps,
+  hiddenCount,
 }: ListPageProps<T>) {
   const { t } = useTranslation('core');
   const [saveOpen, setSaveOpen] = useState(false);
@@ -185,6 +189,7 @@ export function ListPage<T extends { id: string }>({
         toolbarRight={toolbarRight}
         filtered={tableProps.filtered ?? filterChips.length > 0}
       />
+      <HiddenCountNote count={hiddenCount} />
       {onSaveFilter && (
         <Dialog open={saveOpen} onClose={() => setSaveOpen(false)} title={t('app.saveFilterTitle')} maxWidthClass="max-w-[420px]">
           <form

@@ -3,8 +3,6 @@ package iam
 import (
 	"context"
 	"net/http"
-	"net/url"
-	"slices"
 	"strings"
 	"time"
 
@@ -23,52 +21,27 @@ import (
 // addGroupMemberIn, removeGroupMemberIn), so the guards (self, super admin, anonymized, IdP-managed, anti-escalation)
 // are the single endpoint's own. The routes keep the single endpoints' Require (system-wide user:manage /
 // group:manage), and every object is checked on it again by the batch package.
+//
+// If-Match (spec 5.1, M3): the user actions change existing users, so they take items [{id, version}] (the user's
+// version, its ETag) and compare it on the locked row (batch.RowVersions), like :disable/:enable/
+// :resendInvitation compare If-Match. :batchRemove takes the group's If-Match header, like DELETE
+// /groups/{id}/members/{user_id}. :batchAdd creates memberships (like POST /groups/{id}/members): ids only. There
+// is no filter mode: a filter carries no versions, so "select all N" resolves the rows (with versions) through
+// GET /users first and sends items (docs/DECISIONS.md, M3).
 
 func (s *Service) batchDeps() module.Deps {
 	return module.Deps{DB: s.DB, Tx: s.Tx, Authz: s.Authz, Audit: s.Audit, Events: s.Events}
 }
 
-// userFilterIDs is the filter mode of the user bulk actions: the GET /users query (parseUserFilter, same filters)
-// for user:manage holders, which the route requires.
-func (s *Service) userFilterIDs(ctx context.Context, q url.Values, limit int) ([]uuid.UUID, int64, error) {
-	for _, st := range strings.Split(q.Get("status"), ",") { // GET /users ignores unknown statuses; a batch must not
-		if st = strings.TrimSpace(st); st != "" && !slices.Contains(userStatuses, st) {
-			return nil, 0, apierr.Validation(apierr.Field("/filter/status", apierr.FieldNotInEnum, "Trạng thái không hợp lệ"))
-		}
-	}
-	uf, err := s.parseUserFilter(q)
-	if err != nil {
-		return nil, 0, err
-	}
-	sortCols, _ := parseUserOrderBy("")
-	pg, err := s.queryUsers(ctx, uf, sortCols, limit, nil, true)
-	if err != nil {
-		return nil, 0, err
-	}
-	ids := make([]uuid.UUID, 0, min(limit, len(pg.Items)))
-	for i, u := range pg.Items {
-		if i == limit {
-			break
-		}
-		ids = append(ids, u.ID)
-	}
-	return ids, int64(pg.Total), nil
-}
-
-// userFilterKeys are the filters of GET /users accepted by the user bulk actions (anything else is 422).
-var userFilterKeys = []string{"status", "group_id", "role_id", "q", "inactive_days"}
-
-var userStatuses = []string{"invited", "active", "locked", "disabled"}
-
 type batchDisableParams struct {
 	Reason string `json:"reason"`
 }
 
-// POST /users:batchDisable {ids|filter, reason} (IAM-03, IAM-09): all or nothing.
+// POST /users:batchDisable {items, reason} (IAM-03, IAM-09): all or nothing.
 func (s *Service) handleBatchDisableUsers(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batchDisableParams]{
-		Deps: s.batchDeps, Permission: "user:manage", Filter: s.userFilterIDs, FilterKeys: userFilterKeys,
-		Lock: batch.LockRows("core.users"),
+		Deps: s.batchDeps, Permission: "user:manage",
+		Lock: batch.LockRows("core.users"), Versions: batch.RowVersions("core.users"),
 		Validate: func(p *batchDisableParams) []apierr.FieldError {
 			if p.Reason = strings.TrimSpace(p.Reason); p.Reason == "" {
 				return []apierr.FieldError{apierr.Field("/reason", apierr.FieldRequired, "Cần lý do vô hiệu hoá")}
@@ -84,22 +57,23 @@ func (s *Service) handleBatchDisableUsers(w http.ResponseWriter, r *http.Request
 	})(w, r)
 }
 
-// POST /users:batchEnable {ids|filter} (IAM-03): all or nothing.
+// POST /users:batchEnable {items} (IAM-03): all or nothing.
 func (s *Service) handleBatchEnableUsers(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batch.None]{
-		Deps: s.batchDeps, Permission: "user:manage", Filter: s.userFilterIDs, FilterKeys: userFilterKeys,
-		Lock: batch.LockRows("core.users"),
+		Deps: s.batchDeps, Permission: "user:manage",
+		Lock: batch.LockRows("core.users"), Versions: batch.RowVersions("core.users"),
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, _ *batch.None) (*module.Change, error) {
 			return nil, s.enableUserIn(ctx, tx, id)
 		},
 	})(w, r)
 }
 
-// POST /users:batchResendInvitation {ids}: per item (one user not in status invited does not block the others);
+// POST /users:batchResendInvitation {items}: per item (one user not in status invited does not block the others);
 // the mails go out after the commit.
 func (s *Service) handleBatchResendInvitation(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batch.None]{
-		Deps: s.batchDeps, Mode: batch.PerItem, Permission: "user:manage", Lock: batch.LockRows("core.users"),
+		Deps: s.batchDeps, Mode: batch.PerItem, Permission: "user:manage",
+		Lock: batch.LockRows("core.users"), Versions: batch.RowVersions("core.users"),
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, _ *batch.None) (*module.Change, error) {
 			email, tok, err := s.resendInvitationIn(ctx, tx, id)
 			if err != nil {
@@ -151,7 +125,8 @@ func (s *Service) handleBatchAddGroupMembers(w http.ResponseWriter, r *http.Requ
 	})(w, r)
 }
 
-// POST /groups/{group_id}/members:batchRemove {ids: user ids}: all or nothing.
+// POST /groups/{group_id}/members:batchRemove {ids: user ids} + If-Match of the group (like DELETE
+// /groups/{id}/members/{user_id}: 428 without it, 412 when stale, for the whole request): all or nothing.
 func (s *Service) handleBatchRemoveGroupMembers(w http.ResponseWriter, r *http.Request) {
 	groupID, err := uuid.Parse(chi.URLParam(r, "group_id"))
 	if err != nil {
@@ -165,6 +140,9 @@ func (s *Service) handleBatchRemoveGroupMembers(w http.ResponseWriter, r *http.R
 	batch.Handler(batch.Spec[batch.None]{
 		Deps: s.batchDeps, Permission: "group:manage",
 		Lock: func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) error {
+			if err := s.ifMatchTx(r, tx, "groups", groupID); err != nil { // locks the group row, then compares
+				return err
+			}
 			_, err := tx.Exec(ctx, `SELECT 1 FROM core.group_members WHERE group_id = $1 AND user_id = ANY($2) ORDER BY user_id FOR UPDATE`, groupID, ids)
 			return err
 		},

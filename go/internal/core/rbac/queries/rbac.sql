@@ -186,6 +186,7 @@ WHERE (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
       OR rb.scope_id IS NULL
       OR (rb.scope_module = @scope_module::text AND rb.scope_id = ANY(@scope_ids::uuid[]))
   )
+  AND (@restricted::boolean = false OR rb.scope_id = ANY(@visible_ids::uuid[]))
 GROUP BY rb.id, r.id, r.code, r.name, r.is_system, rb.scope_module, rb.scope_kind, rb.scope_id,
          rb.expires_at, rb.subject_type, g.id, g.name, gm.expires_at
 ORDER BY r.is_system DESC, r.name, rb.created_at;
@@ -205,9 +206,29 @@ WHERE rb.subject_type = @subject_type::text AND rb.subject_id = @subject_id::uui
       OR rb.scope_id IS NULL
       OR (rb.scope_module = @scope_module::text AND rb.scope_id = ANY(@scope_ids::uuid[]))
   )
+  AND (@restricted::boolean = false OR rb.scope_id = ANY(@visible_ids::uuid[]))
 GROUP BY rb.id, r.id, r.code, r.name, r.is_system, rb.scope_module, rb.scope_kind, rb.scope_id,
          rb.expires_at, rb.subject_type
 ORDER BY r.is_system DESC, r.name, rb.created_at;
+
+-- name: CountHiddenEffectiveGrants :one
+-- M4 (RBAC-06/SEC-09): grants of the effective-permissions list (same subject, expiry and ?scope= filter as
+-- UserEffectiveGrants / SubjectEffectiveGrants) that lie outside the caller's visible scopes; counted, never named.
+-- A user's grants include those of the groups it is an active member of.
+SELECT count(DISTINCT rb.id)::bigint FROM core.role_bindings rb
+WHERE (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+  AND (
+      (rb.subject_type = @subject_type::text AND rb.subject_id = @subject_id::uuid)
+      OR (@subject_type::text = 'user' AND rb.subject_type = 'group' AND rb.subject_id IN (
+          SELECT gm.group_id FROM core.group_members gm
+          WHERE gm.user_id = @subject_id::uuid AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz)))
+  )
+  AND (
+      @scoped::boolean = false
+      OR rb.scope_id IS NULL
+      OR (rb.scope_module = @scope_module::text AND rb.scope_id = ANY(@scope_ids::uuid[]))
+  )
+  AND NOT COALESCE(rb.scope_id = ANY(@visible_ids::uuid[]), FALSE);
 
 -- name: DeleteScopeBindings :execrows
 DELETE FROM core.role_bindings

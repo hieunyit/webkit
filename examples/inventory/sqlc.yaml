@@ -35,7 +35,7 @@ sql:
             go_type:
               type: map[string]string
           - column: inventory.resources.version
-            go_struct_tag: 'json:"-" db:"version"'
+            go_struct_tag: 'json:"version" db:"version"'
           - column: inventory.resources.archived_at
             go_struct_tag: 'json:"archived_at,omitempty" db:"archived_at"'
           - column: inventory.resources.archive_reason

@@ -78,7 +78,7 @@ func (a *App) serve(ctx context.Context) error {
 	// S4: with several replicas the sensitive route limits (search, imports/exports, client-errors, SSO) must be shared:
 	// limits.rate_limit_store=postgres keeps their counters in core.rate_limits. The hot regular-API limiter stays per pod.
 	var routeLimiter ratelimit.Limiter = limiter
-	if cfg.String("limits.rate_limit_store", "memory") == "postgres" {
+	if rateLimitStore(cfg) == "postgres" {
 		routeLimiter = &lazyPGLimiter{pool: a.Pool, fallback: limiter, log: a.log}
 	}
 	a.Middleware(
@@ -214,6 +214,18 @@ func warnNoTrustedProxies(cfg *config.Config, inCluster bool) bool {
 		return false
 	}
 	return inCluster || (cfg.IsProduction() && strings.HasPrefix(cfg.App.BaseURL, "https://"))
+}
+
+// rateLimitStore is limits.rate_limit_store; when unset it is "postgres" for app.deploy_env=production (PLT-06/A64:
+// several replicas must share the sensitive-route counters) and "memory" otherwise (dev, staging single pod).
+func rateLimitStore(cfg *config.Config) string {
+	if v := strings.TrimSpace(cfg.String("limits.rate_limit_store", "")); v != "" {
+		return v
+	}
+	if cfg.IsProduction() {
+		return "postgres"
+	}
+	return "memory"
 }
 
 // lazyPGLimiter defers the pool lookup (the pool exists only after Build) and fails open to the per-pod limiter if the

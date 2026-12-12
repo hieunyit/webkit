@@ -1,9 +1,11 @@
 import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  BULK_RESOLVE_MAX,
   useBulkActionSlot,
   usePermissions,
   type BulkActionDefinition,
+  type BulkLoadResult,
 } from '@hieunyit/webkit-core';
 import type { BulkAction, TableSelection } from '@hieunyit/webkit-ui';
 
@@ -14,8 +16,15 @@ export interface UseBulkTableOptions<T extends { id: string }> {
   /** tableId của DataTable; action module góp qua slot `list.bulkActions` khớp theo id này. */
   tableId: string;
   actions?: BulkActionDefinition<T>[];
-  /** Bộ lọc hiện tại của danh sách (tham số query): gửi thay ids khi chọn "tất cả N kết quả". */
-  filter?: Record<string, string | string[] | undefined>;
+  /**
+   * Tải mọi dòng khớp bộ lọc hiện tại của danh sách (kèm version), tối đa `max` — thường là
+   * `(max) => collectPages((tok) => api.GET('/users', {query: {...filter, page_size: 200, page_token: tok}}), max)`.
+   * Bật "chọn tất cả N kết quả" cho action `supportsFilter` (server không nhận filter vì filter không mang version,
+   * spec 5.1) và dùng để tải lại dòng trước khi "Thử lại" (version mới).
+   */
+  loadAll?: (max: number) => Promise<BulkLoadResult<T>>;
+  /** Tải lại các dòng (version mới) trước khi thử lại; mặc định dùng `loadAll` rồi lấy theo id. */
+  reloadRows?: (rows: T[]) => Promise<T[]>;
   /** Phạm vi kiểm quyền (vd. scope khách hàng). */
   scope?: string | null;
   getRowLabel?: (row: T) => string;
@@ -28,17 +37,11 @@ export interface PendingBulk<T> {
   label: string;
   rows: T[];
   selection: TableSelection<T>;
-  filter?: Record<string, string | string[]>;
+  /** Có khi người dùng chọn "tất cả N kết quả": tải các dòng (kèm version) trước khi chạy. */
+  loadAll?: (max: number) => Promise<BulkLoadResult<T>>;
+  /** Tải lại dòng trước khi thử lại (version mới); vắng thì thử lại với dòng cũ. */
+  reloadRows?: (rows: T[]) => Promise<T[]>;
   clear: () => void;
-}
-
-function cleanFilter(f?: Record<string, string | string[] | undefined>): Record<string, string | string[]> {
-  const out: Record<string, string | string[]> = {};
-  for (const [k, v] of Object.entries(f ?? {})) {
-    if (v === undefined || v === '' || (Array.isArray(v) && v.length === 0)) continue;
-    out[k] = v;
-  }
-  return out;
 }
 
 /**
@@ -46,7 +49,7 @@ function cleanFilter(f?: Record<string, string | string[] | undefined>): Record<
  * kiểm quyền từng action, hỏi xác nhận, chia lô ≤200, hiện tiến độ và kết quả từng dòng (thử lại dòng lỗi).
  *
  * ```tsx
- * const bulk = useBulkTable({ tableId: 'inventory.resources', actions, filter, onDone: refetch });
+ * const bulk = useBulkTable({ tableId: 'inventory.resources', actions, loadAll, onDone: refetch });
  * <ListPage tableProps={{ ...props, enableSelection: true, bulkActions: bulk.bulkActions }} />
  * {bulk.element}
  * ```
@@ -73,7 +76,16 @@ export function useBulkTable<T extends { id: string }>(opts: UseBulkTableOptions
     [opts.actions, slotActions],
   );
 
-  const filterKey = JSON.stringify(cleanFilter(opts.filter));
+  const { loadAll, reloadRows: reloadOpt } = opts;
+  const reloadRows = useMemo<((rows: T[]) => Promise<T[]>) | undefined>(() => {
+    if (reloadOpt) return reloadOpt;
+    if (!loadAll) return undefined;
+    return async (rows: T[]) => {
+      const fresh = new Map((await loadAll(BULK_RESOLVE_MAX)).rows.map((r) => [r.id, r]));
+      // Dòng không còn trong danh sách giữ bản cũ: server sẽ báo lỗi của nó (not_found, precondition_failed).
+      return rows.map((r) => fresh.get(r.id) ?? r);
+    };
+  }, [loadAll, reloadOpt]);
   const bulkActions = useMemo<BulkAction<T>[]>(
     () =>
       all.map((a) => ({
@@ -81,7 +93,7 @@ export function useBulkTable<T extends { id: string }>(opts: UseBulkTableOptions
         label: labelOf(a),
         icon: a.icon,
         variant: a.variant,
-        supportsFilter: a.supportsFilter,
+        supportsFilter: Boolean(a.supportsFilter && loadAll),
         disabledReason:
           a.permission && !hasPermission(a.permission, opts.scope)
             ? t('bulk.requiresPermission', { permission: a.permission })
@@ -92,17 +104,18 @@ export function useBulkTable<T extends { id: string }>(opts: UseBulkTableOptions
             label: labelOf(a),
             rows,
             selection: ctx.selection,
-            filter: ctx.selection.kind === 'filter' ? (JSON.parse(filterKey) as Record<string, string | string[]>) : undefined,
+            loadAll: ctx.selection.kind === 'filter' && a.supportsFilter ? loadAll : undefined,
+            reloadRows,
             clear: ctx.clear,
           }),
       })),
-    [all, hasPermission, opts.scope, t, labelOf, filterKey],
+    [all, hasPermission, opts.scope, t, labelOf, loadAll, reloadRows],
   );
 
   const start = useCallback(
     (action: BulkActionDefinition<T>, rows: T[]) =>
-      setPending({ action, label: labelOf(action), rows, selection: { kind: 'ids', rows }, clear: () => undefined }),
-    [labelOf],
+      setPending({ action, label: labelOf(action), rows, selection: { kind: 'ids', rows }, reloadRows, clear: () => undefined }),
+    [labelOf, reloadRows],
   );
 
   const element = pending ? (

@@ -4,7 +4,9 @@
 // rest, identically for every module:
 //
 //   - parses {"ids": [...], ...params} or, when Spec.Filter is set, {"filter": {<list query params>}, ...params}
-//     ("select all N matching the filter": ids are resolved with the list query and its authorization);
+//     ("select all N matching the filter": ids are resolved with the list query and its authorization); an action
+//     that changes existing objects (Spec.Versions / Spec.Versioned) takes {"items": [{"id", "version"}], ...params}
+//     instead, the If-Match of every object (spec 5.1, M3);
 //   - caps the batch at Spec.Max (default MaxItems = 200): more ids, or a filter matching more, is 422
 //     batch_too_large with the extensions count and max, so the client chunks by ids;
 //   - runs every object in a savepoint of ONE transaction; checks Spec.Permission (plus Spec.MorePermissions) on
@@ -27,7 +29,11 @@
 //		},
 //	}), module.Require("resource:archive"), module.AnyScope("customer"))
 //
-// Objects in a batch are not version-checked (no If-Match): the request names many objects at once.
+// Version check (spec 5.1 "changing an existing object MUST send If-Match"): an action with Spec.Versions (or
+// Spec.Versioned) only takes items [{id, version}], version being the object's row version (its ETag "v<version>"
+// from GET or the list). ids or filter, or an item without version, is 428 if_match_required for the whole request;
+// a version that is no longer current fails that object with precondition_failed (all_or_nothing: the batch rolls
+// back, 422 batch_failed; per_item: only that object fails). Versions are compared on the rows locked by Spec.Lock.
 package batch
 
 import (
@@ -64,6 +70,13 @@ const (
 	// per id. Opt in per action, for actions whose objects are independent (resend an invitation, retry a job).
 	PerItem Mode = "per_item"
 )
+
+// CodePreconditionFailed is the per-object code (errors[] / results[]) of an object whose version is no longer
+// current: the If-Match semantics (412 etag_mismatch) of the single-object endpoint, for one object of a batch.
+const CodePreconditionFailed = "precondition_failed"
+
+// staleMessage is the message of precondition_failed (the client re-reads the rows and retries).
+const staleMessage = "Dữ liệu đã bị thay đổi, hãy tải lại"
 
 // None is the parameter type of an action that takes no parameter besides ids/filter.
 type None struct{}
@@ -130,6 +143,17 @@ type Spec[P any] struct {
 	// Finish (optional) runs once in the batch transaction after every object, with the ids that succeeded, e.g. to
 	// send one summary notification instead of one per object. An error aborts the request.
 	Finish func(ctx context.Context, tx pgx.Tx, ok []uuid.UUID, p *P) error
+	// Versions makes the action version-checked (spec 5.1): the body must be items [{id, version}] (ids, filter or
+	// an item without version is 428 if_match_required). It returns the current version of each object, in one
+	// query inside the batch transaction after Lock (normally RowVersions(table)); the package compares it with the
+	// item's version after the permission check and before Apply, and fails a stale object with
+	// precondition_failed. An id missing from the map is not_found. Filter is not accepted with Versions.
+	Versions func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.UUID]int64, error)
+	// Versioned makes the action version-checked like Versions, for actions whose Apply runs the single endpoint's
+	// own authorization (Permission ""): Apply MUST call CheckVersion with the object's current version after that
+	// authorization (so a stale version never reveals an object the caller may not see). An object whose Apply
+	// succeeds without calling CheckVersion aborts the request (500): a forgotten check is never silent.
+	Versioned bool
 	// Apply changes ONE object in tx (a savepoint) and returns its audit Change, or nil when it audited by itself.
 	// An *apierr.Error (4xx) fails this object; any other error aborts the request (500).
 	Apply func(ctx context.Context, tx pgx.Tx, id uuid.UUID, p *P) (*module.Change, error)
@@ -156,17 +180,42 @@ func ID(ctx context.Context) (uuid.UUID, bool) {
 
 type idKey struct{}
 
+type versionKey struct{}
+
+// itemVersion is the expected version of the object Apply is working on (Spec.Versioned).
+type itemVersion struct {
+	want    int64
+	checked bool
+}
+
+// CheckVersion compares current, the version of the object Apply is changing (read on the locked row, after the
+// action's authorization), with the version the client sent for it. A different version is 412 etag_mismatch,
+// which fails that object with precondition_failed. Outside a version-checked batch it returns nil.
+func CheckVersion(ctx context.Context, current int64) error {
+	iv, ok := ctx.Value(versionKey{}).(*itemVersion)
+	if !ok {
+		return nil
+	}
+	iv.checked = true
+	if iv.want != current {
+		return apierr.ETagMismatch()
+	}
+	return nil
+}
+
+func (s Spec[P]) versioned() bool { return s.Versions != nil || s.Versioned }
+
 var errRollback = errors.New("batch: rolled back")
 
 // Handler builds the http.HandlerFunc of the action; register it with Router.Batch.
 func Handler[P any](s Spec[P]) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ids, params, err := parse(r, s)
+		ids, versions, params, err := parse(r, s)
 		if err != nil {
 			httpx.Fail(w, r, err)
 			return
 		}
-		run(w, r, s, ids, params)
+		run(w, r, s, ids, versions, params)
 	}
 }
 
@@ -191,32 +240,47 @@ func TooLarge(count int64, limit int) error {
 		With("count", count).With("max", limit)
 }
 
-func parse[P any](r *http.Request, s Spec[P]) ([]uuid.UUID, *P, error) {
+func parse[P any](r *http.Request, s Spec[P]) ([]uuid.UUID, map[uuid.UUID]int64, *P, error) {
 	raw, err := readObject(r)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	rawIDs, hasIDs := raw["ids"]
 	rawFilter, hasFilter := raw["filter"]
+	rawItems, hasItems := raw["items"]
 	delete(raw, "ids")
 	delete(raw, "filter")
+	delete(raw, "items")
+	targets := 0
+	for _, has := range []bool{hasIDs, hasFilter, hasItems} {
+		if has {
+			targets++
+		}
+	}
 	switch {
-	case hasIDs && hasFilter:
-		return nil, nil, apierr.Validation(apierr.Field("/filter", apierr.FieldInvalidFormat, "Chỉ gửi một trong ids hoặc filter"))
+	case targets > 1:
+		return nil, nil, nil, apierr.Validation(apierr.Field("/", apierr.FieldInvalidFormat, "Chỉ gửi một trong ids, items hoặc filter"))
+	case s.versioned() && (hasIDs || hasFilter):
+		// Spec 5.1: changing an existing object needs its version (If-Match); ids and filter carry none.
+		return nil, nil, nil, apierr.IfMatchRequired().WithDetail("Thao tác này sửa đối tượng đã có: gửi items [{id, version}] với version (ETag) đọc từ danh sách")
+	case hasItems && !s.versioned():
+		return nil, nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldUnknownField, "Thao tác này nhận ids, không nhận items"))
 	case hasFilter && (s.Filter == nil || len(s.FilterKeys) == 0):
-		return nil, nil, apierr.Validation(apierr.Field("/filter", apierr.FieldUnknownField, "Thao tác này không nhận filter, hãy gửi ids"))
-	case !hasIDs && !hasFilter:
-		return nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldRequired, "Thiếu ids"))
+		return nil, nil, nil, apierr.Validation(apierr.Field("/filter", apierr.FieldUnknownField, "Thao tác này không nhận filter, hãy gửi ids"))
+	case targets == 0 && s.versioned():
+		return nil, nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldRequired, "Thiếu items"))
+	case targets == 0:
+		return nil, nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldRequired, "Thiếu ids"))
 	}
 
 	params := new(P)
 	rest, _ := json.Marshal(raw)
 	if err := strictUnmarshal(rest, params); err != nil {
-		return nil, nil, apierr.Validation(apierr.Field("/", apierr.FieldInvalidFormat, "Tham số không hợp lệ: "+err.Error()))
+		return nil, nil, nil, apierr.Validation(apierr.Field("/", apierr.FieldInvalidFormat, "Tham số không hợp lệ: "+err.Error()))
 	}
 	if s.Validate != nil {
 		if fe := s.Validate(params); len(fe) > 0 {
-			return nil, nil, apierr.Validation(fe...)
+			return nil, nil, nil, apierr.Validation(fe...)
 		}
 	}
 
@@ -224,27 +288,34 @@ func parse[P any](r *http.Request, s Spec[P]) ([]uuid.UUID, *P, error) {
 	if hasFilter {
 		q, err := filterValues(rawFilter, s.FilterKeys)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		ids, total, err := s.Filter(r.Context(), q, limit)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		if total > int64(limit) || int64(len(ids)) < total {
-			return nil, nil, TooLarge(total, limit)
+			return nil, nil, nil, TooLarge(total, limit)
 		}
-		return sortIDs(ids), params, nil
+		return sortIDs(ids), nil, params, nil
+	}
+	if hasItems {
+		ids, versions, err := parseItems(rawItems, limit)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		return ids, versions, params, nil
 	}
 
 	var strs []string
 	if err := json.Unmarshal(rawIDs, &strs); err != nil {
-		return nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldInvalidFormat, "ids phải là mảng UUID"))
+		return nil, nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldInvalidFormat, "ids phải là mảng UUID"))
 	}
 	if len(strs) > limit {
-		return nil, nil, TooLarge(int64(len(strs)), limit)
+		return nil, nil, nil, TooLarge(int64(len(strs)), limit)
 	}
 	if len(strs) == 0 {
-		return nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldOutOfRange, "Cần ít nhất một id"))
+		return nil, nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldOutOfRange, "Cần ít nhất một id"))
 	}
 	ids := make([]uuid.UUID, 0, len(strs))
 	seen := make(map[uuid.UUID]bool, len(strs))
@@ -263,9 +334,63 @@ func parse[P any](r *http.Request, s Spec[P]) ([]uuid.UUID, *P, error) {
 		}
 	}
 	if len(fe) > 0 {
+		return nil, nil, nil, apierr.Validation(fe...)
+	}
+	return sortIDs(ids), nil, params, nil
+}
+
+// parseItems decodes items [{id, version}] (1..limit, distinct ids). An item without version is 428
+// if_match_required for the whole request (the If-Match of that object is missing).
+func parseItems(raw json.RawMessage, limit int) ([]uuid.UUID, map[uuid.UUID]int64, error) {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldInvalidFormat, "items phải là mảng {id, version}"))
+	}
+	if len(items) > limit {
+		return nil, nil, TooLarge(int64(len(items)), limit)
+	}
+	if len(items) == 0 {
+		return nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldOutOfRange, "Cần ít nhất một mục"))
+	}
+	ids := make([]uuid.UUID, 0, len(items))
+	versions := make(map[uuid.UUID]int64, len(items))
+	seen := make(map[uuid.UUID]bool, len(items))
+	var fe []apierr.FieldError
+	missing := false
+	for i, rawItem := range items {
+		p := "/items/" + strconv.Itoa(i)
+		var it struct {
+			ID      string `json:"id"`
+			Version *int64 `json:"version"`
+		}
+		if err := strictUnmarshal(rawItem, &it); err != nil {
+			fe = append(fe, apierr.Field(p, apierr.FieldInvalidFormat, "Mục phải là {id, version}"))
+			continue
+		}
+		id, err := uuid.Parse(it.ID)
+		switch {
+		case err != nil:
+			fe = append(fe, apierr.Field(p+"/id", apierr.FieldInvalidFormat, "id phải là UUID"))
+		case seen[id]:
+			fe = append(fe, apierr.Field(p+"/id", apierr.FieldDuplicate, "id bị trùng trong lô"))
+		case it.Version == nil:
+			seen[id] = true
+			missing = true
+		case *it.Version < 1:
+			fe = append(fe, apierr.Field(p+"/version", apierr.FieldOutOfRange, "version là số nguyên ≥ 1"))
+		default:
+			seen[id] = true
+			ids = append(ids, id)
+			versions[id] = *it.Version
+		}
+	}
+	if len(fe) > 0 {
 		return nil, nil, apierr.Validation(fe...)
 	}
-	return sortIDs(ids), params, nil
+	if missing {
+		return nil, nil, apierr.IfMatchRequired().WithDetail("Mỗi mục cần version (ETag) của đối tượng")
+	}
+	return sortIDs(ids), versions, nil
 }
 
 // filterValues turns {"status": "active", "label": ["a:b", "c"]} into list query parameters. Paging and shape
@@ -300,7 +425,7 @@ func filterValues(raw json.RawMessage, keys []string) (url.Values, error) {
 	return q, nil
 }
 
-func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UUID, p *P) {
+func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UUID, want map[uuid.UUID]int64, p *P) {
 	ctx := r.Context()
 	deps := s.Deps()
 	mode := s.mode()
@@ -335,6 +460,13 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 				return e
 			}
 		}
+		var current map[uuid.UUID]int64 // versions of the locked rows (spec 5.1), compared per object below
+		if s.Versions != nil && len(ids) > 0 {
+			var e error
+			if current, e = s.Versions(bctx, tx, ids); e != nil {
+				return e
+			}
+		}
 		verdicts := map[string]error{} // one Authz.Check per (perm, scope)
 		for i, id := range ids {
 			results[i] = Result{ID: id, Status: "ok"}
@@ -346,6 +478,9 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 				code, msg := e.Code, e.Detail
 				if len(e.Fields) > 0 {
 					code, msg = e.Fields[0].Code, e.Fields[0].Message
+				}
+				if e.Code == apierr.CodeETagMismatch { // If-Match of this object failed (412 semantics)
+					code, msg = CodePreconditionFailed, staleMessage
 				}
 				if msg == "" {
 					msg = e.Title
@@ -376,12 +511,38 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 				}
 				continue
 			}
-			sp, e := tx.Begin(bctx) // savepoint: a failing object must not poison the transaction
+			if s.Versions != nil {
+				cur, ok := current[id]
+				switch {
+				case !ok:
+					e := fail(apierr.NotFound())
+					if e != nil {
+						return e
+					}
+					continue
+				case cur != want[id]:
+					if e := fail(apierr.ETagMismatch()); e != nil {
+						return e
+					}
+					continue
+				}
+			}
+			ictx := bctx
+			var iv *itemVersion
+			if s.versioned() {
+				iv = &itemVersion{want: want[id]}
+				ictx = context.WithValue(bctx, versionKey{}, iv)
+			}
+			sp, e := tx.Begin(ictx) // savepoint: a failing object must not poison the transaction
 			if e != nil {
 				return e
 			}
 			mark, amark := len(hooks), audits.Len()
-			c, e := s.Apply(bctx, sp, id, p)
+			c, e := s.Apply(ictx, sp, id, p)
+			if e == nil && s.Versions == nil && iv != nil && !iv.checked {
+				_ = sp.Rollback(ictx)
+				return fmt.Errorf("batch: Spec.Versioned but Apply did not call batch.CheckVersion for %s", id)
+			}
 			if e == nil && c != nil {
 				c.Audit.BatchID = batchID
 				e = deps.Record(bctx, sp, c)
@@ -508,5 +669,29 @@ func LockRows(table string) func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID
 	return func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) error {
 		_, err := tx.Exec(ctx, sql, ids)
 		return err
+	}
+}
+
+// RowVersions is a Spec.Versions for a table keyed by a uuid column "id" with a bigint column "version" (the
+// source of the single endpoint's ETag): the current version of each row, read in the batch transaction after
+// Spec.Lock has locked the rows. table is a constant of the module (never user input).
+func RowVersions(table string) func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.UUID]int64, error) {
+	sql := "SELECT id, version FROM " + table + " WHERE id = ANY($1)"
+	return func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.UUID]int64, error) {
+		rows, err := tx.Query(ctx, sql, ids)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := make(map[uuid.UUID]int64, len(ids))
+		for rows.Next() {
+			var id uuid.UUID
+			var v int64
+			if err := rows.Scan(&id, &v); err != nil {
+				return nil, err
+			}
+			out[id] = v
+		}
+		return out, rows.Err()
 	}
 }

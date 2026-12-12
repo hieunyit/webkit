@@ -37,9 +37,12 @@ type Request struct {
 	PageSize     int
 	PageToken    string
 	IncludeTotal bool
-	OrderBy      string
-	Fields       []string
-	Expand       []string
+	// IncludeHiddenCount is include_hidden_count=true (M4, RBAC-06/SEC-09): also count the rows matching the filter
+	// that the caller's scope hides (hidden_count). Opt-in because it costs one more count query.
+	IncludeHiddenCount bool
+	OrderBy            string
+	Fields             []string
+	Expand             []string
 }
 
 // Page is the standard list response envelope (spec section 4).
@@ -47,6 +50,10 @@ type Page[T any] struct {
 	Items         []T    `json:"items"`
 	NextPageToken string `json:"next_page_token,omitempty"`
 	TotalSize     *int64 `json:"total_size,omitempty"`
+	// HiddenCount is the number of rows matching the filter that the caller may not see because of its permission
+	// scope (spec 4.1, RBAC-06, SEC-09): a count only, never ids or content. Nil when not requested or when the
+	// caller holds no scope at all on the collection.
+	HiddenCount *int64 `json:"hidden_count,omitempty"`
 }
 
 func NewPage[T any](items []T, nextToken string, total *int64) Page[T] {
@@ -88,6 +95,13 @@ func ParseRequest(r *http.Request, maxSize int) (Request, error) {
 			return req, apierr.InvalidRequest("include_total phải là boolean")
 		}
 		req.IncludeTotal = b
+	}
+	if raw := strings.TrimSpace(q.Get("include_hidden_count")); raw != "" {
+		b, err := strconv.ParseBool(raw)
+		if err != nil {
+			return req, apierr.InvalidRequest("include_hidden_count phải là boolean")
+		}
+		req.IncludeHiddenCount = b
 	}
 	if raw := strings.TrimSpace(q.Get("fields")); raw != "" {
 		req.Fields = splitCSV(raw)

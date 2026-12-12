@@ -755,7 +755,7 @@ export interface paths {
         put?: never;
         /**
          * Vô hiệu hoá hàng loạt người dùng
-         * @description Chế độ all_or_nothing. Nhận `ids` (1-200) hoặc `filter` (cùng tham số lọc của danh sách; khớp quá 200 thì 422 batch_too_large kèm `count`). Mỗi id chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin); không dùng If-Match.
+         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter: "chọn tất cả N" lấy dòng (kèm version) qua GET /users rồi gửi items. Mỗi mục chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin).
          */
         post: operations["batchDisableUsers"];
         delete?: never;
@@ -775,7 +775,7 @@ export interface paths {
         put?: never;
         /**
          * Kích hoạt lại hàng loạt người dùng
-         * @description Chế độ all_or_nothing. Nhận `ids` (1-200) hoặc `filter` (cùng tham số lọc của danh sách; khớp quá 200 thì 422 batch_too_large kèm `count`).
+         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter (xem batchDisable).
          */
         post: operations["batchEnableUsers"];
         delete?: never;
@@ -795,7 +795,7 @@ export interface paths {
         put?: never;
         /**
          * Gửi lại lời mời hàng loạt
-         * @description Chế độ per_item. Nhận `ids` (1-200). Mỗi id chạy và commit riêng; trả 200 với kết quả từng id.
+         * @description Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (chỉ mục đó lỗi). Mỗi mục chạy và commit riêng; trả 200 với kết quả từng id.
          */
         post: operations["batchResendUserInvitations"];
         delete?: never;
@@ -1204,7 +1204,7 @@ export interface paths {
         put?: never;
         /**
          * Thêm hàng loạt thành viên vào nhóm
-         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id.
+         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id. Tạo thành viên mới (như POST /groups/{group_id}/members), không sửa đối tượng đã có nên không có version/If-Match.
          */
         post: operations["batchAddGroupMembers"];
         delete?: never;
@@ -1226,7 +1226,7 @@ export interface paths {
         put?: never;
         /**
          * Gỡ hàng loạt thành viên khỏi nhóm
-         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id.
+         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id. Cần If-Match là ETag của nhóm, giống DELETE /groups/{group_id}/members/{user_id} (thành viên không có version riêng): thiếu là 428, cũ là 412 cho cả request.
          */
         post: operations["batchRemoveGroupMembers"];
         delete?: never;
@@ -1501,7 +1501,7 @@ export interface paths {
         put?: never;
         /**
          * Xoá hàng loạt phân quyền
-         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). Quyền member:manage được kiểm tra trên phạm vi của từng binding; gỡ super admin cần super admin trong phiên step-up.
+         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback). Quyền member:manage được kiểm tra trên phạm vi của từng binding trước khi so version; gỡ super admin cần super admin trong phiên step-up.
          */
         post: operations["batchDeleteRoleBindings"];
         delete?: never;
@@ -1764,7 +1764,7 @@ export interface paths {
         put?: never;
         /**
          * Huỷ hàng loạt job
-         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel.
+         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel; version so sau bước kiểm quyền.
          */
         post: operations["batchCancelJobs"];
         delete?: never;
@@ -1784,7 +1784,7 @@ export interface paths {
         put?: never;
         /**
          * Chạy lại hàng loạt job thất bại
-         * @description Chế độ per_item. Nhận `ids` (1-200).
+         * @description Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (chỉ job đó lỗi).
          */
         post: operations["batchRetryJobs"];
         delete?: never;
@@ -2329,6 +2329,8 @@ export interface components {
             items: unknown[];
             next_page_token?: string;
             total_size?: number;
+            /** @description Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0. */
+            hidden_count?: number;
         };
         /** @enum {string} */
         ErrorCode: "invalid_request" | "unauthenticated" | "mfa_required" | "session_expired" | "invalid_credentials" | "account_locked" | "csrf_failed" | "permission_denied" | "reauthentication_required" | "local_login_disabled" | "privacy_notice_required" | "not_found" | "method_not_allowed" | "already_exists" | "invalid_state_transition" | "in_use" | "immutable" | "last_super_admin" | "self_action_forbidden" | "idempotency_key_in_progress" | "not_ready" | "idp_managed" | "etag_mismatch" | "payload_too_large" | "unsupported_media_type" | "validation_failed" | "idempotency_key_reused" | "if_match_required" | "rate_limited" | "internal" | "unavailable" | "batch_too_large" | "batch_failed";
@@ -2361,15 +2363,19 @@ export interface components {
         };
         /** @description Danh sách id cần thao tác (1-200, không trùng) */
         BatchIds: components["schemas"]["Id"][];
-        /** @description "Chọn tất cả kết quả khớp bộ lọc": cùng tham số query của endpoint danh sách (không gồm page_size, page_token, include_total, order_by, fields, expand). Server tìm id bằng đúng truy vấn và phân quyền của danh sách; khớp quá 200 thì 422 batch_too_large kèm count để client chia lô theo ids. */
-        BatchFilter: {
-            [key: string]: string | string[];
+        /** @description Một đối tượng của lô sửa đối tượng đã có, kèm phiên bản client đã đọc (spec 5.1: If-Match theo từng đối tượng). `version` là trường version của đối tượng (ETag "v<version>"). */
+        BatchItem: {
+            id: components["schemas"]["Id"];
+            /** Format: int64 */
+            version: number;
         };
+        /** @description Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô). */
+        BatchItems: components["schemas"]["BatchItem"][];
         BatchItemResult: {
             id: components["schemas"]["Id"];
             /** @enum {string} */
             status: "ok" | "error";
-            /** @description Mã lỗi ổn định (như problem+json code) khi status = error */
+            /** @description Mã lỗi ổn định (như problem+json code) khi status = error; precondition_failed khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match) */
             code?: string;
             message?: string;
         };
@@ -2385,6 +2391,7 @@ export interface components {
         };
         BatchItemError: {
             id: components["schemas"]["Id"];
+            /** @description Mã lỗi ổn định như endpoint đơn lẻ; precondition_failed khi version không còn hiện hành */
             code: string;
             message: string;
         };
@@ -2784,6 +2791,11 @@ export interface components {
         /** @enum {string} */
         JobStatus: "queued" | "running" | "succeeded" | "failed" | "cancelled" | "expired";
         Job: {
+            /**
+             * Format: int64
+             * @description Phiên bản bản ghi (nguồn của ETag/If-Match)
+             */
+            readonly version?: number;
             readonly id: components["schemas"]["Id"];
             readonly kind: string;
             readonly module: string;
@@ -3099,6 +3111,8 @@ export interface components {
         PageToken: string;
         /** @description Gửi true để tính và trả về total_size */
         IncludeTotal: boolean;
+        /** @description Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu) */
+        IncludeHiddenCount: boolean;
         /** @description Danh sách trường sắp xếp, tiền tố '-' là giảm dần */
         OrderBy: string;
         /** @description Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có) */
@@ -4807,10 +4821,9 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    ids?: components["schemas"]["BatchIds"];
-                    filter?: components["schemas"]["BatchFilter"];
+                    items: components["schemas"]["BatchItems"];
                     reason: string;
-                } & (unknown | unknown);
+                };
             };
         };
         responses: {
@@ -4819,6 +4832,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["BatchFailed"];
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4835,9 +4849,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    ids?: components["schemas"]["BatchIds"];
-                    filter?: components["schemas"]["BatchFilter"];
-                } & (unknown | unknown);
+                    items: components["schemas"]["BatchItems"];
+                };
             };
         };
         responses: {
@@ -4846,6 +4859,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["BatchFailed"];
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4862,7 +4876,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    ids: components["schemas"]["BatchIds"];
+                    items: components["schemas"]["BatchItems"];
                 };
             };
         };
@@ -4872,6 +4886,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["BatchFailed"];
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5330,6 +5345,8 @@ export interface operations {
                         items: components["schemas"]["PermissionSource"][];
                         next_page_token?: string;
                         total_size?: number;
+                        /** @description Số nguồn quyền nằm ở phạm vi mà người gọi không có member:manage (chỉ đếm, không lộ tên); luôn trả khi hệ thống dùng RBAC chuẩn */
+                        hidden_count?: number;
                     };
                 };
             };
@@ -5905,9 +5922,11 @@ export interface operations {
     batchRemoveGroupMembers: {
         parameters: {
             query?: never;
-            header?: {
+            header: {
                 /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
                 group_id: components["parameters"]["GroupId"];
@@ -5927,7 +5946,9 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["BatchFailed"];
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -6654,6 +6675,8 @@ export interface operations {
                 page_token?: components["parameters"]["PageToken"];
                 /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
                 scope?: components["parameters"]["ScopeQuery"];
+                /** @description Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu) */
+                include_hidden_count?: components["parameters"]["IncludeHiddenCount"];
                 include_inherited?: boolean;
                 subject_type?: "user" | "group" | "service_account";
                 subject_id?: components["schemas"]["Id"];
@@ -6738,7 +6761,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    ids: components["schemas"]["BatchIds"];
+                    items: components["schemas"]["BatchItems"];
                 };
             };
         };
@@ -6748,6 +6771,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["BatchFailed"];
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -7356,7 +7380,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    ids: components["schemas"]["BatchIds"];
+                    items: components["schemas"]["BatchItems"];
                 };
             };
         };
@@ -7366,6 +7390,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["BatchFailed"];
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -7382,7 +7407,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    ids: components["schemas"]["BatchIds"];
+                    items: components["schemas"]["BatchItems"];
                 };
             };
         };
@@ -7392,6 +7417,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["BatchFailed"];
+            428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
     };

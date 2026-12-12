@@ -278,8 +278,15 @@ export function GroupMembersTab({ groupId, groupName }: { groupId: string; group
         // Thành viên đồng bộ từ IdP/SCIM không gỡ tay được.
         appliesTo: (m) => m.source === 'manual',
         confirm: { description: t('admin.groups.member.removeDesc', { group: groupName }) },
-        run: ({ api: c, ids, idempotencyKey }) =>
-          c.POST('/groups/{group_id}/members:batchRemove', { path: { group_id: groupId }, body: { ids }, idempotencyKey }),
+        // Thành viên không có version riêng: như DELETE đơn lẻ, lô mang If-Match là ETag của nhóm (spec 5.1).
+        versioned: false,
+        run: async ({ api: c, ids, idempotencyKey }) =>
+          c.POST('/groups/{group_id}/members:batchRemove', {
+            path: { group_id: groupId },
+            body: { ids },
+            idempotencyKey,
+            ifMatch: await freshGroupIfMatch(c, groupId),
+          }),
       }),
     ],
     [t, groupId, groupName],
@@ -298,6 +305,7 @@ export function GroupMembersTab({ groupId, groupName }: { groupId: string; group
         label: t('admin.groups.member.add'),
         permission: 'group:manage',
         confirm: false,
+        versioned: false, // tạo thành viên mới: ids, không If-Match
         run: ({ api: c, ids, idempotencyKey }) =>
           c.POST('/groups/{group_id}/members:batchAdd', {
             path: { group_id: groupId },

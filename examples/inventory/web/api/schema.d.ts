@@ -33,7 +33,7 @@ export interface paths {
         put?: never;
         /**
          * Cập nhật hàng loạt nhãn hoặc trạng thái tài nguyên
-         * @description Tất cả hoặc không gì. Nhận ids (1-200) hoặc filter (tham số lọc của GET /resources; khớp quá 200 thì 422 batch_too_large kèm count). Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}; không dùng If-Match.
+         * @description Tất cả hoặc không gì. Nhận items [{id, version}] (1-200): version là phiên bản (ETag) của tài nguyên đọc từ GET /resources, so như If-Match của PATCH trên dòng đã khoá. Gửi ids/filter hoặc thiếu version là 428 if_match_required; version cũ là lỗi precondition_failed của mục đó và cả lô rollback. Không có chế độ filter: "chọn tất cả N" lấy danh sách (kèm version) rồi gửi items. Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}.
          */
         post: operations["batchUpdateResources"];
         delete?: never;
@@ -53,7 +53,7 @@ export interface paths {
         put?: never;
         /**
          * Xoá hẳn hàng loạt tài nguyên đã lưu trữ
-         * @description Tất cả hoặc không gì. Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
+         * @description Tất cả hoặc không gì. Nhận items [{id, version}] như batchUpdate (thiếu version là 428, version cũ là precondition_failed). Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
          */
         post: operations["batchDeleteResources"];
         delete?: never;
@@ -104,6 +104,11 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         Resource: {
+            /**
+             * Format: int64
+             * @description Phiên bản bản ghi (nguồn của ETag/If-Match; items[].version của thao tác hàng loạt)
+             */
+            readonly version?: number;
             readonly id: components["schemas"]["Id"];
             name: string;
             /** @enum {string} */
@@ -137,6 +142,8 @@ export interface components {
             items: unknown[];
             next_page_token?: string;
             total_size?: number;
+            /** @description Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0. */
+            hidden_count?: number;
         };
         UserRef: {
             id: components["schemas"]["Id"];
@@ -174,17 +181,19 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** @description Danh sách id cần thao tác (1-200, không trùng) */
-        BatchIds: components["schemas"]["Id"][];
-        /** @description "Chọn tất cả kết quả khớp bộ lọc": cùng tham số query của endpoint danh sách (không gồm page_size, page_token, include_total, order_by, fields, expand). Server tìm id bằng đúng truy vấn và phân quyền của danh sách; khớp quá 200 thì 422 batch_too_large kèm count để client chia lô theo ids. */
-        BatchFilter: {
-            [key: string]: string | string[];
+        /** @description Một đối tượng của lô sửa đối tượng đã có, kèm phiên bản client đã đọc (spec 5.1: If-Match theo từng đối tượng). `version` là trường version của đối tượng (ETag "v<version>"). */
+        BatchItem: {
+            id: components["schemas"]["Id"];
+            /** Format: int64 */
+            version: number;
         };
+        /** @description Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô). */
+        BatchItems: components["schemas"]["BatchItem"][];
         BatchItemResult: {
             id: components["schemas"]["Id"];
             /** @enum {string} */
             status: "ok" | "error";
-            /** @description Mã lỗi ổn định (như problem+json code) khi status = error */
+            /** @description Mã lỗi ổn định (như problem+json code) khi status = error; precondition_failed khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match) */
             code?: string;
             message?: string;
         };
@@ -200,6 +209,7 @@ export interface components {
         };
         BatchItemError: {
             id: components["schemas"]["Id"];
+            /** @description Mã lỗi ổn định như endpoint đơn lẻ; precondition_failed khi version không còn hiện hành */
             code: string;
             message: string;
         };
@@ -278,6 +288,15 @@ export interface components {
                 "application/json": components["schemas"]["BatchResult"];
             };
         };
+        /** @description Thiếu header If-Match (428) */
+        PreconditionRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Không tìm thấy hoặc không có quyền xem (404) */
         NotFound: {
             headers: {
@@ -296,15 +315,6 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Thiếu header If-Match (428) */
-        PreconditionRequired: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/problem+json": components["schemas"]["Problem"];
-            };
-        };
     };
     parameters: {
         /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
@@ -313,6 +323,8 @@ export interface components {
         PageToken: string;
         /** @description Gửi true để tính và trả về total_size */
         IncludeTotal: boolean;
+        /** @description Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu) */
+        IncludeHiddenCount: boolean;
         /** @description Danh sách trường sắp xếp, tiền tố '-' là giảm dần */
         OrderBy: string;
         /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
@@ -344,6 +356,8 @@ export interface operations {
                 page_token?: components["parameters"]["PageToken"];
                 /** @description Gửi true để tính và trả về total_size */
                 include_total?: components["parameters"]["IncludeTotal"];
+                /** @description Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu) */
+                include_hidden_count?: components["parameters"]["IncludeHiddenCount"];
                 /** @description Danh sách trường sắp xếp, tiền tố '-' là giảm dần */
                 order_by?: components["parameters"]["OrderBy"];
                 /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
@@ -436,8 +450,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    ids?: components["schemas"]["BatchIds"];
-                    filter?: components["schemas"]["BatchFilter"];
+                    items: components["schemas"]["BatchItems"];
                     /** @description Merge vào nhãn hiện có (null = xoá nhãn) */
                     labels?: {
                         [key: string]: string | null;
@@ -449,7 +462,7 @@ export interface operations {
                     status?: "archived";
                     /** @description Bắt buộc khi status = archived */
                     reason?: string;
-                } & (unknown | unknown);
+                };
             };
         };
         responses: {
@@ -466,6 +479,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"] | components["schemas"]["BatchFailedProblem"];
                 };
             };
+            428: components["responses"]["PreconditionRequired"];
         };
     };
     batchDeleteResources: {
@@ -481,9 +495,8 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    ids?: components["schemas"]["BatchIds"];
-                    filter?: components["schemas"]["BatchFilter"];
-                } & (unknown | unknown);
+                    items: components["schemas"]["BatchItems"];
+                };
             };
         };
         responses: {
@@ -500,6 +513,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"] | components["schemas"]["BatchFailedProblem"];
                 };
             };
+            428: components["responses"]["PreconditionRequired"];
         };
     };
     getResource: {

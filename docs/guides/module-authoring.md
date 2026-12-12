@@ -186,6 +186,32 @@ Khai báo metadata ngắn: `module.Perm(code, vi, en, roles...)`, `module.Action
 
 Test: `TestL4_WriteTxAuditEvent`, `TestL4_WriteRealRollback`, `TestL4_ShortDeclarations`.
 
+## Allowlist các trường audit: `AuditAction.WithFields`, `AuditEntry.Fields` (M1, AUD-04/SEC-11)
+Khai báo những khoá của `AuditEntry.Changes` mà action được ghi vào audit. Khoá nằm ngoài danh sách sẽ bị bỏ.
+
+```go
+func (*Module) AuditActions() []module.AuditAction {
+	return []module.AuditAction{
+		module.Action("item.update", "Sửa item", "Update item").WithFields("name", "status", "labels"),
+	}
+}
+```
+
+- Diff dạng `{"before": {...}, "after": {...}}` (do `crud.Diff` tạo) vẫn dùng được: allowlist lọc khoá bên trong before/after.
+- `AuditEntry.Fields` đè allowlist của action cho riêng một entry. `WithFields()` không tham số nghĩa là không ghi `changes` nào.
+- Denylist (`password`, `token`, `secret`, `api_key`, ...) vẫn áp ở mọi cấp, kể cả với trường đã cho phép.
+- Action không khai báo allowlist thì dùng mặc định tương thích ngược: giữ giá trị vô hướng, danh sách giá trị vô hướng và cặp before/after của chúng. Object lồng tự do bị bỏ, và log cảnh báo một lần cho mỗi action.
+- Allowlist của các action lõi nằm ở `go/internal/core/audit/redact.go` (`coreAuditFields`).
+
+Test: `TestM_6_RedactChangesAllowlist`, `TestM_6_RedactChangesDefault`, `TestM_6_InTxAppliesAllowlists`.
+
+## Thao tác ghi bị handler từ chối được audit tự động (M1, AUD-02)
+Module không cần tự ghi audit khi từ chối một thao tác ghi. Handler chỉ cần trả `apierr.PermissionDenied(perm)` (hoặc `module.ErrPermissionDenied`, `self_action_forbidden`) qua `httpx.Fail`.
+
+Router sẽ ghi `authz.permission_denied` một lần, sau khi handler trả về và trong transaction riêng. Entry có actor, `route`, `permission`, và target lấy từ `{x_id}` cuối cùng trong path. Lần đọc bị từ chối thì không ghi audit.
+
+Test: `TestM_1_HandlerDeniedWritesAudited`.
+
 ## Tiền điều kiện của route: `module.MergePatch()`, `module.RequireIfMatch()` (L4)
 
 ```go
@@ -280,6 +306,19 @@ pagination.ServeList(w, r, m.deps.Pages, schema, pagination.ListSource[Item]{
 - `Key` nil: sort key đọc bằng reflection từ field có tag `db` (rồi tới `json`) bằng tên cột bỏ alias (`r.created_at` → `created_at`), tìm cả trong struct nhúng. Cột không có field thì trả 500 trước khi truy vấn, không ra cursor hỏng. Dùng trực tiếp: `pagination.RowKey[T](sorts)`.
 
 Test: `TestL4_RowKeyFromTags`, `TestL4_ServeListExpandAndDefaultKey`.
+
+## Đếm dòng bị ẩn do phạm vi: `hidden_count` (M4, RBAC-06/SEC-09)
+
+Danh sách lọc theo phạm vi quyền phải cho biết có bao nhiêu dòng khớp bộ lọc nhưng nằm ngoài phạm vi, và chỉ trả con số đó. Không bao giờ trả id hay nội dung của dòng bị ẩn.
+
+- Điều kiện phạm vi thêm bằng `l.AndScope(set, col)` hoặc `l.AndScopeCond(cond, args...)` (ví dụ `provider.Condition(col, ids, l.NextArg())`). Đừng dùng `l.And` cho điều kiện phạm vi, vì `And` coi đó là bộ lọc của người gọi.
+- Client gửi `include_hidden_count=true`. Khi đó `RunList`/`ServeList` gọi lại `ListSource.Count` với `l.HiddenWhere()`: mọi điều kiện không phải phạm vi, `AND NOT COALESCE(<điều kiện phạm vi>, FALSE)`. Kết quả đặt vào `Page.HiddenCount` (`hidden_count`). Module không phải viết thêm gì.
+- Chỉ tính khi được yêu cầu, vì tốn thêm một câu đếm. `ScopeSet.All` (super admin, quyền toàn hệ thống) trả 0 mà không truy vấn. Người gọi không có phạm vi nào (`ScopeSet` rỗng) thì không nhận trường này, để không lộ con số cho người không có quyền trên tập hợp.
+- Handler tự viết SQL: dùng `l.HiddenWhere()` trực tiếp. `where == ""` nghĩa là 0; `ok == false` nghĩa là bỏ trường.
+- OpenAPI: thêm `$ref: core.openapi.yaml#/components/parameters/IncludeHiddenCount` vào GET danh sách. `hidden_count` đã có trong schema `Page`.
+- Web: `<ListPage hiddenCount={data?.hidden_count} />` hoặc `<HiddenCountNote count={...} />` hiện "N mục bị ẩn do giới hạn phạm vi quyền".
+
+Test: `TestM_7_HiddenWhere`, `TestM_7_RunListHiddenCount`, `TestM_7_InventoryHiddenCount`.
 
 ## Thao tác hàng loạt: `r.Batch` + `platform/batch` (J1)
 

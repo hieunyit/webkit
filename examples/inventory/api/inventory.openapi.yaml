@@ -29,6 +29,7 @@ paths:
         - $ref: '../../../api/core.openapi.yaml#/components/parameters/PageSize'
         - $ref: '../../../api/core.openapi.yaml#/components/parameters/PageToken'
         - $ref: '../../../api/core.openapi.yaml#/components/parameters/IncludeTotal'
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/IncludeHiddenCount'
         - $ref: '../../../api/core.openapi.yaml#/components/parameters/OrderBy'
         - $ref: '../../../api/core.openapi.yaml#/components/parameters/ScopeQuery'
         - name: status
@@ -148,7 +149,7 @@ paths:
       operationId: batchUpdateResources
       summary: Cập nhật hàng loạt nhãn hoặc trạng thái tài nguyên
       description: >-
-        Tất cả hoặc không gì. Nhận ids (1-200) hoặc filter (tham số lọc của GET /resources; khớp quá 200 thì 422 batch_too_large kèm count). Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}; không dùng If-Match.
+        Tất cả hoặc không gì. Nhận items [{id, version}] (1-200): version là phiên bản (ETag) của tài nguyên đọc từ GET /resources, so như If-Match của PATCH trên dòng đã khoá. Gửi ids/filter hoặc thiếu version là 428 if_match_required; version cũ là lỗi precondition_failed của mục đó và cả lô rollback. Không có chế độ filter: "chọn tất cả N" lấy danh sách (kèm version) rồi gửi items. Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}.
       tags: [inventory]
       x-permission: resource:write
       x-batch-mode: all_or_nothing
@@ -160,15 +161,11 @@ paths:
           application/json:
             schema:
               type: object
+              required: [items]
               additionalProperties: false
-              oneOf:
-                - required: [ids]
-                - required: [filter]
               properties:
-                ids:
-                  $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchIds'
-                filter:
-                  $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchFilter'
+                items:
+                  $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchItems'
                 labels:
                   description: Merge vào nhãn hiện có (null = xoá nhãn)
                   type: object
@@ -194,6 +191,8 @@ paths:
           $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
         '403':
           $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '428':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionRequired'
         '422':
           description: Lô bị từ chối - batch_failed (errors[] theo từng id), batch_too_large hoặc validation_failed
           content:
@@ -208,7 +207,7 @@ paths:
       operationId: batchDeleteResources
       summary: Xoá hẳn hàng loạt tài nguyên đã lưu trữ
       description: >-
-        Tất cả hoặc không gì. Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
+        Tất cả hoặc không gì. Nhận items [{id, version}] như batchUpdate (thiếu version là 428, version cũ là precondition_failed). Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
       tags: [inventory]
       x-permission: resource:archive
       x-batch-mode: all_or_nothing
@@ -220,15 +219,11 @@ paths:
           application/json:
             schema:
               type: object
+              required: [items]
               additionalProperties: false
-              oneOf:
-                - required: [ids]
-                - required: [filter]
               properties:
-                ids:
-                  $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchIds'
-                filter:
-                  $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchFilter'
+                items:
+                  $ref: '../../../api/core.openapi.yaml#/components/schemas/BatchItems'
       responses:
         '200':
           $ref: '../../../api/core.openapi.yaml#/components/responses/BatchOk'
@@ -238,6 +233,8 @@ paths:
           $ref: '../../../api/core.openapi.yaml#/components/responses/Unauthorized'
         '403':
           $ref: '../../../api/core.openapi.yaml#/components/responses/Forbidden'
+        '428':
+          $ref: '../../../api/core.openapi.yaml#/components/responses/PreconditionRequired'
         '422':
           description: Lô bị từ chối - batch_failed (errors[] theo từng id), batch_too_large hoặc validation_failed
           content:
@@ -392,6 +389,12 @@ components:
       required: [id, name, kind, status, owner_user_id, scope_id, labels, created_at, updated_at]
       additionalProperties: false
       properties:
+        version:
+          type: integer
+          format: int64
+          minimum: 1
+          readOnly: true
+          description: Phiên bản bản ghi (nguồn của ETag/If-Match; items[].version của thao tác hàng loạt)
         id:
           $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
           readOnly: true

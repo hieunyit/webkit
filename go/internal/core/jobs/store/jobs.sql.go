@@ -45,6 +45,69 @@ func (q *Queries) CancelJob(ctx context.Context, arg CancelJobParams) (int64, er
 	return result.RowsAffected(), nil
 }
 
+const claimDueDeliveriesForSubscription = `-- name: ClaimDueDeliveriesForSubscription :many
+SELECT d.event_id, d.subscription, d.attempt, d.max_attempts, e.type, e.source, e.occurred_at, e.data
+FROM core.event_deliveries d
+JOIN core.outbox_events e ON e.id = d.event_id
+WHERE d.status = 'pending' AND d.subscription = $1 AND d.next_attempt_at <= $2 AND d.event_id <> $3
+ORDER BY d.next_attempt_at ASC
+FOR UPDATE OF d SKIP LOCKED
+LIMIT $4
+`
+
+type ClaimDueDeliveriesForSubscriptionParams struct {
+	Subscription string
+	Now          time.Time
+	Exclude      uuid.UUID
+	Lim          int32
+}
+
+type ClaimDueDeliveriesForSubscriptionRow struct {
+	EventID      uuid.UUID
+	Subscription string
+	Attempt      int32
+	MaxAttempts  int32
+	Type         string
+	Source       string
+	OccurredAt   time.Time
+	Data         []byte
+}
+
+// M1: the extra deliveries of a batch subscription (audit.forward), claimed with the first one.
+func (q *Queries) ClaimDueDeliveriesForSubscription(ctx context.Context, arg ClaimDueDeliveriesForSubscriptionParams) ([]ClaimDueDeliveriesForSubscriptionRow, error) {
+	rows, err := q.db.Query(ctx, claimDueDeliveriesForSubscription,
+		arg.Subscription,
+		arg.Now,
+		arg.Exclude,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimDueDeliveriesForSubscriptionRow{}
+	for rows.Next() {
+		var i ClaimDueDeliveriesForSubscriptionRow
+		if err := rows.Scan(
+			&i.EventID,
+			&i.Subscription,
+			&i.Attempt,
+			&i.MaxAttempts,
+			&i.Type,
+			&i.Source,
+			&i.OccurredAt,
+			&i.Data,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimDueDelivery = `-- name: ClaimDueDelivery :one
 SELECT d.event_id, d.subscription, d.attempt, d.max_attempts, e.type, e.source, e.occurred_at, e.data
 FROM core.event_deliveries d
@@ -220,7 +283,7 @@ func (q *Queries) ExtendJobLease(ctx context.Context, arg ExtendJobLeaseParams) 
 
 const getJob = `-- name: GetJob :one
 SELECT id, name, module, payload, status, attempt, max_attempts, run_at, started_at, finished_at,
-       progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at
+       progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at, version
 FROM core.jobs WHERE id = $1
 `
 
@@ -243,6 +306,7 @@ type GetJobRow struct {
 	CreatedBy       *uuid.UUID
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	Version         int64
 }
 
 func (q *Queries) GetJob(ctx context.Context, id uuid.UUID) (GetJobRow, error) {
@@ -267,6 +331,7 @@ func (q *Queries) GetJob(ctx context.Context, id uuid.UUID) (GetJobRow, error) {
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Version,
 	)
 	return i, err
 }
@@ -361,7 +426,7 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 
 const listJobs = `-- name: ListJobs :many
 SELECT id, name, module, payload, status, attempt, max_attempts, run_at, started_at, finished_at,
-       progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at
+       progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at, version
 FROM core.jobs
 WHERE ($1::text = '' OR name = $1)
   AND (COALESCE(cardinality($2::text[]), 0) = 0 OR status = ANY($2::text[]))
@@ -400,6 +465,7 @@ type ListJobsRow struct {
 	CreatedBy       *uuid.UUID
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	Version         int64
 }
 
 // Optional filters (empty = no filter); keyset cursor on (created_at, id), after_* NULL for the first page.
@@ -438,6 +504,7 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]ListJobsR
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Version,
 		); err != nil {
 			return nil, err
 		}

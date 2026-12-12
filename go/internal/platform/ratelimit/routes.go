@@ -1,12 +1,15 @@
 package ratelimit
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/hieunyit/webkit/go/internal/platform/listrows"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -41,8 +44,14 @@ func RouteRules(limiter Limiter, ipFn func(*http.Request) string) func(http.Hand
 // BulkReadLimit is the hourly per-actor list-read volume that raises a security alert (spec section 7).
 const BulkReadLimit = 20000
 
-// BulkReadAlert counts the page_size requested by each actor's list reads (GET on collection endpoints) over a
-// rolling hour and calls alert once per actor per hour when the total exceeds limit.
+// BulkReadAlert counts the rows each actor's list reads (GET on collection endpoints) actually returned over a
+// rolling hour and calls alert once per actor per hour when the total exceeds limit (PLT-06/A64).
+//
+// The count comes, in order of preference, from listrows.Report (pagination.ServeList and WriteSlice report
+// len(items)), else from the length of the top-level "items" array of a 200 JSON response (hand-rolled list
+// handlers), else, when that body is larger than the capture cap, from the requested page_size. Responses other than
+// 200 and bodies without "items" count 0. Accept: text/csv lists (csvlist) re-enter the chain page by page, so each
+// page is counted here as it is read.
 func BulkReadAlert(limit int, now func() time.Time, alert func(r *http.Request, actor string, total int)) func(http.Handler) http.Handler {
 	if now == nil {
 		now = time.Now
@@ -56,38 +65,114 @@ func BulkReadAlert(limit int, now func() time.Time, alert func(r *http.Request, 
 	buckets := map[string]*bucket{}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodGet {
-				if act, ok := module.ActorFrom(r.Context()); ok && r.URL.Query().Has("page_size") || ok && isList(r.URL.Path) {
-					n := 50
-					if v, err := strconv.Atoi(r.URL.Query().Get("page_size")); err == nil && v > 0 {
-						n = v
-					}
-					key := act.SubjectType + ":" + act.ID.String()
-					t := now()
-					mu.Lock()
-					b := buckets[key]
-					if b == nil || t.Sub(b.start) >= time.Hour {
-						if len(buckets) > 10000 {
-							buckets = map[string]*bucket{}
-						}
-						b = &bucket{start: t}
-						buckets[key] = b
-					}
-					b.total += n
-					fire := b.total > limit && !b.alerted
-					if fire {
-						b.alerted = true
-					}
-					total := b.total
-					mu.Unlock()
-					if fire && alert != nil {
-						alert(r, key, total)
-					}
-				}
+			if r.Method != http.MethodGet {
+				next.ServeHTTP(w, r)
+				return
 			}
-			next.ServeHTTP(w, r)
+			act, ok := module.ActorFrom(r.Context())
+			if !ok || !r.URL.Query().Has("page_size") && !isList(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			ctx, sink := listrows.With(r.Context())
+			r = r.WithContext(ctx)
+			rw := &rowWriter{ResponseWriter: w, sink: sink}
+			next.ServeHTTP(rw, r)
+			n := rw.rows(r)
+			if n <= 0 {
+				return
+			}
+			key := act.SubjectType + ":" + act.ID.String()
+			t := now()
+			mu.Lock()
+			b := buckets[key]
+			if b == nil || t.Sub(b.start) >= time.Hour {
+				if len(buckets) > 10000 {
+					buckets = map[string]*bucket{}
+				}
+				b = &bucket{start: t}
+				buckets[key] = b
+			}
+			b.total += n
+			fire := b.total > limit && !b.alerted
+			if fire {
+				b.alerted = true
+			}
+			total := b.total
+			mu.Unlock()
+			if fire && alert != nil {
+				alert(r, key, total)
+			}
 		})
 	}
+}
+
+// rowCaptureMax caps the list body BulkReadAlert keeps to count "items" when the handler did not report its rows.
+const rowCaptureMax = 4 << 20
+
+// rowWriter records the status and, unless the handler already reported its rows, a copy of the body (up to
+// rowCaptureMax) so BulkReadAlert can count the returned items.
+type rowWriter struct {
+	http.ResponseWriter
+	sink     *listrows.Sink
+	status   int
+	buf      bytes.Buffer
+	overflow bool
+}
+
+func (w *rowWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *rowWriter) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	if _, reported := w.sink.Rows(); !reported && !w.overflow && w.status == http.StatusOK {
+		if w.buf.Len()+len(p) > rowCaptureMax {
+			w.overflow = true
+			w.buf = bytes.Buffer{}
+		} else {
+			w.buf.Write(p)
+		}
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer (Flush, deadlines).
+func (w *rowWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// Flush forwards to the underlying writer when it supports it.
+func (w *rowWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// rows is the number of rows the response returned (see BulkReadAlert for the order of sources).
+func (w *rowWriter) rows(r *http.Request) int {
+	if n, ok := w.sink.Rows(); ok {
+		return n
+	}
+	if w.status != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "json") {
+		return 0
+	}
+	if w.overflow {
+		if v, err := strconv.Atoi(r.URL.Query().Get("page_size")); err == nil && v > 0 {
+			return v
+		}
+		return 50
+	}
+	var body struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal(w.buf.Bytes(), &body); err != nil {
+		return 0
+	}
+	return len(body.Items)
 }
 
 // isList reports whether the path looks like a collection (no trailing id segment is checked cheaply: even

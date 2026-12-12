@@ -1,9 +1,9 @@
 import { ExportDialog, ImportWizard, useBulkTable, useUrlPagination, useUrlState } from '@hieunyit/webkit-app';
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
-import { batchTarget, defineBulkAction, useAuth, usePermission } from '@hieunyit/webkit-core';
+import { batchItems, collectPages, defineBulkAction, useAuth, usePermission } from '@hieunyit/webkit-core';
 import { useInventoryApi, type Resource } from '../api/client';
 import {
   Badge,
@@ -67,6 +67,7 @@ export default function ResourceList() {
           label: envFilter ? `env:${envFilter}` : undefined,
           order_by: orderBy || undefined,
           include_total: true,
+          include_hidden_count: true,
           scope: scope || undefined,
           page_token: urlState.page_token || undefined,
         },
@@ -124,8 +125,22 @@ export default function ResourceList() {
     [t],
   );
 
-  // Bộ lọc của danh sách = BatchFilter khi người dùng chọn "tất cả N kết quả".
-  const listFilter = { q: q.length >= 2 ? q : undefined, label: envFilter ? `env:${envFilter}` : undefined };
+  // Bộ lọc của danh sách. "Chọn tất cả N kết quả" tải các tài nguyên (kèm version) với bộ lọc này rồi gửi items:
+  // server không nhận filter vì lô sửa đối tượng đã có phải mang version từng mục (spec 5.1).
+  const listQ = q.length >= 2 ? q : undefined;
+  const listLabel = envFilter ? `env:${envFilter}` : undefined;
+  const listFilter = { q: listQ, label: listLabel };
+  const loadAll = useCallback(
+    (max: number) =>
+      collectPages(
+        (pageToken) =>
+          inventoryApi.GET('/resources', {
+            query: { q: listQ, label: listLabel, scope: scope || undefined, include_total: true, page_size: 200, page_token: pageToken },
+          }),
+        max,
+      ),
+    [inventoryApi, listQ, listLabel, scope],
+  );
   const actions = useMemo(
     () => [
       defineBulkAction<Resource, { env: string }>({
@@ -146,7 +161,7 @@ export default function ResourceList() {
         ),
         // labels là merge patch: chỉ đổi nhãn env, giữ các nhãn khác.
         run: ({ api: _api, params, idempotencyKey, ...ctx }) =>
-          inventoryApi.POST('/resources:batchUpdate', { body: { ...batchTarget(ctx), labels: { env: params.env } }, idempotencyKey }),
+          inventoryApi.POST('/resources:batchUpdate', { body: { ...batchItems(ctx), labels: { env: params.env } }, idempotencyKey }),
       }),
       defineBulkAction<Resource, { reason: string }>({
         id: 'archive',
@@ -164,7 +179,7 @@ export default function ResourceList() {
         ),
         run: ({ api: _api, params, idempotencyKey, ...ctx }) =>
           inventoryApi.POST('/resources:batchUpdate', {
-            body: { ...batchTarget(ctx), status: 'archived', reason: params.reason.trim() },
+            body: { ...batchItems(ctx), status: 'archived', reason: params.reason.trim() },
             idempotencyKey,
           }),
       }),
@@ -175,7 +190,7 @@ export default function ResourceList() {
   const bulk = useBulkTable<Resource>({
     tableId: 'inventory.resources',
     actions,
-    filter: listFilter,
+    loadAll,
     scope,
     getRowLabel: (r) => r.name,
     onDone: () => void qc.invalidateQueries({ queryKey: ['inventory', 'resources'] }),
@@ -254,6 +269,7 @@ export default function ResourceList() {
           onNextPage: paging.onNextPage,
           onExportCsv: () => setOpenExport(true),
         }}
+        hiddenCount={query.data?.hidden_count}
       />
 
       <FormDialog

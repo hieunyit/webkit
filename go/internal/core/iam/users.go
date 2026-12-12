@@ -1264,6 +1264,23 @@ func (s *Service) handleEffectivePermissions(w http.ResponseWriter, r *http.Requ
 		httpx.JSON(w, http.StatusOK, pagination.NewPage([]any{}, "", nil))
 		return
 	}
+	if vp, ok := s.Authz.(VisibleEffectivePermProvider); ok {
+		// M4: grants outside the caller's member:manage scopes are filtered in SQL and only counted (always
+		// returned: one subject's bindings, a cheap count).
+		grants, hidden, err := vp.VisibleEffectivePermissions(r.Context(), "user", id, scopeRef)
+		if err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		pg, err := pagination.Slice(r, "iam", grants)
+		if err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		pg.HiddenCount = &hidden
+		httpx.JSON(w, http.StatusOK, pg)
+		return
+	}
 	grants, err := ep.EffectivePermissionsForSubject(r.Context(), "user", id, scopeRef)
 	if err != nil {
 		httpx.Fail(w, r, err)

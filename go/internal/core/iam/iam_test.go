@@ -37,6 +37,7 @@ import (
 type auditSpy struct {
 	mu      sync.Mutex
 	entries []module.AuditEntry
+	denied  []module.AuditEntry // M1: RecordOutcome(denied) / RecordDenied, kept apart from entries
 }
 
 func (a *auditSpy) InTx(ctx context.Context, _ pgx.Tx, e module.AuditEntry) error {

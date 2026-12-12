@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BULK_CHUNK_SIZE,
+  BULK_RESOLVE_MAX,
   runBulk,
   useAuth,
   type BulkConfirmOptions,
@@ -24,8 +25,12 @@ interface BulkRunDialogProps {
 
 type Phase =
   | { kind: 'confirm' }
+  | { kind: 'loading' }
   | { kind: 'running'; progress: BulkProgress }
   | { kind: 'result'; summary: BulkRunSummary };
+
+/** Mã lỗi "dữ liệu đã đổi" (spec 5.1): thử lại sẽ tải lại dòng trước. */
+const STALE_CODES = new Set(['precondition_failed', 'etag_mismatch', 'if_match_required']);
 
 function confirmOptions(c: boolean | BulkConfirmOptions | undefined): BulkConfirmOptions | null {
   if (c === false) return null;
@@ -45,7 +50,8 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
   const abort = useRef<AbortController | null>(null);
   const started = useRef(false);
 
-  const byFilter = selection.kind === 'filter' && Boolean(action.supportsFilter) && pending.filter !== undefined;
+  // "Tất cả N kết quả": tải các dòng (kèm version) qua danh sách trước khi chạy (server không nhận filter, spec 5.1).
+  const byFilter = selection.kind === 'filter' && Boolean(action.supportsFilter) && pending.loadAll !== undefined;
   const applicable = useMemo(() => (action.appliesTo ? rows.filter(action.appliesTo) : rows), [rows, action]);
   const count = byFilter && selection.kind === 'filter' ? selection.count : applicable.length;
   const skippedUpfront = byFilter ? 0 : rows.length - applicable.length;
@@ -55,27 +61,56 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
     (byFilter || applicable.length > 0) && !paramsError && (!confirm?.requireText || typed === confirm.requireText);
   const labels = useMemo(() => new Map(rows.map((r) => [r.id, getRowLabel?.(r) ?? r.id])), [rows, getRowLabel]);
 
-  const execute = async (target: Row[]) => {
+  // Tải dòng: "tất cả N" (loadAll) hoặc tải lại trước khi thử lại (reload, để có version mới).
+  const load = async (fn: () => Promise<Row[]>): Promise<Row[] | null> => {
+    setPhase({ kind: 'loading' });
+    try {
+      return await fn();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setPhase({ kind: 'result', summary: { items: [], ok: 0, failed: 0, skipped: 0, error: { code: 'load_failed', message } } });
+      return null;
+    }
+  };
+
+  const execute = async (initial: Row[], opts: { resolve?: boolean } = {}) => {
+    let target = initial;
+    if (opts.resolve && pending.loadAll) {
+      const loadAll = pending.loadAll;
+      let total = 0;
+      const loaded = await load(async () => {
+        const res = await loadAll(BULK_RESOLVE_MAX);
+        total = res.total;
+        return res.rows;
+      });
+      if (!loaded) return;
+      if (total > loaded.length) {
+        setPhase({
+          kind: 'result',
+          summary: { items: [], ok: 0, failed: 0, skipped: 0, error: { code: 'batch_too_large', count: total, max: BULK_RESOLVE_MAX } },
+        });
+        return;
+      }
+      target = loaded;
+      setRows(loaded);
+    }
     const ctrl = new AbortController();
     abort.current = ctrl;
-    setPhase({ kind: 'running', progress: { done: 0, total: byFilter ? 1 : target.length } });
+    setPhase({ kind: 'running', progress: { done: 0, total: target.length } });
     const summary = await runBulk({
       api,
       action,
       rows: target,
       getId: (r) => r.id,
       params,
-      filter: byFilter ? pending.filter : undefined,
       signal: ctrl.signal,
       onProgress: (progress) => setPhase({ kind: 'running', progress }),
     });
     abort.current = null;
-    if (summary.ok > 0 || (byFilter && !summary.error)) onDone?.();
+    if (summary.ok > 0) onDone?.();
     if (!summary.error && summary.failed === 0 && summary.skipped === 0) {
       toast({
-        title: byFilter && summary.items.length === 0
-          ? t('bulkRun.filterDone', { action: label })
-          : t('bulkRun.allOk', { action: label, count: summary.ok }),
+        title: t('bulkRun.allOk', { action: label, count: summary.ok }),
         tone: 'success',
       });
       pending.clear();
@@ -89,19 +124,36 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
   useEffect(() => {
     if (!confirm && !started.current) {
       started.current = true;
-      void execute(pending.rows);
+      void execute(pending.rows, { resolve: byFilter });
     }
   }, []);
 
-  const retryFailed = (items: BulkItemResult[]) => {
+  // Thử lại: tải lại các dòng chưa thành công trước (version mới; dòng "đã bị thay đổi" cần dữ liệu hiện hành).
+  const retryFailed = async (items: BulkItemResult[]) => {
     const ids = new Set(items.filter((i) => i.status !== 'ok').map((i) => i.id));
-    const next = rows.filter((r) => ids.has(r.id));
+    let next = rows.filter((r) => ids.has(r.id));
+    const reload = pending.reloadRows;
+    if (reload) {
+      const fresh = await load(() => reload(next));
+      if (!fresh) return;
+      next = fresh;
+    }
     setRows(next);
     void execute(next);
   };
 
   const codeText = (i: BulkItemResult) =>
     i.code ? t(`bulkRun.codes.${i.code}`, { defaultValue: i.message ?? i.code }) : (i.message ?? '');
+
+  if (phase.kind === 'loading') {
+    return (
+      <Dialog open onClose={() => undefined} title={t('bulkRun.runningTitle', { action: label })} maxWidthClass="max-w-lg">
+        <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]" aria-live="polite" data-testid="wk-bulk-loading">
+          {t('bulkRun.loading')}
+        </p>
+      </Dialog>
+    );
+  }
 
   if (phase.kind === 'running') {
     const { done, total } = phase.progress;
@@ -113,7 +165,7 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
         title={t('bulkRun.runningTitle', { action: label })}
         maxWidthClass="max-w-lg"
         footer={
-          !byFilter && total > BULK_CHUNK_SIZE ? (
+          total > BULK_CHUNK_SIZE ? (
             <Button variant="outline" onClick={() => abort.current?.abort()} disabled={abort.current?.signal.aborted}>
               {t('bulkRun.stop')}
             </Button>
@@ -156,8 +208,8 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
             <Button variant="outline" onClick={() => { if (s.ok > 0) pending.clear(); onClose(); }}>
               {t('bulkRun.close')}
             </Button>
-            {notOk.length > 0 && !byFilter && (
-              <Button onClick={() => retryFailed(s.items)}>{t('bulkRun.retryFailed', { count: notOk.length })}</Button>
+            {notOk.length > 0 && (
+              <Button onClick={() => void retryFailed(s.items)}>{t('bulkRun.retryFailed', { count: notOk.length })}</Button>
             )}
           </>
         }
@@ -166,7 +218,7 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
           {s.error ? (
             <Alert variant="danger">
               {s.error.code === 'batch_too_large'
-                ? t('bulkRun.tooLarge', { count: s.error.count ?? count, max: s.error.max ?? BULK_CHUNK_SIZE })
+                ? t('bulkRun.tooLarge', { count: s.error.count ?? count, max: s.error.max ?? BULK_RESOLVE_MAX })
                 : t('bulkRun.failedWhole', { message: s.error.message ?? s.error.code })}
             </Alert>
           ) : (
@@ -176,6 +228,9 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
           )}
           {s.items.some((i) => i.code === 'rolled_back') && (
             <Alert variant="warning">{t('bulkRun.rolledBackNote')}</Alert>
+          )}
+          {s.items.some((i) => STALE_CODES.has(i.code ?? '')) && (
+            <Alert variant="warning">{t('bulkRun.staleNote')}</Alert>
           )}
           {notOk.length > 0 && (
             <div className="max-h-80 overflow-y-auto rounded-[var(--wk-r-2)] border border-[var(--wk-border)]">
@@ -228,7 +283,7 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
           <Button variant="outline" onClick={onClose}>
             {t('app.cancel')}
           </Button>
-          <Button variant={danger ? 'danger' : 'primary'} disabled={!canRun} onClick={() => void execute(rows)}>
+          <Button variant={danger ? 'danger' : 'primary'} disabled={!canRun} onClick={() => void execute(rows, { resolve: byFilter })}>
             {t('bulkRun.run')}
           </Button>
         </>

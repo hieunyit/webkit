@@ -78,7 +78,7 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 
 func (m *Module) AuditActions() []module.AuditAction {
 	var out []module.AuditAction
-	for _, a := range []string{"sso.login", "sso.link", "sso.unlink", "sso.provision", "sso.break_glass", "sso.group_mapping_created", "sso.group_mapping_deleted",
+	for _, a := range []string{"sso.login", "sso.link", "sso.unlink", "sso.provision", "sso.break_glass", "sso.id_token_invalid", "sso.group_mapping_created", "sso.group_mapping_deleted",
 		"scim.token_created", "scim.token_revoked", "scim.user_created", "scim.user_updated", "scim.user_deactivated", "scim.group_updated", "scim.group_created", "scim.group_deleted"} {
 		out = append(out, module.AuditAction{Code: a, Label: module.I18n{"vi": a, "en": a}})
 	}
@@ -253,6 +253,7 @@ func (m *Module) callback(w http.ResponseWriter, r *http.Request) {
 	rawID, _ := tok.Extra("id_token").(string)
 	idt, err := rt.verifier(p, m.svc.Clock.Now).Verify(ctx, rawID)
 	if err != nil {
+		m.auditIDTokenInvalid(r, rt.p.ID, "callback", err) // SEC-27
 		m.fail(w, r, "sso_invalid_token", err)
 		return
 	}
@@ -596,6 +597,7 @@ func (m *Module) backchannel(w http.ResponseWriter, r *http.Request) {
 	}
 	idt, err := rt.verifier(p, m.svc.Clock.Now).Verify(r.Context(), r.PostForm.Get("logout_token"))
 	if err != nil {
+		m.auditIDTokenInvalid(r, rt.p.ID, "backchannel_logout", err) // SEC-27
 		bad(err)
 		return
 	}

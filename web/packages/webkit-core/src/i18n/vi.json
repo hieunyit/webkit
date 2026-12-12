@@ -13,6 +13,7 @@
     "searchPlaceholder": "Tìm kiếm... (Ctrl+K)",
     "clearFilters": "Xoá bộ lọc",
     "exportCsv": "Xuất CSV",
+    "hiddenByScope": "{{count}} mục bị ẩn do giới hạn phạm vi quyền",
     "copy": "Sao chép",
     "copied": "Đã sao chép",
     "back": "Quay lại",

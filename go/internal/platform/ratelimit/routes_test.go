@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/hieunyit/webkit/go/internal/platform/listrows"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -48,7 +49,9 @@ func TestPLT06_RouteRulesSearchAndClientErrors(t *testing.T) {
 
 func TestPLT06_BulkReadAlert(t *testing.T) {
 	var alerts int
-	h := BulkReadAlert(20000, nil, func(*http.Request, string, int) { alerts++ })(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	h := BulkReadAlert(20000, nil, func(*http.Request, string, int) { alerts++ })(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		listrows.Report(r.Context(), 200)
+	}))
 	id := uuid.New()
 	for i := 0; i < 101; i++ {
 		r := httptest.NewRequest("GET", "/api/v1/users?page_size=200", nil)

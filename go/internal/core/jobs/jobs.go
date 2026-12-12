@@ -53,6 +53,9 @@ type JobRecord struct {
 	CreatedBy       *uuid.UUID      `json:"created_by,omitempty"`
 	CreatedAt       time.Time       `json:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at"`
+	// Version is the row version, the source of the job's ETag (If-Match of :cancel/:retry and items of the
+	// batch actions).
+	Version int64 `json:"version"`
 }
 
 type Service struct {
@@ -85,6 +88,7 @@ type Service struct {
 	schedules   map[string]*CronExpr
 	subsByEvent map[string][]module.Subscription
 	subsByName  map[string]module.Subscription
+	batchSubs   map[string]batchSub // M1: subscriptions delivered in batches (SetBatchHandler); kept across SetRegistry
 }
 
 func (s *Service) now() time.Time {
@@ -392,6 +396,12 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	if err := store.New(tx).StartDelivery(ctx, store.StartDeliveryParams{EventID: ev.ID, Subscription: subName, Attempt: attempt}); err != nil {
 		return false, err
 	}
+	s.mu.RLock()
+	bs, isBatch := s.batchSubs[subName]
+	s.mu.RUnlock()
+	if isBatch {
+		return s.dispatchBatch(ctx, tx, subName, bs, claimed{ev: ev, attempt: attempt, max: maxAttempts}, now)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
@@ -581,6 +591,9 @@ func (m *Module) SetRegistry(r module.Registry) error {
 	m.svc.schedules = map[string]*CronExpr{}
 	m.svc.subsByEvent = map[string][]module.Subscription{}
 	m.svc.subsByName = map[string]module.Subscription{}
+	if m.svc.batchSubs == nil {
+		m.svc.batchSubs = map[string]batchSub{}
+	}
 
 	for _, mod := range r.Modules {
 		for _, j := range mod.Jobs() {

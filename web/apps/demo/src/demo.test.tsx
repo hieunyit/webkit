@@ -55,3 +55,34 @@ describe('demo app with inventory module', () => {
     expect(await screen.findByTestId('inventory-context-switcher')).toBeInTheDocument();
   });
 });
+
+describe('TestM_7: inventory hidden_count', () => {
+  it('ResourceList gửi include_hidden_count=true và hiện ghi chú dưới bảng', async () => {
+    const urls: string[] = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes('/resources?') || url.endsWith('/resources')) {
+        return jsonRes({ items: [{ id: 'r1', name: 'pg-main-01', kind: 'database', status: 'active', labels: { env: 'prod' } }], hidden_count: 7 });
+      }
+      if (url.includes('/notifications:count')) return jsonRes({ unread_count: 0 });
+      return jsonRes({ items: [] });
+    });
+    const { App } = createApp({
+      modules: [inventory],
+      brand: { name: 'FCI Inventory' },
+      apiClient: createApiClient({ fetchImpl: fetchMock as unknown as typeof fetch }),
+      history: createMemoryHistory({ initialEntries: ['/resources'] }),
+      initialAuth: {
+        skipInitialFetch: true,
+        session: { id: 's1', status: 'active', csrf_token: 't1' },
+        user: { id: 'u1', email: 'ops@fci.vn', name: 'Ops User', status: 'active', created_at: '2026-01-01T00:00:00Z' },
+        permissions: ['resource:read'],
+      },
+    });
+    render(<App />);
+    expect(await screen.findByText('pg-main-01')).toBeInTheDocument();
+    expect(urls.some((u) => u.includes('/resources?') && u.includes('include_hidden_count=true'))).toBe(true);
+    expect(await screen.findByText('7 mục bị ẩn do giới hạn phạm vi quyền')).toBeInTheDocument();
+  });
+});

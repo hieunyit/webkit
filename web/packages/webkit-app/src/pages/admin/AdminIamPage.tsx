@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
@@ -6,7 +6,8 @@ import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   Slot,
-  batchTarget,
+  batchItems,
+  collectPages,
   defineBulkAction,
   isApiError,
   useAuth,
@@ -259,7 +260,7 @@ function UsersSection() {
           </FormField>
         ),
         run: ({ api: c, params, idempotencyKey, ...ctx }) =>
-          c.POST('/users:batchDisable', { body: { ...batchTarget(ctx), reason: params.reason.trim() }, idempotencyKey }),
+          c.POST('/users:batchDisable', { body: { ...batchItems(ctx), reason: params.reason.trim() }, idempotencyKey }),
       }),
       defineBulkAction<User>({
         id: 'enable',
@@ -268,7 +269,7 @@ function UsersSection() {
         confirm: { danger: false },
         supportsFilter: true,
         appliesTo: (u) => u.status === 'disabled',
-        run: ({ api: c, idempotencyKey, ...ctx }) => c.POST('/users:batchEnable', { body: batchTarget(ctx), idempotencyKey }),
+        run: ({ api: c, idempotencyKey, ...ctx }) => c.POST('/users:batchEnable', { body: batchItems(ctx), idempotencyKey }),
       }),
       defineBulkAction<User>({
         id: 'resend-invitation',
@@ -277,16 +278,28 @@ function UsersSection() {
         mode: 'per_item',
         confirm: { danger: false },
         appliesTo: (u) => u.status === 'invited',
-        run: ({ api: c, ids, idempotencyKey }) => c.POST('/users:batchResendInvitation', { body: { ids }, idempotencyKey }),
+        run: ({ api: c, idempotencyKey, ...ctx }) => c.POST('/users:batchResendInvitation', { body: batchItems(ctx), idempotencyKey }),
       }),
     ],
     [t],
   );
-  const listFilter = { q: q.length >= 2 ? q : undefined, status: status || undefined, group_id: groupId || undefined };
+  const listQ = q.length >= 2 ? q : undefined;
+  // "Chọn tất cả N" và "Thử lại": tải các dòng (kèm version) qua GET /users với cùng bộ lọc (spec 5.1: lô gửi items).
+  const loadAllUsers = useCallback(
+    (max: number) =>
+      collectPages(
+        async (pageToken) =>
+          (await api.GET('/users', {
+            query: { q: listQ, status: status || undefined, group_id: groupId || undefined, page_size: 200, include_total: true, page_token: pageToken },
+          })) as ListResponse<User>,
+        max,
+      ),
+    [api, listQ, status, groupId],
+  );
   const bulk = useBulkTable<User>({
     tableId: 'admin.users',
     actions: userBulkActions,
-    filter: listFilter,
+    loadAll: loadAllUsers,
     getRowLabel: (u) => u.email,
     onDone: () => void qc.invalidateQueries({ queryKey: ['admin', 'users'] }),
   });
@@ -594,7 +607,7 @@ function UsersSection() {
           columns,
           enableSelection: true,
           bulkActions: bulk.bulkActions,
-          selectionResetKey: JSON.stringify(listFilter),
+          selectionResetKey: JSON.stringify({ q: listQ, status, groupId }),
           getRowLabel: (u: User) => u.email,
           isLoading: usersQuery.isLoading,
           error: usersQuery.error,
@@ -836,6 +849,7 @@ function ServiceAccountsSection() {
           ...pagerProps(saPager),
           onRowClick: (a: ServiceAccount) => setSaUrl({ sa: a.id }),
         }}
+        hiddenCount={query.data?.hidden_count}
       />
       <FormDialog
         open={openCreate}

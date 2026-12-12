@@ -12,6 +12,7 @@ import (
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	"github.com/hieunyit/webkit/go/internal/platform/listrows"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/query"
 )
@@ -46,14 +47,20 @@ func (c *KeysetCodec) DecodeCursor(tok, filterHash string, n int) ([]*string, er
 type List struct {
 	PageSize     int
 	IncludeTotal bool
-	Fields       []string
-	Expand       []string
-	Query        query.Result // parsed filters and sort (Query.Sorts ends with the id tie-breaker)
+	// IncludeHiddenCount is include_hidden_count=true: RunList then sets Page.HiddenCount (see HiddenWhere).
+	IncludeHiddenCount bool
+	Fields             []string
+	Expand             []string
+	Query              query.Result // parsed filters and sort (Query.Sorts ends with the id tie-breaker)
 
 	codec module.PageCodec
 	conds []string
 	args  []any
 	after []*string
+	// scopeIdx are the indexes in conds of the permission-scope conditions (AndScope, AndScopeCond); noScope is
+	// set when the caller holds no scope at all (AndScope with an empty set).
+	scopeIdx []int
+	noScope  bool
 }
 
 // ParseList parses page_size, page_token, include_total, fields, expand, order_by and the schema's filters.
@@ -74,7 +81,7 @@ func ParseList(r *http.Request, codec module.PageCodec, s query.Schema) (*List, 
 	if err != nil {
 		return nil, err
 	}
-	l := &List{PageSize: pr.PageSize, IncludeTotal: pr.IncludeTotal, Fields: pr.Fields, Expand: pr.Expand, Query: q,
+	l := &List{PageSize: pr.PageSize, IncludeTotal: pr.IncludeTotal, IncludeHiddenCount: pr.IncludeHiddenCount, Fields: pr.Fields, Expand: pr.Expand, Query: q,
 		codec: codec, args: append([]any(nil), q.Args...), after: after}
 	if q.WhereSQL != "" {
 		l.conds = append(l.conds, q.WhereSQL)
@@ -102,14 +109,51 @@ func (l *List) And(cond string, args ...any) {
 }
 
 // AndScope narrows rows to a ScopeSet (Authz.ScopeFilter): nothing for All, FALSE for no scope, else column = ANY.
+// The condition is a scope condition: rows it removes are counted by HiddenWhere (hidden_count).
 func (l *List) AndScope(set module.ScopeSet, column string) {
 	switch {
 	case set.All:
 	case len(set.IDs) == 0:
+		l.noScope = true
 		l.And("FALSE")
 	default:
-		l.And(column+" = ANY("+l.placeholder()+")", set.IDs)
+		l.AndScopeCond(column+" = ANY("+l.placeholder()+")", set.IDs)
 	}
+}
+
+// AndScopeCond is And for a permission-scope condition built by the module itself, e.g.
+// l.AndScopeCond(provider.Condition("r.scope_id", ids, l.NextArg())). Rows it removes are counted by HiddenWhere
+// (hidden_count) instead of being treated as filtered out by the caller's own filters.
+func (l *List) AndScopeCond(cond string, args ...any) {
+	if strings.TrimSpace(cond) == "" {
+		return
+	}
+	l.And(cond, args...)
+	l.scopeIdx = append(l.scopeIdx, len(l.conds)-1)
+}
+
+// HiddenWhere is the WHERE body and args of the hidden_count query (M4, RBAC-06/SEC-09): every non-scope condition
+// (the caller's filters and the module's own conditions) AND NOT (all scope conditions), so the same count query as
+// total_size counts the rows that match the filter but lie outside the caller's scope. It returns where "" when no
+// scope condition was added (nothing is hidden: hidden_count is 0), and ok false when the caller holds no scope at
+// all on the collection: then no count may be revealed.
+func (l *List) HiddenWhere() (where string, args []any, ok bool) {
+	if l.noScope {
+		return "", nil, false
+	}
+	if len(l.scopeIdx) == 0 {
+		return "", nil, true
+	}
+	var plain, scope []string
+	for i, c := range l.conds {
+		if slices.Contains(l.scopeIdx, i) {
+			scope = append(scope, c)
+		} else {
+			plain = append(plain, c)
+		}
+	}
+	plain = append(plain, "NOT COALESCE("+strings.Join(scope, " AND ")+", FALSE)")
+	return strings.Join(plain, " AND "), l.args, true
 }
 
 func (l *List) placeholder() string { return fmt.Sprintf("$%d", len(l.args)+1) }
@@ -196,7 +240,8 @@ type ListSource[T any] struct {
 	Prepare func(ctx context.Context, l *List) error
 	// Fetch runs "SELECT ... WHERE <where> ORDER BY <orderBy> LIMIT <limit>" with args.
 	Fetch func(ctx context.Context, where string, args []any, orderBy string, limit int) ([]T, error)
-	// Count (optional) runs "SELECT count(*) ... WHERE <where>" for include_total=true.
+	// Count (optional) runs "SELECT count(*) ... WHERE <where>" for include_total=true, and for
+	// include_hidden_count=true with List.HiddenWhere (rows outside the caller's scope; needs AndScope/AndScopeCond).
 	Count func(ctx context.Context, where string, args []any) (int64, error)
 	// Key returns the sort-key value of item for a sort field of the schema (time.Time, uuid, string, number).
 	// Nil (L4) reads it by reflection: the struct field (embedded structs included) whose `db` tag, else `json`
@@ -252,6 +297,13 @@ func RunList[T any](r *http.Request, codec module.PageCodec, s query.Schema, src
 		total = &n
 	}
 	page := ListPage(l, items, key, total)
+	if l.IncludeHiddenCount && src.Count != nil {
+		hidden, err := countHidden(ctx, l, src.Count)
+		if err != nil {
+			return Page[T]{}, l, err
+		}
+		page.HiddenCount = hidden
+	}
 	for i, e := range l.Expand {
 		if hook := src.Expand[e]; hook != nil && len(page.Items) > 0 && !slices.Contains(l.Expand[:i], e) {
 			if err := hook(ctx, page.Items); err != nil {
@@ -260,6 +312,23 @@ func RunList[T any](r *http.Request, codec module.PageCodec, s query.Schema, src
 		}
 	}
 	return page, l, nil
+}
+
+// countHidden runs the hidden_count query of l with count; nil when the caller holds no scope (nothing revealed),
+// 0 without a query when no scope condition narrows the list (e.g. super admin, ScopeSet.All).
+func countHidden(ctx context.Context, l *List, count func(context.Context, string, []any) (int64, error)) (*int64, error) {
+	hw, ha, ok := l.HiddenWhere()
+	if !ok {
+		return nil, nil
+	}
+	var n int64
+	if hw != "" {
+		var err error
+		if n, err = count(ctx, hw, ha); err != nil {
+			return nil, err
+		}
+	}
+	return &n, nil
 }
 
 // RowKey returns a ListSource.Key reading each sort term's column from T by reflection: the field whose `db` tag
@@ -315,5 +384,6 @@ func ServeList[T any](w http.ResponseWriter, r *http.Request, codec module.PageC
 		httpx.Fail(w, r, err)
 		return
 	}
+	listrows.Report(r.Context(), len(pg.Items)) // PLT-06/A64: the bulk-read alert counts rows returned, not page_size
 	httpx.JSON(w, http.StatusOK, pg)
 }

@@ -21,7 +21,7 @@ type InventoryResource struct {
 	Status        string            `db:"status" json:"status"`
 	OwnerUserID   uuid.UUID         `db:"owner_user_id" json:"owner_user_id"`
 	Labels        map[string]string `db:"labels" json:"labels"`
-	Version       int64             `db:"version" json:"-"`
+	Version       int64             `db:"version" json:"version"`
 	CreatedAt     time.Time         `db:"created_at" json:"created_at"`
 	UpdatedAt     time.Time         `db:"updated_at" json:"updated_at"`
 	ScopeID       *uuid.UUID        `db:"scope_id" json:"scope_id"`

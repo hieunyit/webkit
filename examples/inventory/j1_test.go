@@ -12,6 +12,20 @@ import (
 	"github.com/hieunyit/webkit/go/testkit"
 )
 
+// items is the items [{id, version}] of a version-checked batch (M3, spec 5.1): the current version of each
+// resource (version 1 for an id without a row).
+func (e *env) items(ids ...string) []map[string]any {
+	out := make([]map[string]any, 0, len(ids))
+	for _, id := range ids {
+		v := 1
+		if e.count(`SELECT count(*) FROM inventory.resources WHERE id = $1`, id) == 1 {
+			v = e.count(`SELECT version::int FROM inventory.resources WHERE id = $1`, id)
+		}
+		out = append(out, map[string]any{"id": id, "version": v})
+	}
+	return out
+}
+
 func batchErrors(w resp) map[string]string {
 	out := map[string]string{}
 	errs, _ := w.json()["errors"].([]any)
@@ -35,7 +49,7 @@ func TestJ_InventoryBatchPerItemScopeAndAudit(t *testing.T) {
 	b1 := admin.create("j1-b1", map[string]any{"scope_id": custB.String()}).json()["id"].(string)
 	scoped := newEnv2(t, admin, testkit.AllowScopes(custA))
 
-	body := map[string]any{"ids": []string{a1, b1, a2}, "labels": map[string]any{"tier": "gold"}}
+	body := map[string]any{"items": admin.items(a1, b1, a2), "labels": map[string]any{"tier": "gold"}}
 	w := scoped.do("POST", "/api/v1/resources:batchUpdate", "", nil, body)
 	if w.Code != http.StatusUnprocessableEntity || w.problemCode() != "batch_failed" {
 		t.Fatalf("mixed scopes: %d %s", w.Code, w.Body.String())
@@ -47,7 +61,7 @@ func TestJ_InventoryBatchPerItemScopeAndAudit(t *testing.T) {
 		t.Fatalf("all_or_nothing: %d resources changed", n)
 	}
 
-	body["ids"] = []string{a1, a2}
+	body["items"] = admin.items(a1, a2)
 	w = scoped.do("POST", "/api/v1/resources:batchUpdate", "", nil, body)
 	if w.Code != http.StatusOK || w.json()["succeeded"] != float64(2) || w.json()["mode"] != "all_or_nothing" {
 		t.Fatalf("allowed batch: %d %s", w.Code, w.Body.String())
@@ -59,22 +73,22 @@ func TestJ_InventoryBatchPerItemScopeAndAudit(t *testing.T) {
 
 	// Archiving needs resource:archive too (MorePermissions), on each resource's scope, and a reason.
 	writer := newEnv2(t, admin, global("resource:read", "resource:write"))
-	w = writer.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{"ids": []string{a1}, "status": "archived", "reason": "eol"})
+	w = writer.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{"items": admin.items(a1), "status": "archived", "reason": "eol"})
 	if w.Code != http.StatusUnprocessableEntity || batchErrors(w)[a1] != "permission_denied" {
 		t.Fatalf("archive without resource:archive: %d %s", w.Code, w.Body.String())
 	}
-	if w = admin.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{"ids": []string{a1}, "status": "archived"}); w.Code != 422 || w.problemCode() != "validation_failed" {
+	if w = admin.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{"items": admin.items(a1), "status": "archived"}); w.Code != 422 || w.problemCode() != "validation_failed" {
 		t.Fatalf("archive without reason: %d %s", w.Code, w.Body.String())
 	}
 
 	// batchDelete: only archived resources; active ones fail and roll the batch back.
-	if w = admin.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{"ids": []string{a1}, "status": "archived", "reason": "eol"}); w.Code != 200 {
+	if w = admin.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{"items": admin.items(a1), "status": "archived", "reason": "eol"}); w.Code != 200 {
 		t.Fatalf("archive: %d %s", w.Code, w.Body.String())
 	}
-	if w = admin.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"ids": []string{a1, a2}}); w.Code != 422 || batchErrors(w)[a2] != "invalid_state_transition" {
+	if w = admin.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"items": admin.items(a1, a2)}); w.Code != 422 || batchErrors(w)[a2] != "invalid_state_transition" {
 		t.Fatalf("delete active: %d %s", w.Code, w.Body.String())
 	}
-	if w = admin.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"ids": []string{a1}}); w.Code != 200 {
+	if w = admin.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"items": admin.items(a1)}); w.Code != 200 {
 		t.Fatalf("delete archived: %d %s", w.Code, w.Body.String())
 	}
 	if n := admin.count(`SELECT count(*) FROM inventory.resources WHERE id = $1`, a1); n != 0 {
@@ -85,25 +99,28 @@ func TestJ_InventoryBatchPerItemScopeAndAudit(t *testing.T) {
 	}
 }
 
-// J1: cap (201 ids -> 422 batch_too_large with count), malformed/duplicate ids and both ids+filter are 422
-// validation_failed; an Idempotency-Key replays the same response (same batch_id) without a second run.
+// J1: cap (201 items -> 422 batch_too_large with count), malformed/duplicate items and two targets are 422
+// validation_failed, bare ids are 428 (M3); an Idempotency-Key replays the same response (same batch_id) without a
+// second run.
 func TestJ_InventoryBatchCapAndIdempotency(t *testing.T) {
 	e := newEnv(t, global(strings.Fields(allPerms)...), true)
-	ids := make([]string, 201)
-	for i := range ids {
-		ids[i] = uuid.NewString()
+	many := make([]map[string]any, 201)
+	for i := range many {
+		many[i] = map[string]any{"id": uuid.NewString(), "version": 1}
 	}
-	w := e.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"ids": ids})
+	w := e.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"items": many})
 	if w.Code != 422 || w.problemCode() != "batch_too_large" || w.json()["count"] != float64(201) || w.json()["max"] != float64(200) {
 		t.Fatalf("cap: %d %s", w.Code, w.Body.String())
 	}
 	dup := uuid.NewString()
+	one := []map[string]any{{"id": dup, "version": 1}}
 	for _, body := range []map[string]any{
-		{"ids": []string{dup, dup}},
-		{"ids": []string{"nope"}},
-		{"ids": []string{}},
-		{"ids": []string{dup}, "filter": map[string]any{"kind": "server"}},
-		{"ids": []string{dup}, "unknown": 1},
+		{"items": []map[string]any{{"id": dup, "version": 1}, {"id": dup, "version": 1}}},
+		{"items": []map[string]any{{"id": "nope", "version": 1}}},
+		{"items": []map[string]any{}},
+		{"items": one, "filter": map[string]any{"kind": "server"}},
+		{"items": one, "unknown": 1},
+		{"items": []map[string]any{{"id": dup, "version": 1, "etag": "x"}}},
 	} {
 		if w := e.do("POST", "/api/v1/resources:batchDelete", "", nil, body); w.Code != 422 || w.problemCode() != "validation_failed" {
 			t.Errorf("%v: %d %s", body, w.Code, w.Body.String())
@@ -112,7 +129,7 @@ func TestJ_InventoryBatchCapAndIdempotency(t *testing.T) {
 
 	id := e.create("j1-idem", nil).json()["id"].(string)
 	key := map[string]string{"Idempotency-Key": uuid.NewString()}
-	body := map[string]any{"ids": []string{id}, "labels": map[string]any{"n": "1"}}
+	body := map[string]any{"items": e.items(id), "labels": map[string]any{"n": "1"}}
 	first := e.do("POST", "/api/v1/resources:batchUpdate", "", key, body)
 	second := e.do("POST", "/api/v1/resources:batchUpdate", "", key, body)
 	if first.Code != 200 || second.Code != 200 || second.Header().Get("Idempotent-Replayed") != "true" ||
@@ -124,37 +141,25 @@ func TestJ_InventoryBatchCapAndIdempotency(t *testing.T) {
 	}
 }
 
-// J1 filter mode: {"filter": {...}} resolves ids with the GET /resources query and the action's permission scope;
-// more than 200 matches is 422 batch_too_large with the match count.
+// J1 filter mode is gone (M3): a filter carries no versions, so both actions answer 428 for it and change nothing;
+// "select all N" lists GET /resources (each resource with its version) and sends items.
 func TestJ_InventoryBatchFilterMode(t *testing.T) {
-	custA, custB := uuid.New(), uuid.New()
 	admin := newEnv(t, global(strings.Fields(allPerms)...), true)
 	tag := "j1f" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
-	for i := 0; i < 3; i++ {
-		admin.create(fmt.Sprintf("%s-a%d", tag, i), map[string]any{"scope_id": custA.String(), "labels": map[string]string{"grp": tag}})
-	}
-	admin.create(tag+"-b", map[string]any{"scope_id": custB.String(), "labels": map[string]string{"grp": tag}})
-	scoped := newEnv2(t, admin, testkit.AllowScopes(custA))
-	w := scoped.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{
+	admin.create(tag+"-a", map[string]any{"labels": map[string]string{"grp": tag}})
+	w := admin.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{
 		"filter": map[string]any{"label": "grp:" + tag}, "labels": map[string]any{"hit": "y"}})
-	if w.Code != 200 || w.json()["total"] != float64(3) {
-		t.Fatalf("filter within the caller's scopes: %d %s", w.Code, w.Body.String())
+	if w.Code != http.StatusPreconditionRequired || w.problemCode() != "if_match_required" {
+		t.Fatalf("filter: %d %s", w.Code, w.Body.String())
 	}
-	if n := admin.count(`SELECT count(*) FROM inventory.resources WHERE labels->>'hit' = 'y'`); n != 3 {
-		t.Fatalf("filter updated %d resources, want 3 (customer B excluded)", n)
+	if n := admin.count(`SELECT count(*) FROM inventory.resources WHERE labels->>'hit' = 'y'`); n != 0 {
+		t.Fatalf("filter changed %d resources", n)
 	}
-	if w := scoped.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{
-		"filter": map[string]any{"page_size": "5"}, "labels": map[string]any{"x": "y"}}); w.Code != 422 {
-		t.Fatalf("paging param in filter: %d", w.Code)
-	}
-	if _, err := admin.pool.Exec(t.Context(), `INSERT INTO inventory.resources (id, name, kind, owner_user_id, labels)
-		SELECT gen_random_uuid(), $1 || '-bulk-' || g, 'server', $2, jsonb_build_object('bulk', $1::text) FROM generate_series(1, 201) g`,
-		tag, admin.actor); err != nil {
-		t.Fatal(err)
-	}
-	w = admin.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"filter": map[string]any{"label": "bulk:" + tag}})
-	if w.Code != 422 || w.problemCode() != "batch_too_large" || w.json()["count"] != float64(201) {
-		t.Fatalf("filter over the cap: %d %s", w.Code, w.Body.String())
+	// The list carries the version the items need (the ETag of the single resource).
+	list := admin.do("GET", "/api/v1/resources?label=grp:"+tag, "", nil, nil)
+	items, _ := list.json()["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["version"] != float64(1) {
+		t.Fatalf("list version: %s", list.Body.String())
 	}
 }
 
@@ -166,15 +171,15 @@ func TestJ_M3_MissingIDIsNoOracle(t *testing.T) {
 	admin := newEnv(t, global(strings.Fields(allPerms)...), true)
 	scoped := newEnv2(t, admin, testkit.AllowScopes(custA))
 	ghost := uuid.NewString()
-	body := map[string]any{"ids": []string{ghost}, "labels": map[string]any{"x": "y"}}
+	body := map[string]any{"items": admin.items(ghost), "labels": map[string]any{"x": "y"}}
 	if w := scoped.do("POST", "/api/v1/resources:batchUpdate", "", nil, body); batchErrors(w)[ghost] != "permission_denied" {
 		t.Fatalf("scoped caller, unknown id: %d %s", w.Code, w.Body.String())
 	}
 	if w := admin.do("POST", "/api/v1/resources:batchUpdate", "", nil, body); batchErrors(w)[ghost] != "not_found" {
 		t.Fatalf("global caller, unknown id: %d %s", w.Code, w.Body.String())
 	}
-	if w := admin.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"filter": map[string]any{"stauts": "archived"}}); w.Code != 422 {
-		t.Fatalf("unknown filter key: %d", w.Code)
+	if w := admin.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"filter": map[string]any{"stauts": "archived"}}); w.Code != http.StatusPreconditionRequired {
+		t.Fatalf("filter: %d", w.Code)
 	}
 }
 
@@ -189,6 +194,7 @@ func TestJ_M1_ConcurrentBatchesNoDeadlock(t *testing.T) {
 	rev := []string{ids[3], ids[2], ids[1], ids[0]}
 	var wg sync.WaitGroup
 	codes := make(chan int, 200)
+	committed := make(chan int, 200)
 	for g := 0; g < 4; g++ {
 		wg.Add(1)
 		go func(g int) {
@@ -200,7 +206,12 @@ func TestJ_M1_ConcurrentBatchesNoDeadlock(t *testing.T) {
 					if g == 1 {
 						order = rev
 					}
-					w := e.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{"ids": order, "labels": map[string]any{"g": fmt.Sprint(g, i)}})
+					w := e.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{"items": e.items(order...), "labels": map[string]any{"g": fmt.Sprint(g, i)}})
+					if w.Code == http.StatusUnprocessableEntity && w.problemCode() == "batch_failed" { // lost the race (stale version): expected
+						w.Code = 200
+					} else if w.Code == 200 {
+						committed <- 1
+					}
 					codes <- w.Code
 				default:
 					id := ids[(g+i)%len(ids)]
@@ -217,13 +228,14 @@ func TestJ_M1_ConcurrentBatchesNoDeadlock(t *testing.T) {
 	}
 	wg.Wait()
 	close(codes)
+	close(committed)
 	for c := range codes {
 		if c != 200 {
 			t.Fatalf("concurrent write answered %d (deadlock or lock failure)", c)
 		}
 	}
 	if n := e.count(`SELECT count(*) FROM core.audit_events WHERE action = 'resource.update' AND batch_id IS NOT NULL
-		AND target_id = ANY($1::uuid[])`, ids); n != 2*8*len(ids) {
-		t.Fatalf("batch audit entries: %d want %d", n, 2*8*len(ids))
+		AND target_id = ANY($1::uuid[])`, ids); n != len(committed)*len(ids) {
+		t.Fatalf("batch audit entries: %d want %d (one per resource of each committed batch)", n, len(committed)*len(ids))
 	}
 }

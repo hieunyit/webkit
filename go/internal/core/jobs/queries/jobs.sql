@@ -113,7 +113,7 @@ DELETE FROM core.idempotency_keys WHERE expires_at < @cutoff;
 
 -- name: GetJob :one
 SELECT id, name, module, payload, status, attempt, max_attempts, run_at, started_at, finished_at,
-       progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at
+       progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at, version
 FROM core.jobs WHERE id = @id;
 
 -- name: GetJobVersion :one
@@ -122,7 +122,7 @@ SELECT version FROM core.jobs WHERE id = @id;
 -- name: ListJobs :many
 -- Optional filters (empty = no filter); keyset cursor on (created_at, id), after_* NULL for the first page.
 SELECT id, name, module, payload, status, attempt, max_attempts, run_at, started_at, finished_at,
-       progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at
+       progress, progress_message, result, last_error, cancellable, created_by, created_at, updated_at, version
 FROM core.jobs
 WHERE (@kind::text = '' OR name = @kind)
   AND (COALESCE(cardinality(@statuses::text[]), 0) = 0 OR status = ANY(@statuses::text[]))
@@ -153,3 +153,13 @@ SELECT run_at FROM core.jobs WHERE status = 'queued' ORDER BY run_at LIMIT 1;
 
 -- name: NextDeliveryDue :one
 SELECT next_attempt_at FROM core.event_deliveries WHERE status = 'pending' ORDER BY next_attempt_at LIMIT 1;
+
+-- name: ClaimDueDeliveriesForSubscription :many
+-- M1: the extra deliveries of a batch subscription (audit.forward), claimed with the first one.
+SELECT d.event_id, d.subscription, d.attempt, d.max_attempts, e.type, e.source, e.occurred_at, e.data
+FROM core.event_deliveries d
+JOIN core.outbox_events e ON e.id = d.event_id
+WHERE d.status = 'pending' AND d.subscription = @subscription AND d.next_attempt_at <= @now AND d.event_id <> @exclude
+ORDER BY d.next_attempt_at ASC
+FOR UPDATE OF d SKIP LOCKED
+LIMIT @lim;

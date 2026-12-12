@@ -46,6 +46,7 @@ func newJobRecord(r store.GetJobRow) *JobRecord {
 		MaxAttempts: int(r.MaxAttempts), RunAt: r.RunAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		Progress: int(r.Progress), ProgressMessage: r.ProgressMessage, Result: r.Result, Error: r.LastError,
 		Cancellable: r.Cancellable, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		Version: r.Version,
 	}
 }
 
@@ -149,7 +150,7 @@ func (m *Module) handleGet(w http.ResponseWriter, r *http.Request) {
 // cancelJobIn cancels job id in tx (POST /jobs/{id}:cancel and :batchCancel): only its creator or a
 // system:manage holder (a job the caller may not see is not_found), then pre (If-Match of the single endpoint), only
 // a cancellable queued/running job; audited as job.cancelled.
-func (m *Module) cancelJobIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, pre func() error) error {
+func (m *Module) cancelJobIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, pre func(*JobRecord) error) error {
 	j, err := m.svc.Get(ctx, id)
 	if err != nil {
 		return err
@@ -158,7 +159,7 @@ func (m *Module) cancelJobIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, pre f
 		return apierr.NotFound()
 	}
 	if pre != nil {
-		if err := pre(); err != nil {
+		if err := pre(j); err != nil {
 			return err
 		}
 	}
@@ -178,13 +179,13 @@ func (m *Module) cancelJobIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, pre f
 
 // retryJobIn re-queues failed job id in tx (POST /jobs/{id}:retry and :batchRetry; system:manage is the route's),
 // after pre (If-Match of the single endpoint); audited as job.retried.
-func (m *Module) retryJobIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, pre func() error) error {
+func (m *Module) retryJobIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, pre func(*JobRecord) error) error {
 	j, err := m.svc.Get(ctx, id)
 	if err != nil {
 		return err
 	}
 	if pre != nil {
-		if err := pre(); err != nil {
+		if err := pre(j); err != nil {
 			return err
 		}
 	}
@@ -213,7 +214,7 @@ func (m *Module) handleCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = m.svc.withTx(r.Context(), func(tx pgx.Tx) error {
-		return m.cancelJobIn(r.Context(), tx, id, func() error { return m.checkJobIfMatch(r, id) })
+		return m.cancelJobIn(r.Context(), tx, id, func(*JobRecord) error { return m.checkJobIfMatch(r, id) })
 	})
 	m.replyJob(w, r, id, err)
 }
@@ -225,7 +226,7 @@ func (m *Module) handleRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	err = m.svc.withTx(r.Context(), func(tx pgx.Tx) error {
-		return m.retryJobIn(r.Context(), tx, id, func() error { return m.checkJobIfMatch(r, id) })
+		return m.retryJobIn(r.Context(), tx, id, func(*JobRecord) error { return m.checkJobIfMatch(r, id) })
 	})
 	m.replyJob(w, r, id, err)
 }

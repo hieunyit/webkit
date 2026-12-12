@@ -13,6 +13,7 @@
     "searchPlaceholder": "Search... (Ctrl+K)",
     "clearFilters": "Clear filters",
     "exportCsv": "Export CSV",
+    "hiddenByScope": "{{count}} item(s) hidden by your permission scope",
     "copy": "Copy",
     "copied": "Copied",
     "back": "Back",

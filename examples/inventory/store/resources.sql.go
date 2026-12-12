@@ -335,7 +335,7 @@ type UpdateResourceParams struct {
 	ArchivedAt    *time.Time        `db:"archived_at" json:"archived_at,omitempty"`
 	ArchiveReason *string           `db:"archive_reason" json:"archive_reason,omitempty"`
 	UpdatedAt     time.Time         `db:"updated_at" json:"updated_at"`
-	Version       int64             `db:"version" json:"-"`
+	Version       int64             `db:"version" json:"version"`
 }
 
 // Optimistic concurrency: no row comes back when the version moved on.

@@ -4,15 +4,16 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { axe } from 'vitest-axe';
-import { createApiClient, defineBulkAction, defineModule, type PreferencesSeed, type WebkitModule } from '@hieunyit/webkit-core';
+import { batchItems, createApiClient, defineBulkAction, defineModule, type PreferencesSeed, type WebkitModule } from '@hieunyit/webkit-core';
 import { createApp } from '../index';
 
 type Call = { method: string; path: string; search: string; body: any; headers: Record<string, string> };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' } });
 
-const mk = (id: string, name: string, status: string) => ({
+const mk = (id: string, name: string, status: string, version = 1) => ({
   id,
+  version,
   name,
   email: `${id}@x.io`,
   status,
@@ -22,9 +23,9 @@ const mk = (id: string, name: string, status: string) => ({
 });
 const USERS = [mk('u2', 'Bình', 'active'), mk('u3', 'Chi', 'active'), mk('u4', 'Dung', 'disabled'), mk('u5', 'Em', 'invited')];
 const JOBS = [
-  { id: 'j1', kind: 'export', status: 'failed', created_at: '2026-01-01T00:00:00Z' },
-  { id: 'j2', kind: 'import', status: 'failed', created_at: '2026-01-01T00:00:00Z' },
-  { id: 'j3', kind: 'import', status: 'running', created_at: '2026-01-01T00:00:00Z' },
+  { id: 'j1', version: 4, kind: 'export', status: 'failed', created_at: '2026-01-01T00:00:00Z' },
+  { id: 'j2', version: 2, kind: 'import', status: 'failed', created_at: '2026-01-01T00:00:00Z' },
+  { id: 'j3', version: 9, kind: 'import', status: 'running', created_at: '2026-01-01T00:00:00Z' },
 ];
 
 function setup(opts: {
@@ -34,6 +35,8 @@ function setup(opts: {
   modules?: WebkitModule[];
   preferences?: PreferencesSeed;
   total?: number;
+  resolveTotal?: number;
+  users?: () => ReturnType<typeof mk>[];
 }) {
   const calls: Call[] = [];
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -53,11 +56,17 @@ function setup(opts: {
     if (path.endsWith('/notifications:count')) return json({ unread_count: 0 });
     if (key === 'GET /users') {
       const st = url.searchParams.get('status');
-      const items = USERS.filter((u) => !st || u.status === st);
-      return json({ items, total_size: opts.total ?? items.length });
+      const items = (opts.users?.() ?? USERS).filter((u) => !st || u.status === st);
+      // page_size=200 là lượt tải "tất cả" (collectPages); total giả lập chỉ áp cho trang danh sách.
+      const resolving = url.searchParams.get('page_size') === '200';
+      return json({ items, total_size: resolving ? (opts.resolveTotal ?? items.length) : (opts.total ?? items.length) });
     }
     if (key === 'GET /jobs') return json({ items: JOBS });
-    if (key === 'GET /groups/g1') return json({ id: 'g1', name: 'Ops', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' });
+    if (key === 'GET /groups/g1')
+      return new Response(JSON.stringify({ id: 'g1', version: 3, name: 'Ops', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', ETag: '"v3"' },
+      });
     if (key === 'GET /groups/g1/members')
       return json({
         items: [
@@ -66,7 +75,7 @@ function setup(opts: {
         ],
       });
     if (key === 'GET /role-bindings')
-      return json({ items: [{ id: 'rb1', subject_type: 'user', subject_id: 'u2', role_id: 'r1', created_at: '2026-01-01T00:00:00Z' }] });
+      return json({ items: [{ id: 'rb1', version: 5, subject_type: 'user', subject_id: 'u2', role_id: 'r1', created_at: '2026-01-01T00:00:00Z' }] });
     if (key === 'PATCH /me/preferences') return json({ table_layouts: call.body.table_layouts });
     if (method === 'GET') return json({ items: [] });
     return json({});
@@ -104,7 +113,7 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
                 { type: 'x', title: 'Batch failed', status: 422, code: 'batch_failed', errors: [{ id: 'u3', code: 'self_action_forbidden', message: 'self' }] },
                 422,
               )
-            : json({ batch_id: 'b', mode: 'all_or_nothing', total: c.body.ids.length, succeeded: c.body.ids.length, failed: 0, results: [] }),
+            : json({ batch_id: 'b', mode: 'all_or_nothing', total: c.body.items.length, succeeded: c.body.items.length, failed: 0, results: [] }),
       },
     });
     const user = userEvent.setup();
@@ -125,7 +134,7 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
     expect(within(result).getByText('Không thể thao tác lên chính mình')).toBeInTheDocument();
     expect(within(result).getByText('Không áp dụng vì lô bị hoàn tác')).toBeInTheDocument();
     const first = calls.find((c) => c.path === '/users:batchDisable')!;
-    expect(first.body).toEqual({ ids: ['u2', 'u3'], reason: 'Nghỉ việc' });
+    expect(first.body).toEqual({ items: [{ id: 'u2', version: 1 }, { id: 'u3', version: 1 }], reason: 'Nghỉ việc' });
     expect(header(first, 'Idempotency-Key')).toBeTruthy();
     expect(await axe(screen.getByRole('dialog'))).toHaveProperty('violations', []);
 
@@ -138,7 +147,7 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
     expect(screen.queryByRole('toolbar', { name: 'Thao tác hàng loạt' })).toBeNull();
   });
 
-  it('TestJ_J2_filterMode: "chọn tất cả N kết quả" gửi filter; action chỉ-id bị khoá', async () => {
+  it('TestJ_J2_filterMode: "chọn tất cả N kết quả" tải dòng (kèm version) qua GET /users rồi gửi items, không gửi filter', async () => {
     const { calls } = setup({
       entry: '/admin/iam?status=disabled',
       permissions: ['user:manage'],
@@ -157,7 +166,68 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
     expect(within(dlg).getByText(/tất cả 340 kết quả khớp bộ lọc/)).toBeInTheDocument();
     await user.click(within(dlg).getByRole('button', { name: 'Thực hiện' }));
     await waitFor(() => expect(calls.some((c) => c.path === '/users:batchEnable')).toBe(true));
-    expect(calls.find((c) => c.path === '/users:batchEnable')!.body).toEqual({ filter: { status: 'disabled' } });
+    const resolve = calls.find((c) => c.method === 'GET' && c.path === '/users' && c.search.includes('page_size=200'))!;
+    expect(new URLSearchParams(resolve.search).get('status')).toBe('disabled');
+    expect(calls.find((c) => c.path === '/users:batchEnable')!.body).toEqual({ items: [{ id: 'u4', version: 1 }] });
+  });
+
+  it('TestM_4_filterTooLarge: "chọn tất cả" khớp quá 1000 mục → báo thu hẹp bộ lọc, không gửi gì', async () => {
+    const { calls } = setup({ entry: '/admin/iam?status=disabled', permissions: ['user:manage'], total: 1500, resolveTotal: 1500 });
+    const user = userEvent.setup();
+    await user.click(await screen.findByLabelText('Chọn tất cả các dòng trên trang'));
+    await user.click(screen.getByRole('button', { name: /Chọn tất cả 1500 kết quả/ }));
+    await user.click(within(bar()).getByRole('button', { name: 'Bật lại' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Thực hiện' }));
+    const result = await screen.findByTestId('wk-bulk-result');
+    expect(within(result).getByText(/Bộ lọc khớp 1500 mục, vượt giới hạn 1000/)).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/users:batchEnable')).toBe(false);
+  });
+
+  it('TestM_4_staleRetry: precondition_failed → "Dữ liệu đã bị thay đổi, hãy tải lại"; thử lại tải lại dòng (version mới) trước', async () => {
+    let u3Version = 1;
+    let posts = 0;
+    const { calls } = setup({
+      entry: '/admin/iam',
+      permissions: ['user:manage'],
+      users: () => USERS.map((u) => (u.id === 'u3' ? { ...u, version: u3Version } : u)),
+      extra: {
+        'POST /users:batchDisable': (c) => {
+          posts++;
+          const stale = c.body.items.find((i: { id: string; version: number }) => i.id === 'u3' && i.version !== u3Version);
+          return stale
+            ? json(
+                {
+                  type: 'x',
+                  title: 'Batch failed',
+                  status: 422,
+                  code: 'batch_failed',
+                  errors: [{ id: 'u3', code: 'precondition_failed', message: 'Dữ liệu đã bị thay đổi, hãy tải lại' }],
+                },
+                422,
+              )
+            : json({ batch_id: 'b', mode: 'all_or_nothing', total: 2, succeeded: 2, failed: 0, results: [] });
+        },
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByLabelText('Chọn dòng u2@x.io'));
+    await user.click(screen.getByLabelText('Chọn dòng u3@x.io'));
+    u3Version = 2; // người khác sửa u3 sau khi danh sách đã tải
+    await user.click(within(bar()).getByRole('button', { name: 'Vô hiệu hoá' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Thực hiện' }));
+    const result = await screen.findByTestId('wk-bulk-result');
+    expect(within(result).getByText('Dữ liệu đã bị thay đổi, hãy tải lại')).toBeInTheDocument();
+    expect(within(result).getByText(/tải lại dữ liệu mới nhất trước khi gửi/)).toBeInTheDocument();
+    const before = calls.length;
+    await user.click(screen.getByRole('button', { name: 'Thử lại 2 mục chưa thành công' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const after = calls.slice(before);
+    const reload = after.findIndex((c) => c.method === 'GET' && c.path === '/users');
+    const retry = after.findIndex((c) => c.path === '/users:batchDisable');
+    expect(reload).toBeGreaterThanOrEqual(0);
+    expect(retry).toBeGreaterThan(reload);
+    expect(after[retry]!.body.items).toEqual([{ id: 'u2', version: 1 }, { id: 'u3', version: 2 }]);
+    expect(posts).toBe(2);
   });
 
   it('TestJ_J2_permission: thiếu user:manage → nút bị khoá kèm lý do', async () => {
@@ -196,7 +266,7 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
     const result = await screen.findByTestId('wk-bulk-result');
     expect(within(result).getByText('Thành công 1 · Lỗi 1 · Chưa áp dụng 0')).toBeInTheDocument();
     expect(within(result).getByText('Trạng thái hiện tại không cho phép')).toBeInTheDocument();
-    expect(calls.find((c) => c.path === '/jobs:batchRetry')!.body).toEqual({ ids: ['j1', 'j2'] });
+    expect(calls.find((c) => c.path === '/jobs:batchRetry')!.body).toEqual({ items: [{ id: 'j1', version: 4 }, { id: 'j2', version: 2 }] });
   });
 
   it('TestJ_J2_moduleSlot: action module góp qua slot list.bulkActions hiện trên bảng có tableId khớp', async () => {
@@ -210,7 +280,7 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
             label: 'Gắn thẻ',
             permission: 'user:manage',
             confirm: false,
-            run: ({ api, ids }) => api.POST('/users:batchEnable', { body: { ids } }),
+            run: ({ api, ...ctx }) => api.POST('/users:batchEnable', { body: batchItems(ctx) }),
           }),
         ],
       },
@@ -219,7 +289,7 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByLabelText('Chọn dòng u2@x.io'));
     await user.click(within(bar()).getByRole('button', { name: 'Gắn thẻ' }));
-    await waitFor(() => expect(calls.find((c) => c.path === '/users:batchEnable')?.body).toEqual({ ids: ['u2'] }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/users:batchEnable')?.body).toEqual({ items: [{ id: 'u2', version: 1 }] }));
   });
 
   it('TestJ_J2_tableLayout: bố cục từ server được áp; đổi cột → PATCH /me/preferences table_layouts', async () => {
@@ -283,6 +353,8 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
     expect(within(dlg).getByText('1 mục không phù hợp với thao tác này sẽ được bỏ qua.')).toBeInTheDocument();
     await user.click(within(dlg).getByRole('button', { name: 'Thực hiện' }));
     await waitFor(() => expect(calls.find((c) => c.path === '/groups/g1/members:batchRemove')?.body).toEqual({ ids: ['u2'] }));
+    // Như DELETE đơn lẻ: If-Match là ETag mới nhất của nhóm (thành viên không có version riêng).
+    expect(header(calls.find((c) => c.path === '/groups/g1/members:batchRemove')!, 'If-Match')).toBe('"v3"');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     await user.click(screen.getByRole('button', { name: 'Thêm thành viên' }));
@@ -300,6 +372,6 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
     await user.click(await screen.findByLabelText('Chọn dòng user:u2'));
     await user.click(within(bar()).getByRole('button', { name: 'Thu hồi' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Thực hiện' }));
-    await waitFor(() => expect(calls.find((c) => c.path === '/role-bindings:batchDelete')?.body).toEqual({ ids: ['rb1'] }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/role-bindings:batchDelete')?.body).toEqual({ items: [{ id: 'rb1', version: 5 }] }));
   });
 });

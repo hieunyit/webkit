@@ -86,7 +86,45 @@ func sanitizeAttr(a slog.Attr) slog.Attr {
 	if isSensitiveKey(a.Key) {
 		return slog.String(a.Key, "[REDACTED]")
 	}
+	if a.Value.Kind() == slog.KindAny { // M1 (SEC-11): maps logged as one attribute are redacted key by key too
+		switch v := a.Value.Any().(type) {
+		case map[string]any, map[string]string, []any:
+			return slog.Any(a.Key, redactValue(v))
+		}
+	}
 	return a
+}
+
+// redactValue applies the key denylist to nested maps (the same second layer the audit changes get).
+func redactValue(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, x := range t {
+			if isSensitiveKey(k) {
+				out[k] = "[REDACTED]"
+				continue
+			}
+			out[k] = redactValue(x)
+		}
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(t))
+		for k, x := range t {
+			if isSensitiveKey(k) {
+				x = "[REDACTED]"
+			}
+			out[k] = x
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, x := range t {
+			out[i] = redactValue(x)
+		}
+		return out
+	}
+	return v
 }
 
 var safeKeys = map[string]bool{

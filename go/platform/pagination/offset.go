@@ -13,6 +13,7 @@ import (
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	"github.com/hieunyit/webkit/go/internal/platform/listrows"
 )
 
 // Shared helpers for lists whose rows are read in a stable order and paged by an HMAC-signed opaque token that
@@ -132,5 +133,6 @@ func WriteSlice[T any](w http.ResponseWriter, r *http.Request, module string, it
 		httpx.Fail(w, r, err)
 		return
 	}
+	listrows.Report(r.Context(), len(pg.Items))
 	httpx.JSON(w, http.StatusOK, pg)
 }
