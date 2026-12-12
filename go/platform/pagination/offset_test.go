@@ -4,7 +4,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 )
 
 // API-PAGE: every list shares one token helper: next_page_token chains to the end, tampering and a changed filter

@@ -53,7 +53,7 @@ func Module() module.Module { return &InventoryModule{} }
 
 func (*InventoryModule) Name() string { return "inventory" }
 
-// OpenAPI implements system.OpenAPIProvider: the spec is merged into /api/docs and /api/openapi.json.
+// OpenAPI implements module.OpenAPIProvider: the spec is merged into /api/docs and /api/openapi.json.
 func (*InventoryModule) OpenAPI() []byte { return openAPISpec }
 
 func (*InventoryModule) Permissions() []module.Permission {

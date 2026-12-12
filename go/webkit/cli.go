@@ -8,8 +8,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hieunyit/webkit/go/core/audit"
-	"github.com/hieunyit/webkit/go/core/privacy"
+	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/core/privacy"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )

@@ -1,481 +1,139 @@
-// Package errors implements the RFC 9457 problem+json error of the API (tab API, section 6).
+// Package errors is the public, module-facing view of the API error model (RFC 9457 problem+json, tab API section 6).
 // Import as: apierr "github.com/hieunyit/webkit/go/platform/errors".
+//
+// It re-exports the implementation in go/internal/platform/errors (same types, so errors.As and apierr.As work
+// across both). Framework-only wiring (base URL, request id injection) and constructors for core-only codes
+// (login, MFA, CSRF, SSO, last super admin...) are deliberately not exported here: see docs/guides/public-api.md.
 package errors
 
 import (
 	"context"
-	"encoding/json"
-	stderrors "errors"
 	"net/http"
-	"strconv"
-	"strings"
-	"sync"
 
-	"github.com/hieunyit/webkit/go/module"
-	"github.com/jackc/pgx/v5/pgconn"
+	impl "github.com/hieunyit/webkit/go/internal/platform/errors"
 )
 
-// Stable API error codes (tab API, section 6.2).
+// Error is the API error. Extra holds extension members (required_permission, conflicting_id, violating_count).
+type Error = impl.Error
+
+// FieldError is one entry of errors[] in a 422 validation_failed (Pointer for body fields, Parameter for query/path).
+type FieldError = impl.FieldError
+
+// Stable API error codes a module may return or test for (tab API, section 6.2).
 const (
-	CodeInvalidRequest           = "invalid_request"
-	CodeUnauthenticated          = "unauthenticated"
-	CodeMFARequired              = "mfa_required"
-	CodeSessionExpired           = "session_expired"
-	CodeInvalidCredentials       = "invalid_credentials"
-	CodeAccountLocked            = "account_locked"
-	CodeCSRFFailed               = "csrf_failed"
-	CodePermissionDenied         = "permission_denied"
-	CodeReauthenticationRequired = "reauthentication_required"
-	CodeLocalLoginDisabled       = "local_login_disabled"
-	CodePrivacyNoticeRequired    = "privacy_notice_required"
-	CodeNotFound                 = "not_found"
-	CodeMethodNotAllowed         = "method_not_allowed"
-	CodeAlreadyExists            = "already_exists"
-	CodeInvalidStateTransition   = "invalid_state_transition"
-	CodeInUse                    = "in_use"
-	CodeImmutable                = "immutable"
-	CodeLastSuperAdmin           = "last_super_admin"
-	CodeSelfActionForbidden      = "self_action_forbidden"
-	CodeIdempotencyKeyInProgress = "idempotency_key_in_progress"
-	CodeNotReady                 = "not_ready"
-	CodeIdPManaged               = "idp_managed"
-	CodeETagMismatch             = "etag_mismatch"
-	CodePayloadTooLarge          = "payload_too_large"
-	CodeUnsupportedMediaType     = "unsupported_media_type"
-	CodeValidationFailed         = "validation_failed"
-	CodeIdempotencyKeyReused     = "idempotency_key_reused"
-	CodeIfMatchRequired          = "if_match_required"
-	CodeRateLimited              = "rate_limited"
-	CodeInternal                 = "internal"
-	CodeUnavailable              = "unavailable"
+	CodeInvalidRequest         = impl.CodeInvalidRequest
+	CodeUnauthenticated        = impl.CodeUnauthenticated
+	CodePermissionDenied       = impl.CodePermissionDenied
+	CodeNotFound               = impl.CodeNotFound
+	CodeAlreadyExists          = impl.CodeAlreadyExists
+	CodeInvalidStateTransition = impl.CodeInvalidStateTransition
+	CodeInUse                  = impl.CodeInUse
+	CodeImmutable              = impl.CodeImmutable
+	CodeETagMismatch           = impl.CodeETagMismatch
+	CodeIfMatchRequired        = impl.CodeIfMatchRequired
+	CodePayloadTooLarge        = impl.CodePayloadTooLarge
+	CodeUnsupportedMediaType   = impl.CodeUnsupportedMediaType
+	CodeValidationFailed       = impl.CodeValidationFailed
+	CodeRateLimited            = impl.CodeRateLimited
+	CodeInternal               = impl.CodeInternal
+	CodeUnavailable            = impl.CodeUnavailable
 )
 
 // Stable field error codes for 422 validation_failed (tab API, section 6.2).
 const (
-	FieldRequired          = "required"
-	FieldInvalidFormat     = "invalid_format"
-	FieldTooShort          = "too_short"
-	FieldTooLong           = "too_long"
-	FieldOutOfRange        = "out_of_range"
-	FieldNotInEnum         = "not_in_enum"
-	FieldUnknownField      = "unknown_field"
-	FieldReadOnlyField     = "read_only_field"
-	FieldDuplicate         = "duplicate"
-	FieldNotFoundReference = "not_found_reference"
-	FieldNotAllowedParent  = "not_allowed_parent"
-	FieldNotAllowedType    = "not_allowed_type"
-	FieldInvalidToken      = "invalid_token"
-	FieldWeakPassword      = "weak_password"
-	FieldBreachedPassword  = "breached_password"
+	FieldRequired          = impl.FieldRequired
+	FieldInvalidFormat     = impl.FieldInvalidFormat
+	FieldTooShort          = impl.FieldTooShort
+	FieldTooLong           = impl.FieldTooLong
+	FieldOutOfRange        = impl.FieldOutOfRange
+	FieldNotInEnum         = impl.FieldNotInEnum
+	FieldUnknownField      = impl.FieldUnknownField
+	FieldReadOnlyField     = impl.FieldReadOnlyField
+	FieldDuplicate         = impl.FieldDuplicate
+	FieldNotFoundReference = impl.FieldNotFoundReference
+	FieldNotAllowedParent  = impl.FieldNotAllowedParent
+	FieldNotAllowedType    = impl.FieldNotAllowedType
 )
 
-// Stable SSO redirect error codes (/login?error=<code>).
-const (
-	SSOStateMismatch    = "sso_state_mismatch"
-	SSOInvalidToken     = "sso_invalid_token"
-	SSOEmailNotVerified = "sso_email_not_verified"
-	SSONotProvisioned   = "sso_not_provisioned"
-	SSODomainNotAllowed = "sso_domain_not_allowed"
-	SSOMFANotSatisfied  = "sso_mfa_not_satisfied"
-	SSOLinkFailed       = "sso_link_failed"
-	SSOIdPError         = "sso_idp_error"
-)
+// New returns an error for a registered code (built-in or added with Register/RegisterI18n).
+func New(code string) *Error { return impl.New(code) }
 
-type FieldError struct {
-	Pointer   string `json:"pointer,omitempty"`
-	Parameter string `json:"parameter,omitempty"`
-	Code      string `json:"code"`
-	Message   string `json:"message,omitempty"`
-}
+// Register adds a module-specific code with its HTTP status and title (call from init or Module.Init).
+func Register(code string, status int, title string) { impl.Register(code, status, title) }
 
-// Error is the API error. Extra holds extension members (required_permission, conflicting_id, violating_count).
-type Error struct {
-	Status int
-	Code   string
-	Title  string
-	Detail string
-	Fields []FieldError
-	Extra  map[string]any
-	Cause  error
-	Header http.Header
-
-	customTitle bool
-}
-
-func (e *Error) Error() string {
-	if e.Detail != "" {
-		return e.Code + ": " + e.Detail
-	}
-	return e.Code
-}
-func (e *Error) Unwrap() error { return e.Cause }
-
-func (e *Error) With(k string, v any) *Error {
-	if e.Extra == nil {
-		e.Extra = map[string]any{}
-	}
-	e.Extra[k] = v
-	return e
-}
-func (e *Error) WithTitle(t string) *Error  { e.Title = t; e.customTitle = true; return e }
-func (e *Error) WithDetail(d string) *Error { e.Detail = d; return e }
-func (e *Error) WithCause(c error) *Error   { e.Cause = c; return e }
-func (e *Error) WithHeader(k, v string) *Error {
-	if e.Header == nil {
-		e.Header = http.Header{}
-	}
-	e.Header.Set(k, v)
-	return e
-}
-
-type def struct {
-	status  int
-	titleVI string
-	titleEN string
-}
-
-var (
-	mu      sync.RWMutex
-	catalog = map[string]def{
-		CodeInvalidRequest:           {400, "Yêu cầu không hợp lệ", "Invalid request"},
-		CodeUnauthenticated:          {401, "Chưa đăng nhập", "Unauthenticated"},
-		CodeMFARequired:              {401, "Cần xác thực MFA", "MFA verification required"},
-		CodeSessionExpired:           {401, "Phiên đã hết hạn", "Session expired"},
-		CodeInvalidCredentials:       {401, "Thông tin đăng nhập không đúng", "Invalid credentials"},
-		CodeAccountLocked:            {401, "Tài khoản bị khoá", "Account is locked"},
-		CodeCSRFFailed:               {403, "CSRF không hợp lệ", "CSRF validation failed"},
-		CodePermissionDenied:         {403, "Không đủ quyền", "Permission denied"},
-		CodeReauthenticationRequired: {403, "Cần xác thực lại", "Reauthentication required"},
-		CodeLocalLoginDisabled:       {403, "Đăng nhập bằng mật khẩu đã bị tắt", "Password login is disabled"},
-		CodePrivacyNoticeRequired:    {403, "Cần xác nhận thông báo dữ liệu cá nhân", "Privacy notice acknowledgement required"},
-		CodeNotFound:                 {404, "Không tìm thấy", "Not found"},
-		CodeMethodNotAllowed:         {405, "Phương thức không được hỗ trợ", "Method not allowed"},
-		CodeAlreadyExists:            {409, "Đã tồn tại", "Already exists"},
-		CodeInvalidStateTransition:   {409, "Chuyển trạng thái không hợp lệ", "Invalid state transition"},
-		CodeInUse:                    {409, "Đang được sử dụng", "Resource is in use"},
-		CodeImmutable:                {409, "Đối tượng hệ thống không được sửa", "System resource is immutable"},
-		CodeLastSuperAdmin:           {409, "Không thể bỏ super admin cuối cùng", "Cannot remove the last active super admin"},
-		CodeSelfActionForbidden:      {409, "Không thể tự thực hiện thao tác này", "Self action is forbidden"},
-		CodeIdempotencyKeyInProgress: {409, "Yêu cầu cùng khoá idempotency đang xử lý", "Idempotency key is currently in progress"},
-		CodeNotReady:                 {409, "Tài nguyên nền chưa sẵn sàng", "Background resource is not ready"},
-		CodeIdPManaged:               {409, "Dữ liệu do IdP hoặc SCIM quản lý", "Resource is managed by IdP or SCIM"},
-		CodeETagMismatch:             {412, "Đối tượng đã bị sửa", "ETag mismatch"},
-		CodePayloadTooLarge:          {413, "Dữ liệu quá lớn", "Payload too large"},
-		CodeUnsupportedMediaType:     {415, "Content-Type không được hỗ trợ", "Unsupported media type"},
-		CodeValidationFailed:         {422, "Dữ liệu không hợp lệ", "Validation failed"},
-		CodeIdempotencyKeyReused:     {422, "Khoá idempotency bị dùng lại với nội dung khác", "Idempotency key reused with different payload"},
-		CodeIfMatchRequired:          {428, "Thiếu If-Match", "If-Match header required"},
-		CodeRateLimited:              {429, "Vượt giới hạn yêu cầu", "Rate limit exceeded"},
-		CodeInternal:                 {500, "Lỗi hệ thống", "Internal server error"},
-		CodeUnavailable:              {503, "Hệ thống đang bảo trì", "Service unavailable"},
-	}
-	baseURL string
-)
-
-// Register adds a module-specific code (call from init or Module.Init).
-func Register(code string, status int, title string) {
-	RegisterI18n(code, status, title, title)
-}
-
-// RegisterI18n registers a code with localized Vietnamese and English titles.
+// RegisterI18n is Register with Vietnamese and English titles (chosen per request Accept-Language).
 func RegisterI18n(code string, status int, titleVI, titleEN string) {
-	if titleEN == "" {
-		titleEN = titleVI
-	}
-	mu.Lock()
-	catalog[code] = def{status: status, titleVI: titleVI, titleEN: titleEN}
-	mu.Unlock()
+	impl.RegisterI18n(code, status, titleVI, titleEN)
 }
 
-// SetBaseURL sets app.base_url used to build the problem `type`.
-func SetBaseURL(u string) { mu.Lock(); baseURL = strings.TrimRight(u, "/"); mu.Unlock() }
+// As reports whether err wraps an *Error and returns it.
+func As(err error) (*Error, bool) { return impl.As(err) }
 
-// New builds an error for a catalogued code; unknown codes become 500.
-func New(code string) *Error {
-	mu.RLock()
-	d, ok := catalog[code]
-	mu.RUnlock()
-	if !ok {
-		d = def{status: 500, titleVI: "Lỗi hệ thống", titleEN: "Internal server error"}
-	}
-	return &Error{Status: d.status, Code: code, Title: d.titleVI}
-}
+// From converts any error to an *Error (unknown errors become 500 internal, DB constraint errors are mapped).
+func From(err error) *Error { return impl.From(err) }
 
-func InvalidRequest(detail string) *Error { return New(CodeInvalidRequest).WithDetail(detail) }
-func Unauthenticated() *Error {
-	return New(CodeUnauthenticated).WithHeader("WWW-Authenticate", "Bearer")
-}
-func MFARequired() *Error    { return New(CodeMFARequired).WithHeader("WWW-Authenticate", "Bearer") }
-func SessionExpired() *Error { return New(CodeSessionExpired).WithHeader("WWW-Authenticate", "Bearer") }
-func InvalidCredentials() *Error {
-	return New(CodeInvalidCredentials).WithHeader("WWW-Authenticate", "Bearer")
-}
-func AccountLocked() *Error            { return New(CodeAccountLocked).WithHeader("WWW-Authenticate", "Bearer") }
-func CSRFFailed() *Error               { return New(CodeCSRFFailed) }
-func ReauthenticationRequired() *Error { return New(CodeReauthenticationRequired) }
-func LocalLoginDisabled() *Error       { return New(CodeLocalLoginDisabled) }
-func PrivacyNoticeRequired() *Error    { return New(CodePrivacyNoticeRequired) }
-func NotFound() *Error                 { return New(CodeNotFound) }
-func MethodNotAllowed(allow ...string) *Error {
-	e := New(CodeMethodNotAllowed)
-	if len(allow) > 0 {
-		e = e.WithHeader("Allow", strings.Join(allow, ", "))
-	}
-	return e
-}
-func PermissionDenied(perm string) *Error {
-	e := New(CodePermissionDenied)
-	if perm != "" {
-		e = e.With("required_permission", perm)
-	}
-	return e
-}
-func AlreadyExists(conflictingID string) *Error {
-	e := New(CodeAlreadyExists)
-	if conflictingID != "" {
-		e = e.With("conflicting_id", conflictingID)
-	}
-	return e
-}
-func InvalidStateTransition(detail string) *Error {
-	return New(CodeInvalidStateTransition).WithDetail(detail)
-}
-func InUse(violatingCount int) *Error { return New(CodeInUse).With("violating_count", violatingCount) }
-func Immutable() *Error               { return New(CodeImmutable) }
-func LastSuperAdmin() *Error          { return New(CodeLastSuperAdmin) }
-func SelfActionForbidden() *Error     { return New(CodeSelfActionForbidden) }
-func IdempotencyKeyInProgress() *Error {
-	return New(CodeIdempotencyKeyInProgress)
-}
-func NotReady() *Error             { return New(CodeNotReady) }
-func IdPManaged() *Error           { return New(CodeIdPManaged) }
-func ETagMismatch() *Error         { return New(CodeETagMismatch) }
-func PayloadTooLarge() *Error      { return New(CodePayloadTooLarge) }
-func UnsupportedMediaType() *Error { return New(CodeUnsupportedMediaType) }
-func IdempotencyKeyReused() *Error { return New(CodeIdempotencyKeyReused) }
-func IfMatchRequired() *Error      { return New(CodeIfMatchRequired) }
-func Internal(cause error) *Error {
-	if isDBOverload(cause) {
-		return Unavailable(1).WithCause(cause)
-	}
-	return New(CodeInternal).WithCause(cause)
-}
+// HasCode reports whether err wraps an *Error with the given code.
+func HasCode(err error, code string) bool { return impl.HasCode(err, code) }
 
-// isDBOverload reports statement_timeout / lock_timeout / deadline errors: the database is busy, not broken, so the
-// client gets 503 + Retry-After instead of 500 (H3: a held table lock used to surface as 500 after statement_timeout).
-func isDBOverload(err error) bool {
-	if stderrors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-	var pe *pgconn.PgError
-	return stderrors.As(err, &pe) && (pe.Code == "57014" || pe.Code == "55P03")
-}
-func RateLimited(retryAfterSeconds int) *Error {
-	if retryAfterSeconds < 1 {
-		retryAfterSeconds = 1
-	}
-	return New(CodeRateLimited).WithHeader("Retry-After", strconv.Itoa(retryAfterSeconds))
-}
-func Unavailable(retryAfterSeconds int) *Error {
-	e := New(CodeUnavailable)
-	if retryAfterSeconds > 0 {
-		e = e.WithHeader("Retry-After", strconv.Itoa(retryAfterSeconds))
-	}
-	return e
-}
+// Write renders err as problem+json (prefer httpx.Fail in handlers).
+func Write(w http.ResponseWriter, r *http.Request, err error) { impl.Write(w, r, err) }
 
-// Validation builds a 422 with per-field errors.
-func Validation(fields ...FieldError) *Error {
-	e := New(CodeValidationFailed)
-	e.Fields = fields
-	e.Detail = strconv.Itoa(len(fields)) + " trường không hợp lệ"
-	return e
-}
+// RequestID returns the request id of ctx (X-Request-Id), or "".
+func RequestID(ctx context.Context) string { return impl.RequestID(ctx) }
 
-// Field is a shorthand for a body field error (pointer like "/email").
-func Field(pointer, code, message string) FieldError {
-	return FieldError{Pointer: pointer, Code: code, Message: message}
-}
+// LocaleFromRequest returns the response locale ("vi" or "en") negotiated from Accept-Language.
+func LocaleFromRequest(r *http.Request) string { return impl.LocaleFromRequest(r) }
 
-// Param is a shorthand for a query parameter error.
-func Param(parameter, code, message string) FieldError {
-	return FieldError{Parameter: parameter, Code: code, Message: message}
-}
+// Field builds a body FieldError (JSON pointer, e.g. "/name").
+func Field(pointer, code, message string) FieldError { return impl.Field(pointer, code, message) }
 
-// From converts any error to *Error (unknown errors become internal, details hidden).
-func From(err error) *Error {
-	if err == nil {
-		return nil
-	}
-	var e *Error
-	if stderrors.As(err, &e) {
-		return e
-	}
-	var pe *module.PermissionError
-	if stderrors.As(err, &pe) {
-		return PermissionDenied(pe.Permission).WithCause(err)
-	}
-	if stderrors.Is(err, module.ErrPermissionDenied) {
-		return PermissionDenied("").WithCause(err)
-	}
-	if stderrors.Is(err, module.ErrNotFound) {
-		return NotFound().WithCause(err)
-	}
-	return Internal(err)
-}
+// Param builds a query/path FieldError (parameter name).
+func Param(parameter, code, message string) FieldError { return impl.Param(parameter, code, message) }
 
-type ridKey struct{}
+// Validation is 422 validation_failed with the given field errors.
+func Validation(fields ...FieldError) *Error { return impl.Validation(fields...) }
 
-func WithRequestID(ctx context.Context, id string) context.Context {
-	return context.WithValue(ctx, ridKey{}, id)
-}
-func RequestID(ctx context.Context) string { s, _ := ctx.Value(ridKey{}).(string); return s }
+// InvalidRequest is 400 invalid_request.
+func InvalidRequest(detail string) *Error { return impl.InvalidRequest(detail) }
 
-// LocaleFromRequest picks "vi" (default) or "en" from Accept-Language.
-func LocaleFromRequest(r *http.Request) string {
-	if r == nil {
-		return "vi"
-	}
-	al := strings.ToLower(strings.TrimSpace(r.Header.Get("Accept-Language")))
-	if al == "" {
-		return "vi"
-	}
-	bestLang := "vi"
-	bestQ := -1.0
-	for _, part := range strings.Split(al, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		tag, params, _ := strings.Cut(part, ";")
-		tag = strings.TrimSpace(tag)
-		q := 1.0
-		for _, p := range strings.Split(params, ";") {
-			p = strings.TrimSpace(p)
-			if strings.HasPrefix(p, "q=") {
-				if parsed, err := strconv.ParseFloat(strings.TrimPrefix(p, "q="), 64); err == nil {
-					q = parsed
-				}
-			}
-		}
-		if q <= 0 {
-			continue
-		}
-		var cand string
-		switch {
-		case tag == "vi" || strings.HasPrefix(tag, "vi-"):
-			cand = "vi"
-		case tag == "en" || strings.HasPrefix(tag, "en-"):
-			cand = "en"
-		default:
-			continue
-		}
-		if q > bestQ {
-			bestQ = q
-			bestLang = cand
-		}
-	}
-	return bestLang
-}
+// Unauthenticated is 401 unauthenticated.
+func Unauthenticated() *Error { return impl.Unauthenticated() }
 
-func localizedTitle(code, fallback, locale string) string {
-	mu.RLock()
-	d, ok := catalog[code]
-	mu.RUnlock()
-	if !ok {
-		return fallback
-	}
-	if locale == "en" && d.titleEN != "" {
-		return d.titleEN
-	}
-	if d.titleVI != "" {
-		return d.titleVI
-	}
-	return fallback
-}
+// PermissionDenied is 403 permission_denied with required_permission=perm.
+func PermissionDenied(perm string) *Error { return impl.PermissionDenied(perm) }
 
-type problem struct {
-	Type      string         `json:"type"`
-	Title     string         `json:"title"`
-	Status    int            `json:"status"`
-	Detail    string         `json:"detail,omitempty"`
-	Instance  string         `json:"instance,omitempty"`
-	Code      string         `json:"code"`
-	RequestID string         `json:"request_id,omitempty"`
-	Errors    []FieldError   `json:"errors,omitempty"`
-	Extra     map[string]any `json:"-"`
-}
+// NotFound is 404 not_found.
+func NotFound() *Error { return impl.NotFound() }
 
-// Write renders err as application/problem+json. Internal errors never leak the cause.
-func Write(w http.ResponseWriter, r *http.Request, err error) {
-	e := From(err)
-	rid := RequestID(r.Context())
-	if rid == "" {
-		rid = w.Header().Get("Request-Id")
-	}
-	locale := LocaleFromRequest(r)
-	title := e.Title
-	if !e.customTitle {
-		title = localizedTitle(e.Code, e.Title, locale)
-	}
-	detail := e.Detail
-	if e.Code == CodeValidationFailed && locale == "en" && len(e.Fields) > 0 && strings.HasSuffix(detail, "trường không hợp lệ") {
-		detail = strconv.Itoa(len(e.Fields)) + " invalid field(s)"
-	}
-	mu.RLock()
-	base := baseURL
-	mu.RUnlock()
-	p := problem{
-		Type:      base + "/errors/" + e.Code,
-		Title:     title,
-		Status:    e.Status,
-		Detail:    detail,
-		Instance:  r.URL.Path,
-		Code:      e.Code,
-		RequestID: rid,
-		Errors:    e.Fields,
-	}
-	if e.Status >= 500 {
-		p.Detail = ""
-	}
-	m := map[string]any{}
-	b, _ := json.Marshal(p)
-	_ = json.Unmarshal(b, &m)
-	for k, v := range e.Extra {
-		m[k] = v
-	}
-	if e.Status == http.StatusUnauthorized && (e.Header == nil || e.Header.Get("WWW-Authenticate") == "") {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-	}
-	for k, v := range e.Header {
-		w.Header()[k] = v
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(e.Status)
-	_ = json.NewEncoder(w).Encode(m)
-}
+// AlreadyExists is 409 already_exists with conflicting_id.
+func AlreadyExists(conflictingID string) *Error { return impl.AlreadyExists(conflictingID) }
 
-// As returns the *Error carried by err (directly or wrapped), if any.
-func As(err error) (*Error, bool) {
-	var e *Error
-	if stderrors.As(err, &e) {
-		return e, true
-	}
-	return nil, false
-}
+// InvalidStateTransition is 409 invalid_state_transition.
+func InvalidStateTransition(detail string) *Error { return impl.InvalidStateTransition(detail) }
 
-// HasCode reports whether err carries an *Error with the given code.
-func HasCode(err error, code string) bool {
-	e, ok := As(err)
-	return ok && e.Code == code
-}
+// InUse is 409 in_use with violating_count.
+func InUse(violatingCount int) *Error { return impl.InUse(violatingCount) }
 
-// Public reduces err to the part that may be stored in a record or shown to a user (SEC-10): an *Error below 500
-// keeps its code and detail; anything else (driver, constraint or table names) becomes code "internal" with no detail.
-// The caller logs the full error next to the record id.
-func Public(err error) (code, detail string) {
-	if e, ok := As(err); ok && e.Status < 500 {
-		return e.Code, e.Detail
-	}
-	return CodeInternal, ""
-}
+// Immutable is 409 immutable (system object).
+func Immutable() *Error { return impl.Immutable() }
+
+// ETagMismatch is 412 etag_mismatch.
+func ETagMismatch() *Error { return impl.ETagMismatch() }
+
+// IfMatchRequired is 428 if_match_required.
+func IfMatchRequired() *Error { return impl.IfMatchRequired() }
+
+// PayloadTooLarge is 413 payload_too_large.
+func PayloadTooLarge() *Error { return impl.PayloadTooLarge() }
+
+// UnsupportedMediaType is 415 unsupported_media_type.
+func UnsupportedMediaType() *Error { return impl.UnsupportedMediaType() }
+
+// RateLimited is 429 rate_limited with Retry-After.
+func RateLimited(retryAfterSeconds int) *Error { return impl.RateLimited(retryAfterSeconds) }
+
+// Internal is 500 internal; cause is logged, never shown to the client.
+func Internal(cause error) *Error { return impl.Internal(cause) }
+
+// Unavailable is 503 unavailable with Retry-After.
+func Unavailable(retryAfterSeconds int) *Error { return impl.Unavailable(retryAfterSeconds) }

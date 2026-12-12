@@ -1,0 +1,47 @@
+# Public Go API của webkit (X8)
+
+Module Go: `github.com/hieunyit/webkit`. App và module nghiệp vụ ở downstream **chỉ** được import các gói dưới đây.
+Mọi gói khác nằm trong `go/internal/...`; quy tắc `internal` của Go chặn import từ ngoài cây `go/` (kể cả `examples/`,
+`cmd/` và project sinh bởi `create-webkit-app`).
+
+## Danh sách gói public (15)
+
+| Gói | Dùng cho |
+|---|---|
+| `go/webkit` | `webkit.New(webkit.MustLoadConfig()).Use(mods...).Run()`, CLI, `App.Build/Handler` cho test |
+| `go/module` | Hợp đồng module: `Module`, `Base`, `Router`, `Require/Public/Authenticated/Scoped`, `Deps` và interface dịch vụ, `Extensions`, `OpenAPIProvider`, helper ghi (`write.go`), services |
+| `go/platform/config` | `config.Config` (tham số của `webkit.New`), section cấu hình module |
+| `go/platform/db` | `Connect`, `WithTx`, `Tx`, `IsNoRows`, `IsUniqueViolation`, `NewID` |
+| `go/platform/errors` (bí danh `apierr`) | Lỗi problem+json: mã ổn định dành cho module, `New/Register/RegisterI18n`, `Validation/Field/Param`, `NotFound`, `AlreadyExists`, `ETagMismatch`... (facade) |
+| `go/platform/httpx` | `Decode`, `DecodeOptional`, `DecodeMergePatch`, `JSON`, `Created`, `NoContent`, `Fail`, `RequireActor`, `ValidateLabels`, `ValidateURL` (facade) |
+| `go/platform/validate` | Validate struct tag → 422 |
+| `go/platform/crud` | `Apply` (merge-patch), `Diff`, `ImportKind` |
+| `go/platform/etag` | `If-Match` / `ETag` |
+| `go/platform/query` | `Schema`, `FieldSpec`, `SortTerm` (allowlist lọc/sắp xếp) |
+| `go/platform/pagination` | `ServeList`, `RunList`, `Page`, page token |
+| `go/platform/idempotency` | Middleware `Idempotency-Key` (dùng trong test/app tự lắp) |
+| `go/testkit`, `go/testkit/contract` | Test module: `testkit.New/NewWithDB`, `AuditCore`, kiểm tra hợp đồng OpenAPI |
+| `go/api/coreapi` | Model Go sinh từ `api/core.openapi.yaml` |
+
+`go/platform/errors` và `go/platform/httpx` là **facade**: cùng kiểu (`type Error = ...`) với bản cài đặt ở
+`go/internal/platform/{errors,httpx}`, nhưng chỉ export phần module cần. Phần dành riêng cho khung không có ở đây:
+`SetBaseURL`, `WithRequestID`, `Public`, `SetRouterFallbacks`, `Gate`, `NotFoundHandler`, `MethodNotAllowedHandler`,
+`MapJSONError`, và constructor/mã của lõi (đăng nhập, MFA, CSRF, SSO, `LastSuperAdmin`, `IdPManaged`, idempotency...).
+Module vẫn nhận các lỗi đó qua `apierr.As/HasCode` vì kiểu là một.
+
+## Bên trong (`go/internal`, không ổn định)
+
+`go/internal/core/*` (auth, iam, rbac, audit, notify, jobs, dataio, search, settings, privacy, sso, me, system và
+`store` sqlc), `go/internal/migrations`, `go/internal/platform/*` (csvlist, keys, log, longop, mail, metrics,
+middleware, ops, otel, ratelimit, bản cài đặt errors/httpx), `go/internal/cmd/hashpw` (công cụ perf).
+Lõi được cài qua `webkit.New(...)`; module dùng lõi qua interface trong `module.Deps`, không import trực tiếp.
+
+## Cam kết ổn định
+
+- Trong một bản major, gói public chỉ **thêm** (tên mới, trường mới, interface tuỳ chọn mới); không đổi chữ ký, không xoá.
+  Xoá/đổi phải deprecate (`// Deprecated:`) ít nhất một bản minor trước và ghi vào `docs/DECISIONS.md`.
+- Mã lỗi `apierr.Code*` / `Field*` và JSON của problem+json là hợp đồng API, không đổi trong bản major.
+- `go/internal/...` có thể đổi bất kỳ lúc nào, không báo trước.
+- Thêm gói public mới là quyết định có chủ đích: cập nhật danh sách trong `go/internal/apisurface/apisurface_test.go`
+  (test `TestL_X8_PublicPackagesAreAllowListed` fail khi có gói ngoài `internal` chưa khai báo), file này và
+  `docs/DECISIONS.md`.

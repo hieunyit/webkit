@@ -6,7 +6,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 )
 
 // IsUniqueViolation reports whether err is a Postgres unique_violation (23505). Handlers map it to

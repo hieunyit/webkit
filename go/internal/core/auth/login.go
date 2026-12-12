@@ -1,0 +1,692 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/core/auth/store"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/platform/db"
+)
+
+type userRow struct {
+	ID     uuid.UUID
+	Email  string
+	Name   string
+	Status string
+	Super  bool
+	Hash   string
+}
+
+func (s *Service) userByEmail(ctx context.Context, email string) (*userRow, error) {
+	r, err := s.q().UserByEmail(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	return &userRow{ID: r.ID, Email: r.Email, Name: r.Name, Status: r.Status, Super: r.IsSuperAdmin, Hash: deref(r.PasswordHash)}, nil
+}
+
+func (s *Service) userByID(ctx context.Context, id uuid.UUID) (*userRow, error) {
+	r, err := s.q().UserByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &userRow{ID: r.ID, Email: r.Email, Name: r.Name, Status: r.Status, Super: r.IsSuperAdmin, Hash: deref(r.PasswordHash)}, nil
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func retrySecs(d time.Duration) int {
+	n := int(math.Ceil(d.Seconds()))
+	if n < 1 {
+		n = 1
+	}
+	return n
+}
+
+// Login is step 1 (AUTH-01): the same error and the same Argon2 work for unknown email and wrong password (AUTH-05).
+func (s *Service) Login(ctx context.Context, email, password string, meta ReqMeta) (string, *Session, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if ok, retry, err := s.Hit(ctx, "ip", throttleKey(meta.IP), 20, time.Minute); err != nil {
+		return "", nil, err
+	} else if !ok {
+		return "", nil, apierr.RateLimited(retrySecs(retry))
+	}
+	akey := throttleKey(email, meta.IP)
+	wait, throttled, err := s.BlockedState(ctx, "acct_ip", akey)
+	if err != nil {
+		return "", nil, err
+	} else if wait > 0 {
+		return "", nil, apierr.RateLimited(retrySecs(wait))
+	}
+	u, err := s.userByEmail(ctx, email)
+	if err != nil && !db.IsNoRows(err) {
+		return "", nil, err
+	}
+	hash := dummyHash
+	if u != nil && u.Hash != "" {
+		hash = u.Hash
+	}
+	good := VerifyPassword(password, hash) && u != nil && u.Hash != ""
+	if !good {
+		if err := s.Fail(ctx, "acct_ip", akey); err != nil {
+			return "", nil, err
+		}
+		var uid uuid.UUID
+		if u != nil {
+			uid = u.ID
+		}
+		metrics.LoginFailures.WithLabelValues("invalid_credentials").Inc()
+		s.auditOutcome(ctx, audit.ResultFailure, "auth.login_failed", uid, email, meta, map[string]any{"method": "password"})
+		return "", nil, apierr.New("invalid_credentials")
+	}
+	if throttled {
+		s.Clear(ctx, "acct_ip", akey)
+	}
+	if u.Status != "active" {
+		return "", nil, apierr.New("account_locked")
+	}
+	if s.Cfg.SSOMode() == "enforced" && !s.isBreakGlass(u.Email) {
+		return "", nil, apierr.New("local_login_disabled")
+	}
+	has, err := s.HasConfirmedFactor(ctx, u.ID)
+	if err != nil {
+		return "", nil, err
+	}
+	state := StateActive
+	switch {
+	case has:
+		state = StatePendingMFA
+	case s.mfaRequiredFor(ctx, u.ID, u.Super):
+		state = StateEnrollment
+	}
+	ctx = asUser(ctx, u.ID, meta)
+	var raw string
+	var sess *Session
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		var e error
+		raw, sess, e = s.CreateSession(ctx, tx, NewSession{UserID: u.ID, State: state, AMR: []string{"pwd"}}, meta)
+		if e == nil && state == StateActive {
+			e = s.completeLogin(ctx, tx, u, "password", meta)
+		}
+		return e
+	})
+	if sess != nil {
+		sess.user = u
+	}
+	if err == nil && s.Cfg.SSOMode() == "enforced" && s.isBreakGlass(u.Email) {
+		s.breakGlassAlert(ctx, u, meta)
+	}
+	return raw, sess, err
+}
+
+// breakGlassAlert records sso.break_glass and warns every active super admin by email (SSO-11).
+func (s *Service) breakGlassAlert(ctx context.Context, u *userRow, meta ReqMeta) {
+	s.auditOutcome(ctx, audit.ResultSuccess, "sso.break_glass", u.ID, u.Email, meta, map[string]any{"method": "password"})
+	to, err := s.q().SuperAdminEmails(ctx)
+	if err != nil {
+		return
+	}
+	at := time.Now().UTC().Format(time.RFC3339)
+	go func() {
+		for _, e := range to {
+			_ = s.Mailer.Send(context.Background(), e, "auth.break_glass", map[string]any{"account": u.Email, "ip": meta.IP, "at": at,
+				"subject": "[Cảnh báo] Đăng nhập tài khoản khẩn cấp (break-glass)",
+				"body":    "Tài khoản khẩn cấp " + u.Email + " vừa đăng nhập bằng mật khẩu từ IP " + meta.IP + " lúc " + at + " trong chế độ SSO enforced.\n"})
+		}
+	}()
+}
+
+func (s *Service) isBreakGlass(email string) bool {
+	for _, b := range s.Cfg.BreakGlass {
+		if strings.EqualFold(b, email) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsBreakGlass is used by SSO/login to alert super admins (SSO-11).
+func (s *Service) IsBreakGlass(email string) bool { return s.isBreakGlass(email) }
+
+// completeLogin runs when a session becomes active: audit, history, last_login_at and the unknown-device alert (AUTH-12).
+func (s *Service) completeLogin(ctx context.Context, tx pgx.Tx, u *userRow, method string, meta ReqMeta) error {
+	q := store.New(tx)
+	rec, err := q.LoginRecord(ctx, store.LoginRecordParams{UserID: u.ID, Ip: meta.IP, UserAgent: trunc(meta.UserAgent, 300), Method: method,
+		Fingerprints: [][]byte{sha([]byte("ip:" + meta.IP)), sha([]byte("ua:" + meta.UserAgent))}})
+	if err != nil {
+		return err
+	}
+	known, fresh := rec.Known, rec.Fresh
+	newDev := known > 0 && fresh > 0
+	if newDev {
+		go func(email, ip string) {
+			_ = s.Mailer.Send(context.Background(), email, "auth.new_device", map[string]any{"ip": ip, "at": time.Now().UTC().Format(time.RFC3339)})
+		}(u.Email, meta.IP)
+	}
+	action := "auth.login"
+	if method == "sso" {
+		action = "sso.login"
+	}
+	return s.audit(ctx, tx, action, "user", u.ID, map[string]any{"method": method, "new_device": newDev})
+}
+
+// FinishLogin is for the SSO package: activates a session for u (already rotated/created) with audit and history.
+func (s *Service) FinishLogin(ctx context.Context, userID uuid.UUID, method string, meta ReqMeta) error {
+	u, err := s.userByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	ctx = asUser(ctx, u.ID, meta)
+	return s.inTx(ctx, func(tx pgx.Tx) error { return s.completeLogin(ctx, tx, u, method, meta) })
+}
+
+type MFAInput struct {
+	Code         string          `json:"code"`
+	RecoveryCode string          `json:"recovery_code"`
+	WebAuthn     json.RawMessage `json:"webauthn_assertion"`
+}
+
+// VerifyMFA is step 2: five failures destroy the pending session (session_expired).
+func (s *Service) VerifyMFA(ctx context.Context, sess *Session, in MFAInput, meta ReqMeta) (string, *Session, error) {
+	if sess.State != StatePendingMFA {
+		return "", nil, apierr.New("invalid_state_transition")
+	}
+	if err := s.MFAGate(ctx, sess.UserID); err != nil {
+		return "", nil, err
+	}
+	var ok bool
+	var err error
+	amr := append([]string{}, sess.AMR...)
+	switch {
+	case len(in.WebAuthn) > 0:
+		ok, err = s.VerifyWebAuthn(ctx, sess.UserID, sess.Pending["webauthn_login"], in.WebAuthn)
+		amr = append(amr, "hwk", "mfa")
+	case in.RecoveryCode != "":
+		ok, err = s.VerifyRecovery(ctx, sess.UserID, in.RecoveryCode)
+		amr = append(amr, "otp", "mfa")
+	case in.Code != "":
+		ok, err = s.VerifyTOTP(ctx, sess.UserID, in.Code)
+		amr = append(amr, "otp", "mfa")
+	default:
+		return "", nil, apierr.InvalidRequest("cần code, recovery_code hoặc webauthn_assertion")
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	if !ok {
+		metrics.LoginFailures.WithLabelValues("mfa_failed").Inc()
+		s.auditOutcome(ctx, audit.ResultFailure, "auth.mfa_failed", sess.UserID, "", meta, map[string]any{"amr": amr})
+		if exp, e := s.CountMFAFailure(ctx, sess); e != nil {
+			return "", nil, e
+		} else if exp {
+			return "", nil, apierr.New("session_expired")
+		}
+		return "", nil, apierr.New("invalid_credentials")
+	}
+	return s.activate(ctx, sess, amr, meta)
+}
+
+func (s *Service) activate(ctx context.Context, sess *Session, amr []string, meta ReqMeta) (string, *Session, error) {
+	u, err := s.userByID(ctx, sess.UserID)
+	if err != nil {
+		return "", nil, err
+	}
+	if u.Status != "active" {
+		_ = s.DeleteSession(ctx, sess.IDHash)
+		return "", nil, apierr.New("account_locked")
+	}
+	raw, ns, err := s.RotateSession(ctx, sess, StateActive, amr, meta)
+	if err != nil {
+		return "", nil, err
+	}
+	s.MFAClear(ctx, u.ID)
+	ctx = asUser(ctx, u.ID, meta)
+	if err := s.inTx(ctx, func(tx pgx.Tx) error { return s.completeLogin(ctx, tx, u, sess.AuthMethod, meta) }); err != nil {
+		return "", nil, err
+	}
+	return raw, ns, nil
+}
+
+// StartWebAuthnChallenge stores assertion session data in the pending session.
+func (s *Service) StartWebAuthnChallenge(ctx context.Context, sess *Session) (any, error) {
+	if sess.State != StatePendingMFA {
+		return nil, apierr.New("invalid_state_transition")
+	}
+	opts, sd, err := s.BeginWebAuthnLogin(ctx, sess.UserID)
+	if err != nil {
+		return nil, err
+	}
+	b, _ := json.Marshal(map[string]json.RawMessage{"webauthn_login": sd})
+	return opts, s.q().SessionMergePending(ctx, store.SessionMergePendingParams{IDHash: sess.IDHash, Patch: b})
+}
+
+// SetPending merges keys into the session's pending data.
+func (s *Service) SetPending(ctx context.Context, sess *Session, kv map[string]any) error {
+	b, _ := json.Marshal(kv)
+	return s.q().SessionMergePending(ctx, store.SessionMergePendingParams{IDHash: sess.IDHash, Patch: b})
+}
+
+func (s *Service) EnrollMFA(ctx context.Context, sess *Session) (uri, secret string, err error) {
+	if sess.State != StateEnrollment {
+		return "", "", apierr.New("invalid_state_transition")
+	}
+	u, err := s.userByID(ctx, sess.UserID)
+	if err != nil {
+		return "", "", err
+	}
+	_ = s.q().FactorDeletePendingTOTP(ctx, u.ID)
+	_, uri, secret, err = s.CreateTOTPFactor(ctx, s.DB, u.ID, u.Email, "Authenticator")
+	return
+}
+
+func (s *Service) ConfirmMFA(ctx context.Context, sess *Session, code string, meta ReqMeta) (string, *Session, []string, error) {
+	if sess.State != StateEnrollment {
+		return "", nil, nil, apierr.New("invalid_state_transition")
+	}
+	if err := s.MFAGate(ctx, sess.UserID); err != nil {
+		return "", nil, nil, err
+	}
+	fid, err := s.PendingTOTPFactor(ctx, sess.UserID)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	ok, err := s.ConfirmTOTPFactor(ctx, sess.UserID, fid, code)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if !ok {
+		if exp, e := s.CountMFAFailure(ctx, sess); e != nil {
+			return "", nil, nil, e
+		} else if exp {
+			return "", nil, nil, apierr.New("session_expired")
+		}
+		return "", nil, nil, apierr.New("invalid_credentials")
+	}
+	var codes []string
+	ctx = asUser(ctx, sess.UserID, meta)
+	if err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var e error
+		if codes, e = s.GenerateRecoveryCodes(ctx, tx, sess.UserID); e != nil {
+			return e
+		}
+		return s.audit(ctx, tx, "auth.mfa_enrolled", "user", sess.UserID, map[string]any{"type": "totp"})
+	}); err != nil {
+		return "", nil, nil, err
+	}
+	raw, ns, err := s.activate(ctx, sess, append(append([]string{}, sess.AMR...), "otp", "mfa"), meta)
+	return raw, ns, codes, err
+}
+
+// Reauthenticate opens a 15-minute elevated window (AUTH-07); max 5 attempts per 15 minutes per account.
+func (s *Service) Reauthenticate(ctx context.Context, sess *Session, in MFAInput, password string) (time.Time, error) {
+	if sess.State != StateActive {
+		return time.Time{}, apierr.New("mfa_required")
+	}
+	if ok, retry, err := s.Hit(ctx, "reauth", sess.UserID.String(), 5, 15*time.Minute); err != nil {
+		return time.Time{}, err
+	} else if !ok {
+		return time.Time{}, apierr.RateLimited(retrySecs(retry))
+	}
+	var ok bool
+	var err error
+	switch {
+	case len(in.WebAuthn) > 0:
+		ok, err = s.VerifyWebAuthn(ctx, sess.UserID, sess.Pending["webauthn_login"], in.WebAuthn)
+		// SEC-REV L4: the challenge is single-use whatever the outcome.
+		_ = s.SetPending(ctx, sess, map[string]any{"webauthn_login": nil})
+	case in.RecoveryCode != "":
+		ok, err = s.VerifyRecovery(ctx, sess.UserID, in.RecoveryCode)
+	case in.Code != "":
+		ok, err = s.VerifyTOTP(ctx, sess.UserID, in.Code)
+	case password != "":
+		has, e := s.HasConfirmedFactor(ctx, sess.UserID)
+		if e != nil || has {
+			return time.Time{}, apierr.New("invalid_credentials") // users with MFA must use a code
+		}
+		u, e := s.userByID(ctx, sess.UserID)
+		if e != nil {
+			return time.Time{}, e
+		}
+		ok = VerifyPassword(password, u.Hash)
+	default:
+		return time.Time{}, apierr.InvalidRequest("thiếu code")
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	if !ok {
+		return time.Time{}, apierr.New("invalid_credentials")
+	}
+	until, err := s.Elevate(ctx, sess)
+	if err == nil {
+		err = s.inTx(asUser(ctx, sess.UserID, ReqMeta{}), func(tx pgx.Tx) error {
+			return s.audit(ctx, tx, "auth.reauthenticated", "user", sess.UserID, nil)
+		})
+	}
+	return until, err
+}
+
+// ---- password policy helpers and flows ----
+
+// CheckPassword returns an API error (422) when pw violates the policy for the user.
+func (s *Service) CheckPassword(ctx context.Context, userID uuid.UUID, email, pw string) error {
+	has, err := s.HasConfirmedFactor(ctx, userID)
+	if err != nil {
+		return err
+	}
+	return s.checkPasswordFor(ctx, email, pw, has || s.mfaRequired(ctx))
+}
+
+func (s *Service) checkPasswordFor(ctx context.Context, email, pw string, hasMFA bool) error {
+	pol, bloom := s.passwordPolicy(ctx)
+	switch c := pol.Check(pw, email, hasMFA, bloom); c {
+	case "":
+		return nil
+	case "breached_password", "weak_password":
+		return apierr.New(c).WithDetail("mật khẩu không đạt chính sách").With("errors", []apierr.FieldError{{Pointer: "/new_password", Code: c}})
+	default:
+		return apierr.Validation(apierr.Field("/new_password", c, "mật khẩu không đạt chính sách"))
+	}
+}
+
+func upsertPassword(ctx context.Context, tx pgx.Tx, id uuid.UUID, hash string) error {
+	return store.New(tx).CredentialUpsert(ctx, store.CredentialUpsertParams{UserID: id, PasswordHash: hash})
+}
+
+// ChangePassword (PUT /me/password): verifies the current password, applies policy, revokes the other sessions (AUTH-13).
+func (s *Service) ChangePassword(ctx context.Context, sess *Session, current, next string) error {
+	// SEC-REV L7: throttle current_password guesses per user, like reauth.
+	if ok, retry, err := s.Hit(ctx, "chgpw", sess.UserID.String(), 5, 15*time.Minute); err != nil {
+		return err
+	} else if !ok {
+		return apierr.RateLimited(retrySecs(retry))
+	}
+	u, err := s.userByID(ctx, sess.UserID)
+	if err != nil {
+		return err
+	}
+	ok := u.Hash != "" && VerifyPassword(current, u.Hash)
+	if u.Hash == "" {
+		VerifyPassword(current, dummyHash)
+	}
+	if !ok {
+		return apierr.New("invalid_credentials").WithDetail("mật khẩu hiện tại không đúng")
+	}
+	if err := s.CheckPassword(ctx, u.ID, u.Email, next); err != nil {
+		return err
+	}
+	hash, err := HashPassword(next)
+	if err != nil {
+		return err
+	}
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := upsertPassword(ctx, tx, u.ID, hash); err != nil {
+			return err
+		}
+		if _, err := s.RevokeUserSessions(ctx, tx, u.ID, sess.IDHash); err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, "auth.password_changed", "user", u.ID, nil); err != nil {
+			return err
+		}
+		return s.SecurityNotice(ctx, tx, u.ID, "security.password_changed")
+	})
+}
+
+func (s *Service) issueOneTime(ctx context.Context, q dbq, table, kind string, userID uuid.UUID, ttl time.Duration) (string, error) {
+	tok := randToken(32)
+	st := store.New(q)
+	hash, exp := sha([]byte(tok)), s.now().Add(ttl)
+	var err error
+	if table == "invitations" {
+		if err = st.InvitationRevokeOpen(ctx, userID); err == nil {
+			err = st.InvitationInsert(ctx, store.InvitationInsertParams{UserID: userID, TokenHash: hash, ExpiresAt: exp})
+		}
+	} else {
+		err = st.PasswordResetInsert(ctx, store.PasswordResetInsertParams{UserID: userID, Kind: kind, TokenHash: hash, ExpiresAt: exp})
+	}
+	return tok, err
+}
+
+// IssueInvitation creates a 72 h single-use invitation link token (AUTH-10); iam calls it in the user-creation tx.
+func (s *Service) IssueInvitation(ctx context.Context, q dbq, userID uuid.UUID) (string, error) {
+	return s.issueOneTime(ctx, q, "invitations", "", userID, 72*time.Hour)
+}
+
+// IssueReactivation creates a 24 h activation token that sets password and MFA anew (AUTH-11).
+func (s *Service) IssueReactivation(ctx context.Context, q dbq, userID uuid.UUID) (string, error) {
+	return s.issueOneTime(ctx, q, "password_resets", "reactivate", userID, 24*time.Hour)
+}
+
+// ResetMFA (AUTH-11, caller must have required an elevated session): voids password, factors and recovery codes,
+// revokes sessions and returns the activation token. Mail the link with SendLink.
+func (s *Service) ResetMFA(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (string, error) {
+	q := store.New(tx)
+	for _, del := range []func(context.Context, uuid.UUID) error{q.FactorDeleteAll, q.RecoveryDeleteAll, q.CredentialDelete} {
+		if err := del(ctx, userID); err != nil {
+			return "", err
+		}
+	}
+	if _, err := s.RevokeUserSessions(ctx, tx, userID, nil); err != nil {
+		return "", err
+	}
+	tok, err := s.IssueReactivation(ctx, tx, userID)
+	if err != nil {
+		return "", err
+	}
+	if err := s.audit(ctx, tx, "auth.mfa_reset", "user", userID, nil); err != nil {
+		return "", err
+	}
+	return tok, s.SecurityNotice(ctx, tx, userID, "security.mfa_changed")
+}
+
+// SendLink emails a one-time link (path under app.base_url; SEC-26: only links to our own base URL).
+func (s *Service) SendLink(ctx context.Context, to, template, path, token string) error {
+	return s.Mailer.Send(ctx, to, template, map[string]any{"link": fmt.Sprintf("%s%s/%s", strings.TrimRight(s.Cfg.BaseURL, "/"), path, token)})
+}
+
+func (s *Service) RequestPasswordReset(ctx context.Context, email string, meta ReqMeta) error {
+	email = strings.ToLower(strings.TrimSpace(email))
+	ok, _, err := s.Hit(ctx, "pwreset", throttleKey(email), 3, time.Hour)
+	if err != nil || !ok {
+		return err
+	}
+	u, err := s.userByEmail(ctx, email)
+	if err != nil {
+		if db.IsNoRows(err) {
+			return nil
+		}
+		return err
+	}
+	if u.Status != "active" {
+		return nil
+	}
+	var tok string
+	if err := s.inTx(asUser(ctx, u.ID, meta), func(tx pgx.Tx) error {
+		var e error
+		tok, e = s.issueOneTime(ctx, tx, "password_resets", "reset", u.ID, 30*time.Minute)
+		return e
+	}); err != nil {
+		return err
+	}
+	return s.SendLink(ctx, u.Email, "auth.password_reset", "/reset", tok)
+}
+
+// ResetPassword (AUTH-09): returns a new enrollment session when the token is a reactivation, else nil.
+func (s *Service) ResetPassword(ctx context.Context, token, newPassword string, meta ReqMeta) (string, *Session, error) {
+	if ok, retry, err := s.Hit(ctx, "oneshot", throttleKey(meta.IP), 10, time.Hour); err != nil {
+		return "", nil, err
+	} else if !ok {
+		return "", nil, apierr.RateLimited(retrySecs(retry))
+	}
+	pr, err := s.q().PasswordResetOpen(ctx, store.PasswordResetOpenParams{TokenHash: sha([]byte(token)), Now: s.now()})
+	if err != nil {
+		if db.IsNoRows(err) {
+			return "", nil, apierr.New("invalid_token")
+		}
+		return "", nil, err
+	}
+	id, kind := pr.UserID, pr.Kind
+	u, err := s.userByID(ctx, id)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := s.checkPasswordFor(ctx, u.Email, newPassword, kind == "reactivate" || s.mfaRequired(ctx)); err != nil {
+		return "", nil, err
+	}
+	hash, err := HashPassword(newPassword)
+	if err != nil {
+		return "", nil, err
+	}
+	var raw string
+	var sess *Session
+	ctx = asUser(ctx, id, meta)
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		n, e := store.New(tx).PasswordResetUse(ctx, store.PasswordResetUseParams{TokenHash: sha([]byte(token)), Now: s.now()})
+		if e != nil {
+			return e
+		}
+		if n != 1 {
+			return apierr.New("invalid_token")
+		}
+		if e = upsertPassword(ctx, tx, id, hash); e != nil {
+			return e
+		}
+		if _, e = s.RevokeUserSessions(ctx, tx, id, nil); e != nil {
+			return e
+		}
+		if kind == "reactivate" {
+			if raw, sess, e = s.CreateSession(ctx, tx, NewSession{UserID: id, State: StateEnrollment, AMR: []string{"pwd"}}, meta); e != nil {
+				return e
+			}
+		}
+		if err := s.audit(ctx, tx, "auth.password_reset", "user", id, map[string]any{"kind": kind}); err != nil {
+			return err
+		}
+		return s.SecurityNotice(ctx, tx, id, "security.password_changed")
+	})
+	return raw, sess, err
+}
+
+// AcceptInvitation (AUTH-10): sets the password and opens an enrollment session.
+func (s *Service) AcceptInvitation(ctx context.Context, token, password, name string, meta ReqMeta) (string, *Session, error) {
+	if ok, retry, err := s.Hit(ctx, "oneshot", throttleKey(meta.IP), 10, time.Hour); err != nil {
+		return "", nil, err
+	} else if !ok {
+		return "", nil, apierr.RateLimited(retrySecs(retry))
+	}
+	id, err := s.q().InvitationOpenUser(ctx, store.InvitationOpenUserParams{TokenHash: sha([]byte(token)), Now: s.now()})
+	if err != nil {
+		if db.IsNoRows(err) {
+			return "", nil, apierr.New("invalid_token")
+		}
+		return "", nil, err
+	}
+	u, err := s.userByID(ctx, id)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := s.checkPasswordFor(ctx, u.Email, password, true); err != nil {
+		return "", nil, err
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return "", nil, err
+	}
+	var raw string
+	var sess *Session
+	ctx = asUser(ctx, id, meta)
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		n, e := store.New(tx).InvitationUse(ctx, store.InvitationUseParams{TokenHash: sha([]byte(token)), Now: s.now()})
+		if e != nil {
+			return e
+		}
+		if n != 1 {
+			return apierr.New("invalid_token")
+		}
+		if e = upsertPassword(ctx, tx, id, hash); e != nil {
+			return e
+		}
+		if e = store.New(tx).UserActivate(ctx, store.UserActivateParams{ID: id, Name: strings.TrimSpace(name)}); e != nil {
+			return e
+		}
+		state := StateEnrollment
+		if !s.mfaRequiredFor(ctx, id, u.Super) {
+			state = StateActive
+		}
+		if raw, sess, e = s.CreateSession(ctx, tx, NewSession{UserID: id, State: state, AMR: []string{"pwd"}}, meta); e != nil {
+			return e
+		}
+		return s.audit(ctx, tx, "auth.invitation_accepted", "user", id, nil)
+	})
+	return raw, sess, err
+}
+
+func (s *Service) RequestEmailChange(ctx context.Context, userID uuid.UUID, newEmail string) error {
+	newEmail = strings.ToLower(strings.TrimSpace(newEmail))
+	if !strings.Contains(newEmail, "@") || len(newEmail) > 254 {
+		return apierr.Validation(apierr.Field("/new_email", "invalid_format", "Email không hợp lệ"))
+	}
+	exists, err := s.q().UserEmailExists(ctx, newEmail)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return apierr.AlreadyExists("")
+	}
+	u, err := s.userByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	tok := randToken(32)
+	if err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if e := store.New(tx).EmailChangeInsert(ctx, store.EmailChangeInsertParams{UserID: userID, NewEmail: newEmail, TokenHash: sha([]byte(tok)), ExpiresAt: s.now().Add(24 * time.Hour)}); e != nil {
+			return e
+		}
+		return s.audit(ctx, tx, "auth.email_change_requested", "user", userID, nil)
+	}); err != nil {
+		return err
+	}
+	_ = s.Mailer.Send(ctx, u.Email, "auth.email_change_notice", map[string]any{})
+	return s.SendLink(ctx, newEmail, "auth.email_change_confirm", "/email", tok)
+}
+
+func (s *Service) ConfirmEmailChange(ctx context.Context, token string, meta ReqMeta) error {
+	if ok, retry, err := s.Hit(ctx, "oneshot", throttleKey(meta.IP), 10, time.Hour); err != nil {
+		return err
+	} else if !ok {
+		return apierr.RateLimited(retrySecs(retry))
+	}
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		ec, err := q.EmailChangeUse(ctx, store.EmailChangeUseParams{TokenHash: sha([]byte(token)), Now: s.now()})
+		if err != nil {
+			if db.IsNoRows(err) {
+				return apierr.New("invalid_token")
+			}
+			return err
+		}
+		if err = q.UserSetEmail(ctx, store.UserSetEmailParams{ID: ec.UserID, Email: ec.NewEmail}); err != nil {
+			return apierr.AlreadyExists("")
+		}
+		if err := s.audit(asUser(ctx, ec.UserID, meta), tx, "auth.email_changed", "user", ec.UserID, nil); err != nil {
+			return err
+		}
+		return s.SecurityNotice(ctx, tx, ec.UserID, "security.email_changed")
+	})
+}

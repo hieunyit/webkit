@@ -12,17 +12,17 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hieunyit/webkit/go/core/audit"
+	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/platform/csvlist"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"github.com/hieunyit/webkit/go/internal/platform/middleware"
+	"github.com/hieunyit/webkit/go/internal/platform/ops"
+	"github.com/hieunyit/webkit/go/internal/platform/otel"
+	"github.com/hieunyit/webkit/go/internal/platform/ratelimit"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
-	"github.com/hieunyit/webkit/go/platform/csvlist"
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
 	"github.com/hieunyit/webkit/go/platform/idempotency"
-	"github.com/hieunyit/webkit/go/platform/metrics"
-	"github.com/hieunyit/webkit/go/platform/middleware"
-	"github.com/hieunyit/webkit/go/platform/ops"
-	"github.com/hieunyit/webkit/go/platform/otel"
-	"github.com/hieunyit/webkit/go/platform/ratelimit"
 )
 
 // serve = standard middleware chain + probes/metrics/docs/SPA mounts + Start + Serve (+ internal ops listener).

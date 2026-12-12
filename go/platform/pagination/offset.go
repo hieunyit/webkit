@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
-	"github.com/hieunyit/webkit/go/platform/httpx"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 )
 
 // Shared helpers for lists whose rows are read in a stable order and paged by an HMAC-signed opaque token that

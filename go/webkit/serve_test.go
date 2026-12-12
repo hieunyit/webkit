@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/platform/config"
-	"github.com/hieunyit/webkit/go/platform/middleware"
 )
 
 func TestSEC02_SEC21_SPAHeaders(t *testing.T) {

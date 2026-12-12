@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 )
 
 type l4Body struct {

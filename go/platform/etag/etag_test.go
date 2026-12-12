@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 )
 
 func TestPLT04_ETagIfMatchAndIfNoneMatch(t *testing.T) {

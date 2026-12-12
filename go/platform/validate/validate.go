@@ -33,8 +33,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
-	"github.com/hieunyit/webkit/go/platform/httpx"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 )
 
 // Decode is httpx.Decode followed by Struct.

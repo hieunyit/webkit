@@ -19,8 +19,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/hieunyit/webkit/go/core/audit"
-	"github.com/hieunyit/webkit/go/migrations"
+	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/migrations"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -147,6 +147,12 @@ func NewUser(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
 	}
 	return id
 }
+
+// AuditCore returns the framework's audit core component on its own, for tests that hand-build an app with
+// webkit.New(cfg).UseCore(testkit.AuditCore()).Use(mod) and need Deps.Audit to write real core.audit_log rows
+// without installing the full default core (auth, iam, rbac...). Set WEBKIT_KEYS_AUDIT_HMAC in the test first.
+// NewWithDB already does this for you.
+func AuditCore() module.Module { return audit.New() }
 
 // NewWithDB builds an app on the test database (with the runtime contract check of the core OpenAPI document; for a module's own
 // document add contract.Middleware(t, "api/<module>.openapi.yaml") to your app): core + audit, module schemas freshly migrated, a fake

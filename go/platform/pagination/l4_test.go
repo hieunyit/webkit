@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/platform/query"
 )
 

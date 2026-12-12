@@ -16,10 +16,10 @@ import (
 
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/hieunyit/webkit/go/migrations"
+	"github.com/hieunyit/webkit/go/internal/migrations"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/platform/db"
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
-	"github.com/hieunyit/webkit/go/platform/httpx"
 )
 
 func TestPLT05_IdempotencyMemory(t *testing.T) {

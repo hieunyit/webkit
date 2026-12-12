@@ -16,7 +16,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/examples/inventory"
-	"github.com/hieunyit/webkit/go/core/audit"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -50,7 +49,7 @@ func newEnv(t *testing.T, authz fakeAuthz, withDB bool, mutate ...func(*module.D
 		testkit.ResetModuleSchema(t, pool, inventory.Module())
 		e.pool = pool
 		e.mkUser(e.actor)
-		app = webkit.New(&config.Config{}).Middleware(contract.Middleware(t, "api/inventory.openapi.yaml")).UseCore(audit.New()).Use(inventory.Module()).
+		app = webkit.New(&config.Config{}).Middleware(contract.Middleware(t, "api/inventory.openapi.yaml")).UseCore(testkit.AuditCore()).Use(inventory.Module()).
 			Middleware(
 				func(next http.Handler) http.Handler { // test "auth": X-Actor header -> module.Actor
 					return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -380,7 +379,7 @@ func TestINV05_ScopeAwareAuthorization(t *testing.T) {
 // newEnv2 reuses the already migrated database of base with another authorizer.
 func newEnv2(t *testing.T, base *env, authz fakeAuthz) *env {
 	t.Helper()
-	app := webkit.New(&config.Config{}).Middleware(contract.Middleware(t, "api/inventory.openapi.yaml")).UseCore(audit.New()).Use(inventory.Module()).
+	app := webkit.New(&config.Config{}).Middleware(contract.Middleware(t, "api/inventory.openapi.yaml")).UseCore(testkit.AuditCore()).Use(inventory.Module()).
 		Middleware(func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				r = r.WithContext(module.WithActor(r.Context(), module.Actor{SubjectType: "user", ID: base.actor}))

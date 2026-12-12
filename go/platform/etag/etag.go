@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 )
 
 // Format returns the strong ETag string `"v<version>"` per spec section 3.3.

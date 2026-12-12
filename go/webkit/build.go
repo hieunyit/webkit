@@ -13,8 +13,8 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
-	"github.com/hieunyit/webkit/go/platform/httpx"
 	"github.com/hieunyit/webkit/go/platform/pagination"
 )
 

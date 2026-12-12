@@ -7,12 +7,12 @@ Module Go: `github.com/hieunyit/webkit` (go.mod ở gốc). Spec: `docs/spec.txt
 |---|---|---|
 | `go/module` | Hợp đồng: Module, Router, Require/Public, Permission, Deps + interface dịch vụ, Extensions | A0 |
 | `go/webkit` | App: `New(cfg).UseCore(...).Use(...).Run()`; kiểm tra khởi động, migrate, HTTP, dừng êm | A0/A7 |
-| `go/platform/{errors,config,db,httpx}` | problem+json, cấu hình, pgxpool+WithTx, JSON helper | A0 khung, A1 mở rộng |
-| `go/platform/*` còn lại (middleware, log, metrics, otel...) | nền tảng kỹ thuật | A1 |
-| `go/core/{auth,sso,me}` / `{iam,rbac}` / `{audit,notify,jobs,dataio,search,settings,privacy,system}` | gói lõi | A2 / A3 / A4 |
-| `go/migrations` | `embed` cho `core/*.sql` (`migrations.Core()`) | A0 |
+| `go/platform/{config,crud,db,errors,etag,httpx,idempotency,pagination,query,validate}` | API public cho module (errors/httpx là facade của bản trong `go/internal/platform`) | A0 khung, A1 mở rộng |
+| `go/internal/platform/*` (middleware, log, metrics, otel, keys, mail, ratelimit, ops...) | nền tảng kỹ thuật, chỉ khung dùng | A1 |
+| `go/internal/core/{auth,sso,me}` / `{iam,rbac}` / `{audit,notify,jobs,dataio,search,settings,privacy,system}` | gói lõi | A2 / A3 / A4 |
+| `go/internal/migrations` | `embed` cho `core/*.sql` (`migrations.Core()`) | A0 |
 
-Phụ thuộc một chiều: module -> `go/module` + `go/platform/*`; core implement interface của `go/module`; `go/module` không import core. Module KHÔNG import module khác. Gói `go/platform/errors` import bằng bí danh `apierr`.
+Phụ thuộc một chiều: module -> `go/module` + `go/platform/*` (bề mặt public: `docs/guides/public-api.md`; mọi thứ khác nằm trong `go/internal`); core implement interface của `go/module`; `go/module` không import core. Module KHÔNG import module khác. Gói `go/platform/errors` import bằng bí danh `apierr`.
 
 ## Interface chính (`go/module`)
 - `Module`: Name, Permissions, Migrations, Routes, Jobs, Events, AuditActions, Settings, Extensions, Init(ctx, Deps). Nhúng `module.Base` để có sẵn rỗng.
@@ -27,7 +27,7 @@ Mỗi gói lõi export `func Component() module.Module` (Name kiểu `auth`, `ia
 ```go
 app := webkit.New(cfg).UseCore(rbac.Component(), audit.Component(), auth.Component() /*...*/).Use(inventory.Module())
 ```
-`UseCore` khác `Use`: (1) schema `core`, MỘT bảng goose `core.goose_db_version`, migration nằm trong `go/migrations/core/` (Migrations() trả nil); (2) Init trước module; (3) thứ tự đăng ký = thứ tự Provide/SetRegistry/Init.
+`UseCore` khác `Use`: (1) schema `core`, MỘT bảng goose `core.goose_db_version`, migration nằm trong `go/internal/migrations/core/` (Migrations() trả nil); (2) Init trước module; (3) thứ tự đăng ký = thứ tự Provide/SetRegistry/Init.
 Vòng đời `Build`: kiểm tên + trùng (quyền, job, subscription, audit action, setting key, route `METHOD path`) + route thiếu Require/Public -> lỗi khởi động; sau đó `Provide` (core điền `d.Authz`, `d.Audit`... vào Deps dùng chung) -> `SetRegistry` (core nhận toàn bộ quyền/job/event/setting/route/extension của mọi component, vd. rbac đồng bộ quyền vào DB, jobs lấy handler) -> `Init` (mỗi component nhận bản sao Deps kèm Config `modules.<name>` và Log gắn nhãn) -> `Runner.Run` (worker) + HTTP. Middleware chung gắn bằng `app.Middleware(...)`, route ngoài /api/v1 (healthz, metrics, SPA) bằng `app.Mount`.
 Gói lõi cần phục vụ route lõi thì implement `Routes(r)` như module thường (path tương đối `/api/v1`). Gói lõi chỉ cung cấp dịch vụ (vd. audit) có thể không có route.
 Lỗi API: luôn `apierr.Write(w, r, err)` / `httpx.Fail`; `apierr.New(code)`, `PermissionDenied`, `Validation(...)`, `apierr.Register(code, status, title)` cho mã mới.

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 )
 
 // Keyset paging: the page token carries the sort-key values of the last returned row (the last column must be a

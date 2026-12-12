@@ -16,14 +16,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hieunyit/webkit/go/core/auth"
-	"github.com/hieunyit/webkit/go/core/privacy"
-	"github.com/hieunyit/webkit/go/migrations"
+	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/internal/core/privacy"
+	"github.com/hieunyit/webkit/go/internal/migrations"
+	"github.com/hieunyit/webkit/go/internal/platform/keys"
+	"github.com/hieunyit/webkit/go/internal/platform/ratelimit"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
-	"github.com/hieunyit/webkit/go/platform/keys"
-	"github.com/hieunyit/webkit/go/platform/ratelimit"
 	"github.com/jackc/pgx/v5/stdlib"
 )
 

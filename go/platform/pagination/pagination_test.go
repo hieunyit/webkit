@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
-	"github.com/hieunyit/webkit/go/platform/keys"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/keys"
 )
 
 func TestPLT02_ParseRequestClamping(t *testing.T) {

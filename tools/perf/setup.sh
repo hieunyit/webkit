@@ -9,7 +9,7 @@ PSQL="docker compose exec -T db psql -v ON_ERROR_STOP=1 -U webkit"
 docker compose exec -T db dropdb -U webkit --if-exists --force "$DB"
 docker compose exec -T db createdb -U webkit "$DB"
 $GO go build -o $OUT/server ./cmd/server
-$GO go build -o $OUT/hashpw ./tools/perf/hashpw
+$GO go build -o $OUT/hashpw ./go/internal/cmd/hashpw
 k() { echo "1:$(head -c 32 /dev/zero | tr '\0' "$1" | base64)"; }
 cat > $OUT/env.sh <<EOT
 export WEBKIT_DB_URL='postgres://webkit:webkit@localhost:5432/$DB?sslmode=disable'

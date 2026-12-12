@@ -14,8 +14,8 @@ import (
 
 	"github.com/google/uuid"
 
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/module"
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
 )
 
 type route struct {

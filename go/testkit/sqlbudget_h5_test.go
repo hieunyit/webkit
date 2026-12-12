@@ -17,7 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hieunyit/webkit/examples/inventory"
-	"github.com/hieunyit/webkit/go/core/auth"
+	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/testkit"
 	"github.com/hieunyit/webkit/go/webkit"

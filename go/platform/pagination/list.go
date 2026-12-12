@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
-	"github.com/hieunyit/webkit/go/platform/httpx"
 	"github.com/hieunyit/webkit/go/platform/query"
 )
 

@@ -7,7 +7,7 @@ const APP_NAME_RE = /^[a-z][a-z0-9-]{1,40}$/;
 const MODULE_NAME_RE = /^[a-z][a-z0-9_]{1,30}$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
-/** Goose version prefix: YYYYMMDDHHMM (12 digits, UTC), like go/migrations/core. */
+/** Goose version prefix: YYYYMMDDHHMM (12 digits, UTC), like go/internal/migrations/core. */
 export function migrationStamp(d = new Date()) {
   return d.toISOString().slice(0, 16).replace(/[-T:]/g, '');
 }

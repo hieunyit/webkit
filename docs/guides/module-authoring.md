@@ -4,6 +4,15 @@ Hướng dẫn này nói về các API dành cho người viết module (`go/mod
 
 <!-- Các agent khác (L2, L3) thêm mục của mình bên dưới, mỗi mục một tiêu đề ##. -->
 
+## Bề mặt API được phép import (X8)
+
+Module chỉ import các gói public liệt kê ở `docs/guides/public-api.md` (`go/module`, `go/webkit`, `go/testkit`, `go/platform/{config,crud,db,errors,etag,httpx,idempotency,pagination,query,validate}`, `go/api/coreapi`). Mọi thứ khác nằm trong `go/internal/...` và trình biên dịch Go chặn import từ ngoài `go/`. Hai thay thế thường gặp:
+
+- `system.OpenAPIProvider` → `module.OpenAPIProvider` (cùng một interface, xem mục OpenAPI bên dưới).
+- Test cần ghi audit thật mà không cài cả lõi: `webkit.New(cfg).UseCore(testkit.AuditCore()).Use(mod)` (thay cho `audit.New()`).
+
+Test: `TestL_X8_*` trong `go/internal/apisurface`, `go/platform/errors`, `go/platform/httpx`.
+
 ## Danh sách có phân trang: `Deps.Pages` và `pagination.ServeList` (L1)
 
 Trong `Init`, mỗi module nhận `Deps.Pages` (kiểu `module.PageCodec`). Codec này ký page token bằng khoá `WEBKIT_KEYS_PAGE_TOKEN`, tách riêng theo tên module. Nhờ vậy module không còn phải tự mã hoá cursor.
@@ -310,7 +319,7 @@ Test: `TestL_L3_*` trong `examples/inventory/l3_test.go`, `TestL4_InventoryValid
 # Frontend & API docs
 
 ## OpenAPI của module trong /api/docs (L2, X5)
-Module cài `system.OpenAPIProvider` (interface tuỳ chọn, `go/core/system/openapi.go`) để spec của mình được gộp vào tài liệu API:
+Module cài `module.OpenAPIProvider` (interface tuỳ chọn, `go/module/openapi.go`) để spec của mình được gộp vào tài liệu API:
 
 ```go
 //go:embed api/inventory.openapi.yaml

@@ -62,11 +62,11 @@ v3 so với v2: **+6,6 điểm %** (+22 điểm); so với v1: **+18,7 điểm %
 | # | Mã / spec | Vi phạm | Bằng chứng | Đề xuất |
 |---|---|---|---|---|
 | 1 | SEC-27, 9.4, OPS-08 | Không có cảnh báo SIEM/trực ca cho dùng tài khoản khẩn cấp, gán super admin, tắt MFA, đọc bất thường, chữ ký ID token sai. Sự kiện đã vào audit nhưng không có luật. Không có cảnh báo chứng chỉ TLS sắp hết hạn; không có dashboard Grafana, không có chart backup/PITR | `deploy/helm/webkit/templates/prometheusrule.yaml:15-69` (7 alert, đều về HTTP/job/outbox/đăng nhập thất bại/SLO); `ls templates` không có dashboard/cronjob backup | Thêm luật theo audit action (`sso.break_glass`, `security.bulk_read`, role binding super admin), cert-manager expiry, dashboard ConfigMap, CronJob/hướng dẫn backup |
-| 2 | AUTH-15, A31, 8.1 | Cờ `features.api_tokens` chỉ chặn tạo/liệt kê; Bearer token đã cấp vẫn xác thực khi cờ tắt | `go/core/auth/middleware.go:148-165` (không đọc `Cfg.APITokens`); `go/core/me/me.go:651` | Từ chối Bearer cá nhân ở middleware khi cờ tắt |
-| 3 | PLT-06, API 7, 2 | Các luật mới (search, import/export, client-errors, SSO authorize/callback) dùng `NewMemoryLimiter`: mỗi replica một bộ đếm, hạn mức thực tế nhân số replica, trái "không giữ trạng thái trong bộ nhớ (trừ API thường)". Cảnh báo >20.000 bản ghi/giờ đếm theo `page_size` yêu cầu, không theo số bản ghi trả về | `go/webkit/serve.go:60-71`; `go/platform/ratelimit/routes.go` | Dùng `PGLimiter` (có sẵn `ratelimit.go:107`) cho các rule này; đếm theo số dòng trả về |
-| 4 | SEC-11, AUD-04 | Che dữ liệu vẫn là denylist; spec: "dùng danh sách trường được phép" | `go/core/audit/audit.go:86` SanitizeChanges; `go/platform/log/log.go:48` | Allowlist theo action |
-| 5 | Hồi quy hành vi (A66) | `GET /users/{id}` mất nhánh "hoặc chính mình" (spec dòng 1850); `GET /role-bindings` mất "hoặc binding của chính mình" (spec dòng 2000). Agent G1b/G7c ghi nhận là "hành vi đổi", OpenAPI bị sửa theo code | `go/core/iam/component.go:205`; `go/core/rbac/component.go:163-164` | Khôi phục nhánh tự xem (kiểm trong handler, route để `Authenticated`+kiểm) và sửa x-permission |
-| 6 | 7.3 / vận hành dev (rủi ro, chưa đo) | Không còn DDL trong app; migration chỉ tạo partition tháng hiện tại + 3 tháng, phần còn lại do CronJob/CLI. Nơi không chạy CronJob (compose/dev) sẽ ghi vào partition DEFAULT; khi sau đó tạo partition cho tháng đã có dòng trong DEFAULT, Postgres từ chối `CREATE ... PARTITION OF` nếu DEFAULT đã chứa dòng thuộc khoảng đó | `go/migrations/core/202612010004_audit.sql:31` (DEFAULT), `202612111100_audit_initial_partitions.sql`; `docker-compose.yml` không có job partitions | Ghi runbook dev: chạy `server partitions` theo lịch; hoặc CLI tự chuyển dòng từ DEFAULT |
+| 2 | AUTH-15, A31, 8.1 | Cờ `features.api_tokens` chỉ chặn tạo/liệt kê; Bearer token đã cấp vẫn xác thực khi cờ tắt | `go/internal/core/auth/middleware.go:148-165` (không đọc `Cfg.APITokens`); `go/internal/core/me/me.go:651` | Từ chối Bearer cá nhân ở middleware khi cờ tắt |
+| 3 | PLT-06, API 7, 2 | Các luật mới (search, import/export, client-errors, SSO authorize/callback) dùng `NewMemoryLimiter`: mỗi replica một bộ đếm, hạn mức thực tế nhân số replica, trái "không giữ trạng thái trong bộ nhớ (trừ API thường)". Cảnh báo >20.000 bản ghi/giờ đếm theo `page_size` yêu cầu, không theo số bản ghi trả về | `go/webkit/serve.go:60-71`; `go/internal/platform/ratelimit/routes.go` | Dùng `PGLimiter` (có sẵn `ratelimit.go:107`) cho các rule này; đếm theo số dòng trả về |
+| 4 | SEC-11, AUD-04 | Che dữ liệu vẫn là denylist; spec: "dùng danh sách trường được phép" | `go/internal/core/audit/audit.go:86` SanitizeChanges; `go/internal/platform/log/log.go:48` | Allowlist theo action |
+| 5 | Hồi quy hành vi (A66) | `GET /users/{id}` mất nhánh "hoặc chính mình" (spec dòng 1850); `GET /role-bindings` mất "hoặc binding của chính mình" (spec dòng 2000). Agent G1b/G7c ghi nhận là "hành vi đổi", OpenAPI bị sửa theo code | `go/internal/core/iam/component.go:205`; `go/internal/core/rbac/component.go:163-164` | Khôi phục nhánh tự xem (kiểm trong handler, route để `Authenticated`+kiểm) và sửa x-permission |
+| 6 | 7.3 / vận hành dev (rủi ro, chưa đo) | Không còn DDL trong app; migration chỉ tạo partition tháng hiện tại + 3 tháng, phần còn lại do CronJob/CLI. Nơi không chạy CronJob (compose/dev) sẽ ghi vào partition DEFAULT; khi sau đó tạo partition cho tháng đã có dòng trong DEFAULT, Postgres từ chối `CREATE ... PARTITION OF` nếu DEFAULT đã chứa dòng thuộc khoảng đó | `go/internal/migrations/core/202612010004_audit.sql:31` (DEFAULT), `202612111100_audit_initial_partitions.sql`; `docker-compose.yml` không có job partitions | Ghi runbook dev: chạy `server partitions` theo lịch; hoặc CLI tự chuyển dòng từ DEFAULT |
 
 ### B.2 Trung bình
 
@@ -74,14 +74,14 @@ v3 so với v2: **+6,6 điểm %** (+22 điểm); so với v1: **+18,7 điểm %
 |---|---|---|---|
 | 7 | AUD-02 | Ghi cả GET bị từ chối; từ chối trong handler tự kiểm quyền không audit | `go/webkit/router.go:133-138` |
 | 8 | AUD-07 | `object_lock` được chấp nhận mà không có triển khai | `go/platform/config/config.go:331-332` |
-| 9 | SEC-09, RBAC-06, API 4.1 | `hidden_count` chỉ có ở service account; danh sách khác (role-bindings, effective-permissions, resources) không đếm phần ngoài quyền | `go/core/iam/service_accounts.go:142` |
-| 10 | NTF-02, AUTH-12 | Không có thông báo bảo mật khi đổi mật khẩu/MFA/email/token; email thiết bị lạ gửi bằng goroutine trong tx | `go/core/auth/login.go:183` |
+| 9 | SEC-09, RBAC-06, API 4.1 | `hidden_count` chỉ có ở service account; danh sách khác (role-bindings, effective-permissions, resources) không đếm phần ngoài quyền | `go/internal/core/iam/service_accounts.go:142` |
+| 10 | NTF-02, AUTH-12 | Không có thông báo bảo mật khi đổi mật khẩu/MFA/email/token; email thiết bị lạ gửi bằng goroutine trong tx | `go/internal/core/auth/login.go:183` |
 | 11 | API 3.2/3.3/11 | Không có `Accept: text/csv`, `fields`/`expand` ở lõi, Deprecation/Sunset, 304 ngoài `/settings` | `dataio.go:482` (`WriteSyncCSV` không có nơi gọi); `settings.go` |
 | 12 | PLT-01, PLT-07, A69, 2 | Không có middleware kiểm schema; `/api/docs` chỉ phục vụ spec lõi; Go chỉ sinh model (oapi-codegen), không sinh server; zod viết tay; shadcn chỉ một phần (Select/Checkbox native) | `go/webkit/serve.go:100-105`; `go/api/coreapi/gen.sh` |
 | 13 | 9.1, 9.3 | Test quyền chưa sinh kịch bản 401/403/2xx/404; Schemathesis chỉ nạp spec; không có test đếm SQL/request (spec 9.2); `ci.yml` thiếu `typecheck`, `check:api`, `knip`, `storybook:build`, `check:budget`; e2e chỉ 1 file spec | `go/testkit/xpermission.go:41-75`; `.github/workflows/ci.yml:173-196`; `web/e2e/specs/` |
 | 14 | OPS-02/03/04/06, SSO-02 | Log `user_id` chỉ khi actor ở ctx ngoài; `migrate.on_start` mặc định true; dừng êm không chờ job; chưa có `rotate-keys`; chưa có `private_key_jwt` | `middleware.go:169`; `cli.go:24-36` |
 | 15 | 10.2–10.4, SEC-30 | Không có changesets, deprecation, ma trận tương thích; `internal/` chỉ ở `auth`; không có README gốc; chưa có quy trình báo mọi dự án khi lỗ hổng | `ls` gốc repo |
-| 16 | CSV-01 | File nhập/xuất tồn tại ~48 giờ thay vì 24 giờ | `go/core/dataio/dataio.go:35,538-548` |
+| 16 | CSV-01 | File nhập/xuất tồn tại ~48 giờ thay vì 24 giờ | `go/internal/core/dataio/dataio.go:35,538-548` |
 | 17 | 7.2, 7.4, SEC-13/19/24/26, PRIV-05, IAM-11 | Giữ MP như v2 (không có thay đổi) | xem (d) |
 
 ### B.3 Giao diện (nhẹ)
@@ -114,26 +114,26 @@ v3 so với v2: **+6,6 điểm %** (+22 điểm); so với v1: **+18,7 điểm %
 **Không có mục nào bị hạ điểm so với v2**: không có mã Đ hoặc MP của v2 giảm xuống. Các chạy lại (`build/vet/gofmt`, `routes`, `helm template`, Spectral, x-permission, web verify) không phát hiện hồi quy build/test.
 
 Hồi quy **hành vi** (nằm trong mục vốn đã MP là A66 nên không đổi điểm; tính khắt khe thì đáng hạ nếu có mục riêng):
-- `GET /users/{id}` không còn cho "chính mình" (`go/core/iam/component.go:205`; spec 1850).
-- `GET /role-bindings` không còn cho "binding của chính mình" (`go/core/rbac/component.go:163-164`; spec 2000).
+- `GET /users/{id}` không còn cho "chính mình" (`go/internal/core/iam/component.go:205`; spec 1850).
+- `GET /role-bindings` không còn cho "binding của chính mình" (`go/internal/core/rbac/component.go:163-164`; spec 2000).
 - `GET /groups/{id}/history`, `/roles/{id}/history` giờ cần `audit:read` hoặc `group:manage`/`role:manage` (đổi từ "mọi user" của v2, đúng hướng spec "quyền đọc đối tượng").
 
 ### Cải thiện v2 → v3 (đã tự kiểm chứng)
 
 | Mã | v2 → v3 | Bằng chứng |
 |---|---|---|
-| §2 sqlc | T → Đ | `go/core/*/sqlc.yaml`, `store/` (12 component + inventory) |
+| §2 sqlc | T → Đ | `go/internal/core/*/sqlc.yaml`, `store/` (12 component + inventory) |
 | §2 openapi-typescript | T → Đ | `web/packages/webkit-core/src/api/schema.d.ts`; `check:api` OK |
 | §2 oapi-codegen, shadcn/Radix | T → MP | `go/api/coreapi/models.gen.go`; `webkit-ui/package.json:25-29` |
-| SSO-11, checklist 21 | S → Đ | `go/core/auth/login.go:122-143` |
+| SSO-11, checklist 21 | S → Đ | `go/internal/core/auth/login.go:122-143` |
 | SEC-14, AUD-05, 7.3 job migrate | MP → Đ | `helm template` (Deployment không có URL migrate), `202612111100/1200`, `audit/dynamic.go:133` |
-| 7.3 tên migration | S → Đ | `go/migrations/core/*.sql` |
+| 7.3 tên migration | S → Đ | `go/internal/migrations/core/*.sql` |
 | SEC-05, SEC-20, SSO-09, SSO-10 | MP → Đ | `sso/sso.go:363,500`; `webkit/app.go:188`; `sso/config.go:40`; `sso/scim.go:268-297` |
 | IAM-08, RBAC-07, checklist 6 | MP → Đ | `iam/dynamic.go:303`; test x-permission PASS; knownGaps 31 → 11 |
 | API If-Match (A54, checklist 10) | MP → Đ | `privacy.go:521`, `jobs/http.go:244`, `sso/admin.go:164,213`; 0 bản sao `checkIfMatch` |
 | API Location (A12), phân trang (A46, A48), lọc SQL (A52) | MP/S → Đ | `auth/handlers.go:112-114`; `pagination/keyset.go`; `iam/dynamic.go:303` |
 | A01, A53, A65 | T → MP | `schema.d.ts`/`models.gen.go`; `service_accounts.go:142`; `ratelimit/routes.go` |
-| 4.1 schema riêng | MP → Đ | `go/migrations/guard.go` |
+| 4.1 schema riêng | MP → Đ | `go/internal/migrations/guard.go` |
 | 8.2 env bí mật | MP → Đ | `pagination/offset.go:28-31` |
 | UI §5 #5, #6, #9, #11, #14, #20, UI-03 | MP → Đ | `urlState.ts:80,109`; `createApp.tsx:67,209,224,309`; `ImportWizard.tsx`; `AuthContext.tsx:281-291` |
 | 9.1 x-permission, Storybook, 10.4 hello | T → MP | `testkit/xpermission.go`; `webkit-ui/.storybook`; `examples/hello` |
@@ -146,11 +146,11 @@ Ghi chú về các sửa lỗi bảo mật của SECURITY-REVIEW (H1–H4, M1–
 
 ## (d) Bảng chi tiết từng mã
 
-Đường dẫn Go tính từ `go/core/` trừ khi ghi khác. Cột v3 đặt cạnh v2; mục đổi điểm in đậm và có bằng chứng ở cột ghi chú (dòng bắt đầu bằng "v3:"). Mục không đổi điểm giữ ghi chú của v2 trừ khi có "v3:".
+Đường dẫn Go tính từ `go/internal/core/` trừ khi ghi khác. Cột v3 đặt cạnh v2; mục đổi điểm in đậm và có bằng chứng ở cột ghi chú (dòng bắt đầu bằng "v3:"). Mục không đổi điểm giữ ghi chú của v2 trừ khi có "v3:".
 
 ## (d) Bảng chi tiết từng mã
 
-Đường dẫn Go tính từ `go/core/` trừ khi ghi khác.
+Đường dẫn Go tính từ `go/internal/core/` trừ khi ghi khác.
 
 ### Mục 2 (td)
 | # | Hạng mục | v1 | v2 | v3 | Bằng chứng / ghi chú |
@@ -159,8 +159,8 @@ Ghi chú về các sửa lỗi bảo mật của SECURITY-REVIEW (H1–H4, M1–
 | 2 | Một binary phục vụ API + SPA | Đ | Đ | Đ | `go/webkit/serve.go:94-96` |
 | 3 | Go + chi | Đ | Đ | Đ |  |
 | 4 | pgx | Đ | Đ | Đ |  |
-| 5 | sqlc | T | T | **Đ** | v3: `go/core/*/sqlc.yaml` (12 component) + `examples/inventory/sqlc.yaml`; truy vấn tĩnh qua `store/`; SQL động gom ở `dynamic.go`. Còn 3 câu SQL tay ở `go/webkit/cli.go:78,98,102` (CLI) |
-| 6 | goose | Đ | Đ | Đ | `go/migrations/up.go` |
+| 5 | sqlc | T | T | **Đ** | v3: `go/internal/core/*/sqlc.yaml` (12 component) + `examples/inventory/sqlc.yaml`; truy vấn tĩnh qua `store/`; SQL động gom ở `dynamic.go`. Còn 3 câu SQL tay ở `go/webkit/cli.go:78,98,102` (CLI) |
+| 6 | goose | Đ | Đ | Đ | `go/internal/migrations/up.go` |
 | 7 | React+TS+Vite SPA | Đ | Đ | Đ |  |
 | 8 | Tailwind | Đ | Đ | Đ |  |
 | 9 | shadcn/Radix | T | T | **MP** | v3: Radix Dialog/Tabs/Tooltip/Toast/DropdownMenu (`webkit-ui/package.json:25-29`, `components/Dialog.tsx`, `Tabs.tsx`, `Toast.tsx`, `DropdownMenu.tsx`); Select/Checkbox vẫn native; không có registry kiểu shadcn |
@@ -259,7 +259,7 @@ Ghi chú về các sửa lỗi bảo mật của SECURITY-REVIEW (H1–H4, M1–
 | 4.1 Module interface / Deps / Extensions | Đ | Đ | Đ | `go/module/*.go` |
 | 4.1 Route thiếu quyền thì từ chối khởi động | Đ | Đ | Đ | `go/webkit/router.go` |
 | 4.1 Trùng tên thì từ chối | Đ | Đ | Đ | `go/webkit/build.go` |
-| 4.1 Schema riêng | MP | MP | **Đ** | v3: `go/migrations/guard.go:46-102` (regex, bắt buộc qualify schema, cấm search_path/EXTENSION); `TestPLT01_ModuleMigrationSchemaGuard` PASS |
+| 4.1 Schema riêng | MP | MP | **Đ** | v3: `go/internal/migrations/guard.go:46-102` (regex, bắt buộc qualify schema, cấm search_path/EXTENSION); `TestPLT01_ModuleMigrationSchemaGuard` PASS |
 | 4.1 Không import chéo | MP | MP | MP | Không lint Go |
 | 4.1 Audit.InTx | MP | **Đ** | Đ | Thất bại/từ chối đã ghi (tx riêng) |
 | 4.1 Hằng vai trò | S | **Đ** | Đ | `module.go:49-53` |
@@ -342,7 +342,7 @@ Ghi chú về các sửa lỗi bảo mật của SECURITY-REVIEW (H1–H4, M1–
 | 7.3 Job migrate tách role | MP | MP | **Đ** | v3: `helm template`: Deployment `WEBKIT_MIGRATE_ON_START=false`, không có URL migrate; Secret riêng `webkit-migrate-secrets` (`job-migrate.yaml:46`) |
 | 7.4 Giữ và xoá | MP | MP | MP |  |
 | 7.3 CronJob partitions | T | **Đ** | Đ |  |
-| 7.3 Tên file migration | S | S | **Đ** | v3: `go/migrations/core/202612010000_init.sql` ... `202612111450_*.sql` (YYYYMMDDHHMM) |
+| 7.3 Tên file migration | S | S | **Đ** | v3: `go/internal/migrations/core/202612010000_init.sql` ... `202612111450_*.sql` (YYYYMMDDHHMM) |
 | 8 Thứ tự nạp + validate | Đ | Đ | Đ | `app.go:112` gọi Validate |
 | 8.2 Danh sách env bí mật | Đ | **MP** (v1 sót) | **Đ** | v3: `WEBKIT_KEYS_PAGE_TOKEN` dùng ở `pagination/offset.go:28-31`, `rbac/component.go:146`, `iam/component.go:189` |
 | 8.2 Từ chối bí mật trong yaml | MP | **Đ** | Đ | `config.go:657-666` |

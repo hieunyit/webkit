@@ -12,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/examples/inventory"
-	"github.com/hieunyit/webkit/go/core/system"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -29,11 +28,11 @@ func (e *env) module() module.Module {
 	return nil
 }
 
-// L3: the module contributes its spec to /api/docs (system.OpenAPIProvider) and it merges with the core spec.
+// L3: the module contributes its spec to /api/docs (module.OpenAPIProvider) and it merges with the core spec.
 func TestL_L3_OpenAPIProvider(t *testing.T) {
-	p, ok := inventory.Module().(system.OpenAPIProvider)
+	p, ok := inventory.Module().(module.OpenAPIProvider)
 	if !ok || !strings.Contains(string(p.OpenAPI()), "operationId: listResources") {
-		t.Fatal("inventory must implement system.OpenAPIProvider with its embedded spec")
+		t.Fatal("inventory must implement module.OpenAPIProvider with its embedded spec")
 	}
 }
 

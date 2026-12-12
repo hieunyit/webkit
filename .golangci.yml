@@ -53,7 +53,7 @@ linters:
   exclusions:
     generated: lax
     rules:
-      - path: go/platform/errors/errors\.go
+      - path: go/(internal/)?platform/errors/errors\.go
         text: "G101"  # error code names, not credentials
       - path: _test\.go
         linters: [gosec, errcheck, unparam, bodyclose]

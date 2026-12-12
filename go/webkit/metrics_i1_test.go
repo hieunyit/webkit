@@ -12,8 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/platform/config"
-	"github.com/hieunyit/webkit/go/platform/metrics"
 )
 
 // Scraping /metrics shows every metric the Helm alerts and dashboard use.

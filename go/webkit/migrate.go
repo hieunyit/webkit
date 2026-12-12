@@ -7,7 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5/stdlib"
 
-	"github.com/hieunyit/webkit/go/migrations"
+	"github.com/hieunyit/webkit/go/internal/migrations"
 )
 
 // Migrate runs core migrations first, then each module's own, in Use order.

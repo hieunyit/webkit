@@ -14,8 +14,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/hieunyit/webkit/go/core/auth"
-	"github.com/hieunyit/webkit/go/platform/keys"
+	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/internal/platform/keys"
 )
 
 // RotateReport counts rows per key (label "<what>:v<version>"): Found = rows seen under that key, Rotated = rows

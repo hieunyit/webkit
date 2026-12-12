@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hieunyit/webkit/go/core/jobs"
+	"github.com/hieunyit/webkit/go/internal/core/jobs"
+	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/platform/config"
-	"github.com/hieunyit/webkit/go/platform/middleware"
 )
 
 // TestEXT2_R2_S7_SPATraversal: paths with ../ never leave the web dir, and the file server sees the cleaned path.

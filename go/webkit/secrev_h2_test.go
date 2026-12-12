@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hieunyit/webkit/go/core/notify"
-	"github.com/hieunyit/webkit/go/platform/keys"
+	"github.com/hieunyit/webkit/go/internal/core/notify"
+	"github.com/hieunyit/webkit/go/internal/platform/keys"
 )
 
 func TestSECREV_H2_EmailSealedRoundTrip(t *testing.T) {

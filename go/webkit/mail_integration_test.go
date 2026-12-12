@@ -16,8 +16,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hieunyit/webkit/go/core/auth"
-	"github.com/hieunyit/webkit/go/core/notify"
+	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/internal/core/notify"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
 

@@ -63,7 +63,7 @@ test('scaffoldApp generates complete spec-compliant project layout without secre
   assert.match(cfg, /name: my-app/);
   assert.match(cfg, /base_url: https:\/\/my-app\.example\.internal/);
 
-  // No copied framework code (go/webkit or go/core)
+  // No copied framework code (go/webkit or go/internal/core)
   assert.equal(fs.existsSync(path.join(target, 'go')), false);
 
   // Refuses non-empty target directory

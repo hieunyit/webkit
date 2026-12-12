@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
-	"github.com/hieunyit/webkit/go/platform/keys"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/keys"
 )
 
 const (
