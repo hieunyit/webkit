@@ -13,7 +13,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/hieunyit/webkit/go/internal/core/system"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	"github.com/hieunyit/webkit/go/internal/platform/reqvalidate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/pagination"
 )
@@ -62,6 +64,11 @@ func (a *App) Build(ctx context.Context) error {
 	if err := svcs.resolve(a.svcDefs); err != nil {
 		return err
 	}
+	v, err := a.requestValidator()
+	if err != nil {
+		return err
+	}
+	a.validator = v
 	a.h = a.handler()
 	return nil
 }
@@ -265,6 +272,7 @@ func (a *App) handler() http.Handler {
 	}
 	for _, rc := range a.routers {
 		for _, r := range rc.routes {
+			r.val.h = a.validator.Wrap(r.info.Method, r.info.Path, reqvalidate.RouteOptions{Skip: r.val.skip, SkipBody: r.val.skipBody}, r.val.next)
 			api.Method(r.info.Method, strings.TrimPrefix(r.info.Path, "/api/v1"), r.h)
 		}
 	}
@@ -273,4 +281,26 @@ func (a *App) handler() http.Handler {
 	}
 	root.Mount("/api/v1", api)
 	return root
+}
+
+// requestValidator builds the runtime request validator (PLT-01 schema step) from api.validate_requests and the merged
+// core+module OpenAPI document (the one /api/docs serves). Default: log in production (first release: surface drift
+// without rejecting traffic), enforce elsewhere (dev, test, staging, and apps built from a bare config in tests).
+func (a *App) requestValidator() (*reqvalidate.Validator, error) {
+	def := reqvalidate.Enforce
+	if a.cfg.IsProduction() {
+		def = reqvalidate.Log
+	}
+	mode, err := reqvalidate.ParseMode(a.cfg.String("api.validate_requests", ""), def)
+	if err != nil {
+		return nil, err
+	}
+	if mode == reqvalidate.Off {
+		return reqvalidate.New(nil, mode, a.log)
+	}
+	spec, err := system.MergeModuleSpecs(a.reg.Modules)
+	if err != nil {
+		return nil, err
+	}
+	return reqvalidate.New(spec, mode, a.log)
 }

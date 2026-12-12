@@ -184,3 +184,15 @@ Lấy mẫu từ cổng ops (:29090/metrics) mỗi phút:
 - Chi phí tăng tuyến tính theo số event trong cửa sổ lọc. Với vài triệu event mỗi tháng, mức này có thể tới hàng giây và chạm `statement_timeout` (10 s → 503).
 - UI không gửi include_total cho audit: AuditSection dùng next_page_token. Chỉ tab users, groups, service-accounts đếm bằng page_size=1, và các bảng đó nhỏ.
 - Client API nên chỉ bật include_total khi thật cần, và thu hẹp khoảng thời gian (`occurred_after`/`occurred_before`) hoặc bộ lọc.
+
+## M5 - kiểm request theo OpenAPI lúc chạy (api.validate_requests)
+- Benchmark: `go test -run XXX -bench BenchmarkM_8_Overhead -benchtime=2s -count=3 ./go/internal/platform/reqvalidate/` (spec lõi thật, chi router + handler rỗng, so với cùng handler không bọc). Xeon E5-2696 v4, 16 luồng, Go 1.26:
+
+| Request | Không kiểm | Có kiểm | Thêm mỗi request |
+|---|---|---|---|
+| POST /users (body JSON 3 trường) | 12–14 µs, 18 alloc, 6,1 KB | 39–44 µs, 66 alloc, 10,2 KB | ≈ 28 µs, 48 alloc, 4 KB |
+| GET /audit-events (3 tham số query) | 11–12 µs, 16 alloc, 5,8 KB | 38–44 µs, 97 alloc, 9,4 KB | ≈ 29 µs, 81 alloc, 3,5 KB |
+
+- Phần "không kiểm" đã gồm httptest + chi, nên chi phí riêng của bước kiểm là khoảng 25–30 µs CPU mỗi request. So với thời gian một request API thật (1–15 ms, phần lớn là DB), đây là dưới 3%; ở 1.200 RPS mỗi pod là khoảng 3–4% một vCPU.
+- Hai điều làm chi phí nhỏ: (1) validator JSON Schema 2020-12 (spec 3.1) được biên dịch một lần mỗi schema nhờ `openapi3.JSONSchema2020Cache`; thiếu cache, kin-openapi biên dịch lại schema body ở mỗi request (đắt hơn nhiều lần). (2) Bỏ phần kiểm security của kin-openapi (đã xác thực ở middleware trước; phần đó đọc lại toàn bộ body vào bộ nhớ).
+- Tài liệu spec được nạp một lần lúc Build (vài chục ms) và dùng chung theo hash giữa các app trong cùng process (test dựng nhiều app).

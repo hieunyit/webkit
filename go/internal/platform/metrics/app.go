@@ -16,6 +16,9 @@ var (
 	LoginFailures = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "webkit_auth_login_failures_total", Help: "Failed login steps, by reason (invalid_credentials, mfa_failed)."}, []string{"reason"})
 	JobsFailed    = prometheus.NewCounter(prometheus.CounterOpts{Name: "webkit_jobs_failed_total", Help: "Jobs that exhausted their attempts and failed."})
 	ClientErrors  = prometheus.NewCounter(prometheus.CounterOpts{Name: "webkit_client_errors_total", Help: "Browser errors reported to /client-errors."})
+	// RequestValidationFailures counts requests that violate the OpenAPI spec (api.validate_requests log|enforce), by
+	// operation ("METHOD /path" of the spec) and mode; in log mode it is the drift signal to watch before enforcing.
+	RequestValidationFailures = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "webkit_request_validation_failures_total", Help: "Requests violating the OpenAPI spec, by operation and api.validate_requests mode."}, []string{"operation", "mode"})
 )
 
 var startedAt = time.Now()

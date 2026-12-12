@@ -21,6 +21,23 @@ import (
 type route struct {
 	info module.RouteInfo
 	h    http.Handler
+	val  *validateSlot // request validation step, filled by App.handler once the merged OpenAPI is known
+}
+
+// validateSlot is the "kiểm schema" step of PLT-01 (after the permission guard and the request-only preconditions,
+// before WithMiddleware and the handler). Build fills h from the app's reqvalidate.Validator; until then it is next.
+type validateSlot struct {
+	next, h  http.Handler
+	skip     bool // streaming route: not validated
+	skipBody bool // Batch route: parameters only
+}
+
+func (s *validateSlot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.h != nil {
+		s.h.ServeHTTP(w, r)
+		return
+	}
+	s.next.ServeHTTP(w, r)
 }
 
 // collector implements module.Router; it records routes, enforces Require/Public and wraps handlers with Authz.Check.
@@ -51,10 +68,16 @@ func (c *collector) Batch(path string, h http.HandlerFunc, opts ...module.RouteO
 		c.top().fail(fmt.Errorf("route POST /api/v1%s%s: Batch needs a handler and a \":batch<Action>\" path", c.prefix, path))
 		return
 	}
-	c.Handle(http.MethodPost, path, h, opts...)
+	c.handle(http.MethodPost, path, h, true, opts...)
 }
 
 func (c *collector) Handle(method, path string, h http.Handler, opts ...module.RouteOption) {
+	c.handle(method, path, h, false, opts...)
+}
+
+// handle registers a route; batch marks a Batch route, whose body envelope go/platform/batch validates itself (its
+// 428 if_match_required / 422 batch_too_large are part of the contract, spec 5.1), so the schema check skips the body.
+func (c *collector) handle(method, path string, h http.Handler, batch bool, opts ...module.RouteOption) {
 	t := c.top()
 	var spec module.RouteSpec
 	for _, o := range opts {
@@ -90,10 +113,11 @@ func (c *collector) Handle(method, path string, h http.Handler, opts ...module.R
 			h = spec.Middleware[i](h)
 		}
 	}
-	h = preconditions(spec, h) // MergePatch (415) then RequireIfMatch (428), outside WithMiddleware
+	val := &validateSlot{next: h, skip: spec.Streaming, skipBody: batch}
+	h = preconditions(spec, val) // MergePatch (415) then RequireIfMatch (428), outside the schema check and WithMiddleware
 	info := module.RouteInfo{Module: c.module, Method: method, Path: full, Spec: spec}
 	t.infos = append(t.infos, info)
-	t.routes = append(t.routes, route{info: info, h: t.app.deadline(spec, t.guard(spec, info, h))})
+	t.routes = append(t.routes, route{info: info, h: t.app.deadline(spec, t.guard(spec, info, h)), val: val})
 }
 
 // preconditions answers the request-only checks of MergePatch (415) and RequireIfMatch (428), in that order.

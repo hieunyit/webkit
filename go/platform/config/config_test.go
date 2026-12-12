@@ -242,3 +242,17 @@ func TestSECREV_L1_PageTokenKeyRequiredInProduction(t *testing.T) {
 		t.Fatalf("production with key ok: %v", err)
 	}
 }
+
+// M5: api.validate_requests accepts off | log | enforce only.
+func TestM_8_ValidateRequestsConfig(t *testing.T) {
+	for v, ok := range map[string]bool{"off": true, "log": true, "enforce": true, "strict": false} {
+		t.Setenv("WEBKIT_API_VALIDATE_REQUESTS", v)
+		c, err := Load("")
+		if err == nil {
+			err = c.Validate()
+		}
+		if got := err == nil || !strings.Contains(err.Error(), "api.validate_requests"); got != ok {
+			t.Errorf("%s: err=%v", v, err)
+		}
+	}
+}

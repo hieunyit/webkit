@@ -244,3 +244,24 @@ test('wk-if-match: collection-level bulk methods on versioned objects must carry
   assert.equal(at('/sessions:batchRevoke').length, 0);
   assert.equal(res.length, 5);
 });
+
+test('wk-changelog requires a newest-first x-changelog matching info.version', () => {
+  const checkChangelog = require('./checkChangelog.js');
+  const ok = {
+    version: '1.1.0',
+    'x-changelog': [
+      { version: '1.1.0', date: '2026-12-15', changes: ['Thêm include_hidden_count cho /audit-events'] },
+      { version: '1.0.0', date: '2026-12-11', changes: ['Bản đầu tiên'] },
+    ],
+  };
+  assert.deepEqual(checkChangelog(ok), []);
+  assert.match(checkChangelog({ version: '1.0.0' })[0].message, /x-changelog is required/);
+  const stale = { ...ok, version: '1.2.0' };
+  assert.ok(checkChangelog(stale).some((r) => /must match info.version/.test(r.message)));
+  const unordered = { version: '1.0.0', 'x-changelog': [ok['x-changelog'][1], ok['x-changelog'][0]] };
+  const msgs = checkChangelog(unordered).map((r) => r.message).join('\n');
+  assert.match(msgs, /newest first/);
+  assert.match(msgs, /must not increase/);
+  const bad = { version: '1.0.0', 'x-changelog': [{ version: '1.0', date: '15/12/2026', changes: [] }] };
+  assert.equal(checkChangelog(bad).length, 4);
+});

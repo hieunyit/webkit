@@ -2,8 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Pencil } from 'lucide-react';
-import { z } from 'zod';
-import { useAuth, usePermission, useHasAnyPermission } from '@hieunyit/webkit-core';
+import { UpdateGroupBodySchema, useAuth, usePermission, useHasAnyPermission } from '@hieunyit/webkit-core';
 import {
   Badge,
   Button,
@@ -32,7 +31,8 @@ import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { formatScope } from '../../../lib/scope';
 import { GroupMembersTab } from './GroupMembersTab';
 
-const editSchema = z.object({ name: z.string().min(1).max(120), description: z.string().max(500).optional() });
+// Schema sinh từ OpenAPI (PATCH /groups/{id}).
+const editSchema = UpdateGroupBodySchema.pick({ name: true, description: true }).required({ name: true });
 
 /** Tab "Role binding": GET /role-bindings?subject_type=group&subject_id=<id> (chỉ đọc). */
 function GroupRoleBindingsTab({ groupId }: { groupId: string }) {

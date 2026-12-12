@@ -2489,6 +2489,9 @@ type ListAuditEventsParams struct {
 	BatchId   *Id                          `form:"batch_id,omitempty" json:"batch_id,omitempty"`
 	RequestId *string                      `form:"request_id,omitempty" json:"request_id,omitempty"`
 	OrderBy   *string                      `form:"order_by,omitempty" json:"order_by,omitempty"`
+
+	// IncludeHiddenCount Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu)
+	IncludeHiddenCount *IncludeHiddenCount `form:"include_hidden_count,omitempty" json:"include_hidden_count,omitempty"`
 }
 
 // ListAuditEventsParamsResult defines parameters for ListAuditEvents.
@@ -2525,8 +2528,9 @@ type CreateSessionJSONBody struct {
 
 // ConfirmSsoLinkJSONBody defines body for ConfirmSsoLink for application/json ContentType.
 type ConfirmSsoLinkJSONBody struct {
-	Code     string `json:"code"`
-	Password string `json:"password"`
+	// Code Mã MFA local (SSO-05). Bắt buộc khi tài khoản có MFA đã kích hoạt; server trả 401 nếu thiếu hoặc sai. Bỏ trống khi tài khoản chưa có MFA.
+	Code     *string `json:"code,omitempty"`
+	Password string  `json:"password"`
 }
 
 // ConfirmSessionMfaJSONBody defines body for ConfirmSessionMfa for application/json ContentType.

@@ -46,7 +46,7 @@ func New() *Collector {
 		}),
 	}
 	reg.MustRegister(c.requests, c.duration, c.inFlight, AuditEvents, LoginFailures, JobsFailed, ClientErrors,
-		SecurityEvents, AuditForwarded, AuditForwardFailures, newAuditOutboxCollector())
+		SecurityEvents, AuditForwarded, AuditForwardFailures, RequestValidationFailures, newAuditOutboxCollector())
 	return c
 }
 

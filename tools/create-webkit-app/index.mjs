@@ -363,6 +363,11 @@ export default defineModule({
 info:
   title: ${opts.appName} - ${mod} API
   version: 1.0.0
+  x-changelog: # newest first; add an entry with every API change (Spectral wk-changelog, shown in /api/docs)
+    - version: 1.0.0
+      date: '${new Date().toISOString().slice(0, 10)}'
+      changes:
+        - 'Bản đầu tiên của module ${mod}.'
 x-module: ${mod}
 x-permissions:
   - ${mod}:read

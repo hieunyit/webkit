@@ -16,3 +16,10 @@ db: ; docker compose up -d db
 .PHONY: gen-api check-gen-api
 gen-api: ; $(DOCKER_GO) sh -c 'cd go/api/coreapi && go generate ./...'
 check-gen-api: ; $(DOCKER_GO) sh -c 'cd go/api/coreapi && sh gen.sh /tmp/models.check.go && diff -q models.gen.go /tmp/models.check.go || (echo "go/api/coreapi/models.gen.go is stale: run make gen-api" >&2; exit 1)'
+
+# PrometheusRule: render the chart, promtool check rules + unit tests (deploy/helm/webkit/tests/prometheusrule.test.yaml).
+# helm runs from the pinned alpine/helm image unless HELM is set (e.g. HELM=helm); promtool from PATH or prom/prometheus (pinned in the script).
+HELM_IMG ?= alpine/helm:3.16.3@sha256:ed9dfc49d43d034df3f9880eb777caf0183e5156508672478b80412c63f3db4f
+HELM ?= docker run --rm -v $(PWD)/deploy/helm:$(PWD)/deploy/helm:ro $(HELM_IMG)
+.PHONY: promtool
+promtool: ; HELM='$(HELM)' deploy/helm/promtool.sh

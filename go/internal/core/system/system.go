@@ -127,7 +127,7 @@ func (m *Module) SetRegistry(r module.Registry) error {
 		}
 		m.modules = append(m.modules, coreapi.MetaModule{Name: mod.Name(), Version: v})
 	}
-	spec, err := mergeModuleSpecs(r.Modules)
+	spec, err := MergeModuleSpecs(r.Modules)
 	if err != nil {
 		return err // X5: conflicting module OpenAPI fails startup
 	}

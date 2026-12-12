@@ -41,12 +41,16 @@ type Filter struct {
 	PageSize       int
 	PageToken      string
 	IncludeTotal   bool
+	// IncludeHiddenCount (include_hidden_count=true) adds hidden_count: events matching the filter in scopes the
+	// caller cannot read (0 for a global audit:read holder).
+	IncludeHiddenCount bool
 }
 
 type ListResult struct {
 	Items         []Event `json:"items"`
 	NextPageToken string  `json:"next_page_token,omitempty"`
 	TotalSize     *int64  `json:"total_size,omitempty"`
+	HiddenCount   *int64  `json:"hidden_count,omitempty"`
 }
 
 type cursorPayload struct {
@@ -393,6 +397,7 @@ func parseFilter(q interface{ Get(string) string }) (Filter, error) {
 		f.PageSize = n
 	}
 	f.IncludeTotal = q.Get("include_total") == "true"
+	f.IncludeHiddenCount = q.Get("include_hidden_count") == "true"
 	return f, nil
 }
 

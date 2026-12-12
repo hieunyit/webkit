@@ -233,3 +233,21 @@ func TestL_X5_DocsCoreYAML(t *testing.T) {
 		t.Fatalf("core yaml: %d", w.Code)
 	}
 }
+
+// M5 (A69, PLT-07): /api/docs shows a changelog built from info.x-changelog of the core and every module spec.
+func TestM_8_DocsChangelog(t *testing.T) {
+	spec, err := os.ReadFile("../../../../examples/inventory/api/inventory.openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := mergedDoc(t, system.ModuleSpec{Module: "inventory", Spec: spec})
+	desc, _ := doc["info"].(map[string]any)["description"].(string)
+	for _, want := range []string{"## Changelog", "### core", "### inventory", "**1.0.0** (2026-12-15)", "include_hidden_count"} {
+		if !strings.Contains(desc, want) {
+			t.Fatalf("description lacks %q:\n%s", want, desc)
+		}
+	}
+	if strings.Index(desc, "### core") > strings.Index(desc, "### inventory") {
+		t.Fatal("core changelog first, then modules in registration order")
+	}
+}

@@ -3375,7 +3375,8 @@ export interface operations {
                 "application/json": {
                     /** Format: password */
                     password: string;
-                    code: string;
+                    /** @description Mã MFA local (SSO-05). Bắt buộc khi tài khoản có MFA đã kích hoạt; server trả 401 nếu thiếu hoặc sai. Bỏ trống khi tài khoản chưa có MFA. */
+                    code?: string;
                 };
             };
         };
@@ -6866,6 +6867,8 @@ export interface operations {
                 batch_id?: components["schemas"]["Id"];
                 request_id?: string;
                 order_by?: string;
+                /** @description Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu) */
+                include_hidden_count?: components["parameters"]["IncludeHiddenCount"];
             };
             header?: never;
             path?: never;

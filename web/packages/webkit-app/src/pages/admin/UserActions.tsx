@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Lock, LockOpen, MoreHorizontal, Pencil, ShieldOff } from 'lucide-react';
-import { z } from 'zod';
-import { useAuth, usePermission, type User } from '@hieunyit/webkit-core';
+import { LockUserBodySchema, UpdateUserBodySchema, useAuth, usePermission, type User } from '@hieunyit/webkit-core';
 import {
   Button,
   Dialog,
@@ -22,11 +21,9 @@ import {
 } from '@hieunyit/webkit-ui';
 import { useUserLifecycle } from './users/UserLifecycle';
 
-const editSchema = z.object({
-  name: z.string().min(1).max(120),
-  locale: z.enum(['vi', 'en']),
-});
-const reasonSchema = z.object({ reason: z.string().min(1).max(500) });
+// Schema sinh từ OpenAPI (PATCH /users/{id}; :lock và :resetMfa cùng body {reason}).
+const editSchema = UpdateUserBodySchema.pick({ name: true, locale: true }).required();
+const reasonSchema = LockUserBodySchema;
 
 type Dialogs = 'edit' | 'lock' | 'unlock' | 'resetMfa' | null;
 

@@ -6,6 +6,7 @@ functions:
   - checkPathRules
   - checkOperationRules
   - checkSchemaRules
+  - checkChangelog
 
 rules:
   # Relax Spectral built-in OAS rules that conflict with OpenAPI 3.1 / webkit conventions
@@ -20,6 +21,13 @@ rules:
   oas3-unused-component: off
 
   # Bộ luật Spectral của khung webkit (Chuẩn API mục 10.2)
+  wk-changelog:
+    description: info.x-changelog (mới nhất trước) có mục cho info.version; /api/docs hiển thị changelog từ đây
+    severity: error
+    given: $.info
+    then:
+      function: checkChangelog
+
   wk-path-kebab-plural:
     description: Segment là danh từ kebab-case; động từ chỉ xuất hiện sau dấu ':'
     severity: error

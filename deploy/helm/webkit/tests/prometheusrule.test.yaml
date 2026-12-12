@@ -1,0 +1,93 @@
+# promtool unit tests for templates/prometheusrule.yaml (security + audit forward alerts, M2/M5).
+# Run: make promtool (renders the chart with metrics.prometheusRule.enabled=true into rules.rendered.yaml, then
+# promtool check rules + promtool test rules). CI: job "web" step "PrometheusRule promtool".
+rule_files: [rules.rendered.yaml]
+evaluation_interval: 1m
+tests:
+  # break-glass: the very first event of a new series (no prior sample) fires immediately, and resolves after the window
+  - interval: 1m
+    input_series:
+      - series: 'webkit_security_events_total{action="sso.break_glass",pod="a"}'
+        values: '_x5 1x30'
+      - series: 'webkit_security_events_total{action="rbac.super_admin_granted",pod="a"}'
+        values: '0x10 1x30'
+      - series: 'webkit_security_events_total{action="mfa.reset",pod="b"}'
+        values: '0 0 2x30'
+      - series: 'webkit_security_events_total{action="sso.id_token_invalid",pod="a"}'
+        values: '0+1x40'
+      - series: 'webkit_security_events_total{action="export.created",pod="a"}'
+        values: '0+1x70'
+      - series: 'webkit_audit_outbox_pending{pod="a"}'
+        values: '5000x30'
+      - series: 'webkit_audit_outbox_pending{pod="b"}'
+        values: '5000x30'
+      - series: 'webkit_audit_outbox_dead_letter{pod="a"}'
+        values: '0 0 1x20'
+      - series: 'webkit_audit_outbox_oldest_pending_seconds{pod="a"}'
+        values: '0x30'
+      - series: 'webkit_audit_forward_failures_total{reason="disabled",pod="a"}'
+        values: '0+5x40'
+      - series: 'webkit_audit_forward_failures_total{reason="network",pod="b"}'
+        values: '0x5 1+1x40'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: WebkitBreakGlassUsed
+        exp_alerts:
+          - exp_labels: {action: sso.break_glass, severity: critical, category: security}
+            exp_annotations: {description: "sso.break_glass: đăng nhập cục bộ khi SSO bắt buộc. Xác minh với người dùng ngay; xem audit_events action=sso.break_glass.", runbook: "docs/runbook.md#103-break-glass", summary: "Tài khoản khẩn cấp (break-glass) vừa được dùng trên w-webkit"}
+      - eval_time: 25m
+        alertname: WebkitBreakGlassUsed
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: WebkitSuperAdminGranted
+        exp_alerts:
+          - exp_labels: {action: rbac.super_admin_granted, severity: warning, category: security}
+            exp_annotations: {runbook: "docs/runbook.md#104-gán-super-admin", summary: "Vai trò super_admin vừa được gán trên w-webkit"}
+      - eval_time: 5m
+        alertname: WebkitMFADisabled
+        exp_alerts:
+          - exp_labels: {action: mfa.reset, severity: warning, category: security}
+            exp_annotations: {runbook: "docs/runbook.md#105-tắt-hoặc-reset-mfa", summary: "MFA của một tài khoản vừa bị tắt hoặc reset (mfa.reset) trên w-webkit"}
+      - eval_time: 3m
+        alertname: WebkitIDTokenInvalidSignature
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: WebkitIDTokenInvalidSignature
+        exp_alerts:
+          - exp_labels: {severity: critical, category: security}
+            exp_annotations: {runbook: "docs/runbook.md#108-id-token-sai-chữ-ký", summary: "ID token SSO sai chữ ký/không hợp lệ vượt 5 lần trong 10 phút trên w-webkit"}
+      - eval_time: 10m
+        alertname: WebkitExportRateHigh
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: WebkitExportRateHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, category: security}
+            exp_annotations: {runbook: "docs/runbook.md#107-xuất-dữ-liệu-bất-thường", summary: "Số lượt tạo/tải file xuất dữ liệu trong 1 giờ vượt 20 trên w-webkit"}
+      - eval_time: 9m
+        alertname: WebkitAuditForwardBacklog
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: WebkitAuditForwardBacklog
+        exp_alerts:
+          - exp_labels: {severity: warning, category: security}
+            exp_annotations: {runbook: "docs/runbook.md#109-chuyển-audit-sang-siem", summary: "Audit chuyển sang SIEM bị trễ (sự kiện cũ nhất chờ > 900s hoặc > 1000 sự kiện) trên w-webkit"}
+      - eval_time: 3m
+        alertname: WebkitAuditForwardDeadLetter
+        exp_alerts:
+          - exp_labels: {severity: critical, category: security}
+            exp_annotations: {runbook: "docs/runbook.md#109-chuyển-audit-sang-siem", summary: "Có sự kiện audit nằm trong dead-letter (không tới được SIEM) trên w-webkit"}
+      - eval_time: 1m
+        alertname: WebkitAuditForwardDeadLetter
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: WebkitAuditForwardFailing
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: WebkitAuditForwardFailing
+        exp_alerts:
+          - exp_labels: {severity: warning, category: security}
+            exp_annotations: {runbook: "docs/runbook.md#109-chuyển-audit-sang-siem", summary: "Chuyển audit sang SIEM lỗi liên tục trên w-webkit"}
+      - eval_time: 30m
+        alertname: WebkitBulkRead
+        exp_alerts: []

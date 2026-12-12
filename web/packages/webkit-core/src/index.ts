@@ -1,5 +1,7 @@
 export * from './api/types';
 export type { paths, components, operations } from './api/schema';
+// Schema zod sinh từ OpenAPI (tree-shake được; chỉ form nên dùng).
+export * from './api/schema.zod';
 export * from './api/typed';
 export * from './api/errors';
 export * from './api/client';

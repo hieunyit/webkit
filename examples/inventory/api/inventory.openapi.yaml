@@ -3,6 +3,15 @@ info:
   title: webkit Inventory Example Module API
   version: 1.0.0
   summary: Module mẫu minh hoạ hợp đồng OpenAPI-first của webkit 1.0
+  x-changelog:
+    - version: 1.0.0
+      date: '2026-12-15'
+      changes:
+        - 'GET /resources nhận include_hidden_count; :batchUpdate và :batchDelete nhận items [{id, version}].'
+    - version: 1.0.0
+      date: '2026-12-11'
+      changes:
+        - 'Bản đầu tiên của module mẫu inventory.'
 x-module: inventory
 x-permissions:
   - resource:read

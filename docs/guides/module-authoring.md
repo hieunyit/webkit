@@ -393,6 +393,14 @@ func (m *Module) OpenAPI() []byte { return openAPISpec }
 - Luật gộp: `$ref` tới `core.openapi.yaml#...` thành ref nội bộ; component của module đổi tên thành `<module>.<Tên>` (vd. `inventory.Resource`), nên hai module cùng có `Item` vẫn không đụng nhau. Path được thêm tiền tố mount: `servers[0].url` của module trừ `/api/v1` (vd. `/api/v1/billing` → `/billing/...`).
 - Lỗi khi gộp làm `SetRegistry` trả lỗi, server không khởi động. Các lỗi gồm: path+method trùng với lõi hoặc module khác (tên tham số khác nhau vẫn tính là trùng), `operationId` trùng, `$ref` tới file khác, `$ref` treo, `servers` nằm ngoài `/api/v1`. Có thể kiểm trong test: `system.MergeOpenAPI(api.CoreSpec, []system.ModuleSpec{{Module: "inventory", Spec: spec}})`.
 
+### Kiểm request theo spec lúc chạy và changelog (M5, PLT-01, A69)
+- Spec gộp ở trên cũng là spec mà server dùng để kiểm request (`api.validate_requests`: `off` | `log` | `enforce`; mặc định `log` khi `app.deploy_env=production`, `enforce` ở môi trường khác và trong test). Bước kiểm nằm sau kiểm quyền, trước `WithMiddleware` và handler. Module không phải viết gì thêm: route nào có operation trùng METHOD + path trong spec thì được kiểm.
+- Được kiểm: body JSON (`application/json`, `*+json`), tham số query và path. Không kiểm: header/cookie (If-Match, Idempotency-Key giữ 428/400 của handler), body multipart và các body không phải JSON, route `Streaming()`, SCIM, body của `r.Batch` (gói `batch` tự kiểm và trả `batch_too_large`/428). `format` (uuid, email...) không được kiểm ở bước này; handler vẫn parse id như cũ.
+- Vi phạm là 422 `validation_failed` với mỗi lỗi một mục: `pointer` (JSON pointer, vd. `/labels/Bad`) hoặc `parameter`, `code` (`required`, `too_long`, `not_in_enum`, `unknown_field`...). Content-Type sai, JSON hỏng, body quá lớn, thiếu body vẫn do handler trả (415/400/413). Route không có trong spec không bị chặn, nên spec thiếu operation thì không có lớp kiểm này: giữ spec đầy đủ.
+- Hệ quả khi viết spec: spec phải đúng với handler, nếu không request hợp lệ sẽ bị 422 ở dev/test. Thông điệp lỗi từ bước này là chung (vd. "Giá trị phải là một trong: server, database, cluster"); thông điệp riêng của handler chỉ còn với lỗi spec không diễn tả được.
+- Changelog: thêm `info.x-changelog` (mới nhất trước, `{version, date, changes[]}`, mục đầu khớp `info.version`; Spectral `wk-changelog` bắt buộc). `/api/docs` hiển thị mục "Changelog" gồm changelog lõi và của từng module.
+- Zod cho form: `npm run gen:api` sinh `api/schema.zod.ts` cạnh `schema.d.ts` (mỗi component một export `XSchema`, `XInputSchema` bỏ trường readOnly, `<OperationId>BodySchema` cho body inline). Form dùng `.pick/.extend/.refine` trên schema sinh thay vì viết tay.
+
 ## Client có kiểu cho module (L2, D2)
 `npm run gen:api` sinh `schema.d.ts` cho lõi và cho từng spec module:
 - `examples/<mod>/api/*.openapi.yaml` → `examples/<mod>/web/api/` và `apps/demo/src/modules/<mod>/api/`;

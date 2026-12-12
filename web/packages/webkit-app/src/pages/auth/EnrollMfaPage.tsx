@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Controller } from 'react-hook-form';
-import { z } from 'zod';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@hieunyit/webkit-core';
+import { ConfirmSessionMfaBodySchema, useAuth } from '@hieunyit/webkit-core';
 import {
   Alert,
   Button,
@@ -16,7 +15,8 @@ import {
 import { QrCode } from './QrCode';
 import { AuthCardShell } from './AuthCardShell';
 
-const schema = z.object({ code: z.string().min(6) });
+// POST /auth/sessions/current:confirmMfa (schema sinh từ OpenAPI).
+const schema = ConfirmSessionMfaBodySchema;
 
 export default function EnrollMfaPage() {
   const { t } = useTranslation('core');

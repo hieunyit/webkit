@@ -2,8 +2,12 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Pencil } from 'lucide-react';
-import { z } from 'zod';
-import { useAuth, usePermission } from '@hieunyit/webkit-core';
+import {
+  DisableServiceAccountBodySchema,
+  UpdateServiceAccountBodySchema,
+  useAuth,
+  usePermission,
+} from '@hieunyit/webkit-core';
 import {
   Badge,
   Button,
@@ -25,8 +29,9 @@ import {
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { ServiceAccountTokensTab } from './ServiceAccountTokensTab';
 
-const editSchema = z.object({ name: z.string().min(1).max(120), description: z.string().max(500).optional() });
-const disableSchema = z.object({ reason: z.string().min(1).max(500) });
+// Schema sinh từ OpenAPI (PATCH /service-accounts/{id}, :disable).
+const editSchema = UpdateServiceAccountBodySchema.pick({ name: true, description: true }).required({ name: true });
+const disableSchema = DisableServiceAccountBodySchema;
 
 /** Chi tiết service account: sửa (PATCH), bật/tắt (:enable/:disable, If-Match), tab Token và Lịch sử. */
 export function ServiceAccountDetail({ accountId, onClose }: { accountId: string; onClose: () => void }) {

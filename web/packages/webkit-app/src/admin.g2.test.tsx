@@ -112,8 +112,8 @@ describe('G2: SSO, ánh xạ nhóm và token SCIM', () => {
   const sso = {
     'GET /sso-providers': () => json({ items: [{ id: 'okta', name: 'Okta', issuer: 'https://okta.example', status: 'ok' }] }),
     'GET /sso-group-mappings': () =>
-      json({ items: [{ id: 'm1', provider_id: 'okta', idp_group: 'eng', group_id: 'g1', group_name: 'Kỹ sư', version: 7 }] }),
-    'GET /groups': () => json({ items: [{ id: 'g1', name: 'Kỹ sư', created_at: '2026-01-01T00:00:00Z' }] }),
+      json({ items: [{ id: 'm1', provider_id: 'okta', idp_group: 'eng', group_id: '00000000-0000-4000-8000-0000000000a1', group_name: 'Kỹ sư', version: 7 }] }),
+    'GET /groups': () => json({ items: [{ id: '00000000-0000-4000-8000-0000000000a1', name: 'Kỹ sư', created_at: '2026-01-01T00:00:00Z' }] }),
   };
 
   it('tạo và xoá ánh xạ nhóm (xoá gửi If-Match theo version)', async () => {
@@ -129,13 +129,13 @@ describe('G2: SSO, ánh xạ nhóm và token SCIM', () => {
     await user.selectOptions(within(dialog).getByLabelText(/Nhà cung cấp/), 'okta');
     await user.type(within(dialog).getByLabelText(/Nhóm IdP/), 'ops');
     await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Kỹ sư' })).toBeInTheDocument());
-    await user.selectOptions(within(dialog).getByLabelText(/Nhóm nội bộ/), 'g1');
+    await user.selectOptions(within(dialog).getByLabelText(/Nhóm nội bộ/), '00000000-0000-4000-8000-0000000000a1');
     await user.click(within(dialog).getByRole('button', { name: /Lưu/ }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST' && c.path === '/sso-group-mappings')?.body).toEqual({
         provider_id: 'okta',
         idp_group: 'ops',
-        group_id: 'g1',
+        group_id: '00000000-0000-4000-8000-0000000000a1',
       }),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

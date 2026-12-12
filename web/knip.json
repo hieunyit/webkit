@@ -39,7 +39,8 @@
       "entry": [
         "src/main.tsx",
         "src/**/*.test.tsx",
-        "src/modules/*/index.ts"
+        "src/modules/*/index.ts",
+        "src/modules/*/api/schema.zod.ts"
       ]
     }
   },

@@ -20,6 +20,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/csvlist"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
+	"github.com/hieunyit/webkit/go/internal/platform/reqvalidate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -47,9 +48,10 @@ type App struct {
 	reg       module.Registry
 	routers   []*collector
 	h         http.Handler
-	opsSrv    *http.Server // internal probes/metrics listener (nil when shared with the main port)
-	core      *core        // default core components (nil when the caller registered its own via UseCore)
-	svcDefs   []svcDef     // services exported by modules (module.ServiceExporter), collected in Build
+	opsSrv    *http.Server           // internal probes/metrics listener (nil when shared with the main port)
+	core      *core                  // default core components (nil when the caller registered its own via UseCore)
+	svcDefs   []svcDef               // services exported by modules (module.ServiceExporter), collected in Build
+	validator *reqvalidate.Validator // api.validate_requests (PLT-01 schema step), built in Build
 }
 
 type rootRoute struct {

@@ -25,6 +25,9 @@ import {
   type UserPreferences,
   usePreferenceActions,
   useUserTimeZone,
+  ChangeMyPasswordBodySchema,
+  CreateMyApiTokenBodySchema,
+  UpdateMeBodySchema,
 } from '@hieunyit/webkit-core';
 import {
   Alert,
@@ -65,9 +68,13 @@ type PersonalSettingsSection =
   | 'filters'
   | 'tokens';
 
-const profileSchema = z.object({ name: z.string().min(1), locale: z.enum(['vi', 'en']) });
-const passwordSchema = z.object({ current_password: z.string().min(1), new_password: z.string().min(12) });
-const tokenSchema = z.object({ name: z.string().min(1), expires_at: z.string().min(1), scope: z.string().optional() });
+// Schema form dựng từ schema zod sinh từ OpenAPI (spec §5 #31).
+const profileSchema = UpdateMeBodySchema.required();
+const passwordSchema = ChangeMyPasswordBodySchema.extend({
+  current_password: ChangeMyPasswordBodySchema.shape.current_password.min(1),
+});
+// expires_at ở form là ngày (input date); đổi sang Timestamp khi gửi. permissions chọn bằng PermissionPicker.
+const tokenSchema = CreateMyApiTokenBodySchema.pick({ name: true, scope: true }).extend({ expires_at: z.string().min(1) });
 
 function ProfileTab() {
   const { t, i18n } = useTranslation('core');

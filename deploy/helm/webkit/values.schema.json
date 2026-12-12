@@ -281,6 +281,21 @@
             }
           }
         },
+        "api": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "validate_requests": {
+              "type": "string",
+              "enum": [
+                "off",
+                "log",
+                "enforce"
+              ],
+              "description": "PLT-01: kiểm request theo OpenAPI lúc chạy. log (mặc định production bản đầu) ghi log + metric webkit_request_validation_failures_total; enforce trả 422"
+            }
+          }
+        },
         "limits": {
           "type": "object",
           "additionalProperties": false,

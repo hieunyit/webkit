@@ -2,7 +2,14 @@ import React, { useState } from 'react';
 import { z } from 'zod';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { isApiError, useAuth } from '@hieunyit/webkit-core';
+import {
+  AcceptInvitationBodySchema,
+  ConfirmSsoLinkBodySchema,
+  RequestPasswordResetBodySchema,
+  ResetPasswordBodySchema,
+  isApiError,
+  useAuth,
+} from '@hieunyit/webkit-core';
 import {
   Alert,
   Button,
@@ -14,16 +21,21 @@ import {
 } from '@hieunyit/webkit-ui';
 import { AuthCardShell } from './AuthCardShell';
 
-const forgotSchema = z.object({ email: z.string().email() });
-const resetSchema = z.object({ new_password: z.string().min(12) });
-const reactivateSchema = z
-  .object({ new_password: z.string().min(12), confirm_password: z.string().min(1) })
+// Schema form dựng từ schema zod sinh từ OpenAPI (spec §5 #31); trường chỉ có ở UI thêm bằng .extend.
+const forgotSchema = RequestPasswordResetBodySchema;
+const resetSchema = ResetPasswordBodySchema.pick({ new_password: true });
+const reactivateSchema = resetSchema
+  .extend({ confirm_password: z.string().min(1) })
   .refine((v) => v.new_password === v.confirm_password, {
     path: ['confirm_password'],
     message: 'passwordMismatch',
   });
-const inviteSchema = z.object({ name: z.string().min(1), password: z.string().min(12) });
-const linkSchema = z.object({ password: z.string().min(1), code: z.string().optional() });
+const inviteSchema = AcceptInvitationBodySchema.pick({ name: true, password: true }).required({ name: true });
+// Spec đòi `code`, nhưng tài khoản chưa có MFA thì server bỏ qua code: để trống = không gửi.
+const linkSchema = ConfirmSsoLinkBodySchema.extend({
+  password: ConfirmSsoLinkBodySchema.shape.password.min(1),
+  code: z.preprocess((v) => (v === '' ? undefined : v), ConfirmSsoLinkBodySchema.shape.code.optional()),
+});
 
 export function ForgotPasswordPage() {
   const { t } = useTranslation('core');

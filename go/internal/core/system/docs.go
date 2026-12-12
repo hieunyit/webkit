@@ -130,8 +130,8 @@ func serveGzipAsset(w http.ResponseWriter, r *http.Request, gz []byte, ctype str
 	_, _ = io.Copy(w, zr) //nolint:gosec // G110: trusted embedded asset, not user input
 }
 
-// mergeModuleSpecs collects OpenAPIProvider modules (non-core) and merges them into the core spec.
-func mergeModuleSpecs(mods []module.Module) ([]byte, error) {
+// MergeModuleSpecs collects OpenAPIProvider modules (non-core) and merges them into the core spec.
+func MergeModuleSpecs(mods []module.Module) ([]byte, error) {
 	var specs []ModuleSpec
 	for _, mod := range mods {
 		if p, ok := mod.(OpenAPIProvider); ok {

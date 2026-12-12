@@ -3,7 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import { z } from 'zod';
-import { useAuth, usePermission, type ApiToken, type ServiceAccount } from '@hieunyit/webkit-core';
+import {
+  CreateServiceAccountTokenBodySchema,
+  useAuth,
+  usePermission,
+  type ApiToken,
+  type ServiceAccount,
+} from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -35,8 +41,9 @@ import {
 import { datePlus, toIso } from '../../../lib/formDates';
 
 
-const createSchema = z.object({
-  name: z.string().min(1).max(120),
+// name lấy từ schema sinh (POST /service-accounts/{id}/tokens); permissions (chuỗi, tách khi gửi) và
+// expires_on (ngày, đổi sang Timestamp khi gửi) là trường chỉ có ở UI.
+const createSchema = CreateServiceAccountTokenBodySchema.pick({ name: true }).extend({
   permissions: z.string().optional(),
   expires_on: z.string().min(1),
 });

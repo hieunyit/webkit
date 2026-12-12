@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { KeyRound } from 'lucide-react';
 import {
+  CreateSessionBodySchema,
   SSO_ERROR_CODES,
   useAuth,
 } from '@hieunyit/webkit-core';
@@ -19,10 +20,8 @@ import {
 import { safeInternalPath } from '../../lib/safePath';
 import { AuthCardShell } from './AuthCardShell';
 
-const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
-});
+// Schema sinh từ OpenAPI (POST /auth/sessions), spec §5 #31.
+const loginSchema = CreateSessionBodySchema;
 
 type LoginFormValues = z.infer<typeof loginSchema>;
 

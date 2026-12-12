@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 import { batchItems, collectPages, defineBulkAction, useAuth, usePermission } from '@hieunyit/webkit-core';
 import { useInventoryApi, type Resource } from '../api/client';
+import { CreateResourceBodySchema } from '../api/schema.zod';
 import {
   Badge,
   Button,
@@ -24,9 +25,8 @@ import {
 
 const KINDS = ['server', 'database', 'cluster'] as const satisfies readonly Resource['kind'][];
 
-const createSchema = z.object({
-  name: z.string().min(1),
-  kind: z.enum(KINDS),
+// name/kind từ schema sinh (POST /resources, api/schema.zod.ts); env là nhãn `env` (trường chỉ có ở UI).
+const createSchema = CreateResourceBodySchema.pick({ name: true, kind: true }).extend({
   env: z.enum(['dev', 'staging', 'prod']),
 });
 

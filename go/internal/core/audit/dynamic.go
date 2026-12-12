@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/audit/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/platform/pagination"
 )
 
 // EnsurePartition creates a monthly partition core.audit_events_YYYY_MM if absent, using the app pool.
@@ -187,12 +190,11 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 		hasCursor = true
 	}
 
-	where := []string{"e.occurred_at >= $1", "e.occurred_at <= $2"}
-	args := []any{f.OccurredAfter.UTC(), f.OccurredBefore.UTC()}
-	add := func(cond string, v any) {
-		args = append(args, v)
-		where = append(where, fmt.Sprintf(cond, len(args)))
-	}
+	// pagination.List only as a WHERE builder (the audit cursor is its own, see signCursor): the permission-scope
+	// condition goes through AndScopeCond so HiddenWhere can count the rows it hides (M5, RBAC-06/SEC-09).
+	l := &pagination.List{}
+	l.And("e.occurred_at >= $1 AND e.occurred_at <= $2", f.OccurredAfter.UTC(), f.OccurredBefore.UTC())
+	add := func(cond string, v any) { l.And(fmt.Sprintf(cond, l.NextArg()), v) }
 
 	if f.ActorID != nil {
 		add("e.actor_id = $%d", *f.ActorID)
@@ -229,17 +231,20 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 	}
 	if acc != nil && !acc.Global {
 		var scopeConds []string
-		for kind, ids := range acc.AllowedID {
-			args = append(args, kind, ids)
-			scopeConds = append(scopeConds, fmt.Sprintf("(e.scope_kind = $%d AND e.scope_id = ANY($%d))", len(args)-1, len(args)))
+		var scopeArgs []any
+		next := l.NextArg()
+		for _, kind := range slices.Sorted(maps.Keys(acc.AllowedID)) {
+			scopeArgs = append(scopeArgs, kind, acc.AllowedID[kind])
+			scopeConds = append(scopeConds, fmt.Sprintf("(e.scope_kind = $%d AND e.scope_id = ANY($%d))", next, next+1))
+			next += 2
 		}
 		if len(scopeConds) == 0 {
 			return &ListResult{Items: []Event{}}, nil
 		}
-		where = append(where, "("+strings.Join(scopeConds, " OR ")+")")
+		l.AndScopeCond(strings.Join(scopeConds, " OR "), scopeArgs...)
 	}
 
-	baseWhere := strings.Join(where, " AND ")
+	baseWhere, args := l.CountWhere()
 	var totalPtr *int64
 	if f.IncludeTotal {
 		var total int64
@@ -247,6 +252,16 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 			return nil, err
 		}
 		totalPtr = &total
+	}
+	var hiddenPtr *int64
+	if f.IncludeHiddenCount {
+		var hidden int64
+		if hw, hargs, ok := l.HiddenWhere(); ok && hw != "" {
+			if err := s.DB.QueryRow(ctx, "SELECT count(*) FROM core.audit_events e WHERE "+hw, hargs...).Scan(&hidden); err != nil {
+				return nil, err
+			}
+		}
+		hiddenPtr = &hidden
 	}
 
 	pageWhere := baseWhere
@@ -291,5 +306,5 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 		last := items[len(items)-1]
 		nextTok = s.signCursor(cursorPayload{T: last.OccurredAt.UTC().UnixMicro(), I: last.ID.String(), F: fhash})
 	}
-	return &ListResult{Items: items, NextPageToken: nextTok, TotalSize: totalPtr}, nil
+	return &ListResult{Items: items, NextPageToken: nextTok, TotalSize: totalPtr, HiddenCount: hiddenPtr}, nil
 }

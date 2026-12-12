@@ -27,8 +27,10 @@ func TestL4_InventoryValidationAndPatchDiff(t *testing.T) {
 		ptr, code, msgTxt string
 	}{
 		{map[string]any{"name": "   ", "kind": "server"}, "/name", "invalid_format", "Tên phải từ 1-120 ký tự"},
-		{map[string]any{"name": "ok", "kind": "vm"}, "/kind", "not_in_enum", "Loại tài nguyên không hợp lệ"},
-		{map[string]any{"name": "ok", "kind": "server", "labels": map[string]string{"Bad": "v"}}, "/labels/Bad", "invalid_format", "Khoá nhãn không hợp lệ"},
+		// M5: enum and label-key violations are caught first by the runtime schema check (api.validate_requests,
+		// enforce in tests), with the same pointer and code as the handler and a message naming the allowed values.
+		{map[string]any{"name": "ok", "kind": "vm"}, "/kind", "not_in_enum", "Giá trị phải là một trong: server, database, cluster"},
+		{map[string]any{"name": "ok", "kind": "server", "labels": map[string]string{"Bad": "v"}}, "/labels/Bad", "invalid_format", "Tên khoá không hợp lệ"},
 	} {
 		w := e.do("POST", "/api/v1/resources", "", nil, c.body)
 		if p, code, m := field(w); w.Code != http.StatusUnprocessableEntity || p != c.ptr || code != c.code || m != c.msgTxt {

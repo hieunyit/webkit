@@ -3,11 +3,13 @@
 // `--check`: sinh vào file tạm và so với bản đã commit.
 // Đích của module: examples/<mod>/web/api/schema.d.ts (bản chuẩn đi kèm module) và
 // apps/demo/src/modules/<mod>/api/schema.d.ts (bản dùng trong workspace web để typecheck; chỉ khi thư mục module tồn tại).
+// Cạnh mỗi schema.d.ts còn sinh schema.zod.ts (zod v4, xem openapi-zod.mjs) cho form; `--check` so cả hai.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, mkdtempSync, rmSync, readdirSync, existsSync, mkdirSync, copyFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, readdirSync, existsSync, mkdirSync, copyFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { openapiToZod } from './openapi-zod.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repo = join(root, '..');
@@ -50,13 +52,20 @@ let bad = false;
 jobs.forEach((j, i) => {
   const out = join(tmp, `${i}.d.ts`);
   execFileSync(bin, [j.spec, '-o', out], { stdio: 'inherit' });
+  const zodOut = join(tmp, `${i}.zod.ts`);
+  writeFileSync(zodOut, openapiToZod(j.spec));
   for (const t of j.targets) {
-    if (!check) {
-      mkdirSync(dirname(t), { recursive: true });
-      copyFileSync(out, t);
-    } else if (!existsSync(t) || readFileSync(out, 'utf8') !== readFileSync(t, 'utf8')) {
-      console.error(`${t} lệch ${j.spec}. Chạy \`npm run gen:api\` rồi commit.`);
-      bad = true;
+    for (const [src, dst] of [
+      [out, t],
+      [zodOut, t.replace(/schema\.d\.ts$/, 'schema.zod.ts')],
+    ]) {
+      if (!check) {
+        mkdirSync(dirname(dst), { recursive: true });
+        copyFileSync(src, dst);
+      } else if (!existsSync(dst) || readFileSync(src, 'utf8') !== readFileSync(dst, 'utf8')) {
+        console.error(`${dst} lệch ${j.spec}. Chạy \`npm run gen:api\` rồi commit.`);
+        bad = true;
+      }
     }
   }
 });

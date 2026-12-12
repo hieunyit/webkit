@@ -11,6 +11,8 @@ export function installZodErrorMap(getLocale: () => string): void {
           return issue.input === undefined || issue.input === null ? 'Bắt buộc nhập' : 'Giá trị không hợp lệ';
         case 'invalid_format':
           if (issue.format === 'email') return 'Email không hợp lệ';
+          // Schema sinh từ OpenAPI dùng z.uuid()/z.url()...: ô bắt buộc để trống báo như thiếu giá trị.
+          if (issue.input === '') return 'Không được để trống';
           if (issue.format === 'url') return 'Đường dẫn không hợp lệ';
           if (issue.format === 'uuid') return 'Mã định danh không hợp lệ';
           return 'Giá trị không hợp lệ';
@@ -22,6 +24,7 @@ export function installZodErrorMap(getLocale: () => string): void {
           return `Giá trị tối thiểu là ${issue.minimum}`;
         case 'too_big':
           if (issue.origin === 'string') return `Tối đa ${issue.maximum} ký tự`;
+          if (issue.origin === 'array') return `Chọn tối đa ${issue.maximum} mục`;
           return `Giá trị tối đa là ${issue.maximum}`;
         case 'invalid_value':
           return 'Giá trị không nằm trong danh sách cho phép';

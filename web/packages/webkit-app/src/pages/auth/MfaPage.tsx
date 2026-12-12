@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { KeyRound } from 'lucide-react';
-import { useAuth } from '@hieunyit/webkit-core';
+import { VerifySessionMfaBodySchema, useAuth } from '@hieunyit/webkit-core';
 import {
   Button,
   FormErrorSummary,
@@ -18,8 +18,9 @@ import { getAssertion } from '../../lib/webauthn';
 import { safeInternalPath } from '../../lib/safePath';
 import { AuthCardShell } from './AuthCardShell';
 
-const mfaSchema = z.object({
-  code: z.string().min(6),
+// Cùng ô nhập cho mã TOTP (6–12) và mã khôi phục (≤64): lấy giới hạn trên của recovery_code từ schema sinh.
+const mfaSchema = z.strictObject({
+  code: VerifySessionMfaBodySchema.shape.recovery_code.unwrap().min(6),
 });
 
 export default function MfaPage() {

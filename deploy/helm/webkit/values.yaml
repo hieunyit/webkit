@@ -275,6 +275,10 @@ config:
     forward_auth_header: Authorization
     forward_auth_env: WEBKIT_AUDIT_FORWARD_AUTH   # env var (secret, see secrets.appKeys) holding the header value
     tamper_evidence: none
+  api:
+    # PLT-01: kiểm request theo OpenAPI lúc chạy (off | log | enforce). Bản đầu dùng log ở production: vi phạm chỉ ghi log
+    # và metric webkit_request_validation_failures_total; chuyển sang enforce (422) khi metric về 0. Xem docs/DECISIONS.md.
+    validate_requests: log
   limits:
     import_max_mb: 10
     import_max_rows: 5000

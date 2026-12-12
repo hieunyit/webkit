@@ -72,6 +72,7 @@ func MergeOpenAPI(core []byte, mods []ModuleSpec) ([]byte, error) {
 		}
 	}
 
+	logs := []moduleChangelog{{name: "core", entries: changelogOf(doc)}}
 	var errs []error
 	for _, ms := range mods {
 		if !componentNameRe.MatchString(ms.Module) {
@@ -83,6 +84,7 @@ func MergeOpenAPI(core []byte, mods []ModuleSpec) ([]byte, error) {
 			errs = append(errs, fmt.Errorf("openapi: module %s: %w", ms.Module, err))
 			continue
 		}
+		logs = append(logs, moduleChangelog{name: ms.Module, entries: changelogOf(md)})
 		prefix, err := mountPrefix(coreBase, firstServerURL(md))
 		if err != nil {
 			errs = append(errs, fmt.Errorf("openapi: module %s: %w", ms.Module, err))
@@ -162,6 +164,15 @@ func MergeOpenAPI(core []byte, mods []ModuleSpec) ([]byte, error) {
 	}
 	if tags != nil {
 		doc["tags"] = tags
+	}
+	if md := changelogMarkdown(logs); md != "" {
+		info := mapAt(doc, "info")
+		desc, _ := info["description"].(string)
+		if desc != "" {
+			desc += "\n\n"
+		}
+		info["description"] = desc + md
+		doc["info"] = info
 	}
 	if dangling := danglingRefs(doc); len(dangling) > 0 {
 		return nil, fmt.Errorf("openapi: dangling $ref after merge: %s", strings.Join(dangling, ", "))
@@ -331,4 +342,39 @@ func danglingRefs(doc map[string]any) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// moduleChangelog is the info.x-changelog of one merged document (core or a module).
+type moduleChangelog struct {
+	name    string
+	entries []any
+}
+
+func changelogOf(doc map[string]any) []any {
+	l, _ := mapAt(doc, "info")["x-changelog"].([]any)
+	return l
+}
+
+// changelogMarkdown renders every document's info.x-changelog (newest first, Spectral wk-changelog) as a "Changelog"
+// section for info.description, which /api/docs (Redoc) shows on top of the reference.
+func changelogMarkdown(logs []moduleChangelog) string {
+	var b strings.Builder
+	for _, l := range logs {
+		if len(l.entries) == 0 {
+			continue
+		}
+		if b.Len() == 0 {
+			b.WriteString("## Changelog\n")
+		}
+		fmt.Fprintf(&b, "\n### %s\n", l.name)
+		for _, e := range l.entries {
+			em := asMap(e)
+			fmt.Fprintf(&b, "\n**%v** (%v)\n\n", em["version"], em["date"])
+			changes, _ := em["changes"].([]any)
+			for _, c := range changes {
+				fmt.Fprintf(&b, "- %v\n", c)
+			}
+		}
+	}
+	return b.String()
 }

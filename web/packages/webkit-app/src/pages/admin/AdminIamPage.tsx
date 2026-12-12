@@ -2,7 +2,6 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
-import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   Slot,
@@ -19,6 +18,9 @@ import {
   type SavedFilter,
   type ServiceAccount,
   type User,
+  CreateGroupBodySchema,
+  CreateServiceAccountBodySchema,
+  UserInviteRequestSchema,
 } from '@hieunyit/webkit-core';
 import {
   Badge,
@@ -60,13 +62,10 @@ import { GroupDetail } from './groups/GroupDetail';
 import { ServiceAccountDetail } from './service-accounts/ServiceAccountDetail';
 import { EffectivePermissionsTab, OwnershipsCard, UserSessionsTab, UserTokensTab } from './UserDetailPanels';
 
-const inviteSchema = z.object({ email: z.string().email(), name: z.string().min(1) });
-const groupSchema = z.object({ name: z.string().min(1), description: z.string().optional() });
-const saSchema = z.object({
-  name: z.string().min(1),
-  description: z.string().optional(),
-  owner_user_id: z.string().min(1),
-});
+// Schema sinh từ OpenAPI (POST /users, /groups, /service-accounts), spec §5 #31.
+const inviteSchema = UserInviteRequestSchema.pick({ email: true, name: true });
+const groupSchema = CreateGroupBodySchema;
+const saSchema = CreateServiceAccountBodySchema;
 
 function getInitials(name?: string, email?: string): string {
   const source = (name || email || 'U').trim();

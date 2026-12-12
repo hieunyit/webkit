@@ -400,6 +400,13 @@ func (c *Config) Validate() error {
 	if c.DB.StatementTimeout < 0 {
 		addErr("db.statement_timeout", "must be >= 0")
 	}
+	// PLT-01 schema step (M5): runtime request validation against the merged OpenAPI document. Empty = default
+	// (log when app.deploy_env=production, enforce elsewhere), see docs/DECISIONS.md.
+	switch strings.ToLower(strings.TrimSpace(c.String("api.validate_requests", ""))) {
+	case "", "off", "log", "enforce":
+	default:
+		addErr("api.validate_requests", "must be off, log or enforce")
+	}
 	if c.Limits.PageSizeMax < 1 || c.Limits.PageSizeMax > 200 {
 		addErr("limits.page_size_max", "must be between 1 and 200")
 	}

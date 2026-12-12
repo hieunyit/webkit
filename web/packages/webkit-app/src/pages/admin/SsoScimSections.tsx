@@ -12,6 +12,8 @@ import {
   type ScimTokenCreated,
   type ScimToken,
   type SsoProviderAdmin,
+  CreateScimTokenBodySchema,
+  CreateSsoGroupMappingBodySchema,
 } from '@hieunyit/webkit-core';
 import {
   Alert,
@@ -33,16 +35,12 @@ import {
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
 
-const mappingSchema = z.object({
-  provider_id: z.string().min(1),
-  idp_group: z.string().min(1).max(255),
-  group_id: z.string().min(1),
+// Schema sinh từ OpenAPI (POST /sso-group-mappings, /scim-tokens); expires_on (ngày) là trường chỉ có ở UI.
+const mappingSchema = CreateSsoGroupMappingBodySchema.extend({
+  provider_id: CreateSsoGroupMappingBodySchema.shape.provider_id.min(1),
 });
 
-const scimSchema = z.object({
-  name: z.string().min(1).max(120),
-  expires_on: z.string().min(1),
-});
+const scimSchema = CreateScimTokenBodySchema.pick({ name: true }).extend({ expires_on: z.string().min(1) });
 
 /** SSO: danh sách IdP (chỉ đọc, có kiểm tra kết nối) và CRUD ánh xạ nhóm IdP -> nhóm nội bộ. */
 export function SsoSection() {

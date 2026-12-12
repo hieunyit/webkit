@@ -3,6 +3,27 @@ info:
   title: webkit Core API
   version: 1.0.0
   summary: Chuẩn API lõi của khung ứng dụng webkit 1.0
+  # Changelog shown in /api/docs (newest first; Spectral wk-changelog). Add an entry with every API change.
+  x-changelog:
+    - version: 1.0.0
+      date: '2026-12-15'
+      changes:
+        - 'Kiểm schema request lúc chạy (api.validate_requests): body JSON, query và path sai spec trả 422 validation_failed kèm JSON pointer.'
+        - 'current_password (PUT /me/password) và password (confirmLink) có minLength 1.'
+        - 'confirmLink: code không còn bắt buộc trong schema (tài khoản chưa có MFA); server vẫn đòi mã khi đã có MFA.'
+        - 'GET /audit-events nhận include_hidden_count và trả hidden_count (số sự kiện khớp bộ lọc nằm ngoài phạm vi audit:read).'
+        - 'Page có hidden_count; include_hidden_count cho GET /role-bindings; GET /users/{user_id}/effective-permissions luôn trả hidden_count.'
+        - 'Thao tác hàng loạt sửa đối tượng đã có nhận items [{id, version}] (thiếu version là 428 if_match_required); bỏ chế độ filter.'
+        - 'Audit: forwarder sang SIEM, allowlist trường changes theo action.'
+    - version: 1.0.0
+      date: '2026-12-12'
+      changes:
+        - 'Thao tác hàng loạt :batch<Action> cho users, role-bindings, jobs và thành viên nhóm.'
+        - 'Sửa theo đánh giá ngoài: lỗi problem+json thống nhất, giới hạn tần suất, CSV, hồ sơ và tuỳ chọn người dùng.'
+    - version: 1.0.0
+      date: '2026-12-11'
+      changes:
+        - 'Bản đầu tiên của API lõi webkit 1.0.'
 x-module: core
 x-permissions:
   - authenticated
@@ -310,15 +331,16 @@ paths:
           application/json:
             schema:
               type: object
-              required: [password, code]
+              required: [password]
               additionalProperties: false
               properties:
                 password:
                   type: string
                   format: password
+                  minLength: 1
                 code:
                   type: string
-                  minLength: 6
+                  description: Mã MFA local (SSO-05). Bắt buộc khi tài khoản có MFA đã kích hoạt; server trả 401 nếu thiếu hoặc sai. Bỏ trống khi tài khoản chưa có MFA.
                   maxLength: 12
       responses:
         '429':
@@ -1057,6 +1079,7 @@ paths:
                 current_password:
                   type: string
                   format: password
+                  minLength: 1
                 new_password:
                   type: string
                   format: password
@@ -4378,6 +4401,7 @@ paths:
           schema:
             type: string
             default: -occurred_at
+        - $ref: '#/components/parameters/IncludeHiddenCount'
       responses:
         '429':
           $ref: '#/components/responses/RateLimited'
