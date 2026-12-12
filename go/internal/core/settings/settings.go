@@ -78,8 +78,9 @@ func InitialFromConfig(c *config.Config) map[string]json.RawMessage {
 		"core.privacy":                enc(map[string]any{"notice_enabled": c.Privacy.Notice}),
 		"policies.inactive_lock_days": enc(c.Policies.InactiveLockDays),
 	}
-	if c.SMTP.From != "" {
-		out["core.smtp"] = enc(map[string]any{"host": "", "port": 587, "username": "", "from": c.SMTP.From, "tls_mode": "starttls"})
+	// core.smtp.from is a bare address (format: email); smtp.from may carry a display name ("Webkit <noreply@x>").
+	if a, err := mail.ParseAddress(c.SMTP.From); err == nil {
+		out["core.smtp"] = enc(map[string]any{"host": "", "port": 587, "username": "", "from": a.Address, "tls_mode": "starttls"})
 	}
 	return out
 }
@@ -319,49 +320,64 @@ func (m *Module) AuditActions() []module.AuditAction {
 	}
 }
 
+// Setting schemas (JSON Schema subset, see schema.go). They are mirrored field for field by the Settings* schemas of
+// api/core.openapi.yaml (GET/PATCH /settings): change both together. Every field is required after the merge-patch, so
+// a patch can neither remove a field (null) nor leave the value half-defined.
+const (
+	i18nMessage = `{"type":"object","additionalProperties":false,"required":["vi","en"],"properties":{"vi":{"type":"string","maxLength":500},"en":{"type":"string","maxLength":500}}}`
+
+	schemaPasswordPolicy = `{"type":"object","additionalProperties":false,"required":["min_length","check_breached","max_age_days"],"properties":{"min_length":{"type":"integer","minimum":8,"maximum":128},"check_breached":{"type":"boolean"},"max_age_days":{"type":"integer","minimum":0,"maximum":3650}}}` //nolint:gosec // G101: a JSON Schema, not a credential
+	schemaSession        = `{"type":"object","additionalProperties":false,"required":["idle_timeout_seconds","absolute_timeout_seconds","mfa_required"],"properties":{"idle_timeout_seconds":{"type":"integer","minimum":60,"maximum":86400},"absolute_timeout_seconds":{"type":"integer","minimum":300,"maximum":604800},"mfa_required":{"type":"boolean"}}}`
+	schemaSMTP           = `{"type":"object","additionalProperties":false,"required":["host","port","username","from","tls_mode"],"properties":{"host":{"type":"string","maxLength":253,"pattern":"^$|^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"},"port":{"type":"integer","minimum":1,"maximum":65535},"username":{"type":"string","maxLength":256},"from":{"anyOf":[{"type":"string","format":"email","maxLength":254},{"type":"string","maxLength":0}]},"tls_mode":{"type":"string","enum":["starttls","tls","none"]}}}`
+	schemaBanner         = `{"type":"object","additionalProperties":false,"required":["enabled","level","message"],"properties":{"enabled":{"type":"boolean"},"level":{"type":"string","enum":["info","warning","critical"]},"message":` + i18nMessage + `}}`
+	schemaMaintenance    = `{"type":"object","additionalProperties":false,"required":["enabled","message"],"properties":{"enabled":{"type":"boolean"},"message":` + i18nMessage + `}}`
+	schemaAudit          = `{"type":"object","additionalProperties":false,"required":["retention_months","tamper_evidence","forward"],"properties":{"retention_months":{"type":"integer","minimum":1,"maximum":120},"tamper_evidence":{"type":"boolean"},"forward":{"type":"boolean"}}}`
+	schemaPrivacy        = `{"type":"object","additionalProperties":false,"required":["notice_enabled"],"properties":{"notice_enabled":{"type":"boolean"}}}`
+)
+
 func (m *Module) Settings() []module.SettingDef {
 	return []module.SettingDef{
 		{
 			Key:     "core.password_policy",
 			Label:   module.I18n{"vi": "Chính sách mật khẩu", "en": "Password policy"},
 			Default: []byte(`{"min_length":12,"check_breached":true,"max_age_days":0}`),
-			Schema:  []byte(`{"type":"object","additionalProperties":false,"properties":{"min_length":{"type":"integer","minimum":8,"maximum":128},"check_breached":{"type":"boolean"},"max_age_days":{"type":"integer","minimum":0,"maximum":3650}}}`),
+			Schema:  []byte(schemaPasswordPolicy),
 		},
 		{
 			Key:     "core.session",
 			Label:   module.I18n{"vi": "Phiên làm việc", "en": "Session policy"},
 			Default: []byte(`{"idle_timeout_seconds":1800,"absolute_timeout_seconds":28800,"mfa_required":true}`),
-			Schema:  []byte(`{"type":"object","additionalProperties":false,"properties":{"idle_timeout_seconds":{"type":"integer","minimum":60,"maximum":86400},"absolute_timeout_seconds":{"type":"integer","minimum":300,"maximum":604800},"mfa_required":{"type":"boolean"}}}`),
+			Schema:  []byte(schemaSession),
 		},
 		{
 			Key:     "core.smtp",
 			Label:   module.I18n{"vi": "Máy chủ SMTP", "en": "SMTP server"},
 			Default: []byte(`{"host":"","port":587,"username":"","from":"","tls_mode":"starttls"}`),
-			Schema:  []byte(`{"type":"object","additionalProperties":false,"properties":{"host":{"type":"string"},"port":{"type":"integer","minimum":1,"maximum":65535},"username":{"type":"string"},"from":{"type":"string"},"tls_mode":{"type":"string","enum":["starttls","tls","none"]}}}`),
+			Schema:  []byte(schemaSMTP),
 		},
 		{
 			Key:     "core.banner",
 			Label:   module.I18n{"vi": "Biểu ngữ thông báo", "en": "System banner"},
 			Default: []byte(`{"enabled":false,"level":"info","message":{"vi":"","en":""}}`),
-			Schema:  []byte(`{"type":"object","additionalProperties":false,"properties":{"enabled":{"type":"boolean"},"level":{"type":"string","enum":["info","warning","critical"]},"message":{"type":"object"}}}`),
+			Schema:  []byte(schemaBanner),
 		},
 		{
 			Key:     "core.maintenance",
 			Label:   module.I18n{"vi": "Chế độ bảo trì", "en": "Maintenance mode"},
 			Default: []byte(`{"enabled":false,"message":{"vi":"","en":""}}`),
-			Schema:  []byte(`{"type":"object","additionalProperties":false,"properties":{"enabled":{"type":"boolean"},"message":{"type":"object"}}}`),
+			Schema:  []byte(schemaMaintenance),
 		},
 		{
 			Key:     "core.audit",
 			Label:   module.I18n{"vi": "Nhật ký audit", "en": "Audit settings"},
 			Default: []byte(`{"retention_months":12,"tamper_evidence":true,"forward":false}`),
-			Schema:  []byte(`{"type":"object","additionalProperties":false,"properties":{"retention_months":{"type":"integer","minimum":1,"maximum":120},"tamper_evidence":{"type":"boolean"},"forward":{"type":"boolean"}}}`),
+			Schema:  []byte(schemaAudit),
 		},
 		{
 			Key:     "core.privacy",
 			Label:   module.I18n{"vi": "Quyền riêng tư", "en": "Privacy settings"},
 			Default: []byte(`{"notice_enabled":true}`),
-			Schema:  []byte(`{"type":"object","additionalProperties":false,"properties":{"notice_enabled":{"type":"boolean"}}}`),
+			Schema:  []byte(schemaPrivacy),
 		},
 	}
 }
@@ -491,13 +507,8 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
 					delete(cm, "has_password")
 				}
 			}
+			// has_password is read-only (GET only): sending it is an unknown field (422), as in the OpenAPI schema.
 			nextVal := mergeValue(curVal, patchVal)
-			// Strip read-only synthetic field has_password on core.smtp if echoed back
-			if key == "core.smtp" {
-				if mp, ok := nextVal.(map[string]any); ok {
-					delete(mp, "has_password")
-				}
-			}
 			if errs := validateAgainstSchema("/"+sec+"/"+field, def.Schema, nextVal); len(errs) > 0 {
 				ferrs = append(ferrs, errs...)
 				continue

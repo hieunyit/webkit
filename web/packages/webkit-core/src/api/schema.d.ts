@@ -2906,7 +2906,11 @@ export interface components {
         };
         /** @description Cài đặt hiệu lực theo mục (`core`, từng module; mỗi mục là các khoá cài đặt), cảnh báo khi mặc định bảo mật bị nới (SET-03) và version (cũng là ETag). */
         Settings: {
+            /** @description core và policies có schema cố định; mỗi module thêm một mục theo tên của nó (giá trị theo JSON Schema của SettingDef do module khai báo). */
             sections: {
+                core: components["schemas"]["SettingsCore"];
+                policies?: components["schemas"]["SettingsPolicies"];
+            } & {
                 [key: string]: {
                     [key: string]: unknown;
                 };
@@ -2919,11 +2923,162 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
-        /** @description Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}} */
+        /** @description Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}. Khoá của core và policies kiểm theo schema dưới đây; mục của module kiểm ở server theo JSON Schema của SettingDef (422 kèm pointer). */
         SettingsPatch: {
+            core?: components["schemas"]["SettingsCorePatch"];
+            policies?: components["schemas"]["SettingsPoliciesPatch"];
+        } & {
             [key: string]: {
                 [key: string]: unknown;
             };
+        };
+        /** @description core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03). */
+        SettingsPasswordPolicy: {
+            /** @description Độ dài mật khẩu tối thiểu */
+            min_length: number;
+            /** @description Kiểm mật khẩu lộ lọt */
+            check_breached: boolean;
+            /** @description Số ngày hết hạn mật khẩu (0 = không hết hạn) */
+            max_age_days: number;
+        };
+        /** @description core.session: thời hạn phiên và bắt buộc MFA (SEC-05; giá trị ban đầu từ policies.* của webkit.yaml). */
+        SettingsSession: {
+            idle_timeout_seconds: number;
+            absolute_timeout_seconds: number;
+            /** @description Tắt là nới mặc định bảo mật (SET-03) */
+            mfa_required: boolean;
+        };
+        /** @description core.smtp: máy chủ SMTP. Mật khẩu KHÔNG có trong cài đặt (SEC-06): chỉ đặt qua WEBKIT_SMTP_URL, không ghi được qua API (gửi password trả 422) và không bao giờ trả về; has_password cho biết biến môi trường có mật khẩu. */
+        SettingsSmtp: {
+            /** @description Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL */
+            host: string;
+            port: number;
+            username: string;
+            /** @description Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định */
+            from: string;
+            /**
+             * @description none chỉ được khi app.deploy_env=dev (SEC-18)
+             * @enum {string}
+             */
+            tls_mode: "starttls" | "tls" | "none";
+            /** @description WEBKIT_SMTP_URL có mật khẩu (chỉ đọc) */
+            readonly has_password: boolean;
+        };
+        /** @description core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi). */
+        SettingsBanner: {
+            enabled: boolean;
+            /** @enum {string} */
+            level: "info" | "warning" | "critical";
+            message: components["schemas"]["SettingsMessage"];
+        };
+        /** @description core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được). */
+        SettingsMaintenance: {
+            enabled: boolean;
+            message: components["schemas"]["SettingsMessage"];
+        };
+        /** @description core.audit: lưu giữ và chống sửa nhật ký audit. */
+        SettingsAudit: {
+            retention_months: number;
+            tamper_evidence: boolean;
+            /** @description Chuyển bản sao sự kiện sang SIEM */
+            forward: boolean;
+        };
+        /** @description core.privacy: thông báo quyền riêng tư (PRIV-01). */
+        SettingsPrivacy: {
+            notice_enabled: boolean;
+        };
+        /** @description Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ). */
+        SettingsMessage: {
+            vi: string;
+            en: string;
+        };
+        /** @description Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings). */
+        SettingsCore: {
+            password_policy: components["schemas"]["SettingsPasswordPolicy"];
+            session: components["schemas"]["SettingsSession"];
+            smtp: components["schemas"]["SettingsSmtp"];
+            banner: components["schemas"]["SettingsBanner"];
+            maintenance: components["schemas"]["SettingsMaintenance"];
+            audit: components["schemas"]["SettingsAudit"];
+            privacy: components["schemas"]["SettingsPrivacy"];
+        };
+        /** @description Mục policies (do component iam đăng ký). */
+        SettingsPolicies: {
+            /** @description IAM-11; 0 là tắt (nới, SET-03) */
+            inactive_lock_days: number;
+        };
+        /** @description Merge-patch của core.password_policy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        SettingsPasswordPolicyPatch: {
+            /** @description Độ dài mật khẩu tối thiểu */
+            min_length?: number;
+            /** @description Kiểm mật khẩu lộ lọt */
+            check_breached?: boolean;
+            /** @description Số ngày hết hạn mật khẩu (0 = không hết hạn) */
+            max_age_days?: number;
+        };
+        /** @description Merge-patch của core.session (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        SettingsSessionPatch: {
+            idle_timeout_seconds?: number;
+            absolute_timeout_seconds?: number;
+            /** @description Tắt là nới mặc định bảo mật (SET-03) */
+            mfa_required?: boolean;
+        };
+        /** @description Merge-patch của core.smtp (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        SettingsSmtpPatch: {
+            /** @description Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL */
+            host?: string;
+            port?: number;
+            username?: string;
+            /** @description Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định */
+            from?: string;
+            /**
+             * @description none chỉ được khi app.deploy_env=dev (SEC-18)
+             * @enum {string}
+             */
+            tls_mode?: "starttls" | "tls" | "none";
+        };
+        /** @description Merge-patch của core.banner (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        SettingsBannerPatch: {
+            enabled?: boolean;
+            /** @enum {string} */
+            level?: "info" | "warning" | "critical";
+            message?: components["schemas"]["SettingsMessagePatch"];
+        };
+        /** @description Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        SettingsMaintenancePatch: {
+            enabled?: boolean;
+            message?: components["schemas"]["SettingsMessagePatch"];
+        };
+        /** @description Merge-patch của core.audit (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        SettingsAuditPatch: {
+            retention_months?: number;
+            tamper_evidence?: boolean;
+            /** @description Chuyển bản sao sự kiện sang SIEM */
+            forward?: boolean;
+        };
+        /** @description Merge-patch của core.privacy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        SettingsPrivacyPatch: {
+            notice_enabled?: boolean;
+        };
+        /** @description Merge-patch của SettingsMessage. */
+        SettingsMessagePatch: {
+            vi?: string;
+            en?: string;
+        };
+        /** @description Merge-patch của mục core: chỉ gửi khoá cần đổi. */
+        SettingsCorePatch: {
+            password_policy?: components["schemas"]["SettingsPasswordPolicyPatch"];
+            session?: components["schemas"]["SettingsSessionPatch"];
+            smtp?: components["schemas"]["SettingsSmtpPatch"];
+            banner?: components["schemas"]["SettingsBannerPatch"];
+            maintenance?: components["schemas"]["SettingsMaintenancePatch"];
+            audit?: components["schemas"]["SettingsAuditPatch"];
+            privacy?: components["schemas"]["SettingsPrivacyPatch"];
+        };
+        /** @description Merge-patch của mục policies. */
+        SettingsPoliciesPatch: {
+            /** @description IAM-11; 0 là tắt (nới, SET-03) */
+            inactive_lock_days?: number;
         };
         SsoProvider: {
             readonly id: string;

@@ -64,6 +64,7 @@ export type AppMeta = S['Meta'];
 export type MetaBanners = S['MetaBanners'];
 export type PrivacyNotice = S['PrivacyNotice'];
 export type SystemSettings = S['Settings'];
+export type SystemSettingsPatch = S['SettingsPatch'];
 
 /** Dữ liệu khởi tạo (bootstrap SSR/test): chỉ cần field tối thiểu, phần còn lại tải từ API. */
 export type SessionSeed = Pick<SessionInfo, 'id' | 'status' | 'csrf_token'> & Partial<SessionInfo>;

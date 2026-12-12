@@ -11,6 +11,11 @@ import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
   ERROR_CODES,
+  SettingsMaintenanceSchema,
+  SettingsMessageSchema,
+  SettingsPasswordPolicySchema,
+  SettingsSessionSchema,
+  SettingsSmtpInputSchema,
   Slot,
   batchItems,
   collectPages,
@@ -18,6 +23,8 @@ import {
   isApiError,
   useAuth,
   type JobItem,
+  type SystemSettings,
+  type SystemSettingsPatch,
 } from '@hieunyit/webkit-core';
 import {
   Alert,
@@ -39,42 +46,67 @@ import {
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
 
+// Schema form dựng từ schema zod sinh từ OpenAPI (Settings* của GET/PATCH /settings, spec §5 #31): mọi ràng buộc
+// (min/max, pattern tên máy, email hoặc rỗng, tối đa 500 ký tự) lấy từ spec, không viết tay. Tên trường lồng theo
+// mục/khoá như body PATCH để lỗi 422 (pointer /core/smtp/from...) gắn thẳng vào ô.
 const settingsSchema = z.object({
-  password_min_length: z.coerce.number().min(8).max(128),
-  session_idle_seconds: z.coerce.number().min(300),
-  smtp_host: z.string().optional(),
-  banner_message: z.string().optional(),
-  maintenance_mode: z.boolean(),
+  core: z.object({
+    password_policy: SettingsPasswordPolicySchema.pick({ min_length: true }),
+    session: SettingsSessionSchema.pick({ idle_timeout_seconds: true }),
+    smtp: SettingsSmtpInputSchema.pick({ host: true, port: true, from: true }),
+    banner: z.object({ message: SettingsMessageSchema.pick({ vi: true }) }),
+    maintenance: SettingsMaintenanceSchema.pick({ enabled: true }),
+  }),
 });
 
 type SettingsFormValues = z.infer<typeof settingsSchema>;
 
-type SettingsDoc = { sections: Record<string, Record<string, unknown>> };
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});
+const DEFAULT_VALUES: SettingsFormValues = {
+  core: {
+    password_policy: { min_length: 12 },
+    session: { idle_timeout_seconds: 1800 },
+    smtp: { host: '', port: 587, from: '' },
+    banner: { message: { vi: '' } },
+    maintenance: { enabled: false },
+  },
+};
 
 /** GET /settings -> giá trị form (mục core: password_policy, session, smtp, banner, maintenance). */
-function toFormValues(data: SettingsDoc): SettingsFormValues {
-  const core = data.sections.core ?? {};
+function toFormValues(data: SystemSettings): SettingsFormValues {
+  const c = data.sections.core;
   return {
-    password_min_length: Number(obj(core.password_policy).min_length ?? 12),
-    session_idle_seconds: Number(obj(core.session).idle_timeout_seconds ?? 1800),
-    smtp_host: String(obj(core.smtp).host ?? ''),
-    banner_message: String(obj(obj(core.banner).message).vi ?? ''),
-    maintenance_mode: Boolean(obj(core.maintenance).enabled),
+    core: {
+      password_policy: { min_length: c.password_policy.min_length },
+      session: { idle_timeout_seconds: c.session.idle_timeout_seconds },
+      smtp: { host: c.smtp.host, port: c.smtp.port, from: c.smtp.from },
+      banner: { message: { vi: c.banner.message.vi } },
+      maintenance: { enabled: c.maintenance.enabled },
+    },
   };
 }
 
-/** Giá trị form -> merge-patch theo mục của PATCH /settings. */
-function toPatch(v: SettingsFormValues) {
-  const msg = v.banner_message ?? '';
+/** Giá trị form -> merge-patch theo mục của PATCH /settings (SettingsPatch). */
+function toPatch(v: SettingsFormValues): SystemSettingsPatch {
+  const msg = v.core.banner.message.vi;
   return {
     core: {
-      password_policy: { min_length: v.password_min_length },
-      session: { idle_timeout_seconds: v.session_idle_seconds },
-      smtp: { host: v.smtp_host ?? '' },
+      ...v.core,
       banner: { enabled: msg !== '', message: { vi: msg, en: msg } },
-      maintenance: { enabled: v.maintenance_mode },
     },
+  };
+}
+
+/** Giá trị form phẳng theo đường dẫn (core.smtp.host...) cho hộp thoại xung đột 412. */
+function flatten(v: SettingsFormValues): Record<string, unknown> {
+  const c = v.core;
+  return {
+    'core.password_policy.min_length': c.password_policy.min_length,
+    'core.session.idle_timeout_seconds': c.session.idle_timeout_seconds,
+    'core.smtp.host': c.smtp.host,
+    'core.smtp.port': c.smtp.port,
+    'core.smtp.from': c.smtp.from,
+    'core.banner.message.vi': c.banner.message.vi,
+    'core.maintenance.enabled': c.maintenance.enabled,
   };
 }
 
@@ -98,15 +130,8 @@ function SystemSettingsSection() {
     queryFn: () => api.GET('/settings'),
   });
 
-  const form = useWebkitForm(settingsSchema, {
-    defaultValues: {
-      password_min_length: 12,
-      session_idle_seconds: 1800,
-      smtp_host: '',
-      banner_message: '',
-      maintenance_mode: false,
-    },
-  });
+  const form = useWebkitForm(settingsSchema, { defaultValues: DEFAULT_VALUES });
+  const fe = form.formState.errors.core;
 
   useEffect(() => {
     if (query.data) {
@@ -125,8 +150,8 @@ function SystemSettingsSection() {
       if (isApiError(err) && err.status === 412 && err.code === ERROR_CODES.ETAG_MISMATCH) {
         const latest = await api.GET('/settings');
         setConflictData({
-          local: values as unknown as Record<string, unknown>,
-          server: toFormValues(latest) as unknown as Record<string, unknown>,
+          local: flatten(values),
+          server: flatten(toFormValues(latest)),
         });
         return;
       }
@@ -144,29 +169,29 @@ function SystemSettingsSection() {
           <FormErrorSummary errors={errors} />
           {saved && <Alert variant="success">{t('app.save')}</Alert>}
           <form onSubmit={onSubmit} className="space-y-4" noValidate>
-            <FormField
-              label={t('admin.passwordMinLength')}
-              error={form.formState.errors.password_min_length?.message}
-            >
-              <Input type="number" {...form.register('password_min_length')} />
+            <FormField label={t('admin.passwordMinLength')} error={fe?.password_policy?.min_length?.message}>
+              <Input type="number" {...form.register('core.password_policy.min_length', { valueAsNumber: true })} />
             </FormField>
-            <FormField
-              label={t('admin.sessionIdleSeconds')}
-              error={form.formState.errors.session_idle_seconds?.message}
-            >
-              <Input type="number" {...form.register('session_idle_seconds')} />
+            <FormField label={t('admin.sessionIdleSeconds')} error={fe?.session?.idle_timeout_seconds?.message}>
+              <Input type="number" {...form.register('core.session.idle_timeout_seconds', { valueAsNumber: true })} />
             </FormField>
-            <FormField label={t('admin.smtpHost')}>
-              <Input {...form.register('smtp_host')} />
+            <FormField label={t('admin.smtpHost')} error={fe?.smtp?.host?.message}>
+              <Input {...form.register('core.smtp.host')} />
             </FormField>
-            <FormField label={t('admin.bannerMessage')}>
-              <Input {...form.register('banner_message')} />
+            <FormField label={t('admin.smtpPort')} error={fe?.smtp?.port?.message}>
+              <Input type="number" {...form.register('core.smtp.port', { valueAsNumber: true })} />
+            </FormField>
+            <FormField label={t('admin.smtpFrom')} error={fe?.smtp?.from?.message}>
+              <Input type="email" {...form.register('core.smtp.from')} />
+            </FormField>
+            <FormField label={t('admin.bannerMessage')} error={fe?.banner?.message?.vi?.message}>
+              <Input {...form.register('core.banner.message.vi')} />
             </FormField>
             <div className="flex items-center justify-between pt-1">
               <span>{t('admin.maintenanceMode')}</span>
               <Switch
-                checked={form.watch('maintenance_mode')}
-                onCheckedChange={(v) => form.setValue('maintenance_mode', v, { shouldDirty: true })}
+                checked={form.watch('core.maintenance.enabled')}
+                onCheckedChange={(v) => form.setValue('core.maintenance.enabled', v, { shouldDirty: true })}
               />
             </div>
             <div className="flex items-center gap-2 border-t border-[var(--wk-border)] pt-4">
@@ -203,11 +228,13 @@ function SystemSettingsSection() {
         localValues={conflictData?.local ?? {}}
         serverValues={conflictData?.server ?? {}}
         fieldLabels={{
-          password_min_length: t('admin.passwordMinLength'),
-          session_idle_seconds: t('admin.sessionIdleSeconds'),
-          smtp_host: t('admin.smtpHost'),
-          banner_message: t('admin.bannerMessage'),
-          maintenance_mode: t('admin.maintenanceMode'),
+          'core.password_policy.min_length': t('admin.passwordMinLength'),
+          'core.session.idle_timeout_seconds': t('admin.sessionIdleSeconds'),
+          'core.smtp.host': t('admin.smtpHost'),
+          'core.smtp.port': t('admin.smtpPort'),
+          'core.smtp.from': t('admin.smtpFrom'),
+          'core.banner.message.vi': t('admin.bannerMessage'),
+          'core.maintenance.enabled': t('admin.maintenanceMode'),
         }}
         onReloadLatest={() => {
           setConflictData(null);

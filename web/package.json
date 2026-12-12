@@ -8,12 +8,13 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build -w @hieunyit/webkit-core && npm run build -w @hieunyit/webkit-ui && npm run build -w @hieunyit/webkit-app && npm run build -w @hieunyit/webkit-testkit && npm run build -w @hieunyit/webkit-demo",
+    "build:libs": "npm run build -w @hieunyit/webkit-core && npm run build -w @hieunyit/webkit-ui && npm run build -w @hieunyit/webkit-app && npm run build -w @hieunyit/webkit-testkit",
+    "build": "npm run build:libs && npm run build -w @hieunyit/webkit-demo",
     "test": "vitest run",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "test:e2e:real": "bash e2e/real/run.sh",
     "lint": "eslint packages apps tests",
-    "typecheck": "npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run build:libs && npm run typecheck --workspaces --if-present",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:budget": "node scripts/check-budget.mjs",
     "storybook": "npm run storybook -w @hieunyit/webkit-ui",

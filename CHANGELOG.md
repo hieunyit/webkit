@@ -7,7 +7,15 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 
 ## [Unreleased]
 
+### Phá vỡ
+- Thao tác lô nhận `items: [{id, version}]`; gửi `ids` hoặc `filter` → 428. `batchTarget` (webkit-core) đổi thành `batchItems`.
+- npm scope đổi từ `@hieuny` sang `@hieunyit`.
+
 ### Thêm
+- Đợt M (`d600c7c`, `d768b35`): audit lệnh ghi bị từ chối trong handler, forwarder audit (NDJSON `webkit.audit.v1`),
+  allowlist trường audit, cảnh báo bảo mật + `docs/guides/siem.md`, limiter Postgres mặc định ở production,
+  If-Match theo từng mục cho thao tác lô, `hidden_count`, kiểm request theo OpenAPI lúc chạy
+  (`api.validate_requests`), zod sinh từ OpenAPI, `info.x-changelog`.
 - README gốc, `CHANGELOG.md`, `docs/COMPATIBILITY.md`, `docs/RELEASING.md` (quy trình phát hành, chưa kích hoạt).
 - Cấu hình changesets cho npm workspaces (`web/.changeset`, script `npm run changeset`).
 
@@ -16,7 +24,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 Bản đầu tiên. Chưa publish (Go module private, npm GitHub Packages và Helm OCI đang tạm dừng); các commit dưới đây
 mới ở local.
 
-### Lõi và module (Wave A-H, `042bd33`)
+### Lõi và module (Wave A-H, `94ba38f`)
 - Khung modular monolith: `go/module` (hợp đồng `Module`, `Router`, `Deps`, `Extensions`), `go/webkit`
   (`webkit.New(cfg).Use(...).Run()`, CLI `serve|migrate|partitions|create-admin|reset-mfa|anonymize-copy|rotate-keys|routes`).
 - Thành phần lõi: auth/sso/me (mật khẩu argon2, TOTP, WebAuthn, API token, OIDC, SCIM), iam/rbac (user, group,
@@ -27,7 +35,7 @@ mới ở local.
 - Giao diện kiểu shadcn + Storybook, Helm chart, CI, sửa review bảo mật (4 High / 7 Medium / 8 Low), index hiệu năng
   + k6, fuzz bằng schemathesis.
 
-### Review ngoài, e2e thật, vận hành (Wave I + K, `afc5eeb`)
+### Review ngoài, e2e thật, vận hành (Wave I + K, `bea38c9`)
 - Bảo mật: chống leo quyền qua role/group/service account tự cấp.
 - Vận hành: provider SSO khai trong YAML, gate privacy notice, che dữ liệu trong log, dashboard Grafana, cảnh báo,
   runbook, các trang UI còn thiếu.
@@ -35,7 +43,7 @@ mới ở local.
 - Frontend: QR MFA, encoding WebAuthn, drawer trên mobile, CSV.
 - Helm: khoá cấu hình mới (`smtp.allowed_hosts`, `sso.scim_grantable_permissions`, ...).
 
-### DX cho module (Wave L, `f342ff9`)
+### DX cho module (Wave L, `7ea158f`)
 - `go/module`: `Deps.Pages`, `GetScopes`/`BatchGet`, `PersonalData`/`Anonymize`, service registry, `module.Write`,
   `MergePatch`, `RequireIfMatch`.
 - `go/platform`: helper pagination, `validate` (validator theo tag), `crud` (merge-patch, diff, import theo khoá tự nhiên).
@@ -43,21 +51,21 @@ mới ở local.
 - Web: i18n module qua Suspense, phát hiện route trùng, breadcrumb.
 - `examples/inventory` viết lại trên API mới (giảm 40,7% code viết tay).
 
-### Thu gọn API public (Wave L5, X8, `1e2428f`)
+### Thu gọn API public (Wave L5, X8, `bf40522`)
 - Chuyển `go/core`, `go/migrations` và gói nền tảng chỉ khung dùng vào `go/internal/`. Public chỉ còn `go/module`,
   `go/webkit`, `go/testkit`, `go/api/coreapi` và một nhóm nhỏ `go/platform`. Xem `docs/guides/public-api.md`.
 - `go/platform/errors` và `go/platform/httpx` thành facade; thêm `module.OpenAPIProvider`, `testkit.AuditCore`;
   test `apisurface` chặn gói public mới chưa khai báo và import `go/internal` từ ngoài.
 
-### Thao tác hàng loạt (Wave J, `2657719`)
-- `go/platform/batch` + `Router.Batch`: chọn theo id hoặc theo bộ lọc (key trong allow-list).
+### Thao tác hàng loạt (Wave J, `ce4939c`)
+- `go/platform/batch` + `Router.Batch`: mỗi mục gửi `{id, version}` (If-Match theo từng mục, thiếu version → 428; chế độ lọc đã bỏ ở đợt M).
 - Endpoint: users disable/enable/resendInvitation, thành viên group.
 - `table_layouts` trong `/me/preferences` (cột + cột ẩn, có validate).
 - Web: DataTable chọn nhiều dòng (trang / khoảng / mọi dòng khớp), `BulkActionBar`.
 - SCIM không còn vô hiệu hoá hay đổi tên tài khoản tạo cục bộ.
 - E2E thật: bulk disable/enable có kiểm `batch_id` trong audit.
 
-### Hiệu năng (P1, `86c6ccd`)
+### Hiệu năng (P1, `6e02e0e`)
 - Tra phiên cookie join sẵn users; import CSV dùng `COPY` + một `UPDATE ... unnest` (5k dòng: ~4,8 s → ~0,7 s).
 - Cấu hình pool `db.min_conns`, `max_conn_lifetime`, `max_conn_idle_time`, `health_check_period` và metric pool.
 - Đánh thức jobs/events bằng `LISTEN/NOTIFY` (poll dự phòng 30 s).
@@ -66,12 +74,12 @@ mới ở local.
 ### Danh sách commit
 
 ```
-86c6ccd Perf review fixes (P1): cookie auth, bulk import, pool metrics, NOTIFY
-2657719 Wave J: reusable bulk selection and batch actions
-1e2428f Wave L5: shrink public Go API to 15 packages (X8)
-f342ff9 Wave L: module DX (pagination, services, write helpers, API docs)
-afc5eeb Wave I+K: external review fixes, real e2e, ops hardening
-042bd33 webkit 1.0: modular monolith framework (Go + React)
+6e02e0e Perf review fixes (P1): cookie auth, bulk import, pool metrics, NOTIFY
+ce4939c Wave J: reusable bulk selection and batch actions
+bf40522 Wave L5: shrink public Go API to 15 packages (X8)
+7ea158f Wave L: module DX (pagination, services, write helpers, API docs)
+bea38c9 Wave I+K: external review fixes, real e2e, ops hardening
+94ba38f webkit 1.0: modular monolith framework (Go + React)
 ```
 
 [Unreleased]: https://github.com/hieunyit/webkit/compare/v1.0.0...HEAD

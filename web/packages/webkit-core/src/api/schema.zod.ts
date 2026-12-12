@@ -740,9 +740,89 @@ export const MetaSchema = /* @__PURE__ */ (() =>
     banners: MetaBannersSchema.optional(),
   }))();
 
+export const SettingsPasswordPolicySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    min_length: z.int().min(8).max(128),
+    check_breached: z.boolean(),
+    max_age_days: z.int().min(0).max(3650),
+  }))();
+
+export const SettingsSessionSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    idle_timeout_seconds: z.int().min(60).max(86400),
+    absolute_timeout_seconds: z.int().min(300).max(604800),
+    mfa_required: z.boolean(),
+  }))();
+
+export const SettingsSmtpSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    host: z.string().max(253).regex(new RegExp('^$|^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$')),
+    port: z.int().min(1).max(65535),
+    username: z.string().max(256),
+    from: z.union([z.email().max(254), z.string().max(0)]),
+    tls_mode: z.enum(['starttls', 'tls', 'none']),
+    has_password: z.boolean(),
+  }))();
+
+/** SettingsSmtp phía request (bỏ trường readOnly). */
+export const SettingsSmtpInputSchema = /* @__PURE__ */ (() =>
+  SettingsSmtpSchema.omit({
+    has_password: true,
+  }))();
+
+export const SettingsMessageSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    vi: z.string().max(500),
+    en: z.string().max(500),
+  }))();
+
+export const SettingsBannerSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    enabled: z.boolean(),
+    level: z.enum(['info', 'warning', 'critical']),
+    message: SettingsMessageSchema,
+  }))();
+
+export const SettingsMaintenanceSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    enabled: z.boolean(),
+    message: SettingsMessageSchema,
+  }))();
+
+export const SettingsAuditSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    retention_months: z.int().min(1).max(120),
+    tamper_evidence: z.boolean(),
+    forward: z.boolean(),
+  }))();
+
+export const SettingsPrivacySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    notice_enabled: z.boolean(),
+  }))();
+
+export const SettingsCoreSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    password_policy: SettingsPasswordPolicySchema,
+    session: SettingsSessionSchema,
+    smtp: SettingsSmtpSchema,
+    banner: SettingsBannerSchema,
+    maintenance: SettingsMaintenanceSchema,
+    audit: SettingsAuditSchema,
+    privacy: SettingsPrivacySchema,
+  }))();
+
+export const SettingsPoliciesSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    inactive_lock_days: z.int().min(0).max(3650),
+  }))();
+
 export const SettingsSchema = /* @__PURE__ */ (() =>
   z.strictObject({
-    sections: z.record(z.string(), z.record(z.string(), z.unknown())),
+    sections: z.object({
+      core: SettingsCoreSchema,
+      policies: SettingsPoliciesSchema.optional(),
+    }).catchall(z.record(z.string(), z.unknown())),
     warnings: z.array(z.strictObject({
       code: z.string(),
       setting: z.string(),
@@ -751,8 +831,81 @@ export const SettingsSchema = /* @__PURE__ */ (() =>
     version: z.int(),
   }))();
 
+export const SettingsPasswordPolicyPatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    min_length: z.int().min(8).max(128).optional(),
+    check_breached: z.boolean().optional(),
+    max_age_days: z.int().min(0).max(3650).optional(),
+  }))();
+
+export const SettingsSessionPatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    idle_timeout_seconds: z.int().min(60).max(86400).optional(),
+    absolute_timeout_seconds: z.int().min(300).max(604800).optional(),
+    mfa_required: z.boolean().optional(),
+  }))();
+
+export const SettingsSmtpPatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    host: z.string().max(253).regex(new RegExp('^$|^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$')).optional(),
+    port: z.int().min(1).max(65535).optional(),
+    username: z.string().max(256).optional(),
+    from: z.union([z.email().max(254), z.string().max(0)]).optional(),
+    tls_mode: z.enum(['starttls', 'tls', 'none']).optional(),
+  }))();
+
+export const SettingsMessagePatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    vi: z.string().max(500).optional(),
+    en: z.string().max(500).optional(),
+  }))();
+
+export const SettingsBannerPatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    enabled: z.boolean().optional(),
+    level: z.enum(['info', 'warning', 'critical']).optional(),
+    message: SettingsMessagePatchSchema.optional(),
+  }))();
+
+export const SettingsMaintenancePatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    enabled: z.boolean().optional(),
+    message: SettingsMessagePatchSchema.optional(),
+  }))();
+
+export const SettingsAuditPatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    retention_months: z.int().min(1).max(120).optional(),
+    tamper_evidence: z.boolean().optional(),
+    forward: z.boolean().optional(),
+  }))();
+
+export const SettingsPrivacyPatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    notice_enabled: z.boolean().optional(),
+  }))();
+
+export const SettingsCorePatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    password_policy: SettingsPasswordPolicyPatchSchema.optional(),
+    session: SettingsSessionPatchSchema.optional(),
+    smtp: SettingsSmtpPatchSchema.optional(),
+    banner: SettingsBannerPatchSchema.optional(),
+    maintenance: SettingsMaintenancePatchSchema.optional(),
+    audit: SettingsAuditPatchSchema.optional(),
+    privacy: SettingsPrivacyPatchSchema.optional(),
+  }))();
+
+export const SettingsPoliciesPatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    inactive_lock_days: z.int().min(0).max(3650).optional(),
+  }))();
+
 export const SettingsPatchSchema = /* @__PURE__ */ (() =>
-  z.record(z.string(), z.record(z.string(), z.unknown())))();
+  z.object({
+    core: SettingsCorePatchSchema.optional(),
+    policies: SettingsPoliciesPatchSchema.optional(),
+  }).catchall(z.record(z.string(), z.unknown())))();
 
 export const SsoProviderSchema = /* @__PURE__ */ (() =>
   z.strictObject({

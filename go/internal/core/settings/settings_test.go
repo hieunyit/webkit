@@ -188,7 +188,7 @@ type policiesStub struct{ module.Base }
 
 func (policiesStub) Name() string { return "policies_stub" }
 func (policiesStub) Settings() []module.SettingDef {
-	return []module.SettingDef{{Key: "policies.inactive_lock_days", Schema: []byte(`{"type":"integer"}`), Default: []byte(`90`)}}
+	return []module.SettingDef{{Key: "policies.inactive_lock_days", Schema: []byte(`{"type":"integer","minimum":0,"maximum":3650}`), Default: []byte(`90`)}} // as iam
 }
 
 func loadCfg(t *testing.T, yml string) *config.Config {

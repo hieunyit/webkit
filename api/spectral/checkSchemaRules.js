@@ -127,7 +127,10 @@ module.exports = function checkSchemaRules(doc, opts) {
             path,
           });
         }
-        const parentExempt = ctx.parentSchema && ctx.parentSchema['x-action-input'] === true;
+        // x-config-keys: the properties are configuration keys named by the spec (e.g. policies.mfa_required of
+        // §8, settings sections of GET/PATCH /settings), not resource fields; their names are fixed by the spec.
+        const parentExempt =
+          ctx.parentSchema && (ctx.parentSchema['x-action-input'] === true || ctx.parentSchema['x-config-keys'] === true);
         if (!parentExempt && !ACTION_BOOLEAN_EXEMPT.has(propName) && !propName.startsWith('is_') && !propName.startsWith('has_')) {
           results.push({
             message: `Boolean property "${propName}" must start with is_ or has_`,

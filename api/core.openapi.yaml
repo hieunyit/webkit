@@ -6,6 +6,10 @@ info:
   # Changelog shown in /api/docs (newest first; Spectral wk-changelog). Add an entry with every API change.
   x-changelog:
     - version: 1.0.0
+      date: '2026-12-16'
+      changes:
+        - 'GET/PATCH /settings: mục core và policies có schema theo từng khoá (Settings*/Settings*Patch: kiểu, enum, min/max, format); core.smtp.host theo pattern tên máy, core.smtp.from là email hoặc rỗng, message của banner/bảo trì là {vi, en} tối đa 500 ký tự. Mọi trường là bắt buộc sau khi gộp merge-patch (null trả 422). Mật khẩu SMTP không có trong schema (chỉ WEBKIT_SMTP_URL); has_password chỉ đọc.'
+    - version: 1.0.0
       date: '2026-12-15'
       changes:
         - 'Kiểm schema request lúc chạy (api.validate_requests): body JSON, query và path sai spec trả 422 validation_failed kèm JSON pointer.'
@@ -8155,6 +8159,15 @@ components:
       properties:
         sections:
           type: object
+          required: [core]
+          description: >-
+            core và policies có schema cố định; mỗi module thêm một mục theo tên của nó (giá trị theo JSON Schema của
+            SettingDef do module khai báo).
+          properties:
+            core:
+              $ref: '#/components/schemas/SettingsCore'
+            policies:
+              $ref: '#/components/schemas/SettingsPolicies'
           additionalProperties:
             type: object
             additionalProperties: true
@@ -8176,12 +8189,397 @@ components:
           format: int64
 
     SettingsPatch:
-      description: 'Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}'
+      description: >-
+        Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}. Khoá của core và policies
+        kiểm theo schema dưới đây; mục của module kiểm ở server theo JSON Schema của SettingDef (422 kèm pointer).
       type: object
       x-not-resource: true
+      properties:
+        core:
+          $ref: '#/components/schemas/SettingsCorePatch'
+        policies:
+          $ref: '#/components/schemas/SettingsPoliciesPatch'
       additionalProperties:
         type: object
         additionalProperties: true
+
+    SettingsPasswordPolicy:
+      description: >-
+        core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      required: [min_length, check_breached, max_age_days]
+      properties:
+        min_length:
+          type: integer
+          minimum: 8
+          maximum: 128
+          description: Độ dài mật khẩu tối thiểu
+        check_breached:
+          type: boolean
+          description: Kiểm mật khẩu lộ lọt
+        max_age_days:
+          type: integer
+          minimum: 0
+          maximum: 3650
+          description: Số ngày hết hạn mật khẩu (0 = không hết hạn)
+
+    SettingsSession:
+      description: >-
+        core.session: thời hạn phiên và bắt buộc MFA (SEC-05; giá trị ban đầu từ policies.* của webkit.yaml).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      required: [idle_timeout_seconds, absolute_timeout_seconds, mfa_required]
+      properties:
+        idle_timeout_seconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+        absolute_timeout_seconds:
+          type: integer
+          minimum: 300
+          maximum: 604800
+        mfa_required:
+          type: boolean
+          description: Tắt là nới mặc định bảo mật (SET-03)
+
+    SettingsSmtp:
+      description: >-
+        core.smtp: máy chủ SMTP. Mật khẩu KHÔNG có trong cài đặt (SEC-06): chỉ đặt qua WEBKIT_SMTP_URL, không ghi được qua API (gửi password trả 422) và không bao giờ trả về; has_password cho biết biến môi trường có mật khẩu.
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      required: [host, port, username, from, tls_mode, has_password]
+      properties:
+        host:
+          type: string
+          maxLength: 253
+          pattern: '^$|^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'
+          description: Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        username:
+          type: string
+          maxLength: 256
+        from:
+          description: Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+          anyOf:
+            - type: string
+              format: email
+              maxLength: 254
+            - type: string
+              maxLength: 0
+        tls_mode:
+          type: string
+          enum: [starttls, tls, none]
+          description: none chỉ được khi app.deploy_env=dev (SEC-18)
+        has_password:
+          type: boolean
+          readOnly: true
+          description: WEBKIT_SMTP_URL có mật khẩu (chỉ đọc)
+
+    SettingsBanner:
+      description: >-
+        core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      required: [enabled, level, message]
+      properties:
+        enabled:
+          type: boolean
+        level:
+          type: string
+          enum: [info, warning, critical]
+        message:
+          $ref: '#/components/schemas/SettingsMessage'
+
+    SettingsMaintenance:
+      description: >-
+        core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      required: [enabled, message]
+      properties:
+        enabled:
+          type: boolean
+        message:
+          $ref: '#/components/schemas/SettingsMessage'
+
+    SettingsAudit:
+      description: >-
+        core.audit: lưu giữ và chống sửa nhật ký audit.
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      required: [retention_months, tamper_evidence, forward]
+      properties:
+        retention_months:
+          type: integer
+          minimum: 1
+          maximum: 120
+        tamper_evidence:
+          type: boolean
+        forward:
+          type: boolean
+          description: Chuyển bản sao sự kiện sang SIEM
+
+    SettingsPrivacy:
+      description: >-
+        core.privacy: thông báo quyền riêng tư (PRIV-01).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      required: [notice_enabled]
+      properties:
+        notice_enabled:
+          type: boolean
+
+    SettingsMessage:
+      description: >-
+        Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+      type: object
+      x-not-resource: true
+      additionalProperties: false
+      required: [vi, en]
+      properties:
+        vi:
+          type: string
+          maxLength: 500
+        en:
+          type: string
+          maxLength: 500
+
+    SettingsCore:
+      description: >-
+        Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings).
+      type: object
+      x-not-resource: true
+      additionalProperties: false
+      required: [password_policy, session, smtp, banner, maintenance, audit, privacy]
+      properties:
+        password_policy:
+          $ref: '#/components/schemas/SettingsPasswordPolicy'
+        session:
+          $ref: '#/components/schemas/SettingsSession'
+        smtp:
+          $ref: '#/components/schemas/SettingsSmtp'
+        banner:
+          $ref: '#/components/schemas/SettingsBanner'
+        maintenance:
+          $ref: '#/components/schemas/SettingsMaintenance'
+        audit:
+          $ref: '#/components/schemas/SettingsAudit'
+        privacy:
+          $ref: '#/components/schemas/SettingsPrivacy'
+
+    SettingsPolicies:
+      description: >-
+        Mục policies (do component iam đăng ký).
+      type: object
+      x-not-resource: true
+      additionalProperties: false
+      required: [inactive_lock_days]
+      properties:
+        inactive_lock_days:
+          type: integer
+          minimum: 0
+          maximum: 3650
+          description: IAM-11; 0 là tắt (nới, SET-03)
+
+    SettingsPasswordPolicyPatch:
+      description: >-
+        Merge-patch của core.password_policy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      properties:
+        min_length:
+          type: integer
+          minimum: 8
+          maximum: 128
+          description: Độ dài mật khẩu tối thiểu
+        check_breached:
+          type: boolean
+          description: Kiểm mật khẩu lộ lọt
+        max_age_days:
+          type: integer
+          minimum: 0
+          maximum: 3650
+          description: Số ngày hết hạn mật khẩu (0 = không hết hạn)
+
+    SettingsSessionPatch:
+      description: >-
+        Merge-patch của core.session (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      properties:
+        idle_timeout_seconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+        absolute_timeout_seconds:
+          type: integer
+          minimum: 300
+          maximum: 604800
+        mfa_required:
+          type: boolean
+          description: Tắt là nới mặc định bảo mật (SET-03)
+
+    SettingsSmtpPatch:
+      description: >-
+        Merge-patch của core.smtp (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      properties:
+        host:
+          type: string
+          maxLength: 253
+          pattern: '^$|^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$'
+          description: Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        username:
+          type: string
+          maxLength: 256
+        from:
+          description: Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+          anyOf:
+            - type: string
+              format: email
+              maxLength: 254
+            - type: string
+              maxLength: 0
+        tls_mode:
+          type: string
+          enum: [starttls, tls, none]
+          description: none chỉ được khi app.deploy_env=dev (SEC-18)
+
+    SettingsBannerPatch:
+      description: >-
+        Merge-patch của core.banner (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        level:
+          type: string
+          enum: [info, warning, critical]
+        message:
+          $ref: '#/components/schemas/SettingsMessagePatch'
+
+    SettingsMaintenancePatch:
+      description: >-
+        Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        message:
+          $ref: '#/components/schemas/SettingsMessagePatch'
+
+    SettingsAuditPatch:
+      description: >-
+        Merge-patch của core.audit (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      properties:
+        retention_months:
+          type: integer
+          minimum: 1
+          maximum: 120
+        tamper_evidence:
+          type: boolean
+        forward:
+          type: boolean
+          description: Chuyển bản sao sự kiện sang SIEM
+
+    SettingsPrivacyPatch:
+      description: >-
+        Merge-patch của core.privacy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      properties:
+        notice_enabled:
+          type: boolean
+
+    SettingsMessagePatch:
+      description: >-
+        Merge-patch của SettingsMessage.
+      type: object
+      x-not-resource: true
+      additionalProperties: false
+      properties:
+        vi:
+          type: string
+          maxLength: 500
+        en:
+          type: string
+          maxLength: 500
+
+    SettingsCorePatch:
+      description: >-
+        Merge-patch của mục core: chỉ gửi khoá cần đổi.
+      type: object
+      x-not-resource: true
+      additionalProperties: false
+      properties:
+        password_policy:
+          $ref: '#/components/schemas/SettingsPasswordPolicyPatch'
+        session:
+          $ref: '#/components/schemas/SettingsSessionPatch'
+        smtp:
+          $ref: '#/components/schemas/SettingsSmtpPatch'
+        banner:
+          $ref: '#/components/schemas/SettingsBannerPatch'
+        maintenance:
+          $ref: '#/components/schemas/SettingsMaintenancePatch'
+        audit:
+          $ref: '#/components/schemas/SettingsAuditPatch'
+        privacy:
+          $ref: '#/components/schemas/SettingsPrivacyPatch'
+
+    SettingsPoliciesPatch:
+      description: >-
+        Merge-patch của mục policies.
+      type: object
+      x-not-resource: true
+      additionalProperties: false
+      properties:
+        inactive_lock_days:
+          type: integer
+          minimum: 0
+          maximum: 3650
+          description: IAM-11; 0 là tắt (nới, SET-03)
 
     # --- SSO, SCIM, Privacy ---
     SsoProvider:

@@ -130,6 +130,22 @@ test('wk-snake-case, wk-timestamp-suffix, wk-boolean-prefix, wk-enum-snake, wk-r
   assert.equal(checkSchemaRules(badDoc, { mode: 'error-code-prefix' }).length, 1);
 });
 
+test('wk-boolean-prefix: x-config-keys exempts setting keys named by the spec (S1)', () => {
+  const doc = {
+    components: {
+      schemas: {
+        SettingsSession: { type: 'object', 'x-config-keys': true, properties: { mfa_required: { type: 'boolean' } } },
+        Plain: { type: 'object', properties: { enabled: { type: 'boolean' } } },
+        Nullable: { type: 'object', 'x-config-keys': true, properties: { enabled: { type: ['boolean', 'null'] } } },
+      },
+    },
+  };
+  const res = checkSchemaRules(doc, { mode: 'boolean-prefix' });
+  // Plain.enabled (no prefix) and Nullable.enabled (nullable is never exempt).
+  assert.equal(res.length, 2);
+  assert.ok(res.every((r) => !r.path.includes('SettingsSession')));
+});
+
 test('wk-if-match: collection-level bulk methods on versioned objects must carry versions (M3, A54)', () => {
   const okResponses = { '200': { description: 'ok' }, '428': { description: 'precondition required' } };
   const doc = {

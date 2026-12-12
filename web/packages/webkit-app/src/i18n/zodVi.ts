@@ -28,6 +28,15 @@ export function installZodErrorMap(getLocale: () => string): void {
           return `Giá trị tối đa là ${issue.maximum}`;
         case 'invalid_value':
           return 'Giá trị không nằm trong danh sách cho phép';
+        case 'invalid_union': {
+          // anyOf của OpenAPI (vd. core.smtp.from: rỗng hoặc email): báo theo nhánh định dạng thay vì lỗi chung.
+          const inner = ('errors' in issue && Array.isArray(issue.errors) ? issue.errors : []).flat() as {
+            code?: string;
+            format?: string;
+          }[];
+          if (inner.some((e) => e.code === 'invalid_format' && e.format === 'email')) return 'Email không hợp lệ';
+          return 'Giá trị không hợp lệ';
+        }
         default:
           return en(issue);
       }

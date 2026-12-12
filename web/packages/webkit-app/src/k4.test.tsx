@@ -197,7 +197,22 @@ describe('TestEXT_F6: xuất CSV và thư thử', () => {
       entry: '/admin/system',
       permissions: ['system:manage'],
       extra: {
-        'GET /settings': () => json({ sections: { core: {} } }),
+        'GET /settings': () =>
+          json({
+            sections: {
+              core: {
+                password_policy: { min_length: 12, check_breached: true, max_age_days: 0 },
+                session: { idle_timeout_seconds: 1800, absolute_timeout_seconds: 28800, mfa_required: true },
+                smtp: { host: '', port: 587, username: '', from: '', tls_mode: 'starttls', has_password: false },
+                banner: { enabled: false, level: 'info', message: { vi: '', en: '' } },
+                maintenance: { enabled: false, message: { vi: '', en: '' } },
+                audit: { retention_months: 12, tamper_evidence: true, forward: false },
+                privacy: { notice_enabled: true },
+              },
+            },
+            warnings: [],
+            version: 1,
+          }),
         'POST /settings:testEmail': () => json({}),
       },
     });

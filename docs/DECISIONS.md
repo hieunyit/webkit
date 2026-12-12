@@ -94,3 +94,21 @@ Test: `TestM_4_*` (go/platform/batch, iam, jobs, examples/inventory), vitest `Te
 - **Kiểm response chỉ trong test** (`go/testkit/contract`), không đưa vào production: tốn bằng hoặc hơn bước kiểm request ở mỗi response, và lỗi response là lỗi của server, test bắt được.
 - **Zod sinh từ spec.** Bộ chuyển đổi nhỏ trong repo (`web/scripts/openapi-zod.mjs`, chạy trong `gen:api`/`check:api`) thay vì openapi-zod-client (chỉ sinh zod v3, không còn bảo trì) hay orval (cây phụ thuộc lớn, zod theo operation, không có `strictObject`). Mỗi schema một export bọc `/* @__PURE__ */` để tree-shake; chỉ form import. `SettingsPatch` là record không kiểu nên form cài đặt hệ thống vẫn viết tay.
 - **Changelog: `info.x-changelog` trong spec**, không sinh từ git log. Git log của api/*.yaml lẫn thay đổi không ảnh hưởng client (mô tả, ví dụ) và cần lịch sử git đầy đủ lúc build (CI checkout nông, binary build từ tarball thì không có). `x-changelog` nằm cạnh thay đổi trong cùng PR, Spectral `wk-changelog` kiểm (có, mới nhất trước, mục đầu = `info.version`), `MergeOpenAPI` hiển thị thành mục "Changelog" trong `info.description` của /api/docs, gồm changelog lõi và của từng module.
+
+## 2026-12-12: Viết lại lịch sử git để xoá dữ liệu test nhạy cảm
+Các đường dẫn `.orch/h3/` (trong đó có `hashpw` và `tokens.env` chứa token test), `.orch/contract/` và `web/test-results/` đã được xoá khỏi mọi commit bằng `git filter-branch`. Repo chưa có remote, nên không cần force-push. Nội dung tree ở HEAD không đổi.
+
+Bảng đổi hash, dùng cho các tài liệu còn ghi hash cũ (COMPLIANCE v3–v5, progress):
+
+| Hash cũ | Hash mới |
+|---|---|
+| 042bd33 | 94ba38f |
+| afc5eeb | bea38c9 |
+| f342ff9 | 7ea158f |
+| 1e2428f | bf40522 |
+| 2657719 | ce4939c |
+| 86c6ccd | 6e02e0e |
+| f9e254c | 1fe1201 |
+| 68a5e58 | aa567e2 |
+| 5310d86 | d600c7c |
+| b397392 | d768b35 |

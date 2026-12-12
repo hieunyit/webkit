@@ -498,19 +498,19 @@ func (e MetaLocales) Valid() bool {
 
 // Defines values for MetaBannersNoticeLevel.
 const (
-	Critical MetaBannersNoticeLevel = "critical"
-	Info     MetaBannersNoticeLevel = "info"
-	Warning  MetaBannersNoticeLevel = "warning"
+	MetaBannersNoticeLevelCritical MetaBannersNoticeLevel = "critical"
+	MetaBannersNoticeLevelInfo     MetaBannersNoticeLevel = "info"
+	MetaBannersNoticeLevelWarning  MetaBannersNoticeLevel = "warning"
 )
 
 // Valid indicates whether the value is a known member of the MetaBannersNoticeLevel enum.
 func (e MetaBannersNoticeLevel) Valid() bool {
 	switch e {
-	case Critical:
+	case MetaBannersNoticeLevelCritical:
 		return true
-	case Info:
+	case MetaBannersNoticeLevelInfo:
 		return true
-	case Warning:
+	case MetaBannersNoticeLevelWarning:
 		return true
 	default:
 		return false
@@ -628,6 +628,90 @@ func (e SessionStatus) Valid() bool {
 	case SessionStatusPendingLink:
 		return true
 	case SessionStatusPendingMfa:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SettingsBannerLevel.
+const (
+	SettingsBannerLevelCritical SettingsBannerLevel = "critical"
+	SettingsBannerLevelInfo     SettingsBannerLevel = "info"
+	SettingsBannerLevelWarning  SettingsBannerLevel = "warning"
+)
+
+// Valid indicates whether the value is a known member of the SettingsBannerLevel enum.
+func (e SettingsBannerLevel) Valid() bool {
+	switch e {
+	case SettingsBannerLevelCritical:
+		return true
+	case SettingsBannerLevelInfo:
+		return true
+	case SettingsBannerLevelWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SettingsBannerPatchLevel.
+const (
+	SettingsBannerPatchLevelCritical SettingsBannerPatchLevel = "critical"
+	SettingsBannerPatchLevelInfo     SettingsBannerPatchLevel = "info"
+	SettingsBannerPatchLevelWarning  SettingsBannerPatchLevel = "warning"
+)
+
+// Valid indicates whether the value is a known member of the SettingsBannerPatchLevel enum.
+func (e SettingsBannerPatchLevel) Valid() bool {
+	switch e {
+	case SettingsBannerPatchLevelCritical:
+		return true
+	case SettingsBannerPatchLevelInfo:
+		return true
+	case SettingsBannerPatchLevelWarning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SettingsSmtpTlsMode.
+const (
+	SettingsSmtpTlsModeNone     SettingsSmtpTlsMode = "none"
+	SettingsSmtpTlsModeStarttls SettingsSmtpTlsMode = "starttls"
+	SettingsSmtpTlsModeTls      SettingsSmtpTlsMode = "tls"
+)
+
+// Valid indicates whether the value is a known member of the SettingsSmtpTlsMode enum.
+func (e SettingsSmtpTlsMode) Valid() bool {
+	switch e {
+	case SettingsSmtpTlsModeNone:
+		return true
+	case SettingsSmtpTlsModeStarttls:
+		return true
+	case SettingsSmtpTlsModeTls:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SettingsSmtpPatchTlsMode.
+const (
+	SettingsSmtpPatchTlsModeNone     SettingsSmtpPatchTlsMode = "none"
+	SettingsSmtpPatchTlsModeStarttls SettingsSmtpPatchTlsMode = "starttls"
+	SettingsSmtpPatchTlsModeTls      SettingsSmtpPatchTlsMode = "tls"
+)
+
+// Valid indicates whether the value is a known member of the SettingsSmtpPatchTlsMode enum.
+func (e SettingsSmtpPatchTlsMode) Valid() bool {
+	switch e {
+	case SettingsSmtpPatchTlsModeNone:
+		return true
+	case SettingsSmtpPatchTlsModeStarttls:
+		return true
+	case SettingsSmtpPatchTlsModeTls:
 		return true
 	default:
 		return false
@@ -2146,8 +2230,9 @@ type SessionItem struct {
 
 // Settings Cài đặt hiệu lực theo mục (`core`, từng module; mỗi mục là các khoá cài đặt), cảnh báo khi mặc định bảo mật bị nới (SET-03) và version (cũng là ETag).
 type Settings struct {
-	Sections map[string]map[string]any `json:"sections"`
-	Version  int64                     `json:"version"`
+	// Sections core và policies có schema cố định; mỗi module thêm một mục theo tên của nó (giá trị theo JSON Schema của SettingDef do module khai báo).
+	Sections Settings_Sections `json:"sections"`
+	Version  int64             `json:"version"`
 	Warnings []struct {
 		Code    string `json:"code"`
 		Message I18n   `json:"message"`
@@ -2155,8 +2240,264 @@ type Settings struct {
 	} `json:"warnings"`
 }
 
-// SettingsPatch Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}
-type SettingsPatch map[string]map[string]any
+// Settings_Sections core và policies có schema cố định; mỗi module thêm một mục theo tên của nó (giá trị theo JSON Schema của SettingDef do module khai báo).
+type Settings_Sections struct {
+	// Core Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings).
+	Core SettingsCore `json:"core"`
+
+	// Policies Mục policies (do component iam đăng ký).
+	Policies             *SettingsPolicies         `json:"policies,omitempty"`
+	AdditionalProperties map[string]map[string]any `json:"-"`
+}
+
+// SettingsAudit core.audit: lưu giữ và chống sửa nhật ký audit.
+type SettingsAudit struct {
+	// Forward Chuyển bản sao sự kiện sang SIEM
+	Forward         bool `json:"forward"`
+	RetentionMonths int  `json:"retention_months"`
+	TamperEvidence  bool `json:"tamper_evidence"`
+}
+
+// SettingsAuditPatch Merge-patch của core.audit (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+type SettingsAuditPatch struct {
+	// Forward Chuyển bản sao sự kiện sang SIEM
+	Forward         *bool `json:"forward,omitempty"`
+	RetentionMonths *int  `json:"retention_months,omitempty"`
+	TamperEvidence  *bool `json:"tamper_evidence,omitempty"`
+}
+
+// SettingsBanner core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi).
+type SettingsBanner struct {
+	Enabled bool                `json:"enabled"`
+	Level   SettingsBannerLevel `json:"level"`
+
+	// Message Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+	Message SettingsMessage `json:"message"`
+}
+
+// SettingsBannerLevel defines model for SettingsBanner.Level.
+type SettingsBannerLevel string
+
+// SettingsBannerPatch Merge-patch của core.banner (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+type SettingsBannerPatch struct {
+	Enabled *bool                     `json:"enabled,omitempty"`
+	Level   *SettingsBannerPatchLevel `json:"level,omitempty"`
+
+	// Message Merge-patch của SettingsMessage.
+	Message *SettingsMessagePatch `json:"message,omitempty"`
+}
+
+// SettingsBannerPatchLevel defines model for SettingsBannerPatch.Level.
+type SettingsBannerPatchLevel string
+
+// SettingsCore Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings).
+type SettingsCore struct {
+	// Audit core.audit: lưu giữ và chống sửa nhật ký audit.
+	Audit SettingsAudit `json:"audit"`
+
+	// Banner core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi).
+	Banner SettingsBanner `json:"banner"`
+
+	// Maintenance core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được).
+	Maintenance SettingsMaintenance `json:"maintenance"`
+
+	// PasswordPolicy core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03).
+	PasswordPolicy SettingsPasswordPolicy `json:"password_policy"`
+
+	// Privacy core.privacy: thông báo quyền riêng tư (PRIV-01).
+	Privacy SettingsPrivacy `json:"privacy"`
+
+	// Session core.session: thời hạn phiên và bắt buộc MFA (SEC-05; giá trị ban đầu từ policies.* của webkit.yaml).
+	Session SettingsSession `json:"session"`
+
+	// Smtp core.smtp: máy chủ SMTP. Mật khẩu KHÔNG có trong cài đặt (SEC-06): chỉ đặt qua WEBKIT_SMTP_URL, không ghi được qua API (gửi password trả 422) và không bao giờ trả về; has_password cho biết biến môi trường có mật khẩu.
+	Smtp SettingsSmtp `json:"smtp"`
+}
+
+// SettingsCorePatch Merge-patch của mục core: chỉ gửi khoá cần đổi.
+type SettingsCorePatch struct {
+	// Audit Merge-patch của core.audit (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	Audit *SettingsAuditPatch `json:"audit,omitempty"`
+
+	// Banner Merge-patch của core.banner (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	Banner *SettingsBannerPatch `json:"banner,omitempty"`
+
+	// Maintenance Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	Maintenance *SettingsMaintenancePatch `json:"maintenance,omitempty"`
+
+	// PasswordPolicy Merge-patch của core.password_policy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	PasswordPolicy *SettingsPasswordPolicyPatch `json:"password_policy,omitempty"`
+
+	// Privacy Merge-patch của core.privacy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	Privacy *SettingsPrivacyPatch `json:"privacy,omitempty"`
+
+	// Session Merge-patch của core.session (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	Session *SettingsSessionPatch `json:"session,omitempty"`
+
+	// Smtp Merge-patch của core.smtp (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	Smtp *SettingsSmtpPatch `json:"smtp,omitempty"`
+}
+
+// SettingsMaintenance core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được).
+type SettingsMaintenance struct {
+	Enabled bool `json:"enabled"`
+
+	// Message Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+	Message SettingsMessage `json:"message"`
+}
+
+// SettingsMaintenancePatch Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+type SettingsMaintenancePatch struct {
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// Message Merge-patch của SettingsMessage.
+	Message *SettingsMessagePatch `json:"message,omitempty"`
+}
+
+// SettingsMessage Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
+type SettingsMessage struct {
+	En string `json:"en"`
+	Vi string `json:"vi"`
+}
+
+// SettingsMessagePatch Merge-patch của SettingsMessage.
+type SettingsMessagePatch struct {
+	En *string `json:"en,omitempty"`
+	Vi *string `json:"vi,omitempty"`
+}
+
+// SettingsPasswordPolicy core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03).
+type SettingsPasswordPolicy struct {
+	// CheckBreached Kiểm mật khẩu lộ lọt
+	CheckBreached bool `json:"check_breached"`
+
+	// MaxAgeDays Số ngày hết hạn mật khẩu (0 = không hết hạn)
+	MaxAgeDays int `json:"max_age_days"`
+
+	// MinLength Độ dài mật khẩu tối thiểu
+	MinLength int `json:"min_length"`
+}
+
+// SettingsPasswordPolicyPatch Merge-patch của core.password_policy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+type SettingsPasswordPolicyPatch struct {
+	// CheckBreached Kiểm mật khẩu lộ lọt
+	CheckBreached *bool `json:"check_breached,omitempty"`
+
+	// MaxAgeDays Số ngày hết hạn mật khẩu (0 = không hết hạn)
+	MaxAgeDays *int `json:"max_age_days,omitempty"`
+
+	// MinLength Độ dài mật khẩu tối thiểu
+	MinLength *int `json:"min_length,omitempty"`
+}
+
+// SettingsPatch Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}. Khoá của core và policies kiểm theo schema dưới đây; mục của module kiểm ở server theo JSON Schema của SettingDef (422 kèm pointer).
+type SettingsPatch struct {
+	// Core Merge-patch của mục core: chỉ gửi khoá cần đổi.
+	Core *SettingsCorePatch `json:"core,omitempty"`
+
+	// Policies Merge-patch của mục policies.
+	Policies             *SettingsPoliciesPatch    `json:"policies,omitempty"`
+	AdditionalProperties map[string]map[string]any `json:"-"`
+}
+
+// SettingsPolicies Mục policies (do component iam đăng ký).
+type SettingsPolicies struct {
+	// InactiveLockDays IAM-11; 0 là tắt (nới, SET-03)
+	InactiveLockDays int `json:"inactive_lock_days"`
+}
+
+// SettingsPoliciesPatch Merge-patch của mục policies.
+type SettingsPoliciesPatch struct {
+	// InactiveLockDays IAM-11; 0 là tắt (nới, SET-03)
+	InactiveLockDays *int `json:"inactive_lock_days,omitempty"`
+}
+
+// SettingsPrivacy core.privacy: thông báo quyền riêng tư (PRIV-01).
+type SettingsPrivacy struct {
+	NoticeEnabled bool `json:"notice_enabled"`
+}
+
+// SettingsPrivacyPatch Merge-patch của core.privacy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+type SettingsPrivacyPatch struct {
+	NoticeEnabled *bool `json:"notice_enabled,omitempty"`
+}
+
+// SettingsSession core.session: thời hạn phiên và bắt buộc MFA (SEC-05; giá trị ban đầu từ policies.* của webkit.yaml).
+type SettingsSession struct {
+	AbsoluteTimeoutSeconds int `json:"absolute_timeout_seconds"`
+	IdleTimeoutSeconds     int `json:"idle_timeout_seconds"`
+
+	// MfaRequired Tắt là nới mặc định bảo mật (SET-03)
+	MfaRequired bool `json:"mfa_required"`
+}
+
+// SettingsSessionPatch Merge-patch của core.session (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+type SettingsSessionPatch struct {
+	AbsoluteTimeoutSeconds *int `json:"absolute_timeout_seconds,omitempty"`
+	IdleTimeoutSeconds     *int `json:"idle_timeout_seconds,omitempty"`
+
+	// MfaRequired Tắt là nới mặc định bảo mật (SET-03)
+	MfaRequired *bool `json:"mfa_required,omitempty"`
+}
+
+// SettingsSmtp core.smtp: máy chủ SMTP. Mật khẩu KHÔNG có trong cài đặt (SEC-06): chỉ đặt qua WEBKIT_SMTP_URL, không ghi được qua API (gửi password trả 422) và không bao giờ trả về; has_password cho biết biến môi trường có mật khẩu.
+type SettingsSmtp struct {
+	// From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+	From SettingsSmtp_From `json:"from"`
+
+	// HasPassword WEBKIT_SMTP_URL có mật khẩu (chỉ đọc)
+	HasPassword bool `json:"has_password"`
+
+	// Host Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL
+	Host string `json:"host"`
+	Port int    `json:"port"`
+
+	// TlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+	TlsMode  SettingsSmtpTlsMode `json:"tls_mode"`
+	Username string              `json:"username"`
+}
+
+// SettingsSmtpFrom0 defines model for SettingsSmtp.From.0.
+type SettingsSmtpFrom0 = openapi_types.Email
+
+// SettingsSmtpFrom1 defines model for SettingsSmtp.From.1.
+type SettingsSmtpFrom1 = string
+
+// SettingsSmtp_From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+type SettingsSmtp_From struct {
+	union json.RawMessage
+}
+
+// SettingsSmtpTlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+type SettingsSmtpTlsMode string
+
+// SettingsSmtpPatch Merge-patch của core.smtp (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+type SettingsSmtpPatch struct {
+	// From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+	From *SettingsSmtpPatch_From `json:"from,omitempty"`
+
+	// Host Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL
+	Host *string `json:"host,omitempty"`
+	Port *int    `json:"port,omitempty"`
+
+	// TlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+	TlsMode  *SettingsSmtpPatchTlsMode `json:"tls_mode,omitempty"`
+	Username *string                   `json:"username,omitempty"`
+}
+
+// SettingsSmtpPatchFrom0 defines model for SettingsSmtpPatch.From.0.
+type SettingsSmtpPatchFrom0 = openapi_types.Email
+
+// SettingsSmtpPatchFrom1 defines model for SettingsSmtpPatch.From.1.
+type SettingsSmtpPatchFrom1 = string
+
+// SettingsSmtpPatch_From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
+type SettingsSmtpPatch_From struct {
+	union json.RawMessage
+}
+
+// SettingsSmtpPatchTlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
+type SettingsSmtpPatchTlsMode string
 
 // SsoProvider defines model for SsoProvider.
 type SsoProvider struct {
@@ -4560,6 +4901,328 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		}
 	}
 	return runtime.JSONMarshal(object)
+}
+
+// Getter for additional properties for Settings_Sections. Returns the specified
+// element and whether it was found
+func (a Settings_Sections) Get(fieldName string) (value map[string]any, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for Settings_Sections
+func (a *Settings_Sections) Set(fieldName string, value map[string]any) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]map[string]any)
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for Settings_Sections to handle AdditionalProperties
+func (a *Settings_Sections) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["core"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Core)
+		if err != nil {
+			return fmt.Errorf("error reading 'core': %w", err)
+		}
+		delete(object, "core")
+	}
+
+	if raw, found := object["policies"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Policies)
+		if err != nil {
+			return fmt.Errorf("error reading 'policies': %w", err)
+		}
+		delete(object, "policies")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]map[string]any)
+		for fieldName, fieldBuf := range object {
+			var fieldVal map[string]any
+			err := runtime.JSONUnmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for Settings_Sections to handle AdditionalProperties
+func (a Settings_Sections) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["core"], err = runtime.JSONMarshal(a.Core)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'core': %w", err)
+	}
+
+	if a.Policies != nil {
+		object["policies"], err = runtime.JSONMarshal(a.Policies)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'policies': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = runtime.JSONMarshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return runtime.JSONMarshal(object)
+}
+
+// Getter for additional properties for SettingsPatch. Returns the specified
+// element and whether it was found
+func (a SettingsPatch) Get(fieldName string) (value map[string]any, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for SettingsPatch
+func (a *SettingsPatch) Set(fieldName string, value map[string]any) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]map[string]any)
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for SettingsPatch to handle AdditionalProperties
+func (a *SettingsPatch) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["core"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Core)
+		if err != nil {
+			return fmt.Errorf("error reading 'core': %w", err)
+		}
+		delete(object, "core")
+	}
+
+	if raw, found := object["policies"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Policies)
+		if err != nil {
+			return fmt.Errorf("error reading 'policies': %w", err)
+		}
+		delete(object, "policies")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]map[string]any)
+		for fieldName, fieldBuf := range object {
+			var fieldVal map[string]any
+			err := runtime.JSONUnmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for SettingsPatch to handle AdditionalProperties
+func (a SettingsPatch) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Core != nil {
+		object["core"], err = runtime.JSONMarshal(a.Core)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'core': %w", err)
+		}
+	}
+
+	if a.Policies != nil {
+		object["policies"], err = runtime.JSONMarshal(a.Policies)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'policies': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = runtime.JSONMarshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return runtime.JSONMarshal(object)
+}
+
+// AsSettingsSmtpFrom0 returns the union data inside the SettingsSmtp_From as a SettingsSmtpFrom0
+func (t SettingsSmtp_From) AsSettingsSmtpFrom0() (SettingsSmtpFrom0, error) {
+	var body SettingsSmtpFrom0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSettingsSmtpFrom0 overwrites any union data inside the SettingsSmtp_From as the provided SettingsSmtpFrom0
+func (t *SettingsSmtp_From) FromSettingsSmtpFrom0(v SettingsSmtpFrom0) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSettingsSmtpFrom0 performs a merge with any union data inside the SettingsSmtp_From, using the provided SettingsSmtpFrom0
+func (t *SettingsSmtp_From) MergeSettingsSmtpFrom0(v SettingsSmtpFrom0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSettingsSmtpFrom1 returns the union data inside the SettingsSmtp_From as a SettingsSmtpFrom1
+func (t SettingsSmtp_From) AsSettingsSmtpFrom1() (SettingsSmtpFrom1, error) {
+	var body SettingsSmtpFrom1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSettingsSmtpFrom1 overwrites any union data inside the SettingsSmtp_From as the provided SettingsSmtpFrom1
+func (t *SettingsSmtp_From) FromSettingsSmtpFrom1(v SettingsSmtpFrom1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSettingsSmtpFrom1 performs a merge with any union data inside the SettingsSmtp_From, using the provided SettingsSmtpFrom1
+func (t *SettingsSmtp_From) MergeSettingsSmtpFrom1(v SettingsSmtpFrom1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// UnmarshalText sets the union from the text of a path, query, header or cookie
+// parameter, which carries no JSON type.
+// The text is taken as a string.
+func (t *SettingsSmtp_From) UnmarshalText(text []byte) error {
+	b, err := runtime.JSONMarshal(string(text))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+// Bind implements runtime.Binder, which binds exploded query parameters; see UnmarshalText.
+func (t *SettingsSmtp_From) Bind(src string) error {
+	return t.UnmarshalText([]byte(src))
+}
+
+func (t SettingsSmtp_From) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SettingsSmtp_From) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsSettingsSmtpPatchFrom0 returns the union data inside the SettingsSmtpPatch_From as a SettingsSmtpPatchFrom0
+func (t SettingsSmtpPatch_From) AsSettingsSmtpPatchFrom0() (SettingsSmtpPatchFrom0, error) {
+	var body SettingsSmtpPatchFrom0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSettingsSmtpPatchFrom0 overwrites any union data inside the SettingsSmtpPatch_From as the provided SettingsSmtpPatchFrom0
+func (t *SettingsSmtpPatch_From) FromSettingsSmtpPatchFrom0(v SettingsSmtpPatchFrom0) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSettingsSmtpPatchFrom0 performs a merge with any union data inside the SettingsSmtpPatch_From, using the provided SettingsSmtpPatchFrom0
+func (t *SettingsSmtpPatch_From) MergeSettingsSmtpPatchFrom0(v SettingsSmtpPatchFrom0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSettingsSmtpPatchFrom1 returns the union data inside the SettingsSmtpPatch_From as a SettingsSmtpPatchFrom1
+func (t SettingsSmtpPatch_From) AsSettingsSmtpPatchFrom1() (SettingsSmtpPatchFrom1, error) {
+	var body SettingsSmtpPatchFrom1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSettingsSmtpPatchFrom1 overwrites any union data inside the SettingsSmtpPatch_From as the provided SettingsSmtpPatchFrom1
+func (t *SettingsSmtpPatch_From) FromSettingsSmtpPatchFrom1(v SettingsSmtpPatchFrom1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSettingsSmtpPatchFrom1 performs a merge with any union data inside the SettingsSmtpPatch_From, using the provided SettingsSmtpPatchFrom1
+func (t *SettingsSmtpPatch_From) MergeSettingsSmtpPatchFrom1(v SettingsSmtpPatchFrom1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// UnmarshalText sets the union from the text of a path, query, header or cookie
+// parameter, which carries no JSON type.
+// The text is taken as a string.
+func (t *SettingsSmtpPatch_From) UnmarshalText(text []byte) error {
+	b, err := runtime.JSONMarshal(string(text))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+// Bind implements runtime.Binder, which binds exploded query parameters; see UnmarshalText.
+func (t *SettingsSmtpPatch_From) Bind(src string) error {
+	return t.UnmarshalText([]byte(src))
+}
+
+func (t SettingsSmtpPatch_From) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SettingsSmtpPatch_From) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
 }
 
 // AsUserPreferencesNotifications0 returns the union data inside the UserPreferences_Notifications_AdditionalProperties as a UserPreferencesNotifications0
