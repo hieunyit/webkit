@@ -37,7 +37,8 @@ func New() *Collector {
 			Namespace: "webkit",
 			Name:      "http_request_duration_seconds",
 			Help:      "HTTP request latency in seconds partitioned by method and route pattern.",
-			Buckets:   []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+			// 0.3 = the spec 9.2 p95 budget of list/write APIs: the OPS-08 latency SLO counts requests with le="0.3".
+			Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.3, 0.5, 1, 2.5, 5, 10},
 		}, []string{"method", "route"}),
 		inFlight: prometheus.NewGauge(prometheus.GaugeOpts{
 			Namespace: "webkit",
@@ -46,7 +47,7 @@ func New() *Collector {
 		}),
 	}
 	reg.MustRegister(c.requests, c.duration, c.inFlight, AuditEvents, LoginFailures, JobsFailed, ClientErrors,
-		SecurityEvents, AuditForwarded, AuditForwardFailures, RequestValidationFailures, newAuditOutboxCollector())
+		SecurityEvents, AuditForwarded, AuditForwardFailures, RequestValidationFailures, DeprecatedCalls, newAuditOutboxCollector())
 	return c
 }
 

@@ -299,7 +299,7 @@ func (m *Module) handleClientError(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Message = strings.TrimSpace(body.Message)
 	if body.Message == "" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/message", "required", "message bắt buộc")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/message", "required", "message is required")))
 		return
 	}
 	msg := RedactClientError(truncate(body.Message, 2000))

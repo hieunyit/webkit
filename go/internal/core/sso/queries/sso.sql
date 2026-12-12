@@ -33,7 +33,7 @@ SELECT group_id FROM core.idp_group_mappings WHERE provider_id = @provider_id AN
 -- name: GroupMembersDeleteIdpExcept :exec
 DELETE FROM core.group_members WHERE user_id = @user_id AND source='idp' AND group_id <> ALL(@keep::uuid[]);
 
--- name: GroupMemberInsertIdp :exec
+-- name: GroupMemberInsertIdp :execrows
 INSERT INTO core.group_members(group_id,user_id,source) VALUES(@group_id,@user_id,'idp') ON CONFLICT DO NOTHING;
 
 -- name: SessionsDeleteBySSOSid :exec
@@ -41,3 +41,9 @@ DELETE FROM core.sessions WHERE sso_issuer = @issuer AND sso_sid = @sid;
 
 -- name: SessionsDeleteByIdentity :exec
 DELETE FROM core.sessions WHERE user_id IN (SELECT user_id FROM core.identities WHERE issuer = @issuer AND subject = @subject);
+
+-- name: SuperAdminGroups :many
+-- SEC-27 (COMPLIANCE v5 gap #2): the groups among group_ids holding an active super_admin binding.
+SELECT DISTINCT rb.subject_id FROM core.role_bindings rb JOIN core.roles r ON r.id = rb.role_id
+WHERE rb.subject_type = 'group' AND rb.subject_id = ANY(@group_ids::uuid[]) AND r.code = 'super_admin'
+  AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz);

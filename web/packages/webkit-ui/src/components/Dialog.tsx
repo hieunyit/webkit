@@ -12,6 +12,11 @@ export interface DialogProps {
   children: React.ReactNode;
   footer?: React.ReactNode;
   maxWidthClass?: string;
+  /**
+   * Có thì thân + footer nằm trong một `<form>` (Enter trong ô nhập = gửi, nút `type="submit"` ở footer).
+   * Dùng cho mọi hộp thoại có ô nhập; form đầy đủ (react-hook-form, cảnh báo bỏ thay đổi) dùng `FormDialog`.
+   */
+  onSubmit?: (e: React.FormEvent<HTMLFormElement>) => void;
 }
 
 /** Hộp thoại dựa trên Radix Dialog (bẫy tiêu điểm, Esc, aria-modal, trả tiêu điểm). */
@@ -23,9 +28,20 @@ export function Dialog({
   children,
   footer,
   maxWidthClass = 'max-w-[600px]',
+  onSubmit,
 }: DialogProps) {
   const { t } = useTranslation('core');
   const returnFocus = React.useRef<HTMLElement | null>(null);
+  const body = (
+    <>
+      <div className="max-h-[70vh] overflow-y-auto px-6 py-4">{children}</div>
+      {footer && (
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--wk-border)] px-6 py-4">
+          {footer}
+        </div>
+      )}
+    </>
+  );
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogPrimitive.Portal>
@@ -72,11 +88,20 @@ export function Dialog({
                 <X className="h-4 w-4" aria-hidden="true" />
               </DialogPrimitive.Close>
             </div>
-            <div className="max-h-[70vh] overflow-y-auto px-6 py-4">{children}</div>
-            {footer && (
-              <div className="flex items-center justify-end gap-3 border-t border-[var(--wk-border)] px-6 py-4">
-                {footer}
-              </div>
+            {onSubmit ? (
+              <form
+                noValidate
+                onSubmit={(e) => {
+                  // Portal vẫn nổi bọt sự kiện React lên cây cha: hộp thoại mở từ trong một form khác không được gửi form đó.
+                  e.stopPropagation();
+                  onSubmit(e);
+                }}
+                className="flex min-h-0 flex-col"
+              >
+                {body}
+              </form>
+            ) : (
+              body
             )}
           </DialogPrimitive.Content>
         </div>

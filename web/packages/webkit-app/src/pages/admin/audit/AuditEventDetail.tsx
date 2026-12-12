@@ -1,9 +1,9 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft } from 'lucide-react';
 import { isApiError, useAuth } from '@hieunyit/webkit-core';
-import { Button, Card, CardContent, CardHeader, CardTitle, CopyableValue, ErrorState, LoadingState, RelativeTime } from '@hieunyit/webkit-ui';
+import { BackButton, Card, CardContent, CardHeader, CardTitle, CopyableValue, DetailPage, DetailPageFallback, ErrorState, RelativeTime } from '@hieunyit/webkit-ui';
+import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { ResultBadge } from './AuditSection';
 
 const MASK = '••••';
@@ -73,18 +73,14 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
     queryKey: ['admin', 'audit-event', eventId],
     queryFn: () => api.GET('/audit-events/{audit_event_id}', { path: { audit_event_id: eventId } }),
   });
-  const back = (
-    <Button variant="ghost" onClick={onBack}>
-      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-      {t('admin.audit.back')}
-    </Button>
-  );
-  if (q.isLoading) return <LoadingState rows={4} />;
+  useBreadcrumbTail(q.data?.action);
+  const backLabel = t('admin.audit.back');
+  if (q.isLoading) return <DetailPageFallback onBack={onBack} backLabel={backLabel} isLoading />;
   if (q.error || !q.data) {
     const nf = isApiError(q.error) && q.error.status === 404;
     return (
-      <div className="space-y-3">
-        {back}
+      <div className="space-y-4">
+        <BackButton onClick={onBack} label={backLabel} />
         <ErrorState error={q.error} title={nf ? t('admin.audit.notFound') : undefined} onRetry={() => void q.refetch()} />
       </div>
     );
@@ -92,12 +88,14 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
   const e = q.data;
   const scope = e.scope ? `${e.scope.module}.${e.scope.type}:${e.scope.id}` : t('admin.scopeGlobal');
   return (
-    <div className="space-y-4">
-      {back}
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="font-mono text-[length:var(--wk-text-lg)] font-semibold">{e.action}</h2>
-        <ResultBadge result={e.result} />
-      </div>
+    <DetailPage
+      onBack={onBack}
+      backLabel={backLabel}
+      title={e.action}
+      subtitle={e.module}
+      copyableId={e.id}
+      statusBadge={<ResultBadge result={e.result} />}
+    >
       <Card>
         <CardHeader>
           <CardTitle>{t('admin.audit.general')}</CardTitle>
@@ -137,6 +135,6 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
           <ChangesTable changes={e.changes ?? []} />
         </CardContent>
       </Card>
-    </div>
+    </DetailPage>
   );
 }

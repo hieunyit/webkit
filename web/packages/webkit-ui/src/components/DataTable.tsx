@@ -22,7 +22,14 @@ import {
   PinOff,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { readTableLayoutCache, useTableLayoutStore, writeTableLayoutCache, type TableLayoutConfig } from '@hieunyit/webkit-core';
+import {
+  readTableLayoutCache,
+  useDensityPreference,
+  useTableLayoutStore,
+  writeTableLayoutCache,
+  type DensityMode,
+  type TableLayoutConfig,
+} from '@hieunyit/webkit-core';
 import { cn } from '../lib/cn';
 import { Button, Checkbox, Input, Select } from './primitives';
 import { DataRegion } from './DataStates';
@@ -121,6 +128,12 @@ const LAYOUT_MAX_COLS = 100;
 const LAYOUT_MIN_WIDTH = 40;
 const LAYOUT_MAX_WIDTH = 2000;
 const SAVE_DEBOUNCE_MS = 600;
+
+/** Click/phím xuất phát từ phần tử tương tác bên trong dòng (nút, link, ô nhập...) thì không mở dòng. */
+function isFromInteractive(target: EventTarget | null, row: HTMLElement): boolean {
+  const el = target instanceof Element ? target.closest('button,a,input,select,textarea,label,[role="button"],[data-row-click-ignore]') : null;
+  return Boolean(el && el !== row && row.contains(el));
+}
 
 function columnIds<T>(columns: ColumnDef<T, any>[]): string[] {
   return columns
@@ -264,7 +277,34 @@ export function DataTable<T extends { id: string }>({
   }, [selectionResetKey, clearSelection]);
 
   const [showColumnMenu, setShowColumnMenu] = useState(false);
-  const [compactDensity, setCompactDensity] = useState(false);
+  const columnMenuRef = useRef<HTMLDivElement | null>(null);
+  const columnButtonRef = useRef<HTMLButtonElement | null>(null);
+  // Menu cột: click ra ngoài thì đóng (Esc xử lý ở onKeyDown của khung bảng, không đụng tới lựa chọn dòng).
+  useEffect(() => {
+    if (!showColumnMenu) return;
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (columnMenuRef.current?.contains(target) || columnButtonRef.current?.contains(target)) return;
+      setShowColumnMenu(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+    };
+  }, [showColumnMenu]);
+  // Mật độ theo tuỳ chọn tài khoản (preferences.table_density); ngoài app (story/test) giữ cục bộ.
+  const densityPref = useDensityPreference();
+  const [localDensity, setLocalDensity] = useState<DensityMode>('comfortable');
+  const density: DensityMode = densityPref?.density ?? localDensity;
+  const compactDensity = density === 'compact';
+  const toggleDensity = () => {
+    const next: DensityMode = compactDensity ? 'comfortable' : 'compact';
+    if (densityPref) void densityPref.setDensity(next).catch(() => undefined);
+    else setLocalDensity(next);
+  };
   const [editingCell, setEditingCell] = useState<{ rowId: string; colId: string; value: string } | null>(null);
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -393,6 +433,12 @@ export function DataTable<T extends { id: string }>({
     [columns, enableSelection, selectCol],
   );
 
+  // Có cột ghim thì cột chọn luôn ghim đầu tiên (không bị cột ghim đẩy ra sau).
+  const effectivePinning = useMemo<ColumnPinningState>(() => {
+    const left = (columnPinning.left ?? []).filter((id) => id !== SELECT_COL);
+    return { left: enableSelection && left.length > 0 ? [SELECT_COL, ...left] : left, right: columnPinning.right ?? [] };
+  }, [columnPinning, enableSelection]);
+
   const table = useReactTable({
     data,
     columns: allColumns,
@@ -401,7 +447,7 @@ export function DataTable<T extends { id: string }>({
       columnVisibility,
       columnOrder,
       columnSizing,
-      columnPinning,
+      columnPinning: effectivePinning,
       rowSelection,
     },
     columnResizeMode: 'onChange',
@@ -415,6 +461,17 @@ export function DataTable<T extends { id: string }>({
 
   // Chỉ cột chọn và cột người dùng đã kéo giãn mới có độ rộng cố định; còn lại bảng tự chia (khớp mockup).
   const explicitWidth = (id: string) => id === SELECT_COL || columnSizing[id] !== undefined;
+  /**
+   * Cột ghim: độ rộng cố định (= getSize) và `left` cộng dồn độ rộng các cột ghim đứng trước,
+   * để nhiều cột ghim không chồng lên nhau khi cuộn ngang.
+   */
+  const cellStyle = (column: { id: string; getIsPinned: () => false | 'left' | 'right'; getSize: () => number; getStart: (p?: 'left' | 'right' | 'center') => number }): React.CSSProperties | undefined => {
+    if (column.getIsPinned() === 'left') {
+      const w = column.getSize();
+      return { width: w, minWidth: w, maxWidth: w, left: column.getStart('left') };
+    }
+    return explicitWidth(column.id) ? { width: column.getSize() } : undefined;
+  };
   const selectedRows = useMemo(() => [...selected.values()], [selected]);
   const selection: TableSelection<T> =
     allMatching && totalSize !== undefined ? { kind: 'filter', count: totalSize } : { kind: 'ids', rows: selectedRows };
@@ -462,8 +519,15 @@ export function DataTable<T extends { id: string }>({
     <div
       className="space-y-4"
       data-table-id={tableId}
-      data-density={compactDensity ? 'compact' : undefined}
+      data-density={density}
       onKeyDown={(e) => {
+        if (e.key === 'Escape' && showColumnMenu) {
+          // Esc đóng menu cột, trả tiêu điểm về nút; không xoá lựa chọn dòng.
+          e.preventDefault();
+          setShowColumnMenu(false);
+          columnButtonRef.current?.focus();
+          return;
+        }
         if (e.key !== 'Escape' || e.defaultPrevented || selectedCount === 0) return;
         const el = e.target as HTMLElement;
         if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'checkbox')) return;
@@ -483,9 +547,11 @@ export function DataTable<T extends { id: string }>({
             </Button>
           )}
           <Button
+            ref={columnButtonRef}
             variant="outline"
             size="icon"
             aria-label={t('app.columns')}
+            aria-haspopup="true"
             aria-expanded={showColumnMenu}
             title={t('app.columns')}
             onClick={() => setShowColumnMenu((v) => !v)}
@@ -498,15 +564,18 @@ export function DataTable<T extends { id: string }>({
             aria-label={t('settings.density')}
             aria-pressed={compactDensity}
             title={compactDensity ? t('settings.densityComfortable') : t('settings.densityCompact')}
-            onClick={() => setCompactDensity((v) => !v)}
+            onClick={toggleDensity}
           >
             <AlignJustify className="h-4 w-4" aria-hidden="true" />
           </Button>
 
           {showColumnMenu && (
             <div
+              ref={columnMenuRef}
+              data-testid="wk-column-menu"
               className="absolute right-0 top-10 z-30 w-64 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 [box-shadow:var(--wk-shadow-2)]"
-              role="menu"
+              role="group"
+              aria-label={t('app.columns')}
             >
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-[length:var(--wk-text-xs)] font-semibold">{t('app.columns')}</span>
@@ -609,7 +678,7 @@ export function DataTable<T extends { id: string }>({
         createLabel={createLabel}
         onClearFilters={onClearFilters}
       >
-        <div className="overflow-x-auto rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]">
+        <div className="wk-frame overflow-x-auto rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]">
           <table className="w-full border-separate border-spacing-0 text-left text-[length:var(--wk-text-sm)]">
             <thead>
               {table.getHeaderGroups().map((hg) => (
@@ -623,10 +692,10 @@ export function DataTable<T extends { id: string }>({
                       <th
                         key={header.id}
                         scope="col"
-                        style={explicitWidth(header.column.id) ? { width: header.getSize() } : undefined}
+                        style={cellStyle(header.column)}
                         className={cn(
                           'relative select-none whitespace-nowrap border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-[var(--wk-cell-px)] py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]',
-                          isPinned && 'sticky left-0 z-10 bg-[var(--wk-subtle)]',
+                          isPinned && 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-subtle)]',
                         )}
                       >
                         <div className="flex items-center gap-1">
@@ -669,10 +738,25 @@ export function DataTable<T extends { id: string }>({
                 return (
                   <tr
                     key={row.id}
-                    onClick={() => onRowClick?.(row.original)}
+                    data-row-id={row.id}
+                    tabIndex={onRowClick ? 0 : undefined}
+                    aria-selected={enableSelection ? isSelected : undefined}
+                    onClick={(e) => {
+                      if (!onRowClick || isFromInteractive(e.target, e.currentTarget)) return;
+                      onRowClick(row.original);
+                    }}
+                    onKeyDown={(e) => {
+                      // Bàn phím: Enter/Space trên chính dòng mở dòng (giống click); phím trong ô con (nút, ô nhập) bỏ qua.
+                      if (!onRowClick || e.target !== e.currentTarget) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onRowClick(row.original);
+                      }
+                    }}
                     className={cn(
                       'transition-colors hover:bg-[var(--wk-subtle)]/60',
-                      onRowClick && 'cursor-pointer',
+                      onRowClick &&
+                        'cursor-pointer focus-visible:outline-none focus-visible:[box-shadow:inset_0_0_0_2px_var(--wk-focus)]',
                       isSelected && 'bg-[var(--wk-primary-soft)] hover:bg-[var(--wk-primary-soft)]',
                     )}
                   >
@@ -687,7 +771,7 @@ export function DataTable<T extends { id: string }>({
                       return (
                         <td
                           key={cell.id}
-                          style={explicitWidth(cell.column.id) ? { width: cell.column.getSize() } : undefined}
+                          style={cellStyle(cell.column)}
                           onDoubleClick={(e) => {
                             if (!editable) return;
                             e.stopPropagation();
@@ -702,8 +786,8 @@ export function DataTable<T extends { id: string }>({
                             !isLast && 'border-b border-[var(--wk-border)]',
                             isPinned &&
                               (isSelected
-                                ? 'sticky left-0 z-10 bg-[var(--wk-primary-soft)]'
-                                : 'sticky left-0 z-10 bg-[var(--wk-surface)]'),
+                                ? 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-primary-soft)]'
+                                : 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-surface)]'),
                           )}
                         >
                           {isEditing ? (

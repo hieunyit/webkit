@@ -35,9 +35,9 @@ describe('lint boundaries (spec 4.2 / 9.1)', () => {
   });
   it('flags cross-module imports, with and without extension', async () => {
     const withExt = await lint("import { x } from '../zz_fixture_b/index.ts';\nconsole.log(x);\n", 'c.ts');
-    expect(withExt.join('\n')).toMatch(/boundaries\/element-types/);
+    expect(withExt.join('\n')).toMatch(/boundaries\/dependencies/);
     const bare = await lint("import { y } from '../zz_fixture_b/util';\nconsole.log(y);\n", 'd.ts');
-    expect(bare.join('\n')).toMatch(/boundaries\/element-types/);
+    expect(bare.join('\n')).toMatch(/boundaries\/dependencies/);
   });
   it('allows imports within the same module and from the package roots', async () => {
     const m = await lint(

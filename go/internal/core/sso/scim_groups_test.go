@@ -41,6 +41,11 @@ func applyMigration(t *testing.T, pool *pgxpool.Pool, file string) {
 	if _, err := pool.Exec(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
+	if strings.HasSuffix(file, "_iam_rbac.sql") { // N6: core.groups.source (202612161300; its backfill needs audit_events)
+		if _, err := pool.Exec(context.Background(), `ALTER TABLE core.groups ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'manual'`); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestSSO10_SCIMGroupsCRUD(t *testing.T) {
@@ -74,6 +79,10 @@ func TestSSO10_SCIMGroupsCRUD(t *testing.T) {
 			gid, _ = g["id"].(string)
 			if g["displayName"] != "Eng" || members(g) != 1 {
 				t.Errorf("bad group %v", g)
+			}
+			var src string // N6 (EXT4 #4b): SCIM-created groups are source scim
+			if err := pool.QueryRow(ctx, `SELECT source FROM core.groups WHERE id::text = $1`, gid).Scan(&src); err != nil || src != "scim" {
+				t.Errorf("group source %q %v", src, err)
 			}
 		}},
 		{"create duplicate name (case-insensitive)", "POST", "/Groups", `{"displayName":"eng"}`, 409, nil},

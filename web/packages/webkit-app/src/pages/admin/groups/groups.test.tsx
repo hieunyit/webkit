@@ -139,7 +139,7 @@ describe('I2a: tab Thành viên của nhóm', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Thêm thành viên' }));
     const err = await within(dialog).findByTestId('wk-add-member-error');
     expect(err).toHaveTextContent(/leo thang quyền/);
-    expect(err).toHaveTextContent(/cao hơn quyền của bạn/);
+    expect(err).toHaveTextContent(/Bạn không đủ quyền thực hiện thao tác này/); // O2: dịch theo code, không hiện detail
   });
 
   it('sửa hạn (PATCH, If-Match theo version nhóm) và gỡ thành viên (xác nhận, DELETE)', async () => {
@@ -209,7 +209,7 @@ describe('I2a: tab Lịch sử và Role binding của nhóm', () => {
       },
     });
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('tab', { name: 'Role binding' }));
+    await user.click(await screen.findByRole('tab', { name: 'Gán quyền' }));
     expect(await screen.findByText('Quản trị kho')).toBeInTheDocument();
     expect(calls.some((c) => c.path === '/role-bindings')).toBe(true);
   });

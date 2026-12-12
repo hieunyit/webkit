@@ -10,7 +10,7 @@ import (
 
 type l4Body struct {
 	Name   string             `json:"name" validate:"trim,runes=1..5"`
-	Title  *string            `json:"title" validate:"trim,required,runes=..3" code:"invalid_format" msg:"Tiêu đề 1-3"`
+	Title  *string            `json:"title" validate:"trim,required,runes=..3" code:"invalid_format" msg:"Title 1-3"`
 	Kind   string             `json:"kind" validate:"oneof=a|b"`
 	Note   *string            `json:"note" validate:"trim,runes=2.."`
 	Labels map[string]*string `json:"labels" validate:"labels"`
@@ -39,7 +39,7 @@ func TestL4_ValidateRules(t *testing.T) {
 	if got := codes(errs); got != "/name=too_short /title=invalid_format /kind=not_in_enum /note=too_short /labels/Bad Key=invalid_format" {
 		t.Fatalf("codes: %s", got)
 	}
-	if errs[1].Message != "Tiêu đề 1-3" {
+	if errs[1].Message != "Title 1-3" {
 		t.Fatalf("msg override: %q", errs[1].Message)
 	}
 	if got := codes(Fields(&l4Body{Name: "abcdef", Kind: "b"})); got != "/name=too_long /title=invalid_format" {
@@ -49,8 +49,8 @@ func TestL4_ValidateRules(t *testing.T) {
 	if e, ok := apierr.As(err); !ok || e.Status != 422 || e.Code != apierr.CodeValidationFailed || len(e.Fields) != 3 {
 		t.Fatalf("Struct: %v", err)
 	}
-	cols := Columns([]apierr.FieldError{apierr.Field("/name", "x", "Tên sai")})
-	if cols["name"] != "Tên sai" || len(cols) != 1 {
+	cols := Columns([]apierr.FieldError{apierr.Field("/name", "x", "Wrong name")})
+	if cols["name"] != "Wrong name" || len(cols) != 1 {
 		t.Fatalf("Columns: %v", cols)
 	}
 	if Columns(nil) == nil {

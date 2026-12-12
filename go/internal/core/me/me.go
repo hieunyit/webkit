@@ -16,6 +16,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/me/store"
+	"github.com/hieunyit/webkit/go/internal/core/rbac"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
@@ -27,6 +28,11 @@ import (
 // PermissionSource is optionally implemented by the Authz service (A3) to answer GET /me/permissions.
 type PermissionSource interface {
 	EffectivePermissions(ctx context.Context, scope *module.ScopeRef) (perms []string, sources []map[string]any, err error)
+}
+
+// ScopeDescriber is optionally implemented by the Authz service to name the scope echoed by GET /me/permissions.
+type ScopeDescriber interface {
+	DescribeScope(ctx context.Context, scope *module.ScopeRef) *rbac.ScopeRefView
 }
 
 type Module struct {
@@ -48,10 +54,10 @@ func (m *Module) Routes(r module.Router) {
 	p := module.Authenticated()
 	g := r.Group("/me")
 	g.GET("", auth.Authenticated(m.get), p)
-	g.PATCH("", auth.Authenticated(m.patch), p)
+	g.PATCH("", auth.Authenticated(m.patch), p, module.MergePatch())
 	g.POST("/email-changes", auth.Authenticated(m.emailChange), p)
 	g.GET("/preferences", auth.Authenticated(m.getPrefs), p)
-	g.PATCH("/preferences", auth.Authenticated(m.patchPrefs), p)
+	g.PATCH("/preferences", auth.Authenticated(m.patchPrefs), p, module.MergePatch())
 	g.GET("/permissions", auth.Authenticated(m.permissions), p)
 	g.GET("/sessions", auth.Authenticated(m.sessions), p)
 	g.DELETE("/sessions/{session_id}", auth.Authenticated(m.revokeSession), p)
@@ -141,13 +147,13 @@ func (m *Module) patch(w http.ResponseWriter, r *http.Request) {
 	if in.Name != nil {
 		name = strings.TrimSpace(*in.Name)
 		if name == "" || len([]rune(name)) > 200 {
-			fe = append(fe, apierr.Field("/name", "invalid_format", "Tên không hợp lệ"))
+			fe = append(fe, apierr.Field("/name", "invalid_format", "Invalid name"))
 		}
 	}
 	if in.Locale != nil {
 		locale = *in.Locale
 		if locale != "vi" && locale != "en" {
-			fe = append(fe, apierr.Field("/locale", "not_in_enum", "Chỉ hỗ trợ vi, en"))
+			fe = append(fe, apierr.Field("/locale", "not_in_enum", "Only vi and en are supported"))
 		}
 	}
 	if len(fe) > 0 {
@@ -225,7 +231,7 @@ func (m *Module) prefs(ctx context.Context, id uuid.UUID) (map[string]any, int64
 		return nil, 0, err
 	}
 	d := map[string]any{"timezone": "Asia/Ho_Chi_Minh", "date_format": "dd/mm/yyyy", "theme": "system", "table_density": "comfortable",
-		"landing_page": "/", "table_layouts": map[string]any{}, "notifications": map[string]any{}}
+		"landing_page": "/", "is_sidebar_collapsed": false, "table_layouts": map[string]any{}, "notifications": map[string]any{}}
 	stored := map[string]any{}
 	_ = json.Unmarshal(r.Data, &stored)
 	for k, v := range stored {
@@ -262,7 +268,7 @@ func (m *Module) patchPrefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(patch) > 100 {
-		httpx.Fail(w, r, apierr.InvalidRequest("quá nhiều khoá"))
+		httpx.Fail(w, r, apierr.InvalidRequest("Too many keys"))
 		return
 	}
 	cur, v, err := m.prefs(r.Context(), a.ID)
@@ -279,6 +285,12 @@ func (m *Module) patchPrefs(w http.ResponseWriter, r *http.Request) {
 	delete(next, "updated_at")
 	if n, ok := next["notifications"].(map[string]any); ok {
 		n["security_alerts"] = true
+	}
+	if v, ok := patch["is_sidebar_collapsed"]; ok { // UI-01: per-user sidebar state, boolean only
+		if _, isBool := v.(bool); !isBool {
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/is_sidebar_collapsed", "invalid_format", "is_sidebar_collapsed must be a boolean")))
+			return
+		}
 	}
 	if err := validateTableLayouts(next["table_layouts"]); err != nil { // J1: size, key count, column schema
 		httpx.Fail(w, r, err)
@@ -309,23 +321,26 @@ func (m *Module) patchPrefs(w http.ResponseWriter, r *http.Request) {
 // ---- permissions ----
 
 func (m *Module) permissions(w http.ResponseWriter, r *http.Request) {
-	var scope *module.ScopeRef
-	if q := r.URL.Query().Get("scope"); q != "" {
-		parts := strings.Split(q, ":")
-		if len(parts) != 3 {
-			httpx.Fail(w, r, apierr.InvalidRequest("scope dạng module:kind:id"))
-			return
-		}
-		id, err := uuid.Parse(parts[2])
-		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("scope id không hợp lệ"))
-			return
-		}
-		scope = &module.ScopeRef{Module: parts[0], Kind: parts[1], ID: id}
+	// scope=<module>.<type>:<id> (spec 9, like every other scope query); "module:type:id" is still read for old
+	// clients, "global" or absent means system-wide.
+	scope, _, err := rbac.ParseScopeQuery(r.URL.Query().Get("scope"))
+	if err != nil {
+		httpx.Fail(w, r, apierr.Validation(apierr.Param("scope", apierr.FieldInvalidFormat, "scope must be <module>.<type>:<id> or global")))
+		return
 	}
 	out := map[string]any{"permissions": []string{}, "sources": []any{}}
 	if scope != nil {
-		out["scope"] = map[string]any{"module": scope.Module, "kind": scope.Kind, "id": scope.ID}
+		// ScopeRef {module, type, id, name}: name is required by the schema, "" when no ScopeProvider names it.
+		ref := map[string]any{"module": scope.Module, "type": scope.Kind, "id": scope.ID, "name": ""}
+		if sd, ok := m.authz.(ScopeDescriber); ok {
+			if v := sd.DescribeScope(r.Context(), scope); v != nil {
+				ref["name"] = v.Name
+				if v.Path != "" {
+					ref["path"] = v.Path
+				}
+			}
+		}
+		out["scope"] = ref
 	}
 	if ps, ok := m.authz.(PermissionSource); ok {
 		perms, srcs, err := ps.EffectivePermissions(r.Context(), scope)
@@ -553,7 +568,7 @@ func (m *Module) addFactor(w http.ResponseWriter, r *http.Request) {
 		noStore(w)
 		httpx.Created(w, "/api/v1/me/mfa-factors/"+id.String(), map[string]any{"id": id, "creation_options": opts})
 	default:
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/type", "not_in_enum", "totp hoặc webauthn")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/type", "not_in_enum", "Must be totp or webauthn")))
 	}
 }
 

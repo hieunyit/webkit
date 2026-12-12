@@ -11,6 +11,7 @@ import {
   ConfirmDialog,
   DataRegion,
   DetailPage,
+  DetailPageFallback,
   FormDialog,
   FormErrorSummary,
   FormField,
@@ -24,8 +25,10 @@ import {
   TableHeader,
   TableRow,
   applyProblemErrorsToForm,
+  useConflict412,
   useToast,
   useWebkitForm,
+  versionIfMatch,
 } from '@hieunyit/webkit-ui';
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { formatScope } from '../../../lib/scope';
@@ -115,23 +118,34 @@ export function GroupDetail({ groupId, onClose }: { groupId: string; onClose: ()
   });
 
   const form = useWebkitForm(editSchema, { defaultValues: { name: '', description: '' } });
+  // UI-07: If-Match theo version người dùng đã thấy lúc mở form; 412 -> hộp so sánh chuẩn.
+  const conflict = useConflict412({
+    form,
+    loadLatest: async () => {
+      const g = await api.GET('/groups/{group_id}', { path: { group_id: groupId } });
+      return { values: { name: g.name, description: g.description ?? '' }, etag: versionIfMatch(g.version) };
+    },
+    fieldLabels: { name: t('admin.colName'), description: t('admin.colDescription') },
+  });
   const openEdit = () => {
     form.reset({ name: group?.name ?? '', description: group?.description ?? '' });
+    conflict.begin(versionIfMatch(group?.version));
     setErrors([]);
     setEditOpen(true);
   };
   const onEdit = form.handleSubmit(async (values) => {
     setErrors([]);
     try {
-      await api.GET('/groups/{group_id}', { path: { group_id: groupId } }); // nạp ETag mới nhất cho If-Match
       await api.PATCH('/groups/{group_id}', {
         path: { group_id: groupId },
         body: { name: values.name, description: values.description ? values.description : null },
+        ifMatch: conflict.ifMatch,
       });
       setEditOpen(false);
       toast({ title: t('admin.groups.updated'), tone: 'success' });
       await qc.invalidateQueries({ queryKey: ['admin', 'groups'] });
     } catch (err) {
+      if (await conflict.handle(err)) return;
       setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'description']));
     }
   });
@@ -151,14 +165,13 @@ export function GroupDetail({ groupId, onClose }: { groupId: string; onClose: ()
 
   if (query.isLoading || query.error || !group) {
     return (
-      <div className="space-y-4">
-        <Button variant="outline" onClick={onClose}>
-          {t('admin.common.back')}
-        </Button>
-        <DataRegion isLoading={query.isLoading} error={query.error} isEmpty={false} onRetry={() => void query.refetch()}>
-          {null}
-        </DataRegion>
-      </div>
+      <DetailPageFallback
+        onBack={onClose}
+        backLabel={t('admin.groups.title')}
+        isLoading={query.isLoading}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      />
     );
   }
   const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'group:manage' });
@@ -166,6 +179,8 @@ export function GroupDetail({ groupId, onClose }: { groupId: string; onClose: ()
   return (
     <div className="space-y-4">
       <DetailPage
+        onBack={onClose}
+        backLabel={t('admin.groups.title')}
         title={group.name}
         subtitle={group.description || undefined}
         copyableId={group.id}
@@ -184,7 +199,7 @@ export function GroupDetail({ groupId, onClose }: { groupId: string; onClose: ()
         tabs={[
           {
             id: 'overview',
-            label: t('nav.home'),
+            label: t('app.overview'),
             content: (
               <Card>
                 <CardContent className="p-5">
@@ -237,6 +252,7 @@ export function GroupDetail({ groupId, onClose }: { groupId: string; onClose: ()
         isSubmitting={form.formState.isSubmitting}
         isDirty={form.formState.isDirty}
         onSubmit={onEdit}
+        conflict={conflict}
       >
         <FormErrorSummary errors={errors} />
         <FormField label={t('admin.colName')} error={form.formState.errors.name?.message} required>

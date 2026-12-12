@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { batchItems, collectPages, defineBulkAction, useAuth, usePermission } from '@hieunyit/webkit-core';
 import { useInventoryApi, type Resource } from '../api/client';
 import { CreateResourceBodySchema } from '../api/schema.zod';
+import { ResourceEditDialog } from './ResourceEditDialog';
 import {
   Badge,
   Button,
@@ -54,6 +55,7 @@ export default function ResourceList() {
   const [openCreate, setOpenCreate] = useState(false);
   const [openImport, setOpenImport] = useState(false);
   const [openExport, setOpenExport] = useState(false);
+  const [editing, setEditing] = useState<Resource | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const idem = useIdempotencyKey(openCreate);
 
@@ -196,10 +198,6 @@ export default function ResourceList() {
     onDone: () => void qc.invalidateQueries({ queryKey: ['inventory', 'resources'] }),
   });
 
-  const chips = envFilter
-    ? [{ key: 'env', label: t('resources.env'), value: envFilter, onRemove: () => setEnvFilter('') }]
-    : [];
-
   return (
     <>
       {bulk.element}
@@ -208,20 +206,19 @@ export default function ResourceList() {
         description={t('resources.description')}
         searchValue={q}
         onSearchChange={setQ}
-        filterControls={
-          <Select
-            aria-label={t('resources.env')}
-            value={envFilter}
-            onChange={(e) => setEnvFilter(e.target.value)}
-            className="w-36"
-          >
-            <option value="">{t('resources.allEnv')}</option>
-            <option value="dev">DEV</option>
-            <option value="staging">STAGING</option>
-            <option value="prod">PROD</option>
-          </Select>
-        }
-        filterChips={chips}
+        filters={[
+          {
+            key: 'env',
+            label: t('resources.env'),
+            value: envFilter,
+            options: [
+              { value: 'dev', label: 'DEV' },
+              { value: 'staging', label: 'STAGING' },
+              { value: 'prod', label: 'PROD' },
+            ],
+            onChange: setEnvFilter,
+          },
+        ]}
         onClearAllFilters={() => {
           setQ('');
           setEnvFilter('');
@@ -253,6 +250,8 @@ export default function ResourceList() {
           bulkActions: bulk.bulkActions,
           selectionResetKey: JSON.stringify(listFilter),
           getRowLabel: (r: Resource) => r.name,
+          // Bấm dòng để sửa (PATCH + If-Match; 412 -> hộp so sánh chuẩn của webkit-ui).
+          onRowClick: canWrite.allowed ? (r: Resource) => setEditing(r) : undefined,
           totalSize: query.data?.total_size,
           orderBy,
           onOrderByChange: setOrderBy,
@@ -302,11 +301,12 @@ export default function ResourceList() {
         </FormField>
       </FormDialog>
 
+      <ResourceEditDialog resource={editing} onClose={() => setEditing(null)} />
+
       <Dialog open={openImport} onClose={() => setOpenImport(false)} title={t('resources.importCsv')} maxWidthClass="max-w-2xl">
         <ImportWizard
           kind="inventory.resources"
           scope={scope}
-          title={t('resources.importCsv')}
           onClose={() => setOpenImport(false)}
           onDone={() => void qc.invalidateQueries({ queryKey: ['inventory', 'resources'] })}
         />

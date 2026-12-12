@@ -29,7 +29,7 @@ func validateAgainstSchema(pointer string, schemaBytes []byte, val any) []apierr
 func validateNode(ptr string, sch map[string]any, val any) []apierr.FieldError {
 	var errs []apierr.FieldError
 	if alts, ok := sch["anyOf"].([]any); ok && len(alts) > 0 {
-		best := []apierr.FieldError{apierr.Field(ptr, "invalid_format", "giá trị không hợp lệ")}
+		best := []apierr.FieldError{apierr.Field(ptr, "invalid_format", "Invalid value")}
 		preferred := false
 		for _, a := range alts {
 			sub, _ := a.(map[string]any)
@@ -38,7 +38,7 @@ func validateNode(ptr string, sch map[string]any, val any) []apierr.FieldError {
 				best = nil
 				break
 			}
-			// Prefer the alternative failing on something other than length (e.g. "email không hợp lệ" over the
+			// Prefer the alternative failing on something other than length (e.g. "Invalid email" over the
 			// "tối đa 0 ký tự" of the empty-string alternative).
 			if !preferred && e[0].Code != "too_long" && e[0].Code != "too_short" {
 				best, preferred = e, true
@@ -50,7 +50,7 @@ func validateNode(ptr string, sch map[string]any, val any) []apierr.FieldError {
 	}
 	if t, ok := sch["type"].(string); ok {
 		if !matchesType(t, val) {
-			return []apierr.FieldError{apierr.Field(ptr, "invalid_format", "kiểu dữ liệu phải là "+t)}
+			return []apierr.FieldError{apierr.Field(ptr, "invalid_format", "Type must be "+t)}
 		}
 	}
 	if enumList, ok := sch["enum"].([]any); ok {
@@ -62,39 +62,39 @@ func validateNode(ptr string, sch map[string]any, val any) []apierr.FieldError {
 			}
 		}
 		if !found {
-			errs = append(errs, apierr.Field(ptr, "not_in_enum", "giá trị không nằm trong danh sách cho phép"))
+			errs = append(errs, apierr.Field(ptr, "not_in_enum", "Value is not one of the allowed values"))
 		}
 	}
 	switch v := val.(type) {
 	case string:
 		n := utf8.RuneCountInString(v)
 		if mn, ok := asFloat(sch["minLength"]); ok && float64(n) < mn {
-			errs = append(errs, apierr.Field(ptr, "too_short", fmt.Sprintf("tối thiểu %.0f ký tự", mn)))
+			errs = append(errs, apierr.Field(ptr, "too_short", fmt.Sprintf("At least %.0f characters", mn)))
 		}
 		if mx, ok := asFloat(sch["maxLength"]); ok && float64(n) > mx {
-			errs = append(errs, apierr.Field(ptr, "too_long", fmt.Sprintf("tối đa %.0f ký tự", mx)))
+			errs = append(errs, apierr.Field(ptr, "too_long", fmt.Sprintf("At most %.0f characters", mx)))
 		}
 		if p, ok := sch["pattern"].(string); ok {
 			if re := compilePattern(p); re != nil && !re.MatchString(v) {
-				errs = append(errs, apierr.Field(ptr, "invalid_format", "giá trị không đúng định dạng"))
+				errs = append(errs, apierr.Field(ptr, "invalid_format", "Value has an invalid format"))
 			}
 		}
 		if f, _ := sch["format"].(string); f == "email" && !isEmail(v) {
-			errs = append(errs, apierr.Field(ptr, "invalid_format", "email không hợp lệ"))
+			errs = append(errs, apierr.Field(ptr, "invalid_format", "Invalid email"))
 		}
 	case float64:
 		if mn, ok := asFloat(sch["minimum"]); ok && v < mn {
-			errs = append(errs, apierr.Field(ptr, "out_of_range", fmt.Sprintf("phải >= %v", mn)))
+			errs = append(errs, apierr.Field(ptr, "out_of_range", fmt.Sprintf("Must be >= %v", mn)))
 		}
 		if mx, ok := asFloat(sch["maximum"]); ok && v > mx {
-			errs = append(errs, apierr.Field(ptr, "out_of_range", fmt.Sprintf("phải <= %v", mx)))
+			errs = append(errs, apierr.Field(ptr, "out_of_range", fmt.Sprintf("Must be <= %v", mx)))
 		}
 	case map[string]any:
 		if reqList, ok := sch["required"].([]any); ok {
 			for _, rk := range reqList {
 				key, _ := rk.(string)
 				if _, exists := v[key]; !exists {
-					errs = append(errs, apierr.Field(ptr+"/"+key, "required", "trường bắt buộc"))
+					errs = append(errs, apierr.Field(ptr+"/"+key, "required", "Required field"))
 				}
 			}
 		}
@@ -111,7 +111,7 @@ func validateNode(ptr string, sch map[string]any, val any) []apierr.FieldError {
 				}
 			}
 			if disallowExtra {
-				errs = append(errs, apierr.Field(ptr+"/"+k, "unknown_field", "trường không được hỗ trợ"))
+				errs = append(errs, apierr.Field(ptr+"/"+k, "unknown_field", "Unsupported field"))
 			}
 		}
 	}

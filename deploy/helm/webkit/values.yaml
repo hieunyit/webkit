@@ -260,6 +260,7 @@ config:
     personal_token_max_days: 90
     sa_token_max_days: 365
     inactive_lock_days: 90
+    unused_token_days: 90   # IAM-11: idle tokens listed on the System page + daily report to owners/admins; 0 = off
   audit:
     retention_months: 12
     # AUD-05: copy of every audit event, delivered from the outbox (at-least-once, idempotency_key = event id).

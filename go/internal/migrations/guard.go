@@ -624,6 +624,9 @@ func CheckModuleSchema(schema string, fsys fs.FS) error {
 		if what := checkTokens(schema, toks); what != "" {
 			return bad(what)
 		}
+		if what := checkObjectLists(schema, toks); what != "" {
+			return bad(what)
+		}
 		return checkRegexes(schema, normalized(toks), bad)
 	})
 }

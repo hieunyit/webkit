@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,7 +61,7 @@ func (s *Service) handleListUsers(w http.ResponseWriter, r *http.Request) {
 
 	if !canManage {
 		if len([]rune(search)) < 3 {
-			httpx.Fail(w, r, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "Cần ít nhất 3 ký tự để tìm danh bạ"}))
+			httpx.Fail(w, r, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "At least 3 characters are required to search the directory"}))
 			return
 		}
 		limit := 20
@@ -82,6 +83,10 @@ func (s *Service) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := pagination.ProjectItems(r, nil, userFields); err != nil { // A50: unknown ?fields= is 400 before querying
+		httpx.Fail(w, r, err)
+		return
+	}
 	statusParam := strings.TrimSpace(q.Get("status"))
 	groupIDStr := strings.TrimSpace(q.Get("group_id"))
 	roleIDStr := strings.TrimSpace(q.Get("role_id"))
@@ -111,8 +116,17 @@ func (s *Service) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, keysetResponse(s.PageKey, fhash, pg, limit, includeTotal))
+	resp := keysetResponse(s.PageKey, fhash, pg, limit, includeTotal)
+	if err := pagination.ProjectItems(r, resp, userFields); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, resp)
 }
+
+// userFields is the ?fields= allowlist of GET /users (A50): the members of User.
+var userFields = []string{"id", "version", "email", "name", "locale", "status", "is_mfa_enrolled", "disable_at",
+	"last_login_at", "anonymized_at", "groups", "auth_methods", "created_at", "updated_at"}
 
 // parseUserFilter reads the filters of GET /users (status, group_id, role_id, q, inactive_days); shared with the
 // filter mode of the user bulk actions (J1).
@@ -132,27 +146,27 @@ func (s *Service) parseUserFilter(q url.Values) (userFilter, error) {
 	if groupIDStr != "" {
 		gid, err := uuid.Parse(groupIDStr)
 		if err != nil {
-			return uf, apierr.InvalidRequest("group_id không hợp lệ")
+			return uf, apierr.InvalidRequest("Invalid group_id")
 		}
 		uf.GroupID = &gid
 	}
 	if roleIDStr != "" {
 		rid, err := uuid.Parse(roleIDStr)
 		if err != nil {
-			return uf, apierr.InvalidRequest("role_id không hợp lệ")
+			return uf, apierr.InvalidRequest("Invalid role_id")
 		}
 		uf.RoleID = &rid
 	}
 	if search != "" {
 		if len([]rune(search)) < 2 {
-			return uf, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "Tối thiểu 2 ký tự"})
+			return uf, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "At least 2 characters"})
 		}
 		uf.Search = search
 	}
 	if inactiveStr != "" {
 		days, err := strconv.Atoi(inactiveStr)
 		if err != nil || days <= 0 {
-			return uf, apierr.InvalidRequest("inactive_days phải là số nguyên dương")
+			return uf, apierr.InvalidRequest("inactive_days must be a positive integer")
 		}
 		cutoff := s.now().AddDate(0, 0, -days)
 		uf.InactiveCutoff = &cutoff
@@ -188,7 +202,7 @@ func parseUserOrderBy(raw string) ([]pagination.SortCol, error) {
 		}
 		c, ok := allowed[p]
 		if !ok {
-			return nil, apierr.InvalidRequest("trường sắp xếp không hợp lệ: " + p)
+			return nil, apierr.InvalidRequest("Unsupported sort field: " + p)
 		}
 		c.Desc = desc
 		cols = append(cols, c)
@@ -229,75 +243,142 @@ type inviteUserInput struct {
 	RoleBindings []inviteBindingInput `json:"role_bindings"`
 }
 
-func (s *Service) validateInviteInput(ctx context.Context, prefix string, in *inviteUserInput) ([]apierr.FieldError, error) {
+// inviteLookup holds what validateInviteInput needs for a whole invitation (POST /users) or batch (:batchInvite),
+// fetched in two queries instead of GroupExists/GetRoleInviteInfo per row (EXT4 #7a), plus per-request memos of the
+// Authz checks and grant caps, which give the same answer for every row.
+type inviteLookup struct {
+	actor    module.Actor
+	hasActor bool
+	groups   map[uuid.UUID][]groupGrant // present key = group exists
+	roles    map[uuid.UUID]store.GetRolesInviteInfoRow
+	memo     map[string]error
+	caps     map[string]*time.Time
+}
+
+func (s *Service) newInviteLookup(ctx context.Context, items []inviteUserInput) (*inviteLookup, error) {
+	lk := &inviteLookup{groups: map[uuid.UUID][]groupGrant{}, roles: map[uuid.UUID]store.GetRolesInviteInfoRow{},
+		memo: map[string]error{}, caps: map[string]*time.Time{}}
+	lk.actor, lk.hasActor = module.ActorFrom(ctx)
+	var gids, rids []uuid.UUID
+	for _, in := range items {
+		gids = append(gids, in.GroupIDs...)
+		for _, rb := range in.RoleBindings {
+			if rb.RoleID != uuid.Nil {
+				rids = append(rids, rb.RoleID)
+			}
+		}
+	}
+	q := store.New(s.DB)
+	if len(gids) > 0 {
+		rows, err := q.GroupsInviteInfo(ctx, store.GroupsInviteInfoParams{GroupIds: gids, Now: s.now()})
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range rows {
+			if !g.HasBinding {
+				lk.groups[g.GroupID] = nil // exists, no bindings
+				continue
+			}
+			lk.groups[g.GroupID] = append(lk.groups[g.GroupID], newGroupGrant(g.ScopeModule, g.ScopeKind, g.ScopeID, g.RoleCode, g.Permissions))
+		}
+	}
+	if len(rids) > 0 {
+		rows, err := q.GetRolesInviteInfo(ctx, rids)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			lk.roles[r.ID] = r
+		}
+	}
+	return lk, nil
+}
+
+func (s *Service) validateInviteInput(ctx context.Context, lk *inviteLookup, prefix string, in *inviteUserInput) ([]apierr.FieldError, error) {
 	var fe []apierr.FieldError
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Email == "" || !strings.Contains(in.Email, "@") || len(in.Email) > 254 {
-		fe = append(fe, apierr.Field(prefix+"/email", "invalid_format", "Email không hợp lệ"))
+		fe = append(fe, apierr.Field(prefix+"/email", "invalid_format", "Invalid email"))
 	}
 	if in.Name == "" || len([]rune(in.Name)) > 200 {
-		fe = append(fe, apierr.Field(prefix+"/name", "invalid_format", "Tên phải từ 1-200 ký tự"))
+		fe = append(fe, apierr.Field(prefix+"/name", "invalid_format", "Name must be 1-200 characters"))
 	}
 	if in.Locale == "" {
 		in.Locale = "vi"
 	} else if in.Locale != "vi" && in.Locale != "en" {
-		fe = append(fe, apierr.Field(prefix+"/locale", "not_in_enum", "Chỉ hỗ trợ vi, en"))
+		fe = append(fe, apierr.Field(prefix+"/locale", "not_in_enum", "Only vi and en are supported"))
 	}
-	if actor, ok := module.ActorFrom(ctx); ok { // H3: group_ids hand over the groups' roles
-		if err := s.checkInviteGroups(ctx, actor, in.GroupIDs); err != nil {
+	if lk.hasActor { // H3: group_ids hand over the groups' roles
+		if err := s.checkInviteGroups(ctx, lk, in.GroupIDs); err != nil {
 			return nil, err
 		}
 	}
 	for i, gid := range in.GroupIDs {
-		exists, err := store.New(s.DB).GroupExists(ctx, gid)
-		if err != nil {
-			return nil, err
-		}
+		grants, exists := lk.groups[gid]
 		if !exists {
-			fe = append(fe, apierr.Field(prefix+"/group_ids/"+itoa(i), "not_found_reference", "Nhóm không tồn tại"))
+			fe = append(fe, apierr.Field(prefix+"/group_ids/"+itoa(i), "not_found_reference", "Group not found"))
+			continue
+		}
+		// EXT4 #2: an invitation membership is permanent, so it may not outlive the caller's grant of the group's roles.
+		for _, g := range grants {
+			cf, err := s.termCapField(ctx, lk.caps, g.perms, g.scope, nil, prefix+"/group_ids/"+itoa(i))
+			if err != nil {
+				return nil, err
+			}
+			if cf != nil {
+				fe = append(fe, *cf)
+				break
+			}
 		}
 	}
+	c := authzChecker{authz: s.Authz, memo: lk.memo}
 	for i, rb := range in.RoleBindings {
 		sc := rb.Scope.toRef()
 		if rb.RoleID == uuid.Nil {
-			fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/role_id", "required", "Thiếu role_id"))
+			fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/role_id", "required", "role_id is required"))
 			continue
 		}
-		info, err := store.New(s.DB).GetRoleInviteInfo(ctx, rb.RoleID)
-		roleCode, perms, hasGlobalOnly := info.Code, info.Permissions, info.HasGlobalOnly
-		if err != nil {
-			if db.IsNoRows(err) {
-				fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/role_id", "not_found_reference", "Vai trò không tồn tại"))
-				continue
-			}
-			return nil, err
+		info, ok := lk.roles[rb.RoleID]
+		if !ok {
+			fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/role_id", "not_found_reference", "Role not found"))
+			continue
 		}
+		roleCode, perms, hasGlobalOnly := info.Code, info.Permissions, info.HasGlobalOnly
 		if roleCode == rbac.RoleSuperAdmin {
 			if sc != nil {
-				fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/scope", "not_allowed_type", "Super admin chỉ gán toàn hệ thống"))
+				fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/scope", "not_allowed_type", "Super admin can only be bound system-wide"))
 			}
 			if rb.ExpiresAt != nil {
-				fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/expires_at", "not_allowed_type", "Super admin không có hạn"))
+				fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/expires_at", "not_allowed_type", "Super admin bindings cannot expire"))
 			}
 			if err := s.auth().RequireElevated(ctx); err != nil {
 				return nil, err
 			}
 		}
 		if sc != nil && hasGlobalOnly {
-			fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/scope", "not_allowed_type", "Vai trò chứa quyền chỉ toàn hệ thống"))
+			fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/scope", "not_allowed_type", "Role contains global-only permissions"))
 		}
 		if rb.ExpiresAt != nil && !rb.ExpiresAt.After(s.now()) {
-			fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/expires_at", "out_of_range", "Hạn phải ở tương lai"))
+			fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/expires_at", "out_of_range", "Expiry must be in the future"))
 		}
 		if s.Authz != nil {
-			if err := s.Authz.Check(ctx, "member:manage", sc); err != nil {
+			if err := c.check(ctx, "member:manage", sc); err != nil {
 				return nil, apierr.PermissionDenied("member:manage")
 			}
 			for _, p := range perms {
-				if err := s.Authz.Check(ctx, p, sc); err != nil {
+				if err := c.check(ctx, p, sc); err != nil {
 					return nil, apierr.PermissionDenied(p)
 				}
+			}
+			// EXT4 #2: the invited binding (permanent: the spec has no expires_at here) may not outlive the caller's own
+			// grant, as POST /role-bindings.
+			cf, err := s.termCapField(ctx, lk.caps, perms, sc, rb.ExpiresAt, prefix+"/role_bindings/"+itoa(i))
+			if err != nil {
+				return nil, err
+			}
+			if cf != nil {
+				fe = append(fe, *cf)
 			}
 		}
 	}
@@ -350,11 +431,17 @@ func (s *Service) insertInvitedUserTx(ctx context.Context, tx pgx.Tx, actor modu
 	if err != nil {
 		return uuid.Nil, "", err
 	}
+	changes := map[string]any{"locale": in.Locale, "group_ids": in.GroupIDs, "role_bindings_count": len(in.RoleBindings)}
+	if isSuper {
+		changes["grants_super_admin"] = true // SEC-27: the invitation itself binds super_admin
+	} else if err := s.markSuperAdminGrant(ctx, tx, changes, in.GroupIDs...); err != nil {
+		return uuid.Nil, "", err
+	}
 	if err := s.auditInTx(ctx, tx, module.AuditEntry{
 		Action:     "user.invited",
 		TargetType: "user",
 		TargetID:   uid,
-		Changes:    map[string]any{"locale": in.Locale, "group_ids": in.GroupIDs, "role_bindings_count": len(in.RoleBindings)},
+		Changes:    changes,
 	}); err != nil {
 		return uuid.Nil, "", err
 	}
@@ -369,7 +456,12 @@ func (s *Service) handleInviteUser(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	fe, err := s.validateInviteInput(r.Context(), "", &in)
+	lk, err := s.newInviteLookup(r.Context(), []inviteUserInput{in})
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	fe, err := s.validateInviteInput(r.Context(), lk, "", &in)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -411,23 +503,28 @@ func (s *Service) handleBatchInviteUsers(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if len(in.Items) == 0 || len(in.Items) > maxBatchInvite {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/items", "out_of_range", "Số lượng mời từ 1 đến 200")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/items", "out_of_range", "Invite between 1 and 200 users")))
 		return
 	}
 	// Per-item validation (incl. the H3 escalation check checkInviteGroups) is unchanged; the existence check is one
 	// query for the whole batch (P3b, was one UserEmailExists per item). Errors keep their per-item order.
+	lk, err := s.newInviteLookup(r.Context(), in.Items)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	perItem := make([][]apierr.FieldError, len(in.Items))
 	seenEmails := map[string]bool{}
 	emails := make([]string, 0, len(in.Items))
 	for i := range in.Items {
-		fe, err := s.validateInviteInput(r.Context(), "/items/"+itoa(i), &in.Items[i])
+		fe, err := s.validateInviteInput(r.Context(), lk, "/items/"+itoa(i), &in.Items[i])
 		if err != nil {
 			httpx.Fail(w, r, err)
 			return
 		}
 		if e := in.Items[i].Email; e != "" {
 			if seenEmails[e] {
-				fe = append(fe, apierr.Field("/items/"+itoa(i)+"/email", "duplicate", "Trùng email trong lô mời"))
+				fe = append(fe, apierr.Field("/items/"+itoa(i)+"/email", "duplicate", "Duplicate email in the batch"))
 			}
 			seenEmails[e] = true
 			emails = append(emails, e)
@@ -442,7 +539,7 @@ func (s *Service) handleBatchInviteUsers(w http.ResponseWriter, r *http.Request)
 	var allFE []apierr.FieldError
 	for i, fe := range perItem {
 		if e := in.Items[i].Email; e != "" && existing[e] != uuid.Nil {
-			fe = append(fe, apierr.Field("/items/"+itoa(i)+"/email", "duplicate", "Email đã tồn tại"))
+			fe = append(fe, apierr.Field("/items/"+itoa(i)+"/email", "duplicate", "Email already exists"))
 		}
 		allFE = append(allFE, fe...)
 	}
@@ -576,12 +673,31 @@ func (s *Service) insertInvitedUsersTx(ctx context.Context, tx pgx.Tx, actor mod
 	if err != nil {
 		return nil, nil, err
 	}
+	// SEC-27: which groups grant super admin, one query for the batch (EXT4 #7a; was one per item).
+	var allGroups []uuid.UUID
+	for _, in := range items {
+		allGroups = append(allGroups, in.GroupIDs...)
+	}
+	superGroups := map[uuid.UUID]bool{}
+	if len(allGroups) > 0 {
+		ids, err := q.SuperAdminGroupIDs(ctx, store.SuperAdminGroupIDsParams{GroupIds: allGroups, Now: s.now()})
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, id := range ids {
+			superGroups[id] = true
+		}
+	}
 	for i, in := range items {
+		changes := map[string]any{"locale": in.Locale, "group_ids": in.GroupIDs, "role_bindings_count": len(in.RoleBindings)}
+		if users.Supers[i] || slices.ContainsFunc(in.GroupIDs, func(g uuid.UUID) bool { return superGroups[g] }) {
+			changes["grants_super_admin"] = true // SEC-27: the invitation binds super_admin directly or via a group
+		}
 		if err := s.auditInTx(ctx, tx, module.AuditEntry{
 			Action:     "user.invited",
 			TargetType: "user",
 			TargetID:   users.Ids[i],
-			Changes:    map[string]any{"locale": in.Locale, "group_ids": in.GroupIDs, "role_bindings_count": len(in.RoleBindings)},
+			Changes:    changes,
 		}); err != nil {
 			return nil, nil, err
 		}
@@ -646,19 +762,19 @@ func (s *Service) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 	if in.Name != nil {
 		name = strings.TrimSpace(*in.Name)
 		if name == "" || len([]rune(name)) > 200 {
-			fe = append(fe, apierr.Field("/name", "invalid_format", "Tên phải từ 1-200 ký tự"))
+			fe = append(fe, apierr.Field("/name", "invalid_format", "Name must be 1-200 characters"))
 		}
 	}
 	if in.Locale != nil {
 		locale = *in.Locale
 		if locale != "vi" && locale != "en" {
-			fe = append(fe, apierr.Field("/locale", "not_in_enum", "Chỉ hỗ trợ vi, en"))
+			fe = append(fe, apierr.Field("/locale", "not_in_enum", "Only vi and en are supported"))
 		}
 	}
 	if in.DisableAt.Set {
 		disableAt = in.DisableAt.Value
 		if disableAt != nil && !disableAt.After(s.now()) {
-			fe = append(fe, apierr.Field("/disable_at", "out_of_range", "Ngày hẹn vô hiệu hoá phải ở tương lai"))
+			fe = append(fe, apierr.Field("/disable_at", "out_of_range", "disable_at must be in the future"))
 		}
 	}
 	if len(fe) > 0 {
@@ -708,6 +824,9 @@ func (s *Service) resendInvitationIn(ctx context.Context, tx pgx.Tx, id uuid.UUI
 	if row.Status != "invited" {
 		return "", "", apierr.New("invalid_state_transition")
 	}
+	if err := s.checkSuperAdminTarget(ctx, tx, id); err != nil { // EXT4 #1: invited super admin
+		return "", "", err
+	}
 	if tok, err = s.auth().IssueInvitation(ctx, tx, id); err != nil {
 		return "", "", err
 	}
@@ -740,6 +859,7 @@ func (s *Service) handleResendInvitation(w http.ResponseWriter, r *http.Request)
 		httpx.Fail(w, r, err)
 		return
 	}
+	etag.Set(w, u.Version)
 	httpx.JSON(w, http.StatusOK, u)
 }
 
@@ -761,6 +881,9 @@ func (s *Service) handleRevokeInvitation(w http.ResponseWriter, r *http.Request)
 		}
 		if st != "invited" {
 			return apierr.New("invalid_state_transition")
+		}
+		if err := s.checkSuperAdminTarget(r.Context(), tx, id); err != nil { // EXT4 #1: invited super admin
+			return err
 		}
 		if err := q.RevokeInvitations(r.Context(), id); err != nil {
 			return err
@@ -786,6 +909,7 @@ func (s *Service) handleRevokeInvitation(w http.ResponseWriter, r *http.Request)
 		httpx.Fail(w, r, err)
 		return
 	}
+	etag.Set(w, u.Version)
 	httpx.JSON(w, http.StatusOK, u)
 }
 
@@ -810,7 +934,7 @@ func (s *Service) handleLockUser(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
 	if in.Reason == "" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "required", "Cần lý do khoá tài khoản")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "required", "A reason is required")))
 		return
 	}
 
@@ -851,6 +975,7 @@ func (s *Service) handleLockUser(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
+	etag.Set(w, u.Version)
 	httpx.JSON(w, http.StatusOK, u)
 }
 
@@ -878,6 +1003,9 @@ func (s *Service) handleUnlockUser(w http.ResponseWriter, r *http.Request) {
 		if st != "locked" {
 			return apierr.New("invalid_state_transition")
 		}
+		if err := s.checkSuperAdminTarget(r.Context(), tx, id); err != nil { // EXT4 #1: locked super admin
+			return err
+		}
 		if err := q.UnlockUser(r.Context(), id); err != nil {
 			return err
 		}
@@ -896,6 +1024,7 @@ func (s *Service) handleUnlockUser(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
+	etag.Set(w, u.Version)
 	httpx.JSON(w, http.StatusOK, u)
 }
 
@@ -964,17 +1093,17 @@ func (s *Service) disableUserIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, re
 	}
 	if transferTo != nil {
 		if *transferTo == id {
-			return apierr.Validation(apierr.Field("/transfer_to_user_id", "invalid_format", "Không thể chuyển giao cho chính user bị vô hiệu hoá"))
+			return apierr.Validation(apierr.Field("/transfer_to_user_id", "invalid_format", "Cannot transfer ownership to the user being disabled"))
 		}
 		targetStatus, err := q.GetUserStatus(ctx, *transferTo)
 		if err != nil {
 			if db.IsNoRows(err) {
-				return apierr.Validation(apierr.Field("/transfer_to_user_id", "not_found_reference", "User nhận chuyển giao không tồn tại"))
+				return apierr.Validation(apierr.Field("/transfer_to_user_id", "not_found_reference", "Transfer target user not found"))
 			}
 			return err
 		}
 		if targetStatus != "active" {
-			return apierr.Validation(apierr.Field("/transfer_to_user_id", "invalid_format", "User nhận chuyển giao phải đang hoạt động"))
+			return apierr.Validation(apierr.Field("/transfer_to_user_id", "invalid_format", "Transfer target user must be active"))
 		}
 		// Transfer owned service accounts.
 		moved, err := q.TransferServiceAccounts(ctx, store.TransferServiceAccountsParams{FromUserID: id, ToUserID: *transferTo})
@@ -1066,7 +1195,7 @@ func (s *Service) handleDisableUser(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
 	if in.Reason == "" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "required", "Cần lý do vô hiệu hoá")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "required", "A reason is required")))
 		return
 	}
 	if err := s.disableUserTx(r.Context(), id, in.Reason, in.TransferToUserID, func(tx pgx.Tx) error { return s.ifMatchTx(r, tx, "users", id) }); err != nil {
@@ -1078,6 +1207,7 @@ func (s *Service) handleDisableUser(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
+	etag.Set(w, u.Version)
 	httpx.JSON(w, http.StatusOK, u)
 }
 
@@ -1095,7 +1225,7 @@ func (s *Service) enableUserIn(ctx context.Context, tx pgx.Tx, id uuid.UUID) err
 	if anon, err := q.UserIsAnonymized(ctx, id); err != nil {
 		return err
 	} else if anon {
-		return apierr.New("invalid_state_transition").WithDetail("User đã ẩn danh hoá, không kích hoạt lại được")
+		return apierr.New("invalid_state_transition").WithDetail("An anonymized user cannot be re-enabled")
 	}
 	if err := q.EnableUser(ctx, id); err != nil {
 		return err
@@ -1130,6 +1260,7 @@ func (s *Service) handleEnableUser(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
+	etag.Set(w, u.Version)
 	httpx.JSON(w, http.StatusOK, u)
 }
 
@@ -1153,7 +1284,7 @@ func (s *Service) handleResetMFA(w http.ResponseWriter, r *http.Request) {
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
 	if in.Reason == "" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "required", "Cần lý do đặt lại MFA")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "required", "A reason is required")))
 		return
 	}
 	var email, tok string
@@ -1190,6 +1321,7 @@ func (s *Service) handleResetMFA(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
+	etag.Set(w, u.Version)
 	httpx.JSON(w, http.StatusOK, u)
 }
 
@@ -1207,6 +1339,10 @@ func (s *Service) handleSendPasswordReset(w http.ResponseWriter, r *http.Request
 	}
 	var email, tok string
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
+		// O1 C: the spec declares If-Match (412/428) for every custom method on a user; compared on the locked row.
+		if err := s.ifMatchTx(r, tx, "users", id); err != nil {
+			return err
+		}
 		row, err := store.New(tx).GetUserEmailStatus(r.Context(), id)
 		if err != nil {
 			return db.NotFound(err)

@@ -39,25 +39,34 @@ export async function mockApi(ctx: BrowserContext, opts: { perms?: string[]; pre
     if (p === '/meta') return route.fulfill(json({ version: '1.0.0', deploy_env: 'staging', locales: ['vi', 'en'], default_locale: 'vi', features: {} }));
     if (p === '/auth/sessions' && m === 'POST') {
       const b = req.postDataJSON() as { email?: string; password?: string };
-      if (b.password !== 'correct-horse-battery') return route.fulfill(json(problem(401, 'INVALID_CREDENTIALS', 'Sai thông tin đăng nhập'), 401));
+      if (b.password !== 'correct-horse-battery') return route.fulfill(json(problem(401, 'invalid_credentials', 'Invalid email, password or code'), 401));
       st.authed = 'mfa';
       return route.fulfill(json(session('pending_mfa'), 201));
     }
     if (p === '/auth/sessions/current:verifyMfa' && m === 'POST') {
       const b = req.postDataJSON() as { code?: string };
-      if (st.authed !== 'mfa' || b.code !== totp(TOTP_SECRET_HEX)) return route.fulfill(json(problem(401, 'INVALID_MFA_CODE', 'Mã không đúng'), 401));
+      if (st.authed !== 'mfa' || b.code !== totp(TOTP_SECRET_HEX)) return route.fulfill(json(problem(401, 'invalid_credentials', 'Invalid email, password or code'), 401));
       st.authed = 'active';
       return route.fulfill(json(session('active')));
     }
     if (p === '/auth/sessions/current' && m === 'GET') {
-      if (st.authed === 'none') return route.fulfill(json(problem(401, 'UNAUTHENTICATED', 'Unauthorized'), 401));
+      if (st.authed === 'none') return route.fulfill(json(problem(401, 'unauthenticated', 'Unauthorized'), 401));
       return route.fulfill(json(session(st.authed === 'mfa' ? 'pending_mfa' : 'active')));
     }
-    if (st.authed !== 'active') return route.fulfill(json(problem(401, 'UNAUTHENTICATED', 'Unauthorized'), 401));
+    if (st.authed !== 'active') return route.fulfill(json(problem(401, 'unauthenticated', 'Unauthorized'), 401));
     if (p === '/me') return route.fulfill(json(me));
     if (p === '/me/preferences') return route.fulfill(json({ theme: 'light', density: 'comfortable', locale: 'vi' }));
     if (p === '/me/permissions') return route.fulfill(json({ permissions: st.perms }));
     if (p === '/me/notifications:count') return route.fulfill(json({ unread_count: 0 }));
+    if (p === '/search' && m === 'GET') {
+      // O4: Ctrl+K. q = "loi" → 500 để kiểm trạng thái lỗi.
+      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      if (q === 'loi') return route.fulfill(json(problem(500, 'internal', 'Boom'), 500));
+      const items = USERS.filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(q)).map((u) => ({
+        id: u.id, module: 'core', title: u.name, subtitle: u.email, link_path: `/admin/iam?user=${u.id}`,
+      }));
+      return route.fulfill(json({ items }));
+    }
     if (p === '/privacy-notice') return route.fulfill(json({ version: 1, content: 'x', published_at: iso(1000) }));
     if (p === '/users' && m === 'GET') {
       st.userQueries.push(url.search);

@@ -16,7 +16,7 @@ import (
 // step-up session for a super admin binding, the last-super-admin guard (on rows locked in the batch transaction,
 // so deleting several super admin bindings at once still leaves one), session strip and audit. If-Match (spec 5.1):
 // the binding's version is compared where DELETE compares If-Match, after member:manage on its scope, so a stale
-// version never reveals a binding the caller may not manage (precondition_failed for that binding).
+// version never reveals a binding the caller may not manage (etag_mismatch for that binding).
 func (s *Service) handleBatchDeleteBindings(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batch.None]{
 		Deps: func() module.Deps { return module.Deps{DB: s.DB, Tx: s.Tx, Authz: s, Audit: s.Audit} },

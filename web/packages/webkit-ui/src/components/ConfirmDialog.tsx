@@ -13,8 +13,11 @@ export interface ConfirmDialogProps {
   affectedSummary?: string;
   requireConfirmText?: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   danger?: boolean;
   loading?: boolean;
+  /** Lỗi của lần xác nhận trước (hiện trong hộp, không đóng hộp). */
+  error?: string | null;
 }
 
 export function ConfirmDialog({
@@ -27,8 +30,10 @@ export function ConfirmDialog({
   affectedSummary,
   requireConfirmText,
   confirmLabel,
+  cancelLabel,
   danger = true,
   loading = false,
+  error,
 }: ConfirmDialogProps) {
   const { t } = useTranslation('core');
   const [typed, setTyped] = useState('');
@@ -46,22 +51,28 @@ export function ConfirmDialog({
       title={title}
       description={description}
       maxWidthClass="max-w-lg"
+      // <form>: Enter trong ô "gõ để xác nhận" gửi luôn (khi đã khớp).
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canSubmit) void onConfirm();
+      }}
       footer={
         <>
           <Button variant="outline" onClick={onClose} disabled={loading}>
-            {t('app.cancel')}
+            {cancelLabel ?? t('app.cancel')}
           </Button>
-          <Button
-            variant={danger ? 'danger' : 'primary'}
-            disabled={!canSubmit}
-            onClick={() => void onConfirm()}
-          >
+          <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={!canSubmit} aria-busy={loading || undefined} data-testid="wk-confirm-submit">
             {confirmLabel ?? t('app.confirm')}
           </Button>
         </>
       }
     >
       <div className="space-y-3">
+        {error && (
+          <Alert variant="danger" role="alert">
+            {error}
+          </Alert>
+        )}
         {affectedCount !== undefined && (
           <Alert variant={danger ? 'danger' : 'warning'}>
             {t('app.affectedCount', { count: affectedCount })}

@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -83,5 +84,56 @@ func TestSEC08_ValidateURLAndLabels(t *testing.T) {
 	}
 	if err := ValidateLabels(map[string]string{"BAD KEY": "v"}); err == nil {
 		t.Fatal("expected invalid label key error")
+	}
+}
+
+// O1 C: merge-patch+json is for PATCH only; POST/PUT bodies decoded with DecodeMergePatch are plain JSON (415).
+func TestO_C_MergePatchOnlyOnPatch(t *testing.T) {
+	var v struct {
+		Name string `json:"name"`
+	}
+	for _, c := range []struct {
+		method, ct string
+		ok         bool
+	}{
+		{"PATCH", "application/merge-patch+json", true},
+		{"POST", "application/merge-patch+json", false},
+		{"PUT", "application/merge-patch+json", false},
+		{"POST", "application/json", true},
+	} {
+		r := httptest.NewRequest(c.method, "/x", strings.NewReader(`{"name":"a"}`))
+		r.Header.Set("Content-Type", c.ct)
+		err := DecodeMergePatch(r, &v)
+		if (err == nil) != c.ok {
+			t.Fatalf("%s %s: %v", c.method, c.ct, err)
+		}
+		if err != nil && !apierr.HasCode(err, apierr.CodeUnsupportedMediaType) {
+			t.Fatalf("%s %s: %v want 415", c.method, c.ct, err)
+		}
+	}
+}
+
+// O1 C: the bulk-action decoder is the shared one (415, depth) without the per-array cap.
+func TestO_C_DecodeBatch(t *testing.T) {
+	var raw map[string]json.RawMessage
+	r := httptest.NewRequest("POST", "/x:batchY", strings.NewReader(`{"ids":[]}`))
+	r.Header.Set("Content-Type", "text/plain")
+	if err := DecodeBatch(r, &raw); !apierr.HasCode(err, apierr.CodeUnsupportedMediaType) {
+		t.Fatalf("content type: %v", err)
+	}
+	deep := strings.Repeat(`{"a":`, MaxJSONDepth+1) + "1" + strings.Repeat("}", MaxJSONDepth+1)
+	r = httptest.NewRequest("POST", "/x:batchY", strings.NewReader(deep))
+	r.Header.Set("Content-Type", "application/json")
+	if err := DecodeBatch(r, &raw); !apierr.HasCode(err, apierr.CodeInvalidRequest) {
+		t.Fatalf("depth: %v", err)
+	}
+	ids := make([]string, MaxArrayLen+5)
+	for i := range ids {
+		ids[i] = `"x"`
+	}
+	r = httptest.NewRequest("POST", "/x:batchY", strings.NewReader(`{"ids":[`+strings.Join(ids, ",")+`]}`))
+	r.Header.Set("Content-Type", "application/json")
+	if err := DecodeBatch(r, &raw); err != nil {
+		t.Fatalf("no array cap: %v", err)
 	}
 }

@@ -6,8 +6,36 @@ info:
   # Changelog shown in /api/docs (newest first; Spectral wk-changelog). Add an entry with every API change.
   x-changelog:
     - version: 1.0.0
+      date: '2026-12-17'
+      changes:
+        - 'API chỉ trả tiếng Anh: title, detail và errors[].message của mọi problem+json là tiếng Anh, không đổi theo Accept-Language; client dịch theo code và pointer/parameter.'
+        - 'Một mã duy nhất cho phiên bản cũ: etag_mismatch (412 của endpoint đơn lẻ và mã từng mục của thao tác hàng loạt); bỏ precondition_failed.'
+        - 'Problem có required_role (403 permission_denied khi thao tác đòi vai trò, hiện chỉ super_admin); required_permission luôn là mã permission.'
+        - 'errors[]: lỗi ở gốc body có pointer "" (RFC 6901); lỗi tham số query dùng parameter (GET /search: parameter q). Chấp nhận lời mời báo lỗi mật khẩu tại /password.'
+        - 'application/merge-patch+json chỉ dùng cho PATCH: mọi PATCH lõi (trừ SCIM) trả 415 với application/json; POST/PUT trả 415 với merge-patch+json.'
+        - 'ID sai định dạng trên path trả 404 not_found ở mọi endpoint, kể cả bước kiểm schema lúc chạy.'
+        - 'Idempotency-Key: dấu vân tay gồm cả query string (cùng khoá, khác query là 422 idempotency_key_reused).'
+        - 'POST /auth/sessions/current:reauthenticate nhận thêm recovery_code và password (password chỉ cho tài khoản chưa có MFA), khớp với handler.'
+        - 'POST /sso-providers/{provider_id}:test trả checks[].{name, status: ok|failed, detail} đúng schema.'
+        - 'GET /me/permissions: scope=<module>.<type>:<id> như mọi endpoint khác (dạng cũ module:type:id vẫn nhận); scope trả về là ScopeRef {module, type, id, name, path?}.'
+        - 'PATCH /role-bindings/{id}: expires_at không gửi là giữ nguyên, null là bỏ hạn (trước đây {} xoá hạn).'
+        - 'ETag trả kèm mọi action trả đối tượng đã sửa (7 action của user, :enable/:disable service account, POST /sso-group-mappings, PUT /privacy-notice). ServiceAccount, SavedFilter, Import có version.'
+        - 'If-Match được kiểm ở PUT /privacy-notice (bắt buộc khi đã có thông báo; GET trả ETag "v<version>") và POST /users/{user_id}:sendPasswordReset.'
+        - 'CSV vượt 5.000 dòng trả 413 payload_too_large kèm max_rows (khai trong spec, cả xuất CSV trực tiếp của dataio); GET /audit-events dạng CSV cần thêm audit:export (x-csv-permission).'
+        - 'Body của thao tác hàng loạt qua bộ decode chung: 415 khi Content-Type sai, giới hạn độ sâu JSON.'
+    - version: 1.0.0
       date: '2026-12-16'
       changes:
+        - 'Mọi GET trả 200 JSON (trừ Cache-Control: no-store và streaming) có ETag (ETag phiên bản "vN" nếu handler đặt, nếu không thì ETag yếu W/"…" theo nội dung) và trả 304 khi If-None-Match trùng (so sánh yếu).'
+        - 'Operation deprecated: true khai x-deprecated-at và x-sunset (YYYY-MM-DD, sunset cách ít nhất 6 tháng; Spectral wk-deprecated-sunset), tuỳ chọn x-replaced-by (operationId hoặc URI); server trả header Deprecation, Sunset, Link rel="successor-version" và đếm webkit_deprecated_calls_total{operation,client}.'
+        - 'Lỗi 422 validation_failed của bước kiểm schema có message tiếng Anh (không theo Accept-Language; client dịch theo code và pointer). Trường readOnly gửi lên trả read_only_field; read_only_field và unknown_field bị từ chối cả khi api.validate_requests=log.'
+        - 'GET /unused-api-tokens (user:manage, IAM-11): token cá nhân và service account còn hiệu lực không dùng quá policies.unused_token_days ngày (mặc định 90, 0 = tắt), kèm threshold_days; schema UnusedApiToken. Job hằng ngày iam.unused_tokens báo chủ token và super admin (thông báo security.unused_api_tokens).'
+        - 'Group có source (manual | idp | scim, chỉ đọc): nhóm do POST /scim/v2/Groups tạo là scim (dữ liệu cũ được backfill theo audit scim.group_created).'
+        - 'Hạn của quyền cấp gián tiếp không vượt hạn quyền của người cấp (như POST /role-bindings): POST /users và :batchInvite (role_bindings, group_ids), POST /groups/{group_id}/members, :batchAdd và PATCH thành viên trả 422 out_of_range. Hạn khi tạo binding toàn hệ thống chỉ tính quyền toàn hệ thống của người cấp.'
+        - 'Super admin ở mọi trạng thái (locked, invited, hoặc qua nhóm giữ super_admin) chỉ super admin đang hoạt động mới thao tác được: thêm :unlock, :revokeInvitation, :resendInvitation và gỡ khỏi nhóm super_admin (403).'
+        - 'PATCH/DELETE /role-bindings/{id}, :batchDelete và /service-accounts/{id}: id không tồn tại trả 403 permission_denied trừ khi người gọi có member:manage toàn hệ thống (không lộ binding nào tồn tại).'
+        - 'UserPreferences/UserPreferencesPatch có is_sidebar_collapsed (boolean, mặc định false): trạng thái thu gọn sidebar lưu theo người dùng (UI-01).'
+        - 'Mọi operation có tham số query hoặc request body khai 422 validation_failed (bước kiểm schema lúc chạy trả 422 cho query/body sai; schemathesis trên mỗi PR). POST /users/{user_id}:disable bỏ trường dry_run (handler chưa từng hỗ trợ, gửi lên bị 422 unknown_field).'
         - 'GET/PATCH /settings: mục core và policies có schema theo từng khoá (Settings*/Settings*Patch: kiểu, enum, min/max, format); core.smtp.host theo pattern tên máy, core.smtp.from là email hoặc rỗng, message của banner/bảo trì là {vi, en} tối đa 500 ký tự. Mọi trường là bắt buộc sau khi gộp merge-patch (null trả 422). Mật khẩu SMTP không có trong schema (chỉ WEBKIT_SMTP_URL); has_password chỉ đọc.'
     - version: 1.0.0
       date: '2026-12-15'
@@ -36,6 +64,7 @@ x-permissions:
   - member:manage
   - role:manage
   - audit:read
+  - audit:export
   - system:manage
 servers:
   - url: /api/v1
@@ -217,6 +246,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -284,6 +315,9 @@ paths:
     post:
       operationId: reauthenticateSession
       summary: Mở phiên nâng cấp 15 phút bằng mã MFA
+      description: >-
+        Gửi đúng một trong code (TOTP), recovery_code, webauthn_assertion. Tài khoản chưa có yếu tố MFA nào thì
+        gửi password; tài khoản đã có MFA gửi password nhận 401 invalid_credentials. Không gửi gì là 400 invalid_request.
       tags: [auth]
       x-permission: authenticated
       x-rate-limit: 5/15min/user
@@ -298,11 +332,21 @@ paths:
                 code:
                   type: string
                   maxLength: 12
+                recovery_code:
+                  type: string
+                  maxLength: 64
+                password:
+                  description: Chỉ cho tài khoản chưa có yếu tố MFA nào
+                  type: string
+                  format: password
+                  maxLength: 1024
                 webauthn_assertion:
                   type: object
                   x-external-schema: true
                   additionalProperties: true
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '200':
           description: Thời hạn phiên nâng cấp
           content:
@@ -347,6 +391,8 @@ paths:
                   description: Mã MFA local (SSO-05). Bắt buộc khi tài khoản có MFA đã kích hoạt; server trả 401 nếu thiếu hoặc sai. Bỏ trống khi tài khoản chưa có MFA.
                   maxLength: 12
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -376,6 +422,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -611,6 +659,8 @@ paths:
             type: string
             maxLength: 512
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -653,6 +703,8 @@ paths:
           schema:
             type: string
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -719,6 +771,8 @@ paths:
                 logout_token:
                   type: string
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -912,6 +966,8 @@ paths:
       parameters:
         - $ref: '#/components/parameters/ScopeQuery'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -949,6 +1005,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1013,6 +1071,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1043,6 +1103,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1113,6 +1175,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1281,6 +1345,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1314,6 +1380,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1427,6 +1495,8 @@ paths:
           schema:
             type: string
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1530,6 +1600,8 @@ paths:
                 is_shared:
                   type: boolean
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1601,6 +1673,8 @@ paths:
           schema:
             type: string
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1707,6 +1781,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1784,6 +1860,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1916,6 +1994,10 @@ paths:
             type: integer
             minimum: 1
       responses:
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -1924,7 +2006,7 @@ paths:
             text/csv:
               schema:
                 type: string
-                description: Với Accept text/csv, tối đa 5.000 dòng cùng bộ lọc và quyền của danh sách JSON; vượt thì 400, dùng POST /exports
+                description: Với Accept text/csv, tối đa 5.000 dòng cùng bộ lọc và quyền của danh sách JSON; vượt thì 413 payload_too_large, dùng POST /exports
             application/json:
               schema:
                 allOf:
@@ -2036,7 +2118,7 @@ paths:
       operationId: batchDisableUsers
       summary: Vô hiệu hoá hàng loạt người dùng
       description: >-
-        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter: "chọn tất cả N" lấy dòng (kèm version) qua GET /users rồi gửi items. Mỗi mục chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin).
+        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter: "chọn tất cả N" lấy dòng (kèm version) qua GET /users rồi gửi items. Mỗi mục chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin).
       tags: [users]
       x-permission: user:manage
       x-batch-mode: all_or_nothing
@@ -2078,7 +2160,7 @@ paths:
       operationId: batchEnableUsers
       summary: Kích hoạt lại hàng loạt người dùng
       description: >-
-        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter (xem batchDisable).
+        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter (xem batchDisable).
       tags: [users]
       x-permission: user:manage
       x-batch-mode: all_or_nothing
@@ -2116,7 +2198,7 @@ paths:
       operationId: batchResendUserInvitations
       summary: Gửi lại lời mời hàng loạt
       description: >-
-        Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (chỉ mục đó lỗi). Mỗi mục chạy và commit riêng; trả 200 với kết quả từng id.
+        Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (chỉ mục đó lỗi). Mỗi mục chạy và commit riêng; trả 200 với kết quả từng id.
       tags: [users]
       x-permission: user:manage
       x-batch-mode: per_item
@@ -2297,6 +2379,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -2343,6 +2427,8 @@ paths:
                   minLength: 1
                   maxLength: 500
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -2383,6 +2469,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -2430,9 +2518,9 @@ paths:
                   maxLength: 500
                 transfer_to_user_id:
                   $ref: '#/components/schemas/Id'
-                dry_run:
-                  type: boolean
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -2473,6 +2561,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -2520,6 +2610,8 @@ paths:
                   minLength: 1
                   maxLength: 500
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -2610,6 +2702,8 @@ paths:
                   minLength: 1
                   maxLength: 500
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -2645,6 +2739,8 @@ paths:
         - $ref: '#/components/parameters/UserId'
         - $ref: '#/components/parameters/ScopeQuery'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -2690,6 +2786,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -2730,6 +2828,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -2763,6 +2863,8 @@ paths:
         - $ref: '#/components/parameters/PageToken'
         - $ref: '#/components/parameters/UserId'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -2812,6 +2914,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -2872,6 +2976,52 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
 
+  /unused-api-tokens:
+    get:
+      operationId: listUnusedApiTokens
+      summary: API token (cá nhân và service account) không dùng quá policies.unused_token_days ngày (IAM-11)
+      description: >-
+        Danh sách cần xử lý của IAM-11: token còn hiệu lực có lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng) cũ hơn
+        threshold_days. Chỉ metadata, không có bí mật. Job hằng ngày iam.unused_tokens gửi thông báo
+        security.unused_api_tokens cho chủ token (chủ service account) và super admin. threshold_days = 0 là tắt (danh sách rỗng).
+      tags: [users]
+      x-permission: user:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '200':
+          description: Danh sách UnusedApiToken
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, threshold_days]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UnusedApiToken'
+                  next_page_token:
+                    type: string
+                  total_size:
+                    type: integer
+                    minimum: 0
+                  threshold_days:
+                    type: integer
+                    minimum: 0
+                    description: Giá trị policies.unused_token_days đang áp dụng (0 = tắt)
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /users/{user_id}/identities:
     get:
       operationId: listUserIdentities
@@ -2883,6 +3033,8 @@ paths:
         - $ref: '#/components/parameters/PageToken'
         - $ref: '#/components/parameters/UserId'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -2955,6 +3107,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -2994,6 +3148,8 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3118,6 +3274,8 @@ paths:
                   type: ['string', 'null']
                   maxLength: 500
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3182,6 +3340,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3362,6 +3522,8 @@ paths:
                     - $ref: '#/components/schemas/Timestamp'
                     - type: 'null'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3422,6 +3584,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3463,6 +3627,8 @@ paths:
           schema:
             $ref: '#/components/schemas/Id'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3596,6 +3762,8 @@ paths:
                 owner_user_id:
                   $ref: '#/components/schemas/Id'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3643,6 +3811,8 @@ paths:
                   minLength: 1
                   maxLength: 500
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3681,6 +3851,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3714,6 +3886,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3826,6 +4000,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3856,6 +4032,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -3892,6 +4070,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -4106,6 +4286,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -4156,6 +4338,8 @@ paths:
           schema:
             $ref: '#/components/schemas/Timestamp'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -4234,7 +4418,7 @@ paths:
       operationId: batchDeleteRoleBindings
       summary: Xoá hàng loạt phân quyền
       description: >-
-        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback). Quyền member:manage được kiểm tra trên phạm vi của từng binding trước khi so version; gỡ super admin cần super admin trong phiên step-up.
+        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback). Quyền member:manage được kiểm tra trên phạm vi của từng binding trước khi so version; gỡ super admin cần super admin trong phiên step-up.
       tags: [rbac]
       x-permission: member:manage
       x-batch-mode: all_or_nothing
@@ -4290,10 +4474,13 @@ paths:
               additionalProperties: false
               properties:
                 expires_at:
+                  description: Không gửi là giữ nguyên hạn; null là bỏ hạn (vĩnh viễn); thời điểm là đặt hạn mới (phải ở tương lai)
                   anyOf:
                     - $ref: '#/components/schemas/Timestamp'
                     - type: 'null'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -4355,6 +4542,8 @@ paths:
       summary: Tra cứu nhật ký kiểm toán (mặc định 7 ngày, tối đa 92 ngày)
       tags: [audit]
       x-permission: audit:read
+      # Accept: text/csv additionally needs audit:export (403 permission_denied, required_permission=audit:export).
+      x-csv-permission: audit:export
       parameters:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
@@ -4407,6 +4596,10 @@ paths:
             default: -occurred_at
         - $ref: '#/components/parameters/IncludeHiddenCount'
       responses:
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -4415,7 +4608,7 @@ paths:
             text/csv:
               schema:
                 type: string
-                description: Với Accept text/csv, tối đa 5.000 dòng (cần thêm quyền audit:export); vượt thì 400, dùng POST /exports
+                description: Với Accept text/csv, tối đa 5.000 dòng (cần thêm quyền audit:export); vượt thì 413 payload_too_large, dùng POST /exports
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditEventPage'
@@ -4466,6 +4659,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -4576,6 +4771,8 @@ paths:
           schema:
             type: string
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -4644,6 +4841,8 @@ paths:
             type: string
             enum: [create, update, unchanged, error]
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -4734,6 +4933,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -4842,6 +5043,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -4950,6 +5153,8 @@ paths:
           schema:
             type: string
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -4977,7 +5182,7 @@ paths:
       operationId: batchCancelJobs
       summary: Huỷ hàng loạt job
       description: >-
-        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel; version so sau bước kiểm quyền.
+        Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel; version so sau bước kiểm quyền.
       tags: [dataio]
       x-permission: authenticated
       x-batch-mode: all_or_nothing
@@ -5015,7 +5220,7 @@ paths:
       operationId: batchRetryJobs
       summary: Chạy lại hàng loạt job thất bại
       description: >-
-        Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (chỉ job đó lỗi).
+        Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (chỉ job đó lỗi).
       tags: [dataio]
       x-permission: system:manage
       x-batch-mode: per_item
@@ -5092,6 +5297,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -5132,6 +5339,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -5187,6 +5396,8 @@ paths:
           schema:
             type: string
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -5309,6 +5520,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -5519,6 +5732,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -5565,6 +5780,8 @@ paths:
               type: object
               additionalProperties: false
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -5607,6 +5824,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -5718,6 +5937,8 @@ paths:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '200':
@@ -6274,6 +6495,8 @@ paths:
                   minLength: 1
                   maxLength: 50000
       responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
         '429':
           $ref: '#/components/responses/RateLimited'
         '404':
@@ -6781,6 +7004,10 @@ components:
           items:
             $ref: '#/components/schemas/FieldError'
         required_permission:
+          description: 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò)
+          type: string
+        required_role:
+          description: 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin)
           type: string
         conflicting_id:
           $ref: '#/components/schemas/Id'
@@ -6792,6 +7019,10 @@ components:
           minimum: 0
         max:
           description: batch_too_large - số mục tối đa của một lô
+          type: integer
+          minimum: 1
+        max_rows:
+          description: 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv)
           type: integer
           minimum: 1
 
@@ -6821,7 +7052,7 @@ components:
     BatchItems:
       description: >-
         Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả
-        request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô).
+        request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
       type: array
       minItems: 1
       maxItems: 200
@@ -6840,7 +7071,7 @@ components:
           enum: [ok, error]
         code:
           description: >-
-            Mã lỗi ổn định (như problem+json code) khi status = error; precondition_failed khi version gửi lên không
+            Mã lỗi ổn định (như problem+json code) khi status = error; etag_mismatch khi version gửi lên không
             còn hiện hành (ngữ nghĩa 412 của If-Match)
           type: string
         message:
@@ -6879,7 +7110,7 @@ components:
         id:
           $ref: '#/components/schemas/Id'
         code:
-          description: Mã lỗi ổn định như endpoint đơn lẻ; precondition_failed khi version không còn hiện hành
+          description: Mã lỗi ổn định như endpoint đơn lẻ; etag_mismatch khi version không còn hiện hành
           type: string
         message:
           type: string
@@ -7266,7 +7497,7 @@ components:
 
     UserPreferences:
       type: object
-      required: [timezone, date_format, theme, table_density, landing_page, table_layouts, notifications, updated_at]
+      required: [timezone, date_format, theme, table_density, landing_page, is_sidebar_collapsed, table_layouts, notifications, updated_at]
       additionalProperties: false
       properties:
         timezone:
@@ -7285,6 +7516,9 @@ components:
         landing_page:
           type: string
           maxLength: 255
+        is_sidebar_collapsed:
+          type: boolean
+          description: Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
         table_layouts:
           type: object
           maxProperties: 50
@@ -7322,6 +7556,9 @@ components:
         landing_page:
           type: string
           maxLength: 255
+        is_sidebar_collapsed:
+          type: boolean
+          description: Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
         table_layouts:
           type: object
           maxProperties: 50
@@ -7393,6 +7630,43 @@ components:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
 
+    UnusedApiToken:
+      type: object
+      description: API token lâu không dùng (IAM-11), dưới góc nhìn quản trị; không bao giờ có bí mật hay hash
+      required: [id, owner_type, owner_id, owner_name, name, prefix, expires_at, created_at, idle_days]
+      additionalProperties: false
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+          readOnly: true
+        owner_type:
+          type: string
+          enum: [user, service_account]
+        owner_id:
+          $ref: '#/components/schemas/Id'
+        owner_name:
+          type: string
+          description: Tên người dùng hoặc service account sở hữu token
+        name:
+          type: string
+          maxLength: 120
+        prefix:
+          type: string
+          readOnly: true
+        expires_at:
+          $ref: '#/components/schemas/Timestamp'
+        last_used_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        created_at:
+          $ref: '#/components/schemas/Timestamp'
+          readOnly: true
+        idle_days:
+          type: integer
+          minimum: 0
+          readOnly: true
+          description: Số ngày kể từ lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng)
+
     UserApiToken:
       type: object
       description: Metadata API token cá nhân dưới góc nhìn quản trị; không bao giờ có bí mật hay hash
@@ -7443,9 +7717,15 @@ components:
 
     SavedFilter:
       type: object
-      required: [id, name, target, query, is_shared, owner_user_id]
+      required: [id, name, target, query, is_shared, owner_user_id, version]
       additionalProperties: false
       properties:
+        version:
+          description: Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+          type: integer
+          format: int64
+          minimum: 1
+          readOnly: true
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true
@@ -7492,7 +7772,7 @@ components:
     # --- Nhóm, ServiceAccount ---
     Group:
       type: object
-      required: [id, name, member_count, created_at, updated_at]
+      required: [id, name, member_count, source, created_at, updated_at]
       additionalProperties: false
       properties:
         version:
@@ -7514,6 +7794,11 @@ components:
           type: integer
           minimum: 0
           readOnly: true
+        source:
+          type: string
+          enum: [manual, idp, scim]
+          readOnly: true
+          description: Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
         created_at:
           $ref: '#/components/schemas/Timestamp'
           readOnly: true
@@ -7544,9 +7829,15 @@ components:
 
     ServiceAccount:
       type: object
-      required: [id, name, owner_user_id, status, created_at, updated_at]
+      required: [id, name, owner_user_id, status, created_at, updated_at, version]
       additionalProperties: false
       properties:
+        version:
+          description: Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+          type: integer
+          format: int64
+          minimum: 1
+          readOnly: true
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true
@@ -7929,9 +8220,15 @@ components:
 
     Import:
       type: object
-      required: [id, kind, mode, status, created_by, created_at, expires_at]
+      required: [id, kind, mode, status, created_by, created_at, expires_at, version]
       additionalProperties: false
       properties:
+        version:
+          description: Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+          type: integer
+          format: int64
+          minimum: 1
+          readOnly: true
         id:
           $ref: '#/components/schemas/Id'
           readOnly: true

@@ -87,9 +87,9 @@ func (m *InventoryModule) mapWriteErr(ctx context.Context, name string, err erro
 	}
 	switch pg.Code {
 	case "23503": // resources_owner_fk
-		return apierr.Validation(apierr.Field("/owner_user_id", "not_found_reference", "Người phụ trách không tồn tại"))
+		return apierr.Validation(apierr.Field("/owner_user_id", "not_found_reference", "Owner not found"))
 	case "23514":
-		return apierr.Validation(apierr.Field("/", "invalid_format", fmt.Sprintf("Dữ liệu vi phạm ràng buộc %s", pg.ConstraintName)))
+		return apierr.Validation(apierr.Field("/", "invalid_format", "The data violates a database constraint"))
 	}
 	return err
 }

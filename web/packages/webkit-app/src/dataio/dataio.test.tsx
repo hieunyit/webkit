@@ -60,7 +60,7 @@ describe('UI-03/CSV-01: ImportWizard', () => {
         );
       }
       if (url.includes('/imports/imp1/rows')) {
-        return json({ items: [{ line: 3, status: 'error', changes: [], errors: [{ message: 'ip invalid' }] }] });
+        return json({ items: [{ line: 3, status: 'error', changes: [], errors: [{ pointer: '/ip', code: 'invalid_format', message: 'ip invalid' }] }] });
       }
       if (url.endsWith('/imports/imp1:commit')) {
         return json({ id: 'imp1', status: 'committing' }, 202);
@@ -91,7 +91,7 @@ describe('UI-03/CSV-01: ImportWizard', () => {
     // validate: upload multipart
     expect(await screen.findByText('1 errors')).toBeInTheDocument();
     expect(screen.getByText('2 to create')).toBeInTheDocument();
-    expect(screen.getByTestId('import-errors')).toHaveTextContent('ip invalid');
+    expect(screen.getByTestId('import-errors')).toHaveTextContent('ip: Invalid format.');
     const upload = calls.find((c) => c.url.endsWith('/imports') && c.method === 'POST')!;
     expect(upload.body).toBeInstanceOf(FormData);
     const fd = upload.body as FormData;

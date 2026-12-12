@@ -19,15 +19,37 @@ Version và quan hệ giữa các sản phẩm: [COMPATIBILITY.md](COMPATIBILITY
 ## 0. Việc phải làm trước lần kích hoạt đầu
 
 1. **Scope npm khớp chủ sở hữu:** đã xong (2026-12-12). GitHub owner và npm scope đều là `hieunyit`, gói tên `@hieunyit/webkit-*`.
-2. **Thêm metadata publish vào từng `web/packages/*/package.json`** (chưa làm, vì đang tạm dừng):
+2. **Metadata publish trong từng `web/packages/*/package.json`:** đã xong (N5, 2026-12-12). Mỗi gói có:
    ```json
-   "repository": { "type": "git", "url": "git+https://github.com/hieunyit/webkit.git", "directory": "web/packages/webkit-core" },
+   "repository": { "type": "git", "url": "git+https://github.com/hieunyit/webkit.git", "directory": "web/packages/<gói>" },
    "publishConfig": { "registry": "https://npm.pkg.github.com", "access": "restricted" },
-   "files": ["dist", "src", "!src/**/*.test.*", "!src/stories"]
+   "files": ["dist", "!dist/**/*.test.*", "src", "!src/**/*.test.*", "!src/**/*.stories.*", "!src/stories"]
    ```
-   `src` phải có trong gói: `@hieunyit/webkit-ui` export `./styles.css` từ `src/styles/tokens.css`, và Tailwind của dự án
-   sinh bởi `create-webkit-app` quét `node_modules/@hieunyit/webkit-{ui,app}/src/**`. Hiện chưa có `files`, `npm pack`
-   kèm cả test và stories. Kiểm bằng `npm pack --dry-run -w @hieunyit/webkit-ui`.
+   Gói cũng có `description` và `license: "UNLICENSED"` (repo private, chưa có file LICENSE).
+
+   `src` phải có trong gói:
+   - `@hieunyit/webkit-ui` export `./styles.css` từ `src/styles/tokens.css`;
+   - Tailwind của dự án sinh bởi `create-webkit-app` quét `node_modules/@hieunyit/webkit-{ui,app}/src/**`;
+   - source map trong `dist` trỏ về `src`.
+
+   Sau `build`, mỗi gói chạy `postbuild`: `node ../../scripts/prune-dist.mjs` xoá file trong `dist` không còn source tương ứng
+   trong `src`. Vì vậy file build cũ của source đã xoá không lọt vào gói (trước đây có `webkit-app/dist/pages/admin/groups/etag.*`).
+   Không xoá cả `dist` trước khi build: như vậy `dist` luôn dùng được, và build song song của gói phụ thuộc không thấy nó biến mất.
+   Muốn xoá sạch thì chạy `npm run clean -w <gói>`.
+
+   Kiểm tra bằng:
+   ```sh
+   cd web && npm run build:libs
+   npm pack --dry-run -w @hieunyit/webkit-ui   # tương tự cho core/app/testkit
+   ```
+   Kết quả kiểm ngày 2026-12-12: không có `*.test.*`, `stories` hay `storybook-static` trong 4 gói:
+
+   | Gói | Số file |
+   |---|---|
+   | core | 97 |
+   | ui | 117 |
+   | app | 363 |
+   | testkit | 6 |
 3. **Workflow publish riêng** (`.github/workflows/release.yml`), chỉ chạy khi push tag `v*` hoặc `workflow_dispatch`,
    `needs` toàn bộ job của `ci.yml`, quyền tối thiểu `contents: write` + `packages: write`.
 
@@ -60,7 +82,16 @@ Trước khi tag: `make lint`, `make test` (có DB), `make check-gen-api`, cập
 Cấu hình: `web/.changeset/config.json` (`access: restricted`, `baseBranch: master`, nhóm `fixed` cho `@hieunyit/webkit-*`,
 gói private như `@hieunyit/webkit-demo` không được version/publish). CLI: `@changesets/cli` (devDependency của `web/`).
 
-Trong lúc phát triển, mỗi PR đổi gói npm thêm một changeset:
+Trong lúc phát triển, mỗi PR đổi gói npm (`web/packages/**`) thêm một changeset. CI kiểm điều này: job `changesets` trong
+`ci.yml` chạy `npx changeset status --since=origin/<nhánh gốc>`. Nếu thay đổi không cần phát hành, dùng
+`npx changeset add --empty`.
+
+Workflow `.github/workflows/version-packages.yml` ("Version Packages") đang **tắt**:
+- chỉ chạy bằng tay (`workflow_dispatch`), không có trigger push;
+- chỉ mở PR `changeset version`, không publish (không có `changeset publish` hay quyền `packages: write`);
+- trong file có chú thích cách kích hoạt.
+
+Các lệnh:
 
 ```sh
 cd web

@@ -370,6 +370,7 @@ func (m *Module) handleGetNotice(w http.ResponseWriter, r *http.Request) {
 		n.AcknowledgedAt = &ackAt
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	etag.Set(w, int64(row.Version)) // If-Match of PUT /privacy-notice
 	httpx.JSON(w, http.StatusOK, n)
 }
 
@@ -387,13 +388,29 @@ func (m *Module) handlePutNotice(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Content = strings.TrimSpace(body.Content)
 	if body.Content == "" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/content", "required", "nội dung thông báo bắt buộc")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/content", "required", "content is required")))
 		return
 	}
 	a, _ := module.ActorFrom(r.Context())
 	now := m.svc.now()
 	var n Notice
 	err := m.svc.Tx.WithTx(r.Context(), func(tx pgx.Tx) error {
+		// O1 C: If-Match is the version of the notice being replaced (ETag of GET /privacy-notice), compared under a
+		// lock so two admins publishing at once do not both win; the very first publish has nothing to match.
+		if _, err := tx.Exec(r.Context(), "SELECT pg_advisory_xact_lock(hashtext('core.privacy_notices'))"); err != nil {
+			return err
+		}
+		var cur int64
+		if latest, err := store.New(tx).GetLatestNotice(r.Context()); err == nil {
+			cur = int64(latest.Version)
+		} else if !db.IsNoRows(err) {
+			return err
+		}
+		if cur > 0 || strings.TrimSpace(r.Header.Get("If-Match")) != "" {
+			if err := etag.CheckIfMatch(r, cur); err != nil {
+				return err
+			}
+		}
 		row, err := store.New(tx).PublishNotice(r.Context(), store.PublishNoticeParams{Content: body.Content, PublishedBy: &a.ID, PublishedAt: now})
 		if err != nil {
 			return err
@@ -414,6 +431,7 @@ func (m *Module) handlePutNotice(w http.ResponseWriter, r *http.Request) {
 	}
 	m.svc.ResetNoticeCache() // enforce the new version at once on this pod
 	w.Header().Set("Cache-Control", "no-store")
+	etag.Set(w, int64(n.Version))
 	httpx.JSON(w, http.StatusOK, n)
 }
 
@@ -431,7 +449,7 @@ func (m *Module) handleAckNotice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Version <= 0 {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/version", "out_of_range", "version phải > 0")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/version", "out_of_range", "version must be > 0")))
 		return
 	}
 	exists, err := store.New(m.svc.DB).NoticeExists(r.Context(), int32(body.Version))
@@ -559,7 +577,7 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 	}
 	targetID, err := uuid.Parse(chi.URLParam(r, "user_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("user_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	var body struct {
@@ -571,7 +589,7 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Reason = strings.TrimSpace(body.Reason)
 	if body.Reason == "" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "required", "lý do ẩn danh hoá bắt buộc")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "required", "A reason is required")))
 		return
 	}
 
@@ -592,7 +610,7 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if status != "disabled" || anonAt != nil {
-			return apierr.New("invalid_state_transition").WithDetail("chỉ ẩn danh hoá được user đã vô hiệu hoá và chưa ẩn danh")
+			return apierr.New("invalid_state_transition").WithDetail("Only a disabled, not yet anonymized user can be anonymized")
 		}
 		u, err := q.AnonymizeUser(r.Context(), store.AnonymizeUserParams{ID: targetID, Name: anonName, Email: anonEmail, Now: now})
 		if err != nil {

@@ -1,9 +1,9 @@
 import { useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '../auth/AuthContext';
+import { useAuth, useOptionalAuth } from '../auth/AuthContext';
 import { SUPPORTED_LOCALES, type SupportedLocale } from '../i18n/index';
 import { writePrefCache } from './prefCache';
-import { useTheme, type DensityMode, type ThemeMode } from '../theme/ThemeContext';
+import { useOptionalTheme, useTheme, type DensityMode, type ThemeMode } from '../theme/ThemeContext';
 
 /**
  * Tuỳ chọn người dùng (theme, density, ngôn ngữ, múi giờ): SERVER là nguồn chuẩn
@@ -100,5 +100,43 @@ export function usePreferenceActions() {
     [api, i18n, refreshSession],
   );
 
-  return { setTheme: setThemeMode, setDensity: setDensityMode, setTimezone, setLocale };
+  /** UI-01: trạng thái thu gọn sidebar theo người dùng. Ghi cache ngay rồi lưu server; lỗi lưu thì giữ cache (không chặn UI). */
+  const setSidebarCollapsed = useCallback(
+    async (collapsed: boolean) => {
+      writePrefCache('sidebarCollapsed', String(collapsed));
+      await updatePreferences({ is_sidebar_collapsed: collapsed });
+    },
+    [updatePreferences],
+  );
+
+  return { setTheme: setThemeMode, setDensity: setDensityMode, setTimezone, setLocale, setSidebarCollapsed };
+}
+
+/**
+ * Mật độ bảng theo tuỳ chọn tài khoản (preferences.table_density) cho DataTable: đọc từ ThemeProvider,
+ * đổi thì áp ngay rồi lưu server (lỗi thì hoàn lại). Ngoài ThemeProvider (story/test) trả null.
+ */
+export function useDensityPreference(): { density: DensityMode; setDensity: (mode: DensityMode) => Promise<void> } | null {
+  const theme = useOptionalTheme();
+  const auth = useOptionalAuth();
+  const update = auth?.updatePreferences;
+  const themeSet = theme?.setDensity;
+  const current = theme?.density;
+  const setDensity = useCallback(
+    async (mode: DensityMode) => {
+      if (!themeSet) return;
+      const prev = current;
+      themeSet(mode);
+      if (!update) return;
+      try {
+        await update({ table_density: mode });
+      } catch (err) {
+        if (prev) themeSet(prev);
+        throw err;
+      }
+    },
+    [themeSet, current, update],
+  );
+  if (!theme) return null;
+  return { density: theme.density, setDensity };
 }

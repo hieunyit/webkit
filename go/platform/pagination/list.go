@@ -175,7 +175,7 @@ func (l *List) Where() (string, []any, error) {
 	vals := make([]any, len(l.after))
 	for i, v := range l.after {
 		if v == nil {
-			return "", nil, apierr.InvalidRequest("page_token không hợp lệ")
+			return "", nil, apierr.InvalidRequest("Invalid page_token")
 		}
 		vals[i] = *v
 	}
@@ -252,6 +252,10 @@ type ListSource[T any] struct {
 	// When set, RunList answers 400 invalid_request for any other expand value before querying, then runs the
 	// hooks of the requested values on the page. Nil keeps the old behaviour (expand is parsed, not enforced).
 	Expand map[string]func(ctx context.Context, items []T) error
+	// Fields (A50, optional) allowlists ?fields= (JSON member names, dotted paths, "name.*"; see ServeOne). When
+	// set, RunList answers 400 invalid_request for any other field before querying and ServeList returns only the
+	// requested members of each item (id always, plus the expanded ones). Nil keeps the old behaviour.
+	Fields []string
 }
 
 // RunList executes a ListSource for the request and returns the page (errors are problem+json ready).
@@ -261,12 +265,11 @@ func RunList[T any](r *http.Request, codec module.PageCodec, s query.Schema, src
 	if err != nil {
 		return Page[T]{}, nil, err
 	}
-	if src.Expand != nil {
-		for _, e := range l.Expand {
-			if src.Expand[e] == nil {
-				return Page[T]{}, l, apierr.InvalidRequest(fmt.Sprintf("expand %q không được hỗ trợ", e))
-			}
-		}
+	if err := checkExpand(l.Expand, src.Expand != nil, func(e string) bool { return src.Expand[e] != nil }); err != nil {
+		return Page[T]{}, l, err
+	}
+	if err := CheckFields(l.Fields, src.Fields); err != nil {
+		return Page[T]{}, l, err
 	}
 	key := src.Key
 	if key == nil {
@@ -379,11 +382,20 @@ func fieldByTag(t reflect.Type, col string) []int {
 
 // ServeList is RunList plus the 200 JSON response or the problem+json error.
 func ServeList[T any](w http.ResponseWriter, r *http.Request, codec module.PageCodec, s query.Schema, src ListSource[T]) {
-	pg, _, err := RunList(r, codec, s, src)
+	pg, l, err := RunList(r, codec, s, src)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
 	listrows.Report(r.Context(), len(pg.Items)) // PLT-06/A64: the bulk-read alert counts rows returned, not page_size
+	if enforced := src.Fields != nil; enforced && len(l.Fields) > 0 {
+		pp, err := projectPage(pg, l.Fields, l.Expand)
+		if err != nil {
+			httpx.Fail(w, r, apierr.Internal(err))
+			return
+		}
+		httpx.JSON(w, http.StatusOK, pp)
+		return
+	}
 	httpx.JSON(w, http.StatusOK, pg)
 }

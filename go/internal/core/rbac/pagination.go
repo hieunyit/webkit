@@ -1,8 +1,10 @@
 package rbac
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -30,7 +32,7 @@ func ParseScopeQuery(raw string) (ref *module.ScopeRef, isGlobal bool, err error
 		mod, kind, ok2 := strings.Cut(left, ".")
 		id, e := uuid.Parse(idStr)
 		if !ok2 || mod == "" || kind == "" || e != nil {
-			return nil, false, apierr.InvalidRequest("scope dạng <module>.<type>:<id>")
+			return nil, false, apierr.InvalidRequest("scope must be <module>.<type>:<id>")
 		}
 		return &module.ScopeRef{Module: mod, Kind: kind, ID: id}, false, nil
 	}
@@ -38,11 +40,11 @@ func ParseScopeQuery(raw string) (ref *module.ScopeRef, isGlobal bool, err error
 	if len(parts) == 3 {
 		id, e := uuid.Parse(parts[2])
 		if parts[0] == "" || parts[1] == "" || e != nil {
-			return nil, false, apierr.InvalidRequest("scope dạng <module>.<type>:<id>")
+			return nil, false, apierr.InvalidRequest("scope must be <module>.<type>:<id>")
 		}
 		return &module.ScopeRef{Module: parts[0], Kind: parts[1], ID: id}, false, nil
 	}
-	return nil, false, apierr.InvalidRequest("scope dạng <module>.<type>:<id>")
+	return nil, false, apierr.InvalidRequest("scope must be <module>.<type>:<id>")
 }
 
 func newID() uuid.UUID {
@@ -51,4 +53,24 @@ func newID() uuid.UUID {
 		return uuid.New()
 	}
 	return id
+}
+
+// optionalTime is a merge-patch timestamp member: Set reports that the key was present, Value is nil for null.
+type optionalTime struct {
+	Set   bool
+	Value *time.Time
+}
+
+func (o *optionalTime) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	if string(b) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var t time.Time
+	if err := json.Unmarshal(b, &t); err != nil {
+		return err
+	}
+	o.Value = &t
+	return nil
 }

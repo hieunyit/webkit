@@ -6,6 +6,7 @@
     "title": "Danh sách tài nguyên",
     "description": "Quản lý máy chủ, cơ sở dữ liệu và dịch vụ hạ tầng",
     "create": "Thêm tài nguyên",
+    "edit": "Sửa tài nguyên",
     "importCsv": "Nhập CSV",
     "name": "Tên tài nguyên",
     "env": "Môi trường",
@@ -25,5 +26,8 @@
     "archiveReason": "Lý do lưu trữ",
     "reasonRequired": "Cần nhập lý do",
     "delete": "Xoá hẳn (đã lưu trữ)"
+  },
+  "errors": {
+    "already_archived": "Tài nguyên đã được lưu trữ."
   }
 }

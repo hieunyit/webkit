@@ -4,6 +4,7 @@ export const PREF_CACHE_KEYS = {
   density: 'wk.density',
   locale: 'wk.locale',
   timezone: 'wk.timezone',
+  sidebarCollapsed: 'wk.sidebar.collapsed',
 } as const;
 
 export function readPrefCache(key: keyof typeof PREF_CACHE_KEYS): string | null {

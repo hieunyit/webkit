@@ -84,11 +84,30 @@ const (
 	SSOIdPError         = "sso_idp_error"
 )
 
+// FieldError is one entry of errors[]: a body field (Pointer, RFC 6901: "" is the whole body, "/email" a member) or
+// a query/path parameter (Parameter). An entry without Parameter is a body error and always carries "pointer", so
+// the root pointer "" is rendered rather than dropped.
 type FieldError struct {
 	Pointer   string `json:"pointer,omitempty"`
 	Parameter string `json:"parameter,omitempty"`
 	Code      string `json:"code"`
 	Message   string `json:"message,omitempty"`
+}
+
+// MarshalJSON renders pointer even when it is the root "" (unless the entry is a parameter error).
+func (f FieldError) MarshalJSON() ([]byte, error) {
+	type wire struct {
+		Pointer   *string `json:"pointer,omitempty"`
+		Parameter string  `json:"parameter,omitempty"`
+		Code      string  `json:"code"`
+		Message   string  `json:"message,omitempty"`
+	}
+	out := wire{Parameter: f.Parameter, Code: f.Code, Message: f.Message}
+	if f.Parameter == "" || f.Pointer != "" {
+		p := f.Pointer
+		out.Pointer = &p
+	}
+	return json.Marshal(out)
 }
 
 // Error is the API error. Extra holds extension members (required_permission, conflicting_id, violating_count).
@@ -140,39 +159,39 @@ type def struct {
 var (
 	mu      sync.RWMutex
 	catalog = map[string]def{
-		CodeInvalidRequest:           {400, "Yêu cầu không hợp lệ", "Invalid request"},
-		CodeUnauthenticated:          {401, "Chưa đăng nhập", "Unauthenticated"},
-		CodeMFARequired:              {401, "Cần xác thực MFA", "MFA verification required"},
-		CodeSessionExpired:           {401, "Phiên đã hết hạn", "Session expired"},
-		CodeInvalidCredentials:       {401, "Thông tin đăng nhập không đúng", "Invalid credentials"},
-		CodeAccountLocked:            {401, "Tài khoản bị khoá", "Account is locked"},
-		CodeCSRFFailed:               {403, "CSRF không hợp lệ", "CSRF validation failed"},
-		CodePermissionDenied:         {403, "Không đủ quyền", "Permission denied"},
-		CodeReauthenticationRequired: {403, "Cần xác thực lại", "Reauthentication required"},
-		CodeLocalLoginDisabled:       {403, "Đăng nhập bằng mật khẩu đã bị tắt", "Password login is disabled"},
-		CodePrivacyNoticeRequired:    {403, "Cần xác nhận thông báo dữ liệu cá nhân", "Privacy notice acknowledgement required"},
-		CodeNotFound:                 {404, "Không tìm thấy", "Not found"},
-		CodeMethodNotAllowed:         {405, "Phương thức không được hỗ trợ", "Method not allowed"},
-		CodeAlreadyExists:            {409, "Đã tồn tại", "Already exists"},
-		CodeInvalidStateTransition:   {409, "Chuyển trạng thái không hợp lệ", "Invalid state transition"},
-		CodeInUse:                    {409, "Đang được sử dụng", "Resource is in use"},
-		CodeImmutable:                {409, "Đối tượng hệ thống không được sửa", "System resource is immutable"},
-		CodeLastSuperAdmin:           {409, "Không thể bỏ super admin cuối cùng", "Cannot remove the last active super admin"},
-		CodeSelfActionForbidden:      {409, "Không thể tự thực hiện thao tác này", "Self action is forbidden"},
-		CodeIdempotencyKeyInProgress: {409, "Yêu cầu cùng khoá idempotency đang xử lý", "Idempotency key is currently in progress"},
-		CodeNotReady:                 {409, "Tài nguyên nền chưa sẵn sàng", "Background resource is not ready"},
-		CodeIdPManaged:               {409, "Dữ liệu do IdP hoặc SCIM quản lý", "Resource is managed by IdP or SCIM"},
-		CodeETagMismatch:             {412, "Đối tượng đã bị sửa", "ETag mismatch"},
-		CodePayloadTooLarge:          {413, "Dữ liệu quá lớn", "Payload too large"},
-		CodeUnsupportedMediaType:     {415, "Content-Type không được hỗ trợ", "Unsupported media type"},
-		CodeValidationFailed:         {422, "Dữ liệu không hợp lệ", "Validation failed"},
-		CodeIdempotencyKeyReused:     {422, "Khoá idempotency bị dùng lại với nội dung khác", "Idempotency key reused with different payload"},
-		CodeIfMatchRequired:          {428, "Thiếu If-Match", "If-Match header required"},
-		CodeRateLimited:              {429, "Vượt giới hạn yêu cầu", "Rate limit exceeded"},
-		CodeInternal:                 {500, "Lỗi hệ thống", "Internal server error"},
-		CodeUnavailable:              {503, "Hệ thống đang bảo trì", "Service unavailable"},
-		CodeBatchTooLarge:            {422, "Lô quá lớn", "Batch too large"},
-		CodeBatchFailed:              {422, "Lô bị từ chối", "Batch rejected"},
+		CodeInvalidRequest:           {status: 400, titleEN: "Invalid request"},
+		CodeUnauthenticated:          {status: 401, titleEN: "Unauthenticated"},
+		CodeMFARequired:              {status: 401, titleEN: "MFA verification required"},
+		CodeSessionExpired:           {status: 401, titleEN: "Session expired"},
+		CodeInvalidCredentials:       {status: 401, titleEN: "Invalid credentials"},
+		CodeAccountLocked:            {status: 401, titleEN: "Account is locked"},
+		CodeCSRFFailed:               {status: 403, titleEN: "CSRF validation failed"},
+		CodePermissionDenied:         {status: 403, titleEN: "Permission denied"},
+		CodeReauthenticationRequired: {status: 403, titleEN: "Reauthentication required"},
+		CodeLocalLoginDisabled:       {status: 403, titleEN: "Password login is disabled"},
+		CodePrivacyNoticeRequired:    {status: 403, titleEN: "Privacy notice acknowledgement required"},
+		CodeNotFound:                 {status: 404, titleEN: "Not found"},
+		CodeMethodNotAllowed:         {status: 405, titleEN: "Method not allowed"},
+		CodeAlreadyExists:            {status: 409, titleEN: "Already exists"},
+		CodeInvalidStateTransition:   {status: 409, titleEN: "Invalid state transition"},
+		CodeInUse:                    {status: 409, titleEN: "Resource is in use"},
+		CodeImmutable:                {status: 409, titleEN: "System resource is immutable"},
+		CodeLastSuperAdmin:           {status: 409, titleEN: "Cannot remove the last active super admin"},
+		CodeSelfActionForbidden:      {status: 409, titleEN: "Self action is forbidden"},
+		CodeIdempotencyKeyInProgress: {status: 409, titleEN: "Idempotency key is currently in progress"},
+		CodeNotReady:                 {status: 409, titleEN: "Background resource is not ready"},
+		CodeIdPManaged:               {status: 409, titleEN: "Resource is managed by IdP or SCIM"},
+		CodeETagMismatch:             {status: 412, titleEN: "ETag mismatch"},
+		CodePayloadTooLarge:          {status: 413, titleEN: "Payload too large"},
+		CodeUnsupportedMediaType:     {status: 415, titleEN: "Unsupported media type"},
+		CodeValidationFailed:         {status: 422, titleEN: "Validation failed"},
+		CodeIdempotencyKeyReused:     {status: 422, titleEN: "Idempotency key reused with different payload"},
+		CodeIfMatchRequired:          {status: 428, titleEN: "If-Match header required"},
+		CodeRateLimited:              {status: 429, titleEN: "Rate limit exceeded"},
+		CodeInternal:                 {status: 500, titleEN: "Internal server error"},
+		CodeUnavailable:              {status: 503, titleEN: "Service unavailable"},
+		CodeBatchTooLarge:            {status: 422, titleEN: "Batch too large"},
+		CodeBatchFailed:              {status: 422, titleEN: "Batch rejected"},
 	}
 	baseURL string
 )
@@ -182,7 +201,8 @@ func Register(code string, status int, title string) {
 	RegisterI18n(code, status, title, title)
 }
 
-// RegisterI18n registers a code with localized Vietnamese and English titles.
+// RegisterI18n registers a code with Vietnamese and English titles. Problems are rendered with the English title only
+// (DECISIONS O1: API messages are English); the Vietnamese title is kept for callers that list the catalog.
 func RegisterI18n(code string, status int, titleVI, titleEN string) {
 	if titleEN == "" {
 		titleEN = titleVI
@@ -195,15 +215,23 @@ func RegisterI18n(code string, status int, titleVI, titleEN string) {
 // SetBaseURL sets app.base_url used to build the problem `type`.
 func SetBaseURL(u string) { mu.Lock(); baseURL = strings.TrimRight(u, "/"); mu.Unlock() }
 
+// TypeURI is the problem `type` of code as Write renders it: app.base_url + "/errors/" + code (an absolute URI once
+// SetBaseURL ran). Use it for problems built outside Write, e.g. the stored error of a job (GET /jobs).
+func TypeURI(code string) string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return baseURL + "/errors/" + code
+}
+
 // New builds an error for a catalogued code; unknown codes become 500.
 func New(code string) *Error {
 	mu.RLock()
 	d, ok := catalog[code]
 	mu.RUnlock()
 	if !ok {
-		d = def{status: 500, titleVI: "Lỗi hệ thống", titleEN: "Internal server error"}
+		d = def{status: 500, titleEN: "Internal server error"}
 	}
-	return &Error{Status: d.status, Code: code, Title: d.titleVI}
+	return &Error{Status: d.status, Code: code, Title: d.titleEN}
 }
 
 func InvalidRequest(detail string) *Error { return New(CodeInvalidRequest).WithDetail(detail) }
@@ -234,6 +262,13 @@ func PermissionDenied(perm string) *Error {
 		e = e.With("required_permission", perm)
 	}
 	return e
+}
+
+// RoleRequired is 403 permission_denied for an action that needs a role rather than a permission (e.g. only a
+// super admin may touch a super admin): the role code goes into required_role, never into required_permission,
+// which always holds a permission code (DECISIONS O1).
+func RoleRequired(role string) *Error {
+	return New(CodePermissionDenied).With("required_role", role)
 }
 func AlreadyExists(conflictingID string) *Error {
 	e := New(CodeAlreadyExists)
@@ -295,7 +330,7 @@ func Unavailable(retryAfterSeconds int) *Error {
 func Validation(fields ...FieldError) *Error {
 	e := New(CodeValidationFailed)
 	e.Fields = fields
-	e.Detail = strconv.Itoa(len(fields)) + " trường không hợp lệ"
+	e.Detail = strconv.Itoa(len(fields)) + " invalid field(s)"
 	return e
 }
 
@@ -385,14 +420,15 @@ func LocaleFromRequest(r *http.Request) string {
 	return bestLang
 }
 
-func localizedTitle(code, fallback, locale string) string {
+// catalogTitle is the English title of code (the registered title when the code has no English one).
+func catalogTitle(code, fallback string) string {
 	mu.RLock()
 	d, ok := catalog[code]
 	mu.RUnlock()
 	if !ok {
 		return fallback
 	}
-	if locale == "en" && d.titleEN != "" {
+	if d.titleEN != "" {
 		return d.titleEN
 	}
 	if d.titleVI != "" {
@@ -423,15 +459,13 @@ func Write(w http.ResponseWriter, r *http.Request, err error) {
 	if rid == "" {
 		rid = w.Header().Get("Request-Id")
 	}
-	locale := LocaleFromRequest(r)
+	// API messages are English only, whatever Accept-Language says (DECISIONS O1): clients localize from code and
+	// pointer/parameter.
 	title := e.Title
 	if !e.customTitle {
-		title = localizedTitle(e.Code, e.Title, locale)
+		title = catalogTitle(e.Code, e.Title)
 	}
 	detail := e.Detail
-	if e.Code == CodeValidationFailed && locale == "en" && len(e.Fields) > 0 && strings.HasSuffix(detail, "trường không hợp lệ") {
-		detail = strconv.Itoa(len(e.Fields)) + " invalid field(s)"
-	}
 	mu.RLock()
 	base := baseURL
 	mu.RUnlock()

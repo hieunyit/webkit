@@ -16,7 +16,8 @@ DUR=float(os.environ.get('DUR','20'))
 m=json.load(open(sys.argv[1]))['metrics']
 print('%-18s %8s %8s %8s %8s %8s'%('api','RPS','p50','p95','p99','err%'))
 def secs(s):
-    return float(s[:-1])*60 if s.endswith('m') else float(s.rstrip('s'))
+    mult={'h':3600,'m':60,'s':1}
+    return float(s[:-1])*mult[s[-1]] if s[-1] in mult else float(s)
 for n in ['login','users','resources','resources_scoped','search','write','badtoken','user_get','soak']:
     d=m.get('http_req_duration{api:%s}'%n); r=m.get('http_reqs{api:%s}'%n); f=m.get('http_req_failed{api:%s}'%n,{})
     if not d: continue

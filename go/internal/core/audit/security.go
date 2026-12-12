@@ -9,6 +9,13 @@ func securityEventLabel(action, result string, changes map[string]any) string {
 	if result != ResultSuccess {
 		return ""
 	}
+	// Indirect grants (COMPLIANCE v5 gap #2): a member added to a group holding super_admin (group.member_added from
+	// the admin API, :batchAdd or the IdP group sync), an invitation binding super_admin or joining such a group
+	// (user.invited), the CLI create-admin (auth.admin_created). The writer sets grants_super_admin; the key must be
+	// in the action's allowlist (coreAuditFields) to survive redaction.
+	if g, _ := changes["grants_super_admin"].(bool); g {
+		return "rbac.super_admin_granted"
+	}
 	switch action {
 	case "sso.break_glass":
 		return "sso.break_glass"

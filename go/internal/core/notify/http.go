@@ -57,7 +57,7 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 	if isReadStr != "" {
 		b, err := strconv.ParseBool(isReadStr)
 		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("is_read phải là true/false"))
+			httpx.Fail(w, r, apierr.InvalidRequest("is_read must be true or false"))
 			return
 		}
 		isRead = &b
@@ -80,13 +80,13 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 	arg := store.ListNotificationsParams{UserID: a.ID, IsRead: isRead, Types: types, MaxRows: int32(pageSize + 1)}
 	if after != nil { // cursor values: created_at (RFC 3339) and id, both text
 		if after[0] == nil || after[1] == nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("page_token không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid page_token"))
 			return
 		}
 		ts, err1 := time.Parse(time.RFC3339Nano, *after[0])
 		cid, err2 := uuid.Parse(*after[1])
 		if err1 != nil || err2 != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("page_token không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid page_token"))
 			return
 		}
 		arg.AfterCreatedAt, arg.AfterID = &ts, &cid
@@ -145,7 +145,7 @@ func (m *Module) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !body.All && len(body.IDs) == 0 {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/ids", "required", "cần truyền ids hoặc all: true")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/ids", "required", "Send ids or all: true")))
 		return
 	}
 	now := m.svc.now()
@@ -221,7 +221,7 @@ func (m *Module) handlePatchPrefs(w http.ResponseWriter, r *http.Request) {
 	for i, p := range body.Preferences {
 		if IsSecurityType(p.Type) {
 			if (p.InApp != nil && !*p.InApp) || (p.Email != nil && !*p.Email) {
-				ferrs = append(ferrs, apierr.Field(fmt.Sprintf("/preferences/%d", i), "read_only_field", "cảnh báo bảo mật không thể tắt"))
+				ferrs = append(ferrs, apierr.Field(fmt.Sprintf("/preferences/%d", i), "read_only_field", "Security alerts cannot be turned off"))
 			}
 		}
 	}
@@ -269,7 +269,7 @@ func (m *Module) handlePutTemplate(w http.ResponseWriter, r *http.Request) {
 	code := chi.URLParam(r, "code")
 	locale := chi.URLParam(r, "locale")
 	if locale != "vi" && locale != "en" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/locale", "not_in_enum", "chỉ hỗ trợ vi hoặc en")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/locale", "not_in_enum", "Only vi and en are supported")))
 		return
 	}
 	var body struct {
@@ -282,7 +282,7 @@ func (m *Module) handlePutTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.TrimSpace(body.Subject) == "" || strings.TrimSpace(body.BodyText) == "" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/subject", "required", "subject và body_text bắt buộc")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/subject", "required", "subject and body_text are required")))
 		return
 	}
 	// EXT H2 / SET-02: email templates are a system setting: changing them needs a step-up session.
@@ -293,13 +293,13 @@ func (m *Module) handlePutTemplate(w http.ResponseWriter, r *http.Request) {
 	// EXT3 H2: link/token fields only as standalone {{.field}} values (no www.evil/?u={{.reset_url}}, no | urlquery).
 	for _, f := range []struct{ ptr, text string }{{"/subject", body.Subject}, {"/body_text", body.BodyText}, {"/body_html", body.BodyHTML}} {
 		if err := CheckTemplateLinkUsage(f.text); err != nil {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field(f.ptr, "invalid_format", "Mẫu email không hợp lệ: "+err.Error())))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field(f.ptr, "invalid_format", "Invalid email template")).WithCause(err))
 			return
 		}
 	}
 	// SEC-26: a template may not hard-code links outside app.base_url (e.g. https://evil/{{.token}}).
 	if err := CheckEmailLinks(m.svc.BaseURL, EmailMessage{Subject: body.Subject, BodyText: body.BodyText + "\n" + body.BodyHTML}); err != nil {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/body_text", "invalid_format", "Link trong mẫu email phải trỏ về app.base_url (SEC-26)")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/body_text", "invalid_format", "Links in the email template must point to app.base_url (SEC-26)")))
 		return
 	}
 	now := m.svc.now()

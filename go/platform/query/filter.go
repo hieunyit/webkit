@@ -124,7 +124,7 @@ func (s Schema) Parse(vals url.Values, startArg int) (Result, error) {
 		case strings.HasPrefix(k, "attrs."):
 			attrName := strings.TrimPrefix(k, "attrs.")
 			if s.AttrsColumn == "" || !attrKeyRe.MatchString(attrName) || !s.AttrsFilterable[attrName] {
-				return res, apierr.InvalidRequest(fmt.Sprintf("thuộc tính lọc %q không được hỗ trợ", k))
+				return res, apierr.InvalidRequest(fmt.Sprintf("Unsupported filter attribute %q", k))
 			}
 			v := strings.TrimSpace(rawVals[len(rawVals)-1])
 			if v == "" {
@@ -147,7 +147,7 @@ func (s Schema) Parse(vals url.Values, startArg int) (Result, error) {
 			base := strings.TrimSuffix(strings.TrimSuffix(k, "_after"), "_before")
 			fs, ok := s.Fields[base]
 			if !ok || (!fs.TimeCol && fs.Kind != KindTime) {
-				return res, apierr.InvalidRequest(fmt.Sprintf("tham số lọc %q không được hỗ trợ", k))
+				return res, apierr.InvalidRequest(fmt.Sprintf("Unsupported filter parameter %q", k))
 			}
 			raw := strings.TrimSpace(rawVals[len(rawVals)-1])
 			if raw == "" {
@@ -155,7 +155,7 @@ func (s Schema) Parse(vals url.Values, startArg int) (Result, error) {
 			}
 			t, err := time.Parse(time.RFC3339, raw)
 			if err != nil {
-				return res, apierr.InvalidRequest(fmt.Sprintf("%s phải theo định dạng RFC 3339", k))
+				return res, apierr.InvalidRequest(fmt.Sprintf("%s must be an RFC 3339 timestamp", k))
 			}
 			ph := addArg(t.UTC())
 			if isAfter {
@@ -168,7 +168,7 @@ func (s Schema) Parse(vals url.Values, startArg int) (Result, error) {
 		default:
 			fs, ok := s.Fields[k]
 			if !ok {
-				return res, apierr.InvalidRequest(fmt.Sprintf("tham số lọc %q không được hỗ trợ", k))
+				return res, apierr.InvalidRequest(fmt.Sprintf("Unsupported filter parameter %q", k))
 			}
 			raw := strings.TrimSpace(rawVals[len(rawVals)-1])
 			if raw == "" {
@@ -190,7 +190,7 @@ func (s Schema) Parse(vals url.Values, startArg int) (Result, error) {
 	// Labels: label=key:value (AND), label=key (has key).
 	if labels := vals["label"]; len(labels) > 0 {
 		if s.LabelColumn == "" {
-			return res, apierr.InvalidRequest("lọc theo nhãn không được hỗ trợ trên endpoint này")
+			return res, apierr.InvalidRequest("Label filters are not supported on this endpoint")
 		}
 		sortedLabels := slices.Clone(labels)
 		sort.Strings(sortedLabels)
@@ -201,11 +201,11 @@ func (s Schema) Parse(vals url.Values, startArg int) (Result, error) {
 			}
 			lk, lv, hasVal := strings.Cut(entry, ":")
 			if !labelKeyRe.MatchString(lk) {
-				return res, apierr.InvalidRequest(fmt.Sprintf("khoá nhãn %q không hợp lệ", lk))
+				return res, apierr.InvalidRequest(fmt.Sprintf("Invalid label key %q", lk))
 			}
 			if hasVal {
 				if len(lv) > 255 {
-					return res, apierr.InvalidRequest("giá trị nhãn tối đa 255 ký tự")
+					return res, apierr.InvalidRequest("Label value must be at most 255 characters")
 				}
 				kPh := addArg(lk)
 				vPh := addArg(lv)
@@ -243,10 +243,10 @@ func (s Schema) Parse(vals url.Values, startArg int) (Result, error) {
 	// Free-text search: q (minimum 2 characters per spec 4.1).
 	if rawQ := strings.TrimSpace(vals.Get("q")); rawQ != "" {
 		if utf8.RuneCountInString(rawQ) < 2 {
-			return res, apierr.InvalidRequest("tham số q cần tối thiểu 2 ký tự")
+			return res, apierr.InvalidRequest("q needs at least 2 characters")
 		}
 		if len(s.SearchColumns) == 0 {
-			return res, apierr.InvalidRequest("tìm kiếm tự do không được hỗ trợ trên endpoint này")
+			return res, apierr.InvalidRequest("Free-text search is not supported on this endpoint")
 		}
 		escaped := escapeLike(rawQ)
 		ph := addArg("%" + escaped + "%")
@@ -300,7 +300,7 @@ func (s Schema) parseOrderBy(raw string) ([]SortTerm, string, error) {
 			}
 			col, ok := s.SortFields[part]
 			if !ok {
-				return nil, "", apierr.InvalidRequest(fmt.Sprintf("trường sắp xếp %q không được hỗ trợ", part))
+				return nil, "", apierr.InvalidRequest(fmt.Sprintf("Unsupported sort field %q", part))
 			}
 			if seen[part] {
 				continue
@@ -336,7 +336,7 @@ func buildFieldCond(fs FieldSpec, name string, parts []string, addArg func(any) 
 		if len(fs.Enum) > 0 {
 			for _, p := range parts {
 				if !slices.Contains(fs.Enum, p) {
-					return "", apierr.InvalidRequest(fmt.Sprintf("giá trị %q không hợp lệ cho %s", p, name))
+					return "", apierr.InvalidRequest(fmt.Sprintf("Invalid value %q for %s", p, name))
 				}
 			}
 		}
@@ -350,7 +350,7 @@ func buildFieldCond(fs FieldSpec, name string, parts []string, addArg func(any) 
 		for _, p := range parts {
 			n, err := strconv.ParseInt(p, 10, 64)
 			if err != nil {
-				return "", apierr.InvalidRequest(fmt.Sprintf("%s phải là số nguyên", name))
+				return "", apierr.InvalidRequest(fmt.Sprintf("%s must be an integer", name))
 			}
 			nums = append(nums, n)
 		}
@@ -361,11 +361,11 @@ func buildFieldCond(fs FieldSpec, name string, parts []string, addArg func(any) 
 
 	case KindBool:
 		if len(parts) != 1 {
-			return "", apierr.InvalidRequest(fmt.Sprintf("%s phải là boolean", name))
+			return "", apierr.InvalidRequest(fmt.Sprintf("%s must be a boolean", name))
 		}
 		b, err := strconv.ParseBool(parts[0])
 		if err != nil {
-			return "", apierr.InvalidRequest(fmt.Sprintf("%s phải là boolean", name))
+			return "", apierr.InvalidRequest(fmt.Sprintf("%s must be a boolean", name))
 		}
 		return fmt.Sprintf("%s = %s", fs.Column, addArg(b)), nil
 
@@ -374,7 +374,7 @@ func buildFieldCond(fs FieldSpec, name string, parts []string, addArg func(any) 
 		for _, p := range parts {
 			id, err := uuid.Parse(p)
 			if err != nil {
-				return "", apierr.InvalidRequest(fmt.Sprintf("%s phải là UUID hợp lệ", name))
+				return "", apierr.InvalidRequest(fmt.Sprintf("%s must be a valid UUID", name))
 			}
 			ids = append(ids, id)
 		}
@@ -385,15 +385,15 @@ func buildFieldCond(fs FieldSpec, name string, parts []string, addArg func(any) 
 
 	case KindTime:
 		if len(parts) != 1 {
-			return "", apierr.InvalidRequest(fmt.Sprintf("%s phải là thời điểm RFC 3339", name))
+			return "", apierr.InvalidRequest(fmt.Sprintf("%s must be an RFC 3339 timestamp", name))
 		}
 		t, err := time.Parse(time.RFC3339, parts[0])
 		if err != nil {
-			return "", apierr.InvalidRequest(fmt.Sprintf("%s phải theo định dạng RFC 3339", name))
+			return "", apierr.InvalidRequest(fmt.Sprintf("%s must be an RFC 3339 timestamp", name))
 		}
 		return fmt.Sprintf("%s = %s", fs.Column, addArg(t.UTC())), nil
 	}
-	return "", apierr.InvalidRequest("kiểu lọc không hợp lệ")
+	return "", apierr.InvalidRequest("Invalid filter type")
 }
 
 func parseScope(raw, rawRecursive string) (ScopeQuery, error) {
@@ -402,21 +402,21 @@ func parseScope(raw, rawRecursive string) (ScopeQuery, error) {
 	if strings.TrimSpace(rawRecursive) != "" {
 		b, err := strconv.ParseBool(strings.TrimSpace(rawRecursive))
 		if err != nil {
-			return sq, apierr.InvalidRequest("recursive phải là boolean")
+			return sq, apierr.InvalidRequest("recursive must be a boolean")
 		}
 		sq.Recursive = b
 	}
 	left, idStr, ok := strings.Cut(raw, ":")
 	if !ok {
-		return sq, apierr.InvalidRequest("scope phải có dạng <module>.<type>:<uuid>")
+		return sq, apierr.InvalidRequest("scope must be <module>.<type>:<id>")
 	}
 	mod, typ, ok := strings.Cut(left, ".")
 	if !ok || !scopeModRe.MatchString(mod) || !scopeTypeRe.MatchString(typ) {
-		return sq, apierr.InvalidRequest("scope phải có dạng <module>.<type>:<uuid>")
+		return sq, apierr.InvalidRequest("scope must be <module>.<type>:<id>")
 	}
 	id, err := uuid.Parse(idStr)
 	if err != nil {
-		return sq, apierr.InvalidRequest("ID phạm vi không hợp lệ")
+		return sq, apierr.InvalidRequest("Invalid scope id")
 	}
 	sq.Module = mod
 	sq.Type = typ
@@ -444,7 +444,7 @@ func escapeLike(s string) string {
 // (one value per SortTerm, including the trailing tie-breaker id). Supports mixed ASC/DESC directions.
 func KeysetCondition(sorts []SortTerm, values []any, startArg int) (string, []any, int, error) {
 	if len(sorts) == 0 || len(sorts) != len(values) {
-		return "", nil, startArg, apierr.InvalidRequest("page_token không khớp thứ tự sắp xếp")
+		return "", nil, startArg, apierr.InvalidRequest("page_token does not match the sort order")
 	}
 	if startArg < 1 {
 		startArg = 1

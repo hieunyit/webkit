@@ -89,7 +89,7 @@ function CsvWizard() {
               </div>
               <div className="overflow-hidden rounded-[var(--wk-r-3)] border border-[var(--wk-border)]">
                 <div className="flex items-center justify-between px-5 py-3">
-                  <h2 className="text-[length:var(--wk-text-md)] font-semibold">3 dòng lỗi</h2>
+                  <h2 className="text-[length:var(--wk-text-base)] font-semibold">3 dòng lỗi</h2>
                   <Button variant="outline" size="sm">
                     <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     Tải file lỗi (CSV)

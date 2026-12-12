@@ -1,27 +1,11 @@
-import React, { useState } from 'react';
-import { PagerBar } from '../../../lib/PagerBar';
+import React, { useMemo, useState } from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
 import { useLocalPagination } from '../../../lib/urlState';
+import { enumLabel } from '../../../lib/enumLabel';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useAuth, type ExportJob, type ImportSession } from '@hieunyit/webkit-core';
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  ConfirmDialog,
-  DataRegion,
-  RelativeTime,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  useToast,
-} from '@hieunyit/webkit-ui';
+import { Badge, Button, ConfirmDialog, ListPage, RelativeTime, useToast } from '@hieunyit/webkit-ui';
 import { downloadExport } from '../../../dataio/api';
 
 const tone = (s: string) => (s === 'succeeded' || s === 'ready' ? 'success' : s === 'failed' ? 'danger' : 'default');
@@ -50,57 +34,56 @@ function ImportsHistory() {
       void qc.invalidateQueries({ queryKey: ['admin', 'imports'] });
     },
   });
-  const items = query.data?.items ?? [];
+  const columns = useMemo<ColumnDef<ImportSession, any>[]>(
+    () => [
+      { id: 'kind', accessorKey: 'kind', header: t('admin.colKind') },
+      { id: 'mode', accessorKey: 'mode', header: t('admin.system.mode'), cell: ({ row }) => enumLabel(t, 'importMode', row.original.mode) },
+      {
+        id: 'status',
+        accessorKey: 'status',
+        header: t('admin.colStatus'),
+        cell: ({ row }) => (
+          <Badge variant={tone(row.original.status)} dot>
+            {enumLabel(t, 'importStatus', row.original.status)}
+          </Badge>
+        ),
+      },
+      {
+        id: 'summary',
+        header: t('admin.system.importSummary'),
+        enableSorting: false,
+        cell: ({ row }) => (row.original.summary ? t('admin.system.importSummaryValue', row.original.summary) : '-'),
+      },
+      { id: 'created_at', accessorKey: 'created_at', header: t('admin.colCreated'), cell: ({ row }) => <RelativeTime value={row.original.created_at} /> },
+      {
+        id: 'actions',
+        header: t('app.actions'),
+        enableSorting: false,
+        cell: ({ row }) =>
+          row.original.status === 'validating' || row.original.status === 'ready' ? (
+            <Button size="sm" variant="danger" onClick={() => setTarget(row.original)}>
+              {t('admin.system.cancelImport')}
+            </Button>
+          ) : null,
+      },
+    ],
+    [t],
+  );
   return (
-    <Card>
-      <CardHeader bordered>
-        <CardTitle>{t('admin.system.importsTitle')}</CardTitle>
-      </CardHeader>
-      <CardContent className="p-0">
-        <DataRegion isLoading={query.isLoading} error={query.error} isEmpty={items.length === 0} onRetry={() => void query.refetch()}>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('admin.colKind')}</TableHead>
-                <TableHead>{t('admin.system.mode')}</TableHead>
-                <TableHead>{t('admin.colStatus')}</TableHead>
-                <TableHead>{t('admin.system.importSummary')}</TableHead>
-                <TableHead>{t('admin.colCreated')}</TableHead>
-                <TableHead>
-                  <span className="sr-only">{t('app.actions')}</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((i) => (
-                <TableRow key={i.id}>
-                  <TableCell>{i.kind}</TableCell>
-                  <TableCell>{i.mode}</TableCell>
-                  <TableCell>
-                    <Badge variant={tone(i.status)} dot>
-                      {i.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>
-                    {i.summary ? t('admin.system.importSummaryValue', i.summary) : '-'}
-                  </TableCell>
-                  <TableCell>
-                    <RelativeTime value={i.created_at} />
-                  </TableCell>
-                  <TableCell>
-                    {(i.status === 'validating' || i.status === 'ready') && (
-                      <Button size="sm" variant="danger" onClick={() => setTarget(i)}>
-                        {t('admin.system.cancelImport')}
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </DataRegion>
-        <PagerBar pager={pager} />
-      </CardContent>
+    <>
+      <ListPage
+        headingLevel={2}
+        title={t('admin.system.importsTitle')}
+        tableProps={{
+          tableId: 'admin.imports',
+          data: query.data?.items ?? [],
+          columns,
+          isLoading: query.isLoading,
+          error: query.error,
+          onRetry: () => void query.refetch(),
+          ...pager,
+        }}
+      />
       <ConfirmDialog
         open={target !== null}
         onClose={() => setTarget(null)}
@@ -111,7 +94,7 @@ function ImportsHistory() {
         description={t('admin.system.cancelImportDesc')}
         loading={cancel.isPending}
       />
-    </Card>
+    </>
   );
 }
 
@@ -125,62 +108,57 @@ function ExportsHistory() {
     queryFn: () => api.GET('/exports', { query: { page_token: tok || undefined } }),
   });
   const pager = useLocalPagination(tok, setTok, query.data?.next_page_token);
-  const items = query.data?.items ?? [];
-  const download = (e: ExportJob) =>
-    void downloadExport(api, e).catch(() => toast({ title: t('admin.system.downloadFailed'), tone: 'danger' }));
+  const columns = useMemo<ColumnDef<ExportJob, any>[]>(
+    () => [
+      { id: 'kind', accessorKey: 'kind', header: t('admin.colKind') },
+      { id: 'format', accessorKey: 'format', header: t('admin.system.format') },
+      {
+        id: 'status',
+        accessorKey: 'status',
+        header: t('admin.colStatus'),
+        cell: ({ row }) => (
+          <Badge variant={tone(row.original.status)} dot>
+            {enumLabel(t, 'jobStatus', row.original.status)}
+          </Badge>
+        ),
+      },
+      { id: 'row_count', accessorKey: 'row_count', header: t('admin.system.rows'), cell: ({ row }) => row.original.row_count ?? '-' },
+      { id: 'created_at', accessorKey: 'created_at', header: t('admin.colCreated'), cell: ({ row }) => <RelativeTime value={row.original.created_at} /> },
+      { id: 'expires_at', accessorKey: 'expires_at', header: t('admin.system.expiresAt'), cell: ({ row }) => <RelativeTime value={row.original.expires_at} /> },
+      {
+        id: 'actions',
+        header: t('app.actions'),
+        enableSorting: false,
+        cell: ({ row }) =>
+          row.original.status === 'succeeded' ? (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                void downloadExport(api, row.original).catch(() => toast({ title: t('admin.system.downloadFailed'), tone: 'danger' }))
+              }
+            >
+              {t('admin.system.download')}
+            </Button>
+          ) : null,
+      },
+    ],
+    [t, api, toast],
+  );
   return (
-    <Card>
-      <CardHeader bordered>
-        <CardTitle>{t('admin.system.exportsTitle')}</CardTitle>
-      </CardHeader>
-      <CardContent className="p-0">
-        <DataRegion isLoading={query.isLoading} error={query.error} isEmpty={items.length === 0} onRetry={() => void query.refetch()}>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t('admin.colKind')}</TableHead>
-                <TableHead>{t('admin.system.format')}</TableHead>
-                <TableHead>{t('admin.colStatus')}</TableHead>
-                <TableHead>{t('admin.system.rows')}</TableHead>
-                <TableHead>{t('admin.colCreated')}</TableHead>
-                <TableHead>{t('admin.system.expiresAt')}</TableHead>
-                <TableHead>
-                  <span className="sr-only">{t('app.actions')}</span>
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((e) => (
-                <TableRow key={e.id}>
-                  <TableCell>{e.kind}</TableCell>
-                  <TableCell>{e.format}</TableCell>
-                  <TableCell>
-                    <Badge variant={tone(e.status)} dot>
-                      {e.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>{e.row_count ?? '-'}</TableCell>
-                  <TableCell>
-                    <RelativeTime value={e.created_at} />
-                  </TableCell>
-                  <TableCell>
-                    <RelativeTime value={e.expires_at} />
-                  </TableCell>
-                  <TableCell>
-                    {e.status === 'succeeded' && (
-                      <Button size="sm" variant="outline" onClick={() => download(e)}>
-                        {t('admin.system.download')}
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </DataRegion>
-        <PagerBar pager={pager} />
-      </CardContent>
-    </Card>
+    <ListPage
+      headingLevel={2}
+      title={t('admin.system.exportsTitle')}
+      tableProps={{
+        tableId: 'admin.exports',
+        data: query.data?.items ?? [],
+        columns,
+        isLoading: query.isLoading,
+        error: query.error,
+        onRetry: () => void query.refetch(),
+        ...pager,
+      }}
+    />
   );
 }
 

@@ -34,10 +34,11 @@ Lưu ý Postgres:
 | zod | `^4.6.7` | 4.6.7 | `webkit-app`, `webkit-ui` |
 | react-hook-form | `^7.54.2` | 7.93.0 | `webkit-app`, `webkit-ui` |
 | i18next / react-i18next | `^26.7.2` / `^16.6.6` | 26.7.2 / 16.6.6 | `webkit-core` |
-| TypeScript | ^5.7 | 5.9.3 | `web/package.json`, lockfile |
-| Vite | ^6 | 6.4.6 | như trên |
-| Tailwind CSS | ^3.4 (preset của ứng dụng) | 3.4.19 | như trên |
-| Storybook | 8.6.19 | 8.6.19 | như trên |
+| TypeScript | 5.9.3 (dev, pin) | 5.9.3 | `web/package.json`, lockfile |
+| Vite | 6.4.6 (dev, pin) | 6.4.6 | như trên |
+| Tailwind CSS | 3.4.19 (dev, pin; preset của ứng dụng) | 3.4.19 | như trên |
+| Storybook | 10.6.9 (dev, không có addon-essentials: controls/actions có sẵn trong core) | 10.6.9 | như trên |
+| Vitest / Playwright | 4.1.12 / 1.65.1 (dev) | 4.1.12 / 1.65.1 | như trên; Playwright docker `mcr.microsoft.com/playwright:v1.65.1-noble` |
 
 Các gói `@hieunyit/webkit-*` phát hành dạng ESM (`"type": "module"`, `exports` → `dist/`), kèm `.d.ts`.
 
@@ -47,7 +48,7 @@ Bundle build với `target: 'es2022'` (`web/apps/demo/vite.config.ts`, `web/tsco
 
 | Trình duyệt | Tối thiểu (theo ES2022) | Kiểm tự động |
 |---|---|---|
-| Chrome / Edge | 94+ | Chromium qua Playwright 1.49.1 (`npm run test:e2e`, `test:e2e:real`, axe Storybook) |
+| Chrome / Edge | 94+ | Chromium qua Playwright 1.65.1 (`npm run test:e2e`, `test:e2e:real`, axe Storybook) |
 | Firefox | 93+ | không |
 | Safari (macOS/iOS) | 16.4+ | không |
 

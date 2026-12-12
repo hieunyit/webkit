@@ -68,7 +68,16 @@ FOR UPDATE OF d SKIP LOCKED
 LIMIT 1;
 
 -- name: StartDelivery :exec
-UPDATE core.event_deliveries SET status = 'running', attempt = @attempt WHERE event_id = @event_id AND subscription = @subscription;
+UPDATE core.event_deliveries SET status = 'running', attempt = @attempt, started_at = @now::timestamptz
+WHERE event_id = @event_id AND subscription = @subscription;
+
+-- name: ReclaimStuckDeliveries :execrows
+-- N2: a delivery 'running' since before @cutoff lost its dispatcher (crash, kill, hung handler). The attempt it
+-- used counts: retry now when attempts remain, dead-letter (failed) otherwise.
+UPDATE core.event_deliveries
+SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'pending' END,
+    next_attempt_at = @now::timestamptz, started_at = NULL, last_error = 'delivery_lease_expired'
+WHERE status = 'running' AND (started_at IS NULL OR started_at < @cutoff::timestamptz);
 
 -- name: MarkDeliveryDelivered :exec
 UPDATE core.event_deliveries SET status = 'delivered', delivered_at = @delivered_at::timestamptz, last_error = ''

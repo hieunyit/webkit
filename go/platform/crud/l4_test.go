@@ -213,7 +213,7 @@ func TestL4_ImportKindByKey(t *testing.T) {
 			t.Errorf("%v %v: %+v %v", c.req.Mode, c.row, p, err)
 		}
 	}
-	if errs, _ := k.ValidateRow(ctx, map[string]string{"name": "old"}); errs["name"] != "Bản ghi đã tồn tại" {
+	if errs, _ := k.ValidateRow(ctx, map[string]string{"name": "old"}); errs["name"] != "Record already exists" {
 		t.Fatalf("legacy ValidateRow is create_only: %v", errs)
 	}
 	for _, row := range []map[string]string{{"name": "new"}, {"name": "old", "o": "a"}, {"name": "old", "o": "b"}} {

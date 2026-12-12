@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -117,7 +118,15 @@ func (c *collector) handle(method, path string, h http.Handler, batch bool, opts
 	h = preconditions(spec, val) // MergePatch (415) then RequireIfMatch (428), outside the schema check and WithMiddleware
 	info := module.RouteInfo{Module: c.module, Method: method, Path: full, Spec: spec}
 	t.infos = append(t.infos, info)
-	t.routes = append(t.routes, route{info: info, h: t.app.deadline(spec, t.guard(spec, info, h)), val: val})
+	t.routes = append(t.routes, route{info: info, h: logModule(info.Module, t.app.deadline(spec, t.guard(spec, info, h))), val: val})
+}
+
+// logModule records the route's owning module for the access log line (OPS-02, §2 #19).
+func logModule(name string, h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		middleware.SetLogModule(r.Context(), name)
+		h.ServeHTTP(w, r)
+	})
 }
 
 // preconditions answers the request-only checks of MergePatch (415) and RequireIfMatch (428), in that order.
@@ -196,7 +205,7 @@ func scopeFromBody(r *http.Request, bs *module.BodyScope) (*module.ScopeRef, err
 		if errors.As(err, &mbe) {
 			return nil, apierr.PayloadTooLarge()
 		}
-		return nil, apierr.InvalidRequest("body không đọc được")
+		return nil, apierr.InvalidRequest("Cannot read the request body")
 	}
 	if len(raw) > maxScopeBody {
 		return nil, apierr.PayloadTooLarge()
@@ -213,7 +222,7 @@ func scopeFromBody(r *http.Request, bs *module.BodyScope) (*module.ScopeRef, err
 	}
 	var id uuid.UUID
 	if err := json.Unmarshal(v, &id); err != nil {
-		return nil, apierr.Validation(apierr.Field("/"+bs.Field, "invalid_format", bs.Field+" phải là UUID"))
+		return nil, apierr.Validation(apierr.Field("/"+bs.Field, "invalid_format", bs.Field+" must be a UUID"))
 	}
 	return &module.ScopeRef{Module: bs.Module, Kind: bs.Kind, ID: id}, nil
 }

@@ -3,7 +3,7 @@
 #   WEBKIT_DB_URL      (bắt buộc) DB rỗng, ví dụ postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable
 #   E2E_RECREATE_DB=1  drop/create DB trước khi chạy (cần quyền; dùng cục bộ)
 #   E2E_SERVER         đường dẫn binary đã build (mặc định: go build ./cmd/server -> .orch/e2e/server)
-#   E2E_DOCKER=1       chạy Playwright trong mcr.microsoft.com/playwright:v1.49.1-jammy --network host (như CI cục bộ)
+#   E2E_DOCKER=1       chạy Playwright trong mcr.microsoft.com/playwright:v<bản @playwright/test đã cài>-noble --network host (như CI cục bộ)
 #   E2E_PSQL           lệnh psql (mặc định: psql; nếu không có thì docker exec webkit-db-1 psql -U webkit)
 # Cần: bản build apps/demo (`npm run build` trong web/).
 set -euo pipefail
@@ -47,9 +47,11 @@ curl -fs "http://localhost:$API_PORT/healthz" >/dev/null || { echo "server did n
 cd "$ROOT/web"
 export E2E_INVITE_URL="$INVITE" E2E_PORT="$PORT" E2E_API="http://127.0.0.1:$API_PORT"
 if [ "${E2E_DOCKER:-}" = 1 ]; then
+  # Image tag follows the installed @playwright/test version (browser builds must match).
+  PWV=$(node -p "require('./node_modules/@playwright/test/package.json').version")
   docker run --rm --network host --user "$(id -u):$(id -g)" -v "$ROOT/web":/web -w /web \
     -e E2E_INVITE_URL -e E2E_PORT -e E2E_API -e HOME=/tmp \
-    mcr.microsoft.com/playwright:v1.49.1-jammy npx playwright test -c e2e/playwright.real.config.ts "$@"
+    mcr.microsoft.com/playwright:v$PWV-noble npx playwright test -c e2e/playwright.real.config.ts "$@"
 else
   npx playwright test -c e2e/playwright.real.config.ts "$@"
 fi

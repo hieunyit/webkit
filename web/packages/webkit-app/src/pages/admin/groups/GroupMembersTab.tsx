@@ -3,7 +3,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
-import { defineBulkAction, isApiError, useAuth, usePermission, type GroupMember } from '@hieunyit/webkit-core';
+import { defineBulkAction, errorText, isApiError, useAuth, usePermission, type GroupMember } from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -14,7 +14,7 @@ import {
   CardTitle,
   ConfirmDialog,
   DataTable,
-  Dialog,
+  FormDialog,
   FormField,
   Input,
   RelativeTime,
@@ -23,6 +23,7 @@ import {
 import { useBulkTable } from '../../../bulk/useBulkTable';
 import { freshGroupIfMatch } from '../../../lib/concurrency';
 import { toIso, toLocalInput } from '../../../lib/formDates';
+import { enumLabel } from '../../../lib/enumLabel';
 
 /** Hộp thoại thêm thành viên: tìm user (GET /users?q=), chọn một, đặt hạn tuỳ chọn. 403 (chặn leo thang quyền) hiện rõ trong hộp thoại. */
 type PickedUser = { id: string; name: string; email: string };
@@ -91,7 +92,7 @@ function AddMemberDialog({
       close();
       await qc.invalidateQueries({ queryKey: ['admin', 'groups'] });
     } catch (err) {
-      if (isApiError(err)) setError({ status: err.status, message: err.problem.detail || err.problem.title || err.code });
+      if (isApiError(err)) setError({ status: err.status, message: errorText(err, t) });
       else setError({ status: 0, message: String(err) });
     } finally {
       setBusy(false);
@@ -99,21 +100,19 @@ function AddMemberDialog({
   };
 
   return (
-    <Dialog
+    <FormDialog
       open={open}
       onClose={close}
       title={t('admin.groups.member.addTitle')}
       maxWidthClass="max-w-lg"
-      footer={
-        <>
-          <Button variant="outline" onClick={close}>
-            {t('app.cancel')}
-          </Button>
-          <Button disabled={picked.length === 0 || busy} onClick={() => void submit()}>
-            {picked.length > 1 ? t('admin.bulk.addSelected', { count: picked.length }) : t('admin.groups.member.add')}
-          </Button>
-        </>
-      }
+      isSubmitting={busy}
+      isDirty={picked.length > 0 || q.trim() !== '' || expires !== ''}
+      submitDisabled={picked.length === 0}
+      submitLabel={picked.length > 1 ? t('admin.bulk.addSelected', { count: picked.length }) : t('admin.groups.member.add')}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
     >
       <div className="space-y-4">
         {error && (
@@ -123,7 +122,23 @@ function AddMemberDialog({
           </Alert>
         )}
         <FormField label={t('admin.groups.member.searchUser')} description={t('admin.groups.member.searchHelp')}>
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('admin.groups.member.searchPlaceholder')} />
+          <Input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={t('admin.groups.member.searchPlaceholder')}
+            onKeyDown={(e) => {
+              // Enter trong ô tìm: chọn kết quả đầu (nếu có), chưa gửi form; Enter lần nữa ở ô khác mới gửi.
+              if (e.key !== 'Enter') return;
+              const first = results[0];
+              if (q.trim() !== '' && (first || picked.length === 0)) {
+                e.preventDefault();
+                if (first) {
+                  setPicked((p) => [...p, first]);
+                  setQ('');
+                }
+              }
+            }}
+          />
         </FormField>
         {picked.length > 0 && (
           <ul aria-label={t('admin.bulk.picked', { count: picked.length })} className="space-y-1">
@@ -167,7 +182,7 @@ function AddMemberDialog({
           <Input type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} />
         </FormField>
       </div>
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -199,27 +214,23 @@ function EditExpiryDialog({ groupId, member, onClose }: { groupId: string; membe
       onClose();
       await qc.invalidateQueries({ queryKey: ['admin', 'groups'] });
     } catch (err) {
-      setError(isApiError(err) ? err.problem.detail || err.problem.title || err.code : String(err));
+      setError(errorText(err, t));
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Dialog
+    <FormDialog
       open={member !== null}
       onClose={onClose}
       title={t('admin.groups.member.editExpiryTitle', { name: member?.user.name ?? '' })}
       maxWidthClass="max-w-lg"
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose}>
-            {t('app.cancel')}
-          </Button>
-          <Button disabled={busy} onClick={() => void save()}>
-            {t('app.save')}
-          </Button>
-        </>
-      }
+      isSubmitting={busy}
+      isDirty={member !== null && value !== toLocalInput(member.expires_at)}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
     >
       <div className="space-y-4">
         {error && <Alert variant="danger" role="alert">{error}</Alert>}
@@ -227,7 +238,7 @@ function EditExpiryDialog({ groupId, member, onClose }: { groupId: string; membe
           <Input type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)} />
         </FormField>
       </div>
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -265,7 +276,7 @@ export function GroupMembersTab({ groupId, groupName }: { groupId: string; group
 
   const items = useMemo<MemberRow[]>(() => (query.data?.items ?? []).map((m) => ({ ...m, id: m.user.id })), [query.data]);
   const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'group:manage' });
-  const sourceLocked = (m: GroupMember) => (m.source === 'manual' ? undefined : t('admin.groups.member.sourceLocked', { source: m.source }));
+  const sourceLocked = (m: GroupMember) => (m.source === 'manual' ? undefined : t('admin.groups.member.sourceLocked', { source: enumLabel(t, 'groupSource', m.source) }));
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin', 'groups'] });
 
   const memberActions = useMemo(
@@ -328,7 +339,7 @@ export function GroupMembersTab({ groupId, groupName }: { groupId: string; group
           </span>
         ),
       },
-      { id: 'source', header: t('admin.colSource'), cell: ({ row }) => <Badge>{row.original.source}</Badge> },
+      { id: 'source', header: t('admin.colSource'), cell: ({ row }) => <Badge>{enumLabel(t, 'groupSource', row.original.source)}</Badge> },
       {
         id: 'expires_at',
         header: t('admin.groups.member.expiresAt'),

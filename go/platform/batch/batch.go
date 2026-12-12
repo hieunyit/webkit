@@ -32,7 +32,7 @@
 // Version check (spec 5.1 "changing an existing object MUST send If-Match"): an action with Spec.Versions (or
 // Spec.Versioned) only takes items [{id, version}], version being the object's row version (its ETag "v<version>"
 // from GET or the list). ids or filter, or an item without version, is 428 if_match_required for the whole request;
-// a version that is no longer current fails that object with precondition_failed (all_or_nothing: the batch rolls
+// a version that is no longer current fails that object with etag_mismatch (all_or_nothing: the batch rolls
 // back, 422 batch_failed; per_item: only that object fails). Versions are compared on the rows locked by Spec.Lock.
 package batch
 
@@ -42,12 +42,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
+	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -71,12 +73,17 @@ const (
 	PerItem Mode = "per_item"
 )
 
-// CodePreconditionFailed is the per-object code (errors[] / results[]) of an object whose version is no longer
-// current: the If-Match semantics (412 etag_mismatch) of the single-object endpoint, for one object of a batch.
-const CodePreconditionFailed = "precondition_failed"
+// CodeETagMismatch is the per-object code (errors[] / results[]) of an object whose version is no longer current:
+// the same code as the 412 of the single-object endpoint's If-Match (DECISIONS O1: one stale-version code).
+const CodeETagMismatch = "etag_mismatch"
 
-// staleMessage is the message of precondition_failed (the client re-reads the rows and retries).
-const staleMessage = "Dữ liệu đã bị thay đổi, hãy tải lại"
+// CodePreconditionFailed is the former name of CodeETagMismatch.
+//
+// Deprecated: use CodeETagMismatch; the API no longer answers etag_mismatch (DECISIONS O1).
+const CodePreconditionFailed = CodeETagMismatch
+
+// staleMessage is the message of etag_mismatch (the client re-reads the rows and retries).
+const staleMessage = "The object was modified; reload and retry"
 
 // None is the parameter type of an action that takes no parameter besides ids/filter.
 type None struct{}
@@ -147,13 +154,16 @@ type Spec[P any] struct {
 	// an item without version is 428 if_match_required). It returns the current version of each object, in one
 	// query inside the batch transaction after Lock (normally RowVersions(table)); the package compares it with the
 	// item's version after the permission check and before Apply, and fails a stale object with
-	// precondition_failed. An id missing from the map is not_found. Filter is not accepted with Versions.
+	// etag_mismatch. An id missing from the map is not_found. Filter is not accepted with Versions.
 	Versions func(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.UUID]int64, error)
 	// Versioned makes the action version-checked like Versions, for actions whose Apply runs the single endpoint's
 	// own authorization (Permission ""): Apply MUST call CheckVersion with the object's current version after that
 	// authorization (so a stale version never reveals an object the caller may not see). An object whose Apply
 	// succeeds without calling CheckVersion aborts the request (500): a forgotten check is never silent.
 	Versioned bool
+	// TargetType names the objects of the batch in the authz.permission_denied entries of refused objects (AUD-02);
+	// "" derives it from the route ("/role-bindings:batchDelete" -> "role_binding").
+	TargetType string
 	// Apply changes ONE object in tx (a savepoint) and returns its audit Change, or nil when it audited by itself.
 	// An *apierr.Error (4xx) fails this object; any other error aborts the request (500).
 	Apply func(ctx context.Context, tx pgx.Tx, id uuid.UUID, p *P) (*module.Change, error)
@@ -190,7 +200,7 @@ type itemVersion struct {
 
 // CheckVersion compares current, the version of the object Apply is changing (read on the locked row, after the
 // action's authorization), with the version the client sent for it. A different version is 412 etag_mismatch,
-// which fails that object with precondition_failed. Outside a version-checked batch it returns nil.
+// which fails that object with etag_mismatch. Outside a version-checked batch it returns nil.
 func CheckVersion(ctx context.Context, current int64) error {
 	iv, ok := ctx.Value(versionKey{}).(*itemVersion)
 	if !ok {
@@ -236,7 +246,7 @@ func (s Spec[P]) mode() Mode {
 // TooLarge is the 422 batch_too_large answer: count objects requested or matched, max allowed.
 func TooLarge(count int64, limit int) error {
 	return apierr.New(apierr.CodeBatchTooLarge).
-		WithDetail(fmt.Sprintf("Lô có %d mục, tối đa %d; chia nhỏ theo ids", count, limit)).
+		WithDetail(fmt.Sprintf("The batch has %d items; the maximum is %d. Split it into smaller batches", count, limit)).
 		With("count", count).With("max", limit)
 }
 
@@ -259,24 +269,24 @@ func parse[P any](r *http.Request, s Spec[P]) ([]uuid.UUID, map[uuid.UUID]int64,
 	}
 	switch {
 	case targets > 1:
-		return nil, nil, nil, apierr.Validation(apierr.Field("/", apierr.FieldInvalidFormat, "Chỉ gửi một trong ids, items hoặc filter"))
+		return nil, nil, nil, apierr.Validation(apierr.Field("", apierr.FieldInvalidFormat, "Send only one of ids, items or filter"))
 	case s.versioned() && (hasIDs || hasFilter):
 		// Spec 5.1: changing an existing object needs its version (If-Match); ids and filter carry none.
-		return nil, nil, nil, apierr.IfMatchRequired().WithDetail("Thao tác này sửa đối tượng đã có: gửi items [{id, version}] với version (ETag) đọc từ danh sách")
+		return nil, nil, nil, apierr.IfMatchRequired().WithDetail("This action changes existing objects: send items [{id, version}] with the version (ETag) read from the list")
 	case hasItems && !s.versioned():
-		return nil, nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldUnknownField, "Thao tác này nhận ids, không nhận items"))
+		return nil, nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldUnknownField, "This action takes ids, not items"))
 	case hasFilter && (s.Filter == nil || len(s.FilterKeys) == 0):
-		return nil, nil, nil, apierr.Validation(apierr.Field("/filter", apierr.FieldUnknownField, "Thao tác này không nhận filter, hãy gửi ids"))
+		return nil, nil, nil, apierr.Validation(apierr.Field("/filter", apierr.FieldUnknownField, "This action does not take a filter; send ids"))
 	case targets == 0 && s.versioned():
-		return nil, nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldRequired, "Thiếu items"))
+		return nil, nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldRequired, "items is required"))
 	case targets == 0:
-		return nil, nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldRequired, "Thiếu ids"))
+		return nil, nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldRequired, "ids is required"))
 	}
 
 	params := new(P)
 	rest, _ := json.Marshal(raw)
 	if err := strictUnmarshal(rest, params); err != nil {
-		return nil, nil, nil, apierr.Validation(apierr.Field("/", apierr.FieldInvalidFormat, "Tham số không hợp lệ: "+err.Error()))
+		return nil, nil, nil, apierr.Validation(apierr.Field("", apierr.FieldInvalidFormat, "Invalid parameters")).WithCause(err)
 	}
 	if s.Validate != nil {
 		if fe := s.Validate(params); len(fe) > 0 {
@@ -309,13 +319,13 @@ func parse[P any](r *http.Request, s Spec[P]) ([]uuid.UUID, map[uuid.UUID]int64,
 
 	var strs []string
 	if err := json.Unmarshal(rawIDs, &strs); err != nil {
-		return nil, nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldInvalidFormat, "ids phải là mảng UUID"))
+		return nil, nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldInvalidFormat, "ids must be an array of UUIDs"))
 	}
 	if len(strs) > limit {
 		return nil, nil, nil, TooLarge(int64(len(strs)), limit)
 	}
 	if len(strs) == 0 {
-		return nil, nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldOutOfRange, "Cần ít nhất một id"))
+		return nil, nil, nil, apierr.Validation(apierr.Field("/ids", apierr.FieldOutOfRange, "At least one id is required"))
 	}
 	ids := make([]uuid.UUID, 0, len(strs))
 	seen := make(map[uuid.UUID]bool, len(strs))
@@ -325,9 +335,9 @@ func parse[P any](r *http.Request, s Spec[P]) ([]uuid.UUID, map[uuid.UUID]int64,
 		id, err := uuid.Parse(str)
 		switch {
 		case err != nil:
-			fe = append(fe, apierr.Field(p, apierr.FieldInvalidFormat, "id phải là UUID"))
+			fe = append(fe, apierr.Field(p, apierr.FieldInvalidFormat, "id must be a UUID"))
 		case seen[id]:
-			fe = append(fe, apierr.Field(p, apierr.FieldDuplicate, "id bị trùng trong lô"))
+			fe = append(fe, apierr.Field(p, apierr.FieldDuplicate, "Duplicate id in the batch"))
 		default:
 			seen[id] = true
 			ids = append(ids, id)
@@ -344,13 +354,13 @@ func parse[P any](r *http.Request, s Spec[P]) ([]uuid.UUID, map[uuid.UUID]int64,
 func parseItems(raw json.RawMessage, limit int) ([]uuid.UUID, map[uuid.UUID]int64, error) {
 	var items []json.RawMessage
 	if err := json.Unmarshal(raw, &items); err != nil {
-		return nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldInvalidFormat, "items phải là mảng {id, version}"))
+		return nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldInvalidFormat, "items must be an array of {id, version}"))
 	}
 	if len(items) > limit {
 		return nil, nil, TooLarge(int64(len(items)), limit)
 	}
 	if len(items) == 0 {
-		return nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldOutOfRange, "Cần ít nhất một mục"))
+		return nil, nil, apierr.Validation(apierr.Field("/items", apierr.FieldOutOfRange, "At least one item is required"))
 	}
 	ids := make([]uuid.UUID, 0, len(items))
 	versions := make(map[uuid.UUID]int64, len(items))
@@ -364,20 +374,20 @@ func parseItems(raw json.RawMessage, limit int) ([]uuid.UUID, map[uuid.UUID]int6
 			Version *int64 `json:"version"`
 		}
 		if err := strictUnmarshal(rawItem, &it); err != nil {
-			fe = append(fe, apierr.Field(p, apierr.FieldInvalidFormat, "Mục phải là {id, version}"))
+			fe = append(fe, apierr.Field(p, apierr.FieldInvalidFormat, "Item must be {id, version}"))
 			continue
 		}
 		id, err := uuid.Parse(it.ID)
 		switch {
 		case err != nil:
-			fe = append(fe, apierr.Field(p+"/id", apierr.FieldInvalidFormat, "id phải là UUID"))
+			fe = append(fe, apierr.Field(p+"/id", apierr.FieldInvalidFormat, "id must be a UUID"))
 		case seen[id]:
-			fe = append(fe, apierr.Field(p+"/id", apierr.FieldDuplicate, "id bị trùng trong lô"))
+			fe = append(fe, apierr.Field(p+"/id", apierr.FieldDuplicate, "Duplicate id in the batch"))
 		case it.Version == nil:
 			seen[id] = true
 			missing = true
 		case *it.Version < 1:
-			fe = append(fe, apierr.Field(p+"/version", apierr.FieldOutOfRange, "version là số nguyên ≥ 1"))
+			fe = append(fe, apierr.Field(p+"/version", apierr.FieldOutOfRange, "version must be an integer >= 1"))
 		default:
 			seen[id] = true
 			ids = append(ids, id)
@@ -388,7 +398,7 @@ func parseItems(raw json.RawMessage, limit int) ([]uuid.UUID, map[uuid.UUID]int6
 		return nil, nil, apierr.Validation(fe...)
 	}
 	if missing {
-		return nil, nil, apierr.IfMatchRequired().WithDetail("Mỗi mục cần version (ETag) của đối tượng")
+		return nil, nil, apierr.IfMatchRequired().WithDetail("Every item needs the version (ETag) of its object")
 	}
 	return sortIDs(ids), versions, nil
 }
@@ -398,18 +408,18 @@ func parseItems(raw json.RawMessage, limit int) ([]uuid.UUID, map[uuid.UUID]int6
 func filterValues(raw json.RawMessage, keys []string) (url.Values, error) {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
-		return nil, apierr.Validation(apierr.Field("/filter", apierr.FieldInvalidFormat, "filter phải là object"))
+		return nil, apierr.Validation(apierr.Field("/filter", apierr.FieldInvalidFormat, "filter must be an object"))
 	}
 	if len(m) == 0 {
-		return nil, apierr.Validation(apierr.Field("/filter", apierr.FieldRequired, "filter rỗng: gửi ít nhất một tham số lọc"))
+		return nil, apierr.Validation(apierr.Field("/filter", apierr.FieldRequired, "filter is empty: send at least one filter parameter"))
 	}
 	if len(m) > 20 {
-		return nil, apierr.Validation(apierr.Field("/filter", apierr.FieldOutOfRange, "filter tối đa 20 tham số"))
+		return nil, apierr.Validation(apierr.Field("/filter", apierr.FieldOutOfRange, "filter takes at most 20 parameters"))
 	}
 	q := url.Values{}
 	for k, v := range m {
 		if !slices.Contains(keys, k) {
-			return nil, apierr.Validation(apierr.Field("/filter", apierr.FieldUnknownField, "Tham số lọc không được hỗ trợ"))
+			return nil, apierr.Validation(apierr.Field("/filter", apierr.FieldUnknownField, "Unsupported filter parameter"))
 		}
 		var one string
 		if json.Unmarshal(v, &one) == nil {
@@ -418,7 +428,7 @@ func filterValues(raw json.RawMessage, keys []string) (url.Values, error) {
 		}
 		var many []string
 		if json.Unmarshal(v, &many) != nil || len(many) > 50 {
-			return nil, apierr.Validation(apierr.Field("/filter/"+k, apierr.FieldInvalidFormat, "Giá trị lọc là chuỗi hoặc mảng chuỗi"))
+			return nil, apierr.Validation(apierr.Field("/filter/"+k, apierr.FieldInvalidFormat, "Filter value must be a string or an array of strings"))
 		}
 		q[k] = many
 	}
@@ -447,6 +457,7 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 
 	results := make([]Result, len(ids))
 	failed := 0
+	var denials []denial // objects refused for lack of right (AUD-02), audited after the batch tx
 	err = withTx(bctx, deps, func(tx pgx.Tx) error {
 		if s.Lock != nil && len(ids) > 0 {
 			if e := s.Lock(bctx, tx, ids); e != nil {
@@ -470,17 +481,24 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 		verdicts := map[string]error{} // one Authz.Check per (perm, scope)
 		for i, id := range ids {
 			results[i] = Result{ID: id, Status: "ok"}
+			var sc *module.ScopeRef
+			var out *apierr.Outcome // set around Apply: tells whether Apply already audited its own refusal
 			fail := func(err error) error {
 				e, ok := apierr.As(err)
 				if !ok || e.Status >= http.StatusInternalServerError {
 					return err // not a per-object failure: abort the request
+				}
+				if apierr.IsDenial(e) {
+					if out == nil || !outAudited(out) {
+						denials = append(denials, denial{id: id, scope: sc, err: e})
+					}
 				}
 				code, msg := e.Code, e.Detail
 				if len(e.Fields) > 0 {
 					code, msg = e.Fields[0].Code, e.Fields[0].Message
 				}
 				if e.Code == apierr.CodeETagMismatch { // If-Match of this object failed (412 semantics)
-					code, msg = CodePreconditionFailed, staleMessage
+					code, msg = CodeETagMismatch, staleMessage
 				}
 				if msg == "" {
 					msg = e.Title
@@ -489,7 +507,6 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 				failed++
 				return nil
 			}
-			var sc *module.ScopeRef
 			if s.Scope != nil {
 				var ok bool
 				if sc, ok = scopes[id]; !ok {
@@ -527,7 +544,8 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 					continue
 				}
 			}
-			ictx := bctx
+			ictx, o := apierr.WithOutcome(bctx)
+			out = o
 			var iv *itemVersion
 			if s.versioned() {
 				iv = &itemVersion{want: want[id]}
@@ -577,6 +595,7 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 		return audits.Flush(tx)
 	})
 	module.RequestMemoFrom(ctx).Reset() // bindings or roles may have changed: drop memoized authz of this request
+	auditDenials(r, s.Deps().Audit, s.TargetType, batchID, denials)
 	switch {
 	case errors.Is(err, errRollback):
 		errs := make([]ItemError, 0, failed)
@@ -586,7 +605,7 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 			}
 		}
 		httpx.Fail(w, r, apierr.New(apierr.CodeBatchFailed).
-			WithDetail(fmt.Sprintf("%d/%d mục lỗi, không mục nào được áp dụng", failed, len(ids))).
+			WithDetail(fmt.Sprintf("%d/%d items failed; nothing was applied", failed, len(ids))).
 			With("errors", errs))
 		return
 	case err != nil:
@@ -598,6 +617,70 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 	}
 	httpx.JSON(w, http.StatusOK, Response{BatchID: batchID, Mode: mode, Total: len(ids), Succeeded: len(ids) - failed,
 		Failed: failed, Results: results})
+}
+
+func outAudited(o *apierr.Outcome) bool { _, a := o.Written(); return a }
+
+// denial is one object refused with permission_denied or self_action_forbidden.
+type denial struct {
+	id    uuid.UUID
+	scope *module.ScopeRef
+	err   *apierr.Error
+}
+
+// outcomeRecorder is implemented by the audit service: one entry in its own transaction (AUD-02).
+type outcomeRecorder interface {
+	RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
+}
+
+// auditDenials records authz.permission_denied (result denied) for every object of the batch refused for lack of
+// right (AUD-02, COMPLIANCE v5 gap #1): actor from ctx, the batch_id, the object as target, its scope, and changes
+// {permission, route, code} like the router's own denial entry. It runs after the batch transaction ended, each
+// entry in its own transaction (RecordOutcome), so the entries survive an all_or_nothing rollback. A batch answers
+// 422 batch_failed or 200, never 403, so the router (serveAudited) never records these refusals a second time;
+// objects whose Apply already recorded its refusal (RecordOutcome marks the per-object Outcome) are skipped.
+func auditDenials(r *http.Request, a module.Audit, targetType string, batchID uuid.UUID, denials []denial) {
+	if len(denials) == 0 {
+		return
+	}
+	rec, ok := a.(outcomeRecorder)
+	if !ok {
+		return
+	}
+	route := r.URL.Path
+	if rc := chi.RouteContext(r.Context()); rc != nil && rc.RoutePattern() != "" {
+		route = rc.RoutePattern()
+	}
+	if targetType == "" {
+		targetType = targetTypeOf(route)
+	}
+	// Not the batch ctx: that one defers audit writes into the (finished) batch transaction.
+	ctx, cancel := context.WithTimeout(audit.WithBatchID(context.WithoutCancel(r.Context()), batchID), 10*time.Second)
+	defer cancel()
+	for _, d := range denials {
+		entry := module.AuditEntry{
+			Action:     "authz.permission_denied",
+			TargetType: targetType,
+			TargetID:   d.id,
+			Scope:      d.scope,
+			BatchID:    batchID,
+			Changes:    map[string]any{"route": r.Method + " " + route, "code": d.err.Code},
+		}
+		if p, ok := d.err.Extra["required_permission"].(string); ok && p != "" {
+			entry.Changes["permission"] = p
+		}
+		_ = rec.RecordOutcome(ctx, "denied", entry) // never masks the response
+	}
+}
+
+// targetTypeOf derives the object type from a batch route: the last path segment before ":batch", singular, with
+// "-" as "_" ("/api/v1/role-bindings:batchDelete" -> "role_binding").
+func targetTypeOf(route string) string {
+	seg := route[strings.LastIndexByte(route, '/')+1:]
+	if i := strings.IndexByte(seg, ':'); i >= 0 {
+		seg = seg[:i]
+	}
+	return strings.ReplaceAll(strings.TrimSuffix(seg, "s"), "-", "_")
 }
 
 // checkPerms checks every perm on sc (nil = system-wide), memoizing verdicts per (perm, scope).
@@ -636,17 +719,15 @@ func withTx(ctx context.Context, d module.Deps, fn func(pgx.Tx) error) error {
 	return errors.New("batch: Deps needs Tx or DB")
 }
 
+// readObject decodes the body through the shared strict decoder (415 unless application/json, 413, max depth, 400 on
+// bad JSON), without the per-array cap: the id count is checked against the action's max (422 batch_too_large).
 func readObject(r *http.Request) (map[string]json.RawMessage, error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, httpx.MaxBody+1))
-	if err != nil {
-		return nil, apierr.InvalidRequest("Không đọc được nội dung yêu cầu")
-	}
-	if len(body) > httpx.MaxBody {
-		return nil, apierr.PayloadTooLarge()
-	}
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(bytes.TrimSpace(body), &raw); err != nil || raw == nil {
-		return nil, apierr.InvalidRequest("Body phải là một JSON object")
+	if err := httpx.DecodeBatch(r, &raw); err != nil {
+		return nil, err
+	}
+	if raw == nil {
+		return nil, apierr.InvalidRequest("The body must be a JSON object")
 	}
 	return raw, nil
 }

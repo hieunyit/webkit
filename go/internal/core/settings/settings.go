@@ -52,6 +52,10 @@ type Service struct {
 	// the System page) > value derived from webkit.yaml (spec 8.1 "giá trị ban đầu") > SettingDef.Default.
 	Cfg *config.Config
 
+	// RuntimeWarnings (optional) adds relaxed-configuration warnings that come from the process configuration
+	// rather than from settings, e.g. api.validate_requests not enforced (DECISIONS N3); the app sets it.
+	RuntimeWarnings func() []SecurityWarning
+
 	mu      sync.RWMutex
 	cache   valueCache // short-TTL read cache of GetSettingValue (PERF G6b)
 	defs    map[string]module.SettingDef
@@ -207,6 +211,9 @@ func (s *Service) SecurityWarnings(ctx context.Context) []SecurityWarning {
 				"en": "Warning: Inactive account locking is disabled (inactive_lock_days = 0)",
 			},
 		})
+	}
+	if s.RuntimeWarnings != nil {
+		out = append(out, s.RuntimeWarnings()...)
 	}
 	if out == nil {
 		out = []SecurityWarning{}
@@ -389,11 +396,11 @@ func (s *Service) checkSMTP(v any) *apierr.FieldError {
 		return nil
 	}
 	if _, has := mp["password"]; has {
-		e := apierr.Field("/core/smtp/password", "forbidden", "mật khẩu SMTP chỉ đặt qua biến môi trường WEBKIT_SMTP_URL")
+		e := apierr.Field("/core/smtp/password", "forbidden", "The SMTP password can only be set through WEBKIT_SMTP_URL")
 		return &e
 	}
 	if mode, _ := mp["tls_mode"].(string); mode == "none" && (s.Cfg == nil || !s.Cfg.IsDev()) {
-		e := apierr.Field("/core/smtp/tls_mode", "forbidden", "tls_mode=none chỉ được phép khi app.deploy_env=dev (SEC-18)")
+		e := apierr.Field("/core/smtp/tls_mode", "forbidden", "tls_mode=none is only allowed when app.deploy_env=dev (SEC-18)")
 		return &e
 	}
 	return nil
@@ -438,7 +445,7 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 
 func (m *Module) Routes(r module.Router) {
 	r.GET("/settings", m.handleGet, module.Require("system:manage"))
-	r.PATCH("/settings", m.handlePatch, module.Require("system:manage"))
+	r.PATCH("/settings", m.handlePatch, module.Require("system:manage"), module.MergePatch())
 	r.POST("/settings:testEmail", m.handleTestEmail, module.Require("system:manage"))
 }
 
@@ -493,7 +500,7 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
 			def, known := m.svc.defs[key]
 			m.svc.mu.RUnlock()
 			if !known {
-				ferrs = append(ferrs, apierr.Field("/"+sec+"/"+field, "unknown_field", "mục cài đặt không tồn tại"))
+				ferrs = append(ferrs, apierr.Field("/"+sec+"/"+field, "unknown_field", "Unknown setting"))
 				continue
 			}
 			curRaw, _ := m.svc.Get(r.Context(), key)
@@ -521,7 +528,7 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
 			}
 			b, err := json.Marshal(nextVal)
 			if err != nil {
-				ferrs = append(ferrs, apierr.Field("/"+sec+"/"+field, "invalid_format", err.Error()))
+				ferrs = append(ferrs, apierr.Field("/"+sec+"/"+field, "invalid_format", "Invalid value"))
 				continue
 			}
 			merged[key] = b
@@ -584,7 +591,7 @@ func (m *Module) handleTestEmail(w http.ResponseWriter, r *http.Request) {
 	}
 	body.To = strings.TrimSpace(body.To)
 	if _, err := mail.ParseAddress(body.To); err != nil {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/to", "invalid_format", "email không hợp lệ")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/to", "invalid_format", "Invalid email")))
 		return
 	}
 	err := m.svc.Tx.WithTx(r.Context(), func(tx pgx.Tx) error {

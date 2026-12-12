@@ -71,21 +71,21 @@ func DecodeKeyset(key []byte, tok, wantFilter string, n int) ([]*string, error) 
 	}
 	p, sig, ok := strings.Cut(tok, ".")
 	if !ok {
-		return nil, apierr.InvalidRequest("page_token không hợp lệ")
+		return nil, apierr.InvalidRequest("Invalid page_token")
 	}
 	raw, err1 := base64.RawURLEncoding.DecodeString(p)
 	wantSig, err2 := base64.RawURLEncoding.DecodeString(sig)
 	if err1 != nil || err2 != nil {
-		return nil, apierr.InvalidRequest("page_token không hợp lệ")
+		return nil, apierr.InvalidRequest("Invalid page_token")
 	}
 	mac := hmac.New(sha256.New, key)
 	mac.Write(raw)
 	if !hmac.Equal(mac.Sum(nil), wantSig) {
-		return nil, apierr.InvalidRequest("page_token không hợp lệ")
+		return nil, apierr.InvalidRequest("Invalid page_token")
 	}
 	var c keysetCursor
 	if err := json.Unmarshal(raw, &c); err != nil || len(c.Vals) != n || c.Filter != wantFilter {
-		return nil, apierr.InvalidRequest("page_token không khớp bộ lọc")
+		return nil, apierr.InvalidRequest("page_token does not match the filter")
 	}
 	return c.Vals, nil
 }
@@ -97,7 +97,7 @@ func KeysetParams(r *http.Request, key []byte, fhash string, ncols int) (limit i
 	if ps := q.Get("page_size"); ps != "" {
 		n, e := strconv.Atoi(ps)
 		if e != nil || n <= 0 {
-			return 0, nil, false, apierr.InvalidRequest("page_size phải là số nguyên dương")
+			return 0, nil, false, apierr.InvalidRequest("page_size must be a positive integer")
 		}
 		if m := EffectiveMaxPageSize(); n > m {
 			n = m

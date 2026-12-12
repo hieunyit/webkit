@@ -1,26 +1,34 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Plus } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { isApiError, useAuth, usePermission, type Role } from '@hieunyit/webkit-core';
-import { Alert, Badge, Button, Dialog, FormField, Input, ListPage } from '@hieunyit/webkit-ui';
-import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
+import { errorText as coreErrorText, useAuth, type Role } from '@hieunyit/webkit-core';
+import { Alert, Badge, FormDialog, FormField, Input, ListPage } from '@hieunyit/webkit-ui';
+import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { PermissionPicker } from './PermissionPicker';
 
-const PAGE_SPEC = { page_token: PAGE_TOKEN_FIELD } as const;
+const PAGE_SPEC = { page_token: PAGE_TOKEN_FIELD, page_size: PAGE_SIZE_FIELD } as const;
 
+/** O2: thông điệp lỗi đã dịch theo `code` (không dùng `detail` tiếng Anh của server làm thông điệp chính). */
 export function errorText(err: unknown): string {
-  if (isApiError(err)) return err.problem.detail || err.problem.title;
-  return err instanceof Error ? err.message : String(err);
+  return coreErrorText(err);
 }
 
-export function RolesSection({ onOpen }: { onOpen: (id: string) => void }) {
+export function RolesSection({
+  onOpen,
+  createOpen,
+  onCreateOpenChange,
+}: {
+  onOpen: (id: string) => void;
+  /** Hộp thoại "Tạo vai trò" điều khiển từ hub (nút ở header HubPage). */
+  createOpen: boolean;
+  onCreateOpenChange: (open: boolean) => void;
+}) {
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
-  const canManage = usePermission('role:manage');
-  const [openCreate, setOpenCreate] = useState(false);
+  const openCreate = createOpen;
+  const setOpenCreate = onCreateOpenChange;
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [perms, setPerms] = useState<string[]>([]);
@@ -30,8 +38,8 @@ export function RolesSection({ onOpen }: { onOpen: (id: string) => void }) {
 
   const [pg, setPg] = useUrlState(PAGE_SPEC);
   const rolesQuery = useQuery({
-    queryKey: ['admin', 'roles', 'list', pg.page_token],
-    queryFn: () => api.GET('/roles', { query: { page_token: pg.page_token || undefined } }),
+    queryKey: ['admin', 'roles', 'list', pg.page_token, pg.page_size],
+    queryFn: () => api.GET('/roles', { query: { page_token: pg.page_token || undefined, page_size: Number(pg.page_size) } }),
   });
   const pager = useUrlPagination(pg.page_token, setPg, rolesQuery.data?.next_page_token);
 
@@ -112,17 +120,6 @@ export function RolesSection({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <>
       <ListPage
-        primaryAction={
-          <Button
-            disabledReason={
-              canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'role:manage' })
-            }
-            onClick={() => setOpenCreate(true)}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {t('admin.createRole')}
-          </Button>
-        }
         tableProps={{
           tableId: 'admin.roles',
           data: rolesQuery.data?.items ?? [],
@@ -131,40 +128,36 @@ export function RolesSection({ onOpen }: { onOpen: (id: string) => void }) {
           error: rolesQuery.error,
           onRetry: () => void rolesQuery.refetch(),
           ...pagerProps(pager),
+          ...pageSizeProps(pg.page_size, setPg),
           onRowClick: (r) => onOpen(r.id),
         }}
       />
-      <Dialog
+      <FormDialog
         open={openCreate}
         onClose={close}
         title={t('admin.createRole')}
         maxWidthClass="max-w-[720px]"
-        footer={
-          <>
-            <Button variant="outline" onClick={close} disabled={busy}>
-              {t('app.cancel')}
-            </Button>
-            <Button onClick={() => void submit()} disabled={busy}>
-              {t('app.create')}
-            </Button>
-          </>
-        }
+        isSubmitting={busy}
+        isDirty={Boolean(name.trim() || description.trim() || perms.length > 0)}
+        submitLabel={t('app.create')}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
       >
-        <div className="space-y-4">
-          {error && <Alert variant="danger">{error}</Alert>}
-          <FormField label={t('admin.colName')} error={fieldErr.name} required>
-            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
-          </FormField>
-          <FormField label={t('admin.colDescription')}>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
-          </FormField>
-          <div className="space-y-1.5">
-            <div className="text-[length:var(--wk-text-sm)] font-medium">{t('admin.colPermissions')}</div>
-            <PermissionPicker value={perms} onChange={setPerms} />
-            {fieldErr.perms && <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-danger)]">{fieldErr.perms}</p>}
-          </div>
+        {error && <Alert variant="danger">{error}</Alert>}
+        <FormField label={t('admin.colName')} error={fieldErr.name} required>
+          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+        </FormField>
+        <FormField label={t('admin.colDescription')}>
+          <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
+        </FormField>
+        <div className="space-y-1.5">
+          <div className="text-[length:var(--wk-text-sm)] font-medium">{t('admin.colPermissions')}</div>
+          <PermissionPicker value={perms} onChange={setPerms} />
+          {fieldErr.perms && <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-danger)]">{fieldErr.perms}</p>}
         </div>
-      </Dialog>
+      </FormDialog>
     </>
   );
 }

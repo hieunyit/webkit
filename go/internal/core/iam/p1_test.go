@@ -46,7 +46,7 @@ func TestP_P3b_BatchInviteBatched(t *testing.T) {
 		t.Fatalf("want 422, got %d %s", rec.Code, rec.Body.String())
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`"/items/1/email"`, "Email đã tồn tại", `"/items/2/email"`, "Trùng email trong lô mời"} {
+	for _, want := range []string{`"/items/1/email"`, "Email already exists", `"/items/2/email"`, "Duplicate email in the batch"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("422 body lacks %s: %s", want, body)
 		}

@@ -54,7 +54,7 @@ func (s *Service) CreateTOTPFactor(ctx context.Context, q dbq, userID uuid.UUID,
 	if n, e := s.factorCount(ctx, q, userID); e != nil {
 		return id, "", "", e
 	} else if n >= MaxFactors {
-		return id, "", "", apierr.New("validation_failed").WithDetail("tối đa 10 thiết bị MFA")
+		return id, "", "", apierr.New("validation_failed").WithDetail("At most 10 MFA factors")
 	}
 	key, err := NewTOTPKey(s.Cfg.SystemName, email)
 	if err != nil {
@@ -102,7 +102,7 @@ func (s *Service) ConfirmTOTPFactor(ctx context.Context, userID, factorID uuid.U
 func (s *Service) PendingTOTPFactor(ctx context.Context, userID uuid.UUID) (uuid.UUID, error) {
 	id, err := s.q().FactorPendingID(ctx, userID)
 	if db.IsNoRows(err) {
-		return id, apierr.New("invalid_state_transition").WithDetail("chưa gọi :enrollMfa")
+		return id, apierr.New("invalid_state_transition").WithDetail(":enrollMfa has not been called")
 	}
 	return id, err
 }
@@ -208,7 +208,7 @@ func firstNonEmpty(a ...string) string {
 	return ""
 }
 
-var errWebAuthnOff = apierr.InvalidRequest("passkey chưa được bật (features.webauthn)")
+var errWebAuthnOff = apierr.InvalidRequest("Passkeys are not enabled (features.webauthn)")
 
 func (s *Service) loadWAUser(ctx context.Context, userID uuid.UUID) (*waUser, error) {
 	u := &waUser{id: userID}
@@ -242,7 +242,7 @@ func (s *Service) BeginWebAuthnRegistration(ctx context.Context, userID uuid.UUI
 	if n, e := s.factorCount(ctx, s.DB, userID); e != nil {
 		return uuid.Nil, nil, nil, e
 	} else if n >= MaxFactors {
-		return uuid.Nil, nil, nil, apierr.New("validation_failed").WithDetail("tối đa 10 thiết bị MFA")
+		return uuid.Nil, nil, nil, apierr.New("validation_failed").WithDetail("At most 10 MFA factors")
 	}
 	excl := []protocol.CredentialDescriptor{}
 	for _, c := range u.creds {
@@ -269,7 +269,7 @@ func (s *Service) FinishWebAuthnRegistration(ctx context.Context, userID, factor
 	}
 	var sd webauthn.SessionData
 	if err := json.Unmarshal(sessionData, &sd); err != nil {
-		return apierr.InvalidRequest("thiếu phiên đăng ký passkey")
+		return apierr.InvalidRequest("No passkey registration in progress")
 	}
 	u, err := s.loadWAUser(ctx, userID)
 	if err != nil {
@@ -277,11 +277,11 @@ func (s *Service) FinishWebAuthnRegistration(ctx context.Context, userID, factor
 	}
 	parsed, err := protocol.ParseCredentialCreationResponseBody(bytes.NewReader(attestation))
 	if err != nil {
-		return apierr.InvalidRequest("attestation không hợp lệ")
+		return apierr.InvalidRequest("Invalid attestation")
 	}
 	cred, err := s.wa.CreateCredential(u, sd, parsed)
 	if err != nil {
-		return apierr.InvalidRequest("attestation không hợp lệ")
+		return apierr.InvalidRequest("Invalid attestation")
 	}
 	cj, _ := json.Marshal(cred)
 	return s.Tx.WithTx(ctx, func(tx pgx.Tx) error {

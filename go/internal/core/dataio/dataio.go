@@ -35,6 +35,9 @@ const (
 	MaxImportBytes = 10 << 20 // 10 MB (CSV-01)
 	MaxImportRows  = 5000     // 5,000 rows per import / sync export (CSV-01/02)
 	RetentionTTL   = 24 * time.Hour
+	// RetentionSchedule runs the retention job every 5 minutes so expired import rows and export files are gone
+	// within minutes of expires_at (CSV-01, 7.4), not up to an hour later.
+	RetentionSchedule = "*/5 * * * *"
 
 	JobImportValidate = "dataio.import_validate"
 	JobImportCommit   = "dataio.import_commit"
@@ -559,7 +562,7 @@ func (s *Service) WriteSyncCSV(ctx context.Context, w http.ResponseWriter, kind 
 	if err := kind.Write(ctx, params, func(rec []string) error {
 		rows++
 		if rows > MaxImportRows {
-			return apierr.InvalidRequest("xuất trực tiếp tối đa 5.000 dòng; hãy dùng POST /exports")
+			return apierr.PayloadTooLarge().WithDetail("Direct export is limited to 5,000 rows; use POST /exports").With("max_rows", MaxImportRows)
 		}
 		out := make([]string, len(rec))
 		for i, cell := range rec {
@@ -594,7 +597,8 @@ func (s *Service) WriteSyncCSV(ctx context.Context, w http.ResponseWriter, kind 
 	return err
 }
 
-// RunRetention expires imports/exports past expires_at and purges data 24h after expiry (CSV-01/02, spec 7.4).
+// RunRetention expires imports/exports past expires_at and drops their data right away (CSV-01/02, spec 7.4): import
+// rows and export files go at expiry; only the export metadata row stays RetentionTTL longer (status "expired").
 func (s *Service) RunRetention(ctx context.Context) (int64, error) {
 	now := s.now()
 	purgeBefore := now.Add(-RetentionTTL)
@@ -617,7 +621,7 @@ func (s *Service) RunRetention(ctx context.Context) (int64, error) {
 	}
 	for _, run := range []func() (int64, error){
 		func() (int64, error) { return q.ExpireImports(ctx, now) },
-		func() (int64, error) { return q.PurgeImportRows(ctx, purgeBefore) },
+		func() (int64, error) { return q.PurgeImportRows(ctx, now) },
 		func() (int64, error) { return q.ExpireExports(ctx, now) },
 		func() (int64, error) { return q.PurgeExports(ctx, purgeBefore) },
 	} {
@@ -716,7 +720,7 @@ func (m *Module) Jobs() []module.JobHandler {
 		},
 		{
 			Name:     JobRetention,
-			Schedule: "0 * * * *",
+			Schedule: RetentionSchedule,
 			Handle: func(ctx context.Context, _ module.Job) error {
 				_, err := m.svc.RunRetention(ctx)
 				return err

@@ -223,7 +223,7 @@ func (s *Service) VerifyMFA(ctx context.Context, sess *Session, in MFAInput, met
 		ok, err = s.VerifyTOTP(ctx, sess.UserID, in.Code)
 		amr = append(amr, "otp", "mfa")
 	default:
-		return "", nil, apierr.InvalidRequest("cần code, recovery_code hoặc webauthn_assertion")
+		return "", nil, apierr.InvalidRequest("code, recovery_code or webauthn_assertion is required")
 	}
 	if err != nil {
 		return "", nil, err
@@ -364,7 +364,7 @@ func (s *Service) Reauthenticate(ctx context.Context, sess *Session, in MFAInput
 		}
 		ok = VerifyPassword(password, u.Hash)
 	default:
-		return time.Time{}, apierr.InvalidRequest("thiếu code")
+		return time.Time{}, apierr.InvalidRequest("code is required")
 	}
 	if err != nil {
 		return time.Time{}, err
@@ -383,24 +383,42 @@ func (s *Service) Reauthenticate(ctx context.Context, sess *Session, in MFAInput
 
 // ---- password policy helpers and flows ----
 
-// CheckPassword returns an API error (422) when pw violates the policy for the user.
+// CheckPassword returns an API error (422) when pw violates the policy for the user; the field is /new_password
+// (PUT /me/password).
 func (s *Service) CheckPassword(ctx context.Context, userID uuid.UUID, email, pw string) error {
 	has, err := s.HasConfirmedFactor(ctx, userID)
 	if err != nil {
 		return err
 	}
-	return s.checkPasswordFor(ctx, email, pw, has || s.mfaRequired(ctx))
+	return s.checkPasswordFor(ctx, "/new_password", email, pw, has || s.mfaRequired(ctx))
 }
 
-func (s *Service) checkPasswordFor(ctx context.Context, email, pw string, hasMFA bool) error {
+// passwordMessages are the English messages of the password policy codes (API messages are English, DECISIONS O1).
+var passwordMessages = map[string]string{
+	"too_short":         "Password is too short",
+	"too_long":          "Password is too long",
+	"weak_password":     "Password is too weak",
+	"breached_password": "Password appears in a list of breached passwords",
+}
+
+// checkPasswordFor applies the password policy; ptr is the JSON pointer of the password field of the calling
+// endpoint (/new_password for change and reset, /password for invitation accept).
+func (s *Service) checkPasswordFor(ctx context.Context, ptr, email, pw string, hasMFA bool) error {
 	pol, bloom := s.passwordPolicy(ctx)
-	switch c := pol.Check(pw, email, hasMFA, bloom); c {
-	case "":
+	c := pol.Check(pw, email, hasMFA, bloom)
+	if c == "" {
 		return nil
+	}
+	msg := passwordMessages[c]
+	if msg == "" {
+		msg = "Password does not meet the password policy"
+	}
+	fe := apierr.Field(ptr, c, msg)
+	switch c {
 	case "breached_password", "weak_password":
-		return apierr.New(c).WithDetail("mật khẩu không đạt chính sách").With("errors", []apierr.FieldError{{Pointer: "/new_password", Code: c}})
+		return apierr.New(c).WithDetail("Password does not meet the password policy").With("errors", []apierr.FieldError{fe})
 	default:
-		return apierr.Validation(apierr.Field("/new_password", c, "mật khẩu không đạt chính sách"))
+		return apierr.Validation(fe)
 	}
 }
 
@@ -425,7 +443,7 @@ func (s *Service) ChangePassword(ctx context.Context, sess *Session, current, ne
 		VerifyPassword(current, dummyHash)
 	}
 	if !ok {
-		return apierr.New("invalid_credentials").WithDetail("mật khẩu hiện tại không đúng")
+		return apierr.New("invalid_credentials").WithDetail("Current password is incorrect")
 	}
 	if err := s.CheckPassword(ctx, u.ID, u.Email, next); err != nil {
 		return err
@@ -560,7 +578,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string, 
 	if err != nil {
 		return "", nil, err
 	}
-	if err := s.checkPasswordFor(ctx, u.Email, newPassword, kind == "reactivate" || s.mfaRequired(ctx)); err != nil {
+	if err := s.checkPasswordFor(ctx, "/new_password", u.Email, newPassword, kind == "reactivate" || s.mfaRequired(ctx)); err != nil {
 		return "", nil, err
 	}
 	hash, err := HashPassword(newPassword)
@@ -615,7 +633,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, name st
 	if err != nil {
 		return "", nil, err
 	}
-	if err := s.checkPasswordFor(ctx, u.Email, password, true); err != nil {
+	if err := s.checkPasswordFor(ctx, "/password", u.Email, password, true); err != nil {
 		return "", nil, err
 	}
 	hash, err := HashPassword(password)
@@ -654,7 +672,7 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, name st
 func (s *Service) RequestEmailChange(ctx context.Context, userID uuid.UUID, newEmail string) error {
 	newEmail = strings.ToLower(strings.TrimSpace(newEmail))
 	if !strings.Contains(newEmail, "@") || len(newEmail) > 254 {
-		return apierr.Validation(apierr.Field("/new_email", "invalid_format", "Email không hợp lệ"))
+		return apierr.Validation(apierr.Field("/new_email", "invalid_format", "Invalid email"))
 	}
 	exists, err := s.q().UserEmailExists(ctx, newEmail)
 	if err != nil {

@@ -134,6 +134,8 @@ describe('I2b: RBAC', () => {
 
   it('lịch sử role', async () => {
     setup('/admin/rbac?role=r2', { 'GET /roles/r2/history': () => json({ items: [event] }) });
+    // O3: RoleDetail dùng DetailPage — lịch sử là một tab.
+    await userEvent.setup().click(await screen.findByRole('tab', { name: /Lịch sử/ }));
     expect(await screen.findByText('Lịch sử thay đổi')).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: 'user.updated' })).toBeInTheDocument();
   });
@@ -165,9 +167,10 @@ describe('I2b: RBAC', () => {
 describe('I2b: Audit', () => {
   it('lọc action bằng dropdown từ /audit-actions, lưu trên URL, truyền lên API', async () => {
     const { calls } = setup('/admin/security?action=user.updated');
-    await screen.findByRole('option', { name: /Cập nhật người dùng/ });
+    // O3: một mẫu lọc — bộ lọc đã áp dụng hiện chip (nhãn từ /audit-actions), không còn dropdown song song.
+    await waitFor(() => expect(screen.getByTestId('wk-filter-chip-action')).toHaveTextContent(/Cập nhật người dùng/));
     await waitFor(() => expect(calls.some((c) => c.path === '/audit-events' && c.search.includes('action=user.updated'))).toBe(true));
-    expect((screen.getByRole('combobox', { name: 'Hành động' }) as HTMLSelectElement).value).toBe('user.updated');
+    expect(screen.queryByRole('combobox', { name: 'Hành động' })).toBeNull();
   });
 
   it('danh sách có link sang chi tiết; chi tiết hiện diff, che giá trị nhạy cảm', async () => {

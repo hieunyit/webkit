@@ -31,6 +31,10 @@ function setup(opts: { entry: string; permissions: string[]; extra?: Record<stri
     if (key === 'GET /service-accounts/sa1') return json(opts.disabled ? { ...sa, status: 'disabled' } : sa, 200, { ETag: '"v4"' });
     if (key === 'GET /service-accounts') return json({ items: [sa], total_size: 1, hidden_count: 0 });
     if (key === 'GET /service-accounts/sa1/tokens') return json({ items: tokens });
+    if (key === 'GET /permissions')
+      return json({
+        items: ['inventory:read', 'inventory:write'].map((code) => ({ code, module: 'inventory', description: { vi: code, en: code }, is_global_only: false })),
+      });
     if (method === 'GET') return json({ items: [] });
     return json(sa);
   };
@@ -123,7 +127,9 @@ describe('I2a: tab Token của service account', () => {
     await user.click(await screen.findByRole('button', { name: 'Tạo token' }));
     const dialog = await screen.findByRole('dialog');
     await user.type(within(dialog).getAllByRole('textbox')[0]!, 'deploy2');
-    await user.type(within(dialog).getAllByRole('textbox')[1]!, 'inventory:read, inventory:write');
+    // O4: quyền chọn bằng PermissionPicker (không gõ tay).
+    await user.click(await within(dialog).findByRole('checkbox', { name: 'inventory:read' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'inventory:write' }));
     await user.click(within(dialog).getByRole('button', { name: /^(Lưu|Tạo)/ }));
     await waitFor(() => {
       const c = calls.find((x) => x.method === 'POST' && x.path === '/service-accounts/sa1/tokens');

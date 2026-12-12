@@ -17,7 +17,7 @@ func (m *Module) batchDeps() module.Deps {
 
 // POST /jobs:batchCancel {items: [{id, version}]} (J1, M3): all or nothing; every job through cancelJobIn like
 // :cancel (creator or system:manage, a job the caller may not see is not_found), and the job's version compared
-// where :cancel compares If-Match, after that visibility check (precondition_failed when stale).
+// where :cancel compares If-Match, after that visibility check (etag_mismatch when stale).
 func (m *Module) handleBatchCancel(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batch.None]{
 		Deps: m.batchDeps, Lock: batch.LockRows("core.jobs"), Versioned: true, // Permission "": cancelJobIn authorizes each job (route: Authenticated, like :cancel)
@@ -28,7 +28,7 @@ func (m *Module) handleBatchCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 // POST /jobs:batchRetry {items: [{id, version}]} (J1, M3): per item (each failed job is independent);
-// system:manage like :retry; a stale version fails only that job (precondition_failed).
+// system:manage like :retry; a stale version fails only that job (etag_mismatch).
 func (m *Module) handleBatchRetry(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batch.None]{
 		Deps: m.batchDeps, Mode: batch.PerItem, Permission: "system:manage",

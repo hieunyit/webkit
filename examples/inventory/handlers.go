@@ -25,8 +25,8 @@ var kinds = []string{"server", "database", "cluster"} // = the oneof of resource
 
 // resourceInput is the validated part of POST /resources and of an import row (platform/validate tags).
 type resourceInput struct {
-	Name        string            `json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Tên phải từ 1-120 ký tự"`
-	Kind        string            `json:"kind" validate:"oneof=server|database|cluster" msg:"Loại tài nguyên không hợp lệ"`
+	Name        string            `json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Name must be 1-120 characters"`
+	Kind        string            `json:"kind" validate:"oneof=server|database|cluster" msg:"Invalid resource kind"`
 	OwnerUserID *uuid.UUID        `json:"owner_user_id"`
 	ScopeID     *uuid.UUID        `json:"scope_id"`
 	Labels      map[string]string `json:"labels" validate:"labels"`
@@ -51,7 +51,7 @@ var listSchema = query.Schema{
 	// scope=inventory.customer:<uuid> (exact scope; this module stores no scope tree).
 	ScopeSQL: func(sq query.ScopeQuery, argIdx int) (string, []any, error) {
 		if sq.Module != scopeModule || sq.Type != scopeKind {
-			return "", nil, apierr.InvalidRequest("scope không được hỗ trợ trên endpoint này")
+			return "", nil, apierr.InvalidRequest("scope is not supported on this endpoint")
 		}
 		return fmt.Sprintf("r.scope_id = $%d", argIdx), []any{sq.ID}, nil
 	},
@@ -95,8 +95,14 @@ func reply(w http.ResponseWriter, r *http.Request, status int, res Resource, err
 func (m *InventoryModule) handleList(w http.ResponseWriter, r *http.Request) {
 	src := m.listSource("resource:read")
 	src.Expand = map[string]func(context.Context, []Resource) error{"owner_user": m.expandOwners}
+	src.Fields = resourceFields
 	pagination.ServeList(w, r, m.deps.Pages, listSchema, src)
 }
+
+// resourceFields is the ?fields= allowlist of GET /resources and GET /resources/{id} (A50): every member of
+// Resource; labels.<key> selects one label.
+var resourceFields = []string{"id", "name", "kind", "status", "owner_user_id", "labels", "labels.*", "version",
+	"created_at", "updated_at", "scope_id", "archived_at", "archive_reason", "owner_user"}
 
 // listSource is the list query of GET /resources narrowed to the scopes where the caller holds perm (resource:read
 // for the list; the bulk actions' filter mode uses their own permission).
@@ -146,7 +152,7 @@ func (m *InventoryModule) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if body.OwnerUserID != nil {
 		owner = *body.OwnerUserID
 	} else if actor.SubjectType != "" && actor.SubjectType != "user" {
-		errs = append(errs, apierr.Field("/owner_user_id", "required", "Cần chỉ định người phụ trách"))
+		errs = append(errs, apierr.Field("/owner_user_id", "required", "owner_user_id is required"))
 	}
 	if len(errs) > 0 {
 		httpx.Fail(w, r, apierr.Validation(errs...))
@@ -173,16 +179,17 @@ func (m *InventoryModule) handleGet(w http.ResponseWriter, r *http.Request) {
 	if etag.CheckIfNoneMatch(w, r, row.Version) {
 		return
 	}
-	items := []Resource{{InventoryResource: row}}
-	_ = m.expandOwners(r.Context(), items)
-	httpx.JSON(w, http.StatusOK, items[0])
+	pagination.ServeOne(w, r, Resource{InventoryResource: row}, pagination.One[Resource]{
+		Fields: resourceFields,
+		Expand: map[string]func(context.Context, []Resource) error{"owner_user": m.expandOwners},
+	})
 }
 
 // ---- PATCH /resources/{id} (JSON Merge Patch; 415 and 428 answered by the router) ----
 
 func (m *InventoryModule) handlePatch(w http.ResponseWriter, r *http.Request) {
 	var patch struct { // the writable fields; crud.Apply copies the present ones onto the locked row
-		Name        *string            `json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Tên phải từ 1-120 ký tự"`
+		Name        *string            `json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Name must be 1-120 characters"`
 		OwnerUserID *uuid.UUID         `json:"owner_user_id"`
 		Labels      map[string]*string `json:"labels" validate:"labels"`
 	}
@@ -201,7 +208,7 @@ func (m *InventoryModule) handlePatch(w http.ResponseWriter, r *http.Request) {
 
 func (m *InventoryModule) handleArchive(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Reason string `json:"reason" validate:"trim,runes=1..500" code:"invalid_format" msg:"Lý do phải từ 1-500 ký tự"`
+		Reason string `json:"reason" validate:"trim,runes=1..500" code:"invalid_format" msg:"Reason must be 1-500 characters"`
 		DryRun bool   `json:"dry_run"`
 	}
 	if err := validate.Decode(r, &body); err != nil {

@@ -1,14 +1,21 @@
 # syntax=docker/dockerfile:1.7
+#
+# Base images are pinned to tag@sha256 (multi-arch index digest) so a rebuild is reproducible and a retagged
+# upstream image cannot slip in (SEC-16/SEC-24). To update one, pick the tag and read its current index digest:
+#   docker buildx imagetools inspect node:24-alpine | grep -m1 Digest
+# (or `docker pull <tag> && docker inspect --format '{{index .RepoDigests 0}}' <tag>`), replace the digest below,
+# rebuild (`docker build -f deploy/Dockerfile .`) and let CI's Trivy scan pass. Dependabot (.github/dependabot.yml,
+# ecosystem "docker", directory /deploy) proposes these digest bumps automatically.
 
 # Stage 1: Build React SPA
-FROM node:24-alpine AS web-builder
+FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS web-builder
 WORKDIR /src/web
 COPY web/ ./
 RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
 RUN npm run build --if-present
 
 # Stage 2: Build static Go binary
-FROM golang:1.26-alpine AS go-builder
+FROM golang:1.26-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS go-builder
 WORKDIR /src
 ARG VERSION=dev
 ARG COMMIT=unknown
@@ -30,7 +37,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     -o /out/webkit "${MAIN_PKG}"
 
 # Stage 3: Distroless non-root runtime (SEC-22)
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 LABEL org.opencontainers.image.title="webkit" \
       org.opencontainers.image.description="webkit 1.0 modular monolith application"
 WORKDIR /app

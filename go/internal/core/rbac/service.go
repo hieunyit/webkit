@@ -656,6 +656,15 @@ type ScopeRefView struct {
 	Path   string    `json:"path,omitempty"`
 }
 
+// DescribeScope is the ScopeRef view (module, type, id, name, path) of scope, naming it through the module's
+// ScopeProvider when one is registered (GET /me/permissions echoes the requested scope with it).
+func (s *Service) DescribeScope(ctx context.Context, scope *module.ScopeRef) *ScopeRefView {
+	if scope == nil {
+		return nil
+	}
+	return s.describeScope(ctx, scope.Module, scope.Kind, scope.ID)
+}
+
 func (s *Service) describeScope(ctx context.Context, mod, kind string, id uuid.UUID) *ScopeRefView {
 	v := &ScopeRefView{Module: mod, Type: kind, ID: id}
 	if entry, ok := s.lookupScope(mod, kind); ok {

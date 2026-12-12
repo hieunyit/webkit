@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import type { ColumnDef } from '@tanstack/react-table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CheckCheck } from 'lucide-react';
 import { useAuth } from '@hieunyit/webkit-core';
-import { PagerBar } from '../lib/PagerBar';
 import { useLocalPagination } from '../lib/urlState';
-import { Badge, Button, DataRegion, RelativeTime } from '@hieunyit/webkit-ui';
+import { enumLabel } from '../lib/enumLabel';
+import { Badge, Button, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
 
 export default function InboxPage() {
   const { t } = useTranslation('core');
@@ -31,85 +32,88 @@ export default function InboxPage() {
     },
   });
 
-  const items = query.data?.items ?? [];
+  const items = useMemo(() => query.data?.items ?? [], [query.data]);
+  type Note = (typeof items)[number];
+  const columns = useMemo<ColumnDef<Note, any>[]>(
+    () => [
+      {
+        id: 'title',
+        header: t('inbox.colNotification'),
+        enableSorting: false,
+        cell: ({ row }) => {
+          const n = row.original;
+          return (
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {!n.is_read && (
+                  <Badge variant="primary" dot>
+                    {t('inbox.unreadBadge')}
+                  </Badge>
+                )}
+                <span className="font-medium text-[var(--wk-fg)]">{n.title}</span>
+              </div>
+              {n.body && <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{n.body}</p>}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'type',
+        header: t('inbox.colType'),
+        enableSorting: false,
+        cell: ({ row }) => <Badge>{enumLabel(t, 'notificationType', row.original.type)}</Badge>,
+      },
+      {
+        id: 'created_at',
+        header: t('admin.colTime'),
+        enableSorting: false,
+        cell: ({ row }) => <RelativeTime value={row.original.created_at} className="text-[length:var(--wk-text-xs)]" />,
+      },
+      {
+        id: 'actions',
+        header: t('app.actions'),
+        enableSorting: false,
+        cell: ({ row }) =>
+          row.original.is_read ? null : (
+            <Button size="sm" variant="ghost" onClick={() => markRead.mutate({ ids: [row.original.id] })}>
+              {t('inbox.markRead')}
+            </Button>
+          ),
+      },
+    ],
+    [t, markRead],
+  );
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
-          {t('inbox.title')}
-        </h1>
-        <div className="flex items-center gap-2">
-          <Button
-            variant={unreadOnly ? 'primary' : 'outline'}
-            size="sm"
-            onClick={() => {
-              setUnreadOnly((v) => !v);
-              setTok('');
-            }}
-          >
-            {unreadOnly ? t('inbox.unreadOnly') : t('inbox.all')}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={markRead.isPending}
-            onClick={() => markRead.mutate({ all: true })}
-          >
-            <CheckCheck className="h-4 w-4" />
-            {t('inbox.markAllRead')}
-          </Button>
-        </div>
-      </div>
-
-      <DataRegion
-        isLoading={query.isLoading}
-        error={query.error}
-        isEmpty={items.length === 0}
-        filtered={unreadOnly}
-        onRetry={() => void query.refetch()}
-        onClearFilters={() => {
-          setUnreadOnly(false);
-          setTok('');
-        }}
-      >
-        <div className="divide-y divide-[var(--wk-border)] rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]">
-          {items.map((n) => (
-            <div
-              key={n.id}
-              className="flex items-start justify-between gap-4 px-5 py-4"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  {!n.is_read && (
-                    <Badge variant="primary" dot>
-                      {t('inbox.unreadBadge')}
-                    </Badge>
-                  )}
-                  <span className="font-medium text-[var(--wk-fg)]">{n.title}</span>
-                  <Badge>{n.type}</Badge>
-                </div>
-                {n.body && (
-                  <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{n.body}</p>
-                )}
-              </div>
-              <div className="flex shrink-0 items-center gap-3">
-                <RelativeTime value={n.created_at} className="text-[length:var(--wk-text-xs)]" />
-                {!n.is_read && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => markRead.mutate({ ids: [n.id] })}
-                  >
-                    {t('inbox.markRead')}
-                  </Button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      </DataRegion>
-      <PagerBar pager={pager} />
-    </div>
+    <ListPage
+      title={t('inbox.title')}
+      filters={[
+        {
+          key: 'read',
+          label: t('inbox.filterRead'),
+          value: unreadOnly ? 'unread' : '',
+          options: [{ value: 'unread', label: t('inbox.unreadOnly') }],
+          onChange: (v) => {
+            setUnreadOnly(v === 'unread');
+            setTok('');
+          },
+        },
+      ]}
+      primaryAction={
+        <Button variant="outline" disabled={markRead.isPending} onClick={() => markRead.mutate({ all: true })}>
+          <CheckCheck className="h-4 w-4" aria-hidden="true" />
+          {t('inbox.markAllRead')}
+        </Button>
+      }
+      tableProps={{
+        tableId: 'me.inbox',
+        data: items,
+        columns,
+        isLoading: query.isLoading,
+        error: query.error,
+        onRetry: () => void query.refetch(),
+        ...pager,
+      }}
+    />
   );
 }

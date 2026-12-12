@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { ApiError } from '@hieunyit/webkit-core';
+import { ApiError, createWebkitI18n } from '@hieunyit/webkit-core';
 import { createMutationCache } from './lib/mutationErrors';
 
 const problem = (status: number, detail: string) =>
@@ -22,8 +22,13 @@ async function run(opts: { error: unknown; onError?: () => void; silent?: boolea
 }
 
 describe('mutation error handling (one toast path)', () => {
-  it('toasts the problem detail', async () => {
-    expect(await run({ error: problem(409, 'Đã tồn tại') })).toHaveBeenCalledWith('Đã tồn tại');
+  it('TestO_D_toastsLocalizedCodeWithEnglishDetailAsSecondary', async () => {
+    // O2: API chỉ trả tiếng Anh; thông điệp chính dịch từ code, detail chỉ là dòng phụ.
+    createWebkitI18n('vi');
+    expect(await run({ error: problem(409, 'Something exploded') })).toHaveBeenCalledWith(
+      'Có lỗi phía máy chủ. Hãy thử lại sau.',
+      'Something exploded',
+    );
   });
   it('skips mutations that handle their own error or are silent', async () => {
     expect(await run({ error: problem(422, 'x'), onError: () => undefined })).not.toHaveBeenCalled();

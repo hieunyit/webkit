@@ -7,7 +7,7 @@ import {
   ConfirmSsoLinkBodySchema,
   RequestPasswordResetBodySchema,
   ResetPasswordBodySchema,
-  isApiError,
+  errorText,
   useAuth,
 } from '@hieunyit/webkit-core';
 import {
@@ -247,7 +247,7 @@ export function ConfirmEmailPage() {
       await api.post('/auth/email-change-confirmations', { token }, { autoIdempotency: false, skipErrorHooks: true });
       setDone(true);
     } catch (err) {
-      setError(isApiError(err) ? (err.problem.detail ?? err.problem.title) : err instanceof Error ? err.message : t('errors.generic'));
+      setError(errorText(err, t));
     } finally {
       setBusy(false);
     }

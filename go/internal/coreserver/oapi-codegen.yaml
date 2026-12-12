@@ -1,0 +1,10 @@
+# oapi-codegen config for the server-side types of api/core.openapi.yaml (PLT-07/A01, DECISIONS N3): models plus
+# the chi ServerInterface and the strict-server interface with typed request/response objects. Generated for
+# conformance only: the handlers are NOT wired through it (see doc.go).
+package: coreserver
+generate:
+  models: true
+  chi-server: true
+  strict-server: true
+output-options:
+  skip-prune: true

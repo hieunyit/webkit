@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ERROR_CODES, isApiError, useAuth } from '@hieunyit/webkit-core';
+import { describeFieldError, errorText, isApiError, useAuth } from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -92,7 +92,7 @@ export function BatchInviteDialog({ open, onClose, onDone }: { open: boolean; on
         const byIndex = new Map<number, string>();
         for (const e of err.problem.errors ?? []) {
           const m = /items[/[](\d+)/.exec(e.pointer ?? '');
-          if (m) byIndex.set(Number(m[1]), e.message);
+          if (m) byIndex.set(Number(m[1]), describeFieldError(e, t));
         }
         if (byIndex.size > 0) {
           setResults(rows.map((r, i) => ({ line: r.line, email: r.email, ok: false, message: byIndex.get(i) ?? t('admin.users.batchNotApplied') })));
@@ -100,7 +100,7 @@ export function BatchInviteDialog({ open, onClose, onDone }: { open: boolean; on
           return;
         }
       }
-      setErrors([isApiError(err) ? (err.problem.detail ?? err.problem.title ?? ERROR_CODES.INTERNAL) : t('errors.generic')]);
+      setErrors([errorText(err, t)]);
     } finally {
       setBusy(false);
     }

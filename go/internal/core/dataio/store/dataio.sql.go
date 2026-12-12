@@ -817,11 +817,15 @@ func (q *Queries) PurgeExports(ctx context.Context, purgeBefore time.Time) (int6
 }
 
 const purgeImportRows = `-- name: PurgeImportRows :execrows
-DELETE FROM core.import_rows WHERE import_id IN (SELECT id FROM core.imports WHERE expires_at < $1)
+DELETE FROM core.import_rows WHERE import_id IN (
+  SELECT id FROM core.imports WHERE expires_at < $1::timestamptz AND status <> 'committing'
+)
 `
 
-func (q *Queries) PurgeImportRows(ctx context.Context, purgeBefore time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, purgeImportRows, purgeBefore)
+// CSV-01 / 7.4: the parsed row data goes as soon as the import expires (not RetentionTTL later). An import still
+// committing keeps its rows until the commit ends; the next run purges them.
+func (q *Queries) PurgeImportRows(ctx context.Context, now time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeImportRows, now)
 	if err != nil {
 		return 0, err
 	}

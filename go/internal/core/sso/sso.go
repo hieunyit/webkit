@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -431,8 +432,33 @@ func (m *Module) syncGroups(ctx context.Context, tx pgx.Tx, provider string, use
 	if err := q.GroupMembersDeleteIdpExcept(ctx, store.GroupMembersDeleteIdpExceptParams{UserID: userID, Keep: want}); err != nil {
 		return err
 	}
+	var super []uuid.UUID
+	if len(want) > 0 {
+		// SEC-27 (COMPLIANCE v5 gap #2): a mapped group may have been bound to super_admin after the mapping was
+		// created (createMapping refuses such groups, RBAC does not refuse the later binding).
+		if has, err := q.HasRoleTables(ctx); err != nil {
+			return err
+		} else if has {
+			if super, err = q.SuperAdminGroups(ctx, store.SuperAdminGroupsParams{GroupIds: want, Now: time.Now()}); err != nil {
+				return err
+			}
+		}
+	}
 	for _, g := range want {
-		if err := q.GroupMemberInsertIdp(ctx, store.GroupMemberInsertIdpParams{GroupID: g, UserID: userID}); err != nil {
+		n, err := q.GroupMemberInsertIdp(ctx, store.GroupMemberInsertIdpParams{GroupID: g, UserID: userID})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			continue // already a member: nothing changed
+		}
+		// A new IdP membership is audited like a manual one (group.member_added, source idp); when the group holds
+		// super_admin the entry carries grants_super_admin and counts as rbac.super_admin_granted.
+		changes := map[string]any{"user_id": userID, "source": "idp"}
+		if slices.Contains(super, g) {
+			changes["grants_super_admin"] = true
+		}
+		if err := m.svc.Auditf(ctx, tx, "group.member_added", "group", g, changes); err != nil {
 			return err
 		}
 	}
@@ -468,7 +494,19 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.New("account_locked"))
 		return
 	}
-	ok := s.VerifyUserPassword(ctx, sess.UserID, in.Password)
+	// EXT4 #4a: the password outcome is recorded in the (email, IP) acct_ip throttle like Login, so failures here
+	// slow down password logins too. The gate here stays MFAGate + five failures per session (SSO-05).
+	akey, err := s.AcctIPKey(ctx, sess.UserID, s.Meta(r))
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	pwdOK := s.VerifyUserPassword(ctx, sess.UserID, in.Password)
+	if err := s.AcctIPRecord(ctx, akey, pwdOK); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	ok := pwdOK
 	hasFactor, e := s.HasConfirmedFactor(ctx, sess.UserID)
 	if e != nil {
 		httpx.Fail(w, r, e)
@@ -493,9 +531,9 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.New("invalid_credentials"))
 		return
 	}
-	if hasFactor {
-		s.MFAClear(ctx, sess.UserID)
-	}
+	// EXT4 #4a: a successful confirmation clears the per-user failure throttle whether or not the user has a factor
+	// (its password-only failures were counted by CountMFAFailure too), as activate does after a login.
+	s.MFAClear(ctx, sess.UserID)
 	var link struct{ ProviderID, Issuer, Subject, Email string }
 	var lm map[string]string
 	_ = json.Unmarshal(sess.Pending["link"], &lm)
@@ -584,7 +622,7 @@ func (m *Module) backchannel(w http.ResponseWriter, r *http.Request) {
 	}
 	bad := func(e error) {
 		m.svc.Log.Warn("backchannel logout rejected", "err", e)
-		httpx.Fail(w, r, apierr.InvalidRequest("logout_token không hợp lệ"))
+		httpx.Fail(w, r, apierr.InvalidRequest("Invalid logout_token"))
 	}
 	if err := r.ParseForm(); err != nil {
 		bad(err)

@@ -1,11 +1,32 @@
 {
   "name": "@hieunyit/webkit-ui",
   "version": "1.0.0",
+  "description": "webkit UI components (Radix + Tailwind), design tokens and form primitives",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hieunyit/webkit.git",
+    "directory": "web/packages/webkit-ui"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "access": "restricted"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "src",
+    "!src/**/*.test.*",
+    "!src/**/*.stories.*",
+    "!src/stories"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "sideEffects": ["*.css"],
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -14,7 +35,9 @@
     "./styles.css": "./src/styles/tokens.css"
   },
   "scripts": {
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "tsc -p tsconfig.build.json",
+    "postbuild": "node ../../scripts/prune-dist.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "storybook": "storybook dev -p 6006",
     "storybook:build": "storybook build -o storybook-static"

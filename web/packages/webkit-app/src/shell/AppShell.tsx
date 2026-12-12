@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
@@ -27,6 +28,9 @@ import {
   type PrivacyNotice,
   type WebkitModule,
   routeConflictKey,
+  readPrefCache,
+  usePreferenceActions,
+  writePrefCache,
 } from '@hieunyit/webkit-core';
 import {
   Button,
@@ -35,6 +39,7 @@ import {
 } from '@hieunyit/webkit-ui';
 import { ADMIN_ACCESS } from './adminAccess';
 import { BreadcrumbTailContext } from './BreadcrumbTail';
+import { NOTIFICATION_COUNT_KEY } from './notificationKeys';
 
 const UserMenu = lazy(() => import('./UserMenu'));
 const ShellDialogs = lazy(() => import('./ShellDialogs'));
@@ -160,16 +165,21 @@ export function AppShell({
   const { t, i18n } = useTranslation('core');
   /** Thông điệp biểu ngữ là I18n {vi,en} của server: lấy theo ngôn ngữ hiện tại, rỗng thì dùng chữ mặc định. */
   const bannerText = (m?: { vi: string; en: string }) => (m ? (i18n.language.startsWith('en') ? m.en : m.vi) : '');
-  const { api, user, session, meta, refreshSession } = useAuth();
+  const { api, user, session, meta, refreshSession, preferences } = useAuth();
   const { hasPermission } = usePermissions();
   const { brand } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [collapsedDesktop, setCollapsed] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return window.localStorage.getItem('wk.sidebar.collapsed') === 'true';
-  });
+  // UI-01: server (/me/preferences.is_sidebar_collapsed) là nguồn chuẩn; localStorage chỉ là cache để vẽ ngay.
+  const { setSidebarCollapsed } = usePreferenceActions();
+  const [collapsedDesktop, setCollapsed] = useState<boolean>(() => readPrefCache('sidebarCollapsed') === 'true');
+  const serverCollapsed = preferences?.is_sidebar_collapsed;
+  useEffect(() => {
+    if (typeof serverCollapsed !== 'boolean') return;
+    setCollapsed(serverCollapsed);
+    writePrefCache('sidebarCollapsed', String(serverCollapsed));
+  }, [serverCollapsed]);
   const [crumbTail, setCrumbTail] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -179,39 +189,25 @@ export function AppShell({
   const wantsDialogs = searchOpen || shortcutsOpen || Boolean(overlays?.reauthOpen) || Boolean(overlays?.privacyNotice);
   const [dialogsNeeded, setDialogsNeeded] = useState(false);
   if (wantsDialogs && !dialogsNeeded) setDialogsNeeded(true);
-  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => setDrawerOpen(false), [location.pathname]);
 
   const toggleSidebar = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      if (typeof window !== 'undefined') {
-        window.localStorage.setItem('wk.sidebar.collapsed', String(next));
-      }
-      return next;
-    });
+    const next = !collapsedDesktop;
+    setCollapsed(next);
+    // Lưu nền: lỗi (mất mạng, 412) chỉ để lại giá trị trong cache, không báo lỗi cho một thao tác giao diện.
+    setSidebarCollapsed(next).catch(() => undefined);
   };
 
-  useEffect(() => {
-    let active = true;
-    const fetchCount = () => {
-      api
-        .GET('/me/notifications:count', { background: true, skipErrorHooks: true })
-        .then((res) => {
-          if (active) setUnreadCount(res.unread_count ?? 0);
-        })
-        .catch(() => {
-          // Ignore background poll failures
-        });
-    };
-    fetchCount();
-    const timer = setInterval(fetchCount, 60000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [api]);
+  // Chấm chưa đọc: query dùng chung khoá NOTIFICATION_COUNT_KEY (con của ['me','notifications']) nên Inbox đánh dấu
+  // đã đọc → invalidate là chấm cập nhật ngay, không chờ lần poll 60 giây.
+  const unreadQuery = useQuery({
+    queryKey: NOTIFICATION_COUNT_KEY,
+    queryFn: () => api.GET('/me/notifications:count', { background: true, skipErrorHooks: true }),
+    refetchInterval: 60000,
+    retry: false,
+  });
+  const unreadCount = unreadQuery.data?.unread_count ?? 0;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -451,7 +447,7 @@ export function AppShell({
   return (
     <div className="flex min-h-screen flex-col bg-[var(--wk-bg)] text-[var(--wk-fg)]">
       {/* Topbar (56px, surface bg) */}
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-4 border-b border-[var(--wk-border)] bg-[var(--wk-surface)] px-4">
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 sm:gap-4 sm:px-4">
         <Button
           variant="ghost"
           size="icon"
@@ -469,20 +465,22 @@ export function AppShell({
             className="flex min-w-0 items-center gap-2 text-left text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]"
           >
             {brand.logo ? (
-              <img src={brand.logo} alt={brand.name} className="h-7 w-7 shrink-0 rounded-[var(--wk-r-2)]" />
+              <img src={brand.logo} alt="" className="h-7 w-7 shrink-0 rounded-[var(--wk-r-2)]" />
             ) : (
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--wk-r-2)] bg-[var(--wk-primary)] text-[length:var(--wk-text-sm)] font-bold text-[var(--wk-primary-fg)]">
+              <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--wk-r-2)] bg-[var(--wk-primary)] text-[length:var(--wk-text-sm)] font-bold text-[var(--wk-primary-fg)]">
                 {brandLetter}
               </span>
             )}
-            <span className="truncate">{brand.name}</span>
+            {/* O4: <640px ẩn tên thương hiệu (chỉ còn cho trình đọc màn hình) để topbar còn chỗ cho CustomerSwitcher.
+                Không dùng aria-label: tên truy cập phải chứa chữ nhìn thấy (axe label-content-name-mismatch). */}
+            <span className="sr-only truncate sm:not-sr-only">{brand.name}</span>
           </button>
           {showDeployEnvBadge && <EnvBadge env={deployEnv!} />}
         </div>
 
-        <Slot name="topbar.context" className="flex items-center" />
+        <Slot name="topbar.context" className="flex min-w-0 flex-1 items-center sm:flex-none [&_select]:max-w-full" />
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <Button
             variant="ghost"
             size="icon"
@@ -622,7 +620,7 @@ export function AppShell({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => void navigate({ to: (seg === 'admin' ? '/admin/iam' : path) as any })}
+                        onClick={() => void navigate({ to: (seg === 'admin' ? (adminNav[0]?.to ?? '/') : path) as any })}
                         className="text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
                       >
                         {label}

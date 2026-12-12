@@ -96,7 +96,7 @@ func ErrorProblem(err error) map[string]any {
 // ValidateBatchSize enforces spec 5.3: batch mutations accept 1..200 items.
 func ValidateBatchSize(n int) error {
 	if n < 1 || n > MaxBatchSize {
-		return apierr.Validation(apierr.Field("/items", apierr.FieldOutOfRange, "Số lượng phải từ 1 đến "+strconv.Itoa(MaxBatchSize)))
+		return apierr.Validation(apierr.Field("/items", apierr.FieldOutOfRange, "Item count must be between 1 and "+strconv.Itoa(MaxBatchSize)))
 	}
 	return nil
 }

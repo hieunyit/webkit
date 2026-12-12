@@ -67,6 +67,8 @@ type Service struct {
 	BreakGlass []string
 	// SATokenMaxDays is policies.sa_token_max_days for the fallback AuthOps (0 -> 365).
 	SATokenMaxDays int
+	// UnusedTokenDays is policies.unused_token_days (IAM-11 unused-token list; 0 = off, default 90).
+	UnusedTokenDays int
 
 	mu         sync.RWMutex
 	ownerships []ownershipEntry
@@ -78,12 +80,14 @@ func NewService(db *pgxpool.Pool, tx module.TxRunner, log *slog.Logger) *Service
 		log = slog.Default()
 	}
 	return &Service{
-		DB:      db,
-		Tx:      tx,
-		Log:     log,
-		Clock:   module.ClockFunc(time.Now),
-		PageKey: []byte("webkit-iam-page-key"),
-		scopes:  map[string]scopeEntry{},
+		DB:    db,
+		Tx:    tx,
+		Log:   log,
+		Clock: module.ClockFunc(time.Now),
+		// IAM-11 default; Init applies policies.unused_token_days from webkit.yaml
+		UnusedTokenDays: DefaultUnusedTokenDays,
+		PageKey:         []byte("webkit-iam-page-key"),
+		scopes:          map[string]scopeEntry{},
 	}
 }
 
@@ -209,8 +213,8 @@ func (s *Service) checkSuperAdminTargetOthers(ctx context.Context, tx pgx.Tx, ta
 	return s.checkSuperAdminTarget(ctx, tx, targetUserID)
 }
 
-// checkSuperAdminTarget guards destructive actions on a super admin (EXT M3, EXT2 R2-S1, IAM-09): reset MFA, lock,
-// disable, scheduled disable. Only another active super admin may act on one: checked on the locked super admin rows
+// checkSuperAdminTarget guards state changes on a super admin (EXT M3, EXT2 R2-S1, IAM-09, EXT4 #1): reset MFA, lock,
+// unlock, disable, scheduled disable, revoke invitation. Only another active super admin may act on one: checked on the locked super admin rows
 // (not the possibly stale actor flag), so the caller is itself a remaining super admin and the last one is never hit.
 // Background work without an actor (scheduled disable) only gets the last-super-admin check.
 func (s *Service) checkSuperAdminTarget(ctx context.Context, tx pgx.Tx, targetUserID uuid.UUID) error {
@@ -218,14 +222,20 @@ func (s *Service) checkSuperAdminTarget(ctx context.Context, tx pgx.Tx, targetUs
 	if !ok || actor.ID == uuid.Nil {
 		return s.checkNotLastSuperAdmin(ctx, tx, targetUserID)
 	}
-	uids, err := store.New(tx).ListActiveSuperAdminsForUpdate(ctx)
+	q := store.New(tx)
+	uids, err := q.ListActiveSuperAdminsForUpdate(ctx)
 	if err != nil {
 		return err
 	}
-	targetSuper, callerSuper := false, false
+	callerSuper := false
 	for _, uid := range uids {
-		targetSuper = targetSuper || uid == targetUserID
 		callerSuper = callerSuper || (actor.SubjectType == "user" && uid == actor.ID)
+	}
+	// EXT4 #1: the target is a super admin in ANY status (a locked/invited one is unlocked or re-invited back into
+	// full power) and also through a super_admin group; the caller side stays "active super admin".
+	targetSuper, err := q.IsSuperAdminAnyStatus(ctx, store.IsSuperAdminAnyStatusParams{UserID: targetUserID, Now: s.now()})
+	if err != nil {
+		return err
 	}
 	if !targetSuper {
 		return nil
@@ -234,7 +244,7 @@ func (s *Service) checkSuperAdminTarget(ctx context.Context, tx pgx.Tx, targetUs
 		return apierr.New("self_action_forbidden")
 	}
 	if !callerSuper {
-		return apierr.PermissionDenied("super_admin")
+		return apierr.RoleRequired("super_admin")
 	}
 	return s.checkNotLastSuperAdmin(ctx, tx, targetUserID)
 }

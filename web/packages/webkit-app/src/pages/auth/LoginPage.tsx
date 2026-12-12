@@ -7,6 +7,7 @@ import {
   CreateSessionBodySchema,
   SSO_ERROR_CODES,
   useAuth,
+  useTheme,
 } from '@hieunyit/webkit-core';
 import {
   Alert,
@@ -23,12 +24,20 @@ import { AuthCardShell } from './AuthCardShell';
 // Schema sinh từ OpenAPI (POST /auth/sessions), spec §5 #31.
 const loginSchema = CreateSessionBodySchema;
 
+/** Chỉ nhận https://, http:// hoặc đường dẫn nội bộ `/…` (không `//host`, không `javascript:`). */
+function safePrivacyUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  if (raw.startsWith('/') && !raw.startsWith('//')) return raw;
+  return /^https?:\/\//i.test(raw) ? raw : null;
+}
+
 type LoginFormValues = z.infer<typeof loginSchema>;
 
 export default function LoginPage() {
   const { t } = useTranslation('core');
   const { api, login } = useAuth();
   const navigate = useNavigate();
+  const privacyUrl = safePrivacyUrl(useTheme().brand.privacyPolicyUrl);
 
   const [ssoMode, setSsoMode] = useState<'off' | 'optional' | 'enforced'>('optional');
   const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
@@ -172,10 +181,20 @@ export default function LoginPage() {
         </form>
       )}
 
-      <p className="text-center text-[length:var(--wk-text-xs)] leading-4 text-[var(--wk-muted-fg)]">
-        {t('auth.privacyFooterPrefix')}{' '}
-        <span className="text-[var(--wk-primary)]">{t('auth.privacyFooterLink')}</span>.
-      </p>
+      {privacyUrl && (
+        <p className="text-center text-[length:var(--wk-text-xs)] leading-4 text-[var(--wk-muted-fg)]">
+          {t('auth.privacyFooterPrefix')}{' '}
+          <a
+            href={privacyUrl}
+            {...(privacyUrl.startsWith('/') ? {} : { target: '_blank', rel: 'noopener noreferrer' })}
+            className="text-[var(--wk-primary)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
+            data-testid="wk-privacy-link"
+          >
+            {t('auth.privacyFooterLink')}
+          </a>
+          .
+        </p>
+      )}
     </AuthCardShell>
   );
 }

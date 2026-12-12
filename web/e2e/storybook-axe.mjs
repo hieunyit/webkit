@@ -1,6 +1,6 @@
 // Axe cho Storybook: mở từng story trong storybook-static (sáng + tối) và chạy axe (WCAG 2 A/AA, gồm tương phản).
 // Chạy (cần `npm run storybook:build` trước):
-//   docker run --rm --ipc=host -v $PWD:/repo -w /repo mcr.microsoft.com/playwright:v1.49.1-jammy npm run test:storybook-a11y
+//   docker run --rm --ipc=host -v $PWD:/repo -w /repo mcr.microsoft.com/playwright:v1.65.1-noble npm run test:storybook-a11y
 // Mã thoát 1 nếu có vi phạm. Biến: STORYBOOK_DIR (mặc định packages/webkit-ui/storybook-static).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -27,7 +27,7 @@ const page = await ctx.newPage();
 let bad = 0;
 for (const theme of ['light', 'dark']) {
   for (const s of stories) {
-    await page.goto(`${base}/iframe.html?id=${s.id}&viewMode=story&globals=theme:${theme}`);
+    await page.goto(`${base}/iframe.html?id=${s.id}&viewMode=story&globals=theme:${theme};a11y.manual:!true`);
     await page.waitForSelector('#storybook-root > *', { timeout: 15000 });
     const { violations } = await new AxeBuilder({ page }).include('#storybook-root').withTags(['wcag2a', 'wcag2aa']).analyze();
     if (violations.length) {

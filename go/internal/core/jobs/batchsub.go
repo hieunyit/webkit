@@ -54,7 +54,7 @@ func (s *Service) dispatchBatch(ctx context.Context, tx pgx.Tx, subName string, 
 		for _, r := range rows {
 			c := claimed{ev: module.Event{ID: r.EventID, Type: r.Type, Source: r.Source, OccurredAt: r.OccurredAt, Data: r.Data},
 				attempt: r.Attempt + 1, max: r.MaxAttempts}
-			if err := q.StartDelivery(ctx, store.StartDeliveryParams{EventID: c.ev.ID, Subscription: subName, Attempt: c.attempt}); err != nil {
+			if err := q.StartDelivery(ctx, store.StartDeliveryParams{EventID: c.ev.ID, Subscription: subName, Attempt: c.attempt, Now: now}); err != nil {
 				return false, err
 			}
 			items = append(items, c)

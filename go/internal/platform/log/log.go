@@ -11,14 +11,85 @@ import (
 
 type ctxKey struct{}
 
-// New builds a JSON slog.Logger writing to w (defaults to os.Stdout) wrapped with SEC-11 redaction.
+// New builds a JSON slog.Logger writing to w (defaults to os.Stdout) wrapped with SEC-11 redaction (denylist only).
 func New(w io.Writer, levelStr string) *slog.Logger {
+	return NewWithOptions(w, Options{Level: levelStr})
+}
+
+// Options configures NewWithOptions.
+type Options struct {
+	// Level is debug | info (default) | warn | error.
+	Level string
+	// Allowlist turns on the attribute-key allowlist (SEC-11, COMPLIANCE v5 gap #11; on in production): the value
+	// of every attribute whose key is neither in DefaultAllowedKeys nor in ExtraKeys is replaced by "[FILTERED]"
+	// (the key stays, so a missing entry is visible). Keys inside slog.Group are checked one by one; the content of a
+	// map logged under an allowed key is not (the denylist still applies to it).
+	Allowlist bool
+	// ExtraKeys extends the allowlist (observability.log_allowlist_extra), e.g. the keys a business module logs.
+	ExtraKeys []string
+}
+
+// Filtered is the value logged in place of an attribute outside the allowlist.
+const Filtered = "[FILTERED]"
+
+// NewWithOptions builds the JSON logger: the key denylist (password, token, secret, ... -> "[REDACTED]", at every
+// level of nested maps) always; the key allowlist when o.Allowlist. The two layers are independent: a sensitive
+// key is redacted even when allowlisted.
+func NewWithOptions(w io.Writer, o Options) *slog.Logger {
 	if w == nil {
 		w = os.Stdout
 	}
-	lvl := parseLevel(levelStr)
-	base := slog.NewJSONHandler(w, &slog.HandlerOptions{Level: lvl})
-	return slog.New(&redactHandler{next: base})
+	ho := &slog.HandlerOptions{Level: parseLevel(o.Level)}
+	if o.Allowlist {
+		ho.ReplaceAttr = allowlistReplacer(o.ExtraKeys)
+	}
+	return slog.New(&redactHandler{next: slog.NewJSONHandler(w, ho)})
+}
+
+// defaultAllowedKeys are the attribute keys the framework logs (TestN_11_SourceLogKeysAllowlisted keeps the list in
+// step with the code) plus a few generic operational keys modules commonly use.
+var defaultAllowedKeys = []string{
+	// access log / request (OPS-02)
+	"request_id", "method", "path", "route", "status", "bytes", "duration_ms", "ip", "user_id", "subject_type",
+	"module", "trace_id", "span_id", "url", "url_path",
+	// errors
+	"err", "error", "panic", "stack", "code", "message", "violations",
+	// framework components
+	"component", "addr", "release", "app_version", "check", "template", "factor", "kind", "remaining", "action",
+	"actor", "records", "job", "job_id", "attempt", "retry_in", "subscription", "events", "event_id",
+	"audit_event_id",
+	// generic operational keys
+	"id", "name", "count", "rows", "total", "limit", "duration", "elapsed_ms", "version", "reason", "stage",
+	"provider", "provider_id", "scope", "permission", "target_type", "target_id", "batch_id", "op", "table", "queue",
+}
+
+// DefaultAllowedKeys returns the built-in allowlist (a copy).
+func DefaultAllowedKeys() []string { return append([]string(nil), defaultAllowedKeys...) }
+
+// allowlistReplacer is the slog ReplaceAttr of the allowlist. The built-in time/level/msg/source keys (top level)
+// pass.
+func allowlistReplacer(extra []string) func(groups []string, a slog.Attr) slog.Attr {
+	allowed := make(map[string]bool, len(defaultAllowedKeys)+len(extra))
+	for _, k := range defaultAllowedKeys {
+		allowed[k] = true
+	}
+	for _, k := range extra {
+		if k = strings.ToLower(strings.TrimSpace(k)); k != "" {
+			allowed[k] = true
+		}
+	}
+	return func(groups []string, a slog.Attr) slog.Attr {
+		if len(groups) == 0 {
+			switch a.Key {
+			case slog.TimeKey, slog.LevelKey, slog.MessageKey, slog.SourceKey:
+				return a
+			}
+		}
+		if a.Value.Kind() == slog.KindGroup || allowed[strings.ToLower(a.Key)] {
+			return a
+		}
+		return slog.String(a.Key, Filtered)
+	}
 }
 
 func WithLogger(ctx context.Context, l *slog.Logger) context.Context {

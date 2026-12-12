@@ -160,7 +160,7 @@ describe('UI-06 DataTable & UI-07 Form 422/412 & UI-03 Templates', () => {
     expect(onExport).toHaveBeenCalledTimes(1);
     // Bố cục chỉ được lưu (cache cục bộ, server nếu có) khi người dùng đổi cột.
     expect(window.localStorage.getItem('wk.table.test.items')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Cột hiển thị' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cột' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Name' }));
     expect(window.localStorage.getItem('wk.table.test.items')).toBeTruthy();
   });
@@ -208,8 +208,8 @@ describe('UI-06 DataTable & UI-07 Form 422/412 & UI-03 Templates', () => {
 
     withI18n(<TestForm />);
     fireEvent.click(screen.getByText('Trigger 422'));
-    expect(await screen.findByText('Email không hợp lệ')).toBeInTheDocument();
-    expect(screen.getByText('scope: Scope invalid')).toBeInTheDocument();
+    expect(await screen.findByText('Sai định dạng.')).toBeInTheDocument();
+    expect(screen.getByText('scope: Sai định dạng.')).toBeInTheDocument();
     expect(screen.getByText('Mine')).toBeInTheDocument();
     expect(screen.getByText('Theirs')).toBeInTheDocument();
   });

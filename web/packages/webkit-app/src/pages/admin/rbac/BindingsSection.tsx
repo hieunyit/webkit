@@ -1,15 +1,30 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Plus } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { batchItems, collectPages, defineBulkAction, isApiError, useAuth, usePermission, type RoleBinding } from '@hieunyit/webkit-core';
 import { useBulkTable } from '../../../bulk/useBulkTable';
-import { Alert, Badge, Button, CopyableValue, Dialog, FormField, Input, ListPage, RelativeTime, Select } from '@hieunyit/webkit-ui';
+import {
+  Alert,
+  Badge,
+  Button,
+  ConfirmDialog,
+  CopyableValue,
+  FormDialog,
+  FormField,
+  Input,
+  ListPage,
+  RelativeTime,
+  Select,
+  useConflict412,
+  versionIfMatch,
+} from '@hieunyit/webkit-ui';
 import { formatScope, parseScope } from '../../../lib/scope';
-import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
+import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { errorText } from './RolesSection';
 import { toLocalInput } from '../../../lib/formDates';
+import { SubjectPicker } from '../../../lib/SubjectPicker';
+import { enumLabel } from '../../../lib/enumLabel';
 
 const SUBJECTS = ['user', 'group', 'service_account'] as const;
 type SubjectType = (typeof SUBJECTS)[number];
@@ -24,7 +39,13 @@ function useIfMatch() {
   return (id: string) => api.getCachedEtag(`/role-bindings/${id}`) ?? '*';
 }
 
-export function BindingsSection() {
+/** Hộp thoại tạo mới điều khiển từ hub (nút mở nằm ở header HubPage). */
+interface HubCreateProps {
+  createOpen: boolean;
+  onCreateOpenChange: (open: boolean) => void;
+}
+
+export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
@@ -36,8 +57,10 @@ export function BindingsSection() {
     brole: { default: '' },
     bscope: { default: '' },
     page_token: PAGE_TOKEN_FIELD,
+    page_size: PAGE_SIZE_FIELD,
   });
-  const [create, setCreate] = useState(false);
+  const create = createOpen;
+  const setCreate = onCreateOpenChange;
   const [editing, setEditing] = useState<RoleBinding | null>(null);
   const [revoking, setRevoking] = useState<RoleBinding | null>(null);
   const [expires, setExpires] = useState('');
@@ -52,7 +75,7 @@ export function BindingsSection() {
 
   const scopeFilter = url.bscope.trim();
   const query = useQuery({
-    queryKey: ['admin', 'role-bindings', url.bsubject, url.bsid.trim(), url.brole, scopeFilter, url.page_token],
+    queryKey: ['admin', 'role-bindings', url.bsubject, url.bsid.trim(), url.brole, scopeFilter, url.page_token, url.page_size],
     queryFn: () =>
       api.GET('/role-bindings', {
         query: {
@@ -61,6 +84,7 @@ export function BindingsSection() {
           role_id: url.brole || undefined,
           scope: scopeFilter || undefined,
           page_token: url.page_token || undefined,
+          page_size: Number(url.page_size),
           include_hidden_count: true,
         },
       }),
@@ -73,9 +97,28 @@ export function BindingsSection() {
   const failText = (err: unknown) =>
     isApiError(err) && (err.status === 412 || err.status === 409 || err.status === 428) ? t('admin.rbac.binding.conflict') : errorText(err);
 
+  // UI-07: sửa hạn binding gửi If-Match theo version của dòng; 412 -> hộp so sánh chuẩn (bản mới tìm lại qua
+  // GET /role-bindings lọc theo subject + role, vì spec không có GET theo id).
+  const conflict = useConflict412<{ expires_at: string }>({
+    loadLatest: async () => {
+      const cur = editing;
+      const res = cur
+        ? await api.GET('/role-bindings', { query: { subject_type: cur.subject_type, subject_id: cur.subject_id, role_id: cur.role_id } })
+        : undefined;
+      const latest = res?.items.find((b) => b.id === cur?.id);
+      if (latest) setEditing(latest);
+      return { values: { expires_at: toLocalInput(latest?.expires_at) }, etag: versionIfMatch(latest?.version) };
+    },
+    onReloadLatest: ({ values }) => {
+      setExpires(values.expires_at);
+      setError(null);
+    },
+    fieldLabels: { expires_at: t('admin.rbac.binding.expiresAt') },
+  });
   const openEdit = (b: RoleBinding) => {
     setEditing(b);
     setExpires(toLocalInput(b.expires_at));
+    conflict.begin(versionIfMatch(b.version));
     setError(null);
   };
   const saveExpiry = async () => {
@@ -85,12 +128,13 @@ export function BindingsSection() {
     try {
       await api.PATCH('/role-bindings/{role_binding_id}', {
         path: { role_binding_id: editing.id },
-        ifMatch: ifMatch(editing.id),
+        ifMatch: conflict.ifMatch ?? ifMatch(editing.id),
         body: { expires_at: expires ? new Date(expires).toISOString() : null },
       } as never);
       setEditing(null);
       await refresh();
     } catch (err) {
+      if (await conflict.handle(err, { expires_at: expires })) return;
       setError(failText(err));
     } finally {
       setBusy(false);
@@ -124,7 +168,7 @@ export function BindingsSection() {
   const submitCreate = async () => {
     setError(null);
     if (!cId.trim() || !cRole) {
-      setError(t('validation.required', { defaultValue: 'Bắt buộc' }));
+      setError(t('admin.rbac.binding.subjectRoleRequired'));
       return;
     }
     const scope = cScope ? parseScope(cScope) : undefined;
@@ -155,7 +199,7 @@ export function BindingsSection() {
   const reason = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'member:manage' });
   const columns = useMemo<ColumnDef<RoleBinding, any>[]>(
     () => [
-      { id: 'subject_type', accessorKey: 'subject_type', header: t('admin.colSubjectType'), cell: ({ getValue }) => <Badge>{getValue()}</Badge> },
+      { id: 'subject_type', accessorKey: 'subject_type', header: t('admin.colSubjectType'), cell: ({ getValue }) => <Badge>{enumLabel(t, 'subjectType', String(getValue()))}</Badge> },
       {
         id: 'subject_id',
         accessorKey: 'subject_id',
@@ -254,28 +298,28 @@ export function BindingsSection() {
     <>
       {bulk.element}
       <ListPage
-        primaryAction={
-          <Button disabledReason={reason} onClick={() => setCreate(true)}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {t('admin.assignRole')}
-          </Button>
-        }
+        filters={[
+          {
+            key: 'subject',
+            label: t('admin.rbac.binding.filterSubjectType'),
+            value: url.bsubject,
+            options: SUBJECTS.map((s) => ({ value: s, label: s })),
+            onChange: (v) => setUrl({ bsubject: v }),
+          },
+          {
+            key: 'role',
+            label: t('admin.rbac.binding.filterRole'),
+            value: url.brole,
+            valueLabel: url.brole ? (roles.data?.items.find((r) => r.id === url.brole)?.name ?? url.brole) : undefined,
+            options: (roles.data?.items ?? []).map((r) => ({ value: r.id, label: r.name })),
+            onChange: (v) => setUrl({ brole: v }),
+          },
+        ]}
+        onClearAllFilters={() => setUrl({ bsubject: '', bsid: '', brole: '', bscope: '' })}
         filterControls={
           <>
-            <Select aria-label={t('admin.rbac.binding.filterSubjectType')} className="w-40" value={url.bsubject} onChange={(e) => setUrl({ bsubject: e.target.value })}>
-              <option value="">{t('admin.rbac.binding.allSubjects')}</option>
-              {SUBJECTS.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </Select>
-            <Input aria-label={t('admin.rbac.binding.filterSubjectId')} placeholder={t('admin.rbac.binding.filterSubjectId')} className="w-44" value={url.bsid} onChange={(e) => setUrl({ bsid: e.target.value }, { replace: true })} />
-            <Select aria-label={t('admin.rbac.binding.filterRole')} className="w-44" value={url.brole} onChange={(e) => setUrl({ brole: e.target.value })}>
-              <option value="">{t('admin.rbac.binding.allRoles')}</option>
-              {roleOptions}
-            </Select>
-            <Input aria-label={t('admin.colScope')} placeholder={t('admin.rbac.binding.filterScope')} className="w-56" value={url.bscope} onChange={(e) => setUrl({ bscope: e.target.value }, { replace: true })} />
+            <Input aria-label={t('admin.rbac.binding.filterSubjectId')} placeholder={t('admin.rbac.binding.filterSubjectId')} className="h-8 w-44" value={url.bsid} onChange={(e) => setUrl({ bsid: e.target.value }, { replace: true })} />
+            <Input aria-label={t('admin.colScope')} placeholder={t('admin.rbac.binding.filterScope')} className="h-8 w-56" value={url.bscope} onChange={(e) => setUrl({ bscope: e.target.value }, { replace: true })} />
           </>
         }
         tableProps={{
@@ -290,91 +334,80 @@ export function BindingsSection() {
           error: query.error,
           onRetry: () => void query.refetch(),
           ...pagerProps(pager),
+          ...pageSizeProps(url.page_size, setUrl),
         }}
         hiddenCount={query.data?.hidden_count}
       />
-      <Dialog
+      <FormDialog
         open={create}
         onClose={closeCreate}
         title={t('admin.assignRole')}
-        footer={
-          <>
-            <Button variant="outline" onClick={closeCreate} disabled={busy}>
-              {t('app.cancel')}
-            </Button>
-            <Button onClick={() => void submitCreate()} disabled={busy}>
-              {t('app.create')}
-            </Button>
-          </>
-        }
+        submitLabel={t('app.create')}
+        isSubmitting={busy}
+        isDirty={Boolean(cId || cRole || cScope || cExpires)}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submitCreate();
+        }}
       >
-        <div className="space-y-3">
-          {error && <Alert variant="danger">{error}</Alert>}
-          <FormField label={t('admin.colSubjectType')}>
-            <Select value={cSubject} onChange={(e) => setCSubject(e.target.value as SubjectType)}>
-              <option value="user">{t('admin.users.title')}</option>
-              <option value="group">{t('admin.groups.title')}</option>
-              <option value="service_account">{t('admin.serviceAccounts.title')}</option>
-            </Select>
-          </FormField>
-          <FormField label={t('admin.colSubjectId')} required>
-            <Input value={cId} onChange={(e) => setCId(e.target.value)} />
-          </FormField>
-          <FormField label={t('admin.colRole')} required>
-            <Select value={cRole} onChange={(e) => setCRole(e.target.value)}>
-              <option value="" />
-              {roleOptions}
-            </Select>
-          </FormField>
-          <FormField label={t('admin.scopeOptional')}>
-            <Input value={cScope} onChange={(e) => setCScope(e.target.value)} />
-          </FormField>
-          <FormField label={t('admin.rbac.binding.expiresAt')}>
-            <Input type="datetime-local" value={cExpires} onChange={(e) => setCExpires(e.target.value)} />
-          </FormField>
-        </div>
-      </Dialog>
-      <Dialog
+        {error && <Alert variant="danger">{error}</Alert>}
+        <FormField label={t('admin.colSubjectType')}>
+          <Select
+            value={cSubject}
+            onChange={(e) => {
+              setCSubject(e.target.value as SubjectType);
+              setCId('');
+            }}
+          >
+            <option value="user">{t('admin.users.title')}</option>
+            <option value="group">{t('admin.groups.title')}</option>
+            <option value="service_account">{t('admin.serviceAccounts.title')}</option>
+          </Select>
+        </FormField>
+        <FormField label={t('admin.colSubjectId')} required>
+          <SubjectPicker kind={cSubject} value={cId} onChange={(id) => setCId(id)} disabled={busy} />
+        </FormField>
+        <FormField label={t('admin.colRole')} required>
+          <Select value={cRole} onChange={(e) => setCRole(e.target.value)}>
+            <option value="" />
+            {roleOptions}
+          </Select>
+        </FormField>
+        <FormField label={t('admin.scopeOptional')}>
+          <Input value={cScope} onChange={(e) => setCScope(e.target.value)} />
+        </FormField>
+        <FormField label={t('admin.rbac.binding.expiresAt')}>
+          <Input type="datetime-local" value={cExpires} onChange={(e) => setCExpires(e.target.value)} />
+        </FormField>
+      </FormDialog>
+      <FormDialog
         open={Boolean(editing)}
         onClose={() => setEditing(null)}
         title={t('admin.rbac.binding.editTitle')}
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setEditing(null)} disabled={busy}>
-              {t('app.cancel')}
-            </Button>
-            <Button onClick={() => void saveExpiry()} disabled={busy}>
-              {t('admin.rbac.binding.save')}
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3">
-          {error && <Alert variant="danger">{error}</Alert>}
-          <FormField label={t('admin.rbac.binding.expiresAt')}>
-            <Input type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} />
-          </FormField>
-          <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.rbac.binding.expiresHint')}</p>
-        </div>
-      </Dialog>
-      <Dialog
-        open={Boolean(revoking)}
-        onClose={() => setRevoking(null)}
-        title={t('admin.rbac.binding.revokeTitle')}
-        description={t('admin.rbac.binding.revokeDesc')}
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setRevoking(null)} disabled={busy}>
-              {t('app.cancel')}
-            </Button>
-            <Button variant="danger" onClick={() => void revoke()} disabled={busy}>
-              {t('admin.rbac.binding.revoke')}
-            </Button>
-          </>
-        }
+        submitLabel={t('admin.rbac.binding.save')}
+        isSubmitting={busy}
+        isDirty={Boolean(editing) && expires !== toLocalInput(editing?.expires_at)}
+        conflict={conflict}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void saveExpiry();
+        }}
       >
         {error && <Alert variant="danger">{error}</Alert>}
-      </Dialog>
+        <FormField label={t('admin.rbac.binding.expiresAt')} description={t('admin.rbac.binding.expiresHint')}>
+          <Input type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} />
+        </FormField>
+      </FormDialog>
+      <ConfirmDialog
+        open={Boolean(revoking)}
+        onClose={() => setRevoking(null)}
+        onConfirm={revoke}
+        title={t('admin.rbac.binding.revokeTitle')}
+        description={t('admin.rbac.binding.revokeDesc')}
+        affectedSummary={error ?? undefined}
+        confirmLabel={t('admin.rbac.binding.revoke')}
+        loading={busy}
+      />
     </>
   );
 }

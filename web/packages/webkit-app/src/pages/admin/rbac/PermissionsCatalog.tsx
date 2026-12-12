@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import type { PermissionEntry } from '@hieunyit/webkit-core';
-import { Badge, ListPage, Select } from '@hieunyit/webkit-ui';
+import { Badge, ListPage } from '@hieunyit/webkit-ui';
 import { useUrlState } from '../../../lib/urlState';
 import { useLocalized, usePermissionCatalog } from './permissions';
 
@@ -54,21 +54,15 @@ export function PermissionsCatalog() {
       searchValue={url.pq}
       onSearchChange={(v) => setUrl({ pq: v }, { replace: true })}
       searchPlaceholder={t('admin.rbac.permSearch')}
-      filterControls={
-        <Select
-          aria-label={t('admin.rbac.colModule')}
-          className="w-44"
-          value={url.pmodule}
-          onChange={(e) => setUrl({ pmodule: e.target.value })}
-        >
-          <option value="">{t('admin.rbac.allModules')}</option>
-          {modules.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </Select>
-      }
+      filters={[
+        {
+          key: 'module',
+          label: t('admin.rbac.colModule'),
+          value: url.pmodule,
+          options: modules.map((m) => ({ value: m, label: m })),
+          onChange: (v) => setUrl({ pmodule: v }),
+        },
+      ]}
       tableProps={{
         tableId: 'admin.permissions',
         data: rows,

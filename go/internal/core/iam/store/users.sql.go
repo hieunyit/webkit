@@ -165,28 +165,48 @@ func (q *Queries) GetRoleCode(ctx context.Context, id uuid.UUID) (string, error)
 	return code, err
 }
 
-const getRoleInviteInfo = `-- name: GetRoleInviteInfo :one
-SELECT COALESCE(r.code,'')::text AS code,
+const getRolesInviteInfo = `-- name: GetRolesInviteInfo :many
+SELECT r.id, COALESCE(r.code,'')::text AS code,
        COALESCE(array_agg(rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}')::text[] AS permissions,
        COALESCE(bool_or(p.is_global_only), false)::boolean AS has_global_only
 FROM core.roles r
 LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
 LEFT JOIN core.permissions p ON p.code = rp.permission_code
-WHERE r.id = $1
+WHERE r.id = ANY($1::uuid[])
 GROUP BY r.id
 `
 
-type GetRoleInviteInfoRow struct {
+type GetRolesInviteInfoRow struct {
+	ID            uuid.UUID
 	Code          string
 	Permissions   []string
 	HasGlobalOnly bool
 }
 
-func (q *Queries) GetRoleInviteInfo(ctx context.Context, id uuid.UUID) (GetRoleInviteInfoRow, error) {
-	row := q.db.QueryRow(ctx, getRoleInviteInfo, id)
-	var i GetRoleInviteInfoRow
-	err := row.Scan(&i.Code, &i.Permissions, &i.HasGlobalOnly)
-	return i, err
+// EXT4 #7a: code, permissions and global-only flag of every role of an invitation (or :batchInvite) in one round trip.
+func (q *Queries) GetRolesInviteInfo(ctx context.Context, ids []uuid.UUID) ([]GetRolesInviteInfoRow, error) {
+	rows, err := q.db.Query(ctx, getRolesInviteInfo, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetRolesInviteInfoRow{}
+	for rows.Next() {
+		var i GetRolesInviteInfoRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Code,
+			&i.Permissions,
+			&i.HasGlobalOnly,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const getUserEmailStatus = `-- name: GetUserEmailStatus :one
@@ -326,17 +346,6 @@ func (q *Queries) GetUsersRef(ctx context.Context, ids []uuid.UUID) ([]GetUsersR
 	return items, nil
 }
 
-const groupExists = `-- name: GroupExists :one
-SELECT EXISTS(SELECT 1 FROM core.groups WHERE id = $1) AS ok
-`
-
-func (q *Queries) GroupExists(ctx context.Context, id uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, groupExists, id)
-	var ok bool
-	err := row.Scan(&ok)
-	return ok, err
-}
-
 const insertInvitedBinding = `-- name: InsertInvitedBinding :exec
 INSERT INTO core.role_bindings(id, subject_type, subject_id, role_id, scope_module, scope_kind, scope_id, expires_at, created_by)
 VALUES ($1, 'user', $2, $3, $4, $5, $6, $7, $8)
@@ -414,6 +423,34 @@ func (q *Queries) InsertInvitedUsers(ctx context.Context, arg InsertInvitedUsers
 		arg.Supers,
 	)
 	return err
+}
+
+const isSuperAdminAnyStatus = `-- name: IsSuperAdminAnyStatus :one
+SELECT (EXISTS(
+	SELECT 1 FROM core.users u WHERE u.id = $1::uuid AND u.is_super_admin = true
+) OR EXISTS(
+	SELECT 1 FROM core.role_bindings rb JOIN core.roles r ON r.id = rb.role_id
+	WHERE r.code = 'super_admin' AND (rb.expires_at IS NULL OR rb.expires_at > $2::timestamptz) AND (
+		(rb.subject_type = 'user' AND rb.subject_id = $1::uuid)
+		OR (rb.subject_type = 'group' AND rb.subject_id IN (
+			SELECT gm.group_id FROM core.group_members gm
+			WHERE gm.user_id = $1::uuid AND (gm.expires_at IS NULL OR gm.expires_at > $2::timestamptz)))
+	)
+))::boolean AS ok
+`
+
+type IsSuperAdminAnyStatusParams struct {
+	UserID uuid.UUID
+	Now    time.Time
+}
+
+// EXT4 #1: target side of the super admin guard. Any status (a locked or invited super admin is still one once
+// reactivated): the flag, a direct super_admin binding, or membership in a group holding super_admin.
+func (q *Queries) IsSuperAdminAnyStatus(ctx context.Context, arg IsSuperAdminAnyStatusParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isSuperAdminAnyStatus, arg.UserID, arg.Now)
+	var ok bool
+	err := row.Scan(&ok)
+	return ok, err
 }
 
 const listActiveSuperAdminsForUpdate = `-- name: ListActiveSuperAdminsForUpdate :many

@@ -68,7 +68,7 @@ func (a *App) cliAdmin(ctx context.Context, cmd string, args []string) error {
 		return fmt.Errorf("usage: %s EMAIL [NAME]", cmd)
 	}
 	email := strings.ToLower(strings.TrimSpace(args[0]))
-	if err := a.Start(ctx, a.cfg.Bool("migrate.on_start", true)); err != nil {
+	if err := a.Start(ctx, a.cfg.Bool("migrate.on_start", false)); err != nil {
 		return err
 	}
 	defer a.Close()
@@ -103,7 +103,9 @@ func (a *App) cliAdmin(ctx context.Context, cmd string, args []string) error {
 		}
 		path = "/invite"
 		return d.Audit.InTx(ctx, tx, module.AuditEntry{Action: "auth.admin_created", TargetType: "user", TargetID: id,
-			Changes: map[string]any{"via": "cli", "super_admin": true}})
+			// SEC-27 (gap #2): counted as rbac.super_admin_granted by the audit core. The CLI process serves no
+			// /metrics, so its counter increment is never scraped: the audit row is the record of this grant.
+			Changes: map[string]any{"via": "cli", "super_admin": true, "grants_super_admin": true}})
 	})
 	if err != nil {
 		return err

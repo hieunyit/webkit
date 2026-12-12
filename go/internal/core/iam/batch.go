@@ -44,10 +44,10 @@ func (s *Service) handleBatchDisableUsers(w http.ResponseWriter, r *http.Request
 		Lock: batch.LockRows("core.users"), Versions: batch.RowVersions("core.users"),
 		Validate: func(p *batchDisableParams) []apierr.FieldError {
 			if p.Reason = strings.TrimSpace(p.Reason); p.Reason == "" {
-				return []apierr.FieldError{apierr.Field("/reason", apierr.FieldRequired, "Cần lý do vô hiệu hoá")}
+				return []apierr.FieldError{apierr.Field("/reason", apierr.FieldRequired, "A reason is required")}
 			}
 			if len([]rune(p.Reason)) > 500 {
-				return []apierr.FieldError{apierr.Field("/reason", apierr.FieldTooLong, "Lý do tối đa 500 ký tự")}
+				return []apierr.FieldError{apierr.Field("/reason", apierr.FieldTooLong, "Reason must be at most 500 characters")}
 			}
 			return nil
 		},
@@ -107,13 +107,13 @@ func (s *Service) handleBatchAddGroupMembers(w http.ResponseWriter, r *http.Requ
 		Deps: s.batchDeps, Permission: "group:manage",
 		Validate: func(p *batchAddMemberParams) []apierr.FieldError {
 			if p.ExpiresAt != nil && !p.ExpiresAt.After(s.now()) {
-				return []apierr.FieldError{apierr.Field("/expires_at", apierr.FieldOutOfRange, "Hạn thành viên phải ở tương lai")}
+				return []apierr.FieldError{apierr.Field("/expires_at", apierr.FieldOutOfRange, "Membership expiry must be in the future")}
 			}
 			return nil
 		},
 		Apply: func(ctx context.Context, tx pgx.Tx, uid uuid.UUID, p *batchAddMemberParams) (*module.Change, error) {
 			actor, _ := module.ActorFrom(ctx)
-			if err := s.checkAddGroupMember(ctx, actor, groupID, uid); err != nil {
+			if err := s.checkAddGroupMember(ctx, actor, groupID, uid, p.ExpiresAt); err != nil {
 				return nil, err
 			}
 			return nil, s.addGroupMemberIn(ctx, tx, actor, g.Name, groupID, uid, p.ExpiresAt, false)

@@ -1,6 +1,10 @@
 package jobs
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+)
 
 // redactedKinds never expose their payload through the API (SECREV-H2): email jobs carry (sealed) one-time links.
 var redactedKinds = map[string]bool{"notify.send_email": true}
@@ -34,7 +38,7 @@ func (j JobRecord) MarshalJSON() ([]byte, error) {
 		if e.Code == "" {
 			e.Code = "internal"
 		}
-		m["error"], _ = json.Marshal(map[string]any{"type": "/errors/" + e.Code, "title": "Job failed", "status": 500, "code": e.Code, "detail": e.Detail, "request_id": ""})
+		m["error"], _ = json.Marshal(map[string]any{"type": apierr.TypeURI(e.Code), "title": "Job failed", "status": 500, "code": e.Code, "detail": e.Detail, "request_id": ""})
 	}
 	return json.Marshal(m)
 }

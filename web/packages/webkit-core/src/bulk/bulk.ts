@@ -1,11 +1,12 @@
 // Thao tác hàng loạt (đợt J): khai báo action (`defineBulkAction`), chia lô ≤200 id và chuẩn hoá kết quả
 // theo từng dòng cho cả hai chế độ server: `all_or_nothing` (422 + errors[]) và `per_item` (200 + results[]).
 // Spec 5.1 (M3): action sửa đối tượng đã có gửi `items: [{id, version}]` (`batchItems`), version lấy từ dòng
-// (`version` hoặc `etag`). Version cũ → lỗi `precondition_failed` của dòng đó; thử lại phải tải lại dòng trước.
+// (`version` hoặc `etag`). Version cũ → lỗi `etag_mismatch` của dòng đó (O1; `precondition_failed` cũ được chuẩn hoá về mã này); thử lại phải tải lại dòng trước.
 import type { ComponentType, ReactNode } from 'react';
 import type { WebkitApiClient } from '../api/client';
 import { generateIdempotencyKey } from '../api/client';
 import { isApiError } from '../api/errors';
+import { canonicalErrorCode } from '../api/errorText';
 
 /** Server nhận tối đa 200 id mỗi request; client tự chia lô. */
 export const BULK_CHUNK_SIZE = 200;
@@ -194,7 +195,7 @@ export function normalizeBulkSuccess(ids: string[], data: unknown): BulkItemResu
     byId.set(r.id, {
       id: r.id,
       status: ok ? 'ok' : 'error',
-      code: typeof r.code === 'string' ? r.code : undefined,
+      code: typeof r.code === 'string' ? canonicalErrorCode(r.code) : undefined,
       message: typeof r.message === 'string' ? r.message : undefined,
     });
   }
@@ -214,7 +215,7 @@ export function normalizeBulkError(ids: string[], err: unknown): BulkItemResult[
         perId.set(id, {
           id,
           status: 'error',
-          code: typeof e.code === 'string' ? e.code : err.code,
+          code: typeof e.code === 'string' ? canonicalErrorCode(e.code) : err.code,
           message: typeof e.message === 'string' ? e.message : undefined,
         });
       }

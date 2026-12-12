@@ -186,7 +186,7 @@ describe('I2c: người dùng', () => {
       permissions: ['user:manage'],
       extra: {
         'POST /users:batchInvite': () =>
-          json({ type: 'x', title: 'Invalid', status: 422, code: 'VALIDATION_FAILED', errors: [{ pointer: '/items/1/email', code: 'conflict', message: 'Email đã tồn tại' }] }, 422),
+          json({ type: 'x', title: 'Invalid', status: 422, code: 'VALIDATION_FAILED', errors: [{ pointer: '/items/1/email', code: 'duplicate', message: 'email already exists' }] }, 422),
       },
     });
     const user = userEvent.setup();
@@ -196,7 +196,7 @@ describe('I2c: người dùng', () => {
     await user.paste('an@x.io\nbinh@x.io');
     await user.click(within(dialog).getByRole('button', { name: 'Xem trước' }));
     await user.click(within(dialog).getByRole('button', { name: 'Mời 2 người' }));
-    expect(await within(dialog).findByText('Email đã tồn tại')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Giá trị bị trùng.')).toBeInTheDocument(); // O2: dịch theo errors[].code
     expect(within(dialog).getByText(/Không ai được mời/)).toBeInTheDocument();
   });
 });
@@ -341,12 +341,13 @@ describe('I2c: hệ thống', () => {
       permissions: ['system:manage'],
       extra: {
         'GET /jobs': () => json({ items: [{ id: 'j1', kind: 'export', module: 'core', status: 'failed', progress: { total: 10, processed: 4 }, created_at: '2026-12-01T00:00:00Z' }] }),
-        'GET /jobs/j1': () => json({ id: 'j1', kind: 'export', module: 'core', status: 'failed', progress: { total: 10, processed: 4 }, created_at: '2026-12-01T00:00:00Z', error: { type: 'x', title: 'Hết bộ nhớ', status: 500, code: 'INTERNAL' } }),
+        'GET /jobs/j1': () => json({ id: 'j1', kind: 'export', module: 'core', status: 'failed', progress: { total: 10, processed: 4 }, created_at: '2026-12-01T00:00:00Z', error: { type: 'x', title: 'Internal server error', status: 500, code: 'internal', detail: 'out of memory' } }),
       },
     });
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Chi tiết' }));
-    expect(await screen.findByText(/Hết bộ nhớ/)).toBeInTheDocument();
+    expect(await screen.findByText('Có lỗi phía máy chủ. Hãy thử lại sau.')).toBeInTheDocument(); // O2: dịch theo code
+    expect(screen.getByText('out of memory')).toHaveAttribute('lang', 'en');
     expect(screen.getByText(/4\/10 \(40%\)/)).toBeInTheDocument();
     expect(find(calls, 'GET', '/jobs/j1')).toBeTruthy();
   });

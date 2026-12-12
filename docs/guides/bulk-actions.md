@@ -21,7 +21,7 @@ Gửi hai trong `items`/`ids`/`filter`, hoặc không gửi cái nào, là 422 `
 
 - Gửi `ids` hoặc `filter`, hoặc một mục thiếu `version`, là **428 `if_match_required`** cho cả request (cả hai chế độ).
 - Version được so trên dòng đã khoá (`Spec.Lock`), sau kiểm quyền của đối tượng, trước `Apply`. Version không còn
-  hiện hành là lỗi của mục đó với mã **`precondition_failed`** ("Dữ liệu đã bị thay đổi, hãy tải lại"):
+  hiện hành là lỗi của mục đó với mã **`etag_mismatch`** ("Dữ liệu đã bị thay đổi, hãy tải lại"):
   `all_or_nothing` rollback cả lô (422 `batch_failed`), `per_item` chỉ mục đó lỗi.
 - Client đọc lại dòng (version mới) rồi gửi lại; `useBulkTable` làm việc này khi bấm "Thử lại".
 - Không có chế độ filter: "chọn tất cả N kết quả" tải các dòng khớp (kèm version) qua endpoint danh sách rồi gửi
@@ -36,7 +36,7 @@ lô và gửi từng lô ≤ 200.
   lỗi thì rollback tất cả và trả 422 `batch_failed`:
   `{"code": "batch_failed", "errors": [{"id", "code", "message"}], ...}` (schema `BatchFailedProblem`). `code` là mã
   lỗi ổn định như endpoint đơn lẻ (`permission_denied`, `not_found`, `self_action_forbidden`,
-  `invalid_state_transition`, `idp_managed`, `last_super_admin`...), hoặc `precondition_failed` khi version cũ.
+  `invalid_state_transition`, `idp_managed`, `last_super_admin`...), hoặc `etag_mismatch` khi version cũ.
 - `per_item`: id lỗi bị rollback về savepoint của nó, các id khác commit. Luôn 200.
 
 **200** (`BatchResult`): `{batch_id, mode, total, succeeded, failed, results: [{id, status: ok|error, code?, message?}]}`.
@@ -70,8 +70,13 @@ thao tác, super admin) giữ nguyên.
 - Khi việc kiểm quyền của endpoint đơn lẻ phức tạp hơn một quyền trên một scope (role binding, job), để
   `Permission` rỗng và gọi chính hàm kiểm quyền đó trong `Apply` (`prepareDeleteBinding`, `cancelJobIn`).
 - Version được so sau kiểm quyền: người không được tác động lên một đối tượng nhận `permission_denied`/`not_found`,
-  không bao giờ `precondition_failed`, nên version cũ không tiết lộ đối tượng. Action tự kiểm quyền trong `Apply`
+  không bao giờ `etag_mismatch`, nên version cũ không tiết lộ đối tượng. Action tự kiểm quyền trong `Apply`
   (`Permission ""`) gọi `batch.CheckVersion` ở đúng chỗ endpoint đơn lẻ so If-Match.
+- Audit từ chối (AUD-02, N1): mỗi đối tượng bị từ chối với `permission_denied` hoặc `self_action_forbidden` (do gói
+  kiểm quyền, hoặc do `Apply` trả về) được ghi một `authz.permission_denied`, kết quả `denied`. Entry có `batch_id`,
+  target là đối tượng, scope của nó và `{permission, route, code}`. Entry được ghi trong tx riêng sau khi tx lô kết
+  thúc, nên vẫn còn khi lô all_or_nothing rollback. `Spec.TargetType` đặt tên loại đối tượng; nếu để trống, tên suy
+  từ route (`/role-bindings:batchDelete` → `role_binding`). Module không phải tự ghi.
 
 ## Endpoint có sẵn
 
@@ -129,7 +134,7 @@ func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Reque
    tượng có version mà nhận `ids`/`filter` hoặc thiếu 428; action chỉ tạo mới khai `x-batch-creates: true`. Xem
    `examples/inventory/api/inventory.openapi.yaml`.
 7. Test: lô trộn id được phép và bị cấm, kiểm 422 `batch_failed` và không có gì thay đổi. Thêm cap 201 mục,
-   `ids` → 428, một version cũ → `precondition_failed` và rollback, replay `Idempotency-Key`, `batch_id` trong audit.
+   `ids` → 428, một version cũ → `etag_mismatch` và rollback, replay `Idempotency-Key`, `batch_id` trong audit.
    Xem `examples/inventory/j1_test.go`, `examples/inventory/m4_batch_ifmatch_test.go`.
 
 ## Bố cục bảng lưu trên server
@@ -199,7 +204,7 @@ const archive = defineBulkAction<Resource, { reason: string }>({
 - 2xx có `results[]` (chế độ per_item): mỗi id mang `ok` hoặc `error`. Không có `results` (204): mọi id coi là ok.
 - 422 có `errors[]` (`batch_failed`): mỗi id được gán lỗi theo `id`, hoặc theo `pointer` dạng `/ids/N`, `/items/N`, hoặc theo `failed_ids`. Các id còn lại của lô là `skipped` (`rolled_back`), vì cả lô đã bị hoàn tác.
 - Lỗi khác (403, 428, mạng, 5xx): mọi id của lô đó là `error` với mã của lỗi. Các lô sau vẫn chạy.
-- `precondition_failed` (version cũ) hiện "Dữ liệu đã bị thay đổi, hãy tải lại".
+- `etag_mismatch` (version cũ) hiện "Dữ liệu đã bị thay đổi, hãy tải lại".
 
 ### Nối vào bảng: `useBulkTable`
 

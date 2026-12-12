@@ -50,12 +50,29 @@ func Decode(r *http.Request, v any) error {
 	return decodeWithMediaTypes(r, v, "application/json")
 }
 
-// DecodeMergePatch decodes PATCH bodies accepting application/merge-patch+json or application/json (spec 3.2).
+// DecodeMergePatch decodes a PATCH body: application/merge-patch+json, or application/json for a module route
+// registered without module.MergePatch() (core PATCH routes all use MergePatch, so plain JSON is 415 there). Any other
+// method is decoded as Decode, so POST/PUT never accept merge-patch+json (DECISIONS O1: merge-patch is PATCH-only).
 func DecodeMergePatch(r *http.Request, v any) error {
+	if r.Method != http.MethodPatch {
+		return Decode(r, v)
+	}
 	return decodeWithMediaTypes(r, v, "application/merge-patch+json", "application/json")
 }
 
+// DecodeBatch is Decode for the body of a bulk action (go/platform/batch): same 415, 413, depth and syntax checks,
+// but no per-array cap, so more than MaxArrayLen ids or items is the action's own 422 batch_too_large rather than a
+// 400 (O1 C: batch decoding goes through the shared decoder).
+func DecodeBatch(r *http.Request, v any) error {
+	return decodeLimits(r, v, 0, "application/json")
+}
+
 func decodeWithMediaTypes(r *http.Request, v any, allowed ...string) error {
+	return decodeLimits(r, v, MaxArrayLen, allowed...)
+}
+
+// decodeLimits is the strict decoder; maxArray <= 0 disables the per-array cap.
+func decodeLimits(r *http.Request, v any, maxArray int, allowed ...string) error {
 	ct := r.Header.Get("Content-Type")
 	mediaType, _, err := mime.ParseMediaType(ct)
 	if err != nil {
@@ -77,12 +94,12 @@ func decodeWithMediaTypes(r *http.Request, v any, allowed ...string) error {
 		if errors.As(err, &mbe) {
 			return apierr.PayloadTooLarge()
 		}
-		return apierr.InvalidRequest("Không thể đọc dữ liệu yêu cầu").WithCause(err)
+		return apierr.InvalidRequest("Cannot read the request body").WithCause(err)
 	}
 	if len(raw) > MaxBody {
 		return apierr.PayloadTooLarge()
 	}
-	if err := checkJSONLimits(raw, MaxJSONDepth, MaxArrayLen); err != nil {
+	if err := checkJSONLimits(raw, MaxJSONDepth, maxArray); err != nil {
 		return err
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -91,7 +108,7 @@ func decodeWithMediaTypes(r *http.Request, v any, allowed ...string) error {
 		return MapJSONError(err)
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return apierr.InvalidRequest("JSON chứa dữ liệu thừa")
+		return apierr.InvalidRequest("Unexpected data after the JSON value")
 	}
 	return nil
 }
@@ -106,9 +123,9 @@ func MapJSONError(err error) error {
 	if msg := err.Error(); strings.HasPrefix(msg, prefix) {
 		name := strings.Trim(strings.TrimPrefix(msg, prefix), `"`)
 		ptr := "/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(name)
-		return apierr.Validation(apierr.Field(ptr, apierr.FieldUnknownField, "Trường không được hỗ trợ")).WithCause(err)
+		return apierr.Validation(apierr.Field(ptr, apierr.FieldUnknownField, "Unsupported field")).WithCause(err)
 	}
-	return apierr.InvalidRequest("JSON không hợp lệ").WithCause(err)
+	return apierr.InvalidRequest("Invalid JSON").WithCause(err)
 }
 
 // DecodeOptional is like Decode but accepts an empty body (custom methods whose body is optional).
@@ -134,20 +151,20 @@ func checkJSONLimits(raw []byte, maxDepth, maxArray int) error {
 			return nil
 		}
 		if err != nil {
-			return apierr.InvalidRequest("JSON không hợp lệ").WithCause(err)
+			return apierr.InvalidRequest("Invalid JSON").WithCause(err)
 		}
 		if d, ok := tok.(json.Delim); ok {
 			switch d {
 			case '{', '[':
 				if len(stack) > 0 && stack[len(stack)-1].isArray {
 					stack[len(stack)-1].count++
-					if stack[len(stack)-1].count > maxArray {
-						return apierr.InvalidRequest("Mảng vượt quá giới hạn 200 phần tử")
+					if maxArray > 0 && stack[len(stack)-1].count > maxArray {
+						return apierr.InvalidRequest("Array exceeds the 200-item limit")
 					}
 				}
 				stack = append(stack, frame{isArray: d == '['})
 				if len(stack) > maxDepth {
-					return apierr.InvalidRequest("Độ sâu JSON vượt quá giới hạn 20")
+					return apierr.InvalidRequest("JSON nesting exceeds the depth limit of 20")
 				}
 			case '}', ']':
 				if len(stack) > 0 {
@@ -158,8 +175,8 @@ func checkJSONLimits(raw []byte, maxDepth, maxArray int) error {
 		}
 		if len(stack) > 0 && stack[len(stack)-1].isArray {
 			stack[len(stack)-1].count++
-			if stack[len(stack)-1].count > maxArray {
-				return apierr.InvalidRequest("Mảng vượt quá giới hạn 200 phần tử")
+			if maxArray > 0 && stack[len(stack)-1].count > maxArray {
+				return apierr.InvalidRequest("Array exceeds the 200-item limit")
 			}
 		}
 	}
@@ -168,11 +185,11 @@ func checkJSONLimits(raw []byte, maxDepth, maxArray int) error {
 // ValidateURL checks SEC-08: http/https only, max 2048 chars, rejects javascript:/data:.
 func ValidateURL(raw string) error {
 	if len(raw) == 0 || len(raw) > MaxURLLen {
-		return apierr.Validation(apierr.Field("", apierr.FieldTooLong, "URL không hợp lệ hoặc vượt quá 2048 ký tự"))
+		return apierr.Validation(apierr.Field("", apierr.FieldTooLong, "URL is empty or longer than 2048 characters"))
 	}
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return apierr.Validation(apierr.Field("", apierr.FieldInvalidFormat, "URL chỉ chấp nhận http hoặc https"))
+		return apierr.Validation(apierr.Field("", apierr.FieldInvalidFormat, "URL must use http or https"))
 	}
 	return nil
 }
@@ -182,10 +199,10 @@ func ValidateLabels(labels map[string]string) error {
 	var fields []apierr.FieldError
 	for k, v := range labels {
 		if !labelKeyRe.MatchString(k) {
-			fields = append(fields, apierr.Field("/labels/"+k, apierr.FieldInvalidFormat, "Khoá nhãn không hợp lệ"))
+			fields = append(fields, apierr.Field("/labels/"+k, apierr.FieldInvalidFormat, "Invalid label key"))
 		}
 		if len(v) > 255 {
-			fields = append(fields, apierr.Field("/labels/"+k, apierr.FieldTooLong, "Giá trị nhãn tối đa 255 ký tự"))
+			fields = append(fields, apierr.Field("/labels/"+k, apierr.FieldTooLong, "Label value must be at most 255 characters"))
 		}
 	}
 	if len(fields) > 0 {

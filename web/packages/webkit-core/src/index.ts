@@ -4,6 +4,7 @@ export type { paths, components, operations } from './api/schema';
 export * from './api/schema.zod';
 export * from './api/typed';
 export * from './api/errors';
+export * from './api/errorText';
 export * from './api/client';
 export * from './auth/AuthContext';
 export * from './permissions/PermissionContext';

@@ -104,6 +104,37 @@ func (m *MemoryLimiter) Allow(_ context.Context, scope, key string, limit int, w
 	}, nil
 }
 
+// Counter adds n to the fixed-window counter of (scope, key) and returns the total after the add (A65: the bulk-read
+// volume is counted in rows, not requests). A window that has ended restarts at n. MemoryLimiter counts per replica;
+// PGLimiter counts in core.rate_limits, shared by every replica, so the crossing of a threshold is seen exactly once
+// cluster-wide (the add that moves the total over it).
+type Counter interface {
+	Add(ctx context.Context, scope, key string, n int, window time.Duration) (total int, err error)
+}
+
+// Add implements Counter per replica (the buckets are those of Allow, keyed by scope).
+func (m *MemoryLimiter) Add(_ context.Context, scope, key string, n int, window time.Duration) (int, error) {
+	now := m.now()
+	bk := scope + "\x00" + key
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if now.Sub(m.lastGC) > 5*time.Minute && len(m.buckets) > 1000 {
+		for k, b := range m.buckets {
+			if now.Sub(b.start) >= b.win {
+				delete(m.buckets, k)
+			}
+		}
+		m.lastGC = now
+	}
+	b, ok := m.buckets[bk]
+	if !ok || now.Sub(b.start) >= window {
+		b = &memBucket{start: now, win: window}
+		m.buckets[bk] = b
+	}
+	b.count += n
+	return b.count, nil
+}
+
 // PGLimiter stores rate-limit counters in PostgreSQL (core.rate_limits) so limits hold across replicas & restarts.
 type PGLimiter struct {
 	pool *pgxpool.Pool
@@ -171,6 +202,31 @@ func (p *PGLimiter) Allow(ctx context.Context, scope, key string, limit int, win
 		ResetSeconds:  reset,
 		WindowSeconds: winSec,
 	}, nil
+}
+
+// Add implements Counter in core.rate_limits (one atomic upsert): the counter is shared by every replica.
+func (p *PGLimiter) Add(ctx context.Context, scope, key string, n int, window time.Duration) (int, error) {
+	winSec := int(math.Ceil(window.Seconds()))
+	if winSec < 1 {
+		winSec = 1
+	}
+	var total int
+	err := p.pool.QueryRow(ctx, `
+		INSERT INTO core.rate_limits (scope, key, count, window_start, window_seconds)
+		VALUES ($1, $2, $5, $3, $4)
+		ON CONFLICT (scope, key) DO UPDATE
+		SET count = CASE
+				WHEN core.rate_limits.window_start + make_interval(secs => core.rate_limits.window_seconds) <= $3 THEN $5
+				ELSE LEAST(core.rate_limits.count::bigint + $5, 2147483647)::int
+			END,
+			window_start = CASE
+				WHEN core.rate_limits.window_start + make_interval(secs => core.rate_limits.window_seconds) <= $3 THEN $3
+				ELSE core.rate_limits.window_start
+			END,
+			window_seconds = $4
+		RETURNING count
+	`, scope, key, p.now(), winSec, n).Scan(&total)
+	return total, err
 }
 
 // Cleanup deletes expired rows from core.rate_limits.

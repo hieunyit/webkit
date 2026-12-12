@@ -20,20 +20,21 @@ type CoreAnonymizationRequest struct {
 }
 
 type CoreApiToken struct {
-	ID          uuid.UUID
-	OwnerType   string
-	OwnerID     uuid.UUID
-	Name        string
-	TokenHash   []byte
-	Permissions []string
-	ScopeModule *string
-	ScopeID     *uuid.UUID
-	ExpiresAt   time.Time
-	RevokedAt   *time.Time
-	LastUsedAt  *time.Time
-	CreatedAt   time.Time
-	Prefix      string
-	Version     int64
+	ID               uuid.UUID
+	OwnerType        string
+	OwnerID          uuid.UUID
+	Name             string
+	TokenHash        []byte
+	Permissions      []string
+	ScopeModule      *string
+	ScopeID          *uuid.UUID
+	ExpiresAt        time.Time
+	RevokedAt        *time.Time
+	LastUsedAt       *time.Time
+	CreatedAt        time.Time
+	Prefix           string
+	Version          int64
+	UnusedNotifiedAt *time.Time
 }
 
 type CoreAuditChainHead struct {
@@ -147,6 +148,7 @@ type CoreEventDelivery struct {
 	NextAttemptAt time.Time
 	DeliveredAt   *time.Time
 	LastError     string
+	StartedAt     *time.Time
 }
 
 type CoreExport struct {
@@ -182,6 +184,7 @@ type CoreGroup struct {
 	Version     int64
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	Source      string
 }
 
 type CoreGroupMember struct {

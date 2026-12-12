@@ -1,5 +1,5 @@
 // E2E THẬT: trình duyệt -> máy chủ same-origin (bản build demo + proxy /api) -> binary Go thật -> Postgres thật. Không mockApi.
-// Chạy bằng `npm run test:e2e:real` (kịch bản dựng binary/DB: e2e/real/run.sh). Docker: xem run.sh (Playwright v1.49.1, --network host).
+// Chạy bằng `npm run test:e2e:real` (kịch bản dựng binary/DB: e2e/real/run.sh). Docker: xem run.sh (image theo bản @playwright/test đã cài, --network host).
 import { defineConfig } from '@playwright/test';
 
 const PORT = Number(process.env.E2E_PORT ?? 4174);

@@ -17,7 +17,7 @@ type ImportSpec[T any] struct {
 	Code, Permission string
 	Columns          []module.ColumnDef
 	// KeyColumn is the column reported when a row's key already exists in create_only mode, with ExistsMessage
-	// (default "Bản ghi đã tồn tại").
+	// (default "Record already exists").
 	KeyColumn, ExistsMessage string
 	// Parse validates a row into the record it would create; errors are keyed by column.
 	Parse func(ctx context.Context, req module.ImportRequest, row map[string]string) (T, map[string]string)
@@ -96,7 +96,7 @@ func (k importKind[T]) plan(ctx context.Context, tx pgx.Tx, req module.ImportReq
 		if req.Mode != module.ImportUpsert {
 			errs[k.s.KeyColumn] = k.s.ExistsMessage
 			if errs[k.s.KeyColumn] == "" {
-				errs[k.s.KeyColumn] = "Bản ghi đã tồn tại"
+				errs[k.s.KeyColumn] = "Record already exists"
 			}
 		} else if merged, merrs := k.s.Merge(cur, p.next); len(merrs) > 0 {
 			for c, m := range merrs {

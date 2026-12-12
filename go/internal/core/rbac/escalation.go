@@ -44,7 +44,7 @@ func (s *Service) checkRolePatchAllowed(ctx context.Context, roleID uuid.UUID, b
 			return err
 		}
 		if bound {
-			return apierr.New("self_action_forbidden").WithDetail("Không sửa quyền của vai trò đang gán cho chính mình")
+			return apierr.New("self_action_forbidden").WithDetail("Cannot change the permissions of a role bound to yourself")
 		}
 	}
 	if len(added) == 0 {
@@ -65,7 +65,7 @@ func (s *Service) checkRolePatchAllowed(ctx context.Context, roleID uuid.UUID, b
 		}
 		if scoped {
 			return apierr.Validation(apierr.Field("/permissions", "not_allowed_type",
-				"Vai trò đang gán theo phạm vi, không thêm được quyền chỉ toàn hệ thống: "+globalOnly[0]))
+				"Role has scoped bindings; cannot add a global-only permission: "+globalOnly[0]))
 		}
 	}
 	return nil
@@ -97,7 +97,7 @@ func (s *Service) checkNotOwnSubject(ctx context.Context, actor module.Actor, su
 	if actor.Super && s.requireElevated(ctx) == nil {
 		return nil
 	}
-	return apierr.New("self_action_forbidden").WithDetail("Không gán vai trò cho nhóm mình thuộc hoặc service account mình kiểm soát")
+	return apierr.New("self_action_forbidden").WithDetail("Cannot bind a role to a group you belong to or a service account you control")
 }
 
 // grantCap returns the latest time until which the caller holds every permission in perms at scope (nil: no
@@ -115,6 +115,11 @@ func (s *Service) grantCap(ctx context.Context, actor module.Actor, perms []stri
 	for _, p := range perms {
 		held, best := false, (*time.Time)(nil)
 		for _, g := range grants {
+			// EXT4 #2: a global target only counts the caller's global grants (with scope == nil the query returns
+			// scoped bindings too); a scoped target already gets global + that scope and its ancestors.
+			if scope == nil && g.Scope != nil {
+				continue
+			}
 			if !slices.Contains(g.Permissions, p) {
 				continue
 			}
@@ -133,6 +138,13 @@ func (s *Service) grantCap(ctx context.Context, actor module.Actor, perms []stri
 	return limit, nil
 }
 
+// GrantCap is grantCap for the actor in ctx, for grants handed out outside /role-bindings (iam: invitations with
+// role bindings or groups, group membership): nil means no limit (EXT4 #2).
+func (s *Service) GrantCap(ctx context.Context, perms []string, scope *module.ScopeRef) (*time.Time, error) {
+	actor, _ := module.ActorFrom(ctx)
+	return s.grantCap(ctx, actor, perms, scope)
+}
+
 // checkGrantCap rejects an expiry (nil = permanent) beyond the caller's own grant.
 func (s *Service) checkGrantCap(ctx context.Context, actor module.Actor, perms []string, scope *module.ScopeRef, expiresAt *time.Time) error {
 	limit, err := s.grantCap(ctx, actor, perms, scope)
@@ -141,7 +153,7 @@ func (s *Service) checkGrantCap(ctx context.Context, actor module.Actor, perms [
 	}
 	if expiresAt == nil || expiresAt.After(*limit) {
 		return apierr.Validation(apierr.Field("/expires_at", "out_of_range",
-			"Hạn không được vượt quá hạn quyền của chính bạn ("+limit.UTC().Format(time.RFC3339)+")"))
+			"Expiry cannot exceed your own grant expiry ("+limit.UTC().Format(time.RFC3339)+")"))
 	}
 	return nil
 }

@@ -31,14 +31,16 @@ export function Tabs({
 
   return (
     <TabsPrimitive.Root value={currentId} onValueChange={setCurrent} className={className}>
-      <TabsPrimitive.List className="flex flex-wrap gap-1 border-b border-[var(--wk-border)]">
+      {/* Không gãy dòng: hẹp (tablet) thì cuộn ngang. Vạch dưới vẽ bằng inset shadow để tab active (viền 2px) phủ lên
+          mà không tràn khung cuộn. */}
+      <TabsPrimitive.List className="flex gap-1 overflow-x-auto [box-shadow:inset_0_-1px_0_var(--wk-border)] [scrollbar-width:thin]">
         {tabs.map((tab) => (
           <TabsPrimitive.Trigger
             key={tab.id}
             value={tab.id}
             onClick={() => currentId !== tab.id && setCurrent(tab.id)}
             className={cn(
-              '-mb-px inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] transition-colors hover:text-[var(--wk-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]',
+              'inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] transition-colors hover:text-[var(--wk-fg)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--wk-focus)]',
               'data-[state=active]:border-[var(--wk-primary)] data-[state=active]:font-semibold data-[state=active]:text-[var(--wk-fg)]',
             )}
           >

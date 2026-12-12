@@ -137,7 +137,7 @@ func (e exportKind) Write(ctx context.Context, params map[string]any, emit func(
 
 func (m *InventoryModule) importKind() module.ImportKindV2 {
 	return crud.ImportKind(crud.ImportSpec[Resource]{
-		Code: "resources", Permission: "resource:write", KeyColumn: "name", ExistsMessage: "Tài nguyên cùng tên đã tồn tại",
+		Code: "resources", Permission: "resource:write", KeyColumn: "name", ExistsMessage: "A resource with this name already exists",
 		Columns: []module.ColumnDef{module.Column("name", "Tên", "Name"), module.Column("kind", "Loại", "Kind"),
 			module.Column("owner_user_id", "Người phụ trách", "Owner")},
 		Parse: m.parseRow,
@@ -155,9 +155,9 @@ func (m *InventoryModule) importKind() module.ImportKindV2 {
 		// An import with a scope may only update resources of that customer; the kind never changes.
 		Merge: func(cur, next Resource) (Resource, map[string]string) {
 			if cur.Kind != next.Kind {
-				return cur, map[string]string{"kind": "Không đổi được loại của tài nguyên đã có"}
+				return cur, map[string]string{"kind": "The kind of an existing resource cannot change"}
 			} else if idOf(cur.ScopeID) != idOf(next.ScopeID) {
-				return cur, map[string]string{"name": "Tài nguyên cùng tên thuộc phạm vi khác"}
+				return cur, map[string]string{"name": "A resource with this name belongs to another scope"}
 			}
 			cur.OwnerUserID = next.OwnerUserID
 			return cur, nil
@@ -189,10 +189,10 @@ func (m *InventoryModule) parseRow(ctx context.Context, req module.ImportRequest
 	if s := strings.TrimSpace(row["owner_user_id"]); s != "" {
 		var err error
 		if next.OwnerUserID, err = uuid.Parse(s); err != nil {
-			errs["owner_user_id"] = "Không phải UUID"
+			errs["owner_user_id"] = "Not a UUID"
 		} else if m.deps.Users != nil {
 			if _, err := m.deps.Users.Get(ctx, next.OwnerUserID); err != nil {
-				errs["owner_user_id"] = "Người phụ trách không tồn tại"
+				errs["owner_user_id"] = "Owner not found"
 			}
 		}
 	}

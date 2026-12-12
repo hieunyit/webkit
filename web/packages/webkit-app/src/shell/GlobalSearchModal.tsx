@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
@@ -8,7 +8,7 @@ import {
   type WebkitModule,
 } from '@hieunyit/webkit-core';
 import { safeInternalPath } from '../lib/safePath';
-import { Dialog, Input } from '@hieunyit/webkit-ui';
+import { Alert, Button, Dialog, Input } from '@hieunyit/webkit-ui';
 
 export function GlobalSearchModal({
   open,
@@ -25,17 +25,24 @@ export function GlobalSearchModal({
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [active, setActive] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const listId = useId();
 
   useEffect(() => {
     if (!open) {
       setQuery('');
       setResults([]);
+      setError(null);
     }
   }, [open]);
 
   useEffect(() => {
     if (!open || query.trim().length < 2) {
       setResults([]);
+      setError(null);
+      setLoading(false);
       return;
     }
     let cancelled = false;
@@ -46,10 +53,16 @@ export function GlobalSearchModal({
           query: { q: query.trim(), scope: scope || undefined },
         })
         .then((res) => {
-          if (!cancelled) setResults(res.items ?? []);
+          if (cancelled) return;
+          setResults(res.items ?? []);
+          setError(null);
+          setActive(0);
         })
-        .catch(() => {
-          if (!cancelled) setResults([]);
+        .catch((err: unknown) => {
+          // Lỗi mạng/server: hiện trạng thái lỗi + Thử lại, không giả làm "không có kết quả".
+          if (cancelled) return;
+          setResults([]);
+          setError(err ?? new Error('search failed'));
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -60,7 +73,7 @@ export function GlobalSearchModal({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [open, query, api, scope]);
+  }, [open, query, api, scope, attempt]);
 
   const moduleMap = new Map(modules.map((m) => [m.id, m]));
 
@@ -69,6 +82,36 @@ export function GlobalSearchModal({
     const path = safeInternalPath(item.link_path, '');
     if (path) void navigate({ to: path as any });
   };
+
+  const optionId = (i: number) => `${listId}-opt-${i}`;
+  useEffect(() => {
+    if (!open || results.length === 0) return;
+    document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, open, results.length]);
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (results.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActive((i) => (i + 1) % results.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((i) => (i - 1 + results.length) % results.length);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setActive(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActive(results.length - 1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const item = results[active];
+      if (item) selectItem(item);
+    }
+  };
+
+  const hasQuery = query.trim().length >= 2;
+  const showList = results.length > 0;
 
   return (
     <Dialog open={open} onClose={onClose} title={t('shortcuts.globalSearch')}>
@@ -80,36 +123,69 @@ export function GlobalSearchModal({
           />
           <Input
             autoFocus
+            role="combobox"
+            aria-label={t('shortcuts.globalSearch')}
+            aria-autocomplete="list"
+            aria-expanded={showList}
+            aria-controls={listId}
+            aria-activedescendant={showList ? optionId(active) : undefined}
+            autoComplete="off"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={onKeyDown}
             placeholder={t('app.searchPlaceholder')}
             className="pl-8"
           />
         </div>
 
         {loading && (
-          <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('app.loading')}</p>
+          <p role="status" className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('app.loading')}</p>
         )}
 
-        {!loading && query.trim().length >= 2 && results.length === 0 && (
-          <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+        {!loading && hasQuery && error !== null && (
+          <Alert variant="danger" data-testid="wk-global-search-error">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{t('app.searchError')}</span>
+              <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>
+                {t('app.retry')}
+              </Button>
+            </div>
+          </Alert>
+        )}
+
+        {!loading && hasQuery && error === null && results.length === 0 && (
+          <p role="status" className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
             {t('app.noMatchingData')}
           </p>
         )}
 
-        <ul className="divide-y divide-[var(--wk-border)]">
-          {results.map((item) => {
+        {showList && (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label={t('shortcuts.globalSearch')}
+          className="max-h-[min(60vh,420px)] divide-y divide-[var(--wk-border)] overflow-y-auto"
+        >
+          {results.map((item, i) => {
             const mod = moduleMap.get(item.module);
             const CustomRenderer = mod?.search?.renderResult;
+            const isActive = i === active;
             return (
-              <li key={`${item.module}:${item.id}`}>
+              <li
+                key={`${item.module}:${item.id}`}
+                id={optionId(i)}
+                role="option"
+                aria-selected={isActive}
+                onMouseEnter={() => setActive(i)}
+                className={isActive ? 'bg-[var(--wk-subtle)]' : undefined}
+              >
                 {CustomRenderer ? (
                   <CustomRenderer item={item} onSelect={() => selectItem(item)} />
                 ) : (
-                  <button
-                    type="button"
+                  // Không lồng nút trong option (axe nested-interactive): bàn phím đi qua combobox, chuột bấm cả dòng.
+                  <div
                     onClick={() => selectItem(item)}
-                    className="flex w-full flex-col items-start gap-0.5 px-2 py-2 text-left hover:bg-[var(--wk-muted)]"
+                    className="flex w-full cursor-pointer flex-col items-start gap-0.5 px-2 py-2 text-left hover:bg-[var(--wk-subtle)]"
                   >
                     <span className="text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">
                       {item.title}
@@ -119,12 +195,13 @@ export function GlobalSearchModal({
                         {item.subtitle}
                       </span>
                     )}
-                  </button>
+                  </div>
                 )}
               </li>
             );
           })}
         </ul>
+        )}
       </div>
     </Dialog>
   );

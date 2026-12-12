@@ -114,6 +114,12 @@ func (m *Module) AuditActions() []module.AuditAction {
 	return out
 }
 
+// Extensions declares the IAM-11 unused-token notification (in-app and email by default).
+func (m *Module) Extensions() module.Extensions {
+	return module.Extensions{Notifications: []module.NotificationType{{Code: NotifUnusedTokens,
+		Label: module.I18n{"vi": "API token lâu không dùng", "en": "Unused API tokens"}, DefaultChannels: []string{"in_app", "email"}}}}
+}
+
 func (m *Module) Settings() []module.SettingDef {
 	return []module.SettingDef{
 		{
@@ -132,6 +138,13 @@ func (m *Module) Jobs() []module.JobHandler {
 			Schedule: "*/15 * * * *",
 			Handle: func(ctx context.Context, _ module.Job) error {
 				return m.svc.runScheduledDisable(ctx)
+			},
+		},
+		{
+			Name:     "iam.unused_tokens", // IAM-11: tokens idle past policies.unused_token_days -> owners + super admins
+			Schedule: "30 2 * * *",
+			Handle: func(ctx context.Context, _ module.Job) error {
+				return m.svc.RunUnusedTokenReport(ctx)
 			},
 		},
 		{
@@ -183,6 +196,7 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 	}
 	if root := config.RootOf(d.Config); root.Loaded() {
 		m.svc.SATokenMaxDays = root.Policies.SATokenMaxDays
+		m.svc.UnusedTokenDays = root.Policies.UnusedTokenDays
 	}
 	if len(m.breakGlass) > 0 {
 		m.svc.BreakGlass = m.breakGlass
@@ -207,7 +221,7 @@ func (m *Module) Routes(r module.Router) {
 	r.Batch("/users:batchResendInvitation", m.svc.handleBatchResendInvitation, reqUser)
 	// Spec 8.3: user:manage or the user themself (handler decides).
 	r.GET("/users/{user_id}", requireAuth(m.svc.handleGetUser), pub)
-	r.PATCH("/users/{user_id}", m.svc.handlePatchUser, reqUser)
+	r.PATCH("/users/{user_id}", m.svc.handlePatchUser, reqUser, module.MergePatch())
 	r.POST("/users/{user_id}:resendInvitation", m.svc.handleResendInvitation, reqUser)
 	r.POST("/users/{user_id}:revokeInvitation", m.svc.handleRevokeInvitation, reqUser)
 	r.POST("/users/{user_id}:lock", m.svc.handleLockUser, reqUser)
@@ -222,19 +236,20 @@ func (m *Module) Routes(r module.Router) {
 	r.GET("/users/{user_id}/ownerships", m.svc.handleUserOwnerships, reqUser)
 	r.GET("/users/{user_id}/api-tokens", m.svc.handleListUserAPITokens, reqUser)
 	r.DELETE("/users/{user_id}/api-tokens/{token_id}", m.svc.handleRevokeUserAPIToken, reqUser)
+	r.GET("/unused-api-tokens", m.svc.handleListUnusedTokens, reqUser) // IAM-11
 
 	// Groups (8.4)
 	r.GET("/groups", requireAuth(m.svc.handleListGroups), pub)
 	r.POST("/groups", m.svc.handleCreateGroup, reqGroup)
 	r.GET("/groups/{group_id}", requireAuth(m.svc.handleGetGroup), pub)
-	r.PATCH("/groups/{group_id}", m.svc.handlePatchGroup, reqGroup)
+	r.PATCH("/groups/{group_id}", m.svc.handlePatchGroup, reqGroup, module.MergePatch())
 	r.DELETE("/groups/{group_id}", m.svc.handleDeleteGroup, reqGroup)
 	// group:manage, or member:manage at the scopes the group is bound to (handler decides): any of the two at any scope.
 	r.GET("/groups/{group_id}/members", requireAuth(m.svc.handleListGroupMembers), module.Require("group:manage", "member:manage"), module.AnyScope(module.AnyScopeAll))
 	r.POST("/groups/{group_id}/members", m.svc.handleAddGroupMember, reqGroup)
 	r.Batch("/groups/{group_id}/members:batchAdd", m.svc.handleBatchAddGroupMembers, reqGroup)
 	r.Batch("/groups/{group_id}/members:batchRemove", m.svc.handleBatchRemoveGroupMembers, reqGroup)
-	r.PATCH("/groups/{group_id}/members/{user_id}", m.svc.handlePatchGroupMember, reqGroup)
+	r.PATCH("/groups/{group_id}/members/{user_id}", m.svc.handlePatchGroupMember, reqGroup, module.MergePatch())
 	r.DELETE("/groups/{group_id}/members/{user_id}", m.svc.handleRemoveGroupMember, reqGroup)
 
 	// Service accounts (8.5): member:manage at any scope at the router; handlers apply IAM-08 per binding scope.
@@ -242,7 +257,7 @@ func (m *Module) Routes(r module.Router) {
 	r.GET("/service-accounts", requireAuth(m.svc.handleListServiceAccounts), anyMember...)
 	r.POST("/service-accounts", requireAuth(m.svc.handleCreateServiceAccount), anyMember...)
 	r.GET("/service-accounts/{service_account_id}", requireAuth(m.svc.handleGetServiceAccount), anyMember...)
-	r.PATCH("/service-accounts/{service_account_id}", requireAuth(m.svc.handlePatchServiceAccount), anyMember...)
+	r.PATCH("/service-accounts/{service_account_id}", requireAuth(m.svc.handlePatchServiceAccount), append(anyMember, module.MergePatch())...)
 	r.POST("/service-accounts/{service_account_id}:disable", requireAuth(m.svc.handleDisableServiceAccount), anyMember...)
 	r.POST("/service-accounts/{service_account_id}:enable", requireAuth(m.svc.handleEnableServiceAccount), anyMember...)
 	r.GET("/service-accounts/{service_account_id}/tokens", requireAuth(m.svc.handleListServiceAccountTokens), anyMember...)

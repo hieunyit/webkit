@@ -19,6 +19,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/sso/store"
+	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -68,7 +69,7 @@ type scimKey struct{}
 func (m *Module) scimAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !m.cfg.SCIM {
-			scimErr(w, 404, "", "SCIM chưa bật")
+			scimErr(w, 404, "", "SCIM is not enabled")
 			return
 		}
 		scheme, tok, ok := strings.Cut(r.Header.Get("Authorization"), " ")
@@ -89,6 +90,7 @@ func (m *Module) scimAuth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		ctx := module.WithActor(r.Context(), module.Actor{SubjectType: "scim", ID: id, IP: m.svc.ClientIP(r)})
+		middleware.SetLogActor(ctx, "scim", id) // OPS-02: SCIM bypasses auth.Middleware
 		next(w, r.WithContext(context.WithValue(ctx, scimKey{}, scimCtx{id})))
 	}
 }
@@ -154,7 +156,7 @@ func (m *Module) scimListUsers(w http.ResponseWriter, r *http.Request) {
 	if f := strings.TrimSpace(q.Get("filter")); f != "" { // supports: userName eq "x"
 		parts := strings.SplitN(f, " ", 3)
 		if len(parts) != 3 || !strings.EqualFold(parts[1], "eq") || (parts[0] != "userName" && parts[0] != "emails.value") {
-			scimErr(w, 400, "invalidFilter", "chỉ hỗ trợ userName eq")
+			scimErr(w, 400, "invalidFilter", "Only userName eq is supported")
 			return
 		}
 		v := strings.ToLower(strings.Trim(parts[2], `"`))
@@ -199,16 +201,16 @@ func readBody(r *http.Request, v any) bool {
 func (m *Module) scimCreateUser(w http.ResponseWriter, r *http.Request) {
 	var in scimUserIn
 	if !readBody(r, &in) {
-		scimErr(w, 400, "invalidSyntax", "JSON không hợp lệ")
+		scimErr(w, 400, "invalidSyntax", "Invalid JSON")
 		return
 	}
 	email := in.email()
 	if !strings.Contains(email, "@") || len(email) > 254 {
-		scimErr(w, 400, "invalidValue", "userName phải là email")
+		scimErr(w, 400, "invalidValue", "userName must be an email")
 		return
 	}
 	if len(m.cfg.AllowedDomains) > 0 && !m.cfg.domainAllowed(email) {
-		scimErr(w, 400, "invalidValue", "tên miền không được phép")
+		scimErr(w, 400, "invalidValue", "Email domain is not allowed")
 		return
 	}
 	status := "active"
@@ -225,7 +227,7 @@ func (m *Module) scimCreateUser(w http.ResponseWriter, r *http.Request) {
 		return m.svc.Auditf(r.Context(), tx, "scim.user_created", "user", id, map[string]any{"email_domain": email[strings.Index(email, "@")+1:]})
 	})
 	if db.IsNoRows(err) {
-		scimErr(w, 409, "uniqueness", "userName đã tồn tại")
+		scimErr(w, 409, "uniqueness", "userName already exists")
 		return
 	}
 	if err != nil {
@@ -252,24 +254,24 @@ func (m *Module) applyUser(ctx context.Context, id uuid.UUID, name *string, emai
 			return pgx.ErrNoRows
 		}
 		if !cur.ScimManaged && !cur.IdpLinked {
-			return &scimFail{403, "mutability", "SCIM chỉ quản lý tài khoản do SCIM cấp hoặc đã liên kết IdP"}
+			return &scimFail{403, "mutability", "SCIM only manages accounts it provisioned or linked to the IdP"}
 		}
 		changesEmail := email != nil && *email != "" && !strings.EqualFold(*email, cur.Email)
 		changesName := name != nil && strings.TrimSpace(*name) != "" && strings.TrimSpace(*name) != cur.Name
 		if !cur.ScimManaged && (changesEmail || changesName) {
-			return &scimFail{403, "mutability", "Tên và email chỉ do SCIM sửa với tài khoản SCIM cấp"}
+			return &scimFail{403, "mutability", "SCIM may change name and email only on accounts it provisioned"}
 		}
 		// Decision 2026-12-12: an account created locally and only later linked to the IdP stays owned by local
 		// admins: SCIM may not disable/reactivate it (which would also strip its bindings and memberships).
 		changesActive := active != nil && (*active == (st == "disabled"))
 		if !cur.ScimManaged && changesActive {
-			return &scimFail{403, "mutability", "SCIM không được khoá/mở tài khoản tạo cục bộ (chỉ tài khoản do SCIM cấp)"}
+			return &scimFail{403, "mutability", "SCIM cannot lock or unlock a locally created account"}
 		}
 		// SEC-REV H4: SCIM never touches super admins (this also protects the last one).
 		if sup, e := q.ScimUserIsSuper(ctx, id); e != nil {
 			return e
 		} else if sup {
-			return &scimFail{403, "mutability", "SCIM không được sửa tài khoản super admin"}
+			return &scimFail{403, "mutability", "SCIM cannot modify a super admin account"}
 		}
 		if name != nil && strings.TrimSpace(*name) != "" {
 			if err := q.ScimUserSetName(ctx, store.ScimUserSetNameParams{ID: id, Name: strings.TrimSpace(*name)}); err != nil {
@@ -278,7 +280,7 @@ func (m *Module) applyUser(ctx context.Context, id uuid.UUID, name *string, emai
 		}
 		if email != nil && *email != "" {
 			if len(m.cfg.AllowedDomains) > 0 && !m.cfg.domainAllowed(*email) {
-				return &scimFail{400, "invalidValue", "tên miền không được phép"}
+				return &scimFail{400, "invalidValue", "Email domain is not allowed"}
 			}
 			if err := q.ScimUserSetEmail(ctx, store.ScimUserSetEmailParams{ID: id, Email: *email}); err != nil {
 				return err
@@ -350,7 +352,7 @@ func (m *Module) scimReplaceUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !readBody(r, &in) {
-		scimErr(w, 400, "invalidSyntax", "JSON không hợp lệ")
+		scimErr(w, 400, "invalidSyntax", "Invalid JSON")
 		return
 	}
 	n, e := in.name(), in.email()
@@ -373,7 +375,7 @@ func (m *Module) scimUserErr(w http.ResponseWriter, err error) {
 		return
 	}
 	if db.IsUniqueViolation(err) {
-		scimErr(w, 409, "uniqueness", "userName đã tồn tại")
+		scimErr(w, 409, "uniqueness", "userName already exists")
 		return
 	}
 	scimErr(w, 500, "", "internal")
@@ -395,7 +397,7 @@ func (m *Module) scimPatchUser(w http.ResponseWriter, r *http.Request) {
 		Ops []patchOp `json:"Operations"`
 	}
 	if !readBody(r, &body) {
-		scimErr(w, 400, "invalidSyntax", "JSON không hợp lệ")
+		scimErr(w, 400, "invalidSyntax", "Invalid JSON")
 		return
 	}
 	var name, email *string
@@ -525,7 +527,7 @@ func validGroupName(n string) bool { n = strings.TrimSpace(n); return n != "" &&
 
 func (m *Module) scimListGroups(w http.ResponseWriter, r *http.Request) {
 	if !m.groupsAvailable(r.Context()) {
-		scimErr(w, 501, "", "nhóm chưa khả dụng")
+		scimErr(w, 501, "", "Groups are not available")
 		return
 	}
 	q := r.URL.Query()
@@ -534,7 +536,7 @@ func (m *Module) scimListGroups(w http.ResponseWriter, r *http.Request) {
 	if f := strings.TrimSpace(q.Get("filter")); f != "" { // supports: displayName eq "x"
 		parts := strings.SplitN(f, " ", 3)
 		if len(parts) != 3 || !strings.EqualFold(parts[1], "eq") || parts[0] != "displayName" {
-			scimErr(w, 400, "invalidFilter", "chỉ hỗ trợ displayName eq")
+			scimErr(w, 400, "invalidFilter", "Only displayName eq is supported")
 			return
 		}
 		v := strings.Trim(parts[2], `"`)
@@ -590,11 +592,11 @@ func (m *Module) addMembers(ctx context.Context, tx pgx.Tx, gid uuid.UUID, mem [
 			}
 			for _, g := range grants {
 				if g.RoleCode != nil && *g.RoleCode == "super_admin" {
-					return &scimFail{403, "mutability", "nhóm có vai trò đặc quyền, SCIM không được thêm thành viên"}
+					return &scimFail{403, "mutability", "Group holds a privileged role; SCIM cannot add members"}
 				}
 				for _, p := range g.Permissions {
 					if !slices.Contains(m.cfg.SCIMGrantable, p) {
-						return &scimFail{403, "mutability", "nhóm có quyền ngoài sso.scim_grantable_permissions (" + p + "), SCIM không được thêm thành viên"}
+						return &scimFail{403, "mutability", "Group holds a permission outside sso.scim_grantable_permissions (" + p + "); SCIM cannot add members"}
 					}
 				}
 			}
@@ -603,16 +605,16 @@ func (m *Module) addMembers(ctx context.Context, tx pgx.Tx, gid uuid.UUID, mem [
 	for _, x := range mem {
 		el, err := q.ScimMemberEligibility(ctx, x.Value)
 		if db.IsNoRows(err) || (err == nil && el.Anonymized) {
-			return &scimFail{400, "invalidValue", "thành viên không tồn tại: " + x.Value.String()}
+			return &scimFail{400, "invalidValue", "Member not found: " + x.Value.String()}
 		}
 		if err != nil {
 			return err
 		}
 		if el.IsSuperAdmin {
-			return &scimFail{403, "mutability", "SCIM không được đụng tài khoản super admin"}
+			return &scimFail{403, "mutability", "SCIM cannot modify a super admin account"}
 		}
 		if !el.ScimManaged && !el.IdpLinked {
-			return &scimFail{403, "mutability", "SCIM chỉ thêm tài khoản do SCIM cấp hoặc đã liên kết IdP"}
+			return &scimFail{403, "mutability", "SCIM only adds accounts it provisioned or linked to the IdP"}
 		}
 		if _, err := q.ScimGroupMemberAdd(ctx, store.ScimGroupMemberAddParams{GroupID: gid, UserID: x.Value}); err != nil {
 			return err
@@ -627,16 +629,16 @@ func touchGroup(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 
 func (m *Module) scimCreateGroup(w http.ResponseWriter, r *http.Request) {
 	if !m.groupsAvailable(r.Context()) {
-		scimErr(w, 501, "", "nhóm chưa khả dụng")
+		scimErr(w, 501, "", "Groups are not available")
 		return
 	}
 	var in scimGroupIn
 	if !readBody(r, &in) {
-		scimErr(w, 400, "invalidSyntax", "JSON không hợp lệ")
+		scimErr(w, 400, "invalidSyntax", "Invalid JSON")
 		return
 	}
 	if !validGroupName(in.DisplayName) {
-		scimErr(w, 400, "invalidValue", "displayName bắt buộc (<=200 ký tự)")
+		scimErr(w, 400, "invalidValue", "displayName is required (at most 200 characters)")
 		return
 	}
 	ctx := r.Context()
@@ -644,7 +646,7 @@ func (m *Module) scimCreateGroup(w http.ResponseWriter, r *http.Request) {
 	err := m.svc.Do(ctx, func(tx pgx.Tx) error {
 		if e := store.New(tx).ScimGroupInsert(ctx, store.ScimGroupInsertParams{ID: id, Name: strings.TrimSpace(in.DisplayName)}); e != nil {
 			if db.IsUniqueViolation(e) {
-				return &scimFail{409, "uniqueness", "displayName đã tồn tại"}
+				return &scimFail{409, "uniqueness", "displayName already exists"}
 			}
 			return e
 		}
@@ -670,11 +672,11 @@ func (m *Module) scimReplaceGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	var in scimGroupIn
 	if !readBody(r, &in) {
-		scimErr(w, 400, "invalidSyntax", "JSON không hợp lệ")
+		scimErr(w, 400, "invalidSyntax", "Invalid JSON")
 		return
 	}
 	if !validGroupName(in.DisplayName) {
-		scimErr(w, 400, "invalidValue", "displayName bắt buộc (<=200 ký tự)")
+		scimErr(w, 400, "invalidValue", "displayName is required (at most 200 characters)")
 		return
 	}
 	ctx := r.Context()
@@ -708,11 +710,11 @@ func lockGroup(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 
 func renameGroup(ctx context.Context, tx pgx.Tx, id uuid.UUID, name string) error {
 	if !validGroupName(name) {
-		return &scimFail{400, "invalidValue", "displayName không hợp lệ"}
+		return &scimFail{400, "invalidValue", "Invalid displayName"}
 	}
 	if e := store.New(tx).ScimGroupRename(ctx, store.ScimGroupRenameParams{ID: id, Name: strings.TrimSpace(name)}); e != nil {
 		if db.IsUniqueViolation(e) {
-			return &scimFail{409, "uniqueness", "displayName đã tồn tại"}
+			return &scimFail{409, "uniqueness", "displayName already exists"}
 		}
 		return e
 	}
@@ -737,7 +739,7 @@ func (m *Module) scimDeleteGroup(w http.ResponseWriter, r *http.Request) {
 			return e
 		}
 		if n > 0 { // same rule as DELETE /groups/{id} (in_use)
-			return &scimFail{409, "mutability", "nhóm đang được gán quyền, gỡ gán trước khi xoá"}
+			return &scimFail{409, "mutability", "Group has role bindings; remove them before deleting"}
 		}
 		if e := q.ScimGroupDelete(ctx, id); e != nil {
 			return e
@@ -761,7 +763,7 @@ func (m *Module) scimPatchGroup(w http.ResponseWriter, r *http.Request) {
 		Ops []patchOp `json:"Operations"`
 	}
 	if !readBody(r, &body) || len(body.Ops) == 0 {
-		scimErr(w, 400, "invalidSyntax", "JSON không hợp lệ")
+		scimErr(w, 400, "invalidSyntax", "Invalid JSON")
 		return
 	}
 	ctx := r.Context()
@@ -772,17 +774,17 @@ func (m *Module) scimPatchGroup(w http.ResponseWriter, r *http.Request) {
 		for _, op := range body.Ops {
 			kind := strings.ToLower(op.Op)
 			if kind != "add" && kind != "replace" && kind != "remove" {
-				return &scimFail{400, "invalidValue", "op không hợp lệ: " + op.Op}
+				return &scimFail{400, "invalidValue", "Invalid op: " + op.Op}
 			}
 			path := strings.TrimSpace(op.Path)
 			switch {
 			case strings.EqualFold(path, "displayName"):
 				if kind == "remove" {
-					return &scimFail{400, "mutability", "không thể xoá displayName"}
+					return &scimFail{400, "mutability", "displayName cannot be removed"}
 				}
 				var s string
 				if json.Unmarshal(op.Value, &s) != nil {
-					return &scimFail{400, "invalidValue", "displayName phải là chuỗi"}
+					return &scimFail{400, "invalidValue", "displayName must be a string"}
 				}
 				if e := renameGroup(ctx, tx, id, s); e != nil {
 					return e
@@ -790,7 +792,7 @@ func (m *Module) scimPatchGroup(w http.ResponseWriter, r *http.Request) {
 			case path == "" && kind != "remove": // value is an object {displayName, members}
 				var in scimGroupIn
 				if json.Unmarshal(op.Value, &in) != nil {
-					return &scimFail{400, "invalidValue", "value không hợp lệ"}
+					return &scimFail{400, "invalidValue", "Invalid value"}
 				}
 				if in.DisplayName != "" {
 					if e := renameGroup(ctx, tx, id, in.DisplayName); e != nil {
@@ -812,7 +814,7 @@ func (m *Module) scimPatchGroup(w http.ResponseWriter, r *http.Request) {
 					return e
 				}
 			default:
-				return &scimFail{400, "invalidPath", "path không hỗ trợ: " + op.Path}
+				return &scimFail{400, "invalidPath", "Unsupported path: " + op.Path}
 			}
 		}
 		if e := touchGroup(ctx, tx, id); e != nil {
@@ -839,7 +841,7 @@ func (m *Module) patchMembers(ctx context.Context, tx pgx.Tx, id uuid.UUID, kind
 		if err := json.Unmarshal(val, &mem); err != nil {
 			var one scimMember
 			if json.Unmarshal(val, &one) != nil {
-				return &scimFail{400, "invalidValue", "members không hợp lệ"}
+				return &scimFail{400, "invalidValue", "Invalid members"}
 			}
 			mem = []scimMember{one}
 		}
@@ -853,13 +855,13 @@ func (m *Module) patchMembers(ctx context.Context, tx pgx.Tx, id uuid.UUID, kind
 		if i := strings.Index(path, `"`); i >= 0 { // members[value eq "<id>"]
 			u, e := uuid.Parse(strings.Trim(path[i:], `"]`))
 			if e != nil {
-				return &scimFail{400, "invalidFilter", "filter members không hợp lệ"}
+				return &scimFail{400, "invalidFilter", "Invalid members filter"}
 			}
 			mem = []scimMember{{u}}
 		} else if len(val) == 0 { // remove all scim members
 			return store.New(tx).ScimGroupMembersClear(ctx, id)
 		} else if json.Unmarshal(val, &mem) != nil {
-			return &scimFail{400, "invalidValue", "members không hợp lệ"}
+			return &scimFail{400, "invalidValue", "Invalid members"}
 		}
 		for _, x := range mem {
 			if e := store.New(tx).ScimGroupMemberRemove(ctx, store.ScimGroupMemberRemoveParams{GroupID: id, UserID: x.Value}); e != nil {

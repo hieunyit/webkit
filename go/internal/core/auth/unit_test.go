@@ -336,20 +336,20 @@ func TestAUTH03_PolicyFromSystemSetting(t *testing.T) {
 	ctx := context.Background()
 	s, _ := NewService(nil, nil, Config{SystemName: "Webkit"}, nil)
 	s.Settings = memSettings{"core.password_policy": `{"min_length":20,"check_breached":false}`}
-	if err := s.checkPasswordFor(ctx, "a@b.vn", "xk3!9Qz#xk3!9Qz", false); err == nil {
+	if err := s.checkPasswordFor(ctx, "/new_password", "a@b.vn", "xk3!9Qz#xk3!9Qz", false); err == nil {
 		t.Fatal("min_length 20 must reject a 15-char password without MFA")
 	}
-	if err := s.checkPasswordFor(ctx, "a@b.vn", "xk3!9Qz#xk3!9Qz!9Qzw", false); err != nil {
+	if err := s.checkPasswordFor(ctx, "/new_password", "a@b.vn", "xk3!9Qz#xk3!9Qz!9Qzw", false); err != nil {
 		t.Fatalf("20 chars ok: %v", err)
 	}
-	if err := s.checkPasswordFor(ctx, "a@b.vn", "password123", true); err != nil {
+	if err := s.checkPasswordFor(ctx, "/new_password", "a@b.vn", "password123", true); err != nil {
 		t.Fatalf("check_breached=false must skip the common-password filter: %v", err)
 	}
 	s.Settings = memSettings{"core.password_policy": `{"min_length":12,"check_breached":true}`}
-	if err := s.checkPasswordFor(ctx, "a@b.vn", "password123", true); err == nil {
+	if err := s.checkPasswordFor(ctx, "/new_password", "a@b.vn", "password123", true); err == nil {
 		t.Fatal("breached password must be rejected when check_breached=true")
 	}
-	if err := s.checkPasswordFor(ctx, "a@b.vn", "xk3!9Qz#xk3!", false); err != nil {
+	if err := s.checkPasswordFor(ctx, "/new_password", "a@b.vn", "xk3!9Qz#xk3!", false); err != nil {
 		t.Fatalf("min_length 12 without MFA ok: %v", err)
 	}
 }

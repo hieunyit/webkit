@@ -5,8 +5,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -37,13 +39,80 @@ func (usersExport) Columns() []module.ColumnDef {
 	return out
 }
 
-// Write streams users row by row (no full load). Params: status (exact) and q (substring of name/email, LIKE-escaped).
+// usersFilter is the parsed export filter: the same semantics as GET /users for status (comma list), group_id
+// (current, unexpired membership) and q (substring of name/email, LIKE-escaped).
+type usersFilter struct {
+	statuses []string
+	groupID  *uuid.UUID
+	q        string
+}
+
+// ValidateFilter rejects unknown or malformed filter keys at POST /exports (422), so a filter the kind cannot apply
+// is never silently dropped (which would export every user).
+func (usersExport) ValidateFilter(params map[string]any) error {
+	_, err := parseUsersFilter(params)
+	return err
+}
+
+func parseUsersFilter(params map[string]any) (usersFilter, error) {
+	var f usersFilter
+	str := func(k string) (string, error) {
+		v, ok := params[k]
+		if !ok || v == nil {
+			return "", nil
+		}
+		s, ok := v.(string)
+		if !ok {
+			return "", apierr.Validation(apierr.Field("/filter/"+k, "invalid_type", k+" must be a string"))
+		}
+		return strings.TrimSpace(s), nil
+	}
+	for k := range params {
+		switch k {
+		case "q", "status", "group_id":
+		default:
+			return f, apierr.Validation(apierr.Field("/filter/"+k, "unknown_field", "Unsupported filter: "+k))
+		}
+	}
+	st, err := str("status")
+	if err != nil {
+		return f, err
+	}
+	if st != "" {
+		for _, x := range strings.Split(st, ",") {
+			f.statuses = append(f.statuses, strings.TrimSpace(x))
+		}
+	}
+	gid, err := str("group_id")
+	if err != nil {
+		return f, err
+	}
+	if gid != "" {
+		id, err := uuid.Parse(gid)
+		if err != nil {
+			return f, apierr.Validation(apierr.Field("/filter/group_id", "invalid_format", "Invalid group_id"))
+		}
+		f.groupID = &id
+	}
+	if f.q, err = str("q"); err != nil {
+		return f, err
+	}
+	return f, nil
+}
+
+// Write streams users row by row (no full load), filtered as GET /users (see usersFilter).
 func (u usersExport) Write(ctx context.Context, params map[string]any, emit func([]string) error) error {
-	status, _ := params["status"].(string)
-	q, _ := params["q"].(string)
-	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
-	rows, err := u.pool().Query(ctx, `SELECT id::text, email, name, status, locale, created_at, last_login_at FROM core.users
-		WHERE ($1 = '' OR status = $1) AND ($2 = '' OR name ILIKE $3 OR email ILIKE $3) ORDER BY created_at, id`, status, q, like)
+	f, err := parseUsersFilter(params)
+	if err != nil {
+		return err
+	}
+	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.q) + "%"
+	rows, err := u.pool().Query(ctx, `SELECT u.id::text, u.email, u.name, u.status, u.locale, u.created_at, u.last_login_at FROM core.users u
+		WHERE (COALESCE(cardinality($1::text[]), 0) = 0 OR u.status = ANY($1::text[]))
+		  AND ($2 = '' OR u.name ILIKE $3 OR u.email ILIKE $3)
+		  AND ($4::uuid IS NULL OR EXISTS (SELECT 1 FROM core.group_members gm WHERE gm.user_id = u.id AND gm.group_id = $4::uuid
+		       AND (gm.expires_at IS NULL OR gm.expires_at > now())))
+		ORDER BY u.created_at, u.id`, f.statuses, f.q, like, f.groupID)
 	if err != nil {
 		return err
 	}

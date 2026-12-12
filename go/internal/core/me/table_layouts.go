@@ -32,19 +32,19 @@ func validateTableLayouts(v any) error {
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
-		return apierr.Validation(apierr.Field("/table_layouts", apierr.FieldInvalidFormat, "table_layouts phải là object"))
+		return apierr.Validation(apierr.Field("/table_layouts", apierr.FieldInvalidFormat, "table_layouts must be an object"))
 	}
 	if b, _ := json.Marshal(m); len(b) > maxTableLayoutsBytes {
-		return apierr.PayloadTooLarge().WithDetail(fmt.Sprintf("table_layouts tối đa %d KB", maxTableLayoutsBytes>>10))
+		return apierr.PayloadTooLarge().WithDetail(fmt.Sprintf("table_layouts must be at most %d KB", maxTableLayoutsBytes>>10))
 	}
 	if len(m) > maxTableLayouts {
-		return apierr.Validation(apierr.Field("/table_layouts", apierr.FieldOutOfRange, fmt.Sprintf("Tối đa %d bảng", maxTableLayouts)))
+		return apierr.Validation(apierr.Field("/table_layouts", apierr.FieldOutOfRange, fmt.Sprintf("At most %d tables", maxTableLayouts)))
 	}
 	var fe []apierr.FieldError
 	for key, raw := range m {
 		p := "/table_layouts/" + key
 		if !tableKeyRe.MatchString(key) {
-			fe = append(fe, apierr.Field("/table_layouts", apierr.FieldInvalidFormat, "Khoá bảng không hợp lệ")) // key not echoed
+			fe = append(fe, apierr.Field("/table_layouts", apierr.FieldInvalidFormat, "Invalid table key")) // key not echoed
 			continue
 		}
 		fe = append(fe, validateTableLayout(p, raw)...)
@@ -58,16 +58,16 @@ func validateTableLayouts(v any) error {
 func validateTableLayout(p string, raw any) []apierr.FieldError {
 	l, ok := raw.(map[string]any)
 	if !ok {
-		return []apierr.FieldError{apierr.Field(p, apierr.FieldInvalidFormat, "Bố cục bảng phải là object")}
+		return []apierr.FieldError{apierr.Field(p, apierr.FieldInvalidFormat, "Table layout must be an object")}
 	}
 	var fe []apierr.FieldError
 	for k := range l {
 		if k != "columns" && k != "widths" && k != "pinned" && k != "hidden" {
-			fe = append(fe, apierr.Field(p+"/"+k, apierr.FieldUnknownField, "Trường không được hỗ trợ"))
+			fe = append(fe, apierr.Field(p+"/"+k, apierr.FieldUnknownField, "Unsupported field"))
 		}
 	}
 	if _, ok := l["columns"]; !ok {
-		fe = append(fe, apierr.Field(p+"/columns", apierr.FieldRequired, "Thiếu columns"))
+		fe = append(fe, apierr.Field(p+"/columns", apierr.FieldRequired, "columns is required"))
 	}
 	for _, f := range []string{"columns", "pinned", "hidden"} {
 		if v, ok := l[f]; ok {
@@ -79,7 +79,7 @@ func validateTableLayout(p string, raw any) []apierr.FieldError {
 		sub, _ := l[f].([]any)
 		for i, c := range sub {
 			if !slices.Contains(cols, c) {
-				fe = append(fe, apierr.Field(fmt.Sprintf("%s/%s/%d", p, f, i), apierr.FieldNotFoundReference, "Cột phải nằm trong columns"))
+				fe = append(fe, apierr.Field(fmt.Sprintf("%s/%s/%d", p, f, i), apierr.FieldNotFoundReference, "Column must be listed in columns"))
 			}
 		}
 	}
@@ -87,17 +87,17 @@ func validateTableLayout(p string, raw any) []apierr.FieldError {
 		w, ok := v.(map[string]any)
 		switch {
 		case !ok:
-			fe = append(fe, apierr.Field(p+"/widths", apierr.FieldInvalidFormat, "widths phải là object"))
+			fe = append(fe, apierr.Field(p+"/widths", apierr.FieldInvalidFormat, "widths must be an object"))
 		case len(w) > maxTableLayoutCols:
-			fe = append(fe, apierr.Field(p+"/widths", apierr.FieldOutOfRange, fmt.Sprintf("Tối đa %d cột", maxTableLayoutCols)))
+			fe = append(fe, apierr.Field(p+"/widths", apierr.FieldOutOfRange, fmt.Sprintf("At most %d columns", maxTableLayoutCols)))
 		default:
 			for col, n := range w {
 				f, isNum := n.(float64)
 				if !columnIDRe.MatchString(col) {
-					fe = append(fe, apierr.Field(p+"/widths", apierr.FieldInvalidFormat, "Id cột không hợp lệ")) // col not echoed
+					fe = append(fe, apierr.Field(p+"/widths", apierr.FieldInvalidFormat, "Invalid column id")) // col not echoed
 				} else if !isNum || f != float64(int64(f)) || f < minColumnWidth || f > maxColumnWidth {
 					fe = append(fe, apierr.Field(p+"/widths/"+col, apierr.FieldOutOfRange,
-						fmt.Sprintf("Độ rộng là số nguyên %d-%d", minColumnWidth, maxColumnWidth)))
+						fmt.Sprintf("Width must be an integer %d-%d", minColumnWidth, maxColumnWidth)))
 				}
 			}
 		}
@@ -108,19 +108,19 @@ func validateTableLayout(p string, raw any) []apierr.FieldError {
 func validateColumnList(p string, v any) []apierr.FieldError {
 	cols, ok := v.([]any)
 	if !ok {
-		return []apierr.FieldError{apierr.Field(p, apierr.FieldInvalidFormat, "Phải là mảng id cột")}
+		return []apierr.FieldError{apierr.Field(p, apierr.FieldInvalidFormat, "Must be an array of column ids")}
 	}
 	if len(cols) > maxTableLayoutCols {
-		return []apierr.FieldError{apierr.Field(p, apierr.FieldOutOfRange, fmt.Sprintf("Tối đa %d cột", maxTableLayoutCols))}
+		return []apierr.FieldError{apierr.Field(p, apierr.FieldOutOfRange, fmt.Sprintf("At most %d columns", maxTableLayoutCols))}
 	}
 	seen := map[string]bool{}
 	for i, c := range cols {
 		s, ok := c.(string)
 		if !ok || !columnIDRe.MatchString(s) {
-			return []apierr.FieldError{apierr.Field(fmt.Sprintf("%s/%d", p, i), apierr.FieldInvalidFormat, "Id cột không hợp lệ")}
+			return []apierr.FieldError{apierr.Field(fmt.Sprintf("%s/%d", p, i), apierr.FieldInvalidFormat, "Invalid column id")}
 		}
 		if seen[s] {
-			return []apierr.FieldError{apierr.Field(fmt.Sprintf("%s/%d", p, i), apierr.FieldDuplicate, "Trùng id cột")}
+			return []apierr.FieldError{apierr.Field(fmt.Sprintf("%s/%d", p, i), apierr.FieldDuplicate, "Duplicate column id")}
 		}
 		seen[s] = true
 	}

@@ -76,10 +76,13 @@ test('RBAC: gán vai trò cho người dùng', async () => {
   await page.goto('/admin/rbac?tab=bindings');
   await page.getByRole('button', { name: /Gán vai trò/ }).first().click();
   const dlg = page.getByRole('dialog');
-  await dlg.getByRole('textbox').first().fill('01900000-0000-7000-8000-0000000e2e02');
-  await dlg.getByRole('combobox').last().selectOption({ label: 'Auditor' });
+  // O4: chủ thể chọn qua ô tìm kiếm (SubjectPicker), không gõ UUID.
+  await dlg.getByRole('combobox', { name: 'Mã chủ thể' }).fill('thu.ha');
+  await dlg.getByRole('option', { name: /thu\.ha@e2e\.test/ }).first().click();
+  await dlg.getByRole('combobox', { name: 'Vai trò' }).selectOption({ label: 'Auditor' });
   await dlg.getByRole('button', { name: /Tạo/ }).last().click();
-  await expect(page.getByRole('row', { name: /01900000-0000-7000-8000-0000000e2e02.*Auditor/ })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('row', { name: /(Lê Thu Hà|thu\.ha@e2e\.test|0000000e2e02).*Auditor/ }).first()).toBeVisible();
 });
 
 test('audit: thấy các sự kiện vừa tạo (nhóm, thành viên, gán vai trò, đăng nhập)', async () => {
@@ -121,7 +124,7 @@ test('export CSV người dùng tải được file (users.csv) chứa dữ li�
 });
 
 // J + M3: thao tác hàng loạt thật: chọn 2 user -> vô hiệu hoá (1 lô, all_or_nothing, items [{id, version}]) -> một
-// user bị người khác sửa sau khi danh sách đã tải -> 422 precondition_failed, cả lô hoàn tác -> "Thử lại" tải lại
+// user bị người khác sửa sau khi danh sách đã tải -> 422 etag_mismatch, cả lô hoàn tác -> "Thử lại" tải lại
 // dòng (version mới) rồi gửi lại -> DB đổi trạng thái -> bật lại.
 test('thao tác hàng loạt: vô hiệu hoá (có xung đột version, thử lại) rồi bật lại 2 người dùng qua :batchDisable/:batchEnable', async () => {
   const targets = ['minh.anh@e2e.test', 'bao.tran@e2e.test'];
@@ -160,7 +163,7 @@ test('thao tác hàng loạt: vô hiệu hoá (có xung đột version, thử l�
   expect(r1.status()).toBe(422);
   const p1 = (await r1.json()) as { code: string; errors: Array<{ code: string }> };
   expect(p1.code).toBe('batch_failed');
-  expect(p1.errors.map((e) => e.code)).toEqual(['precondition_failed']);
+  expect(p1.errors.map((e) => e.code)).toEqual(['etag_mismatch']);
   const result = page.getByTestId('wk-bulk-result');
   await expect(result.getByText('Dữ liệu đã bị thay đổi, hãy tải lại')).toBeVisible();
   for (const email of targets) {

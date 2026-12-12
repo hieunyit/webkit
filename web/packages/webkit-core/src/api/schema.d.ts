@@ -99,7 +99,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mở phiên nâng cấp 15 phút bằng mã MFA */
+        /**
+         * Mở phiên nâng cấp 15 phút bằng mã MFA
+         * @description Gửi đúng một trong code (TOTP), recovery_code, webauthn_assertion. Tài khoản chưa có yếu tố MFA nào thì gửi password; tài khoản đã có MFA gửi password nhận 401 invalid_credentials. Không gửi gì là 400 invalid_request.
+         */
         post: operations["reauthenticateSession"];
         delete?: never;
         options?: never;
@@ -755,7 +758,7 @@ export interface paths {
         put?: never;
         /**
          * Vô hiệu hoá hàng loạt người dùng
-         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter: "chọn tất cả N" lấy dòng (kèm version) qua GET /users rồi gửi items. Mỗi mục chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin).
+         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter: "chọn tất cả N" lấy dòng (kèm version) qua GET /users rồi gửi items. Mỗi mục chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin).
          */
         post: operations["batchDisableUsers"];
         delete?: never;
@@ -775,7 +778,7 @@ export interface paths {
         put?: never;
         /**
          * Kích hoạt lại hàng loạt người dùng
-         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter (xem batchDisable).
+         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter (xem batchDisable).
          */
         post: operations["batchEnableUsers"];
         delete?: never;
@@ -795,7 +798,7 @@ export interface paths {
         put?: never;
         /**
          * Gửi lại lời mời hàng loạt
-         * @description Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (chỉ mục đó lỗi). Mỗi mục chạy và commit riêng; trả 200 với kết quả từng id.
+         * @description Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (chỉ mục đó lỗi). Mỗi mục chạy và commit riêng; trả 200 với kết quả từng id.
          */
         post: operations["batchResendUserInvitations"];
         delete?: never;
@@ -1076,6 +1079,26 @@ export interface paths {
         post?: never;
         /** Thu hồi API token của người dùng (ghi audit user.api_token_revoked) */
         delete: operations["revokeUserApiToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/unused-api-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * API token (cá nhân và service account) không dùng quá policies.unused_token_days ngày (IAM-11)
+         * @description Danh sách cần xử lý của IAM-11: token còn hiệu lực có lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng) cũ hơn threshold_days. Chỉ metadata, không có bí mật. Job hằng ngày iam.unused_tokens gửi thông báo security.unused_api_tokens cho chủ token (chủ service account) và super admin. threshold_days = 0 là tắt (danh sách rỗng).
+         */
+        get: operations["listUnusedApiTokens"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1501,7 +1524,7 @@ export interface paths {
         put?: never;
         /**
          * Xoá hàng loạt phân quyền
-         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback). Quyền member:manage được kiểm tra trên phạm vi của từng binding trước khi so version; gỡ super admin cần super admin trong phiên step-up.
+         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback). Quyền member:manage được kiểm tra trên phạm vi của từng binding trước khi so version; gỡ super admin cần super admin trong phiên step-up.
          */
         post: operations["batchDeleteRoleBindings"];
         delete?: never;
@@ -1764,7 +1787,7 @@ export interface paths {
         put?: never;
         /**
          * Huỷ hàng loạt job
-         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (cả lô rollback). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel; version so sau bước kiểm quyền.
+         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel; version so sau bước kiểm quyền.
          */
         post: operations["batchCancelJobs"];
         delete?: never;
@@ -1784,7 +1807,7 @@ export interface paths {
         put?: never;
         /**
          * Chạy lại hàng loạt job thất bại
-         * @description Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `precondition_failed` của mục đó (chỉ job đó lỗi).
+         * @description Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (chỉ job đó lỗi).
          */
         post: operations["batchRetryJobs"];
         delete?: never;
@@ -2351,13 +2374,18 @@ export interface components {
             code: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
+            /** @description 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò) */
             required_permission?: string;
+            /** @description 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin) */
+            required_role?: string;
             conflicting_id?: components["schemas"]["Id"];
             violating_count?: number;
             /** @description batch_too_large - số mục khớp (filter) hoặc số id gửi lên */
             count?: number;
             /** @description batch_too_large - số mục tối đa của một lô */
             max?: number;
+            /** @description 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv) */
+            max_rows?: number;
         } & {
             [key: string]: unknown;
         };
@@ -2369,13 +2397,13 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
-        /** @description Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô). */
+        /** @description Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô). */
         BatchItems: components["schemas"]["BatchItem"][];
         BatchItemResult: {
             id: components["schemas"]["Id"];
             /** @enum {string} */
             status: "ok" | "error";
-            /** @description Mã lỗi ổn định (như problem+json code) khi status = error; precondition_failed khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match) */
+            /** @description Mã lỗi ổn định (như problem+json code) khi status = error; etag_mismatch khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match) */
             code?: string;
             message?: string;
         };
@@ -2391,7 +2419,7 @@ export interface components {
         };
         BatchItemError: {
             id: components["schemas"]["Id"];
-            /** @description Mã lỗi ổn định như endpoint đơn lẻ; precondition_failed khi version không còn hiện hành */
+            /** @description Mã lỗi ổn định như endpoint đơn lẻ; etag_mismatch khi version không còn hiện hành */
             code: string;
             message: string;
         };
@@ -2555,6 +2583,8 @@ export interface components {
             /** @enum {string} */
             table_density: "comfortable" | "compact";
             landing_page: string;
+            /** @description Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache */
+            is_sidebar_collapsed: boolean;
             table_layouts: {
                 [key: string]: components["schemas"]["TableLayoutConfig"];
             };
@@ -2572,6 +2602,8 @@ export interface components {
             /** @enum {string} */
             table_density?: "comfortable" | "compact";
             landing_page?: string;
+            /** @description Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache */
+            is_sidebar_collapsed?: boolean;
             /** @description JSON merge patch theo khoá bảng; null xoá bố cục của bảng đó */
             table_layouts?: {
                 [key: string]: components["schemas"]["TableLayoutConfig"] | null;
@@ -2599,6 +2631,22 @@ export interface components {
             readonly last_used_at?: components["schemas"]["Timestamp"];
             readonly created_at: components["schemas"]["Timestamp"];
         };
+        /** @description API token lâu không dùng (IAM-11), dưới góc nhìn quản trị; không bao giờ có bí mật hay hash */
+        UnusedApiToken: {
+            readonly id: components["schemas"]["Id"];
+            /** @enum {string} */
+            owner_type: "user" | "service_account";
+            owner_id: components["schemas"]["Id"];
+            /** @description Tên người dùng hoặc service account sở hữu token */
+            owner_name: string;
+            name: string;
+            readonly prefix: string;
+            expires_at: components["schemas"]["Timestamp"];
+            readonly last_used_at?: components["schemas"]["Timestamp"];
+            readonly created_at: components["schemas"]["Timestamp"];
+            /** @description Số ngày kể từ lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng) */
+            readonly idle_days: number;
+        };
         /** @description Metadata API token cá nhân dưới góc nhìn quản trị; không bao giờ có bí mật hay hash */
         UserApiToken: {
             readonly id: components["schemas"]["Id"];
@@ -2620,6 +2668,11 @@ export interface components {
             readonly token: string;
         };
         SavedFilter: {
+            /**
+             * Format: int64
+             * @description Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+             */
+            readonly version: number;
             readonly id: components["schemas"]["Id"];
             name: string;
             target: string;
@@ -2646,6 +2699,11 @@ export interface components {
             name: string;
             description?: string;
             readonly member_count: number;
+            /**
+             * @description Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
+             * @enum {string}
+             */
+            readonly source: "manual" | "idp" | "scim";
             readonly created_at: components["schemas"]["Timestamp"];
             readonly updated_at: components["schemas"]["Timestamp"];
         };
@@ -2658,6 +2716,11 @@ export interface components {
             readonly added_at: components["schemas"]["Timestamp"];
         };
         ServiceAccount: {
+            /**
+             * Format: int64
+             * @description Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+             */
+            readonly version: number;
             readonly id: components["schemas"]["Id"];
             name: string;
             description?: string;
@@ -2820,6 +2883,11 @@ export interface components {
             readonly progress_message?: string;
         };
         Import: {
+            /**
+             * Format: int64
+             * @description Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+             */
+            readonly version: number;
             readonly id: components["schemas"]["Id"];
             readonly kind: string;
             readonly scope?: components["schemas"]["ScopeRef"];
@@ -3447,6 +3515,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -3494,6 +3563,12 @@ export interface operations {
             content: {
                 "application/json": {
                     code?: string;
+                    recovery_code?: string;
+                    /**
+                     * Format: password
+                     * @description Chỉ cho tài khoản chưa có yếu tố MFA nào
+                     */
+                    password?: string;
                     webauthn_assertion?: {
                         [key: string]: unknown;
                     };
@@ -3515,6 +3590,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -3548,6 +3624,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -3576,6 +3653,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -3764,6 +3842,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -3793,6 +3872,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -3853,6 +3933,7 @@ export interface operations {
             };
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4039,6 +4120,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4070,6 +4152,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4126,6 +4209,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4157,6 +4241,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4220,6 +4305,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4355,6 +4441,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4386,6 +4473,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4481,6 +4569,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4590,6 +4679,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -4624,6 +4714,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4720,6 +4811,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4786,6 +4878,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -4889,6 +4982,8 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5201,6 +5296,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -5240,6 +5336,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -5277,6 +5374,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -5298,7 +5396,6 @@ export interface operations {
                 "application/json": {
                     reason: string;
                     transfer_to_user_id?: components["schemas"]["Id"];
-                    dry_run?: boolean;
                 };
             };
         };
@@ -5318,6 +5415,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -5355,6 +5453,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -5393,6 +5492,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -5469,6 +5569,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -5510,6 +5611,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5544,6 +5646,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5577,6 +5680,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5619,6 +5723,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5655,6 +5760,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5686,6 +5792,42 @@ export interface operations {
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
             428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listUnusedApiTokens: {
+        parameters: {
+            query?: {
+                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh sách UnusedApiToken */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["UnusedApiToken"][];
+                        next_page_token?: string;
+                        total_size?: number;
+                        /** @description Giá trị policies.unused_token_days đang áp dụng (0 = tắt) */
+                        threshold_days: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5722,6 +5864,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5785,6 +5928,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5820,6 +5964,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -5967,6 +6112,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -6002,6 +6148,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -6176,6 +6323,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -6209,6 +6357,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -6245,6 +6394,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -6362,6 +6512,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -6400,6 +6551,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -6436,6 +6588,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -6471,6 +6624,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -6569,6 +6723,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -6602,6 +6757,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -6633,6 +6789,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -6819,6 +6976,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -6859,6 +7017,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -6977,6 +7136,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/merge-patch+json": {
+                    /** @description Không gửi là giữ nguyên hạn; null là bỏ hạn (vĩnh viễn); thời điểm là đặt hạn mới (phải ở tương lai) */
                     expires_at?: components["schemas"]["Timestamp"] | null;
                 };
             };
@@ -6998,6 +7158,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -7044,6 +7205,8 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -7108,6 +7271,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -7142,6 +7306,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -7250,6 +7415,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -7329,6 +7495,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -7388,6 +7555,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -7522,6 +7690,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -7642,6 +7811,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -7679,6 +7849,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };
@@ -7717,6 +7888,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -7834,6 +8006,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -8031,6 +8204,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -8069,6 +8243,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -8100,6 +8275,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -8199,6 +8375,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
@@ -8751,6 +8928,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
+            422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
             429: components["responses"]["RateLimited"];
         };

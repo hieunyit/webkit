@@ -612,7 +612,7 @@ func (m *Module) Routes(r module.Router) {
 	r.GET("/me/notifications:count", httpx.Gate(inbox, m.handleCount), p)
 	r.POST("/me/notifications:markRead", httpx.Gate(inbox, m.handleMarkRead), p)
 	r.GET("/me/notification-preferences", m.handleGetPrefs, p)
-	r.PATCH("/me/notification-preferences", m.handlePatchPrefs, p)
+	r.PATCH("/me/notification-preferences", m.handlePatchPrefs, p, module.MergePatch())
 	r.GET("/email-templates", m.handleListTemplates, module.Require("system:manage"))
 	r.PUT("/email-templates/{code}/{locale}", m.handlePutTemplate, module.Require("system:manage"))
 }

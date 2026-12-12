@@ -114,6 +114,22 @@ describe('TestEXT_F4/F7: danh sách users theo filter và phân trang server', (
   });
 });
 
+/**
+ * Đọc nội dung Blob mà không phụ thuộc realm: Blob từ `Response.blob()` là Blob của Node (undici), còn
+ * FileReader là của jsdom và trên Node 22 từ chối Blob khác realm ("parameter 1 is not of type 'Blob'").
+ * Ưu tiên `blob.text()`/`arrayBuffer()` (Node 22 và 24 đều có); FileReader chỉ là đường lùi.
+ */
+async function readBlobText(blob: Blob): Promise<string> {
+  if (typeof blob.text === 'function') return blob.text();
+  if (typeof blob.arrayBuffer === 'function') return new TextDecoder().decode(await blob.arrayBuffer());
+  return new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result));
+    r.onerror = () => rej(r.error);
+    r.readAsText(blob);
+  });
+}
+
 describe('TestEXT_F6: xuất CSV và thư thử', () => {
   it('Users: Export CSV tải về file từ phản hồi text/csv', async () => {
     const create = vi.fn(() => 'blob:x');
@@ -133,11 +149,7 @@ describe('TestEXT_F6: xuất CSV và thư thử', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: /Xuất CSV/ }));
     await waitFor(() => expect(create).toHaveBeenCalled());
     const blob = (create.mock.calls[0] as unknown as [Blob])[0];
-    const text = await new Promise<string>((res) => {
-      const r = new FileReader();
-      r.onload = () => res(String(r.result));
-      r.readAsText(blob);
-    });
+    const text = await readBlobText(blob);
     expect(text).toContain('bob@x.io');
     expect(calls.some((c) => c.headers.Accept === 'text/csv')).toBe(true);
   });
@@ -243,7 +255,7 @@ describe('TestEXT_F5: API token cá nhân có chọn quyền', () => {
       },
     });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: /Tạo API token/ }));
+    await u.click(await screen.findByRole('button', { name: /Tạo token API/ }));
     expect(await screen.findByLabelText('user:manage')).toBeInTheDocument();
     expect(screen.getByLabelText('audit:read')).toBeInTheDocument();
     expect(screen.queryByLabelText('system:manage')).not.toBeInTheDocument();
@@ -452,7 +464,7 @@ describe('TestEXT_R2S6: return_to', () => {
   });
 });
 
-describe('TestEXT_R2-7: CSV vượt giới hạn trả 400 kèm gợi ý /exports', () => {
+describe('TestEXT_R2-7: CSV vượt giới hạn trả 413 payload_too_large → mở export nền', () => {
   it('mở ExportDialog', async () => {
     (URL as any).createObjectURL = vi.fn();
     setup({
@@ -461,7 +473,7 @@ describe('TestEXT_R2-7: CSV vượt giới hạn trả 400 kèm gợi ý /export
       extra: {
         'GET /users': (c) =>
           c.headers.Accept === 'text/csv'
-            ? json({ type: 'about:blank', title: 'Bad', status: 400, code: 'invalid_request', detail: 'tối đa 5000 dòng; dùng POST /exports', request_id: 'r' }, 400)
+            ? json({ type: 'about:blank', title: 'Payload Too Large', status: 413, code: 'payload_too_large', detail: 'Too many rows for a direct CSV; use POST /exports', max_rows: 5000, request_id: 'r' }, 413)
             : json({ items: [user1], total_size: 1 }),
       },
     });

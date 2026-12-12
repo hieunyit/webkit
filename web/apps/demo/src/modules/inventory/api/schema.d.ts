@@ -33,7 +33,7 @@ export interface paths {
         put?: never;
         /**
          * Cập nhật hàng loạt nhãn hoặc trạng thái tài nguyên
-         * @description Tất cả hoặc không gì. Nhận items [{id, version}] (1-200): version là phiên bản (ETag) của tài nguyên đọc từ GET /resources, so như If-Match của PATCH trên dòng đã khoá. Gửi ids/filter hoặc thiếu version là 428 if_match_required; version cũ là lỗi precondition_failed của mục đó và cả lô rollback. Không có chế độ filter: "chọn tất cả N" lấy danh sách (kèm version) rồi gửi items. Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}.
+         * @description Tất cả hoặc không gì. Nhận items [{id, version}] (1-200): version là phiên bản (ETag) của tài nguyên đọc từ GET /resources, so như If-Match của PATCH trên dòng đã khoá. Gửi ids/filter hoặc thiếu version là 428 if_match_required; version cũ là lỗi etag_mismatch của mục đó và cả lô rollback. Không có chế độ filter: "chọn tất cả N" lấy danh sách (kèm version) rồi gửi items. Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}.
          */
         post: operations["batchUpdateResources"];
         delete?: never;
@@ -53,7 +53,7 @@ export interface paths {
         put?: never;
         /**
          * Xoá hẳn hàng loạt tài nguyên đã lưu trữ
-         * @description Tất cả hoặc không gì. Nhận items [{id, version}] như batchUpdate (thiếu version là 428, version cũ là precondition_failed). Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
+         * @description Tất cả hoặc không gì. Nhận items [{id, version}] như batchUpdate (thiếu version là 428, version cũ là etag_mismatch). Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
          */
         post: operations["batchDeleteResources"];
         delete?: never;
@@ -171,13 +171,18 @@ export interface components {
             code: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
+            /** @description 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò) */
             required_permission?: string;
+            /** @description 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin) */
+            required_role?: string;
             conflicting_id?: components["schemas"]["Id"];
             violating_count?: number;
             /** @description batch_too_large - số mục khớp (filter) hoặc số id gửi lên */
             count?: number;
             /** @description batch_too_large - số mục tối đa của một lô */
             max?: number;
+            /** @description 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv) */
+            max_rows?: number;
         } & {
             [key: string]: unknown;
         };
@@ -187,13 +192,13 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
-        /** @description Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô). */
+        /** @description Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô). */
         BatchItems: components["schemas"]["BatchItem"][];
         BatchItemResult: {
             id: components["schemas"]["Id"];
             /** @enum {string} */
             status: "ok" | "error";
-            /** @description Mã lỗi ổn định (như problem+json code) khi status = error; precondition_failed khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match) */
+            /** @description Mã lỗi ổn định (như problem+json code) khi status = error; etag_mismatch khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match) */
             code?: string;
             message?: string;
         };
@@ -209,7 +214,7 @@ export interface components {
         };
         BatchItemError: {
             id: components["schemas"]["Id"];
-            /** @description Mã lỗi ổn định như endpoint đơn lẻ; precondition_failed khi version không còn hiện hành */
+            /** @description Mã lỗi ổn định như endpoint đơn lẻ; etag_mismatch khi version không còn hiện hành */
             code: string;
             message: string;
         };
@@ -329,6 +334,8 @@ export interface components {
         OrderBy: string;
         /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
         ScopeQuery: string;
+        /** @description Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có) */
+        Fields: string;
         /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
         IdempotencyKey: string;
         /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */
@@ -371,6 +378,8 @@ export interface operations {
                 created_at_before?: components["schemas"]["Timestamp"];
                 /** @description owner_user */
                 expand?: string;
+                /** @description Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có) */
+                fields?: components["parameters"]["Fields"];
                 q?: string;
             };
             header?: never;
@@ -521,6 +530,8 @@ export interface operations {
             query?: {
                 /** @description owner_user */
                 expand?: string;
+                /** @description Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có) */
+                fields?: components["parameters"]["Fields"];
             };
             header?: {
                 /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */

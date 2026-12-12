@@ -78,6 +78,7 @@ func (a *App) installCore() {
 		}
 		return ssoCfg.Mode
 	}
+	c.settings.Service().RuntimeWarnings = a.relaxedWarnings
 	c.notify = notify.New()
 	c.notify.Service().Opener = openEmail
 	if cfg.SMTP.URL != "" { // WEBKIT_SMTP_URL is the default transport; the core.smtp setting overrides it when host is set

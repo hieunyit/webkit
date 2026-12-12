@@ -223,12 +223,18 @@ type iamEnv struct {
 
 func setupIAM(t *testing.T) *iamEnv {
 	t.Helper()
+	return setupIAMTraced(t, nil)
+}
+
+// setupIAMTraced is setupIAM with a pgx tracer on the pool (N6: round-trip counts).
+func setupIAMTraced(t *testing.T, tracer pgx.QueryTracer) *iamEnv {
+	t.Helper()
 	dsn := os.Getenv("WEBKIT_TEST_DB")
 	if dsn == "" {
 		t.Skip("WEBKIT_TEST_DB not set")
 	}
 	ctx := context.Background()
-	pool, err := db.Connect(ctx, dsn, 5)
+	pool, err := db.ConnectWithOptions(ctx, dsn, db.Options{MaxConns: 5, Tracer: tracer})
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

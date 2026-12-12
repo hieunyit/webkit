@@ -281,3 +281,37 @@ test('wk-changelog requires a newest-first x-changelog matching info.version', (
   const bad = { version: '1.0.0', 'x-changelog': [{ version: '1.0', date: '15/12/2026', changes: [] }] };
   assert.equal(checkChangelog(bad).length, 4);
 });
+
+test('wk-deprecated-sunset: deprecated ops declare x-deprecated-at and x-sunset at least 6 months later', () => {
+  const checkDeprecation = require('./checkDeprecation.js');
+  const op = (extra) => ({ operationId: extra.id, responses: { '200': { description: 'ok' } }, ...extra.op });
+  const doc = {
+    paths: {
+      '/ok': { get: op({ id: 'okOp', op: { deprecated: true, 'x-deprecated-at': '2026-12-01', 'x-sunset': '2027-06-01', 'x-replaced-by': 'newOp' } }) },
+      '/new': { get: op({ id: 'newOp', op: {} }) },
+      '/short': { get: op({ id: 'shortOp', op: { deprecated: true, 'x-deprecated-at': '2026-12-01', 'x-sunset': '2027-05-31' } }) },
+      '/missing': { get: op({ id: 'missingOp', op: { deprecated: true } }) },
+      '/stray': { get: op({ id: 'strayOp', op: { 'x-sunset': '2027-06-01' } }) },
+      '/ref': { get: op({ id: 'refOp', op: { deprecated: true, 'x-deprecated-at': '2026-12-01', 'x-sunset': '2028-01-01', 'x-replaced-by': 'nopeOp' } }) },
+      '/uri': { get: op({ id: 'uriOp', op: { deprecated: true, 'x-deprecated-at': '2026-12-01', 'x-sunset': '2028-01-01', 'x-replaced-by': '/api/v2/things' } }) },
+    },
+  };
+  const res = checkDeprecation(doc);
+  const at = (p) => res.filter((r) => r.path[1] === p).length;
+  assert.equal(at('/ok'), 0);
+  assert.equal(at('/uri'), 0);
+  assert.equal(at('/short'), 1);
+  assert.equal(at('/missing'), 2);
+  assert.equal(at('/stray'), 1);
+  assert.equal(at('/ref'), 1);
+  assert.equal(res.length, 5);
+});
+
+test('wk-permission: x-csv-permission must be in the x-permissions catalog (O1)', () => {
+  const doc = (csv) => ({
+    'x-permissions': ['audit:read', 'audit:export'],
+    paths: { '/audit-events': { get: { operationId: 'listAuditEvents', 'x-permission': 'audit:read', 'x-csv-permission': csv, responses: {} } } },
+  });
+  assert.equal(checkOperationRules(doc('audit:export'), { mode: 'permission' }).length, 0);
+  assert.equal(checkOperationRules(doc('audit:dump'), { mode: 'permission' }).length, 1);
+});

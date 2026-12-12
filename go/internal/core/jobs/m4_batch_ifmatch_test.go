@@ -96,7 +96,7 @@ func TestM_4_JobsBatchVersions(t *testing.T) {
 	}
 	w, m := post("/api/v1/jobs:batchCancel", map[string]any{"items": items})
 	errs := errsOf(m)
-	if w.Code != http.StatusUnprocessableEntity || len(errs) != 2 || errs[j2.String()] != "precondition_failed" || errs[foreign.String()] != "not_found" {
+	if w.Code != http.StatusUnprocessableEntity || len(errs) != 2 || errs[j2.String()] != "etag_mismatch" || errs[foreign.String()] != "not_found" {
 		t.Fatalf("stale + foreign: %d %s", w.Code, w.Body.String())
 	}
 	if rec, _ := svc.Get(ctx, j1); rec.Status != jobs.StatusQueued {

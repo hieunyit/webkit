@@ -180,7 +180,7 @@ func (d *defaultAuthOps) RevokeOwnerTokens(ctx context.Context, tx pgx.Tx, owner
 func (d *defaultAuthOps) IssueServiceAccountToken(ctx context.Context, tx pgx.Tx, p auth.IssueTokenParams) (string, *auth.APIToken, error) {
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || len(p.Name) > 100 {
-		return "", nil, apierr.Validation(apierr.Field("/name", "invalid_format", "Tên token không hợp lệ"))
+		return "", nil, apierr.Validation(apierr.Field("/name", "invalid_format", "Invalid token name"))
 	}
 	now := d.now()
 	maxDays := d.saMaxDays
@@ -191,7 +191,7 @@ func (d *defaultAuthOps) IssueServiceAccountToken(ctx context.Context, tx pgx.Tx
 		p.ExpiresAt = now.AddDate(0, 0, maxDays)
 	}
 	if !p.ExpiresAt.After(now) || p.ExpiresAt.After(now.AddDate(0, 0, maxDays).Add(time.Minute)) {
-		return "", nil, apierr.Validation(apierr.Field("/expires_at", "out_of_range", fmt.Sprintf("Hạn token tối đa %d ngày", maxDays)))
+		return "", nil, apierr.Validation(apierr.Field("/expires_at", "out_of_range", fmt.Sprintf("Token expiry must be at most %d days", maxDays)))
 	}
 	prefix := d.tokenPrefix
 	if prefix == "" {

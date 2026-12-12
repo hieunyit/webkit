@@ -4,15 +4,11 @@ import { useTranslation } from 'react-i18next';
 import { useAuth } from '@hieunyit/webkit-core';
 import {
   Alert,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
   ConfirmDialog,
   DataRegion,
   FormErrorSummary,
   FormField,
+  FormPage,
   RelativeTime,
   Textarea,
   applyProblemErrorsToForm,
@@ -52,28 +48,42 @@ export function PrivacyNoticeSection() {
   };
 
   const unchanged = content === (query.data?.content ?? '');
+  if (query.isLoading || query.error) {
+    return (
+      <DataRegion isLoading={query.isLoading} error={query.error} isEmpty={false} onRetry={() => void query.refetch()}>
+        {null}
+      </DataRegion>
+    );
+  }
   return (
-    <Card className="max-w-[880px]">
-      <CardHeader bordered>
-        <CardTitle>{t('admin.system.privacyTitle')}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <DataRegion isLoading={query.isLoading} error={query.error} isEmpty={false} onRetry={() => void query.refetch()}>
-          <FormErrorSummary errors={errors} />
-          {query.data && (
-            <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
-              {t('admin.system.privacyCurrent', { version: query.data.version })} · <RelativeTime value={query.data.published_at} />
-            </p>
-          )}
-          <Alert variant="warning">{t('admin.system.privacyWarning')}</Alert>
-          <FormField label={t('admin.system.privacyContent')} required>
-            <Textarea rows={14} maxLength={50000} value={content} onChange={(e) => setContent(e.target.value)} />
-          </FormField>
-          <Button disabled={busy || unchanged || content.trim() === ''} onClick={() => setConfirm(true)}>
-            {t('admin.system.privacyPublish')}
-          </Button>
-        </DataRegion>
-      </CardContent>
+    <>
+      <FormPage
+        headingLevel={2}
+        title={t('admin.system.privacyTitle')}
+        submitLabel={t('admin.system.privacyPublish')}
+        submitDisabled={unchanged || content.trim() === ''}
+        isSubmitting={busy}
+        isDirty={!unchanged}
+        onSubmit={(e) => {
+          e.preventDefault();
+          setConfirm(true);
+        }}
+        banner={
+          <>
+            <FormErrorSummary errors={errors} />
+            {query.data && (
+              <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
+                {t('admin.system.privacyCurrent', { version: query.data.version })} · <RelativeTime value={query.data.published_at} />
+              </p>
+            )}
+            <Alert variant="warning">{t('admin.system.privacyWarning')}</Alert>
+          </>
+        }
+      >
+        <FormField label={t('admin.system.privacyContent')} required>
+          <Textarea rows={14} maxLength={50000} value={content} onChange={(e) => setContent(e.target.value)} />
+        </FormField>
+      </FormPage>
       <ConfirmDialog
         open={confirm}
         onClose={() => setConfirm(false)}
@@ -82,6 +92,6 @@ export function PrivacyNoticeSection() {
         description={t('admin.system.privacyConfirmDesc')}
         loading={busy}
       />
-    </Card>
+    </>
   );
 }

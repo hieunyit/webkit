@@ -81,6 +81,10 @@ type Service struct {
 	wake atomic.Pointer[waker]
 
 	lastReclaim atomic.Int64 // unix nanos of the last lease reclaim (throttled, S2)
+	// DeliveryLease bounds how long an event delivery may stay 'running' before the dispatcher reclaims it (N2,
+	// default 10m): the dispatcher was killed or the handler hangs. The attempt counts; backoff then applies.
+	DeliveryLease       time.Duration
+	lastDeliveryReclaim atomic.Int64
 
 	mu          sync.RWMutex
 	handlers    map[string]module.JobHandler
@@ -358,9 +362,10 @@ func (s *Service) notifyFinished(ctx context.Context, jobID uuid.UUID, kind stri
 		status = "failed"
 		title = module.I18n{"vi": "Tác vụ thất bại: " + kind, "en": "Job failed: " + kind}
 		if errMsg == "" {
-			errMsg = "Tác vụ nền thất bại; xem chi tiết trong nhật ký hệ thống."
+			body = module.I18n{"vi": "Tác vụ nền thất bại; xem chi tiết trong nhật ký hệ thống.", "en": "Background job failed; see the system log for details."}
+		} else {
+			body = module.I18n{"vi": errMsg, "en": errMsg}
 		}
-		body = module.I18n{"vi": errMsg, "en": errMsg}
 	}
 	_ = s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
 		return s.Notify.Send(ctx, tx, module.Notification{
@@ -377,6 +382,11 @@ func (s *Service) notifyFinished(ctx context.Context, jobID uuid.UUID, kind stri
 // DispatchEventsOnce claims and delivers at most one pending outbox event subscription (JOB-02).
 func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	now := s.now()
+	if last := s.lastDeliveryReclaim.Load(); now.UnixNano()-last >= int64(reclaimEvery) && s.lastDeliveryReclaim.CompareAndSwap(last, now.UnixNano()) {
+		if _, err := s.ReclaimStuckDeliveries(ctx); err != nil {
+			s.logger().Warn("reclaim stuck event deliveries failed", "err", err)
+		}
+	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -393,7 +403,7 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	ev := module.Event{ID: row.EventID, Type: row.Type, Source: row.Source, OccurredAt: row.OccurredAt, Data: row.Data}
 	subName, maxAttempts := row.Subscription, row.MaxAttempts
 	attempt := row.Attempt + 1
-	if err := store.New(tx).StartDelivery(ctx, store.StartDeliveryParams{EventID: ev.ID, Subscription: subName, Attempt: attempt}); err != nil {
+	if err := store.New(tx).StartDelivery(ctx, store.StartDeliveryParams{EventID: ev.ID, Subscription: subName, Attempt: attempt, Now: now}); err != nil {
 		return false, err
 	}
 	s.mu.RLock()
@@ -414,7 +424,7 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	if !ok || sub.Handle == nil {
 		handleErr = fmt.Errorf("unknown subscription %q", subName)
 	} else {
-		handleErr = sub.Handle(ctx, ev)
+		handleErr = safeHandle(ctx, sub.Handle, ev)
 	}
 
 	dbq := store.New(s.DB)
@@ -430,6 +440,28 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 		})
 	}
 	return true, dbq.MarkDeliveryFailed(ctx, store.MarkDeliveryFailedParams{EventID: ev.ID, Subscription: subName, LastError: code})
+}
+
+// safeHandle runs a subscriber, turning a panic into an error: the delivery is then retried with backoff (or
+// dead-lettered) instead of staying 'running' forever.
+func safeHandle(ctx context.Context, h func(context.Context, module.Event) error, ev module.Event) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("subscriber panic: %v", p)
+		}
+	}()
+	return h(ctx, ev)
+}
+
+// ReclaimStuckDeliveries resets deliveries 'running' for longer than DeliveryLease (default 10m): retried now
+// when attempts remain, failed otherwise. DispatchEventsOnce calls it at most every reclaimEvery.
+func (s *Service) ReclaimStuckDeliveries(ctx context.Context) (int64, error) {
+	lease := s.DeliveryLease
+	if lease <= 0 {
+		lease = 10 * time.Minute
+	}
+	now := s.now()
+	return store.New(s.DB).ReclaimStuckDeliveries(ctx, store.ReclaimStuckDeliveriesParams{Now: now, Cutoff: now.Add(-lease)})
 }
 
 // SyncSchedules ensures all registered cron jobs exist in core.job_schedules.

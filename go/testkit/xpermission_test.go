@@ -3,9 +3,16 @@ package testkit_test
 import (
 	"context"
 	"os"
+	"reflect"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/hieunyit/webkit/api"
+	"github.com/hieunyit/webkit/go/internal/coreserver"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/testkit"
@@ -40,7 +47,68 @@ func TestRBAC07_XPermissionMatchesRouter(t *testing.T) {
 		t.Fatal(err)
 	}
 	testkit.CheckXPermission(t, routes, knownGaps, api.CoreSpec, inv)
+	checkStrictServer(t, routes)
 }
+
+// checkStrictServer (PLT-07/A01, DECISIONS N3) ties the oapi-codegen strict-server interface generated from the core
+// spec (go/internal/coreserver) to the router: every method of StrictServerInterface is an operation of the spec
+// and, unless it is served outside /api/v1 (x-root-path, SCIM), the router registers its METHOD + path; every
+// operation of the spec has its method. Together with CheckXPermission (both directions, x-permission included)
+// this makes the spec the checked source of truth although the handlers are not generated.
+func checkStrictServer(t *testing.T, routes []module.RouteInfo) {
+	t.Helper()
+	var doc struct {
+		Paths map[string]map[string]any `yaml:"paths"`
+	}
+	if err := yaml.Unmarshal(api.CoreSpec, &doc); err != nil {
+		t.Fatal(err)
+	}
+	type op struct{ method, path string }
+	ops := map[string]op{} // generated method name -> operation
+	outside := map[string]bool{}
+	for p, item := range doc.Paths {
+		root := item["x-root-path"] == true || item["x-protocol"] != nil
+		for m, v := range item {
+			o, ok := v.(map[string]any)
+			if !ok || !slices.Contains([]string{"get", "put", "post", "patch", "delete"}, m) {
+				continue
+			}
+			id, _ := o["operationId"].(string)
+			name := strings.ToUpper(id[:1]) + id[1:]
+			ops[name] = op{strings.ToUpper(m), p}
+			outside[name] = root || o["x-root-path"] == true || o["x-protocol"] != nil
+		}
+	}
+	served := map[string]bool{}
+	for _, r := range routes {
+		served[r.Method+" "+norm(r.Path)] = true
+	}
+	it := reflect.TypeFor[coreserver.StrictServerInterface]()
+	seen := map[string]bool{}
+	for i := range it.NumMethod() {
+		name := it.Method(i).Name
+		seen[name] = true
+		o, ok := ops[name]
+		switch {
+		case !ok:
+			t.Errorf("StrictServerInterface.%s has no operation in api/core.openapi.yaml: run make gen-api", name)
+		case !outside[name] && !served[o.method+" "+norm("/api/v1"+o.path)]:
+			t.Errorf("StrictServerInterface.%s (%s %s) is not served by the router", name, o.method, o.path)
+		}
+	}
+	for name, o := range ops {
+		if !seen[name] {
+			t.Errorf("%s %s (%s) is missing from StrictServerInterface: run make gen-api", o.method, o.path, name)
+		}
+	}
+	if len(seen) < 100 {
+		t.Fatalf("StrictServerInterface has %d methods: generation broken?", len(seen))
+	}
+}
+
+var paramName = regexp.MustCompile(`\{[^}]*\}`)
+
+func norm(p string) string { return strings.TrimRight(paramName.ReplaceAllString(p, "{}"), "/") }
 
 func TestRBAC07_CheckerDetectsMismatch(t *testing.T) {
 	spec := []byte("paths:\n  /things/{id}:\n    get:\n      x-permission: thing:read\n    delete:\n      x-permission: thing:write\n")

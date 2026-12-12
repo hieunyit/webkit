@@ -44,15 +44,15 @@ func parseScope(raw string) (*module.ScopeRef, error) {
 	}
 	modKind, idStr, ok := strings.Cut(raw, ":")
 	if !ok {
-		return nil, apierr.InvalidRequest("scope phải có dạng module.kind:uuid")
+		return nil, apierr.InvalidRequest("scope must be <module>.<type>:<id>")
 	}
 	mod, kind, ok := strings.Cut(modKind, ".")
 	if !ok || mod == "" || kind == "" {
-		return nil, apierr.InvalidRequest("scope phải có dạng module.kind:uuid")
+		return nil, apierr.InvalidRequest("scope must be <module>.<type>:<id>")
 	}
 	id, err := uuid.Parse(idStr)
 	if err != nil {
-		return nil, apierr.InvalidRequest("scope id không hợp lệ")
+		return nil, apierr.InvalidRequest("Invalid scope id")
 	}
 	return &module.ScopeRef{Module: mod, Kind: kind, ID: id}, nil
 }
@@ -74,7 +74,7 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 			httpx.Fail(w, r, apierr.New("payload_too_large"))
 			return
 		}
-		httpx.Fail(w, r, apierr.InvalidRequest("multipart không hợp lệ"))
+		httpx.Fail(w, r, apierr.InvalidRequest("Invalid multipart body"))
 		return
 	}
 	kindCode := strings.TrimSpace(r.FormValue("kind"))
@@ -83,16 +83,16 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 		mode = "create_only"
 	}
 	if mode != "create_only" && mode != "upsert" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/mode", "not_in_enum", "mode phải là create_only hoặc upsert")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/mode", "not_in_enum", "mode must be create_only or upsert")))
 		return
 	}
 	kind, ok := m.svc.ImportKind(kindCode)
 	if !ok {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/kind", "not_found_reference", "loại nhập không tồn tại")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/kind", "not_found_reference", "Unknown import kind")))
 		return
 	}
 	if !SupportsMode(kind, mode) {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/mode", "not_in_enum", "loại nhập này không hỗ trợ mode "+mode)))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/mode", "not_in_enum", "This import kind does not support mode "+mode)))
 		return
 	}
 	scopeRef, err := parseScope(strings.TrimSpace(r.FormValue("scope")))
@@ -110,7 +110,7 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 	if ps := strings.TrimSpace(r.FormValue("params")); ps != "" {
 		var tmp map[string]any
 		if err := json.Unmarshal([]byte(ps), &tmp); err != nil {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/params", "invalid_format", "params phải là JSON object")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/params", "invalid_format", "params must be a JSON object")))
 			return
 		}
 		paramsRaw = []byte(ps)
@@ -118,7 +118,7 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 
 	file, hdr, err := r.FormFile("file")
 	if err != nil {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/file", "required", "thiếu file CSV")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/file", "required", "CSV file is required")))
 		return
 	}
 	defer func() { _ = file.Close() }() // read-only upload
@@ -132,7 +132,7 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !utf8.Valid(raw) {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/file", "invalid_format", "file phải mã hoá UTF-8")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/file", "invalid_format", "File must be UTF-8 encoded")))
 		return
 	}
 	raw = stripUTF8BOM(raw)
@@ -140,7 +140,7 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 	cr.FieldsPerRecord = -1
 	records, err := cr.ReadAll()
 	if err != nil || len(records) == 0 {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/file", "invalid_format", "CSV không hợp lệ hoặc rỗng")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/file", "invalid_format", "CSV is invalid or empty")))
 		return
 	}
 	header := records[0]
@@ -152,7 +152,7 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 	for _, col := range kind.Columns() {
 		if col.Required {
 			if _, ok := headerIdx[col.Key]; !ok {
-				missing = append(missing, apierr.Field("/file", "required", "thiếu cột bắt buộc: "+col.Key))
+				missing = append(missing, apierr.Field("/file", "required", "Missing required column: "+col.Key))
 			}
 		}
 	}
@@ -162,7 +162,7 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 	}
 	dataRows := records[1:]
 	if len(dataRows) > MaxImportRows {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/file", "out_of_range", "tối đa 5.000 dòng mỗi lần nhập")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/file", "out_of_range", "At most 5,000 rows per import")))
 		return
 	}
 
@@ -281,7 +281,7 @@ func (m *Module) handleListImports(w http.ResponseWriter, r *http.Request) {
 	if cb := q.Get("created_by"); cb != "" {
 		id, err := uuid.Parse(cb)
 		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("created_by không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid created_by"))
 			return
 		}
 		arg.CreatedBy = &id
@@ -334,7 +334,7 @@ func (m *Module) handleGetImport(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "import_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("import_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	rec, err := m.loadImport(r.Context(), id)
@@ -359,7 +359,7 @@ func (m *Module) handleListImportRows(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "import_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("import_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	rec, err := m.loadImport(r.Context(), id)
@@ -385,12 +385,12 @@ func (m *Module) handleListImportRows(w http.ResponseWriter, r *http.Request) {
 	}
 	if after != nil { // cursor value: the last line returned
 		if after[0] == nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("page_token không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid page_token"))
 			return
 		}
 		line, err := strconv.ParseInt(*after[0], 10, 32)
 		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("page_token không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid page_token"))
 			return
 		}
 		arg.AfterLine = int32(line)
@@ -425,7 +425,7 @@ func (m *Module) handleCommitImport(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "import_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("import_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	var body struct {
@@ -468,11 +468,11 @@ func (m *Module) handleCommitImport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if rec.Summary.Errors > 0 && !body.SkipErrors {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/skip_errors", "invalid_format", "có dòng lỗi; truyền skip_errors: true để bỏ qua")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/skip_errors", "invalid_format", "Some rows have errors; send skip_errors: true to skip them")))
 		return
 	}
 	if rec.Summary.ToCreate+rec.Summary.ToUpdate > MaxImportRows {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/file", "out_of_range", "tối đa 5.000 dòng thay đổi")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/file", "out_of_range", "At most 5,000 changed rows")))
 		return
 	}
 	// Pre-check snapshot hash if kind supports Snapshotter -> 412 etag_mismatch immediately!
@@ -488,7 +488,7 @@ func (m *Module) handleCommitImport(w http.ResponseWriter, r *http.Request) {
 				params := map[string]any{}
 				_ = json.Unmarshal(paramsRaw, &params)
 				if cur, err := sn.SnapshotHash(r.Context(), sc, params); err == nil && cur != snapHash {
-					httpx.Fail(w, r, apierr.New("etag_mismatch").WithDetail("dữ liệu đã thay đổi giữa bước kiểm tra và xác nhận"))
+					httpx.Fail(w, r, apierr.New("etag_mismatch").WithDetail("Data changed between validation and commit"))
 					return
 				}
 			}
@@ -535,7 +535,7 @@ func (m *Module) handleCancelImport(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "import_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("import_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	rec, err := m.loadImport(r.Context(), id)
@@ -614,19 +614,27 @@ func (m *Module) handleCreateExport(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, ok := m.svc.ExportKind(body.Kind)
 	if !ok {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/kind", "not_found_reference", "loại xuất không tồn tại")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/kind", "not_found_reference", "Unknown export kind")))
 		return
 	}
 	if body.Format == "" {
 		body.Format = "csv"
 	}
 	if body.Format != "csv" && body.Format != "json" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/format", "not_in_enum", "format phải là csv hoặc json")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/format", "not_in_enum", "format must be csv or json")))
 		return
 	}
 	if m.svc.Authz != nil && kind.Permission() != "" {
 		if err := m.svc.Authz.Check(r.Context(), kind.Permission(), nil); err != nil {
 			httpx.Fail(w, r, mapAuthzErr(err, kind.Permission()))
+			return
+		}
+	}
+	// An export kind may validate its filter up front (ValidateFilter(map[string]any) error): an unknown or
+	// malformed key answers 422 here instead of being ignored (exporting more rows than the list showed).
+	if fv, ok := kind.(interface{ ValidateFilter(map[string]any) error }); ok {
+		if err := fv.ValidateFilter(body.Filter); err != nil {
+			httpx.Fail(w, r, err)
 			return
 		}
 	}
@@ -706,12 +714,12 @@ func timeIDCursor(after []*string) (*time.Time, *uuid.UUID, error) {
 		return nil, nil, nil
 	}
 	if len(after) != 2 || after[0] == nil || after[1] == nil {
-		return nil, nil, apierr.InvalidRequest("page_token không hợp lệ")
+		return nil, nil, apierr.InvalidRequest("Invalid page_token")
 	}
 	ts, err1 := time.Parse(time.RFC3339Nano, *after[0])
 	id, err2 := uuid.Parse(*after[1])
 	if err1 != nil || err2 != nil {
-		return nil, nil, apierr.InvalidRequest("page_token không hợp lệ")
+		return nil, nil, apierr.InvalidRequest("Invalid page_token")
 	}
 	return &ts, &id, nil
 }
@@ -762,7 +770,7 @@ func (m *Module) handleGetExport(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "export_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("export_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	rec, err := m.loadExport(r.Context(), id)
@@ -786,7 +794,7 @@ func (m *Module) handleDownloadExport(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "export_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("export_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	f, err := store.New(m.svc.DB).GetExportFile(r.Context(), id)

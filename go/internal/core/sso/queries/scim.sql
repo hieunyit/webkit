@@ -50,7 +50,7 @@ INSERT INTO core.group_members(group_id,user_id,source) SELECT @group_id,u.id,'s
 UPDATE core.groups SET version=version+1, updated_at=now() WHERE id = @id;
 
 -- name: ScimGroupInsert :exec
-INSERT INTO core.groups(id,name) VALUES(@id,@name);
+INSERT INTO core.groups(id,name,source) VALUES(@id,@name,'scim'); -- N6: groups.source
 
 -- name: ScimGroupLock :one
 SELECT id FROM core.groups WHERE id = @id FOR UPDATE;

@@ -25,6 +25,7 @@ type GroupView struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description,omitempty"`
 	MemberCount int       `json:"member_count"`
+	Source      string    `json:"source"` // manual | idp | scim (N6, read-only)
 	Version     int64     `json:"version"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -43,7 +44,7 @@ func (s *Service) loadGroup(ctx context.Context, id uuid.UUID) (*GroupView, erro
 	if err != nil {
 		return nil, db.NotFound(err)
 	}
-	return &GroupView{ID: r.ID, Name: r.Name, Description: r.Description, MemberCount: int(r.MemberCount), Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, nil
+	return &GroupView{ID: r.ID, Name: r.Name, Description: r.Description, MemberCount: int(r.MemberCount), Source: r.Source, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, nil
 }
 
 // GET /groups
@@ -58,14 +59,14 @@ func (s *Service) handleListGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if search != "" && len([]rune(search)) < 2 {
-		httpx.Fail(w, r, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "Tối thiểu 2 ký tự"}))
+		httpx.Fail(w, r, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "At least 2 characters"}))
 		return
 	}
 	var memberUser *uuid.UUID
 	if memberUserStr != "" {
 		uid, err := uuid.Parse(memberUserStr)
 		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("member_user_id không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid member_user_id"))
 			return
 		}
 		memberUser = &uid
@@ -91,11 +92,11 @@ func (s *Service) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Description = strings.TrimSpace(in.Description)
 	if in.Name == "" || len([]rune(in.Name)) > 100 {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Tên nhóm phải từ 1-100 ký tự")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Group name must be 1-100 characters")))
 		return
 	}
 	if len([]rune(in.Description)) > 500 {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Mô tả tối đa 500 ký tự")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Description must be at most 500 characters")))
 		return
 	}
 	id := newID()
@@ -175,14 +176,14 @@ func (s *Service) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 	if in.Name != nil {
 		name = strings.TrimSpace(*in.Name)
 		if name == "" || len([]rune(name)) > 100 {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Tên nhóm phải từ 1-100 ký tự")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Group name must be 1-100 characters")))
 			return
 		}
 	}
 	if in.Description != nil {
 		desc = strings.TrimSpace(*in.Description)
 		if len([]rune(desc)) > 500 {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Mô tả tối đa 500 ký tự")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Description must be at most 500 characters")))
 			return
 		}
 	}
@@ -332,16 +333,17 @@ func (s *Service) loadGroupMember(ctx context.Context, groupID, userID uuid.UUID
 }
 
 // checkAddGroupMember is the pre-check of adding userID to groupID (POST /groups/{id}/members and :batchAdd): the
-// user must be active, and the actor may not grant the group's roles beyond its own (SECREV H3).
-func (s *Service) checkAddGroupMember(ctx context.Context, actor module.Actor, groupID, userID uuid.UUID) error {
+// user must be active, and the actor may not grant the group's roles beyond its own (SECREV H3), nor for longer than
+// its own grant (EXT4 #2).
+func (s *Service) checkAddGroupMember(ctx context.Context, actor module.Actor, groupID, userID uuid.UUID, expiresAt *time.Time) error {
 	userExists, err := store.New(s.DB).ActiveUserExists(ctx, userID)
 	if err != nil {
 		return err
 	}
 	if !userExists {
-		return apierr.Validation(apierr.Field("/user_id", "not_found_reference", "User không tồn tại hoặc đã bị vô hiệu hoá"))
+		return apierr.Validation(apierr.Field("/user_id", "not_found_reference", "User not found or disabled"))
 	}
-	return s.checkGroupGrantable(ctx, actor, groupID, userID) // H3
+	return s.checkGroupGrantableUntil(ctx, actor, groupID, expiresAt, userID) // H3 + EXT4 #2 term cap
 }
 
 // addGroupMemberIn inserts a manual member, audits it and notifies the member managers of a privileged group, in a
@@ -362,11 +364,15 @@ func (s *Service) addGroupMemberIn(ctx context.Context, tx pgx.Tx, actor module.
 		}
 		return err
 	}
+	changes := map[string]any{"user_id": userID, "expires_at": expiresAt}
+	if err := s.markSuperAdminGrant(ctx, tx, changes, groupID); err != nil {
+		return err
+	}
 	if err := s.auditInTx(ctx, tx, module.AuditEntry{
 		Action:     "group.member_added",
 		TargetType: "group",
 		TargetID:   groupID,
-		Changes:    map[string]any{"user_id": userID, "expires_at": expiresAt},
+		Changes:    changes,
 	}); err != nil {
 		return err
 	}
@@ -374,6 +380,24 @@ func (s *Service) addGroupMemberIn(ctx context.Context, tx pgx.Tx, actor module.
 		return nil
 	}
 	return s.notifyGroupMembersAdded(ctx, tx, actor, groupName, groupID, 1)
+}
+
+// markSuperAdminGrant sets changes["grants_super_admin"] = true when one of groupIDs holds an active super_admin
+// binding: a member added to it becomes super admin indirectly, and the audit core counts the entry as
+// webkit_security_events_total{action="rbac.super_admin_granted"} like a direct super_admin binding (SEC-27,
+// COMPLIANCE v5 gap #2).
+func (s *Service) markSuperAdminGrant(ctx context.Context, tx pgx.Tx, changes map[string]any, groupIDs ...uuid.UUID) error {
+	if len(groupIDs) == 0 {
+		return nil
+	}
+	sup, err := store.New(tx).GroupsGrantSuperAdmin(ctx, store.GroupsGrantSuperAdminParams{GroupIds: groupIDs, Now: s.now()})
+	if err != nil {
+		return err
+	}
+	if sup {
+		changes["grants_super_admin"] = true
+	}
+	return nil
 }
 
 // notifyGroupMembersAdded tells the users holding member:manage that a group holding role bindings gained n members
@@ -429,16 +453,16 @@ func (s *Service) handleAddGroupMember(w http.ResponseWriter, r *http.Request) {
 	}
 	var fe []apierr.FieldError
 	if in.UserID == uuid.Nil {
-		fe = append(fe, apierr.Field("/user_id", "required", "Thiếu user_id"))
+		fe = append(fe, apierr.Field("/user_id", "required", "user_id is required"))
 	}
 	if in.ExpiresAt != nil && !in.ExpiresAt.After(s.now()) {
-		fe = append(fe, apierr.Field("/expires_at", "out_of_range", "Hạn thành viên phải ở tương lai"))
+		fe = append(fe, apierr.Field("/expires_at", "out_of_range", "Membership expiry must be in the future"))
 	}
 	if len(fe) > 0 {
 		httpx.Fail(w, r, apierr.Validation(fe...))
 		return
 	}
-	if err := s.checkAddGroupMember(r.Context(), actor, groupID, in.UserID); err != nil {
+	if err := s.checkAddGroupMember(r.Context(), actor, groupID, in.UserID, in.ExpiresAt); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
@@ -474,13 +498,19 @@ func (s *Service) handlePatchGroupMember(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if in.ExpiresAt.Set && in.ExpiresAt.Value != nil && !in.ExpiresAt.Value.After(s.now()) {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "out_of_range", "Hạn thành viên phải ở tương lai")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "out_of_range", "Membership expiry must be in the future")))
 		return
 	}
 	// EXT H3 / RBAC-04: changing a member's term (e.g. making a temporary member permanent) is granting the group's
 	// roles again, so the same anti-escalation check as adding a member applies (incl. no self-extension).
 	actor, _ := module.ActorFrom(r.Context())
-	if err := s.checkGroupGrantable(r.Context(), actor, groupID, userID); err != nil {
+	var check error
+	if in.ExpiresAt.Set { // EXT4 #2: the new term may not outlive the caller's own grant either
+		check = s.checkGroupGrantableUntil(r.Context(), actor, groupID, in.ExpiresAt.Value, userID)
+	} else {
+		check = s.checkGroupGrantable(r.Context(), actor, groupID, userID)
+	}
+	if err := check; err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
@@ -553,6 +583,16 @@ func (s *Service) removeGroupMemberIn(ctx context.Context, tx pgx.Tx, groupID, u
 	}
 	if src.Source != "manual" {
 		return apierr.New("idp_managed")
+	}
+	// EXT4 #1: leaving a super_admin group demotes a super admin; same guard as disabling one.
+	sup, err := q.GroupsGrantSuperAdmin(ctx, store.GroupsGrantSuperAdminParams{GroupIds: []uuid.UUID{groupID}, Now: s.now()})
+	if err != nil {
+		return err
+	}
+	if sup {
+		if err := s.checkSuperAdminTarget(ctx, tx, userID); err != nil {
+			return err
+		}
 	}
 	if err := q.DeleteGroupMember(ctx, store.DeleteGroupMemberParams{GroupID: groupID, UserID: userID}); err != nil {
 		return err

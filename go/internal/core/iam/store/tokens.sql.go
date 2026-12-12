@@ -12,6 +12,108 @@ import (
 	"github.com/google/uuid"
 )
 
+const listActiveSuperAdminIDs = `-- name: ListActiveSuperAdminIDs :many
+SELECT u.id FROM core.users u
+WHERE u.status = 'active' AND (
+	u.is_super_admin = true OR EXISTS (
+		SELECT 1 FROM core.role_bindings rb
+		JOIN core.roles r ON r.id = rb.role_id
+		WHERE rb.subject_type = 'user' AND rb.subject_id = u.id AND r.code = 'super_admin'
+	)
+)
+ORDER BY u.id
+`
+
+// Recipients of admin summaries (no row lock, unlike ListActiveSuperAdminsForUpdate).
+func (q *Queries) ListActiveSuperAdminIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listActiveSuperAdminIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnusedAPITokens = `-- name: ListUnusedAPITokens :many
+SELECT t.id, t.owner_type, t.owner_id,
+  COALESCE(u.name, sa.name, '')::text AS owner_name,
+  COALESCE(u.email::text, '')::text AS owner_email,
+  COALESCE(CASE WHEN t.owner_type = 'user' THEN t.owner_id ELSE sa.owner_user_id END, t.owner_id)::uuid AS notify_user_id,
+  t.name, t.prefix, t.expires_at, t.last_used_at, t.created_at, t.unused_notified_at
+FROM core.api_tokens t
+LEFT JOIN core.users u ON t.owner_type = 'user' AND u.id = t.owner_id
+LEFT JOIN core.service_accounts sa ON t.owner_type = 'service_account' AND sa.id = t.owner_id
+WHERE t.revoked_at IS NULL AND t.expires_at > $1::timestamptz
+  AND COALESCE(t.last_used_at, t.created_at) < $2::timestamptz
+ORDER BY COALESCE(t.last_used_at, t.created_at), t.id
+`
+
+type ListUnusedAPITokensParams struct {
+	Now    time.Time
+	Cutoff time.Time
+}
+
+type ListUnusedAPITokensRow struct {
+	ID               uuid.UUID
+	OwnerType        string
+	OwnerID          uuid.UUID
+	OwnerName        string
+	OwnerEmail       string
+	NotifyUserID     uuid.UUID
+	Name             string
+	Prefix           string
+	ExpiresAt        time.Time
+	LastUsedAt       *time.Time
+	CreatedAt        time.Time
+	UnusedNotifiedAt *time.Time
+}
+
+// IAM-11: live personal and service-account tokens not used since @cutoff (never-used tokens count from created_at).
+// notify_user_id is who acts on it: the user for a personal token, the service account's owner otherwise.
+func (q *Queries) ListUnusedAPITokens(ctx context.Context, arg ListUnusedAPITokensParams) ([]ListUnusedAPITokensRow, error) {
+	rows, err := q.db.Query(ctx, listUnusedAPITokens, arg.Now, arg.Cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnusedAPITokensRow{}
+	for rows.Next() {
+		var i ListUnusedAPITokensRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerType,
+			&i.OwnerID,
+			&i.OwnerName,
+			&i.OwnerEmail,
+			&i.NotifyUserID,
+			&i.Name,
+			&i.Prefix,
+			&i.ExpiresAt,
+			&i.LastUsedAt,
+			&i.CreatedAt,
+			&i.UnusedNotifiedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserAPITokenMeta = `-- name: ListUserAPITokenMeta :many
 SELECT id, name, prefix, permissions, COALESCE(scope_module,'')::text AS scope_module, scope_id, expires_at, last_used_at, created_at, version
 FROM core.api_tokens
@@ -90,6 +192,20 @@ func (q *Queries) LockUserAPIToken(ctx context.Context, arg LockUserAPITokenPara
 	var i LockUserAPITokenRow
 	err := row.Scan(&i.Version, &i.Name)
 	return i, err
+}
+
+const markAPITokensUnusedNotified = `-- name: MarkAPITokensUnusedNotified :exec
+UPDATE core.api_tokens SET unused_notified_at = $1::timestamptz WHERE id = ANY($2::uuid[])
+`
+
+type MarkAPITokensUnusedNotifiedParams struct {
+	Now time.Time
+	Ids []uuid.UUID
+}
+
+func (q *Queries) MarkAPITokensUnusedNotified(ctx context.Context, arg MarkAPITokensUnusedNotifiedParams) error {
+	_, err := q.db.Exec(ctx, markAPITokensUnusedNotified, arg.Now, arg.Ids)
+	return err
 }
 
 const revokeUserAPIToken = `-- name: RevokeUserAPIToken :execrows

@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeft } from 'lucide-react';
 import { isApiError, useAuth, usePermission, type AuditEvent, type Role } from '@hieunyit/webkit-core';
 import {
   Alert,
@@ -12,13 +11,20 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
-  Dialog,
+  BackButton,
+  ConfirmDialog,
+  DetailPage,
+  DetailPageFallback,
   ErrorState,
+  FormDialog,
   FormField,
   Input,
   LoadingState,
   RelativeTime,
+  useConflict412,
+  versionIfMatch,
 } from '@hieunyit/webkit-ui';
+import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { PermissionPicker } from './PermissionPicker';
 import { groupByModule, useLocalized, usePermissionCatalog } from './permissions';
 import { errorText } from './RolesSection';
@@ -40,6 +46,28 @@ function EditRoleDialog({ role, onClose, onSaved }: { role: Role; onClose: () =>
   const [nameErr, setNameErr] = useState<string | null>(null);
   const [preview, setPreview] = useState<DryRun | null>(null);
   const [busy, setBusy] = useState(false);
+  // UI-07: If-Match theo version của vai trò lúc mở hộp; 412 -> hộp so sánh chuẩn, "Tải bản mới nhất" nạp lại các ô.
+  const conflict = useConflict412<{ name: string; description: string; permissions: string[] }>({
+    initialIfMatch: versionIfMatch(role.version),
+    loadLatest: async () => {
+      const r = await api.GET('/roles/{role_id}', { path: { role_id: role.id } });
+      return { values: { name: r.name, description: r.description ?? '', permissions: r.permissions }, etag: versionIfMatch(r.version) };
+    },
+    onReloadLatest: ({ values }) => {
+      setName(values.name);
+      setDescription(values.description);
+      setPerms(values.permissions);
+      setPreview(null);
+      setError(null);
+    },
+    fieldLabels: {
+      name: t('admin.colName'),
+      description: t('admin.colDescription'),
+      permissions: t('admin.rbac.colPermission'),
+    },
+  });
+  const dirty =
+    name !== role.name || description !== (role.description ?? '') || perms.join('\n') !== role.permissions.join('\n');
 
   const patchBody = () => ({
     name: name.trim(),
@@ -64,11 +92,13 @@ function EditRoleDialog({ role, onClose, onSaved }: { role: Role; onClose: () =>
         path: { role_id: role.id },
         query: dry ? { dry_run: true } : undefined,
         body: patchBody(),
+        ifMatch: conflict.ifMatch,
       } as never);
       if (dry) setPreview(res as unknown as DryRun);
       else onSaved();
     } catch (err) {
-      setError(isApiError(err) && (err.status === 412 || err.status === 409) ? t('admin.rbac.role.conflict') : errorText(err));
+      if (await conflict.handle(err, { name, description, permissions: perms })) return;
+      setError(isApiError(err) && err.status === 409 ? t('admin.rbac.role.conflict') : errorText(err));
     } finally {
       setBusy(false);
     }
@@ -76,23 +106,23 @@ function EditRoleDialog({ role, onClose, onSaved }: { role: Role; onClose: () =>
   const reset = () => setPreview(null);
 
   return (
-    <Dialog
+    <FormDialog
       open
       onClose={onClose}
       title={t('admin.rbac.role.edit')}
       maxWidthClass="max-w-[720px]"
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={busy}>
-            {t('app.cancel')}
-          </Button>
-          <Button variant="outline" onClick={() => void run(true)} disabled={busy}>
-            {t('admin.rbac.role.preview')}
-          </Button>
-          <Button onClick={() => void run(false)} disabled={busy}>
-            {t('admin.rbac.role.save')}
-          </Button>
-        </>
+      isSubmitting={busy}
+      isDirty={dirty}
+      conflict={conflict}
+      submitLabel={t('admin.rbac.role.save')}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void run(false);
+      }}
+      footerHint={
+        <Button variant="outline" onClick={() => void run(true)} disabled={busy}>
+          {t('admin.rbac.role.preview')}
+        </Button>
       }
     >
       <div className="space-y-4">
@@ -146,7 +176,7 @@ function EditRoleDialog({ role, onClose, onSaved }: { role: Role; onClose: () =>
           </Alert>
         )}
       </div>
-    </Dialog>
+    </FormDialog>
   );
 }
 
@@ -168,24 +198,16 @@ function DeleteRoleDialog({ role, onClose, onDeleted }: { role: Role; onClose: (
     }
   };
   return (
-    <Dialog
+    <ConfirmDialog
       open
       onClose={onClose}
+      onConfirm={confirm}
       title={t('admin.rbac.role.deleteTitle', { name: role.name })}
       description={t('admin.rbac.role.deleteDesc')}
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={busy}>
-            {t('app.cancel')}
-          </Button>
-          <Button variant="danger" onClick={() => void confirm()} disabled={busy}>
-            {t('admin.rbac.role.delete')}
-          </Button>
-        </>
-      }
-    >
-      {error && <Alert variant="danger">{error}</Alert>}
-    </Dialog>
+      confirmLabel={t('admin.rbac.role.delete')}
+      loading={busy}
+      error={error}
+    />
   );
 }
 
@@ -254,18 +276,14 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
     queryFn: () => api.GET('/roles/{role_id}', { path: { role_id: roleId } }),
   });
 
-  const back = (
-    <Button variant="ghost" onClick={onBack}>
-      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-      {t('admin.rbac.back')}
-    </Button>
-  );
-  if (q.isLoading) return <LoadingState rows={4} />;
+  useBreadcrumbTail(q.data?.name);
+  const backLabel = t('admin.rbac.back');
+  if (q.isLoading) return <DetailPageFallback onBack={onBack} backLabel={backLabel} isLoading />;
   if (q.error || !q.data) {
     const nf = isApiError(q.error) && q.error.status === 404;
     return (
-      <div className="space-y-3">
-        {back}
+      <div className="space-y-4">
+        <BackButton onClick={onBack} label={backLabel} />
         <ErrorState error={q.error} title={nf ? t('admin.rbac.role.notFound') : undefined} onRetry={() => void q.refetch()} />
       </div>
     );
@@ -280,64 +298,67 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
   const groups = groupByModule(role.permissions.map((c) => byCode.get(c) ?? { code: c, module: '—', description: { vi: '', en: '' }, is_global_only: false }));
 
   return (
-    <div className="space-y-4">
-      {back}
-      <div className="flex flex-wrap items-center gap-3">
-        <h2 className="text-[length:var(--wk-text-lg)] font-semibold">{role.name}</h2>
-        <Badge variant={role.is_system ? 'primary' : 'default'}>
-          {role.is_system ? t('admin.typeSystem') : t('admin.typeCustom')}
-        </Badge>
-        <div className="ml-auto flex gap-2">
-          <Button variant="outline" disabledReason={reason} onClick={() => setEditing(true)}>
-            {t('admin.rbac.role.edit')}
-          </Button>
-          <Button variant="danger" disabledReason={reason} onClick={() => setDeleting(true)}>
-            {t('admin.rbac.role.delete')}
-          </Button>
-        </div>
-      </div>
-      {role.is_system && <Alert variant="info">{t('admin.rbac.role.systemReadonly')}</Alert>}
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('admin.rbac.role.info')}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid grid-cols-[160px_1fr] gap-y-2 text-[length:var(--wk-text-sm)]">
-            <dt className="text-[var(--wk-muted-fg)]">{t('admin.colName')}</dt>
-            <dd>{role.name}</dd>
-            <dt className="text-[var(--wk-muted-fg)]">{t('admin.colDescription')}</dt>
-            <dd>{role.description || '—'}</dd>
-            <dt className="text-[var(--wk-muted-fg)]">ID</dt>
-            <dd className="font-mono text-[length:var(--wk-text-xs)]">{role.id}</dd>
-          </dl>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>{t('admin.rbac.role.permissionsCount', { count: role.permissions.length })}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {groups.map(([module, items]) => (
-            <div key={module}>
-              <div className="mb-1 text-[length:var(--wk-text-sm)] font-semibold">{module}</div>
-              <ul className="space-y-1 pl-2">
-                {items.map((p) => (
-                  <li key={p.code} className="text-[length:var(--wk-text-sm)]">
-                    <span className="font-mono text-[length:var(--wk-text-xs)]">{p.code}</span>
-                    {p.is_global_only && (
-                      <Badge variant="warning" className="ml-2" title={t('admin.rbac.globalOnlyHint')}>
-                        {t('admin.rbac.globalOnly')}
-                      </Badge>
-                    )}
-                    <span className="ml-2 text-[var(--wk-muted-fg)]">{loc(p.description)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-      {(canHistory.allowed || canManage.allowed) && <RoleHistory roleId={role.id} />}
+    <>
+      <DetailPage
+        onBack={onBack}
+        backLabel={backLabel}
+        title={role.name}
+        subtitle={role.description || undefined}
+        copyableId={role.id}
+        statusBadge={
+          <Badge variant={role.is_system ? 'primary' : 'default'}>
+            {role.is_system ? t('admin.typeSystem') : t('admin.typeCustom')}
+          </Badge>
+        }
+        banner={role.is_system ? <Alert variant="info">{t('admin.rbac.role.systemReadonly')}</Alert> : undefined}
+        actions={
+          <>
+            <Button variant="outline" disabledReason={reason} onClick={() => setEditing(true)}>
+              {t('admin.rbac.role.edit')}
+            </Button>
+            <Button variant="danger" disabledReason={reason} onClick={() => setDeleting(true)}>
+              {t('admin.rbac.role.delete')}
+            </Button>
+          </>
+        }
+        tabs={[
+          {
+            id: 'permissions',
+            label: t('admin.colPermissions'),
+            badge: role.permissions.length,
+            content: (
+              <Card>
+                <CardHeader>
+                  <CardTitle>{t('admin.rbac.role.permissionsCount', { count: role.permissions.length })}</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {groups.map(([module, items]) => (
+                    <div key={module}>
+                      <div className="mb-1 text-[length:var(--wk-text-sm)] font-semibold">{module}</div>
+                      <ul className="space-y-1 pl-2">
+                        {items.map((p) => (
+                          <li key={p.code} className="text-[length:var(--wk-text-sm)]">
+                            <span className="font-mono text-[length:var(--wk-text-xs)]">{p.code}</span>
+                            {p.is_global_only && (
+                              <Badge variant="warning" className="ml-2" title={t('admin.rbac.globalOnlyHint')}>
+                                {t('admin.rbac.globalOnly')}
+                              </Badge>
+                            )}
+                            <span className="ml-2 text-[var(--wk-muted-fg)]">{loc(p.description)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            ),
+          },
+          ...(canHistory.allowed || canManage.allowed
+            ? [{ id: 'history', label: t('admin.historyTab'), content: <RoleHistory roleId={role.id} /> }]
+            : []),
+        ]}
+      />
       {editing && (
         <EditRoleDialog
           role={role}
@@ -360,6 +381,6 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
           }}
         />
       )}
-    </div>
+    </>
   );
 }

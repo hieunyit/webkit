@@ -1,7 +1,8 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@hieunyit/webkit-core';
+import { translateErrorCode, useAuth } from '@hieunyit/webkit-core';
+import { enumLabel } from '../../../lib/enumLabel';
 import { Badge, Button, CopyableValue, DataRegion, Dialog, RelativeTime } from '@hieunyit/webkit-ui';
 
 /** Chi tiết một job nền: GET /jobs/{job_id} (tiến độ, kết quả, lỗi). Tự làm mới khi job còn chạy. */
@@ -38,7 +39,7 @@ export function JobDetailDialog({ jobId, onClose }: { jobId: string | null; onCl
             <dt className="text-[var(--wk-muted-fg)]">{t('admin.colStatus')}</dt>
             <dd>
               <Badge variant={job.status === 'succeeded' ? 'success' : job.status === 'failed' ? 'danger' : 'default'} dot>
-                {job.status}
+                {enumLabel(t, 'jobStatus', job.status)}
               </Badge>
             </dd>
             <dt className="text-[var(--wk-muted-fg)]">{t('admin.system.jobProgress')}</dt>
@@ -62,8 +63,12 @@ export function JobDetailDialog({ jobId, onClose }: { jobId: string | null; onCl
               <>
                 <dt className="text-[var(--wk-muted-fg)]">{t('admin.system.jobError')}</dt>
                 <dd className="text-[var(--wk-danger)]">
-                  {job.error.title}
-                  {job.error.detail ? `: ${job.error.detail}` : ''}
+                  {translateErrorCode(job.error.code ?? '', {}, t) ?? t('errors.generic')}
+                  {job.error.detail && (
+                    <span lang="en" className="block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                      {job.error.detail}
+                    </span>
+                  )}
                 </dd>
               </>
             )}

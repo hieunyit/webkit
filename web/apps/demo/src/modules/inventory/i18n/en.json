@@ -6,6 +6,7 @@
     "title": "Resources",
     "description": "Manage servers, databases and infrastructure services",
     "create": "Add resource",
+    "edit": "Edit resource",
     "importCsv": "Import CSV",
     "name": "Resource name",
     "env": "Environment",
@@ -25,5 +26,8 @@
     "archiveReason": "Archive reason",
     "reasonRequired": "Reason is required",
     "delete": "Delete permanently (archived)"
+  },
+  "errors": {
+    "already_archived": "The resource is already archived."
   }
 }

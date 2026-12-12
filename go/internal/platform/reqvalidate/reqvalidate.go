@@ -9,7 +9,15 @@
 // (415), malformed JSON (400), oversize body (413), missing body.
 //
 // A failure is the standard 422 validation_failed problem with one entry per violation: a JSON pointer for body
-// fields, the parameter name for parameters.
+// fields, the parameter name for parameters. Messages are English only, whatever Accept-Language says: clients
+// localize from the code and pointer (DECISIONS N3).
+//
+// Modes: off, log and enforce (api.validate_requests). In log mode a request carrying a field the client may not
+// send at all (read_only_field, unknown_field: spec 9 "readonly ... gửi lên bị từ chối") is still refused; every
+// other violation is only logged and counted (DECISIONS N3).
+//
+// The validator also indexes the operations of the merged document for the other spec-driven route steps
+// (Operation: operationId, deprecated, x-sunset, x-replaced-by), whatever the mode.
 package reqvalidate
 
 import (
@@ -29,6 +37,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
@@ -79,7 +88,24 @@ type operation struct {
 	route      *routers.Route
 	specParams []string // path parameter names in template order (spec names)
 	key        string   // "METHOD /spec/path" for logs and metrics
+	meta       OpMeta
 }
+
+// OpMeta is what the spec says about one operation beyond its schemas.
+type OpMeta struct {
+	OperationID string
+	Key         string // "METHOD /spec/path" (path relative to servers[0].url)
+	// Deprecated is `deprecated: true`. DeprecatedAt (x-deprecated-at) and Sunset (x-sunset) are dates (zero when
+	// absent); ReplacedBy (x-replaced-by) is the successor as a URI reference: an operationId of the same document
+	// is resolved to its full path template, anything else is kept as written.
+	Deprecated   bool
+	DeprecatedAt time.Time
+	Sunset       time.Time
+	ReplacedBy   string
+}
+
+// StrictCodes are the field error codes refused in log mode too: the client sent a field it may never send.
+var StrictCodes = []string{apierr.FieldReadOnlyField, apierr.FieldUnknownField}
 
 // loaded is a parsed document with the cache of its compiled JSON Schema 2020-12 validators (3.1 documents): without
 // it kin-openapi compiles the body schema on every request.
@@ -100,7 +126,7 @@ func New(spec []byte, mode Mode, log *slog.Logger) (*Validator, error) {
 		log = slog.Default()
 	}
 	v := &Validator{mode: mode, log: log, ops: map[string]*operation{}}
-	if mode == Off {
+	if len(spec) == 0 {
 		return v, nil
 	}
 	ld, err := load(spec)
@@ -115,6 +141,7 @@ func New(spec []byte, mode Mode, log *slog.Logger) (*Validator, error) {
 			base = u
 		}
 	}
+	byID := map[string]string{}
 	for p, item := range doc.Paths.Map() {
 		for method, op := range item.Operations() {
 			if op == nil {
@@ -133,10 +160,58 @@ func New(spec []byte, mode Mode, log *slog.Logger) (*Validator, error) {
 				route:      &routers.Route{Spec: doc, Path: p, PathItem: item, Method: method, Operation: &noSec},
 				specParams: names,
 				key:        method + " " + p,
+				meta:       opMeta(op, method+" "+p),
+			}
+			if op.OperationID != "" {
+				byID[op.OperationID] = full
 			}
 		}
 	}
+	for _, o := range v.ops {
+		if full, ok := byID[o.meta.ReplacedBy]; ok {
+			o.meta.ReplacedBy = full
+		}
+	}
 	return v, nil
+}
+
+func opMeta(op *openapi3.Operation, key string) OpMeta {
+	m := OpMeta{OperationID: op.OperationID, Key: key, Deprecated: op.Deprecated}
+	m.DeprecatedAt = extDate(op.Extensions["x-deprecated-at"])
+	m.Sunset = extDate(op.Extensions["x-sunset"])
+	if s, ok := op.Extensions["x-replaced-by"].(string); ok {
+		m.ReplacedBy = strings.TrimSpace(s)
+	}
+	return m
+}
+
+// extDate reads an x-* date: "2027-06-30" or an RFC 3339 timestamp (a YAML date may arrive as either).
+func extDate(v any) time.Time {
+	switch t := v.(type) {
+	case time.Time:
+		return t.UTC()
+	case string:
+		s := strings.TrimSpace(t)
+		if d, err := time.Parse(time.DateOnly, s); err == nil {
+			return d
+		}
+		if d, err := time.Parse(time.RFC3339, s); err == nil {
+			return d.UTC()
+		}
+	}
+	return time.Time{}
+}
+
+// Operation returns the spec metadata of METHOD path (full chi template), whatever the mode.
+func (v *Validator) Operation(method, path string) (OpMeta, bool) {
+	if v == nil {
+		return OpMeta{}, false
+	}
+	o, ok := v.ops[Key(method, path)]
+	if !ok {
+		return OpMeta{}, false
+	}
+	return o.meta, true
 }
 
 func load(spec []byte) (loaded, error) {
@@ -200,9 +275,15 @@ func (v *Validator) Wrap(method, path string, o RouteOptions, h http.Handler) ht
 			apierr.Write(w, r, err)
 			return
 		}
+		if len(fields) > 0 && pathViolation(fields, op.specParams) {
+			// A malformed path id (not a UUID...) names no object: 404 not_found in every mode, the answer the
+			// handlers give for it too (DECISIONS O1: one status for a malformed path parameter).
+			apierr.Write(w, r, apierr.NotFound())
+			return
+		}
 		if len(fields) > 0 {
 			metrics.RequestValidationFailures.WithLabelValues(op.key, string(v.mode)).Inc()
-			if v.mode == Enforce {
+			if v.mode == Enforce || strict(fields) {
 				apierr.Write(w, r, apierr.Validation(fields...))
 				return
 			}
@@ -211,6 +292,26 @@ func (v *Validator) Wrap(method, path string, o RouteOptions, h http.Handler) ht
 		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// pathViolation reports whether fs holds a violation of one of the path parameters names.
+func pathViolation(fs []apierr.FieldError, names []string) bool {
+	for _, f := range fs {
+		if f.Parameter != "" && slices.Contains(names, f.Parameter) {
+			return true
+		}
+	}
+	return false
+}
+
+// strict reports whether fs holds a violation refused in every mode (StrictCodes).
+func strict(fs []apierr.FieldError) bool {
+	for _, f := range fs {
+		if slices.Contains(StrictCodes, f.Code) {
+			return true
+		}
+	}
+	return false
 }
 
 // check validates r and returns the violations; r.Body is restored for the handler.
@@ -234,7 +335,7 @@ func (v *Validator) check(r *http.Request, op *operation, chiNames []string, ski
 			if errors.As(err, &mbe) {
 				return nil, apierr.PayloadTooLarge()
 			}
-			return nil, apierr.InvalidRequest("Không thể đọc dữ liệu yêu cầu").WithCause(err)
+			return nil, apierr.InvalidRequest("Cannot read the request body").WithCause(err)
 		}
 		if len(raw) > maxBody { // leave it to the handler (413); hand it the whole stream back
 			r.Body = readCloser{io.MultiReader(bytes.NewReader(raw), r.Body), r.Body}
@@ -252,11 +353,64 @@ func (v *Validator) check(r *http.Request, op *operation, chiNames []string, ski
 		vr.Body = http.NoBody // the handler's stream (multipart, CSV...) is never touched
 	}
 	in := &openapi3filter.RequestValidationInput{Request: vr, PathParams: params, Route: op.route, Options: opts}
-	verr := openapi3filter.ValidateRequest(r.Context(), in)
-	if verr == nil {
-		return nil, nil
+	var out []apierr.FieldError
+	if verr := openapi3filter.ValidateRequest(r.Context(), in); verr != nil {
+		out = fieldErrors(verr, vbody)
 	}
-	return fieldErrors(verr, vbody), nil
+	if vbody != nil {
+		out = dedupe(append(out, readOnlyFields(op.route.Operation, r.Header.Get("Content-Type"), vbody)...))
+	}
+	return out, nil
+}
+
+// readOnlyFields reports every readOnly property present in a JSON request body (spec 9: "readonly là server tự
+// điền, gửi lên bị từ chối"). kin-openapi's JSON Schema 2020-12 validator (3.1 documents) does not check readOnly
+// in requests, so the body is walked along its schema: properties (allOf merged), items, additionalProperties.
+// oneOf/anyOf branches are not followed (which branch applies is the validator's call).
+func readOnlyFields(op *openapi3.Operation, ctype string, body []byte) []apierr.FieldError {
+	if op == nil || op.RequestBody == nil || op.RequestBody.Value == nil {
+		return nil
+	}
+	mt := op.RequestBody.Value.Content.Get(ctype)
+	if mt == nil || mt.Schema == nil {
+		return nil
+	}
+	var v any
+	if json.Unmarshal(body, &v) != nil {
+		return nil
+	}
+	var out []apierr.FieldError
+	var walk func(sr *openapi3.SchemaRef, v any, path []string, depth int)
+	walk = func(sr *openapi3.SchemaRef, v any, path []string, depth int) {
+		if sr == nil || sr.Value == nil || depth > 32 {
+			return
+		}
+		sc := sr.Value
+		for _, sub := range sc.AllOf {
+			walk(sub, v, path, depth+1)
+		}
+		switch t := v.(type) {
+		case map[string]any:
+			for _, k := range slices.Sorted(maps.Keys(t)) {
+				p := append(slices.Clone(path), k)
+				if ps, ok := sc.Properties[k]; ok {
+					if ps != nil && ps.Value != nil && ps.Value.ReadOnly {
+						out = append(out, apierr.Field(pointer(p), apierr.FieldReadOnlyField, message(apierr.FieldReadOnlyField)))
+						continue
+					}
+					walk(ps, t[k], p, depth+1)
+				} else if ap := sc.AdditionalProperties.Schema; ap != nil {
+					walk(ap, t[k], p, depth+1)
+				}
+			}
+		case []any:
+			for i, x := range t {
+				walk(sc.Items, x, append(slices.Clone(path), strconv.Itoa(i)), depth+1)
+			}
+		}
+	}
+	walk(mt.Schema, v, nil, 0)
+	return out
 }
 
 type readCloser struct {
@@ -419,7 +573,7 @@ func bodyFields(se *openapi3.SchemaError, body []byte) []apierr.FieldError {
 			if p, ok := findKey(body, m[1]); ok {
 				at = p
 			}
-			return []apierr.FieldError{apierr.Field(pointer(append(append([]string(nil), at...), m[1])), apierr.FieldInvalidFormat, "Tên khoá không hợp lệ")}
+			return []apierr.FieldError{apierr.Field(pointer(append(append([]string(nil), at...), m[1])), apierr.FieldInvalidFormat, "Invalid key name")}
 		}
 	}
 	if len(out) == 0 {
@@ -492,7 +646,8 @@ func schemaCode(se *openapi3.SchemaError) string {
 	}
 }
 
-// detailed is the message naming the violated bound when the schema is known (e.g. "Tối đa 120 ký tự"), else def.
+// detailed is the message naming the violated bound when the schema is known (e.g. "At most 120 characters"),
+// else def.
 func detailed(se *openapi3.SchemaError, code, def string) string {
 	sc := se.Schema
 	if sc == nil {
@@ -500,54 +655,52 @@ func detailed(se *openapi3.SchemaError, code, def string) string {
 	}
 	switch {
 	case code == apierr.FieldTooLong && sc.MaxLength != nil:
-		return fmt.Sprintf("Tối đa %d ký tự", *sc.MaxLength)
+		return fmt.Sprintf("At most %d characters", *sc.MaxLength)
 	case code == apierr.FieldTooShort && sc.MinLength > 0:
-		return fmt.Sprintf("Tối thiểu %d ký tự", sc.MinLength)
+		return fmt.Sprintf("At least %d characters", sc.MinLength)
 	case code == apierr.FieldNotInEnum && len(sc.Enum) > 0 && len(sc.Enum) <= 12:
 		vals := make([]string, 0, len(sc.Enum))
 		for _, e := range sc.Enum {
 			vals = append(vals, fmt.Sprint(e))
 		}
-		return "Giá trị phải là một trong: " + strings.Join(vals, ", ")
+		return "Value must be one of: " + strings.Join(vals, ", ")
 	case se.SchemaField == "minItems" || se.SchemaField == "maxItems":
 		if sc.MaxItems != nil {
-			return fmt.Sprintf("Số phần tử phải từ %d đến %d", sc.MinItems, *sc.MaxItems)
+			return fmt.Sprintf("Must have %d to %d items", sc.MinItems, *sc.MaxItems)
 		}
-		return fmt.Sprintf("Cần ít nhất %d phần tử", sc.MinItems)
+		return fmt.Sprintf("Must have at least %d items", sc.MinItems)
 	case code == apierr.FieldOutOfRange && (sc.Min != nil || sc.Max != nil):
 		switch {
 		case sc.Min != nil && sc.Max != nil:
-			return fmt.Sprintf("Giá trị phải từ %v đến %v", *sc.Min, *sc.Max)
+			return fmt.Sprintf("Value must be between %v and %v", *sc.Min, *sc.Max)
 		case sc.Min != nil:
-			return fmt.Sprintf("Giá trị tối thiểu là %v", *sc.Min)
+			return fmt.Sprintf("Minimum value is %v", *sc.Min)
 		default:
-			return fmt.Sprintf("Giá trị tối đa là %v", *sc.Max)
+			return fmt.Sprintf("Maximum value is %v", *sc.Max)
 		}
 	}
 	return def
 }
 
+// messages are the generic texts per field error code. API text is English only; clients localize by code and
+// pointer (DECISIONS N3).
+var messages = map[string]string{
+	apierr.FieldRequired:      "Required field",
+	apierr.FieldUnknownField:  "Unsupported field",
+	apierr.FieldReadOnlyField: "Read-only field",
+	apierr.FieldTooShort:      "Value is too short",
+	apierr.FieldTooLong:       "Value is too long",
+	apierr.FieldNotInEnum:     "Value is not one of the allowed values",
+	apierr.FieldOutOfRange:    "Value is out of range",
+	apierr.FieldDuplicate:     "Duplicate items",
+	apierr.FieldInvalidFormat: "Invalid format",
+}
+
 func message(code string) string {
-	switch code {
-	case apierr.FieldRequired:
-		return "Trường bắt buộc"
-	case apierr.FieldUnknownField:
-		return "Trường không được hỗ trợ"
-	case apierr.FieldReadOnlyField:
-		return "Trường chỉ đọc"
-	case apierr.FieldTooShort:
-		return "Giá trị quá ngắn"
-	case apierr.FieldTooLong:
-		return "Giá trị quá dài"
-	case apierr.FieldNotInEnum:
-		return "Giá trị không nằm trong danh sách cho phép"
-	case apierr.FieldOutOfRange:
-		return "Giá trị ngoài khoảng cho phép"
-	case apierr.FieldDuplicate:
-		return "Có phần tử trùng lặp"
-	default:
-		return "Sai định dạng"
+	if m, ok := messages[code]; ok {
+		return m
 	}
+	return messages[apierr.FieldInvalidFormat]
 }
 
 func dedupe(in []apierr.FieldError) []apierr.FieldError {

@@ -156,7 +156,7 @@ func (m *Module) Routes(r module.Router) {
 	r.GET("/roles", requireAuth(m.svc.handleListRoles), pub)
 	r.POST("/roles", m.svc.handleCreateRole, module.Require("role:manage"))
 	r.GET("/roles/{role_id}", requireAuth(m.svc.handleGetRole), pub)
-	r.PATCH("/roles/{role_id}", m.svc.handlePatchRole, module.Require("role:manage"))
+	r.PATCH("/roles/{role_id}", m.svc.handlePatchRole, module.Require("role:manage"), module.MergePatch())
 	r.DELETE("/roles/{role_id}", m.svc.handleDeleteRole, module.Require("role:manage"))
 
 	// Router: member:manage at any scope (or system-wide); the handlers check the exact scope (RBAC-04, IAM-09).
@@ -164,7 +164,7 @@ func (m *Module) Routes(r module.Router) {
 	// Listing: member:manage, or the caller's own bindings (handleListBindings checks).
 	r.GET("/role-bindings", requireAuth(m.svc.handleListBindings), module.Authenticated())
 	r.POST("/role-bindings", requireAuth(m.svc.handleCreateBinding), anyMember...)
-	r.PATCH("/role-bindings/{role_binding_id}", requireAuth(m.svc.handlePatchBinding), anyMember...)
+	r.PATCH("/role-bindings/{role_binding_id}", requireAuth(m.svc.handlePatchBinding), append(anyMember, module.MergePatch())...)
 	r.Batch("/role-bindings:batchDelete", requireAuth(m.svc.handleBatchDeleteBindings), anyMember...)
 	r.DELETE("/role-bindings/{role_binding_id}", requireAuth(m.svc.handleDeleteBinding), anyMember...)
 }

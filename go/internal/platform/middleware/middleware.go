@@ -13,6 +13,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -28,7 +29,58 @@ import (
 
 type ctxKey int
 
-const clientIPKey ctxKey = iota
+const (
+	clientIPKey ctxKey = iota
+	logFieldsKey
+)
+
+// LogFields is the mutable per-request holder AccessLog puts into the context (OPS-02, §2 #19). Inner layers run
+// with a derived context that the access log never sees, so they record what the log line needs here instead:
+// auth.Middleware the actor (SetLogActor), the router the owning module (SetLogModule).
+type LogFields struct {
+	mu          sync.Mutex
+	userID      string
+	subjectType string
+	module      string
+}
+
+// WithLogFields returns ctx carrying a fresh LogFields holder.
+func WithLogFields(ctx context.Context) (context.Context, *LogFields) {
+	f := &LogFields{}
+	return context.WithValue(ctx, logFieldsKey, f), f
+}
+
+func logFieldsFrom(ctx context.Context) *LogFields {
+	f, _ := ctx.Value(logFieldsKey).(*LogFields)
+	return f
+}
+
+// SetLogActor records the authenticated subject for the access log line. No-op without a holder (jobs, tests).
+func SetLogActor(ctx context.Context, subjectType string, id uuid.UUID) {
+	if f := logFieldsFrom(ctx); f != nil {
+		f.mu.Lock()
+		f.subjectType = subjectType
+		if id != uuid.Nil {
+			f.userID = id.String()
+		}
+		f.mu.Unlock()
+	}
+}
+
+// SetLogModule records the module owning the matched route for the access log line. No-op without a holder.
+func SetLogModule(ctx context.Context, name string) {
+	if f := logFieldsFrom(ctx); f != nil {
+		f.mu.Lock()
+		f.module = name
+		f.mu.Unlock()
+	}
+}
+
+func (f *LogFields) snapshot() (userID, subjectType, mod string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.userID, f.subjectType, f.module
+}
 
 var validReqIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
@@ -138,12 +190,15 @@ func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// AccessLog writes structured JSON access logs containing request_id, user_id, route, status, and latency (OPS-02, SEC-11).
+// AccessLog writes structured JSON access logs containing request_id, user_id, subject_type, module, route, status
+// and latency (OPS-02, SEC-11). user_id/module come from the LogFields holder filled by the inner layers.
 func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			rw := &logWriter{ResponseWriter: w, status: http.StatusOK}
+			ctx, fields := WithLogFields(r.Context())
+			r = r.WithContext(ctx)
 			next.ServeHTTP(rw, r)
 			if logger == nil {
 				return
@@ -166,8 +221,15 @@ func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 				"duration_ms", time.Since(start).Milliseconds(),
 				"ip", ip,
 			}
-			if a, ok := module.ActorFrom(r.Context()); ok {
-				attrs = append(attrs, "user_id", a.ID.String(), "subject_type", a.SubjectType)
+			uid, st, mod := fields.snapshot()
+			if a, ok := module.ActorFrom(r.Context()); ok && st == "" { // actor set by an outer layer (tests)
+				uid, st = a.ID.String(), a.SubjectType
+			}
+			if st != "" {
+				attrs = append(attrs, "user_id", uid, "subject_type", st)
+			}
+			if mod != "" {
+				attrs = append(attrs, "module", mod)
 			}
 			if tid := platotel.TraceID(r.Context()); tid != "" {
 				attrs = append(attrs, "trace_id", tid)
@@ -289,7 +351,7 @@ func CSRF(cfg CSRFConfig) func(http.Handler) http.Handler {
 
 			// Spec 3.1: sending both cookie and Bearer token -> 400 invalid_request (even on GET).
 			if hasBearer && hasCookie {
-				apierr.Write(w, r, apierr.InvalidRequest("Không được gửi cả cookie phiên và Bearer token"))
+				apierr.Write(w, r, apierr.InvalidRequest("Send either a session cookie or a Bearer token, not both"))
 				return
 			}
 			if isSafeMethod(r.Method) {

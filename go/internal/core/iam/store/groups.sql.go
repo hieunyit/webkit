@@ -77,7 +77,7 @@ func (q *Queries) DeleteGroupMember(ctx context.Context, arg DeleteGroupMemberPa
 const getGroup = `-- name: GetGroup :one
 SELECT g.id, g.name, g.description,
        (SELECT count(*) FROM core.group_members gm WHERE gm.group_id = g.id AND (gm.expires_at IS NULL OR gm.expires_at > $1::timestamptz))::bigint AS member_count,
-       g.version, g.created_at, g.updated_at
+       g.version, g.created_at, g.updated_at, g.source
 FROM core.groups g
 WHERE g.id = $2
 `
@@ -95,6 +95,7 @@ type GetGroupRow struct {
 	Version     int64
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	Source      string
 }
 
 func (q *Queries) GetGroup(ctx context.Context, arg GetGroupParams) (GetGroupRow, error) {
@@ -108,6 +109,7 @@ func (q *Queries) GetGroup(ctx context.Context, arg GetGroupParams) (GetGroupRow
 		&i.Version,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.Source,
 	)
 	return i, err
 }
@@ -223,6 +225,84 @@ func (q *Queries) GroupIDByName(ctx context.Context, name string) (uuid.UUID, er
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const groupsGrantSuperAdmin = `-- name: GroupsGrantSuperAdmin :one
+SELECT EXISTS(SELECT 1 FROM core.role_bindings rb JOIN core.roles r ON r.id = rb.role_id
+              WHERE rb.subject_type = 'group' AND rb.subject_id = ANY($1::uuid[]) AND r.code = 'super_admin'
+                AND (rb.expires_at IS NULL OR rb.expires_at > $2::timestamptz)) AS ok
+`
+
+type GroupsGrantSuperAdminParams struct {
+	GroupIds []uuid.UUID
+	Now      time.Time
+}
+
+// SEC-27 (COMPLIANCE v5 gap #2): whether one of the groups holds an active super_admin binding, i.e. adding a member
+// grants super admin indirectly.
+func (q *Queries) GroupsGrantSuperAdmin(ctx context.Context, arg GroupsGrantSuperAdminParams) (bool, error) {
+	row := q.db.QueryRow(ctx, groupsGrantSuperAdmin, arg.GroupIds, arg.Now)
+	var ok bool
+	err := row.Scan(&ok)
+	return ok, err
+}
+
+const groupsInviteInfo = `-- name: GroupsInviteInfo :many
+SELECT g.id AS group_id, (rb.id IS NOT NULL)::boolean AS has_binding,
+       rb.scope_module, rb.scope_kind, rb.scope_id, r.code AS role_code,
+       COALESCE(array_agg(rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}')::text[] AS permissions
+FROM core.groups g
+LEFT JOIN core.role_bindings rb ON rb.subject_type = 'group' AND rb.subject_id = g.id
+     AND (rb.expires_at IS NULL OR rb.expires_at > $1::timestamptz)
+LEFT JOIN core.roles r ON r.id = rb.role_id
+LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
+WHERE g.id = ANY($2::uuid[])
+GROUP BY g.id, rb.id, r.code
+`
+
+type GroupsInviteInfoParams struct {
+	Now      time.Time
+	GroupIds []uuid.UUID
+}
+
+type GroupsInviteInfoRow struct {
+	GroupID     uuid.UUID
+	HasBinding  bool
+	ScopeModule *string
+	ScopeKind   *string
+	ScopeID     *uuid.UUID
+	RoleCode    *string
+	Permissions []string
+}
+
+// EXT4 #7a: existence + active bindings of every group of an invitation batch in one round trip. A group without
+// bindings yields one row with has_binding = false; a missing group yields none.
+func (q *Queries) GroupsInviteInfo(ctx context.Context, arg GroupsInviteInfoParams) ([]GroupsInviteInfoRow, error) {
+	rows, err := q.db.Query(ctx, groupsInviteInfo, arg.Now, arg.GroupIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GroupsInviteInfoRow{}
+	for rows.Next() {
+		var i GroupsInviteInfoRow
+		if err := rows.Scan(
+			&i.GroupID,
+			&i.HasBinding,
+			&i.ScopeModule,
+			&i.ScopeKind,
+			&i.ScopeID,
+			&i.RoleCode,
+			&i.Permissions,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertGroup = `-- name: InsertGroup :exec
@@ -359,6 +439,38 @@ func (q *Queries) SubjectBindingScopes(ctx context.Context, arg SubjectBindingSc
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const superAdminGroupIDs = `-- name: SuperAdminGroupIDs :many
+SELECT DISTINCT rb.subject_id::uuid AS group_id FROM core.role_bindings rb JOIN core.roles r ON r.id = rb.role_id
+WHERE rb.subject_type = 'group' AND rb.subject_id = ANY($1::uuid[]) AND r.code = 'super_admin'
+  AND (rb.expires_at IS NULL OR rb.expires_at > $2::timestamptz)
+`
+
+type SuperAdminGroupIDsParams struct {
+	GroupIds []uuid.UUID
+	Now      time.Time
+}
+
+// EXT4 #7a: GroupsGrantSuperAdmin for a whole :batchInvite at once: which of the groups hold an active super_admin binding.
+func (q *Queries) SuperAdminGroupIDs(ctx context.Context, arg SuperAdminGroupIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, superAdminGroupIDs, arg.GroupIds, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var group_id uuid.UUID
+		if err := rows.Scan(&group_id); err != nil {
+			return nil, err
+		}
+		items = append(items, group_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

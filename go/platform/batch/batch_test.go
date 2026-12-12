@@ -16,6 +16,7 @@ import (
 func parseBody[P any](t *testing.T, s Spec[P], body string) ([]uuid.UUID, map[uuid.UUID]int64, error) {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodPost, "/x:batchY", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
 	ids, versions, _, err := parse(r, s)
 	return ids, versions, err
 }
@@ -76,7 +77,7 @@ func TestM_4_ParseItems(t *testing.T) {
 }
 
 // CheckVersion: outside a batch it is a no-op; inside, a different version is etag_mismatch (mapped to the per-object
-// code precondition_failed) and the call is recorded so a Versioned Apply that skips it is caught.
+// code etag_mismatch) and the call is recorded so a Versioned Apply that skips it is caught.
 func TestM_4_CheckVersion(t *testing.T) {
 	if err := CheckVersion(context.Background(), 5); err != nil {
 		t.Fatal(err)

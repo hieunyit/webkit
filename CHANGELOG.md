@@ -10,6 +10,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ### Phá vỡ
 - Thao tác lô nhận `items: [{id, version}]`; gửi `ids` hoặc `filter` → 428. `batchTarget` (webkit-core) đổi thành `batchItems`.
 - npm scope đổi từ `@hieuny` sang `@hieunyit`.
+- `migrate.on_start` mặc định `false` (OPS-03): bật bằng `WEBKIT_MIGRATE_ON_START=true` hoặc chạy lệnh `migrate`; Helm vẫn migrate qua Job.
 
 ### Thêm
 - Đợt M (`d600c7c`, `d768b35`): audit lệnh ghi bị từ chối trong handler, forwarder audit (NDJSON `webkit.audit.v1`),
@@ -17,6 +18,9 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   If-Match theo từng mục cho thao tác lô, `hidden_count`, kiểm request theo OpenAPI lúc chạy
   (`api.validate_requests`), zod sinh từ OpenAPI, `info.x-changelog`.
 - README gốc, `CHANGELOG.md`, `docs/COMPATIBILITY.md`, `docs/RELEASING.md` (quy trình phát hành, chưa kích hoạt).
+- Đợt N2: access log có `user_id`/`module`; `GET /unused-api-tokens` + job `iam.unused_tokens` (IAM-11, `policies.unused_token_days`);
+  dữ liệu nhập xoá ngay khi hết hạn; dashboard Helm có panel SLO và tốc độ cháy ngân sách lỗi; export `core.users` lọc theo
+  `group_id` và từ chối khoá lọc lạ; delivery outbox bị panic/kẹt `running` được thử lại (lease 10 phút).
 - Cấu hình changesets cho npm workspaces (`web/.changeset`, script `npm run changeset`).
 
 ## [1.0.0] - 2026-12-12

@@ -5,14 +5,11 @@
       "entry": [
         "scripts/*.mjs",
         "e2e/**/*.{ts,mjs}",
-        "tests/**/*.{ts,tsx}",
-        "vitest.setup.ts",
-        "vitest.config.ts"
+        "tests/**/*.{ts,tsx}"
       ]
     },
     "packages/webkit-ui": {
       "entry": [
-        "src/index.ts",
         "src/**/*.test.tsx",
         "src/stories/*.stories.tsx",
         ".storybook/*.{ts,tsx}"
@@ -20,36 +17,23 @@
     },
     "packages/webkit-core": {
       "entry": [
-        "src/index.ts",
         "src/**/*.test.tsx"
       ]
     },
     "packages/webkit-app": {
       "entry": [
-        "src/index.ts",
         "src/**/*.test.tsx"
-      ]
-    },
-    "packages/webkit-testkit": {
-      "entry": [
-        "src/index.tsx"
       ]
     },
     "apps/demo": {
       "entry": [
-        "src/main.tsx",
         "src/**/*.test.tsx",
         "src/modules/*/index.ts",
         "src/modules/*/api/schema.zod.ts"
       ]
     }
   },
-  "ignore": [
-    "**/dist/**",
-    "**/storybook-static/**"
-  ],
   "ignoreDependencies": [
-    "eslint-import-resolver-typescript",
     "@hieunyit/webkit-testkit",
     "playwright-core",
     "@tanstack/react-router",

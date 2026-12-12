@@ -273,7 +273,12 @@ func (a *App) handler() http.Handler {
 	for _, rc := range a.routers {
 		for _, r := range rc.routes {
 			r.val.h = a.validator.Wrap(r.info.Method, r.info.Path, reqvalidate.RouteOptions{Skip: r.val.skip, SkipBody: r.val.skipBody}, r.val.next)
-			api.Method(r.info.Method, strings.TrimPrefix(r.info.Path, "/api/v1"), r.h)
+			h := r.h
+			if r.info.Method == http.MethodGet && !r.info.Spec.Streaming { // A34/A62: weak ETag + 304 on 200 JSON
+				h = httpx.ConditionalGET(h)
+			}
+			h = a.deprecation(r.info, h) // 10.3/A43: Deprecation/Sunset/Link + webkit_deprecated_calls_total
+			api.Method(r.info.Method, strings.TrimPrefix(r.info.Path, "/api/v1"), h)
 		}
 	}
 	for _, r := range a.root {
@@ -295,9 +300,7 @@ func (a *App) requestValidator() (*reqvalidate.Validator, error) {
 	if err != nil {
 		return nil, err
 	}
-	if mode == reqvalidate.Off {
-		return reqvalidate.New(nil, mode, a.log)
-	}
+	// The merged document is indexed in every mode: the deprecation step (Deprecation/Sunset headers) reads it too.
 	spec, err := system.MergeModuleSpecs(a.reg.Modules)
 	if err != nil {
 		return nil, err

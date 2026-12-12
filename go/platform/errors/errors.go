@@ -104,6 +104,10 @@ func Unauthenticated() *Error { return impl.Unauthenticated() }
 // PermissionDenied is 403 permission_denied with required_permission=perm.
 func PermissionDenied(perm string) *Error { return impl.PermissionDenied(perm) }
 
+// RoleRequired is 403 permission_denied with required_role=role, for an action that needs a role rather than a
+// permission. required_permission always holds a permission code, never a role.
+func RoleRequired(role string) *Error { return impl.RoleRequired(role) }
+
 // NotFound is 404 not_found.
 func NotFound() *Error { return impl.NotFound() }
 

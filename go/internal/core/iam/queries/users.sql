@@ -26,17 +26,15 @@ WHERE status IN ('active','invited','locked')
 ORDER BY lower(name), id
 LIMIT @row_limit;
 
--- name: GroupExists :one
-SELECT EXISTS(SELECT 1 FROM core.groups WHERE id = @id) AS ok;
-
--- name: GetRoleInviteInfo :one
-SELECT COALESCE(r.code,'')::text AS code,
+-- name: GetRolesInviteInfo :many
+-- EXT4 #7a: code, permissions and global-only flag of every role of an invitation (or :batchInvite) in one round trip.
+SELECT r.id, COALESCE(r.code,'')::text AS code,
        COALESCE(array_agg(rp.permission_code) FILTER (WHERE rp.permission_code IS NOT NULL), '{}')::text[] AS permissions,
        COALESCE(bool_or(p.is_global_only), false)::boolean AS has_global_only
 FROM core.roles r
 LEFT JOIN core.role_permissions rp ON rp.role_id = r.id
 LEFT JOIN core.permissions p ON p.code = rp.permission_code
-WHERE r.id = @id
+WHERE r.id = ANY(@ids::uuid[])
 GROUP BY r.id;
 
 -- name: GetRoleCode :one
@@ -158,6 +156,21 @@ WHERE u.status = 'active' AND (
 	)
 )
 ORDER BY u.id FOR UPDATE;
+
+-- name: IsSuperAdminAnyStatus :one
+-- EXT4 #1: target side of the super admin guard. Any status (a locked or invited super admin is still one once
+-- reactivated): the flag, a direct super_admin binding, or membership in a group holding super_admin.
+SELECT (EXISTS(
+	SELECT 1 FROM core.users u WHERE u.id = @user_id::uuid AND u.is_super_admin = true
+) OR EXISTS(
+	SELECT 1 FROM core.role_bindings rb JOIN core.roles r ON r.id = rb.role_id
+	WHERE r.code = 'super_admin' AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz) AND (
+		(rb.subject_type = 'user' AND rb.subject_id = @user_id::uuid)
+		OR (rb.subject_type = 'group' AND rb.subject_id IN (
+			SELECT gm.group_id FROM core.group_members gm
+			WHERE gm.user_id = @user_id::uuid AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz)))
+	)
+))::boolean AS ok;
 
 -- name: CountUserSessionsTotal :one
 SELECT count(*) FROM core.sessions WHERE user_id = @user_id AND state = 'active' AND expires_at > @now::timestamptz;

@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Filter, Inbox, Lock, Plus, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { isApiError } from '@hieunyit/webkit-core';
+import { describeError, isApiError } from '@hieunyit/webkit-core';
 import { Button, CopyableValue, Skeleton } from './primitives';
 
 const SK_WIDTHS = ['w-[70%]', 'w-[55%]', 'w-[80%]', 'w-[62%]', 'w-[48%]'];
@@ -14,7 +14,7 @@ export function LoadingState({ rows = 5 }: { rows?: number }) {
       aria-busy="true"
       aria-label={t('app.loading')}
       data-testid="wk-loading-state"
-      className="overflow-hidden rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]"
+      className="wk-frame overflow-hidden rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]"
     >
       <div className="flex items-center gap-4 border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-4 py-2">
         <Skeleton className="h-3 w-24" />
@@ -63,7 +63,7 @@ export function EmptyState({
   return (
     <div
       data-testid="wk-empty-state"
-      className="flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
+      className="wk-frame flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
     >
       <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-muted-fg)]">
         <Icon className="h-[22px] w-[22px]" aria-hidden="true" />
@@ -102,17 +102,15 @@ export interface ErrorStateProps {
 export function ErrorState({ error, title, onRetry }: ErrorStateProps) {
   const { t } = useTranslation('core');
   const requestId = isApiError(error) ? error.requestId : undefined;
-  const message = isApiError(error)
-    ? error.problem.detail || error.problem.title
-    : error instanceof Error
-      ? error.message
-      : t('errors.generic');
+  // O2: thông điệp chính dịch theo `code`; `detail` tiếng Anh của server chỉ là dòng phụ (lang="en").
+  const described = describeError(error, (key, opts) => String(t(key, opts as never)));
+  const message = described.message;
 
   return (
     <div
       role="alert"
       data-testid="wk-error-state"
-      className="flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
+      className="wk-frame flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
     >
       <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-danger)]">
         <AlertTriangle className="h-[22px] w-[22px]" aria-hidden="true" />
@@ -121,6 +119,16 @@ export function ErrorState({ error, title, onRetry }: ErrorStateProps) {
         {title ?? t('errors.generic')}
       </h3>
       <p className="max-w-[320px] text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{message}</p>
+      {described.detail && (
+        <p
+          lang="en"
+          data-testid="wk-error-detail"
+          title={t('errors.technicalDetail')}
+          className="max-w-[320px] text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
+        >
+          {described.detail}
+        </p>
+      )}
       {requestId && (
         <div className="flex items-center gap-1.5 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
           <CopyableValue value={requestId} />
@@ -147,7 +155,7 @@ export function ForbiddenState({ requiredPermission, scope }: ForbiddenStateProp
     <div
       role="alert"
       data-testid="wk-forbidden-state"
-      className="flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
+      className="wk-frame flex min-h-[240px] flex-col items-center justify-center gap-3 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-6 py-10 text-center [box-shadow:var(--wk-shadow-1)]"
     >
       <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--wk-subtle)] text-[var(--wk-warning)]">
         <Lock className="h-[22px] w-[22px]" aria-hidden="true" />

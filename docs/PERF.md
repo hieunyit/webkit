@@ -126,6 +126,11 @@ users:batchInvite, 200 user, mỗi user 1 nhóm và 1 role:
   - 200 × (GetRoleCode, InsertInvitedUser, AddManualGroupMember, InsertInvitedBinding, InvitationRevokeOpen, InvitationInsert);
   - 200 GetUserView.
 - Sau: khoảng 6 round trip cộng audit. Mỗi user vẫn có 1 audit event, vì đó là một mắt xích chain.
+- Đính chính (N6, EXTERNAL-4 mục 7a): con số 6 ở trên chỉ tính phần ghi. Bước validate khi đó vẫn chạy cho từng dòng GroupExists, GroupBindingGrants (kiểm leo thang H3), GetRoleInviteInfo và các Authz.Check; phần ghi chạy GroupsGrantSuperAdmin (SEC-27) cho từng dòng. Tức là ít nhất 4 câu SQL mỗi dòng, khoảng 800+ câu cho 200 dòng.
+- Sau N6 (`TestN6_5_BatchInviteRoundTrips`, đếm bằng testkit.QueryCounter, 200 dòng, mỗi dòng 1 nhóm và 1 role, không tính audit và BEGIN/COMMIT): 12 câu SQL với super admin, 13 câu với manager không phải super admin; với 1 dòng cũng là 12/13 câu.
+  - Validate: GroupsInviteInfo 1 (nhóm tồn tại + binding của nhóm), GetRolesInviteInfo 1, UserHasGlobalPerm 4 (Authz.Check memo theo request), UserEffectiveGrants 1 (grantCap, chỉ khi không phải super admin), UsersByEmails 1.
+  - Ghi: GetRoleCode 1, InsertInvitedUsers 1, AddManualGroupMembers 1, SuperAdminGroupIDs 1 (thay 200 × GroupsGrantSuperAdmin), ListUserViewsByIDs 1. InsertInvitedBindings là một pgx batch (1 round trip, không hiện trong QueryCounter). Invitation: auth.Service.IssueInvitations ghi theo lô; AuthOps giả trong test ghi từng user (400 câu, đã loại khỏi số trên).
+  - Mỗi user vẫn có 1 audit event (mắt xích chain), nên tổng round trip của request vẫn tăng theo số dòng ở phần audit.
 
 Job và event (LISTEN/NOTIFY): khi rảnh, worker chờ tới 30 s (fallback) hoặc tới hàng đến hạn kế tiếp. Job hoặc event commit sẽ được xử lý sau 9–17 ms (`TestP_P4b_…`, fallback đặt 1 phút). Trước P4b, độ trễ khi rảnh là 0,5–5 s, và mỗi worker poll mỗi 5 s.
 
@@ -196,3 +201,33 @@ Lấy mẫu từ cổng ops (:29090/metrics) mỗi phút:
 - Phần "không kiểm" đã gồm httptest + chi, nên chi phí riêng của bước kiểm là khoảng 25–30 µs CPU mỗi request. So với thời gian một request API thật (1–15 ms, phần lớn là DB), đây là dưới 3%; ở 1.200 RPS mỗi pod là khoảng 3–4% một vCPU.
 - Hai điều làm chi phí nhỏ: (1) validator JSON Schema 2020-12 (spec 3.1) được biên dịch một lần mỗi schema nhờ `openapi3.JSONSchema2020Cache`; thiếu cache, kin-openapi biên dịch lại schema body ở mỗi request (đắt hơn nhiều lần). (2) Bỏ phần kiểm security của kin-openapi (đã xác thực ở middleware trước; phần đó đọc lại toàn bộ body vào bộ nhớ).
 - Tài liệu spec được nạp một lần lúc Build (vài chục ms) và dùng chung theo hash giữa các app trong cùng process (test dựng nhiều app).
+
+## Soak 3 giờ (2026-12-12)
+
+| Thông số | Giá trị |
+|---|---|
+| Kịch bản | k6 `soak`, 100 RPS cố định trong 3 giờ |
+| Dữ liệu mồi | 50k user, 50k resource, 200k audit event (`tools/perf/setup.sh`) |
+| Server | `serve`, chạy trên DB `webkit_soak` |
+| Công cụ | `SOAK_DUR=3h tools/perf/soak.sh long3h` |
+
+Máy chạy chung với các container khác và các agent khác chạy test song song, nên các số dưới đây chỉ dùng để tham khảo.
+
+### Kết quả tải
+- Tổng 1.079.916 request, đúng 100,0 RPS, lỗi 0%.
+- Độ trễ: p50 9,1 ms, p95 17,9 ms, p99 27,4 ms, max 1,06 s (một lần, cùng lúc máy bận).
+
+### Goroutine và RSS, lấy mẫu mỗi phút
+
+| Giờ | Goroutine (min–max, tb) | RSS MiB (min–max, tb) |
+|---|---|---|
+| 1 | 39–45, tb 41,7 | 57,6–61,3, tb 59,4 |
+| 2 | 39–58, tb 46,3 | 41,4–63,0, tb 54,1 |
+| 3 | 52–58, tb 54,5 | 40,7–44,1, tb 42,4 |
+
+### Nhận định
+- **RSS** giảm dần, nên không có rò rỉ bộ nhớ.
+- **Goroutine** tăng một bậc lúc 05:54Z, từ khoảng 45 lên khoảng 58, rồi giữ phẳng trong suốt giờ thứ 3 mà không tăng tuyến tính.
+- Bậc tăng này trùng lúc máy chạy test nặng song song. Cách giải thích hợp lý: độ trễ tăng làm k6 mở thêm VU và kết nối keep-alive, mỗi kết nối giữ một goroutine. Đây không phải dấu hiệu rò rỉ.
+- Chưa xác nhận được nguyên nhân bằng goroutine dump, vì binary không mở pprof.
+- **Đề xuất:** thêm `/debug/pprof` trên cổng ops, sau cấu hình `observability.pprof` (mặc định tắt). Có pprof thì lần soak sau so được dump đầu và cuối.

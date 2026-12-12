@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/hieunyit/webkit/go/internal/platform/listrows"
@@ -44,8 +43,12 @@ func RouteRules(limiter Limiter, ipFn func(*http.Request) string) func(http.Hand
 // BulkReadLimit is the hourly per-actor list-read volume that raises a security alert (spec section 7).
 const BulkReadLimit = 20000
 
+// BulkReadScope is the Counter scope of BulkReadAlert (core.rate_limits.scope with the postgres store).
+const BulkReadScope = "bulk_read"
+
 // BulkReadAlert counts the rows each actor's list reads (GET on collection endpoints) actually returned over a
-// rolling hour and calls alert once per actor per hour when the total exceeds limit (PLT-06/A64).
+// rolling hour and calls alert once per actor per hour when the total exceeds limit (PLT-06/A64). It counts per
+// replica (in memory); BulkReadAlertCounter counts in a shared store.
 //
 // The count comes, in order of preference, from listrows.Report (pagination.ServeList and WriteSlice report
 // len(items)), else from the length of the top-level "items" array of a 200 JSON response (hand-rolled list
@@ -53,16 +56,24 @@ const BulkReadLimit = 20000
 // 200 and bodies without "items" count 0. Accept: text/csv lists (csvlist) re-enter the chain page by page, so each
 // page is counted here as it is read.
 func BulkReadAlert(limit int, now func() time.Time, alert func(r *http.Request, actor string, total int)) func(http.Handler) http.Handler {
-	if now == nil {
-		now = time.Now
+	return BulkReadAlertCounter(NewMemoryLimiter(now), limit, alert)
+}
+
+// CounterOf returns l as a Counter, nil when it is not one (BulkReadAlertCounter then counts per replica).
+func CounterOf(l Limiter) Counter {
+	c, _ := l.(Counter)
+	return c
+}
+
+// BulkReadAlertCounter is BulkReadAlert counting through c (A65, COMPLIANCE v5 gap #4): with the PGLimiter (or any
+// Counter backed by core.rate_limits) the 20,000 rows/hour are counted across every replica, scope BulkReadScope,
+// key "<subject_type>:<id>", each list read adding the rows it returned. alert fires on the read whose add moves the
+// total over limit, i.e. once per actor per window cluster-wide. An error of c skips the count of that read (the
+// caller wraps c with its own fallback, see webkit's lazyPGLimiter); nil c counts per replica.
+func BulkReadAlertCounter(c Counter, limit int, alert func(r *http.Request, actor string, total int)) func(http.Handler) http.Handler {
+	if c == nil {
+		c = NewMemoryLimiter()
 	}
-	type bucket struct {
-		start   time.Time
-		total   int
-		alerted bool
-	}
-	var mu sync.Mutex
-	buckets := map[string]*bucket{}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Method != http.MethodGet {
@@ -83,24 +94,11 @@ func BulkReadAlert(limit int, now func() time.Time, alert func(r *http.Request, 
 				return
 			}
 			key := act.SubjectType + ":" + act.ID.String()
-			t := now()
-			mu.Lock()
-			b := buckets[key]
-			if b == nil || t.Sub(b.start) >= time.Hour {
-				if len(buckets) > 10000 {
-					buckets = map[string]*bucket{}
-				}
-				b = &bucket{start: t}
-				buckets[key] = b
+			total, err := c.Add(r.Context(), BulkReadScope, key, n, time.Hour)
+			if err != nil {
+				return
 			}
-			b.total += n
-			fire := b.total > limit && !b.alerted
-			if fire {
-				b.alerted = true
-			}
-			total := b.total
-			mu.Unlock()
-			if fire && alert != nil {
+			if total > limit && total-n <= limit && alert != nil {
 				alert(r, key, total)
 			}
 		})

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -143,7 +144,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		meta := s.Meta(r)
 		switch {
 		case authz != "" && ck != nil:
-			apierr.Write(w, r, apierr.InvalidRequest("không gửi đồng thời cookie phiên và API token"))
+			apierr.Write(w, r, apierr.InvalidRequest("Send either a session cookie or an API token, not both"))
 			return
 		case authz != "":
 			scheme, tok, ok := strings.Cut(authz, " ")
@@ -156,7 +157,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				return
 			}
 			if strings.HasPrefix(p, "/auth/") || strings.HasPrefix(p, "/me/") || (p == "/me" && r.Method != http.MethodGet) {
-				apierr.Write(w, r, apierr.PermissionDenied("").WithDetail("API token không gọi được /auth và /me"))
+				apierr.Write(w, r, apierr.PermissionDenied("").WithDetail("API tokens cannot call /auth or /me"))
 				return
 			}
 			ti, err := s.VerifyToken(ctx, strings.TrimSpace(tok))
@@ -203,6 +204,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				apierr.Write(w, r, apierr.New("csrf_failed"))
 				return
 			}
+		}
+		if a, ok := module.ActorFrom(ctx); ok {
+			middleware.SetLogActor(ctx, a.SubjectType, a.ID) // OPS-02: the access log runs outside this ctx
 		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

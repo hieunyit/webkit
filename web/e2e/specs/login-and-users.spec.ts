@@ -11,7 +11,7 @@ test('đăng nhập 2 bước (mật khẩu + TOTP) rồi vào trang chủ', asy
   await page.getByLabel('Email').fill('minh.anh@fci.vn');
   await page.getByLabel('Mật khẩu', { exact: false }).first().fill('sai-mat-khau');
   await page.getByRole('button', { name: /Đăng nhập/ }).click();
-  await expect(page.getByText('Sai thông tin đăng nhập').first()).toBeVisible();
+  await expect(page.getByText('Email, mật khẩu hoặc mã xác thực không đúng.').first()).toBeVisible();
 
   await page.getByLabel('Mật khẩu', { exact: false }).first().fill('correct-horse-battery');
   await page.getByRole('button', { name: /Đăng nhập/ }).click();

@@ -1,5 +1,16 @@
 {
   "admin": {
+    "subjectPicker": {
+      "placeholder": {
+        "user": "Search users by name or email",
+        "group": "Search groups by name",
+        "service_account": "Search service accounts by name"
+      },
+      "useId": "Use ID {{id}}",
+      "clear": "Clear {{label}}",
+      "noResults": "No results found",
+      "error": "Could not load the list. Please try again."
+    },
     "common": {
       "back": "Back",
       "actions": "Actions",
@@ -53,7 +64,7 @@
       "enabled": "Service account re-enabled",
       "createToken": "Create token",
       "disabledNoToken": "The service account is disabled",
-      "permsHelp": "Separate with commas or spaces. Leave empty to use the service account's permissions.",
+      "permsHelp": "Pick the token's permissions. Leave empty to use all of the service account's permissions.",
       "expiresHelp": "Up to 365 days. Requires a recently re-authenticated session.",
       "tokenCreatedTitle": "Token created",
       "tokenOnce": "Copy the token now. It is shown ONCE and cannot be viewed again after you close this dialog.",
@@ -106,6 +117,7 @@
         "notFound": "Role not found"
       },
       "binding": {
+        "subjectRoleRequired": "Choose a subject and a role.",
         "filterSubjectType": "Subject type",
         "filterSubjectId": "Subject ID",
         "filterRole": "Role",
@@ -208,6 +220,21 @@
       "batchNotApplied": "Not applied",
       "exportTitle": "Export users"
     },
+    "unusedTokens": {
+      "tab": "Unused tokens",
+      "title": "API tokens unused for over {{days}} days",
+      "desc": "Live personal and service-account tokens not used for over {{days}} days (policies.unused_token_days). Owners and super admins get a daily notification; revoke the tokens that are no longer needed.",
+      "disabled": "The list is turned off (policies.unused_token_days = 0).",
+      "empty": "No unused tokens.",
+      "name": "Token",
+      "owner": "Owner",
+      "ownerUser": "User",
+      "ownerSa": "Service account",
+      "lastUsed": "Last used",
+      "never": "Never",
+      "idleDays": "Idle days",
+      "expires": "Expires"
+    },
     "system": {
       "emailTemplates": "Email templates",
       "templateNew": "Add template",
@@ -264,6 +291,81 @@
       "retryJobs": "Retry",
       "addSelected": "Add {{count}} people",
       "picked": "{{count}} people selected"
+    }
+  },
+  "enums": {
+    "jobStatus": {
+      "queued": "Queued",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "expired": "Expired"
+    },
+    "importStatus": {
+      "validating": "Validating",
+      "ready": "Ready",
+      "committing": "Committing",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "expired": "Expired"
+    },
+    "importMode": {
+      "create_only": "Create only",
+      "upsert": "Create or update"
+    },
+    "subjectType": {
+      "user": "User",
+      "group": "Group",
+      "service_account": "Service account",
+      "system": "System"
+    },
+    "groupSource": {
+      "manual": "Manual",
+      "idp": "IdP",
+      "scim": "SCIM"
+    },
+    "membershipType": {
+      "direct": "Direct",
+      "group": "Via group"
+    },
+    "userStatus": {
+      "invited": "Invited",
+      "active": "Active",
+      "locked": "Locked",
+      "disabled": "Disabled"
+    },
+    "accountStatus": {
+      "active": "Active",
+      "disabled": "Disabled"
+    },
+    "auditResult": {
+      "success": "Success",
+      "denied": "Denied",
+      "failed": "Failure"
+    },
+    "mfaType": {
+      "totp": "Authenticator app",
+      "webauthn": "Passkey"
+    },
+    "bulkMode": {
+      "all_or_nothing": "All or nothing",
+      "per_item": "Per item"
+    },
+    "ssoStatus": {
+      "ok": "OK",
+      "discovery_failed": "Discovery failed",
+      "jwks_failed": "JWKS failed"
+    },
+    "tlsMode": {
+      "starttls": "STARTTLS",
+      "tls": "TLS",
+      "none": "None"
+    },
+    "ownerType": {
+      "user": "User",
+      "service_account": "Service account"
     }
   }
 }

@@ -310,21 +310,42 @@ func (e FieldErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for GroupSource.
+const (
+	GroupSourceIdp    GroupSource = "idp"
+	GroupSourceManual GroupSource = "manual"
+	GroupSourceScim   GroupSource = "scim"
+)
+
+// Valid indicates whether the value is a known member of the GroupSource enum.
+func (e GroupSource) Valid() bool {
+	switch e {
+	case GroupSourceIdp:
+		return true
+	case GroupSourceManual:
+		return true
+	case GroupSourceScim:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GroupMemberSource.
 const (
-	Idp    GroupMemberSource = "idp"
-	Manual GroupMemberSource = "manual"
-	Scim   GroupMemberSource = "scim"
+	GroupMemberSourceIdp    GroupMemberSource = "idp"
+	GroupMemberSourceManual GroupMemberSource = "manual"
+	GroupMemberSourceScim   GroupMemberSource = "scim"
 )
 
 // Valid indicates whether the value is a known member of the GroupMemberSource enum.
 func (e GroupMemberSource) Valid() bool {
 	switch e {
-	case Idp:
+	case GroupMemberSourceIdp:
 		return true
-	case Manual:
+	case GroupMemberSourceManual:
 		return true
-	case Scim:
+	case GroupMemberSourceScim:
 		return true
 	default:
 		return false
@@ -733,6 +754,24 @@ func (e SsoProviderStatus) Valid() bool {
 	case SsoProviderStatusJwksFailed:
 		return true
 	case SsoProviderStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UnusedApiTokenOwnerType.
+const (
+	UnusedApiTokenOwnerTypeServiceAccount UnusedApiTokenOwnerType = "service_account"
+	UnusedApiTokenOwnerTypeUser           UnusedApiTokenOwnerType = "user"
+)
+
+// Valid indicates whether the value is a known member of the UnusedApiTokenOwnerType enum.
+func (e UnusedApiTokenOwnerType) Valid() bool {
+	switch e {
+	case UnusedApiTokenOwnerTypeServiceAccount:
+		return true
+	case UnusedApiTokenOwnerTypeUser:
 		return true
 	default:
 		return false
@@ -1525,7 +1564,7 @@ type BatchItem struct {
 
 // BatchItemError defines model for BatchItemError.
 type BatchItemError struct {
-	// Code Mã lỗi ổn định như endpoint đơn lẻ; precondition_failed khi version không còn hiện hành
+	// Code Mã lỗi ổn định như endpoint đơn lẻ; etag_mismatch khi version không còn hiện hành
 	Code string `json:"code"`
 
 	// Id Chuỗi UUIDv7
@@ -1535,7 +1574,7 @@ type BatchItemError struct {
 
 // BatchItemResult defines model for BatchItemResult.
 type BatchItemResult struct {
-	// Code Mã lỗi ổn định (như problem+json code) khi status = error; precondition_failed khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match)
+	// Code Mã lỗi ổn định (như problem+json code) khi status = error; etag_mismatch khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match)
 	Code *string `json:"code,omitempty"`
 
 	// Id Chuỗi UUIDv7
@@ -1547,7 +1586,7 @@ type BatchItemResult struct {
 // BatchItemResultStatus defines model for BatchItemResult.Status.
 type BatchItemResultStatus string
 
-// BatchItems Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô).
+// BatchItems Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
 type BatchItems = []BatchItem
 
 // BatchResult defines model for BatchResult.
@@ -1620,12 +1659,18 @@ type Group struct {
 	MemberCount int    `json:"member_count"`
 	Name        string `json:"name"`
 
+	// Source Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
+	Source GroupSource `json:"source"`
+
 	// UpdatedAt RFC 3339 UTC có hậu tố Z
 	UpdatedAt Timestamp `json:"updated_at"`
 
 	// Version Phiên bản bản ghi (nguồn của ETag/If-Match)
 	Version *int64 `json:"version,omitempty"`
 }
+
+// GroupSource Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
+type GroupSource string
 
 // GroupMember defines model for GroupMember.
 type GroupMember struct {
@@ -1716,6 +1761,9 @@ type Import struct {
 		ToUpdate  int `json:"to_update"`
 		Unchanged int `json:"unchanged"`
 	} `json:"summary,omitempty"`
+
+	// Version Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+	Version int64 `json:"version"`
 }
 
 // ImportMode defines model for Import.Mode.
@@ -2007,9 +2055,17 @@ type Problem struct {
 	Instance *string       `json:"instance,omitempty"`
 
 	// Max batch_too_large - số mục tối đa của một lô
-	Max                  *int           `json:"max,omitempty"`
-	RequestId            string         `json:"request_id"`
-	RequiredPermission   *string        `json:"required_permission,omitempty"`
+	Max *int `json:"max,omitempty"`
+
+	// MaxRows 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv)
+	MaxRows   *int   `json:"max_rows,omitempty"`
+	RequestId string `json:"request_id"`
+
+	// RequiredPermission 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò)
+	RequiredPermission *string `json:"required_permission,omitempty"`
+
+	// RequiredRole 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin)
+	RequiredRole         *string        `json:"required_role,omitempty"`
 	Status               int            `json:"status"`
 	Title                string         `json:"title"`
 	Type                 string         `json:"type"`
@@ -2095,6 +2151,9 @@ type SavedFilter struct {
 	OwnerUserId Id     `json:"owner_user_id"`
 	Query       string `json:"query"`
 	Target      string `json:"target"`
+
+	// Version Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+	Version int64 `json:"version"`
 }
 
 // ScimError defines model for ScimError.
@@ -2167,6 +2226,9 @@ type ServiceAccount struct {
 
 	// UpdatedAt RFC 3339 UTC có hậu tố Z
 	UpdatedAt Timestamp `json:"updated_at"`
+
+	// Version Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+	Version int64 `json:"version"`
 }
 
 // ServiceAccountStatus defines model for ServiceAccount.Status.
@@ -2540,6 +2602,36 @@ type TotpEnrollment struct {
 	Secret     string `json:"secret"`
 }
 
+// UnusedApiToken API token lâu không dùng (IAM-11), dưới góc nhìn quản trị; không bao giờ có bí mật hay hash
+type UnusedApiToken struct {
+	// CreatedAt RFC 3339 UTC có hậu tố Z
+	CreatedAt Timestamp `json:"created_at"`
+
+	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	ExpiresAt Timestamp `json:"expires_at"`
+
+	// Id Chuỗi UUIDv7
+	Id Id `json:"id"`
+
+	// IdleDays Số ngày kể từ lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng)
+	IdleDays int `json:"idle_days"`
+
+	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	LastUsedAt *Timestamp `json:"last_used_at,omitempty"`
+	Name       string     `json:"name"`
+
+	// OwnerId Chuỗi UUIDv7
+	OwnerId Id `json:"owner_id"`
+
+	// OwnerName Tên người dùng hoặc service account sở hữu token
+	OwnerName string                  `json:"owner_name"`
+	OwnerType UnusedApiTokenOwnerType `json:"owner_type"`
+	Prefix    string                  `json:"prefix"`
+}
+
+// UnusedApiTokenOwnerType defines model for UnusedApiToken.OwnerType.
+type UnusedApiTokenOwnerType string
+
 // Url defines model for Url.
 type Url = string
 
@@ -2631,13 +2723,16 @@ type UserInviteRequestLocale string
 
 // UserPreferences defines model for UserPreferences.
 type UserPreferences struct {
-	DateFormat    UserPreferencesDateFormat                                     `json:"date_format"`
-	LandingPage   string                                                        `json:"landing_page"`
-	Notifications map[string]UserPreferences_Notifications_AdditionalProperties `json:"notifications"`
-	TableDensity  UserPreferencesTableDensity                                   `json:"table_density"`
-	TableLayouts  map[string]TableLayoutConfig                                  `json:"table_layouts"`
-	Theme         UserPreferencesTheme                                          `json:"theme"`
-	Timezone      string                                                        `json:"timezone"`
+	DateFormat UserPreferencesDateFormat `json:"date_format"`
+
+	// IsSidebarCollapsed Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
+	IsSidebarCollapsed bool                                                          `json:"is_sidebar_collapsed"`
+	LandingPage        string                                                        `json:"landing_page"`
+	Notifications      map[string]UserPreferences_Notifications_AdditionalProperties `json:"notifications"`
+	TableDensity       UserPreferencesTableDensity                                   `json:"table_density"`
+	TableLayouts       map[string]TableLayoutConfig                                  `json:"table_layouts"`
+	Theme              UserPreferencesTheme                                          `json:"theme"`
+	Timezone           string                                                        `json:"timezone"`
 
 	// UpdatedAt RFC 3339 UTC có hậu tố Z
 	UpdatedAt Timestamp `json:"updated_at"`
@@ -2665,10 +2760,13 @@ type UserPreferencesTheme string
 
 // UserPreferencesPatch defines model for UserPreferencesPatch.
 type UserPreferencesPatch struct {
-	DateFormat    *UserPreferencesPatchDateFormat                                     `json:"date_format,omitempty"`
-	LandingPage   *string                                                             `json:"landing_page,omitempty"`
-	Notifications *map[string]UserPreferencesPatch_Notifications_AdditionalProperties `json:"notifications,omitempty"`
-	TableDensity  *UserPreferencesPatchTableDensity                                   `json:"table_density,omitempty"`
+	DateFormat *UserPreferencesPatchDateFormat `json:"date_format,omitempty"`
+
+	// IsSidebarCollapsed Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
+	IsSidebarCollapsed *bool                                                               `json:"is_sidebar_collapsed,omitempty"`
+	LandingPage        *string                                                             `json:"landing_page,omitempty"`
+	Notifications      *map[string]UserPreferencesPatch_Notifications_AdditionalProperties `json:"notifications,omitempty"`
+	TableDensity       *UserPreferencesPatchTableDensity                                   `json:"table_density,omitempty"`
 
 	// TableLayouts JSON merge patch theo khoá bảng; null xoá bố cục của bảng đó
 	TableLayouts *map[string]*TableLayoutConfig `json:"table_layouts,omitempty"`
@@ -2890,7 +2988,11 @@ type EnrollSessionMfaJSONBody = map[string]any
 
 // ReauthenticateSessionJSONBody defines body for ReauthenticateSession for application/json ContentType.
 type ReauthenticateSessionJSONBody struct {
-	Code              *string         `json:"code,omitempty"`
+	Code *string `json:"code,omitempty"`
+
+	// Password Chỉ cho tài khoản chưa có yếu tố MFA nào
+	Password          *string         `json:"password,omitempty"`
+	RecoveryCode      *string         `json:"recovery_code,omitempty"`
 	WebauthnAssertion *map[string]any `json:"webauthn_assertion,omitempty"`
 }
 
@@ -3236,7 +3338,7 @@ type RetryJobParams struct {
 
 // BatchCancelJobsJSONBody defines body for BatchCancelJobs for application/json ContentType.
 type BatchCancelJobsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô).
+	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
 	Items BatchItems `json:"items"`
 }
 
@@ -3248,7 +3350,7 @@ type BatchCancelJobsParams struct {
 
 // BatchRetryJobsJSONBody defines body for BatchRetryJobs for application/json ContentType.
 type BatchRetryJobsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô).
+	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
 	Items BatchItems `json:"items"`
 }
 
@@ -3550,6 +3652,7 @@ type DeleteRoleBindingParams struct {
 
 // UpdateRoleBindingApplicationMergePatchPlusJSONBody defines body for UpdateRoleBinding for application/merge-patch+json ContentType.
 type UpdateRoleBindingApplicationMergePatchPlusJSONBody struct {
+	// ExpiresAt Không gửi là giữ nguyên hạn; null là bỏ hạn (vĩnh viễn); thời điểm là đặt hạn mới (phải ở tương lai)
 	ExpiresAt *Timestamp `json:"expires_at"`
 }
 
@@ -3561,7 +3664,7 @@ type UpdateRoleBindingParams struct {
 
 // BatchDeleteRoleBindingsJSONBody defines body for BatchDeleteRoleBindings for application/json ContentType.
 type BatchDeleteRoleBindingsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô).
+	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
 	Items BatchItems `json:"items"`
 }
 
@@ -3863,6 +3966,15 @@ type TestSsoProviderJSONBody = map[string]any
 // TestSsoProvider200JSONResponseBodyChecksStatus defines model for TestSsoProvider200JSONResponseBody.Checks.Status.
 type TestSsoProvider200JSONResponseBodyChecksStatus string
 
+// ListUnusedApiTokensParams defines parameters for ListUnusedApiTokens.
+type ListUnusedApiTokensParams struct {
+	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
 	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
@@ -4004,7 +4116,6 @@ type AnonymizeUserParams struct {
 
 // DisableUserJSONBody defines body for DisableUser for application/json ContentType.
 type DisableUserJSONBody struct {
-	DryRun *bool  `json:"dry_run,omitempty"`
 	Reason string `json:"reason"`
 
 	// TransferToUserId Chuỗi UUIDv7
@@ -4092,7 +4203,7 @@ type UnlockUserParams struct {
 
 // BatchDisableUsersJSONBody defines body for BatchDisableUsers for application/json ContentType.
 type BatchDisableUsersJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô).
+	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
 	Items  BatchItems `json:"items"`
 	Reason string     `json:"reason"`
 }
@@ -4105,7 +4216,7 @@ type BatchDisableUsersParams struct {
 
 // BatchEnableUsersJSONBody defines body for BatchEnableUsers for application/json ContentType.
 type BatchEnableUsersJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô).
+	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
 	Items BatchItems `json:"items"`
 }
 
@@ -4128,7 +4239,7 @@ type BatchInviteUsersParams struct {
 
 // BatchResendUserInvitationsJSONBody defines body for BatchResendUserInvitations for application/json ContentType.
 type BatchResendUserInvitationsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi precondition_failed của mục đó (all_or_nothing: rollback cả lô).
+	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
 	Items BatchItems `json:"items"`
 }
 
@@ -4746,6 +4857,14 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 		delete(object, "max")
 	}
 
+	if raw, found := object["max_rows"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.MaxRows)
+		if err != nil {
+			return fmt.Errorf("error reading 'max_rows': %w", err)
+		}
+		delete(object, "max_rows")
+	}
+
 	if raw, found := object["request_id"]; found {
 		err = runtime.JSONUnmarshal(raw, &a.RequestId)
 		if err != nil {
@@ -4760,6 +4879,14 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 			return fmt.Errorf("error reading 'required_permission': %w", err)
 		}
 		delete(object, "required_permission")
+	}
+
+	if raw, found := object["required_role"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.RequiredRole)
+		if err != nil {
+			return fmt.Errorf("error reading 'required_role': %w", err)
+		}
+		delete(object, "required_role")
 	}
 
 	if raw, found := object["status"]; found {
@@ -4860,6 +4987,13 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		}
 	}
 
+	if a.MaxRows != nil {
+		object["max_rows"], err = runtime.JSONMarshal(a.MaxRows)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'max_rows': %w", err)
+		}
+	}
+
 	object["request_id"], err = runtime.JSONMarshal(a.RequestId)
 	if err != nil {
 		return nil, fmt.Errorf("error marshaling 'request_id': %w", err)
@@ -4869,6 +5003,13 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		object["required_permission"], err = runtime.JSONMarshal(a.RequiredPermission)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'required_permission': %w", err)
+		}
+	}
+
+	if a.RequiredRole != nil {
+		object["required_role"], err = runtime.JSONMarshal(a.RequiredRole)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'required_role': %w", err)
 		}
 	}
 

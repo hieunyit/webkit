@@ -230,6 +230,14 @@ module.exports = function checkOperationRules(doc, opts) {
             }
           }
         }
+        // x-csv-permission: the extra permission of the Accept: text/csv variant must be in the catalog too (O1).
+        const csvPerm = op['x-csv-permission'];
+        if (csvPerm && (!PERM_RE.test(csvPerm) || !allowedPerms.has(csvPerm))) {
+          results.push({
+            message: `x-csv-permission "${csvPerm}" is not declared in the core or module x-permissions catalog`,
+            path: [...opPath, 'x-csv-permission'],
+          });
+        }
         continue;
       }
 

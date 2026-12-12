@@ -155,12 +155,20 @@ func (s *Service) queryUsers(ctx context.Context, uf userFilter, sortCols []pagi
 
 func (s *Service) queryGroups(ctx context.Context, search string, memberUser *uuid.UUID, limit int, after []*string, includeTotal bool) (*keysetPage[GroupView], error) {
 	f := newListFilter()
-	nowArg := f.add(s.now())
+	// The now() placeholder is added on first use only: the count query passes every arg added so far, and an arg
+	// its WHERE does not reference made `?include_total=true` fail with 500 (schemathesis, N5).
+	nowArg := ""
+	now := func() string {
+		if nowArg == "" {
+			nowArg = f.add(s.now())
+		}
+		return nowArg
+	}
 	if search != "" {
 		f.and("g.name ILIKE " + f.add(containsPattern(search)))
 	}
 	if memberUser != nil {
-		f.and("EXISTS(SELECT 1 FROM core.group_members gm WHERE gm.group_id=g.id AND gm.user_id=" + f.add(*memberUser) + " AND (gm.expires_at IS NULL OR gm.expires_at > " + nowArg + "))")
+		f.and("EXISTS(SELECT 1 FROM core.group_members gm WHERE gm.group_id=g.id AND gm.user_id=" + f.add(*memberUser) + " AND (gm.expires_at IS NULL OR gm.expires_at > " + now() + "))")
 	}
 	cond := f.cond()
 	pg := &keysetPage[GroupView]{}
@@ -170,10 +178,11 @@ func (s *Service) queryGroups(ctx context.Context, search string, memberUser *uu
 		}
 	}
 	seek := pagination.KeysetWhere(groupSort, after, f.add)
+	nowSQL := now()
 	rows, err := s.DB.Query(ctx, `
 		SELECT g.id, g.name, g.description,
-		       (SELECT count(*) FROM core.group_members gm WHERE gm.group_id = g.id AND (gm.expires_at IS NULL OR gm.expires_at > `+nowArg+`)),
-		       g.version, g.created_at, g.updated_at`+pagination.SelectKeys(groupSort)+`
+		       (SELECT count(*) FROM core.group_members gm WHERE gm.group_id = g.id AND (gm.expires_at IS NULL OR gm.expires_at > `+nowSQL+`)),
+		       g.version, g.created_at, g.updated_at, g.source`+pagination.SelectKeys(groupSort)+`
 		FROM core.groups g
 		WHERE (`+cond+`) AND `+seek+`
 		ORDER BY `+pagination.OrderBy(groupSort)+`
@@ -184,7 +193,7 @@ func (s *Service) queryGroups(ctx context.Context, search string, memberUser *uu
 	defer rows.Close()
 	for rows.Next() {
 		var g GroupView
-		dest, kv := scanKeys([]any{&g.ID, &g.Name, &g.Description, &g.MemberCount, &g.Version, &g.CreatedAt, &g.UpdatedAt}, len(groupSort))
+		dest, kv := scanKeys([]any{&g.ID, &g.Name, &g.Description, &g.MemberCount, &g.Version, &g.CreatedAt, &g.UpdatedAt, &g.Source}, len(groupSort))
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}

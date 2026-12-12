@@ -24,6 +24,7 @@ policies:                  # initial values of the System-page settings (a DB ov
   personal_token_max_days: 90
   sa_token_max_days: 365
   inactive_lock_days: 90   # IAM-11; 0 disables (SET-03 warning)
+  unused_token_days: 90    # IAM-11: tokens idle this long are listed on the System page + daily report; 0 disables
 audit:
   retention_months: 12     # AUD-05
   tamper_evidence: none    # none | hash_chain (hash_chain needs env WEBKIT_KEYS_AUDIT_HMAC)
@@ -34,3 +35,5 @@ limits:
   import_max_rows: 5000
   page_size_max: 200
   api_per_minute: 600
+migrate:
+  on_start: true           # dev only: migrate at boot. The binary default is false (OPS-03): production runs the Helm migrate Job

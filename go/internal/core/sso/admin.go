@@ -60,9 +60,11 @@ func (m *Module) testProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	checks := []map[string]any{}
 	add := func(name string, err error) {
-		c := map[string]any{"name": name, "ok": err == nil}
+		// Spec shape (O1 B3): {name, status: ok|failed, detail?}; the cause is logged, never returned (SEC-10).
+		c := map[string]any{"name": name, "status": "ok"}
 		if err != nil {
-			c["message"] = "thất bại, xem log"
+			c["status"] = "failed"
+			c["detail"] = "Check failed; see the server log"
 			m.svc.Log.Warn("sso test failed", "check", name, "err", err)
 		}
 		checks = append(checks, c)
@@ -78,7 +80,7 @@ func (m *Module) testProvider(w http.ResponseWriter, r *http.Request) {
 		add("verifier", e)
 		add("client_secret_configured", func() error {
 			if rt.p.ClientSecret == "" {
-				return apierr.InvalidRequest("thiếu client key")
+				return apierr.InvalidRequest("client secret is not configured")
 			}
 			return nil
 		}())
@@ -140,7 +142,7 @@ func (m *Module) checkMappingGrantable(r *http.Request, providerID string, group
 	}
 	for _, g := range grants {
 		if g.RoleCode != nil && *g.RoleCode == "super_admin" {
-			return apierr.PermissionDenied("super_admin")
+			return apierr.RoleRequired("super_admin")
 		}
 		var sc *module.ScopeRef
 		if g.ScopeModule != nil && g.ScopeKind != nil && g.ScopeID != nil {
@@ -172,14 +174,14 @@ func (m *Module) createMapping(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if m.cfg.provider(in.ProviderID) == nil || in.IdpGroup == "" || len(in.IdpGroup) > 255 {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/provider_id", "not_found_reference", "IdP hoặc nhóm không hợp lệ")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/provider_id", "not_found_reference", "Unknown IdP or group")))
 		return
 	}
 	if sup, err := m.hasSuperBinding(r, in.GroupID); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	} else if sup {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/group_id", "invalid_format", "Không ánh xạ nhóm có quyền super admin")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/group_id", "invalid_format", "Cannot map a group that holds super admin")))
 		return
 	}
 	if err := m.checkMappingGrantable(r, in.ProviderID, in.GroupID); err != nil {
@@ -198,6 +200,7 @@ func (m *Module) createMapping(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
+	etag.Set(w, 1)
 	httpx.Created(w, "/api/v1/sso-group-mappings/"+id.String(), map[string]any{"id": id, "provider_id": in.ProviderID, "idp_group": in.IdpGroup, "group_id": in.GroupID, "version": 1})
 }
 
@@ -312,14 +315,14 @@ func (m *Module) createScimToken(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now()
 	if in.Name == "" || len(in.Name) > 100 {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Tên không hợp lệ")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Invalid name")))
 		return
 	}
 	if in.ExpiresAt.IsZero() {
 		in.ExpiresAt = now.AddDate(0, 0, 365)
 	}
 	if !in.ExpiresAt.After(now) || in.ExpiresAt.After(now.AddDate(0, 0, 365).Add(time.Minute)) {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "out_of_range", "Tối đa 365 ngày")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "out_of_range", "At most 365 days")))
 		return
 	}
 	raw := "scim_" + auth.RandomToken(32)

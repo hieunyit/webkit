@@ -3,7 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { mockApi, USERS } from '../lib/mockApi';
 
 // J2 + M3: luồng thao tác hàng loạt (API giả): Shift+click chọn dải, Esc bỏ chọn, xác nhận, gửi items [{id, version}],
-// 422 all-or-nothing với một dòng precondition_failed (đã bị sửa) → kết quả từng dòng; thử lại tải lại dòng trước.
+// 422 all-or-nothing với một dòng etag_mismatch (đã bị sửa) → kết quả từng dòng; thử lại tải lại dòng trước.
 test('bulk: chọn dải bằng Shift+click, vô hiệu hoá, dòng đã bị sửa rồi thử lại (tải lại trước)', async ({ page, context }) => {
   await mockApi(context, { preAuthed: true });
   const bodies: Array<{ items: Array<{ id: string; version: number }>; reason: string }> = [];
@@ -26,7 +26,7 @@ test('bulk: chọn dải bằng Shift+click, vô hiệu hoá, dòng đã bị s�
           title: 'Batch failed',
           status: 422,
           code: 'batch_failed',
-          errors: [{ id: USERS[1]!.id, code: 'precondition_failed', message: 'Dữ liệu đã bị thay đổi, hãy tải lại' }],
+          errors: [{ id: USERS[1]!.id, code: 'etag_mismatch', message: 'The object was changed; reload' }],
         }),
       });
     }

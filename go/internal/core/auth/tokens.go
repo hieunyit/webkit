@@ -54,18 +54,18 @@ func (s *Service) IssueToken(ctx context.Context, q dbq, p IssueTokenParams) (st
 	if p.OwnerType == OwnerServiceAccount {
 		maxDays = s.Cfg.SATokenMaxDays
 	} else if p.OwnerType != OwnerUser {
-		return "", nil, apierr.InvalidRequest("owner_type không hợp lệ")
+		return "", nil, apierr.InvalidRequest("Invalid owner_type")
 	}
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || len(p.Name) > 100 {
-		return "", nil, apierr.Validation(apierr.Field("/name", "invalid_format", "Tên token không hợp lệ"))
+		return "", nil, apierr.Validation(apierr.Field("/name", "invalid_format", "Invalid token name"))
 	}
 	now := s.now()
 	if p.ExpiresAt.IsZero() {
 		p.ExpiresAt = now.AddDate(0, 0, maxDays)
 	}
 	if !p.ExpiresAt.After(now) || p.ExpiresAt.After(now.AddDate(0, 0, maxDays).Add(time.Minute)) {
-		return "", nil, apierr.Validation(apierr.Field("/expires_at", "out_of_range", "Hạn token tối đa theo quy định"))
+		return "", nil, apierr.Validation(apierr.Field("/expires_at", "out_of_range", "Token expiry exceeds the allowed maximum"))
 	}
 	raw := s.Cfg.TokenPrefix + "_" + randAlnum(tokenRandLen)
 	if p.Permissions == nil {

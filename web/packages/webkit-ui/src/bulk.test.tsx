@@ -38,7 +38,7 @@ describe('J2 DataTable selection + BulkActionBar', () => {
     fireEvent.click(box(1));
     fireEvent.click(box(4), { shiftKey: true });
     expect([0, 1, 2, 3, 4, 5].map((i) => box(i).checked)).toEqual([false, true, true, true, true, false]);
-    expect(count()).toBe('Đã chọn 4 mục');
+    expect(count()).toBe('4 đã chọn');
     const header = screen.getByLabelText('Chọn tất cả các dòng trên trang') as HTMLInputElement;
     expect(header.indeterminate).toBe(true);
     fireEvent.click(box(2), { shiftKey: true });
@@ -66,7 +66,7 @@ describe('J2 DataTable selection + BulkActionBar', () => {
     expect(onAction).toHaveBeenCalledWith([], expect.objectContaining({ selection: { kind: 'filter', count: 1234 } }));
     // Bỏ một dòng → thoát chế độ "tất cả", còn lại 5 dòng đã tải
     fireEvent.click(box(0));
-    expect(count()).toBe('Đã chọn 5 mục');
+    expect(count()).toBe('5 đã chọn');
   });
 
   it('TestJ_J2_noBannerWithoutFilterAction: không action nào hỗ trợ lọc → không có banner', () => {
@@ -91,7 +91,7 @@ describe('J2 DataTable selection + BulkActionBar', () => {
       </I18nextProvider>,
     );
     fireEvent.click(screen.getByLabelText('Chọn dòng p2'));
-    expect(count()).toBe('Đã chọn 2 mục');
+    expect(count()).toBe('2 đã chọn');
     rerender(
       <I18nextProvider i18n={i18n}>
         <DataTable<Row> tableId="t.bulk" data={page2} columns={columns} enableSelection bulkActions={[]} selectionResetKey="b" />
@@ -166,7 +166,7 @@ describe('J2 DataTable selection + BulkActionBar', () => {
       </I18nextProvider>,
     );
     expect(screen.queryByRole('columnheader', { name: 'Status' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Cột hiển thị' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cột' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Status' }));
     expect(JSON.parse(window.localStorage.getItem('wk.table.t.cache')!)).toEqual({ columns: ['status', 'name'], hidden: [] });
     fireEvent.click(screen.getByRole('button', { name: 'Đặt lại cột' }));

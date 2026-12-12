@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "refresh": "30s",
   "time": {
@@ -42,6 +42,104 @@
         "includeAll": false,
         "multi": false,
         "current": {}
+      },
+      {
+        "name": "slo_availability",
+        "label": "SLO khả dụng",
+        "type": "custom",
+        "query": "0.995,0.999,0.99",
+        "current": {
+          "text": "0.995",
+          "value": "0.995"
+        },
+        "options": [
+          {
+            "text": "0.995",
+            "value": "0.995",
+            "selected": true
+          },
+          {
+            "text": "0.999",
+            "value": "0.999",
+            "selected": false
+          },
+          {
+            "text": "0.99",
+            "value": "0.99",
+            "selected": false
+          }
+        ],
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "description": "OPS-08: mục tiêu khả dụng mỗi tháng (mặc định 99,5%; khớp metrics.prometheusRule.slo.availability)"
+      },
+      {
+        "name": "slo_latency_target",
+        "label": "SLO độ trễ (tỉ lệ request đạt)",
+        "type": "custom",
+        "query": "0.95,0.99,0.9",
+        "current": {
+          "text": "0.95",
+          "value": "0.95"
+        },
+        "options": [
+          {
+            "text": "0.95",
+            "value": "0.95",
+            "selected": true
+          },
+          {
+            "text": "0.99",
+            "value": "0.99",
+            "selected": false
+          },
+          {
+            "text": "0.9",
+            "value": "0.9",
+            "selected": false
+          }
+        ],
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "description": "OPS-08: tỉ lệ request phải nhanh hơn ngưỡng (0.95 = p95)"
+      },
+      {
+        "name": "slo_latency_le",
+        "label": "Ngưỡng độ trễ (giây)",
+        "type": "custom",
+        "query": "0.3,0.1,0.25,0.5",
+        "current": {
+          "text": "0.3",
+          "value": "0.3"
+        },
+        "options": [
+          {
+            "text": "0.3",
+            "value": "0.3",
+            "selected": true
+          },
+          {
+            "text": "0.1",
+            "value": "0.1",
+            "selected": false
+          },
+          {
+            "text": "0.25",
+            "value": "0.25",
+            "selected": false
+          },
+          {
+            "text": "0.5",
+            "value": "0.5",
+            "selected": false
+          }
+        ],
+        "hide": 0,
+        "includeAll": false,
+        "multi": false,
+        "description": "Spec 9.2: p95 ≤ 300 ms (API danh sách/ghi), ≤ 100 ms (đọc một đối tượng). Phải là một bucket của webkit_http_request_duration_seconds"
       }
     ]
   },
@@ -927,6 +1025,435 @@
         }
       },
       "description": ""
+    },
+    {
+      "id": 23,
+      "title": "SLO và ngân sách lỗi (OPS-08)",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 57,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 24,
+      "title": "Khả dụng 30 ngày",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - (sum(increase(webkit_http_requests_total{namespace=\"$namespace\",status=~\"5..\"}[30d])) / clamp_min(sum(increase(webkit_http_requests_total{namespace=\"$namespace\"}[30d])), 1))",
+          "legendFormat": "Khả dụng 30 ngày",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.995
+              }
+            ]
+          },
+          "min": 0.9,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "SLI khả dụng = tỉ lệ request không phải 5xx trong 30 ngày; đích: $slo_availability."
+    },
+    {
+      "id": 25,
+      "title": "Ngân sách lỗi khả dụng còn lại",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 58,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - (sum(increase(webkit_http_requests_total{namespace=\"$namespace\",status=~\"5..\"}[30d])) / clamp_min(sum(increase(webkit_http_requests_total{namespace=\"$namespace\"}[30d])), 1)) / (1 - $slo_availability)",
+          "legendFormat": "Ngân sách lỗi khả dụng còn lại",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
+            ]
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "1 - (tỉ lệ 5xx 30 ngày / (1 - SLO)). Âm nghĩa là đã vượt ngân sách lỗi tháng."
+    },
+    {
+      "id": 26,
+      "title": "Request đạt ngưỡng độ trễ (30 ngày)",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 58,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(webkit_http_request_duration_seconds_bucket{namespace=\"$namespace\",le=\"$slo_latency_le\"}[30d])) / clamp_min(sum(increase(webkit_http_request_duration_seconds_count{namespace=\"$namespace\"}[30d])), 1)",
+          "legendFormat": "Request đạt ngưỡng độ trễ (30 ngày)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.95
+              }
+            ]
+          },
+          "min": 0.8,
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "Tỉ lệ request nhanh hơn $slo_latency_le s trong 30 ngày; đích: $slo_latency_target (spec 9.2)."
+    },
+    {
+      "id": 27,
+      "title": "Ngân sách lỗi độ trễ còn lại",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 58,
+        "w": 6,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1 - (1 - sum(increase(webkit_http_request_duration_seconds_bucket{namespace=\"$namespace\",le=\"$slo_latency_le\"}[30d])) / clamp_min(sum(increase(webkit_http_request_duration_seconds_count{namespace=\"$namespace\"}[30d])), 1)) / (1 - $slo_latency_target)",
+          "legendFormat": "Ngân sách lỗi độ trễ còn lại",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
+            ]
+          },
+          "max": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "description": "1 - (tỉ lệ request chậm 30 ngày / (1 - đích độ trễ))."
+    },
+    {
+      "id": 28,
+      "title": "Tốc độ cháy ngân sách lỗi: khả dụng",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(webkit_http_requests_total{namespace=\"$namespace\",status=~\"5..\"}[1h])) / clamp_min(sum(rate(webkit_http_requests_total{namespace=\"$namespace\"}[1h])), 1e-9)) / (1 - $slo_availability)",
+          "legendFormat": "burn 1h",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "(sum(rate(webkit_http_requests_total{namespace=\"$namespace\",status=~\"5..\"}[6h])) / clamp_min(sum(rate(webkit_http_requests_total{namespace=\"$namespace\"}[6h])), 1e-9)) / (1 - $slo_availability)",
+          "legendFormat": "burn 6h",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "(sum(rate(webkit_http_requests_total{namespace=\"$namespace\",status=~\"5..\"}[5m])) / clamp_min(sum(rate(webkit_http_requests_total{namespace=\"$namespace\"}[5m])), 1e-9)) / (1 - $slo_availability)",
+          "legendFormat": "burn 5m",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 6
+              },
+              {
+                "color": "red",
+                "value": 14.4
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Burn rate = tỉ lệ 5xx / (1 - SLO). 1 = tiêu đúng hết ngân sách sau 30 ngày. Cảnh báo WebkitSLOErrorBudgetFastBurn khi 1h và 5m > 14.4, SlowBurn khi 6h > 6."
+    },
+    {
+      "id": 29,
+      "title": "Tốc độ cháy ngân sách lỗi: độ trễ",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 63,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(1 - sum(rate(webkit_http_request_duration_seconds_bucket{namespace=\"$namespace\",le=\"$slo_latency_le\"}[1h])) / clamp_min(sum(rate(webkit_http_request_duration_seconds_count{namespace=\"$namespace\"}[1h])), 1e-9)) / (1 - $slo_latency_target)",
+          "legendFormat": "burn 1h",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "(1 - sum(rate(webkit_http_request_duration_seconds_bucket{namespace=\"$namespace\",le=\"$slo_latency_le\"}[6h])) / clamp_min(sum(rate(webkit_http_request_duration_seconds_count{namespace=\"$namespace\"}[6h])), 1e-9)) / (1 - $slo_latency_target)",
+          "legendFormat": "burn 6h",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "(1 - sum(rate(webkit_http_request_duration_seconds_bucket{namespace=\"$namespace\",le=\"$slo_latency_le\"}[5m])) / clamp_min(sum(rate(webkit_http_request_duration_seconds_count{namespace=\"$namespace\"}[5m])), 1e-9)) / (1 - $slo_latency_target)",
+          "legendFormat": "burn 5m",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 6
+              },
+              {
+                "color": "red",
+                "value": 14.4
+              }
+            ]
+          },
+          "custom": {
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Burn rate độ trễ = tỉ lệ request chậm hơn $slo_latency_le s / (1 - đích). Ngưỡng 6 và 14.4 như cảnh báo khả dụng."
     }
   ]
 }

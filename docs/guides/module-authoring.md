@@ -208,9 +208,32 @@ Test: `TestM_6_RedactChangesAllowlist`, `TestM_6_RedactChangesDefault`, `TestM_6
 ## Thao tác ghi bị handler từ chối được audit tự động (M1, AUD-02)
 Module không cần tự ghi audit khi từ chối một thao tác ghi. Handler chỉ cần trả `apierr.PermissionDenied(perm)` (hoặc `module.ErrPermissionDenied`, `self_action_forbidden`) qua `httpx.Fail`.
 
+Thông điệp lỗi (O1):
+- `title`, `detail`, `message` viết bằng tiếng Anh, ngắn gọn. UI dịch theo `code` cùng `pointer`/`parameter`.
+- Không đưa `err.Error()` vào thông điệp; dùng `.WithCause(err)`.
+- Lỗi tham số query dùng `apierr.Param`; lỗi ở gốc body dùng `apierr.Field("", …)`.
+- `required_permission` chỉ chứa mã permission. Thao tác đòi một vai trò thì trả `apierr.RoleRequired("super_admin")` (trường `required_role`).
+- Phiên bản cũ luôn là `etag_mismatch`.
+
 Router sẽ ghi `authz.permission_denied` một lần, sau khi handler trả về và trong transaction riêng. Entry có actor, `route`, `permission`, và target lấy từ `{x_id}` cuối cùng trong path. Lần đọc bị từ chối thì không ghi audit.
 
 Test: `TestM_1_HandlerDeniedWritesAudited`.
+
+Thao tác hàng loạt (`platform/batch`) cũng được audit theo cách này, cho từng đối tượng bị từ chối, kèm `batch_id`. Xem docs/guides/bulk-actions.md. Test: `TestN_1_BatchDeniedObjectsAudited`.
+
+## Allowlist khoá log ở production (N1, SEC-11)
+Ở production, logger của app (`Deps.Log`) chỉ in giá trị của các khoá thuộc tính nằm trong allowlist. Khoá ngoài allowlist vẫn được in nhưng giá trị bị đổi thành `"[FILTERED]"`. Allowlist mặc định gồm các khoá của framework (`request_id`, `err`, `user_id`, `module`, `id`, `name`, `count`... xem `wklog.DefaultAllowedKeys()`). Module log khoá riêng thì người vận hành khai thêm:
+
+```yaml
+observability:
+  log_allowlist_extra: [sku, warehouse]   # hoặc env WEBKIT_OBSERVABILITY_LOG_ALLOWLIST_EXTRA=sku,warehouse
+```
+
+- Nên dùng lại khoá chung (`id`, `name`, `count`, `err`) thay vì đặt khoá mới.
+- Không log dữ liệu cá nhân (email, tên) dưới khoá đã cho phép.
+- Denylist (`password`, `token`, `secret`...) luôn áp, kể cả ngoài production.
+
+Test: `TestN_11_LogAllowlist`, `TestN_11_AppLoggerAllowlistInProduction`.
 
 ## Tiền điều kiện của route: `module.MergePatch()`, `module.RequireIfMatch()` (L4)
 

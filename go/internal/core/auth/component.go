@@ -70,9 +70,9 @@ func (c *Module) svcLoad() *Service {
 }
 
 func (c *Module) Init(ctx context.Context, d module.Deps) error {
-	apierr.Register("invalid_token", 422, "Liên kết không hợp lệ hoặc đã hết hạn")
-	apierr.Register("weak_password", 422, "Mật khẩu quá yếu")
-	apierr.Register("breached_password", 422, "Mật khẩu nằm trong danh sách bị lộ")
+	apierr.Register("invalid_token", 422, "Invalid or expired link")
+	apierr.Register("weak_password", 422, "Password is too weak")
+	apierr.Register("breached_password", 422, "Password appears in a breach list")
 	cfg := c.cfg
 	keys, err := ParseKeyring(os.Getenv("WEBKIT_KEYS_TOTP"))
 	if err != nil {

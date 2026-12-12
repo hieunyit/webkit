@@ -184,7 +184,7 @@ func (fr fieldRules) check(v reflect.Value) []apierr.FieldError {
 	if v.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			if fr.required {
-				return fr.fail(apierr.FieldRequired, "Trường bắt buộc")
+				return fr.fail(apierr.FieldRequired, "Required field")
 			}
 			return nil
 		}
@@ -192,7 +192,7 @@ func (fr fieldRules) check(v reflect.Value) []apierr.FieldError {
 	}
 	if v.Kind() != reflect.String {
 		if fr.required && v.IsZero() {
-			return fr.fail(apierr.FieldRequired, "Trường bắt buộc")
+			return fr.fail(apierr.FieldRequired, "Required field")
 		}
 		return nil
 	}
@@ -204,13 +204,13 @@ func (fr fieldRules) check(v reflect.Value) []apierr.FieldError {
 	n := utf8.RuneCountInString(s)
 	switch {
 	case fr.required && s == "":
-		return fr.fail(apierr.FieldRequired, "Trường bắt buộc")
+		return fr.fail(apierr.FieldRequired, "Required field")
 	case fr.min >= 0 && n < fr.min:
-		return fr.fail(apierr.FieldTooShort, fmt.Sprintf("Tối thiểu %d ký tự", fr.min))
+		return fr.fail(apierr.FieldTooShort, fmt.Sprintf("At least %d characters", fr.min))
 	case fr.max >= 0 && n > fr.max:
-		return fr.fail(apierr.FieldTooLong, fmt.Sprintf("Tối đa %d ký tự", fr.max))
+		return fr.fail(apierr.FieldTooLong, fmt.Sprintf("At most %d characters", fr.max))
 	case fr.oneOf != nil && !slices.Contains(fr.oneOf, s):
-		return fr.fail(apierr.FieldNotInEnum, "Giá trị không hợp lệ")
+		return fr.fail(apierr.FieldNotInEnum, "Invalid value")
 	}
 	return nil
 }

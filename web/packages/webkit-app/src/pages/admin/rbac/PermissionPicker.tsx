@@ -52,6 +52,10 @@ export function PermissionPicker({ value, onChange, disabled, allowedCodes }: Pe
           placeholder={t('admin.rbac.permSearch')}
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          // Ô lọc nằm trong form tạo role/token: Enter chỉ lọc, không gửi form.
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.preventDefault();
+          }}
         />
         <span className="shrink-0 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]" aria-live="polite">
           {t('admin.rbac.permSelected', { count: value.length })}

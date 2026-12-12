@@ -7,11 +7,12 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
 
-const groupMemberInsertIdp = `-- name: GroupMemberInsertIdp :exec
+const groupMemberInsertIdp = `-- name: GroupMemberInsertIdp :execrows
 INSERT INTO core.group_members(group_id,user_id,source) VALUES($1,$2,'idp') ON CONFLICT DO NOTHING
 `
 
@@ -20,9 +21,12 @@ type GroupMemberInsertIdpParams struct {
 	UserID  uuid.UUID
 }
 
-func (q *Queries) GroupMemberInsertIdp(ctx context.Context, arg GroupMemberInsertIdpParams) error {
-	_, err := q.db.Exec(ctx, groupMemberInsertIdp, arg.GroupID, arg.UserID)
-	return err
+func (q *Queries) GroupMemberInsertIdp(ctx context.Context, arg GroupMemberInsertIdpParams) (int64, error) {
+	result, err := q.db.Exec(ctx, groupMemberInsertIdp, arg.GroupID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const groupMembersDeleteIdpExcept = `-- name: GroupMembersDeleteIdpExcept :exec
@@ -195,6 +199,38 @@ type SessionsDeleteBySSOSidParams struct {
 func (q *Queries) SessionsDeleteBySSOSid(ctx context.Context, arg SessionsDeleteBySSOSidParams) error {
 	_, err := q.db.Exec(ctx, sessionsDeleteBySSOSid, arg.Issuer, arg.Sid)
 	return err
+}
+
+const superAdminGroups = `-- name: SuperAdminGroups :many
+SELECT DISTINCT rb.subject_id FROM core.role_bindings rb JOIN core.roles r ON r.id = rb.role_id
+WHERE rb.subject_type = 'group' AND rb.subject_id = ANY($1::uuid[]) AND r.code = 'super_admin'
+  AND (rb.expires_at IS NULL OR rb.expires_at > $2::timestamptz)
+`
+
+type SuperAdminGroupsParams struct {
+	GroupIds []uuid.UUID
+	Now      time.Time
+}
+
+// SEC-27 (COMPLIANCE v5 gap #2): the groups among group_ids holding an active super_admin binding.
+func (q *Queries) SuperAdminGroups(ctx context.Context, arg SuperAdminGroupsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, superAdminGroups, arg.GroupIds, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var subject_id uuid.UUID
+		if err := rows.Scan(&subject_id); err != nil {
+			return nil, err
+		}
+		items = append(items, subject_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const userActivateInvited = `-- name: UserActivateInvited :exec

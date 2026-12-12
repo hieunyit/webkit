@@ -23,7 +23,7 @@ import (
 //     on the row locked in the batch transaction, and returns its audit Change (one entry per resource, one batch_id);
 //   - If-Match (spec 5.1, M3): both actions change existing resources, so the body is items [{id, version}] (the
 //     resource's version, its ETag) compared on the locked row (batch.RowVersions) like PATCH and :archive compare
-//     If-Match; a stale resource fails with precondition_failed and the batch rolls back. There is no filter mode
+//     If-Match; a stale resource fails with etag_mismatch and the batch rolls back. There is no filter mode
 //     (a filter carries no versions): "select all N" lists the resources (GET /resources, with version) and sends
 //     items.
 
@@ -44,7 +44,7 @@ func (m *InventoryModule) batchScopes(ctx context.Context, tx pgx.Tx, ids []uuid
 type batchUpdateParams struct {
 	Labels map[string]*string `json:"labels" validate:"labels"`
 	Status *string            `json:"status"`
-	Reason string             `json:"reason" validate:"trim,runes=0..500" code:"too_long" msg:"Lý do tối đa 500 ký tự"`
+	Reason string             `json:"reason" validate:"trim,runes=0..500" code:"too_long" msg:"Reason must be at most 500 characters"`
 }
 
 func (p *batchUpdateParams) archives() bool { return p.Status != nil && *p.Status == "archived" }
@@ -67,11 +67,11 @@ func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Reque
 			fe := validate.Fields(p)
 			switch {
 			case p.Status != nil && *p.Status != "archived":
-				fe = append(fe, apierr.Field("/status", apierr.FieldNotInEnum, "Chỉ hỗ trợ status archived"))
+				fe = append(fe, apierr.Field("/status", apierr.FieldNotInEnum, "Only status archived is supported"))
 			case p.archives() && p.Reason == "":
-				fe = append(fe, apierr.Field("/reason", apierr.FieldRequired, "Cần lý do lưu trữ"))
+				fe = append(fe, apierr.Field("/reason", apierr.FieldRequired, "A reason is required"))
 			case p.Status == nil && len(p.Labels) == 0:
-				fe = append(fe, apierr.Field("/labels", apierr.FieldRequired, "Cần labels hoặc status"))
+				fe = append(fe, apierr.Field("/labels", apierr.FieldRequired, "labels or status is required"))
 			}
 			return fe
 		},
@@ -127,7 +127,7 @@ func (m *InventoryModule) deleteIn(ctx context.Context, tx pgx.Tx, id uuid.UUID)
 		return nil, err
 	}
 	if cur.Status != "archived" {
-		return nil, apierr.InvalidStateTransition("Chỉ xoá được tài nguyên đã lưu trữ")
+		return nil, apierr.InvalidStateTransition("Only an archived resource can be deleted")
 	}
 	if _, err := store.New(tx).DeleteResource(ctx, id); err != nil {
 		return nil, err

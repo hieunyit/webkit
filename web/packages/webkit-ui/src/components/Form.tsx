@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { Suspense, lazy, useCallback, useRef, useState } from 'react';
 import {
   useForm,
   type DefaultValues,
@@ -10,15 +10,19 @@ import {
 } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ZodType } from 'zod';
-import { AlertTriangle, RefreshCw } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
 import {
+  describeError,
+  describeFieldError,
   generateIdempotencyKey,
   isApiError,
   type ApiProblem,
+  type ErrorTranslate,
 } from '@hieunyit/webkit-core';
-import { Alert, Button } from './primitives';
-import { Dialog } from './Dialog';
+import { Alert } from './primitives';
+import type { Conflict412DialogProps } from './Conflict412Dialog';
+
+// Hộp so sánh 412 chỉ tải khi có xung đột (chunk riêng, không vào bundle ban đầu).
+const LazyConflict412Dialog = /* @__PURE__ */ lazy(() => import('./Conflict412Dialog').then((m) => ({ default: m.Conflict412Dialog })));
 
 export function jsonPointerToFieldPath(pointer: string): string {
   return pointer
@@ -28,10 +32,17 @@ export function jsonPointerToFieldPath(pointer: string): string {
     .join('.');
 }
 
+/**
+ * Gắn lỗi 422 của server vào ô form; trả các lỗi không gắn được (hiện ở FormErrorSummary).
+ * O2: thông điệp dịch từ `errors[].code` (`validation.<code>`) và `code` của problem (`errors.<code>`), không dùng
+ * `message`/`detail` tiếng Anh làm thông điệp chính. Lỗi ở gốc body (`pointer: ""`) và lỗi tham số query/path
+ * (`parameter`) không thuộc ô nào nên vào danh sách trả về. `translate` mặc định là bộ dịch của createWebkitI18n.
+ */
 export function applyProblemErrorsToForm<TFieldValues extends FieldValues>(
   error: unknown,
   setError: UseFormSetError<TFieldValues>,
   knownFields?: string[],
+  translate?: ErrorTranslate,
 ): string[] {
   const unmapped: string[] = [];
   if (!isApiError(error)) {
@@ -41,27 +52,24 @@ export function applyProblemErrorsToForm<TFieldValues extends FieldValues>(
 
   const problem: ApiProblem = error.problem;
   if (!problem.errors || problem.errors.length === 0) {
-    unmapped.push(problem.detail || problem.title || problem.code);
+    unmapped.push(describeError(error, translate).message);
     return unmapped;
   }
 
   const knownSet = knownFields ? new Set(knownFields) : null;
   for (const fieldErr of problem.errors) {
+    const message = describeFieldError(fieldErr, translate);
     if (fieldErr.pointer) {
       const path = jsonPointerToFieldPath(fieldErr.pointer);
       if (path && (!knownSet || knownSet.has(path))) {
         setError(path as Path<TFieldValues>, {
           type: fieldErr.code || 'server',
-          message: fieldErr.message,
+          message,
         });
         continue;
       }
     }
-    unmapped.push(
-      fieldErr.parameter
-        ? `${fieldErr.parameter}: ${fieldErr.message}`
-        : fieldErr.message,
-    );
+    unmapped.push(fieldErr.parameter ? `${fieldErr.parameter}: ${message}` : message);
   }
   return unmapped;
 }
@@ -97,17 +105,7 @@ export function useIdempotencyKey(resetTrigger?: unknown): {
   };
 }
 
-export function useUnsavedChangesWarning(isDirty: boolean): void {
-  useEffect(() => {
-    if (!isDirty || typeof window === 'undefined') return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [isDirty]);
-}
+// useUnsavedChangesWarning, UnsavedChangesGuard, NavigationGuardContext: xem ./NavigationGuard.tsx (export qua index).
 
 export function FormErrorSummary({ errors }: { errors: string[] }) {
   if (errors.length === 0) return null;
@@ -126,138 +124,147 @@ export function FormErrorSummary({ errors }: { errors: string[] }) {
   );
 }
 
-export interface Conflict412BannerProps {
-  localValues: Record<string, unknown>;
-  serverValues: Record<string, unknown>;
-  fieldLabels?: Record<string, string>;
-  onReloadLatest: () => void;
+// ---------------------------------------------------------------------------------------------
+// UI-07 / §5 #13: xử lý 412 (If-Match cũ) chuẩn cho mọi form sửa.
+// ---------------------------------------------------------------------------------------------
+
+/** Giá trị If-Match từ trường `version` của đối tượng (ETag dạng `"v<version>"`); không có version thì undefined. */
+export function versionIfMatch(version: number | null | undefined): string | undefined {
+  return typeof version === 'number' ? `"v${version}"` : undefined;
 }
 
-export function Conflict412Banner({
-  localValues,
-  serverValues,
-  fieldLabels,
-  onReloadLatest,
-}: Conflict412BannerProps) {
-  const { t } = useTranslation('core');
-  const keys = Array.from(new Set([...Object.keys(localValues), ...Object.keys(serverValues)]));
-  const diffKeys = keys.filter(
-    (k) => JSON.stringify(localValues[k]) !== JSON.stringify(serverValues[k]),
-  );
-  const rows = diffKeys.length > 0 ? diffKeys : keys;
-
-  return (
-    <div
-      role="alert"
-      className="flex flex-col gap-3 rounded-[var(--wk-r-2)] bg-[var(--wk-danger-soft)] px-4 py-3 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)]"
-    >
-      <div className="flex items-start gap-3">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[var(--wk-danger)]" aria-hidden="true" />
-        <div>
-          <strong>{t('errors.conflict412Title')}</strong> {t('errors.conflict412Desc')}
-        </div>
-      </div>
-
-      <div className="overflow-x-auto rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)]">
-        <table className="w-full border-separate border-spacing-0 text-left text-[length:var(--wk-text-sm)]">
-          <thead>
-            <tr>
-              <th scope="col" className="border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-3 py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
-                {t('errors.field')}
-              </th>
-              <th scope="col" className="border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-3 py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
-                {t('errors.yourValue')}
-              </th>
-              <th scope="col" className="border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-3 py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
-                {t('errors.serverValue')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((k, idx) => (
-              <tr key={k}>
-                <th
-                  scope="row"
-                  className={`px-3 py-2.5 font-normal text-[var(--wk-muted-fg)] ${idx < rows.length - 1 ? 'border-b border-[var(--wk-border)]' : ''}`}
-                >
-                  {fieldLabels?.[k] ?? k}
-                </th>
-                <td className={`px-3 py-2.5 ${idx < rows.length - 1 ? 'border-b border-[var(--wk-border)]' : ''}`}>
-                  {String(localValues[k] ?? '—')}
-                </td>
-                <td className={`px-3 py-2.5 font-semibold ${idx < rows.length - 1 ? 'border-b border-[var(--wk-border)]' : ''}`}>
-                  {String(serverValues[k] ?? '—')}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button size="sm" variant="primary" className="h-8 px-3" onClick={onReloadLatest}>
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          {t('errors.reloadLatest')}
-        </Button>
-        <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-          {t('errors.conflict412KeepNote', 'Giá trị bạn đã nhập vẫn giữ trong ô để chép lại.')}
-        </span>
-      </div>
-    </div>
-  );
+/** Lỗi ghi do If-Match không còn khớp (412 etag_mismatch / precondition_failed). */
+export function isConflict412(error: unknown): boolean {
+  return isApiError(error) && error.status === 412;
 }
 
-export interface Conflict412DialogProps {
-  open: boolean;
-  onClose: () => void;
-  localValues: Record<string, unknown>;
-  serverValues: Record<string, unknown>;
+/** Trải đối tượng lồng nhau thành khoá dạng `a.b.c` để so từng trường trong hộp xung đột. */
+export function flattenFormValues(values: unknown, prefix = ''): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (values === null || typeof values !== 'object' || Array.isArray(values)) {
+    if (prefix) out[prefix] = values;
+    return out;
+  }
+  for (const [k, v] of Object.entries(values as Record<string, unknown>)) {
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (v !== null && typeof v === 'object' && !Array.isArray(v)) Object.assign(out, flattenFormValues(v, key));
+    else out[key] = v;
+  }
+  return out;
+}
+
+/** Bản mới nhất trên server: giá trị theo hình dạng form và ETag/If-Match dùng cho lần ghi tiếp theo. */
+export interface Conflict412Latest<TValues> {
+  values: TValues;
+  /** If-Match của bản mới nhất (vd. `versionIfMatch(obj.version)`); bỏ trống để client dùng ETag đã cache. */
+  etag?: string;
+}
+
+export interface UseConflict412Options<TValues> {
+  /** GET lại đối tượng và trả về giá trị theo hình dạng form (+ ETag). Gọi khi gặp 412. */
+  loadLatest: () => Promise<Conflict412Latest<TValues>>;
+  /** Form react-hook-form: lấy giá trị đang nhập và nạp lại bản mới khi bấm "Tải bản mới nhất". */
+  form?: { getValues: () => TValues; reset: (values: TValues) => void };
+  /** Nhãn hiển thị theo khoá (dạng `a.b`). Có nhãn thì hộp chỉ so các khoá có nhãn. */
   fieldLabels?: Record<string, string>;
-  onReloadLatest: () => void;
-  /** Tiêu đề dialog (mặc định: tiêu đề 412). */
+  /** Thay hành vi "Tải bản mới nhất" (mặc định: `form.reset(latest.values)`). */
+  onReloadLatest?: (latest: Conflict412Latest<TValues>) => void;
+  /** Tiêu đề hộp (mặc định: tiêu đề 412). */
   title?: string;
-  /** Nội dung form hiển thị dưới hộp xung đột. */
-  children?: React.ReactNode;
-  /** Thay footer mặc định (chỉ nút Huỷ; nút "Tải bản mới nhất" nằm ở hộp xung đột). */
-  footer?: React.ReactNode;
+  /** If-Match ban đầu cho form mở sẵn khi mount (tương đương gọi `begin` ngay). */
+  initialIfMatch?: string;
 }
 
-export function Conflict412Dialog({
-  open,
-  onClose,
-  localValues,
-  serverValues,
-  fieldLabels,
-  onReloadLatest,
-  title,
-  children,
-  footer,
-}: Conflict412DialogProps) {
-  const { t } = useTranslation('core');
+export interface Conflict412Guard {
+  /**
+   * Gọi trong `catch` của lần ghi. Lỗi là 412: GET bản mới, mở hộp so sánh và trả `true` (caller dừng xử lý).
+   * Lỗi khác: trả `false` để caller xử lý như thường. `localValues` mặc định là `form.getValues()`.
+   */
+  handle: (error: unknown, localValues?: unknown) => Promise<boolean>;
+  /** Chụp If-Match lúc mở form (vd. `versionIfMatch(obj.version)`): lần ghi so với đúng bản người dùng đã thấy. */
+  begin: (etag: string | undefined) => void;
+  /** If-Match cho lần ghi (bản đã chụp, hoặc bản mới sau "Tải bản mới nhất"); undefined: client dùng ETag cache. */
+  ifMatch: string | undefined;
+  /** Hộp so sánh đang mở. */
+  open: boolean;
+  /** Phần tử hộp so sánh (nạp lười). `FormDialog`/`FormPage` nhận qua prop `conflict` và tự vẽ. */
+  dialog: React.ReactNode;
+}
 
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title={title ?? t('errors.conflict412Title')}
-      maxWidthClass="max-w-[600px]"
-      footer={
-        footer ?? (
-          <Button variant="outline" onClick={onClose}>
-            {t('app.cancel')}
-          </Button>
-        )
-      }
-    >
-      <div className="space-y-4">
-        <Conflict412Banner
-          localValues={localValues}
-          serverValues={serverValues}
-          fieldLabels={fieldLabels}
-          onReloadLatest={onReloadLatest}
-        />
-        {children}
-      </div>
-    </Dialog>
+/**
+ * Xử lý 412 chuẩn cho form sửa có If-Match (UI-07): so sánh giá trị đang nhập với bản trên server,
+ * nút "Tải bản mới nhất" nạp lại form và cập nhật If-Match. Dùng cùng `FormDialog`/`FormPage` (`conflict={guard}`)
+ * để module có hộp này mà không phải tự viết.
+ *
+ * ```tsx
+ * const conflict = useConflict412({ form, loadLatest: async () => { const r = await api.GET(...); return { values: toForm(r), etag: versionIfMatch(r.version) }; } });
+ * const onSubmit = form.handleSubmit(async (v) => {
+ *   try { await api.PATCH(path, { body: v, ifMatch: conflict.ifMatch }); }
+ *   catch (err) { if (await conflict.handle(err)) return; setErrors(applyProblemErrorsToForm(err, form.setError)); }
+ * });
+ * <FormDialog conflict={conflict} ...>
+ * ```
+ */
+export function useConflict412<TValues = Record<string, unknown>>(opts: UseConflict412Options<TValues>): Conflict412Guard {
+  const optsRef = useRef(opts);
+  optsRef.current = opts;
+  const [ifMatch, setIfMatch] = useState<string | undefined>(opts.initialIfMatch);
+  const [state, setState] = useState<{
+    local: Record<string, unknown>;
+    server: Record<string, unknown>;
+    latest: Conflict412Latest<TValues>;
+  } | null>(null);
+
+  const pick = useCallback((flat: Record<string, unknown>) => {
+    const labels = optsRef.current.fieldLabels;
+    if (!labels) return flat;
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(labels)) out[k] = flat[k];
+    return out;
+  }, []);
+
+  const handle = useCallback(
+    async (error: unknown, localValues?: unknown) => {
+      if (!isConflict412(error)) return false;
+      const o = optsRef.current;
+      const local = localValues ?? o.form?.getValues() ?? {};
+      const latest = await o.loadLatest();
+      setState({ local: pick(flattenFormValues(local)), server: pick(flattenFormValues(latest.values)), latest });
+      return true;
+    },
+    [pick],
   );
+
+  const close = useCallback(() => setState(null), []);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const reload = useCallback(() => {
+    const cur = stateRef.current;
+    setState(null);
+    if (!cur) return;
+    const o = optsRef.current;
+    setIfMatch(cur.latest.etag);
+    if (o.onReloadLatest) o.onReloadLatest(cur.latest);
+    else o.form?.reset(cur.latest.values);
+  }, []);
+
+  const dialogProps: Conflict412DialogProps | null = state
+    ? {
+        open: true,
+        onClose: close,
+        localValues: state.local,
+        serverValues: state.server,
+        fieldLabels: opts.fieldLabels,
+        onReloadLatest: reload,
+        title: opts.title,
+      }
+    : null;
+
+  const dialog = dialogProps ? (
+    <Suspense fallback={null}>
+      <LazyConflict412Dialog {...dialogProps} />
+    </Suspense>
+  ) : null;
+
+  return { handle, begin: setIfMatch, ifMatch, open: Boolean(state), dialog };
 }

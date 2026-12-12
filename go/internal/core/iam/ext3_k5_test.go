@@ -33,7 +33,7 @@ func TestEXT3_UserManageVsSuperAdmin(t *testing.T) {
 	if c := e.doReq(t, admin, http.MethodDelete, "/api/v1/users/"+s2.String()+"/api-tokens/"+tok.String(), nil, e.ifm(t, "api_tokens", tok)).Code; c != 403 {
 		t.Fatalf("user:manage revokes super admin token: %d", c)
 	}
-	if c := e.doReq(t, admin, http.MethodPost, "/api/v1/users/"+s2.String()+":sendPasswordReset", nil, nil).Code; c != 403 {
+	if c := e.doReq(t, admin, http.MethodPost, "/api/v1/users/"+s2.String()+":sendPasswordReset", nil, e.ifm(t, "users", s2)).Code; c != 403 {
 		t.Fatalf("user:manage sends super admin reset: %d", c)
 	}
 	sup := &module.Actor{SubjectType: "user", ID: s1, Super: true}

@@ -52,7 +52,7 @@ func TestM_4_UsersBatchRequiresVersions(t *testing.T) {
 	}
 }
 
-// all_or_nothing: a stale version fails that user with precondition_failed and rolls the batch back; with the
+// all_or_nothing: a stale version fails that user with etag_mismatch and rolls the batch back; with the
 // current versions the batch commits.
 func TestM_4_UsersBatchStaleVersionRollsBack(t *testing.T) {
 	e := setupIAM(t)
@@ -67,7 +67,7 @@ func TestM_4_UsersBatchStaleVersionRollsBack(t *testing.T) {
 	if rec.Code != 422 || j1Body(t, rec)["code"] != "batch_failed" {
 		t.Fatalf("stale: %d %s", rec.Code, rec.Body.String())
 	}
-	if errs := j1Errors(t, rec); len(errs) != 1 || errs[u2] != "precondition_failed" {
+	if errs := j1Errors(t, rec); len(errs) != 1 || errs[u2] != "etag_mismatch" {
 		t.Fatalf("errors[]: %v", errs)
 	}
 	if e.userStatus(t, u1) != "active" {
@@ -79,7 +79,7 @@ func TestM_4_UsersBatchStaleVersionRollsBack(t *testing.T) {
 	}
 	// The versions moved on: replaying the old items is stale for both.
 	rec = e.doReq(t, actor, http.MethodPost, "/api/v1/users:batchEnable", map[string]any{"items": items}, nil)
-	if errs := j1Errors(t, rec); rec.Code != 422 || errs[u1] != "precondition_failed" {
+	if errs := j1Errors(t, rec); rec.Code != 422 || errs[u1] != "etag_mismatch" {
 		t.Fatalf("replayed versions: %d %s", rec.Code, rec.Body.String())
 	}
 }
@@ -100,13 +100,13 @@ func TestM_4_ResendInvitationPerItemStale(t *testing.T) {
 	if rec.Code != 200 || body["succeeded"] != float64(1) || body["failed"] != float64(1) {
 		t.Fatalf("per_item: %d %s", rec.Code, rec.Body.String())
 	}
-	if errs := j1Errors(t, rec); errs[b] != "precondition_failed" {
+	if errs := j1Errors(t, rec); errs[b] != "etag_mismatch" {
 		t.Fatalf("results: %v", errs)
 	}
 }
 
 // Role bindings: the version is compared after member:manage on the binding's scope, so a stale version on a
-// binding the caller may not manage is still permission_denied (no oracle), and on its own scope precondition_failed.
+// binding the caller may not manage is still permission_denied (no oracle), and on its own scope etag_mismatch.
 func TestM_4_RoleBindingsStaleAfterAuthz(t *testing.T) {
 	e := setupIAM(t)
 	scA := &module.ScopeRef{Module: "inventory", Kind: "customer", ID: e.custA}
@@ -123,7 +123,7 @@ func TestM_4_RoleBindingsStaleAfterAuthz(t *testing.T) {
 	e.bumpVersion(t, "role_bindings", bB)
 	rec := e.doReq(t, actor, http.MethodPost, "/api/v1/role-bindings:batchDelete", map[string]any{"items": items}, nil)
 	errs := j1Errors(t, rec)
-	if rec.Code != 422 || errs[bA] != "precondition_failed" || errs[bB] != "permission_denied" {
+	if rec.Code != 422 || errs[bA] != "etag_mismatch" || errs[bB] != "permission_denied" {
 		t.Fatalf("stale: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := e.doReq(t, actor, http.MethodPost, "/api/v1/role-bindings:batchDelete", map[string]any{"ids": []uuid.UUID{bA}}, nil); rec.Code != http.StatusPreconditionRequired {

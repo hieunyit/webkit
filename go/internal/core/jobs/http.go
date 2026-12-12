@@ -92,13 +92,13 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 	arg := store.ListJobsParams{Kind: kind, Statuses: statuses, Module: modName, MaxRows: int32(pageSize + 1)}
 	if after != nil { // cursor values: created_at (RFC 3339) and id, both text
 		if after[0] == nil || after[1] == nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("page_token không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid page_token"))
 			return
 		}
 		ts, err1 := time.Parse(time.RFC3339Nano, *after[0])
 		cid, err2 := uuid.Parse(*after[1])
 		if err1 != nil || err2 != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("page_token không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid page_token"))
 			return
 		}
 		arg.AfterCreatedAt, arg.AfterID = &ts, &cid
@@ -130,7 +130,7 @@ func (m *Module) handleGet(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "job_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("job_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	j, err := m.svc.Get(r.Context(), id)
@@ -210,7 +210,7 @@ func (m *Module) handleCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "job_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("job_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	err = m.svc.withTx(r.Context(), func(tx pgx.Tx) error {
@@ -222,7 +222,7 @@ func (m *Module) handleCancel(w http.ResponseWriter, r *http.Request) {
 func (m *Module) handleRetry(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "job_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("job_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	err = m.svc.withTx(r.Context(), func(tx pgx.Tx) error {

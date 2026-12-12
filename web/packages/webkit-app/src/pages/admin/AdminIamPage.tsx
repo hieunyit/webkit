@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
@@ -8,6 +8,7 @@ import {
   batchItems,
   collectPages,
   defineBulkAction,
+  errorText,
   isApiError,
   useAuth,
   useHasAnyPermission,
@@ -33,26 +34,27 @@ import {
   ConfirmDialog,
   CopyableValue,
   DetailPage,
+  DetailPageFallback,
   FormDialog,
   FormErrorSummary,
   FormField,
   Input,
   ListPage,
   RelativeTime,
+  HubPage,
   StatusDot,
-  Select,
-  Tabs,
   applyProblemErrorsToForm,
   useIdempotencyKey,
   useToast,
   useWebkitForm,
-  type FilterChip,
+  type HubTab,
+  type ListFilter,
   type StatusDotTone,
 } from '@hieunyit/webkit-ui';
 import { ExportDialog } from '../../dataio/ExportDialog';
 import { useBulkTable } from '../../bulk/useBulkTable';
 import { CsvTooLargeError, downloadListCsv } from '../../dataio/api';
-import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../../lib/urlState';
+import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../lib/urlState';
 import { useBreadcrumbTail } from '../../shell/BreadcrumbTail';
 import { UserActions } from './UserActions';
 import { BatchInviteDialog } from './users/BatchInviteDialog';
@@ -60,6 +62,9 @@ import { UserIdentitiesTab } from './users/UserIdentitiesTab';
 import { AuthMethodsCell, UserGroupsCell } from './UserCells';
 import { GroupDetail } from './groups/GroupDetail';
 import { ServiceAccountDetail } from './service-accounts/ServiceAccountDetail';
+import { SubjectPicker } from '../../lib/SubjectPicker';
+import { enumLabel } from '../../lib/enumLabel';
+import { UnusedTokensSection } from './system/UnusedTokensSection';
 import { EffectivePermissionsTab, OwnershipsCard, UserSessionsTab, UserTokensTab } from './UserDetailPanels';
 
 // Schema sinh từ OpenAPI (POST /users, /groups, /service-accounts), spec §5 #31.
@@ -89,10 +94,12 @@ function userStatusMeta(status: string, t: (k: string) => string): { label: stri
   }
 }
 
-const IamHeaderContext = createContext<{
-  target: HTMLElement | null;
-  setDetail: (open: boolean) => void;
-}>({ target: null, setDetail: () => undefined });
+/** Hộp thoại tạo mới của hub IAM: nút mở nằm ở header hub (HubPage tab.actions), hộp thoại nằm trong mục tương ứng. */
+type IamDialog = 'invite' | 'batch' | 'group' | 'sa' | null;
+interface IamSectionProps {
+  dialog: IamDialog;
+  setDialog: (d: IamDialog) => void;
+}
 
 const USER_STATUSES = ['active', 'invited', 'locked', 'disabled'] as const;
 const SAVED_FILTER_TARGET = 'admin.users';
@@ -115,11 +122,11 @@ const USERS_URL_SPEC = {
   status: { default: '' },
   group: { default: '' },
   page_token: PAGE_TOKEN_FIELD,
+  page_size: PAGE_SIZE_FIELD,
 } as const;
 
-function UsersSection() {
+function UsersSection({ dialog, setDialog }: IamSectionProps) {
   const { t } = useTranslation('core');
-  const header = useContext(IamHeaderContext);
   const { api } = useAuth();
   const qc = useQueryClient();
   const canManage = usePermission('user:manage');
@@ -139,21 +146,16 @@ function UsersSection() {
   });
   const selectedUser: User | null = urlState.user ? (userQuery.data ?? null) : null;
   const setSelectedUser = (u: User | null) => setUrl({ user: u?.id ?? '' });
-  const { setDetail } = header;
-  useEffect(() => {
-    setDetail(Boolean(selectedUser));
-    return () => setDetail(false);
-  }, [selectedUser, setDetail]);
   useBreadcrumbTail(selectedUser?.name);
-  const [openInvite, setOpenInvite] = useState(false);
-  const [openBatch, setOpenBatch] = useState(false);
+  const openInvite = dialog === 'invite';
+  const openBatch = dialog === 'batch';
   const [exportOpen, setExportOpen] = useState(false);
   const [disableTargets, setDisableTargets] = useState<User[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const idem = useIdempotencyKey(openInvite);
 
   const usersQuery = useQuery({
-    queryKey: ['admin', 'users', 'list', { q: q.length >= 2 ? q : '', orderBy, status, groupId, pageToken: urlState.page_token }],
+    queryKey: ['admin', 'users', 'list', { q: q.length >= 2 ? q : '', orderBy, status, groupId, pageToken: urlState.page_token, pageSize: urlState.page_size }],
     // Spec: items là User | UserRef (UserRef khi dùng `fields`); không dùng `fields` nên là User.
     queryFn: async () =>
       (await api.GET('/users', {
@@ -163,6 +165,7 @@ function UsersSection() {
           group_id: groupId || undefined,
           order_by: orderBy || undefined,
           page_token: urlState.page_token || undefined,
+          page_size: Number(urlState.page_size),
         },
       })) as ListResponse<User>,
   });
@@ -197,13 +200,22 @@ function UsersSection() {
     await qc.invalidateQueries({ queryKey: ['me', 'saved-filters'] });
   };
 
-  const filterChips: FilterChip[] = [
-    ...(status
-      ? [{ key: 'status', label: t('admin.filterStatus'), value: userStatusMeta(status, t).label, onRemove: () => setUrl({ status: '' }) }]
-      : []),
-    ...(groupId
-      ? [{ key: 'group', label: t('admin.filterGroup'), value: groupName(groupId), onRemove: () => setUrl({ group: '' }) }]
-      : []),
+  const filters: ListFilter[] = [
+    {
+      key: 'status',
+      label: t('admin.filterStatus'),
+      value: status,
+      options: USER_STATUSES.map((st) => ({ value: st, label: userStatusMeta(st, t).label })),
+      onChange: (v) => setUrl({ status: v }),
+    },
+    {
+      key: 'group',
+      label: t('admin.filterGroup'),
+      value: groupId,
+      valueLabel: groupId ? groupName(groupId) : undefined,
+      options: (groupsQuery.data?.items ?? []).map((g) => ({ value: g.id, label: g.name })),
+      onChange: (v) => setUrl({ group: v }),
+    },
   ];
 
   const historyQuery = useQuery({
@@ -220,7 +232,7 @@ function UsersSection() {
     setErrors([]);
     try {
       await api.POST('/users', { body: values, idempotencyKey: idem.key });
-      setOpenInvite(false);
+      setDialog(null);
       inviteForm.reset();
       await qc.invalidateQueries({ queryKey: ['admin', 'users'] });
     } catch (err) {
@@ -394,11 +406,25 @@ function UsersSection() {
     />
   );
 
+  if (urlState.user && !selectedUser) {
+    return (
+      <DetailPageFallback
+        onBack={() => setSelectedUser(null)}
+        backLabel={t('admin.users.title')}
+        isLoading={userQuery.isLoading}
+        error={userQuery.error}
+        onRetry={() => void userQuery.refetch()}
+      />
+    );
+  }
+
   if (selectedUser) {
     const statusInfo = userStatusMeta(selectedUser.status, t);
     return (
       <div className="space-y-4">
         <DetailPage
+          onBack={() => setSelectedUser(null)}
+          backLabel={t('admin.users.title')}
           title={selectedUser.name}
           subtitle={selectedUser.email}
           copyableId={selectedUser.id}
@@ -474,7 +500,7 @@ function UsersSection() {
           tabs={[
             {
               id: 'overview',
-              label: t('nav.home'),
+              label: t('app.overview'),
               content: (
                 <Card>
                   <CardContent className="p-5">
@@ -531,75 +557,14 @@ function UsersSection() {
       {disableDialog}
       {bulk.element}
       <ListPage
-        primaryActionTarget={header.target}
         searchValue={q}
         onSearchChange={setQ}
         searchPlaceholder={t('admin.searchUsersPlaceholder')}
-        filterChips={filterChips}
+        filters={filters}
         onClearAllFilters={() => setUrl({ status: '', group: '' })}
-        filterControls={
-          <>
-            {!status && (
-              <Select
-                aria-label={t('admin.filterStatus')}
-                value=""
-                onChange={(e) => setUrl({ status: e.target.value })}
-                className="h-7 w-40 rounded-[14px] text-[length:var(--wk-text-xs)]"
-              >
-                <option value="">{t('app.addFilter')}: {t('admin.filterStatus')}</option>
-                {USER_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {userStatusMeta(st, t).label}
-                  </option>
-                ))}
-              </Select>
-            )}
-            {!groupId && (groupsQuery.data?.items.length ?? 0) > 0 && (
-              <Select
-                aria-label={t('admin.filterGroup')}
-                value=""
-                onChange={(e) => setUrl({ group: e.target.value })}
-                className="h-7 w-40 rounded-[14px] text-[length:var(--wk-text-xs)]"
-              >
-                <option value="">{t('app.addFilter')}: {t('admin.filterGroup')}</option>
-                {groupsQuery.data!.items.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </>
-        }
         savedFilters={savedQuery.data?.items ?? []}
         onApplySavedFilter={applySavedFilter}
         onSaveFilter={saveCurrentFilter}
-        primaryAction={
-          <>
-            <Button
-              variant="outline"
-              disabledReason={
-                canManage.allowed
-                  ? undefined
-                  : t('admin.requiresPermission', { permission: 'user:manage' })
-              }
-              onClick={() => setOpenBatch(true)}
-            >
-              {t('admin.users.batchInviteTitle')}
-            </Button>
-            <Button
-              disabledReason={
-                canManage.allowed
-                  ? undefined
-                  : t('admin.requiresPermission', { permission: 'user:manage' })
-              }
-              onClick={() => setOpenInvite(true)}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              {t('admin.inviteUser')}
-            </Button>
-          </>
-        }
         tableProps={{
           tableId: 'admin.users',
           data: usersQuery.data?.items ?? [],
@@ -611,6 +576,7 @@ function UsersSection() {
           isLoading: usersQuery.isLoading,
           error: usersQuery.error,
           ...pagerProps(pager),
+          ...pageSizeProps(urlState.page_size, setUrl),
           totalSize: usersQuery.data?.total_size ?? usersQuery.data?.items.length,
           onRetry: () => void usersQuery.refetch(),
           orderBy,
@@ -619,7 +585,7 @@ function UsersSection() {
           onExportCsv: () =>
             downloadListCsv(api, '/users', { q: q.length >= 2 ? q : undefined, status: status || undefined, group_id: groupId || undefined }, 'users.csv').catch((err) => {
               if (err instanceof CsvTooLargeError) setExportOpen(true);
-              else toast({ title: isApiError(err) ? err.problem.detail || err.problem.title : t('dataio.genericError'), tone: 'danger' });
+              else toast({ title: isApiError(err) ? errorText(err, t) : t('dataio.genericError'), tone: 'danger' });
             }),
         }}
       />
@@ -632,7 +598,7 @@ function UsersSection() {
       />
       <FormDialog
         open={openInvite}
-        onClose={() => setOpenInvite(false)}
+        onClose={() => setDialog(null)}
         title={t('admin.inviteUser')}
         isSubmitting={inviteForm.formState.isSubmitting}
         isDirty={inviteForm.formState.isDirty}
@@ -648,34 +614,29 @@ function UsersSection() {
       </FormDialog>
       <BatchInviteDialog
         open={openBatch}
-        onClose={() => setOpenBatch(false)}
+        onClose={() => setDialog(null)}
         onDone={() => void qc.invalidateQueries({ queryKey: ['admin', 'users'] })}
       />
     </>
   );
 }
 
-const GROUPS_URL_SPEC = { gid: { default: '' }, page_token: PAGE_TOKEN_FIELD } as const;
-const SA_URL_SPEC = { sa: { default: '' }, page_token: PAGE_TOKEN_FIELD } as const;
+const GROUPS_URL_SPEC = { gid: { default: '' }, page_token: PAGE_TOKEN_FIELD, page_size: PAGE_SIZE_FIELD } as const;
+const SA_URL_SPEC = { sa: { default: '' }, page_token: PAGE_TOKEN_FIELD, page_size: PAGE_SIZE_FIELD } as const;
 
-function GroupsSection() {
+function GroupsSection({ dialog, setDialog }: IamSectionProps) {
   const { t } = useTranslation('core');
-  const header = useContext(IamHeaderContext);
   const { api } = useAuth();
   const qc = useQueryClient();
   const canManage = usePermission('group:manage');
-  const [openCreate, setOpenCreate] = useState(false);
+  const openCreate = dialog === 'group';
+  const setOpenCreate = (open: boolean) => setDialog(open ? 'group' : null);
   const [errors, setErrors] = useState<string[]>([]);
   const [gUrl, setGUrl] = useUrlState(GROUPS_URL_SPEC);
-  const { setDetail } = header;
-  useEffect(() => {
-    setDetail(Boolean(gUrl.gid));
-    return () => setDetail(false);
-  }, [gUrl.gid, setDetail]);
 
   const query = useQuery({
-    queryKey: ['admin', 'groups', 'list', gUrl.page_token],
-    queryFn: () => api.GET('/groups', { query: { page_token: gUrl.page_token || undefined } }),
+    queryKey: ['admin', 'groups', 'list', gUrl.page_token, gUrl.page_size],
+    queryFn: () => api.GET('/groups', { query: { page_token: gUrl.page_token || undefined, page_size: Number(gUrl.page_size) } }),
   });
   const gPager = useUrlPagination(gUrl.page_token, setGUrl, query.data?.next_page_token);
 
@@ -701,7 +662,7 @@ function GroupsSection() {
         id: 'source',
         accessorKey: 'source',
         header: t('admin.colSource'),
-        cell: ({ getValue }) => <Badge>{getValue() ?? 'local'}</Badge>,
+        cell: ({ getValue }) => <Badge>{enumLabel(t, 'groupSource', getValue() ?? 'manual')}</Badge>, // N6: Group.source (manual | idp | scim)
       },
     ],
     [t],
@@ -712,20 +673,6 @@ function GroupsSection() {
   return (
     <>
       <ListPage
-        primaryActionTarget={header.target}
-        primaryAction={
-          <Button
-            disabledReason={
-              canManage.allowed
-                ? undefined
-                : t('admin.requiresPermission', { permission: 'group:manage' })
-            }
-            onClick={() => setOpenCreate(true)}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {t('admin.createGroup')}
-          </Button>
-        }
         tableProps={{
           tableId: 'admin.groups',
           data: query.data?.items ?? [],
@@ -736,6 +683,7 @@ function GroupsSection() {
           createLabel: t('admin.createGroup'),
           onRetry: () => void query.refetch(),
           ...pagerProps(gPager),
+          ...pageSizeProps(gUrl.page_size, setGUrl),
           onRowClick: (g: Group) => setGUrl({ gid: g.id }),
         }}
       />
@@ -744,6 +692,7 @@ function GroupsSection() {
         onClose={() => setOpenCreate(false)}
         title={t('admin.createGroup')}
         isSubmitting={form.formState.isSubmitting}
+        isDirty={form.formState.isDirty}
         onSubmit={onCreate}
       >
         <FormErrorSummary errors={errors} />
@@ -758,24 +707,19 @@ function GroupsSection() {
   );
 }
 
-function ServiceAccountsSection() {
+function ServiceAccountsSection({ dialog, setDialog }: IamSectionProps) {
   const { t } = useTranslation('core');
-  const header = useContext(IamHeaderContext);
   const { api, user } = useAuth();
   const qc = useQueryClient();
   const canManage = usePermission('member:manage');
-  const [openCreate, setOpenCreate] = useState(false);
+  const openCreate = dialog === 'sa';
+  const setOpenCreate = (open: boolean) => setDialog(open ? 'sa' : null);
   const [errors, setErrors] = useState<string[]>([]);
   const [saUrl, setSaUrl] = useUrlState(SA_URL_SPEC);
-  const { setDetail } = header;
-  useEffect(() => {
-    setDetail(Boolean(saUrl.sa));
-    return () => setDetail(false);
-  }, [saUrl.sa, setDetail]);
 
   const query = useQuery({
-    queryKey: ['admin', 'service-accounts', 'list', saUrl.page_token],
-    queryFn: () => api.GET('/service-accounts', { query: { page_token: saUrl.page_token || undefined } }),
+    queryKey: ['admin', 'service-accounts', 'list', saUrl.page_token, saUrl.page_size],
+    queryFn: () => api.GET('/service-accounts', { query: { page_token: saUrl.page_token || undefined, page_size: Number(saUrl.page_size) } }),
   });
   const saPager = useUrlPagination(saUrl.page_token, setSaUrl, query.data?.next_page_token);
 
@@ -822,20 +766,6 @@ function ServiceAccountsSection() {
   return (
     <>
       <ListPage
-        primaryActionTarget={header.target}
-        primaryAction={
-          <Button
-            disabledReason={
-              canManage.allowed
-                ? undefined
-                : t('admin.requiresPermission', { permission: 'member:manage' })
-            }
-            onClick={() => setOpenCreate(true)}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {t('admin.createServiceAccount')}
-          </Button>
-        }
         tableProps={{
           tableId: 'admin.service-accounts',
           data: query.data?.items ?? [],
@@ -846,6 +776,7 @@ function ServiceAccountsSection() {
           createLabel: t('admin.createServiceAccount'),
           onRetry: () => void query.refetch(),
           ...pagerProps(saPager),
+          ...pageSizeProps(saUrl.page_size, setSaUrl),
           onRowClick: (a: ServiceAccount) => setSaUrl({ sa: a.id }),
         }}
         hiddenCount={query.data?.hidden_count}
@@ -855,6 +786,7 @@ function ServiceAccountsSection() {
         onClose={() => setOpenCreate(false)}
         title={t('admin.createServiceAccount')}
         isSubmitting={form.formState.isSubmitting}
+        isDirty={form.formState.isDirty}
         onSubmit={onCreate}
       >
         <FormErrorSummary errors={errors} />
@@ -865,7 +797,13 @@ function ServiceAccountsSection() {
           <Input {...form.register('description')} />
         </FormField>
         <FormField label={t('admin.ownerUserId')} error={form.formState.errors.owner_user_id?.message} required>
-          <Input {...form.register('owner_user_id')} />
+          <SubjectPicker
+            kind="user"
+            value={form.watch('owner_user_id') ?? ''}
+            valueOption={user ? { id: user.id, label: user.name || user.email, detail: user.email } : undefined}
+            onChange={(id) => form.setValue('owner_user_id', id, { shouldDirty: true, shouldValidate: form.formState.isSubmitted })}
+            disabled={form.formState.isSubmitting}
+          />
         </FormField>
       </FormDialog>
     </>
@@ -877,39 +815,79 @@ export default function AdminIamPage() {
   // Tab mặc định theo quyền: user chỉ có group:manage rơi vào tab Nhóm (GET danh sách vẫn mở cho mọi user đăng nhập).
   const canUsers = useHasAnyPermission(['user:manage']);
   const canGroups = useHasAnyPermission(['group:manage']);
-  const [urlState, setUrl] = useUrlState({ tab: { default: '', oneOf: ['', 'users', 'groups', 'service-accounts'] } });
+  const canMembers = useHasAnyPermission(['member:manage']);
+  const [urlState, setUrl] = useUrlState({
+    tab: { default: '', oneOf: ['', 'users', 'groups', 'service-accounts', 'unused-tokens'] },
+    user: { default: '' },
+    gid: { default: '' },
+    sa: { default: '' },
+  });
   const activeTab = urlState.tab || (canUsers ? 'users' : canGroups ? 'groups' : 'users');
-  const [target, setTarget] = useState<HTMLElement | null>(null);
-  const [detail, setDetail] = useState(false);
-  const ctx = useMemo(() => ({ target, setDetail }), [target]);
+  const [dialog, setDialog] = useState<IamDialog>(null);
   const usersCount = useTabCount('/users', 'users');
   const groupsCount = useTabCount('/groups', 'groups');
   const saCount = useTabCount('/service-accounts', 'service-accounts');
+  const denied = (allowed: boolean, permission: string) =>
+    allowed ? undefined : t('admin.requiresPermission', { permission });
+  const sectionProps = { dialog, setDialog };
+  const tabs: HubTab[] = [
+    {
+      id: 'users',
+      label: t('admin.users.title'),
+      badge: usersCount,
+      content: <UsersSection {...sectionProps} />,
+      actions: (
+        <>
+          <Button variant="outline" disabledReason={denied(canUsers, 'user:manage')} onClick={() => setDialog('batch')}>
+            {t('admin.users.batchInviteTitle')}
+          </Button>
+          <Button disabledReason={denied(canUsers, 'user:manage')} onClick={() => setDialog('invite')}>
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {t('admin.inviteUser')}
+          </Button>
+        </>
+      ),
+    },
+    {
+      id: 'groups',
+      label: t('admin.groups.title'),
+      badge: groupsCount,
+      content: <GroupsSection {...sectionProps} />,
+      actions: (
+        <Button disabledReason={denied(canGroups, 'group:manage')} onClick={() => setDialog('group')}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {t('admin.createGroup')}
+        </Button>
+      ),
+    },
+    {
+      id: 'service-accounts',
+      label: t('admin.serviceAccounts.title'),
+      badge: saCount,
+      content: <ServiceAccountsSection {...sectionProps} />,
+      actions: (
+        <Button disabledReason={denied(canMembers, 'member:manage')} onClick={() => setDialog('sa')}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {t('admin.createServiceAccount')}
+        </Button>
+      ),
+    },
+    // IAM-11 (spec: quản lý danh tính): token lâu không dùng cần user:manage nên nằm ở hub IAM, không ở System.
+    ...(canUsers ? [{ id: 'unused-tokens', label: t('admin.unusedTokens.tab'), content: <UnusedTokensSection /> }] : []),
+  ];
+  // Mở chi tiết (user/nhóm/SA) theo URL: thay header + thanh tab bằng trang chi tiết (có nút quay lại).
+  const detailOpen =
+    (activeTab === 'users' && urlState.user) ||
+    (activeTab === 'groups' && urlState.gid) ||
+    (activeTab === 'service-accounts' && urlState.sa);
   return (
-    <IamHeaderContext.Provider value={ctx}>
-      <div className="space-y-4">
-        <div hidden={detail} className={detail ? undefined : 'flex flex-wrap items-end justify-between gap-4'}>
-          <div className="space-y-1">
-            <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
-              {t('admin.iamTitle')}
-            </h1>
-            <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
-              {t('admin.iamSubtitle')}
-            </p>
-          </div>
-          <div ref={setTarget} className="ml-auto flex flex-wrap items-center gap-3" />
-        </div>
-        <Tabs
-          className={detail ? '[&>[role=tablist]]:hidden' : undefined}
-          activeId={activeTab}
-          onChange={(id) => setUrl({ tab: id }, { reset: true })}
-          tabs={[
-            { id: 'users', label: t('admin.users.title'), badge: usersCount, content: <UsersSection /> },
-            { id: 'groups', label: t('admin.groups.title'), badge: groupsCount, content: <GroupsSection /> },
-            { id: 'service-accounts', label: t('admin.serviceAccounts.title'), badge: saCount, content: <ServiceAccountsSection /> },
-          ]}
-        />
-      </div>
-    </IamHeaderContext.Provider>
+    <HubPage
+      title={t('admin.iamTitle')}
+      description={t('admin.iamSubtitle')}
+      tabs={tabs}
+      activeTab={activeTab}
+      onTabChange={(id) => setUrl({ tab: id }, { reset: true })}
+      detail={detailOpen ? tabs.find((x) => x.id === activeTab)?.content : undefined}
+    />
   );
 }

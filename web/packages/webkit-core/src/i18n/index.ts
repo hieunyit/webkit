@@ -3,6 +3,7 @@ import { initReactI18next } from 'react-i18next';
 import viCore from './vi.json';
 import enCore from './en.json';
 import type { WebkitModule } from '../modules/types';
+import { setErrorTranslator } from '../api/errorText';
 
 export const CORE_NAMESPACE = 'core';
 export const SUPPORTED_LOCALES = ['vi', 'en'] as const;
@@ -37,6 +38,8 @@ export function createWebkitI18n(defaultLocale: SupportedLocale = 'vi'): I18nIns
       useSuspense: false,
     },
   });
+  // O2: hàm hiển thị lỗi không có sẵn `t` (applyProblemErrorsToForm...) dịch theo instance mới nhất.
+  setErrorTranslator((key, opts) => String(instance.t(key, { ns: CORE_NAMESPACE, ...opts } as never)));
   return instance;
 }
 

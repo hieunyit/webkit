@@ -14,6 +14,7 @@ import {
 } from '@hieunyit/webkit-ui';
 import { QrCode } from './QrCode';
 import { AuthCardShell } from './AuthCardShell';
+import { RecoveryCodesList } from './RecoveryCodesList';
 
 // POST /auth/sessions/current:confirmMfa (schema sinh từ OpenAPI).
 const schema = ConfirmSessionMfaBodySchema;
@@ -56,23 +57,24 @@ export default function EnrollMfaPage() {
     }
   });
 
+  // Cảnh báo mã khôi phục chỉ hiện một lần (Alert bên dưới), không lặp ở subtitle.
   return (
     <AuthCardShell
       title={recoveryCodes ? t('auth.recoveryCodesTitle') : t('auth.enrollTitle')}
-      subtitle={recoveryCodes ? t('auth.recoveryCodesWarning') : t('auth.enrollSubtitle')}
+      subtitle={recoveryCodes ? undefined : t('auth.enrollSubtitle')}
     >
       <FormErrorSummary errors={topErrors} />
 
       {recoveryCodes ? (
         <div className="space-y-4">
           <Alert variant="warning">{t('auth.recoveryCodesWarning')}</Alert>
-          <div className="grid grid-cols-2 gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-3 font-mono text-[length:var(--wk-text-xs)]">
-            {recoveryCodes.map((c) => (
-              <span key={c}>{c}</span>
-            ))}
-          </div>
+          <RecoveryCodesList codes={recoveryCodes} />
           <Button size="lg" className="w-full" onClick={() => void navigate({ to: '/' })}>
             {t('auth.continueToApp')}
+          </Button>
+          {/* Passkey chỉ đăng ký được khi phiên đã active (POST /me/mfa-factors): đưa tới Cài đặt › Bảo mật. */}
+          <Button variant="outline" size="lg" className="w-full" onClick={() => void navigate({ to: '/settings/security' })}>
+            {t('auth.enrollAddPasskey')}
           </Button>
         </div>
       ) : (
@@ -107,15 +109,11 @@ export default function EnrollMfaPage() {
             {t('auth.enrollConfirmAndView')}
           </Button>
 
-          <div className="text-center">
-            <button
-              type="button"
-              onClick={() => void navigate({ to: '/login/mfa' })}
-              className="text-[length:var(--wk-text-xs)] text-[var(--wk-primary)] hover:underline"
-            >
-              {t('auth.enrollUsePasskeyInstead')}
-            </button>
-          </div>
+          {/* Phiên đang "mfa_enrollment_required" chỉ đăng ký được TOTP (/login/mfa là bước xác minh, không phải đăng ký):
+              passkey thêm sau ở Cài đặt › Bảo mật, nút nằm ở màn hình mã khôi phục. */}
+          <p className="text-center text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]" data-testid="enroll-passkey-hint">
+            {t('auth.enrollPasskeyHint')}
+          </p>
         </form>
       )}
     </AuthCardShell>

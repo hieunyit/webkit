@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Plus } from 'lucide-react';
 import { datePlus } from '../../lib/formDates';
 import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -21,9 +20,9 @@ import {
   Button,
   ConfirmDialog,
   CopyableValue,
-  DataTable,
   Dialog,
   FormDialog,
+  ListPage,
   FormErrorSummary,
   FormField,
   Input,
@@ -43,14 +42,21 @@ const mappingSchema = CreateSsoGroupMappingBodySchema.extend({
 const scimSchema = CreateScimTokenBodySchema.pick({ name: true }).extend({ expires_on: z.string().min(1) });
 
 /** SSO: danh sách IdP (chỉ đọc, có kiểm tra kết nối) và CRUD ánh xạ nhóm IdP -> nhóm nội bộ. */
-export function SsoSection() {
+/** Hộp thoại tạo mới điều khiển từ hub (nút mở ở header HubPage). */
+interface HubCreateProps {
+  createOpen: boolean;
+  onCreateOpenChange: (open: boolean) => void;
+}
+
+export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
   const { toast } = useToast();
   const canSystem = usePermission('system:manage');
   const canGroup = usePermission('group:manage');
-  const [openCreate, setOpenCreate] = useState(false);
+  const openCreate = createOpen;
+  const setOpenCreate = onCreateOpenChange;
   const [deleteTarget, setDeleteTarget] = useState<IdpGroupMapping | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const idem = useIdempotencyKey(openCreate);
@@ -202,47 +208,36 @@ export function SsoSection() {
   return (
     <div className="space-y-6">
       {canSystem.allowed && (
-        <section className="space-y-3" aria-labelledby="wk-sso-providers">
-          <h2 id="wk-sso-providers" className="text-[length:var(--wk-text-base)] font-semibold leading-6">
-            {t('admin.ssoProvidersTitle')}
-          </h2>
-          <Alert variant="info">{t('admin.ssoProvidersNote')}</Alert>
-          <DataTable
-            tableId="admin.sso-providers"
-            data={providersQuery.data?.items ?? []}
-            columns={providerCols}
-            isLoading={providersQuery.isLoading}
-            error={providersQuery.error}
-            onRetry={() => void providersQuery.refetch()}
+        <div className="space-y-3">
+          <ListPage
+            headingLevel={2}
+            title={t('admin.ssoProvidersTitle')}
+            tableProps={{
+              tableId: 'admin.sso-providers',
+              data: providersQuery.data?.items ?? [],
+              columns: providerCols,
+              isLoading: providersQuery.isLoading,
+              error: providersQuery.error,
+              onRetry: () => void providersQuery.refetch(),
+            }}
           />
-        </section>
-      )}
-      <section className="space-y-3" aria-labelledby="wk-sso-mappings">
-        <div className="flex items-center justify-between gap-3">
-          <h2 id="wk-sso-mappings" className="text-[length:var(--wk-text-base)] font-semibold leading-6">
-            {t('admin.mappingsTitle')}
-          </h2>
-          <Button
-            disabledReason={
-              canGroup.allowed ? undefined : t('admin.requiresPermission', { permission: 'group:manage' })
-            }
-            onClick={() => setOpenCreate(true)}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {t('admin.addMapping')}
-          </Button>
+          <Alert variant="info">{t('admin.ssoProvidersNote')}</Alert>
         </div>
-        <DataTable
-          tableId="admin.sso-mappings"
-          data={mappingsQuery.data?.items ?? []}
-          columns={mappingCols}
-          isLoading={mappingsQuery.isLoading}
-          error={mappingsQuery.error}
-          onRetry={() => void mappingsQuery.refetch()}
-          onCreate={canGroup.allowed ? () => setOpenCreate(true) : undefined}
-          createLabel={t('admin.addMapping')}
-        />
-      </section>
+      )}
+      <ListPage
+        headingLevel={2}
+        title={t('admin.mappingsTitle')}
+        tableProps={{
+          tableId: 'admin.sso-mappings',
+          data: mappingsQuery.data?.items ?? [],
+          columns: mappingCols,
+          isLoading: mappingsQuery.isLoading,
+          error: mappingsQuery.error,
+          onRetry: () => void mappingsQuery.refetch(),
+          onCreate: canGroup.allowed ? () => setOpenCreate(true) : undefined,
+          createLabel: t('admin.addMapping'),
+        }}
+      />
 
       <FormDialog
         open={openCreate}
@@ -296,13 +291,14 @@ export function SsoSection() {
 }
 
 /** Token SCIM: danh sách, tạo (giá trị token hiện đúng một lần), thu hồi. */
-export function ScimSection() {
+export function ScimSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
   const { toast } = useToast();
   const canManage = usePermission('system:manage');
-  const [openCreate, setOpenCreate] = useState(false);
+  const openCreate = createOpen;
+  const setOpenCreate = onCreateOpenChange;
   const [created, setCreated] = useState<ScimTokenCreated | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<ScimToken | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -376,22 +372,17 @@ export function ScimSection() {
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-[length:var(--wk-text-base)] font-semibold leading-6">{t('admin.scimTitle')}</h2>
-        <Button disabledReason={denied} onClick={() => setOpenCreate(true)}>
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          {t('admin.createScimToken')}
-        </Button>
-      </div>
-      <DataTable
-        tableId="admin.scim-tokens"
-        data={query.data?.items ?? []}
-        columns={cols}
-        isLoading={query.isLoading}
-        error={query.error}
-        onRetry={() => void query.refetch()}
-        onCreate={canManage.allowed ? () => setOpenCreate(true) : undefined}
-        createLabel={t('admin.createScimToken')}
+      <ListPage
+        tableProps={{
+          tableId: 'admin.scim-tokens',
+          data: query.data?.items ?? [],
+          columns: cols,
+          isLoading: query.isLoading,
+          error: query.error,
+          onRetry: () => void query.refetch(),
+          onCreate: canManage.allowed ? () => setOpenCreate(true) : undefined,
+          createLabel: t('admin.createScimToken'),
+        }}
       />
 
       <FormDialog

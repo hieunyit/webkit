@@ -43,3 +43,62 @@ if (failed) {
   process.exit(1);
 }
 console.log('i18n key completeness check passed.');
+
+// O2 (C4): key dùng trong code (t('a.b'), i18n.t("a.b"), i18nKey="a.b") phải có trong bundle vi của namespace tương ứng.
+// Namespace: tiền tố `ns:` của key, hoặc useTranslation('<ns>') của file; mặc định core (core + admin/settings/bulk).
+// Key động (template literal) không kiểm được ở đây; dùng helper có fallback (enumLabel, describeError...).
+const coreBundles = pairs.slice(0, 4).map(([vi]) => vi);
+const nsBundles = { core: coreBundles };
+for (const dir of fs.existsSync('apps/demo/src/modules') ? fs.readdirSync('apps/demo/src/modules') : []) {
+  const vi = `apps/demo/src/modules/${dir}/i18n/vi.json`;
+  if (fs.existsSync(vi)) nsBundles[dir] = [vi];
+}
+const nsKeys = {};
+for (const [ns, files] of Object.entries(nsBundles)) {
+  nsKeys[ns] = new Set();
+  for (const f of files) for (const k of Object.keys(flatten(JSON.parse(fs.readFileSync(path.resolve(f), 'utf8'))))) nsKeys[ns].add(k);
+}
+function hasKey(set, key) {
+  if (set.has(key) || set.has(`${key}_one`) || set.has(`${key}_other`)) return true;
+  for (const k of set) if (k.startsWith(`${key}.`)) return true; // key trỏ vào nhóm (returnObjects)
+  return false;
+}
+function* sourceFiles(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      if (!['node_modules', 'dist', 'stories', 'storybook-static'].includes(e.name)) yield* sourceFiles(p);
+    } else if (/\.tsx?$/.test(e.name) && !/\.(test|stories)\.tsx?$/.test(e.name) && !e.name.endsWith('.d.ts')) {
+      yield p;
+    }
+  }
+}
+const missingUsed = [];
+const callRe = /(?:\bt|i18n\.t)\(\s*(['"])([A-Za-z0-9_.:-]+)\1|i18nKey=(['"])([A-Za-z0-9_.:-]+)\3/g;
+for (const root of ['packages', 'apps']) {
+  for (const file of sourceFiles(root)) {
+    const src = fs.readFileSync(file, 'utf8');
+    const fileNs = /useTranslation\(\s*'([a-z0-9_-]+)'\s*\)/.exec(src)?.[1] ?? 'core';
+    for (const m of src.matchAll(callRe)) {
+      let key = m[2] ?? m[4];
+      let ns = fileNs;
+      const colon = key.indexOf(':');
+      if (colon > 0) {
+        ns = key.slice(0, colon);
+        key = key.slice(colon + 1);
+      }
+      if (!key.includes('.') || !nsKeys[ns]) continue; // key không có nhóm hoặc namespace ngoài repo
+      if (!hasKey(nsKeys[ns], key)) {
+        const line = src.slice(0, m.index).split('\n').length;
+        missingUsed.push(`${file}:${line} ${ns}:${key}`);
+      }
+    }
+  }
+}
+if (missingUsed.length > 0) {
+  console.error('i18n keys used in code but missing from the vi bundle:');
+  for (const x of missingUsed) console.error(`  ${x}`);
+  process.exit(1);
+}
+console.log('i18n used-key check passed.');

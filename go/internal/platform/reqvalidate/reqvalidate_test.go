@@ -144,7 +144,7 @@ func TestM_8_EnforceParams(t *testing.T) {
 		t.Fatalf("valid query: %d", w.Code)
 	}
 	w, p = do(h, "GET", "/api/v1/things/not-a-uuid", "", "")
-	if w.Code != 422 || len(p.Errors) != 1 || p.Errors[0].Parameter != "thing_id" {
+	if w.Code != 404 || p.Code != "not_found" { // O1: a malformed path id is 404, like the handlers answer
 		t.Fatalf("path param (spec name, chi name differs): %d %s", w.Code, w.Body.String())
 	}
 }

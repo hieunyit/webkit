@@ -287,7 +287,7 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			}
 			parsedKey, err := uuid.Parse(rawKey)
 			if err != nil {
-				apierr.Write(w, r, apierr.InvalidRequest("Idempotency-Key phải là UUID hợp lệ"))
+				apierr.Write(w, r, apierr.InvalidRequest("Idempotency-Key must be a valid UUID"))
 				return
 			}
 			key := parsedKey.String()
@@ -308,7 +308,7 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 					apierr.Write(w, r, apierr.PayloadTooLarge())
 					return
 				}
-				apierr.Write(w, r, apierr.InvalidRequest("Không thể đọc nội dung yêu cầu").WithCause(err))
+				apierr.Write(w, r, apierr.InvalidRequest("Cannot read the request body").WithCause(err))
 				return
 			}
 			defer cleanup()
@@ -405,7 +405,7 @@ func readBody(r *http.Request, cfg Options) (func(caller string) []byte, func(),
 			return nil, noop, errTooLarge
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
-		return func(c string) []byte { return Fingerprint(c, r.Method, r.URL.Path, body) }, noop, nil
+		return func(c string) []byte { return Fingerprint(c, r.Method, fingerprintTarget(r), body) }, noop, nil
 	}
 	f, err := os.CreateTemp("", "idem-*")
 	if err != nil {
@@ -428,10 +428,11 @@ func readBody(r *http.Request, cfg Options) (func(caller string) []byte, func(),
 	}
 	r.Body = io.NopCloser(f)
 	sum := bh.Sum(nil)
-	return func(c string) []byte { return Fingerprint(c, r.Method, r.URL.Path, sum) }, cleanup, nil
+	return func(c string) []byte { return Fingerprint(c, r.Method, fingerprintTarget(r), sum) }, cleanup, nil
 }
 
-// Fingerprint computes SHA-256(caller, method, path, body) per spec 5.2.
+// Fingerprint computes SHA-256(caller, method, path, body) per spec 5.2; the middleware passes the path with its raw
+// query string (fingerprintTarget).
 func Fingerprint(caller, method, path string, body []byte) []byte {
 	h := sha256.New()
 	h.Write([]byte(caller))
@@ -442,6 +443,16 @@ func Fingerprint(caller, method, path string, body []byte) []byte {
 	h.Write([]byte{0})
 	h.Write(body)
 	return h.Sum(nil)
+}
+
+// fingerprintTarget is the path plus the raw query string: the same key replayed with another query (?dry_run=true,
+// ?mode=...) is a different request (422 idempotency_key_reused), not a replay (O1 C). A request without a query
+// keeps the bare path, so fingerprints stored before the change still match.
+func fingerprintTarget(r *http.Request) string {
+	if r.URL.RawQuery == "" {
+		return r.URL.Path
+	}
+	return r.URL.Path + "?" + r.URL.RawQuery
 }
 
 func defaultCallerKey(r *http.Request) string {

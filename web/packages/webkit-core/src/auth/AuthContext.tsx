@@ -220,9 +220,18 @@ export function AuthProvider({
 
   const updatePreferences = useCallback(
     async (patch: Partial<UserPreferences>) => {
-      const updated = await api.PATCH('/me/preferences', { body: patch });
-      setPreferences(updated);
-      return updated;
+      try {
+        const updated = await api.PATCH('/me/preferences', { body: patch });
+        setPreferences(updated);
+        return updated;
+      } catch (err) {
+        // 412: tab/thiết bị khác vừa đổi tuỳ chọn. Nạp lại bản mới (ETag + state) rồi ném lỗi để nơi gọi báo/hoàn tác.
+        if (isApiError(err) && err.status === 412) {
+          const latest = await api.GET('/me/preferences').catch(() => null);
+          if (latest) setPreferences(latest);
+        }
+        throw err;
+      }
     },
     [api],
   );

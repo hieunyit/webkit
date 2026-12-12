@@ -24,6 +24,8 @@ export default tseslint.config(
         node: true,
       },
       'boundaries/include': ['packages/**/*', 'apps/**/*'],
+      // `mode: 'full'` is deprecated in eslint-plugin-boundaries 7 (warning only); its suggested replacement
+      // `partialMatch: false` stops classifying these patterns, so tests/lint-boundaries.test.ts would fail.
       'boundaries/elements': [
         { type: 'core', pattern: 'packages/webkit-core/src/**/*', mode: 'full' },
         { type: 'ui', pattern: 'packages/webkit-ui/src/**/*', mode: 'full' },
@@ -60,24 +62,23 @@ export default tseslint.config(
           ],
         },
       ],
-      'boundaries/element-types': [
+      // eslint-plugin-boundaries v7: `dependencies` rule with object selectors (was `element-types` + string selectors).
+      'boundaries/dependencies': [
         'error',
         {
           default: 'disallow',
-          rules: [
-            { from: 'core', allow: ['core'] },
-            { from: 'ui', allow: ['ui', 'core'] },
-            { from: 'app', allow: ['app', 'ui', 'core'] },
+          policies: [
+            { from: { element: { type: 'core' } }, allow: { to: { element: { types: ['core'] } } } },
+            { from: { element: { type: 'ui' } }, allow: { to: { element: { types: ['ui', 'core'] } } } },
+            { from: { element: { type: 'app' } }, allow: { to: { element: { types: ['app', 'ui', 'core'] } } } },
             {
-              from: 'module',
+              from: { element: { type: 'module' } },
               allow: [
-                'core',
-                'ui',
-                'app',
-                ['module', { moduleName: '${from.moduleName}' }],
+                { to: { element: { types: ['core', 'ui', 'app'] } } },
+                { to: { element: { type: 'module', captured: { moduleName: '{{ from.element.captured.moduleName }}' } } } },
               ],
             },
-            { from: 'host', allow: ['host', 'module', 'app', 'ui', 'core'] },
+            { from: { element: { type: 'host' } }, allow: { to: { element: { types: ['host', 'module', 'app', 'ui', 'core'] } } } },
           ],
         },
       ],

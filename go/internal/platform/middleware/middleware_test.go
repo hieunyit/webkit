@@ -249,3 +249,27 @@ func TestEXT_M1_XFFMultipleHeaderLines(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+type n2Key struct{}
+
+// TestN2_OPS02_LogFieldsHolder: inner layers fill the holder through their derived ctx; the line carries the fields.
+func TestN2_OPS02_LogFieldsHolder(t *testing.T) {
+	var buf bytes.Buffer
+	id := uuid.New()
+	h := AccessLog(platlog.New(&buf, "info"))(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), n2Key{}, 1) // a derived ctx, as auth.Middleware builds
+		SetLogActor(ctx, "service_account", id)
+		SetLogModule(ctx, "iam")
+		w.WriteHeader(200)
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/api/v1/x", nil))
+	var line map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &line); err != nil {
+		t.Fatal(err)
+	}
+	if line["user_id"] != id.String() || line["subject_type"] != "service_account" || line["module"] != "iam" {
+		t.Fatalf("line: %v", line)
+	}
+	SetLogActor(context.Background(), "user", id) // no holder: no-op, no panic
+	SetLogModule(context.Background(), "x")
+}

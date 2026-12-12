@@ -98,7 +98,7 @@ describe('J2 bulk core', () => {
     const stale = problem422({ errors: [{ id: 'b', code: 'precondition_failed', message: 'Dữ liệu đã bị thay đổi, hãy tải lại' }] });
     expect(normalizeBulkError(['a', 'b'], stale)).toEqual([
       { id: 'a', status: 'skipped', code: 'rolled_back' },
-      { id: 'b', status: 'error', code: 'precondition_failed', message: 'Dữ liệu đã bị thay đổi, hãy tải lại' },
+      { id: 'b', status: 'error', code: 'etag_mismatch', message: 'Dữ liệu đã bị thay đổi, hãy tải lại' }, // O2: alias cũ → etag_mismatch
     ]);
     const missing = new ApiError({ status: 428, problem: { type: 'x', title: 'Thiếu If-Match', status: 428, code: 'if_match_required' } });
     expect(normalizeBulkError(['a', 'b'], missing).map((r) => r.code)).toEqual(['if_match_required', 'if_match_required']);

@@ -80,6 +80,7 @@ type Config struct {
 		PersonalTokenMaxDays int
 		SATokenMaxDays       int
 		InactiveLockDays     int
+		UnusedTokenDays      int // IAM-11: tokens idle this long are listed and reported (0 = off)
 	}
 	Audit struct {
 		RetentionMonths int
@@ -244,6 +245,7 @@ func (c *Config) populate() {
 	c.Policies.PersonalTokenMaxDays = c.Int("policies.personal_token_max_days", 90)
 	c.Policies.SATokenMaxDays = c.Int("policies.sa_token_max_days", 365)
 	c.Policies.InactiveLockDays = c.Int("policies.inactive_lock_days", 90)
+	c.Policies.UnusedTokenDays = c.Int("policies.unused_token_days", 90)
 
 	c.Audit.RetentionMonths = c.Int("audit.retention_months", 12)
 	c.Audit.Forward = c.String("audit.forward", "")
@@ -275,7 +277,7 @@ func (c *Config) populate() {
 	c.SSO.RPLogout = c.Bool("sso.rp_logout", true)
 
 	c.Privacy.Notice = c.Bool("privacy.notice", true)
-	c.Migrate.OnStart = c.Bool("migrate.on_start", true)
+	c.Migrate.OnStart = c.Bool("migrate.on_start", false) // OPS-03: production migrates with the Helm Job; dev sets it in webkit.yaml
 
 	c.Keys.PageToken = c.String("keys.page_token", "")
 	c.Keys.TOTP = c.String("keys.totp", "")
@@ -424,6 +426,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Policies.InactiveLockDays < 0 {
 		addErr("policies.inactive_lock_days", "must be >= 0")
+	}
+	if c.Policies.UnusedTokenDays < 0 {
+		addErr("policies.unused_token_days", "must be >= 0")
 	}
 	if c.Policies.PersonalTokenMaxDays < 0 {
 		addErr("policies.personal_token_max_days", "must be >= 0")

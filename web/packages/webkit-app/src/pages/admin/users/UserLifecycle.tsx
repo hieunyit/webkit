@@ -153,13 +153,20 @@ export function useUserLifecycle(user: User, onChanged: () => void) {
         title={t('admin.users.anonymizeTitle', { name: user.name })}
         description={step === 1 ? t('admin.users.anonymizeStep1') : t('admin.users.anonymizeStep2')}
         maxWidthClass="max-w-lg"
+        // <form>: Enter ở bước 2 (đã gõ đúng email) gửi luôn.
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (step === 1) {
+            if (reason.trim() !== '') setStep(2);
+          } else if (!busy && emailMatches) void submit();
+        }}
         footer={
           step === 1 ? (
             <>
               <Button variant="outline" onClick={close}>
                 {t('app.cancel')}
               </Button>
-              <Button variant="danger" disabled={reason.trim() === ''} onClick={() => setStep(2)}>
+              <Button type="submit" variant="danger" disabled={reason.trim() === ''}>
                 {t('admin.users.continue')}
               </Button>
             </>
@@ -168,7 +175,7 @@ export function useUserLifecycle(user: User, onChanged: () => void) {
               <Button variant="outline" onClick={() => setStep(1)}>
                 {t('admin.users.back')}
               </Button>
-              <Button variant="danger" disabled={busy || !emailMatches} onClick={() => void submit()}>
+              <Button type="submit" variant="danger" disabled={busy || !emailMatches}>
                 {t('admin.users.actionAnonymize')}
               </Button>
             </>

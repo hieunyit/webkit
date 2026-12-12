@@ -36,22 +36,23 @@ type component struct {
 }
 
 type App struct {
-	dbTracer  pgx.QueryTracer
-	cfg       *config.Config
-	log       *slog.Logger
-	comps     []component
-	mws       []Middleware
-	root      []rootRoute
-	csvRoutes []csvlist.Route // extra list endpoints that honour Accept: text/csv
-	deps      module.Deps     // shared service fields; per-module copies get Config/Log
-	pool      *pgxpool.Pool
-	reg       module.Registry
-	routers   []*collector
-	h         http.Handler
-	opsSrv    *http.Server           // internal probes/metrics listener (nil when shared with the main port)
-	core      *core                  // default core components (nil when the caller registered its own via UseCore)
-	svcDefs   []svcDef               // services exported by modules (module.ServiceExporter), collected in Build
-	validator *reqvalidate.Validator // api.validate_requests (PLT-01 schema step), built in Build
+	dbTracer          pgx.QueryTracer
+	cfg               *config.Config
+	log               *slog.Logger
+	comps             []component
+	mws               []Middleware
+	root              []rootRoute
+	csvRoutes         []csvlist.Route // extra list endpoints that honour Accept: text/csv
+	deps              module.Deps     // shared service fields; per-module copies get Config/Log
+	pool              *pgxpool.Pool
+	reg               module.Registry
+	routers           []*collector
+	h                 http.Handler
+	opsSrv            *http.Server           // internal probes/metrics listener (nil when shared with the main port)
+	core              *core                  // default core components (nil when the caller registered its own via UseCore)
+	svcDefs           []svcDef               // services exported by modules (module.ServiceExporter), collected in Build
+	validator         *reqvalidate.Validator // api.validate_requests (PLT-01 schema step), built in Build
+	deprecatedClients clientLabels           // client label set of webkit_deprecated_calls_total
 }
 
 type rootRoute struct {
@@ -63,13 +64,16 @@ func New(cfg *config.Config) *App {
 	return &App{cfg: cfg, log: newLogger(os.Stdout, cfg)}
 }
 
-// newLogger builds the JSON logger with SEC-11 redaction and observability.log_level (W3).
+// newLogger builds the JSON logger with SEC-11 redaction and observability.log_level (W3). In production the
+// attribute keys are also allowlisted (gap #11): keys outside the built-in list and observability.log_allowlist_extra
+// log "[FILTERED]".
 func newLogger(w io.Writer, cfg *config.Config) *slog.Logger {
 	level := "info"
 	if cfg != nil && cfg.Observability.LogLevel != "" {
 		level = cfg.Observability.LogLevel
 	}
-	return wklog.New(w, level)
+	return wklog.NewWithOptions(w, wklog.Options{Level: level, Allowlist: cfg.IsProduction(),
+		ExtraKeys: cfg.List("observability.log_allowlist_extra", nil)})
 }
 
 // Use registers application modules (after core components), in order; migrations run in this order.

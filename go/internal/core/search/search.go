@@ -80,7 +80,7 @@ func (s *Service) now() time.Time {
 func (s *Service) Search(ctx context.Context, q string, types []string, scope *module.ScopeRef) ([]SearchResult, error) {
 	q = strings.TrimSpace(q)
 	if utf8.RuneCountInString(q) < 2 {
-		return nil, apierr.Validation(apierr.Field("q", "too_short", "từ khoá tìm kiếm cần ít nhất 2 ký tự"))
+		return nil, apierr.Validation(apierr.Param("q", apierr.FieldTooShort, "Search query must be at least 2 characters"))
 	}
 	typeSet := map[string]bool{}
 	for _, t := range types {
@@ -312,7 +312,7 @@ func (m *Module) Routes(r module.Router) {
 	on := func() bool { return m.svc.Enabled } // features.saved_filters=false turns the saved-filter routes off (SRCH-02)
 	r.GET("/me/saved-filters", httpx.Gate(on, m.handleListFilters), p)
 	r.POST("/me/saved-filters", httpx.Gate(on, m.handleCreateFilter), p)
-	r.PATCH("/me/saved-filters/{saved_filter_id}", httpx.Gate(on, m.handlePatchFilter), p)
+	r.PATCH("/me/saved-filters/{saved_filter_id}", httpx.Gate(on, m.handlePatchFilter), p, module.MergePatch())
 	r.DELETE("/me/saved-filters/{saved_filter_id}", httpx.Gate(on, m.handleDeleteFilter), p)
 }
 
@@ -394,17 +394,17 @@ func (m *Module) handleCreateFilter(w http.ResponseWriter, r *http.Request) {
 	body.Name = strings.TrimSpace(body.Name)
 	body.Target = strings.TrimSpace(body.Target)
 	if body.Name == "" {
-		ferrs = append(ferrs, apierr.Field("/name", "required", "tên bộ lọc bắt buộc"))
+		ferrs = append(ferrs, apierr.Field("/name", "required", "name is required"))
 	}
 	if body.Target == "" {
-		ferrs = append(ferrs, apierr.Field("/target", "required", "target bắt buộc"))
+		ferrs = append(ferrs, apierr.Field("/target", "required", "target is required"))
 	} else {
 		m.svc.mu.RLock()
 		_, known := m.svc.targets[body.Target]
 		hasTargets := len(m.svc.targets) > 0
 		m.svc.mu.RUnlock()
 		if hasTargets && !known {
-			ferrs = append(ferrs, apierr.Field("/target", "not_found_reference", "target không hợp lệ"))
+			ferrs = append(ferrs, apierr.Field("/target", "not_found_reference", "Unknown target"))
 		}
 	}
 	if len(ferrs) > 0 {
@@ -446,7 +446,7 @@ func (m *Module) handlePatchFilter(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "saved_filter_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("saved_filter_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	ct := r.Header.Get("Content-Type")
@@ -481,7 +481,7 @@ func (m *Module) handlePatchFilter(w http.ResponseWriter, r *http.Request) {
 	if patch.Name != nil {
 		sf.Name = strings.TrimSpace(*patch.Name)
 		if sf.Name == "" {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "required", "tên bộ lọc không được rỗng")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "required", "name cannot be empty")))
 			return
 		}
 	}
@@ -523,7 +523,7 @@ func (m *Module) handleDeleteFilter(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := uuid.Parse(chi.URLParam(r, "saved_filter_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("saved_filter_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	dbq := store.New(m.svc.DB)

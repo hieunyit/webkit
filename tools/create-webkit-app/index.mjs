@@ -507,6 +507,7 @@ policies:
   personal_token_max_days: 90
   sa_token_max_days: 365
   inactive_lock_days: 90
+  unused_token_days: 90
 audit:
   retention_months: 12
   tamper_evidence: none

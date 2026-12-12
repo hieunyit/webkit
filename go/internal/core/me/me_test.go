@@ -176,7 +176,7 @@ func TestME_Endpoints(t *testing.T) {
 		{"password breached", "PUT", "/me/password", `{"current_password":"correct horse battery staple","new_password":"password12345"}`, nil, 422, ""},
 		{"sessions list", "GET", "/me/sessions", "", nil, 200, `"is_current":true`},
 		{"permissions list", "GET", "/me/permissions", "", nil, 200, `"permissions":[]`},
-		{"permissions bad scope", "GET", "/me/permissions?scope=x", "", nil, 400, ""},
+		{"permissions bad scope", "GET", "/me/permissions?scope=x", "", nil, 422, `"parameter":"scope"`},
 		{"login history", "GET", "/me/login-history", "", nil, 200, `"items"`},
 		{"api tokens list", "GET", "/me/api-tokens", "", nil, 200, `"items"`},
 		// API-PAGE: core lists page by signed token; a forged token or bad page_size is 400 invalid_request.

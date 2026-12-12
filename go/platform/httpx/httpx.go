@@ -26,7 +26,8 @@ func Decode(r *http.Request, v any) error { return impl.Decode(r, v) }
 // DecodeOptional is like Decode but accepts an empty body (leaves v untouched).
 func DecodeOptional(r *http.Request, v any) error { return impl.DecodeOptional(r, v) }
 
-// DecodeMergePatch decodes PATCH bodies (application/merge-patch+json or application/json, spec 3.2).
+// DecodeMergePatch decodes a PATCH body (application/merge-patch+json; application/json only on a route without
+// module.MergePatch()). On any other method it is Decode: POST/PUT never accept merge-patch+json.
 func DecodeMergePatch(r *http.Request, v any) error { return impl.DecodeMergePatch(r, v) }
 
 // JSON writes v with the given status (v nil => no body).

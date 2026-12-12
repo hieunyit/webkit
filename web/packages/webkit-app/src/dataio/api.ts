@@ -121,10 +121,8 @@ export class CsvUnsupportedError extends Error {
 }
 
 function isTooLarge(err: unknown): boolean {
-  const e = err as { status?: number; problem?: { code?: string; detail?: string } };
-  if (e?.status === 413 || /too_large|too_many|payload/.test(e?.problem?.code ?? '')) return true;
-  // Một số server trả 400/422 kèm gợi ý dùng POST /exports khi vượt giới hạn dòng.
-  return (e?.status === 400 || e?.status === 422) && /\/exports/.test(e?.problem?.detail ?? '');
+  const e = err as { status?: number; problem?: { code?: string } };
+  return e?.status === 413 || e?.problem?.code === 'payload_too_large';
 }
 
 /**

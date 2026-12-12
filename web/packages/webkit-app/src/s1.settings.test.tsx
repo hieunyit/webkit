@@ -125,7 +125,7 @@ describe('TestS_1_SettingsSchema', () => {
     fireEvent.change(screen.getByLabelText('Địa chỉ gửi'), { target: { value: 'noreply@example.com' } });
     fireEvent.change(screen.getByLabelText('Thông báo toàn hệ thống'), { target: { value: 'Bảo trì 22h' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
-    expect(await screen.findByText('Máy chủ không nằm trong smtp.allowed_hosts')).toBeInTheDocument();
+    expect(await screen.findByText('Bạn không được phép đặt giá trị này.')).toBeInTheDocument();
     const body = patches(calls)[0]!.body as Record<string, any>;
     expect(SettingsPatchSchema.safeParse(body).success).toBe(true);
     expect(body.core.password_policy).toEqual({ min_length: 14 });

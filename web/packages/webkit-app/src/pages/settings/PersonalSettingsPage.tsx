@@ -28,6 +28,7 @@ import {
   ChangeMyPasswordBodySchema,
   CreateMyApiTokenBodySchema,
   UpdateMeBodySchema,
+  errorText,
 } from '@hieunyit/webkit-core';
 import {
   Alert,
@@ -40,21 +41,30 @@ import {
   ConfirmDialog,
   CopyableValue,
   DataRegion,
-  Dialog,
   FormDialog,
   FormErrorSummary,
   FormField,
+  FormPage,
   Input,
   RelativeTime,
   Select,
   SettingsLayout,
   Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   applyProblemErrorsToForm,
+  isConflict412,
+  useConflict412,
   useToast,
   useWebkitForm,
   type SettingsNavItem,
 } from '@hieunyit/webkit-ui';
 import { createAttestation } from '../../lib/webauthn';
+import { RecoveryCodesList } from '../auth/RecoveryCodesList';
 import { datePlus } from '../../lib/formDates';
 import { parseScope } from '../../lib/scope';
 import { PermissionPicker } from '../admin/rbac/PermissionPicker';
@@ -76,6 +86,57 @@ const passwordSchema = ChangeMyPasswordBodySchema.extend({
 // expires_at ở form là ngày (input date); đổi sang Timestamp khi gửi. permissions chọn bằng PermissionPicker.
 const tokenSchema = CreateMyApiTokenBodySchema.pick({ name: true, scope: true }).extend({ expires_at: z.string().min(1) });
 
+/** Hành động phá huỷ (xoá token/bộ lọc, thu hồi phiên...): hỏi xác nhận, lỗi hiện trong hộp (không nuốt), thành công thì toast. */
+interface PendingAction {
+  title: string;
+  description?: string;
+  confirmLabel: string;
+  danger?: boolean;
+  run: () => Promise<unknown>;
+  successMessage?: string;
+}
+
+function useConfirmAction() {
+  const { t } = useTranslation('core');
+  const { toast } = useToast();
+  const [target, setTarget] = useState<PendingAction | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const ask = (action: PendingAction) => {
+    setError(null);
+    setTarget(action);
+  };
+  const element = (
+    <ConfirmDialog
+      open={Boolean(target)}
+      onClose={() => {
+        if (!busy) setTarget(null);
+      }}
+      title={target?.title ?? ''}
+      description={target?.description}
+      confirmLabel={target?.confirmLabel}
+      danger={target?.danger ?? true}
+      loading={busy}
+      error={error}
+      onConfirm={async () => {
+        if (!target) return;
+        setBusy(true);
+        setError(null);
+        try {
+          await target.run();
+          if (target.successMessage) toast({ title: target.successMessage, tone: 'success' });
+          setTarget(null);
+        } catch (err) {
+          setError(errorText(err, t));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    />
+  );
+  return { ask, element };
+}
+
 function ProfileTab() {
   const { t, i18n } = useTranslation('core');
   const { api, user, refreshSession } = useAuth();
@@ -89,6 +150,16 @@ function ProfileTab() {
     },
   });
 
+  // UI-07: PATCH /me gửi If-Match theo ETag của GET /me (cache client); 412 -> hộp so sánh chuẩn.
+  const conflict = useConflict412({
+    form,
+    loadLatest: async () => {
+      const me = await api.GET('/me');
+      return { values: { name: me.name, locale: (me.locale === 'en' ? 'en' : 'vi') as 'vi' | 'en' } };
+    },
+    fieldLabels: { name: t('auth.fullName'), locale: t('settings.language') },
+  });
+
   const onSubmit = form.handleSubmit(async (values) => {
     setErrors([]);
     setSavedMsg(false);
@@ -96,52 +167,54 @@ function ProfileTab() {
       await api.PATCH('/me', { body: values });
       await i18n.changeLanguage(values.locale);
       await refreshSession();
+      form.reset(values);
       setSavedMsg(true);
     } catch (err) {
+      if (await conflict.handle(err)) return;
       setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'locale']));
     }
   });
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader bordered>
-          <CardTitle>{t('settings.profile.title')}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
+    <FormPage
+      headingLevel={2}
+      title={t('settings.profile.title')}
+      onSubmit={onSubmit}
+      isSubmitting={form.formState.isSubmitting}
+      isDirty={form.formState.isDirty}
+      conflict={conflict}
+      banner={
+        <>
           <FormErrorSummary errors={errors} />
-          {savedMsg && <Alert variant="success">{t('app.save')}</Alert>}
-          <form onSubmit={onSubmit} className="space-y-4" noValidate>
-            <FormField label={t('auth.email')}>
-              <div className="flex items-center gap-2">
-                <Input value={user?.email ?? ''} readOnly disabled />
-                <ChangeEmailButton />
-              </div>
-            </FormField>
-            <FormField label={t('auth.fullName')} error={form.formState.errors.name?.message} required>
-              <Input {...form.register('name')} />
-            </FormField>
-            <FormField label={t('settings.language')}>
-              <Select {...form.register('locale')}>
-                <option value="vi">Tiếng Việt</option>
-                <option value="en">English</option>
-              </Select>
-            </FormField>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button type="submit" disabled={form.formState.isSubmitting}>
-                {form.formState.isSubmitting ? t('app.saving') : t('app.save')}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => window.open('/api/v1/me/personal-data', '_blank', 'noopener,noreferrer')}
-              >
-                {t('settings.downloadPersonalData')}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+          {savedMsg && (
+            <Alert variant="success" role="status">
+              {t('app.savedChanges')}
+            </Alert>
+          )}
+        </>
+      }
+      footerStart={
+        <Button variant="outline" onClick={() => window.open('/api/v1/me/personal-data', '_blank', 'noopener,noreferrer')}>
+          {t('settings.downloadPersonalData')}
+        </Button>
+      }
+    >
+      <FormField label={t('auth.email')}>
+        <div className="flex items-center gap-2">
+          <Input value={user?.email ?? ''} readOnly disabled aria-label={t('auth.email')} />
+          <ChangeEmailButton />
+        </div>
+      </FormField>
+      <FormField label={t('auth.fullName')} error={form.formState.errors.name?.message} required>
+        <Input {...form.register('name')} />
+      </FormField>
+      <FormField label={t('settings.language')}>
+        <Select {...form.register('locale')}>
+          <option value="vi">Tiếng Việt</option>
+          <option value="en">English</option>
+        </Select>
+      </FormField>
+    </FormPage>
   );
 }
 
@@ -170,10 +243,29 @@ function SecurityTab() {
     queryFn: () => api.GET('/me/identities'),
   });
 
-  const revokeOthers = useMutation({
-    mutationFn: () => api.POST('/me/sessions:revokeOthers', { body: {} }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['me', 'sessions'] }),
-  });
+  const confirmAction = useConfirmAction();
+  const askRevokeOthers = () =>
+    confirmAction.ask({
+      title: t('settings.revokeOthersTitle'),
+      description: t('settings.revokeOthersDesc'),
+      confirmLabel: t('settings.revokeOthers'),
+      successMessage: t('settings.revokeOthersDone'),
+      run: async () => {
+        await api.POST('/me/sessions:revokeOthers', { body: {} });
+        await qc.invalidateQueries({ queryKey: ['me', 'sessions'] });
+      },
+    });
+  const askRevokeSession = (s: { id: string; user_agent?: string | null }) =>
+    confirmAction.ask({
+      title: t('settings.revokeSessionTitle'),
+      description: t('settings.revokeSessionDesc', { device: s.user_agent || s.id }),
+      confirmLabel: t('nav.signOut'),
+      successMessage: t('settings.sessionRevoked'),
+      run: async () => {
+        await api.DELETE('/me/sessions/{session_id}', { path: { session_id: s.id } });
+        await qc.invalidateQueries({ queryKey: ['me', 'sessions'] });
+      },
+    });
 
   const [removeTarget, setRemoveTarget] = useState<MfaFactor | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -222,10 +314,17 @@ function SecurityTab() {
     }
   };
 
-  const regenCodes = useMutation({
-    mutationFn: () => api.POST('/me/recovery-codes:regenerate', { body: {} }),
-    onSuccess: (res) => setRecoveryCodes(res.recovery_codes),
-  });
+  // Tạo lại mã khôi phục làm mất hiệu lực bộ cũ: hỏi trước, lỗi hiện trong hộp.
+  const askRegenCodes = () =>
+    confirmAction.ask({
+      title: t('settings.regenerateRecoveryTitle'),
+      description: t('settings.regenerateRecoveryDesc'),
+      confirmLabel: t('settings.regenerateRecovery'),
+      run: async () => {
+        const res = await api.POST('/me/recovery-codes:regenerate', { body: {} });
+        setRecoveryCodes(res.recovery_codes);
+      },
+    });
 
   const onChangePassword = pwForm.handleSubmit(async (values) => {
     setPwErrors([]);
@@ -357,26 +456,28 @@ function SecurityTab() {
         loading={removeFactor.isPending}
         onConfirm={() => (removeTarget ? removeFactor.mutateAsync(removeTarget.id).catch(() => undefined) : undefined)}
       />
-      <Dialog
+      <FormDialog
         open={addOpen}
-        onClose={() => setAddOpen(false)}
+        onClose={() => {
+          setAddOpen(false);
+          setPasskeyName('');
+        }}
         title={t('settings.addPasskey')}
         maxWidthClass="max-w-md"
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setAddOpen(false)} disabled={adding}>
-              {t('app.cancel')}
-            </Button>
-            <Button disabled={adding || passkeyName.trim() === ''} onClick={() => void addPasskey()}>
-              {t('settings.addPasskey')}
-            </Button>
-          </>
-        }
+        isSubmitting={adding}
+        isDirty={passkeyName.trim() !== ''}
+        submitDisabled={passkeyName.trim() === ''}
+        submitLabel={t('settings.addPasskey')}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void addPasskey();
+        }}
       >
-        <FormField label={t('settings.passkeyLabel')}>
-          <Input value={passkeyName} maxLength={100} onChange={(e) => setPasskeyName(e.target.value)} autoFocus />
+        <FormField label={t('settings.passkeyLabel')} required>
+          <Input value={passkeyName} maxLength={100} onChange={(e) => setPasskeyName(e.target.value)} />
         </FormField>
-      </Dialog>
+      </FormDialog>
+      {confirmAction.element}
 
       {/* Recovery codes section */}
       <Card>
@@ -387,7 +488,7 @@ function SecurityTab() {
               {t('settings.recoveryCodesDesc')}
             </p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => regenCodes.mutate()}>
+          <Button variant="outline" size="sm" onClick={askRegenCodes}>
             <Lock className="h-3 w-3" aria-hidden="true" />
             {t('settings.regenerateRecovery')}
           </Button>
@@ -396,11 +497,7 @@ function SecurityTab() {
           <CardContent>
             <Alert variant="warning">
               <div className="mb-2 font-medium">{t('auth.recoveryCodesWarning')}</div>
-              <div className="grid grid-cols-2 gap-1 font-mono text-[length:var(--wk-text-xs)]">
-                {recoveryCodes.map((c) => (
-                  <span key={c}>{c}</span>
-                ))}
-              </div>
+              <RecoveryCodesList codes={recoveryCodes} />
             </Alert>
           </CardContent>
         )}
@@ -410,79 +507,57 @@ function SecurityTab() {
       <Card className="overflow-hidden">
         <CardHeader bordered className="flex-row flex-wrap items-center justify-between gap-3">
           <CardTitle>{t('settings.activeSessions')}</CardTitle>
-          <Button variant="danger" size="sm" onClick={() => revokeOthers.mutate()}>
+          <Button variant="danger" size="sm" onClick={askRevokeOthers}>
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
             {t('settings.revokeOthers')}
           </Button>
         </CardHeader>
-        <div className="overflow-x-auto">
+        <CardContent className="p-0">
           <DataRegion
             isLoading={sessionsQuery.isLoading}
             error={sessionsQuery.error}
             isEmpty={(sessionsQuery.data?.items.length ?? 0) === 0}
           >
-            <table className="w-full border-separate border-spacing-0 text-left text-[length:var(--wk-text-sm)]">
-              <thead>
-                <tr>
-                  <th scope="col" className="border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-5 py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
-                    {t('settings.device')}
-                  </th>
-                  <th scope="col" className="w-[180px] border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-3 py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
-                    {t('settings.ipAddress')}
-                  </th>
-                  <th scope="col" className="w-[140px] border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-3 py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
-                    {t('settings.activity')}
-                  </th>
-                  <th scope="col" className="w-[110px] border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-5 py-2 text-right">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('settings.device')}</TableHead>
+                  <TableHead className="w-[180px]">{t('settings.ipAddress')}</TableHead>
+                  <TableHead className="w-[140px]">{t('settings.activity')}</TableHead>
+                  <TableHead className="w-[110px]">
                     <span className="sr-only">{t('app.actions')}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {(sessionsQuery.data?.items ?? []).map((s, idx, arr) => {
-                  const isLast = idx === arr.length - 1;
-                  const cellBorder = isLast ? '' : 'border-b border-[var(--wk-border)]';
-                  return (
-                    <tr key={s.id}>
-                      <th scope="row" className={`px-5 py-3 font-normal ${cellBorder}`}>
-                        <span className="inline-flex items-center gap-3">
-                          <Monitor className="h-[18px] w-[18px] shrink-0 text-[var(--wk-muted-fg)]" aria-hidden="true" />
-                          <span className="font-medium text-[var(--wk-fg)]">
-                            {s.user_agent || s.id}
-                          </span>
-                          {s.is_current && (
-                            <Badge variant="primary">{t('settings.currentSession')}</Badge>
-                          )}
-                        </span>
-                      </th>
-                      <td className={`px-3 py-3 ${cellBorder}`}>
-                        {s.ip ? <CopyableValue value={s.ip} /> : <span className="text-[var(--wk-muted-fg)]">—</span>}
-                      </td>
-                      <td className={`px-3 py-3 text-[var(--wk-muted-fg)] ${cellBorder}`}>
-                        {s.is_current ? t('settings.activeNow') : <RelativeTime value={s.created_at} />}
-                      </td>
-                      <td className={`px-5 py-3 text-right ${cellBorder}`}>
-                        {!s.is_current && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              void api.DELETE('/me/sessions/{session_id}', { path: { session_id: s.id } }).then(() =>
-                                qc.invalidateQueries({ queryKey: ['me', 'sessions'] }),
-                              )
-                            }
-                          >
-                            {t('nav.signOut')}
-                          </Button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(sessionsQuery.data?.items ?? []).map((s) => (
+                  <TableRow key={s.id}>
+                    <TableCell>
+                      <span className="inline-flex items-center gap-3">
+                        <Monitor className="h-[18px] w-[18px] shrink-0 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+                        <span className="font-medium text-[var(--wk-fg)]">{s.user_agent || s.id}</span>
+                        {s.is_current && <Badge variant="primary">{t('settings.currentSession')}</Badge>}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {s.ip ? <CopyableValue value={s.ip} /> : <span className="text-[var(--wk-muted-fg)]">—</span>}
+                    </TableCell>
+                    <TableCell className="text-[var(--wk-muted-fg)]">
+                      {s.is_current ? t('settings.activeNow') : <RelativeTime value={s.created_at} />}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {!s.is_current && (
+                        <Button size="sm" variant="outline" onClick={() => askRevokeSession(s)}>
+                          {t('nav.signOut')}
+                        </Button>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           </DataRegion>
-        </div>
+        </CardContent>
       </Card>
 
       {/* Linked SSO identities */}
@@ -530,7 +605,13 @@ function AppearanceTab() {
   const actions = usePreferenceActions();
   const { toast } = useToast();
   const persist = (p: Promise<unknown>) =>
-    void p.catch((err) => toast({ title: err instanceof Error ? err.message : t('errors.generic'), tone: 'danger' }));
+    void p.catch((err) =>
+      toast({
+        // 412: tuỳ chọn vừa đổi ở nơi khác; updatePreferences đã nạp bản mới, chỉ cần báo thử lại.
+        title: isConflict412(err) ? t('errors.conflict412Toast') : errorText(err, t),
+        tone: 'danger',
+      }),
+    );
   const effectiveTz = useUserTimeZone();
   const zones = React.useMemo(() => {
     let list: string[] = [];
@@ -644,6 +725,7 @@ function SavedFiltersTab() {
     queryKey: ['me', 'saved-filters'],
     queryFn: () => api.GET('/me/saved-filters'),
   });
+  const confirmAction = useConfirmAction();
 
   return (
     <Card>
@@ -671,9 +753,16 @@ function SavedFiltersTab() {
                   size="sm"
                   variant="danger"
                   onClick={() =>
-                    void api.DELETE('/me/saved-filters/{saved_filter_id}', { path: { saved_filter_id: f.id } }).then(() =>
-                      qc.invalidateQueries({ queryKey: ['me', 'saved-filters'] }),
-                    )
+                    confirmAction.ask({
+                      title: t('settings.deleteFilterTitle', { name: f.name }),
+                      description: t('settings.deleteFilterDesc'),
+                      confirmLabel: t('app.delete'),
+                      successMessage: t('settings.filterDeleted'),
+                      run: async () => {
+                        await api.DELETE('/me/saved-filters/{saved_filter_id}', { path: { saved_filter_id: f.id } });
+                        await qc.invalidateQueries({ queryKey: ['me', 'saved-filters'] });
+                      },
+                    })
                   }
                 >
                   {t('app.delete')}
@@ -684,6 +773,7 @@ function SavedFiltersTab() {
           </ul>
         </DataRegion>
       </CardContent>
+      {confirmAction.element}
     </Card>
   );
 }
@@ -707,6 +797,7 @@ function ApiTokensTab() {
   const { permissions: myPerms } = usePermissions();
   const [tokenPerms, setTokenPerms] = useState<string[]>([]);
   const [permError, setPermError] = useState<string | null>(null);
+  const confirmAction = useConfirmAction();
 
   const onCreate = form.handleSubmit(async (values) => {
     setErrors([]);
@@ -774,9 +865,16 @@ function ApiTokensTab() {
                   size="sm"
                   variant="danger"
                   onClick={() =>
-                    void api.DELETE('/me/api-tokens/{token_id}', { path: { token_id: tok.id } }).then(() =>
-                      qc.invalidateQueries({ queryKey: ['me', 'api-tokens'] }),
-                    )
+                    confirmAction.ask({
+                      title: t('settings.deleteTokenTitle', { name: tok.name }),
+                      description: t('settings.deleteTokenDesc'),
+                      confirmLabel: t('app.delete'),
+                      successMessage: t('settings.tokenDeleted'),
+                      run: async () => {
+                        await api.DELETE('/me/api-tokens/{token_id}', { path: { token_id: tok.id } });
+                        await qc.invalidateQueries({ queryKey: ['me', 'api-tokens'] });
+                      },
+                    })
                   }
                 >
                   {t('app.delete')}
@@ -792,7 +890,7 @@ function ApiTokensTab() {
         onClose={() => setOpenCreate(false)}
         title={t('settings.createToken')}
         isSubmitting={form.formState.isSubmitting}
-        isDirty={form.formState.isDirty}
+        isDirty={form.formState.isDirty || tokenPerms.length > 0}
         onSubmit={onCreate}
       >
         <FormErrorSummary errors={errors} />
@@ -809,6 +907,7 @@ function ApiTokensTab() {
           <PermissionPicker value={tokenPerms} onChange={setTokenPerms} allowedCodes={myPerms} />
         </FormField>
       </FormDialog>
+      {confirmAction.element}
     </Card>
   );
 }

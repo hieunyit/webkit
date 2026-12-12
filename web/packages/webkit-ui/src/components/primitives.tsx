@@ -26,7 +26,8 @@ const buttonVariants = cva(
         ghost:
           'border border-transparent bg-transparent text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
         danger:
-          'border border-[var(--wk-border)] bg-[var(--wk-surface)] text-[var(--wk-danger)] hover:bg-[var(--wk-danger-soft)]',
+          // Mockup .btn.d: chữ --wk-danger trên nền surface; viền cũng --wk-danger và hover tô đặc để không lẫn với nút Huỷ.
+          'border border-[var(--wk-danger)] bg-[var(--wk-surface)] font-semibold text-[var(--wk-danger)] hover:bg-[var(--wk-danger)] hover:text-[var(--wk-danger-fg)]',
       },
       size: {
         sm: 'h-7 rounded-[var(--wk-r-1)] px-2 text-[length:var(--wk-text-xs)]',
@@ -306,7 +307,8 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   return (
     <div
       className={cn(
-        'rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]',
+        // Khung con (.wk-frame: DataTable, DataRegion, trạng thái rỗng/lỗi...) nằm trong Card thì bỏ viền/bóng: 1 lớp viền.
+        'rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)] [&_.wk-frame]:border-transparent [&_.wk-frame]:[box-shadow:none]',
         className,
       )}
       {...props}
@@ -420,7 +422,9 @@ export function CopyableValue({
   const { t } = useTranslation('core');
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = async () => {
+  const handleCopy = async (e: React.MouseEvent<HTMLButtonElement>) => {
+    // Nằm trong dòng bảng có onRowClick: bấm copy không được mở dòng.
+    e.stopPropagation();
     try {
       await navigator.clipboard?.writeText(value);
       setCopied(true);
@@ -440,7 +444,8 @@ export function CopyableValue({
       <span>{value}</span>
       <button
         type="button"
-        onClick={handleCopy}
+        onClick={(e) => void handleCopy(e)}
+        onKeyDown={(e) => e.stopPropagation()}
         aria-label={copied ? t('app.copied') : `${t('app.copy')} ${value}`}
         title={copied ? t('app.copied') : t('app.copy')}
         className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--wk-r-1)] text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"

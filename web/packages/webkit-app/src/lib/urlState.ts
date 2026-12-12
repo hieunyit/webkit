@@ -31,11 +31,12 @@ export function parseUrlState<S extends UrlStateSpec>(spec: S, raw: Record<strin
 }
 
 /** validateSearch cho route: giữ các khoá chuỗi/số/bool, bỏ object/mảng (không tin đầu vào URL). */
-export function sanitizeSearch(raw: Record<string, unknown>): Record<string, string> {
-  const out: Record<string, string> = {};
+export function sanitizeSearch(raw: Record<string, unknown>): Record<string, string | number> {
+  const out: Record<string, string | number> = {};
   for (const [k, v] of Object.entries(raw)) {
     const s = coerce(v);
-    if (s !== undefined && s !== '') out[k] = s;
+    // Giữ số là số: router ghi lại URL từ giá trị đã validate, chuỗi số sẽ bị bọc nháy (`?page_size=%22100%22`).
+    if (s !== undefined && s !== '') out[k] = typeof v === 'number' && Number.isFinite(v) ? v : s;
   }
   return out;
 }
@@ -58,7 +59,8 @@ export function useUrlState<S extends UrlStateSpec>(spec: S) {
           for (const [k, v] of Object.entries(patch)) {
             const field = spec[k];
             if (v === undefined || v === '' || (field && v === field.default)) delete next[k];
-            else next[k] = v;
+            // Số nguyên dương (vd. page_size) ghi dạng số: router không bọc chuỗi số bằng dấu nháy (`%22100%22`).
+            else next[k] = typeof v === 'string' && /^[1-9]\d{0,8}$/.test(v) ? Number(v) : v;
           }
           return next;
         }) as never,
@@ -159,4 +161,17 @@ export function useLocalPagination(token: string, setToken: (t: string) => void,
 export function pagerProps(p: ReturnType<typeof useUrlPagination>) {
   const { pageToken: _t, ...rest } = p;
   return rest;
+}
+
+/** Cỡ trang chọn được ở DataTable; mặc định khớp server (pagination.DefaultPageSize = 50). */
+export const PAGE_SIZES = ['20', '50', '100', '200'] as const;
+/** Khoá URL `page_size` (đặc tả 5.1): reload/chia sẻ link giữ cỡ trang. Đổi cỡ trang thì về trang đầu. */
+export const PAGE_SIZE_FIELD: UrlStateField = { default: '50', oneOf: PAGE_SIZES };
+
+/** Prop `pageSize`/`onPageSizeChange` cho DataTable từ khoá URL `page_size` (setUrl tự xoá `page_token`). */
+export function pageSizeProps(value: string, setUrl: (patch: { page_size: string }) => void) {
+  return {
+    pageSize: Number(value) || 50,
+    onPageSizeChange: (size: number) => setUrl({ page_size: String(size) }),
+  };
 }

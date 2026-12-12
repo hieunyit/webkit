@@ -53,7 +53,11 @@ UPDATE core.imports SET status = 'expired', updated_at = @now::timestamptz
 WHERE expires_at < @now::timestamptz AND status IN ('validating','ready');
 
 -- name: PurgeImportRows :execrows
-DELETE FROM core.import_rows WHERE import_id IN (SELECT id FROM core.imports WHERE expires_at < @purge_before);
+-- CSV-01 / 7.4: the parsed row data goes as soon as the import expires (not RetentionTTL later). An import still
+-- committing keeps its rows until the commit ends; the next run purges them.
+DELETE FROM core.import_rows WHERE import_id IN (
+  SELECT id FROM core.imports WHERE expires_at < @now::timestamptz AND status <> 'committing'
+);
 
 -- name: ExpireExports :execrows
 WITH gone AS (

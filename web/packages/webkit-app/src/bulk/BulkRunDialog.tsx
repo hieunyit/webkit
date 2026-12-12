@@ -3,7 +3,10 @@ import { useTranslation } from 'react-i18next';
 import {
   BULK_CHUNK_SIZE,
   BULK_RESOLVE_MAX,
+  canonicalErrorCode,
+  errorText,
   runBulk,
+  translateErrorCode,
   useAuth,
   type BulkConfirmOptions,
   type BulkItemResult,
@@ -67,7 +70,7 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
     try {
       return await fn();
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = errorText(err, t);
       setPhase({ kind: 'result', summary: { items: [], ok: 0, failed: 0, skipped: 0, error: { code: 'load_failed', message } } });
       return null;
     }
@@ -142,8 +145,12 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
     void execute(next);
   };
 
-  const codeText = (i: BulkItemResult) =>
-    i.code ? t(`bulkRun.codes.${i.code}`, { defaultValue: i.message ?? i.code }) : (i.message ?? '');
+  // O2: lý do theo `code` (bulkRun.codes → errors.<code> → thông điệp chung); `message` tiếng Anh chỉ để tooltip.
+  const codeText = (i: BulkItemResult) => {
+    if (!i.code) return i.message ?? '';
+    const code = canonicalErrorCode(i.code);
+    return t(`bulkRun.codes.${code}`, { defaultValue: translateErrorCode(code, {}, t) ?? t('errors.generic') });
+  };
 
   if (phase.kind === 'loading') {
     return (
@@ -251,7 +258,7 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
                           {i.status === 'error' ? t('bulkRun.statusError') : t('bulkRun.statusSkipped')}
                         </Badge>
                       </td>
-                      <td className="px-3 py-2 text-[var(--wk-muted-fg)]">{codeText(i)}</td>
+                      <td className="px-3 py-2 text-[var(--wk-muted-fg)]" title={i.message}>{codeText(i)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -278,12 +285,17 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
       }
       description={confirm.description}
       maxWidthClass="max-w-lg"
+      // <form>: Enter trong ô xác nhận/tham số chạy luôn (khi đủ điều kiện).
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (canRun) void execute(rows, { resolve: byFilter });
+      }}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
             {t('app.cancel')}
           </Button>
-          <Button variant={danger ? 'danger' : 'primary'} disabled={!canRun} onClick={() => void execute(rows, { resolve: byFilter })}>
+          <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={!canRun}>
             {t('bulkRun.run')}
           </Button>
         </>

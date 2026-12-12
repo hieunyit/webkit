@@ -19,7 +19,7 @@ var coreAuditFields = map[string][]string{
 	"security.bulk_read":      {"actor", "records"},
 	"audit.export":            {"format", "rows", "from", "to"},
 	// iam: users
-	"user.invited":                  {"locale", "group_ids", "role_bindings_count"},
+	"user.invited":                  {"locale", "group_ids", "role_bindings_count", "grants_super_admin"},
 	"user.updated":                  {"name", "locale", "disable_at"},
 	"user.disabled":                 {"transfer_to_user_id"},
 	"user.ownership_transferred":    {"kind", "module", "to_user_id", "count"},
@@ -33,7 +33,7 @@ var coreAuditFields = map[string][]string{
 	"group.created":        {"name"},
 	"group.updated":        {"name", "description"},
 	"group.deleted":        {"name"},
-	"group.member_added":   {"user_id", "expires_at"},
+	"group.member_added":   {"user_id", "expires_at", "source", "grants_super_admin"},
 	"group.member_updated": {"user_id", "expires_at"},
 	"group.member_removed": {"user_id", "source", "cause"},
 	// rbac
@@ -62,6 +62,7 @@ var coreAuditFields = map[string][]string{
 	"scim.group_updated":        {"op", "ops"},
 	"scim.group_deleted":        {"name"},
 	// auth / me
+	"auth.admin_created":      {"via", "super_admin", "grants_super_admin"},
 	"auth.login":              {"method", "new_device"},
 	"auth.login_failed":       {"method"},
 	"auth.mfa_failed":         {"amr"},

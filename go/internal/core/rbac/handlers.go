@@ -58,7 +58,7 @@ func (s *Service) handleListPermissions(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if search != "" && len([]rune(search)) < 2 {
-		httpx.Fail(w, r, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "Tối thiểu 2 ký tự"}))
+		httpx.Fail(w, r, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "At least 2 characters"}))
 		return
 	}
 	pg, err := s.queryPermissions(r.Context(), modFilter, search, limit, after, includeTotal)
@@ -107,13 +107,13 @@ func (s *Service) handleListRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if search != "" && len([]rune(search)) < 2 {
-		httpx.Fail(w, r, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "Tối thiểu 2 ký tự"}))
+		httpx.Fail(w, r, apierr.Validation(apierr.FieldError{Parameter: "q", Code: "too_short", Message: "At least 2 characters"}))
 		return
 	}
 	var isSystem *bool
 	if sysFilter != "" {
 		if sysFilter != "true" && sysFilter != "false" {
-			httpx.Fail(w, r, apierr.InvalidRequest("is_system phải là true hoặc false"))
+			httpx.Fail(w, r, apierr.InvalidRequest("is_system must be true or false"))
 			return
 		}
 		v := sysFilter == "true"
@@ -129,14 +129,14 @@ func (s *Service) handleListRoles(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) validatePermissionsExist(ctx context.Context, perms []string) ([]string, error) {
 	if len(perms) == 0 {
-		return nil, apierr.Validation(apierr.Field("/permissions", "required", "Cần ít nhất 1 quyền"))
+		return nil, apierr.Validation(apierr.Field("/permissions", "required", "At least one permission is required"))
 	}
 	uniq := []string{}
 	seen := map[string]bool{}
 	for _, p := range perms {
 		p = strings.TrimSpace(p)
 		if p == "" {
-			return nil, apierr.Validation(apierr.Field("/permissions", "invalid_format", "Mã quyền không hợp lệ"))
+			return nil, apierr.Validation(apierr.Field("/permissions", "invalid_format", "Invalid permission code"))
 		}
 		if !seen[p] {
 			seen[p] = true
@@ -154,7 +154,7 @@ func (s *Service) validatePermissionsExist(ctx context.Context, perms []string) 
 	var fields []apierr.FieldError
 	for i, p := range uniq {
 		if !found[p] {
-			fields = append(fields, apierr.Field("/permissions/"+itoa(i), "not_found_reference", "Quyền không tồn tại: "+p))
+			fields = append(fields, apierr.Field("/permissions/"+itoa(i), "not_found_reference", "Unknown permission: "+p))
 		}
 	}
 	if len(fields) > 0 {
@@ -180,11 +180,11 @@ func (s *Service) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 	in.Name = strings.TrimSpace(in.Name)
 	in.Description = strings.TrimSpace(in.Description)
 	if in.Name == "" || len([]rune(in.Name)) > 100 {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Tên vai trò phải từ 1-100 ký tự")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Role name must be 1-100 characters")))
 		return
 	}
 	if len([]rune(in.Description)) > 500 {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Mô tả tối đa 500 ký tự")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Description must be at most 500 characters")))
 		return
 	}
 	perms, err := s.validatePermissionsExist(r.Context(), in.Permissions)
@@ -296,14 +296,14 @@ func (s *Service) handlePatchRole(w http.ResponseWriter, r *http.Request) {
 	if in.Name != nil {
 		name = strings.TrimSpace(*in.Name)
 		if name == "" || len([]rune(name)) > 100 {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Tên vai trò phải từ 1-100 ký tự")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Role name must be 1-100 characters")))
 			return
 		}
 	}
 	if in.Description != nil {
 		desc = strings.TrimSpace(*in.Description)
 		if len([]rune(desc)) > 500 {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Mô tả tối đa 500 ký tự")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Description must be at most 500 characters")))
 			return
 		}
 	}
@@ -485,7 +485,7 @@ func (s *Service) handleListBindings(w http.ResponseWriter, r *http.Request) {
 	if subjIDStr != "" {
 		u, err := uuid.Parse(subjIDStr)
 		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("subject_id không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid subject_id"))
 			return
 		}
 		subjID = &u
@@ -493,7 +493,7 @@ func (s *Service) handleListBindings(w http.ResponseWriter, r *http.Request) {
 	if roleIDStr != "" {
 		u, err := uuid.Parse(roleIDStr)
 		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("role_id không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid role_id"))
 			return
 		}
 		roleID = &u
@@ -502,7 +502,7 @@ func (s *Service) handleListBindings(w http.ResponseWriter, r *http.Request) {
 	if expBeforeStr != "" {
 		t, err := time.Parse(time.RFC3339, expBeforeStr)
 		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("expires_before phải theo RFC 3339"))
+			httpx.Fail(w, r, apierr.InvalidRequest("expires_before must be an RFC 3339 timestamp"))
 			return
 		}
 		expBefore = &t
@@ -608,19 +608,19 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 	switch in.SubjectType {
 	case "user", "group", "service_account":
 	default:
-		fe = append(fe, apierr.Field("/subject_type", "not_in_enum", "subject_type phải là user, group hoặc service_account"))
+		fe = append(fe, apierr.Field("/subject_type", "not_in_enum", "subject_type must be user, group or service_account"))
 	}
 	if in.SubjectID == uuid.Nil {
-		fe = append(fe, apierr.Field("/subject_id", "required", "Thiếu subject_id"))
+		fe = append(fe, apierr.Field("/subject_id", "required", "subject_id is required"))
 	}
 	if in.RoleID == uuid.Nil {
-		fe = append(fe, apierr.Field("/role_id", "required", "Thiếu role_id"))
+		fe = append(fe, apierr.Field("/role_id", "required", "role_id is required"))
 	}
 	if scope != nil && (scope.Module == "" || scope.Kind == "" || scope.ID == uuid.Nil) {
-		fe = append(fe, apierr.Field("/scope", "invalid_format", "scope phải có module, type và id"))
+		fe = append(fe, apierr.Field("/scope", "invalid_format", "scope must have module, type and id"))
 	}
 	if in.ExpiresAt != nil && !in.ExpiresAt.After(s.now()) {
-		fe = append(fe, apierr.Field("/expires_at", "out_of_range", "Hạn phải ở tương lai"))
+		fe = append(fe, apierr.Field("/expires_at", "out_of_range", "Expiry must be in the future"))
 	}
 	if len(fe) > 0 {
 		httpx.Fail(w, r, apierr.Validation(fe...))
@@ -643,7 +643,7 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 	role, err := s.loadRole(r.Context(), in.RoleID)
 	if err != nil {
 		if apierr.HasCode(err, apierr.CodeNotFound) {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/role_id", "not_found_reference", "Vai trò không tồn tại")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/role_id", "not_found_reference", "Role not found")))
 			return
 		}
 		httpx.Fail(w, r, err)
@@ -653,15 +653,15 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 	// IAM-09: Super admin binding rules.
 	if role.Code == RoleSuperAdmin {
 		if in.SubjectType != "user" {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/subject_type", "not_allowed_type", "Super admin chỉ gán trực tiếp cho user")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/subject_type", "not_allowed_type", "Super admin can only be bound directly to a user")))
 			return
 		}
 		if scope != nil {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/scope", "not_allowed_type", "Super admin chỉ gán toàn hệ thống")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/scope", "not_allowed_type", "Super admin can only be bound system-wide")))
 			return
 		}
 		if in.ExpiresAt != nil {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "not_allowed_type", "Super admin không có hạn")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "not_allowed_type", "Super admin bindings cannot expire")))
 			return
 		}
 		if err := s.requireElevated(r.Context()); err != nil {
@@ -678,12 +678,12 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if hasGlobalOnly {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/scope", "not_allowed_type", "Vai trò chứa quyền chỉ toàn hệ thống")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/scope", "not_allowed_type", "Role contains global-only permissions")))
 			return
 		}
 		if entry, ok := s.lookupScope(scope.Module, scope.Kind); ok {
 			if info, err := entry.Provider.Get(r.Context(), scope.ID); err != nil || info == nil {
-				httpx.Fail(w, r, apierr.Validation(apierr.Field("/scope", "not_found_reference", "Phạm vi không tồn tại")))
+				httpx.Fail(w, r, apierr.Validation(apierr.Field("/scope", "not_found_reference", "Scope not found")))
 				return
 			}
 		}
@@ -781,14 +781,15 @@ func (s *Service) handlePatchBinding(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.NotFound())
 		return
 	}
+	// Merge-patch tri-state (O1 B5): absent keeps the current term, null makes the binding permanent, a time sets it.
 	var in struct {
-		ExpiresAt *time.Time `json:"expires_at"`
+		ExpiresAt optionalTime `json:"expires_at"`
 	}
 	if err := decodeJSON(r, &in); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	bv, scope, roleCode, err := s.loadBinding(r.Context(), id)
+	bv, scope, roleCode, err := s.loadBindingForManage(r.Context(), id)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -805,7 +806,7 @@ func (s *Service) handlePatchBinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if roleCode == RoleSuperAdmin {
-		httpx.Fail(w, r, apierr.New("immutable").WithDetail("Không đặt hạn cho super admin"))
+		httpx.Fail(w, r, apierr.New("immutable").WithDetail("A super admin binding cannot have an expiry"))
 		return
 	}
 	// SECREV L2 / RBAC-04: changing the term of a binding is granting it again, so the same anti-escalation loop as
@@ -822,7 +823,16 @@ func (s *Service) handlePatchBinding(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.checkGrantCap(r.Context(), actor, role.Permissions, scope, in.ExpiresAt); err != nil {
+	if !in.ExpiresAt.Set { // nothing to change: answer the current binding (If-Match still compared)
+		if err := etag.CheckIfMatch(r, bv.Version); err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		etag.Set(w, bv.Version)
+		httpx.JSON(w, http.StatusOK, bv)
+		return
+	}
+	if err := s.checkGrantCap(r.Context(), actor, role.Permissions, scope, in.ExpiresAt.Value); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
@@ -830,13 +840,13 @@ func (s *Service) handlePatchBinding(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	if in.ExpiresAt != nil && !in.ExpiresAt.After(s.now()) {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "out_of_range", "Hạn phải ở tương lai")))
+	if in.ExpiresAt.Value != nil && !in.ExpiresAt.Value.After(s.now()) {
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "out_of_range", "Expiry must be in the future")))
 		return
 	}
 
 	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
-		n, err := store.New(tx).UpdateBindingExpiry(r.Context(), store.UpdateBindingExpiryParams{ID: id, ExpiresAt: in.ExpiresAt, Version: bv.Version})
+		n, err := store.New(tx).UpdateBindingExpiry(r.Context(), store.UpdateBindingExpiryParams{ID: id, ExpiresAt: in.ExpiresAt.Value, Version: bv.Version})
 		if err != nil {
 			return err
 		}
@@ -847,7 +857,7 @@ func (s *Service) handlePatchBinding(w http.ResponseWriter, r *http.Request) {
 			Action:     "role_binding.updated",
 			TargetType: "role_binding",
 			TargetID:   id,
-			Changes:    map[string]any{"before": bv.ExpiresAt, "after": in.ExpiresAt},
+			Changes:    map[string]any{"before": bv.ExpiresAt, "after": in.ExpiresAt.Value},
 		})
 	})
 	if err != nil {
@@ -885,7 +895,7 @@ func (s *Service) deleteBindingIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, 
 			}
 		}
 		if !callerIsSuper { // EXT M2: re-checked on the locked rows, not on the (possibly stale) actor flag
-			return apierr.PermissionDenied("super_admin")
+			return apierr.RoleRequired("super_admin")
 		}
 		if others == 0 {
 			return apierr.New("last_super_admin")
@@ -918,6 +928,17 @@ func (s *Service) deleteBindingIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, 
 	})
 }
 
+// loadBindingForManage is loadBinding for a caller about to be checked for member:manage at the binding's scope
+// (PATCH, DELETE, :batchDelete). A missing binding is permission_denied unless the caller holds member:manage
+// globally, so a scoped manager cannot probe which binding ids exist outside its reach (EXT4 #4c).
+func (s *Service) loadBindingForManage(ctx context.Context, id uuid.UUID) (*RoleBindingView, *module.ScopeRef, string, error) {
+	bv, scope, roleCode, err := s.loadBinding(ctx, id)
+	if err != nil && apierr.HasCode(err, apierr.CodeNotFound) && s.Check(ctx, "member:manage", nil) != nil {
+		return nil, nil, "", apierr.PermissionDenied("member:manage")
+	}
+	return bv, scope, roleCode, err
+}
+
 // bindingDeletion is a role binding authorized for deletion (prepareDeleteBinding).
 type bindingDeletion struct {
 	bv          *RoleBindingView
@@ -930,7 +951,7 @@ type bindingDeletion struct {
 // :batchDelete: member:manage on the binding's scope (RBAC-04), then pre (If-Match of the single endpoint), then
 // for a super admin binding a super admin caller in a step-up session (EXT M2 / IAM-09).
 func (s *Service) prepareDeleteBinding(ctx context.Context, id uuid.UUID, pre func(*RoleBindingView) error) (*bindingDeletion, error) {
-	bv, scope, roleCode, err := s.loadBinding(ctx, id)
+	bv, scope, roleCode, err := s.loadBindingForManage(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -948,7 +969,7 @@ func (s *Service) prepareDeleteBinding(ctx context.Context, id uuid.UUID, pre fu
 		// EXT M2 / IAM-09: only a super admin in a step-up session may take super admin away (granting it needs
 		// the same); member:manage alone must not demote the platform owners.
 		if actor, _ := module.ActorFrom(ctx); actor.SubjectType != "user" || !actor.Super {
-			return nil, apierr.PermissionDenied("super_admin")
+			return nil, apierr.RoleRequired("super_admin")
 		}
 		if err := s.requireElevated(ctx); err != nil {
 			return nil, err
@@ -989,14 +1010,14 @@ func (s *Service) verifySubjectExists(ctx context.Context, subjType string, id u
 	case "service_account":
 		exists = q.ServiceAccountSubjectExists
 	default:
-		return apierr.Validation(apierr.Field("/subject_type", "not_in_enum", "subject_type không hợp lệ"))
+		return apierr.Validation(apierr.Field("/subject_type", "not_in_enum", "Invalid subject_type"))
 	}
 	ok, err := exists(ctx, id)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return apierr.Validation(apierr.Field("/subject_id", "not_found_reference", "Chủ thể không tồn tại"))
+		return apierr.Validation(apierr.Field("/subject_id", "not_found_reference", "Subject not found"))
 	}
 	return nil
 }

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isApiError, useAuth, type ExportJob } from '@hieunyit/webkit-core';
+import { errorText, isApiError, useAuth, type ExportJob } from '@hieunyit/webkit-core';
 import { Alert, Button, Dialog, Select } from '@hieunyit/webkit-ui';
 import { createExport, downloadExport, waitExport } from './api';
 
@@ -33,7 +33,7 @@ export function ExportDialog({ open, onClose, kind, filter, title }: ExportDialo
   }, [open]);
 
   const fail = useCallback(
-    (err: unknown) => setError(isApiError(err) ? err.problem.detail || err.problem.title : t('dataio.genericError')),
+    (err: unknown) => setError(isApiError(err) ? errorText(err, t) : t('dataio.genericError')),
     [t],
   );
 

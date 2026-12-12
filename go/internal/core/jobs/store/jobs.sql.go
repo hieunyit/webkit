@@ -615,6 +615,28 @@ func (q *Queries) ReclaimExpiredLeases(ctx context.Context, now time.Time) error
 	return err
 }
 
+const reclaimStuckDeliveries = `-- name: ReclaimStuckDeliveries :execrows
+UPDATE core.event_deliveries
+SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'pending' END,
+    next_attempt_at = $1::timestamptz, started_at = NULL, last_error = 'delivery_lease_expired'
+WHERE status = 'running' AND (started_at IS NULL OR started_at < $2::timestamptz)
+`
+
+type ReclaimStuckDeliveriesParams struct {
+	Now    time.Time
+	Cutoff time.Time
+}
+
+// N2: a delivery 'running' since before @cutoff lost its dispatcher (crash, kill, hung handler). The attempt it
+// used counts: retry now when attempts remain, dead-letter (failed) otherwise.
+func (q *Queries) ReclaimStuckDeliveries(ctx context.Context, arg ReclaimStuckDeliveriesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reclaimStuckDeliveries, arg.Now, arg.Cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const requeueJob = `-- name: RequeueJob :exec
 UPDATE core.jobs
 SET status = 'queued', run_at = $1, last_error = $2, lease_until = NULL, updated_at = $3
@@ -695,17 +717,24 @@ func (q *Queries) SetJobResult(ctx context.Context, arg SetJobResultParams) erro
 }
 
 const startDelivery = `-- name: StartDelivery :exec
-UPDATE core.event_deliveries SET status = 'running', attempt = $1 WHERE event_id = $2 AND subscription = $3
+UPDATE core.event_deliveries SET status = 'running', attempt = $1, started_at = $2::timestamptz
+WHERE event_id = $3 AND subscription = $4
 `
 
 type StartDeliveryParams struct {
 	Attempt      int32
+	Now          time.Time
 	EventID      uuid.UUID
 	Subscription string
 }
 
 func (q *Queries) StartDelivery(ctx context.Context, arg StartDeliveryParams) error {
-	_, err := q.db.Exec(ctx, startDelivery, arg.Attempt, arg.EventID, arg.Subscription)
+	_, err := q.db.Exec(ctx, startDelivery,
+		arg.Attempt,
+		arg.Now,
+		arg.EventID,
+		arg.Subscription,
+	)
 	return err
 }
 

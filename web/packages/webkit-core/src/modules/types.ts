@@ -104,4 +104,9 @@ export interface BrandConfig {
   logo?: string;
   primaryColor?: string;
   primaryForegroundColor?: string;
+  /**
+   * URL trang chính sách/thông báo xử lý dữ liệu cá nhân (https://… hoặc đường dẫn nội bộ `/…`). Trang đăng nhập
+   * hiện link thật tới đây; bỏ trống thì không hiện dòng chân trang (GET /privacy-notice cần đăng nhập).
+   */
+  privacyPolicyUrl?: string;
 }

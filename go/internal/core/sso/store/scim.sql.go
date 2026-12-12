@@ -81,7 +81,7 @@ func (q *Queries) ScimGroupIDs(ctx context.Context, arg ScimGroupIDsParams) ([]u
 }
 
 const scimGroupInsert = `-- name: ScimGroupInsert :exec
-INSERT INTO core.groups(id,name) VALUES($1,$2)
+INSERT INTO core.groups(id,name,source) VALUES($1,$2,'scim')
 `
 
 type ScimGroupInsertParams struct {
@@ -95,9 +95,11 @@ func (q *Queries) ScimGroupInsert(ctx context.Context, arg ScimGroupInsertParams
 }
 
 const scimGroupLock = `-- name: ScimGroupLock :one
+
 SELECT id FROM core.groups WHERE id = $1 FOR UPDATE
 `
 
+// N6: groups.source
 func (q *Queries) ScimGroupLock(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, scimGroupLock, id)
 	err := row.Scan(&id)

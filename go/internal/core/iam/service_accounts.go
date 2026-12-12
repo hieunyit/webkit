@@ -124,7 +124,7 @@ func (s *Service) handleListServiceAccounts(w http.ResponseWriter, r *http.Reque
 	if ownerStr != "" {
 		oid, err := uuid.Parse(ownerStr)
 		if err != nil {
-			httpx.Fail(w, r, apierr.InvalidRequest("owner_user_id không hợp lệ"))
+			httpx.Fail(w, r, apierr.InvalidRequest("Invalid owner_user_id"))
 			return
 		}
 		sf.Owner = &oid
@@ -166,13 +166,13 @@ func (s *Service) handleCreateServiceAccount(w http.ResponseWriter, r *http.Requ
 	in.Description = strings.TrimSpace(in.Description)
 	var fe []apierr.FieldError
 	if in.Name == "" || len([]rune(in.Name)) > 100 {
-		fe = append(fe, apierr.Field("/name", "invalid_format", "Tên service account phải từ 1-100 ký tự"))
+		fe = append(fe, apierr.Field("/name", "invalid_format", "Service account name must be 1-100 characters"))
 	}
 	if len([]rune(in.Description)) > 500 {
-		fe = append(fe, apierr.Field("/description", "too_long", "Mô tả tối đa 500 ký tự"))
+		fe = append(fe, apierr.Field("/description", "too_long", "Description must be at most 500 characters"))
 	}
 	if in.OwnerUserID == uuid.Nil {
-		fe = append(fe, apierr.Field("/owner_user_id", "required", "Thiếu owner_user_id"))
+		fe = append(fe, apierr.Field("/owner_user_id", "required", "owner_user_id is required"))
 	}
 	if len(fe) > 0 {
 		httpx.Fail(w, r, apierr.Validation(fe...))
@@ -181,14 +181,14 @@ func (s *Service) handleCreateServiceAccount(w http.ResponseWriter, r *http.Requ
 	ownerStatus, err := store.New(s.DB).GetUserStatus(r.Context(), in.OwnerUserID)
 	if err != nil {
 		if db.IsNoRows(err) {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/owner_user_id", "not_found_reference", "Chủ sở hữu không tồn tại")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/owner_user_id", "not_found_reference", "Owner not found")))
 			return
 		}
 		httpx.Fail(w, r, err)
 		return
 	}
 	if ownerStatus != "active" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/owner_user_id", "invalid_format", "Chủ sở hữu phải đang hoạt động")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/owner_user_id", "invalid_format", "Owner must be active")))
 		return
 	}
 
@@ -233,6 +233,10 @@ func (s *Service) loadManageableSA(w http.ResponseWriter, r *http.Request) (*Ser
 	}
 	sa, err := s.loadServiceAccount(r.Context(), id)
 	if err != nil {
+		// EXT4 #4c: no existence oracle; a missing account is 404 only for a global member:manage holder.
+		if apierr.HasCode(err, apierr.CodeNotFound) && (s.Authz == nil || s.Authz.Check(r.Context(), "member:manage", nil) != nil) {
+			err = apierr.PermissionDenied("member:manage")
+		}
 		httpx.Fail(w, r, err)
 		return nil, nil, false
 	}
@@ -287,25 +291,25 @@ func (s *Service) handlePatchServiceAccount(w http.ResponseWriter, r *http.Reque
 	if in.Name != nil {
 		name = strings.TrimSpace(*in.Name)
 		if name == "" || len([]rune(name)) > 100 {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Tên phải từ 1-100 ký tự")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/name", "invalid_format", "Name must be 1-100 characters")))
 			return
 		}
 	}
 	if in.Description != nil {
 		desc = strings.TrimSpace(*in.Description)
 		if len([]rune(desc)) > 500 {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Mô tả tối đa 500 ký tự")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/description", "too_long", "Description must be at most 500 characters")))
 			return
 		}
 	}
 	if in.OwnerUserID != nil {
 		st, err := store.New(s.DB).GetUserStatus(r.Context(), *in.OwnerUserID)
 		if err != nil {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/owner_user_id", "not_found_reference", "Chủ sở hữu không tồn tại")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/owner_user_id", "not_found_reference", "Owner not found")))
 			return
 		}
 		if st != "active" {
-			httpx.Fail(w, r, apierr.Validation(apierr.Field("/owner_user_id", "invalid_format", "Chủ sở hữu phải đang hoạt động")))
+			httpx.Fail(w, r, apierr.Validation(apierr.Field("/owner_user_id", "invalid_format", "Owner must be active")))
 			return
 		}
 		owner = *in.OwnerUserID
@@ -359,7 +363,7 @@ func (s *Service) handleDisableServiceAccount(w http.ResponseWriter, r *http.Req
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
 	if in.Reason == "" {
-		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "required", "Cần lý do vô hiệu hoá")))
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/reason", "required", "A reason is required")))
 		return
 	}
 	err := s.withTx(r.Context(), func(tx pgx.Tx) error {
@@ -396,6 +400,7 @@ func (s *Service) handleDisableServiceAccount(w http.ResponseWriter, r *http.Req
 		httpx.Fail(w, r, err)
 		return
 	}
+	etag.Set(w, updated.Version)
 	httpx.JSON(w, http.StatusOK, updated)
 }
 
@@ -443,6 +448,7 @@ func (s *Service) handleEnableServiceAccount(w http.ResponseWriter, r *http.Requ
 		httpx.Fail(w, r, err)
 		return
 	}
+	etag.Set(w, updated.Version)
 	httpx.JSON(w, http.StatusOK, updated)
 }
 

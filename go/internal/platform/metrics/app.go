@@ -19,6 +19,10 @@ var (
 	// RequestValidationFailures counts requests that violate the OpenAPI spec (api.validate_requests log|enforce), by
 	// operation ("METHOD /path" of the spec) and mode; in log mode it is the drift signal to watch before enforcing.
 	RequestValidationFailures = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "webkit_request_validation_failures_total", Help: "Requests violating the OpenAPI spec, by operation and api.validate_requests mode."}, []string{"operation", "mode"})
+	// DeprecatedCalls counts calls to operations marked deprecated in the merged OpenAPI document (spec 11, A43), by
+	// operation ("METHOD /path" of the spec) and client: "token:<api token id>" (capped, then "token:other"),
+	// "user", "service_account" or "anonymous".
+	DeprecatedCalls = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "webkit_deprecated_calls_total", Help: "Calls to deprecated API operations, by operation and client (API token id or actor type)."}, []string{"operation", "client"})
 )
 
 var startedAt = time.Now()

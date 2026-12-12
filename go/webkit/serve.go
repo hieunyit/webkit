@@ -83,7 +83,8 @@ func (a *App) serve(ctx context.Context) error {
 	}
 	a.Middleware(
 		Middleware(ratelimit.RouteRules(routeLimiter, ipFn)), // spec 7: search, imports/exports, client-errors, SSO
-		Middleware(ratelimit.BulkReadAlert(ratelimit.BulkReadLimit, nil, func(r *http.Request, actor string, total int) {
+		// A65 (gap #4): rows/hour counted in the route limiter's store (postgres: shared by every pod).
+		Middleware(ratelimit.BulkReadAlertCounter(ratelimit.CounterOf(routeLimiter), ratelimit.BulkReadLimit, func(r *http.Request, actor string, total int) {
 			a.log.Warn("security alert: bulk read over 20000 records/hour", "actor", actor, "records", total, "path", r.URL.Path)
 			if rec, ok := a.deps.Audit.(interface {
 				RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
@@ -97,7 +98,7 @@ func (a *App) serve(ctx context.Context) error {
 		},
 	)
 
-	if err := a.Start(ctx, cfg.Bool("migrate.on_start", true)); err != nil {
+	if err := a.Start(ctx, cfg.Bool("migrate.on_start", false)); err != nil { // OPS-03: default false (Helm Job migrates)
 		return err
 	}
 	defer a.Close()
@@ -121,7 +122,9 @@ func (a *App) serve(ctx context.Context) error {
 		a.opsSrv = &http.Server{Addr: opsAddr, Handler: probes, ReadHeaderTimeout: 10 * time.Second}
 	}
 	if c != nil {
-		docs := middleware.RequestID(middleware.SecurityHeaders(apiSecure)(c.auth.Middleware(requireActor(c.system.DocsHandler("/api/docs/core.openapi.yaml")))))
+		// EXT4 #4d: mounts bypass the router chain, so the docs get the regular API limiter (after auth: per actor).
+		docsRL := ratelimit.Middleware(limiter, ratelimit.RegularAPIRule(cfg.Limits.APIPerMinute, ipFn))
+		docs := middleware.RequestID(middleware.SecurityHeaders(apiSecure)(c.auth.Middleware(docsRL(requireActor(c.system.DocsHandler("/api/docs/core.openapi.yaml"))))))
 		a.Mount("/api/docs", docs)
 		a.Mount("/api/openapi.json", docs)
 	}
@@ -246,6 +249,20 @@ func (l *lazyPGLimiter) Allow(ctx context.Context, scope, key string, limit int,
 		return l.fallback.Allow(ctx, scope, key, limit, window)
 	}
 	return d, nil
+}
+
+// Add implements ratelimit.Counter (BulkReadAlertCounter, A65) with the same fail-open: a database error counts the
+// rows in the per-pod fallback instead.
+func (l *lazyPGLimiter) Add(ctx context.Context, scope, key string, n int, window time.Duration) (int, error) {
+	l.once.Do(func() { l.pg = ratelimit.NewPGLimiter(l.pool()) })
+	total, err := l.pg.Add(ctx, scope, key, n, window)
+	if err != nil {
+		l.log.Warn("pg rate limiter failed, counting per pod", "err", err)
+		if c, ok := l.fallback.(ratelimit.Counter); ok {
+			return c.Add(ctx, scope, key, n, window)
+		}
+	}
+	return total, err
 }
 
 // lazyAuthz reads Deps.Authz at call time (it is provided during Build, after the middleware chain is declared).

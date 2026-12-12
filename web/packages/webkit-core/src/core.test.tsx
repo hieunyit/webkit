@@ -187,7 +187,7 @@ describe('UI-05 WCAG AA brand contrast & UI-09 i18n', () => {
   it('defaults to vi, switches to en, and loads module i18n in isolated namespace', async () => {
     const i18n = createWebkitI18n('vi');
     expect(i18n.language).toBe('vi');
-    expect(i18n.t('nav.home')).toBe('Trang chủ');
+    expect(i18n.t('nav.home')).toBe('Tổng quan');
 
     const mod = defineModule({
       id: 'demo_mod',

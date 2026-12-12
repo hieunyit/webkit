@@ -39,12 +39,12 @@ import {
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
 import { datePlus, toIso } from '../../../lib/formDates';
+import { PermissionPicker } from '../rbac/PermissionPicker';
 
 
-// name lấy từ schema sinh (POST /service-accounts/{id}/tokens); permissions (chuỗi, tách khi gửi) và
-// expires_on (ngày, đổi sang Timestamp khi gửi) là trường chỉ có ở UI.
+// name lấy từ schema sinh (POST /service-accounts/{id}/tokens); expires_on (ngày, đổi sang Timestamp khi gửi)
+// là trường chỉ có ở UI. permissions chọn bằng PermissionPicker (giữ ngoài form, như token cá nhân).
 const createSchema = CreateServiceAccountTokenBodySchema.pick({ name: true }).extend({
-  permissions: z.string().optional(),
   expires_on: z.string().min(1),
 });
 
@@ -59,29 +59,35 @@ export function ServiceAccountTokensTab({ account }: { account: ServiceAccount }
   const [created, setCreated] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [perms, setPerms] = useState<string[]>([]);
   const idem = useIdempotencyKey(createOpen);
 
   const query = useQuery({
     queryKey: ['admin', 'service-accounts', account.id, 'tokens'],
     queryFn: () => api.GET('/service-accounts/{service_account_id}/tokens', { path: { service_account_id: account.id } }),
   });
-  const form = useWebkitForm(createSchema, { defaultValues: { name: '', permissions: '', expires_on: datePlus(90) } });
+  const form = useWebkitForm(createSchema, { defaultValues: { name: '', expires_on: datePlus(90) } });
+  const closeCreate = () => {
+    setCreateOpen(false);
+    setErrors([]);
+    setPerms([]);
+    form.reset({ name: '', expires_on: datePlus(90) });
+  };
 
   const onCreate = form.handleSubmit(async (values) => {
     setErrors([]);
     try {
-      const permissions = (values.permissions ?? '').split(/[\s,]+/).filter(Boolean);
+      const permissions = perms;
       const res = await api.POST('/service-accounts/{service_account_id}/tokens', {
         path: { service_account_id: account.id },
         body: { name: values.name, expires_at: toIso(values.expires_on, true)!, ...(permissions.length ? { permissions } : {}) },
         idempotencyKey: idem.key,
       });
-      setCreateOpen(false);
-      form.reset({ name: '', permissions: '', expires_on: datePlus(90) });
+      closeCreate();
       setCreated(res.token);
       await qc.invalidateQueries({ queryKey: ['admin', 'service-accounts', account.id, 'tokens'] });
     } catch (err) {
-      setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'permissions', 'expires_on']));
+      setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'expires_on']));
     }
   });
 
@@ -157,18 +163,21 @@ export function ServiceAccountTokensTab({ account }: { account: ServiceAccount }
 
       <FormDialog
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={closeCreate}
         title={t('admin.serviceAccounts.createToken')}
         isSubmitting={form.formState.isSubmitting}
+        isDirty={form.formState.isDirty || perms.length > 0}
         onSubmit={onCreate}
       >
         <FormErrorSummary errors={errors} />
         <FormField label={t('admin.tokenName')} error={form.formState.errors.name?.message} required>
           <Input {...form.register('name')} />
         </FormField>
-        <FormField label={t('admin.tokenPermissions')} description={t('admin.serviceAccounts.permsHelp')}>
-          <Input {...form.register('permissions')} placeholder="inventory:read, ..." />
-        </FormField>
+        <fieldset className="space-y-1.5">
+          <legend className="text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">{t('admin.tokenPermissions')}</legend>
+          <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.serviceAccounts.permsHelp')}</p>
+          <PermissionPicker value={perms} onChange={setPerms} disabled={form.formState.isSubmitting} />
+        </fieldset>
         <FormField label={t('admin.tokenExpires')} description={t('admin.serviceAccounts.expiresHelp')} error={form.formState.errors.expires_on?.message} required>
           <Input type="date" min={datePlus(1)} max={datePlus(364)} {...form.register('expires_on')} />
         </FormField>

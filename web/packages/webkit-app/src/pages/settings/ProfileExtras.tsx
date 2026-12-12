@@ -11,6 +11,8 @@ import {
   CardTitle,
   DataRegion,
   Dialog,
+  FormDialog,
+  useDiscardChangesGuard,
   FormErrorSummary,
   FormField,
   Input,
@@ -99,6 +101,7 @@ export function ChangeEmailButton() {
     setErrors([]);
     setSent(false);
   };
+  const discard = useDiscardChangesGuard(!sent && email.trim() !== '', close);
   const submit = async () => {
     setBusy(true);
     setErrors([]);
@@ -116,21 +119,26 @@ export function ChangeEmailButton() {
       <Button variant="outline" onClick={() => setOpen(true)}>
         {t('settings.profile.changeEmail')}
       </Button>
+      {/* <form>: Enter gửi; đóng khi đã nhập mà chưa gửi thì hỏi "Bỏ thay đổi?". Giữ một hộp để không nháy khi chuyển sang "đã gửi". */}
       <Dialog
         open={open}
-        onClose={close}
+        onClose={discard.requestClose}
         title={t('settings.profile.changeEmailTitle')}
-        description={t('settings.profile.changeEmailDesc')}
+        description={sent ? undefined : t('settings.profile.changeEmailDesc')}
         maxWidthClass="max-w-lg"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!sent && !busy && email.trim() !== '') void submit();
+        }}
         footer={
           sent ? (
             <Button onClick={close}>{t('app.close')}</Button>
           ) : (
             <>
-              <Button variant="outline" onClick={close}>
+              <Button variant="outline" onClick={discard.requestClose} disabled={busy}>
                 {t('app.cancel')}
               </Button>
-              <Button disabled={busy || email.trim() === ''} onClick={() => void submit()}>
+              <Button type="submit" disabled={busy || email.trim() === ''} aria-busy={busy || undefined}>
                 {t('settings.profile.sendConfirmLink')}
               </Button>
             </>
@@ -142,10 +150,11 @@ export function ChangeEmailButton() {
           <Alert variant="success">{t('settings.profile.changeEmailSent', { email })}</Alert>
         ) : (
           <FormField label={t('settings.profile.newEmail')} required>
-            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           </FormField>
         )}
       </Dialog>
+      {discard.element}
     </>
   );
 }
@@ -247,27 +256,24 @@ export function RenameFilterButton({ filter }: { filter: SavedFilter }) {
       <Button size="sm" variant="outline" onClick={() => { setName(filter.name); setOpen(true); }}>
         {t('settings.profile.rename')}
       </Button>
-      <Dialog
+      <FormDialog
         open={open}
         onClose={() => setOpen(false)}
         title={t('settings.profile.renameFilterTitle')}
         maxWidthClass="max-w-md"
-        footer={
-          <>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              {t('app.cancel')}
-            </Button>
-            <Button disabled={busy || name.trim() === '' || name.trim() === filter.name} onClick={() => void submit()}>
-              {t('app.save')}
-            </Button>
-          </>
-        }
+        isSubmitting={busy}
+        isDirty={name.trim() !== filter.name}
+        submitDisabled={name.trim() === '' || name.trim() === filter.name}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
       >
         <FormErrorSummary errors={errors} />
         <FormField label={t('settings.profile.filterName')} required>
           <Input value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
         </FormField>
-      </Dialog>
+      </FormDialog>
     </>
   );
 }

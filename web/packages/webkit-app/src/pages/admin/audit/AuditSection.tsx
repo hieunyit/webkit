@@ -4,9 +4,9 @@ import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useAuth, type AuditEvent } from '@hieunyit/webkit-core';
-import { Badge, CopyableValue, ListPage, RelativeTime, Select } from '@hieunyit/webkit-ui';
+import { Badge, CopyableValue, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
 import { ExportDialog } from '../../../dataio/ExportDialog';
-import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
+import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { useLocalized } from '../rbac/permissions';
 
 function useAuditActions() {
@@ -47,12 +47,13 @@ export function AuditSection() {
     result: { default: '', oneOf: ['', 'success', 'failed', 'denied'] },
     event: { default: '' },
     page_token: PAGE_TOKEN_FIELD,
+    page_size: PAGE_SIZE_FIELD,
   });
   const [exportOpen, setExportOpen] = useState(false);
   const actions = useAuditActions();
 
   const query = useQuery({
-    queryKey: ['admin', 'audit-events', url.action, url.result, url.page_token],
+    queryKey: ['admin', 'audit-events', url.action, url.result, url.page_token, url.page_size],
     queryFn: () =>
       api.GET('/audit-events', {
         query: {
@@ -60,6 +61,7 @@ export function AuditSection() {
           result: (url.result || undefined) as AuditEvent['result'] | undefined,
           order_by: '-occurred_at',
           page_token: url.page_token || undefined,
+          page_size: Number(url.page_size),
         },
       }),
   });
@@ -106,29 +108,29 @@ export function AuditSection() {
   return (
     <>
     <ListPage
-      filterControls={
-        <>
-          <Select aria-label={t('admin.audit.actionFilter')} className="w-64" value={url.action} onChange={(e) => setUrl({ action: e.target.value })}>
-            <option value="">{t('admin.audit.allActions')}</option>
-            {url.action && !known && <option value={url.action}>{url.action}</option>}
-            {grouped.map(([module, items]) => (
-              <optgroup key={module} label={module}>
-                {items.map((a) => (
-                  <option key={a.code} value={a.code}>
-                    {loc(a.label) || a.code} ({a.code})
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </Select>
-          <Select aria-label={t('admin.colResult')} value={url.result} onChange={(e) => setUrl({ result: e.target.value })} className="w-40">
-            <option value="">{t('admin.allResults')}</option>
-            <option value="success">{t('admin.resultSuccess')}</option>
-            <option value="failed">{t('admin.resultFailure')}</option>
-            <option value="denied">{t('admin.resultDenied')}</option>
-          </Select>
-        </>
-      }
+      filters={[
+        {
+          key: 'action',
+          label: t('admin.audit.actionFilter'),
+          value: url.action,
+          valueLabel: url.action && !known ? url.action : undefined,
+          options: grouped.flatMap(([module, items]) =>
+            items.map((a) => ({ value: a.code, label: `${loc(a.label) || a.code} (${a.code})`, group: module })),
+          ),
+          onChange: (v) => setUrl({ action: v }),
+        },
+        {
+          key: 'result',
+          label: t('admin.colResult'),
+          value: url.result,
+          options: [
+            { value: 'success', label: t('admin.resultSuccess') },
+            { value: 'failed', label: t('admin.resultFailure') },
+            { value: 'denied', label: t('admin.resultDenied') },
+          ],
+          onChange: (v) => setUrl({ result: v }),
+        },
+      ]}
       tableProps={{
         tableId: 'admin.audit',
         data: query.data?.items ?? [],
@@ -138,6 +140,7 @@ export function AuditSection() {
         onRetry: () => void query.refetch(),
         onRowClick: (e) => setUrl({ event: e.id }),
         ...pagerProps(pager),
+        ...pageSizeProps(url.page_size, setUrl),
         onExportCsv: () => setExportOpen(true),
       }}
     />

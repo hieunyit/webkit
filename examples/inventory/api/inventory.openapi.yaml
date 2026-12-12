@@ -5,6 +5,10 @@ info:
   summary: Module mẫu minh hoạ hợp đồng OpenAPI-first của webkit 1.0
   x-changelog:
     - version: 1.0.0
+      date: '2026-12-16'
+      changes:
+        - 'GET /resources và GET /resources/{resource_id} nhận fields (chọn trường, id luôn có; trường ngoài danh sách trả 400); GET /resources/{resource_id} chỉ nhúng owner_user khi gửi expand=owner_user; GET trả ETag yếu và 304 khi If-None-Match trùng.'
+    - version: 1.0.0
       date: '2026-12-15'
       changes:
         - 'GET /resources nhận include_hidden_count; :batchUpdate và :batchDelete nhận items [{id, version}].'
@@ -73,6 +77,7 @@ paths:
           description: "owner_user"
           schema:
             type: string
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/Fields'
         - name: q
           in: query
           schema:
@@ -158,7 +163,7 @@ paths:
       operationId: batchUpdateResources
       summary: Cập nhật hàng loạt nhãn hoặc trạng thái tài nguyên
       description: >-
-        Tất cả hoặc không gì. Nhận items [{id, version}] (1-200): version là phiên bản (ETag) của tài nguyên đọc từ GET /resources, so như If-Match của PATCH trên dòng đã khoá. Gửi ids/filter hoặc thiếu version là 428 if_match_required; version cũ là lỗi precondition_failed của mục đó và cả lô rollback. Không có chế độ filter: "chọn tất cả N" lấy danh sách (kèm version) rồi gửi items. Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}.
+        Tất cả hoặc không gì. Nhận items [{id, version}] (1-200): version là phiên bản (ETag) của tài nguyên đọc từ GET /resources, so như If-Match của PATCH trên dòng đã khoá. Gửi ids/filter hoặc thiếu version là 428 if_match_required; version cũ là lỗi etag_mismatch của mục đó và cả lô rollback. Không có chế độ filter: "chọn tất cả N" lấy danh sách (kèm version) rồi gửi items. Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}.
       tags: [inventory]
       x-permission: resource:write
       x-batch-mode: all_or_nothing
@@ -216,7 +221,7 @@ paths:
       operationId: batchDeleteResources
       summary: Xoá hẳn hàng loạt tài nguyên đã lưu trữ
       description: >-
-        Tất cả hoặc không gì. Nhận items [{id, version}] như batchUpdate (thiếu version là 428, version cũ là precondition_failed). Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
+        Tất cả hoặc không gì. Nhận items [{id, version}] như batchUpdate (thiếu version là 428, version cũ là etag_mismatch). Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
       tags: [inventory]
       x-permission: resource:archive
       x-batch-mode: all_or_nothing
@@ -273,6 +278,7 @@ paths:
           description: "owner_user"
           schema:
             type: string
+        - $ref: '../../../api/core.openapi.yaml#/components/parameters/Fields'
       responses:
         '200':
           description: Thông tin tài nguyên

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { WebkitModule } from '@hieunyit/webkit-core';
+import { errorText, type WebkitModule } from '@hieunyit/webkit-core';
 import { Alert, Button, Dialog, FormField, Input } from '@hieunyit/webkit-ui';
 import { GlobalSearchModal } from './GlobalSearchModal';
 import type { AppShellOverlays } from './AppShell';
@@ -24,6 +24,7 @@ export default function ShellDialogs({
   const { t } = useTranslation('core');
   const [reauthCode, setReauthCode] = useState('');
   const [reauthError, setReauthError] = useState<string | null>(null);
+  const [reauthBusy, setReauthBusy] = useState(false);
   return (
     <>
       <GlobalSearchModal open={searchOpen} onClose={onSearchClose} modules={modules} />
@@ -58,28 +59,45 @@ export default function ShellDialogs({
         </dl>
       </Dialog>
 
-      {/* Re-authentication MFA Modal (UI-08: 403 reauthentication_required) */}
+      {/* Re-authentication MFA Modal (UI-08: 403 reauthentication_required) — <form>: Enter gửi mã. */}
       {overlays && (
         <Dialog
           open={overlays.reauthOpen}
-          onClose={overlays.onReauthCancel}
+          onClose={() => {
+            if (reauthBusy) return;
+            setReauthCode('');
+            setReauthError(null);
+            overlays.onReauthCancel();
+          }}
           title={t('auth.reauthTitle')}
           description={t('auth.reauthSubtitle')}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const code = reauthCode.trim();
+            if (!code || reauthBusy) return;
+            setReauthError(null);
+            setReauthBusy(true);
+            void overlays
+              .onReauthSubmit(code)
+              .then(() => setReauthCode(''))
+              .catch((err) => setReauthError(errorText(err, t)))
+              .finally(() => setReauthBusy(false));
+          }}
           footer={
             <>
-              <Button variant="outline" onClick={overlays.onReauthCancel}>
-                {t('app.cancel')}
-              </Button>
               <Button
+                variant="outline"
+                disabled={reauthBusy}
                 onClick={() => {
+                  setReauthCode('');
                   setReauthError(null);
-                  void overlays
-                    .onReauthSubmit(reauthCode)
-                    .then(() => setReauthCode(''))
-                    .catch((err) => setReauthError(err instanceof Error ? err.message : t('errors.generic')));
+                  overlays.onReauthCancel();
                 }}
               >
-                {t('auth.verify')}
+                {t('app.cancel')}
+              </Button>
+              <Button type="submit" disabled={reauthBusy || !reauthCode.trim()} aria-busy={reauthBusy || undefined}>
+                {reauthBusy ? t('auth.verifying') : t('auth.verify')}
               </Button>
             </>
           }
@@ -90,7 +108,9 @@ export default function ShellDialogs({
               <Input
                 autoFocus
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 value={reauthCode}
+                disabled={reauthBusy}
                 onChange={(e) => setReauthCode(e.target.value)}
               />
             </FormField>

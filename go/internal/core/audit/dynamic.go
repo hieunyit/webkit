@@ -161,10 +161,10 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 		f.OccurredAfter = f.OccurredBefore.AddDate(0, 0, -DefaultDays)
 	}
 	if f.OccurredBefore.Before(f.OccurredAfter) {
-		return nil, apierr.InvalidRequest("occurred_before phải sau occurred_after")
+		return nil, apierr.InvalidRequest("occurred_before must be after occurred_after")
 	}
 	if f.OccurredBefore.Sub(f.OccurredAfter) > time.Duration(MaxQueryDays)*24*time.Hour+time.Second {
-		return nil, apierr.InvalidRequest("khoảng thời gian truy vấn audit tối đa 92 ngày")
+		return nil, apierr.InvalidRequest("The audit query range is at most 92 days")
 	}
 	if f.PageSize <= 0 {
 		f.PageSize = 50
@@ -185,7 +185,7 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 		curTime = time.UnixMicro(cp.T).UTC()
 		curID, err = uuid.Parse(cp.I)
 		if err != nil {
-			return nil, apierr.InvalidRequest("page_token không hợp lệ")
+			return nil, apierr.InvalidRequest("Invalid page_token")
 		}
 		hasCursor = true
 	}

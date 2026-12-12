@@ -146,7 +146,7 @@ func serve(w http.ResponseWriter, r *http.Request, next http.Handler, route Rout
 			rows = append(rows, vals)
 		}
 		if len(rows) > o.MaxRows {
-			apierr.Write(w, r, apierr.PayloadTooLarge().WithDetail("xuất trực tiếp tối đa "+strconv.Itoa(o.MaxRows)+" dòng; hãy thu hẹp bộ lọc hoặc dùng POST /exports"))
+			apierr.Write(w, r, apierr.PayloadTooLarge().WithDetail("Direct export is limited to "+strconv.Itoa(o.MaxRows)+" rows; narrow the filter or use POST /exports").With("max_rows", o.MaxRows))
 			return
 		}
 		if page.Next == "" {

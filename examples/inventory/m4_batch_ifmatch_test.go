@@ -11,7 +11,7 @@ import (
 )
 
 // Gap #4 (A54, spec 5.1): :batchUpdate/:batchDelete change existing resources, so they take items [{id, version}]
-// compared like PATCH's If-Match: bare ids are 428, a stale version fails that resource with precondition_failed
+// compared like PATCH's If-Match: bare ids are 428, a stale version fails that resource with etag_mismatch
 // and rolls the batch back, and the version is compared only after resource:write on the resource's scope.
 func TestM_4_InventoryBatchVersions(t *testing.T) {
 	custA, custB := uuid.New(), uuid.New()
@@ -37,7 +37,7 @@ func TestM_4_InventoryBatchVersions(t *testing.T) {
 	scoped := newEnv2(t, admin, testkit.AllowScopes(custA))
 	w := scoped.do("POST", "/api/v1/resources:batchUpdate", "", nil, map[string]any{"items": items, "labels": map[string]any{"tier": "gold"}})
 	errs := batchErrors(w)
-	if w.Code != http.StatusUnprocessableEntity || len(errs) != 2 || errs[a2] != "precondition_failed" || errs[b1] != "permission_denied" {
+	if w.Code != http.StatusUnprocessableEntity || len(errs) != 2 || errs[a2] != "etag_mismatch" || errs[b1] != "permission_denied" {
 		t.Fatalf("stale + foreign: %d %s", w.Code, w.Body.String())
 	}
 	if n := admin.count(`SELECT count(*) FROM inventory.resources WHERE labels ? 'tier'`); n != 0 {
@@ -48,7 +48,7 @@ func TestM_4_InventoryBatchVersions(t *testing.T) {
 	if w.Code != 200 || w.json()["succeeded"] != float64(2) {
 		t.Fatalf("fresh: %d %s", w.Code, w.Body.String())
 	}
-	if w := admin.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"items": items[:1]}); w.Code != 422 || batchErrors(w)[a1] != "precondition_failed" {
+	if w := admin.do("POST", "/api/v1/resources:batchDelete", "", nil, map[string]any{"items": items[:1]}); w.Code != 422 || batchErrors(w)[a1] != "etag_mismatch" {
 		t.Fatalf("delete with the old version: %d %s", w.Code, w.Body.String())
 	}
 }

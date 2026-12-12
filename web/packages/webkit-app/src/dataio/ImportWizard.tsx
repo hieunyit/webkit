@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isApiError, useAuth, type ImportRow, type ImportSession } from '@hieunyit/webkit-core';
+import { describeFieldError, errorText, isApiError, useAuth, type ImportRow, type ImportSession } from '@hieunyit/webkit-core';
 import { Alert, Badge, Input, Select, Wizard } from '@hieunyit/webkit-ui';
 import { autoMap, parseCsv, readText, remapCsv } from './csv';
 import {
@@ -16,7 +16,8 @@ export interface ImportWizardProps {
   kind: string;
   scope?: string | null;
   params?: Record<string, unknown>;
-  title: string;
+  /** Tiêu đề h1 của wizard; bỏ trống khi đặt wizard trong Dialog đã có tiêu đề (tránh 2 tiêu đề). */
+  title?: string;
   onClose: () => void;
   /** Gọi sau khi commit thành công (để làm mới danh sách). */
   onDone?: (result: ImportSession) => void;
@@ -115,7 +116,7 @@ export function ImportWizard({ kind, scope, params, title, onClose, onDone }: Im
       if (ac.signal.aborted) return;
       validatedKey.current = '';
       setPhase('failed');
-      setRunError(isApiError(err) ? err.problem.detail || err.problem.title : t('dataio.genericError'));
+      setRunError(isApiError(err) ? errorText(err, t) : t('dataio.genericError'));
     }
   }, [api, file, fields, kind, mapKey, mapping, mode, params, scope, t]);
 
@@ -135,7 +136,7 @@ export function ImportWizard({ kind, scope, params, title, onClose, onDone }: Im
       }
     } catch (err) {
       setPhase('failed');
-      setRunError(isApiError(err) ? err.problem.detail || err.problem.title : t('dataio.genericError'));
+      setRunError(isApiError(err) ? errorText(err, t) : t('dataio.genericError'));
     }
   }, [api, onDone, session, skipErrors, t]);
 
@@ -327,7 +328,7 @@ function ValidateStep({
         <ul className="space-y-1 text-[length:var(--wk-text-xs)]" data-testid="import-errors">
           {errorRows.map((r) => (
             <li key={r.line}>
-              {t('dataio.lineN', { n: r.line })}: {r.errors.map((e) => e.message).join('; ')}
+              {t('dataio.lineN', { n: r.line })}: {r.errors.map((e) => `${e.pointer ? `${e.pointer.replace(/^\//, '')}: ` : ''}${describeFieldError(e, t)}`).join('; ')}
             </li>
           ))}
         </ul>

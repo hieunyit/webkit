@@ -36,9 +36,9 @@ import {
   type WebkitApiClient,
   type WebkitModule,
 } from '@hieunyit/webkit-core';
-import { LoadingState, ToastProvider, useToast } from '@hieunyit/webkit-ui';
+import { LoadingState, NavigationGuardContext, ToastProvider, useToast } from '@hieunyit/webkit-ui';
+import { RouterNavigationGuard } from './shell/NavigationGuard';
 import { createMutationCache, type ErrorSink } from './lib/mutationErrors';
-import { EN_MOCKUP_OVERRIDES, VI_MOCKUP_OVERRIDES } from './i18n/mockupOverrides';
 import { RequireBundle, type LazyBundleName } from './i18n/lazyBundles';
 import { ADMIN_ACCESS } from './shell/adminAccess';
 import { AppShell, type AppShellOverlays } from './shell/AppShell';
@@ -190,7 +190,8 @@ function MutationErrorToasts({
   const { toast } = useToast();
   const { t } = useTranslation('core');
   useEffect(() => {
-    sink.current = (title) => toast({ title, tone: 'danger' });
+    // O2: tiêu đề là thông điệp đã dịch theo code; detail tiếng Anh của server chỉ là dòng phụ.
+    sink.current = (title, detail) => toast({ title, ...(detail ? { description: detail } : {}), tone: 'danger' });
     // 429 tự chờ rồi gửi lại: báo "Đang chờ…" trong lúc chờ Retry-After.
     waitSink.current = (seconds) => toast({ title: t('rateLimit.waiting', { seconds }), tone: 'warning', duration: seconds * 1000 });
     return () => {
@@ -206,14 +207,15 @@ export function createApp(options: CreateAppOptions) {
 
   const api = options.apiClient ?? createApiClient({ baseUrl: options.apiBaseUrl ?? '/api/v1' });
   const i18n = createWebkitI18n(options.defaultLocale ?? 'vi');
-  i18n.addResourceBundle('vi', 'core', VI_MOCKUP_OVERRIDES, true, true);
-  i18n.addResourceBundle('en', 'core', EN_MOCKUP_OVERRIDES, true, true);
   // zod chỉ cần khi có form: nạp lười để khỏi nằm trong bundle ban đầu.
   void import('./i18n/zodVi').then((m) => m.installZodErrorMap(() => i18n.language || 'vi'));
   const errorSink: ErrorSink = { current: null };
   const rateWaitSink: { current: ((seconds: number) => void) | null } = { current: null };
   const queryClient = new QueryClient({
-    mutationCache: createMutationCache(errorSink),
+    mutationCache: createMutationCache(errorSink, {
+      conflictMessage: () => i18n.t('errors.conflict412Toast', { ns: 'core' }),
+      translate: (key, opts) => String(i18n.t(key, { ns: 'core', ...opts } as never)),
+    }),
     defaultOptions: {
       queries: {
         retry: false,
@@ -261,7 +263,12 @@ export function createApp(options: CreateAppOptions) {
       const online = useOnlineStatus();
       useEffect(() => installGlobalErrorReporting(api, appVersion, () => router.state.location.pathname), []);
       if (!online) return <OfflinePage onRetry={() => window.location.reload()} />;
-      return <Outlet />;
+      // Form chưa lưu (FormDialog/FormPage/UnsavedChangesGuard) chặn điều hướng nội bộ qua useBlocker.
+      return (
+        <NavigationGuardContext.Provider value={RouterNavigationGuard}>
+          <Outlet />
+        </NavigationGuardContext.Provider>
+      );
     },
     errorComponent: RouteError,
     notFoundComponent: () => {

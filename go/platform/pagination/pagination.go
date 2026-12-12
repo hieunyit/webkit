@@ -82,7 +82,7 @@ func ParseRequest(r *http.Request, maxSize int) (Request, error) {
 	if raw := strings.TrimSpace(q.Get("page_size")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
-			return req, apierr.InvalidRequest("page_size phải là số nguyên dương")
+			return req, apierr.InvalidRequest("page_size must be a positive integer")
 		}
 		if n > maxSize {
 			n = maxSize
@@ -92,14 +92,14 @@ func ParseRequest(r *http.Request, maxSize int) (Request, error) {
 	if raw := strings.TrimSpace(q.Get("include_total")); raw != "" {
 		b, err := strconv.ParseBool(raw)
 		if err != nil {
-			return req, apierr.InvalidRequest("include_total phải là boolean")
+			return req, apierr.InvalidRequest("include_total must be a boolean")
 		}
 		req.IncludeTotal = b
 	}
 	if raw := strings.TrimSpace(q.Get("include_hidden_count")); raw != "" {
 		b, err := strconv.ParseBool(raw)
 		if err != nil {
-			return req, apierr.InvalidRequest("include_hidden_count phải là boolean")
+			return req, apierr.InvalidRequest("include_hidden_count must be a boolean")
 		}
 		req.IncludeHiddenCount = b
 	}
@@ -148,28 +148,28 @@ func (c *Codec) Decode(token string, expectedFilterHash string) (Cursor, error) 
 	var cur Cursor
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
-		return cur, apierr.InvalidRequest("page_token không hợp lệ")
+		return cur, apierr.InvalidRequest("Invalid page_token")
 	}
 	ver, err := strconv.Atoi(parts[0])
 	if err != nil || ver <= 0 {
-		return cur, apierr.InvalidRequest("page_token không hợp lệ")
+		return cur, apierr.InvalidRequest("Invalid page_token")
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
-		return cur, apierr.InvalidRequest("page_token không hợp lệ")
+		return cur, apierr.InvalidRequest("Invalid page_token")
 	}
 	if !c.ring.Verify(ver, []byte(parts[1]), sig) {
-		return cur, apierr.InvalidRequest("page_token không hợp lệ")
+		return cur, apierr.InvalidRequest("Invalid page_token")
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return cur, apierr.InvalidRequest("page_token không hợp lệ")
+		return cur, apierr.InvalidRequest("Invalid page_token")
 	}
 	if err := json.Unmarshal(raw, &cur); err != nil {
-		return cur, apierr.InvalidRequest("page_token không hợp lệ")
+		return cur, apierr.InvalidRequest("Invalid page_token")
 	}
 	if expectedFilterHash != "" && cur.FilterHash != expectedFilterHash {
-		return cur, apierr.InvalidRequest("page_token không khớp bộ lọc hiện tại")
+		return cur, apierr.InvalidRequest("page_token does not match the current filter")
 	}
 	return cur, nil
 }

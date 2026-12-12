@@ -1,5 +1,4 @@
 import React, { Suspense, lazy, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { ArrowLeft, Bookmark, Check, Download, Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AuditEvent, SavedFilter } from '@hieunyit/webkit-core';
@@ -9,16 +8,22 @@ import {
   Button,
   Card,
   CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
   CopyableValue,
   Input,
   RelativeTime,
+  Select,
 } from '../components/primitives';
 import { Dialog } from '../components/Dialog';
 import { Tabs, type TabItem } from '../components/Tabs';
 import { DataRegion } from '../components/DataStates';
 import { DataTable, type DataTableProps } from '../components/DataTable';
 import { HiddenCountNote } from '../components/HiddenCountNote';
-import { useUnsavedChangesWarning } from '../components/Form';
+import type { Conflict412Guard } from '../components/Form';
+import { UnsavedChangesGuard } from '../components/NavigationGuard';
+import { useDiscardChangesGuard } from '../components/DiscardGuard';
 
 const SavedFiltersMenu = lazy(() => import('./SavedFiltersMenu'));
 
@@ -29,17 +34,42 @@ export interface FilterChip {
   onRemove: () => void;
 }
 
+export interface ListFilterOption {
+  value: string;
+  label: string;
+  /** Nhóm (optgroup) của lựa chọn, vd. module của action audit. */
+  group?: string;
+}
+
+/**
+ * Bộ lọc dạng chọn một giá trị theo mẫu chip duy nhất của ListPage: khi chưa áp dụng hiện nút "+ <nhãn>" (select
+ * dạng chip), khi đã áp dụng hiện chip "<nhãn> <giá trị> ×". Không bao giờ hiện cùng lúc dropdown và chip.
+ */
+export interface ListFilter {
+  key: string;
+  label: string;
+  /** '' = chưa áp dụng. */
+  value: string;
+  options: ListFilterOption[];
+  onChange: (value: string) => void;
+  /** Nhãn của giá trị hiện tại khi không có trong options (vd. mã action cũ). Mặc định: nhãn option hoặc chính value. */
+  valueLabel?: string;
+}
+
 export interface ListPageProps<T extends { id: string }> {
   title?: string;
   description?: string;
+  /** Cấp tiêu đề: 1 cho trang độc lập (mặc định), 2 khi ListPage là một mục trong HubPage/trang khác. */
+  headingLevel?: 1 | 2;
   primaryAction?: React.ReactNode;
-  /** Nếu có, nút chính được render (portal) vào phần tử này, ví dụ hàng tiêu đề của trang chứa. */
-  primaryActionTarget?: HTMLElement | null;
   secondaryActions?: React.ReactNode;
   searchValue?: string;
   onSearchChange?: (val: string) => void;
   searchPlaceholder?: string;
+  /** Ô lọc tự do (vd. ô nhập id); bộ lọc chọn-giá-trị dùng `filters`. */
   filterControls?: React.ReactNode;
+  /** Bộ lọc chọn một giá trị, hiển thị theo mẫu chip (xem ListFilter). */
+  filters?: ListFilter[];
   filterChips?: FilterChip[];
   onClearAllFilters?: () => void;
   savedFilters?: SavedFilter[];
@@ -51,17 +81,50 @@ export interface ListPageProps<T extends { id: string }> {
   hiddenCount?: number | null;
 }
 
+/** Nút "+ <nhãn>" dạng chip để thêm một bộ lọc (select gốc: bàn phím và trình đọc màn hình dùng được ngay). */
+function AddFilterSelect({ filter }: { filter: ListFilter }) {
+  const groups = new Map<string, ListFilterOption[]>();
+  for (const o of filter.options) groups.set(o.group ?? '', [...(groups.get(o.group ?? '') ?? []), o]);
+  const render = (o: ListFilterOption) => (
+    <option key={o.value} value={o.value}>
+      {o.label}
+    </option>
+  );
+  return (
+    <Select
+      aria-label={filter.label}
+      title={filter.label}
+      data-testid={`wk-add-filter-${filter.key}`}
+      value=""
+      onChange={(e) => filter.onChange(e.target.value)}
+      className="h-7 w-auto max-w-[220px] rounded-[14px] border-dashed py-0 pl-3 pr-7 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
+    >
+      <option value="">+ {filter.label}</option>
+      {[...groups.entries()].map(([g, opts]) =>
+        g ? (
+          <optgroup key={g} label={g}>
+            {opts.map(render)}
+          </optgroup>
+        ) : (
+          opts.map(render)
+        ),
+      )}
+    </Select>
+  );
+}
+
 export function ListPage<T extends { id: string }>({
   title,
   description,
+  headingLevel = 1,
   primaryAction,
-  primaryActionTarget,
   secondaryActions,
   searchValue,
   onSearchChange,
   searchPlaceholder,
   filterControls,
-  filterChips = [],
+  filters = [],
+  filterChips: extraChips = [],
   onClearAllFilters,
   savedFilters = [],
   onApplySavedFilter,
@@ -73,7 +136,7 @@ export function ListPage<T extends { id: string }>({
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState('');
   const [saving, setSaving] = useState(false);
-  const headerShown = Boolean(title || primaryActionTarget || secondaryActions);
+  const headerShown = Boolean(title || primaryAction || secondaryActions);
   // Nút "Xuất CSV" nằm ở header trang như mockup; khi không có header thì để ở toolbar bảng.
   const exportInHeader = headerShown && Boolean(tableProps.onExportCsv);
   const exportButton = exportInHeader ? (
@@ -83,8 +146,23 @@ export function ListPage<T extends { id: string }>({
     </Button>
   ) : null;
 
+  // Một mẫu lọc duy nhất: bộ lọc đã áp dụng -> chip; chưa áp dụng -> nút "+ nhãn" (select dạng chip).
+  const activeFilters = filters.filter((f) => f.value !== '');
+  const idleFilters = filters.filter((f) => f.value === '' && f.options.length > 0);
+  const filterChips: FilterChip[] = [
+    ...activeFilters.map((f) => ({
+      key: f.key,
+      label: f.label,
+      value: f.valueLabel ?? f.options.find((o) => o.value === f.value)?.label ?? f.value,
+      onRemove: () => f.onChange(''),
+    })),
+    ...extraChips,
+  ];
+  const clearAll =
+    onClearAllFilters ?? (activeFilters.length > 0 ? () => activeFilters.forEach((f) => f.onChange('')) : undefined);
+
   const toolbarLeft =
-    onSearchChange || filterControls || filterChips.length > 0 ? (
+    onSearchChange || filterControls || filterChips.length > 0 || idleFilters.length > 0 ? (
       <>
         {onSearchChange && (
           <div className="relative w-full max-w-[280px] sm:w-[260px]">
@@ -101,9 +179,11 @@ export function ListPage<T extends { id: string }>({
             />
           </div>
         )}
+        {filterControls}
         {filterChips.map((chip) => (
           <span
             key={chip.key}
+            data-testid={`wk-filter-chip-${chip.key}`}
             className="inline-flex h-7 items-center gap-1 rounded-[14px] border border-[var(--wk-border)] bg-[var(--wk-surface)] pl-3 pr-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)]"
           >
             <span className="text-[var(--wk-muted-fg)]">{chip.label}</span>
@@ -118,11 +198,13 @@ export function ListPage<T extends { id: string }>({
             </button>
           </span>
         ))}
-        {filterControls}
-        {filterChips.length > 0 && onClearAllFilters && (
+        {idleFilters.map((f) => (
+          <AddFilterSelect key={f.key} filter={f} />
+        ))}
+        {filterChips.length > 0 && clearAll && (
           <button
             type="button"
-            onClick={onClearAllFilters}
+            onClick={clearAll}
             className="text-[length:var(--wk-text-xs)] text-[var(--wk-primary)] hover:underline"
           >
             {t('app.clearFilters')}
@@ -151,24 +233,22 @@ export function ListPage<T extends { id: string }>({
       </Suspense>
     ) : undefined;
 
+  const Heading = headingLevel === 1 ? 'h1' : 'h2';
   return (
     <div className="space-y-4">
-      {primaryActionTarget && (primaryAction || exportButton)
-        ? createPortal(
-            <>
-              {exportButton}
-              {primaryAction}
-            </>,
-            primaryActionTarget,
-          )
-        : null}
-      {(title || (primaryAction && !primaryActionTarget) || secondaryActions) && (
+      {headerShown && (
         <div className="flex flex-wrap items-end justify-between gap-4">
           {title && (
             <div className="flex flex-col gap-1">
-              <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
+              <Heading
+                className={
+                  headingLevel === 1
+                    ? 'text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]'
+                    : 'text-[length:var(--wk-text-base)] font-semibold leading-6 text-[var(--wk-fg)]'
+                }
+              >
                 {title}
-              </h1>
+              </Heading>
               {description && (
                 <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
               )}
@@ -176,10 +256,13 @@ export function ListPage<T extends { id: string }>({
           )}
           <div className="ml-auto flex flex-wrap items-center gap-3">
             {secondaryActions}
-            {!primaryActionTarget && exportButton}
-            {!primaryActionTarget && primaryAction}
+            {exportButton}
+            {primaryAction}
           </div>
         </div>
+      )}
+      {!title && description && (
+        <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
       )}
 
       <DataTable
@@ -188,6 +271,7 @@ export function ListPage<T extends { id: string }>({
         toolbarLeft={toolbarLeft}
         toolbarRight={toolbarRight}
         filtered={tableProps.filtered ?? filterChips.length > 0}
+        onClearFilters={tableProps.onClearFilters ?? clearAll}
       />
       <HiddenCountNote count={hiddenCount} />
       {onSaveFilter && (
@@ -226,8 +310,61 @@ export function ListPage<T extends { id: string }>({
   );
 }
 
+export interface HubTab extends TabItem {
+  /** Thao tác chính của tab (vd. "Mời người dùng"): hiện bên phải header hub khi tab này đang mở. */
+  actions?: React.ReactNode;
+}
+
+export interface HubPageProps {
+  title: string;
+  description?: string;
+  /** Thao tác chung cho mọi tab, đặt sau thao tác của tab đang mở. */
+  actions?: React.ReactNode;
+  tabs: HubTab[];
+  activeTab: string;
+  onTabChange: (id: string) => void;
+  /**
+   * Trang chi tiết đang mở (vd. `?user=<id>`): thay cả header lẫn thanh tab. Trang chi tiết tự vẽ DetailPage với nút
+   * quay lại và h1 là tên object; tên object lên breadcrumb qua useBreadcrumbTail của app.
+   */
+  detail?: React.ReactNode;
+}
+
+/**
+ * Trang hub quản trị: h1 + mô tả, thao tác chính ở bên phải header, thanh tab cuộn ngang khi hẹp (không gãy dòng),
+ * và một kiểu mở chi tiết thống nhất (`detail`).
+ */
+export function HubPage({ title, description, actions, tabs, activeTab, onTabChange, detail }: HubPageProps) {
+  const current = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
+  if (detail) return <div className="space-y-4">{detail}</div>;
+  const headerActions = current?.actions || actions ? (
+    <div className="ml-auto flex flex-wrap items-center gap-3" data-testid="wk-hub-actions">
+      {current?.actions}
+      {actions}
+    </div>
+  ) : null;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
+            {title}
+          </h1>
+          {description && <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>}
+        </div>
+        {headerActions}
+      </div>
+      <Tabs tabs={tabs} activeId={current?.id} onChange={onTabChange} />
+    </div>
+  );
+}
+
 export interface DetailPageProps {
   title: string;
+  /** Nút quay lại (về danh sách/hub) luôn hiện phía trên tiêu đề, kể cả khi dữ liệu đã tải xong. */
+  onBack?: () => void;
+  /** Nhãn nút quay lại (mặc định "Quay lại"). */
+  backLabel?: string;
   subtitle?: string;
   copyableId?: string;
   avatar?: React.ReactNode;
@@ -235,7 +372,9 @@ export interface DetailPageProps {
   banner?: React.ReactNode;
   actions?: React.ReactNode;
   aside?: React.ReactNode;
-  tabs: TabItem[];
+  /** Các tab nội dung; bỏ trống thì render `children` (trang chi tiết một khối, vd. sự kiện audit). */
+  tabs?: TabItem[];
+  children?: React.ReactNode;
   history?: {
     events: AuditEvent[];
     isLoading?: boolean;
@@ -246,8 +385,45 @@ export interface DetailPageProps {
   onTabChange?: (id: string) => void;
 }
 
+/** Nút "← Quay lại" dùng chung cho DetailPage và trạng thái đang tải/lỗi của trang chi tiết. */
+export function BackButton({ onClick, label }: { onClick: () => void; label?: string }) {
+  const { t } = useTranslation('core');
+  return (
+    <Button variant="ghost" size="sm" className="-ml-2" onClick={onClick}>
+      <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+      {label ?? t('app.back')}
+    </Button>
+  );
+}
+
+/** Trang chi tiết khi đang tải hoặc lỗi: vẫn giữ nút quay lại ở cùng vị trí như DetailPage. */
+export function DetailPageFallback({
+  onBack,
+  backLabel,
+  isLoading,
+  error,
+  onRetry,
+}: {
+  onBack: () => void;
+  backLabel?: string;
+  isLoading: boolean;
+  error?: unknown;
+  onRetry?: () => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <BackButton onClick={onBack} label={backLabel} />
+      <DataRegion isLoading={isLoading} error={error} isEmpty={false} onRetry={onRetry}>
+        {null}
+      </DataRegion>
+    </div>
+  );
+}
+
 export function DetailPage({
   title,
+  onBack,
+  backLabel,
   subtitle,
   copyableId,
   avatar,
@@ -255,7 +431,8 @@ export function DetailPage({
   banner,
   actions,
   aside,
-  tabs,
+  tabs = [],
+  children,
   history,
   activeTab,
   onTabChange,
@@ -276,7 +453,7 @@ export function DetailPage({
               isEmpty={history.events.length === 0}
               onRetry={history.onRetry}
             >
-              <div className="divide-y divide-[var(--wk-border)] rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]">
+              <div className="wk-frame divide-y divide-[var(--wk-border)] rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]">
                 {history.events.map((ev) => (
                   <div key={ev.id} className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
                     <div className="space-y-1">
@@ -300,8 +477,11 @@ export function DetailPage({
       ]
     : tabs;
 
+  const body =
+    allTabs.length > 0 ? <Tabs tabs={allTabs} activeId={activeTab} onChange={onTabChange} /> : <div className="space-y-4">{children}</div>;
   return (
     <div className="space-y-4">
+      {onBack && <BackButton onClick={onBack} label={backLabel} />}
       <div className="flex flex-wrap items-center gap-4">
         {avatar}
         <div className="min-w-0 flex-1 space-y-1">
@@ -326,13 +506,11 @@ export function DetailPage({
 
       {aside ? (
         <div className="flex flex-col items-start gap-6 lg:flex-row">
-          <div className="min-w-0 flex-1 w-full">
-            <Tabs tabs={allTabs} activeId={activeTab} onChange={onTabChange} />
-          </div>
+          <div className="min-w-0 flex-1 w-full">{body}</div>
           <aside className="flex w-full shrink-0 flex-col gap-4 lg:w-[320px]">{aside}</aside>
         </div>
       ) : (
-        <Tabs tabs={allTabs} activeId={activeTab} onChange={onTabChange} />
+        body
       )}
     </div>
   );
@@ -348,6 +526,12 @@ export interface FormDialogProps {
   isDirty?: boolean;
   submitLabel?: string;
   onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
+  /** Bộ xử lý 412 từ `useConflict412`: hộp so sánh tự vẽ khi lần ghi gặp If-Match cũ. */
+  conflict?: Conflict412Guard;
+  /** Khoá nút gửi (vd. ô bắt buộc còn trống) — Enter cũng không gửi được vì nút submit bị khoá. */
+  submitDisabled?: boolean;
+  /** Độ rộng tối đa (mặc định 600px). */
+  maxWidthClass?: string;
   children: React.ReactNode;
 }
 
@@ -361,23 +545,39 @@ export function FormDialog({
   isDirty = false,
   submitLabel,
   onSubmit,
+  conflict,
+  submitDisabled = false,
+  maxWidthClass = 'max-w-[600px]',
   children,
 }: FormDialogProps) {
   const { t } = useTranslation('core');
-  useUnsavedChangesWarning(open && isDirty);
+  // O4: X / Huỷ / Esc / click nền khi đang nhập dở thì hỏi "Bỏ thay đổi?" trước khi đóng.
+  const discard = useDiscardChangesGuard(open && isDirty && !isSubmitting, onClose);
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} description={description} maxWidthClass="max-w-[600px]">
-      <form onSubmit={onSubmit} className="space-y-4" noValidate>
+    <Dialog open={open} onClose={discard.requestClose} title={title} description={description} maxWidthClass={maxWidthClass}>
+      {/* Đang gửi thì không chặn: lần ghi thành công có thể điều hướng ngay sau đó. */}
+      <UnsavedChangesGuard when={open && isDirty && !isSubmitting} />
+      {discard.element}
+      {conflict?.dialog}
+      <form
+        onSubmit={(e) => {
+          // Hộp thoại nằm trong portal nhưng sự kiện React vẫn nổi bọt lên form cha (vd. nút mở hộp nằm trong form khác).
+          e.stopPropagation();
+          onSubmit(e);
+        }}
+        className="space-y-4"
+        noValidate
+      >
         {children}
         <div className="flex items-center justify-end gap-3 border-t border-[var(--wk-border)] pt-4">
           {footerHint && (
             <span className="mr-auto text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{footerHint}</span>
           )}
-          <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
+          <Button variant="outline" onClick={discard.requestClose} disabled={isSubmitting}>
             {t('app.cancel')}
           </Button>
-          <Button type="submit" disabled={isSubmitting}>
+          <Button type="submit" disabled={isSubmitting || submitDisabled} aria-busy={isSubmitting || undefined}>
             {isSubmitting ? t('app.saving') : (submitLabel ?? t('app.save'))}
           </Button>
         </div>
@@ -389,48 +589,80 @@ export function FormDialog({
 export interface FormPageProps {
   title: string;
   description?: string;
+  /**
+   * 1 (mặc định): trang form độc lập, tiêu đề h1 phía trên thẻ, căn giữa.
+   * 2: form là một mục trong HubPage/SettingsLayout — tiêu đề h2 ở đầu thẻ, căn trái, rộng tối đa 880px.
+   */
+  headingLevel?: 1 | 2;
   isSubmitting?: boolean;
   isDirty?: boolean;
   submitLabel?: string;
+  /** Khoá nút lưu (vd. chưa có thay đổi). */
+  submitDisabled?: boolean;
   onCancel?: () => void;
   onSubmit: (e: React.FormEvent<HTMLFormElement>) => void;
+  /** Bộ xử lý 412 từ `useConflict412`: hộp so sánh tự vẽ khi lần ghi gặp If-Match cũ. */
+  conflict?: Conflict412Guard;
+  /** Thông báo đầu thẻ (cảnh báo cấu hình, lỗi tổng, đã lưu) — nằm ngoài <form>. */
+  banner?: React.ReactNode;
+  /** Thao tác phụ ở bên trái chân form (vd. "Gửi email thử", "Xem trước"). */
+  footerStart?: React.ReactNode;
   children: React.ReactNode;
 }
 
 export function FormPage({
   title,
   description,
+  headingLevel = 1,
   isSubmitting = false,
   isDirty = false,
   submitLabel,
+  submitDisabled = false,
   onCancel,
   onSubmit,
+  conflict,
+  banner,
+  footerStart,
   children,
 }: FormPageProps) {
   const { t } = useTranslation('core');
-  useUnsavedChangesWarning(isDirty);
+  const embedded = headingLevel === 2;
+
+  const heading = embedded ? (
+    <CardHeader bordered>
+      <CardTitle>{title}</CardTitle>
+      {description && <CardDescription>{description}</CardDescription>}
+    </CardHeader>
+  ) : (
+    <div>
+      <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
+        {title}
+      </h1>
+      {description && (
+        <p className="mt-1 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
+      )}
+    </div>
+  );
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <div>
-        <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
-          {title}
-        </h1>
-        {description && (
-          <p className="mt-1 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
-        )}
-      </div>
+    <div className={embedded ? 'max-w-[880px] space-y-4' : 'mx-auto max-w-3xl space-y-4'}>
+      <UnsavedChangesGuard when={isDirty && !isSubmitting} />
+      {conflict?.dialog}
+      {!embedded && heading}
       <Card>
-        <CardContent className="p-5">
+        {embedded && heading}
+        <CardContent className="space-y-4 p-5">
+          {banner}
           <form onSubmit={onSubmit} className="space-y-4" noValidate>
             {children}
-            <div className="flex items-center justify-end gap-3 border-t border-[var(--wk-border)] pt-4">
+            <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--wk-border)] pt-4">
+              {footerStart && <div className="mr-auto flex flex-wrap items-center gap-2">{footerStart}</div>}
               {onCancel && (
                 <Button variant="outline" onClick={onCancel} disabled={isSubmitting}>
                   {t('app.cancel')}
                 </Button>
               )}
-              <Button type="submit" disabled={isSubmitting}>
+              <Button type="submit" disabled={isSubmitting || submitDisabled} aria-busy={isSubmitting || undefined}>
                 {isSubmitting ? t('app.saving') : (submitLabel ?? t('app.save'))}
               </Button>
             </div>
@@ -456,7 +688,8 @@ export interface WizardStep {
 }
 
 export interface WizardProps {
-  title: string;
+  /** Bỏ trống khi Wizard nằm trong Dialog đã có tiêu đề (tránh 2 tiêu đề). */
+  title?: string;
   description?: string;
   headerAction?: React.ReactNode;
   steps: WizardStep[];
@@ -481,21 +714,25 @@ export function Wizard({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
-            {title}
-          </h1>
-          {description && (
-            <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
-          )}
+      {(title || description || headerAction) && (
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="space-y-1">
+            {title && (
+              <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
+                {title}
+              </h1>
+            )}
+            {description && (
+              <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
+            )}
+          </div>
+          {headerAction}
         </div>
-        {headerAction}
-      </div>
+      )}
 
       <ol
-        aria-label="Progress"
-        className="flex items-center rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-5 py-4 [box-shadow:var(--wk-shadow-1)]"
+        aria-label={t('app.wizardProgress')}
+        className="flex items-center rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 py-3 [box-shadow:var(--wk-shadow-1)] sm:px-5 sm:py-4"
       >
         {steps.map((step, idx) => {
           const done = idx < stepIdx;
@@ -505,7 +742,8 @@ export function Wizard({
             <li
               key={step.id}
               aria-current={active ? 'step' : undefined}
-              className="flex flex-1 items-center gap-3"
+              // O4: ở 375px chỉ bước hiện tại hiện tên (bước khác còn số + tên cho trình đọc màn hình), không tràn ngang.
+              className={cn('flex min-w-0 items-center gap-2 sm:gap-3', active || !isFinal ? 'flex-1' : 'flex-none sm:flex-1')}
             >
               <span
                 className={cn(
@@ -519,7 +757,8 @@ export function Wizard({
               </span>
               <span
                 className={cn(
-                  'whitespace-nowrap text-[length:var(--wk-text-sm)]',
+                  'min-w-0 truncate text-[length:var(--wk-text-sm)]',
+                  !active && 'sr-only sm:not-sr-only sm:whitespace-nowrap',
                   active
                     ? 'font-semibold text-[var(--wk-fg)]'
                     : done
@@ -533,7 +772,7 @@ export function Wizard({
                 <span
                   aria-hidden="true"
                   className={cn(
-                    'mx-2 h-0.5 flex-1 rounded-full',
+                    'mx-1 h-0.5 min-w-3 flex-1 rounded-full sm:mx-2',
                     done ? 'bg-[var(--wk-primary)]' : 'bg-[var(--wk-border)]',
                   )}
                 />

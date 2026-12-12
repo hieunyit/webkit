@@ -7,6 +7,7 @@ functions:
   - checkOperationRules
   - checkSchemaRules
   - checkChangelog
+  - checkDeprecation
 
 rules:
   # Relax Spectral built-in OAS rules that conflict with OpenAPI 3.1 / webkit conventions
@@ -195,3 +196,11 @@ rules:
       function: checkPathRules
       functionOptions:
         mode: protocol-exception
+
+  wk-deprecated-sunset:
+    description: Operation deprecated phải có x-deprecated-at và x-sunset (YYYY-MM-DD), sunset cách ít nhất 6 tháng; x-replaced-by là operationId có thật hoặc URI
+    severity: error
+    resolved: false
+    given: $
+    then:
+      function: checkDeprecation

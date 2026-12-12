@@ -1,16 +1,17 @@
-import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../../lib/urlState';
+import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../lib/urlState';
+import { enumLabel } from '../../lib/enumLabel';
 import { DataHistorySection } from './system/DataHistorySection';
-import { EmailTemplatesSection } from './system/EmailTemplatesSection';
+import { EmailTemplatesSection, type Tpl } from './system/EmailTemplatesSection';
 import { JobDetailDialog } from './system/JobDetailDialog';
 import { useBulkTable } from '../../bulk/useBulkTable';
 import { PrivacyNoticeSection } from './system/PrivacyNoticeSection';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { Plus } from 'lucide-react';
 import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
-  ERROR_CODES,
   SettingsMaintenanceSchema,
   SettingsMessageSchema,
   SettingsPasswordPolicySchema,
@@ -20,7 +21,7 @@ import {
   batchItems,
   collectPages,
   defineBulkAction,
-  isApiError,
+  errorText,
   useAuth,
   type JobItem,
   type SystemSettings,
@@ -30,19 +31,17 @@ import {
   Alert,
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Conflict412Dialog,
-  DataTable,
   FormErrorSummary,
   FormField,
+  FormPage,
+  HubPage,
   Input,
+  ListPage,
   RelativeTime,
   Switch,
-  Tabs,
   applyProblemErrorsToForm,
+  useConflict412,
+  useToast,
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
 
@@ -97,21 +96,8 @@ function toPatch(v: SettingsFormValues): SystemSettingsPatch {
 }
 
 /** Giá trị form phẳng theo đường dẫn (core.smtp.host...) cho hộp thoại xung đột 412. */
-function flatten(v: SettingsFormValues): Record<string, unknown> {
-  const c = v.core;
-  return {
-    'core.password_policy.min_length': c.password_policy.min_length,
-    'core.session.idle_timeout_seconds': c.session.idle_timeout_seconds,
-    'core.smtp.host': c.smtp.host,
-    'core.smtp.port': c.smtp.port,
-    'core.smtp.from': c.smtp.from,
-    'core.banner.message.vi': c.banner.message.vi,
-    'core.maintenance.enabled': c.maintenance.enabled,
-  };
-}
-
 function SystemSettingsSection() {
-  const { t } = useTranslation('core');
+  const { t, i18n } = useTranslation('core');
   const { api, user } = useAuth();
   const [testTo, setTestTo] = useState(user?.email ?? '');
   useEffect(() => {
@@ -120,10 +106,13 @@ function SystemSettingsSection() {
   const qc = useQueryClient();
   const [errors, setErrors] = useState<string[]>([]);
   const [saved, setSaved] = useState(false);
-  const [conflictData, setConflictData] = useState<{
-    local: Record<string, unknown>;
-    server: Record<string, unknown>;
-  } | null>(null);
+  const { toast } = useToast();
+  // O4: "Gửi thư thử" có trạng thái đang gửi, toast thành công và báo lỗi tại chỗ.
+  const testEmail = useMutation({
+    mutationFn: (to: string) => api.POST('/settings:testEmail', { body: { to } }),
+    meta: { silent: true }, // lỗi hiện tại chỗ (Alert dưới nút), không toast trùng
+    onSuccess: (_res, to) => toast({ title: t('admin.testEmailSent', { to }), tone: 'success' }),
+  });
 
   const query = useQuery({
     queryKey: ['admin', 'settings'],
@@ -132,6 +121,20 @@ function SystemSettingsSection() {
 
   const form = useWebkitForm(settingsSchema, { defaultValues: DEFAULT_VALUES });
   const fe = form.formState.errors.core;
+  // UI-07: 412 khi PATCH /settings -> hộp so sánh chuẩn (useConflict412); "Tải bản mới nhất" nạp lại form.
+  const conflict = useConflict412<SettingsFormValues>({
+    form,
+    loadLatest: async () => ({ values: toFormValues(await api.GET('/settings')) }),
+    fieldLabels: {
+      'core.password_policy.min_length': t('admin.passwordMinLength'),
+      'core.session.idle_timeout_seconds': t('admin.sessionIdleSeconds'),
+      'core.smtp.host': t('admin.smtpHost'),
+      'core.smtp.port': t('admin.smtpPort'),
+      'core.smtp.from': t('admin.smtpFrom'),
+      'core.banner.message.vi': t('admin.bannerMessage'),
+      'core.maintenance.enabled': t('admin.maintenanceMode'),
+    },
+  });
 
   useEffect(() => {
     if (query.data) {
@@ -147,105 +150,97 @@ function SystemSettingsSection() {
       setSaved(true);
       await qc.invalidateQueries({ queryKey: ['admin', 'settings'] });
     } catch (err) {
-      if (isApiError(err) && err.status === 412 && err.code === ERROR_CODES.ETAG_MISMATCH) {
-        const latest = await api.GET('/settings');
-        setConflictData({
-          local: flatten(values),
-          server: flatten(toFormValues(latest)),
-        });
-        return;
-      }
+      if (await conflict.handle(err, values)) return;
       setErrors(applyProblemErrorsToForm(err, form.setError));
     }
   });
 
   return (
-    <div className="max-w-[880px] space-y-6">
-      <Card>
-        <CardHeader bordered>
-          <CardTitle>{t('admin.systemSettings')}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <FormErrorSummary errors={errors} />
-          {saved && <Alert variant="success">{t('app.save')}</Alert>}
-          <form onSubmit={onSubmit} className="space-y-4" noValidate>
-            <FormField label={t('admin.passwordMinLength')} error={fe?.password_policy?.min_length?.message}>
-              <Input type="number" {...form.register('core.password_policy.min_length', { valueAsNumber: true })} />
-            </FormField>
-            <FormField label={t('admin.sessionIdleSeconds')} error={fe?.session?.idle_timeout_seconds?.message}>
-              <Input type="number" {...form.register('core.session.idle_timeout_seconds', { valueAsNumber: true })} />
-            </FormField>
-            <FormField label={t('admin.smtpHost')} error={fe?.smtp?.host?.message}>
-              <Input {...form.register('core.smtp.host')} />
-            </FormField>
-            <FormField label={t('admin.smtpPort')} error={fe?.smtp?.port?.message}>
-              <Input type="number" {...form.register('core.smtp.port', { valueAsNumber: true })} />
-            </FormField>
-            <FormField label={t('admin.smtpFrom')} error={fe?.smtp?.from?.message}>
-              <Input type="email" {...form.register('core.smtp.from')} />
-            </FormField>
-            <FormField label={t('admin.bannerMessage')} error={fe?.banner?.message?.vi?.message}>
-              <Input {...form.register('core.banner.message.vi')} />
-            </FormField>
-            <div className="flex items-center justify-between pt-1">
-              <span>{t('admin.maintenanceMode')}</span>
-              <Switch
-                checked={form.watch('core.maintenance.enabled')}
-                onCheckedChange={(v) => form.setValue('core.maintenance.enabled', v, { shouldDirty: true })}
-              />
-            </div>
-            <div className="flex items-center gap-2 border-t border-[var(--wk-border)] pt-4">
-              <Button type="submit" disabled={form.formState.isSubmitting}>
-                {form.formState.isSubmitting ? t('app.saving') : t('app.save')}
-              </Button>
-              <Input
-                type="email"
-                aria-label={t('admin.testEmailTo')}
-                className="w-64"
-                value={testTo}
-                onChange={(e) => setTestTo(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') e.preventDefault();
-                }}
-              />
-              <Button
-                variant="outline"
-                disabled={testTo.trim() === ''}
-                onClick={() => void api.POST('/settings:testEmail', { body: { to: testTo.trim() } })}
-              >
-                {t('admin.testEmail')}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+    <div className="space-y-6">
+      <FormPage
+        headingLevel={2}
+        title={t('admin.systemSettings')}
+        onSubmit={onSubmit}
+        isSubmitting={form.formState.isSubmitting}
+        isDirty={form.formState.isDirty}
+        conflict={conflict}
+        banner={
+          <>
+            {/* SET-03/N3: cấu hình nới lỏng (MFA, mật khẩu, api.validate_requests khác enforce...) do server trả */}
+            {query.data?.warnings.map((w) => (
+              <Alert key={w.code} variant="warning" data-testid={`settings-warning-${w.code}`}>
+                {(i18n.language.startsWith('en') ? w.message.en : w.message.vi) || w.message.vi}
+              </Alert>
+            ))}
+            <FormErrorSummary errors={errors} />
+            {saved && (
+              <Alert variant="success" role="status">
+                {t('app.savedChanges')}
+              </Alert>
+            )}
+          </>
+        }
+        footerStart={
+          <>
+            <Input
+              type="email"
+              aria-label={t('admin.testEmailTo')}
+              className="w-64"
+              value={testTo}
+              onChange={(e) => setTestTo(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.preventDefault();
+              }}
+            />
+            <Button
+              variant="outline"
+              disabled={testTo.trim() === '' || testEmail.isPending}
+              aria-busy={testEmail.isPending || undefined}
+              onClick={() => testEmail.mutate(testTo.trim())}
+            >
+              {testEmail.isPending ? t('admin.testEmailSending') : t('admin.testEmail')}
+            </Button>
+          </>
+        }
+      >
+        <FormField label={t('admin.passwordMinLength')} error={fe?.password_policy?.min_length?.message}>
+          <Input type="number" {...form.register('core.password_policy.min_length', { valueAsNumber: true })} />
+        </FormField>
+        <FormField label={t('admin.sessionIdleSeconds')} error={fe?.session?.idle_timeout_seconds?.message}>
+          <Input type="number" {...form.register('core.session.idle_timeout_seconds', { valueAsNumber: true })} />
+        </FormField>
+        <FormField label={t('admin.smtpHost')} error={fe?.smtp?.host?.message}>
+          <Input {...form.register('core.smtp.host')} />
+        </FormField>
+        <FormField label={t('admin.smtpPort')} error={fe?.smtp?.port?.message}>
+          <Input type="number" {...form.register('core.smtp.port', { valueAsNumber: true })} />
+        </FormField>
+        <FormField label={t('admin.smtpFrom')} error={fe?.smtp?.from?.message}>
+          <Input type="email" {...form.register('core.smtp.from')} />
+        </FormField>
+        <FormField label={t('admin.bannerMessage')} error={fe?.banner?.message?.vi?.message}>
+          <Input {...form.register('core.banner.message.vi')} />
+        </FormField>
+        <div className="flex items-center justify-between pt-1">
+          <span>{t('admin.maintenanceMode')}</span>
+          <Switch
+            checked={form.watch('core.maintenance.enabled')}
+            onCheckedChange={(v) => form.setValue('core.maintenance.enabled', v, { shouldDirty: true })}
+          />
+        </div>
+        {testEmail.isError && (
+          <Alert variant="danger" role="alert" data-testid="wk-test-email-error">
+            {t('admin.testEmailFailed', { message: errorText(testEmail.error, t) })}
+          </Alert>
+        )}
+      </FormPage>
 
-      <Slot name="settings.system.sections" className="space-y-4" />
-
-      <Conflict412Dialog
-        open={Boolean(conflictData)}
-        onClose={() => setConflictData(null)}
-        localValues={conflictData?.local ?? {}}
-        serverValues={conflictData?.server ?? {}}
-        fieldLabels={{
-          'core.password_policy.min_length': t('admin.passwordMinLength'),
-          'core.session.idle_timeout_seconds': t('admin.sessionIdleSeconds'),
-          'core.smtp.host': t('admin.smtpHost'),
-          'core.smtp.port': t('admin.smtpPort'),
-          'core.smtp.from': t('admin.smtpFrom'),
-          'core.banner.message.vi': t('admin.bannerMessage'),
-          'core.maintenance.enabled': t('admin.maintenanceMode'),
-        }}
-        onReloadLatest={() => {
-          setConflictData(null);
-          void query.refetch();
-        }}
-      />
+      <Slot name="settings.system.sections" className="max-w-[880px] space-y-4" />
     </div>
   );
 }
 
-const JOBS_URL_SPEC = { page_token: PAGE_TOKEN_FIELD } as const;
+const JOBS_URL_SPEC = { page_token: PAGE_TOKEN_FIELD, page_size: PAGE_SIZE_FIELD } as const;
 
 function JobsSection() {
   const { t } = useTranslation('core');
@@ -255,8 +250,8 @@ function JobsSection() {
 
   const [pg, setPg] = useUrlState(JOBS_URL_SPEC);
   const query = useQuery({
-    queryKey: ['admin', 'jobs', 'list', pg.page_token],
-    queryFn: () => api.GET('/jobs', { query: { page_token: pg.page_token || undefined } }),
+    queryKey: ['admin', 'jobs', 'list', pg.page_token, pg.page_size],
+    queryFn: () => api.GET('/jobs', { query: { page_token: pg.page_token || undefined, page_size: Number(pg.page_size) } }),
   });
   const pager = useUrlPagination(pg.page_token, setPg, query.data?.next_page_token);
 
@@ -286,7 +281,7 @@ function JobsSection() {
               }
               dot
             >
-              {s}
+              {enumLabel(t, 'jobStatus', s)}
             </Badge>
           );
         },
@@ -354,17 +349,20 @@ function JobsSection() {
   return (
     <>
       {bulk.element}
-      <DataTable
-        tableId="admin.jobs"
-        data={query.data?.items ?? []}
-        columns={cols}
-        enableSelection
-        bulkActions={bulk.bulkActions}
-        getRowLabel={(j) => `${j.kind} ${j.id}`}
-        isLoading={query.isLoading}
-        error={query.error}
-        onRetry={() => void query.refetch()}
-        {...pagerProps(pager)}
+      <ListPage
+        tableProps={{
+          tableId: 'admin.jobs',
+          data: query.data?.items ?? [],
+          columns: cols,
+          enableSelection: true,
+          bulkActions: bulk.bulkActions,
+          getRowLabel: (j: JobItem) => `${j.kind} ${j.id}`,
+          isLoading: query.isLoading,
+          error: query.error,
+          onRetry: () => void query.refetch(),
+          ...pagerProps(pager),
+          ...pageSizeProps(pg.page_size, setPg),
+        }}
       />
       <JobDetailDialog jobId={detailId} onClose={() => setDetailId(null)} />
     </>
@@ -373,23 +371,36 @@ function JobsSection() {
 
 export default function AdminSystemPage() {
   const { t } = useTranslation('core');
-  const [urlState, setUrl] = useUrlState({ tab: { default: 'settings', oneOf: ['settings', 'jobs', 'email-templates', 'privacy', 'data-history'] } });
+  const [urlState, setUrl] = useUrlState({
+    tab: { default: 'settings', oneOf: ['settings', 'jobs', 'email-templates', 'privacy', 'data-history'] },
+  });
+  // Mẫu email đang sửa (null: danh sách, {}: tạo mới) — nút "Mẫu mới" ở header hub.
+  const [template, setTemplate] = useState<Tpl | null>(null);
   return (
-    <div className="space-y-4">
-      <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
-        {t('admin.systemTitle')}
-      </h1>
-      <Tabs
-        activeId={urlState.tab}
-        onChange={(id) => setUrl({ tab: id }, { reset: true })}
-        tabs={[
-          { id: 'settings', label: t('admin.systemSettings'), content: <SystemSettingsSection /> },
-          { id: 'jobs', label: t('admin.jobs'), content: <JobsSection /> },
-          { id: 'email-templates', label: t('admin.system.emailTemplates'), content: <EmailTemplatesSection /> },
-          { id: 'privacy', label: t('admin.system.privacyTitle'), content: <PrivacyNoticeSection /> },
-          { id: 'data-history', label: t('admin.system.dataHistory'), content: <DataHistorySection /> },
-        ]}
-      />
-    </div>
+    <HubPage
+      title={t('admin.systemTitle')}
+      activeTab={urlState.tab}
+      onTabChange={(id) => {
+        setTemplate(null);
+        setUrl({ tab: id }, { reset: true });
+      }}
+      tabs={[
+        { id: 'settings', label: t('admin.systemSettings'), content: <SystemSettingsSection /> },
+        { id: 'jobs', label: t('admin.jobs'), content: <JobsSection /> },
+        {
+          id: 'email-templates',
+          label: t('admin.system.emailTemplates'),
+          content: <EmailTemplatesSection editing={template} onEditingChange={setTemplate} />,
+          actions: template ? undefined : (
+            <Button onClick={() => setTemplate({})}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {t('admin.system.templateNew')}
+            </Button>
+          ),
+        },
+        { id: 'privacy', label: t('admin.system.privacyTitle'), content: <PrivacyNoticeSection /> },
+        { id: 'data-history', label: t('admin.system.dataHistory'), content: <DataHistorySection /> },
+      ]}
+    />
   );
 }

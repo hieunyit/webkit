@@ -14,8 +14,8 @@ import {
   Card,
   CardContent,
   CopyableValue,
-  DataRegion,
   DetailPage,
+  DetailPageFallback,
   FormDialog,
   FormErrorSummary,
   FormField,
@@ -23,6 +23,7 @@ import {
   RelativeTime,
   Textarea,
   applyProblemErrorsToForm,
+  useConflict412,
   useToast,
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
@@ -61,23 +62,35 @@ export function ServiceAccountDetail({ accountId, onClose }: { accountId: string
   const editForm = useWebkitForm(editSchema, { defaultValues: { name: '', description: '' } });
   const disableForm = useWebkitForm(disableSchema, { defaultValues: { reason: '' } });
 
+  // UI-07: SA không có trường version nên chụp ETag (cache của GET chi tiết) lúc mở form; 412 -> hộp so sánh chuẩn.
+  const etagPath = `/service-accounts/${encodeURIComponent(accountId)}`;
+  const conflict = useConflict412({
+    form: editForm,
+    loadLatest: async () => {
+      const latest = await load();
+      return { values: { name: latest.name, description: latest.description ?? '' }, etag: api.getCachedEtag(etagPath) };
+    },
+    fieldLabels: { name: t('admin.colName'), description: t('admin.colDescription') },
+  });
   const openEdit = () => {
     editForm.reset({ name: account?.name ?? '', description: account?.description ?? '' });
+    conflict.begin(api.getCachedEtag(etagPath));
     setErrors([]);
     setEditOpen(true);
   };
   const onEdit = editForm.handleSubmit(async (values) => {
     setErrors([]);
     try {
-      await load();
       await api.PATCH('/service-accounts/{service_account_id}', {
         path: { service_account_id: accountId },
         body: { name: values.name, description: values.description ? values.description : null },
+        ifMatch: conflict.ifMatch,
       });
       setEditOpen(false);
       toast({ title: t('admin.serviceAccounts.updated'), tone: 'success' });
       await refresh();
     } catch (err) {
+      if (await conflict.handle(err)) return;
       setErrors(applyProblemErrorsToForm(err, editForm.setError, ['name', 'description']));
     }
   });
@@ -110,14 +123,13 @@ export function ServiceAccountDetail({ accountId, onClose }: { accountId: string
 
   if (query.isLoading || query.error || !account) {
     return (
-      <div className="space-y-4">
-        <Button variant="outline" onClick={onClose}>
-          {t('admin.common.back')}
-        </Button>
-        <DataRegion isLoading={query.isLoading} error={query.error} isEmpty={false} onRetry={() => void query.refetch()}>
-          {null}
-        </DataRegion>
-      </div>
+      <DetailPageFallback
+        onBack={onClose}
+        backLabel={t('admin.serviceAccounts.title')}
+        isLoading={query.isLoading}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      />
     );
   }
   const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'member:manage' });
@@ -126,6 +138,8 @@ export function ServiceAccountDetail({ accountId, onClose }: { accountId: string
   return (
     <div className="space-y-4">
       <DetailPage
+        onBack={onClose}
+        backLabel={t('admin.serviceAccounts.title')}
         title={account.name}
         subtitle={account.description || undefined}
         copyableId={account.id}
@@ -161,7 +175,7 @@ export function ServiceAccountDetail({ accountId, onClose }: { accountId: string
         tabs={[
           {
             id: 'overview',
-            label: t('nav.home'),
+            label: t('app.overview'),
             content: (
               <Card>
                 <CardContent className="p-5">
@@ -213,6 +227,7 @@ export function ServiceAccountDetail({ accountId, onClose }: { accountId: string
         isSubmitting={editForm.formState.isSubmitting}
         isDirty={editForm.formState.isDirty}
         onSubmit={onEdit}
+        conflict={conflict}
       >
         <FormErrorSummary errors={errors} />
         <FormField label={t('admin.colName')} error={editForm.formState.errors.name?.message} required>
@@ -228,6 +243,7 @@ export function ServiceAccountDetail({ accountId, onClose }: { accountId: string
         title={t('admin.serviceAccounts.disableTitle', { name: account.name })}
         description={t('admin.serviceAccounts.disableDesc')}
         isSubmitting={disableForm.formState.isSubmitting}
+        isDirty={disableForm.formState.isDirty}
         submitLabel={t('admin.serviceAccounts.disable')}
         onSubmit={onDisable}
       >

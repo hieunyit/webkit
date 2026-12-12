@@ -16,8 +16,10 @@ import {
   Select,
   Textarea,
   applyProblemErrorsToForm,
+  useConflict412,
   useToast,
   useWebkitForm,
+  versionIfMatch,
 } from '@hieunyit/webkit-ui';
 import { useUserLifecycle } from './users/UserLifecycle';
 
@@ -45,6 +47,22 @@ export function UserActions({ user, onChanged }: { user: User; onChanged: () => 
     defaultValues: { name: user.name, locale: user.locale === 'en' ? 'en' : 'vi' },
   });
   const reasonForm = useWebkitForm(reasonSchema, { defaultValues: { reason: '' } });
+  // UI-07: sửa hồ sơ gửi If-Match theo version đã thấy lúc mở form; 412 -> hộp so sánh chuẩn.
+  const toEditValues = (u: User) => ({ name: u.name, locale: (u.locale === 'en' ? 'en' : 'vi') as 'vi' | 'en' });
+  const conflict = useConflict412({
+    form: editForm,
+    loadLatest: async () => {
+      const latest = await api.GET('/users/{user_id}', { path: { user_id: user.id } });
+      return { values: toEditValues(latest), etag: versionIfMatch(latest.version) };
+    },
+    fieldLabels: { name: t('admin.colName'), locale: t('admin.colLocale') },
+  });
+  const openEdit = () => {
+    editForm.reset(toEditValues(user));
+    conflict.begin(versionIfMatch(user.version));
+    setErrors([]);
+    setOpen('edit');
+  };
   const lifecycle = useUserLifecycle(user, onChanged);
 
   const close = () => {
@@ -60,10 +78,14 @@ export function UserActions({ user, onChanged }: { user: User; onChanged: () => 
   const onEdit = editForm.handleSubmit(async (values) => {
     setErrors([]);
     try {
-      await api.GET('/users/{user_id}', { path: { user_id: user.id } });
-      await api.PATCH('/users/{user_id}', { path: { user_id: user.id }, body: { name: values.name, locale: values.locale as 'vi' | 'en' } });
+      await api.PATCH('/users/{user_id}', {
+        path: { user_id: user.id },
+        body: { name: values.name, locale: values.locale as 'vi' | 'en' },
+        ifMatch: conflict.ifMatch,
+      });
       done(t('admin.userUpdated'));
     } catch (err) {
+      if (await conflict.handle(err)) return;
       setErrors(applyProblemErrorsToForm(err, editForm.setError, ['name', 'locale']));
     }
   });
@@ -103,6 +125,7 @@ export function UserActions({ user, onChanged }: { user: User; onChanged: () => 
       title={t(kind === 'lock' ? 'admin.lockUserTitle' : 'admin.resetMfaTitle', { name: user.name })}
       description={t(kind === 'lock' ? 'admin.lockUserDesc' : 'admin.resetMfaDesc')}
       isSubmitting={reasonForm.formState.isSubmitting}
+      isDirty={reasonForm.formState.isDirty}
       submitLabel={t(kind === 'lock' ? 'admin.actionLock' : 'admin.actionResetMfa')}
       onSubmit={onReason(kind)}
     >
@@ -120,7 +143,7 @@ export function UserActions({ user, onChanged }: { user: User; onChanged: () => 
 
   return (
     <>
-      <Button variant="outline" disabledReason={denied} onClick={() => setOpen('edit')}>
+      <Button variant="outline" disabledReason={denied} onClick={openEdit}>
         <Pencil className="h-4 w-4" aria-hidden="true" />
         {t('admin.actionEdit')}
       </Button>
@@ -157,6 +180,7 @@ export function UserActions({ user, onChanged }: { user: User; onChanged: () => 
         isSubmitting={editForm.formState.isSubmitting}
         isDirty={editForm.formState.isDirty}
         onSubmit={onEdit}
+        conflict={conflict}
       >
         <FormErrorSummary errors={errors} />
         <FormField label={t('admin.colName')} error={editForm.formState.errors.name?.message} required>

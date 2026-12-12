@@ -83,10 +83,12 @@ export const ProblemSchema = /* @__PURE__ */ (() =>
     request_id: z.string(),
     errors: z.array(FieldErrorSchema).optional(),
     required_permission: z.string().optional(),
+    required_role: z.string().optional(),
     conflicting_id: IdSchema.optional(),
     violating_count: z.int().optional(),
     count: z.int().min(0).optional(),
     max: z.int().min(1).optional(),
+    max_rows: z.int().min(1).optional(),
   }))();
 
 export const BatchIdsSchema = /* @__PURE__ */ (() =>
@@ -302,6 +304,7 @@ export const UserPreferencesSchema = /* @__PURE__ */ (() =>
     theme: z.enum(['system', 'light', 'dark']),
     table_density: z.enum(['comfortable', 'compact']),
     landing_page: z.string().max(255),
+    is_sidebar_collapsed: z.boolean(),
     table_layouts: z.record(z.string().regex(new RegExp('^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$')), TableLayoutConfigSchema).refine((o) => Object.keys(o).length <= 50),
     notifications: z.record(z.string(), z.union([z.boolean(), z.enum(['off', 'weekly'])])),
     updated_at: TimestampSchema,
@@ -320,6 +323,7 @@ export const UserPreferencesPatchSchema = /* @__PURE__ */ (() =>
     theme: z.enum(['system', 'light', 'dark']).optional(),
     table_density: z.enum(['comfortable', 'compact']).optional(),
     landing_page: z.string().max(255).optional(),
+    is_sidebar_collapsed: z.boolean().optional(),
     table_layouts: z.record(z.string().regex(new RegExp('^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$')), TableLayoutConfigSchema.nullable()).refine((o) => Object.keys(o).length <= 50).optional(),
     notifications: z.record(z.string(), z.union([z.boolean(), z.enum(['off', 'weekly'])])).optional(),
   }))();
@@ -364,6 +368,30 @@ export const ApiTokenInputSchema = /* @__PURE__ */ (() =>
     created_at: true,
   }))();
 
+export const UnusedApiTokenSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    id: IdSchema,
+    owner_type: z.enum(['user', 'service_account']),
+    owner_id: IdSchema,
+    owner_name: z.string(),
+    name: z.string().max(120),
+    prefix: z.string(),
+    expires_at: TimestampSchema,
+    last_used_at: TimestampSchema.optional(),
+    created_at: TimestampSchema,
+    idle_days: z.int().min(0),
+  }))();
+
+/** UnusedApiToken phía request (bỏ trường readOnly). */
+export const UnusedApiTokenInputSchema = /* @__PURE__ */ (() =>
+  UnusedApiTokenSchema.omit({
+    id: true,
+    prefix: true,
+    last_used_at: true,
+    created_at: true,
+    idle_days: true,
+  }))();
+
 export const UserApiTokenSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     id: IdSchema,
@@ -395,6 +423,7 @@ export const ApiTokenCreatedSchema = /* @__PURE__ */ (() =>
 
 export const SavedFilterSchema = /* @__PURE__ */ (() =>
   z.strictObject({
+    version: z.int().min(1),
     id: IdSchema,
     name: z.string().max(100),
     target: z.string(),
@@ -406,6 +435,7 @@ export const SavedFilterSchema = /* @__PURE__ */ (() =>
 /** SavedFilter phía request (bỏ trường readOnly). */
 export const SavedFilterInputSchema = /* @__PURE__ */ (() =>
   SavedFilterSchema.omit({
+    version: true,
     id: true,
     owner_user_id: true,
   }))();
@@ -428,6 +458,7 @@ export const GroupSchema = /* @__PURE__ */ (() =>
     name: z.string().max(120),
     description: z.string().max(500).optional(),
     member_count: z.int().min(0),
+    source: z.enum(['manual', 'idp', 'scim']),
     created_at: TimestampSchema,
     updated_at: TimestampSchema,
   }))();
@@ -438,6 +469,7 @@ export const GroupInputSchema = /* @__PURE__ */ (() =>
     version: true,
     id: true,
     member_count: true,
+    source: true,
     created_at: true,
     updated_at: true,
   }))();
@@ -462,6 +494,7 @@ export const GroupMemberInputSchema = /* @__PURE__ */ (() =>
 
 export const ServiceAccountSchema = /* @__PURE__ */ (() =>
   z.strictObject({
+    version: z.int().min(1),
     id: IdSchema,
     name: z.string().max(120),
     description: z.string().max(500).optional(),
@@ -474,6 +507,7 @@ export const ServiceAccountSchema = /* @__PURE__ */ (() =>
 /** ServiceAccount phía request (bỏ trường readOnly). */
 export const ServiceAccountInputSchema = /* @__PURE__ */ (() =>
   ServiceAccountSchema.omit({
+    version: true,
     id: true,
     status: true,
     created_at: true,
@@ -649,6 +683,7 @@ export const JobSchema = /* @__PURE__ */ (() =>
 
 export const ImportSchema = /* @__PURE__ */ (() =>
   z.strictObject({
+    version: z.int().min(1),
     id: IdSchema,
     kind: z.string(),
     scope: ScopeRefSchema.optional(),
@@ -1015,6 +1050,8 @@ export const ConfirmSessionMfaBodySchema = /* @__PURE__ */ (() =>
 export const ReauthenticateSessionBodySchema = /* @__PURE__ */ (() =>
   z.strictObject({
     code: z.string().max(12).optional(),
+    recovery_code: z.string().max(64).optional(),
+    password: z.string().max(1024).optional(),
     webauthn_assertion: z.record(z.string(), z.unknown()).optional(),
   }))();
 
@@ -1175,7 +1212,6 @@ export const DisableUserBodySchema = /* @__PURE__ */ (() =>
   z.strictObject({
     reason: z.string().min(1).max(500),
     transfer_to_user_id: IdSchema.optional(),
-    dry_run: z.boolean().optional(),
   }))();
 
 /** Body của POST /users/{user_id}:resetMfa. */

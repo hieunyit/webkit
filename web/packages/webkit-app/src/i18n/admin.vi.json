@@ -1,5 +1,16 @@
 {
   "admin": {
+    "subjectPicker": {
+      "placeholder": {
+        "user": "Tìm người dùng theo tên hoặc email",
+        "group": "Tìm nhóm theo tên",
+        "service_account": "Tìm service account theo tên"
+      },
+      "useId": "Dùng ID {{id}}",
+      "clear": "Bỏ chọn {{label}}",
+      "noResults": "Không tìm thấy kết quả",
+      "error": "Không tải được danh sách. Hãy thử lại."
+    },
     "common": {
       "back": "Quay lại",
       "actions": "Thao tác",
@@ -8,13 +19,13 @@
     "groups": {
       "members": "Thành viên",
       "memberCount": "{{count}} thành viên",
-      "bindings": "Role binding",
+      "bindings": "Gán quyền",
       "bindingExpires": "Hết hạn",
       "editTitle": "Sửa nhóm",
       "updated": "Đã cập nhật nhóm",
       "delete": "Xoá nhóm",
       "deleteTitle": "Xoá nhóm {{name}}",
-      "deleteDesc": "Nhóm chỉ xoá được khi không còn role binding. Thành viên sẽ mất quyền cấp qua nhóm này. Nhập tên nhóm để xác nhận.",
+      "deleteDesc": "Nhóm chỉ xoá được khi không còn gán quyền nào. Thành viên sẽ mất quyền cấp qua nhóm này. Nhập tên nhóm để xác nhận.",
       "deleted": "Đã xoá nhóm",
       "member": {
         "title": "Thành viên",
@@ -53,7 +64,7 @@
       "enabled": "Đã kích hoạt lại service account",
       "createToken": "Tạo token",
       "disabledNoToken": "Service account đang bị vô hiệu hoá",
-      "permsHelp": "Phân tách bằng dấu phẩy hoặc khoảng trắng. Để trống nếu dùng quyền của service account.",
+      "permsHelp": "Chọn quyền cho token. Để trống nếu dùng toàn bộ quyền của service account.",
       "expiresHelp": "Tối đa 365 ngày. Cần phiên đã xác thực lại gần đây.",
       "tokenCreatedTitle": "Token đã được tạo",
       "tokenOnce": "Sao chép token ngay bây giờ. Token chỉ hiện MỘT lần và không thể xem lại sau khi đóng hộp thoại này.",
@@ -71,7 +82,7 @@
       "colActions": "Thao tác",
       "noExpiry": "Không hết hạn",
       "globalOnly": "Chỉ toàn hệ thống",
-      "globalOnlyHint": "Quyền này chỉ cấp được ở phạm vi toàn hệ thống (global), không gán theo scope.",
+      "globalOnlyHint": "Quyền này chỉ cấp được ở phạm vi toàn hệ thống (global), không gán theo phạm vi.",
       "permSearch": "Tìm quyền theo mã, mô tả hoặc module",
       "permSelected": "Đã chọn {{count}} quyền",
       "permNone": "Không có quyền nào khớp",
@@ -87,13 +98,13 @@
         "edit": "Sửa vai trò",
         "delete": "Xoá vai trò",
         "deleteTitle": "Xoá vai trò \"{{name}}\"?",
-        "deleteDesc": "Chỉ xoá được vai trò tuỳ chỉnh không còn phân quyền nào. Thao tác không hoàn tác.",
-        "inUse": "Vai trò đang được sử dụng nên không thể xoá. Hãy thu hồi các phân quyền của vai trò này trước.",
+        "deleteDesc": "Chỉ xoá được vai trò tuỳ chỉnh không còn gán quyền nào. Thao tác không hoàn tác.",
+        "inUse": "Vai trò đang được sử dụng nên không thể xoá. Hãy thu hồi các gán quyền của vai trò này trước.",
         "deleted": "Đã xoá vai trò",
         "needPermission": "Chọn ít nhất một quyền",
         "preview": "Xem trước ảnh hưởng",
         "previewTitle": "Xem trước (chưa lưu)",
-        "affectedBindings": "{{count}} phân quyền bị ảnh hưởng",
+        "affectedBindings": "{{count}} gán quyền bị ảnh hưởng",
         "affectedUsers": "{{count}} người dùng bị ảnh hưởng",
         "added": "Quyền thêm",
         "removed": "Quyền bỏ",
@@ -106,20 +117,21 @@
         "notFound": "Không tìm thấy vai trò"
       },
       "binding": {
-        "filterSubjectType": "Loại đối tượng",
-        "filterSubjectId": "ID đối tượng",
+        "subjectRoleRequired": "Chọn chủ thể và vai trò.",
+        "filterSubjectType": "Loại chủ thể",
+        "filterSubjectId": "Mã chủ thể",
         "filterRole": "Vai trò",
         "filterScope": "Phạm vi (vd. inventory.project:p1)",
         "allRoles": "Mọi vai trò",
         "allSubjects": "Mọi loại",
         "editExpiry": "Sửa hạn",
-        "editTitle": "Sửa hạn phân quyền",
+        "editTitle": "Sửa hạn gán quyền",
         "expiresAt": "Hết hạn lúc",
-        "expiresHint": "Để trống nếu không giới hạn. Scope của phân quyền không đổi được: hãy thu hồi rồi gán lại.",
+        "expiresHint": "Để trống nếu không giới hạn. Phạm vi của gán quyền không đổi được: hãy thu hồi rồi gán lại.",
         "revoke": "Thu hồi",
-        "revokeTitle": "Thu hồi phân quyền?",
-        "revokeDesc": "Đối tượng sẽ mất các quyền do phân quyền này cấp.",
-        "conflict": "Phân quyền đã thay đổi hoặc không thể sửa. Hãy tải lại rồi thử lại.",
+        "revokeTitle": "Thu hồi gán quyền?",
+        "revokeDesc": "Chủ thể sẽ mất các quyền do gán quyền này cấp.",
+        "conflict": "Gán quyền đã thay đổi hoặc không thể sửa. Hãy tải lại rồi thử lại.",
         "save": "Lưu"
       }
     },
@@ -208,6 +220,21 @@
       "batchNotApplied": "Không áp dụng",
       "exportTitle": "Xuất danh sách người dùng"
     },
+    "unusedTokens": {
+      "tab": "Token lâu không dùng",
+      "title": "Token API không dùng quá {{days}} ngày",
+      "desc": "Token cá nhân và token service account còn hiệu lực nhưng không được dùng quá {{days}} ngày (policies.unused_token_days). Chủ token và super admin nhận thông báo hằng ngày; hãy thu hồi token không còn cần.",
+      "disabled": "Danh sách đang tắt (policies.unused_token_days = 0).",
+      "empty": "Không có token nào lâu không dùng.",
+      "name": "Token",
+      "owner": "Chủ sở hữu",
+      "ownerUser": "Người dùng",
+      "ownerSa": "Service account",
+      "lastUsed": "Dùng lần cuối",
+      "never": "Chưa dùng",
+      "idleDays": "Số ngày không dùng",
+      "expires": "Hết hạn"
+    },
     "system": {
       "emailTemplates": "Mẫu email",
       "templateNew": "Thêm mẫu",
@@ -264,6 +291,81 @@
       "retryJobs": "Chạy lại",
       "addSelected": "Thêm {{count}} người",
       "picked": "Đã chọn {{count}} người"
+    }
+  },
+  "enums": {
+    "jobStatus": {
+      "queued": "Đang chờ",
+      "running": "Đang chạy",
+      "succeeded": "Thành công",
+      "failed": "Thất bại",
+      "cancelled": "Đã huỷ",
+      "expired": "Hết hạn"
+    },
+    "importStatus": {
+      "validating": "Đang kiểm tra",
+      "ready": "Sẵn sàng ghi",
+      "committing": "Đang ghi",
+      "succeeded": "Thành công",
+      "failed": "Thất bại",
+      "cancelled": "Đã huỷ",
+      "expired": "Hết hạn"
+    },
+    "importMode": {
+      "create_only": "Chỉ tạo mới",
+      "upsert": "Tạo mới hoặc cập nhật"
+    },
+    "subjectType": {
+      "user": "Người dùng",
+      "group": "Nhóm",
+      "service_account": "Service account",
+      "system": "Hệ thống"
+    },
+    "groupSource": {
+      "manual": "Thủ công",
+      "idp": "IdP",
+      "scim": "SCIM"
+    },
+    "membershipType": {
+      "direct": "Trực tiếp",
+      "group": "Qua nhóm"
+    },
+    "userStatus": {
+      "invited": "Đã mời",
+      "active": "Hoạt động",
+      "locked": "Bị khoá",
+      "disabled": "Vô hiệu hoá"
+    },
+    "accountStatus": {
+      "active": "Hoạt động",
+      "disabled": "Vô hiệu hoá"
+    },
+    "auditResult": {
+      "success": "Thành công",
+      "denied": "Từ chối",
+      "failed": "Thất bại"
+    },
+    "mfaType": {
+      "totp": "Ứng dụng xác thực",
+      "webauthn": "Passkey"
+    },
+    "bulkMode": {
+      "all_or_nothing": "Tất cả hoặc không",
+      "per_item": "Từng mục"
+    },
+    "ssoStatus": {
+      "ok": "Hoạt động",
+      "discovery_failed": "Lỗi discovery",
+      "jwks_failed": "Lỗi JWKS"
+    },
+    "tlsMode": {
+      "starttls": "STARTTLS",
+      "tls": "TLS",
+      "none": "Không mã hoá"
+    },
+    "ownerType": {
+      "user": "Người dùng",
+      "service_account": "Service account"
     }
   }
 }

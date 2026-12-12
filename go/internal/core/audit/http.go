@@ -94,20 +94,20 @@ func (s *Service) signCursor(p cursorPayload) string {
 func (s *Service) verifyCursor(tok, wantFilterHash string) (*cursorPayload, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(tok)
 	if err != nil || len(raw) <= 16 {
-		return nil, apierr.InvalidRequest("page_token không hợp lệ")
+		return nil, apierr.InvalidRequest("Invalid page_token")
 	}
 	sig, body := raw[:16], raw[16:]
 	mac := hmac.New(sha256.New, pagination.KeyFor("audit"))
 	mac.Write(body)
 	if !hmac.Equal(sig, mac.Sum(nil)[:16]) {
-		return nil, apierr.InvalidRequest("page_token không hợp lệ")
+		return nil, apierr.InvalidRequest("Invalid page_token")
 	}
 	var p cursorPayload
 	if err := json.Unmarshal(body, &p); err != nil {
-		return nil, apierr.InvalidRequest("page_token không hợp lệ")
+		return nil, apierr.InvalidRequest("Invalid page_token")
 	}
 	if p.F != wantFilterHash {
-		return nil, apierr.InvalidRequest("page_token không khớp bộ lọc")
+		return nil, apierr.InvalidRequest("page_token does not match the filter")
 	}
 	return &p, nil
 }
@@ -172,15 +172,15 @@ func mapAuthzErr(err error, perm string) error {
 func parseScopeParam(raw string) (*module.ScopeRef, error) {
 	modKind, idStr, ok := strings.Cut(raw, ":")
 	if !ok {
-		return nil, apierr.InvalidRequest("scope phải có dạng module.kind:uuid")
+		return nil, apierr.InvalidRequest("scope must be <module>.<type>:<id>")
 	}
 	mod, kind, ok := strings.Cut(modKind, ".")
 	if !ok || mod == "" || kind == "" {
-		return nil, apierr.InvalidRequest("scope phải có dạng module.kind:uuid")
+		return nil, apierr.InvalidRequest("scope must be <module>.<type>:<id>")
 	}
 	id, err := uuid.Parse(idStr)
 	if err != nil {
-		return nil, apierr.InvalidRequest("scope id không hợp lệ")
+		return nil, apierr.InvalidRequest("Invalid scope id")
 	}
 	return &module.ScopeRef{Module: mod, Kind: kind, ID: id}, nil
 }
@@ -222,7 +222,7 @@ func eventFromRow(r store.GetEventRow) Event {
 func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if ob := q.Get("order_by"); ob != "" && ob != "-occurred_at" {
-		httpx.Fail(w, r, apierr.InvalidRequest("chỉ hỗ trợ sắp xếp -occurred_at"))
+		httpx.Fail(w, r, apierr.InvalidRequest("Only -occurred_at sorting is supported"))
 		return
 	}
 	f, err := parseFilter(q)
@@ -247,7 +247,7 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 func (m *Module) handleGet(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "audit_event_id"))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("audit_event_id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	acc, err := m.svc.resolveAuditAccess(r.Context(), nil)
@@ -310,7 +310,7 @@ func handleHistory(s *Service, targetType, idParam, perm string, w http.Response
 	}
 	tid, err := uuid.Parse(chi.URLParam(r, idParam))
 	if err != nil {
-		httpx.Fail(w, r, apierr.InvalidRequest("id không hợp lệ"))
+		httpx.Fail(w, r, apierr.NotFound()) // malformed id: 404 like an unknown one (DECISIONS O1)
 		return
 	}
 	f, err := parseFilter(r.URL.Query())
@@ -344,35 +344,35 @@ func parseFilter(q interface{ Get(string) string }) (Filter, error) {
 	if v := q.Get("occurred_after"); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
-			return f, apierr.InvalidRequest("occurred_after phải là RFC3339")
+			return f, apierr.InvalidRequest("occurred_after must be an RFC 3339 timestamp")
 		}
 		f.OccurredAfter = t
 	}
 	if v := q.Get("occurred_before"); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
-			return f, apierr.InvalidRequest("occurred_before phải là RFC3339")
+			return f, apierr.InvalidRequest("occurred_before must be an RFC 3339 timestamp")
 		}
 		f.OccurredBefore = t
 	}
 	if v := q.Get("actor_id"); v != "" {
 		id, err := uuid.Parse(v)
 		if err != nil {
-			return f, apierr.InvalidRequest("actor_id không hợp lệ")
+			return f, apierr.InvalidRequest("Invalid actor_id")
 		}
 		f.ActorID = &id
 	}
 	if v := q.Get("target_id"); v != "" {
 		id, err := uuid.Parse(v)
 		if err != nil {
-			return f, apierr.InvalidRequest("target_id không hợp lệ")
+			return f, apierr.InvalidRequest("Invalid target_id")
 		}
 		f.TargetID = &id
 	}
 	if v := q.Get("batch_id"); v != "" {
 		id, err := uuid.Parse(v)
 		if err != nil {
-			return f, apierr.InvalidRequest("batch_id không hợp lệ")
+			return f, apierr.InvalidRequest("Invalid batch_id")
 		}
 		f.BatchID = &id
 	}
@@ -392,7 +392,7 @@ func parseFilter(q interface{ Get(string) string }) (Filter, error) {
 	if v := q.Get("page_size"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
-			return f, apierr.InvalidRequest("page_size không hợp lệ")
+			return f, apierr.InvalidRequest("Invalid page_size")
 		}
 		f.PageSize = n
 	}

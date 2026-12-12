@@ -121,6 +121,39 @@ jobs:
           revision: api/core.openapi.yaml
           fail-on-diff: true
 
+  # 10.3 (N5): a PR that changes a published npm package (web/packages/**) must carry a changeset (web/.changeset/*.md,
+  # `cd web && npm run changeset`). Publishing itself is not active (docs/RELEASING.md); see version-packages.yml.
+  changesets:
+    name: Changeset present (web/packages)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        name: Does the PR touch web/packages?
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if git diff --quiet "origin/${BASE_REF}...HEAD" -- web/packages; then echo "touched=false" >> "$GITHUB_OUTPUT"; else echo "touched=true" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.diff.outputs.touched == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - if: steps.diff.outputs.touched == 'true'
+        name: changeset status --since=origin/<base>
+        working-directory: web
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          npm ci
+          npx changeset status --since="origin/${BASE_REF}"
+
   test-go:
     name: Go Unit & Integration Tests
     runs-on: ubuntu-latest
@@ -303,9 +336,8 @@ jobs:
         working-directory: web
         run: npm audit --package-lock-only --omit=dev --audit-level=high
 
-      - name: npm audit (dev tooling, informational only)
+      - name: npm audit (dev tooling included, high+ fails the build; N5 brought it to 0 findings)
         working-directory: web
-        continue-on-error: true
         run: npm audit --package-lock-only --audit-level=high
 
       - name: govulncheck
@@ -336,7 +368,7 @@ jobs:
       contents: read
       packages: write      # push to ghcr.io
       id-token: write      # cosign keyless signing
-    needs: [lint, test-go, test-web, test-contract, e2e-real, security-scan]
+    needs: [lint, test-go, test-web, test-contract, e2e-real, security-scan, contract-fuzz]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -446,14 +478,15 @@ jobs:
           fail_action: true
           cmd_options: -a
 
-  # Optional (H3): schemathesis against the live app; run manually (workflow_dispatch) or label a PR "contract-fuzz".
+  # 9 / A68 (N5): schemathesis against the live app on every PR and push (blocking). PR runs are bounded: 10 examples
+  # per operation, phases examples+fuzzing, ~3 min (the coverage phase enumerates every query-parameter combination,
+  # tens of thousands of requests, and stateful adds ~7 min; a manual workflow_dispatch run includes both). Report: artifact contract-fuzz-report.
   contract-fuzz:
-    name: Contract fuzz (schemathesis, optional)
+    name: Contract fuzz (schemathesis)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'contract-fuzz')
-    continue-on-error: true
     services:
       postgres:
         image: postgres:16-alpine
@@ -486,10 +519,16 @@ jobs:
             psql -h localhost -U webkit webkit -v ON_ERROR_STOP=1 -v tok="$TOKEN" -f /c/seed-admin.sql
           nohup /tmp/server serve > /tmp/server.log 2>&1 &
           for _ in $(seq 1 30); do curl -fs localhost:8080/healthz && break; sleep 2; done
-      - name: schemathesis
+      - name: schemathesis (tools/contract/schemathesis.sh, pinned 4.4.1)
         env:
           BASE: http://localhost:8080
+          EXAMPLES: "10"
+          RATE: 200/s
+          WORKERS: "4"
+          PHASES: ${{ github.event_name == 'workflow_dispatch' && 'examples,coverage,fuzzing,stateful' || 'examples,fuzzing' }}
         run: tools/contract/schemathesis.sh
+      - if: failure()
+        run: tail -n 200 /tmp/server.log
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
