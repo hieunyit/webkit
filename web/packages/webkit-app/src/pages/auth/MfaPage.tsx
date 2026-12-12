@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { KeyRound } from 'lucide-react';
-import { useAuth } from '@hieuny/webkit-core';
+import { useAuth } from '@hieunyit/webkit-core';
 import {
   Button,
   FormErrorSummary,
@@ -13,7 +13,7 @@ import {
   OtpField,
   applyProblemErrorsToForm,
   useWebkitForm,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { getAssertion } from '../../lib/webauthn';
 import { safeInternalPath } from '../../lib/safePath';
 import { AuthCardShell } from './AuthCardShell';

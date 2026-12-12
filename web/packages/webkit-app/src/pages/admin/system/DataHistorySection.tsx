@@ -3,7 +3,7 @@ import { PagerBar } from '../../../lib/PagerBar';
 import { useLocalPagination } from '../../../lib/urlState';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth, type ExportJob, type ImportSession } from '@hieuny/webkit-core';
+import { useAuth, type ExportJob, type ImportSession } from '@hieunyit/webkit-core';
 import {
   Badge,
   Button,
@@ -21,7 +21,7 @@ import {
   TableHeader,
   TableRow,
   useToast,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { downloadExport } from '../../../dataio/api';
 
 const tone = (s: string) => (s === 'succeeded' || s === 'ready' ? 'success' : s === 'failed' ? 'danger' : 'default');

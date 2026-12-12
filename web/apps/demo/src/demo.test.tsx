@@ -3,8 +3,8 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { createApiClient } from '@hieuny/webkit-core';
-import { createApp } from '@hieuny/webkit-app';
+import { createApiClient } from '@hieunyit/webkit-core';
+import { createApp } from '@hieunyit/webkit-app';
 import inventory from './modules/inventory';
 
 function jsonRes(body: unknown, status = 200) {

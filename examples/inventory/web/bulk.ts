@@ -1,6 +1,6 @@
 // Action hàng loạt góp qua slot `list.bulkActions` (J): khai một lần trong defineModule, DataTable có
 // tableId khớp `tables` tự hiện nút (kiểm quyền, xác nhận, chia lô ≤200, kết quả từng dòng do shell lo).
-import { batchTarget, createTypedClient, defineBulkAction } from '@hieuny/webkit-core';
+import { batchTarget, createTypedClient, defineBulkAction } from '@hieunyit/webkit-core';
 import type { components, paths } from './api/schema';
 
 type Resource = components['schemas']['Resource'];

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Bookmark, ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { SavedFilter } from '@hieuny/webkit-core';
+import type { SavedFilter } from '@hieunyit/webkit-core';
 import { Button } from '../components/primitives';
 import {
   DropdownMenu,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { WebkitApiClient } from '@hieuny/webkit-core';
+import type { WebkitApiClient } from '@hieunyit/webkit-core';
 
 const DEDUPE_WINDOW_MS = 5000;
 const recent = new Map<string, number>();

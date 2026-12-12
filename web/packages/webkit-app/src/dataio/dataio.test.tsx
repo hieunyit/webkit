@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nextProvider } from 'react-i18next';
-import { AuthProvider, createApiClient, createWebkitI18n } from '@hieuny/webkit-core';
+import { AuthProvider, createApiClient, createWebkitI18n } from '@hieunyit/webkit-core';
 import { ImportWizard } from './ImportWizard';
 import { ExportDialog } from './ExportDialog';
 import { autoMap, parseCsv, readText, remapCsv, serializeCsv } from './csv';

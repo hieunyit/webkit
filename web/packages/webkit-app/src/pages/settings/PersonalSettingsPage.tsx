@@ -25,7 +25,7 @@ import {
   type UserPreferences,
   usePreferenceActions,
   useUserTimeZone,
-} from '@hieuny/webkit-core';
+} from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -50,7 +50,7 @@ import {
   useToast,
   useWebkitForm,
   type SettingsNavItem,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { createAttestation } from '../../lib/webauthn';
 import { datePlus } from '../../lib/formDates';
 import { parseScope } from '../../lib/scope';

@@ -9,7 +9,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { formatDateTime, formatRelativeTime, useUserTimeZone } from '@hieuny/webkit-core';
+import { formatDateTime, formatRelativeTime, useUserTimeZone } from '@hieunyit/webkit-core';
 import { cn } from '../lib/cn';
 
 const buttonVariants = cva(

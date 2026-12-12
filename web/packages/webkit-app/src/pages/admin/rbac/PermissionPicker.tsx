@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Badge, Checkbox, ErrorState, Input, LoadingState } from '@hieuny/webkit-ui';
+import { Badge, Checkbox, ErrorState, Input, LoadingState } from '@hieunyit/webkit-ui';
 import { groupByModule, useLocalized, usePermissionCatalog } from './permissions';
 
 interface PermissionPickerProps {

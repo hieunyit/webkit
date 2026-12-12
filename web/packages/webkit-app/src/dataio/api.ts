@@ -1,4 +1,4 @@
-import type { ExportJob, ImportRow, ImportSession, WebkitApiClient } from '@hieuny/webkit-core';
+import type { ExportJob, ImportRow, ImportSession, WebkitApiClient } from '@hieunyit/webkit-core';
 
 export type ImportStatus = ImportSession['status'];
 export type ExportStatus = ExportJob['status'];

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Tabs } from '@hieuny/webkit-ui';
+import { Tabs } from '@hieunyit/webkit-ui';
 import { useUrlState } from '../../lib/urlState';
 import { BindingsSection } from './rbac/BindingsSection';
 import { PermissionsCatalog } from './rbac/PermissionsCatalog';

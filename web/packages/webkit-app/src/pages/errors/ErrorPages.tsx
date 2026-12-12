@@ -1,7 +1,7 @@
 import React from 'react';
 import { ArrowLeft, Clock, Compass, Lock, RefreshCw, Server, WifiOff, Wrench } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { Button, Card, CopyableValue } from '@hieuny/webkit-ui';
+import { Button, Card, CopyableValue } from '@hieunyit/webkit-ui';
 
 function ErrorShell({
   icon,

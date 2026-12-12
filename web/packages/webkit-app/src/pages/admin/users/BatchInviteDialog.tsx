@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ERROR_CODES, isApiError, useAuth } from '@hieuny/webkit-core';
+import { ERROR_CODES, isApiError, useAuth } from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -16,7 +16,7 @@ import {
   TableRow,
   Textarea,
   useIdempotencyKey,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 const BATCH_INVITE_MAX = 200;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

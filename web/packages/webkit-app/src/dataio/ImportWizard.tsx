@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isApiError, useAuth, type ImportRow, type ImportSession } from '@hieuny/webkit-core';
-import { Alert, Badge, Input, Select, Wizard } from '@hieuny/webkit-ui';
+import { isApiError, useAuth, type ImportRow, type ImportSession } from '@hieunyit/webkit-core';
+import { Alert, Badge, Input, Select, Wizard } from '@hieunyit/webkit-ui';
 import { autoMap, parseCsv, readText, remapCsv } from './csv';
 import {
   commitImport,

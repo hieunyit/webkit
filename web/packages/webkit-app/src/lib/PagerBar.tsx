@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@hieuny/webkit-ui';
+import { Button } from '@hieunyit/webkit-ui';
 import type { pagerProps } from './urlState';
 
 /** Nút Trang trước/sau cho danh sách không dùng DataTable (phân trang keyset phía server). */

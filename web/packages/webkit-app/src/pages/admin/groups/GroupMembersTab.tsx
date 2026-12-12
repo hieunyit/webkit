@@ -3,7 +3,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
-import { defineBulkAction, isApiError, useAuth, usePermission, type GroupMember } from '@hieuny/webkit-core';
+import { defineBulkAction, isApiError, useAuth, usePermission, type GroupMember } from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -19,7 +19,7 @@ import {
   Input,
   RelativeTime,
   useToast,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { useBulkTable } from '../../../bulk/useBulkTable';
 import { freshGroupIfMatch } from '../../../lib/concurrency';
 import { toIso, toLocalInput } from '../../../lib/formDates';

@@ -1,4 +1,4 @@
-import type { ScopeRef } from '@hieuny/webkit-core';
+import type { ScopeRef } from '@hieunyit/webkit-core';
 
 /** ScopeRef (spec) -> chuỗi `<module>.<type>:<id>`; thiếu scope = global (undefined). */
 export function formatScope(scope?: ScopeRef | null): string | undefined {

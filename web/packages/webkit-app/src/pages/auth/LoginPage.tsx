@@ -6,7 +6,7 @@ import { KeyRound } from 'lucide-react';
 import {
   SSO_ERROR_CODES,
   useAuth,
-} from '@hieuny/webkit-core';
+} from '@hieunyit/webkit-core';
 import {
   Alert,
   Button,
@@ -15,7 +15,7 @@ import {
   Input,
   applyProblemErrorsToForm,
   useWebkitForm,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { safeInternalPath } from '../../lib/safePath';
 import { AuthCardShell } from './AuthCardShell';
 

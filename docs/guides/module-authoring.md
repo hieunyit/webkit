@@ -363,7 +363,7 @@ func (m *Module) OpenAPI() []byte { return openAPISpec }
 
 ```ts
 // modules/inventory/api/client.ts
-import { createTypedClient, useAuth } from '@hieuny/webkit-core';
+import { createTypedClient, useAuth } from '@hieunyit/webkit-core';
 import type { paths } from './schema';
 export function useInventoryApi() {
   const { api } = useAuth();

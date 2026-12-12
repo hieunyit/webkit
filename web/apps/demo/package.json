@@ -1,5 +1,5 @@
 {
-  "name": "@hieuny/webkit-demo",
+  "name": "@hieunyit/webkit-demo",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -10,9 +10,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@hieuny/webkit-app": "1.0.0",
-    "@hieuny/webkit-core": "1.0.0",
-    "@hieuny/webkit-ui": "1.0.0",
+    "@hieunyit/webkit-app": "1.0.0",
+    "@hieunyit/webkit-core": "1.0.0",
+    "@hieunyit/webkit-ui": "1.0.0",
     "@tanstack/react-query": "^5.62.7",
     "lucide-react": "^0.469.0",
     "react": "^18.3.1",

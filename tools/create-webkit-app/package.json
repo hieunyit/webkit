@@ -1,5 +1,5 @@
 {
-  "name": "@hieuny/create-webkit-app",
+  "name": "@hieunyit/create-webkit-app",
   "version": "1.0.0",
   "description": "Scaffold a new webkit 1.0 project repository following spec section 2",
   "type": "module",

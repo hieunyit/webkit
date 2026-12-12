@@ -6,11 +6,11 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      '@hieuny/webkit-core': path.resolve(__dirname, 'packages/webkit-core/src/index.ts'),
-      '@hieuny/webkit-ui/styles.css': path.resolve(__dirname, 'packages/webkit-ui/src/styles/tokens.css'),
-      '@hieuny/webkit-ui': path.resolve(__dirname, 'packages/webkit-ui/src/index.ts'),
-      '@hieuny/webkit-testkit': path.resolve(__dirname, 'packages/webkit-testkit/src/index.tsx'),
-      '@hieuny/webkit-app': path.resolve(__dirname, 'packages/webkit-app/src/index.ts'),
+      '@hieunyit/webkit-core': path.resolve(__dirname, 'packages/webkit-core/src/index.ts'),
+      '@hieunyit/webkit-ui/styles.css': path.resolve(__dirname, 'packages/webkit-ui/src/styles/tokens.css'),
+      '@hieunyit/webkit-ui': path.resolve(__dirname, 'packages/webkit-ui/src/index.ts'),
+      '@hieunyit/webkit-testkit': path.resolve(__dirname, 'packages/webkit-testkit/src/index.tsx'),
+      '@hieunyit/webkit-app': path.resolve(__dirname, 'packages/webkit-app/src/index.ts'),
     },
   },
   test: {

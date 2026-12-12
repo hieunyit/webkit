@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft } from 'lucide-react';
-import { isApiError, useAuth, usePermission, type AuditEvent, type Role } from '@hieuny/webkit-core';
+import { isApiError, useAuth, usePermission, type AuditEvent, type Role } from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -18,7 +18,7 @@ import {
   Input,
   LoadingState,
   RelativeTime,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { PermissionPicker } from './PermissionPicker';
 import { groupByModule, useLocalized, usePermissionCatalog } from './permissions';
 import { errorText } from './RolesSection';

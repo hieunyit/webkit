@@ -49,7 +49,7 @@
   ],
   "ignoreDependencies": [
     "eslint-import-resolver-typescript",
-    "@hieuny/webkit-testkit",
+    "@hieunyit/webkit-testkit",
     "playwright-core",
     "@tanstack/react-router",
     "openapi-typescript"

@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, Bookmark, Check, Download, Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { AuditEvent, SavedFilter } from '@hieuny/webkit-core';
+import type { AuditEvent, SavedFilter } from '@hieunyit/webkit-core';
 import { cn } from '../lib/cn';
 import {
   Badge,

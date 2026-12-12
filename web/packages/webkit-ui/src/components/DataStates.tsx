@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Filter, Inbox, Lock, Plus, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { isApiError } from '@hieuny/webkit-core';
+import { isApiError } from '@hieunyit/webkit-core';
 import { Button, CopyableValue, Skeleton } from './primitives';
 
 const SK_WIDTHS = ['w-[70%]', 'w-[55%]', 'w-[80%]', 'w-[62%]', 'w-[48%]'];

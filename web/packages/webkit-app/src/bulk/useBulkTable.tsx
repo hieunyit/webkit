@@ -4,8 +4,8 @@ import {
   useBulkActionSlot,
   usePermissions,
   type BulkActionDefinition,
-} from '@hieuny/webkit-core';
-import type { BulkAction, TableSelection } from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-core';
+import type { BulkAction, TableSelection } from '@hieunyit/webkit-ui';
 
 // Hộp xác nhận/tiến độ/kết quả nằm ở chunk riêng: chỉ tải khi người dùng bấm một action.
 const BulkRunDialog = lazy(() => import('./BulkRunDialog'));

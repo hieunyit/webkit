@@ -3,7 +3,7 @@ import { Controller } from 'react-hook-form';
 import { z } from 'zod';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@hieuny/webkit-core';
+import { useAuth } from '@hieunyit/webkit-core';
 import {
   Alert,
   Button,
@@ -12,7 +12,7 @@ import {
   OtpField,
   applyProblemErrorsToForm,
   useWebkitForm,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { QrCode } from './QrCode';
 import { AuthCardShell } from './AuthCardShell';
 

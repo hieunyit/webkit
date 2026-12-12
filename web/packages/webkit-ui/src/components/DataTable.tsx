@@ -22,7 +22,7 @@ import {
   PinOff,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { readTableLayoutCache, useTableLayoutStore, writeTableLayoutCache, type TableLayoutConfig } from '@hieuny/webkit-core';
+import { readTableLayoutCache, useTableLayoutStore, writeTableLayoutCache, type TableLayoutConfig } from '@hieunyit/webkit-core';
 import { cn } from '../lib/cn';
 import { Button, Checkbox, Input, Select } from './primitives';
 import { DataRegion } from './DataStates';

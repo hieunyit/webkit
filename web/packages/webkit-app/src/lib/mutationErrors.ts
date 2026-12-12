@@ -1,5 +1,5 @@
 import { MutationCache } from '@tanstack/react-query';
-import { isApiError } from '@hieuny/webkit-core';
+import { isApiError } from '@hieunyit/webkit-core';
 
 /** Thông điệp hiển thị cho người dùng từ một lỗi API (problem+json) hoặc lỗi thường. */
 function errorMessage(error: unknown): string {

@@ -2,7 +2,7 @@
 
 webkit là khung (framework) dựng ứng dụng web quản trị nội bộ theo kiểu **modular monolith**: một binary Go
 (`github.com/hieunyit/webkit`) chứa sẵn lõi (đăng nhập, IAM, RBAC, audit, jobs, import/export, privacy...) và
-nạp các module nghiệp vụ của bạn, cộng một shell React (`@hieuny/webkit-*`) dựng sẵn giao diện quản trị theo mockup
+nạp các module nghiệp vụ của bạn, cộng một shell React (`@hieunyit/webkit-*`) dựng sẵn giao diện quản trị theo mockup
 chuẩn. Dự án mới viết module nghiệp vụ (schema Postgres riêng, route, quyền, trang UI) mà không phải sửa lõi.
 Phiên bản hiện tại: **1.0.0** ([CHANGELOG](CHANGELOG.md)).
 
@@ -90,8 +90,8 @@ Lệnh CLI khác: `partitions`, `reset-mfa`, `anonymize-copy`, `rotate-keys`, `r
 cd web
 npm ci
 npm run build                                  # build các gói + apps/demo/dist
-npm run dev -w @hieuny/webkit-demo             # Vite dev server, chỉ giao diện (vite.config không proxy /api)
-npm run storybook                              # Storybook của @hieuny/webkit-ui
+npm run dev -w @hieunyit/webkit-demo             # Vite dev server, chỉ giao diện (vite.config không proxy /api)
+npm run storybook                              # Storybook của @hieunyit/webkit-ui
 ```
 
 Chạy giao diện nối với server thật: cookie phiên luôn `Secure`/`__Host-`, nên phục vụ SPA qua HTTPS cùng origin với API.

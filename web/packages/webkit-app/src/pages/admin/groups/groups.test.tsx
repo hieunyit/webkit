@@ -4,7 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { axe } from 'vitest-axe';
-import { createApiClient } from '@hieuny/webkit-core';
+import { createApiClient } from '@hieunyit/webkit-core';
 import { createApp } from '../../../index';
 
 type Call = { method: string; path: string; body: any; headers: Record<string, string> };

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { WebkitModule } from '@hieuny/webkit-core';
-import { Alert, Button, Dialog, FormField, Input } from '@hieuny/webkit-ui';
+import type { WebkitModule } from '@hieunyit/webkit-core';
+import { Alert, Button, Dialog, FormField, Input } from '@hieunyit/webkit-ui';
 import { GlobalSearchModal } from './GlobalSearchModal';
 import type { AppShellOverlays } from './AppShell';
 

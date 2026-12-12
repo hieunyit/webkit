@@ -1,9 +1,9 @@
-import { ExportDialog, ImportWizard, useBulkTable, useUrlPagination, useUrlState } from '@hieuny/webkit-app';
+import { ExportDialog, ImportWizard, useBulkTable, useUrlPagination, useUrlState } from '@hieunyit/webkit-app';
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
-import { batchTarget, defineBulkAction, useAuth, usePermission } from '@hieuny/webkit-core';
+import { batchTarget, defineBulkAction, useAuth, usePermission } from '@hieunyit/webkit-core';
 import { useInventoryApi, type Resource } from '../api/client';
 import {
   Badge,
@@ -20,7 +20,7 @@ import {
   applyProblemErrorsToForm,
   useIdempotencyKey,
   useWebkitForm,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 const KINDS = ['server', 'database', 'cluster'] as const satisfies readonly Resource['kind'][];
 

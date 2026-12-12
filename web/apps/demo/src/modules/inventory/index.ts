@@ -1,4 +1,4 @@
-import { defineModule } from '@hieuny/webkit-core';
+import { defineModule } from '@hieunyit/webkit-core';
 import { ResourceSearchItem } from './slots/ResourceSearchItem';
 import { deleteArchivedResources } from './bulk';
 

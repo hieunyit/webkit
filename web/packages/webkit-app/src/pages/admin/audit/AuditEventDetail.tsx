@@ -2,8 +2,8 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { ArrowLeft } from 'lucide-react';
-import { isApiError, useAuth } from '@hieuny/webkit-core';
-import { Button, Card, CardContent, CardHeader, CardTitle, CopyableValue, ErrorState, LoadingState, RelativeTime } from '@hieuny/webkit-ui';
+import { isApiError, useAuth } from '@hieunyit/webkit-core';
+import { Button, Card, CardContent, CardHeader, CardTitle, CopyableValue, ErrorState, LoadingState, RelativeTime } from '@hieunyit/webkit-ui';
 import { ResultBadge } from './AuditSection';
 
 const MASK = '••••';

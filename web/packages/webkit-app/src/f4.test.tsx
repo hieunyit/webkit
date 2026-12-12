@@ -2,7 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { createApiClient, defineModule, useAuth } from '@hieuny/webkit-core';
+import { createApiClient, defineModule, useAuth } from '@hieunyit/webkit-core';
 import { createApp } from './index';
 import { useUrlPagination, useUrlState } from './lib/urlState';
 

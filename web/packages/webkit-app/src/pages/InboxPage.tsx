@@ -2,10 +2,10 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { CheckCheck } from 'lucide-react';
-import { useAuth } from '@hieuny/webkit-core';
+import { useAuth } from '@hieunyit/webkit-core';
 import { PagerBar } from '../lib/PagerBar';
 import { useLocalPagination } from '../lib/urlState';
-import { Badge, Button, DataRegion, RelativeTime } from '@hieuny/webkit-ui';
+import { Badge, Button, DataRegion, RelativeTime } from '@hieunyit/webkit-ui';
 
 export default function InboxPage() {
   const { t } = useTranslation('core');

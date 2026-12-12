@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { createApiClient } from '@hieuny/webkit-core';
+import { createApiClient } from '@hieunyit/webkit-core';
 import { createApp } from './index';
 import { parseInviteList } from './pages/admin/users/BatchInviteDialog';
 import { renderTemplatePreview } from './pages/admin/system/EmailTemplatesSection';

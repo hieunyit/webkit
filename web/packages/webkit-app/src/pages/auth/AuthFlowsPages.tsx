@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { z } from 'zod';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { isApiError, useAuth } from '@hieuny/webkit-core';
+import { isApiError, useAuth } from '@hieunyit/webkit-core';
 import {
   Alert,
   Button,
@@ -11,7 +11,7 @@ import {
   Input,
   applyProblemErrorsToForm,
   useWebkitForm,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { AuthCardShell } from './AuthCardShell';
 
 const forgotSchema = z.object({ email: z.string().email() });

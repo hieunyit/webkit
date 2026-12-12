@@ -3,7 +3,7 @@
   "changelog": "@changesets/cli/changelog",
   "commit": false,
   "format": false,
-  "fixed": [["@hieuny/webkit-*"]],
+  "fixed": [["@hieunyit/webkit-*"]],
   "linked": [],
   "access": "restricted",
   "baseBranch": "master",

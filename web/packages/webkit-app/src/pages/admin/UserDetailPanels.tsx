@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth, usePermission, type User, type UserApiToken } from '@hieuny/webkit-core';
+import { useAuth, usePermission, type User, type UserApiToken } from '@hieunyit/webkit-core';
 import {
   Badge,
   Button,
@@ -20,7 +20,7 @@ import {
   TableHeader,
   TableRow,
   useToast,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { formatScope } from '../../lib/scope';
 
 /** Tab "Quyền hiệu lực": GET /users/{id}/effective-permissions (nguồn cấp quyền: vai trò, phạm vi, đường cấp). */

@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { axe } from 'vitest-axe';
 import { I18nextProvider } from 'react-i18next';
-import { createWebkitI18n } from '@hieuny/webkit-core';
+import { createWebkitI18n } from '@hieunyit/webkit-core';
 import { BulkActionBar, DataTable, layoutToPrefs, prefsToLayout, type BulkAction } from './index';
 
 type Row = { id: string; name: string };

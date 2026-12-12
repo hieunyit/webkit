@@ -10,7 +10,7 @@ import {
   defineModule,
   routeConflictKey,
   validateModules,
-} from '@hieuny/webkit-core';
+} from '@hieunyit/webkit-core';
 import { createApp } from './index';
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });

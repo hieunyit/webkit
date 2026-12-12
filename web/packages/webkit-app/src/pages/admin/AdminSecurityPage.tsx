@@ -3,8 +3,8 @@ import { AuditSection } from './audit/AuditSection';
 import { AuditEventDetail } from './audit/AuditEventDetail';
 import React, { lazy, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
-import { usePermission } from '@hieuny/webkit-core';
-import { LoadingState, Tabs } from '@hieuny/webkit-ui';
+import { usePermission } from '@hieunyit/webkit-core';
+import { LoadingState, Tabs } from '@hieunyit/webkit-ui';
 
 const SsoSection = lazy(() => import('./SsoScimSections').then((m) => ({ default: m.SsoSection })));
 const ScimSection = lazy(() => import('./SsoScimSections').then((m) => ({ default: m.ScimSection })));

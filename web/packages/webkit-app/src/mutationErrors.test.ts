@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
-import { ApiError } from '@hieuny/webkit-core';
+import { ApiError } from '@hieunyit/webkit-core';
 import { createMutationCache } from './lib/mutationErrors';
 
 const problem = (status: number, detail: string) =>

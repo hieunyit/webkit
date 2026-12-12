@@ -28,7 +28,7 @@ afterAll(() => {
 
 describe('lint boundaries (spec 4.2 / 9.1)', () => {
   it('flags deep imports into framework packages', async () => {
-    const m = await lint("import x from '@hieuny/webkit-core/src/api/client';\nconsole.log(x);\n", 'a.ts');
+    const m = await lint("import x from '@hieunyit/webkit-core/src/api/client';\nconsole.log(x);\n", 'a.ts');
     expect(m.join('\n')).toMatch(/no-restricted-imports/);
     const m2 = await lint("import x from '../../../../../../packages/webkit-ui/src/index';\nconsole.log(x);\n", 'b.ts');
     expect(m2.join('\n')).toMatch(/no-restricted-imports/);
@@ -41,7 +41,7 @@ describe('lint boundaries (spec 4.2 / 9.1)', () => {
   });
   it('allows imports within the same module and from the package roots', async () => {
     const m = await lint(
-      "import { y } from './util';\nimport { defineModule } from '@hieuny/webkit-core';\nconsole.log(y, defineModule);\n",
+      "import { y } from './util';\nimport { defineModule } from '@hieunyit/webkit-core';\nconsole.log(y, defineModule);\n",
       'e.ts',
     );
     expect(m).toEqual([]);

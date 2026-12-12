@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Lock, LockOpen, MoreHorizontal, Pencil, ShieldOff } from 'lucide-react';
 import { z } from 'zod';
-import { useAuth, usePermission, type User } from '@hieuny/webkit-core';
+import { useAuth, usePermission, type User } from '@hieunyit/webkit-core';
 import {
   Button,
   Dialog,
@@ -19,7 +19,7 @@ import {
   applyProblemErrorsToForm,
   useToast,
   useWebkitForm,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { useUserLifecycle } from './users/UserLifecycle';
 
 const editSchema = z.object({

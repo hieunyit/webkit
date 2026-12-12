@@ -1,8 +1,8 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@hieuny/webkit-core';
-import { Badge, Button, CopyableValue, DataRegion, Dialog, RelativeTime } from '@hieuny/webkit-ui';
+import { useAuth } from '@hieunyit/webkit-core';
+import { Badge, Button, CopyableValue, DataRegion, Dialog, RelativeTime } from '@hieunyit/webkit-ui';
 
 /** Chi tiết một job nền: GET /jobs/{job_id} (tiến độ, kết quả, lỗi). Tự làm mới khi job còn chạy. */
 export function JobDetailDialog({ jobId, onClose }: { jobId: string | null; onClose: () => void }) {

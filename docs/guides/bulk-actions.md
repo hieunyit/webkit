@@ -134,9 +134,9 @@ Ba lớp, đều opt-in, bảng cũ không đổi hành vi nếu không bật `e
 
 | Lớp | Gói | Việc |
 |---|---|---|
-| `DataTable` + `BulkActionBar` | `@hieuny/webkit-ui` | Ô chọn, chọn cả trang, Shift+click, Esc, banner "chọn tất cả N", thanh thao tác dính đáy |
-| `defineBulkAction`, `runBulk`, slot `list.bulkActions` | `@hieuny/webkit-core` | Khai báo action, chia lô ≤200, chuẩn hoá kết quả hai chế độ |
-| `useBulkTable` | `@hieuny/webkit-app` | Nối action vào bảng: kiểm quyền, hộp xác nhận, tiến độ, kết quả từng dòng, thử lại |
+| `DataTable` + `BulkActionBar` | `@hieunyit/webkit-ui` | Ô chọn, chọn cả trang, Shift+click, Esc, banner "chọn tất cả N", thanh thao tác dính đáy |
+| `defineBulkAction`, `runBulk`, slot `list.bulkActions` | `@hieunyit/webkit-core` | Khai báo action, chia lô ≤200, chuẩn hoá kết quả hai chế độ |
+| `useBulkTable` | `@hieunyit/webkit-app` | Nối action vào bảng: kiểm quyền, hộp xác nhận, tiến độ, kết quả từng dòng, thử lại |
 
 ### Chọn dòng (DataTable)
 
@@ -151,7 +151,7 @@ Ba lớp, đều opt-in, bảng cũ không đổi hành vi nếu không bật `e
 ### Khai báo action
 
 ```ts
-import { batchTarget, defineBulkAction } from '@hieuny/webkit-core';
+import { batchTarget, defineBulkAction } from '@hieunyit/webkit-core';
 
 const archive = defineBulkAction<Resource, { reason: string }>({
   id: 'archive',

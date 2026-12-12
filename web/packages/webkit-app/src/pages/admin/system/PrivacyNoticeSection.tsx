@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@hieuny/webkit-core';
+import { useAuth } from '@hieunyit/webkit-core';
 import {
   Alert,
   Button,
@@ -17,7 +17,7 @@ import {
   Textarea,
   applyProblemErrorsToForm,
   useToast,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 /** GET/PUT /privacy-notice: mỗi lần phát hành tạo phiên bản kế tiếp (cần phiên nâng cấp, quyền system:manage). */
 export function PrivacyNoticeSection() {

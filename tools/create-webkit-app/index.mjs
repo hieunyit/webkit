@@ -205,9 +205,9 @@ DROP TABLE IF EXISTS ${mod}.${mod};
           typecheck: 'tsc -p tsconfig.json --noEmit',
         },
         dependencies: {
-          '@hieuny/webkit-app': webDep('webkit-app'),
-          '@hieuny/webkit-core': webDep('webkit-core'),
-          '@hieuny/webkit-ui': webDep('webkit-ui'),
+          '@hieunyit/webkit-app': webDep('webkit-app'),
+          '@hieunyit/webkit-core': webDep('webkit-core'),
+          '@hieunyit/webkit-ui': webDep('webkit-ui'),
           '@tanstack/react-query': '^5.62.7',
           'lucide-react': '^0.469.0',
           react: '^18.3.1',
@@ -286,22 +286,22 @@ export default {
   content: [
     './index.html',
     './src/**/*.{ts,tsx}',
-    './node_modules/@hieuny/webkit-ui/src/**/*.{ts,tsx}',
-    './node_modules/@hieuny/webkit-app/src/**/*.{ts,tsx}',
+    './node_modules/@hieunyit/webkit-ui/src/**/*.{ts,tsx}',
+    './node_modules/@hieunyit/webkit-app/src/**/*.{ts,tsx}',
   ],
   theme: { extend: {} },
   plugins: [],
 };
 `,
 
-    'web/src/index.css': `@import '@hieuny/webkit-ui/styles.css';
+    'web/src/index.css': `@import '@hieunyit/webkit-ui/styles.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 `,
 
     'web/src/main.tsx': `import './index.css';
-import { createApp } from '@hieuny/webkit-app';
+import { createApp } from '@hieunyit/webkit-app';
 import ${mod} from './modules/${mod}';
 
 createApp({
@@ -314,7 +314,7 @@ createApp({
 }).mount('#root');
 `,
 
-    [`web/src/modules/${mod}/index.ts`]: `import { defineModule } from '@hieuny/webkit-core';
+    [`web/src/modules/${mod}/index.ts`]: `import { defineModule } from '@hieunyit/webkit-core';
 
 export default defineModule({
   id: '${mod}',

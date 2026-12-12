@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Pencil } from 'lucide-react';
 import { z } from 'zod';
-import { useAuth, usePermission } from '@hieuny/webkit-core';
+import { useAuth, usePermission } from '@hieunyit/webkit-core';
 import {
   Badge,
   Button,
@@ -21,7 +21,7 @@ import {
   applyProblemErrorsToForm,
   useToast,
   useWebkitForm,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { ServiceAccountTokensTab } from './ServiceAccountTokensTab';
 

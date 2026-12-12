@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth, type PermissionEntry } from '@hieuny/webkit-core';
+import { useAuth, type PermissionEntry } from '@hieunyit/webkit-core';
 
 /** Tải toàn bộ danh mục quyền (GET /permissions, phân trang token, tối đa 200/trang). */
 export function usePermissionCatalog() {

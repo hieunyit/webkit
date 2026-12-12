@@ -1,6 +1,6 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, EnvBadge } from '@hieuny/webkit-ui';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, EnvBadge } from '@hieunyit/webkit-ui';
 
 export default function ResourcesSummary() {
   const { t } = useTranslation('inventory');

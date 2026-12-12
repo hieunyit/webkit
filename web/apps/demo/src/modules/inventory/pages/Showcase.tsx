@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ApiError } from '@hieuny/webkit-core';
+import { ApiError } from '@hieunyit/webkit-core';
 import { Download, FileText, Upload, XCircle } from 'lucide-react';
 import {
   Button,
@@ -12,7 +12,7 @@ import {
   FormField,
   Input,
   Wizard,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 /**
  * Trang demo chỉ để xem/chụp các trạng thái UI (Wizard CSV, lưới trạng thái dữ liệu, hộp thoại 412).

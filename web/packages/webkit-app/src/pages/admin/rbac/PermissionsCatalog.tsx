@@ -1,8 +1,8 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
-import type { PermissionEntry } from '@hieuny/webkit-core';
-import { Badge, ListPage, Select } from '@hieuny/webkit-ui';
+import type { PermissionEntry } from '@hieunyit/webkit-core';
+import { Badge, ListPage, Select } from '@hieunyit/webkit-ui';
 import { useUrlState } from '../../../lib/urlState';
 import { useLocalized, usePermissionCatalog } from './permissions';
 

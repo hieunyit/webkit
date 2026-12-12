@@ -27,7 +27,7 @@ Lưu ý Postgres:
 |---|---|---|---|
 | Node.js | ≥ 20 | 24 (CI, `node:24-alpine`), 24.x dev | `web/package.json` `engines`, CI `NODE_VERSION`, `deploy/Dockerfile` |
 | npm | ≥ 7 (workspaces, `lockfileVersion: 3`) | 11.x | `web/package-lock.json` |
-| React / React DOM | `^18.3.0 \|\| ^19.0.0` (peer của mọi gói `@hieuny/webkit-*`) | 19.3.1 (workspace), 18.3.1 (`apps/demo`) | `web/packages/*/package.json`, `web/package-lock.json` |
+| React / React DOM | `^18.3.0 \|\| ^19.0.0` (peer của mọi gói `@hieunyit/webkit-*`) | 19.3.1 (workspace), 18.3.1 (`apps/demo`) | `web/packages/*/package.json`, `web/package-lock.json` |
 | `@tanstack/react-query` | `^5.62.7` | 5.108.7 | `web/packages/webkit-app/package.json`, lockfile |
 | `@tanstack/react-router` | `^1.93.2` | 1.171.0 | như trên |
 | `@tanstack/react-table` | `^8.20.6` | 8.21.3 | `webkit-app`, `webkit-ui` |
@@ -39,7 +39,7 @@ Lưu ý Postgres:
 | Tailwind CSS | ^3.4 (preset của ứng dụng) | 3.4.19 | như trên |
 | Storybook | 8.6.19 | 8.6.19 | như trên |
 
-Các gói `@hieuny/webkit-*` phát hành dạng ESM (`"type": "module"`, `exports` → `dist/`), kèm `.d.ts`.
+Các gói `@hieunyit/webkit-*` phát hành dạng ESM (`"type": "module"`, `exports` → `dist/`), kèm `.d.ts`.
 
 ## Trình duyệt
 
@@ -73,10 +73,10 @@ webkit dùng [SemVer 2.0](https://semver.org/). Có ba thứ được phát hàn
 | Sản phẩm | Version | Tag / nơi đặt |
 |---|---|---|
 | Go module `github.com/hieunyit/webkit` | `vMAJOR.MINOR.PATCH` | git tag `v1.0.0` ở gốc repo (go.mod ở gốc, nên không có tiền tố thư mục) |
-| Gói npm `@hieuny/webkit-core`, `-ui`, `-app`, `-testkit` | cùng một version (`fixed` trong `web/.changeset/config.json`) | quản lý bằng changesets |
+| Gói npm `@hieunyit/webkit-core`, `-ui`, `-app`, `-testkit` | cùng một version (`fixed` trong `web/.changeset/config.json`) | quản lý bằng changesets |
 | Helm chart `webkit` | `version` của chart; `appVersion` = version image | `deploy/helm/webkit/Chart.yaml` |
 
-- Trong 1.x, Go module và các gói npm **đi cùng MAJOR.MINOR**: `@hieuny/webkit-* 1.N.x` dùng được với server
+- Trong 1.x, Go module và các gói npm **đi cùng MAJOR.MINOR**: `@hieunyit/webkit-* 1.N.x` dùng được với server
   `github.com/hieunyit/webkit v1.N.x`. PATCH có thể lệch nhau (sửa lỗi riêng một phía).
 - Gói npm luôn tăng version cùng nhau (một nhóm fixed), kể cả gói không đổi, để người dùng chỉ phải nhớ một số.
 - Chart có thể tăng PATCH riêng khi chỉ sửa template; tăng MINOR khi thêm khoá values; `appVersion` theo bản Go.
@@ -86,7 +86,7 @@ webkit dùng [SemVer 2.0](https://semver.org/). Có ba thứ được phát hàn
 
 - Đổi chữ ký hoặc xoá định danh export trong 16 gói Go public (`docs/guides/public-api.md`).
 - Đổi hoặc xoá endpoint, trường, mã lỗi trong `api/core.openapi.yaml` (CI chạy oasdiff `breaking` trên PR).
-- Đổi hoặc xoá export của `@hieuny/webkit-*`, đổi props bắt buộc của component, bỏ hỗ trợ một major React.
+- Đổi hoặc xoá export của `@hieunyit/webkit-*`, đổi props bắt buộc của component, bỏ hỗ trợ một major React.
 - Migration không chỉ mở rộng (xoá/đổi cột, bảng trong schema `core`). Bản MINOR chỉ có migration mở rộng để
   rollback image an toàn (`docs/runbook.md` mục 2).
 - Nâng phiên bản tối thiểu của Go, Postgres, Node, Kubernetes trong bảng trên.

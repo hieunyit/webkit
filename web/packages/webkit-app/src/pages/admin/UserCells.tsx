@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { User } from '@hieuny/webkit-core';
-import { Badge } from '@hieuny/webkit-ui';
+import type { User } from '@hieunyit/webkit-core';
+import { Badge } from '@hieunyit/webkit-ui';
 
 const MAX_CHIPS = 2;
 

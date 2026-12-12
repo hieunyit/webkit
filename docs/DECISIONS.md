@@ -39,3 +39,6 @@ Test: `TestEXT_M4_SCIMSourceScope`.
 - Không có If-Match theo từng đối tượng trong lô (một request nhắm nhiều đối tượng); mọi kiểm tra trạng thái/quyền khác giữ nguyên.
 - Endpoint `/me/table-layouts/{key}` KHÔNG làm: bố cục bảng lưu qua `PATCH /me/preferences {table_layouts}` sẵn có; server kiểm tra kích thước (32 KB), số bảng (50), id cột, độ rộng 40-2000.
 - Inventory `:batchDelete` chỉ xoá tài nguyên đã lưu trữ và không có DELETE đơn lẻ (luật x-has-history); audit `resource.delete` giữ lịch sử.
+
+## 2026-12-12: npm scope `@hieunyit`
+Tài khoản GitHub và npm của người dùng đều tên `hieunyit`. Vì vậy các gói npm đổi từ `@hieuny/webkit-*` sang `@hieunyit/webkit-*`, để khớp với điều kiện của GitHub Packages (scope phải trùng tên owner). Go module giữ nguyên `github.com/hieunyit/webkit`.

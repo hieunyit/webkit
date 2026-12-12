@@ -16,7 +16,7 @@ import {
   isApiError,
   useAuth,
   type JobItem,
-} from '@hieuny/webkit-core';
+} from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -35,7 +35,7 @@ import {
   Tabs,
   applyProblemErrorsToForm,
   useWebkitForm,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 const settingsSchema = z.object({
   password_min_length: z.coerce.number().min(8).max(128),

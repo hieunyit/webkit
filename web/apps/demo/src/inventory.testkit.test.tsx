@@ -1,12 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, expect, it } from 'vitest';
 import { screen, waitFor, act } from '@testing-library/react';
-import { checkRoutePermissions, renderModule } from '@hieuny/webkit-testkit';
+import { checkRoutePermissions, renderModule } from '@hieunyit/webkit-testkit';
 import inventory from './modules/inventory';
 
 const item = { id: 'r1', name: 'pg-main-01', kind: 'database', status: 'active', labels: { env: 'prod' } };
 
-describe('inventory module with @hieuny/webkit-testkit', () => {
+describe('inventory module with @hieunyit/webkit-testkit', () => {
   it('4.2: every declared route is 403 without its permission and not 403 with it', async () => {
     const res = await checkRoutePermissions(inventory, { api: { '/resources': { items: [item] } } });
     expect(res.length).toBeGreaterThan(0);

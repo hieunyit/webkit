@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useAuth } from '@hieuny/webkit-core';
+import { useAuth } from '@hieunyit/webkit-core';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 
 /**

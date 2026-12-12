@@ -5,7 +5,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
 import { z } from 'zod';
-import { ApiError, ERROR_CODES, createWebkitI18n } from '@hieuny/webkit-core';
+import { ApiError, ERROR_CODES, createWebkitI18n } from '@hieunyit/webkit-core';
 import {
   Button,
   ConfirmDialog,

@@ -1,6 +1,6 @@
 # Báo cáo tuân thủ thiết kế webkit 1.0 — lần 2 (C2)
 
-- Ngày kiểm: 2026-12-11, sau đợt D1–D5 và E1 (module Go `github.com/hieunyit/webkit`, npm `@hieuny/webkit-*`). Bản lần 1 lưu ở `docs/COMPLIANCE-v1.md`.
+- Ngày kiểm: 2026-12-11, sau đợt D1–D5 và E1 (module Go `github.com/hieunyit/webkit`, npm `@hieunyit/webkit-*`). Bản lần 1 lưu ở `docs/COMPLIANCE-v1.md`.
 - Kiểm toán **chỉ đọc**. Kết luận dựa trên code thật (grep, đọc file), kèm các lần chạy kiểm chứng sau:
   - `go run ./cmd/server routes` trong `golang:1.26` trên DB riêng `webkit_c2`: 157 route (152 lõi + 5 inventory). DB đã xoá sau khi chạy.
   - Đối chiếu route/quyền giữa code, `api/core.openapi.yaml` và spec 8.x bằng script.
@@ -116,7 +116,7 @@ Sắp theo mức ảnh hưởng.
 
 | Mã | v1 → v2 | Bằng chứng |
 |---|---|---|
-| §2 create-webkit-app / checklist 1 | S → Đ | `tools/create-webkit-app/index.mjs:94-106` sinh main.go đúng mẫu 4.1; deps `@hieuny/webkit-*`; `test.mjs:85-113` build dự án sinh ra; `cmd/server/main.go:10-14` còn 3 dòng; `go/webkit/defaults.go:35` `MustLoadConfig` |
+| §2 create-webkit-app / checklist 1 | S → Đ | `tools/create-webkit-app/index.mjs:94-106` sinh main.go đúng mẫu 4.1; deps `@hieunyit/webkit-*`; `test.mjs:85-113` build dự án sinh ra; `cmd/server/main.go:10-14` còn 3 dòng; `go/webkit/defaults.go:35` `MustLoadConfig` |
 | RBAC-03, ma trận, RBAC-02, CSV-02, 4.1 hằng vai trò | S/MP → Đ | `go/core/rbac/service.go:231-235` coreMatrix; `go/core/audit/http.go:548` audit:export; `go/module/module.go:49-53` (không còn RoleAdmin) |
 | SET-03, SET-02, AUTH-02, AUTH-06 | S/MP → Đ | `settings.go:62-85` InitialFromConfig; `:137-181` cảnh báo theo giá trị hiệu lực (gồm `inactive_lock_disabled`); `auth/service.go:173-185` đọc core.session |
 | 8.1 (phần lớn), NTF-03, SRCH-02, PRIV-01 | S/MP → MP/Đ | `dataio.go:685-686`, `notify.go:547-548`, `search.go:317-318`, `privacy.go:318`, `audit.go:839-841` |
@@ -368,7 +368,7 @@ Hai **lỗi mới do đợt D** (nằm trong mục vốn đã MP): template Prom
 | 9.3 Các bước CI | MP | MP | e2e không chạy |
 | 9.4 Metric | MP | MP | |
 | 9.4 Cảnh báo | MP | MP | Template hỏng; thiếu TLS |
-| 9.1 testkit | T | **MP** | Có `@hieuny/webkit-testkit`; không có testkit Go |
+| 9.1 testkit | T | **MP** | Có `@hieunyit/webkit-testkit`; không có testkit Go |
 | 9.1 Test quyền sinh từ x-permission | T | T | |
 | 9.1 e2e/axe | T | **MP** | |
 | 9.1 Storybook | T | T | |

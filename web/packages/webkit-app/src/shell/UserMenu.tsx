@@ -2,7 +2,7 @@ import React from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, LogOut, Moon, Settings, Sun } from 'lucide-react';
-import { useAuth, usePreferenceActions, useTheme } from '@hieuny/webkit-core';
+import { useAuth, usePreferenceActions, useTheme } from '@hieunyit/webkit-core';
 import {
   Badge,
   DropdownMenu,
@@ -10,7 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 /** Menu người dùng (Radix DropdownMenu) nạp lười từ AppShell để giảm bundle ban đầu. */
 export default function UserMenu({ initials }: { initials: string }) {

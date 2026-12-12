@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Slot, useAuth, useTheme } from '@hieuny/webkit-core';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, LoadingState } from '@hieuny/webkit-ui';
+import { Slot, useAuth, useTheme } from '@hieunyit/webkit-core';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, LoadingState } from '@hieunyit/webkit-ui';
 
 export default function HomePage() {
   const { t } = useTranslation('core');

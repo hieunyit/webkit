@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import { z } from 'zod';
-import { useAuth, usePermission, type ApiToken, type ServiceAccount } from '@hieuny/webkit-core';
+import { useAuth, usePermission, type ApiToken, type ServiceAccount } from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -31,7 +31,7 @@ import {
   useIdempotencyKey,
   useToast,
   useWebkitForm,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { datePlus, toIso } from '../../../lib/formDates';
 
 

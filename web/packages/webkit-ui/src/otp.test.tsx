@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nextProvider } from 'react-i18next';
-import { createWebkitI18n } from '@hieuny/webkit-core';
+import { createWebkitI18n } from '@hieunyit/webkit-core';
 import { OtpField } from './index';
 
 function Harness({ onValue }: { onValue?: (v: string) => void }) {

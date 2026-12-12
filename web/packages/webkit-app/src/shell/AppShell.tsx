@@ -27,12 +27,12 @@ import {
   type PrivacyNotice,
   type WebkitModule,
   routeConflictKey,
-} from '@hieuny/webkit-core';
+} from '@hieunyit/webkit-core';
 import {
   Button,
   EnvBadge,
   cn,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { ADMIN_ACCESS } from './adminAccess';
 import { BreadcrumbTailContext } from './BreadcrumbTail';
 

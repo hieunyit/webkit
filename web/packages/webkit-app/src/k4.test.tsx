@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { createApiClient, defineModule, Slot } from '@hieuny/webkit-core';
+import { createApiClient, defineModule, Slot } from '@hieunyit/webkit-core';
 import { createApp } from './index';
 import { QrCode } from './pages/auth/QrCode';
 
@@ -353,7 +353,7 @@ describe('TestEXT_F7: phân trang server cho mọi bảng admin', () => {
 
 // ---------------------------------------------------------------- Vòng 2
 import { act } from '@testing-library/react';
-import { applyBrandTokens } from '@hieuny/webkit-core';
+import { applyBrandTokens } from '@hieunyit/webkit-core';
 import { safeInternalPath } from './lib/safePath';
 import { pushResolver, settleAll } from './lib/resolverQueue';
 

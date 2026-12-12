@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@hieuny/webkit-core';
+import { useAuth } from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -25,7 +25,7 @@ import {
   Textarea,
   applyProblemErrorsToForm,
   useToast,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 type Locale = 'vi' | 'en';
 type Tpl = { code?: string; locale?: string; subject?: string; body_text?: string; body_html?: string; version?: number; updated_at?: string };

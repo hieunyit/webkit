@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { useAuth, useTheme, type AppMeta } from '@hieuny/webkit-core';
-import { Card, EnvBadge } from '@hieuny/webkit-ui';
+import { useAuth, useTheme, type AppMeta } from '@hieunyit/webkit-core';
+import { Card, EnvBadge } from '@hieunyit/webkit-ui';
 
 export function AuthCardShell({
   title,

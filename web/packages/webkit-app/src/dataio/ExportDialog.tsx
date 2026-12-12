@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isApiError, useAuth, type ExportJob } from '@hieuny/webkit-core';
-import { Alert, Button, Dialog, Select } from '@hieuny/webkit-ui';
+import { isApiError, useAuth, type ExportJob } from '@hieunyit/webkit-core';
+import { Alert, Button, Dialog, Select } from '@hieunyit/webkit-ui';
 import { createExport, downloadExport, waitExport } from './api';
 
 export interface ExportDialogProps {

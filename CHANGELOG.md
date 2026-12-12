@@ -2,7 +2,7 @@
 
 Mọi thay đổi đáng chú ý của webkit được ghi ở đây. Định dạng theo [Keep a Changelog](https://keepachangelog.com/),
 version theo [SemVer](https://semver.org/) (chính sách: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
-Go module `github.com/hieunyit/webkit` và các gói npm `@hieuny/webkit-*` cùng version trong 1.x. Từ sau 1.0.0, changelog
+Go module `github.com/hieunyit/webkit` và các gói npm `@hieunyit/webkit-*` cùng version trong 1.x. Từ sau 1.0.0, changelog
 của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp cho cả repo.
 
 ## [Unreleased]

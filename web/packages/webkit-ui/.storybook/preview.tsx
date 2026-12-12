@@ -1,7 +1,7 @@
 import React from 'react';
 import type { Preview } from '@storybook/react';
 import { I18nextProvider } from 'react-i18next';
-import { createWebkitI18n } from '@hieuny/webkit-core';
+import { createWebkitI18n } from '@hieunyit/webkit-core';
 import './storybook.css';
 
 const i18n = createWebkitI18n('vi');

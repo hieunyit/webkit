@@ -1,6 +1,6 @@
 import React from 'react';
 import { Server } from 'lucide-react';
-import type { SearchResultRenderProps } from '@hieuny/webkit-core';
+import type { SearchResultRenderProps } from '@hieunyit/webkit-core';
 
 export function ResourceSearchItem({ item, onSelect }: SearchResultRenderProps) {
   return (

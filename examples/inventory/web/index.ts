@@ -1,7 +1,7 @@
 // Reference web module for examples/inventory. Mirrors web/apps/demo/src/modules/inventory (the copy that is
 // type-checked and tested inside the web workspace); the demo-only /showcase route is intentionally omitted.
 // Copy this folder into your app's web/src/modules/ and keep it in sync by running `diff -r` against the demo.
-import { defineModule } from '@hieuny/webkit-core';
+import { defineModule } from '@hieunyit/webkit-core';
 import { ResourceSearchItem } from './slots/ResourceSearchItem';
 import { deleteArchivedResources } from './bulk';
 

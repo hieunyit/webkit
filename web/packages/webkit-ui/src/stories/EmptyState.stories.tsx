@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { ApiError } from '@hieuny/webkit-core';
+import { ApiError } from '@hieunyit/webkit-core';
 import { EmptyState, ErrorState, ForbiddenState } from '../components/DataStates';
 
 const meta = { title: 'Feedback/EmptyState', component: EmptyState } satisfies Meta<typeof EmptyState>;

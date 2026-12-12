@@ -355,7 +355,7 @@ Ghi chú về các sửa lỗi bảo mật của SECURITY-REVIEW (H1–H4, M1–
 | 9.3 Các bước CI | MP | MP | MP | e2e không chạy — v3: e2e đã đúng đường dẫn (`ci.yml:190-196`). `ci.yml` không có `typecheck`, `check:api`, `knip`, `check:budget`, `storybook:build` (progress G4w/G2b nói có) |
 | 9.4 Metric | MP | MP | MP |  |
 | 9.4 Cảnh báo | MP | MP | MP | Template hỏng; thiếu TLS — v3: Template đã sửa (`helm template` có/không labels: OK). Thiếu TLS sắp hết hạn, SIEM |
-| 9.1 testkit | T | **MP** | MP | Có `@hieuny/webkit-testkit`; không có testkit Go — v3: `go/testkit/testkit.go` (Authz giả, NewWithDB, NewUser, Env.Do) + `@hieuny/webkit-testkit`. Thiếu fixture nhóm/quyền thật, testcontainers, test đếm SQL |
+| 9.1 testkit | T | **MP** | MP | Có `@hieunyit/webkit-testkit`; không có testkit Go — v3: `go/testkit/testkit.go` (Authz giả, NewWithDB, NewUser, Env.Do) + `@hieunyit/webkit-testkit`. Thiếu fixture nhóm/quyền thật, testcontainers, test đếm SQL |
 | 9.1 Test quyền sinh từ x-permission | T | T | **MP** | v3: `go/testkit/xpermission.go:41-75`: kiểm tính nhất quán route ↔ OpenAPI (tĩnh), chưa sinh kịch bản 401/403/2xx/404 |
 | 9.1 e2e/axe | T | **MP** | MP |  |
 | 9.1 Storybook | T | T | **MP** | v3: `web/packages/webkit-ui/.storybook`, 18 file `src/stories`; `storybook:build` không chạy trong CI |

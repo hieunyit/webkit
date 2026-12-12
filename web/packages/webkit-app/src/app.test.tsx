@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { createApiClient, defineModule } from '@hieuny/webkit-core';
+import { createApiClient, defineModule } from '@hieunyit/webkit-core';
 import { createApp } from './index';
 
 function jsonRes(body: unknown, status = 200) {

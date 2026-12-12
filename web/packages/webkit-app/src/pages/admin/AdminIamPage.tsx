@@ -18,7 +18,7 @@ import {
   type SavedFilter,
   type ServiceAccount,
   type User,
-} from '@hieuny/webkit-core';
+} from '@hieunyit/webkit-core';
 import {
   Badge,
   Button,
@@ -45,7 +45,7 @@ import {
   useWebkitForm,
   type FilterChip,
   type StatusDotTone,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 import { ExportDialog } from '../../dataio/ExportDialog';
 import { useBulkTable } from '../../bulk/useBulkTable';
 import { CsvTooLargeError, downloadListCsv } from '../../dataio/api';

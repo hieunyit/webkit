@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Eraser, KeyRound, MailPlus, MailX, UserCheck } from 'lucide-react';
-import { useAuth, usePermission, type User } from '@hieuny/webkit-core';
+import { useAuth, usePermission, type User } from '@hieunyit/webkit-core';
 import {
   Alert,
   Button,
@@ -13,7 +13,7 @@ import {
   Textarea,
   applyProblemErrorsToForm,
   useToast,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 type Kind = 'enable' | 'sendReset' | 'resend' | 'revoke' | 'anonymize' | null;
 

@@ -8,7 +8,7 @@
     "apps/*"
   ],
   "scripts": {
-    "build": "npm run build -w @hieuny/webkit-core && npm run build -w @hieuny/webkit-ui && npm run build -w @hieuny/webkit-app && npm run build -w @hieuny/webkit-testkit && npm run build -w @hieuny/webkit-demo",
+    "build": "npm run build -w @hieunyit/webkit-core && npm run build -w @hieunyit/webkit-ui && npm run build -w @hieunyit/webkit-app && npm run build -w @hieunyit/webkit-testkit && npm run build -w @hieunyit/webkit-demo",
     "test": "vitest run",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "test:e2e:real": "bash e2e/real/run.sh",
@@ -16,8 +16,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:budget": "node scripts/check-budget.mjs",
-    "storybook": "npm run storybook -w @hieuny/webkit-ui",
-    "storybook:build": "npm run storybook:build -w @hieuny/webkit-ui",
+    "storybook": "npm run storybook -w @hieunyit/webkit-ui",
+    "storybook:build": "npm run storybook:build -w @hieunyit/webkit-ui",
     "test:storybook-a11y": "node e2e/storybook-axe.mjs",
     "knip": "knip",
     "gen:api": "node scripts/gen-api.mjs",

@@ -1,5 +1,5 @@
 import './index.css';
-import { createApp } from '@hieuny/webkit-app';
+import { createApp } from '@hieunyit/webkit-app';
 import inventory from './modules/inventory';
 
 createApp({

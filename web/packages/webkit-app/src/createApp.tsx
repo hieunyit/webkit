@@ -35,8 +35,8 @@ import {
   type UserSeed,
   type WebkitApiClient,
   type WebkitModule,
-} from '@hieuny/webkit-core';
-import { LoadingState, ToastProvider, useToast } from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-core';
+import { LoadingState, ToastProvider, useToast } from '@hieunyit/webkit-ui';
 import { createMutationCache, type ErrorSink } from './lib/mutationErrors';
 import { EN_MOCKUP_OVERRIDES, VI_MOCKUP_OVERRIDES } from './i18n/mockupOverrides';
 import { RequireBundle, type LazyBundleName } from './i18n/lazyBundles';

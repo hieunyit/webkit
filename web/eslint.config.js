@@ -46,10 +46,10 @@ export default tseslint.config(
           patterns: [
             {
               group: [
-                '@hieuny/webkit-core/*',
-                '@hieuny/webkit-app/*',
-                '@hieuny/webkit-ui/*',
-                '!@hieuny/webkit-ui/styles.css',
+                '@hieunyit/webkit-core/*',
+                '@hieunyit/webkit-app/*',
+                '@hieunyit/webkit-ui/*',
+                '!@hieunyit/webkit-ui/styles.css',
               ],
               message: 'Deep imports from webkit framework packages are forbidden. Import from package root.',
             },

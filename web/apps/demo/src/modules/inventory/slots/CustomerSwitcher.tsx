@@ -1,7 +1,7 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@hieuny/webkit-core';
-import { Select } from '@hieuny/webkit-ui';
+import { useAuth } from '@hieunyit/webkit-core';
+import { Select } from '@hieunyit/webkit-ui';
 
 export default function CustomerSwitcher() {
   const { t } = useTranslation('inventory');

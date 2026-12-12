@@ -16,7 +16,7 @@ import {
   generateIdempotencyKey,
   isApiError,
   type ApiProblem,
-} from '@hieuny/webkit-core';
+} from '@hieunyit/webkit-core';
 import { Alert, Button } from './primitives';
 import { Dialog } from './Dialog';
 

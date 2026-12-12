@@ -1,11 +1,11 @@
 /**
- * @hieuny/webkit-testkit — công cụ test frontend cho module (đặc tả 9.1): app shell giả với phiên và quyền,
+ * @hieunyit/webkit-testkit — công cụ test frontend cho module (đặc tả 9.1): app shell giả với phiên và quyền,
  * API giả theo đường dẫn, và bộ kiểm quyền sinh từ khai báo route của module.
  */
 import { render, waitFor, type RenderResult } from '@testing-library/react';
 import { createMemoryHistory, type RouterHistory } from '@tanstack/react-router';
-import { createApiClient, type UserSeed, type WebkitModule } from '@hieuny/webkit-core';
-import { createApp } from '@hieuny/webkit-app';
+import { createApiClient, type UserSeed, type WebkitModule } from '@hieunyit/webkit-core';
+import { createApp } from '@hieunyit/webkit-app';
 
 export function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {

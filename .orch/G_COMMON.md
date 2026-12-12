@@ -1,6 +1,6 @@
 # Luật chung đợt G (sqlc/codegen, nhất quán, dọn dư thừa, hiệu năng, UI chuyên nghiệp, bảo mật)
 - Repo: /home/sysadmin/webkit. Đặc tả: docs/spec.txt (stack ở các dòng 43-114). Báo cáo tuân thủ: docs/COMPLIANCE.md. Tiến độ các đợt trước: docs/progress/*.md.
-- Module Go: github.com/hieunyit/webkit. npm scope: @hieuny/webkit-*. Go 1.26.
+- Module Go: github.com/hieunyit/webkit. npm scope: @hieunyit/webkit-*. Go 1.26.
 - Chạy lệnh Go qua `docker run --rm --network host -v "$PWD":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false golang:1.26 ...`.
   - Bắt buộc có GOFLAGS=-buildvcs=false, vì repo có thư mục .git rỗng.
   - KHÔNG commit, KHÔNG push, KHÔNG sửa .git.

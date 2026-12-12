@@ -12,7 +12,7 @@ import {
   type ScimTokenCreated,
   type ScimToken,
   type SsoProviderAdmin,
-} from '@hieuny/webkit-core';
+} from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -31,7 +31,7 @@ import {
   useIdempotencyKey,
   useToast,
   useWebkitForm,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 const mappingSchema = z.object({
   provider_id: z.string().min(1),

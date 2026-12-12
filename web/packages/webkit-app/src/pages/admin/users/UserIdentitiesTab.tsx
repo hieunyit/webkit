@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth, usePermission, type User, type UserIdentity } from '@hieuny/webkit-core';
+import { useAuth, usePermission, type User, type UserIdentity } from '@hieunyit/webkit-core';
 import {
   Button,
   Card,
@@ -18,7 +18,7 @@ import {
   TableHeader,
   TableRow,
   useToast,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 /** Tab "Liên kết SSO": GET /users/{id}/identities; gỡ liên kết = DELETE kèm If-Match (version của identity). */
 export function UserIdentitiesTab({ user }: { user: User }) {

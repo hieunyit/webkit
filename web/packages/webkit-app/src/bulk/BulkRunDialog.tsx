@@ -8,8 +8,8 @@ import {
   type BulkItemResult,
   type BulkProgress,
   type BulkRunSummary,
-} from '@hieuny/webkit-core';
-import { Alert, Badge, Button, Dialog, Input, Label, useToast } from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-core';
+import { Alert, Badge, Button, Dialog, Input, Label, useToast } from '@hieunyit/webkit-ui';
 import { RequireBundle } from '../i18n/lazyBundles';
 import type { PendingBulk } from './useBulkTable';
 

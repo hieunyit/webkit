@@ -6,9 +6,9 @@ import {
   useAuth,
   type SearchResultItem,
   type WebkitModule,
-} from '@hieuny/webkit-core';
+} from '@hieunyit/webkit-core';
 import { safeInternalPath } from '../lib/safePath';
-import { Dialog, Input } from '@hieuny/webkit-ui';
+import { Dialog, Input } from '@hieunyit/webkit-ui';
 
 export function GlobalSearchModal({
   open,

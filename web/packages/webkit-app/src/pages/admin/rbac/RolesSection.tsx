@@ -3,8 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { isApiError, useAuth, usePermission, type Role } from '@hieuny/webkit-core';
-import { Alert, Badge, Button, Dialog, FormField, Input, ListPage } from '@hieuny/webkit-ui';
+import { isApiError, useAuth, usePermission, type Role } from '@hieunyit/webkit-core';
+import { Alert, Badge, Button, Dialog, FormField, Input, ListPage } from '@hieunyit/webkit-ui';
 import { PAGE_TOKEN_FIELD, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { PermissionPicker } from './PermissionPicker';
 

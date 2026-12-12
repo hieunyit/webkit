@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth, type SavedFilter } from '@hieuny/webkit-core';
+import { useAuth, type SavedFilter } from '@hieunyit/webkit-core';
 import {
   Alert,
   Button,
@@ -24,7 +24,7 @@ import {
   TableRow,
   applyProblemErrorsToForm,
   useToast,
-} from '@hieuny/webkit-ui';
+} from '@hieunyit/webkit-ui';
 
 /** GET /me/login-history (30 ngày gần nhất), phân trang theo page_token. */
 export function LoginHistoryCard() {
