@@ -538,11 +538,15 @@ jobs:
         run: |
           docker build -f deploy/Dockerfile -t webkit:dast .
           K="1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
-          docker run -d --name app --network host \
-            -e WEBKIT_DB_URL="postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable" \
-            -e WEBKIT_APP_DEPLOY_ENV=staging -e WEBKIT_APP_BASE_URL=http://localhost:8080 \
-            -e WEBKIT_KEYS_TOTP="$K" -e WEBKIT_KEYS_CSRF="$K" -e WEBKIT_KEYS_SSO_COOKIE="$K" -e WEBKIT_KEYS_PAGE_TOKEN="$K" \
-            webkit:dast
+          args=(--network host
+            -e WEBKIT_DB_URL="postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable"
+            -e WEBKIT_APP_DEPLOY_ENV=staging -e WEBKIT_APP_BASE_URL=http://localhost:8080
+            -e WEBKIT_KEYS_TOTP="$K" -e WEBKIT_KEYS_CSRF="$K" -e WEBKIT_KEYS_SSO_COOKIE="$K" -e WEBKIT_KEYS_PAGE_TOKEN="$K"
+            # staging refuses to start without its own database password per isolated plugin
+            -e WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(openssl rand -hex 16)"
+            -e WEBKIT_PLUGIN_REPORTS_DB_PASSWORD="$(openssl rand -hex 16)")
+          docker run --rm "${args[@]}" webkit:dast migrate
+          docker run -d --name app "${args[@]}" webkit:dast
           ready=0
           for _ in $(seq 1 30); do
             if curl -fs localhost:8080/healthz; then ready=1; break; fi
