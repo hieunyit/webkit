@@ -48,5 +48,9 @@ SELECT (SELECT n FROM prev)::bigint AS known, (SELECT count(*) FROM dev WHERE in
 -- name: CredentialUpsert :exec
 INSERT INTO core.credentials(user_id,password_hash) VALUES(@user_id,@password_hash) ON CONFLICT (user_id) DO UPDATE SET password_hash= @password_hash, password_changed_at=now();
 
+-- name: CredentialReplace :execrows
+-- Password change: only over the hash the current password was checked against. A reset that ran meanwhile wins.
+UPDATE core.credentials SET password_hash= @password_hash, password_changed_at=now() WHERE user_id= @user_id AND password_hash= @old_hash;
+
 -- name: CredentialDelete :exec
 DELETE FROM core.credentials WHERE user_id= @user_id;

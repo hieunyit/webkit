@@ -710,6 +710,7 @@ type CoreStorageObject struct {
 	UpdatedAt       time.Time
 	Reserved        int64
 	ReservedObjects int32
+	Credit          int64
 }
 
 type CoreSystemSetting struct {

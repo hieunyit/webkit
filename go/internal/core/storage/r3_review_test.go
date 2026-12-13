@@ -201,6 +201,63 @@ func TestR_3_ReplacementCountsOldSizeOnce(t *testing.T) {
 	}
 }
 
+// TestT_CreditFollowsTheReplacedVersion (pre-merge review T-5): deleting or shrinking the version an in-flight
+// replacement writes against does not free its bytes for others while the replacement still holds them.
+func TestT_CreditFollowsTheReplacedVersion(t *testing.T) {
+	f := newFixture(t, storage.Config{})
+	ctx := context.Background()
+	st := f.store("c", storage.Limits{QuotaBytes: 100, MaxObjectBytes: 100, MaxObjects: 10})
+	put := func(key string, n int) error {
+		_, err := st.Put(ctx, key, strings.NewReader(strings.Repeat("x", n)), module.PutOptions{})
+		return err
+	}
+	replace := func(key string, n int) (finish func() error) {
+		gate, sent, errs := make(chan struct{}), make(chan struct{}, 1), make(chan error, 1)
+		go func() {
+			_, err := st.Put(ctx, key, &gatedReader{n: n, sent: sent, gate: gate}, module.PutOptions{MaxSize: int64(n)})
+			errs <- err
+		}()
+		<-sent
+		return func() error { close(gate); return <-errs }
+	}
+	if err := put("a", 80); err != nil {
+		t.Fatal(err)
+	}
+	finish := replace("a", 80)
+	if err := st.Delete(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if b, o := f.reserved("c"); b != 80 || o != 1 {
+		t.Fatalf("after the delete: %d bytes, %d objects reserved, want 80 and 1", b, o)
+	}
+	if err := put("b", 21); !errors.Is(err, module.ErrStorageQuota) {
+		t.Fatalf("21 bytes next to 80 in flight, quota 100: %v", err)
+	}
+	if err := finish(); err != nil {
+		t.Fatal(err)
+	}
+	if u, _ := st.Usage(ctx); u.Bytes != 80 || u.Objects != 1 {
+		t.Fatalf("usage %+v", u)
+	}
+	// A second, smaller replacement commits first: only the 70 bytes it freed become a reservation.
+	finish = replace("a", 80)
+	if err := put("a", 10); err != nil {
+		t.Fatal(err)
+	}
+	if b, o := f.reserved("c"); b != 70 || o != 0 {
+		t.Fatalf("after the smaller replacement: %d bytes, %d objects reserved, want 70 and 0", b, o)
+	}
+	if err := finish(); err != nil {
+		t.Fatal(err)
+	}
+	if b, o := f.reserved("c"); b != 0 || o != 0 {
+		t.Fatalf("not released: %d bytes, %d objects", b, o)
+	}
+	if u, _ := st.Usage(ctx); u.Bytes != 80 || u.Objects != 1 {
+		t.Fatalf("usage %+v", u)
+	}
+}
+
 type scanFunc func(ctx context.Context, r io.Reader) (bool, string, error)
 
 func (f scanFunc) Scan(ctx context.Context, r io.Reader) (bool, string, error) { return f(ctx, r) }

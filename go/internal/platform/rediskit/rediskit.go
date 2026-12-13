@@ -5,6 +5,7 @@ package rediskit
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -31,6 +32,9 @@ type Options struct {
 	URL string
 	// Prefix isolates this deployment's keys, e.g. "wk:prod:"; the ACL user of the deployment is limited to it.
 	Prefix string
+	// KeySecret (at least 16 bytes, the same on every pod) keys the hash of the variable part of a key. Without it, the
+	// hash of an IP address could be reversed by trying them all.
+	KeySecret []byte
 	// Timeout bounds one operation, connection included (default 50 ms): Redis must never make a request slow.
 	Timeout time.Duration
 	// Cooldown is how long operations fail at once after an error (default 1 s), so that an outage costs one timeout
@@ -43,6 +47,7 @@ type Options struct {
 type Client struct {
 	rdb       redis.UniversalClient
 	prefix    string
+	secret    []byte
 	timeout   time.Duration
 	cooldown  time.Duration
 	downUntil atomic.Int64 // unix nanoseconds
@@ -57,6 +62,9 @@ func New(o Options) (*Client, error) {
 	}
 	if strings.TrimSpace(o.Prefix) == "" {
 		return nil, errors.New("redis key prefix must not be empty")
+	}
+	if len(o.KeySecret) < 16 {
+		return nil, errors.New("redis key secret must have at least 16 bytes")
 	}
 	ro, err := redis.ParseURL(o.URL)
 	if err != nil {
@@ -74,7 +82,7 @@ func New(o Options) (*Client, error) {
 	ro.MaxRetries = -1 // a retried INCR counts twice, and the fallback is faster
 	ro.ContextTimeoutEnabled = true
 	ro.DialTimeout, ro.ReadTimeout, ro.WriteTimeout, ro.PoolTimeout = o.Timeout, o.Timeout, o.Timeout, o.Timeout
-	return &Client{rdb: redis.NewClient(ro), prefix: o.Prefix, timeout: o.Timeout, cooldown: o.Cooldown}, nil
+	return &Client{rdb: redis.NewClient(ro), prefix: o.Prefix, secret: o.KeySecret, timeout: o.Timeout, cooldown: o.Cooldown}, nil
 }
 
 func (c *Client) Close() error { return c.rdb.Close() }
@@ -90,7 +98,7 @@ func (c *Client) Ping(ctx context.Context) error {
 // Key builds a key under the deployment prefix. The variable part is hashed: it may hold an IP address or a user id,
 // which must not be readable in Redis, and its length and characters are the caller's.
 func (c *Client) Key(space string, parts ...string) string {
-	h := sha256.New()
+	h := hmac.New(sha256.New, c.secret)
 	for _, p := range parts {
 		h.Write([]byte(strconv.Itoa(len(p)) + ":" + p)) // hash.Hash never returns an error
 	}
@@ -108,6 +116,9 @@ func (c *Client) do(ctx context.Context, fn func(context.Context) error) error {
 	err := fn(octx)
 	if err == nil || errors.Is(err, redis.Nil) || ctx.Err() != nil {
 		return err
+	}
+	if errors.Is(err, redis.ErrPoolTimeout) { // this pod is busy, Redis is not down: no cooldown for the other calls
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
 	c.failures.Add(1)
 	c.downUntil.Store(time.Now().Add(c.cooldown).UnixNano())

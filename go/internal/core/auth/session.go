@@ -97,6 +97,8 @@ type NewSession struct {
 	SSOSid     string
 	Pending    map[string]any
 	CreatedAt  time.Time // keep the original absolute deadline when rotating
+	// PasswordHash is the stored hash a password login was checked against: if it changed since, no session is created.
+	PasswordHash string
 }
 
 // CreateSession inserts a session and returns the raw cookie value; the user must be active (account_locked otherwise).
@@ -122,11 +124,16 @@ func (s *Service) CreateSession(ctx context.Context, q dbq, n NewSession, meta R
 	}
 	inserted, err := store.New(q).SessionInsert(ctx, store.SessionInsertParams{IDHash: h, UserID: n.UserID, State: n.State, CreatedAt: created,
 		LastSeenAt: seen, ExpiresAt: exp, Ip: meta.IP, UserAgent: trunc(meta.UserAgent, 300), AuthMethod: n.AuthMethod, Amr: amr,
-		SsoIssuer: n.SSOIssuer, SsoSid: n.SSOSid, Pending: pj})
+		SsoIssuer: n.SSOIssuer, SsoSid: n.SSOSid, Pending: pj, PasswordHash: n.PasswordHash})
 	if err != nil {
 		return "", nil, err
 	}
 	if inserted != 1 { // the user is locked, disabled or gone, possibly since the caller read it (EXTERNAL-7 #2)
+		if n.PasswordHash != "" {
+			if st, err := store.New(q).UserLockStatus(ctx, n.UserID); err == nil && st == "active" {
+				return "", nil, apierr.New("invalid_credentials") // the password was reset or changed meanwhile
+			}
+		}
 		return "", nil, apierr.New("account_locked")
 	}
 	// Built from what was just inserted instead of re-reading the row (one query less per login, PERF G6b).

@@ -75,10 +75,42 @@ func TestT_1_NoSilentLinkAfterMFAReset(t *testing.T) {
 	}
 }
 
+// Pre-merge review T-1, the whole path: a SCIM user signs in with a password, an admin resets the MFA, and somebody with
+// the same verified address at the IdP gets neither a link nor a session.
+func TestT_1_NoSilentLinkToUsedSCIMAccount(t *testing.T) {
+	_, s, ik, pool, h := setup(t, nil)
+	ctx := context.Background()
+	applyMigration(t, pool, "../../migrations/core/202612010003_iam_rbac.sql")
+	id := addUser(t, pool, "used@corp.vn", true)
+	if _, err := pool.Exec(ctx, `UPDATE core.users SET scim_managed=true WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishLogin(ctx, id, "password", auth.ReqMeta{IP: "192.0.2.9"}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ResetMFA(ctx, tx, id); err == nil {
+		err = tx.Commit(ctx)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loc, ck := t1SignIn(t, h, ik, "sub-evil", "used@corp.vn", nil); loc != "/login?error=sso_not_provisioned" || ck != nil {
+		t.Fatalf("linked without a confirmation: %s", loc)
+	}
+	if n := t1Count(t, pool, `SELECT (SELECT count(*) FROM core.identities) + (SELECT count(*) FROM core.sessions)`); n != 0 {
+		t.Fatal("identity or session written")
+	}
+}
+
 // 2.6: who may be linked by email alone.
 func TestT_1_FirstSSOLogin(t *testing.T) {
 	_, s, ik, pool, h := setup(t, nil)
 	ctx := context.Background()
+	applyMigration(t, pool, "../../migrations/core/202612010003_iam_rbac.sql")
 	set := func(email, cols string) uuid.UUID {
 		id := addUser(t, pool, email, false)
 		if _, err := pool.Exec(ctx, `UPDATE core.users SET `+cols+` WHERE id=$1`, id); err != nil {
@@ -93,10 +125,20 @@ func TestT_1_FirstSSOLogin(t *testing.T) {
 	}
 	set("scim@corp.vn", `scim_managed=true`)
 	set("scimroot@corp.vn", `scim_managed=true, is_super_admin=true`)
+	// Pre-merge review T-1: a SCIM account that was used (then reset), and super_admin held through a group.
+	set("used@corp.vn", `scim_managed=true, last_login_at=now()`)
+	viaGroup := set("grouproot@corp.vn", `scim_managed=true`)
+	if _, err := pool.Exec(ctx, `WITH g AS (INSERT INTO core.groups(name) VALUES('t1-root') RETURNING id), m AS (
+			INSERT INTO core.group_members(group_id,user_id) SELECT id,$1 FROM g),
+		ro AS (INSERT INTO core.roles(code,name) VALUES('super_admin','Super admin') ON CONFLICT (code) DO UPDATE SET code=excluded.code RETURNING id)
+		INSERT INTO core.role_bindings(subject_type,subject_id,role_id) SELECT 'group',g.id,ro.id FROM g,ro`, viaGroup); err != nil {
+		t.Fatal(err)
+	}
 	linked := set("linked@corp.vn", `scim_managed=true`)
 	pool.Exec(ctx, `INSERT INTO core.identities(user_id,provider_id,issuer,subject) VALUES($1,'kc',$2,'sub-old')`, linked, ik.srv.URL)
 	const refused = "/login?error=sso_not_provisioned"
-	for email, want := range map[string]string{"inv@corp.vn": "/login/mfa", "scim@corp.vn": "/login/mfa", "scimroot@corp.vn": refused, "linked@corp.vn": refused} {
+	for email, want := range map[string]string{"inv@corp.vn": "/login/mfa", "scim@corp.vn": "/login/mfa", "scimroot@corp.vn": refused, "linked@corp.vn": refused,
+		"used@corp.vn": refused, "grouproot@corp.vn": refused} {
 		if loc, _ := t1SignIn(t, h, ik, "sub-"+email, email, nil); loc != want {
 			t.Errorf("%s: %s, want %s", email, loc, want)
 		}

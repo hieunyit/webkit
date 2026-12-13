@@ -53,8 +53,6 @@ func TestNTF01_MailpitPasswordResetRetryAndLink(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO core.users(id,email,name,status,locale) VALUES($1,$2,'Mp','active','vi')`, uuid.New(), email); err != nil {
 		t.Fatal(err)
 	}
-	_, _ = http.DefaultClient.Do(mustReq(t, "DELETE", api+"/api/v1/messages"))
-
 	good := *c.notify.Service().DefaultSMTP
 	if good.Host == "" || good.TLSMode != "none" {
 		t.Fatalf("WEBKIT_SMTP_URL not applied: %+v", good)
@@ -68,6 +66,15 @@ func TestNTF01_MailpitPasswordResetRetryAndLink(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT id FROM core.jobs WHERE name='notify.send_email' AND payload->>'to'=$1`, email).Scan(&jobID); err != nil {
 		t.Fatalf("job not enqueued: %v", err)
 	}
+	// ProcessOnce runs the job that is due the longest, and other tests leave due jobs in the shared database: put ours
+	// first. (The inbox is shared too, so it is searched by this run's unique address and never emptied.)
+	first := func() {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `UPDATE core.jobs SET run_at='2000-01-01' WHERE id=$1`, jobID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first()
 	// Two failures: job stays queued, attempt counts up, run_at grows exponentially (2s then 4s base backoff).
 	for attempt, want := range []time.Duration{2 * time.Second, 4 * time.Second} {
 		if ok, err := js.ProcessOnce(ctx); !ok || err != nil {
@@ -82,9 +89,7 @@ func TestNTF01_MailpitPasswordResetRetryAndLink(t *testing.T) {
 		if st != "queued" || n != attempt+1 || lastErr == "" || delay < want.Seconds()-0.5 || delay > want.Seconds()+0.5 {
 			t.Fatalf("attempt %d: status=%s attempt=%d delay=%.1fs err=%q (want queued, backoff ~%s)", attempt+1, st, n, delay, lastErr, want)
 		}
-		if _, err := pool.Exec(ctx, `UPDATE core.jobs SET run_at=now() WHERE id=$1`, jobID); err != nil {
-			t.Fatal(err)
-		}
+		first()
 	}
 	// SMTP recovers: third attempt delivers.
 	c.notify.Service().DefaultSMTP = &good
@@ -138,14 +143,6 @@ func TestNTF01_MailpitPasswordResetRetryAndLink(t *testing.T) {
 	if !strings.Contains(string(spa), "path: '/reset/$token'") {
 		t.Fatal("SPA has no /reset/$token route")
 	}
-}
-
-func mustReq(t *testing.T, method, u string) *http.Request {
-	r, err := http.NewRequest(method, u, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
 }
 
 func getJSON(t *testing.T, u string, v any) {

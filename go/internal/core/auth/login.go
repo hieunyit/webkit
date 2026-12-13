@@ -103,7 +103,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta ReqMet
 	var newDev bool
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		var e error
-		raw, sess, e = s.CreateSession(ctx, tx, NewSession{UserID: u.ID, State: state, AMR: []string{"pwd"}}, meta)
+		raw, sess, e = s.CreateSession(ctx, tx, NewSession{UserID: u.ID, State: state, AMR: []string{"pwd"}, PasswordHash: u.Hash}, meta)
 		if e == nil && state == StateActive {
 			newDev, e = s.completeLogin(ctx, tx, u, "password", meta)
 		}
@@ -459,8 +459,12 @@ func (s *Service) ChangePassword(ctx context.Context, sess *Session, current, ne
 		return err
 	}
 	return s.inTx(ctx, func(tx pgx.Tx) error {
-		if err := upsertPassword(ctx, tx, u.ID, hash); err != nil {
+		n, err := store.New(tx).CredentialReplace(ctx, store.CredentialReplaceParams{UserID: u.ID, OldHash: u.Hash, PasswordHash: hash})
+		if err != nil {
 			return err
+		}
+		if n != 1 { // reset or changed while this request hashed: do not bring a password back (review T-2)
+			return apierr.New("invalid_credentials").WithDetail("Current password is incorrect")
 		}
 		if _, err := s.RevokeUserSessions(ctx, tx, u.ID, sess.IDHash); err != nil {
 			return err
@@ -706,6 +710,11 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, name st
 		}
 		if raw, sess, e = s.CreateSession(ctx, tx, NewSession{UserID: id, State: state, AMR: []string{"pwd"}}, meta); e != nil {
 			return e
+		}
+		if state == StateActive { // this is a completed login: history, known device, last_login_at (mayLinkByEmail reads it)
+			if _, e = s.completeLogin(ctx, tx, u, "password", meta); e != nil {
+				return e
+			}
 		}
 		return s.audit(ctx, tx, "auth.invitation_accepted", "user", id, nil)
 	})

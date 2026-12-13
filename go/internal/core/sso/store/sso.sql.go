@@ -247,7 +247,7 @@ func (q *Queries) UserActivateInvited(ctx context.Context, id uuid.UUID) (int64,
 
 const userForSSOByEmail = `-- name: UserForSSOByEmail :one
 SELECT id, email, status, is_super_admin, scim_managed, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password,
-       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
+       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked, (u.last_login_at IS NOT NULL)::boolean AS signed_in
 FROM core.users u WHERE u.email = $1
 `
 
@@ -259,6 +259,7 @@ type UserForSSOByEmailRow struct {
 	ScimManaged  bool
 	HasPassword  bool
 	IdpLinked    bool
+	SignedIn     bool
 }
 
 func (q *Queries) UserForSSOByEmail(ctx context.Context, email string) (UserForSSOByEmailRow, error) {
@@ -272,13 +273,14 @@ func (q *Queries) UserForSSOByEmail(ctx context.Context, email string) (UserForS
 		&i.ScimManaged,
 		&i.HasPassword,
 		&i.IdpLinked,
+		&i.SignedIn,
 	)
 	return i, err
 }
 
 const userForSSOLock = `-- name: UserForSSOLock :one
 SELECT id, email, status, is_super_admin, scim_managed, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password,
-       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
+       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked, (u.last_login_at IS NOT NULL)::boolean AS signed_in
 FROM core.users u WHERE u.id = $1 FOR NO KEY UPDATE OF u
 `
 
@@ -290,6 +292,7 @@ type UserForSSOLockRow struct {
 	ScimManaged  bool
 	HasPassword  bool
 	IdpLinked    bool
+	SignedIn     bool
 }
 
 // UserForSSOByEmail re-read under the row lock before an identity is linked without a confirmation.
@@ -304,6 +307,7 @@ func (q *Queries) UserForSSOLock(ctx context.Context, id uuid.UUID) (UserForSSOL
 		&i.ScimManaged,
 		&i.HasPassword,
 		&i.IdpLinked,
+		&i.SignedIn,
 	)
 	return i, err
 }

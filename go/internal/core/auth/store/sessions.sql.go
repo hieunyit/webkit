@@ -113,31 +113,39 @@ func (q *Queries) SessionGet(ctx context.Context, idHash []byte) (SessionGetRow,
 }
 
 const sessionInsert = `-- name: SessionInsert :execrows
+WITH u AS MATERIALIZED (
+  SELECT id FROM core.users WHERE id= $14 AND status='active' FOR NO KEY UPDATE
+), c AS MATERIALIZED (
+  SELECT cr.user_id FROM u JOIN core.credentials cr ON cr.user_id=u.id WHERE cr.password_hash= $13::text FOR SHARE OF cr
+)
 INSERT INTO core.sessions(id_hash,user_id,state,created_at,last_seen_at,expires_at,ip,user_agent,auth_method,amr,sso_issuer,sso_sid,pending)
 SELECT $1::bytea,u.id,$2::text,$3::timestamptz,$4::timestamptz,$5::timestamptz,$6::text,$7::text,$8::text,$9::text[],
   NULLIF($10::text,''),NULLIF($11::text,''),$12::jsonb
-FROM core.users u WHERE u.id= $13 AND u.status='active' FOR NO KEY UPDATE
+FROM u WHERE $13::text='' OR EXISTS(SELECT 1 FROM c)
 `
 
 type SessionInsertParams struct {
-	IDHash     []byte
-	State      string
-	CreatedAt  time.Time
-	LastSeenAt time.Time
-	ExpiresAt  time.Time
-	Ip         string
-	UserAgent  string
-	AuthMethod string
-	Amr        []string
-	SsoIssuer  string
-	SsoSid     string
-	Pending    []byte
-	UserID     uuid.UUID
+	IDHash       []byte
+	State        string
+	CreatedAt    time.Time
+	LastSeenAt   time.Time
+	ExpiresAt    time.Time
+	Ip           string
+	UserAgent    string
+	AuthMethod   string
+	Amr          []string
+	SsoIssuer    string
+	SsoSid       string
+	Pending      []byte
+	PasswordHash string
+	UserID       uuid.UUID
 }
 
 // EXTERNAL-7 #2: no session for a user that is not active. The row lock serialises with lock/disable (which update the
 // user, then delete its sessions): either this insert waits and sees the new status, or the delete sees this session.
 // FOR NO KEY UPDATE and not FOR SHARE: the same tx updates last_login_at, and two logins upgrading a share lock deadlock.
+// password_hash (login by password only, else ”) is the hash the password was checked against: when a reset or a change
+// replaced it meanwhile, no session. The user row is locked before the credential, the order of a password reset.
 func (q *Queries) SessionInsert(ctx context.Context, arg SessionInsertParams) (int64, error) {
 	result, err := q.db.Exec(ctx, sessionInsert,
 		arg.IDHash,
@@ -152,6 +160,7 @@ func (q *Queries) SessionInsert(ctx context.Context, arg SessionInsertParams) (i
 		arg.SsoIssuer,
 		arg.SsoSid,
 		arg.Pending,
+		arg.PasswordHash,
 		arg.UserID,
 	)
 	if err != nil {

@@ -2,10 +2,17 @@
 -- EXTERNAL-7 #2: no session for a user that is not active. The row lock serialises with lock/disable (which update the
 -- user, then delete its sessions): either this insert waits and sees the new status, or the delete sees this session.
 -- FOR NO KEY UPDATE and not FOR SHARE: the same tx updates last_login_at, and two logins upgrading a share lock deadlock.
+-- password_hash (login by password only, else '') is the hash the password was checked against: when a reset or a change
+-- replaced it meanwhile, no session. The user row is locked before the credential, the order of a password reset.
+WITH u AS MATERIALIZED (
+  SELECT id FROM core.users WHERE id= @user_id AND status='active' FOR NO KEY UPDATE
+), c AS MATERIALIZED (
+  SELECT cr.user_id FROM u JOIN core.credentials cr ON cr.user_id=u.id WHERE cr.password_hash= @password_hash::text FOR SHARE OF cr
+)
 INSERT INTO core.sessions(id_hash,user_id,state,created_at,last_seen_at,expires_at,ip,user_agent,auth_method,amr,sso_issuer,sso_sid,pending)
 SELECT @id_hash::bytea,u.id,@state::text,@created_at::timestamptz,@last_seen_at::timestamptz,@expires_at::timestamptz,@ip::text,@user_agent::text,@auth_method::text,@amr::text[],
   NULLIF(@sso_issuer::text,''),NULLIF(@sso_sid::text,''),@pending::jsonb
-FROM core.users u WHERE u.id= @user_id AND u.status='active' FOR NO KEY UPDATE;
+FROM u WHERE @password_hash::text='' OR EXISTS(SELECT 1 FROM c);
 
 -- name: SessionGet :one
 -- JOINs the owner so the cookie path needs no extra UserIsSuper/GetUserRef query (P2): is_super_admin is read fresh with

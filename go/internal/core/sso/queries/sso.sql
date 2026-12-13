@@ -4,13 +4,13 @@ FROM core.identities i JOIN core.users u ON u.id = i.user_id WHERE i.issuer = @i
 
 -- name: UserForSSOByEmail :one
 SELECT id, email, status, is_super_admin, scim_managed, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password,
-       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
+       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked, (u.last_login_at IS NOT NULL)::boolean AS signed_in
 FROM core.users u WHERE u.email = @email;
 
 -- name: UserForSSOLock :one
 -- UserForSSOByEmail re-read under the row lock before an identity is linked without a confirmation.
 SELECT id, email, status, is_super_admin, scim_managed, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password,
-       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
+       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked, (u.last_login_at IS NOT NULL)::boolean AS signed_in
 FROM core.users u WHERE u.id = @id FOR NO KEY UPDATE OF u;
 
 -- name: UserInsertJIT :one

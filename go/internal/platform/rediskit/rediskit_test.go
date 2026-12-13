@@ -12,7 +12,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
+
+var testSecret = []byte("0123456789abcdef")
 
 // testClient returns a client on WEBKIT_TEST_REDIS (redis://localhost:6379/0) with its own key prefix.
 func testClient(t *testing.T, prefix string) *Client {
@@ -21,7 +24,7 @@ func testClient(t *testing.T, prefix string) *Client {
 	if u == "" {
 		t.Skip("WEBKIT_TEST_REDIS not set")
 	}
-	c, err := New(Options{URL: u, Prefix: prefix, Timeout: 2 * time.Second})
+	c, err := New(Options{URL: u, Prefix: prefix, KeySecret: testSecret, Timeout: 2 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,17 +39,24 @@ func TestRedis_OptionsValidated(t *testing.T) {
 		{URL: "redis://:s3cret@h:6379/0", Prefix: "wk:", RequireTLS: true},
 		{URL: "rediss://:s3cret@h:6379/0?skip_verify=true", Prefix: "wk:", RequireTLS: true},
 	} {
+		o.KeySecret = testSecret
 		if _, err := New(o); err == nil || strings.Contains(err.Error(), "s3cret") {
 			t.Errorf("%+v: err=%v", o, err)
 		}
 	}
-	if _, err := New(Options{URL: "rediss://:s3cret@h:6379/0", Prefix: "wk:", RequireTLS: true}); err != nil {
+	if _, err := New(Options{URL: "redis://h:6379/0", Prefix: "wk:", KeySecret: []byte("short")}); err == nil {
+		t.Error("short key secret accepted")
+	}
+	if _, err := New(Options{URL: "rediss://:s3cret@h:6379/0", Prefix: "wk:", KeySecret: testSecret, RequireTLS: true}); err != nil {
 		t.Error(err)
 	}
 }
 
 func TestRedis_KeysHideTheirInputAndDoNotCollide(t *testing.T) {
-	c := &Client{prefix: "wk:t:"}
+	c := &Client{prefix: "wk:t:", secret: testSecret}
+	if c.Key("rl", "x") == (&Client{prefix: "wk:t:", secret: []byte("another secret..")}).Key("rl", "x") {
+		t.Fatal("the key does not depend on the secret")
+	}
 	k := c.Key("rl", "login", "203.0.113.9")
 	if !strings.HasPrefix(k, "wk:t:rl:") || strings.Contains(k, "203.0.113.9") {
 		t.Fatal(k)
@@ -110,6 +120,18 @@ func TestRedis_CountersAddAndAlwaysExpire(t *testing.T) {
 	}
 }
 
+// A full connection pool sends that call to the fallback, but does not turn Redis off for the others.
+func TestRedis_BusyPoolIsNotAnOutage(t *testing.T) {
+	c := &Client{timeout: time.Second, cooldown: time.Minute}
+	err := c.do(context.Background(), func(context.Context) error { return redis.ErrPoolTimeout })
+	if !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	if err := c.do(context.Background(), func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("cooldown after a busy pool: %v", err)
+	}
+}
+
 // An outage costs one timeout, then calls fail at once until the cooldown ends. A caller that gives up is not an outage.
 func TestRedis_OutageFailsFast(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0") // accepts and never answers
@@ -117,7 +139,7 @@ func TestRedis_OutageFailsFast(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = ln.Close() }()
-	c, err := New(Options{URL: "redis://" + ln.Addr().String() + "/0", Prefix: "wk:", Timeout: 100 * time.Millisecond, Cooldown: time.Minute})
+	c, err := New(Options{URL: "redis://" + ln.Addr().String() + "/0", Prefix: "wk:", KeySecret: testSecret, Timeout: 100 * time.Millisecond, Cooldown: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}

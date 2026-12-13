@@ -20,6 +20,25 @@ func (q *Queries) CredentialDelete(ctx context.Context, userID uuid.UUID) error 
 	return err
 }
 
+const credentialReplace = `-- name: CredentialReplace :execrows
+UPDATE core.credentials SET password_hash= $1, password_changed_at=now() WHERE user_id= $2 AND password_hash= $3
+`
+
+type CredentialReplaceParams struct {
+	PasswordHash string
+	UserID       uuid.UUID
+	OldHash      string
+}
+
+// Password change: only over the hash the current password was checked against. A reset that ran meanwhile wins.
+func (q *Queries) CredentialReplace(ctx context.Context, arg CredentialReplaceParams) (int64, error) {
+	result, err := q.db.Exec(ctx, credentialReplace, arg.PasswordHash, arg.UserID, arg.OldHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const credentialUpsert = `-- name: CredentialUpsert :exec
 INSERT INTO core.credentials(user_id,password_hash) VALUES($1,$2) ON CONFLICT (user_id) DO UPDATE SET password_hash= $2, password_changed_at=now()
 `

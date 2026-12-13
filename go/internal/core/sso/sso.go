@@ -291,12 +291,20 @@ type ssoUser struct {
 // mayLinkByEmail reports whether an IdP login may claim this account by its email alone, without the local password
 // (EXTERNAL-7 #6): an invited user, for whom the link replaces the invitation, or an account SCIM provisioned that never
 // signed in. "No password" is not enough: a reset MFA deletes the password, and the account was then open to whoever
-// holds that address at the IdP. Such a user sets a new password first and confirms the link with it.
-func mayLinkByEmail(u store.UserForSSOLockRow) bool {
+// holds that address at the IdP. Such a user sets a new password first and confirms the link with it. SignedIn is what
+// tells a reset SCIM account from one that was never used; super_admin counts through a group too.
+func mayLinkByEmail(ctx context.Context, q *store.Queries, u store.UserForSSOLockRow) (bool, error) {
 	if u.HasPassword || u.IdpLinked {
-		return false
+		return false, nil
 	}
-	return u.Status == "invited" || (u.Status == "active" && u.ScimManaged && !u.IsSuperAdmin)
+	if u.Status == "invited" {
+		return true, nil
+	}
+	if u.Status != "active" || !u.ScimManaged || u.IsSuperAdmin || u.SignedIn {
+		return false, nil
+	}
+	super, err := q.UserHoldsSuperAdmin(ctx, store.UserHoldsSuperAdminParams{UserID: u.ID, Now: time.Now()})
+	return err == nil && !super, err
 }
 
 // errNotProvisioned aborts the login transaction with the public code sso_not_provisioned.
@@ -341,8 +349,14 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 				return "", "sso_not_provisioned", nil
 			}
 			pendingLink = u.hasPw
-			if !pendingLink && !mayLinkByEmail(store.UserForSSOLockRow(er)) {
-				return "", "sso_not_provisioned", errors.New("existing account without a password: link refused, send a password reset and confirm the link")
+			if !pendingLink {
+				ok, err := mayLinkByEmail(ctx, qs, store.UserForSSOLockRow(er))
+				if err != nil {
+					return "", "sso_idp_error", err
+				}
+				if !ok {
+					return "", "sso_not_provisioned", errors.New("existing account without a password: link refused, send a password reset and confirm the link")
+				}
 			}
 		case db.IsNoRows(err):
 			if m.cfg.Provisioning != "jit" {
@@ -415,7 +429,9 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 			if e != nil {
 				return e
 			}
-			if !mayLinkByEmail(cur) {
+			if ok, e := mayLinkByEmail(ctx, q, cur); e != nil {
+				return e
+			} else if !ok {
 				return errNotProvisioned
 			}
 		}

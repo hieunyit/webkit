@@ -296,3 +296,59 @@ R-M1 và R-M3 nên sửa cùng đợt. R-M2 chấp nhận được theo mô hìn
 | R-M3 semaphore dataset chung | Đã sửa trong một pod; trần toàn cụm vẫn nhân theo số pod | Tối đa 2 truy vấn mỗi actor trong 8 suất của process; `/datasets` và `:query` 60 lần/phút mỗi actor. Trần toàn cụm và phương án: reporting.md "Cluster-wide ceiling" | `TestR_2_PerActorConcurrency`, `TestR_2_DatasetsRateLimited` |
 | Low cột của kết quả row-level | Đã sửa | `checkResult` chỉ nhận chiều/chỉ số đã khai, đúng kiểu | `TestR_2_RowLevelColumns` |
 | Low `stats_audit_daily` | Đã sửa (có phần còn lại) | Migration `202612231101` bỏ cột phạm vi; `core.audit_daily` bỏ nhóm dưới 5 sự kiện với người xem theo phạm vi. Còn lại: so hai truy vấn chồng nhau vẫn suy ra được số nhỏ | `TestR_2_CoreDatasetsHTTP`, `TestR_2_MinCountHaving` |
+
+## Rà soát lại trước khi merge (đợt T)
+
+Bản "new" chép từ working tree lúc **2026-12-14 02:41:12 (+07)**; bản "old" là commit 55e7535. Cuối đợt đã so lại: `go/` và `tools/` của cây thật vẫn trùng với bản chép. DB riêng: `webkit_psr4_old`, `webkit_psr4_new`.
+
+**Kết luận: chưa merge.** R-H1, R-H2 và 8 mục HIGH của EXTERNAL-7 đã sửa thật ở đúng kịch bản được báo. Cần sửa T-1 trước khi merge; T-5 là lỗi mới do đợt này tạo ra, nên sửa cùng lúc. Các mục Thấp có thể để sau.
+
+### Phát hiện
+
+- **[Cao] T-1. Mục 2.6 còn hở với tài khoản SCIM** (`go/internal/core/sso/sso.go:295`, `mayLinkByEmail`). Điều kiện `active && scim_managed && !is_super_admin` không kiểm "chưa từng đăng nhập" như chú thích của hàm nói. Kịch bản: tài khoản SCIM có mật khẩu, đã từng đăng nhập; admin gọi `:resetMfa` (xoá mật khẩu); người khác có cùng email đã xác minh ở IdP đăng nhập SSO thì danh tính của họ được gắn vào tài khoản và họ nhận cookie phiên, không qua bước xác nhận. Đã chạy: thành công trên cả old và new; trước khi reset thì bị chuyển tới `/login/link`. Điều kiện cần: kẻ tấn công có danh tính ở IdP được tin, mang email đó. Đọc code, chưa chạy: super admin nhận quyền qua group không được nhận ra, vì hàm chỉ xem cột `is_super_admin`. Hướng sửa: đòi `last_login_at IS NULL` và dùng `UserHoldsSuperAdmin` như khi gỡ liên kết.
+- **[Trung bình] T-5. Vượt quota lưu trữ bằng credit của bản bị thay** (`go/internal/core/storage/service.go:246`). Lần ghi đè được dùng `oldSize` mà không giữ chỗ; xoá object cũ khi ghi đè còn chạy thì chỗ đó được giải phóng, lặp lại với key khác được. Đã chạy với quota 1 MiB: old từ chối cả 6 lần ghi đè; new cho 6 lần cùng chạy, kho giữ 4.718.592 byte (4,5 lần quota) trong khi usage báo 0. Chú thích "nhiều nhất gấp đôi quota" vì vậy sai. Khi commit quota vẫn đúng: chỉ 1 trong 6 thành công. Hướng sửa: khi `Delete` hoặc khi bản cũ bị thay, chuyển credit của lần ghi đè đang chạy thành giữ chỗ.
+- **[Thấp] T-2. `PUT /me/password` đang chạy ghi lại mật khẩu sau `:resetMfa`** (`go/internal/core/auth/login.go:432`). Đã chạy trên old và new, cửa sổ race được kéo dài bằng transaction giữ khoá. Có từ trước.
+- **[Thấp] T-3. Đăng nhập bằng mật khẩu cũ, đang chạy khi mật khẩu được đặt lại, vẫn nhận phiên.** Chạy như T-2. Có từ trước.
+- **[Thấp] T-4. Plugin isolated vẫn `ALTER TABLE ... SET NOT NULL` được lúc chạy** vì sở hữu bảng của mình, nên vẫn chặn được `DELETE FROM core.groups`. Đã chạy trên old và new.
+- **[Thấp] T-6. pluginlint không báo `go/parser.ParseFile("/proc/self/environ")`.** Đã chạy linter trên new. Chưa thử đọc dữ liệu; theo API thì chỉ lộ một phần nhỏ qua thông báo lỗi cú pháp.
+- **[Thấp, chỉ đọc code] Jobs:** `WorkerID` dùng chung cho cả tiến trình và `:retry` đặt `attempt` về 0, nên handler cũ có thể trùng fencing token với lần chạy mới trên cùng pod (cần mất lease mà tiến trình còn sống). Event delivery không có fencing.
+- **[Thấp, chỉ đọc code] rediskit (chưa nối vào app):** lỗi hết pool cũng bật cooldown và chuyển sang cửa sổ đếm của fallback, nên tải cao có thể nới giới hạn. Khoá chứa SHA-256 không có secret của IP, dò ngược được; nên dùng HMAC.
+
+### Tấn công đã chạy trên old và new
+
+| Mục | old | new |
+|---|---|---|
+| R-H1: migration và `Deps.DB` của plugin | chạy bằng role `webkit`, ghi được `core.users` | role `webkit_plugin_<id>`, bị từ chối, `pending_approval` |
+| R-H2: plugin chặn xoá group | NOT NULL, đổi tên cột, chuỗi FK: xoá bị chặn | bị từ chối bởi guard tĩnh hoặc bước kiểm catalog |
+| 2.1 đến 2.8 | tấn công thành công | bị chặn (trừ biến thể T-1) |
+| 2.2: 40 vòng khoá và đăng nhập đồng thời | 33 phiên sống của user đã khoá | 0 |
+| 2.3: token scope B trên mọi route GET | `/role-bindings` lộ scope A | không lộ |
+| 2.8: proxy IPv4-mapped, có zone | sai | đúng |
+| SSO với email chưa xác minh | không liên kết | không liên kết |
+| Idempotency: token yếu dùng lại key; user đã mất quyền | nhận phản hồi cũ | 403 |
+| Idempotency: 30 request song song; user khác cùng key | 1 dòng; không nhận được | 1 dòng; không nhận được |
+| 7 biến thể `goose ENVSUB`, NOTIFY gắn nhãn, `pg_notify` | được nhận | bị từ chối |
+
+Đính chính R-H1 của đợt R: guard module cũ đã từ chối DDL tĩnh lên `core`, nên "DDL tự do trong migration" là nói quá. Lỗi thật là role được dùng. Sau khi bước kiểm catalog từ chối, ràng buộc đã nằm trong DB, nên việc xoá group vẫn lỗi tới khi có người gỡ nó.
+
+**"Replay bỏ qua kiểm tra theo object" là Thấp.** Chỉ cùng người gọi, cùng credential, cùng body, trong 24 giờ, nhận lại đúng phản hồi cũ của mình; không có hành động mới. Chỉ quan sát được với một phản hồi 422 đã lưu trên `/role-bindings`. Theo code, chạy hai lần vẫn có thể xảy ra khi `completeLease` lỗi sau khi thao tác đã xong, khi gia hạn lease gián đoạn quá 90 giây, hoặc khi đồng hồ các pod lệch hơn khoảng 60 giây.
+
+### Luồng hợp lệ (chỉ chạy trên new)
+
+Đạt toàn bộ test có sẵn của: `core/{auth,sso,iam,rbac,privacy,dataio,jobs,storage}`, `platform/{idempotency,twophase,middleware,ratelimit,pluginiso,rediskit}` (rediskit với Redis 7.2 thật), `internal/{migrations,plugins}`, `module`, `webkit`. Trong đó có lời mời, SSO lần đầu, break-glass, đăng ký MFA, và xuất hoặc ẩn danh dữ liệu của plugin đã tắt. Thay đổi hành vi (đọc code): user active không mật khẩu, không thuộc SCIM, bị gỡ liên kết IdP thì phải đặt lại mật khẩu trước khi liên kết lại.
+
+### Chưa kiểm
+
+UI và e2e; S3 thật; migrate lock với nhiều tiến trình và race của twophase bằng PoC riêng (chỉ đọc code và chạy test có sẵn); egress/`Deps.HTTP` bằng PoC riêng ngoài test có sẵn; bước sau `/login/mfa` của T-1; race của `confirmLink` với khoá tài khoản; toàn bộ test của pluginlint (chỉ chạy `TestT_4_*`).
+
+### Đã xử lý sau rà soát (main, 2026-12-14)
+
+| Mục | Trạng thái | Test (đã thử bỏ bản sửa: test đỏ) |
+|---|---|---|
+| T-1 | Đã sửa: tài khoản SCIM đã từng đăng nhập, hoặc có `super_admin` qua nhóm, không được liên kết chỉ bằng email. Nhận lời mời không cần MFA nay cũng ghi `last_login_at` | `TestT_1_NoSilentLinkToUsedSCIMAccount`, `TestT_1_FirstSSOLogin` |
+| T-5 | Đã sửa: migration `202612231206`, credit chuyển thành giữ chỗ khi bản cũ bị xoá hoặc thu nhỏ | `TestT_CreditFollowsTheReplacedVersion` |
+| T-2 | Đã sửa: đổi mật khẩu chỉ ghi khi hash cũ còn nguyên | `TestT_ChangePasswordRacingReset` |
+| T-3 | Đã sửa: tạo phiên kiểm lại hash đã dùng để đăng nhập, vẫn trong một câu SQL | `TestT_LoginRacingPasswordReset` |
+| rediskit | Đã sửa: hết pool không bật cooldown; khoá dùng HMAC | `TestRedis_BusyPoolIsNotAnOutage`, `TestRedis_KeysHideTheirInputAndDoNotCollide` |
+| T-4 | Chưa sửa: plugin sở hữu bảng của mình nên DDL lúc chạy không chặn được trong cùng database; cần mức `remote` | |
+| T-6, fencing token của job khi `:retry`, event delivery | Chưa sửa, mức Thấp, làm sau | |

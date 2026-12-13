@@ -236,14 +236,15 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 			Scan(&oldSize, &exists, &pending); err != nil {
 			return err
 		}
-		resObj := int64(1)
+		resObj, credit := int64(1), int64(0)
 		if exists { // a replacement adds no object
 			resObj = 0
 			// Only the growth over the version it replaces is reserved, because that one is freed at commit; counting
 			// both would refuse other keys although the result fits. The credit goes to the first in-flight
 			// replacement of a key only, so the blob store holds at most twice the quota (every object being replaced).
 			if !pending {
-				res.granted = oldSize
+				credit = min(oldSize, maxSize)
+				res.granted = credit
 			}
 		}
 		step := min(reserveStep, maxSize-res.granted, l.QuotaBytes-u.bytes-u.reservedBytes)
@@ -252,8 +253,8 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 		}
 		step = max(step, 0)
 		res.granted += step
-		if _, err := tx.Exec(ctx, `INSERT INTO core.storage_objects (id, namespace, key, state, content_type, filename, reserved, reserved_objects)
-			VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7)`, id, n.ns, key, ct, fn, step, resObj); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO core.storage_objects (id, namespace, key, state, content_type, filename, reserved, reserved_objects, credit)
+			VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8)`, id, n.ns, key, ct, fn, step, resObj, credit); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE core.storage_namespaces SET reserved_bytes = reserved_bytes + $2, reserved_objects = reserved_objects + $3
@@ -373,9 +374,14 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 			}
 		}
 		row, err = scanObj(tx.QueryRow(ctx, `UPDATE core.storage_objects SET state = 'committed', size = $2, sha256 = $3, updated_at = now(),
-			reserved = 0, reserved_objects = 0 WHERE id = $1 AND state = 'pending' RETURNING `+objCols, id, ch.n, sum))
+			reserved = 0, reserved_objects = 0, credit = 0 WHERE id = $1 AND state = 'pending' RETURNING `+objCols, id, ch.n, sum))
 		if err != nil {
 			return fmt.Errorf("storage: commit %s: %w", id, err)
+		}
+		if hasOld {
+			if err := capCredit(ctx, tx, n.ns, key, ch.n); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE core.storage_namespaces SET bytes = $2, objects = $3,
 			reserved_bytes = greatest(reserved_bytes - $4, 0), reserved_objects = greatest(reserved_objects - $5, 0) WHERE namespace = $1`,
@@ -505,6 +511,22 @@ func abortBlob(w io.WriteCloser) error {
 	return w.Close()
 }
 
+// capCredit keeps in-flight replacements of key covered when the version they were to replace went away (review T-5):
+// their credit stands for bytes freed at their commit, so whatever the key no longer holds becomes a reservation.
+// size is the new committed size of the key, or -1 when it was deleted; then they also need an object slot again.
+// Call it under the namespace lock. The sum of usage and reservations never grows by more than was just freed.
+func capCredit(ctx context.Context, tx pgx.Tx, ns, key string, size int64) error {
+	_, err := tx.Exec(ctx, `WITH old AS (SELECT id, greatest(credit - greatest($3::bigint, 0), 0) AS b,
+				CASE WHEN $3::bigint < 0 AND reserved_objects = 0 THEN 1 ELSE 0 END AS o
+			FROM core.storage_objects WHERE namespace = $1 AND key = $2 AND state = 'pending' FOR UPDATE),
+		moved AS (UPDATE core.storage_objects s SET credit = s.credit - old.b, reserved = s.reserved + old.b,
+				reserved_objects = s.reserved_objects + old.o
+			FROM old WHERE s.id = old.id AND (old.b > 0 OR old.o > 0) RETURNING old.b, old.o)
+		UPDATE core.storage_namespaces SET reserved_bytes = reserved_bytes + m.b, reserved_objects = reserved_objects + m.o
+		FROM (SELECT coalesce(sum(b), 0)::bigint AS b, coalesce(sum(o), 0)::bigint AS o FROM moved) m WHERE namespace = $1`, ns, key, size)
+	return err
+}
+
 // nsUsage is a core.storage_namespaces row: committed usage and the reservations of uploads in flight.
 type nsUsage struct{ bytes, objects, reservedBytes, reservedObjects int64 }
 
@@ -530,7 +552,7 @@ func (s *Service) releasePending(ctx context.Context, ns string, id uuid.UUID, o
 		var resB, resO int64
 		err := tx.QueryRow(ctx, `WITH old AS (SELECT id, reserved, reserved_objects FROM core.storage_objects
 				WHERE id = $1 AND state = 'pending' AND ($2::timestamptz IS NULL OR updated_at < $2) FOR UPDATE)
-			UPDATE core.storage_objects o SET state = 'deleting', reserved = 0, reserved_objects = 0, updated_at = now()
+			UPDATE core.storage_objects o SET state = 'deleting', reserved = 0, reserved_objects = 0, credit = 0, updated_at = now()
 			FROM old WHERE o.id = old.id RETURNING old.reserved, old.reserved_objects`, id, nullTime(olderThan)).Scan(&resB, &resO)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -672,6 +694,9 @@ func (n *nsStore) Delete(ctx context.Context, key string) (err error) {
 		}
 		nb, no := max(bytes-old.Size, 0), max(count-1, 0)
 		if _, err := tx.Exec(ctx, `UPDATE core.storage_namespaces SET bytes = $2, objects = $3 WHERE namespace = $1`, n.ns, nb, no); err != nil {
+			return err
+		}
+		if err := capCredit(ctx, tx, n.ns, key, -1); err != nil {
 			return err
 		}
 		if n.s.Audit != nil {
