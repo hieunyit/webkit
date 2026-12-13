@@ -15,9 +15,11 @@ import (
 const DefaultStatementTimeout = 10 * time.Second
 
 type Options struct {
-	MaxConns         int32
-	MinConns         int32
-	StatementTimeout time.Duration
+	MaxConns                int32
+	MinConns                int32
+	StatementTimeout        time.Duration
+	DisableStatementTimeout bool          // true for migration/partition CLI commands (sets statement_timeout = 0)
+	LockTimeout             time.Duration // optional session lock_timeout (e.g. 5s for DDL commands)
 	// MaxConnLifetime, MaxConnIdleTime and HealthCheckPeriod override the pgx defaults (1h, 30m, 1m) when > 0 (P4a).
 	// A lifetime jitter of 10% spreads reconnects so all connections of a pod are not recycled at once.
 	MaxConnLifetime   time.Duration
@@ -110,15 +112,24 @@ func ConnectWithOptions(ctx context.Context, url string, opts Options) (*pgxpool
 	if opts.Tracer != nil {
 		cfg.ConnConfig.Tracer = opts.Tracer
 	}
-	timeout := opts.StatementTimeout
-	if timeout <= 0 {
-		timeout = DefaultStatementTimeout
-	}
 	if cfg.ConnConfig.RuntimeParams == nil {
 		cfg.ConnConfig.RuntimeParams = map[string]string{}
 	}
 	if _, exists := cfg.ConnConfig.RuntimeParams["statement_timeout"]; !exists {
-		cfg.ConnConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(timeout.Milliseconds(), 10)
+		if opts.DisableStatementTimeout {
+			cfg.ConnConfig.RuntimeParams["statement_timeout"] = "0"
+		} else {
+			timeout := opts.StatementTimeout
+			if timeout <= 0 {
+				timeout = DefaultStatementTimeout
+			}
+			cfg.ConnConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(timeout.Milliseconds(), 10)
+		}
+	}
+	if opts.LockTimeout > 0 {
+		if _, exists := cfg.ConnConfig.RuntimeParams["lock_timeout"]; !exists {
+			cfg.ConnConfig.RuntimeParams["lock_timeout"] = strconv.FormatInt(opts.LockTimeout.Milliseconds(), 10)
+		}
 	}
 	// Perf (G6, docs/PERF.md): jit=off - JIT compile cost (100-400 ms) dwarfed the run time of every list query;
 	// plan_cache_mode=force_custom_plan - list queries use "(@x IS NULL OR col = @x)" catch-all filters and keyset
@@ -156,13 +167,18 @@ func WithTx(ctx context.Context, pool *pgxpool.Pool, fn func(pgx.Tx) error) (err
 	if err != nil {
 		return err
 	}
+	rollback := func() {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_ = tx.Rollback(rctx)
+	}
 	defer func() {
 		if p := recover(); p != nil {
-			_ = tx.Rollback(ctx)
+			rollback()
 			panic(p)
 		}
 		if err != nil {
-			_ = tx.Rollback(ctx)
+			rollback()
 		}
 	}()
 	if err = fn(tx); err != nil {

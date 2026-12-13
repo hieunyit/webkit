@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -128,4 +130,42 @@ func TestR_3_S3RealBucket(t *testing.T) {
 		t.Fatalf("create bucket: %s", resp.Status)
 	}
 	roundTrip(t, s)
+}
+
+// TestR_3_S3Timeouts (external review #7): http.Client.Timeout also covers the response body, so the former 60s cut
+// every longer download. The default client bounds the silent phases instead, and a download that stalls is cancelled.
+func TestR_3_S3Timeouts(t *testing.T) {
+	stall := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "partial")
+		w.(http.Flusher).Flush()
+		select {
+		case <-stall:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(stall)
+	s, err := NewS3Store(S3Config{Endpoint: srv.URL, Bucket: "bk", AccessKeyID: "AK", SecretAccessKey: "SK"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.cfg.HTTP.Timeout != 0 {
+		t.Fatalf("overall client timeout %s cuts long downloads", s.cfg.HTTP.Timeout)
+	}
+	if tr := s.cfg.HTTP.Transport.(*http.Transport); tr.ResponseHeaderTimeout != s3Idle || tr.TLSHandshakeTimeout == 0 {
+		t.Fatalf("header timeout %s, TLS timeout %s", tr.ResponseHeaderTimeout, tr.TLSHandshakeTimeout)
+	}
+	rc, ok, err := s.Open(context.Background(), uuid.New())
+	if err != nil || !ok {
+		t.Fatalf("open: %v %v", ok, err)
+	}
+	body := rc.(*idleBody)
+	body.idle = 200 * time.Millisecond
+	defer body.Close()
+	start := time.Now()
+	b, err := io.ReadAll(body)
+	if string(b) != "partial" || !errors.Is(err, context.Canceled) || time.Since(start) > 10*time.Second {
+		t.Fatalf("stalled download: %q %v after %s", b, err, time.Since(start))
+	}
 }

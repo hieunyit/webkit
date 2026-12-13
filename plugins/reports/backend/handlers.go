@@ -150,7 +150,7 @@ func (m *Module) validateDefinition(ctx context.Context, d Definition, ptr strin
 		errs = append(errs, apierr.Field(ptr+"/chart", "not_in_enum", "chart must be table, bar or line"))
 	}
 	if d.RangeDays < 0 || d.RangeDays > maxRangeDay {
-		errs = append(errs, apierr.Field(ptr+"/range_days", "out_of_range", fmt.Sprintf("range_days must be between 1 and %d", maxRangeDay)))
+		errs = append(errs, apierr.Field(ptr+"/range_days", "out_of_range", fmt.Sprintf("range_days must be between 0 and %d", maxRangeDay)))
 	}
 	if len(d.Sources) == 0 || len(d.Sources) > maxSources {
 		errs = append(errs, apierr.Field(ptr+"/sources", "out_of_range", fmt.Sprintf("A report has 1 to %d sources", maxSources)))

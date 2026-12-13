@@ -32,7 +32,7 @@ import {
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { useUrlState } from '../../../lib/urlState';
 import { PLUGINS_KEY, pick, pluginApi, usePlugin, type PluginInfo } from './api';
-import { CapabilityDiffView, CapabilityList, diffCapabilities } from './capabilities';
+import { CapabilityDiffView, CapabilityList, diffCapabilities, useFormatStorage } from './capabilities';
 import { PluginToggle } from './PluginToggle';
 import { useStateText } from './PluginsSection';
 
@@ -60,6 +60,17 @@ function Overview({ p }: { p: PluginInfo }) {
             </Row>
             <Row label={t('plugins.overview.version')}>{p.plugin_version || '—'}</Row>
             <Row label={t('plugins.overview.installed')}>{p.version_installed || '—'}</Row>
+            <Row label={t('plugins.overview.isolation')}>
+              <Badge variant={p.isolation === 'trusted' ? 'warning' : 'default'}>
+                {t(`plugins.overview.isolationValue.${p.isolation}`, { defaultValue: p.isolation })}
+              </Badge>
+            </Row>
+            <Row label={t('plugins.overview.approvalMode')}>
+              {t(`plugins.overview.approvalModeValue.${p.approval_mode}`, { defaultValue: p.approval_mode })}
+            </Row>
+            <Row label={t('plugins.overview.tier')}>
+              {t(`plugins.overview.tierValue.${p.tier}`, { defaultValue: p.tier })}
+            </Row>
             <Row label={t('plugins.col.requires')}>{ids(p.requires)}</Row>
             <Row label={t('plugins.col.usedBy')}>{ids(p.required_by)}</Row>
             <Row label={t('plugins.overview.critical')}>{yn(p.is_critical)}</Row>
@@ -112,10 +123,12 @@ function Capabilities({ p, onChanged }: { p: PluginInfo; onChanged: () => void }
   const { t, i18n } = useTranslation('core');
   const { api, refreshMeta } = useAuth();
   const { toast } = useToast();
+  const formatStorage = useFormatStorage();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = p.state === 'pending_approval' || p.capabilities_hash !== p.approved_capabilities_hash;
+  const gitOnlyApproval = p.approval_mode === 'git' || p.isolation === 'trusted';
   const approve = async () => {
     setBusy(true);
     setError(null);
@@ -143,8 +156,19 @@ function Capabilities({ p, onChanged }: { p: PluginInfo; onChanged: () => void }
           </CardHeader>
           <CardContent className="space-y-3">
             <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('plugins.cap.pendingDesc')}</p>
-            <CapabilityDiffView diff={diffCapabilities(p.approved_capabilities, p.capabilities)} />
-            <Button onClick={() => setOpen(true)}>{t('plugins.cap.approve')}</Button>
+            <CapabilityDiffView diff={diffCapabilities(p.approved_capabilities, p.capabilities, formatStorage)} />
+            {gitOnlyApproval ? (
+              <>
+                <Alert variant="info" data-testid="wk-plugin-git-approval-note">
+                  {t('plugins.cap.gitApprovalOnly')}
+                </Alert>
+                <Button disabled disabledReason={t('plugins.cap.gitApprovalOnly')}>
+                  {t('plugins.cap.approve')}
+                </Button>
+              </>
+            ) : (
+              <Button onClick={() => setOpen(true)}>{t('plugins.cap.approve')}</Button>
+            )}
           </CardContent>
         </Card>
       )}

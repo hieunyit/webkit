@@ -110,7 +110,12 @@ spec:
           image: clamav/clamav:1.4
           ports: [{containerPort: 3310}]
           env:
-            - {name: CLAMD_CONF_StreamMaxLength, value: "110M"}   # > storage.max_object_mb
+            # Phải lớn hơn storage.max_object_mb (ở đây 50). Xem "Cấu hình clamd bắt buộc" bên dưới.
+            - {name: CLAMD_CONF_StreamMaxLength, value: "110M"}
+            - {name: CLAMD_CONF_MaxFileSize, value: "110M"}
+            - {name: CLAMD_CONF_MaxScanSize, value: "400M"}       # tổng dữ liệu giải nén được quét cho mỗi file
+            - {name: CLAMD_CONF_AlertExceedsMax, value: "yes"}    # vượt giới hạn = FOUND, không phải OK
+            - {name: CLAMD_CONF_AlertEncrypted, value: "yes"}     # file nén/PDF có mật khẩu = FOUND
           readinessProbe: {tcpSocket: {port: 3310}, periodSeconds: 10}
           resources: {requests: {cpu: 250m, memory: 1.5Gi}, limits: {memory: 3Gi}}
 ---
@@ -121,6 +126,26 @@ spec:
   selector: {app.kubernetes.io/name: clamav}
   ports: [{port: 3310, targetPort: 3310}]
 ```
+
+### Cấu hình clamd bắt buộc
+
+Lõi chỉ biết câu trả lời của clamd: `OK` hoặc `FOUND`. Với cấu hình mặc định, clamd trả **`OK` cho cả những file nó
+không quét hết**: phần vượt `MaxFileSize`, `MaxScanSize`, `MaxFiles` hay `MaxRecursion` bị bỏ qua, và file nén có mật
+khẩu không mở được. Kẻ tấn công chỉ cần độn file cho quá giới hạn, lồng nhiều lớp zip hoặc đặt mật khẩu là qua được bước
+quét. Lõi không phát hiện được trường hợp này, nên fail-closed của lõi không che được nó.
+
+| Tham số `clamd.conf` | Giá trị | Vì sao |
+|---|---|---|
+| `AlertExceedsMax` | `yes` | Vượt giới hạn quét thì báo `Heuristics.Limits.Exceeded.*` (FOUND), upload bị từ chối 422 `file_infected` |
+| `AlertEncrypted` | `yes` | File nén/tài liệu mã hoá báo `Heuristics.Encrypted.*` (FOUND) |
+| `StreamMaxLength` | lớn hơn `storage.max_object_mb` | Nhỏ hơn thì clamd ngắt luồng và upload hợp lệ bị từ chối 503 |
+| `MaxFileSize` | bằng `StreamMaxLength` trở lên | Nhỏ hơn thì file lớn không được quét |
+| `MaxScanSize` | lớn hơn `MaxFileSize` (vd. gấp 4) | File nén bung ra lớn hơn chính nó |
+
+Image `clamav/clamav` nhận tham số qua biến `CLAMD_CONF_<Tên>`. Nếu tự dựng image thì ghi thẳng vào `clamd.conf`.
+
+Sau khi triển khai, kiểm lại bằng một file zip có mật khẩu: upload phải trả 422 `file_infected`. Nếu nghiệp vụ buộc phải
+nhận file mã hoá thì đặt `AlertEncrypted no` và ghi nhận rủi ro: những file đó được lưu mà **chưa hề được quét**.
 
 ## 4. NetworkPolicy phía sidecar
 

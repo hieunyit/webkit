@@ -13,15 +13,16 @@ import (
 )
 
 // RouteRules applies the per-route rules of spec section 7 (search, imports/exports, client-errors, SSO authorize and
-// callback) by method and path (path relative to /api/v1). SCIM (per token) and back-channel logout are enforced in
-// the sso module because they key on the SCIM token and need the IdP CIDR check first.
+// callback) and of the dataset registry (R2) by method and path (path relative to /api/v1). SCIM (per token) and
+// back-channel logout are enforced in the sso module because they key on the SCIM token and need the IdP CIDR check first.
 func RouteRules(limiter Limiter, ipFn func(*http.Request) string) func(http.Handler) http.Handler {
 	search := Middleware(limiter, SearchRule(ipFn))
 	dataio := Middleware(limiter, ImportExportRule(ipFn))
 	clientErrors := Middleware(limiter, ClientErrorsRule(ipFn))
 	ssoAuth := Middleware(limiter, SSOAuthRule(ipFn))
+	datasets := Middleware(limiter, DatasetsRule(ipFn))
 	return func(next http.Handler) http.Handler {
-		s, d, c, a := search(next), dataio(next), clientErrors(next), ssoAuth(next)
+		s, d, c, a, ds := search(next), dataio(next), clientErrors(next), ssoAuth(next), datasets(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p := strings.TrimPrefix(r.URL.Path, "/api/v1")
 			switch {
@@ -29,6 +30,10 @@ func RouteRules(limiter Limiter, ipFn func(*http.Request) string) func(http.Hand
 				s.ServeHTTP(w, r)
 			case r.Method == http.MethodPost && (p == "/imports" || p == "/exports"):
 				d.ServeHTTP(w, r)
+			case (r.Method == http.MethodGet && (p == "/datasets" || p == "/reports/datasets" ||
+				(strings.HasPrefix(p, "/reports/") && strings.HasSuffix(p, "/results") && strings.Count(p, "/") == 3))) ||
+				(r.Method == http.MethodPost && (p == "/reports:preview" || (strings.HasPrefix(p, "/datasets/") && strings.HasSuffix(p, ":query")))):
+				ds.ServeHTTP(w, r) // R2 (R-M3)
 			case r.Method == http.MethodPost && p == "/client-errors":
 				c.ServeHTTP(w, r)
 			case r.Method == http.MethodGet && strings.HasPrefix(p, "/auth/sso/") && (strings.HasSuffix(p, "/authorize") || strings.HasSuffix(p, "/callback")):

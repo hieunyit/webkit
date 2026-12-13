@@ -122,8 +122,8 @@ func (q *Queries) SuperAdminEmails(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
-const userActivate = `-- name: UserActivate :exec
-UPDATE core.users SET status='active', name=CASE WHEN $1::text<>'' THEN $1::text ELSE name END, version=version+1, updated_at=now() WHERE id= $2
+const userActivate = `-- name: UserActivate :execrows
+UPDATE core.users SET status='active', name=CASE WHEN $1::text<>'' THEN $1::text ELSE name END, version=version+1, updated_at=now() WHERE id= $2 AND status='invited'
 `
 
 type UserActivateParams struct {
@@ -131,9 +131,12 @@ type UserActivateParams struct {
 	ID   uuid.UUID
 }
 
-func (q *Queries) UserActivate(ctx context.Context, arg UserActivateParams) error {
-	_, err := q.db.Exec(ctx, userActivate, arg.Name, arg.ID)
-	return err
+func (q *Queries) UserActivate(ctx context.Context, arg UserActivateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, userActivate, arg.Name, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const userByEmail = `-- name: UserByEmail :one
@@ -226,6 +229,18 @@ func (q *Queries) UserIsSuper(ctx context.Context, id uuid.UUID) (bool, error) {
 	var is_super_admin bool
 	err := row.Scan(&is_super_admin)
 	return is_super_admin, err
+}
+
+const userLockStatus = `-- name: UserLockStatus :one
+SELECT status FROM core.users WHERE id= $1 FOR NO KEY UPDATE
+`
+
+// Lock order everywhere: the user row first, then its sessions, tokens and factors.
+func (q *Queries) UserLockStatus(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, userLockStatus, id)
+	var status string
+	err := row.Scan(&status)
+	return status, err
 }
 
 const userSetEmail = `-- name: UserSetEmail :exec

@@ -149,3 +149,43 @@ test('TestR_1_sql_references_core: only REFERENCES core.users|groups(id) with ON
     rm(root);
   }
 });
+
+test('TestR_1_trusted_codeowners_whole_tree: every file of a trusted plugin needs an owner, not only plugin.yaml', () => {
+  const root = makeRepo();
+  try {
+    write(root, '.github/CODEOWNERS', '/go/module/ @core-team\n');
+    newPlugin(root, 'tru', { isolation: 'trusted' });
+    sync(root, { genApi: false, log: quiet });
+    const refused = (rules, want) => {
+      write(root, '.github/CODEOWNERS', rules);
+      assert.throws(() => checkGenerated(root, { log: quiet, apiCheck: false }), want, rules);
+    };
+    refused('/plugins/*/plugin.yaml @core-team\n', /covering every file of plugins\/tru\/; not covered: .*backend\//);
+    refused('/plugins/tru/ @core-team\n/plugins/tru/backend/migrations/\n', /not covered: plugins\/tru\/backend\/migrations\//);
+    refused('/plugins/tru/plugin.yaml @core-team\n/plugins/tru/backend/ @core-team\n/plugins/tru/frontend/ @core-team\n', /any-new-file/);
+    write(root, '.github/CODEOWNERS', '/plugins/*/plugin.yaml @core-team\n/plugins/tru/ @core-team\n');
+    checkGenerated(root, { log: quiet, apiCheck: false });
+  } finally {
+    rm(root);
+  }
+});
+
+test('TestR_1_repo_codeowners: the files that decide the isolation level have an owner in this repository', () => {
+  const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+  for (const f of ['cmd/server/plugins_gen.go', 'plugins.capabilities.json', 'plugins/inventory/plugin.yaml', 'plugins/new_one/plugin.yaml']) {
+    assert.ok(codeownersCovers(repo, f), f);
+  }
+});
+
+test('TestR_1_sql_set_null_not_null: a SET NULL key on a column that refuses NULL would block a core delete (R-H2)', () => {
+  for (const bad of [
+    'CREATE TABLE x.t (g uuid NOT NULL REFERENCES core.groups(id) ON DELETE SET NULL);',
+    'CREATE TABLE x.t (id int, g uuid REFERENCES core.groups(id) ON DELETE SET NULL CHECK (g IS NOT NULL), n int);',
+    'CREATE TABLE x.t (g uuid PRIMARY KEY REFERENCES "core".users(id) ON DELETE SET NULL);',
+    'ALTER TABLE x.t ADD COLUMN g uuid NOT NULL REFERENCES core.users(id) ON DELETE SET NULL;',
+  ]) assert.ok(scanSql(bad).some((g) => /would block a delete in the core/.test(g.why)), bad);
+  for (const ok of [
+    'CREATE TABLE x.t (id int NOT NULL CHECK (id > 0), g uuid REFERENCES core.groups(id) ON DELETE SET NULL, n int NOT NULL);',
+    'CREATE TABLE x.t (g uuid NOT NULL REFERENCES core.groups(id) ON DELETE CASCADE);',
+  ]) assert.deepEqual(scanSql(ok), [], ok);
+});

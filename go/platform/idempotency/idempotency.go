@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -29,8 +30,12 @@ import (
 
 const (
 	DefaultTTL   = 24 * time.Hour
+	DefaultLease = 90 * time.Second
 	HeaderKey    = "Idempotency-Key"
 	HeaderReplay = "Idempotent-Replayed"
+
+	// headerBodyOmitted marks a stored record whose response exceeded Options.MaxResponse (never sent to a client).
+	headerBodyOmitted = "X-Idempotency-Body-Omitted"
 )
 
 type Status string
@@ -61,6 +66,16 @@ type Store interface {
 	Complete(ctx context.Context, callerKey, key string, status int, headers http.Header, body []byte, expiresAt time.Time) error
 	Abort(ctx context.Context, callerKey, key string) error
 	Cleanup(ctx context.Context, now time.Time) (int64, error)
+}
+
+// leaseStore is implemented by the stores of this package (EXTERNAL-7 4.6). The in_progress marker is a short lease the
+// running request renews, so a process killed by SIGKILL blocks its key for at most Options.Lease instead of the TTL; the
+// acquisition time fences a request that lost its lease from overwriting the one that took the key over. Any other Store
+// keeps the plain contract: in_progress lasts the whole TTL.
+type leaseStore interface {
+	renewLease(ctx context.Context, callerKey, key string, acquiredAt, expiresAt time.Time) (held bool, err error)
+	completeLease(ctx context.Context, callerKey, key string, acquiredAt time.Time, status int, headers http.Header, body []byte, expiresAt time.Time) error
+	abortLease(ctx context.Context, callerKey, key string, acquiredAt time.Time) error
 }
 
 // PGStore persists idempotency keys in core.idempotency_keys.
@@ -141,6 +156,33 @@ func (s *PGStore) Abort(ctx context.Context, callerKey, key string) error {
 	return err
 }
 
+func (s *PGStore) renewLease(ctx context.Context, callerKey, key string, acquiredAt, expiresAt time.Time) (bool, error) {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE core.idempotency_keys SET expires_at = $4 WHERE caller_key = $1 AND key = $2 AND created_at = $3 AND status = 'in_progress'`,
+		callerKey, key, acquiredAt, expiresAt)
+	return err == nil && tag.RowsAffected() == 1, err
+}
+
+func (s *PGStore) completeLease(ctx context.Context, callerKey, key string, acquiredAt time.Time, status int, headers http.Header, body []byte, expiresAt time.Time) error {
+	hdrJSON, err := json.Marshal(cloneReplayHeaders(headers))
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx,
+		`UPDATE core.idempotency_keys
+		 SET status = 'completed', response_status = $4, response_headers = $5, response_body = $6, expires_at = $7
+		 WHERE caller_key = $1 AND key = $2 AND created_at = $3 AND status = 'in_progress'`,
+		callerKey, key, acquiredAt, status, hdrJSON, body, expiresAt)
+	return err
+}
+
+func (s *PGStore) abortLease(ctx context.Context, callerKey, key string, acquiredAt time.Time) error {
+	_, err := s.pool.Exec(ctx,
+		`DELETE FROM core.idempotency_keys WHERE caller_key = $1 AND key = $2 AND created_at = $3 AND status = 'in_progress'`,
+		callerKey, key, acquiredAt)
+	return err
+}
+
 func (s *PGStore) Cleanup(ctx context.Context, now time.Time) (int64, error) {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM core.idempotency_keys WHERE expires_at <= $1`, now)
 	if err != nil {
@@ -206,6 +248,44 @@ func (m *MemoryStore) Abort(_ context.Context, callerKey, key string) error {
 	return nil
 }
 
+// leased returns the in_progress record acquired at acquiredAt, nil when the lease is gone. Call it with mu held.
+func (m *MemoryStore) leased(callerKey, key string, acquiredAt time.Time) *Record {
+	if cur, ok := m.recs[memKey(callerKey, key)]; ok && cur.Status == StatusInProgress && cur.CreatedAt.Equal(acquiredAt) {
+		return cur
+	}
+	return nil
+}
+
+func (m *MemoryStore) renewLease(_ context.Context, callerKey, key string, acquiredAt, expiresAt time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	cur := m.leased(callerKey, key, acquiredAt)
+	if cur == nil {
+		return false, nil
+	}
+	cur.ExpiresAt = expiresAt
+	return true, nil
+}
+
+func (m *MemoryStore) completeLease(ctx context.Context, callerKey, key string, acquiredAt time.Time, status int, headers http.Header, body []byte, expiresAt time.Time) error {
+	m.mu.Lock()
+	held := m.leased(callerKey, key, acquiredAt) != nil
+	m.mu.Unlock()
+	if !held {
+		return nil
+	}
+	return m.Complete(ctx, callerKey, key, status, headers, body, expiresAt)
+}
+
+func (m *MemoryStore) abortLease(_ context.Context, callerKey, key string, acquiredAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.leased(callerKey, key, acquiredAt) != nil {
+		delete(m.recs, memKey(callerKey, key))
+	}
+	return nil
+}
+
 func (m *MemoryStore) Cleanup(_ context.Context, now time.Time) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -243,8 +323,14 @@ type Options struct {
 	// MaxUploadBody caps non-JSON bodies (multipart/CSV uploads), which are hashed as a stream and spooled to a temp
 	// file instead of RAM (default 11 MB: 10 MB file + multipart framing).
 	MaxUploadBody int64
-	Now           func() time.Time
-	// CallerFn identifies the caller; "" means anonymous, for which the Idempotency-Key is ignored (EXT3).
+	// MaxResponse caps the response kept for replay (default 1 MB). A longer one is streamed to the client and only its
+	// completion is recorded: a retry then answers 422 idempotency_key_reused instead of running the operation again.
+	MaxResponse int64
+	// Lease is how long a key stays in progress after its process died (default 90 s); a live request renews it.
+	Lease time.Duration
+	Now   func() time.Time
+	// CallerFn identifies the caller; "" means anonymous, for which the Idempotency-Key is ignored (EXT3). It must tell
+	// API tokens of one owner apart: they may hold fewer permissions than the owner.
 	CallerFn func(r *http.Request) string
 }
 
@@ -254,6 +340,8 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 		TTL:           DefaultTTL,
 		MaxBody:       httpx.MaxBody,
 		MaxUploadBody: 11 << 20,
+		MaxResponse:   1 << 20,
+		Lease:         DefaultLease,
 		Now:           func() time.Time { return time.Now().UTC() },
 	}
 	if len(opts) > 0 {
@@ -266,6 +354,12 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 		}
 		if o.MaxUploadBody > 0 {
 			cfg.MaxUploadBody = o.MaxUploadBody
+		}
+		if o.MaxResponse > 0 {
+			cfg.MaxResponse = o.MaxResponse
+		}
+		if o.Lease > 0 {
+			cfg.Lease = o.Lease
 		}
 		if o.Now != nil {
 			cfg.Now = o.Now
@@ -317,9 +411,14 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			defer cleanup()
 
 			fp := fpBody(caller)
-			now := cfg.Now()
+			now := cfg.Now().Truncate(time.Microsecond) // the fencing token must survive a timestamptz round trip
+			ls, leased := store.(leaseStore)
+			hold := cfg.TTL
+			if leased {
+				hold = min(cfg.Lease, cfg.TTL)
+			}
 
-			existing, acquired, err := store.Begin(r.Context(), caller, key, fp, now, cfg.TTL)
+			existing, acquired, err := store.Begin(r.Context(), caller, key, fp, now, hold)
 			if err != nil {
 				apierr.Write(w, r, apierr.Internal(err))
 				return
@@ -331,6 +430,11 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 				}
 				if existing.Status == StatusInProgress {
 					apierr.Write(w, r, apierr.IdempotencyKeyInProgress())
+					return
+				}
+				if existing.ResponseHeaders.Get(headerBodyOmitted) != "" {
+					apierr.Write(w, r, apierr.IdempotencyKeyReused().
+						WithDetail("The request with this key already completed; its response was too large to be replayed"))
 					return
 				}
 				for hk, vals := range existing.ResponseHeaders {
@@ -350,17 +454,28 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 				return
 			}
 
-			rec := &captureWriter{header: make(http.Header)}
+			stop := func() {}
+			abort, complete := store.Abort, store.Complete
+			if leased {
+				stop = keepLease(r.Context(), ls, caller, key, now, cfg)
+				abort = func(ctx context.Context, caller, key string) error { return ls.abortLease(ctx, caller, key, now) }
+				complete = func(ctx context.Context, caller, key string, status int, h http.Header, body []byte, exp time.Time) error {
+					return ls.completeLease(ctx, caller, key, now, status, h, body, exp)
+				}
+			}
+			rec := &captureWriter{w: w, header: make(http.Header), max: cfg.MaxResponse}
 			completed := false
 			defer func() {
+				stop()
 				if !completed {
 					abortCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 					defer cancel()
-					_ = store.Abort(abortCtx, caller, key)
+					_ = abort(abortCtx, caller, key)
 				}
 			}()
 
 			next.ServeHTTP(rec, r)
+			stop()
 			status := rec.status
 			if status == 0 {
 				status = http.StatusOK
@@ -372,28 +487,47 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			// make every elevated write fail once.
 			finCtx, finCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 			defer finCancel()
-			if status >= 500 || status == http.StatusUnauthorized || status == http.StatusForbidden ||
-				status == http.StatusTooManyRequests || carriesSecret(r, rec.header) {
+			completed = true
+			switch {
+			case status >= 500 || status == http.StatusUnauthorized || status == http.StatusForbidden ||
+				status == http.StatusTooManyRequests || carriesSecret(r, rec.header):
 				// SECREV-M1: never persist responses that carry one-time secrets (API tokens, TOTP secrets, recovery
 				// codes). The in-progress marker is dropped, so a retry re-executes instead of replaying a stored secret.
-				_ = store.Abort(finCtx, caller, key)
-				completed = true
-			} else {
-				_ = store.Complete(finCtx, caller, key, status, rec.header, rec.buf.Bytes(), now.Add(cfg.TTL))
-				completed = true
+				_ = abort(finCtx, caller, key)
+			case rec.streamed:
+				_ = complete(finCtx, caller, key, status, http.Header{headerBodyOmitted: {"1"}}, nil, now.Add(cfg.TTL))
+			default:
+				_ = complete(finCtx, caller, key, status, rec.header, rec.buf.Bytes(), now.Add(cfg.TTL))
 			}
-
-			for hk, vals := range rec.header {
-				for _, v := range vals {
-					w.Header().Add(hk, v)
-				}
-			}
-			w.WriteHeader(status)
-			if rec.buf.Len() > 0 {
-				_, _ = w.Write(rec.buf.Bytes())
-			}
+			rec.flush(status)
 		})
 	}
+}
+
+// keepLease renews the in_progress marker while the request runs. The returned stop waits for the renewer to end, so no
+// renewal races with the completion; it may be called twice.
+func keepLease(ctx context.Context, ls leaseStore, caller, key string, acquiredAt time.Time, cfg Options) (stop func()) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(max(cfg.Lease/3, time.Millisecond))
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			rctx, rcancel := context.WithTimeout(ctx, 5*time.Second)
+			held, err := ls.renewLease(rctx, caller, key, acquiredAt, cfg.Now().Add(cfg.Lease))
+			rcancel()
+			if err == nil && !held {
+				return // taken over after an outage longer than the lease; the fenced completion is a no-op
+			}
+		}
+	}()
+	return func() { cancel(); <-done }
 }
 
 var errTooLarge = errors.New("idempotency: body too large")
@@ -502,11 +636,20 @@ func fingerprintTarget(r *http.Request) string {
 	return r.URL.Path + "?" + r.URL.RawQuery
 }
 
+// defaultCallerKey is the actor of the request, plus the API token it used: a token may hold fewer permissions than its
+// owner and must not replay what the owner, or another token, received (EXTERNAL-7 #9). A browser session adds nothing, so
+// a retry after signing in again still replays. The token appears only as a truncated, domain-separated hash.
 func defaultCallerKey(r *http.Request) string {
-	if a, ok := module.ActorFrom(r.Context()); ok {
-		return a.SubjectType + ":" + a.ID.String()
+	a, ok := module.ActorFrom(r.Context())
+	if !ok {
+		return "" // anonymous: idempotency does not apply (EXT3)
 	}
-	return "" // anonymous: idempotency does not apply (EXT3)
+	caller := a.SubjectType + ":" + a.ID.String()
+	if h := r.Header.Get("Authorization"); h != "" {
+		sum := sha256.Sum256([]byte("webkit-idempotency-caller\x00" + h))
+		caller += ":" + hex.EncodeToString(sum[:16])
+	}
+	return caller
 }
 
 func cloneReplayHeaders(h http.Header) http.Header {
@@ -514,7 +657,7 @@ func cloneReplayHeaders(h http.Header) http.Header {
 	for k, vals := range h {
 		lk := strings.ToLower(k)
 		switch lk {
-		case "content-type", "location", "etag", "cache-control", "allow", "retry-after", "www-authenticate":
+		case "content-type", "location", "etag", "cache-control", "allow", "retry-after", "www-authenticate", strings.ToLower(headerBodyOmitted):
 			cp := make([]string, len(vals))
 			copy(cp, vals)
 			out[k] = cp
@@ -523,10 +666,15 @@ func cloneReplayHeaders(h http.Header) http.Header {
 	return out
 }
 
+// captureWriter buffers the response until it is stored. Beyond max bytes it gives up on replay and streams to w, so one
+// large response cannot hold an unbounded buffer.
 type captureWriter struct {
-	header http.Header
-	status int
-	buf    bytes.Buffer
+	w        http.ResponseWriter
+	header   http.Header
+	status   int
+	buf      bytes.Buffer
+	max      int64
+	streamed bool
 }
 
 func (c *captureWriter) Header() http.Header { return c.header }
@@ -539,5 +687,28 @@ func (c *captureWriter) Write(p []byte) (int, error) {
 	if c.status == 0 {
 		c.status = http.StatusOK
 	}
+	if !c.streamed && int64(c.buf.Len()+len(p)) > c.max {
+		c.flush(c.status)
+		c.streamed, c.buf = true, bytes.Buffer{}
+	}
+	if c.streamed {
+		return c.w.Write(p)
+	}
 	return c.buf.Write(p)
+}
+
+// flush sends the buffered response; nothing is left to send once it was streamed.
+func (c *captureWriter) flush(status int) {
+	if c.streamed {
+		return
+	}
+	for hk, vals := range c.header {
+		for _, v := range vals {
+			c.w.Header().Add(hk, v)
+		}
+	}
+	c.w.WriteHeader(status)
+	if c.buf.Len() > 0 {
+		_, _ = c.w.Write(c.buf.Bytes())
+	}
 }

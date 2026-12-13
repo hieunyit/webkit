@@ -131,10 +131,8 @@ export interface components {
             readonly is_mine: boolean;
             definition: components["schemas"]["ReportDefinition"];
             readonly version: number;
-            /** Format: date-time */
-            readonly created_at: string;
-            /** Format: date-time */
-            readonly updated_at: string;
+            readonly created_at: components["schemas"]["Timestamp"];
+            readonly updated_at: components["schemas"]["Timestamp"];
         };
         ReportSourceResult: {
             dataset_id: string;
@@ -197,6 +195,11 @@ export interface components {
             /** @description Chỉ với dataset có row_level_permission và người gọi giữ quyền đó toàn hệ thống */
             is_row_level?: boolean;
         };
+        /**
+         * Format: date-time
+         * @description RFC 3339 UTC có hậu tố Z
+         */
+        Timestamp: string;
         FieldError: {
             pointer?: string;
             parameter?: string;
@@ -323,6 +326,25 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description Vượt giới hạn tần suất (429) */
+        RateLimited: {
+            headers: {
+                "Retry-After": components["headers"]["RetryAfter"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description Xung đột dữ liệu hoặc trạng thái (409) */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Không tìm thấy hoặc không có quyền xem (404) */
         NotFound: {
             headers: {
@@ -356,11 +378,15 @@ export interface components {
         PageSize: number;
         /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
         PageToken: string;
+        /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+        IdempotencyKey: string;
         /** @description ETag phiên bản hiện tại để chống ghi đè */
         IfMatch: string;
     };
     requestBodies: never;
     headers: {
+        /** @description Số giây cần chờ trước khi gửi lại request */
+        RetryAfter: number;
         /** @description Đường dẫn tài nguyên mới tạo hoặc tài nguyên theo dõi tác vụ nền */
         Location: string;
         /** @description Phiên bản tài nguyên theo cột version (ví dụ "v12") */
@@ -401,12 +427,16 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
         };
     };
     createReport: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path?: never;
             cookie?: never;
         };
@@ -430,7 +460,18 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            /** @description Registry dataset tạm thời không khả dụng (kèm Retry-After) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     listReportDatasets: {
@@ -464,6 +505,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
         };
     };
     previewReport: {
@@ -494,6 +536,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
         };
     };
     getReport: {
@@ -520,6 +563,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
     deleteReport: {
@@ -548,6 +592,7 @@ export interface operations {
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
             428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["RateLimited"];
         };
     };
     updateReport: {
@@ -588,9 +633,18 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             412: components["responses"]["PreconditionFailed"];
-            415: components["responses"]["BadRequest"];
+            /** @description Định dạng Content-Type không được hỗ trợ (yêu cầu application/merge-patch+json) */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["RateLimited"];
         };
     };
     getReportResults: {
@@ -616,6 +670,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
         };
     };
 }

@@ -27,12 +27,19 @@
     "metrics": "Chỉ số",
     "groupBy": "Nhóm theo {{n}}",
     "none": "Không",
-    "filter": "Bộ lọc",
-    "filterValue": "Giá trị lọc",
+    "filter": "Bộ lọc {{n}}",
+    "addFilter": "Thêm bộ lọc",
+    "filterValue": "Giá trị của bộ lọc {{n}}",
     "pickValue": "Chọn giá trị",
     "preview": "Xem trước",
     "save": "Lưu",
     "cancel": "Huỷ"
+  },
+  "op": {
+    "ne": "khác",
+    "in": "là một trong",
+    "gte": "từ",
+    "lte": "đến"
   },
   "chart": {
     "table": "Bảng",

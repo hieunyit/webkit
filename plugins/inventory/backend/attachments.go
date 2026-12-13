@@ -30,6 +30,7 @@ import (
 	"github.com/hieunyit/webkit/go/platform/db"
 	apierr "github.com/hieunyit/webkit/go/platform/errors"
 	"github.com/hieunyit/webkit/go/platform/httpx"
+	"github.com/hieunyit/webkit/go/platform/pagination"
 	"github.com/hieunyit/webkit/go/platform/twophase"
 	"github.com/hieunyit/webkit/go/platform/upload"
 )
@@ -243,12 +244,7 @@ func (m *InventoryModule) getAttachment(ctx context.Context, rid, aid uuid.UUID)
 	return a, err
 }
 
-// ---- GET /resources/{resource_id}/attachments (one page: at most MaxAttachments per resource) ----
-
-type attachmentPage struct {
-	Items         []Attachment `json:"items"`
-	NextPageToken string       `json:"next_page_token,omitempty"`
-}
+// ---- GET /resources/{resource_id}/attachments (page_size/page_token; at most MaxAttachments per resource) ----
 
 func (m *InventoryModule) handleListAttachments(w http.ResponseWriter, r *http.Request) {
 	if !m.storageReady(w, r) {
@@ -267,20 +263,20 @@ func (m *InventoryModule) handleListAttachments(w http.ResponseWriter, r *http.R
 		return
 	}
 	defer rows.Close()
-	page := attachmentPage{Items: []Attachment{}}
+	items := []Attachment{}
 	for rows.Next() {
 		a, err := m.scanAttachment(ctx, rows)
 		if err != nil {
 			httpx.Fail(w, r, err)
 			return
 		}
-		page.Items = append(page.Items, a)
+		items = append(items, a)
 	}
 	if err := rows.Err(); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, page)
+	pagination.WriteSlice(w, r, "inventory.attachments", items, rid.String())
 }
 
 // ---- DELETE /resources/{resource_id}/attachments/{attachment_id}: step 1 of the delete saga ----

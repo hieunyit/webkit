@@ -10,8 +10,8 @@ import (
 	"github.com/hieunyit/webkit/go/platform/dataset"
 )
 
-// The core datasets (R2). Each has the same shape as its core_api.stats_* view (granted to plugin roles through
-// capabilities.core_read) but queries the base table directly: the time range applies to the raw timestamp, so
+// The core datasets (R2). Each has the counts of its core_api.stats_* view (granted to plugin roles through
+// capabilities.core_read; no view exposes a scope) but queries the base table directly: the time range applies to the raw timestamp, so
 // audit partitions are pruned and the (action, occurred_at) / (scope_*, occurred_at) indexes are used. None exposes
 // a user id, e-mail, name, IP, user agent, actor or target.
 
@@ -129,6 +129,9 @@ func coreDatasets(svc *Service) []module.DatasetProvider {
 	return []module.DatasetProvider{usersBy, logins, audit, jobs, plugins}
 }
 
+// AuditMinCount is the smallest bucket core.audit_daily shows to a scope-limited audit:read holder.
+const AuditMinCount = 5
+
 // auditSource narrows core.audit_events to the actor's audit:read scopes (AUD-06): no predicate for a system-wide
 // holder, else (scope_kind, scope_id) in the scopes held per registered scope kind. Events without a scope are
 // system-wide and only visible to a system-wide holder.
@@ -146,6 +149,9 @@ func (s *Service) auditSource(ctx context.Context) (dataset.Source, error) {
 	s.mu.RLock()
 	kinds := append([]scopeKind(nil), s.scopes...)
 	s.mu.RUnlock()
+	// Not a system-wide holder (review R2-Low): buckets of fewer than AuditMinCount events are dropped, so a count of
+	// 1 or 2 cannot single out one event of one customer.
+	src.MinCount = AuditMinCount
 	var ors []string
 	for _, k := range kinds {
 		set, err := s.Authz.ScopeFilter(ctx, "audit:read", k.kind)
@@ -153,6 +159,7 @@ func (s *Service) auditSource(ctx context.Context) (dataset.Source, error) {
 			return src, err
 		}
 		if set.All {
+			src.MinCount, src.Where, src.Args = 0, nil, nil
 			return src, nil
 		}
 		if len(set.IDs) == 0 {

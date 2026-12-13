@@ -19,3 +19,5 @@ export * from './prefs/prefCache';
 export * from './bulk/bulk';
 export * from './prefs/tableLayouts';
 export * from './slots/PluginBoundary';
+export * from './slots/PluginScope';
+export * from './api/pluginApi';

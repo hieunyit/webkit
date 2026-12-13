@@ -277,6 +277,9 @@ func provision(ctx context.Context, tx pgx.Tx, g Grants, verifier string) error 
 			return err
 		}
 	}
+	if err := verifyCoreDeletes(ctx, tx, g.ID); err != nil { // R-H2
+		return err
+	}
 	return verifyIsolation(ctx, tx, role, g.CoreReferences)
 }
 

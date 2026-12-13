@@ -22,11 +22,12 @@ export function trustedPlugins(dir = path.join(root, 'plugins')) {
     .sort();
 }
 
-const EXT = '{ts,tsx,js,jsx,mjs}';
+const EXT = '{ts,tsx,js,jsx,mjs,mts,cts,cjs}';
 const trusted = trustedPlugins();
 
 export default [
-  { ignores: ['**/node_modules/**', '**/dist/**', '**/api/schema.d.ts', '**/api/schema.zod.ts'] },
+  // T4: nothing of a plugin is ignored, generated schema files included (a hand-edited one would be a way around).
+  { ignores: ['**/node_modules/**'] },
   ...pluginRules({ files: [`plugins/*/frontend/**/*.${EXT}`], parser: tsParser }),
   // Later blocks win: a trusted plugin's frontend gets the same rules as warnings.
   ...(trusted.length ? pluginRules({ files: trusted.map((id) => `plugins/${id}/frontend/**/*.${EXT}`), parser: tsParser, severity: 'warn' }) : []),

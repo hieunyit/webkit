@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../auth/AuthContext';
 
 export interface PermissionCheckResult {
@@ -12,6 +12,8 @@ export interface PermissionContextValue {
   permissions: Set<string>;
   scopedPermissions: Record<string, Set<string>>;
   isLoading: boolean;
+  /** Lần tải quyền gần nhất lỗi (mạng, 5xx): chưa kết luận được là thiếu quyền. */
+  isError: boolean;
   hasPermission: (permission?: string, scope?: string | null) => boolean;
   refreshPermissions: (scope?: string | null) => Promise<void>;
 }
@@ -47,20 +49,53 @@ export function PermissionProvider({
   const [isLoading, setIsLoading] = useState<boolean>(
     !initialPermissions && !skipInitialFetch && status === 'active',
   );
+  // Đã có câu trả lời đầu tiên của phiên này chưa: effect tải quyền chạy SAU lần vẽ đầu của status 'active', nên thiếu
+  // cờ này thì trang 403 nháy lên mỗi lần tải lại trang, kể cả với người có đủ quyền.
+  const [fetched, setFetched] = useState(Boolean(initialPermissions) || skipInitialFetch);
+  // Theo dõi số thứ tự & AbortController theo từng luồng ('global' và 'scoped') để đổi scope nhanh không ghi đè ngược.
+  const seqRef = useRef<Map<string, number>>(new Map());
+  const controllersRef = useRef<Map<string, AbortController>>(new Map());
+  const hadSessionRef = useRef(false);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+
+  const abortAll = useCallback(() => {
+    for (const ac of controllersRef.current.values()) ac.abort();
+    controllersRef.current.clear();
+    for (const [k, v] of seqRef.current.entries()) seqRef.current.set(k, v + 1);
+  }, []);
+
+  /** Bỏ mọi quyền của phiên trước, kể cả câu trả lời đang trên đường về. */
+  const reset = useCallback(() => {
+    abortAll();
+    setPermissions(new Set());
+    setScopedPermissions({});
+    setFailed(new Set());
+    setIsLoading(false);
+    setFetched(false);
+  }, [abortAll]);
+
+  useEffect(() => abortAll, [abortAll]);
 
   const refreshPermissions = useCallback(
     async (targetScope?: string | null) => {
       if (status !== 'active') {
-        setPermissions(new Set());
-        setScopedPermissions({});
-        setIsLoading(false);
+        reset();
         return;
       }
+      const lane = targetScope ? 'scoped' : 'global';
+      controllersRef.current.get(lane)?.abort();
+      const ac = new AbortController();
+      controllersRef.current.set(lane, ac);
+      const seq = (seqRef.current.get(lane) ?? 0) + 1;
+      seqRef.current.set(lane, seq);
+
       setIsLoading(true);
       try {
         const res = await api.GET('/me/permissions', {
           query: targetScope ? { scope: targetScope } : undefined,
+          signal: ac.signal,
         });
+        if (ac.signal.aborted || seqRef.current.get(lane) !== seq) return;
         if (targetScope) {
           setScopedPermissions((prev) => ({
             ...prev,
@@ -69,25 +104,31 @@ export function PermissionProvider({
         } else {
           setPermissions(new Set(res.permissions ?? []));
         }
+        setFailed((prev) => new Set([...prev].filter((l) => l !== lane)));
       } catch {
-        // Keep current permissions on transient error
+        // Giữ quyền đang có khi lỗi tạm thời; request bị huỷ (đổi scope, hết phiên) không tính là lỗi.
+        if (seqRef.current.get(lane) === seq) setFailed((prev) => new Set(prev).add(lane));
       } finally {
-        setIsLoading(false);
+        if (controllersRef.current.get(lane) === ac) controllersRef.current.delete(lane);
+        if (seqRef.current.get(lane) === seq) {
+          if (controllersRef.current.size === 0) setIsLoading(false);
+          if (!targetScope) setFetched(true);
+        }
       }
     },
-    [api, status],
+    [api, status, reset],
   );
 
   useEffect(() => {
     if (skipInitialFetch) return;
     if (status === 'active') {
+      hadSessionRef.current = true;
       void refreshPermissions(null);
-    } else if (status === 'unauthenticated') {
-      setPermissions(new Set());
-      setScopedPermissions({});
-      setIsLoading(false);
+    } else if (status !== 'loading' || hadSessionRef.current) {
+      // 'loading' sau khi đã có phiên = phiên vừa chuyển sang người dùng khác.
+      reset();
     }
-  }, [status, skipInitialFetch, refreshPermissions]);
+  }, [status, skipInitialFetch, refreshPermissions, reset]);
 
   useEffect(() => {
     if (skipInitialFetch) return;
@@ -95,6 +136,9 @@ export function PermissionProvider({
       void refreshPermissions(activeScope);
     }
   }, [status, activeScope, skipInitialFetch, refreshPermissions]);
+
+  // Scope vừa đổi nhưng quyền của nó chưa về (effect tải chạy sau lần vẽ đầu): vẫn là đang tải, không phải 403.
+  const scopePending = !skipInitialFetch && Boolean(activeScope) && !scopedPermissions[activeScope!] && !failed.has('scoped');
 
   const hasPermission = useCallback(
     (permission?: string, targetScope?: string | null): boolean => {
@@ -116,11 +160,12 @@ export function PermissionProvider({
     () => ({
       permissions,
       scopedPermissions,
-      isLoading,
+      isLoading: isLoading || (status === 'active' && (!fetched || scopePending)),
+      isError: failed.size > 0,
       hasPermission,
       refreshPermissions,
     }),
-    [permissions, scopedPermissions, isLoading, hasPermission, refreshPermissions],
+    [permissions, scopedPermissions, isLoading, status, fetched, scopePending, failed, hasPermission, refreshPermissions],
   );
 
   return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;

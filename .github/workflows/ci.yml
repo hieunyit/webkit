@@ -82,11 +82,12 @@ jobs:
       - run: helm lint deploy/helm/webkit --strict
       - name: Helm template + kubeconform
         run: |
-          helm template w deploy/helm/webkit --set secrets.existingSecret=s --set metrics.prometheusRule.enabled=true --set metrics.prometheusRule.labels.release=prom > /tmp/out.yaml
+          helm template w deploy/helm/webkit --set secrets.existingSecret=s --set pluginDB.existingSecret=p --set metrics.prometheusRule.enabled=true --set metrics.prometheusRule.labels.release=prom > /tmp/out.yaml
           # SECREV-H1: the app Deployment must not see the DDL-role URL, neither by name nor via envFrom / the migrate Secret.
-          helm template w deploy/helm/webkit --set secrets.existingSecret=s -s templates/deployment.yaml > /tmp/dep.yaml
+          helm template w deploy/helm/webkit --set secrets.existingSecret=s --set pluginDB.existingSecret=p -s templates/deployment.yaml > /tmp/dep.yaml
           if grep -q -E 'WEBKIT_DB_MIGRATE_URL|envFrom|webkit-migrate-secrets' /tmp/dep.yaml; then exit 1; fi
           deploy/helm/check-secrev.sh
+          deploy/helm/check-chart.sh
           docker run --rm -v /tmp/out.yaml:/o.yaml ghcr.io/yannh/kubeconform -strict -summary -ignore-missing-schemas /o.yaml
       - name: PrometheusRule promtool (check + unit tests)
         # renders templates/prometheusrule.yaml with the setup-helm binary, then promtool check rules + test rules
@@ -446,7 +447,7 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=semver,pattern={{version}}
-            type=sha,prefix=sha-
+            type=sha,prefix=sha-,format=long
 
       - name: Build multi-stage image
         id: build
@@ -527,7 +528,12 @@ jobs:
             -e WEBKIT_APP_DEPLOY_ENV=staging -e WEBKIT_APP_BASE_URL=http://localhost:8080 \
             -e WEBKIT_KEYS_TOTP="$K" -e WEBKIT_KEYS_CSRF="$K" -e WEBKIT_KEYS_SSO_COOKIE="$K" -e WEBKIT_KEYS_PAGE_TOKEN="$K" \
             webkit:dast
-          for _ in $(seq 1 30); do curl -fs localhost:8080/healthz && break; sleep 2; done
+          ready=0
+          for _ in $(seq 1 30); do
+            if curl -fs localhost:8080/healthz; then ready=1; break; fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then echo "app failed to become ready" >&2; docker logs app || true; exit 1; fi
       - name: ZAP baseline scan
         uses: zaproxy/action-baseline@7c4deb10e6261301961c86d65d54a516394f9aed # v0.14.0
         with:
@@ -575,7 +581,12 @@ jobs:
           docker run --rm --network host -e PGPASSWORD=webkit -v "$PWD/tools/contract":/c postgres:16-alpine \
             psql -h localhost -U webkit webkit -v ON_ERROR_STOP=1 -v tok="$TOKEN" -f /c/seed-admin.sql
           nohup /tmp/server serve > /tmp/server.log 2>&1 &
-          for _ in $(seq 1 30); do curl -fs localhost:8080/healthz && break; sleep 2; done
+          ready=0
+          for _ in $(seq 1 30); do
+            if curl -fs localhost:8080/healthz; then ready=1; break; fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then echo "app failed to become ready" >&2; tail -n 100 /tmp/server.log || true; exit 1; fi
       - name: schemathesis (tools/contract/schemathesis.sh, pinned 4.4.1)
         env:
           BASE: http://localhost:8080

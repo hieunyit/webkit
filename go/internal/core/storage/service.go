@@ -16,6 +16,7 @@ import (
 	"io"
 	"log/slog"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -213,26 +214,59 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 	if opts.MaxSize > 0 && opts.MaxSize < maxSize {
 		maxSize = opts.MaxSize
 	}
-	// Fast refusal before streaming: the namespace is already at its quota (the authoritative check is at commit).
-	var used, objects int64
-	_ = n.s.DB.QueryRow(ctx, `SELECT bytes, objects FROM core.storage_namespaces WHERE namespace = $1`, n.ns).Scan(&used, &objects)
-	if used >= l.QuotaBytes {
-		return module.ObjectInfo{}, module.ErrStorageQuota
-	}
 	ct := strings.TrimSpace(opts.ContentType)
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
 	id := uuid.New()
 	fn := sanitizeFilename(opts.Filename)
-	if _, err := n.s.DB.Exec(ctx, `INSERT INTO core.storage_objects (id, namespace, key, state, content_type, filename)
-		VALUES ($1, $2, $3, 'pending', $4, $5)`, id, n.ns, key, ct, fn); err != nil {
+	// Every byte in flight is reserved against the quota before it is written (review PSR3 #1), under the namespace row
+	// lock, and in steps that follow what really arrives (external review #7): an upload of unknown size cannot hold
+	// the whole quota while it trickles in. The reservation is given back at commit or discard.
+	res := &reservingReader{ctx: ctx, n: n, id: id, r: r, max: maxSize, limits: l}
+	err = pgx.BeginFunc(ctx, n.s.DB, func(tx pgx.Tx) error {
+		u, err := lockNamespace(ctx, tx, n.ns)
+		if err != nil {
+			return err
+		}
+		var exists, pending bool
+		var oldSize int64
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(size) FILTER (WHERE state = 'committed'), 0), count(*) FILTER (WHERE state = 'committed') > 0,
+			count(*) FILTER (WHERE state = 'pending') > 0 FROM core.storage_objects WHERE namespace = $1 AND key = $2`, n.ns, key).
+			Scan(&oldSize, &exists, &pending); err != nil {
+			return err
+		}
+		resObj := int64(1)
+		if exists { // a replacement adds no object
+			resObj = 0
+			// Only the growth over the version it replaces is reserved, because that one is freed at commit; counting
+			// both would refuse other keys although the result fits. The credit goes to the first in-flight
+			// replacement of a key only, so the blob store holds at most twice the quota (every object being replaced).
+			if !pending {
+				res.granted = oldSize
+			}
+		}
+		step := min(reserveStep, maxSize-res.granted, l.QuotaBytes-u.bytes-u.reservedBytes)
+		if (step <= 0 && res.granted == 0) || u.objects+u.reservedObjects+resObj > l.MaxObjects {
+			return module.ErrStorageQuota
+		}
+		step = max(step, 0)
+		res.granted += step
+		if _, err := tx.Exec(ctx, `INSERT INTO core.storage_objects (id, namespace, key, state, content_type, filename, reserved, reserved_objects)
+			VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7)`, id, n.ns, key, ct, fn, step, resObj); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE core.storage_namespaces SET reserved_bytes = reserved_bytes + $2, reserved_objects = reserved_objects + $3
+			WHERE namespace = $1`, n.ns, step, resObj)
+		return err
+	})
+	if err != nil {
 		return module.ObjectInfo{}, err
 	}
 	ok := false
 	defer func() {
 		if !ok {
-			n.s.discard(context.WithoutCancel(ctx), id)
+			n.s.discard(context.WithoutCancel(ctx), n.ns, id)
 		}
 	}()
 
@@ -244,55 +278,81 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 	dst := io.MultiWriter(w, ch)
 	var scanDone chan scanResult
 	var pw *io.PipeWriter
+	// Covers a panic of the caller's reader too: without it the scan goroutine would wait on the pipe forever and the
+	// S3 spool file would stay in /tmp.
+	closed := false
+	defer func() {
+		if closed {
+			return
+		}
+		if pw != nil {
+			_ = pw.CloseWithError(io.ErrUnexpectedEOF)
+		}
+		if aerr := abortBlob(w); aerr != nil {
+			n.s.log().Warn("storage: abort of a refused upload failed, left for storage.reconcile", "id", id, "err", aerr)
+		}
+	}()
 	if opts.Scan && n.s.Scanner != nil {
 		var pr *io.PipeReader
 		pr, pw = io.Pipe()
 		scanDone = make(chan scanResult, 1)
 		go func() {
-			inf, sig, serr := n.s.Scanner.Scan(ctx, pr)
+			sr := n.s.scan(ctx, pr)
 			_, _ = io.Copy(io.Discard, pr) // never block the writer
-			scanDone <- scanResult{inf, sig, serr}
+			scanDone <- sr
 		}()
 		dst = io.MultiWriter(dst, pw)
 	}
-	_, cerr := io.Copy(dst, io.LimitReader(r, maxSize+1))
+	_, cerr := io.Copy(dst, res)
 	if pw != nil {
 		_ = pw.CloseWithError(cerr)
 	}
-	werr := w.Close()
 	var scan scanResult
 	if scanDone != nil {
 		scan = <-scanDone
 	}
+	// Decide before publishing the blob (review PSR3): on the S3 store w.Close() is the PUT, so a refused upload must
+	// Abort instead (no object in the bucket, no temporary file left). The PG writer drops its buffered tail and the
+	// deferred discard removes the chunks it already flushed.
+	var refuse error
 	switch {
 	case cerr != nil:
-		return module.ObjectInfo{}, cerr
-	case ch.n > maxSize:
-		return module.ObjectInfo{}, fmt.Errorf("%w: more than %d bytes", module.ErrObjectTooLarge, maxSize)
-	case werr != nil:
-		return module.ObjectInfo{}, werr
+		refuse = cerr // ErrObjectTooLarge and ErrStorageQuota come from reservingReader
+	case scanDone != nil && scan.err != nil:
+		metrics.StorageScans.WithLabelValues(n.ns, "error").Inc()
+		n.s.log().Error("storage: antivirus unavailable, upload refused (fail-closed)", "namespace", n.ns, "err", scan.err)
+		refuse = fmt.Errorf("%w: %w", module.ErrScanUnavailable, scan.err)
+	case scanDone != nil && scan.infected:
+		metrics.StorageScans.WithLabelValues(n.ns, "infected").Inc()
+		n.s.log().Warn("storage: infected upload refused", "namespace", n.ns, "key", key, "signature", scan.sig)
+		refuse = fmt.Errorf("%w: %s", module.ErrInfected, scan.sig)
+	}
+	if refuse != nil {
+		return module.ObjectInfo{}, refuse // aborted by the deferred function above
 	}
 	if scanDone != nil {
-		switch {
-		case scan.err != nil:
-			metrics.StorageScans.WithLabelValues(n.ns, "error").Inc()
-			n.s.log().Error("storage: antivirus unavailable, upload refused (fail-closed)", "namespace", n.ns, "err", scan.err)
-			return module.ObjectInfo{}, fmt.Errorf("%w: %w", module.ErrScanUnavailable, scan.err)
-		case scan.infected:
-			metrics.StorageScans.WithLabelValues(n.ns, "infected").Inc()
-			n.s.log().Warn("storage: infected upload refused", "namespace", n.ns, "key", key, "signature", scan.sig)
-			return module.ObjectInfo{}, fmt.Errorf("%w: %s", module.ErrInfected, scan.sig)
-		}
 		metrics.StorageScans.WithLabelValues(n.ns, "clean").Inc()
+	}
+	closed = true
+	if werr := w.Close(); werr != nil {
+		return module.ObjectInfo{}, werr
 	}
 	sum := hex.EncodeToString(ch.h.Sum(nil))
 
 	var replaced uuid.UUID
 	var row objRow
 	err = pgx.BeginFunc(ctx, n.s.DB, func(tx pgx.Tx) error {
-		bytes, count, err := lockNamespace(ctx, tx, n.ns)
+		u, err := lockNamespace(ctx, tx, n.ns)
 		if err != nil {
 			return err
+		}
+		bytes, count := u.bytes, u.objects
+		// Our own reservation; no row = the reconciler already reclaimed this version (an upload slower than
+		// storage.pending_ttl): fail rather than commit bytes that are being deleted.
+		var resB, resO int64
+		if err := tx.QueryRow(ctx, `SELECT reserved, reserved_objects FROM core.storage_objects WHERE id = $1 AND state = 'pending' FOR UPDATE`,
+			id).Scan(&resB, &resO); err != nil {
+			return fmt.Errorf("storage: commit %s: %w", id, err)
 		}
 		old, err := n.committed(ctx, tx, key, true)
 		hasOld := err == nil
@@ -312,12 +372,14 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 				return err
 			}
 		}
-		row, err = scanObj(tx.QueryRow(ctx, `UPDATE core.storage_objects SET state = 'committed', size = $2, sha256 = $3, updated_at = now()
-			WHERE id = $1 AND state = 'pending' RETURNING `+objCols, id, ch.n, sum))
+		row, err = scanObj(tx.QueryRow(ctx, `UPDATE core.storage_objects SET state = 'committed', size = $2, sha256 = $3, updated_at = now(),
+			reserved = 0, reserved_objects = 0 WHERE id = $1 AND state = 'pending' RETURNING `+objCols, id, ch.n, sum))
 		if err != nil {
 			return fmt.Errorf("storage: commit %s: %w", id, err)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE core.storage_namespaces SET bytes = $2, objects = $3 WHERE namespace = $1`, n.ns, nb, no); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE core.storage_namespaces SET bytes = $2, objects = $3,
+			reserved_bytes = greatest(reserved_bytes - $4, 0), reserved_objects = greatest(reserved_objects - $5, 0) WHERE namespace = $1`,
+			n.ns, nb, no, resB, resO); err != nil {
 			return err
 		}
 		setUsage(n.ns, nb, no, l)
@@ -329,7 +391,7 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 	ok = true
 	metrics.StorageBytesWritten.WithLabelValues(n.ns).Add(float64(ch.n))
 	if replaced != uuid.Nil {
-		n.s.discard(context.WithoutCancel(ctx), replaced)
+		n.s.discard(context.WithoutCancel(ctx), n.ns, replaced)
 	}
 	return row.info(), nil
 }
@@ -340,34 +402,186 @@ type scanResult struct {
 	err      error
 }
 
+// reserveStep is the first reservation of an upload; later steps follow its size, up to maxReserveStep.
+const (
+	reserveStep    = int64(256 << 10)
+	maxReserveStep = int64(8 << 20)
+)
+
+// reservingReader passes an upload through and extends its quota reservation before handing out bytes beyond it, so
+// what reaches the blob store is always reserved. More than max bytes is ErrObjectTooLarge; no quota left for the next
+// byte is ErrStorageQuota.
+type reservingReader struct {
+	ctx     context.Context
+	n       *nsStore
+	id      uuid.UUID
+	r       io.Reader
+	limits  Limits
+	max     int64
+	granted int64 // bytes this upload may hand out (reservation plus the credit of the replaced version)
+	read    int64
+}
+
+func (v *reservingReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	limit := min(v.granted, v.max)
+	if v.read >= limit {
+		// Only extend (or refuse) when there really is another byte.
+		var one [1]byte
+		if _, err := io.ReadFull(v.r, one[:]); err != nil {
+			return 0, err
+		}
+		if v.read >= v.max {
+			return 0, fmt.Errorf("%w: more than %d bytes", module.ErrObjectTooLarge, v.max)
+		}
+		if err := v.extend(); err != nil {
+			return 0, err
+		}
+		p[0] = one[0]
+		v.read++
+		return 1, nil
+	}
+	if left := limit - v.read; int64(len(p)) > left {
+		p = p[:left]
+	}
+	n, err := v.r.Read(p)
+	v.read += int64(n)
+	return n, err
+}
+
+// extend reserves the next step. It also touches the pending row, so an upload that keeps making progress is not
+// reclaimed by storage.reconcile.
+func (v *reservingReader) extend() error {
+	return pgx.BeginFunc(v.ctx, v.n.s.DB, func(tx pgx.Tx) error {
+		u, err := lockNamespace(v.ctx, tx, v.n.ns)
+		if err != nil {
+			return err
+		}
+		step := min(max(v.read, reserveStep), maxReserveStep, v.max-v.granted, v.limits.QuotaBytes-u.bytes-u.reservedBytes)
+		if step <= 0 {
+			return fmt.Errorf("%w: the upload outgrew the free quota", module.ErrStorageQuota)
+		}
+		tag, err := tx.Exec(v.ctx, `UPDATE core.storage_objects SET reserved = reserved + $2, updated_at = now() WHERE id = $1 AND state = 'pending'`, v.id, step)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("storage: upload %s was reclaimed (idle longer than storage.pending_ttl)", v.id)
+		}
+		if _, err := tx.Exec(v.ctx, `UPDATE core.storage_namespaces SET reserved_bytes = reserved_bytes + $2 WHERE namespace = $1`, v.n.ns, step); err != nil {
+			return err
+		}
+		v.granted += step
+		return nil
+	})
+}
+
+// scan runs the scanner; a panic in it is an error (fail-closed) instead of the end of the process.
+func (s *Service) scan(ctx context.Context, r io.Reader) (res scanResult) {
+	defer func() {
+		if v := recover(); v != nil {
+			s.log().Error("storage: antivirus scanner panicked", "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+			res = scanResult{err: fmt.Errorf("scanner panic: %v", v)}
+		}
+	}()
+	inf, sig, err := s.Scanner.Scan(ctx, r)
+	return scanResult{inf, sig, err}
+}
+
 func setUsage(ns string, bytes, objects int64, l Limits) {
 	metrics.StorageUsageBytes.WithLabelValues(ns).Set(float64(bytes))
 	metrics.StorageUsageObjects.WithLabelValues(ns).Set(float64(objects))
 	metrics.StorageQuotaBytes.WithLabelValues(ns).Set(float64(l.QuotaBytes))
 }
 
-// lockNamespace returns the usage counters of ns with its row locked (created on first use).
-func lockNamespace(ctx context.Context, tx pgx.Tx, ns string) (bytes, objects int64, err error) {
-	if _, err = tx.Exec(ctx, `INSERT INTO core.storage_namespaces (namespace) VALUES ($1) ON CONFLICT DO NOTHING`, ns); err != nil {
-		return 0, 0, err
+// abortBlob gives up a blob write without publishing it. A store without Abort (not shipped here) is closed and
+// left to the deferred discard, as before.
+func abortBlob(w io.WriteCloser) error {
+	if a, ok := w.(interface{ Abort() error }); ok {
+		return a.Abort()
 	}
-	err = tx.QueryRow(ctx, `SELECT bytes, objects FROM core.storage_namespaces WHERE namespace = $1 FOR UPDATE`, ns).Scan(&bytes, &objects)
-	return bytes, objects, err
+	return w.Close()
 }
 
-// discard removes the bytes then the row of an object version that is not (or no longer) visible. A failure leaves
-// the row in state deleting for storage.reconcile.
-func (s *Service) discard(ctx context.Context, id uuid.UUID) {
-	if _, err := s.DB.Exec(ctx, `UPDATE core.storage_objects SET state = 'deleting', updated_at = now() WHERE id = $1 AND state <> 'committed'`, id); err != nil {
-		s.log().Warn("storage: mark deleting failed", "id", id, "err", err)
-		return
+// nsUsage is a core.storage_namespaces row: committed usage and the reservations of uploads in flight.
+type nsUsage struct{ bytes, objects, reservedBytes, reservedObjects int64 }
+
+// lockNamespace returns the usage counters of ns with its row locked (created on first use). Every transaction that
+// changes objects of ns takes this lock first (lock order: namespace row, then object rows).
+func lockNamespace(ctx context.Context, tx pgx.Tx, ns string) (u nsUsage, err error) {
+	if _, err = tx.Exec(ctx, `INSERT INTO core.storage_namespaces (namespace) VALUES ($1) ON CONFLICT DO NOTHING`, ns); err != nil {
+		return u, err
+	}
+	err = tx.QueryRow(ctx, `SELECT bytes, objects, reserved_bytes, reserved_objects FROM core.storage_namespaces WHERE namespace = $1 FOR UPDATE`,
+		ns).Scan(&u.bytes, &u.objects, &u.reservedBytes, &u.reservedObjects)
+	return u, err
+}
+
+// releasePending moves a pending version to deleting with a conditional UPDATE and gives its reservation back, in
+// one transaction. A version that is not pending (committed meanwhile, or already deleting) is left untouched.
+// olderThan non-zero only releases a version idle since before it (the reconciler).
+func (s *Service) releasePending(ctx context.Context, ns string, id uuid.UUID, olderThan time.Time) error {
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		if _, err := lockNamespace(ctx, tx, ns); err != nil {
+			return err
+		}
+		var resB, resO int64
+		err := tx.QueryRow(ctx, `WITH old AS (SELECT id, reserved, reserved_objects FROM core.storage_objects
+				WHERE id = $1 AND state = 'pending' AND ($2::timestamptz IS NULL OR updated_at < $2) FOR UPDATE)
+			UPDATE core.storage_objects o SET state = 'deleting', reserved = 0, reserved_objects = 0, updated_at = now()
+			FROM old WHERE o.id = old.id RETURNING old.reserved, old.reserved_objects`, id, nullTime(olderThan)).Scan(&resB, &resO)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE core.storage_namespaces SET reserved_bytes = greatest(reserved_bytes - $2, 0),
+			reserved_objects = greatest(reserved_objects - $3, 0) WHERE namespace = $1`, ns, resB, resO)
+		return err
+	})
+}
+
+func nullTime(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+// purgeDeleting removes the bytes, then the row, of a version that is in state deleting. It never touches a pending
+// or committed version (review PSR3 #2): the state is checked first, and deleting is terminal. Returns whether the
+// row is gone.
+func (s *Service) purgeDeleting(ctx context.Context, id uuid.UUID) (bool, error) {
+	var state string
+	err := s.DB.QueryRow(ctx, `SELECT state FROM core.storage_objects WHERE id = $1`, id).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The reconciler already removed this version. An upload slower than PendingTTL may have written bytes after
+		// that: ids are never reused, so without a row no live object can own them.
+		return true, s.Blobs.Delete(ctx, id)
+	}
+	if err != nil || state != "deleting" {
+		return false, err
 	}
 	if err := s.Blobs.Delete(ctx, id); err != nil {
-		s.log().Warn("storage: blob delete failed, left for storage.reconcile", "id", id, "err", err)
+		return false, err
+	}
+	tag, err := s.DB.Exec(ctx, `DELETE FROM core.storage_objects WHERE id = $1 AND state = 'deleting'`, id)
+	return err == nil && tag.RowsAffected() > 0, err
+}
+
+// discard drops a version that is not (or no longer) visible: a pending one is moved to deleting (its reservation
+// given back), then the bytes and the row of a deleting version are removed. A committed version is never touched.
+// A failure leaves the row for storage.reconcile.
+func (s *Service) discard(ctx context.Context, ns string, id uuid.UUID) {
+	if err := s.releasePending(ctx, ns, id, time.Time{}); err != nil {
+		s.log().Warn("storage: release of a pending version failed, left for storage.reconcile", "id", id, "err", err)
 		return
 	}
-	if _, err := s.DB.Exec(ctx, `DELETE FROM core.storage_objects WHERE id = $1 AND state = 'deleting'`, id); err != nil {
-		s.log().Warn("storage: row delete failed, left for storage.reconcile", "id", id, "err", err)
+	if _, err := s.purgeDeleting(ctx, id); err != nil {
+		s.log().Warn("storage: purge failed, left for storage.reconcile", "id", id, "err", err)
 	}
 }
 
@@ -386,6 +600,9 @@ func (n *nsStore) Get(ctx context.Context, key string) (rc io.ReadCloser, info m
 }
 
 func (s *Service) open(ctx context.Context, row objRow) (io.ReadCloser, error) {
+	if row.Size == 0 { // an empty object has no blob (no chunk, or a store that skips empty writes)
+		return io.NopCloser(strings.NewReader("")), nil
+	}
 	rc, ok, err := s.Blobs.Open(ctx, row.ID)
 	if err != nil {
 		return nil, err
@@ -393,17 +610,25 @@ func (s *Service) open(ctx context.Context, row objRow) (io.ReadCloser, error) {
 	if !ok {
 		return nil, fmt.Errorf("storage: bytes of %s/%s missing: %w", row.Namespace, row.Key, module.ErrNotFound)
 	}
-	return &countingReader{ReadCloser: rc, ns: row.Namespace}, nil
+	return &countingReader{ReadCloser: rc, ns: row.Namespace, want: row.Size}, nil
 }
 
+// countingReader counts the bytes served and checks the total against the committed size: a truncated blob ends
+// with io.ErrUnexpectedEOF instead of a short file that looks complete (review PSR3 #2).
 type countingReader struct {
 	io.ReadCloser
-	ns string
+	ns   string
+	want int64
+	got  int64
 }
 
 func (c *countingReader) Read(p []byte) (int, error) {
 	n, err := c.ReadCloser.Read(p)
+	c.got += int64(n)
 	metrics.StorageBytesRead.WithLabelValues(c.ns).Add(float64(n))
+	if c.got > c.want || (errors.Is(err, io.EOF) && c.got != c.want) {
+		return n, fmt.Errorf("storage: blob has %d bytes, %d committed: %w", c.got, c.want, io.ErrUnexpectedEOF)
+	}
 	return n, err
 }
 
@@ -430,10 +655,11 @@ func (n *nsStore) Delete(ctx context.Context, key string) (err error) {
 	}
 	var gone uuid.UUID
 	err = pgx.BeginFunc(ctx, n.s.DB, func(tx pgx.Tx) error {
-		bytes, count, err := lockNamespace(ctx, tx, n.ns)
+		u, err := lockNamespace(ctx, tx, n.ns)
 		if err != nil {
 			return err
 		}
+		bytes, count := u.bytes, u.objects
 		old, err := n.committed(ctx, tx, key, true)
 		if errors.Is(err, module.ErrNotFound) {
 			return nil
@@ -462,7 +688,7 @@ func (n *nsStore) Delete(ctx context.Context, key string) (err error) {
 		return err
 	}
 	if gone != uuid.Nil {
-		n.s.discard(context.WithoutCancel(ctx), gone)
+		n.s.discard(context.WithoutCancel(ctx), n.ns, gone)
 	}
 	return nil
 }
@@ -496,7 +722,7 @@ func (n *nsStore) List(ctx context.Context, prefix, pageToken string, limit int)
 	}
 	like := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(prefix) + "%"
 	rows, err := n.s.DB.Query(ctx, `SELECT `+objCols+` FROM core.storage_objects
-		WHERE namespace = $1 AND state = 'committed' AND key LIKE $2 AND key > $3 ORDER BY key COLLATE "C" LIMIT $4`,
+		WHERE namespace = $1 AND state = 'committed' AND key LIKE $2 AND key COLLATE "C" > $3 ORDER BY key COLLATE "C" LIMIT $4`,
 		n.ns, like, after, limit+1)
 	if err != nil {
 		return module.ObjectPage{}, err
@@ -585,9 +811,10 @@ func (s *Service) verify(tok string) (downloadToken, bool) {
 	return t, true
 }
 
-// Reconcile finishes interrupted writes: pending rows older than PendingTTL (an upload that crashed) and deleting
-// rows (a replaced or deleted object whose bytes were not removed) lose their bytes, then their row. It returns the
-// number of rows removed (at most limit).
+// Reconcile finishes interrupted writes: a pending version idle for PendingTTL (an upload that crashed) is moved to
+// deleting with a conditional UPDATE (its reservation given back) before anything touches its bytes, and deleting
+// versions (replaced or deleted objects whose bytes were not removed) lose their bytes, then their row. A version
+// that commits concurrently is never touched. It returns the number of rows removed (at most limit).
 func (s *Service) Reconcile(ctx context.Context, limit int) (int, error) {
 	if s.DB == nil || s.Blobs == nil {
 		return 0, nil
@@ -596,29 +823,41 @@ func (s *Service) Reconcile(ctx context.Context, limit int) (int, error) {
 	if ttl <= 0 {
 		ttl = time.Hour
 	}
-	rows, err := s.DB.Query(ctx, `SELECT id FROM core.storage_objects
+	cutoff := s.now().Add(-ttl)
+	rows, err := s.DB.Query(ctx, `SELECT id, namespace, state FROM core.storage_objects
 		WHERE (state = 'pending' AND updated_at < $1) OR (state = 'deleting' AND updated_at < $2)
-		ORDER BY updated_at LIMIT $3`, s.now().Add(-ttl), s.now().Add(-time.Minute), limit)
+		ORDER BY updated_at LIMIT $3`, cutoff, s.now().Add(-time.Minute), limit)
 	if err != nil {
 		return 0, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	type cand struct {
+		id        uuid.UUID
+		ns, state string
+	}
+	cands, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (cand, error) {
+		var c cand
+		err := r.Scan(&c.id, &c.ns, &c.state)
+		return c, err
+	})
 	if err != nil {
 		return 0, err
 	}
 	done := 0
-	for _, id := range ids {
-		if err := s.Blobs.Delete(ctx, id); err != nil {
-			metrics.StorageReconciled.WithLabelValues("error").Inc()
-			s.log().Warn("storage.reconcile: blob delete failed", "id", id, "err", err)
-			continue
+	for _, c := range cands {
+		if c.state == "pending" {
+			if err := s.releasePending(ctx, c.ns, c.id, cutoff); err != nil {
+				metrics.StorageReconciled.WithLabelValues("error").Inc()
+				s.log().Warn("storage.reconcile: release failed", "id", c.id, "err", err)
+				continue
+			}
 		}
-		tag, err := s.DB.Exec(ctx, `DELETE FROM core.storage_objects WHERE id = $1 AND state <> 'committed'`, id)
+		gone, err := s.purgeDeleting(ctx, c.id)
 		if err != nil {
 			metrics.StorageReconciled.WithLabelValues("error").Inc()
+			s.log().Warn("storage.reconcile: purge failed", "id", c.id, "err", err)
 			continue
 		}
-		if tag.RowsAffected() > 0 {
+		if gone {
 			done++
 			metrics.StorageReconciled.WithLabelValues("removed").Inc()
 		}

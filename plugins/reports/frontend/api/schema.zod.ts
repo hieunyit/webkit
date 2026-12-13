@@ -47,6 +47,10 @@ export const ReportCreateSchema = /* @__PURE__ */ (() =>
 const CoreIdSchema = /* @__PURE__ */ (() =>
   z.uuid())();
 
+/** Timestamp từ core.openapi.yaml */
+const CoreTimestampSchema = /* @__PURE__ */ (() =>
+  z.iso.datetime({ offset: true }))();
+
 export const ReportSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     id: CoreIdSchema,
@@ -58,8 +62,8 @@ export const ReportSchema = /* @__PURE__ */ (() =>
     is_mine: z.boolean(),
     definition: ReportDefinitionSchema,
     version: z.int(),
-    created_at: z.iso.datetime({ offset: true }),
-    updated_at: z.iso.datetime({ offset: true }),
+    created_at: CoreTimestampSchema,
+    updated_at: CoreTimestampSchema,
   }))();
 
 /** Report phía request (bỏ trường readOnly). */

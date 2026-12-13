@@ -380,6 +380,12 @@ type VerifyResult struct {
 	HeadHash string `json:"head_hash,omitempty"`
 }
 
+// scopeKeyRef names a scope kind: two modules may use the same kind, so it is always {module, kind}.
+type scopeKeyRef struct {
+	Module string
+	Kind   string
+}
+
 type Service struct {
 	DB             *pgxpool.Pool
 	Tx             module.TxRunner
@@ -396,14 +402,15 @@ type Service struct {
 	// OnDrainError is called when a queued plugin entry cannot be appended and is quarantined (P7 re-review).
 	OnDrainError func(plugin string, err error)
 	// PrevHMACKeys are previous audit HMAC keys (WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS, comma-separated) still accepted for
-	// the entry MAC of queued plugin entries during a key rotation; never used to sign.
+	// the entry MAC of queued plugin entries and by VerifyChain for the rows written before a key rotation; never used
+	// to sign. Keep them as long as such rows exist, and as secret as the current key: they could forge history.
 	PrevHMACKeys [][]byte
 
 	mu             sync.RWMutex
 	actions        []ActionCatalogItem
 	actionModules  map[string]string
 	actionFields   map[string][]string // AUD-04 allowlists declared with the actions (AuditAction.Fields)
-	scopeProviders []module.ScopeProvider
+	scopeProviders []scopeKeyRef
 	forwarder      *Forwarder
 }
 
@@ -754,8 +761,19 @@ func (s *Service) publishRecorded(ctx context.Context, tx pgx.Tx, id uuid.UUID, 
 // VerifyChain validates the hash chain and pii_digest consistency (AUD-07).
 // A pii_digest mismatch is accepted ONLY when audit_pii.anonymized_at IS NOT NULL
 // and a corresponding privacy.anonymize event exists for that user in the chain.
+// Runs in a REPEATABLE READ read-only transaction so live writes during pagination
+// cannot cause false-positive chain_head_mismatch errors.
 func (s *Service) VerifyChain(ctx context.Context) (*VerifyResult, error) {
-	q := store.New(s.DB)
+	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		_ = tx.Rollback(rctx)
+		cancel()
+	}()
+	q := store.New(tx)
 	anon, err := q.AnonymizedUsers(ctx)
 	if err != nil {
 		return nil, err
@@ -818,29 +836,57 @@ func (s *Service) VerifyChain(ctx context.Context) (*VerifyResult, error) {
 
 var verifyPageSize = 2000
 
+// verifyKeys are the keys a stored row may have been hashed with: the current one, then the retired ones.
+func (s *Service) verifyKeys() [][]byte {
+	keys := make([][]byte, 0, 1+len(s.PrevHMACKeys))
+	if k := s.hmacKey(); len(k) > 0 {
+		keys = append(keys, k)
+	}
+	for _, k := range s.PrevHMACKeys {
+		if len(k) > 0 {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
 func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymizedUsers map[uuid.UUID]bool, res *VerifyResult) {
 	var chMap any
 	if len(r.Changes) > 0 {
 		_ = json.Unmarshal(r.Changes, &chMap)
 	}
 	canon, _ := CanonicalJSON(chMap)
-	var wantHash []byte
+	keys := s.verifyKeys()
+	hashMatched := false
 	if r.Seq >= epoch { // keyed hash over every column; the epoch is fixed by migration, read-only for the app
-		wantHash = ComputeEventHashV2(s.hmacKey(), EventHashInput{
+		in := EventHashInput{
 			PrevHash: r.PrevHash, Seq: r.Seq, OccurredAt: r.OccurredAt, ActorType: r.ActorType, ActorID: r.ActorID,
 			SessionIDHash: r.SessionIDHash, Action: r.Action, Module: r.Module, TargetType: r.TargetType, TargetID: r.TargetID,
 			ScopeModule: r.ScopeModule, ScopeKind: r.ScopeKind, ScopeID: r.ScopeID, Result: r.Result, CanonicalChanges: canon,
 			Reason: r.Reason, BatchID: r.BatchID, RequestID: r.RequestID, PIIDigest: r.PiiDigest,
-		})
+		}
+		for _, k := range keys {
+			if bytes.Equal(ComputeEventHashV2(k, in), r.EventHash) {
+				hashMatched = true
+				break
+			}
+		}
 	} else {
-		wantHash = ComputeEventHash(r.PrevHash, r.Seq, r.OccurredAt, r.ActorType, r.ActorID, r.Action, r.TargetType, r.TargetID, r.Result, canon, r.PiiDigest)
+		wantHash := ComputeEventHash(r.PrevHash, r.Seq, r.OccurredAt, r.ActorType, r.ActorID, r.Action, r.TargetType, r.TargetID, r.Result, canon, r.PiiDigest)
+		hashMatched = bytes.Equal(wantHash, r.EventHash)
 	}
-	if !bytes.Equal(wantHash, r.EventHash) {
+	if !hashMatched {
 		res.Valid = false
 		res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "event_hash_mismatch"})
 	}
-	actualPII := ComputePIIDigest(s.hmacKey(), r.Ip, r.UserAgent, r.ActorName, r.ActorEmail)
-	if !bytes.Equal(actualPII, r.PiiDigest) {
+	piiMatched := false
+	for _, k := range keys {
+		if bytes.Equal(ComputePIIDigest(k, r.Ip, r.UserAgent, r.ActorName, r.ActorEmail), r.PiiDigest) {
+			piiMatched = true
+			break
+		}
+	}
+	if !piiMatched {
 		if r.AnonymizedAt != nil && r.ActorID != nil && anonymizedUsers[*r.ActorID] {
 			res.AcceptedAnonymized++
 		} else {
@@ -970,7 +1016,9 @@ func (m *Module) SetRegistry(r module.Registry) error {
 	}
 	m.svc.scopeProviders = nil
 	for _, ext := range r.Extensions {
-		m.svc.scopeProviders = append(m.svc.scopeProviders, ext.Scope...)
+		for _, sp := range ext.Scope {
+			m.svc.scopeProviders = append(m.svc.scopeProviders, scopeKeyRef{Module: ext.Module, Kind: sp.Kind()})
+		}
 	}
 	return nil
 }

@@ -109,7 +109,7 @@ Residual risks (accepted, documented):
    and anonymize run as obligation jobs after the core transaction. A crash in between leaves a retriable state, never
    a half-written plugin transaction.
 6. **Frontend.** A plugin bundle runs in the app origin: ESLint and the CSP block the obvious paths, the
-   ErrorBoundary contains crashes, but a malicious bundle could still call the API as the user. Same trust as backend.
+   ErrorBoundary contains crashes, each plugin has its own React Query cache (T4), but a malicious bundle could still call the API as the user. Same trust as backend.
 
 ## Isolation levels, tiers and approval (R1)
 
@@ -119,8 +119,8 @@ breaker, limits and timeouts, the gate with its data obligations, audit, CSP and
 | | `trusted` | `isolated` (default) | `remote` |
 |---|---|---|---|
 | For | core extensions written by the team | internal or reviewed plugins | third-party / untrusted (runtime not in this build) |
-| Database | core role and pool, exactly a core module's `Deps`: JOIN, FK and one transaction with `core.*`; migrations as the migrate role | own role `webkit_plugin_<id>` and pool; plus `plugin_read`, `core_references`, more `core_api` views | none (API token) |
-| `pluginlint` / ESLint | warnings only | errors only for the dangerous set (unsafe, linkname, cgo, core env/config/files, DB connections, raw network and default HTTP clients, `ServerContextKey`, reflect); other rules warn | n/a |
+| Database | core role on its own pool of `db_pool` connections: JOIN, FK and one transaction with `core.*`; migrations as the migrate role | own role `webkit_plugin_<id>` and pool; plus `plugin_read`, `core_references`, more `core_api` views | none (API token) |
+| `pluginlint` / ESLint | warnings only | errors only for the dangerous set (unsafe, linkname, cgo, core env/config/files, DB connections, raw network and default HTTP clients, `ServerContextKey`, reflect, and what stops or changes the whole process: `os.Exit`, `log.Fatal*`, bare `go`, `os/signal`, `os.Chdir`, runtime limits); other rules warn | n/a |
 | `dependencies:` | not needed (go.sum review) | not needed (go.sum review; an undeclared module is a warning) | required |
 | Approval | `git` only, and `check` fails unless a CODEOWNERS rule with owners covers `plugins/<id>/` | `git` (default) or `ui` | `ui` |
 
@@ -141,6 +141,9 @@ capabilities:
 no `pending_approval`, audit `plugin.capabilities_approved` with `approved_by: deploy`, the file's sha256 and the build
 commit. Otherwise the plugin waits in `pending_approval`; an isolated plugin can then be approved in the UI (super
 admin), a trusted one only by a deploy (`:approveCapabilities` → 409 `capability_not_approved`, `approval_mode: git`).
+Until then a plugin whose `plugin.yaml` says `trusted` runs isolated: own role, plugin migration guard. The approval is
+the pull request review, so branch protection must require the `plugins` CI job and code-owner review
+(docs/guides/plugin-isolation.md, "Who decides that a plugin is trusted").
 
 **Tiers** set the default limits; any `limits.*` overrides them, always within the core ceilings:
 
@@ -151,7 +154,7 @@ admin), a trusted one only by a deploy (`:approveCapabilities` → 409 `capabili
 | heavy | `plugins.max_db_pool` | `plugins.max_concurrency` | `jobs.concurrency` | 2000 | 4000 |
 
 `plugins.max_rate_limit` now defaults to 5000 (was 1000); the old default of 50 req/s per plugin throttled inventory
-in the Q1 load test (PERF.md). A pending plugin runs with the standard tier.
+in the Q1 load test (PERF.md). A burst is at most twice `plugins.max_rate_limit`. A pending plugin runs with the standard tier.
 
 **Provisioning** `plugins.provisioning: managed | external` (webkit.yaml): with `external` the migrate job creates no
 role and grants nothing on core/core_api; `server migrate --plugin-sql <file|->` (or `webkit-plugin sync --dba-sql
@@ -212,7 +215,8 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
 ## Deploying
 
 1. Add the id to Helm `pluginDB.ids` (the reference chart ships `[inventory]`); the chart generates and keeps one
-   password per plugin in `<release>-plugin-db`, or set `pluginDB.existingSecret`.
+   password per plugin in `<release>-plugin-db`, or set `pluginDB.existingSecret` (required with Argo CD and other
+   `helm template` tools: the chart refuses to generate passwords when it cannot read the cluster).
 2. The migrate role needs `CREATEROLE` and ownership of the database (no superuser needed; on PostgreSQL 16+ a
    pre-existing plugin role needs `GRANT webkit_plugin_<id> TO <migrate> WITH ADMIN OPTION` once, the migrate Job
    prints the exact statement).
@@ -257,7 +261,7 @@ The spec, migration, list page and i18n come from the `create-webkit-app` templa
 
 `new <id> --isolation isolated|trusted --tier light|standard|heavy` writes both fields (defaults isolated, standard);
 `--isolation trusted` also appends `/plugins/<id>/ <owners of /go/module/>` to CODEOWNERS (and fails when there is
-no CODEOWNERS file). `check` honours the level: pluginlint, ESLint and the SQL scan only warn for trusted plugins;
+no CODEOWNERS file); `check` refuses a trusted plugin with any file not covered by an owner. `check` honours the level: pluginlint, ESLint and the SQL scan only warn for trusted plugins;
 for isolated ones the analyzer errors only on the dangerous set (`-webkitplugin.isolation`, diagnostic category
 `warning` otherwise).
 
@@ -312,10 +316,10 @@ change its `source` to `local`. Replace a pin with `add … --force`.
 | Step | Fails on |
 |---|---|
 | `generated` | invalid manifest, compat, requires; any generated file, `plugins.lock`, the node_modules link, the plugin API types or the web lockfile workspace entry out of date |
-| `sql` | `U&'…'`/`U&"…"` (refused) and `E'…'` escapes (decoded before scanning) included, `backend/{queries,migrations,sqlc}/*.sql` referencing `core.*`, `SET/RESET ROLE`, `SET SESSION AUTHORIZATION`, `RESET ALL`, `search_path`, `SECURITY DEFINER`, `DO`, `EXECUTE`, any dollar-quoted text (`$$`, `$tag$`), `ALTER DEFAULT PRIVILEGES`, `LISTEN/NOTIFY`, advisory locks, `lo_*`, `COPY … PROGRAM`, server file functions, `dblink`, `GRANT/REVOKE`, `CREATE/ALTER ROLE/SCHEMA/EXTENSION`. Function bodies and dollar-quoted text are scanned as code (P7). A plain `CREATE FUNCTION` in `LANGUAGE sql`/`plpgsql` with a `'...'` body is allowed: it is `SECURITY INVOKER` and owned by the plugin role, which also runs the migrations |
+| `sql` | `U&'…'`/`U&"…"` (refused) and `E'…'` escapes (decoded before scanning) included, every `*.sql` file of the plugin (T4) with a goose annotation other than `Up`, `Down`, `StatementBegin`, `StatementEnd` and `NO TRANSACTION` (`ENVSUB` would expand the migrate job's environment; the Go guard has the same rule), `query_to_xml*`, or referencing `core.*`, `SET/RESET ROLE`, `SET SESSION AUTHORIZATION`, `RESET ALL`, `search_path`, `SECURITY DEFINER`, `DO`, `EXECUTE`, any dollar-quoted text (`$$`, `$tag$`), `ALTER DEFAULT PRIVILEGES`, `LISTEN/NOTIFY`, advisory locks, `lo_*`, `COPY … PROGRAM`, server file functions, `dblink`, `GRANT/REVOKE`, `CREATE/ALTER ROLE/SCHEMA/EXTENSION`. Function bodies and dollar-quoted text are scanned as code (P7). A plain `CREATE FUNCTION` in `LANGUAGE sql`/`plpgsql` with a `'...'` body is allowed: it is `SECURITY INVOKER` and owned by the plugin role, which also runs the migrations |
 | `analyzer` | go/analysis checker (below); a bare `go` statement is an error (P7: use `Deps.Go`, which recovers panics) |
 | `go` | `go vet`, `gosec` (v2.22.10), `govulncheck` (v1.1.4) on `./plugins/<id>/...` |
-| `eslint` | plugin frontend rules (below), `--max-warnings 0` |
+| `eslint` | plugin frontend rules (below); warnings are printed and do not fail. Also refuses symbolic links, file types no rule reads, CSS loading from another origin and `package.json` entries outside the sources (T4) |
 | `audit` | `npm audit --audit-level=high` for each `@webkit-plugin/<id>` workspace |
 | `licenses` | an npm dependency of a plugin workspace, or a Go module used by plugin packages, whose license is not in `tools/webkit-plugin/license-allowlist.json` |
 | `capabilities` | never fails: prints the diff of `plugins.capabilities.json` against `--base` (default `origin/$GITHUB_BASE_REF`), also to the GitHub step summary. The file is owned in `.github/CODEOWNERS`, so a capability change (or a new plugin) needs a code-owner review |
@@ -345,7 +349,7 @@ Refused in plugin packages:
   approval hash, so a new dependency needs a super-admin approval). Refused even when listed: `prometheus/procfs`,
   `shirou/gopsutil`, `pressly/goose`, `golang-migrate/migrate`, `sqlx`, `gorm`, `bun`, `go-pg`, `ent` dialects and SQL
   drivers (their own connections or `/proc`); `oauth2.NewClient` (it falls back to `http.DefaultClient`: put
-  `Deps.HTTP` in the context under `oauth2.HTTPClient` instead); `http.ServerContextKey` and
+  `Deps.HTTP.StdClient()` in the context under `oauth2.HTTPClient` instead); `http.ServerContextKey` and
   `http.LocalAddrContextKey` (the core `*http.Server` and listener from the request context);
 
 - imports: `os/exec`, `syscall`, `golang.org/x/sys/{unix,windows,execabs}`, `unsafe`, `plugin`, cgo (`import "C"`),
@@ -364,14 +368,15 @@ Refused in plugin packages:
   `http.DefaultTransport`, `http.Get/Post/PostForm/Head`, `http.ListenAndServe*`/`Serve*`/`Handle*`, and
   constructing `http.Client`, `http.Transport`, `http.Server`, `net.Dialer`, `net.Resolver`, `tls.Dialer` (use `Deps.HTTP`),
   also as a zero value (`var c http.Client`), a struct field or embedded field, or a slice/map/array element held by
-  value (P6; a pointer such as `Deps.HTTP` is fine); `net.DefaultResolver` and `(*net.Resolver).Lookup*`;
+  value (P6; a pointer such as the result of `Deps.HTTP.StdClient()` is fine, changing its `Transport` is not); `net.DefaultResolver` and `(*net.Resolver).Lookup*`;
   `http.Dir(<host path>)` and `http.ServeFile` (serve an `embed.FS` with `http.FileServerFS`);
 - direct pgx: `pgx.Connect/ConnectConfig/ParseConfig`, `pgxpool.New/NewWithConfig/ParseConfig`, `pgconn.Connect*`
   (types such as `pgx.Rows`, `pgtype.*`, `*pgxpool.Pool` from `Deps.DB` are fine, so sqlc code works);
 - files: `os.WriteFile/Create/OpenFile/Open/ReadFile/ReadDir/DirFS/Mkdir*/Remove*/Rename/Symlink/Link/Chmod/Chown/…`
   unless the path is provably in the temp dir (`os.TempDir()`, `os.MkdirTemp`/`os.CreateTemp` with dir `""`, variables
   assigned from them and never reassigned, `filepath.Join(<temp>, "const", …)` / `<temp> + "const"` with constants
-  only and no `..`).
+  only and no `..`). Using such a function as a value (`f := os.ReadFile`), `template.ParseFiles/ParseGlob`,
+  `tls.LoadX509KeyPair` and `zip.OpenReader` follow the same rule (T4).
   Both paths of `Rename`/`Symlink`/`Link` count. A name known only at run time goes through `os.OpenRoot(<temp>)`
   (`root.Create(name)`, `root.Open(name)`), which confines `..`, absolute paths and symlinks. Ship static files with
   `go:embed`;
@@ -405,7 +410,14 @@ Run its table tests (good/bad fixtures under `analyzer/pluginlint/testdata`) wit
   `const w = window`, `const { fetch } = window`, `x = globalThis` or passing them to a function;
 - `webkit-plugin/no-beacon-element` (P7): an `Image` `src` must be a same-origin path literal (`"/…"`), and
   `createElement` of `script`, `iframe`, `link`, `object`, `embed`, `frame`, `base`, `meta` (or of a non-literal tag) is
-  refused.
+  refused; in JSX too (T4), as are `<form action>` and media `src` literals on another origin;
+- T4: `Worker`, `RTCPeerConnection`, `WebTransport`, `indexedDB`, `caches`, `BroadcastChannel`, `serviceWorker`,
+  `ownerDocument`, `contentWindow`, `.constructor`, `setHTMLUnsafe` and `srcdoc` are refused; imports with a bundler suffix
+  (`?raw`, `?url`, `?worker`) or through `dist/` and `node_modules/` paths are refused; no file of the plugin is ignored;
+- `webkit-plugin/discouraged` (T4) only warns: links to another site, `createPortal`, `createRoot`.
+
+`useQueryClient()` in a plugin returns the plugin's own client, shared by its pages, slots and search results. It cannot
+invalidate core queries; after changing core data, reload it through the plugin's own queries.
 
 These rules catch the obvious paths in review; the Content-Security-Policy (`connect-src 'self'`, `script-src`,
 `img-src`, `frame-src`) remains the real control in the browser.

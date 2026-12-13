@@ -13,7 +13,9 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/storage"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/idempotency"
+	"github.com/hieunyit/webkit/go/platform/pagination"
 	inventory "github.com/hieunyit/webkit/plugins/inventory/backend"
 )
 
@@ -85,6 +87,21 @@ func TestR_3_InventoryAttachmentsPlugin(t *testing.T) {
 		t.Fatalf("%d attachments after an idempotent retry, want 2", n)
 	}
 	notesID, _ := p5JSON(t, first)["id"].(string)
+	// page_size/page_token page the list; a token of another resource is refused (review of the 12:56 edits, R2).
+	p1 := p5JSON(t, e.do("GET", base+"?page_size=1", ""))
+	tok, _ := p1["next_page_token"].(string)
+	if its := p1["items"].([]any); len(its) != 1 || its[0].(map[string]any)["id"] != aid || tok == "" {
+		t.Fatalf("first page: %v", p1)
+	}
+	p2 := p5JSON(t, e.do("GET", base+"?page_size=1&page_token="+tok, ""))
+	if its := p2["items"].([]any); len(its) != 1 || its[0].(map[string]any)["id"] != notesID || p2["next_page_token"] != nil {
+		t.Fatalf("second page: %v", p2)
+	}
+	if w := e.do("POST", "/api/v1/resources", `{"name":"r3-att2-`+uuid.NewString()[:8]+`","kind":"server"}`); w.Code != 201 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	} else if w := e.do("GET", "/api/v1/resources/"+p5JSON(t, w)["id"].(string)+"/attachments?page_token="+tok, ""); w.Code != 400 {
+		t.Fatalf("token of another resource: %d %s", w.Code, w.Body)
+	}
 	if w := e.do("DELETE", base+"/"+notesID, ""); w.Code != 204 {
 		t.Fatalf("delete notes: %d", w.Code)
 	}
@@ -108,6 +125,21 @@ func TestR_3_InventoryAttachmentsPlugin(t *testing.T) {
 	e.app.Handler().ServeHTTP(dl, r)
 	if dl.Code != 200 || !bytes.Equal(dl.Body.Bytes(), r3PNG) || dl.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("download: %d %d bytes %v", dl.Code, dl.Body.Len(), dl.Header())
+	}
+
+	// The link stops working while the plugin is disabled (review PSR3 #5) and comes back with it.
+	for _, c := range []struct {
+		action string
+		want   int
+	}{{"disable", 404}, {"enable", 200}} {
+		if w := e.action("inventory", c.action); w.Code != 200 {
+			t.Fatalf("%s: %d %s", c.action, w.Code, w.Body)
+		}
+		dl := httptest.NewRecorder()
+		e.app.Handler().ServeHTTP(dl, httptest.NewRequest("GET", url, nil))
+		if dl.Code != c.want {
+			t.Fatalf("download after %s: %d, want %d", c.action, dl.Code, c.want)
+		}
 	}
 
 	// Rejected type: nothing pending is left behind.
@@ -198,5 +230,31 @@ func TestR_3_InventoryAttachmentsPlugin(t *testing.T) {
 	}
 	if n := e.count(`SELECT count(*) FROM inventory.pending_ops WHERE idem_key IN ($1,$2) AND state='pending'`, crashed.String(), lost.String()); n != 0 {
 		t.Fatalf("%d ops still pending", n)
+	}
+}
+
+// TestR_3_DownloadKeyNotConstant: without WEBKIT_KEYS_PAGE_TOKEN the download key is random per process, never the
+// constant of pagination.KeyFor (review PSR3 #4); with it the key is derived, stable and distinct from page keys.
+func TestR_3_DownloadKeyNotConstant(t *testing.T) {
+	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", "")
+	cfg := storageConfig(&config.Config{})
+	if len(cfg.DownloadKey) != 32 || bytes.Equal(cfg.DownloadKey, make([]byte, 32)) || bytes.Contains(cfg.DownloadKey, []byte("page-key")) {
+		t.Fatalf("fallback key %q", cfg.DownloadKey)
+	}
+	if bytes.Equal(cfg.DownloadKey, pagination.KeyFor("core.storage.download")) {
+		t.Fatal("the fallback key is a constant of the source")
+	}
+	if !bytes.Equal(cfg.DownloadKey, storageConfig(&config.Config{}).DownloadKey) {
+		t.Fatal("the fallback key must be stable within the process")
+	}
+	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", "secret-a")
+	a := storageConfig(&config.Config{}).DownloadKey
+	if len(a) != 32 || bytes.Equal(a, cfg.DownloadKey) || bytes.Equal(a, pagination.KeyFor("core.storage.download")) ||
+		!bytes.Equal(a, storageConfig(&config.Config{}).DownloadKey) {
+		t.Fatalf("derived key %x", a)
+	}
+	t.Setenv("WEBKIT_KEYS_PAGE_TOKEN", "secret-b")
+	if bytes.Equal(a, storageConfig(&config.Config{}).DownloadKey) {
+		t.Fatal("the key does not depend on the secret")
 	}
 }

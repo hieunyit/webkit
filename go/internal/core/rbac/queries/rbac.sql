@@ -317,6 +317,10 @@ UPDATE core.users SET is_super_admin = @is_super_admin, version = version + 1, u
 -- name: DeleteUserSessions :exec
 DELETE FROM core.sessions WHERE user_id = @user_id;
 
+-- name: DeleteGroupMemberSessions :exec
+DELETE FROM core.sessions WHERE user_id IN (
+	SELECT gm.user_id FROM core.group_members gm WHERE gm.group_id = @group_id AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz));
+
 -- name: UpdateBindingExpiry :execrows
 UPDATE core.role_bindings SET expires_at = @expires_at, version = version + 1, updated_at = now() WHERE id = @id AND version = @version;
 

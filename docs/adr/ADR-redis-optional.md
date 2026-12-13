@@ -1,8 +1,8 @@
 # ADR: optional Redis for counters and caches
 
-- **Status: Proposed, needs maintainer approval.** Not implemented. Nothing in the code, the Helm chart or the
-  dependencies changes until a framework maintainer approves this ADR (spec, "Cache: không dùng Redis"; "Dự án KHÔNG
-  ĐƯỢC thay công nghệ trong bảng (ví dụ thêm Redis...) mà không có ADR được người duy trì khung duyệt").
+- **Status: Accepted 2026-12-13 by the maintainer** ("Thêm cho tôi redis vào core đi"), as an **optional** store:
+  PostgreSQL stays the only required one and the default. The adoption thresholds below are now guidance for operators
+  (when turning Redis on pays off), no longer a condition for building it. See "Implementation" for what exists.
 - Date: 2026-12-12. Author: Q2 (DB/ops). Related: docs/PERF.md "Q — DBA", docs/guides/pgbouncer.md,
   docs/guides/postgres-tuning.md.
 
@@ -27,7 +27,7 @@ UPSERT per list request) and scheduled the `core.rate_limits` cleanup; Q1 set pe
 tables. Redis is therefore **not** needed now; this ADR fixes, in advance, when it would be and how it would be added
 without breaking the Postgres-only deployments.
 
-## Decision (proposed)
+## Decision
 
 Keep Postgres as the only required store. Allow an **optional** Redis-compatible store (Redis 7+ / Valkey 7.2+)
 behind the existing interfaces, enabled per concern by configuration, adopted only when one of the thresholds below
@@ -99,7 +99,7 @@ lost on crash; one DDL, no new technology). Only if the thresholds still hold, a
 - Switching back is a config change and a rollout; no data migration (counters restart, idempotency keys of the last
   24 h in Redis are lost: a retried write within that window could run twice, documented in the runbook).
 
-## Why not now
+## Why it was not adopted earlier (2026-12-12)
 
 - The thresholds above are not met: on the measured workloads the counter tables are a small share of DB time, and
   the main avoidable writer was removed by batching (Q2, docs/PERF.md "Q — DBA").
@@ -109,9 +109,34 @@ lost on crash; one DDL, no new technology). Only if the thresholds still hold, a
   not by Redis.
 - The interfaces make the later change local: one implementation per interface plus a config key, no handler changes.
 
-## Consequences if approved
+## Consequences
 
 - New optional dependency (`github.com/redis/go-redis/v9`) and config `redis.url` (secret, env only), `redis.tls`,
   per-concern store keys; Helm `redis.*` values (external endpoint only, the chart does not ship Redis).
 - Tests run against both stores (Postgres default; Redis in CI behind a build tag or env, like `WEBKIT_TEST_DB`).
 - docs/DECISIONS.md entry and spec table update ("Cache: Postgres; Redis tuỳ chọn theo ADR-redis-optional").
+
+## Implementation
+
+| Step | State |
+|---|---|
+| 1. `go/internal/platform/rediskit`: client (TLS rule, 50 ms per operation, fail-fast cooldown of 1 s after an error, hashed keys) and `Limiter` (`Limiter`, `Counter`, `BatchCounter` in one Lua script) | done, tested against Redis 7.2 (`WEBKIT_TEST_REDIS`) |
+| 2. Wiring: `WEBKIT_REDIS_URL`, metrics (hit ratio, latency, fallbacks), Helm values and NetworkPolicy, CI service, guide | to do, after wave R/T is merged |
+| 3. **Read cache of session + permission checks** (the 2 lookups every authenticated read repeats) | to do, first use |
+| 4. **Dataset reports**: result cache shared by pods, one query for concurrent identical requests, cluster-wide cap | to do |
+| 5. Cache helper for slow, rarely changing reads of core and plugins (counts, lookups), namespaced per plugin | to do |
+| 6. `limits.rate_limit_store: redis`, bulk-read counter; settings invalidation | to do |
+
+Priority (maintainer, 2026-12-13: Redis is there mainly for performance): caches first, counters after. Each step is kept
+only if `tools/perf` shows a gain against the same run without Redis, and the numbers go to docs/PERF.md.
+
+Rules for the session/permission cache (step 3), because it trades freshness for speed:
+- only safe methods (GET/HEAD) use it; every write, and everything that needs an elevated session, reads PostgreSQL;
+- lock, disable, logout, password/role/binding/group changes invalidate it after commit; the TTL (5 s) bounds what an
+  invalidation lost in a Redis outage, or a concurrent fill, can leave behind;
+- a Redis error or miss reads PostgreSQL; a cached entry can never grant more than PostgreSQL did at most 5 s earlier.
+
+Differences from the proposal: the operation budget is 50 ms, not 5 ms (a 5 ms limit would turn ordinary network jitter
+into fallbacks; the cooldown is what protects requests in an outage). Idempotency keys stay in PostgreSQL: they guard
+against running a write twice, and Redis may lose them on failover. Login/MFA counters, sessions, jobs and audit stay in
+PostgreSQL as decided above.

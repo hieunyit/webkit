@@ -10,6 +10,39 @@ import (
 	"github.com/google/uuid"
 )
 
+type InventoryApiResourcesSummary struct {
+	Kind    string      `db:"kind" json:"kind"`
+	Status  string      `db:"status" json:"status"`
+	Env     interface{} `db:"env" json:"env"`
+	ScopeID *uuid.UUID  `db:"scope_id" json:"scope_id"`
+	N       int64       `db:"n" json:"n"`
+}
+
+type InventoryAttachment struct {
+	ID          uuid.UUID  `db:"id" json:"id"`
+	ResourceID  uuid.UUID  `db:"resource_id" json:"resource_id"`
+	StorageKey  string     `db:"storage_key" json:"storage_key"`
+	Filename    string     `db:"filename" json:"filename"`
+	ContentType string     `db:"content_type" json:"content_type"`
+	Size        int64      `db:"size" json:"size"`
+	Sha256      string     `db:"sha256" json:"sha256"`
+	Status      string     `db:"status" json:"status"`
+	CreatedBy   *uuid.UUID `db:"created_by" json:"created_by"`
+	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
+}
+
+type InventoryPendingOp struct {
+	ID        uuid.UUID `db:"id" json:"id"`
+	Kind      string    `db:"kind" json:"kind"`
+	IdemKey   string    `db:"idem_key" json:"idem_key"`
+	State     string    `db:"state" json:"state"`
+	Payload   []byte    `db:"payload" json:"payload"`
+	Attempts  int32     `db:"attempts" json:"attempts"`
+	LastError string    `db:"last_error" json:"last_error"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+}
+
 type InventoryResource struct {
 	ID            uuid.UUID         `db:"id" json:"id"`
 	Name          string            `db:"name" json:"name"`

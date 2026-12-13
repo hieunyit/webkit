@@ -112,7 +112,7 @@ export default function ReportsPage() {
                     {run.data?.sources.map((s, i) => {
                       const title = s.title?.[lang] || s.dataset_id;
                       return (
-                        <section key={i} className="space-y-2" aria-label={title}>
+                        <section key={`${current.id}-${i}`} className="space-y-2" aria-label={title}>
                           <h2 className="text-[length:var(--wk-text-sm)] font-semibold">{title}</h2>
                           <ReportChart source={s} chart={run.data.chart} title={title} />
                         </section>

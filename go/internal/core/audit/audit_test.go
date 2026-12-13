@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,7 +93,13 @@ func (f fakeAuthz) ScopeFilter(_ context.Context, perm, scopeKind string) (modul
 	if f.global[perm] {
 		return module.ScopeSet{All: true}, nil
 	}
-	return module.ScopeSet{IDs: f.scopes[scopeKind]}, nil
+	if ids, ok := f.scopes[scopeKind]; ok {
+		return module.ScopeSet{IDs: ids}, nil
+	}
+	if _, k, ok := strings.Cut(scopeKind, "."); ok {
+		return module.ScopeSet{IDs: f.scopes[k]}, nil
+	}
+	return module.ScopeSet{}, nil
 }
 
 type fakeScopeProvider struct{ kind string }

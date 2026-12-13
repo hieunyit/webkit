@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { axe } from 'vitest-axe';
 import { checkRoutePermissions, renderModule } from '@hieunyit/webkit-testkit';
 import reports from '@webkit-plugin/reports';
 
@@ -111,5 +112,153 @@ describe('reports plugin (R2)', () => {
     expect(call?.body).toEqual({
       definition: { chart: 'bar', sources: [{ dataset_id: 'inventory.resources', query: { metrics: ['count'], group_by: ['kind'] } }] },
     });
+  });
+
+  // External review #7, 5.4: PATCH replaces the whole definition, so editing must not drop what the builder does not show.
+  const charts = { next: 'bar' };
+  const own = (definition: unknown) => ({ ...overview, name: 'Mine', is_builtin: false, is_mine: true, definition });
+  const openEditor = async (definition: unknown) => {
+    const report = own(definition);
+    const r = renderModule(reports, {
+      path: '/reports',
+      permissions: ['reports:read', 'reports:write'],
+      api: {
+        'GET /reports/datasets': datasets,
+        'POST /reports:preview': () => ({ chart: charts.next, sources: [run.sources[1]] }),
+        [`PATCH /reports/${overview.id}`]: report,
+        [`GET /reports/${overview.id}/results`]: run,
+        'GET /reports': { items: [report] },
+      },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /^(edit|sửa)$/i }));
+    const builder = await screen.findByTestId('report-builder');
+    await within(builder).findAllByRole('group', { name: /metrics|chỉ số/i });
+    return { builder, calls: r.api.calls };
+  };
+  const query = {
+    metrics: ['count'],
+    group_by: ['kind'],
+    filters: [
+      { field: 'kind', op: 'in', values: ['server', 'database'] },
+      { field: 'kind', op: 'ne', values: ['database'] },
+      { field: 'env', op: 'eq', values: [''] },
+    ],
+    start_at: '2026-12-01T00:00:00Z',
+    end_at: '2026-12-08T00:00:00Z',
+    limit: 5,
+    order_by: [{ field: 'count', is_desc: true }],
+  };
+  const definition = { chart: 'bar', sources: [{ dataset_id: 'inventory.resources', query }] };
+
+  it('editing a report keeps filters 2..N, every filter value, the time range, limit and order', async () => {
+    const { builder, calls } = await openEditor(definition);
+    fireEvent.change(within(builder).getByLabelText(/^(name|tên)$/i), { target: { value: 'Renamed' } });
+    fireEvent.click(within(builder).getByRole('button', { name: /^(save|lưu)$/i }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ name: 'Renamed', definition });
+  });
+
+  it('filters are edited, added and removed one by one', async () => {
+    const { builder, calls } = await openEditor(definition);
+    const value = (n: number) => within(builder).getAllByLabelText(new RegExp(`(value of filter|giá trị của bộ lọc) ${n}`, 'i'));
+    expect(value(1)).toHaveLength(2);
+    fireEvent.change(value(2)[0] as HTMLElement, { target: { value: 'server' } });
+    fireEvent.change(within(builder).getByLabelText(/^(filter|bộ lọc) 3$/i, { selector: 'select' }), { target: { value: '' } }); // remove
+    fireEvent.click(within(builder).getByRole('button', { name: /add filter|thêm bộ lọc/i })); // left without a value: not sent
+    fireEvent.click(within(builder).getByRole('button', { name: /preview|xem trước/i }));
+    await within(builder).findByTestId('report-preview');
+    const body = calls.find((c) => c.path === '/reports:preview')?.body as { definition: typeof definition };
+    expect(body.definition.sources[0]?.query.filters).toEqual([query.filters[0], { field: 'kind', op: 'ne', values: ['server'] }]);
+  });
+
+  it('the table view does not stick when the chart type changes', async () => {
+    const { builder } = await openEditor({ ...definition, chart: 'table' });
+    const preview = async (chart: string) => {
+      fireEvent.change(within(builder).getByLabelText(/^(chart|biểu đồ)$/i), { target: { value: chart } });
+      fireEvent.click(within(builder).getByRole('button', { name: /^(preview|xem trước)$/i }));
+      return within(builder).findByTestId('report-preview');
+    };
+    charts.next = 'table';
+    expect(await within(await preview('table')).findByTestId('report-table')).toBeInTheDocument();
+    charts.next = 'bar';
+    await preview('bar');
+    expect(await within(builder).findByTestId('report-bar')).toBeInTheDocument();
+  });
+
+  it.each(['bar', 'line'])('a %s chart draws negative values below the zero line and is accessible', async (chart) => {
+    const source = { ...run.sources[1], rows: [['loss', -5], ['gain', 10], ['none', 0]] };
+    renderModule(reports, {
+      path: '/reports',
+      permissions: ['reports:read'],
+      api: { [`GET /reports/${overview.id}/results`]: { ...run, chart, sources: [source] }, 'GET /reports': { items: [overview] } },
+    });
+    const svg = await screen.findByTestId(`report-${chart}`);
+    const zero = Number(within(svg).getByText('0').getAttribute('y'));
+    const end = (name: RegExp) => {
+      const mark = within(svg).getByLabelText(name);
+      const c = mark.querySelector('circle');
+      return c ? Number(c.getAttribute('cy')) : Number(/Q[^,]+,([\d.]+)/.exec(mark.querySelector('path')?.getAttribute('d') ?? '')?.[1]);
+    };
+    expect(end(/loss: [-−]5/)).toBeGreaterThan(zero);
+    expect(end(/gain: 10/)).toBeLessThan(zero);
+    // marks are focusable, so the svg must use role="graphics-document" (not role="img")
+    expect(svg).toHaveAttribute('role', 'graphics-document');
+    expect(svg).toHaveAccessibleName('Tài nguyên');
+    expect((await axe(svg.parentElement as HTMLElement)).violations).toEqual([]);
+  });
+
+  it('prevents duplicate group_by dimensions and handles NaN / large compact Y-axis values safely', async () => {
+    const twoDims = {
+      items: [
+        {
+          ...datasets.items[0]!,
+          dimensions: [
+            { name: 'kind', label: { vi: 'Loại', en: 'Kind' }, type: 'string', values: ['server', 'database'] },
+            { name: 'env', label: { vi: 'Môi trường', en: 'Env' }, type: 'string', values: ['prod', 'dev'] },
+          ],
+        },
+      ],
+    };
+    const report = own({ chart: 'bar', sources: [{ dataset_id: 'inventory.resources', query: { metrics: ['count'], group_by: ['kind'] } }] });
+    const r = renderModule(reports, {
+      path: '/reports',
+      permissions: ['reports:read', 'reports:write'],
+      api: {
+        'GET /reports/datasets': twoDims,
+        'POST /reports:preview': () => ({
+          chart: 'bar',
+          sources: [{ ...run.sources[1], rows: [['bad', 'not-a-number'], ['big', 2500000]] }],
+        }),
+        [`GET /reports/${overview.id}/results`]: run,
+        'GET /reports': { items: [report] },
+      },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /^(edit|sửa)$/i }));
+    const builder = await screen.findByTestId('report-builder');
+    await within(builder).findAllByRole('group', { name: /metrics|chỉ số/i });
+    // Slot 2 disables 'kind' (already chosen in slot 1) and ignores programmatic duplicate
+    const gb2 = within(builder).getByLabelText(/(group by|nhóm theo) 2/i) as HTMLSelectElement;
+    const kindOpt = Array.from(gb2.options).find((o) => o.value === 'kind');
+    expect(kindOpt?.disabled).toBe(true);
+    fireEvent.change(gb2, { target: { value: 'kind' } });
+    fireEvent.click(within(builder).getByRole('button', { name: /preview|xem trước/i }));
+    const previewEl = await within(builder).findByTestId('report-preview');
+    const previewCall = r.api.calls.find((c) => c.path === '/reports:preview');
+    expect((previewCall?.body as { definition: { sources: Array<{ query: { group_by: string[] } }> } }).definition.sources[0]?.query.group_by).toEqual(['kind']);
+    // No NaN in SVG paths/coordinates and compact axis formatting renders without overflow
+    const svg = within(previewEl).getByTestId('report-bar');
+    expect(svg.innerHTML).not.toContain('NaN');
+  });
+
+  it('axis labels of small values stay distinct', async () => {
+    const source = { ...run.sources[1], rows: [['a', 0.15]] };
+    renderModule(reports, {
+      path: '/reports',
+      permissions: ['reports:read'],
+      api: { [`GET /reports/${overview.id}/results`]: { ...run, sources: [source] }, 'GET /reports': { items: [overview] } },
+    });
+    const svg = await screen.findByTestId('report-bar');
+    const ticks = [...svg.querySelectorAll('text[text-anchor="end"]')].map((x) => x.textContent?.replace(',', '.'));
+    expect(ticks).toEqual(['0', '0.05', '0.1', '0.15']);
   });
 });

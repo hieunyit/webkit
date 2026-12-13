@@ -76,12 +76,12 @@ law). 1200 RPS of `GET /users/{id}` ran on 10 connections without waiting (docs/
   `ALTER INDEX ... ATTACH PARTITION`). Partitions created later by `webkit partitions` get every parent index
   automatically.
 - `webkit partitions` runs each partition DDL in its own transaction with `lock_timeout = 2s` and retries up to 5
-  times (~1 min worst case, inside the CronJob's `activeDeadlineSeconds: 300`). Creating a partition and detaching an
+  times (~1 min worst case, inside the CronJob's `activeDeadlineSeconds: 3600`). Creating a partition and detaching an
   old one need an ACCESS EXCLUSIVE lock on `core.audit_events`; without the timeout the DDL would queue behind a long
   `include_total` count or export page and every audit write and read would queue behind the DDL.
 - Once granted, `DETACH PARTITION` keeps that lock while Postgres checks that no `audit_pii` row still references the
-  partition: measured 1.6 s for a 450k-event month (~3.6 us per event), so ~7 s for a 2M-event month. Audited writes
-  wait that long once a month: keep the CronJob schedule off-peak (Helm `partitions.schedule`, default 02:17).
+  partition. `webkit partitions` runs `VACUUM (ANALYZE)` on both tables first, outside the lock, which makes that check
+  index-only: 2.1M events, 5.0 s -> 0.5 s (docs/PERF.md). Audited writes wait that long once a month: keep the CronJob schedule off-peak (Helm `partitions.schedule`, default 02:17).
   `DETACH PARTITION CONCURRENTLY` would avoid it but Postgres refuses it while a DEFAULT partition exists, and webkit
   keeps the DEFAULT partition so a missed CronJob never makes audited writes fail (docs/DECISIONS.md). Alert
   `WebkitAuditPartitionMissing` fires 7 days before the next month has no partition.

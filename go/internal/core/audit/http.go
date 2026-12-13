@@ -114,7 +114,7 @@ func (s *Service) verifyCursor(tok, wantFilterHash string) (*cursorPayload, erro
 
 type scopeAccess struct {
 	Global    bool
-	AllowedID map[string][]uuid.UUID // kind -> ids
+	AllowedID map[scopeKeyRef][]uuid.UUID // {module, kind} -> ids
 }
 
 func (s *Service) resolveAuditAccess(ctx context.Context, requestedScope *module.ScopeRef) (*scopeAccess, error) {
@@ -128,19 +128,26 @@ func (s *Service) resolveAuditAccess(ctx context.Context, requestedScope *module
 		if err := s.Authz.Check(ctx, "audit:read", requestedScope); err != nil {
 			return nil, mapAuthzErr(err, "audit:read")
 		}
-		return &scopeAccess{Global: false, AllowedID: map[string][]uuid.UUID{requestedScope.Kind: {requestedScope.ID}}}, nil
+		return &scopeAccess{
+			Global:    false,
+			AllowedID: map[scopeKeyRef][]uuid.UUID{{Module: requestedScope.Module, Kind: requestedScope.Kind}: {requestedScope.ID}},
+		}, nil
 	}
 	if err := s.Authz.Check(ctx, "audit:read", nil); err == nil {
 		return &scopeAccess{Global: true}, nil
 	}
 	// Check scoped audit:read across registered ScopeProviders (AUD-06).
 	s.mu.RLock()
-	providers := append([]module.ScopeProvider(nil), s.scopeProviders...)
+	providers := append([]scopeKeyRef(nil), s.scopeProviders...)
 	s.mu.RUnlock()
-	acc := &scopeAccess{AllowedID: map[string][]uuid.UUID{}}
+	acc := &scopeAccess{AllowedID: map[scopeKeyRef][]uuid.UUID{}}
 	hasAny := false
 	for _, sp := range providers {
-		ss, err := s.Authz.ScopeFilter(ctx, "audit:read", sp.Kind())
+		fullKind := sp.Kind
+		if sp.Module != "" {
+			fullKind = sp.Module + "." + sp.Kind
+		}
+		ss, err := s.Authz.ScopeFilter(ctx, "audit:read", fullKind)
 		if err != nil {
 			continue
 		}
@@ -148,7 +155,7 @@ func (s *Service) resolveAuditAccess(ctx context.Context, requestedScope *module
 			return &scopeAccess{Global: true}, nil
 		}
 		if len(ss.IDs) > 0 {
-			acc.AllowedID[sp.Kind()] = ss.IDs
+			acc.AllowedID[sp] = ss.IDs
 			hasAny = true
 		}
 	}
@@ -262,7 +269,7 @@ func (m *Module) handleGet(w http.ResponseWriter, r *http.Request) {
 	}
 	ev := eventFromRow(row)
 	if !acc.Global {
-		if ev.ScopeID == nil || !containsUUID(acc.AllowedID[ev.ScopeKind], *ev.ScopeID) {
+		if ev.ScopeID == nil || !containsUUID(acc.AllowedID[scopeKeyRef{Module: ev.ScopeModule, Kind: ev.ScopeKind}], *ev.ScopeID) {
 			httpx.Fail(w, r, apierr.NotFound())
 			return
 		}

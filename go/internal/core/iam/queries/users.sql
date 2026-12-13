@@ -99,6 +99,12 @@ SELECT email FROM core.users WHERE id = @id FOR UPDATE;
 -- name: RevokeInvitations :exec
 UPDATE core.invitations SET revoked_at = now() WHERE user_id = @user_id AND used_at IS NULL AND revoked_at IS NULL;
 
+-- name: DeleteOpenPasswordResets :exec
+DELETE FROM core.password_resets WHERE user_id = @user_id AND used_at IS NULL;
+
+-- name: DeleteOpenEmailChanges :exec
+DELETE FROM core.email_changes WHERE user_id = @user_id AND used_at IS NULL;
+
 -- name: MarkInvitationRevokedUser :exec
 UPDATE core.users SET status = 'disabled', is_super_admin = false, disabled_at = now(), disable_reason = 'invitation_revoked', version = version + 1, updated_at = now() WHERE id = @id;
 

@@ -17,6 +17,7 @@ type ConnBudget struct {
 	CorePool    int            // db.max_conns
 	Listen      int            // dedicated LISTEN connections per pod (jobs wake-up, + plugin state when plugins exist)
 	PluginPools map[string]int // effective limits.db_pool per plugin
+	TrustedPool int            // the part of PluginPools opened as the app role (trusted plugins, R-M1)
 	Reserved    int            // db.reserved_conns: migrate Job, partitions CronJob, psql
 	// From the server: max_connections minus superuser_reserved_connections and reserved_connections, and the
 	// CONNECTION LIMIT of the app role (-1 = none).
@@ -36,8 +37,9 @@ func (b ConnBudget) PerPod() int {
 // Total is replicas × PerPod + Reserved, the planned peak against max_connections.
 func (b ConnBudget) Total() int { return b.Replicas*b.PerPod() + b.Reserved }
 
-// RoleTotal is what the app role itself opens (core pool + LISTEN per pod; plugin pools log in as their own roles).
-func (b ConnBudget) RoleTotal() int { return b.Replicas * (b.CorePool + b.Listen) }
+// RoleTotal is what the app role itself opens (core pool + LISTEN + trusted plugins' pools per pod; the pools of
+// isolated plugins log in as their own roles).
+func (b ConnBudget) RoleTotal() int { return b.Replicas * (b.CorePool + b.Listen + b.TrustedPool) }
 
 // Ratio is the larger of Total/ServerLimit and RoleTotal/RoleLimit (0 when the server limits are unknown).
 func (b ConnBudget) Ratio() float64 {
@@ -99,10 +101,13 @@ func (a *App) connBudget(ctx context.Context) (ConnBudget, error) {
 			if err != nil {
 				continue // the plugin fails at Build; it opens no pool
 			}
-			if m.EffectiveIsolation() != module.IsolationIsolated {
-				continue // R1: trusted uses the core pool, remote has none
+			if m.EffectiveIsolation() == module.IsolationRemote {
+				continue // R1: remote has no pool here (a trusted plugin has its own capped pool on the core role, R-M1)
 			}
 			b.PluginPools[m.ID] = a.pluginDBPool(m)
+			if a.pluginIsolation(m.ID) == module.IsolationTrusted {
+				b.TrustedPool += b.PluginPools[m.ID]
+			}
 		}
 	}
 	if a.pool == nil {

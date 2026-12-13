@@ -17,7 +17,8 @@
     "exportCsv": "Export data",
     "requiresWrite": "Requires resource:write",
     "allEnv": "All environments",
-    "kind": "Kind"
+    "kind": "Kind",
+    "scopeLabel": "Scope"
   },
   "bulk": {
     "setEnv": "Change environment",
@@ -41,6 +42,8 @@
     "hint": "Images, PDF, text, CSV, Word or Excel.",
     "delete": "Delete {{name}}",
     "deleteShort": "Delete",
+    "deleteConfirmTitle": "Delete {{name}}?",
+    "deleteConfirmDesc": "This attached file will be permanently deleted and cannot be recovered.",
     "deleted": "{{name}} deleted"
   }
 }

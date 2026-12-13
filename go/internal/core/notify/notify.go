@@ -472,80 +472,111 @@ func renderText(tpl string, data map[string]any) (string, error) {
 	return buf.String(), nil
 }
 
-// RunWeeklyDigest aggregates low-priority notifications into one weekly email per user (NTF-04).
+const (
+	digestUserPage     = 500
+	digestMaxLines     = 100 // of one e-mail; the rest is counted ("... and N more")
+	retentionBatchSize = 5000
+)
+
+// RunWeeklyDigest aggregates low-priority notifications into one weekly email per user (NTF-04). Each user is one
+// transaction, so memory is bounded by digestMaxLines and one failing user does not cost the others their digest: the
+// errors come back joined, and the retry only finds the users that are still unmarked.
 func (s *Service) RunWeeklyDigest(ctx context.Context) (int, error) {
 	if s.Jobs == nil {
 		return 0, nil
 	}
-	since := s.now().AddDate(0, 0, -7)
-	rows, err := store.New(s.DB).ListDigestCandidates(ctx, since)
-	if err != nil {
-		return 0, err
-	}
-
-	type item struct {
-		id    uuid.UUID
-		title module.I18n
-		body  module.I18n
-		link  string
-	}
-	byUser := map[uuid.UUID][]item{}
-	for _, row := range rows {
-		var ti, bo module.I18n
-		_ = json.Unmarshal(row.Title, &ti)
-		_ = json.Unmarshal(row.Body, &bo)
-		byUser[row.UserID] = append(byUser[row.UserID], item{id: row.ID, title: ti, body: bo, link: row.Link})
-	}
-
-	sent := 0
 	now := s.now()
-	for uid, items := range byUser {
-		to, locale := s.resolveRecipient(ctx, s.DB, uid, nil)
-		if to == "" {
-			continue
+	var (
+		sent  int
+		errs  []error
+		after uuid.UUID
+	)
+	for {
+		users, err := store.New(s.DB).ListDigestUsers(ctx, store.ListDigestUsersParams{AfterUserID: after, MaxRows: digestUserPage})
+		if err != nil {
+			return sent, errors.Join(append(errs, err)...)
 		}
-		var lines []string
-		ids := make([]uuid.UUID, 0, len(items))
-		for _, it := range items {
-			ids = append(ids, it.id)
-			line := "- " + pickLocale(it.title, locale)
-			if it.link != "" {
-				line += " (" + it.link + ")"
+		for _, uid := range users {
+			ok, err := s.sendDigest(ctx, uid, now)
+			switch {
+			case ctx.Err() != nil:
+				return sent, errors.Join(append(errs, ctx.Err())...)
+			case err != nil && len(errs) < 10: // enough to diagnose; the count of users is not bounded
+				errs = append(errs, fmt.Errorf("digest for user %s: %w", uid, err))
+			case ok:
+				sent++
+			}
+		}
+		if len(users) < digestUserPage {
+			return sent, errors.Join(errs...)
+		}
+		after = users[len(users)-1]
+	}
+}
+
+func (s *Service) sendDigest(ctx context.Context, uid uuid.UUID, now time.Time) (sent bool, err error) {
+	to, locale := s.resolveRecipient(ctx, s.DB, uid, nil)
+	if to == "" {
+		return false, nil
+	}
+	err = s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		rows, err := store.New(tx).TakeDigestItems(ctx, store.TakeDigestItemsParams{
+			SentAt: now, UserID: uid, Since: now.AddDate(0, 0, -7), MaxRows: digestMaxLines})
+		if err != nil || len(rows) == 0 {
+			return err
+		}
+		total := rows[0].Total
+		lines := make([]string, 0, len(rows)+1)
+		for _, r := range rows {
+			var title module.I18n
+			_ = json.Unmarshal(r.Title, &title)
+			line := "- " + pickLocale(title, locale)
+			if r.Link != "" {
+				line += " (" + r.Link + ")"
 			}
 			lines = append(lines, line)
 		}
-		subj := "Bản tin tổng hợp hàng tuần"
+		subj, more := "Bản tin tổng hợp hàng tuần", "... và %d thông báo khác"
 		if locale == "en" {
-			subj = "Weekly Notification Digest"
+			subj, more = "Weekly Notification Digest", "... and %d more"
 		}
-		err := s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
-			if err := s.Jobs.Enqueue(ctx, tx, module.EnqueueRequest{
-				Name: JobSendEmail,
-				Payload: EmailMessage{
-					To:       to,
-					Locale:   locale,
-					Template: "core.weekly_digest",
-					Subject:  subj,
-					BodyText: strings.Join(lines, "\n"),
-					Data:     map[string]any{"count": len(items)},
-				},
-			}); err != nil {
-				return err
-			}
-			return store.New(tx).MarkDigestSent(ctx, store.MarkDigestSentParams{SentAt: now, Ids: ids})
+		if rest := total - int64(len(rows)); rest > 0 {
+			lines = append(lines, fmt.Sprintf(more, rest))
+		}
+		sent = true
+		return s.Jobs.Enqueue(ctx, tx, module.EnqueueRequest{
+			Name: JobSendEmail,
+			Payload: EmailMessage{
+				To:       to,
+				Locale:   locale,
+				Template: "core.weekly_digest",
+				Subject:  subj,
+				BodyText: strings.Join(lines, "\n"),
+				Data:     map[string]any{"count": total},
+			},
 		})
-		if err != nil {
-			return sent, err
-		}
-		sent++
-	}
-	return sent, nil
+	})
+	return sent && err == nil, err
 }
 
-// RunRetention deletes in-app notifications older than 90 days (NTF-03, spec 7.4).
+// RunRetention deletes in-app notifications older than 90 days in bounded batches (NTF-03, spec 7.4).
 func (s *Service) RunRetention(ctx context.Context) (int64, error) {
 	cutoff := s.now().AddDate(0, 0, -90)
-	return store.New(s.DB).DeleteNotificationsBefore(ctx, cutoff)
+	q := store.New(s.DB)
+	var total int64
+	for {
+		n, err := q.DeleteNotificationsBefore(ctx, store.DeleteNotificationsBeforeParams{
+			Cutoff:  cutoff,
+			MaxRows: retentionBatchSize,
+		})
+		total += n
+		if err != nil {
+			return total, err
+		}
+		if n < retentionBatchSize || ctx.Err() != nil {
+			return total, ctx.Err()
+		}
+	}
 }
 
 // Module is the core notifications component.

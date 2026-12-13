@@ -419,12 +419,14 @@ url, err := d.Storage.PresignGet(ctx, key, module.PresignOptions{TTL: 10 * time.
 err = d.Storage.Delete(ctx, key)                     // audit storage.object.delete (namespace, key, size)
 ```
 
-- `Put` chạy theo luồng (stream): byte ghi vào kho trước dưới dạng phiên bản `pending`. Phiên bản này chỉ hiện ra
-  (`committed`) khi quota được kiểm trong transaction có khoá dòng namespace. Ghi đè thì nguyên tử: người đọc thấy bản
+- `Put` chạy theo luồng (stream) và giữ chỗ trong quota dần theo byte tới (256 KB đầu, tối đa 8 MB mỗi bước), nên byte
+  đang tải lên cũng tính vào quota. Ghi đè chỉ giữ phần lớn hơn bản cũ. Byte ghi vào kho dưới dạng phiên bản `pending` và chỉ hiện ra (`committed`) khi transaction cuối
+  kiểm lại quota và trả phần giữ chỗ. Put đứng yên lâu hơn `storage.pending_ttl` (1 giờ) bị dọn và
+  trả lỗi. Ghi đè thì nguyên tử: người đọc thấy bản
   cũ hoặc bản mới, không bao giờ thấy lẫn. Các lỗi có thể gặp: `ErrObjectTooLarge`, `ErrStorageQuota` (byte hoặc số
   object), `ErrInvalidObjectKey`. Với `PutOptions.Scan` còn có `ErrInfected` và `ErrScanUnavailable`.
 - `PresignGet` trả URL cùng origin. Token ký HMAC, hết hạn mặc định sau 5 phút (tối đa 1 giờ) và gắn với đúng phiên bản
-  object: sau khi object bị Put lại hoặc Delete, URL cũ trả 404. Lõi tự stream file; trình duyệt không nói chuyện với
+  object: sau khi object bị Put lại hoặc Delete, hoặc khi plugin sở hữu bị tắt, URL cũ trả 404. Lõi tự stream file; trình duyệt không nói chuyện với
   bucket. Phản hồi luôn kèm `nosniff`, CSP `sandbox` và mặc định `attachment`. Chỉ ảnh và PDF được hiện inline khi gọi
   với `Inline: true`.
 - Plugin cần khai `capabilities.storage: {quota_mb, max_object_mb, max_objects}`. Giá trị bị kẹp bởi trần của lõi
@@ -433,6 +435,8 @@ err = d.Storage.Delete(ctx, key)                     // audit storage.object.del
   thì mọi lời gọi trả `ErrStorageNotDeclared`. Module lõi và module thường dùng trần của lõi.
 - Metric: `webkit_storage_operations_total{namespace,op,result}`, `webkit_storage_usage_{bytes,objects}`,
   `webkit_storage_quota_bytes`, `webkit_storage_bytes_{written,read}_total`, `webkit_storage_scans_total`.
+- Byte bị thiếu hay cụt trong kho là lỗi khi đọc (`io.ErrUnexpectedEOF`, hoặc `ErrNotFound` khi mất hết), không phải
+  một file ngắn trông như đầy đủ: luôn kiểm lỗi trả về của `Read`/`io.Copy`.
 - Ghi dở dang (crash giữa lúc ghi, ghi đè, xoá) để lại dòng `pending`/`deleting`. Job `storage.reconcile` (5 phút một
   lần) xoá byte của các dòng này rồi xoá dòng.
 
@@ -478,8 +482,10 @@ Các bước:
 
 Lỗi, crash hay timeout giữa chừng đều để operation ở `pending`. Reconciler (`runner.Job(name, schedule, grace)`, hoặc
 `Reconcile` trong job của bạn; plugin phải khai tên job trong `capabilities.jobs`) xử lý các operation này: thử lại
-`External` + `Commit` tối đa `MaxAttempts` lần, quá số lần đó (hoặc gặp lỗi `twophase.Permanent`) thì gọi `Undo` +
-`Rollback`. Các pod lease operation bằng `FOR UPDATE SKIP LOCKED`. Gọi `Run` lần nữa với cùng key sẽ tiếp tục operation
+`External` + `Commit` tối đa `MaxAttempts` lần, quá số lần đó (hoặc gặp lỗi `twophase.Permanent`) thì rollback:
+chuyển sang `rolling_back` (từ đó không commit được nữa), gọi `Undo` ngoài transaction, rồi chạy `Rollback` và ghi
+`rolled_back`. `Undo` và `Rollback` phải idempotent: chúng có thể chạy lại sau crash, và `Undo` phải thành công cả khi
+`External` chưa từng chạy. Bảng tạo từ DDL cũ cần nới CHECK của `state` (mẫu: inventory, migration 202612231205). Các pod lease operation bằng `FOR UPDATE SKIP LOCKED`. Gọi `Run` lần nữa với cùng key sẽ tiếp tục operation
 đang pending, phát lại operation đã committed, hoặc trả `ErrRolledBack`. Bảng nằm trong schema của module (DDL:
 `twophase.Schema("<schema>.pending_ops")`) vì role plugin không được ghi `core.*`. Metric:
 `webkit_twophase_reconciled_total{table,outcome}`. Test các kịch bản crash giữa các bước: `go/platform/twophase/r3_test.go`.

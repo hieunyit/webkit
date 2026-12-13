@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -75,20 +76,34 @@ var metadataPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("fd00:ec2::/64"),
 }
 
-var extraBlocked = []netip.Prefix{
+// alwaysBlocked are transition / tunneling / "this network" prefixes that can embed arbitrary IPv4 addresses (including
+// cloud metadata) or route ambiguously: never reachable, even by a rule with AllowPrivate.
+var alwaysBlocked = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 well-known prefix (RFC 6052)
+	netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local-use prefix (RFC 8215)
+	netip.MustParsePrefix("2002::/16"),       // 6to4
+	netip.MustParsePrefix("2001::/32"),       // Teredo
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated / SIIT (RFC 2765)
+}
+
+// ipv4CompatPrefix is the deprecated IPv4-compatible IPv6 range (::/96); checked excluding ::1 (loopback).
+var ipv4CompatPrefix = netip.MustParsePrefix("::/96")
+
+var extraBlocked = []netip.Prefix{
 	netip.MustParsePrefix("100.64.0.0/10"), // CGNAT
 	netip.MustParsePrefix("192.0.0.0/24"),
 	netip.MustParsePrefix("198.18.0.0/15"),
 	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"), // NAT64 can embed any IPv4
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("2002::/16"), // 6to4
 }
 
 // blockedAddr reports why ip may not be dialled ("" = allowed).
 func blockedAddr(ip netip.Addr, allowPrivate bool) string {
-	ip = ip.Unmap()
+	if !ip.IsValid() {
+		return "special"
+	}
+	hasZone := ip.Zone() != ""
+	ip = ip.Unmap().WithZone("")
 	if slices.Contains(metadataAddrs, ip) {
 		return "metadata"
 	}
@@ -97,7 +112,18 @@ func blockedAddr(ip netip.Addr, allowPrivate bool) string {
 			return "metadata"
 		}
 	}
-	if !ip.IsValid() || ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsLinkLocalMulticast() {
+	if hasZone {
+		return "special"
+	}
+	if ip.IsUnspecified() || ip.IsMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsLinkLocalMulticast() {
+		return "special"
+	}
+	for _, p := range alwaysBlocked {
+		if p.Contains(ip) {
+			return "special"
+		}
+	}
+	if !ip.IsLoopback() && ipv4CompatPrefix.Contains(ip) {
 		return "special"
 	}
 	if allowPrivate {
@@ -191,7 +217,7 @@ func (e *egress) dialContext(ctx context.Context, network, addr string) (net.Con
 			lastErr = e.deny(why, "%s resolves to %s (%s address)", host, ip, why)
 			continue
 		}
-		c, err := dial(ctx, network, net.JoinHostPort(ip.String(), portS))
+		c, err := dial(ctx, network, net.JoinHostPort(ip.Unmap().WithZone("").String(), portS))
 		if err == nil {
 			return c, nil
 		}
@@ -273,6 +299,12 @@ func (e *egress) checkURL(req *http.Request) error {
 			return e.deny("host", "bad port %q", p)
 		}
 		port = n
+	}
+	// A Host header for another site on an allowed address (domain fronting) needs that site in the allowlist too.
+	if h := (&url.URL{Host: req.Host}).Hostname(); req.Host != "" && !strings.EqualFold(h, u.Hostname()) {
+		if _, ok := e.rule(h, port); !ok {
+			return e.deny("host", "Host header %q is not in capabilities.egress", req.Host)
+		}
 	}
 	if _, ok := e.rule(u.Hostname(), port); !ok {
 		return e.deny("host", "%s:%d is not in capabilities.egress", u.Hostname(), port)

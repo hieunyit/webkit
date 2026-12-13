@@ -5,7 +5,7 @@ import { EmailTemplatesSection, type Tpl } from './system/EmailTemplatesSection'
 import { JobDetailDialog } from './system/JobDetailDialog';
 import { useBulkTable } from '../../bulk/useBulkTable';
 import { PrivacyNoticeSection } from './system/PrivacyNoticeSection';
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
@@ -69,7 +69,7 @@ const settingsSchema = z.object({
     password_policy: SettingsPasswordPolicySchema.pick({ min_length: true }),
     session: SettingsSessionSchema.pick({ idle_timeout_seconds: true }),
     smtp: SettingsSmtpInputSchema.pick({ host: true, port: true, from: true }),
-    banner: z.object({ message: SettingsMessageSchema.pick({ vi: true }) }),
+    banner: z.object({ message: SettingsMessageSchema.pick({ vi: true, en: true }) }),
     maintenance: SettingsMaintenanceSchema.pick({ enabled: true }),
   }),
 });
@@ -81,7 +81,7 @@ const DEFAULT_VALUES: SettingsFormValues = {
     password_policy: { min_length: 12 },
     session: { idle_timeout_seconds: 1800 },
     smtp: { host: '', port: 587, from: '' },
-    banner: { message: { vi: '' } },
+    banner: { message: { vi: '', en: '' } },
     maintenance: { enabled: false },
   },
 };
@@ -94,21 +94,22 @@ function toFormValues(data: SystemSettings): SettingsFormValues {
       password_policy: { min_length: c.password_policy.min_length },
       session: { idle_timeout_seconds: c.session.idle_timeout_seconds },
       smtp: { host: c.smtp.host, port: c.smtp.port, from: c.smtp.from },
-      banner: { message: { vi: c.banner.message.vi } },
+      banner: { message: { vi: c.banner.message.vi, en: c.banner.message.en === c.banner.message.vi ? '' : c.banner.message.en } },
       maintenance: { enabled: c.maintenance.enabled },
     },
   };
 }
 
-/** Giá trị form -> merge-patch theo mục của PATCH /settings (SettingsPatch). */
-function toPatch(v: SettingsFormValues): SystemSettingsPatch {
-  const msg = v.core.banner.message.vi;
-  return {
-    core: {
-      ...v.core,
-      banner: { enabled: msg !== '', message: { vi: msg, en: msg } },
-    },
-  };
+/**
+ * Giá trị form -> merge-patch theo mục của PATCH /settings (SettingsPatch). Ô tiếng Anh để trống nghĩa là dùng chung bản
+ * tiếng Việt. Banner không đổi thì không gửi: lưu một cài đặt khác không được bật lại banner đang tắt.
+ */
+function toPatch(v: SettingsFormValues, server: SystemSettings | undefined): SystemSettingsPatch {
+  const { banner, ...core } = v.core;
+  const { vi, en } = banner.message;
+  const current = server && toFormValues(server).core.banner.message;
+  if (current && current.vi === vi && current.en === en) return { core };
+  return { core: { ...core, banner: { enabled: vi !== '', message: { vi, en: vi && (en || vi) } } } };
 }
 
 /** Giá trị form phẳng theo đường dẫn (core.smtp.host...) cho hộp thoại xung đột 412. */
@@ -135,12 +136,17 @@ function SystemSettingsSection() {
     queryFn: () => api.GET('/settings'),
   });
 
+  // Bản mới nhất của server, kể cả bản nạp lại khi 412.
+  const serverRef = useRef<SystemSettings>();
   const form = useWebkitForm(settingsSchema, { defaultValues: DEFAULT_VALUES });
   const fe = form.formState.errors.core;
   // UI-07: 412 khi PATCH /settings -> hộp so sánh chuẩn (useConflict412); "Tải bản mới nhất" nạp lại form.
   const conflict = useConflict412<SettingsFormValues>({
     form,
-    loadLatest: async () => ({ values: toFormValues(await api.GET('/settings')) }),
+    loadLatest: async () => {
+      serverRef.current = await api.GET('/settings');
+      return { values: toFormValues(serverRef.current) };
+    },
     fieldLabels: {
       'core.password_policy.min_length': t('admin.passwordMinLength'),
       'core.session.idle_timeout_seconds': t('admin.sessionIdleSeconds'),
@@ -148,12 +154,14 @@ function SystemSettingsSection() {
       'core.smtp.port': t('admin.smtpPort'),
       'core.smtp.from': t('admin.smtpFrom'),
       'core.banner.message.vi': t('admin.bannerMessage'),
+      'core.banner.message.en': t('admin.system.bannerMessageEn'),
       'core.maintenance.enabled': t('admin.maintenanceMode'),
     },
   });
 
   useEffect(() => {
-    if (query.data) {
+    serverRef.current = query.data;
+    if (query.data && !form.formState.isDirty) {
       form.reset(toFormValues(query.data));
     }
   }, [query.data, form]);
@@ -162,7 +170,8 @@ function SystemSettingsSection() {
     setErrors([]);
     setSaved(false);
     try {
-      await api.PATCH('/settings', { body: toPatch(values) });
+      await api.PATCH('/settings', { body: toPatch(values, serverRef.current) });
+      form.reset(values);
       setSaved(true);
       await qc.invalidateQueries({ queryKey: ['admin', 'settings'] });
     } catch (err) {
@@ -237,6 +246,13 @@ function SystemSettingsSection() {
         <FormField label={t('admin.bannerMessage')} error={fe?.banner?.message?.vi?.message}>
           <Input {...form.register('core.banner.message.vi')} />
         </FormField>
+        <FormField
+          label={t('admin.system.bannerMessageEn')}
+          description={t('admin.system.bannerMessageEnHelp')}
+          error={fe?.banner?.message?.en?.message}
+        >
+          <Input {...form.register('core.banner.message.en')} />
+        </FormField>
         <div className="flex items-center justify-between pt-1">
           <span>{t('admin.maintenanceMode')}</span>
           <Switch
@@ -281,6 +297,9 @@ function JobsSection() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin', 'jobs'] }),
   });
 
+  const retryJob = retryMutation.mutate;
+  const cancelJob = cancelMutation.mutate;
+
   const cols = useMemo<ColumnDef<JobItem, any>[]>(
     () => [
       { id: 'kind', accessorKey: 'kind', header: t('admin.colKind') },
@@ -312,12 +331,12 @@ function JobsSection() {
               {t('admin.system.jobDetail')}
             </Button>
             {row.original.status === 'failed' && (
-              <Button size="sm" variant="outline" onClick={() => retryMutation.mutate(row.original.id)}>
+              <Button size="sm" variant="outline" onClick={() => retryJob(row.original.id)}>
                 {t('admin.retryJob')}
               </Button>
             )}
             {(row.original.status === 'queued' || row.original.status === 'running') && (
-              <Button size="sm" variant="ghost" onClick={() => cancelMutation.mutate(row.original.id)}>
+              <Button size="sm" variant="ghost" onClick={() => cancelJob(row.original.id)}>
                 {t('admin.cancelJob')}
               </Button>
             )}
@@ -325,7 +344,7 @@ function JobsSection() {
         ),
       },
     ],
-    [t, retryMutation, cancelMutation, setDetailId],
+    [t, retryJob, cancelJob],
   );
 
   const jobActions = useMemo(

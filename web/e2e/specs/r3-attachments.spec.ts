@@ -56,5 +56,6 @@ test('tải lên có tiến độ, lỗi theo mã (file_type_not_allowed), xoá 
   expect(keys[1]).not.toBe(keys[0]);
 
   await dlg.getByRole('button', { name: 'Xoá so-do.png' }).click();
+  await page.getByTestId('wk-confirm-submit').click();
   await expect(dlg.getByText('Chưa có tệp nào.')).toBeVisible();
 });

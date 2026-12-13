@@ -21,10 +21,16 @@ UPDATE core.jobs SET progress = @progress, progress_message = @message, updated_
 -- name: SetJobResult :exec
 UPDATE core.jobs SET result = @result, updated_at = @now WHERE id = @id;
 
--- name: ReclaimExpiredLeases :exec
+-- name: ReclaimExpiredLeases :many
+-- A running job past its lease lost its worker (crash, OOM kill, SIGKILL). The attempt it used counts: queued again
+-- while attempts remain, failed otherwise, so a job that kills its process stops after max_attempts processes.
 UPDATE core.jobs
-SET status = 'queued', worker_id = '', lease_until = NULL, updated_at = @now::timestamptz
-WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < @now::timestamptz;
+SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'queued' END,
+    finished_at = CASE WHEN attempt >= max_attempts THEN @now::timestamptz ELSE NULL END,
+    last_error = CASE WHEN attempt >= max_attempts THEN @last_error::jsonb ELSE last_error END,
+    worker_id = '', lease_until = NULL, updated_at = @now::timestamptz
+WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < @now::timestamptz
+RETURNING id, name, status, attempt, created_by;
 
 -- name: ClaimDueJob :one
 -- skip_names: jobs of plugins that are not enabled (or at their worker cap) stay queued (plugin gate, P1).
@@ -41,23 +47,24 @@ SET status = 'running', attempt = @attempt, started_at = COALESCE(started_at, @n
     lease_until = @lease_until::timestamptz, updated_at = @now::timestamptz
 WHERE id = @id;
 
--- name: ExtendJobLease :exec
-UPDATE core.jobs SET lease_until = @lease_until::timestamptz WHERE id = @id AND status = 'running';
+-- name: ExtendJobLease :execrows
+UPDATE core.jobs SET lease_until = @lease_until::timestamptz
+WHERE id = @id AND status = 'running' AND worker_id = @worker_id AND attempt = @attempt;
 
--- name: MarkJobSucceeded :exec
+-- name: MarkJobSucceeded :execrows
 UPDATE core.jobs
 SET status = 'succeeded', progress = 100, finished_at = @done_at::timestamptz, lease_until = NULL, updated_at = @done_at::timestamptz
-WHERE id = @id AND status = 'running';
+WHERE id = @id AND status = 'running' AND worker_id = @worker_id AND attempt = @attempt;
 
 -- name: RequeueJob :exec
 UPDATE core.jobs
 SET status = 'queued', run_at = @run_at, last_error = @last_error, lease_until = NULL, updated_at = @now
-WHERE id = @id AND status = 'running';
+WHERE id = @id AND status = 'running' AND worker_id = @worker_id AND attempt = @attempt;
 
--- name: MarkJobFailed :exec
+-- name: MarkJobFailed :execrows
 UPDATE core.jobs
 SET status = 'failed', finished_at = @done_at::timestamptz, last_error = @last_error, lease_until = NULL, updated_at = @done_at::timestamptz
-WHERE id = @id AND status = 'running';
+WHERE id = @id AND status = 'running' AND worker_id = @worker_id AND attempt = @attempt;
 
 -- name: ClaimDueDelivery :one
 SELECT d.event_id, d.subscription, d.attempt, d.max_attempts, e.type, e.source, e.occurred_at, e.data
@@ -73,6 +80,10 @@ LIMIT 1;
 UPDATE core.event_deliveries SET status = 'running', attempt = @attempt, started_at = @now::timestamptz
 WHERE event_id = @event_id AND subscription = @subscription;
 
+-- name: StartDeliveries :exec
+UPDATE core.event_deliveries SET status = 'running', attempt = attempt + 1, started_at = @now::timestamptz
+WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[]);
+
 -- name: ReclaimStuckDeliveries :execrows
 -- N2: a delivery 'running' since before @cutoff lost its dispatcher (crash, kill, hung handler). The attempt it
 -- used counts: retry now when attempts remain, dead-letter (failed) otherwise.
@@ -85,13 +96,25 @@ WHERE status = 'running' AND (started_at IS NULL OR started_at < @cutoff::timest
 UPDATE core.event_deliveries SET status = 'delivered', delivered_at = @delivered_at::timestamptz, last_error = ''
 WHERE event_id = @event_id AND subscription = @subscription;
 
+-- name: MarkDeliveriesDelivered :exec
+UPDATE core.event_deliveries SET status = 'delivered', delivered_at = @delivered_at::timestamptz, last_error = ''
+WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[]);
+
 -- name: RetryDelivery :exec
 UPDATE core.event_deliveries SET status = 'pending', next_attempt_at = @next_attempt_at, last_error = @last_error
 WHERE event_id = @event_id AND subscription = @subscription;
 
+-- name: RetryDeliveries :exec
+UPDATE core.event_deliveries SET status = 'pending', next_attempt_at = @next_attempt_at::timestamptz, last_error = @last_error
+WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[]);
+
 -- name: MarkDeliveryFailed :exec
 UPDATE core.event_deliveries SET status = 'failed', last_error = @last_error
 WHERE event_id = @event_id AND subscription = @subscription;
+
+-- name: MarkDeliveriesFailed :exec
+UPDATE core.event_deliveries SET status = 'failed', last_error = @last_error
+WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[]);
 
 -- name: UpsertSchedule :exec
 INSERT INTO core.job_schedules (name, cron_expr, next_run_at, updated_at)
@@ -109,38 +132,57 @@ LIMIT 1;
 UPDATE core.job_schedules SET last_run_at = @now::timestamptz, next_run_at = @next_run_at, updated_at = @now::timestamptz WHERE name = @name;
 
 -- name: DeleteFinishedJobs :execrows
-DELETE FROM core.jobs WHERE status IN ('succeeded','failed','cancelled') AND finished_at < @cutoff::timestamptz;
+DELETE FROM core.jobs WHERE ctid IN (
+    SELECT j.ctid FROM core.jobs j WHERE j.status IN ('succeeded','failed','cancelled') AND j.finished_at < @cutoff::timestamptz LIMIT @max_rows::int
+);
 
 -- name: DeleteDeliveredEvents :execrows
-DELETE FROM core.outbox_events e
-WHERE e.created_at < @cutoff
-  AND NOT EXISTS (SELECT 1 FROM core.event_deliveries d WHERE d.event_id = e.id AND d.status IN ('pending','running'));
+DELETE FROM core.outbox_events WHERE ctid IN (
+    SELECT e.ctid FROM core.outbox_events e
+    WHERE e.created_at < @cutoff
+      AND NOT EXISTS (SELECT 1 FROM core.event_deliveries d WHERE d.event_id = e.id AND d.status IN ('pending','running'))
+    LIMIT @max_rows::int
+);
 
 -- name: DeleteExpiredSessions :execrows
-DELETE FROM core.sessions WHERE expires_at < @cutoff;
+DELETE FROM core.sessions WHERE ctid IN (
+    SELECT s.ctid FROM core.sessions s WHERE s.expires_at < @cutoff LIMIT @max_rows::int
+);
 
 -- name: DeleteExpiredIdempotencyKeys :execrows
-DELETE FROM core.idempotency_keys WHERE expires_at < @cutoff;
+DELETE FROM core.idempotency_keys WHERE ctid IN (
+    SELECT k.ctid FROM core.idempotency_keys k WHERE k.expires_at < @cutoff LIMIT @max_rows::int
+);
 
 -- name: DeleteOldLoginEvents :execrows
 -- Q1: login history (personal data: IP, user agent) is shown for 30 days and kept 90 (DECISIONS 2026-12-21); the
 -- session.login audit events stay for audit.retention_months. BRIN login_events_at_brin serves the range.
-DELETE FROM core.login_events WHERE at < @cutoff;
+DELETE FROM core.login_events WHERE ctid IN (
+    SELECT l.ctid FROM core.login_events l WHERE l.at < @cutoff LIMIT @max_rows::int
+);
 
 -- name: DeleteStaleAuthThrottle :execrows
 -- Q1: one row per (scope, key) ever throttled, including every client IP that logged in. A row whose window started
 -- before @cutoff (longer than the longest window, 24 h) and that holds no pending delay is equivalent to no row.
-DELETE FROM core.auth_throttle WHERE window_start < @cutoff AND (next_allowed_at IS NULL OR next_allowed_at < @now::timestamptz);
+DELETE FROM core.auth_throttle WHERE ctid IN (
+    SELECT a.ctid FROM core.auth_throttle a WHERE a.window_start < @cutoff AND (a.next_allowed_at IS NULL OR a.next_allowed_at < @now::timestamptz) LIMIT @max_rows::int
+);
 
 -- name: DeleteExpiredPasswordResets :execrows
 -- Q1: one-time tokens past expiry are never valid again (spec 7.4: 24 h after expiry); same for the two below.
-DELETE FROM core.password_resets WHERE expires_at < @cutoff;
+DELETE FROM core.password_resets WHERE ctid IN (
+    SELECT p.ctid FROM core.password_resets p WHERE p.expires_at < @cutoff LIMIT @max_rows::int
+);
 
 -- name: DeleteExpiredEmailChanges :execrows
-DELETE FROM core.email_changes WHERE expires_at < @cutoff;
+DELETE FROM core.email_changes WHERE ctid IN (
+    SELECT c.ctid FROM core.email_changes c WHERE c.expires_at < @cutoff LIMIT @max_rows::int
+);
 
 -- name: DeleteExpiredInvitations :execrows
-DELETE FROM core.invitations WHERE expires_at < @cutoff;
+DELETE FROM core.invitations WHERE ctid IN (
+    SELECT i.ctid FROM core.invitations i WHERE i.expires_at < @cutoff LIMIT @max_rows::int
+);
 
 -- name: GetJob :one
 SELECT id, name, module, payload, status, attempt, max_attempts, run_at, started_at, finished_at,

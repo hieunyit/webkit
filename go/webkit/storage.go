@@ -1,13 +1,16 @@
 package webkit
 
 import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/hieunyit/webkit/go/internal/core/storage"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
-	"github.com/hieunyit/webkit/go/platform/pagination"
 )
 
 // storageConfig reads storage.* of webkit.yaml (R3). Credentials come from env only:
@@ -27,12 +30,33 @@ func storageConfig(cfg *config.Config) storage.Config {
 			MaxObjects: int64(cfg.Int("storage.max_objects", 100000))},
 		ClamAVAddr:     cfg.String("storage.scan.clamav_addr", ""),
 		ScanTimeout:    cfg.Duration("storage.scan.timeout", time.Minute),
-		DownloadKey:    pagination.KeyFor("core.storage.download"),
+		DownloadKey:    downloadKey(),
 		PendingTTL:     cfg.Duration("storage.pending_ttl", time.Hour),
 		OrphanLimit:    cfg.Int("storage.orphan_gc.limit", 500),
 		OrphanTimeout:  cfg.Duration("storage.orphan_gc.timeout", 2*time.Minute),
 		OrphanSchedule: cfg.String("storage.orphan_gc.schedule", "*/15 * * * *"),
 	}
+}
+
+// randomDownloadKey is the download signing key of this process when WEBKIT_KEYS_PAGE_TOKEN is unset (development
+// only: production refuses to start without it). Links then stop working on restart and on other replicas, which is
+// the safe side: a constant fallback would let anyone with the source forge a link to any object.
+var randomDownloadKey = sync.OnceValue(func() []byte {
+	k := make([]byte, 32)
+	_, _ = rand.Read(k) // never fails (crypto/rand aborts the process instead)
+	return k
+})
+
+// downloadKey signs presigned downloads: derived from WEBKIT_KEYS_PAGE_TOKEN with its own label, so a page token
+// never verifies as a download token and the other way round.
+func downloadKey() []byte {
+	secret := os.Getenv("WEBKIT_KEYS_PAGE_TOKEN")
+	if secret == "" {
+		return randomDownloadKey()
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("webkit/storage/download/v1"))
+	return mac.Sum(nil)
 }
 
 // storageFor returns the Deps.Storage of component c: namespace = module name; a plugin's quota is its approved
@@ -76,7 +100,7 @@ func (a *App) storageComponent() *storage.Module {
 }
 
 // StorageComponent returns a core storage component for apps that register core components themselves
-// (testkit.NewWithDB): the db backend, the default ceilings, download tokens signed with WEBKIT_KEYS_PAGE_TOKEN.
+// (testkit.NewWithDB): the db backend, the default ceilings, download tokens signed with downloadKey.
 func StorageComponent() module.Module {
 	return storage.New(storageConfig(&config.Config{}))
 }

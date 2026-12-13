@@ -9,7 +9,7 @@ export default function CustomerSwitcher() {
 
   return (
     <Select
-      aria-label="Scope"
+      aria-label={t('resources.scopeLabel')}
       data-testid="inventory-context-switcher"
       value={scope ?? ''}
       onChange={(e) => setScope(e.target.value || null)}

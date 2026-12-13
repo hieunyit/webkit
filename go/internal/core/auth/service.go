@@ -159,7 +159,9 @@ func (s *Service) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 }
 
 func asUser(ctx context.Context, id uuid.UUID, meta ReqMeta) context.Context {
-	ctx = audit.WithUserAgent(ctx, meta.UserAgent) // AUD-03
+	if meta.UserAgent != "" {
+		ctx = audit.WithUserAgent(ctx, meta.UserAgent) // AUD-03
+	}
 	if _, ok := module.ActorFrom(ctx); ok {
 		return ctx
 	}
@@ -224,6 +226,9 @@ func (s *Service) MFARequiredFor(ctx context.Context, userID uuid.UUID) bool {
 	return s.mfaRequiredFor(ctx, userID, super || err != nil)
 }
 
+// MFARequiredForNew is MFARequiredFor for an account created in the caller's transaction: it has no role yet.
+func (s *Service) MFARequiredForNew(ctx context.Context) bool { return s.mfaRequired(ctx) }
+
 func (s *Service) mfaRequiredFor(ctx context.Context, userID uuid.UUID, super bool) bool {
 	if s.mfaRequired(ctx) || super {
 		return true
@@ -264,14 +269,4 @@ func (s *Service) UserIsActive(ctx context.Context, userID uuid.UUID) (bool, err
 		return false, err
 	}
 	return u.Status == "active", nil
-}
-
-// VerifyUserPassword checks a user's local password (constant work when no credential exists).
-func (s *Service) VerifyUserPassword(ctx context.Context, userID uuid.UUID, pw string) bool {
-	u, err := s.userByID(ctx, userID)
-	if err != nil || u.Hash == "" {
-		VerifyPassword(pw, dummyHash)
-		return false
-	}
-	return VerifyPassword(pw, u.Hash)
 }

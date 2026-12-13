@@ -1,5 +1,5 @@
 import { readPrefCache } from '../prefs/prefCache';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { WebkitApiClient } from '../api/client';
 import { isApiError } from '../api/errors';
 import { useTranslation } from 'react-i18next';
@@ -26,6 +26,11 @@ export interface AuthContextValue {
   meta: AppMeta | null;
   preferences: UserPreferences | null;
   scope: string | null;
+  /**
+   * Lỗi tạm thời (mạng, 5xx, 429) của lần tải phiên gần nhất; null khi đã tải được. Khi `status` vẫn là 'loading' thì
+   * chưa biết người dùng còn phiên hay không: hiện trang lỗi kèm nút thử lại (`refreshSession`), không đẩy về /login.
+   */
+  sessionError: Error | null;
   setScope: (scope: string | null) => void;
   refreshSession: () => Promise<void>;
   /** Tải lại GET /meta (vd. sau khi bật/tắt plugin: enabled_plugins đổi → menu/route cập nhật không cần F5). */
@@ -40,7 +45,8 @@ export interface AuthContextValue {
   updatePreferences: (patch: Partial<UserPreferences>) => Promise<UserPreferences>;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+/** @internal Chỉ để PluginScope thu hẹp `api`; ứng dụng dùng useAuth(). */
+export const AuthContext = createContext<AuthContextValue | null>(null);
 
 export interface AuthProviderProps {
   api: WebkitApiClient;
@@ -49,6 +55,15 @@ export interface AuthProviderProps {
   initialMeta?: MetaSeed | null;
   initialPreferences?: PreferencesSeed | null;
   skipInitialFetch?: boolean;
+  /** Người dùng bấm đăng xuất (gọi trước khi trạng thái đổi, để phân biệt với phiên hết hạn). */
+  onLogout?: () => void;
+  /**
+   * Dữ liệu của phiên cũ không còn hợp lệ: đăng xuất, hết phiên, hoặc phiên đã thuộc về người dùng khác. Lớp ngoài dọn
+   * mọi cache theo người dùng ở đây (huỷ truy vấn đang chạy rồi xoá cache React Query).
+   */
+  onSessionClear?: () => void;
+  /** Cho phép lớp ngoài (hook 401 onUnauthenticated) xoá sạch trạng thái phiên của AuthProvider. */
+  clearAuthRef?: { current: (() => void) | null };
   children: React.ReactNode;
 }
 
@@ -59,6 +74,9 @@ export function AuthProvider({
   initialMeta = null,
   initialPreferences = null,
   skipInitialFetch = false,
+  onLogout,
+  onSessionClear,
+  clearAuthRef,
   children,
 }: AuthProviderProps) {
   const [session, setSession] = useState<SessionInfo | null>(initialSession as SessionInfo | null);
@@ -70,42 +88,109 @@ export function AuthProvider({
   );
   const [scope, setScope] = useState<string | null>(null);
 
+  const [sessionError, setSessionError] = useState<Error | null>(null);
+  // Mỗi lần phiên bị xoá thì tăng epoch: câu trả lời về muộn của phiên trước so epoch rồi tự bỏ, không ghi lại dữ liệu.
+  const epochRef = useRef(0);
+  const csrfRef = useRef<string | null>((initialSession as SessionInfo | null)?.csrf_token ?? null);
+  const userIdRef = useRef<string | null>((initialUser as User | null)?.id ?? null);
+  const onSessionClearRef = useRef(onSessionClear);
+  onSessionClearRef.current = onSessionClear;
+
+  /** Bỏ mọi dữ liệu gắn với người dùng hiện tại (không đổi status). */
+  const dropUserData = useCallback(() => {
+    epochRef.current += 1;
+    csrfRef.current = null;
+    userIdRef.current = null;
+    api.setCsrfToken(null);
+    api.clearEtagCache();
+    setUser(null);
+    setMeta(null);
+    setPreferences(null);
+    setScope(null);
+    setSessionError(null);
+    onSessionClearRef.current?.();
+  }, [api]);
+
+  const clearAuth = useCallback(() => {
+    dropUserData();
+    setSession(null);
+    setStatus('unauthenticated');
+  }, [dropUserData]);
+
+  const fetchUserAndMeta = useCallback(
+    () => Promise.allSettled([api.GET('/me'), api.GET('/meta'), api.GET('/me/preferences')]),
+    [api],
+  );
+
   const loadUserAndMeta = useCallback(async () => {
-    const [meRes, metaRes, prefRes] = await Promise.allSettled([
-      api.GET('/me'),
-      api.GET('/meta'),
-      api.GET('/me/preferences'),
-    ]);
-    if (meRes.status === 'fulfilled') setUser(meRes.value);
+    let epoch = epochRef.current;
+    let [meRes, metaRes, prefRes] = await fetchUserAndMeta();
+    if (epochRef.current !== epoch) return;
+    if (meRes.status === 'fulfilled' && userIdRef.current !== null && meRes.value.id !== userIdRef.current) {
+      // Cookie phiên dùng chung giữa các tab: tab khác đã đăng nhập bằng người khác. Session không mang user nên chỉ /me
+      // cho biết. Dọn dữ liệu người cũ rồi tải lại (ETag vừa nhận cũng đã bị dọn).
+      const csrf = csrfRef.current;
+      dropUserData();
+      csrfRef.current = csrf;
+      api.setCsrfToken(csrf);
+      setStatus('loading');
+      epoch = epochRef.current;
+      [meRes, metaRes, prefRes] = await fetchUserAndMeta();
+      if (epochRef.current !== epoch) return;
+      setStatus('active');
+    }
+    if (meRes.status === 'fulfilled') {
+      setUser(meRes.value);
+      userIdRef.current = meRes.value.id;
+    }
     if (metaRes.status === 'fulfilled') setMeta(metaRes.value as AppMeta);
     if (prefRes.status === 'fulfilled') setPreferences(prefRes.value);
-  }, [api]);
+  }, [api, dropUserData, fetchUserAndMeta]);
 
   const refreshMeta = useCallback(async () => {
-    setMeta((await api.GET('/meta')) as AppMeta);
+    const epoch = epochRef.current;
+    const next = (await api.GET('/meta')) as AppMeta;
+    if (epochRef.current === epoch) setMeta(next);
   }, [api]);
 
+  const acceptSession = useCallback(
+    async (next: SessionInfo) => {
+      if (next.csrf_token) {
+        csrfRef.current = next.csrf_token;
+        api.setCsrfToken(next.csrf_token);
+      }
+      setSession(next);
+      setSessionError(null);
+      setStatus(next.status);
+      if (next.status === 'active') await loadUserAndMeta();
+    },
+    [api, loadUserAndMeta],
+  );
+
+  useEffect(() => {
+    if (!clearAuthRef) return;
+    clearAuthRef.current = clearAuth;
+    return () => {
+      if (clearAuthRef.current === clearAuth) clearAuthRef.current = null;
+    };
+  }, [clearAuthRef, clearAuth]);
+
   const refreshSession = useCallback(async () => {
+    const epoch = epochRef.current;
     try {
       const current = await api.GET('/auth/sessions/current', { skipErrorHooks: true });
-      if (current.csrf_token) {
-        api.setCsrfToken(current.csrf_token);
+      if (epochRef.current !== epoch) {
+        api.setCsrfToken(csrfRef.current); // client tự nhận csrf_token trong body: trả lại token của phiên hiện tại
+        return;
       }
-      setSession(current);
-      setStatus(current.status);
-      if (current.status === 'active') {
-        await loadUserAndMeta();
-      }
+      await acceptSession(current);
     } catch (err) {
-      if (isApiError(err) && err.status === 401) {
-        setSession(null);
-        setUser(null);
-        setStatus('unauthenticated');
-      } else {
-        setStatus('unauthenticated');
-      }
+      if (epochRef.current !== epoch) return;
+      // Chỉ 401/403 nghĩa là không còn phiên. Lỗi mạng, 5xx, 429 giữ nguyên trạng thái đang có.
+      if (isApiError(err) && (err.status === 401 || err.status === 403)) clearAuth();
+      else setSessionError(err instanceof Error ? err : new Error(String(err)));
     }
-  }, [api, loadUserAndMeta]);
+  }, [api, acceptSession, clearAuth]);
 
   useEffect(() => {
     if (initialSession?.csrf_token) {
@@ -123,15 +208,10 @@ export function AuthProvider({
         autoIdempotency: false,
         skipErrorHooks: true,
       });
-      if (next.csrf_token) api.setCsrfToken(next.csrf_token);
-      setSession(next);
-      setStatus(next.status);
-      if (next.status === 'active') {
-        await loadUserAndMeta();
-      }
+      await acceptSession(next);
       return next;
     },
-    [api, loadUserAndMeta],
+    [api, acceptSession],
   );
 
   const verifyMfa = useCallback(
@@ -141,15 +221,10 @@ export function AuthProvider({
         autoIdempotency: false,
         skipErrorHooks: true,
       });
-      if (next.csrf_token) api.setCsrfToken(next.csrf_token);
-      setSession(next);
-      setStatus(next.status);
-      if (next.status === 'active') {
-        await loadUserAndMeta();
-      }
+      await acceptSession(next);
       return next;
     },
-    [api, loadUserAndMeta],
+    [api, acceptSession],
   );
 
   const enrollMfa = useCallback(async () => {
@@ -169,15 +244,10 @@ export function AuthProvider({
       });
       const { recovery_codes, ...rest } = res;
       const sess = rest;
-      if (sess.csrf_token) api.setCsrfToken(sess.csrf_token);
-      setSession(sess);
-      setStatus(sess.status);
-      if (sess.status === 'active') {
-        await loadUserAndMeta();
-      }
+      await acceptSession(sess);
       return { session: sess, recovery_codes: recovery_codes ?? [] };
     },
-    [api, loadUserAndMeta],
+    [api, acceptSession],
   );
 
   const confirmLink = useCallback(
@@ -187,15 +257,10 @@ export function AuthProvider({
         autoIdempotency: false,
         skipErrorHooks: true,
       });
-      if (next.csrf_token) api.setCsrfToken(next.csrf_token);
-      setSession(next);
-      setStatus(next.status);
-      if (next.status === 'active') {
-        await loadUserAndMeta();
-      }
+      await acceptSession(next);
       return next;
     },
-    [api, loadUserAndMeta],
+    [api, acceptSession],
   );
 
   const reauthenticate = useCallback(
@@ -215,14 +280,10 @@ export function AuthProvider({
     try {
       await api.DELETE('/auth/sessions/current', { skipErrorHooks: true });
     } finally {
-      api.setCsrfToken(null);
-      api.clearEtagCache();
-      setSession(null);
-      setUser(null);
-      setPreferences(null);
-      setStatus('unauthenticated');
+      onLogout?.();
+      clearAuth();
     }
-  }, [api]);
+  }, [api, clearAuth, onLogout]);
 
   const updatePreferences = useCallback(
     async (patch: Partial<UserPreferences>) => {
@@ -251,6 +312,7 @@ export function AuthProvider({
       meta,
       preferences,
       scope,
+      sessionError,
       setScope,
       refreshSession,
       refreshMeta,
@@ -271,6 +333,7 @@ export function AuthProvider({
       meta,
       preferences,
       scope,
+      sessionError,
       refreshSession,
       refreshMeta,
       login,

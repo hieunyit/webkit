@@ -30,6 +30,7 @@ type IssueTokenParams struct {
 	ScopeModule string
 	ScopeID     *uuid.UUID
 	ExpiresAt   time.Time
+	NotAfter    *time.Time // caps the default expiry (the caller's own grant ends then); nil = no cap
 }
 
 type APIToken struct {
@@ -63,6 +64,9 @@ func (s *Service) IssueToken(ctx context.Context, q dbq, p IssueTokenParams) (st
 	now := s.now()
 	if p.ExpiresAt.IsZero() {
 		p.ExpiresAt = now.AddDate(0, 0, maxDays)
+		if p.NotAfter != nil && p.NotAfter.Before(p.ExpiresAt) {
+			p.ExpiresAt = *p.NotAfter
+		}
 	}
 	if !p.ExpiresAt.After(now) || p.ExpiresAt.After(now.AddDate(0, 0, maxDays).Add(time.Minute)) {
 		return "", nil, apierr.Validation(apierr.Field("/expires_at", "out_of_range", "Token expiry exceeds the allowed maximum"))

@@ -29,12 +29,16 @@ type Limiter interface {
 	Allow(ctx context.Context, scope, key string, limit int, window time.Duration) (Decision, error)
 }
 
+// DefaultMaxBuckets bounds MemoryLimiter map size so high-cardinality IP spray cannot OOM the pod.
+const DefaultMaxBuckets = 50000
+
 // MemoryLimiter is a per-replica fixed-window rate limiter for regular API traffic (limits.api_per_minute).
 type MemoryLimiter struct {
-	mu      sync.Mutex
-	buckets map[string]*memBucket
-	now     func() time.Time
-	lastGC  time.Time
+	mu         sync.Mutex
+	buckets    map[string]*memBucket
+	now        func() time.Time
+	lastGC     time.Time
+	maxBuckets int
 }
 
 type memBucket struct {
@@ -49,9 +53,77 @@ func NewMemoryLimiter(nowFn ...func() time.Time) *MemoryLimiter {
 		now = nowFn[0]
 	}
 	return &MemoryLimiter{
-		buckets: map[string]*memBucket{},
-		now:     now,
-		lastGC:  now(),
+		buckets:    map[string]*memBucket{},
+		now:        now,
+		lastGC:     now(),
+		maxBuckets: DefaultMaxBuckets,
+	}
+}
+
+// SetMaxBuckets overrides the hard bucket cap (default DefaultMaxBuckets).
+func (m *MemoryLimiter) SetMaxBuckets(n int) {
+	m.mu.Lock()
+	if n > 0 {
+		m.maxBuckets = n
+	}
+	m.mu.Unlock()
+}
+
+// evictLocked runs periodic GC and enforces the hard maxBuckets cap (evicting expired entries first,
+// then older entries if still at/above cap) so high-cardinality key spray cannot exhaust pod memory.
+func (m *MemoryLimiter) evictLocked(now time.Time) {
+	capN := m.maxBuckets
+	if capN <= 0 {
+		capN = DefaultMaxBuckets
+	}
+	full := len(m.buckets) >= capN
+	gcDue := len(m.buckets) > 1000 && now.Sub(m.lastGC) > 5*time.Minute
+	if !full && !gcDue {
+		return
+	}
+	for k, b := range m.buckets {
+		if now.Sub(b.start) >= b.win {
+			delete(m.buckets, k)
+		}
+	}
+	m.lastGC = now
+	if len(m.buckets) < capN {
+		return
+	}
+	// All buckets are still active within their window: evict the older half in O(n) without sorting,
+	// falling back to trimming to half capacity if timestamps are identical (same-tick burst).
+	target := capN / 2
+	if target < 1 {
+		clear(m.buckets)
+		return
+	}
+	var minT, maxT time.Time
+	first := true
+	for _, b := range m.buckets {
+		if first {
+			minT, maxT, first = b.start, b.start, false
+			continue
+		}
+		if b.start.Before(minT) {
+			minT = b.start
+		}
+		if b.start.After(maxT) {
+			maxT = b.start
+		}
+	}
+	if maxT.After(minT) {
+		mid := minT.Add(maxT.Sub(minT) / 2)
+		for k, b := range m.buckets {
+			if !b.start.After(mid) {
+				delete(m.buckets, k)
+			}
+		}
+	}
+	for k := range m.buckets {
+		if len(m.buckets) <= target {
+			break
+		}
+		delete(m.buckets, k)
 	}
 }
 
@@ -66,17 +138,11 @@ func (m *MemoryLimiter) Allow(_ context.Context, scope, key string, limit int, w
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if now.Sub(m.lastGC) > 5*time.Minute && len(m.buckets) > 1000 {
-		for k, b := range m.buckets {
-			if now.Sub(b.start) >= b.win {
-				delete(m.buckets, k)
-			}
-		}
-		m.lastGC = now
-	}
-
 	b, ok := m.buckets[bk]
 	if !ok || now.Sub(b.start) >= window {
+		if !ok {
+			m.evictLocked(now)
+		}
 		b = &memBucket{count: 0, start: now, win: window}
 		m.buckets[bk] = b
 	}
@@ -118,16 +184,11 @@ func (m *MemoryLimiter) Add(_ context.Context, scope, key string, n int, window 
 	bk := scope + "\x00" + key
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if now.Sub(m.lastGC) > 5*time.Minute && len(m.buckets) > 1000 {
-		for k, b := range m.buckets {
-			if now.Sub(b.start) >= b.win {
-				delete(m.buckets, k)
-			}
-		}
-		m.lastGC = now
-	}
 	b, ok := m.buckets[bk]
 	if !ok || now.Sub(b.start) >= window {
+		if !ok {
+			m.evictLocked(now)
+		}
 		b = &memBucket{start: now, win: window}
 		m.buckets[bk] = b
 	}
@@ -136,51 +197,74 @@ func (m *MemoryLimiter) Add(_ context.Context, scope, key string, n int, window 
 }
 
 // PGLimiter stores rate-limit counters in PostgreSQL (core.rate_limits) so limits hold across replicas & restarts.
+// When now is nil (production default), queries use PostgreSQL now() to avoid cross-replica clock skew.
 type PGLimiter struct {
 	pool *pgxpool.Pool
 	now  func() time.Time
 }
 
 func NewPGLimiter(pool *pgxpool.Pool, nowFn ...func() time.Time) *PGLimiter {
-	now := func() time.Time { return time.Now().UTC() }
+	var now func() time.Time
 	if len(nowFn) > 0 && nowFn[0] != nil {
 		now = nowFn[0]
 	}
 	return &PGLimiter{pool: pool, now: now}
 }
 
+func (p *PGLimiter) nowArg() *time.Time {
+	if p.now == nil {
+		return nil
+	}
+	t := p.now()
+	return &t
+}
+
 func (p *PGLimiter) Allow(ctx context.Context, scope, key string, limit int, window time.Duration) (Decision, error) {
 	if limit <= 0 || window <= 0 {
 		return Decision{Allowed: true}, nil
 	}
-	now := p.now()
 	winSec := int(math.Ceil(window.Seconds()))
 	if winSec < 1 {
 		winSec = 1
 	}
 
 	var count int
-	var winStart time.Time
+	var winStart, dbNow time.Time
+	// Fast-path read when already over limit in an active window avoids row-lock and WAL write churn;
+	// otherwise upsert atomically with DB now() (or injected test clock) and int32 overflow protection.
 	err := p.pool.QueryRow(ctx, `
-		INSERT INTO core.rate_limits (scope, key, count, window_start, window_seconds)
-		VALUES ($1, $2, 1, $3, $4)
-		ON CONFLICT (scope, key) DO UPDATE
-		SET count = CASE
-				WHEN core.rate_limits.window_start + make_interval(secs => core.rate_limits.window_seconds) <= $3 THEN 1
-				ELSE core.rate_limits.count + 1
-			END,
-			window_start = CASE
-				WHEN core.rate_limits.window_start + make_interval(secs => core.rate_limits.window_seconds) <= $3 THEN $3
-				ELSE core.rate_limits.window_start
-			END,
-			window_seconds = $4
-		RETURNING count, window_start
-	`, scope, key, now, winSec).Scan(&count, &winStart)
+		WITH cur AS (
+			SELECT count, window_start, COALESCE($3::timestamptz, now()) AS ts
+			FROM core.rate_limits
+			WHERE scope = $1 AND key = $2
+			  AND count > $5
+			  AND window_start + make_interval(secs => window_seconds) > COALESCE($3::timestamptz, now())
+		),
+		ups AS (
+			INSERT INTO core.rate_limits (scope, key, count, window_start, window_seconds)
+			SELECT $1, $2, 1, COALESCE($3::timestamptz, now()), $4
+			WHERE NOT EXISTS (SELECT 1 FROM cur)
+			ON CONFLICT (scope, key) DO UPDATE
+			SET count = CASE
+					WHEN core.rate_limits.window_start + make_interval(secs => core.rate_limits.window_seconds) <= COALESCE($3::timestamptz, now()) THEN 1
+					ELSE LEAST(core.rate_limits.count::bigint + 1, 2147483647)::int
+				END,
+				window_start = CASE
+					WHEN core.rate_limits.window_start + make_interval(secs => core.rate_limits.window_seconds) <= COALESCE($3::timestamptz, now()) THEN COALESCE($3::timestamptz, now())
+					ELSE core.rate_limits.window_start
+				END,
+				window_seconds = $4
+			RETURNING count, window_start, COALESCE($3::timestamptz, now()) AS ts
+		)
+		SELECT count, window_start, ts FROM cur
+		UNION ALL
+		SELECT count, window_start, ts FROM ups
+	`, scope, key, p.nowArg(), winSec, limit).Scan(&count, &winStart, &dbNow)
 	if err != nil {
 		return Decision{}, err
 	}
 
-	elapsed := now.Sub(winStart)
+	elapsed := dbNow.Sub(winStart)
 	reset := int(math.Ceil((window - elapsed).Seconds()))
 	if reset < 1 {
 		reset = 1
@@ -213,19 +297,19 @@ func (p *PGLimiter) Add(ctx context.Context, scope, key string, n int, window ti
 	var total int
 	err := p.pool.QueryRow(ctx, `
 		INSERT INTO core.rate_limits (scope, key, count, window_start, window_seconds)
-		VALUES ($1, $2, $5, $3, $4)
+		VALUES ($1, $2, $5, COALESCE($3::timestamptz, now()), $4)
 		ON CONFLICT (scope, key) DO UPDATE
 		SET count = CASE
-				WHEN core.rate_limits.window_start + make_interval(secs => core.rate_limits.window_seconds) <= $3 THEN $5
+				WHEN core.rate_limits.window_start + make_interval(secs => core.rate_limits.window_seconds) <= COALESCE($3::timestamptz, now()) THEN $5
 				ELSE LEAST(core.rate_limits.count::bigint + $5, 2147483647)::int
 			END,
 			window_start = CASE
-				WHEN core.rate_limits.window_start + make_interval(secs => core.rate_limits.window_seconds) <= $3 THEN $3
+				WHEN core.rate_limits.window_start + make_interval(secs => core.rate_limits.window_seconds) <= COALESCE($3::timestamptz, now()) THEN COALESCE($3::timestamptz, now())
 				ELSE core.rate_limits.window_start
 			END,
 			window_seconds = $4
 		RETURNING count
-	`, scope, key, p.now(), winSec, n).Scan(&total)
+	`, scope, key, p.nowArg(), winSec, n).Scan(&total)
 	return total, err
 }
 
@@ -358,6 +442,12 @@ func RegularAPIRule(perMinute int, ipFn func(*http.Request) string) Rule {
 
 func SearchRule(ipFn func(*http.Request) string) Rule {
 	return Rule{Scope: "search", Limit: 60, Window: time.Minute, KeyFn: ByActorOrIP(ipFn)}
+}
+
+// DatasetsRule limits GET /datasets and POST /datasets/{id}:query per actor (R2, review R-M3): 60 per minute, so one
+// user cannot keep the dataset registry's query slots busy; the registry also caps concurrent queries per actor.
+func DatasetsRule(ipFn func(*http.Request) string) Rule {
+	return Rule{Scope: "datasets", Limit: 60, Window: time.Minute, KeyFn: ByActorOrIP(ipFn)}
 }
 
 func ImportExportRule(ipFn func(*http.Request) string) Rule {

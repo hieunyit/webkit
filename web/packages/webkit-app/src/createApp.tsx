@@ -9,6 +9,7 @@ import {
   createRoute,
   createRouter,
   useNavigate,
+  useRouter,
   type RouterHistory,
 } from '@tanstack/react-router';
 import { I18nextProvider, useTranslation } from 'react-i18next';
@@ -16,6 +17,7 @@ import {
   AuthProvider,
   PreferencesSync,
   PermissionProvider,
+  PluginScopeContext,
   PluginSurface,
   SlotProvider,
   ThemeProvider,
@@ -25,7 +27,9 @@ import {
   type ModuleI18nResource,
   useAuth,
   useHasAnyPermission,
+  isApiError,
   usePermission,
+  usePermissions,
   validateModules,
   type MetaSeed,
   type PreferencesSeed,
@@ -52,6 +56,7 @@ import {
   useEnabledPlugins,
   type PluginRuntime,
 } from './shell/plugins';
+import { createPluginQueryScope } from './shell/pluginQuery';
 import { AppShell, type AppShellOverlays } from './shell/AppShell';
 import { pushResolver, settleAll, type Resolver } from './lib/resolverQueue';
 import { safeInternalPath } from './lib/safePath';
@@ -144,15 +149,20 @@ function ProtectedRouteGuard({
   permission,
   anyPermission,
   bundle,
+  unauthTarget,
   children,
 }: {
   permission?: string;
   /** Có BẤT KỲ quyền nào trong danh sách là vào được (dùng chung danh sách với sidebar). */
   anyPermission?: readonly string[];
   bundle?: LazyBundleName;
+  /** Trang dành cho người chưa có phiên: /login, hoặc /session-expired nếu phiên vừa hết giữa chừng. */
+  unauthTarget: () => '/login' | '/session-expired';
   children: React.ReactNode;
 }) {
-  const { status, scope } = useAuth();
+  const { status, scope, sessionError, refreshSession } = useAuth();
+  const { isError: permissionsFailed, refreshPermissions } = usePermissions();
+  const router = useRouter();
   const single = usePermission(permission, scope);
   const anyAllowed = useHasAnyPermission(anyPermission ? [...anyPermission] : [], scope);
   const allowed = anyPermission ? anyAllowed : single.allowed;
@@ -161,13 +171,12 @@ function ProtectedRouteGuard({
 
   useEffect(() => {
     if (status === 'unauthenticated') {
-      const currentPath =
-        typeof window !== 'undefined'
-          ? `${window.location.pathname}${window.location.search}`
-          : '/';
+      // Hook 401 có thể đã điều hướng trước: không ghi đè return_to bằng chính trang đăng nhập.
+      const { pathname, search } = router.state.location;
+      if (pathname.startsWith('/login') || pathname === '/session-expired') return;
       void navigate({
-        to: '/login',
-        search: { return_to: currentPath } as any,
+        to: unauthTarget(),
+        search: { return_to: `${pathname}${router.options.stringifySearch(search)}` } as any,
       });
     } else if (status === 'pending_mfa') {
       void navigate({ to: '/login/mfa' });
@@ -176,7 +185,11 @@ function ProtectedRouteGuard({
     } else if (status === 'pending_link') {
       void navigate({ to: '/login/link' });
     }
-  }, [status, navigate]);
+  }, [status, navigate, router, unauthTarget]);
+
+  if (status === 'loading' && sessionError) {
+    return <SessionLoadError error={sessionError} onRetry={() => void refreshSession()} />;
+  }
 
   if (status === 'loading' || (status === 'active' && isLoading && (permission || anyPermission))) {
     return <LoadingState rows={4} />;
@@ -184,6 +197,18 @@ function ProtectedRouteGuard({
 
   if (status !== 'active') {
     return <LoadingState rows={2} />;
+  }
+
+  if ((permission || anyPermission) && !allowed && permissionsFailed) {
+    // Chưa tải được quyền thì chưa biết có thiếu quyền hay không: không hiện 403.
+    return (
+      <ServerErrorPage
+        onRetry={() => {
+          void refreshPermissions(null);
+          if (scope) void refreshPermissions(scope);
+        }}
+      />
+    );
   }
 
   if ((permission || anyPermission) && !allowed) {
@@ -197,6 +222,19 @@ function ProtectedRouteGuard({
   }
 
   return <LazyPage bundle={bundle}>{children}</LazyPage>;
+}
+
+/** Lúc mở app mà GET phiên lỗi tạm thời: báo đúng loại lỗi và cho thử lại, không coi là đã đăng xuất. */
+function SessionLoadError({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  if (isApiError(error) && error.isNetworkError) return <OfflinePage onRetry={onRetry} />;
+  if (isApiError(error) && error.status === 503) {
+    return (
+      <LazyPage>
+        <MaintenancePage onRetry={onRetry} />
+      </LazyPage>
+    );
+  }
+  return <ServerErrorPage requestId={isApiError(error) ? error.requestId : undefined} onRetry={onRetry} />;
 }
 
 /** Nối lỗi mutation (QueryClient) với toast: gắn sink khi mount, gỡ khi unmount. */
@@ -242,18 +280,21 @@ export function createApp(options: CreateAppOptions) {
   void import('./i18n/zodVi').then((m) => m.installZodErrorMap(() => i18n.language || 'vi'));
   const errorSink: ErrorSink = { current: null };
   const rateWaitSink: { current: ((seconds: number) => void) | null } = { current: null };
-  const queryClient = new QueryClient({
-    mutationCache: createMutationCache(errorSink, {
-      conflictMessage: () => i18n.t('errors.conflict412Toast', { ns: 'core' }),
-      translate: (key, opts) => String(i18n.t(key, { ns: 'core', ...opts } as never)),
-    }),
-    defaultOptions: {
-      queries: {
-        retry: false,
-        refetchOnWindowFocus: false,
+  const createQueryClient = () =>
+    new QueryClient({
+      mutationCache: createMutationCache(errorSink, {
+        conflictMessage: () => i18n.t('errors.conflict412Toast', { ns: 'core' }),
+        translate: (key, opts) => String(i18n.t(key, { ns: 'core', ...opts } as never)),
+      }),
+      defaultOptions: {
+        queries: {
+          retry: false,
+          refetchOnWindowFocus: false,
+        },
       },
-    },
-  });
+    });
+  const queryClient = createQueryClient();
+  const pluginQuery = createPluginQueryScope(plugins.map((p) => p.id), createQueryClient);
 
   // X7: module i18n starts loading now; the shell renders behind <ModuleI18nGate> (Suspense) so no raw keys flash.
   const moduleI18n = createModuleI18nResource(i18n, options.modules);
@@ -420,6 +461,11 @@ export function createApp(options: CreateAppOptions) {
 
   // Phiên từng hoạt động rồi bị 401 giữa chừng => trang "phiên hết hạn" thay vì đẩy thẳng về /login.
   let sessionWasActive = false;
+  let rateLimitTimer: ReturnType<typeof setTimeout> | null = null;
+  let privacyFetch: Promise<PrivacyNotice> | null = null;
+  let activePrivacyNotice: PrivacyNotice | null = null;
+  const clearAuthRef: { current: (() => void) | null } = { current: null };
+  const unauthTarget = () => (sessionWasActive ? ('/session-expired' as const) : ('/login' as const));
   // Shell layout route
   const shellLayoutRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -440,11 +486,20 @@ export function createApp(options: CreateAppOptions) {
       });
       const overlaySetterRef = useRef(setOverlay);
       overlaySetterRef.current = setOverlay;
+      const overlayRef = useRef(overlay);
+      overlayRef.current = overlay;
 
       useEffect(() => {
         setOverlayState = (updater) => overlaySetterRef.current(updater);
         return () => {
           setOverlayState = null;
+          if (rateLimitTimer !== null) {
+            clearTimeout(rateLimitTimer);
+            rateLimitTimer = null;
+          }
+          activePrivacyNotice = null;
+          settleAll(overlayRef.current.reauthResolvers, false);
+          settleAll(overlayRef.current.privacyResolvers, false);
         };
       }, []);
 
@@ -475,6 +530,7 @@ export function createApp(options: CreateAppOptions) {
               version: overlay.privacyNotice.version,
             });
           }
+          activePrivacyNotice = null;
           setOverlay((prev) => ({ ...prev, privacyNotice: null, privacyResolvers: settleAll(prev.privacyResolvers, true) }));
         },
         rateLimitSeconds: overlay.rateLimitSeconds,
@@ -483,11 +539,9 @@ export function createApp(options: CreateAppOptions) {
       return (
         <Suspense fallback={<LoadingState rows={4} />}>
           <ModuleI18nGate resource={moduleI18n}>
-            <PluginI18nGate>
-              <AppShell modules={activeModules} overlays={overlays}>
-                <Outlet />
-              </AppShell>
-            </PluginI18nGate>
+            <AppShell modules={activeModules} overlays={overlays}>
+              <Outlet />
+            </AppShell>
           </ModuleI18nGate>
         </Suspense>
       );
@@ -499,7 +553,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
     path: '/',
     component: () => (
-      <ProtectedRouteGuard>
+      <ProtectedRouteGuard unauthTarget={unauthTarget}>
         <HomePage />
       </ProtectedRouteGuard>
     ),
@@ -510,7 +564,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
     path: '/inbox',
     component: () => (
-      <ProtectedRouteGuard>
+      <ProtectedRouteGuard unauthTarget={unauthTarget}>
         <InboxPage />
       </ProtectedRouteGuard>
     ),
@@ -524,7 +578,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
       path: `/settings/${section}`,
       component: () => (
-        <ProtectedRouteGuard bundle="settings">
+        <ProtectedRouteGuard bundle="settings" unauthTarget={unauthTarget}>
           <PersonalSettingsPage section={section} />
         </ProtectedRouteGuard>
       ),
@@ -536,7 +590,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
     path: '/admin/iam',
     component: () => (
-      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.iam} bundle="admin">
+      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.iam} bundle="admin" unauthTarget={unauthTarget}>
         <AdminIamPage />
       </ProtectedRouteGuard>
     ),
@@ -546,7 +600,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
     path: '/admin/rbac',
     component: () => (
-      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.rbac} bundle="admin">
+      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.rbac} bundle="admin" unauthTarget={unauthTarget}>
         <AdminRbacPage />
       </ProtectedRouteGuard>
     ),
@@ -556,7 +610,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
     path: '/admin/security',
     component: () => (
-      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.security} bundle="admin">
+      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.security} bundle="admin" unauthTarget={unauthTarget}>
         <AdminSecurityPage />
       </ProtectedRouteGuard>
     ),
@@ -566,7 +620,7 @@ export function createApp(options: CreateAppOptions) {
     validateSearch: sanitizeSearch,
     path: '/admin/system',
     component: () => (
-      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.system} bundle="admin">
+      <ProtectedRouteGuard anyPermission={ADMIN_ACCESS.system} bundle="admin" unauthTarget={unauthTarget}>
         <AdminSystemPage />
       </ProtectedRouteGuard>
     ),
@@ -585,13 +639,17 @@ export function createApp(options: CreateAppOptions) {
         </LazyPage>
       );
     return (
-      <PluginSurface
-        pluginId={moduleId}
-        loader={loader}
-        fallback={<LoadingState rows={4} />}
-        onError={(err) => reportUncaught(api, err, { appVersion, pathname: router.state.location.pathname })}
-        crash={PluginCrashPage}
-      />
+      <LazyPage>
+        <PluginI18nGate pluginId={moduleId}>
+          <PluginSurface
+            pluginId={moduleId}
+            loader={loader}
+            fallback={<LoadingState rows={4} />}
+            onError={(err) => reportUncaught(api, err, { appVersion, pathname: router.state.location.pathname })}
+            crash={PluginCrashPage}
+          />
+        </PluginI18nGate>
+      </LazyPage>
     );
   }
 
@@ -605,8 +663,9 @@ export function createApp(options: CreateAppOptions) {
         getParentRoute: () => shellLayoutRoute,
         validateSearch: sanitizeSearch,
         path: routeDef.path,
+        // `public: true` = mọi người dùng đã đăng nhập (modules/types.ts), nên vẫn qua guard để kiểm phiên.
         component: () => (
-          <ProtectedRouteGuard permission={routeDef.public ? undefined : routeDef.permission}>
+          <ProtectedRouteGuard permission={routeDef.public ? undefined : routeDef.permission} unauthTarget={unauthTarget}>
             <ModulePage moduleId={mod.id} loader={routeDef.page} plugin={plugin} />
           </ProtectedRouteGuard>
         ),
@@ -650,9 +709,12 @@ export function createApp(options: CreateAppOptions) {
       const loc = router.state.location;
       if (!loc.pathname.startsWith('/login') && !loc.pathname.startsWith('/session-expired')) {
         void router.navigate({
-          to: sessionWasActive ? '/session-expired' : '/login',
+          to: unauthTarget(),
           search: { return_to: `${loc.pathname}${loc.searchStr ?? ''}` } as any,
         });
+        // Bỏ trạng thái phiên cũ: nếu giữ 'active' thì bấm Back sẽ mở lại trang và bắn một loạt 401 nữa. Chỉ làm khi
+        // đang ở trong app: 401 về muộn lúc người kế tiếp đang đăng nhập không được xoá phiên dở của họ.
+        clearAuthRef.current?.();
       }
     },
     onReauthRequired: () =>
@@ -666,11 +728,30 @@ export function createApp(options: CreateAppOptions) {
     onPrivacyNoticeRequired: async () => {
       if (!setOverlayState) return false;
       try {
-        const notice = await api.GET('/privacy-notice', { skipErrorHooks: true });
+        let notice = activePrivacyNotice;
+        if (!notice) {
+          if (!privacyFetch) {
+            privacyFetch = api
+              .GET('/privacy-notice', { skipErrorHooks: true })
+              .then((n) => {
+                activePrivacyNotice = n;
+                return n;
+              })
+              .finally(() => {
+                privacyFetch = null;
+              });
+          }
+          notice = await privacyFetch;
+        }
+        const resolvedNotice = notice;
         return await new Promise<boolean>((resolve) => {
-          setOverlayState?.((prev) => ({
+          if (!setOverlayState) {
+            resolve(false);
+            return;
+          }
+          setOverlayState((prev) => ({
             ...prev,
-            privacyNotice: notice,
+            privacyNotice: prev.privacyNotice ?? resolvedNotice,
             privacyResolvers: pushResolver(prev.privacyResolvers, resolve),
           }));
         });
@@ -680,8 +761,10 @@ export function createApp(options: CreateAppOptions) {
     },
     onRateLimitWait: (seconds) => rateWaitSink.current?.(seconds),
     onRateLimited: (_err, seconds) => {
+      if (rateLimitTimer !== null) clearTimeout(rateLimitTimer);
       setOverlayState?.((prev) => ({ ...prev, rateLimitSeconds: seconds }));
-      setTimeout(() => {
+      rateLimitTimer = setTimeout(() => {
+        rateLimitTimer = null;
         setOverlayState?.((prev) => ({ ...prev, rateLimitSeconds: null }));
       }, Math.min(seconds, 60) * 1000);
     },
@@ -705,12 +788,22 @@ export function createApp(options: CreateAppOptions) {
               initialMeta={options.initialAuth?.meta ?? null}
               initialPreferences={options.initialAuth?.preferences ?? null}
               skipInitialFetch={options.initialAuth?.skipInitialFetch ?? false}
+              clearAuthRef={clearAuthRef}
+              onLogout={() => {
+                sessionWasActive = false;
+              }}
+              onSessionClear={() => {
+                void queryClient.cancelQueries();
+                queryClient.clear();
+                pluginQuery.clear();
+              }}
             >
               <PermissionProvider
                 initialPermissions={options.initialAuth?.permissions}
                 skipInitialFetch={options.initialAuth?.skipInitialFetch ?? false}
               >
                 <PluginRuntimeContext.Provider value={pluginRuntime}>
+                <PluginScopeContext.Provider value={pluginQuery.scope}>
                   <ActiveSlotProvider>
                     <ToastProvider>
                       <MutationErrorToasts sink={errorSink} waitSink={rateWaitSink} />
@@ -718,6 +811,7 @@ export function createApp(options: CreateAppOptions) {
                       <RouterProvider router={router} />
                     </ToastProvider>
                   </ActiveSlotProvider>
+                </PluginScopeContext.Provider>
                 </PluginRuntimeContext.Provider>
               </PermissionProvider>
             </AuthProvider>

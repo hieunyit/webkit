@@ -112,6 +112,21 @@ describe('N4 UI-07: xử lý 412 chuẩn trong FormDialog (useConflict412)', () 
     expect(screen.queryByText('Bản mới trên máy chủ')).not.toBeInTheDocument();
   });
 
+  it('TestR_3_Conflict412_LoadLatestFailureShowsTheError', async () => {
+    const user = userEvent.setup();
+    const save = vi.fn(async () => {
+      throw conflictError();
+    });
+    const latest = () => {
+      throw new Error('offline');
+    };
+    withI18n(<EditForm save={save} latest={latest} />);
+    await user.click(screen.getByRole('button', { name: 'Lưu' }));
+    // Không tải được bản mới: lỗi 412 phải hiện ra, không bị nuốt.
+    expect(await screen.findByTestId('wk-form-error-summary')).toBeInTheDocument();
+    expect(screen.queryByText('Bản mới trên máy chủ')).not.toBeInTheDocument();
+  });
+
   it('TestN_10_Conflict412_Helpers', () => {
     expect(versionIfMatch(3)).toBe('"v3"');
     expect(versionIfMatch(undefined)).toBeUndefined();

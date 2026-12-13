@@ -30,7 +30,8 @@ type S3Config struct {
 	SecretAccessKey string
 	// VirtualHost uses https://<bucket>.<endpoint host>/ instead of path-style https://<endpoint>/<bucket>/.
 	VirtualHost bool
-	// HTTP is the core's own client (default: 60s timeout). Plugins never get it: the core owns the egress to the
+	// HTTP is the core's own client (default: newS3Client, no overall timeout, because Client.Timeout would also cut
+	// the body of a long download). Plugins never get it: the core owns the egress to the
 	// bucket, so the plugin egress allowlist and SSRF rules do not apply.
 	HTTP *http.Client
 	Now  func() time.Time
@@ -56,12 +57,44 @@ func NewS3Store(cfg S3Config) (*S3Store, error) {
 		cfg.Region = "us-east-1"
 	}
 	if cfg.HTTP == nil {
-		cfg.HTTP = &http.Client{Timeout: 60 * time.Second}
+		cfg.HTTP = newS3Client()
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
 	return &S3Store{cfg: cfg}, nil
+}
+
+// s3Idle is how long the bucket may stay silent: until the response headers of a request, and between two reads of a
+// download. s3MinRate bounds a PUT (s3Idle plus its size at this rate).
+const (
+	s3Idle    = 60 * time.Second
+	s3MinRate = 64 << 10 // bytes per second
+)
+
+func newS3Client() *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone() // dial 30s, TLS handshake 10s
+	tr.ResponseHeaderTimeout = s3Idle
+	return &http.Client{Transport: tr}
+}
+
+// idleBody cancels a download when one Read gets nothing for idle. Time spent by a slow client between two reads does
+// not count.
+type idleBody struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+	idle   time.Duration
+}
+
+func (b *idleBody) Read(p []byte) (int, error) {
+	t := time.AfterFunc(b.idle, b.cancel)
+	defer t.Stop()
+	return b.ReadCloser.Read(p)
+}
+
+func (b *idleBody) Close() error {
+	defer b.cancel()
+	return b.ReadCloser.Close()
 }
 
 func (s *S3Store) objectURL(id uuid.UUID) *url.URL {
@@ -107,7 +140,9 @@ func (w *s3Writer) Close() error {
 	if _, err := w.f.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(w.ctx, http.MethodPut, w.s.objectURL(w.id).String(), io.NopCloser(w.f))
+	ctx, cancel := context.WithTimeout(w.ctx, s3Idle+time.Duration(w.n/s3MinRate)*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, w.s.objectURL(w.id).String(), io.NopCloser(w.f))
 	if err != nil {
 		return err
 	}
@@ -125,8 +160,24 @@ func (w *s3Writer) Close() error {
 	return nil
 }
 
+// Abort gives up a write without PUT: the temporary file is removed, so a refused upload (too large, infected,
+// quota) never reaches the bucket.
+func (w *s3Writer) Abort() error {
+	err := w.f.Close()
+	if rerr := os.Remove(w.f.Name()); err == nil {
+		err = rerr
+	}
+	return err
+}
+
 // Open implements BlobStore (streams the object; 404 = ok false).
-func (s *S3Store) Open(ctx context.Context, id uuid.UUID) (io.ReadCloser, bool, error) {
+func (s *S3Store) Open(ctx context.Context, id uuid.UUID) (_ io.ReadCloser, ok bool, err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer func() {
+		if !ok {
+			cancel()
+		}
+	}()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.objectURL(id).String(), nil)
 	if err != nil {
 		return nil, false, err
@@ -144,11 +195,13 @@ func (s *S3Store) Open(ctx context.Context, id uuid.UUID) (io.ReadCloser, bool, 
 		drain(resp)
 		return nil, false, fmt.Errorf("storage.s3: get: %s", resp.Status)
 	}
-	return resp.Body, true, nil
+	return &idleBody{ReadCloser: resp.Body, cancel: cancel, idle: s3Idle}, true, nil
 }
 
 // Delete implements BlobStore (a missing object is not an error).
 func (s *S3Store) Delete(ctx context.Context, id uuid.UUID) error {
+	ctx, cancel := context.WithTimeout(ctx, s3Idle)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, s.objectURL(id).String(), nil)
 	if err != nil {
 		return err

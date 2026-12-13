@@ -25,6 +25,8 @@ export default function ShellDialogs({
   const [reauthCode, setReauthCode] = useState('');
   const [reauthError, setReauthError] = useState<string | null>(null);
   const [reauthBusy, setReauthBusy] = useState(false);
+  const [privacyBusy, setPrivacyBusy] = useState(false);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
   return (
     <>
       <GlobalSearchModal open={searchOpen} onClose={onSearchClose} modules={modules} />
@@ -125,13 +127,28 @@ export default function ShellDialogs({
           onClose={() => undefined}
           title={t('auth.privacyTitle')}
           footer={
-            <Button onClick={() => void overlays.onPrivacyAcknowledge()}>
+            <Button
+              disabled={privacyBusy}
+              aria-busy={privacyBusy || undefined}
+              onClick={() => {
+                if (privacyBusy) return;
+                setPrivacyError(null);
+                setPrivacyBusy(true);
+                void overlays
+                  .onPrivacyAcknowledge()
+                  .catch((err) => setPrivacyError(errorText(err, t)))
+                  .finally(() => setPrivacyBusy(false));
+              }}
+            >
               {t('auth.privacyAcknowledge')}
             </Button>
           }
         >
-          <div className="whitespace-pre-wrap text-[length:var(--wk-text-sm)]">
-            {overlays.privacyNotice?.content}
+          <div className="space-y-3">
+            {privacyError && <Alert variant="danger">{privacyError}</Alert>}
+            <div className="whitespace-pre-wrap text-[length:var(--wk-text-sm)]">
+              {overlays.privacyNotice?.content}
+            </div>
           </div>
         </Dialog>
       )}

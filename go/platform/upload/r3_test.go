@@ -150,6 +150,8 @@ func TestR_3_Sniff(t *testing.T) {
 	for in, want := range map[string]string{
 		"a/b/c.txt": "c.txt", `C:\x\y.pdf`: "y.pdf", "..": "", "  name\x00.txt ": "name.txt", `q"uote`: "quote",
 		strings.Repeat("é", 150): strings.Repeat("é", 100),
+		// Review PSR3 #7: every bidi mark/override and other format (Cf) or line separator character goes.
+		"a\u200eb\u200fc\u061cd\u202ee\u2066f\u2069.txt": "abcdef.txt", "x\u200b\u00ad\ufeff\U000e0041\u2028\u0085y.pdf": "xy.pdf",
 	} {
 		if got := upload.SanitizeFilename(in); got != want {
 			t.Errorf("SanitizeFilename(%q) = %q, want %q", in, got, want)

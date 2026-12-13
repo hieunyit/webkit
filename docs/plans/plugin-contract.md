@@ -176,7 +176,7 @@ type Spec struct {
 //   Audit       core_api.audit_append  (action must be declared: AuditActions() AND capabilities.audit_actions)
 //   Events      core_api.publish_event (type ∈ capabilities.events_publish)
 //   Jobs        core_api.enqueue_job   (name ∈ capabilities.jobs)
-//   HTTP        egress-allowlisted *http.Client (capabilities.egress; private/link-local/metadata blocked at dial)
+//   HTTP        egress-allowlisted module.HTTPClient (T4; StdClient() for libraries; capabilities.egress; private/link-local/metadata blocked at dial)
 //   Secrets     module.SecretReader over WEBKIT_PLUGIN_<ID>_* ∩ capabilities.secrets
 // An error marks the plugin failed (core keeps running) unless manifest.Critical.
 type DepsBuilder interface {
@@ -200,7 +200,7 @@ type Gate interface {
 New public fields in `module.Deps` (P1 adds the fields; P2 fills them for plugins; core modules get nil/default):
 
 ```go
-HTTP    *http.Client  // plugins: egress-allowlisted client (P2); nil for non-plugin modules
+HTTP    HTTPClient    // plugins: egress-allowlisted client (P2); nil for non-plugin modules
 Secrets SecretReader  // plugins: WEBKIT_PLUGIN_<ID>_* declared in capabilities.secrets (P2); nil otherwise
 Go      func(name string, fn func(ctx context.Context)) // goroutine tied to app lifetime, recover + plugin label (P1)
 
@@ -434,7 +434,7 @@ func (m *PluginManifest) EffectiveTier() string
 | | `trusted` | `isolated` (default) | `remote` (placeholder) |
 |---|---|---|---|
 | Who | core extensions written by the team | internal / reviewed plugins | third party, untrusted |
-| `Deps.DB`, `Deps.Tx` | **core pool and role** (exactly a core module's Deps): JOIN, FK and one transaction with `core.*` | own login role `webkit_plugin_<id>` + own pool (`search_path <id>, core_api`) | none (API token, out of process) |
+| `Deps.DB`, `Deps.Tx` | **core role** on its own pool of `db_pool` connections: JOIN, FK and one transaction with `core.*` | own login role `webkit_plugin_<id>` + own pool (`search_path <id>, core_api`) | none (API token, out of process) |
 | `Deps.Audit/Events/Jobs` | core services directly (same chain/tx as core) | `core_api.*` functions (P2/P7) | over HTTP |
 | Migrations | as the migrate role, like a core module (`migrations.Up` on schema `<id>`); no SQL guard, `check` warns | as the plugin role (`MigrateAsPlugin`) + `CheckPluginSchema` guard (P7) with the R.4 relaxations | n/a |
 | Gate, breaker, limits, recover, Init timeout, obligations, audit, CSP, egress SSRF block | **yes** | yes | yes |
@@ -450,6 +450,11 @@ Trusted is refused (manifest error / `check` error / startup `failed` `incompati
 never approved in the UI: `:approveCapabilities` on it returns 409 `capability_not_approved` with `approval_mode: git`;
 it is approved only by a deploy whose `plugins.capabilities.json` matches (R.5).
 
+**Effective isolation (review R-H1).** The level used for migrations, `Deps` and the pool is the approved one, not the
+compiled one: `trusted` applies only when the compiled manifest's `ApprovalHash()` equals its committed entry or
+`core.plugins.approved_capabilities_hash`. Otherwise the plugin runs as `isolated` and waits in `pending_approval`; a
+first install of an unapproved trusted plugin is not approved by default.
+
 ### R.3 pluginlint severities (`tools/webkit-plugin/analyzer/pluginlint`, `webkit-plugin check`)
 
 Isolation is read from the plugin's manifest (`check` passes it; the analyzer flag `-isolation=trusted|isolated`).
@@ -458,8 +463,10 @@ Isolation is read from the plugin's manifest (`check` passes it; the analyzer fl
   procfs, `go/platform/config`, `go/webkit`), opening DB connections (`pgx.Connect*`, `pgxpool.New*`, `sql.Open`,
   `goose.OpenDB*`, `db.Connect*`), `http.DefaultClient`/`DefaultTransport`/`http.Get|Post|Head|PostForm`, raw
   `net.Dial*`/`net.Listen*`/`net.File*`/`os.NewFile`/`httputil`/`httptest`, `oauth2.NewClient`,
-  `http.ServerContextKey`/`LocalAddrContextKey`, `reflect` (reflect into Deps).
-- **Warning for isolated:** everything else (bare `go`, `runtime/debug`, `encoding/gob`, the webkit package allowlist,
+  `http.ServerContextKey`/`LocalAddrContextKey`, `reflect` (reflect into Deps). T4: also what stops or changes the whole
+  process: `os.Exit`, `log.Fatal*`, bare `go` (a panic there is not recovered), `os/signal`, `os.Chdir`, `GOMAXPROCS`,
+  `runtime/debug.Set*`, problem codes of another owner, `go/testkit`, and imports that reach into a trusted plugin.
+- **Warning for isolated:** everything else (`encoding/gob`, the webkit package allowlist,
   third-party imports not in `dependencies:` …).
 - **Trusted:** every finding is a warning. `check` exits 0 on warnings.
 - Analyzer output: `{"<pkg>": {"pluginlint": [{posn, message, severity: "error"|"warning"}]}}`; the message carries
@@ -473,8 +480,8 @@ Isolation is read from the plugin's manifest (`check` passes it; the analyzer fl
   `plugin_read: [T.obj]`, `T` in R's `requires`, `obj` in T's `exports` and both approved, provisioning grants
   `SELECT ON T_api.obj TO webkit_plugin_R`. `USAGE ON SCHEMA T_api` is granted to R only while T **and** R are enabled
   and present: `core.plugin_read_apply()` (SECURITY DEFINER, owner = migrate role, EXECUTE to `webkit_app`) re-applies
-  USAGE from `core.plugin_read_grants` (written by the migrate job) and `core.plugins.enabled`; the core calls it after
-  `:enable`, `:disable` and at startup sync. Uninstall (T missing from the build) removes the row at the next migrate and
+  USAGE from `core.plugin_read_grants` (written by the migrate job) and `core.plugins` (both enabled and `active`); the
+  core calls it after `:enable`, `:disable`, when the breaker trips and at startup sync. Uninstall (T missing from the build) removes the row at the next migrate and
   revokes. Never a grant on `<id>.*` itself. Search path of R stays `<R>, core_api` (qualify `T_api.obj`).
 - **REFERENCES.** `core_references: [users]` → `GRANT REFERENCES (id) ON core.users TO webkit_plugin_<id>`,
   `[groups]` → the same on `core.groups(id)` (column-level, nothing else). Resolving `core.users` in the DDL needs
@@ -483,11 +490,13 @@ Isolation is read from the plugin's manifest (`check` passes it; the analyzer fl
   table owner's rights, a cascade with the plugin table owner's). `verifyIsolation` accepts exactly
   `REFERENCES(id)` on the declared tables and nothing else on `core.*`. The migration guard allows exactly
   `REFERENCES core.users(id)` and `REFERENCES core.groups(id)` (any spacing/quoting of `id`), each followed by
-  `ON DELETE CASCADE` or `ON DELETE SET NULL` (a plugin FK must never block a core delete); any other `core.` /
+  `ON DELETE CASCADE` or `ON DELETE SET NULL` (a plugin FK must never block a core delete: `SET NULL` needs a nullable
+  column without `CHECK`, and every plugin FK onto a table the cascade empties follows the same rule; provisioning
+  verifies it in `pg_constraint`, review R-H2); any other `core.` /
   `core_api.` reference is still refused.
 - **More `core_api` views.** R2 adds (migration 202612231100, granted via `core_read`, one capability each, no PII):
   `stats_users_by_status(status,n)`, `stats_logins_daily(day,result,n)`,
-  `stats_audit_daily(day,module,action,result,scope_module,scope_kind,scope_id,n)`, `stats_jobs(state,kind,n)`,
+  `stats_audit_daily(day,module,action,result,n)` (no scope columns since 202612231101), `stats_jobs(state,kind,n)`,
   `stats_plugins(state,n)`. R1 adds (migration 20261223100x): `group_member_counts(group_id,n)` and
   `users_directory(id,name,status,created_at)` (no e-mail). `pluginiso.CoreViews` is the single list.
 - Everything else of PLUGIN-SECURITY-REVIEW stays: no `core` table privilege beyond the above, migrations logged in as

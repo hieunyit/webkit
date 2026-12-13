@@ -4,7 +4,7 @@ DOCKER_GO = docker run --rm -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod
 .PHONY: build test lint tidy db
 build: ; $(DOCKER_GO) sh -c 'go build ./... && go vet ./...'
 test: ; $(DOCKER_GO) go test ./...
-lint: ; $(DOCKER_GO) sh -c 'gofmt -l . | tee /dev/stderr | (! read) && go vet ./...' && $(MAKE) golangci
+lint: ; $(DOCKER_GO) sh -c 'gofmt -l . | tee /dev/stderr | (! read -r _) && go vet ./...' && $(MAKE) golangci
 # golangci-lint v2 pinned, built with the repo's Go (the official image lags behind go 1.26); config: .golangci.yml
 GOLANGCI_VERSION ?= v2.6.2
 .PHONY: golangci
@@ -16,7 +16,7 @@ db: ; docker compose up -d db
 # the handlers; DECISIONS N3) generated from api/core.openapi.yaml (oapi-codegen pinned in the gen.sh scripts).
 .PHONY: gen-api check-gen-api
 gen-api: ; $(DOCKER_GO) sh -c 'cd go/api/coreapi && go generate ./... && cd ../../internal/coreserver && go generate ./...'
-check-gen-api: ; $(DOCKER_GO) sh -c 'cd go/api/coreapi && sh gen.sh /tmp/models.check.go && diff -q models.gen.go /tmp/models.check.go || (echo "go/api/coreapi/models.gen.go is stale: run make gen-api" >&2; exit 1); cd ../../internal/coreserver && sh gen.sh /tmp/server.check.go && diff -q server.gen.go /tmp/server.check.go || (echo "go/internal/coreserver/server.gen.go is stale: run make gen-api" >&2; exit 1)'
+check-gen-api: ; $(DOCKER_GO) sh -c 'set -e; (cd go/api/coreapi && sh gen.sh /tmp/models.check.go && (diff -q models.gen.go /tmp/models.check.go || { echo "go/api/coreapi/models.gen.go is stale: run make gen-api" >&2; exit 1; })) && (cd go/internal/coreserver && sh gen.sh /tmp/server.check.go && (diff -q server.gen.go /tmp/server.check.go || { echo "go/internal/coreserver/server.gen.go is stale: run make gen-api" >&2; exit 1; }))'
 
 # PrometheusRule: render the chart, promtool check rules + unit tests (deploy/helm/webkit/tests/prometheusrule.test.yaml).
 # helm runs from the pinned alpine/helm image unless HELM is set (e.g. HELM=helm); promtool from PATH or prom/prometheus (pinned in the script).

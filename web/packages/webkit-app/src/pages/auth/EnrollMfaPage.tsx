@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Controller } from 'react-hook-form';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ import {
   applyProblemErrorsToForm,
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
+import { safeInternalPath } from '../../lib/safePath';
 import { QrCode } from './QrCode';
 import { AuthCardShell } from './AuthCardShell';
 import { RecoveryCodesList } from './RecoveryCodesList';
@@ -28,18 +29,25 @@ export default function EnrollMfaPage() {
   const [otpUri, setOtpUri] = useState<string>('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [topErrors, setTopErrors] = useState<string[]>([]);
+  const enrollPromiseRef = useRef<Promise<{ otpauth_uri: string; secret: string }> | null>(null);
+
+  const returnTo = safeInternalPath(
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('return_to') : null,
+  );
 
   const form = useWebkitForm(schema, { defaultValues: { code: '' } });
 
   useEffect(() => {
     let active = true;
-    enrollMfa()
+    const promise = (enrollPromiseRef.current ??= enrollMfa());
+    promise
       .then((res) => {
         if (!active) return;
         setSecret(res.secret);
         setOtpUri(res.otpauth_uri);
       })
       .catch((err) => {
+        enrollPromiseRef.current = null;
         if (active) setTopErrors(applyProblemErrorsToForm(err, form.setError));
       });
     return () => {
@@ -69,7 +77,7 @@ export default function EnrollMfaPage() {
         <div className="space-y-4">
           <Alert variant="warning">{t('auth.recoveryCodesWarning')}</Alert>
           <RecoveryCodesList codes={recoveryCodes} />
-          <Button size="lg" className="w-full" onClick={() => void navigate({ to: '/' })}>
+          <Button size="lg" className="w-full" onClick={() => void navigate({ to: returnTo as any })}>
             {t('auth.continueToApp')}
           </Button>
           {/* Passkey chỉ đăng ký được khi phiên đã active (POST /me/mfa-factors): đưa tới Cài đặt › Bảo mật. */}

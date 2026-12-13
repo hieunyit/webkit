@@ -165,7 +165,7 @@ export function AppShell({
   const { t, i18n } = useTranslation('core');
   /** Thông điệp biểu ngữ là I18n {vi,en} của server: lấy theo ngôn ngữ hiện tại, rỗng thì dùng chữ mặc định. */
   const bannerText = (m?: { vi: string; en: string }) => (m ? (i18n.language.startsWith('en') ? m.en : m.vi) : '');
-  const { api, user, session, meta, refreshSession, preferences } = useAuth();
+  const { api, status, user, session, meta, refreshSession, preferences } = useAuth();
   const { hasPermission } = usePermissions();
   const { brand } = useTheme();
   const navigate = useNavigate();
@@ -204,6 +204,7 @@ export function AppShell({
   const unreadQuery = useQuery({
     queryKey: NOTIFICATION_COUNT_KEY,
     queryFn: () => api.GET('/me/notifications:count', { background: true, skipErrorHooks: true }),
+    enabled: status === 'active',
     refetchInterval: 60000,
     retry: false,
   });
@@ -359,7 +360,7 @@ export function AppShell({
               const active =
                 item.to === '/'
                   ? location.pathname === '/'
-                  : location.pathname.startsWith(item.to);
+                  : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
               return (
                 <li key={item.to}>
                   <button
@@ -397,7 +398,7 @@ export function AppShell({
               <ul className="space-y-1">
                 {adminNav.map((item) => {
                   const Icon = ICON_MAP[item.icon] ?? Settings;
-                  const active = location.pathname.startsWith(item.to);
+                  const active = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
                   return (
                     <li key={item.to}>
                       <button

@@ -163,6 +163,20 @@ func verifyExternal(ctx context.Context, tx pgx.Tx, g Grants, dbname string) err
 			return err
 		}
 	}
+	// Review of wave R: an EXECUTE on any other core_api function (granted to the role or to PUBLIC) is a drift too.
+	rows, err := tx.Query(ctx, `SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+		WHERE n.nspname = 'core_api' AND has_function_privilege($1, p.oid, 'EXECUTE')
+		  AND p.oid <> ALL (SELECT to_regprocedure(f) FROM unnest($2::text[]) f WHERE to_regprocedure(f) IS NOT NULL) ORDER BY 1`, role, coreAPIFuncs)
+	if err != nil {
+		return err
+	}
+	extra, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, f := range extra {
+		add("EXECUTE on undeclared "+f, "REVOKE EXECUTE ON FUNCTION "+f+" FROM "+ident(role)+", PUBLIC")
+	}
 	for _, v := range CoreViews {
 		var has bool
 		if err := tx.QueryRow(ctx, `SELECT to_regclass('core_api.' || quote_ident($2)) IS NOT NULL

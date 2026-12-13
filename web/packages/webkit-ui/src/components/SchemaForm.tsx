@@ -45,6 +45,8 @@ export interface JsonObjectSchema extends JsonSchemaProp {
   required?: string[];
 }
 
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function isSecretProp(p: JsonSchemaProp): boolean {
   return p['x-secret'] === true || p.writeOnly === true || p.format === 'password';
 }
@@ -87,7 +89,13 @@ function propToZod(p: JsonSchemaProp): ZodType {
       let s = z.string();
       if (p.minLength !== undefined) s = s.min(p.minLength);
       if (p.maxLength !== undefined) s = s.max(p.maxLength);
-      if (p.pattern) s = s.regex(new RegExp(p.pattern));
+      if (p.pattern) {
+        try {
+          s = s.regex(new RegExp(p.pattern));
+        } catch {
+          // Ignore malformed regex pattern in schema
+        }
+      }
       if (p.format === 'email') s = s.email();
       if (p.format === 'uri' || p.format === 'url') s = s.url();
       return s;
@@ -100,7 +108,7 @@ export function jsonSchemaToZod(schema: JsonObjectSchema): z.ZodObject<Record<st
   const shape: Record<string, ZodType> = {};
   const required = new Set(schema.required ?? []);
   for (const [key, p] of Object.entries(schema.properties ?? {})) {
-    if (isSecretProp(p) || p.readOnly) continue;
+    if (UNSAFE_KEYS.has(key) || isSecretProp(p) || p.readOnly) continue;
     const base = propToZod(p);
     shape[key] = required.has(key) ? base : base.optional().nullable();
   }
@@ -110,8 +118,9 @@ export function jsonSchemaToZod(schema: JsonObjectSchema): z.ZodObject<Record<st
 function editableDefaults(schema: JsonObjectSchema, values: Record<string, unknown> | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, p] of Object.entries(schema.properties ?? {})) {
-    if (isSecretProp(p) || p.readOnly) continue;
-    const v = values?.[key] ?? p.default;
+    if (UNSAFE_KEYS.has(key) || isSecretProp(p) || p.readOnly) continue;
+    const own = values && Object.prototype.hasOwnProperty.call(values, key) ? values[key] : undefined;
+    const v = own ?? p.default;
     out[key] =
       p.type === 'object'
         ? editableDefaults(p, (v ?? {}) as Record<string, unknown>)
@@ -126,7 +135,8 @@ function editableDefaults(schema: JsonObjectSchema, values: Record<string, unkno
 export function diffMergePatch(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(after)) {
-    const prev = before[k];
+    if (UNSAFE_KEYS.has(k)) continue;
+    const prev = Object.prototype.hasOwnProperty.call(before, k) ? before[k] : undefined;
     if (v && typeof v === 'object' && !Array.isArray(v) && prev && typeof prev === 'object' && !Array.isArray(prev)) {
       const sub = diffMergePatch(prev as Record<string, unknown>, v as Record<string, unknown>);
       if (Object.keys(sub).length) patch[k] = sub;
@@ -201,12 +211,19 @@ export function SchemaForm({
 
   const errorOf = (name: string): string | undefined => {
     let cur: unknown = form.formState.errors;
-    for (const seg of name.split('.')) cur = (cur as Record<string, unknown> | undefined)?.[seg];
+    for (const seg of name.split('.')) {
+      if (UNSAFE_KEYS.has(seg) || !cur || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, seg)) {
+        return undefined;
+      }
+      cur = (cur as Record<string, unknown>)[seg];
+    }
     return (cur as { message?: string } | undefined)?.message;
   };
 
   const renderProps = (obj: JsonObjectSchema, prefix: string): React.ReactNode =>
-    Object.entries(obj.properties ?? {}).map(([key, p]) => {
+    Object.entries(obj.properties ?? {})
+      .filter(([key]) => !UNSAFE_KEYS.has(key))
+      .map(([key, p]) => {
       const name = `${prefix}${key}`;
       const label = text(p.title, p['x-label']) ?? key;
       const hint = text(p.description, p['x-description']);

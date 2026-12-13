@@ -109,7 +109,40 @@ func RequestID(next http.Handler) http.Handler {
 	})
 }
 
-// ResolveClientIP honours X-Forwarded-For ONLY from trusted proxies (SEC-12).
+// ParseTrustedProxies reads server.trusted_proxies: CIDRs or bare addresses. Entries that are neither are skipped.
+func ParseTrustedProxies(list []string) []netip.Prefix {
+	var out []netip.Prefix
+	for _, raw := range list {
+		raw = strings.TrimSpace(raw)
+		if p, err := netip.ParsePrefix(raw); err == nil {
+			out = append(out, p)
+		} else if a, err := netip.ParseAddr(raw); err == nil {
+			out = append(out, netip.PrefixFrom(a, a.BitLen()))
+		}
+	}
+	return out
+}
+
+// AddrIn reports whether a is in one of the prefixes. IPv4-mapped IPv6 (what a dual-stack listener reports) and IPv4 are
+// the same address here, and an IPv6 zone is ignored: netip.Prefix.Contains treats both as a mismatch, which made every
+// request behind such a proxy share the proxy's IP (EXTERNAL-7 #8).
+func AddrIn(prefixes []netip.Prefix, a netip.Addr) bool {
+	a = plainAddr(a)
+	for _, p := range prefixes {
+		if p.Addr().Is4In6() && p.Bits() >= 96 {
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		}
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+func plainAddr(a netip.Addr) netip.Addr { return a.Unmap().WithZone("") }
+
+// ResolveClientIP honours X-Forwarded-For ONLY from trusted proxies (SEC-12). auth.Service.ClientIP uses it too, so the
+// access log, rate limits, sessions and audit agree on the address.
 func ResolveClientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -119,29 +152,19 @@ func ResolveClientIP(r *http.Request, trusted []netip.Prefix) string {
 	if err != nil {
 		return host
 	}
-	isTrusted := func(a netip.Addr) bool {
-		for _, p := range trusted {
-			if p.Contains(a) {
-				return true
-			}
-		}
-		return false
-	}
-	if !isTrusted(addr) {
+	addr = plainAddr(addr)
+	if !AddrIn(trusted, addr) {
 		return addr.String()
 	}
-	// EXT M1: join every X-Forwarded-For line; the first one may be client-supplied (see auth.ClientIP).
-	xff := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
-	if xff == "" {
-		return addr.String()
-	}
-	parts := strings.Split(xff, ",")
+	// EXT M1: a client can send its own X-Forwarded-For line before the proxy appends one, so all header lines are
+	// joined (in order) and walked from the right; Header.Get would only see the client-controlled first line.
+	parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(parts) - 1; i >= 0; i-- {
 		a, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
 		if err != nil {
 			break
 		}
-		if !isTrusted(a) || i == 0 {
+		if a = plainAddr(a); !AddrIn(trusted, a) || i == 0 {
 			return a.String()
 		}
 	}

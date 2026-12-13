@@ -36,6 +36,9 @@ type Sender interface {
 // Renderer turns a template + data into (subject, textBody).
 type Renderer func(template string, data map[string]any) (subject, textBody string, err error)
 
+// DefaultSendTimeout bounds the SMTP conversation of one message.
+const DefaultSendTimeout = 30 * time.Second
+
 // SMTPSender sends mail over SMTP enforcing TLS 1.2+ and STARTTLS (SEC-18).
 type SMTPSender struct {
 	Host            string
@@ -46,7 +49,8 @@ type SMTPSender struct {
 	BaseURL         string
 	ImplicitTLS     bool // true for smtps:// (port 465)
 	DialTimeout     time.Duration
-	AllowNoSTARTTLS bool // ONLY for local unit tests against an in-memory mock SMTP server
+	SendTimeout     time.Duration // of one message after the dial (default DefaultSendTimeout); an earlier ctx deadline wins
+	AllowNoSTARTTLS bool          // ONLY for local unit tests against an in-memory mock SMTP server
 	// DialControl, when set, vets the resolved address right before connect (SEC-25 / EXT H2: refuse loopback,
 	// link-local/metadata IPs for an admin-chosen host; checked on the IP actually dialled, so DNS rebinding is covered).
 	DialControl func(network, address string, c syscall.RawConn) error
@@ -150,12 +154,21 @@ func (s *SMTPSender) SendMessage(ctx context.Context, msg Message) error {
 	if err != nil {
 		return fmt.Errorf("smtp dial: %w", err)
 	}
-	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dl)
+	defer func() { _ = conn.Close() }() // Quit closes it only when the server answers QUIT
+	// The whole conversation is bounded, whatever the caller's context: job handlers have no deadline, and a server
+	// that accepts the connection and then goes silent would hold the worker forever.
+	limit := s.SendTimeout
+	if limit <= 0 {
+		limit = DefaultSendTimeout
 	}
+	dl := time.Now().Add(limit)
+	if d, ok := ctx.Deadline(); ok && d.Before(dl) {
+		dl = d
+	}
+	_ = conn.SetDeadline(dl)
+	defer context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Unix(1, 0)) })() // cancelled: stop waiting now
 	c, err := smtp.NewClient(conn, s.Host)
 	if err != nil {
-		_ = conn.Close()
 		return fmt.Errorf("smtp client: %w", err)
 	}
 	defer func() { _ = c.Quit() }()

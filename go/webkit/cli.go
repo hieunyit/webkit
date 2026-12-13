@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -68,7 +69,7 @@ func (a *App) cliMigrate(ctx context.Context, args []string) error {
 	if u := a.cfg.DB.MigrateURL; u != "" {
 		a.cfg.DB.URL = u
 	}
-	if err := a.Connect(ctx); err != nil {
+	if err := a.connectDDL(ctx); err != nil {
 		return err
 	}
 	defer a.Close()
@@ -158,13 +159,54 @@ func (a *App) cliAnonymize(ctx context.Context) error {
 	return nil
 }
 
+// DefaultMigrateLockTimeout is the default of db.migrate_lock_timeout.
+const DefaultMigrateLockTimeout = 5 * time.Second
+
+// ddlOptions are the pool options of the migrate and partitions commands: no statement_timeout (db.statement_timeout,
+// 10s, is for requests: an index build or a partition check on a large table takes longer), and lock_timeout =
+// db.migrate_lock_timeout, so DDL waiting behind a long transaction gives up instead of queueing every query of the
+// table behind it. The caller (the Helm Job, backoffLimit) retries.
+func (a *App) ddlOptions() db.Options {
+	opts := a.dbOptions()
+	opts.DisableStatementTimeout = true
+	opts.LockTimeout = a.cfg.Duration("db.migrate_lock_timeout", DefaultMigrateLockTimeout)
+	return opts
+}
+
+func (a *App) connectDDL(ctx context.Context) error {
+	if a.pool != nil {
+		return nil
+	}
+	pool, err := db.ConnectWithOptions(ctx, a.cfg.DB.URL, a.ddlOptions())
+	if err != nil {
+		return fmt.Errorf("db: %w", err)
+	}
+	a.pool = pool
+	a.deps.DB, a.deps.Tx = pool, db.Tx{Pool: pool}
+	return nil
+}
+
+// migrateOnStart runs Migrate on a short-lived pool with ddlOptions, then returns to the request pool
+// (migrate.on_start, `webkit routes`, create-admin).
+func (a *App) migrateOnStart(ctx context.Context) error {
+	ddl, err := db.ConnectWithOptions(ctx, a.cfg.DB.URL, a.ddlOptions())
+	if err != nil {
+		return fmt.Errorf("db: %w", err)
+	}
+	defer ddl.Close()
+	app := a.pool
+	a.pool = ddl
+	defer func() { a.pool = app }()
+	return a.Migrate(ctx)
+}
+
 // cliPartitions creates upcoming audit partitions and detaches (or, with --drop, drops) those past retention (spec 7.3).
 // It runs with the migrate (DDL) role from WEBKIT_DB_MIGRATE_URL, as a Helm CronJob.
 func (a *App) cliPartitions(ctx context.Context, args []string) error {
 	if u := a.cfg.DB.MigrateURL; u != "" {
 		a.cfg.DB.URL = u
 	}
-	if err := a.Connect(ctx); err != nil {
+	if err := a.connectDDL(ctx); err != nil {
 		return err
 	}
 	defer a.Close()

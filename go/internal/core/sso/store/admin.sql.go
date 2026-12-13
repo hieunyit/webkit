@@ -308,6 +308,28 @@ func (q *Queries) ScimTokenTouch(ctx context.Context, tokenHash []byte) (uuid.UU
 	return id, err
 }
 
+const userHoldsSuperAdmin = `-- name: UserHoldsSuperAdmin :one
+SELECT EXISTS(
+  SELECT 1 FROM core.role_bindings rb JOIN core.roles r ON r.id = rb.role_id
+  WHERE r.code = 'super_admin' AND (rb.expires_at IS NULL OR rb.expires_at > $1::timestamptz)
+    AND ((rb.subject_type = 'user' AND rb.subject_id = $2)
+      OR (rb.subject_type = 'group' AND rb.subject_id IN (SELECT gm.group_id FROM core.group_members gm
+        WHERE gm.user_id = $2 AND (gm.expires_at IS NULL OR gm.expires_at > $1::timestamptz)))))::boolean
+`
+
+type UserHoldsSuperAdminParams struct {
+	Now    time.Time
+	UserID uuid.UUID
+}
+
+// super_admin bound to the user or to one of its groups, whatever the account status (the flag is ScimUserIsSuper).
+func (q *Queries) UserHoldsSuperAdmin(ctx context.Context, arg UserHoldsSuperAdminParams) (bool, error) {
+	row := q.db.QueryRow(ctx, userHoldsSuperAdmin, arg.Now, arg.UserID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const userLinkedAtProvider = `-- name: UserLinkedAtProvider :one
 SELECT EXISTS(SELECT 1 FROM core.identities WHERE user_id = $1 AND provider_id = $2)::boolean
 `

@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { LazyComponentLoader } from '../modules/types';
+import { PluginScope } from './PluginScope';
 
 /** Props của khung báo lỗi khi một plugin/module ném lỗi lúc render (route, slot, widget). */
 export interface PluginCrashInfo {
@@ -89,7 +90,9 @@ export function PluginSurface({
   return (
     <PluginErrorBoundary pluginId={pluginId} fallback={crash} onError={onError} onRetry={() => setAttempt(attempt + 1)}>
       <Suspense fallback={fallback}>
-        <Comp {...props} />
+        <PluginScope pluginId={pluginId}>
+          <Comp {...props} />
+        </PluginScope>
       </Suspense>
     </PluginErrorBoundary>
   );

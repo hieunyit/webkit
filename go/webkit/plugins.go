@@ -52,7 +52,7 @@ func (a *App) pluginConfig() plugins.Config {
 		c.MaxConcurrency = a.cfg.Int("plugins.max_concurrency", 256)
 		c.MaxDBPool = a.cfg.Int("plugins.max_db_pool", 8)
 		c.MaxJobWorkers = a.cfg.Int("jobs.concurrency", 4)
-		c.MaxRateLimit = float64(a.cfg.Int("plugins.max_rate_limit", 1000))
+		c.MaxRateLimit = float64(a.cfg.Int("plugins.max_rate_limit", 5000))
 		c.BreakerThreshold = a.cfg.Int("plugins.breaker.threshold", 20)
 		c.BreakerWindow = a.cfg.Duration("plugins.breaker.window", time.Minute)
 		c.CacheTTL = a.cfg.Duration("plugins.cache_ttl", 30*time.Second)
@@ -228,17 +228,17 @@ func (a *App) initPlugin(ctx context.Context, mod module.Module, d module.Deps) 
 		a.pluginRowsLoaded = true
 	}
 	var b plugins.DepsBuilder = plugins.SharedDeps{}
-	trusted := p.Manifest.EffectiveIsolation() == module.IsolationTrusted
+	trusted := a.pluginIsolation(p.ID) == module.IsolationTrusted // R-H1: only an approved trusted manifest
 	if a.pluginDeps != nil && !trusted {
 		b = a.pluginDeps
 	}
-	// R1: a trusted plugin keeps the core Deps (core pool and role), with the Go capability checks, the gate, the
-	// breaker, the limits and the sealing of every plugin; isolated plugins get their own role and pool.
+	// R1: a trusted plugin keeps the core Deps (core role, on its own capped pool: BuildTrusted), with the Go capability
+	// checks, the gate, the breaker, the limits and the sealing of every plugin; isolated plugins get their own role too.
 	spec := m.SpecFor(p.ID)
 	pd, derr := b.Deps(ctx, spec, d)
 	if derr == nil && trusted {
 		if iso, ok := a.pluginDeps.(*pluginiso.Builder); ok {
-			pd = iso.BuildTrusted(p.ID, p.Manifest, pd, spec.Capabilities)
+			pd, derr = iso.BuildTrusted(ctx, p.ID, p.Manifest, p.Limits.DBPool, pd, spec.Capabilities)
 		}
 	}
 	if derr != nil {

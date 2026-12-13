@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/google/uuid"
@@ -39,9 +40,20 @@ func (p PGBlobStore) Delete(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-// Open implements BlobStore. An object of 0 bytes has no chunk: ok is true as long as the caller knows the object
-// exists (the metadata row), so Open never reports "missing" on its own.
+// Open implements BlobStore: ok=false when the object has no chunk (missing bytes; the service never opens an empty
+// object), an error when the chunks are not the contiguous run 0..n-1 (a partial write). The reader also checks
+// that each chunk follows the previous one.
 func (p PGBlobStore) Open(ctx context.Context, id uuid.UUID) (io.ReadCloser, bool, error) {
+	var n, last int
+	if err := p.DB.QueryRow(ctx, `SELECT count(*), coalesce(max(seq), -1) FROM core.storage_chunks WHERE object_id = $1`, id).Scan(&n, &last); err != nil {
+		return nil, false, err
+	}
+	if n == 0 {
+		return nil, false, nil
+	}
+	if last != n-1 {
+		return nil, false, fmt.Errorf("storage: object %s has %d chunks up to seq %d: %w", id, n, last, io.ErrUnexpectedEOF)
+	}
 	return &pgChunkReader{ctx: ctx, db: p.DB, id: id, seq: -1}, true, nil
 }
 
@@ -70,6 +82,10 @@ func (f chunkFlusher) Write(b []byte) (int, error) {
 func (w *pgChunkWriter) Write(b []byte) (int, error) { return w.buf.Write(b) }
 func (w *pgChunkWriter) Close() error                { return w.buf.Flush() }
 
+// Abort gives up a write: the buffered tail is dropped and nothing new is stored. Chunks already flushed stay until
+// the caller deletes the object version (storage discard/reconcile), as before.
+func (w *pgChunkWriter) Abort() error { return nil }
+
 type pgChunkReader struct {
 	ctx  context.Context
 	db   *pgxpool.Pool
@@ -94,6 +110,9 @@ func (r *pgChunkReader) Read(p []byte) (int, error) {
 		}
 		if err != nil {
 			return 0, err
+		}
+		if seq != r.seq+1 {
+			return 0, fmt.Errorf("storage: object %s: chunk %d after %d: %w", r.id, seq, r.seq, io.ErrUnexpectedEOF)
 		}
 		r.seq, r.cur = seq, data
 	}

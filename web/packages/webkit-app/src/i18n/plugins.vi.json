@@ -65,6 +65,23 @@
       "id": "Mã",
       "version": "Phiên bản",
       "installed": "Phiên bản đã cài",
+      "isolation": "Mức cách ly",
+      "approvalMode": "Chế độ duyệt",
+      "tier": "Hạng tài nguyên",
+      "isolationValue": {
+        "trusted": "Tin cậy (role và pool lõi)",
+        "isolated": "Cách ly (role DB riêng)",
+        "remote": "Từ xa (ngoài tiến trình)"
+      },
+      "approvalModeValue": {
+        "git": "Git / triển khai (plugins.capabilities.json)",
+        "ui": "Giao diện (super admin)"
+      },
+      "tierValue": {
+        "light": "Nhẹ",
+        "standard": "Tiêu chuẩn",
+        "heavy": "Nặng"
+      },
       "critical": "Thiết yếu",
       "securityRelevant": "Liên quan bảo mật",
       "defaultEnabled": "Bật mặc định",
@@ -75,6 +92,7 @@
       "yes": "Có",
       "no": "Không",
       "limit": {
+        "tier": "Hạng tài nguyên",
         "concurrency": "Request đồng thời",
         "timeout_ms": "Timeout (ms)",
         "db_pool": "Kết nối DB",
@@ -88,15 +106,18 @@
       "pendingTitle": "Năng lực đã thay đổi so với lần duyệt trước",
       "pendingDesc": "Plugin không tự bật lại cho tới khi bạn xem phần khác biệt và duyệt.",
       "approve": "Duyệt năng lực",
+      "gitApprovalOnly": "Plugin này dùng chế độ duyệt qua Git (hoặc cách ly tin cậy). Hãy duyệt năng lực bằng cách cập nhật plugins.capabilities.json qua pull request được review rồi triển khai.",
       "approveTitle": "Duyệt năng lực mới của {{name}}?",
       "approveDesc": "Thao tác cần xác thực lại và được ghi audit (plugin.capabilities_approved).",
       "approved": "Đã duyệt năng lực",
       "added": "Thêm",
       "removed": "Bỏ",
       "pii": "dữ liệu cá nhân: e-mail người dùng",
-      "noDiff": "Không có khác biệt.",
+      "otherDiff": "Danh sách năng lực không đổi, nhưng phần khác của manifest đã đổi (mức cách ly, hạng tài nguyên, giới hạn, phụ thuộc hoặc cờ thiết yếu/bảo mật). Xem thẻ Tổng quan và plugin.yaml trong Git trước khi duyệt.",
       "none": "Không khai báo",
       "yes": "Có",
+      "storageSummary": "Hạn mức {{quota}} MB · file tối đa {{maxObject}} MB · số file tối đa: {{maxObjects}}",
+      "storageCoreDefault": "mặc định lõi",
       "kind": {
         "routes": "Tiền tố route",
         "public_routes": "Route công khai (không cần đăng nhập)",
@@ -107,6 +128,11 @@
         "events_subscribe": "Nghe sự kiện",
         "jobs": "Tác vụ nền",
         "core_read": "Đọc dữ liệu lõi",
+        "plugin_read": "Đọc dữ liệu plugin khác",
+        "exports": "Xuất view cho plugin khác",
+        "core_references": "Khoá ngoại tới bảng lõi",
+        "datasets": "Cung cấp dataset báo cáo",
+        "datasets_read": "Truy vấn dataset báo cáo",
         "egress": "Gọi ra ngoài",
         "secrets": "Biến bí mật",
         "personal_data": "Xử lý dữ liệu cá nhân",

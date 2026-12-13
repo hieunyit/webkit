@@ -44,11 +44,18 @@ func (q *Queries) CountUnread(ctx context.Context, userID uuid.UUID) (int64, err
 }
 
 const deleteNotificationsBefore = `-- name: DeleteNotificationsBefore :execrows
-DELETE FROM core.notifications WHERE created_at < $1
+DELETE FROM core.notifications WHERE ctid IN (
+    SELECT n.ctid FROM core.notifications n WHERE n.created_at < $1 LIMIT $2::int
+)
 `
 
-func (q *Queries) DeleteNotificationsBefore(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteNotificationsBefore, cutoff)
+type DeleteNotificationsBeforeParams struct {
+	Cutoff  time.Time
+	MaxRows int32
+}
+
+func (q *Queries) DeleteNotificationsBefore(ctx context.Context, arg DeleteNotificationsBeforeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteNotificationsBefore, arg.Cutoff, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -161,44 +168,31 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 	return err
 }
 
-const listDigestCandidates = `-- name: ListDigestCandidates :many
-SELECT n.id, n.user_id, n.type, n.title, n.body, n.link
-FROM core.notifications n
-JOIN core.notification_preferences p
-  ON p.user_id = n.user_id AND p.notification_type = n.type AND p.digest = true
-WHERE n.digest_sent_at IS NULL AND n.created_at >= $1
-ORDER BY n.user_id, n.created_at ASC
+const listDigestUsers = `-- name: ListDigestUsers :many
+SELECT DISTINCT user_id FROM core.notification_preferences
+WHERE digest AND user_id > $1
+ORDER BY user_id
+LIMIT $2::int
 `
 
-type ListDigestCandidatesRow struct {
-	ID     uuid.UUID
-	UserID uuid.UUID
-	Type   string
-	Title  []byte
-	Body   []byte
-	Link   string
+type ListDigestUsersParams struct {
+	AfterUserID uuid.UUID
+	MaxRows     int32
 }
 
-func (q *Queries) ListDigestCandidates(ctx context.Context, since time.Time) ([]ListDigestCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listDigestCandidates, since)
+func (q *Queries) ListDigestUsers(ctx context.Context, arg ListDigestUsersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listDigestUsers, arg.AfterUserID, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListDigestCandidatesRow{}
+	items := []uuid.UUID{}
 	for rows.Next() {
-		var i ListDigestCandidatesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.Type,
-			&i.Title,
-			&i.Body,
-			&i.Link,
-		); err != nil {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, user_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -328,20 +322,6 @@ func (q *Queries) MarkAllRead(ctx context.Context, arg MarkAllReadParams) (int64
 	return result.RowsAffected(), nil
 }
 
-const markDigestSent = `-- name: MarkDigestSent :exec
-UPDATE core.notifications SET digest_sent_at = $1::timestamptz WHERE id = ANY($2::uuid[])
-`
-
-type MarkDigestSentParams struct {
-	SentAt time.Time
-	Ids    []uuid.UUID
-}
-
-func (q *Queries) MarkDigestSent(ctx context.Context, arg MarkDigestSentParams) error {
-	_, err := q.db.Exec(ctx, markDigestSent, arg.SentAt, arg.Ids)
-	return err
-}
-
 const markRead = `-- name: MarkRead :execrows
 UPDATE core.notifications SET is_read = true, read_at = $1::timestamptz
 WHERE user_id = $2 AND id = ANY($3::uuid[]) AND is_read = false
@@ -359,6 +339,58 @@ func (q *Queries) MarkRead(ctx context.Context, arg MarkReadParams) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const takeDigestItems = `-- name: TakeDigestItems :many
+WITH taken AS (
+    UPDATE core.notifications n SET digest_sent_at = $2::timestamptz
+    WHERE n.user_id = $3 AND n.digest_sent_at IS NULL AND n.created_at >= $4
+      AND n.type IN (SELECT p.notification_type FROM core.notification_preferences p WHERE p.user_id = $3 AND p.digest)
+    RETURNING n.id, n.title, n.link, n.created_at
+)
+SELECT title, link, count(*) OVER () AS total FROM taken
+ORDER BY created_at, id
+LIMIT $1::int
+`
+
+type TakeDigestItemsParams struct {
+	MaxRows int32
+	SentAt  time.Time
+	UserID  uuid.UUID
+	Since   time.Time
+}
+
+type TakeDigestItemsRow struct {
+	Title []byte
+	Link  string
+	Total int64
+}
+
+// Marks everything the user's digest covers in one statement (a concurrent run gets no row) and returns the first
+// @max_rows of them, with the total.
+func (q *Queries) TakeDigestItems(ctx context.Context, arg TakeDigestItemsParams) ([]TakeDigestItemsRow, error) {
+	rows, err := q.db.Query(ctx, takeDigestItems,
+		arg.MaxRows,
+		arg.SentAt,
+		arg.UserID,
+		arg.Since,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TakeDigestItemsRow{}
+	for rows.Next() {
+		var i TakeDigestItemsRow
+		if err := rows.Scan(&i.Title, &i.Link, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const upsertEmailTemplate = `-- name: UpsertEmailTemplate :one

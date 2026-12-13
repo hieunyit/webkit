@@ -51,7 +51,12 @@ func (a *App) pluginTx(mod string) (module.TxRunner, bool) {
 	if !a.isPluginModule(mod) {
 		return nil, false
 	}
-	if a.pluginIsolation(mod) == module.IsolationTrusted { // R1: the core pool, like a core module
+	if a.pluginIsolation(mod) == module.IsolationTrusted { // R1: the core role; R-M1: its own capped pool
+		if b, ok := a.pluginDeps.(*pluginiso.Builder); ok {
+			if p := b.Pool(mod); p != nil {
+				return db.Tx{Pool: p}, true
+			}
+		}
 		return a.deps.Tx, true
 	}
 	b, ok := a.pluginDeps.(*pluginiso.Builder)
@@ -64,21 +69,70 @@ func (a *App) pluginTx(mod string) (module.TxRunner, bool) {
 	return nil, true
 }
 
-// pluginIsolation is the effective isolation of compiled plugin name ("" when it is not a plugin).
+// pluginIsolation is the effective isolation of compiled plugin name ("" when it is not a plugin). R-H1 (review of
+// wave R): `isolation: trusted` in the compiled manifest is not enough. A plugin runs trusted (migrations as the
+// migrate role, the core role for its pool) only when that manifest is approved: its approval hash equals the
+// committed plugins.capabilities.json (App.PluginGitApprovals, approval_mode git) or the approved hash recorded in
+// core.plugins (an earlier deploy's approval of the same manifest, which covers isolation). Otherwise it runs
+// isolated (own role, plugin migration guard): a plugin.yaml flipped to trusted without that review gains nothing.
+// The decision is taken once per process.
 func (a *App) pluginIsolation(name string) string {
+	a.isoMu.Lock()
+	defer a.isoMu.Unlock()
+	if v, ok := a.isoCache[name]; ok {
+		return v
+	}
+	var m *module.PluginManifest
 	if a.plugins != nil {
 		if p := a.plugins.Get(name); p != nil {
-			return p.Manifest.EffectiveIsolation()
+			m = p.Manifest
 		}
 	}
-	for _, c := range a.comps {
-		if p, ok := c.mod.(module.Plugin); ok && c.plugin && c.mod.Name() == name {
-			if m, err := module.ParseManifest(p.Manifest()); err == nil {
-				return m.EffectiveIsolation()
+	if m == nil {
+		for _, c := range a.comps {
+			if p, ok := c.mod.(module.Plugin); ok && c.plugin && c.mod.Name() == name {
+				if pm, err := module.ParseManifest(p.Manifest()); err == nil {
+					m = pm
+				}
 			}
 		}
 	}
-	return ""
+	if m == nil {
+		return ""
+	}
+	iso := m.EffectiveIsolation()
+	if iso == module.IsolationTrusted && !a.trustedApproved(m) {
+		a.log.Warn("plugin declares isolation: trusted without an approval of that manifest (committed "+
+			"plugins.capabilities.json or core.plugins); it runs isolated", "plugin", name)
+		iso = module.IsolationIsolated
+	}
+	if a.isoCache == nil {
+		a.isoCache = map[string]string{}
+	}
+	a.isoCache[name] = iso
+	return iso
+}
+
+// trustedApproved: the trusted manifest m is git-approved by this build, or its approval hash is the approved one in
+// core.plugins.
+func (a *App) trustedApproved(m *module.PluginManifest) bool {
+	hash := m.ApprovalHash()
+	if m.EffectiveApprovalMode() != module.ApprovalGit {
+		return false
+	}
+	if a.plugins != nil && a.plugins.GitHash(m.ID) == hash {
+		return true
+	}
+	if a.pool == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var approved string
+	if err := a.pool.QueryRow(ctx, `SELECT approved_capabilities_hash FROM core.plugins WHERE id = $1`, m.ID).Scan(&approved); err != nil {
+		return false
+	}
+	return approved == hash
 }
 
 func (a *App) isPluginModule(name string) bool {
@@ -118,10 +172,13 @@ func (a *App) provisionPlugins(ctx context.Context) error {
 		// module on the core pool and gets no role.
 		p, ok := c.mod.(module.Plugin)
 		if !ok || !c.plugin || a.pluginIsolation(p.Name()) != module.IsolationIsolated {
-			continue // R1: trusted plugins use the core role, remote ones have no database role here
+			continue // R1: (approved) trusted plugins use the core role, remote ones have no database role here
 		}
 		g, pw, err := a.pluginGrants(p)
 		if err != nil {
+			return err
+		}
+		if err := a.recordUnapprovedTrusted(ctx, p); err != nil {
 			return err
 		}
 		if err := pluginiso.Provision(ctx, a.pool, g, pw); err != nil {
@@ -133,6 +190,19 @@ func (a *App) provisionPlugins(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// recordUnapprovedTrusted writes the core.plugins row of a plugin that declares isolation: trusted without an approval and
+// has no row yet: without one the database would read "first start, approved by the deploy" (core.plugin_caller) and the
+// plugin's Init, which runs before plugins.Sync, would have every capability it declares (external review #7, 1.1).
+func (a *App) recordUnapprovedTrusted(ctx context.Context, p module.Plugin) error {
+	m, err := module.ParseManifest(p.Manifest())
+	if err != nil || m.EffectiveIsolation() != module.IsolationTrusted {
+		return err
+	}
+	_, err = a.pool.Exec(ctx, `INSERT INTO core.plugins (id, enabled, state, version_installed, approved_capabilities_hash,
+		approved_capabilities) VALUES ($1, $2, 'pending_approval', $3, '', '{}') ON CONFLICT (id) DO NOTHING`, m.ID, m.DefaultEnabled, m.Version)
+	return err
 }
 
 // pluginProvisioning is plugins.provisioning (R1, plugin-contract §R.6): "managed" (default) or "external".

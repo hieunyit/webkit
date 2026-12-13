@@ -9,6 +9,7 @@ import {
   listImportRows,
   uploadImport,
   waitImport,
+  waitImportCommit,
 } from './api';
 
 export interface ImportWizardProps {
@@ -48,6 +49,8 @@ export function ImportWizard({ kind, scope, params, title, onClose, onDone }: Im
   const validatedKey = useRef<string>('');
   const aborter = useRef<AbortController | null>(null);
 
+  useEffect(() => () => aborter.current?.abort(), []);
+
   useEffect(() => {
     let alive = true;
     fetchTemplateFields(api, kind)
@@ -55,7 +58,6 @@ export function ImportWizard({ kind, scope, params, title, onClose, onDone }: Im
       .catch(() => alive && setFieldsError(t('dataio.templateFailed')));
     return () => {
       alive = false;
-      aborter.current?.abort();
     };
   }, [api, kind, t]);
 
@@ -124,9 +126,13 @@ export function ImportWizard({ kind, scope, params, title, onClose, onDone }: Im
     if (!session) return;
     setRunError(null);
     setPhase('committing');
+    aborter.current?.abort();
+    const ac = new AbortController();
+    aborter.current = ac;
     try {
       await commitImport(api, session.id, skipErrors);
-      const done = await waitImport(api, session.id, { onUpdate: setSession });
+      const done = await waitImportCommit(api, session.id, { signal: ac.signal, onUpdate: setSession });
+      if (ac.signal.aborted) return;
       setSession(done);
       if (done.status === 'succeeded') {
         setPhase('succeeded');
@@ -135,6 +141,7 @@ export function ImportWizard({ kind, scope, params, title, onClose, onDone }: Im
         setPhase('failed');
       }
     } catch (err) {
+      if (ac.signal.aborted) return;
       setPhase('failed');
       setRunError(isApiError(err) ? errorText(err, t) : t('dataio.genericError'));
     }

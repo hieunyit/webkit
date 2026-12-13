@@ -204,7 +204,7 @@ func (q *Queries) ChainForVerifyPage(ctx context.Context, arg ChainForVerifyPage
 	return items, nil
 }
 
-const deletePIIRange = `-- name: DeletePIIRange :exec
+const deletePIIRange = `-- name: DeletePIIRange :execrows
 DELETE FROM core.audit_pii WHERE occurred_at >= $1 AND occurred_at < $2
 `
 
@@ -213,9 +213,97 @@ type DeletePIIRangeParams struct {
 	ToTs   time.Time
 }
 
-func (q *Queries) DeletePIIRange(ctx context.Context, arg DeletePIIRangeParams) error {
-	_, err := q.db.Exec(ctx, deletePIIRange, arg.FromTs, arg.ToTs)
-	return err
+func (q *Queries) DeletePIIRange(ctx context.Context, arg DeletePIIRangeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePIIRange, arg.FromTs, arg.ToTs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const eventsForForward = `-- name: EventsForForward :many
+SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.action, e.module,
+       e.target_type, e.target_id, e.scope_module, e.scope_kind, e.scope_id,
+       e.result, e.changes, e.reason, e.batch_id, e.request_id,
+       p.ip, p.user_agent, p.actor_name, p.actor_email, p.anonymized_at
+FROM core.audit_events e
+LEFT JOIN core.audit_pii p ON p.audit_event_id = e.id AND p.occurred_at = e.occurred_at
+WHERE e.id = ANY($1::uuid[]) AND e.occurred_at = ANY($2::timestamptz[])
+`
+
+type EventsForForwardParams struct {
+	Ids []uuid.UUID
+	Ats []time.Time
+}
+
+type EventsForForwardRow struct {
+	ID           uuid.UUID
+	Seq          int64
+	OccurredAt   time.Time
+	ActorType    string
+	ActorID      *uuid.UUID
+	Action       string
+	Module       string
+	TargetType   string
+	TargetID     *uuid.UUID
+	ScopeModule  *string
+	ScopeKind    *string
+	ScopeID      *uuid.UUID
+	Result       string
+	Changes      []byte
+	Reason       string
+	BatchID      *uuid.UUID
+	RequestID    string
+	Ip           *string
+	UserAgent    *string
+	ActorName    *string
+	ActorEmail   *string
+	AnonymizedAt *time.Time
+}
+
+// The events of one forward batch, in one statement. occurred_at prunes to the partitions of the batch; GetEvent (by id
+// alone) probes the primary key of every partition.
+func (q *Queries) EventsForForward(ctx context.Context, arg EventsForForwardParams) ([]EventsForForwardRow, error) {
+	rows, err := q.db.Query(ctx, eventsForForward, arg.Ids, arg.Ats)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EventsForForwardRow{}
+	for rows.Next() {
+		var i EventsForForwardRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Seq,
+			&i.OccurredAt,
+			&i.ActorType,
+			&i.ActorID,
+			&i.Action,
+			&i.Module,
+			&i.TargetType,
+			&i.TargetID,
+			&i.ScopeModule,
+			&i.ScopeKind,
+			&i.ScopeID,
+			&i.Result,
+			&i.Changes,
+			&i.Reason,
+			&i.BatchID,
+			&i.RequestID,
+			&i.Ip,
+			&i.UserAgent,
+			&i.ActorName,
+			&i.ActorEmail,
+			&i.AnonymizedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const forwardOutboxStats = `-- name: ForwardOutboxStats :one

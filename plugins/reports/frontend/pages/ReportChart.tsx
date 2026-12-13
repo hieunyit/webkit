@@ -15,22 +15,47 @@ const W = 600;
 const H = 240;
 const PAD = { top: 12, right: 12, bottom: 40, left: 48 };
 
-function niceMax(v: number): number {
-  if (v <= 0) return 1;
+function nice(v: number): number {
   const p = 10 ** Math.floor(Math.log10(v));
   const n = v / p;
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
 }
 
+function safeNum(v: Cell | undefined): number {
+  const n = typeof v === 'number' ? v : Number(v ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Round axis ticks covering every value and the zero line (negative sums go below it). */
+function axis(values: number[]): number[] {
+  const finite = values.filter(Number.isFinite);
+  const min = Math.min(0, ...finite);
+  const max = Math.max(0, ...finite);
+  const step = nice((max - min || 1) / 4);
+  const from = Math.floor(min / step);
+  const to = Math.max(from + 1, Math.ceil(max / step));
+  return Array.from({ length: to - from + 1 }, (_, i) => Number(((from + i) * step).toPrecision(12)) + 0); // + 0: no "-0"
+}
+
 export function ReportChart({ source, chart, title }: { source: SourceResult; chart: Chart; title: string }) {
   const { t, i18n } = useTranslation('reports');
+  // Another chart type starts with its own default view (the component stays mounted in the builder preview).
   const [asTable, setAsTable] = useState(chart === 'table');
+  const [prevChart, setPrevChart] = useState(chart);
+  if (prevChart !== chart) {
+    setPrevChart(chart);
+    setAsTable(chart === 'table');
+  }
   const fmt = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
+  const fmtAxis = useMemo(
+    () => new Intl.NumberFormat(i18n.language, { notation: 'compact', maximumSignificantDigits: 3 }),
+    [i18n.language],
+  );
   const columns = source.columns ?? [];
   const rows = (source.rows ?? []) as Cell[][];
   const dims = columns.filter((c) => c.role === 'dimension');
   const metrics = columns.filter((c) => c.role === 'metric');
-  const show = (v: Cell) => (typeof v === 'number' ? fmt.format(v) : v === null || v === '' ? '—' : String(v));
+  const show = (v: Cell) => (typeof v === 'number' ? (Number.isFinite(v) ? fmt.format(v) : '—') : v === null || v === '' ? '—' : String(v));
 
   if (source.error) {
     const key = `error.${source.error.code}`;
@@ -84,13 +109,20 @@ export function ReportChart({ source, chart, title }: { source: SourceResult; ch
     <div className="space-y-2">
       {chartable && (
         <div className="flex justify-end">
-          <Button variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)} aria-pressed={asTable}>
+          <Button variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)}>
             {asTable ? t('chart.showChart') : t('chart.showTable')}
           </Button>
         </div>
       )}
       {chartable && !asTable ? (
-        <Plot chart={chart} title={title} labels={rows.map((r) => show(r[0] ?? null))} values={rows.map((r) => Number(r[1] ?? 0))} show={(v) => fmt.format(v)} />
+        <Plot
+          chart={chart}
+          title={title}
+          labels={rows.map((r) => show(r[0] ?? null))}
+          values={rows.map((r) => safeNum(r[1]))}
+          show={(v) => fmt.format(v)}
+          showAxis={(v) => fmtAxis.format(v)}
+        />
       ) : (
         table
       )}
@@ -100,29 +132,45 @@ export function ReportChart({ source, chart, title }: { source: SourceResult; ch
   );
 }
 
-function Plot({ chart, title, labels, values, show }: { chart: 'bar' | 'line'; title: string; labels: string[]; values: number[]; show: (v: number) => string }) {
+function Plot({
+  chart,
+  title,
+  labels,
+  values,
+  show,
+  showAxis,
+}: {
+  chart: 'bar' | 'line';
+  title: string;
+  labels: string[];
+  values: number[];
+  show: (v: number) => string;
+  showAxis: (v: number) => string;
+}) {
   const id = useId();
   const [hover, setHover] = useState<number | null>(null);
-  const max = niceMax(Math.max(0, ...values));
   const iw = W - PAD.left - PAD.right;
   const ih = H - PAD.top - PAD.bottom;
   const step = iw / Math.max(1, labels.length);
-  const y = (v: number) => PAD.top + ih - (Math.max(0, v) / max) * ih;
+  const ticks = axis(values);
+  const lo = ticks[0] as number;
+  const hi = ticks[ticks.length - 1] as number;
+  const span = hi - lo || 1;
+  const y = (v: number) => PAD.top + ((hi - v) / span) * ih;
   const x = (i: number) => PAD.left + step * i + step / 2;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
   const every = Math.max(1, Math.ceil(labels.length / 10)); // at most ~10 x labels
   const barW = Math.max(2, Math.min(48, step - 2)); // 2px surface gap between neighbours
   const r = Math.min(4, barW / 2);
 
   return (
     <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-labelledby={`${id}-t`} data-testid={`report-${chart}`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="graphics-document" aria-labelledby={`${id}-t`} data-testid={`report-${chart}`}>
         <title id={`${id}-t`}>{title}</title>
         {ticks.map((v) => (
           <g key={v}>
-            <line x1={PAD.left} x2={W - PAD.right} y1={y(v)} y2={y(v)} stroke="var(--wk-border)" strokeWidth={1} />
+            <line x1={PAD.left} x2={W - PAD.right} y1={y(v)} y2={y(v)} stroke={v === 0 && lo < 0 ? 'var(--wk-muted-fg)' : 'var(--wk-border)'} strokeWidth={1} />
             <text x={PAD.left - 6} y={y(v)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--wk-muted-fg)">
-              {show(v)}
+              {showAxis(v)}
             </text>
           </g>
         ))}
@@ -161,11 +209,12 @@ function Plot({ chart, title, labels, values, show }: { chart: 'bar' | 'line'; t
               </g>
             );
           }
-          const top = y(v);
-          const h = PAD.top + ih - top;
+          const end = y(v);
+          const base = y(0);
           const bx = x(i) - barW / 2;
-          const rr = Math.min(r, h);
-          const d = h <= 0 ? '' : `M${bx},${top + h} V${top + rr} Q${bx},${top} ${bx + rr},${top} H${bx + barW - rr} Q${bx + barW},${top} ${bx + barW},${top + rr} V${top + h} Z`;
+          const rr = Math.min(r, Math.abs(base - end)) * (v < 0 ? -1 : 1); // rounded at the value end, up or down
+          const rx = Math.abs(rr);
+          const d = end === base ? '' : `M${bx},${base} V${end + rr} Q${bx},${end} ${bx + rx},${end} H${bx + barW - rx} Q${bx + barW},${end} ${bx + barW},${end + rr} V${base} Z`;
           return (
             <g key={i} {...common}>
               <rect x={x(i) - step / 2} y={PAD.top} width={step} height={ih} fill="transparent" />

@@ -237,6 +237,8 @@
     },
     "system": {
       "emailTemplates": "Mẫu email",
+      "bannerMessageEn": "Thông báo toàn hệ thống (tiếng Anh)",
+      "bannerMessageEnHelp": "Để trống thì người dùng tiếng Anh thấy bản tiếng Việt.",
       "templateNew": "Thêm mẫu",
       "templateEdit": "Sửa mẫu {{code}} ({{locale}})",
       "templateCode": "Mã mẫu",

@@ -393,3 +393,14 @@ Ghi chú về số đo:
 ### k6 toàn bộ (DUR=15): không dùng để so sánh trước/sau
 - Load lúc chạy dao động từ 7 đến 27, và inventory bị chặn ở 200 req/s bởi `limits.rate_limit` của plugin (503 ở `resources`, 88%).
 - Thay đổi DB được đánh giá bằng EXPLAIN trung vị và A/B xen kẽ ở trên.
+
+## T2: DETACH partition audit (EXTERNAL-7 4.1)
+Schema thử riêng, partition 2,1 triệu event, `audit_pii` 4 triệu dòng (không phân vùng), đã xoá PII của partition. Cột đo là thời gian câu `DETACH PARTITION`, tức thời gian giữ ACCESS EXCLUSIVE trên `audit_events`.
+
+| Trước DETACH | Kế hoạch kiểm FK | Thời gian giữ khoá |
+|---|---|---|
+| không làm gì | hash join qua hai heap | 4,97 s |
+| ép merge join | merge join | 2,49 s |
+| `VACUUM (ANALYZE)` hai bảng | index-only | 0,43-0,54 s |
+
+VACUUM tốn 3,9 s + 1,5 s nhưng chạy ngoài khoá. Số đo trên máy dev dùng chung; tỷ lệ đáng tin hơn giá trị tuyệt đối.

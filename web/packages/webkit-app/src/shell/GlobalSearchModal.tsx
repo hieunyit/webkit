@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Search } from 'lucide-react';
 import {
   PluginErrorBoundary,
+  PluginScope,
   useAuth,
   type SearchResultItem,
   type WebkitModule,
@@ -203,7 +204,9 @@ export function GlobalSearchModal({
                     fallback={() => <DefaultResult item={item} onSelect={() => selectItem(item)} />}
                     onError={(err) => reportUncaught(api, err, { appVersion: meta?.version ?? 'dev' })}
                   >
-                    <CustomRenderer item={item} onSelect={() => selectItem(item)} />
+                    <PluginScope pluginId={item.module}>
+                      <CustomRenderer item={item} onSelect={() => selectItem(item)} />
+                    </PluginScope>
                   </PluginErrorBoundary>
                 ) : (
                   <DefaultResult item={item} onSelect={() => selectItem(item)} />

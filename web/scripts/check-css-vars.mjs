@@ -1,12 +1,21 @@
 #!/usr/bin/env node
 // Kiểm biến CSS --wk-* được dùng trong mã nguồn (var(--wk-x)) đều được định nghĩa ở tokens.css hoặc trong mã
 // (setProperty('--wk-x') / style {'--wk-x': ...}). Bắt lỗi gõ sai tên như --wk-fg-muted (đúng: --wk-muted-fg).
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const scanDirs = ['packages/webkit-ui/src', 'packages/webkit-app/src', 'packages/webkit-core/src', 'apps/demo/src'];
+const pluginsRoot = join(root, '..', 'plugins');
+if (existsSync(pluginsRoot)) {
+  for (const name of readdirSync(pluginsRoot)) {
+    const fe = join(pluginsRoot, name, 'frontend');
+    if (existsSync(fe) && statSync(fe).isDirectory()) {
+      scanDirs.push(relative(root, fe));
+    }
+  }
+}
 const tokenFiles = ['packages/webkit-ui/src/styles/tokens.css'];
 
 function walk(dir, out = []) {

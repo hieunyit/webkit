@@ -3,11 +3,11 @@
   "plugins": {
     "inventory": {
       "source": "local",
-      "tree_sha256": "sha256:612aa3f7c1dbc6f7d687ac8a821ea1aceab83f551975da6935eff80827f4f5b7"
+      "tree_sha256": "sha256:466ed70fd78c2d8de6d5ce0d591043665d49b64d5c043725b0f6d2be9e981f7f"
     },
     "reports": {
       "source": "local",
-      "tree_sha256": "sha256:5e175cbffd2f5ad33f0d1cc476ec5e25caf48bf386663ebaf861097d47e147bf"
+      "tree_sha256": "sha256:8aad4dc723fff82dd48e8346cfbb1386a2a5757e8868762f18048cb9b10ab0ce"
     }
   }
 }

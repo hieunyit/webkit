@@ -47,6 +47,14 @@ func ParseGitApprovals(fileSHA256, commit string, file []byte) (GitApprovals, er
 // SetGitApprovals installs the committed approvals of this build (App.PluginGitApprovals).
 func (m *Manager) SetGitApprovals(g GitApprovals) { m.git = &g }
 
+// GitHash is the approval hash of plugin id's committed entry ("" without one).
+func (m *Manager) GitHash(id string) string {
+	if m.git == nil {
+		return ""
+	}
+	return m.git.Hashes[id]
+}
+
 // GitApproved reports whether plugin id is in approval_mode git and its compiled manifest equals the committed entry.
 func (m *Manager) GitApproved(id string) bool {
 	p := m.plugins[id]
@@ -72,21 +80,10 @@ func (m *Manager) gitApprove(ctx context.Context, tx pgx.Tx, p *Plugin, prev str
 	return nil
 }
 
-// hasPluginRead reports whether a compiled plugin declares plugin_read (R1).
-func (m *Manager) hasPluginRead() bool {
-	for _, p := range m.plugins {
-		if len(p.Manifest.Capabilities.PluginRead) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // applyPluginRead re-applies the plugin_read grants (core.plugin_read_apply) in tx after a state or approval change.
+// Always, also when no compiled plugin declares plugin_read: a reader that left the build still has its recorded
+// pairs, and its grants must go (external review #7, 1.2).
 func (m *Manager) applyPluginRead(ctx context.Context, tx pgx.Tx) error {
-	if !m.hasPluginRead() {
-		return nil
-	}
 	var n int
 	if err := tx.QueryRow(ctx, `SELECT core.plugin_read_apply()`).Scan(&n); err != nil {
 		return fmt.Errorf("plugins: plugin_read apply: %w", err)

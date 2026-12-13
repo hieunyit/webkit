@@ -51,3 +51,16 @@ func TestR_2_BuildBindsEveryValue(t *testing.T) {
 		t.Fatal("a dimension without SQL must fail")
 	}
 }
+
+// TestR_2_MinCountHaving (review Low): Source.MinCount drops small buckets with a bound HAVING.
+func TestR_2_MinCountHaving(t *testing.T) {
+	spec := module.DatasetSpec{ID: "core.x", Title: module.I18n{"vi": "a", "en": "a"},
+		Metrics:     []module.DatasetMetric{{Name: "count", Type: module.DatasetInteger, Aggregation: module.AggCount}},
+		Dimensions:  []module.DatasetDimension{{Name: "kind", Type: module.DatasetString}},
+		Permissions: []string{"x:read"}}
+	q, _ := spec.Normalize(module.DatasetQuery{GroupBy: []string{"kind"}}, time.Now())
+	sql, args, err := Build(spec, q, Source{From: "t", Columns: map[string]string{"kind": "t.kind"}, Metrics: map[string]string{"count": "count(*)"}, MinCount: 5})
+	if err != nil || !strings.Contains(sql, "GROUP BY 1 HAVING count(*) >= $1) s") || args[0] != int64(5) {
+		t.Fatalf("%v %s %v", err, sql, args)
+	}
+}

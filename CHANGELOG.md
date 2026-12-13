@@ -8,6 +8,13 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Phá vỡ
+- T2 (Helm): với Argo CD và mọi công cụ dùng `helm template`, phải đặt `pluginDB.existingSecret`; chart từ chối render thay vì
+  sinh mật khẩu plugin mới ở mỗi lần sync. Pod app và CronJob mount ConfigMap `<fullname>-app-config`; `<fullname>-config`
+  chỉ còn cho Job migrate. Cách chuyển: docs/runbook.md 2.1b.
+- T4: `Deps.HTTP` là `module.HTTPClient` thay cho `*http.Client`. Nơi cần `*http.Client` (oauth2, SDK) dùng
+  `Deps.HTTP.StdClient()`. Trong plugin `isolated`, `os.Exit`, `log.Fatal*`, `go` trần và `os/signal` là lỗi của `check`; migration
+  có annotation goose ngoài `Up`, `Down`, `StatementBegin`, `StatementEnd`, `NO TRANSACTION` (vd. `ENVSUB`) bị `check` và job migrate từ chối. Giao diện plugin có QueryClient riêng: `useQueryClient()` không còn thấy cache của lõi,
+  và `useAuth().api` không có `setHooks`, `setCsrfToken`, `getCsrfToken`, `clearEtagCache`.
 - R1: giới hạn mặc định của plugin theo `tier` (mặc định standard: pool 4, 64 đồng thời, 500 req/s, burst 1000;
   trước đây là 50 req/s, pool 2, 32 đồng thời); trần `plugins.max_rate_limit` mặc định 5000 (trước là 1000).
   Plugin cần giới hạn cũ thì đặt `tier: light` hoặc `limits.*`. `plugins.capabilities.json` có thêm các trường
@@ -29,11 +36,13 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 
 ### Thêm
 - Đợt R1, ba mức cách ly plugin (`isolation: trusted | isolated | remote`, contract §R):
-  - **trusted**: dùng role và pool của lõi (JOIN, FK, transaction chung với lõi). pluginlint, ESLint và quét SQL chỉ
-    cảnh báo. Bắt buộc `approval_mode: git` và có CODEOWNERS phủ `plugins/<id>/`.
+  - **trusted**: dùng role của lõi (JOIN, FK, transaction chung với lõi) trên pool riêng, tối đa `db_pool` kết nối.
+    pluginlint, ESLint và quét SQL chỉ cảnh báo. Bắt buộc `approval_mode: git` và có CODEOWNERS phủ toàn bộ
+    `plugins/<id>/`. Chỉ có hiệu lực khi đúng manifest đó đã được duyệt; chưa duyệt thì plugin chạy `isolated`.
   - **isolated** (mặc định): thêm `plugin_read` (đọc view mà plugin khác xuất ở `<id>_api`; quyền theo trạng thái bật
     và bản duyệt, qua `core.plugin_read_apply()`), `core_references` (FK tới `core.users(id)` hoặc `core.groups(id)`,
-    chỉ với ON DELETE CASCADE hoặc SET NULL), và view `core_api.users_directory`, `group_member_counts`.
+    chỉ với ON DELETE CASCADE hoặc SET NULL; ràng buộc nào có thể chặn việc xoá user/group của lõi đều bị từ chối
+    trước khi migrate và khi provision), và view `core_api.users_directory`, `group_member_counts`.
     pluginlint chỉ báo lỗi với nhóm nguy hiểm thật. Không cần khai `dependencies:`.
   - **remote**: placeholder; plugin biên dịch vào bản build sẽ `failed`.
   - `approval_mode: git`: bản manifest khớp `plugins.capabilities.json` đã commit thì được duyệt lúc khởi động (audit
@@ -68,6 +77,18 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   đặt `db.allow_overcommit: true`.
 
 ### Sửa
+- T2 (EXTERNAL-7 mục 4): hai lượt migrate chồng nhau nay chờ nhau thay vì lỗi. `migrate` và `partitions` không còn chịu `db.statement_timeout`; DDL chờ khoá tối đa
+  `db.migrate_lock_timeout` (mới, 5 s). DETACH partition audit giữ khoá ngắn hơn khoảng 10 lần. Job làm chết tiến trình dừng ở
+  `max_attempts`; worker mất lease không ghi đè kết quả; job đã huỷ không còn báo thành công; delivery được đánh dấu cả
+  khi đang tắt pod. SMTP treo không giữ worker quá 30 s. Kết nối LISTEN chết được phát hiện trong khoảng 35 s. Forwarder đọc cả lô
+  bằng một câu. Digest tuần: mỗi user một transaction, tối đa 100 dòng mỗi email. Người đọc audit theo scope không thấy sự kiện
+  của module khác trùng tên kind. Tắt êm: `server.shutdown_delay` (mới). Helm: `/tmp` tính từ config (`tmp.*`).
+  `make lint` và `make check-gen-api` nay lỗi thật khi có file chưa gofmt hoặc model cũ.
+- T1 (EXTERNAL-7 mục 2): lời mời, link đặt lại mật khẩu và phiên chỉ dùng được với user đúng trạng thái; SSO không tự liên kết
+  tài khoản active theo email (trừ tài khoản SCIM); chỉ super admin gán được `super_admin`; token service account không dài hơn
+  quyền của người tạo; export/import kiểm lại quyền khi chạy và khi tải. Băm mật khẩu có giới hạn đồng thời (503 khi quá tải).
+- T1: `Idempotency-Key` xử lý sau khi kiểm quyền và tách theo token; khoá của process chết hết hạn sau 90 giây; phản hồi trên
+  1 MiB không được phát lại (gửi lại nhận 422 `idempotency_key_reused`).
 - Q2: `core.rate_limits` không còn phình mãi (`PGLimiter.Cleanup` trước đây không được gọi).
 - `Idempotency-Key`: phản hồi 401/403/429 không còn được lưu và phát lại; lần gửi lại sau khi xác thực lại (403
   `reauth_required`) chạy thật thay vì nhận lại 403.

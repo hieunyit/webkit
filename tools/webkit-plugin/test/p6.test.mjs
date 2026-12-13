@@ -67,6 +67,11 @@ test('TestP_6_sql_multiline: statements split over lines are caught, with the li
   assert.deepEqual(scanSql("-- core.users\nSELECT 'core.users\n SET ROLE' AS s FROM crm.crm JOIN core_api.users_public u ON true;"), []);
   assert.deepEqual(scanSql('CREATE SCHEMA IF NOT EXISTS\n  crm;', { ownSchema: 'crm' }), []);
   assert.equal(scanSql('CREATE SCHEMA other;', { ownSchema: 'crm' }).length, 1);
+  // R2: the exported-views schema <id>_api, in the sqlc prelude only; migrations (no ownSchema) still may not create it
+  assert.deepEqual(scanSql('CREATE SCHEMA crm_api;', { ownSchema: 'crm' }), []);
+  assert.equal(scanSql('CREATE SCHEMA other_api;', { ownSchema: 'crm' }).length, 1);
+  assert.equal(scanSql('CREATE SCHEMA core_api;', { ownSchema: 'crm' }).length, 1);
+  assert.equal(scanSql('CREATE SCHEMA crm_api;').length, 1);
 
   const root = makeRepo();
   try {

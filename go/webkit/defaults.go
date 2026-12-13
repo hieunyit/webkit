@@ -25,6 +25,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/system"
 	"github.com/hieunyit/webkit/go/internal/platform/keys"
 	"github.com/hieunyit/webkit/go/internal/platform/mail"
+	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/internal/plugins"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
@@ -86,8 +87,10 @@ func (a *App) installCore() {
 	}
 	c.settings.Service().RuntimeWarnings = a.relaxedWarnings
 	c.storage = storage.New(storageConfig(cfg))
-	c.storage.Active = func(mod string) bool { // a plugin's orphan collector runs only while the plugin is enabled
-		return a.plugins == nil || !a.plugins.IsPlugin(mod) || a.plugins.Active(mod)
+	// A plugin's orphan collector runs, and its presigned downloads are served, only while the plugin is enabled. A
+	// plugin no longer compiled in (state missing) keeps its objects but does not serve them.
+	c.storage.Active = func(mod string) bool {
+		return a.plugins == nil || a.plugins.Active(mod) && a.plugins.State(mod) != plugingate.Missing
 	}
 	c.plugins = plugins.NewComponent(a.pm(), c.settings.Service())
 	if a.hasPlugins() {

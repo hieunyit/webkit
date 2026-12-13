@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type CoreAnonymizationRequest struct {
@@ -19,6 +20,11 @@ type CoreAnonymizationRequest struct {
 	CreatedAt   time.Time
 }
 
+type CoreApiGroupMemberCount struct {
+	GroupID uuid.UUID
+	N       int64
+}
+
 type CoreApiGroupMembersPublic struct {
 	GroupID uuid.UUID
 	UserID  uuid.UUID
@@ -28,6 +34,36 @@ type CoreApiGroupsPublic struct {
 	ID     uuid.UUID
 	Name   string
 	Source string
+}
+
+type CoreApiStatsAuditDaily struct {
+	Day    pgtype.Date
+	Module string
+	Action string
+	Result string
+	N      int64
+}
+
+type CoreApiStatsJob struct {
+	State string
+	Kind  string
+	N     int64
+}
+
+type CoreApiStatsLoginsDaily struct {
+	Day    pgtype.Date
+	Result string
+	N      int64
+}
+
+type CoreApiStatsPlugin struct {
+	State string
+	N     int64
+}
+
+type CoreApiStatsUsersByStatus struct {
+	Status string
+	N      int64
 }
 
 type CoreApiToken struct {
@@ -53,6 +89,13 @@ type CoreApiUsersContact struct {
 	Name   string
 	Email  string
 	Status string
+}
+
+type CoreApiUsersDirectory struct {
+	ID        uuid.UUID
+	Name      string
+	Status    string
+	CreatedAt time.Time
 }
 
 type CoreApiUsersPublic struct {
@@ -521,6 +564,13 @@ type CorePluginNotifyRate struct {
 	Sent        int32
 }
 
+type CorePluginReadGrant struct {
+	ReaderID  string
+	TargetID  string
+	Object    string
+	UpdatedAt time.Time
+}
+
 type CorePrivacyAcknowledgement struct {
 	UserID         uuid.UUID
 	NoticeVersion  int32
@@ -631,6 +681,35 @@ type CoreSession struct {
 	SsoIssuer     *string
 	SsoSid        *string
 	Pending       []byte
+}
+
+type CoreStorageChunk struct {
+	ObjectID uuid.UUID
+	Seq      int32
+	Data     []byte
+}
+
+type CoreStorageNamespace struct {
+	Namespace       string
+	Bytes           int64
+	Objects         int64
+	ReservedBytes   int64
+	ReservedObjects int64
+}
+
+type CoreStorageObject struct {
+	ID              uuid.UUID
+	Namespace       string
+	Key             string
+	State           string
+	Size            int64
+	ContentType     string
+	Filename        string
+	Sha256          string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Reserved        int64
+	ReservedObjects int32
 }
 
 type CoreSystemSetting struct {

@@ -403,6 +403,10 @@
               "minimum": 1,
               "maximum": 1000,
               "description": "Injected by the chart (replicaCount + 1 surge) as WEBKIT_DB_EXPECTED_REPLICAS; set only to override."
+            },
+            "migrate_lock_timeout": {
+              "type": "string",
+              "description": "DDL of the migrate and partitions jobs gives up after waiting this long for a lock (default 5s)"
             }
           }
         },
@@ -776,6 +780,31 @@
         },
         "generate": {
           "type": "boolean"
+        }
+      }
+    },
+    "shutdownDelaySeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 60,
+      "description": "Seconds the app keeps serving after SIGTERM with /readyz at 503"
+    },
+    "terminationGracePeriodSeconds": {
+      "type": "integer",
+      "minimum": 45,
+      "description": "Must be >= shutdownDelaySeconds + 45"
+    },
+    "tmp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sizeLimit": {
+          "type": "string",
+          "pattern": "^$|^[0-9]+(Ki|Mi|Gi)$"
+        },
+        "concurrentUploads": {
+          "type": "integer",
+          "minimum": 1
         }
       }
     }

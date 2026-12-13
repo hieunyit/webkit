@@ -2,11 +2,13 @@ package plugins
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"github.com/hieunyit/webkit/go/internal/platform/pglisten"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -80,15 +82,21 @@ func (m *Manager) Run(ctx context.Context) error {
 		<-ctx.Done()
 		return nil
 	}
-	go m.backlogLoop(ctx)
-	go m.auditLoop(ctx)
-	go func() { _ = m.NewWatchdog(m.watchdog).Run(ctx) }()
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() { defer wg.Done(); m.backlogLoop(ctx) }()
+	go func() { defer wg.Done(); m.auditLoop(ctx) }()
+	go func() { defer wg.Done(); _ = m.NewWatchdog(m.watchdog).Run(ctx) }()
+	defer wg.Wait()
 	backoff := time.Second
 	for ctx.Err() == nil {
-		err := m.listenOnce(ctx)
+		hadConn, err := m.listenOnce(ctx)
 		m.listening.Store(false)
 		if ctx.Err() != nil {
 			return nil
+		}
+		if hadConn {
+			backoff = time.Second
 		}
 		m.log.Warn("plugin LISTEN connection lost; retrying", "err", err, "backoff", backoff.String())
 		select {
@@ -101,35 +109,43 @@ func (m *Manager) Run(ctx context.Context) error {
 	return nil
 }
 
-func (m *Manager) listenOnce(ctx context.Context) error {
+func (m *Manager) listenOnce(ctx context.Context) (bool, error) {
 	cfg, err := db.ListenConnConfig(m.db, m.listenURL) // Q2: db.listen_url bypasses a transaction pooler
 	if err != nil {
-		return err
+		return false, err
 	}
 	cfg.RuntimeParams["application_name"] = "webkit-plugins-listener"
-	conn, err := pgx.ConnectConfig(ctx, cfg)
+	cctx, ccancel := context.WithTimeout(ctx, 10*time.Second)
+	conn, err := pgx.ConnectConfig(cctx, cfg)
+	ccancel()
 	if err != nil {
-		return err
+		return false, err
 	}
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
+	defer func() {
+		closeCtx, c := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		_ = conn.Close(closeCtx)
+		c()
+	}()
 	for _, ch := range []string{Channel, AuditChannel} {
 		if _, err := conn.Exec(ctx, "LISTEN "+ch); err != nil {
-			return err
+			return false, err
 		}
 	}
 	m.listening.Store(true)
 	if err := m.Refresh(ctx); err != nil { // changes missed while disconnected
 		m.log.Warn("plugin state refresh failed", "err", err)
 	}
+	ttl := m.cfg.CacheTTL
+	if ttl <= 0 {
+		ttl = 30 * time.Second
+	}
 	for {
-		wctx, cancel := context.WithTimeout(ctx, m.cfg.CacheTTL)
-		n, err := conn.WaitForNotification(wctx)
-		cancel()
+		n, err := pglisten.Wait(ctx, conn, ttl, 5*time.Second)
 		if ctx.Err() != nil {
-			return nil
+			return true, nil
 		}
-		if err != nil && wctx.Err() == nil {
-			return err
+		if err != nil {
+			return true, err
 		}
 		if n != nil && n.Channel == AuditChannel {
 			m.wakeAudit()

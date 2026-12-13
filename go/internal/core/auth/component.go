@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/netip"
 	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
@@ -82,11 +82,9 @@ func (c *Module) Init(ctx context.Context, d module.Deps) error {
 	if err != nil {
 		return errors.New("WEBKIT_KEYS_CSRF: " + err.Error())
 	}
-	var proxies []netip.Prefix
-	for _, p := range cfg.List("server.trusted_proxies", nil) {
-		if pf, err := netip.ParsePrefix(strings.TrimSpace(p)); err == nil {
-			proxies = append(proxies, pf)
-		}
+	proxies := cfg.Server.TrustedProxyPrefixes
+	if len(proxies) == 0 { // a Config built without Load (tests) has only the raw list
+		proxies = middleware.ParseTrustedProxies(cfg.List("server.trusted_proxies", nil))
 	}
 	sc := Config{BaseURL: cfg.App.BaseURL, SystemName: cfg.App.Name, TokenPrefix: cfg.App.TokenPrefix,
 		IdleTimeout: cfg.Policies.SessionIdle, AbsTimeout: cfg.Policies.SessionAbsolute, // policies.session_idle / session_absolute (initial values)

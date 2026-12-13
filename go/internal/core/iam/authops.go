@@ -25,6 +25,8 @@ type AuthOps interface {
 	ResetMFA(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (string, error)
 	IssuePasswordReset(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (string, error)
 	RevokeUserSessions(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (int64, error)
+	// VoidOneTimeTokens voids the user's unused invitation, reset, reactivation and email change links.
+	VoidOneTimeTokens(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error
 	RevokeOwnerTokens(ctx context.Context, tx pgx.Tx, ownerType string, ownerID uuid.UUID) error
 	IssueServiceAccountToken(ctx context.Context, tx pgx.Tx, p auth.IssueTokenParams) (string, *auth.APIToken, error)
 	ListServiceAccountTokens(ctx context.Context, saID uuid.UUID) ([]auth.APIToken, error)
@@ -97,6 +99,10 @@ func issuePasswordReset(ctx context.Context, tx pgx.Tx, userID uuid.UUID, now ti
 
 func (a *authServiceAdapter) RevokeUserSessions(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (int64, error) {
 	return a.svc.RevokeUserSessions(ctx, tx, userID, nil)
+}
+
+func (a *authServiceAdapter) VoidOneTimeTokens(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	return a.svc.VoidOneTimeTokens(ctx, tx, userID)
 }
 
 func (a *authServiceAdapter) RevokeOwnerTokens(ctx context.Context, tx pgx.Tx, ownerType string, ownerID uuid.UUID) error {
@@ -173,6 +179,17 @@ func (d *defaultAuthOps) RevokeUserSessions(ctx context.Context, tx pgx.Tx, user
 	return store.New(tx).DeleteSessionsOfUser(ctx, userID)
 }
 
+func (d *defaultAuthOps) VoidOneTimeTokens(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	q := store.New(tx)
+	if err := q.RevokeInvitations(ctx, userID); err != nil {
+		return err
+	}
+	if err := q.DeleteOpenPasswordResets(ctx, userID); err != nil {
+		return err
+	}
+	return q.DeleteOpenEmailChanges(ctx, userID)
+}
+
 func (d *defaultAuthOps) RevokeOwnerTokens(ctx context.Context, tx pgx.Tx, ownerType string, ownerID uuid.UUID) error {
 	return store.New(tx).RevokeOwnerAPITokens(ctx, store.RevokeOwnerAPITokensParams{OwnerType: ownerType, OwnerID: ownerID})
 }
@@ -189,6 +206,9 @@ func (d *defaultAuthOps) IssueServiceAccountToken(ctx context.Context, tx pgx.Tx
 	}
 	if p.ExpiresAt.IsZero() {
 		p.ExpiresAt = now.AddDate(0, 0, maxDays)
+		if p.NotAfter != nil && p.NotAfter.Before(p.ExpiresAt) {
+			p.ExpiresAt = *p.NotAfter
+		}
 	}
 	if !p.ExpiresAt.After(now) || p.ExpiresAt.After(now.AddDate(0, 0, maxDays).Add(time.Minute)) {
 		return "", nil, apierr.Validation(apierr.Field("/expires_at", "out_of_range", fmt.Sprintf("Token expiry must be at most %d days", maxDays)))

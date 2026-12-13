@@ -479,6 +479,25 @@ func (s *Service) serviceAccountEffectivePerms(ctx context.Context, saID uuid.UU
 	return perms, nil
 }
 
+// tokenTermCap is the earliest GrantCap of the caller for perms over the scopes of a service account (nil: no limit).
+func (s *Service) tokenTermCap(ctx context.Context, perms []string, scopes []*module.ScopeRef) (*time.Time, error) {
+	cp, ok := s.Authz.(GrantCapProvider)
+	if !ok || len(perms) == 0 {
+		return nil, nil
+	}
+	var limit *time.Time
+	for _, sc := range scopes {
+		c, err := cp.GrantCap(ctx, perms, sc)
+		if err != nil {
+			return nil, err
+		}
+		if c != nil && (limit == nil || c.Before(*limit)) {
+			limit = c
+		}
+	}
+	return limit, nil
+}
+
 // POST /service-accounts/{service_account_id}/tokens (IAM-08 anti-escalation + elevated session)
 func (s *Service) handleCreateServiceAccountToken(w http.ResponseWriter, r *http.Request) {
 	if !s.saEnabled(w, r) {
@@ -530,9 +549,22 @@ func (s *Service) handleCreateServiceAccountToken(w http.ResponseWriter, r *http
 		}
 	}
 
+	// EXT3 R2-S2 for tokens (EXTERNAL-7 #4): the token may not outlive the caller's own grant of its permissions, else an
+	// hour of access is turned into a year by proxy. An explicit expiry beyond it is refused, a missing one is capped.
+	limit, err := s.tokenTermCap(r.Context(), perms, checkScopes)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	if limit != nil && in.ExpiresAt.After(*limit) {
+		httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "out_of_range",
+			"Expiry may not exceed your own grant of these permissions ("+limit.UTC().Format(time.RFC3339)+")")))
+		return
+	}
+
 	var raw string
 	var tok *auth.APIToken
-	err := s.withTx(r.Context(), func(tx pgx.Tx) error {
+	err = s.withTx(r.Context(), func(tx pgx.Tx) error {
 		var e error
 		raw, tok, e = s.auth().IssueServiceAccountToken(r.Context(), tx, auth.IssueTokenParams{
 			OwnerType:   auth.OwnerServiceAccount,
@@ -540,6 +572,7 @@ func (s *Service) handleCreateServiceAccountToken(w http.ResponseWriter, r *http
 			Name:        in.Name,
 			Permissions: perms,
 			ExpiresAt:   in.ExpiresAt,
+			NotAfter:    limit,
 		})
 		if e != nil {
 			return e

@@ -131,6 +131,22 @@ func TestR_1_ExternalProvisioning(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "statement_timeout") || !strings.Contains(err.Error(), "undeclared core_api.users_contact") {
 		t.Fatalf("drift: %v", err)
 	}
+	// Review of wave R: EXECUTE on a core_api function outside coreAPIFuncs is a drift too, also when PUBLIC holds it.
+	if _, err := pool.Exec(ctx, `CREATE OR REPLACE FUNCTION core_api.r1_extra(int) RETURNS int LANGUAGE sql AS 'SELECT $1'`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DROP FUNCTION IF EXISTS core_api.r1_extra(int)`) })
+	for _, who := range []string{"PUBLIC", role} {
+		if _, err := pool.Exec(ctx, `REVOKE ALL ON FUNCTION core_api.r1_extra(int) FROM PUBLIC, `+role+`; GRANT EXECUTE ON FUNCTION core_api.r1_extra(int) TO `+who); err != nil {
+			t.Fatal(err)
+		}
+		if err = pluginiso.Provision(ctx, pool, g, pw); err == nil || !strings.Contains(err.Error(), "EXECUTE on undeclared core_api.r1_extra(integer)") {
+			t.Fatalf("extra EXECUTE for %s: %v", who, err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `DROP FUNCTION core_api.r1_extra(int)`); err != nil {
+		t.Fatal(err)
+	}
 	// Managed mode repairs what it owns (then external passes again).
 	g.External = false
 	if err := pluginiso.Provision(ctx, pool, g, pw); err != nil {

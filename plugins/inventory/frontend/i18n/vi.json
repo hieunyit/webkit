@@ -17,7 +17,8 @@
     "exportCsv": "Xuất dữ liệu",
     "requiresWrite": "Cần quyền resource:write",
     "allEnv": "Mọi môi trường",
-    "kind": "Loại"
+    "kind": "Loại",
+    "scopeLabel": "Phạm vi"
   },
   "bulk": {
     "setEnv": "Đổi môi trường",
@@ -41,6 +42,8 @@
     "hint": "Ảnh, PDF, văn bản, CSV, Word hoặc Excel.",
     "delete": "Xoá {{name}}",
     "deleteShort": "Xoá",
+    "deleteConfirmTitle": "Xoá tệp {{name}}?",
+    "deleteConfirmDesc": "Tệp đính kèm sẽ bị xoá vĩnh viễn và không thể khôi phục.",
     "deleted": "Đã xoá {{name}}"
   }
 }

@@ -1,19 +1,33 @@
 {{- if and .Values.ingress.enabled (not .Values.config.server.trusted_proxies) }}
 {{- fail "config.server.trusted_proxies must not be empty when ingress.enabled=true (per-IP throttling would become global); set the ingress controller CIDR" }}
 {{- end }}
+{{- /* The config of the app pods and the partitions CronJob: a normal release resource, so `helm rollback`, `helm
+uninstall` and ArgoCD/Flux manage it, and no upgrade deletes it under running pods. */}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "webkit.fullname" . }}-app-config
+  labels:
+    {{- include "webkit.labels" . | nindent 4 }}
+data:
+  webkit.yaml: |
+    {{- toYaml .Values.config | nindent 4 }}
+{{- if .Values.migrate.enabled }}
+---
+{{- /* Copy for the pre-install/pre-upgrade migrate Job, which runs before the release resources are created or updated.
+Nothing else mounts it. It keeps the name older charts used for this hook. */}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ include "webkit.fullname" . }}-config
   labels:
     {{- include "webkit.labels" . | nindent 4 }}
-  {{- if .Values.migrate.enabled }}
+    app.kubernetes.io/component: migrate
   annotations:
-    # The pre-install migrate Job mounts this ConfigMap before regular resources exist.
     "helm.sh/hook": pre-install,pre-upgrade
     "helm.sh/hook-weight": "-10"
     "helm.sh/hook-delete-policy": before-hook-creation
-  {{- end }}
 data:
   webkit.yaml: |
     {{- toYaml .Values.config | nindent 4 }}
+{{- end }}

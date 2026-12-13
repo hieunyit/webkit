@@ -207,3 +207,84 @@ func TestR_2_RegisterRules(t *testing.T) {
 		}
 	}
 }
+
+// TestR_2_PerActorConcurrency (review R-M3): one actor's slow queries hold at most MaxPerActor of the process slots;
+// another actor's query runs at once instead of waiting for a slot and failing with 503.
+func TestR_2_PerActorConcurrency(t *testing.T) {
+	release := make(chan struct{})
+	var running, peak atomic.Int32
+	slowSpec := spec("hr.slow", "hr:read")
+	slowSpec.Timeout = 3 * time.Second
+	slowSpec.NoCache = true
+	slow := &fakeProv{spec: slowSpec, fn: func(ctx context.Context, q module.DatasetQuery) (*module.DatasetResult, error) {
+		n := running.Add(1)
+		defer running.Add(-1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		return &module.DatasetResult{Columns: slowSpec.Columns(q), Rows: [][]any{}}, nil
+	}}
+	fastSpec := spec("hr.fast", "hr:read")
+	fastSpec.NoCache = true
+	fast := &fakeProv{spec: fastSpec}
+	s := newTestService(t, allow("hr:read"), map[string][]module.DatasetProvider{"hr": {slow, fast}})
+	hog := actorCtx()
+	done := make(chan error, 2*MaxConcurrent)
+	for range 2 * MaxConcurrent {
+		go func() { _, err := s.Query(hog, "hr.slow", module.DatasetQuery{}); done <- err }()
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := running.Load(); n != MaxPerActor {
+		t.Fatalf("one actor runs %d queries at once, want %d", n, MaxPerActor)
+	}
+	start := time.Now()
+	if _, err := s.Query(actorCtx(), "hr.fast", module.DatasetQuery{}); err != nil || time.Since(start) > time.Second {
+		t.Fatalf("another actor waited %v: %v", time.Since(start), err)
+	}
+	close(release)
+	for range 2 * MaxConcurrent {
+		if err := <-done; err != nil {
+			t.Fatalf("queued query of the same actor: %v", err)
+		}
+	}
+	if peak.Load() > MaxPerActor {
+		t.Fatalf("peak %d above MaxPerActor", peak.Load())
+	}
+	s.amu.Lock()
+	left := len(s.actors)
+	s.amu.Unlock()
+	if left != 0 {
+		t.Fatalf("idle actor slots not released: %d", left)
+	}
+}
+
+// TestR_2_RowLevelColumns (review Low): row-level results are checked too: only declared dimensions and metrics.
+func TestR_2_RowLevelColumns(t *testing.T) {
+	rowSpec := spec("hr.rows", "hr:read")
+	rowSpec.RowLevelPermission = "hr:export"
+	ok := &fakeProv{spec: rowSpec, fn: func(context.Context, module.DatasetQuery) (*module.DatasetResult, error) {
+		return &module.DatasetResult{Columns: []module.DatasetColumn{{Name: "kind", Type: module.DatasetString, Role: "dimension"},
+			{Name: "count", Type: module.DatasetInteger, Role: "metric"}}, Rows: [][]any{{"a", int64(1)}}}, nil
+	}}
+	leakSpec := rowSpec
+	leakSpec.ID = "hr.leakrows"
+	leak := &fakeProv{spec: leakSpec, fn: func(context.Context, module.DatasetQuery) (*module.DatasetResult, error) {
+		return &module.DatasetResult{Columns: []module.DatasetColumn{{Name: "email", Type: module.DatasetString, Role: "dimension"}},
+			Rows: [][]any{{"alice@example.com"}}}, nil
+	}}
+	s := newTestService(t, allow("hr:read", "hr:export"), map[string][]module.DatasetProvider{"hr": {ok, leak}})
+	if _, err := s.Query(actorCtx(), "hr.rows", module.DatasetQuery{RowLevel: true}); err != nil {
+		t.Fatalf("declared row-level columns: %v", err)
+	}
+	if _, err := s.Query(actorCtx(), "hr.leakrows", module.DatasetQuery{RowLevel: true}); !apierr.HasCode(err, "internal") {
+		t.Fatalf("an undeclared row-level column must be refused: %v", err)
+	}
+}

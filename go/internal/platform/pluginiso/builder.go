@@ -118,24 +118,50 @@ func (b *Builder) BuildWith(ctx context.Context, id string, m *module.PluginMani
 		eo.Rules = append(eo.Rules, EgressRule{Host: r.Host, Ports: r.Ports, AllowPrivate: privateHost(r.Host)})
 	}
 	eo.Allow = func(host string, port int) bool { return egressAllowed(caps().Egress, host, port) }
-	d.HTTP = NewHTTPClient(id, eo)
+	d.HTTP = module.NewHTTPClient(NewHTTPClient(id, eo))
 	d.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv}
 	return d, nil
 }
 
-// BuildTrusted returns base (the core Deps: core pool and role, core audit/events/jobs already wrapped with the
-// capability checks of plugins.SharedDeps) with the egress-allowlisted Deps.HTTP and the declared Deps.Secrets of
-// plugin id: a trusted plugin (plugin-contract §R.2) shares the core's database access but not an open network.
-func (b *Builder) BuildTrusted(id string, m *module.PluginManifest, base module.Deps, caps func() module.Capabilities) module.Deps {
+// BuildTrusted returns base (the core Deps: core role, core audit/events/jobs already wrapped with the capability
+// checks of plugins.SharedDeps) with the egress-allowlisted Deps.HTTP and the declared Deps.Secrets of plugin id: a
+// trusted plugin (plugin-contract §R.2) shares the core's database access but not an open network. R-M1: DB and Tx are
+// the plugin's own pool **on the core role** (app DSN), capped at dbPool connections (the tier's db_pool after the
+// core ceiling), so a trusted plugin's slow queries cannot take the core pool's connections; JOIN, FK and one
+// transaction with core.* work as for a core module.
+func (b *Builder) BuildTrusted(ctx context.Context, id string, m *module.PluginManifest, dbPool int, base module.Deps,
+	caps func() module.Capabilities) (module.Deps, error) {
+	pool, err := b.trustedPool(ctx, id, dbPool, b.Guards(m.Limits).StatementTimeout)
+	if err != nil {
+		return base, err
+	}
+	base.DB, base.Tx = pool, db.Tx{Pool: pool}
 	eo := b.cfg.Egress
 	eo.Rules = nil
 	for _, r := range m.Capabilities.Egress {
 		eo.Rules = append(eo.Rules, EgressRule{Host: r.Host, Ports: r.Ports, AllowPrivate: privateHost(r.Host)})
 	}
 	eo.Allow = func(host string, port int) bool { return egressAllowed(caps().Egress, host, port) }
-	base.HTTP = NewHTTPClient(id, eo)
+	base.HTTP = module.NewHTTPClient(NewHTTPClient(id, eo))
 	base.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv}
-	return base
+	return base, nil
+}
+
+// trustedPool opens (once) the capped pool of trusted plugin id on the app's DSN (core role).
+func (b *Builder) trustedPool(ctx context.Context, id string, size int, statementTimeout time.Duration) (*pgxpool.Pool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if p, ok := b.pools[id]; ok {
+		return p, nil
+	}
+	o := PoolOptions{MaxConns: int32(max(size, 1)), StatementTimeout: statementTimeout, QueryExecMode: b.cfg.QueryExecMode,
+		MaxConnIdleTime: b.cfg.MaxConnIdleTime, MaxConnLifetime: b.cfg.MaxConnLifetime}
+	p, err := db.ConnectWithOptions(ctx, b.cfg.MainURL, o.dbOptions())
+	if err != nil {
+		return nil, fmt.Errorf("pluginiso: trusted plugin %s: connect: %w", id, err)
+	}
+	b.pools[id] = p
+	return p, nil
 }
 
 type auditFunc func(ctx context.Context, tx pgx.Tx, e module.AuditEntry) error

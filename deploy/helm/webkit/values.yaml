@@ -1,5 +1,19 @@
 replicaCount: 2
 
+# Rolling update without 502: after SIGTERM the app answers /readyz with 503 but keeps serving for shutdownDelaySeconds,
+# until the Service endpoints and the ingress stop sending to the pod (an app setting, server.shutdown_delay: a preStop
+# sleep needs Kubernetes 1.30 and the image has no shell). Then it drains requests (15s) and workers (15s) and closes.
+# terminationGracePeriodSeconds must be >= shutdownDelaySeconds + 45 (checked).
+shutdownDelaySeconds: 5
+terminationGracePeriodSeconds: 60
+
+# /tmp (emptyDir) of the app pods: upload spools. Kubernetes EVICTS a pod whose /tmp grows past the limit, so it follows
+# the config. Empty sizeLimit = 16 Mi + concurrentUploads x (limits.upload_max_mb + 1), and with storage.backend s3 also
+# + concurrentUploads x (limits.upload_max_mb + 1) + jobs.concurrency x storage.max_object_mb.
+tmp:
+  sizeLimit: ""
+  concurrentUploads: 16 # uploads running at the same time on ONE pod to make room for
+
 image:
   repository: ghcr.io/hieunyit/webkit
   tag: ""
@@ -87,7 +101,10 @@ probes:
 migrate:
   enabled: true
   args: ["migrate"]
-  activeDeadlineSeconds: 300
+  # Migrations run without statement_timeout (an index build may take long); this deadline is the only limit. Killing the
+  # Job in the middle of CREATE INDEX CONCURRENTLY leaves an INVALID index. `helm upgrade --timeout` (default 5m) stops
+  # waiting on its own: raise it for a release with long migrations.
+  activeDeadlineSeconds: 1800
   backoffLimit: 3
   ttlSecondsAfterFinished: 86400
   resources:
@@ -103,7 +120,7 @@ partitions:
   enabled: true
   schedule: "17 2 * * *"
   args: ["partitions"]
-  activeDeadlineSeconds: 300
+  activeDeadlineSeconds: 3600 # retention deletes one month of audit_pii and vacuums before the detach (docs/PERF.md)
   resources:
     requests:
       cpu: 50m
@@ -125,7 +142,9 @@ pluginDB:
   ids: [inventory, reports]
   # Secret holding WEBKIT_PLUGIN_<ID>_DB_PASSWORD for every id. Empty = "<release>-plugin-db", created by the chart.
   existingSecret: ""
-  # When existingSecret is empty: generate a random 32-char password per id once; later upgrades keep it (lookup).
+  # When existingSecret is empty: generate a random 32-char password per id once; later upgrades never touch it.
+  # That needs `helm install/upgrade` (or Flux) talking to the cluster. `helm template` and ArgoCD cannot read the
+  # existing Secret, so the chart refuses to render there: create the Secret yourself and set existingSecret.
   generate: true
 
 # SEC-19 / Spec 8.2: Secrets must come from Kubernetes Secret, never webkit.yaml
@@ -343,6 +362,7 @@ config:
     max_conn_idle_time: 5m     # close idle connections above min_conns; >= 1s
     health_check_period: 1m    # idle-connection check and min_conns top-up; <= max_conn_lifetime
     statement_timeout: 10s     # SEC-20 / spec 8.4
+    migrate_lock_timeout: 5s   # migrate/partitions: DDL waits this long for a lock, then fails (the Job retries) instead of blocking the app
     # Q2 PgBouncer (docs/guides/pgbouncer.md): transaction pooling needs exec or simple_protocol (or PgBouncer >= 1.21
     # with max_prepared_statements > 0); the LISTEN connections then need WEBKIT_DB_LISTEN_URL (direct Postgres).
     query_exec_mode: cache_statement   # cache_statement | cache_describe | describe_exec | exec | simple_protocol
@@ -432,6 +452,8 @@ config:
       limit: 500                   # per collector and run
       timeout: 2m                  # per collector and run
     scan:
+      # clamd must run with AlertExceedsMax yes and AlertEncrypted yes, and StreamMaxLength/MaxFileSize above
+      # max_object_mb; its defaults answer OK for what it did not scan (docs/guides/plugin-sidecars.md).
       clamav_addr: ""              # host:port of a clamd sidecar/service; set = PutOptions.Scan is enforced, fail-closed
       timeout: 60s
   modules: {}

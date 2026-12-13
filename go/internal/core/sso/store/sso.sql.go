@@ -233,35 +233,77 @@ func (q *Queries) SuperAdminGroups(ctx context.Context, arg SuperAdminGroupsPara
 	return items, nil
 }
 
-const userActivateInvited = `-- name: UserActivateInvited :exec
+const userActivateInvited = `-- name: UserActivateInvited :execrows
 UPDATE core.users SET status='active', version=version+1 WHERE id = $1 AND status='invited'
 `
 
-func (q *Queries) UserActivateInvited(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, userActivateInvited, id)
-	return err
+func (q *Queries) UserActivateInvited(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, userActivateInvited, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const userForSSOByEmail = `-- name: UserForSSOByEmail :one
-SELECT u.id AS user_id, u.email, u.status, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password
+SELECT id, email, status, is_super_admin, scim_managed, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password,
+       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
 FROM core.users u WHERE u.email = $1
 `
 
 type UserForSSOByEmailRow struct {
-	UserID      uuid.UUID
-	Email       string
-	Status      string
-	HasPassword bool
+	ID           uuid.UUID
+	Email        string
+	Status       string
+	IsSuperAdmin bool
+	ScimManaged  bool
+	HasPassword  bool
+	IdpLinked    bool
 }
 
 func (q *Queries) UserForSSOByEmail(ctx context.Context, email string) (UserForSSOByEmailRow, error) {
 	row := q.db.QueryRow(ctx, userForSSOByEmail, email)
 	var i UserForSSOByEmailRow
 	err := row.Scan(
-		&i.UserID,
+		&i.ID,
 		&i.Email,
 		&i.Status,
+		&i.IsSuperAdmin,
+		&i.ScimManaged,
 		&i.HasPassword,
+		&i.IdpLinked,
+	)
+	return i, err
+}
+
+const userForSSOLock = `-- name: UserForSSOLock :one
+SELECT id, email, status, is_super_admin, scim_managed, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password,
+       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
+FROM core.users u WHERE u.id = $1 FOR NO KEY UPDATE OF u
+`
+
+type UserForSSOLockRow struct {
+	ID           uuid.UUID
+	Email        string
+	Status       string
+	IsSuperAdmin bool
+	ScimManaged  bool
+	HasPassword  bool
+	IdpLinked    bool
+}
+
+// UserForSSOByEmail re-read under the row lock before an identity is linked without a confirmation.
+func (q *Queries) UserForSSOLock(ctx context.Context, id uuid.UUID) (UserForSSOLockRow, error) {
+	row := q.db.QueryRow(ctx, userForSSOLock, id)
+	var i UserForSSOLockRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Status,
+		&i.IsSuperAdmin,
+		&i.ScimManaged,
+		&i.HasPassword,
+		&i.IdpLinked,
 	)
 	return i, err
 }

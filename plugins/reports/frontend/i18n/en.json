@@ -27,12 +27,19 @@
     "metrics": "Metrics",
     "groupBy": "Group by {{n}}",
     "none": "None",
-    "filter": "Filter",
-    "filterValue": "Filter value",
+    "filter": "Filter {{n}}",
+    "addFilter": "Add filter",
+    "filterValue": "Value of filter {{n}}",
     "pickValue": "Choose a value",
     "preview": "Preview",
     "save": "Save",
     "cancel": "Cancel"
+  },
+  "op": {
+    "ne": "is not",
+    "in": "is one of",
+    "gte": "at least",
+    "lte": "at most"
   },
   "chart": {
     "table": "Table",

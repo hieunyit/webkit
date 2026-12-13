@@ -75,7 +75,18 @@ FROM core.audit_events e
 LEFT JOIN core.audit_pii p ON p.audit_event_id = e.id AND p.occurred_at = e.occurred_at
 WHERE e.id = $1;
 
--- name: DeletePIIRange :exec
+-- name: EventsForForward :many
+-- The events of one forward batch, in one statement. occurred_at prunes to the partitions of the batch; GetEvent (by id
+-- alone) probes the primary key of every partition.
+SELECT e.id, e.seq, e.occurred_at, e.actor_type, e.actor_id, e.action, e.module,
+       e.target_type, e.target_id, e.scope_module, e.scope_kind, e.scope_id,
+       e.result, e.changes, e.reason, e.batch_id, e.request_id,
+       p.ip, p.user_agent, p.actor_name, p.actor_email, p.anonymized_at
+FROM core.audit_events e
+LEFT JOIN core.audit_pii p ON p.audit_event_id = e.id AND p.occurred_at = e.occurred_at
+WHERE e.id = ANY(sqlc.arg(ids)::uuid[]) AND e.occurred_at = ANY(sqlc.arg(ats)::timestamptz[]);
+
+-- name: DeletePIIRange :execrows
 DELETE FROM core.audit_pii WHERE occurred_at >= sqlc.arg(from_ts) AND occurred_at < sqlc.arg(to_ts);
 
 -- name: GetAuditSetting :one

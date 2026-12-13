@@ -15,7 +15,12 @@ Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-a
 1. Argo CD áp values; Helm hook `pre-install,pre-upgrade` chạy Job `migrate` (role DDL, `WEBKIT_DB_MIGRATE_URL`). Chỉ migration mở rộng trong bản minor (spec 7).
 2. Deployment rolling `maxUnavailable: 0`, tối thiểu 2 replica, PDB `minAvailable: 1`.
 3. Rollback: đưa `image.tag` về bản trước (schema tương thích vì chỉ mở rộng). Không chạy `goose down` trên production.
-4. Dừng êm (OPS-04): SIGTERM -> ngừng nhận request, chờ tối đa 30 giây (`terminationGracePeriodSeconds`).
+4. Dừng êm (OPS-04): sau SIGTERM, `/readyz` trả 503 nhưng pod vẫn phục vụ thêm `server.shutdown_delay` (Helm `shutdownDelaySeconds`, 5 s) để Service và ingress kịp bỏ pod. Sau đó: chờ request tối đa 15 s (quá hạn thì cắt), worker 15 s, rồi ghi bộ đếm, đóng pool, đóng trace (mỗi bước tối đa 5 s). `terminationGracePeriodSeconds` (60) phải >= `shutdownDelaySeconds` + 45, chart tự kiểm.
+5. Migration chạy không có `statement_timeout`; DDL chờ khoá tối đa `db.migrate_lock_timeout` (5 s) rồi lỗi, Job tự chạy lại (`backoffLimit` 3). Giới hạn duy nhất là `migrate.activeDeadlineSeconds` (1800). Bản có migration dài thì tăng cả `helm upgrade --timeout` (mặc định 5 phút). Job bị giết giữa `CREATE INDEX CONCURRENTLY` để lại index INVALID: `DROP INDEX CONCURRENTLY` rồi chạy lại.
+6. `/tmp` của pod app chứa file spool của upload; vượt `sizeLimit` thì kubelet **đuổi pod**. Chart tính từ config (MiB):
+   - `storage.backend: db`: `16 + tmp.concurrentUploads × (upload_max_mb + 1)`. Mặc định 16 + 16 × 11 = 192.
+   - `storage.backend: s3`: cộng thêm `tmp.concurrentUploads × (upload_max_mb + 1)` (file spool thứ hai của mỗi upload) và `jobs.concurrency × storage.max_object_mb` (job ghi object). Mặc định 768.
+   - `tmp.concurrentUploads` là số upload cùng lúc trên **một** pod (16). App không chặn vượt số này: tải cao hơn thì tăng nó, hoặc đặt thẳng `tmp.sizeLimit`.
 
 ### 2.1 Nâng cấp lên bản có Secret migrate riêng (SECREV H1/H2/M5)
 1. Trước `helm upgrade`, tạo Secret `webkit-migrate-secrets` (đổi tên bằng `secrets.migrateSecret`) chỉ có khoá `WEBKIT_DB_MIGRATE_URL` (URL role DDL): `kubectl -n <ns> create secret generic webkit-migrate-secrets --from-literal=WEBKIT_DB_MIGRATE_URL='postgres://...'`. Thiếu Secret này thì Job migrate không chạy được.
@@ -33,8 +38,9 @@ Mỗi plugin biên dịch vào image đăng nhập Postgres bằng role riêng `
    - Role migrate không phải superuser thì không đặt lại `SUPERUSER/REPLICATION/BYPASSRLS/CREATEDB` (PG từ chối cả khi chỉ bỏ); bước tự kiểm (mục 5) vẫn làm Job lỗi nếu role plugin có một trong các thuộc tính đó.
    - Lúc giao object cho role plugin, Job cấp tạm `CREATE` trên schema `<id>` và thu hồi trước khi commit (cùng transaction), nên role plugin không bao giờ giữ quyền này.
 2. **Mật khẩu:** đặt ở `WEBKIT_PLUGIN_<ID>_DB_PASSWORD`, tối thiểu 16 ký tự ASCII in được. Cả Job migrate và pod app đều đọc biến này.
-   - Helm: khai `pluginDB.ids: [inventory, ...]` (chart mặc định `[inventory]`, vì image tham chiếu `cmd/server` có sẵn plugin inventory). Mặc định chart tự sinh Secret `<release>-plugin-db`: mỗi plugin một mật khẩu ngẫu nhiên, giữ nguyên qua các lần upgrade (lookup) và có `resource-policy: keep`.
+   - Helm: khai `pluginDB.ids: [inventory, ...]` (chart mặc định `[inventory]`, vì image tham chiếu `cmd/server` có sẵn plugin inventory). Mặc định chart tự sinh Secret `<release>-plugin-db`: mỗi plugin một mật khẩu ngẫu nhiên. Lần upgrade sau không đụng tới Secret này; chỉ khi thêm id mới nó mới được tạo lại, giữ nguyên mật khẩu cũ.
    - Muốn tự quản thì đặt `pluginDB.existingSecret`, Secret phải có đủ khoá `WEBKIT_PLUGIN_<ID>_DB_PASSWORD`.
+   - **Argo CD (và mọi công cụ dùng `helm template`): bắt buộc đặt `pluginDB.existingSecret`.** Ở đó chart không đọc được cluster nên không biết mật khẩu đã có hay chưa; chart cũ sinh mật khẩu mới ở mỗi lần sync và làm pod đang chạy mất kết nối, chart mới từ chối render. Release đang chạy: đặt `pluginDB.existingSecret` bằng tên Secret sẵn có (`<release>-webkit-plugin-db`, xem `kubectl get secret -l app.kubernetes.io/component=plugin-db`). Cài mới: tạo Secret trước. Flux (helm-controller) và `helm upgrade` trực tiếp không cần. Xem trước thì dùng `--dry-run=server`.
    - Có thể thay bằng DSN đầy đủ `WEBKIT_PLUGIN_<ID>_DB_URL` qua `extraEnv`. DSN này bắt buộc đăng nhập bằng `webkit_plugin_<id>`.
    - Dev (`app.deploy_env` là dev, development, local, test hoặc ci): không có biến thì mật khẩu dẫn xuất từ id plugin. Mật khẩu này không bí mật, chỉ dùng cho DB local.
    - Production (kể cả khi deploy_env rỗng): thiếu biến thì migrate báo lỗi. Ở pod app, plugin chuyển sang `failed` (deps_failed), còn lõi vẫn chạy.

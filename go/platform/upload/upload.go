@@ -30,6 +30,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/hieunyit/webkit/go/module"
@@ -290,8 +291,8 @@ func SanitizeFilename(name string) string {
 	}
 	name = strings.ToValidUTF8(name, "")
 	name = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r == '"' || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) {
-			return -1 // control characters, quotes, bidi overrides ("gpj.exe" shown as "exe.jpg")
+		if r == '"' || unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return -1 // quotes, control and format characters: bidi marks and overrides ("gpj.exe" shown as "exe.jpg")
 		}
 		return r
 	}, name)

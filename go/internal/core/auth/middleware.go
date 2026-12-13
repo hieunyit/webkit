@@ -5,9 +5,7 @@ import (
 	"errors"
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
-	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strings"
 
@@ -59,38 +57,7 @@ func (s *Service) RequireElevated(ctx context.Context) error {
 
 // ClientIP honours X-Forwarded-For only from trusted proxies (SEC-12).
 func (s *Service) ClientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	addr, err := netip.ParseAddr(host)
-	if err != nil {
-		return host
-	}
-	trusted := func(a netip.Addr) bool {
-		for _, p := range s.Cfg.TrustedProxies {
-			if p.Contains(a) {
-				return true
-			}
-		}
-		return false
-	}
-	if !trusted(addr) {
-		return addr.String()
-	}
-	// EXT M1: a client can send its own X-Forwarded-For line before the proxy appends one, so all header lines are
-	// joined (in order) and walked from the right; Header.Get would only see the client-controlled first line.
-	parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	for i := len(parts) - 1; i >= 0; i-- {
-		a, err := netip.ParseAddr(strings.TrimSpace(parts[i]))
-		if err != nil {
-			break
-		}
-		if !trusted(a) || i == 0 {
-			return a.String()
-		}
-	}
-	return addr.String()
+	return middleware.ResolveClientIP(r, s.Cfg.TrustedProxies)
 }
 
 func (s *Service) Meta(r *http.Request) ReqMeta {

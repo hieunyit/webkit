@@ -8,6 +8,8 @@ package store
 import (
 	"context"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const throttleClear = `-- name: ThrottleClear :exec
@@ -24,22 +26,25 @@ func (q *Queries) ThrottleClear(ctx context.Context, arg ThrottleClearParams) er
 	return err
 }
 
-const throttleFail = `-- name: ThrottleFail :one
-INSERT INTO core.auth_throttle(scope,key,count,window_start) VALUES($1,$2,1,now())
-ON CONFLICT (scope,key) DO UPDATE SET count = core.auth_throttle.count + 1, window_start = now()
-RETURNING count
+const throttleClearHasFactor = `-- name: ThrottleClearHasFactor :one
+WITH cleared AS (DELETE FROM core.auth_throttle WHERE scope= $2 AND key= $3)
+SELECT EXISTS(SELECT 1 FROM core.mfa_factors WHERE user_id= $1 AND confirmed_at IS NOT NULL)
 `
 
-type ThrottleFailParams struct {
-	Scope string
-	Key   string
+type ThrottleClearHasFactorParams struct {
+	UserID uuid.UUID
+	Scope  string
+	Key    string
 }
 
-func (q *Queries) ThrottleFail(ctx context.Context, arg ThrottleFailParams) (int32, error) {
-	row := q.db.QueryRow(ctx, throttleFail, arg.Scope, arg.Key)
-	var count int32
-	err := row.Scan(&count)
-	return count, err
+// After a right password: clears its throttle and tells whether the user has a confirmed second factor, in one statement
+// (spec 9.2 SQL budget). The factor is read here and not with the user, before the wait for a password slot, so one
+// confirmed meanwhile still counts.
+func (q *Queries) ThrottleClearHasFactor(ctx context.Context, arg ThrottleClearHasFactorParams) (bool, error) {
+	row := q.db.QueryRow(ctx, throttleClearHasFactor, arg.UserID, arg.Scope, arg.Key)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const throttleHit = `-- name: ThrottleHit :one
@@ -84,34 +89,38 @@ func (q *Queries) ThrottleNextAllowed(ctx context.Context, arg ThrottleNextAllow
 	return next_allowed_at, err
 }
 
-const throttleSetDelay = `-- name: ThrottleSetDelay :exec
-UPDATE core.auth_throttle SET next_allowed_at = now() + make_interval(secs => $1::float8) WHERE scope= $2 AND key= $3
+const throttleTake = `-- name: ThrottleTake :one
+INSERT INTO core.auth_throttle(scope,key,count,window_start,next_allowed_at)
+VALUES($1,$2,1,now(), CASE WHEN 1 >= $3::int THEN now() + make_interval(secs => $4::float8) END)
+ON CONFLICT (scope,key) DO UPDATE SET
+  count = core.auth_throttle.count + 1,
+  window_start = now(),
+  next_allowed_at = CASE WHEN core.auth_throttle.count + 1 >= $3::int
+    THEN now() + make_interval(secs => LEAST($5::float8, $4::float8 * power(2::float8, LEAST((core.auth_throttle.count + 1) - $3::int, 20)))) END
+WHERE core.auth_throttle.next_allowed_at IS NULL OR core.auth_throttle.next_allowed_at <= now()
+RETURNING count
 `
 
-type ThrottleSetDelayParams struct {
-	DelaySecs float64
+type ThrottleTakeParams struct {
 	Scope     string
 	Key       string
+	Threshold int32
+	BaseSecs  float64
+	MaxSecs   float64
 }
 
-func (q *Queries) ThrottleSetDelay(ctx context.Context, arg ThrottleSetDelayParams) error {
-	_, err := q.db.Exec(ctx, throttleSetDelay, arg.DelaySecs, arg.Scope, arg.Key)
-	return err
-}
-
-const throttleState = `-- name: ThrottleState :one
-SELECT next_allowed_at FROM core.auth_throttle WHERE scope= $1 AND key= $2
-`
-
-type ThrottleStateParams struct {
-	Scope string
-	Key   string
-}
-
-// Row presence + remaining delay in one statement, so a successful login only clears a throttle row that exists.
-func (q *Queries) ThrottleState(ctx context.Context, arg ThrottleStateParams) (*time.Time, error) {
-	row := q.db.QueryRow(ctx, throttleState, arg.Scope, arg.Key)
-	var next_allowed_at *time.Time
-	err := row.Scan(&next_allowed_at)
-	return next_allowed_at, err
+// Takes one attempt BEFORE the credential is checked: counted and, from threshold on, followed by the delay in the same
+// statement. No row = the delay is running. Parallel attempts queue on the row, so none is checked during a delay; a
+// right credential clears the row.
+func (q *Queries) ThrottleTake(ctx context.Context, arg ThrottleTakeParams) (int32, error) {
+	row := q.db.QueryRow(ctx, throttleTake,
+		arg.Scope,
+		arg.Key,
+		arg.Threshold,
+		arg.BaseSecs,
+		arg.MaxSecs,
+	)
+	var count int32
+	err := row.Scan(&count)
+	return count, err
 }

@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -206,7 +207,8 @@ func (c Config) effective(l module.PluginLimits, tier string) Limits {
 			out.Burst = int(2 * out.RateLimit)
 		}
 	}
-	out.Burst = max(out.Burst, 1)
+	maxBurst := max(int(2*c.MaxRateLimit), 1)
+	out.Burst = min(max(out.Burst, 1), maxBurst)
 	return out
 }
 
@@ -511,15 +513,24 @@ func (m *Manager) Sync(ctx context.Context) error {
 				if reason != "" {
 					state = plugingate.Failed
 				}
+				hash, approvedCaps := p.Hash, caps
+				if m.unapprovedTrusted(p) {
+					// R-H1: a first install is approved by the deploy, except a trusted plugin: only the committed
+					// snapshot (CODEOWNERS) approves running on the core role. It waits, gated, for a matching deploy.
+					hash, approvedCaps = "", []byte(`{}`)
+					if state == dbActive {
+						state = plugingate.PendingApproval
+					}
+				}
 				if _, err := tx.Exec(ctx, `INSERT INTO core.plugins (id, enabled, state, state_reason, violations,
 					version_installed, approved_capabilities_hash, approved_capabilities, updated_at)
 					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING`,
-					id, p.Manifest.DefaultEnabled, state, reason, vj, p.Manifest.Version, p.Hash, caps, now); err != nil {
+					id, p.Manifest.DefaultEnabled, state, reason, vj, p.Manifest.Version, hash, approvedCaps, now); err != nil {
 					return err
 				}
 				continue
 			}
-			if r.ApprovedHash != p.Hash && r.ApprovedHash == p.Manifest.Capabilities.Hash() && approvedEqual(r.Approved, p.Manifest) {
+			if r.ApprovedHash != p.Hash && legacyApproved(p, r) {
 				// P7: approved before the approval hash covered the other security fields (legacy "sha256:" hash of the
 				// same capabilities): carry the approval over to the v2 hash once, instead of asking every installation
 				// to re-approve unchanged plugins.
@@ -527,6 +538,12 @@ func (m *Manager) Sync(ctx context.Context) error {
 					return err
 				}
 				r.ApprovedHash = p.Hash
+			} else if strings.HasPrefix(r.ApprovedHash, "sha256:") {
+				// Not carried over: retire it, or the version recorded below would make it valid at the next start.
+				if _, err := tx.Exec(ctx, `UPDATE core.plugins SET approved_capabilities_hash='retired:' || approved_capabilities_hash WHERE id=$1`, id); err != nil {
+					return err
+				}
+				r.ApprovedHash = "retired:" + r.ApprovedHash
 			}
 			if r.ApprovedHash != p.Hash && m.GitApproved(id) { // R1: approval_mode git, file reviewed via CODEOWNERS
 				if err := m.gitApprove(ctx, tx, p, r.ApprovedHash); err != nil {

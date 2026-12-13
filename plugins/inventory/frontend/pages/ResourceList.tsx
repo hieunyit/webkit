@@ -239,10 +239,7 @@ export default function ResourceList() {
             onChange: setEnvFilter,
           },
         ]}
-        onClearAllFilters={() => {
-          setQ('');
-          setEnvFilter('');
-        }}
+        onClearAllFilters={() => setUrl({ q: '', env: '', page_token: '' })}
         secondaryActions={
           <Button
             variant="outline"
@@ -278,10 +275,7 @@ export default function ResourceList() {
           onRetry: () => void query.refetch(),
           onCreate: canWrite.allowed ? () => setOpenCreate(true) : undefined,
           createLabel: t('resources.create'),
-          onClearFilters: () => {
-            setQ('');
-            setEnvFilter('');
-          },
+          onClearFilters: () => setUrl({ q: '', env: '', page_token: '' }),
           hasPrevPage: paging.hasPrevPage,
           hasNextPage: paging.hasNextPage,
           onPrevPage: paging.onPrevPage,

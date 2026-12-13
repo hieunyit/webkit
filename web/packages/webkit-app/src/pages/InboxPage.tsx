@@ -32,6 +32,7 @@ export default function InboxPage() {
     },
   });
 
+  const markReadMutate = markRead.mutate;
   const items = useMemo(() => query.data?.items ?? [], [query.data]);
   type Note = (typeof items)[number];
   const columns = useMemo<ColumnDef<Note, any>[]>(
@@ -75,13 +76,13 @@ export default function InboxPage() {
         enableSorting: false,
         cell: ({ row }) =>
           row.original.is_read ? null : (
-            <Button size="sm" variant="ghost" onClick={() => markRead.mutate({ ids: [row.original.id] })}>
+            <Button size="sm" variant="ghost" onClick={() => markReadMutate({ ids: [row.original.id] })}>
               {t('inbox.markRead')}
             </Button>
           ),
       },
     ],
-    [t, markRead],
+    [t, markReadMutate],
   );
 
   return (

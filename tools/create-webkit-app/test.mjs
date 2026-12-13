@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseArgs, scaffoldApp } from './index.mjs';
+import { buildFiles, parseArgs, scaffoldApp } from './index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const wsRoot = path.resolve(__dirname, '../..');
@@ -70,6 +70,48 @@ test('scaffoldApp generates complete spec-compliant project layout without secre
 
   // Refuses non-empty target directory
   assert.throws(() => scaffoldApp(opts), /already exists/);
+});
+
+// EXTERNAL-7 item 5.5: what a developer hits on day 1.
+test('TestT_3_day_one_files: dev proxy, gen-api, Makefile, CODEOWNERS, a page that renders', () => {
+  const files = buildFiles(parseArgs(['my-app', '--module', 'orders', '--go-module', 'github.com/acme/my-app']));
+  assert.match(files['web/vite.config.ts'], /proxy: \{ '\/api': /);
+  const pkg = JSON.parse(files['web/package.json']);
+  for (const dep of ['openapi-typescript', 'yaml']) assert.ok(pkg.devDependencies[dep], `${dep} is needed by web/scripts`);
+  for (const f of ['gen-api.mjs', 'openapi-zod.mjs']) {
+    assert.equal(files[`web/scripts/${f}`], fs.readFileSync(path.join(wsRoot, 'web/scripts', f), 'utf8'));
+  }
+  assert.match(files['web/.npmrc'], /@hieunyit:registry=https:\/\/npm\.pkg\.github\.com/);
+  // An unscoped `npx webkit-plugin` would run whatever package has that name on the public registry.
+  assert.doesNotMatch(files.Makefile, /npx[^\n]* webkit-plugin/);
+  for (const target of ['env', 'migrate', 'admin', 'dev-server', 'dev-web', 'plugin-sync', 'plugin-check', 'gen-api']) {
+    assert.match(files.Makefile, new RegExp(`^${target}:`, 'm'));
+  }
+  assert.match(files['.gitignore'], /^\.env$/m);
+  assert.doesNotMatch(files['web/src/modules/orders/pages/ListPage.tsx'], /return null/);
+
+  // The icon exists in the shell; an unknown one silently falls back.
+  const icon = /icon: '([^']+)'/.exec(files['web/src/modules/orders/index.ts'])[1];
+  const shell = fs.readFileSync(path.join(wsRoot, 'web/packages/webkit-app/src/shell/AppShell.tsx'), 'utf8');
+  const icons = /DEFAULT_ICONS[^{]*\{[^{]*\{([\s\S]*?)\n\};/.exec(shell)?.[1] ?? /const DEFAULT_ICONS[\s\S]*?= \{([\s\S]*?)\n\};/.exec(shell)[1];
+  assert.match(icons, new RegExp(`^\\s*${icon}:`, 'm'));
+
+  const rules = (f) => f['.github/CODEOWNERS'].split('\n').filter((l) => l && !l.startsWith('#'));
+  assert.ok(rules(files).includes('/plugins/*/plugin.yaml @acme'));
+  assert.ok(rules(buildFiles(parseArgs(['x-app', '--owner', '@acme/platform']))).every((l) => l.endsWith(' @acme/platform')));
+  assert.deepEqual(rules(buildFiles(parseArgs(['x-app', '--go-module', 'example.com/x-app']))), [], 'no made-up owner');
+  assert.throws(() => parseArgs(['x-app', '--owner', 'acme']), /Invalid owner/);
+});
+
+test('TestT_3_make_env writes a private .env once', () => {
+  const target = path.join(tmpRoot, 'env-app');
+  scaffoldApp(parseArgs(['env-app', '--dir', target]));
+  execFileSync('make', ['env'], { cwd: target });
+  const env = path.join(target, '.env');
+  assert.equal(fs.statSync(env).mode & 0o077, 0);
+  const keys = fs.readFileSync(env, 'utf8').match(/^WEBKIT_KEYS_(PAGE_TOKEN|TOTP|CSRF|SSO_COOKIE)='1:[A-Za-z0-9+/]{43}='$/gm);
+  assert.equal(new Set(keys.map((k) => k.split('=')[1])).size, 4, 'one random key each');
+  assert.notEqual(spawnSync('make', ['env'], { cwd: target }).status, 0, 'never overwrites');
 });
 
 test('CLI entrypoint runs end-to-end and generated OpenAPI passes Spectral', () => {
@@ -162,6 +204,8 @@ test('TestP_6_generated_project_with_plugin_syncs_and_builds', { timeout: 900000
 
   execFileSync('npm', ['install', '--no-audit', '--no-fund'], { cwd: path.join(target, 'web'), stdio: 'inherit' });
   assert.ok(fs.existsSync(path.join(target, 'web/node_modules/@webkit-plugin/tickets')), 'plugin frontend is a workspace');
+  cli('sync'); // TestT_3: the real sync (no --no-gen-api) generates the plugin's types with the project's own scripts
+  assert.ok(fs.existsSync(path.join(target, 'plugins/tickets/frontend/api/schema.d.ts')), 'sync generated the plugin API types');
   assert.match(cli('sync', '--no-gen-api'), /up to date/, 'npm install does not make the generated files stale');
   execFileSync('npm', ['run', 'build'], { cwd: path.join(target, 'web'), stdio: 'inherit' });
   const assets = fs.readdirSync(path.join(target, 'web/dist/assets'));

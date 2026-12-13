@@ -3,8 +3,15 @@ SELECT u.id AS user_id, u.email, u.status, EXISTS(SELECT 1 FROM core.credentials
 FROM core.identities i JOIN core.users u ON u.id = i.user_id WHERE i.issuer = @issuer AND i.subject = @subject;
 
 -- name: UserForSSOByEmail :one
-SELECT u.id AS user_id, u.email, u.status, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password
+SELECT id, email, status, is_super_admin, scim_managed, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password,
+       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
 FROM core.users u WHERE u.email = @email;
+
+-- name: UserForSSOLock :one
+-- UserForSSOByEmail re-read under the row lock before an identity is linked without a confirmation.
+SELECT id, email, status, is_super_admin, scim_managed, EXISTS(SELECT 1 FROM core.credentials c WHERE c.user_id = u.id)::boolean AS has_password,
+       EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
+FROM core.users u WHERE u.id = @id FOR NO KEY UPDATE OF u;
 
 -- name: UserInsertJIT :one
 INSERT INTO core.users(email,name,status) VALUES(@email,@name,'active') RETURNING id;
@@ -12,7 +19,7 @@ INSERT INTO core.users(email,name,status) VALUES(@email,@name,'active') RETURNIN
 -- name: IdentityInsert :exec
 INSERT INTO core.identities(user_id,provider_id,issuer,subject,email_at_link) VALUES(@user_id,@provider_id,@issuer,@subject,@email_at_link);
 
--- name: UserActivateInvited :exec
+-- name: UserActivateInvited :execrows
 UPDATE core.users SET status='active', version=version+1 WHERE id = @id AND status='invited';
 
 -- name: IdentityTouchLogin :exec

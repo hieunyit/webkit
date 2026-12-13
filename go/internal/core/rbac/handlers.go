@@ -668,6 +668,12 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			httpx.Fail(w, r, apierr.Validation(apierr.Field("/expires_at", "not_allowed_type", "Super admin bindings cannot expire")))
 			return
 		}
+		// Only a super admin makes another one (EXTERNAL-7 #9), as for taking it away: holding every permission of the
+		// role through a custom role is not enough.
+		if actor.SubjectType != "user" || !actor.Super {
+			httpx.Fail(w, r, apierr.RoleRequired("super_admin"))
+			return
+		}
 		if err := s.requireElevated(r.Context()); err != nil {
 			httpx.Fail(w, r, err)
 			return
@@ -743,9 +749,10 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 		}
-		if isAdminRole && in.SubjectType == "user" {
-			// AUTH-13: revoke target user's sessions when admin role changes.
-			_ = q.DeleteUserSessions(r.Context(), in.SubjectID)
+		if isAdminRole {
+			if err := s.revokeSubjectSessions(r.Context(), q, in.SubjectType, in.SubjectID); err != nil {
+				return err
+			}
 		}
 		if err := s.auditInTx(r.Context(), tx, module.AuditEntry{
 			Action:     "role_binding.created",
@@ -877,6 +884,18 @@ func (s *Service) handlePatchBinding(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, updated)
 }
 
+// revokeSubjectSessions ends the sessions of everyone whose admin role changes (AUTH-13): the user, or every current
+// member of the group (EXTERNAL-7 #9).
+func (s *Service) revokeSubjectSessions(ctx context.Context, q *store.Queries, subjectType string, id uuid.UUID) error {
+	switch subjectType {
+	case "user":
+		return q.DeleteUserSessions(ctx, id)
+	case "group":
+		return q.DeleteGroupMemberSessions(ctx, store.DeleteGroupMemberSessionsParams{GroupID: id, Now: s.now()})
+	}
+	return nil
+}
+
 // deleteBindingIn deletes one role binding (IAM-09 last-super-admin guard, session strip, audit) in a transaction
 // the caller owns; authorization and If-Match are the caller's job (DELETE /role-bindings/{id} and :batchDelete).
 func (s *Service) deleteBindingIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, bv *RoleBindingView, scope *module.ScopeRef, roleCode string, isAdminRole bool) error {
@@ -921,8 +940,10 @@ func (s *Service) deleteBindingIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, 
 			return err
 		}
 	}
-	if isAdminRole && bv.SubjectType == "user" {
-		_ = q.DeleteUserSessions(ctx, bv.SubjectID)
+	if isAdminRole {
+		if err := s.revokeSubjectSessions(ctx, q, bv.SubjectType, bv.SubjectID); err != nil {
+			return err
+		}
 	}
 	return s.auditInTx(ctx, tx, module.AuditEntry{
 		Action:     "role_binding.deleted",

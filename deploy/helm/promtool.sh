@@ -9,7 +9,7 @@ helm="${HELM:-helm}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # shellcheck disable=SC2086 # HELM may be a docker run prefix
-$helm template w "$here/webkit" --set secrets.existingSecret=s --set metrics.prometheusRule.enabled=true \
+$helm template w "$here/webkit" --set secrets.existingSecret=s --set pluginDB.existingSecret=p --set metrics.prometheusRule.enabled=true \
   --set monitoring.certManagerAlerts.enabled=true -s templates/prometheusrule.yaml |
   sed -n '/^spec:/,$p' | sed '1d; s/^  //' >"$work/rules.rendered.yaml"
 grep -q '^groups:' "$work/rules.rendered.yaml" || { echo "promtool.sh: no rule groups rendered" >&2; exit 1; }

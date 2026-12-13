@@ -67,7 +67,7 @@ spec:
           volumes:
             - name: config
               configMap:
-                name: {{ include "webkit.fullname" . }}-config
+                name: {{ include "webkit.fullname" . }}-app-config
             - name: tmp
               emptyDir:
                 sizeLimit: 16Mi

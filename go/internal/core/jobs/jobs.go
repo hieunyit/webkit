@@ -77,8 +77,11 @@ type Service struct {
 	IdleMax       time.Duration // S2: idle poll backoff ceiling (default 5s)
 	// ListenFallback is the safety poll while the LISTEN connection is up (P4b, default 30s); NoListen disables
 	// LISTEN/NOTIFY wake-up entirely (polling only, as before P4b).
-	ListenFallback time.Duration
-	NoListen       bool
+	ListenFallback  time.Duration
+	ListenKeepalive time.Duration // interval of the query that checks an idle LISTEN connection (default 25s)
+	// ListenKeepaliveTimeout is how long that query may take before the connection is replaced (default 5s).
+	ListenKeepaliveTimeout time.Duration
+	NoListen               bool
 	// ListenURL is db.listen_url (Q2): the LISTEN connection's DSN when the pool goes through a transaction pooler.
 	ListenURL string
 
@@ -291,10 +294,11 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 	if lease <= 0 {
 		lease = 5 * time.Minute
 	}
-	dbq := store.New(s.DB)
 	// Reclaim expired running leases, at most every reclaimEvery (not on every idle poll).
 	if last := s.lastReclaim.Load(); now.UnixNano()-last >= int64(reclaimEvery) && s.lastReclaim.CompareAndSwap(last, now.UnixNano()) {
-		_ = dbq.ReclaimExpiredLeases(ctx, now)
+		if err := s.ReclaimLeases(ctx); err != nil {
+			s.logger().Warn("reclaim of expired job leases failed", "err", err)
+		}
 	}
 
 	tx, err := s.DB.Begin(ctx)
@@ -343,12 +347,15 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 	}
 
 	// Bookkeeping must survive shutdown: ctx may already be cancelled while the handler was running.
-	ctx = context.WithoutCancel(ctx)
-	dbq = store.New(s.DB)
+	bookCtx, bookCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer bookCancel()
+	dbq := store.New(s.DB)
 	doneAt := s.now()
 	if runErr == nil {
-		err = dbq.MarkJobSucceeded(ctx, store.MarkJobSucceededParams{ID: rec.ID, DoneAt: doneAt})
-		s.notifyFinished(ctx, rec.ID, rec.Name, rec.CreatedBy, true, "")
+		n, err := dbq.MarkJobSucceeded(bookCtx, store.MarkJobSucceededParams{ID: rec.ID, WorkerID: s.WorkerID, Attempt: rec.Attempt, DoneAt: doneAt})
+		if err == nil && n > 0 {
+			s.notifyFinished(bookCtx, rec.ID, rec.Name, rec.CreatedBy, true, "")
+		}
 		return true, err
 	}
 
@@ -358,33 +365,70 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 	errObj, _ := json.Marshal(map[string]any{"code": code, "detail": detail})
 	if rec.Attempt < rec.MaxAttempts {
 		nextAt := doneAt.Add(s.backoff(int(rec.Attempt)))
-		err = dbq.RequeueJob(ctx, store.RequeueJobParams{ID: rec.ID, RunAt: nextAt, LastError: errObj, Now: doneAt})
+		err = dbq.RequeueJob(bookCtx, store.RequeueJobParams{ID: rec.ID, WorkerID: s.WorkerID, Attempt: rec.Attempt, RunAt: nextAt, LastError: errObj, Now: doneAt})
 		return true, err
 	}
-	metrics.JobsFailed.Inc()
-	err = dbq.MarkJobFailed(ctx, store.MarkJobFailedParams{ID: rec.ID, DoneAt: doneAt, LastError: errObj})
-	s.notifyFinished(ctx, rec.ID, rec.Name, rec.CreatedBy, false, detail)
+	n, err := dbq.MarkJobFailed(bookCtx, store.MarkJobFailedParams{ID: rec.ID, WorkerID: s.WorkerID, Attempt: rec.Attempt, DoneAt: doneAt, LastError: errObj})
+	if err == nil && n > 0 {
+		metrics.JobsFailed.Inc()
+		s.notifyFinished(bookCtx, rec.ID, rec.Name, rec.CreatedBy, false, detail)
+	}
 	return true, err
+}
+
+// leaseExpiredDetail is stored on, and notified for, a job whose last attempt ended with its worker gone.
+const leaseExpiredDetail = "The worker stopped while running the job, and no attempts are left"
+
+// ReclaimLeases requeues the jobs whose worker is gone and fails those that used their last attempt, with the same
+// metric, log and notification as a job whose handler returned an error. ProcessOnce calls it at most every reclaimEvery.
+func (s *Service) ReclaimLeases(ctx context.Context) error {
+	lastErr, _ := json.Marshal(map[string]any{"code": "lease_expired", "detail": leaseExpiredDetail})
+	rows, err := store.New(s.DB).ReclaimExpiredLeases(ctx, store.ReclaimExpiredLeasesParams{Now: s.now(), LastError: lastErr})
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		s.logger().Warn("job lease expired: its worker is gone", "job_id", r.ID.String(), "job", r.Name, "attempt", r.Attempt, "status", r.Status)
+		if r.Status == StatusFailed {
+			metrics.JobsFailed.Inc()
+			s.notifyFinished(ctx, r.ID, r.Name, r.CreatedBy, false, leaseExpiredDetail)
+		}
+	}
+	return nil
 }
 
 const reclaimEvery = 15 * time.Second
 
+var minHeartbeatInterval = time.Second
+
 // runHandler runs one job handler with panic recovery (a panicking job fails instead of crashing the server) and a
-// heartbeat that extends the lease every lease/3 while the handler runs (S2).
+// heartbeat that extends the lease every lease/3 while the handler runs (S2). If the lease is lost (ExtendJobLease
+// affects 0 rows because another worker reclaimed or cancelled the job), the handler's context is cancelled at once.
 func (s *Service) runHandler(ctx context.Context, h module.JobHandler, id uuid.UUID, job module.Job, lease time.Duration) (err error) {
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
 	hbCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		t := time.NewTicker(max(lease/3, time.Second))
+		t := time.NewTicker(max(lease/3, minHeartbeatInterval))
 		defer t.Stop()
 		for {
 			select {
 			case <-hbCtx.Done():
 				return
 			case <-t.C:
-				if e := store.New(s.DB).ExtendJobLease(hbCtx, store.ExtendJobLeaseParams{ID: id, LeaseUntil: s.now().Add(lease)}); e != nil && hbCtx.Err() == nil {
+				n, e := store.New(s.DB).ExtendJobLease(hbCtx, store.ExtendJobLeaseParams{
+					ID: id, WorkerID: s.WorkerID, Attempt: int32(job.Attempt), LeaseUntil: s.now().Add(lease),
+				})
+				if e != nil && hbCtx.Err() == nil {
 					s.logger().Warn("job lease heartbeat failed", "job_id", id.String(), "err", e)
+					continue
+				}
+				if e == nil && n == 0 {
+					s.logger().Warn("job lease lost; cancelling handler", "job_id", id.String(), "job", job.Name, "attempt", job.Attempt)
+					cancelRun()
+					return
 				}
 			}
 		}
@@ -397,7 +441,7 @@ func (s *Service) runHandler(ctx context.Context, h module.JobHandler, id uuid.U
 			err = fmt.Errorf("job panicked: %v", p)
 		}
 	}()
-	return h.Handle(ctx, job)
+	return h.Handle(runCtx, job)
 }
 
 func (s *Service) logger() *slog.Logger {
@@ -484,19 +528,22 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 		handleErr = safeHandle(ctx, sub.Handle, ev)
 	}
 
+	// Bookkeeping must survive shutdown so a completed delivery is not left 'running' for 10m and redelivered.
+	bookCtx, bookCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer bookCancel()
 	dbq := store.New(s.DB)
 	doneAt := s.now()
 	if handleErr == nil {
-		return true, dbq.MarkDeliveryDelivered(ctx, store.MarkDeliveryDeliveredParams{EventID: ev.ID, Subscription: subName, DeliveredAt: doneAt})
+		return true, dbq.MarkDeliveryDelivered(bookCtx, store.MarkDeliveryDeliveredParams{EventID: ev.ID, Subscription: subName, DeliveredAt: doneAt})
 	}
 	code, _ := apierr.Public(handleErr)
 	s.logger().Error("event delivery failed", "event_id", ev.ID.String(), "subscription", subName, "attempt", attempt, "error", handleErr)
 	if attempt < maxAttempts {
-		return true, dbq.RetryDelivery(ctx, store.RetryDeliveryParams{
+		return true, dbq.RetryDelivery(bookCtx, store.RetryDeliveryParams{
 			EventID: ev.ID, Subscription: subName, NextAttemptAt: doneAt.Add(s.backoff(int(attempt))), LastError: code,
 		})
 	}
-	return true, dbq.MarkDeliveryFailed(ctx, store.MarkDeliveryFailedParams{EventID: ev.ID, Subscription: subName, LastError: code})
+	return true, dbq.MarkDeliveryFailed(bookCtx, store.MarkDeliveryFailedParams{EventID: ev.ID, Subscription: subName, LastError: code})
 }
 
 // safeHandle runs a subscriber, turning a panic into an error: the delivery is then retried with backoff (or
@@ -606,48 +653,72 @@ func (s *Service) cronGated(name string) bool {
 	return s.Plugins.IsPlugin(mod) && !h.Obligation && !s.Plugins.Active(mod)
 }
 
+var retentionBatchSize = 5000
+
 // RunRetention deletes finished jobs >30d, delivered outbox events >30d, expired sessions and idempotency keys >24h
-// (spec 7.4), and (Q1) login events >90d, stale auth_throttle rows and one-time tokens >24h past expiry.
+// (spec 7.4), and (Q1) login events >90d, stale auth_throttle rows and one-time tokens >24h past expiry in bounded
+// batches. Every step runs even if an earlier one fails; any errors are logged and returned aggregated.
 func (s *Service) RunRetention(ctx context.Context) (int64, error) {
 	now := s.now()
 	cutoff30d := now.AddDate(0, 0, -30)
 	cutoff24h := now.Add(-24 * time.Hour)
-	var total int64
-
+	batch := int32(retentionBatchSize)
+	if batch <= 0 {
+		batch = 5000
+	}
 	q := store.New(s.DB)
-	n, err := q.DeleteFinishedJobs(ctx, cutoff30d)
-	if err != nil {
-		return total, err
+
+	type step struct {
+		table string
+		del   func() (int64, error)
 	}
-	total += n
-	if n, err = q.DeleteDeliveredEvents(ctx, cutoff30d); err != nil {
-		return total, err
+	steps := []step{
+		{"core.jobs", func() (int64, error) {
+			return q.DeleteFinishedJobs(ctx, store.DeleteFinishedJobsParams{Cutoff: cutoff30d, MaxRows: batch})
+		}},
+		{"core.outbox_events", func() (int64, error) {
+			return q.DeleteDeliveredEvents(ctx, store.DeleteDeliveredEventsParams{Cutoff: cutoff30d, MaxRows: batch})
+		}},
+		{"core.sessions", func() (int64, error) {
+			return q.DeleteExpiredSessions(ctx, store.DeleteExpiredSessionsParams{Cutoff: cutoff24h, MaxRows: batch})
+		}},
+		{"core.idempotency_keys", func() (int64, error) {
+			return q.DeleteExpiredIdempotencyKeys(ctx, store.DeleteExpiredIdempotencyKeysParams{Cutoff: cutoff24h, MaxRows: batch})
+		}},
+		{"core.login_events", func() (int64, error) {
+			return q.DeleteOldLoginEvents(ctx, store.DeleteOldLoginEventsParams{Cutoff: now.AddDate(0, 0, -LoginEventsRetentionDays), MaxRows: batch})
+		}},
+		{"core.auth_throttle", func() (int64, error) {
+			return q.DeleteStaleAuthThrottle(ctx, store.DeleteStaleAuthThrottleParams{Cutoff: now.Add(-48 * time.Hour), Now: now, MaxRows: batch})
+		}},
+		{"core.password_resets", func() (int64, error) {
+			return q.DeleteExpiredPasswordResets(ctx, store.DeleteExpiredPasswordResetsParams{Cutoff: cutoff24h, MaxRows: batch})
+		}},
+		{"core.email_changes", func() (int64, error) {
+			return q.DeleteExpiredEmailChanges(ctx, store.DeleteExpiredEmailChangesParams{Cutoff: cutoff24h, MaxRows: batch})
+		}},
+		{"core.invitations", func() (int64, error) {
+			return q.DeleteExpiredInvitations(ctx, store.DeleteExpiredInvitationsParams{Cutoff: cutoff24h, MaxRows: batch})
+		}},
 	}
-	total += n
-	// Expired sessions and idempotency keys: best effort, a failure here must not fail the retention run.
-	if n, err := q.DeleteExpiredSessions(ctx, cutoff24h); err == nil {
-		total += n
-	}
-	if n, err := q.DeleteExpiredIdempotencyKeys(ctx, cutoff24h); err == nil {
-		total += n
-	}
-	// Q1: the other high-churn tables that had no cleanup path (best effort, like the two above).
-	for _, del := range []func() (int64, error){
-		func() (int64, error) {
-			return q.DeleteOldLoginEvents(ctx, now.AddDate(0, 0, -LoginEventsRetentionDays))
-		},
-		func() (int64, error) {
-			return q.DeleteStaleAuthThrottle(ctx, store.DeleteStaleAuthThrottleParams{Cutoff: now.Add(-48 * time.Hour), Now: now})
-		},
-		func() (int64, error) { return q.DeleteExpiredPasswordResets(ctx, cutoff24h) },
-		func() (int64, error) { return q.DeleteExpiredEmailChanges(ctx, cutoff24h) },
-		func() (int64, error) { return q.DeleteExpiredInvitations(ctx, cutoff24h) },
-	} {
-		if n, err := del(); err == nil {
+
+	var total int64
+	var errs []error
+	for _, st := range steps {
+		for {
+			n, err := st.del()
 			total += n
+			if err != nil {
+				s.logger().Error("retention cleanup failed", "table", st.table, "err", err)
+				errs = append(errs, fmt.Errorf("retention %s: %w", st.table, err))
+				break
+			}
+			if n < int64(batch) || ctx.Err() != nil {
+				break
+			}
 		}
 	}
-	return total, nil
+	return total, errors.Join(errs...)
 }
 
 // LoginEventsRetentionDays is how long core.login_events (IP, user agent of each login) is kept: the UI shows 30 days

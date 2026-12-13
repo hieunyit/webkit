@@ -38,7 +38,7 @@ func Up(ctx context.Context, sdb *sql.DB, schema string, fsys fs.FS) error {
 		return err
 	}
 	// P7: a row of core.locks, not goose's advisory key (a plugin role could take that one, see rowLocker).
-	p, err := goose.NewProvider("", sdb, fsys, goose.WithStore(store), goose.WithLocker(newRowLocker(schema)), goose.WithAllowOutofOrder(true))
+	p, err := goose.NewProvider("", sdb, concurrentIndexFS{fsys}, goose.WithStore(store), goose.WithLocker(newRowLocker(schema)), goose.WithAllowOutofOrder(true))
 	if err != nil {
 		return fmt.Errorf("%s: %w", schema, err)
 	}
@@ -84,7 +84,7 @@ func pluginProvider(sdb *sql.DB, schema string, fsys fs.FS) (*goose.Provider, er
 	if err != nil {
 		return nil, err
 	}
-	p, err := goose.NewProvider("", sdb, fsys, goose.WithStore(store), goose.WithAllowOutofOrder(true))
+	p, err := goose.NewProvider("", sdb, concurrentIndexFS{fsys}, goose.WithStore(store), goose.WithAllowOutofOrder(true))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", schema, err)
 	}

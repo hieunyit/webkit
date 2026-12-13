@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
@@ -29,11 +30,43 @@ func TestR_1_TierLimits(t *testing.T) {
 	if o.DBPool != 8 || o.RateLimit != 5000 || o.Burst != 10000 || o.Concurrency != 3 || o.Timeout != time.Second {
 		t.Fatalf("overrides clamped by the core ceilings: %+v", o)
 	}
+	if b := c.effective(module.PluginLimits{Burst: 1 << 30}, ""); b.RateLimit != 500 || b.Burst != 10000 {
+		t.Fatalf("burst clamped to twice the rate ceiling: %+v", b)
+	}
 	if c.MaxRateLimit != 5000 {
 		t.Fatalf("default plugins.max_rate_limit: %v", c.MaxRateLimit)
 	}
 	if TierDBPool(module.TierHeavy, 8) != 8 || TierDBPool(module.TierLight, 8) != 2 || TierDBPool("", 3) != 3 {
 		t.Fatal("TierDBPool")
+	}
+}
+
+// TestR_1_LegacyApprovalOnlyForDefaults: a pre-P7 approval hash covers the capabilities alone; anything else of the
+// manifest that raises what the plugin may do (or a new version) needs a new approval.
+func TestR_1_LegacyApprovalOnlyForDefaults(t *testing.T) {
+	for name, c := range map[string]struct {
+		edit func(*module.PluginManifest)
+		want bool
+	}{
+		"same":         {func(*module.PluginManifest) {}, true},
+		"trusted":      {func(m *module.PluginManifest) { m.Isolation = module.IsolationTrusted }, false},
+		"critical":     {func(m *module.PluginManifest) { m.Critical = true }, false},
+		"limits":       {func(m *module.PluginManifest) { m.Limits.DBPool = 8 }, false},
+		"dependencies": {func(m *module.PluginManifest) { m.Dependencies = append(m.Dependencies, "example.com/x") }, false},
+		"heavy":        {func(m *module.PluginManifest) { m.Tier = module.TierHeavy }, false},
+		"version":      {func(m *module.PluginManifest) { m.Version = "1.0.1" }, false},
+		"capabilities": {func(m *module.PluginManifest) { m.Capabilities.CoreRead = []string{"users_public"} }, false},
+	} {
+		m := &module.PluginManifest{Version: "1.0.0"}
+		caps, err := json.Marshal(m.Capabilities)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := Row{VersionInstalled: "1.0.0", ApprovedHash: m.Capabilities.Hash(), Approved: caps}
+		c.edit(m)
+		if got := legacyApproved(&Plugin{Manifest: m}, r); got != c.want {
+			t.Errorf("%s: carried over = %v", name, got)
+		}
 	}
 }
 

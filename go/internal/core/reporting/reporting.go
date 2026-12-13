@@ -39,6 +39,11 @@ import (
 // further queries wait for a slot until their own timeout.
 const MaxConcurrent = 8
 
+// MaxPerActor is the number of dataset queries one actor runs at once (review R-M3): an actor's further queries
+// queue on the actor's own slots, so one user's slow queries hold at most MaxPerActor of the MaxConcurrent process
+// slots and never starve other users. GET /datasets and :query are also rate limited per actor (ratelimit.DatasetsRule).
+const MaxPerActor = 2
+
 // CacheTTL is how long a result is reused for the same actor and the same normalized query (see Service.cached).
 const CacheTTL = 15 * time.Second
 
@@ -63,6 +68,9 @@ type Service struct {
 	scopes []scopeKind // every ScopeProvider (core.audit_daily narrows by them)
 	sem    chan struct{}
 
+	amu    sync.Mutex
+	actors map[string]*actorSlots // per-actor slots, removed when idle
+
 	cmu   sync.Mutex
 	cache map[string]cacheItem
 }
@@ -78,7 +86,8 @@ type cacheItem struct {
 var _ module.DatasetRegistry = (*Service)(nil)
 
 func newService() *Service {
-	return &Service{byID: map[string]*entry{}, sem: make(chan struct{}, MaxConcurrent), cache: map[string]cacheItem{}}
+	return &Service{byID: map[string]*entry{}, sem: make(chan struct{}, MaxConcurrent), actors: map[string]*actorSlots{},
+		cache: map[string]cacheItem{}}
 }
 
 func (s *Service) now() time.Time {
@@ -255,6 +264,11 @@ func (s *Service) query(ctx context.Context, id string, q module.DatasetQuery) (
 func (s *Service) run(ctx context.Context, e *entry, q module.DatasetQuery) (res *module.DatasetResult, err error) {
 	qctx, cancel := context.WithTimeout(ctx, e.spec.EffectiveTimeout())
 	defer cancel()
+	release, err := s.acquireActor(qctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	select {
 	case s.sem <- struct{}{}:
 		defer func() { <-s.sem }()
@@ -285,14 +299,56 @@ func (s *Service) run(ctx context.Context, e *entry, q module.DatasetQuery) (res
 	return res, nil
 }
 
+type actorSlots struct {
+	ch   chan struct{}
+	refs int
+}
+
+// acquireActor takes one of the actor's MaxPerActor slots, waiting (in arrival order of the channel) until ctx ends.
+func (s *Service) acquireActor(ctx context.Context) (func(), error) {
+	a, _ := module.ActorFrom(ctx)
+	key := a.SubjectType + ":" + a.ID.String()
+	s.amu.Lock()
+	sl := s.actors[key]
+	if sl == nil {
+		sl = &actorSlots{ch: make(chan struct{}, MaxPerActor)}
+		s.actors[key] = sl
+	}
+	sl.refs++
+	s.amu.Unlock()
+	done := func() {
+		s.amu.Lock()
+		if sl.refs--; sl.refs == 0 {
+			delete(s.actors, key)
+		}
+		s.amu.Unlock()
+	}
+	select {
+	case sl.ch <- struct{}{}:
+		return func() { <-sl.ch; done() }, nil
+	case <-ctx.Done():
+		done()
+		return nil, apierr.Unavailable(1).WithDetail("Too many dataset queries in progress for this user")
+	}
+}
+
 // checkResult enforces the contract on the provider's output: the requested columns in order, at most Limit rows of
 // that width. A provider cannot add a column (e.g. an e-mail) the query did not ask for.
 func checkResult(spec module.DatasetSpec, q module.DatasetQuery, res *module.DatasetResult) error {
 	if res == nil {
 		return fmt.Errorf("dataset %s: nil result", spec.ID)
 	}
-	want := spec.Columns(q)
-	if !q.RowLevel && !slices.Equal(want, res.Columns) {
+	if q.RowLevel { // one row per object: still only declared dimensions and metrics (review: no undeclared column)
+		for _, c := range res.Columns {
+			d, isDim := spec.Dimension(c.Name)
+			m, isMetric := spec.Metric(c.Name)
+			okDim := isDim && c.Role == "dimension" && c.Type == d.Type
+			okMetric := isMetric && c.Role == "metric" && c.Type == m.Type
+			if !okDim && !okMetric {
+				return fmt.Errorf("dataset %s: row-level column %q is not a declared dimension or metric", spec.ID, c.Name)
+			}
+		}
+	} else if !slices.Equal(spec.Columns(q), res.Columns) {
 		return fmt.Errorf("dataset %s: result columns do not match the query", spec.ID)
 	}
 	if len(res.Rows) > q.Limit {

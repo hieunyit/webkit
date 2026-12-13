@@ -8,7 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -67,15 +67,19 @@ var (
 	ddlRetryPause  = 5 * time.Second
 )
 
-// ddl runs one DDL statement in its own transaction with SET LOCAL lock_timeout, retrying on lock_not_available.
-func ddl(ctx context.Context, db execer, sql string) error {
+// ddl runs DDL statements in one transaction with SET LOCAL lock_timeout, retrying on lock_not_available.
+func ddl(ctx context.Context, db execer, stmts ...string) error {
 	for attempt := 1; ; attempt++ {
 		err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 			if _, err := tx.Exec(ctx, fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", DDLLockTimeout.Milliseconds())); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, sql)
-			return err
+			for _, sql := range stmts {
+				if _, err := tx.Exec(ctx, sql); err != nil {
+					return err
+				}
+			}
+			return nil
 		})
 		var pgErr *pgconn.PgError
 		if err == nil || !errors.As(err, &pgErr) || pgErr.Code != "55P03" || attempt >= DDLAttempts {
@@ -104,6 +108,55 @@ func (s *Service) EnsurePartitions(ctx context.Context, db *pgxpool.Pool) error 
 		}
 	}
 	return nil
+}
+
+// piiDeleteSlice is the time window one audit_pii delete covers. audit_pii is not partitioned and has only a BRIN index
+// on occurred_at: a slice reads just its own block ranges, while "LIMIT n" batches would re-read the dead rows of every
+// batch before them.
+const piiDeleteSlice = time.Hour
+
+// deletePIIRange deletes core.audit_pii rows in [from, to) slice by slice, each in its own short transaction. An
+// interrupted run continues on the next one (the rows already gone match nothing).
+func deletePIIRange(ctx context.Context, db *pgxpool.Pool, from, to time.Time) (int64, error) {
+	q := store.New(db)
+	var total int64
+	for at := from; at.Before(to); at = at.Add(piiDeleteSlice) {
+		end := at.Add(piiDeleteSlice)
+		if end.After(to) {
+			end = to
+		}
+		n, err := q.DeletePIIRange(ctx, store.DeletePIIRangeParams{FromTs: at, ToTs: end})
+		total += n
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
+}
+
+// detachPartition detaches core.<name> (and drops it, when drop is set) in ONE transaction: an interrupted run leaves
+// either the attached partition or the finished result, so the next run continues from a known state.
+//
+// DETACH ... CONCURRENTLY is not possible here: Postgres refuses it while a DEFAULT partition exists, and
+// audit_events_default is kept on purpose (docs/DECISIONS.md 2026-12-21). The plain form holds ACCESS EXCLUSIVE on
+// core.audit_events while it checks that no audit_pii row references the partition, so that check must be short: VACUUM
+// (ANALYZE) runs first, outside the lock. It removes the index entries of the rows just deleted, sets the visibility
+// map and refreshes the statistics, which turns the check from a hash join over both heaps into index-only scans
+// (2.1M events: 5.0 s -> 0.5 s, docs/PERF.md). VACUUM is an optimisation: a role that may not run it still detaches.
+func detachPartition(ctx context.Context, pool *pgxpool.Pool, name string, drop bool) error {
+	for _, t := range []string{"audit_pii", name} {
+		if _, err := pool.Exec(ctx, `VACUUM (ANALYZE) core.`+t); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			slog.Warn("audit retention: vacuum before detach failed; the detach may hold its lock longer", "table", t, "err", err)
+		}
+	}
+	stmts := []string{fmt.Sprintf(`ALTER TABLE core.audit_events DETACH PARTITION core.%s`, name)}
+	if drop {
+		stmts = append(stmts, fmt.Sprintf(`DROP TABLE core.%s`, name))
+	}
+	return ddl(ctx, pool, stmts...)
 }
 
 // RunRetention detaches monthly partitions older than retentionMonths so they can be archived (spec 7.3, 7.4).
@@ -151,19 +204,17 @@ func (s *Service) RunRetention(ctx context.Context, db *pgxpool.Pool, retentionM
 		}
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
 	done := 0
 	for _, o := range olds {
 		// audit_pii references audit_events by FK; its rows for the expired range go with the partition.
-		if err := store.New(db).DeletePIIRange(ctx, store.DeletePIIRangeParams{FromTs: o.start, ToTs: o.end}); err != nil {
+		if _, err := deletePIIRange(ctx, db, o.start, o.end); err != nil {
 			return done, err
 		}
-		if err := ddl(ctx, db, fmt.Sprintf(`ALTER TABLE core.audit_events DETACH PARTITION core.%s`, o.name)); err != nil {
+		if err := detachPartition(ctx, db, o.name, drop); err != nil {
 			return done, err
-		}
-		if drop {
-			if _, err := db.Exec(ctx, fmt.Sprintf(`DROP TABLE core.%s`, o.name)); err != nil {
-				return done, err
-			}
 		}
 		done++
 	}
@@ -267,13 +318,23 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 		add("e.request_id = $%d", f.RequestID)
 	}
 	if acc != nil && !acc.Global {
+		keys := make([]scopeKeyRef, 0, len(acc.AllowedID))
+		for k := range acc.AllowedID {
+			keys = append(keys, k)
+		}
+		slices.SortFunc(keys, func(a, b scopeKeyRef) int {
+			if c := strings.Compare(a.Module, b.Module); c != 0 {
+				return c
+			}
+			return strings.Compare(a.Kind, b.Kind)
+		})
 		var scopeConds []string
 		var scopeArgs []any
 		next := l.NextArg()
-		for _, kind := range slices.Sorted(maps.Keys(acc.AllowedID)) {
-			scopeArgs = append(scopeArgs, kind, acc.AllowedID[kind])
-			scopeConds = append(scopeConds, fmt.Sprintf("(e.scope_kind = $%d AND e.scope_id = ANY($%d))", next, next+1))
-			next += 2
+		for _, k := range keys {
+			scopeArgs = append(scopeArgs, k.Module, k.Kind, acc.AllowedID[k])
+			scopeConds = append(scopeConds, fmt.Sprintf("(e.scope_module = $%d AND e.scope_kind = $%d AND e.scope_id = ANY($%d))", next, next+1, next+2))
+			next += 3
 		}
 		if len(scopeConds) == 0 {
 			return &ListResult{Items: []Event{}}, nil

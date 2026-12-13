@@ -1,15 +1,20 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
+	"runtime"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/text/unicode/norm"
+
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 )
 
 // Argon2id parameters (AUTH-03): m = 19 MiB, t = 2, p = 1. They live inside the PHC string so they can change later.
@@ -21,8 +26,56 @@ const (
 	argonSaltLen = 16
 )
 
+// passwordSlots caps the concurrent Argon2id evaluations of the process (19 MiB each), so a login storm cannot exhaust a
+// 512 MiB pod (EXTERNAL-7 4.5). The per-IP limit is no such cap: it counts per address.
+var passwordSlots = make(chan struct{}, min(max(runtime.GOMAXPROCS(0), 2), 4))
+
+// passwordSlotWait bounds the queue: beyond it the caller gets 503 + Retry-After instead of piling up requests.
+var passwordSlotWait = 5 * time.Second
+
+// acquirePasswordSlot reserves one evaluation. Release it before acquiring another: nested slots can deadlock.
+func acquirePasswordSlot(ctx context.Context) (release func(), err error) {
+	release = func() { <-passwordSlots }
+	select {
+	case passwordSlots <- struct{}{}:
+		return release, nil
+	default:
+	}
+	t := time.NewTimer(passwordSlotWait)
+	defer t.Stop()
+	select {
+	case passwordSlots <- struct{}{}:
+		return release, nil
+	case <-t.C:
+		return nil, apierr.Unavailable(1)
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// hashPasswordLimited is HashPassword inside a password slot: every request path hashes through it.
+func hashPasswordLimited(ctx context.Context, pw string) (string, error) {
+	release, err := acquirePasswordSlot(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	return HashPassword(pw)
+}
+
+// verifyPasswordLimited is VerifyPassword inside a password slot.
+func verifyPasswordLimited(ctx context.Context, pw, encoded string) (bool, error) {
+	release, err := acquirePasswordSlot(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	return VerifyPassword(pw, encoded), nil
+}
+
 func normalizePW(p string) string { return norm.NFKC.String(p) }
 
+// HashPassword hashes without a password slot (CLI, tests, start-up); requests use hashPasswordLimited.
 func HashPassword(pw string) (string, error) {
 	salt := make([]byte, argonSaltLen)
 	if _, err := rand.Read(salt); err != nil {

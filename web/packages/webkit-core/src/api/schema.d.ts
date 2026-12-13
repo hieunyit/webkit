@@ -1932,7 +1932,7 @@ export interface paths {
         put?: never;
         /**
          * Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
-         * @description Mọi tên chỉ số, chiều và bộ lọc phải có trong khai báo của dataset; giá trị bộ lọc được kiểm theo kiểu. Dataset có time_dimension nhận start_at (gồm) và end_at (không gồm), mặc định default_days ngày gần nhất, tối đa max_days ngày. limit mặc định và tối đa là max_rows; is_truncated=true khi còn nhóm vượt limit. Người chỉ có quyền theo phạm vi (dataset scoped) chỉ thấy dữ liệu trong phạm vi của mình. Kết quả có thể được dùng lại tối đa 15 giây cho cùng người gọi và cùng truy vấn khi người gọi có quyền toàn hệ thống.
+         * @description Mọi tên chỉ số, chiều và bộ lọc phải có trong khai báo của dataset; giá trị bộ lọc được kiểm theo kiểu. Dataset có time_dimension nhận start_at (gồm) và end_at (không gồm), mặc định default_days ngày gần nhất, tối đa max_days ngày. limit mặc định và tối đa là max_rows; is_truncated=true khi còn nhóm vượt limit. Người chỉ có quyền theo phạm vi (dataset scoped) chỉ thấy dữ liệu trong phạm vi của mình. Kết quả có thể được dùng lại tối đa 15 giây cho cùng người gọi và cùng truy vấn khi người gọi có quyền toàn hệ thống. Mỗi người gọi chạy tối đa 2 truy vấn cùng lúc; truy vấn tiếp theo chờ, quá thời gian của dataset thì trả 503. Giới hạn 60 lần/phút dùng chung với GET /datasets. core.audit_daily bỏ các nhóm dưới 5 sự kiện khi người gọi chỉ có audit:read theo phạm vi.
          */
         post: operations["queryDataset"];
         delete?: never;
@@ -3284,6 +3284,10 @@ export interface components {
             exports?: string[];
             /** @description R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai */
             core_references?: ("users" | "groups")[];
+            /** @description R2: các dataset ("<id>.<name>") mà plugin cung cấp cho hệ thống báo cáo; chỉ có khi khai */
+            datasets?: string[];
+            /** @description R2: các dataset (exact, "<module>.*" hoặc "*") mà plugin được truy vấn thay mặt người gọi; chỉ có khi khai */
+            datasets_read?: string[];
             /** @description R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai */
             storage?: {
                 /** Format: int64 */
@@ -8376,6 +8380,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
         };
     };
     queryDataset: {

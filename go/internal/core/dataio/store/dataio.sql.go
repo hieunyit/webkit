@@ -146,10 +146,11 @@ func (q *Queries) GetExport(ctx context.Context, id uuid.UUID) (GetExportRow, er
 }
 
 const getExportFile = `-- name: GetExportFile :one
-SELECT status, content_type, filename, file_size, created_by, expires_at FROM core.exports WHERE id = $1
+SELECT kind, status, content_type, filename, file_size, created_by, expires_at FROM core.exports WHERE id = $1
 `
 
 type GetExportFileRow struct {
+	Kind        string
 	Status      string
 	ContentType string
 	Filename    string
@@ -162,6 +163,7 @@ func (q *Queries) GetExportFile(ctx context.Context, id uuid.UUID) (GetExportFil
 	row := q.db.QueryRow(ctx, getExportFile, id)
 	var i GetExportFileRow
 	err := row.Scan(
+		&i.Kind,
 		&i.Status,
 		&i.ContentType,
 		&i.Filename,
@@ -434,15 +436,16 @@ const listExports = `-- name: ListExports :many
 SELECT id, kind, format, escape_formulas, status, row_count, filename, file_size, last_error,
        created_by, expires_at, created_at, updated_at
 FROM core.exports
-WHERE created_by = $1
-  AND ($2::timestamptz IS NULL
-       OR (created_at, id) < ($2::timestamptz, $3::uuid))
+WHERE created_by = $1 AND kind = ANY($2::text[])
+  AND ($3::timestamptz IS NULL
+       OR (created_at, id) < ($3::timestamptz, $4::uuid))
 ORDER BY created_at DESC, id DESC
-LIMIT $4
+LIMIT $5
 `
 
 type ListExportsParams struct {
 	CreatedBy      uuid.UUID
+	Kinds          []string
 	AfterCreatedAt *time.Time
 	AfterID        *uuid.UUID
 	MaxRows        int32
@@ -467,6 +470,7 @@ type ListExportsRow struct {
 func (q *Queries) ListExports(ctx context.Context, arg ListExportsParams) ([]ListExportsRow, error) {
 	rows, err := q.db.Query(ctx, listExports,
 		arg.CreatedBy,
+		arg.Kinds,
 		arg.AfterCreatedAt,
 		arg.AfterID,
 		arg.MaxRows,

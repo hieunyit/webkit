@@ -1,4 +1,5 @@
 import { ApiError, ERROR_CODES, parseRetryAfter } from './errors';
+import { fallbackErrorCode, isSamePageOrigin, sleep } from './shared';
 import type { ApiProblem, JobItem, ListQueryParams } from './types';
 import { fillPath, type PathsFor, type TypedInitFor, type TypedResponse } from './typed';
 
@@ -27,6 +28,9 @@ export interface ApiRequestOptions {
   accept?: string;
   signal?: AbortSignal;
   skipErrorHooks?: boolean;
+  /** Nội bộ: bỏ qua hook reauth/privacy ở lần thử lại để tránh lặp vô hạn nhưng vẫn chạy 401/429/503. */
+  skipReauthHook?: boolean;
+  skipPrivacyHook?: boolean;
   /** Mặc định bật: tự chờ Retry-After rồi gửi lại 429 (GET, hoặc request có Idempotency-Key). false để tắt. */
   retryOn429?: boolean;
   /** Nội bộ: đếm số lần/tổng thời gian đã chờ sau 429. */
@@ -45,32 +49,31 @@ export interface UploadOptions {
   onProgress?: (progress: UploadProgress) => void;
   /** Huỷ upload: Promise bị từ chối với DOMException AbortError. */
   signal?: AbortSignal;
+  /** Thời gian tối đa cho upload (ms). */
+  timeoutMs?: number;
   /** Mặc định tự sinh; truyền lại cùng khoá khi "thử lại" để server trả lại kết quả cũ thay vì lưu hai lần. */
   idempotencyKey?: string;
   method?: 'POST' | 'PUT';
   skipErrorHooks?: boolean;
+  /** Nội bộ: tránh lặp vô hạn reauth/privacy khi thử lại nhưng không chặn hook 401/429/503. */
+  skipReauthHook?: boolean;
+  skipPrivacyHook?: boolean;
+  /** Mặc định bật: tự chờ Retry-After rồi gửi lại 429 (vì upload luôn có Idempotency-Key). */
+  retryOn429?: boolean;
+  /** Nội bộ: đếm số lần/tổng thời gian đã chờ sau 429. */
+  rateLimitState?: { attempts: number; waitedMs: number };
 }
 
 /** Giới hạn tự gửi lại sau 429: tối đa 2 lần, tổng thời gian chờ không quá 30 giây. */
 export const RATE_LIMIT_MAX_RETRIES = 2;
 export const RATE_LIMIT_MAX_TOTAL_WAIT_MS = 30_000;
+const ETAG_CACHE_MAX = 500;
 
-function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
+function normalizeEtagKey(path: string): string {
+  const base = path.split('?')[0] ?? path;
+  const lastSlash = base.lastIndexOf('/');
+  const colon = base.lastIndexOf(':');
+  return colon > lastSlash ? base.slice(0, colon) : base;
 }
 
 export interface ApiResult<T> {
@@ -154,23 +157,39 @@ export class WebkitApiClient {
   }
 
   getCachedEtag(path: string): string | undefined {
-    return this.etagCache.get(path);
+    return this.etagCache.get(normalizeEtagKey(path));
   }
 
   setCachedEtag(path: string, etag: string): void {
-    this.etagCache.set(path, etag);
+    const key = normalizeEtagKey(path);
+    if (this.etagCache.has(key)) {
+      this.etagCache.delete(key);
+    } else if (this.etagCache.size >= ETAG_CACHE_MAX) {
+      const oldest = this.etagCache.keys().next().value;
+      if (oldest !== undefined) this.etagCache.delete(oldest);
+    }
+    this.etagCache.set(key, etag);
   }
 
   clearEtagCache(): void {
     this.etagCache.clear();
   }
 
+  getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  /** URL của path; từ chối URL tuyệt đối khác origin với baseUrl, vì request mang cookie phiên và Csrf-Token (PSR3 #8). */
+  private resolveUrl(path: string): string {
+    const url = /^[a-z][a-z\d+.-]*:\/\//i.test(path) ? path : `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+    const page = globalThis.location?.href ?? 'http://localhost';
+    if (new URL(url, page).origin !== new URL(this.baseUrl || '/', page).origin) throw new TypeError(`Cross-origin URL refused: ${path}`);
+    return url;
+  }
+
   async requestRaw<T>(path: string, options: ApiRequestOptions = {}): Promise<ApiResult<T>> {
     const method = options.method ?? 'GET';
-    const normalizedPath = path.startsWith('http')
-      ? path
-      : `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
-    const fullUrl = `${normalizedPath}${serializeQuery(options.query)}`;
+    const fullUrl = `${this.resolveUrl(path)}${serializeQuery(options.query)}`;
 
     const headers: Record<string, string> = {
       Accept: options.accept ?? 'application/json',
@@ -182,7 +201,8 @@ export class WebkitApiClient {
       headers['Background-Request'] = 'true';
     }
 
-    if (isMutatingMethod(method) && this.csrfToken) {
+    const sameOrigin = isSamePageOrigin(fullUrl);
+    if (isMutatingMethod(method) && this.csrfToken && sameOrigin) {
       headers['Csrf-Token'] = this.csrfToken;
     }
 
@@ -228,10 +248,17 @@ export class WebkitApiClient {
         method,
         headers,
         body: bodyInit,
-        credentials: 'same-origin',
+        credentials: sameOrigin ? 'same-origin' : 'omit',
         signal: options.signal,
       });
     } catch (err) {
+      if (
+        options.signal?.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        throw err;
+      }
       const problem: ApiProblem = {
         type: 'about:blank',
         title: 'Network error',
@@ -248,8 +275,10 @@ export class WebkitApiClient {
     const location = response.headers.get('Location') ?? undefined;
     const replayed = response.headers.get('Idempotent-Replayed') === 'true';
 
-    if (etag) {
-      this.etagCache.set(etagKey, etag);
+    // ETag của lệnh ghi dạng POST /users/{id}:lock là phiên bản mới của /users/{id}; còn GET ...:count, :preview là một
+    // biểu diễn khác, lưu vào khoá của tài nguyên gốc sẽ làm lần ghi sau gửi sai If-Match (412).
+    if (etag && (method !== 'GET' || etagKey === customBase)) {
+      this.setCachedEtag(etagKey, etag);
     }
 
     if (response.status === 204 || response.status === 304) {
@@ -291,7 +320,7 @@ export class WebkitApiClient {
           type: 'about:blank',
           title: response.statusText || 'Error',
           status: response.status,
-          code: response.status === 503 ? ERROR_CODES.UNAVAILABLE : ERROR_CODES.INTERNAL,
+          code: fallbackErrorCode(response.status),
           request_id: requestId ?? '',
         };
       }
@@ -311,6 +340,7 @@ export class WebkitApiClient {
         } else if (
           response.status === 403 &&
           problem.code === ERROR_CODES.REAUTH_REQUIRED &&
+          !options.skipReauthHook &&
           this.hooks.onReauthRequired
         ) {
           const reauthenticated = await this.hooks.onReauthRequired(apiError);
@@ -318,12 +348,13 @@ export class WebkitApiClient {
             return this.requestRaw<T>(path, {
               ...options,
               idempotencyKey: headers['Idempotency-Key'],
-              skipErrorHooks: true,
+              skipReauthHook: true,
             });
           }
         } else if (
           response.status === 403 &&
           problem.code === ERROR_CODES.PRIVACY_NOTICE_REQUIRED &&
+          !options.skipPrivacyHook &&
           this.hooks.onPrivacyNoticeRequired
         ) {
           const acknowledged = await this.hooks.onPrivacyNoticeRequired(apiError);
@@ -331,7 +362,7 @@ export class WebkitApiClient {
             return this.requestRaw<T>(path, {
               ...options,
               idempotencyKey: headers['Idempotency-Key'],
-              skipErrorHooks: true,
+              skipPrivacyHook: true,
             });
           }
         } else if (response.status === 429) {
@@ -451,7 +482,7 @@ export class WebkitApiClient {
 
   /** Tải nội dung nhị phân/văn bản (vd. file xuất) về Blob kèm tên file từ Content-Disposition. */
   async downloadBlob(path: string, accept = '*/*'): Promise<{ blob: Blob; filename?: string }> {
-    const url = path.startsWith('http') ? path : `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
+    const url = this.resolveUrl(path);
     let response: Response;
     try {
       response = await this.fetchImpl(url, {
@@ -488,104 +519,36 @@ export class WebkitApiClient {
     }
     const cd = response.headers.get('Content-Disposition') ?? '';
     const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
-    return { blob: await response.blob(), filename: m?.[1] ? decodeURIComponent(m[1]) : undefined };
+    let filename: string | undefined;
+    if (m?.[1]) {
+      try {
+        filename = decodeURIComponent(m[1]);
+      } catch {
+        filename = m[1];
+      }
+    }
+    return { blob: await response.blob(), filename };
   }
 
   /**
-   * Tải file lên (multipart/form-data) có tiến độ: XHR vì fetch chưa báo tiến độ gửi. Cùng quy ước với client có kiểu:
-   * CSRF, Accept-Language, Idempotency-Key (tự sinh; truyền lại khi thử lại), lỗi problem+json thành ApiError theo
-   * `code` (i18n theo mã), hook 401/403 xác thực lại (gửi lại cùng khoá)/503. Không tự gửi lại sau 429.
+   * Tải file lên (multipart/form-data) có tiến độ (R3). Phần thân nằm ở ./upload, nạp lười để không vào bundle tải đầu;
+   * cùng quy ước với client có kiểu: CSRF, Idempotency-Key (tự sinh; truyền lại khi thử lại), lỗi problem+json thành
+   * ApiError theo `code`, hook 401/xác thực lại (gửi lại cùng khoá)/429/503.
    */
-  async upload<T = unknown>(path: string, formData: FormData, options: UploadOptions = {}): Promise<T> {
-    const method = options.method ?? 'POST';
-    const url = path.startsWith('http') ? path : `${this.baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
-    const idempotencyKey = options.idempotencyKey ?? generateIdempotencyKey();
-    const { signal } = options;
-    if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
-    const result = await new Promise<{ status: number; body: string; contentType: string; requestId?: string; retryAfter: string | null }>(
-      (resolve, reject) => {
-        const xhr = this.xhrImpl();
-        xhr.open(method, url, true);
-        xhr.withCredentials = true;
-        xhr.setRequestHeader('Accept', 'application/json');
-        xhr.setRequestHeader('Accept-Language', this.hooks.getLocale?.() ?? 'vi');
-        xhr.setRequestHeader('Idempotency-Key', idempotencyKey);
-        if (this.csrfToken) xhr.setRequestHeader('Csrf-Token', this.csrfToken);
-        const onAbort = () => xhr.abort();
-        signal?.addEventListener('abort', onAbort, { once: true });
-        const done = () => signal?.removeEventListener('abort', onAbort);
-        if (options.onProgress && xhr.upload) {
-          xhr.upload.onprogress = (ev: ProgressEvent) => {
-            const total = ev.lengthComputable ? ev.total : 0;
-            options.onProgress?.({ loaded: ev.loaded, total, percent: total ? Math.min(100, Math.round((ev.loaded / total) * 100)) : 0 });
-          };
-        }
-        xhr.onload = () => {
-          done();
-          resolve({
-            status: xhr.status,
-            body: typeof xhr.responseText === 'string' ? xhr.responseText : '',
-            contentType: xhr.getResponseHeader('Content-Type') ?? '',
-            requestId: xhr.getResponseHeader('Request-Id') ?? undefined,
-            retryAfter: xhr.getResponseHeader('Retry-After'),
-          });
-        };
-        xhr.onerror = () => {
-          done();
-          reject(
-            new ApiError({
-              status: 0,
-              isNetworkError: true,
-              problem: { type: 'about:blank', title: 'Network error', status: 0, code: ERROR_CODES.NETWORK_ERROR, request_id: '' },
-            }),
-          );
-        };
-        xhr.onabort = () => {
-          done();
-          reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
-        };
-        xhr.send(formData);
-      },
+  upload<T = unknown>(path: string, formData: FormData, options: UploadOptions = {}): Promise<T> {
+    return import('./upload').then((m) =>
+      m.runUpload<T>(
+        {
+          url: this.resolveUrl(path),
+          csrf: this.csrfToken,
+          hooks: this.hooks,
+          xhr: this.xhrImpl,
+          retry: (o) => this.upload<T>(path, formData, o),
+        },
+        formData,
+        options,
+      ),
     );
-    if (result.status >= 200 && result.status < 300) {
-      if (!result.body) return undefined as T;
-      return (result.contentType.includes('json') ? JSON.parse(result.body) : result.body) as T;
-    }
-    let problem: ApiProblem = {
-      type: 'about:blank',
-      title: 'Error',
-      status: result.status,
-      code: result.status === 503 ? ERROR_CODES.UNAVAILABLE : ERROR_CODES.INTERNAL,
-      request_id: result.requestId ?? '',
-    };
-    if (result.contentType.includes('json')) {
-      try {
-        const parsed = JSON.parse(result.body) as Partial<ApiProblem>;
-        problem = { ...problem, ...parsed, code: parsed.code ?? problem.code, request_id: parsed.request_id ?? problem.request_id };
-      } catch {
-        // thân không phải JSON
-      }
-    }
-    const err = new ApiError({
-      status: result.status,
-      problem,
-      requestId: problem.request_id || result.requestId,
-      retryAfterSeconds: parseRetryAfter(result.retryAfter),
-    });
-    if (!options.skipErrorHooks) {
-      if (result.status === 401) {
-        this.hooks.onUnauthenticated?.(err);
-      } else if (result.status === 403 && problem.code === ERROR_CODES.REAUTH_REQUIRED && this.hooks.onReauthRequired) {
-        if (await this.hooks.onReauthRequired(err)) {
-          return this.upload<T>(path, formData, { ...options, idempotencyKey, skipErrorHooks: true });
-        }
-      } else if (result.status === 429) {
-        this.hooks.onRateLimited?.(err, err.retryAfterSeconds ?? 1);
-      } else if (result.status === 503) {
-        this.hooks.onMaintenance?.(err);
-      }
-    }
-    throw err;
   }
 
   async pollOperation<T extends { status: string } = JobItem>(
@@ -601,7 +564,7 @@ export class WebkitApiClient {
     const terminal = new Set(['succeeded', 'failed', 'cancelled', 'expired', 'ready', 'committed']);
     while (true) {
       if (options?.signal?.aborted) {
-        throw new Error('Polling aborted');
+        throw options.signal.reason ?? new DOMException('Aborted', 'AbortError');
       }
       const item = await this.get<T>(locationPath, undefined, {
         background: true,
@@ -613,7 +576,7 @@ export class WebkitApiClient {
       }
       const delay = delays[Math.min(attempt, delays.length - 1)] ?? 10000;
       attempt += 1;
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await sleep(delay, options?.signal);
     }
   }
 

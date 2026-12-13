@@ -136,6 +136,11 @@ func MigrateAsPlugin(ctx context.Context, core *pgxpool.Pool, g Grants, password
 		return err
 	}
 	defer func() { _ = lockTx.Rollback(context.WithoutCancel(ctx)) }()
+	// Like migrations.rowLocker: the DDL session's timeouts must not end the wait for, or the hold of, this lock.
+	if _, err := lockTx.Exec(ctx, `SELECT set_config('lock_timeout', '0', true), set_config('statement_timeout', '0', true),
+		set_config('idle_in_transaction_session_timeout', '0', true)`); err != nil {
+		return fmt.Errorf("pluginiso: migrate %s: lock: %w", g.ID, err)
+	}
 	if _, err := lockTx.Exec(ctx, `INSERT INTO core.locks (name) VALUES ('plugins.migrate')
 		ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name`); err != nil {
 		return fmt.Errorf("pluginiso: migrate %s: lock: %w", g.ID, err)

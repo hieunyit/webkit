@@ -237,6 +237,8 @@
     },
     "system": {
       "emailTemplates": "Email templates",
+      "bannerMessageEn": "Banner message (English)",
+      "bannerMessageEnHelp": "Leave empty to show the Vietnamese text to English users.",
       "templateNew": "Add template",
       "templateEdit": "Edit template {{code}} ({{locale}})",
       "templateCode": "Template code",

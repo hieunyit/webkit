@@ -36,7 +36,7 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      terminationGracePeriodSeconds: 30
+      terminationGracePeriodSeconds: {{ include "webkit.terminationGracePeriodSeconds" . }}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -64,6 +64,8 @@ spec:
               value: ":{{ .Values.service.targetPort }}"
             - name: WEBKIT_SERVER_OPS_ADDR
               value: ":{{ .Values.service.opsPort }}"
+            - name: WEBKIT_SERVER_SHUTDOWN_DELAY
+              value: "{{ int .Values.shutdownDelaySeconds }}s"
             - name: WEBKIT_MIGRATE_ON_START
               value: "false"
             {{- /* Q2: connection budget = pods (replicaCount + the rolling-update surge of 1) x per-pod connections */}}
@@ -125,7 +127,7 @@ spec:
       volumes:
         - name: config
           configMap:
-            name: {{ include "webkit.fullname" . }}-config
+            name: {{ include "webkit.fullname" . }}-app-config
         - name: tmp
           emptyDir:
-            sizeLimit: 64Mi
+            sizeLimit: {{ include "webkit.tmpSizeLimit" . }}

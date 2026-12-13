@@ -16,7 +16,14 @@ import (
 // Each schema has its own goose table <schema>.goose_db_version. Requires a.pool (set by Run or SetPool).
 func (a *App) Migrate(ctx context.Context) error {
 	sdb := stdlib.OpenDBFromPool(a.pool)
-	defer func() { _ = sdb.Close() }() // wraps the shared pool; close error is irrelevant
+	defer func() { _ = sdb.Close() }()                   // wraps the shared pool; close error is irrelevant
+	lockDB := stdlib.OpenDB(*a.pool.Config().ConnConfig) // its own connection: a small pool must not run out because of it
+	defer func() { _ = lockDB.Close() }()
+	release, err := migrations.Exclusive(ctx, lockDB, "migrations")
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := up(ctx, sdb, "core", migrations.Core()); err != nil {
 		return err
 	}

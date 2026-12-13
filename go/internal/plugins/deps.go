@@ -102,7 +102,7 @@ func (SharedDeps) Deps(_ context.Context, s Spec, base module.Deps) (module.Deps
 		base.Jobs = capJobs{inner: base.Jobs, s: s}
 	}
 	base.Secrets = envSecrets{s: s}
-	base.HTTP = &http.Client{Timeout: 10 * time.Second, Transport: denyTransport{id: s.ID}}
+	base.HTTP = module.NewHTTPClient(&http.Client{Timeout: 10 * time.Second, Transport: denyTransport{id: s.ID}})
 	return base, nil
 }
 

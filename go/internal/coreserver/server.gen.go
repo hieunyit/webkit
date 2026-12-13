@@ -2609,7 +2609,13 @@ type PluginCapabilities struct {
 	// CoreReferences R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai
 	CoreReferences *[]PluginCapabilitiesCoreReferences `json:"core_references,omitempty"`
 	CsvExports     []string                            `json:"csv_exports"`
-	Egress         []struct {
+
+	// Datasets R2: các dataset ("<id>.<name>") mà plugin cung cấp cho hệ thống báo cáo; chỉ có khi khai
+	Datasets *[]string `json:"datasets,omitempty"`
+
+	// DatasetsRead R2: các dataset (exact, "<module>.*" hoặc "*") mà plugin được truy vấn thay mặt người gọi; chỉ có khi khai
+	DatasetsRead *[]string `json:"datasets_read,omitempty"`
+	Egress       []struct {
 		Host  string `json:"host"`
 		Ports []int  `json:"ports"`
 	} `json:"egress"`
@@ -19276,6 +19282,31 @@ func (response ListDatasets422ApplicationProblemPlusJSONResponse) VisitListDatas
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDatasets429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response ListDatasets429ApplicationProblemPlusJSONResponse) VisitListDatasetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }

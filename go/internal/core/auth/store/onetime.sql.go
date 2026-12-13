@@ -12,6 +12,15 @@ import (
 	"github.com/google/uuid"
 )
 
+const emailChangeDeleteOpen = `-- name: EmailChangeDeleteOpen :exec
+DELETE FROM core.email_changes WHERE user_id= $1 AND used_at IS NULL
+`
+
+func (q *Queries) EmailChangeDeleteOpen(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, emailChangeDeleteOpen, userID)
+	return err
+}
+
 const emailChangeInsert = `-- name: EmailChangeInsert :exec
 INSERT INTO core.email_changes(user_id,new_email,token_hash,expires_at) VALUES($1,$2,$3,$4)
 `
@@ -31,6 +40,22 @@ func (q *Queries) EmailChangeInsert(ctx context.Context, arg EmailChangeInsertPa
 		arg.ExpiresAt,
 	)
 	return err
+}
+
+const emailChangeOpenUser = `-- name: EmailChangeOpenUser :one
+SELECT user_id FROM core.email_changes WHERE token_hash= $1 AND used_at IS NULL AND expires_at> $2
+`
+
+type EmailChangeOpenUserParams struct {
+	TokenHash []byte
+	Now       time.Time
+}
+
+func (q *Queries) EmailChangeOpenUser(ctx context.Context, arg EmailChangeOpenUserParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, emailChangeOpenUser, arg.TokenHash, arg.Now)
+	var user_id uuid.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
 }
 
 const emailChangeUse = `-- name: EmailChangeUse :one
@@ -126,6 +151,15 @@ func (q *Queries) InvitationUse(ctx context.Context, arg InvitationUseParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const passwordResetDeleteOpen = `-- name: PasswordResetDeleteOpen :exec
+DELETE FROM core.password_resets WHERE user_id= $1 AND used_at IS NULL
+`
+
+func (q *Queries) PasswordResetDeleteOpen(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, passwordResetDeleteOpen, userID)
+	return err
 }
 
 const passwordResetInsert = `-- name: PasswordResetInsert :exec

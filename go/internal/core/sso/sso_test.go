@@ -394,7 +394,10 @@ func TestSSO05_06_LinkingAndProvisioning(t *testing.T) {
 				}
 			})
 			if c.existing != "" {
-				addUser(t, pool, c.existing, c.withPw)
+				uid := addUser(t, pool, c.existing, c.withPw)
+				if !c.withPw { // as the case says: an invited user (an active one without a password is refused, TestT_1_)
+					pool.Exec(ctx, `UPDATE core.users SET status='invited' WHERE id=$1`, uid)
+				}
 			}
 			f := &flow{h: h, idp: ik}
 			f.start(t, "/x")

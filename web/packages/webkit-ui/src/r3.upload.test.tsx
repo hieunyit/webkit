@@ -65,4 +65,42 @@ describe('R3 UploadField', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The file is larger than 5 B.');
     expect(upload).not.toHaveBeenCalled();
   });
+
+  /** Upload không bao giờ xong, ghi lại signal của từng lần gọi. */
+  const hanging = () => {
+    const signals: AbortSignal[] = [];
+    const upload: UploadFn<unknown> = (_f, o) => {
+      signals.push(o.signal);
+      return new Promise((_res, rej) => o.signal.addEventListener('abort', () => rej(new DOMException('Aborted', 'AbortError'))));
+    };
+    return { signals, upload };
+  };
+
+  it('aborts the upload in flight on unmount (external review #7)', async () => {
+    const { signals, upload } = hanging();
+    const { unmount } = render(withI18n(<UploadField upload={upload} />));
+    await choose(file());
+    await waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]!.aborted).toBe(false);
+    unmount();
+    expect(signals[0]!.aborted).toBe(true);
+  });
+
+  it('aborts the replaced upload when one file only, keeps both when multiple (external review #7)', async () => {
+    const one = hanging();
+    const { unmount } = render(withI18n(<UploadField upload={one.upload} />));
+    await choose(file('a.png'));
+    await choose(file('b.png'));
+    await waitFor(() => expect(one.signals).toHaveLength(2));
+    expect(one.signals.map((s) => s.aborted)).toEqual([true, false]);
+    expect(screen.queryByText(/a\.png \(/)).not.toBeInTheDocument();
+    unmount();
+
+    const many = hanging();
+    render(withI18n(<UploadField multiple upload={many.upload} />));
+    await choose(file('a.png'));
+    await choose(file('b.png'));
+    await waitFor(() => expect(many.signals).toHaveLength(2));
+    expect(many.signals.map((s) => s.aborted)).toEqual([false, false]);
+  });
 });

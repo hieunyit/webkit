@@ -96,25 +96,20 @@ func (q *Queries) ScimGroupInsert(ctx context.Context, arg ScimGroupInsertParams
 
 const scimGroupLock = `-- name: ScimGroupLock :one
 
-SELECT id FROM core.groups WHERE id = $1 FOR UPDATE
+SELECT name, source FROM core.groups WHERE id = $1 FOR UPDATE
 `
 
-// N6: groups.source
-func (q *Queries) ScimGroupLock(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, scimGroupLock, id)
-	err := row.Scan(&id)
-	return id, err
+type ScimGroupLockRow struct {
+	Name   string
+	Source string
 }
 
-const scimGroupLockName = `-- name: ScimGroupLockName :one
-SELECT name FROM core.groups WHERE id = $1 FOR UPDATE
-`
-
-func (q *Queries) ScimGroupLockName(ctx context.Context, id uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, scimGroupLockName, id)
-	var name string
-	err := row.Scan(&name)
-	return name, err
+// N6: groups.source
+func (q *Queries) ScimGroupLock(ctx context.Context, id uuid.UUID) (ScimGroupLockRow, error) {
+	row := q.db.QueryRow(ctx, scimGroupLock, id)
+	var i ScimGroupLockRow
+	err := row.Scan(&i.Name, &i.Source)
+	return i, err
 }
 
 const scimGroupMemberAdd = `-- name: ScimGroupMemberAdd :execrows

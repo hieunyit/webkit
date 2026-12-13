@@ -37,7 +37,8 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
     headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json', ...headers },
   });
 
-function setup(patch?: (c: Call) => Response) {
+function setup(patch?: (c: Call) => Response, banner = SETTINGS.sections.core.banner) {
+  const settings = { ...SETTINGS, sections: { ...SETTINGS.sections, core: { ...SETTINGS.sections.core, banner } } };
   const calls: Call[] = [];
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), 'http://t.local');
@@ -45,8 +46,8 @@ function setup(patch?: (c: Call) => Response) {
     const path = url.pathname.replace(/^\/api\/v1/, '');
     const call = { method, path, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined };
     calls.push(call);
-    if (path === '/settings' && method === 'GET') return json(SETTINGS, 200, { ETag: '"v3"' });
-    if (path === '/settings' && method === 'PATCH') return patch ? patch(call) : json(SETTINGS, 200, { ETag: '"v4"' });
+    if (path === '/settings' && method === 'GET') return json(settings, 200, { ETag: '"v3"' });
+    if (path === '/settings' && method === 'PATCH') return patch ? patch(call) : json(settings, 200, { ETag: '"v4"' });
     if (path.endsWith('/notifications:count')) return json({ unread_count: 0 });
     if (method === 'GET') return json({ items: [] });
     return json({});
@@ -131,5 +132,46 @@ describe('TestS_1_SettingsSchema', () => {
     expect(body.core.password_policy).toEqual({ min_length: 14 });
     expect(body.core.smtp).toEqual({ host: 'mail.example.com', port: 587, from: 'noreply@example.com' });
     expect(body.core.banner).toEqual({ enabled: true, message: { vi: 'Bảo trì 22h', en: 'Bảo trì 22h' } });
+  });
+
+  describe('TestT_3 (EXTERNAL-7 5.4): banner song ngữ', () => {
+    const VI = 'Thông báo toàn hệ thống';
+    const EN = 'Thông báo toàn hệ thống (tiếng Anh)';
+    const bilingual = { enabled: true, level: 'info' as const, message: { vi: 'Bảo trì 22h', en: 'Maintenance at 10pm' } };
+    const save = async (calls: Call[]) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+      await waitFor(() => expect(patches(calls)).toHaveLength(1));
+      return (patches(calls)[0]!.body as Record<string, any>).core;
+    };
+    const ready = async (vi: string) => waitFor(() => expect((screen.getByLabelText(VI) as HTMLInputElement).value).toBe(vi));
+
+    it('lưu cài đặt khác không đụng tới banner (bản tiếng Anh còn nguyên, banner đang tắt không bị bật lại)', async () => {
+      const calls = setup(undefined, { ...bilingual, enabled: false });
+      await screen.findByLabelText(VI);
+      await ready('Bảo trì 22h');
+      expect((screen.getByLabelText(EN) as HTMLInputElement).value).toBe('Maintenance at 10pm');
+      fireEvent.change(screen.getByLabelText('Độ dài mật khẩu tối thiểu'), { target: { value: '14' } });
+      const core = await save(calls);
+      expect(core.password_policy).toEqual({ min_length: 14 });
+      expect(core).not.toHaveProperty('banner');
+    });
+
+    it('sửa từng ngôn ngữ riêng', async () => {
+      const calls = setup(undefined, bilingual);
+      await screen.findByLabelText(VI);
+      await ready('Bảo trì 22h');
+      fireEvent.change(screen.getByLabelText(VI), { target: { value: 'Bảo trì 23h' } });
+      fireEvent.change(screen.getByLabelText(EN), { target: { value: 'Maintenance at 11pm' } });
+      expect((await save(calls)).banner).toEqual({ enabled: true, message: { vi: 'Bảo trì 23h', en: 'Maintenance at 11pm' } });
+    });
+
+    it('bản tiếng Anh trùng tiếng Việt hiện là ô trống và tiếp tục theo bản tiếng Việt', async () => {
+      const calls = setup(undefined, { ...bilingual, message: { vi: 'A', en: 'A' } });
+      await screen.findByLabelText(VI);
+      await ready('A');
+      expect((screen.getByLabelText(EN) as HTMLInputElement).value).toBe('');
+      fireEvent.change(screen.getByLabelText(VI), { target: { value: 'B' } });
+      expect((await save(calls)).banner).toEqual({ enabled: true, message: { vi: 'B', en: 'B' } });
+    });
   });
 });

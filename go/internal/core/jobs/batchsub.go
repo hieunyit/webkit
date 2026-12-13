@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/jobs/store"
@@ -51,21 +52,27 @@ func (s *Service) dispatchBatch(ctx context.Context, tx pgx.Tx, subName string, 
 		if err != nil {
 			return false, err
 		}
-		for _, r := range rows {
-			c := claimed{ev: module.Event{ID: r.EventID, Type: r.Type, Source: r.Source, OccurredAt: r.OccurredAt, Data: r.Data},
-				attempt: r.Attempt + 1, max: r.MaxAttempts}
-			if err := q.StartDelivery(ctx, store.StartDeliveryParams{EventID: c.ev.ID, Subscription: subName, Attempt: c.attempt, Now: now}); err != nil {
+		if len(rows) > 0 {
+			extraIDs := make([]uuid.UUID, 0, len(rows))
+			for _, r := range rows {
+				c := claimed{ev: module.Event{ID: r.EventID, Type: r.Type, Source: r.Source, OccurredAt: r.OccurredAt, Data: r.Data},
+					attempt: r.Attempt + 1, max: r.MaxAttempts}
+				extraIDs = append(extraIDs, c.ev.ID)
+				items = append(items, c)
+			}
+			if err := q.StartDeliveries(ctx, store.StartDeliveriesParams{Subscription: subName, EventIds: extraIDs, Now: now}); err != nil {
 				return false, err
 			}
-			items = append(items, c)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
 	evs := make([]module.Event, len(items))
+	allIDs := make([]uuid.UUID, len(items))
 	for i, c := range items {
 		evs[i] = c.ev
+		allIDs[i] = c.ev.ID
 	}
 	fn := bs.fn
 	s.mu.RLock()
@@ -75,31 +82,46 @@ func (s *Service) dispatchBatch(ctx context.Context, tx pgx.Tx, subName string, 
 		fn = gate.WrapBatch(mod, fn)
 	}
 	handleErr := s.safeBatch(ctx, fn, evs)
+	// Bookkeeping must survive shutdown so delivered batches are not stuck 'running' for 10m and redelivered.
+	bookCtx, bookCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer bookCancel()
 	dbq := store.New(s.DB)
 	doneAt := s.now()
 	if handleErr == nil {
-		for _, c := range items {
-			if err := dbq.MarkDeliveryDelivered(ctx, store.MarkDeliveryDeliveredParams{EventID: c.ev.ID, Subscription: subName, DeliveredAt: doneAt}); err != nil {
-				return true, err
-			}
+		if err := dbq.MarkDeliveriesDelivered(bookCtx, store.MarkDeliveriesDeliveredParams{
+			Subscription: subName, EventIds: allIDs, DeliveredAt: doneAt,
+		}); err != nil {
+			return true, err
 		}
 		return true, nil
 	}
 	code, _ := apierr.Public(handleErr)
 	s.logger().Error("event batch delivery failed", "subscription", subName, "events", len(items), "attempt", first.attempt, "error", handleErr)
+	retryByDelay := map[time.Duration][]uuid.UUID{}
+	var failedIDs []uuid.UUID
 	for _, c := range items {
 		maxA := c.max
 		if bs.maxAttempts > 0 {
 			maxA = int32(bs.maxAttempts)
 		}
-		var err error
 		if c.attempt < maxA {
-			err = dbq.RetryDelivery(ctx, store.RetryDeliveryParams{EventID: c.ev.ID, Subscription: subName,
-				NextAttemptAt: doneAt.Add(s.backoff(int(c.attempt))), LastError: code})
+			d := s.backoff(int(c.attempt))
+			retryByDelay[d] = append(retryByDelay[d], c.ev.ID)
 		} else {
-			err = dbq.MarkDeliveryFailed(ctx, store.MarkDeliveryFailedParams{EventID: c.ev.ID, Subscription: subName, LastError: code})
+			failedIDs = append(failedIDs, c.ev.ID)
 		}
-		if err != nil {
+	}
+	for d, ids := range retryByDelay {
+		if err := dbq.RetryDeliveries(bookCtx, store.RetryDeliveriesParams{
+			Subscription: subName, EventIds: ids, NextAttemptAt: doneAt.Add(d), LastError: code,
+		}); err != nil {
+			return true, err
+		}
+	}
+	if len(failedIDs) > 0 {
+		if err := dbq.MarkDeliveriesFailed(bookCtx, store.MarkDeliveriesFailedParams{
+			Subscription: subName, EventIds: failedIDs, LastError: code,
+		}); err != nil {
 			return true, err
 		}
 	}

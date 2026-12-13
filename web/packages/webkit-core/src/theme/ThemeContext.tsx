@@ -64,9 +64,12 @@ export function meetsWCAGAA(foregroundHex: string, backgroundHex: string, largeT
   return ratio >= (largeText ? 3.0 : 4.5);
 }
 
-export function applyBrandTokens(brand: BrandConfig, root?: HTMLElement): void {
+export function applyBrandTokens(brand: BrandConfig, root?: HTMLElement, resolvedTheme?: 'light' | 'dark'): void {
   const target = root ?? (typeof document !== 'undefined' ? document.documentElement : undefined);
   if (!target) return;
+  const isDark =
+    resolvedTheme === 'dark' ||
+    (resolvedTheme === undefined && (target.classList.contains('dark') || target.getAttribute('data-theme') === 'dark'));
   if (brand.primaryColor) {
     const fg = brand.primaryForegroundColor ?? '#ffffff';
     if (!isHexColor(brand.primaryColor) || !isHexColor(fg)) {
@@ -78,14 +81,33 @@ export function applyBrandTokens(brand: BrandConfig, root?: HTMLElement): void {
       );
     }
     // Màu thương hiệu chỉ áp cho nền sáng: nền tối giữ --wk-primary của token (đủ tương phản trên nền tối).
-    const doc = target.ownerDocument;
-    let style = doc.getElementById('wk-brand-tokens') as HTMLStyleElement | null;
-    if (!style) {
-      style = doc.createElement('style');
-      style.id = 'wk-brand-tokens';
-      doc.head.appendChild(style);
+    // Dùng CSSOM setProperty/removeProperty thay vì chèn <style> để không bị CSP style-src 'self' chặn.
+    if (isDark) {
+      target.style.removeProperty('--wk-primary');
+      target.style.removeProperty('--wk-primary-fg');
+    } else {
+      target.style.setProperty('--wk-primary', brand.primaryColor);
+      target.style.setProperty('--wk-primary-fg', fg);
     }
-    style.textContent = `:root:not(.dark):not([data-theme='dark']){--wk-primary:${brand.primaryColor};--wk-primary-fg:${fg};}`;
+  } else {
+    target.style.removeProperty('--wk-primary');
+    target.style.removeProperty('--wk-primary-fg');
+  }
+}
+
+function readStorage(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota / private mode errors
   }
 }
 
@@ -108,18 +130,14 @@ export function ThemeProvider({
   children: React.ReactNode;
 }) {
   const [theme, setThemeState] = useState<ThemeMode>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem('wk.theme') as ThemeMode | null;
-      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
-    }
+    const saved = readStorage('wk.theme') as ThemeMode | null;
+    if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
     return initialTheme;
   });
 
   const [density, setDensityState] = useState<DensityMode>(() => {
-    if (typeof window !== 'undefined') {
-      const saved = window.localStorage.getItem('wk.density') as DensityMode | null;
-      if (saved === 'comfortable' || saved === 'compact') return saved;
-    }
+    const saved = readStorage('wk.density') as DensityMode | null;
+    if (saved === 'comfortable' || saved === 'compact') return saved;
     return initialDensity;
   });
 
@@ -141,21 +159,17 @@ export function ThemeProvider({
     el.setAttribute('data-theme', resolvedTheme);
     el.classList.toggle('dark', resolvedTheme === 'dark');
     el.setAttribute('data-density', density);
-    applyBrandTokens(brand, el);
+    applyBrandTokens(brand, el, resolvedTheme);
   }, [resolvedTheme, density, brand]);
 
   const setTheme = useCallback((mode: ThemeMode) => {
     setThemeState(mode);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('wk.theme', mode);
-    }
+    writeStorage('wk.theme', mode);
   }, []);
 
   const setDensity = useCallback((mode: DensityMode) => {
     setDensityState(mode);
-    if (typeof window !== 'undefined') {
-      window.localStorage.setItem('wk.density', mode);
-    }
+    writeStorage('wk.density', mode);
   }, []);
 
   const value = useMemo<ThemeContextValue>(

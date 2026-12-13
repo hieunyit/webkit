@@ -19,8 +19,17 @@ SELECT user_id,kind FROM core.password_resets WHERE token_hash= @token_hash AND 
 -- name: PasswordResetUse :execrows
 UPDATE core.password_resets SET used_at=now() WHERE token_hash= @token_hash AND used_at IS NULL AND expires_at> @now;
 
+-- name: PasswordResetDeleteOpen :exec
+DELETE FROM core.password_resets WHERE user_id= @user_id AND used_at IS NULL;
+
+-- name: EmailChangeDeleteOpen :exec
+DELETE FROM core.email_changes WHERE user_id= @user_id AND used_at IS NULL;
+
 -- name: EmailChangeInsert :exec
 INSERT INTO core.email_changes(user_id,new_email,token_hash,expires_at) VALUES(@user_id,@new_email,@token_hash,@expires_at);
+
+-- name: EmailChangeOpenUser :one
+SELECT user_id FROM core.email_changes WHERE token_hash= @token_hash AND used_at IS NULL AND expires_at> @now;
 
 -- name: EmailChangeUse :one
 UPDATE core.email_changes SET used_at=now() WHERE token_hash= @token_hash AND used_at IS NULL AND expires_at> @now RETURNING user_id,new_email;

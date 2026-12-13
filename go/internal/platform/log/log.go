@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type ctxKey struct{}
@@ -169,6 +171,8 @@ func sanitizeAttr(a slog.Attr) slog.Attr {
 		switch v := a.Value.Any().(type) {
 		case map[string]any, map[string]string, []any:
 			return slog.Any(a.Key, redactValue(v))
+		case pgconn.PgError: // R-H2: as a struct value it would be encoded with Detail (the failing row); Error() has none
+			return slog.String(a.Key, v.Error())
 		}
 	}
 	return a

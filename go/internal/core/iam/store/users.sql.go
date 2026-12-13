@@ -60,6 +60,24 @@ func (q *Queries) CountUserSessionsTotal(ctx context.Context, arg CountUserSessi
 	return count, err
 }
 
+const deleteOpenEmailChanges = `-- name: DeleteOpenEmailChanges :exec
+DELETE FROM core.email_changes WHERE user_id = $1 AND used_at IS NULL
+`
+
+func (q *Queries) DeleteOpenEmailChanges(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteOpenEmailChanges, userID)
+	return err
+}
+
+const deleteOpenPasswordResets = `-- name: DeleteOpenPasswordResets :exec
+DELETE FROM core.password_resets WHERE user_id = $1 AND used_at IS NULL
+`
+
+func (q *Queries) DeleteOpenPasswordResets(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteOpenPasswordResets, userID)
+	return err
+}
+
 const deleteUserBindings = `-- name: DeleteUserBindings :many
 DELETE FROM core.role_bindings
 WHERE subject_type = 'user' AND subject_id = $1

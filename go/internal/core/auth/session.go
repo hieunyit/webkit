@@ -48,6 +48,7 @@ type Session struct {
 	// request, so is_super_admin is as fresh as before (no cross-request cache).
 	userName, userEmail string
 	userSuper           bool
+	userStatus          string
 }
 
 func (s *Session) Elevated(now time.Time) bool {
@@ -98,7 +99,8 @@ type NewSession struct {
 	CreatedAt  time.Time // keep the original absolute deadline when rotating
 }
 
-// CreateSession inserts a session and returns the raw cookie value. Exported for the SSO package.
+// CreateSession inserts a session and returns the raw cookie value; the user must be active (account_locked otherwise).
+// In a transaction it locks the user row until commit. Exported for the SSO package.
 func (s *Service) CreateSession(ctx context.Context, q dbq, n NewSession, meta ReqMeta) (string, *Session, error) {
 	raw, h := newSessionID()
 	created := n.CreatedAt
@@ -118,11 +120,14 @@ func (s *Service) CreateSession(ctx context.Context, q dbq, n NewSession, meta R
 	if amr == nil {
 		amr = []string{}
 	}
-	err := store.New(q).SessionInsert(ctx, store.SessionInsertParams{IDHash: h, UserID: n.UserID, State: n.State, CreatedAt: created,
+	inserted, err := store.New(q).SessionInsert(ctx, store.SessionInsertParams{IDHash: h, UserID: n.UserID, State: n.State, CreatedAt: created,
 		LastSeenAt: seen, ExpiresAt: exp, Ip: meta.IP, UserAgent: trunc(meta.UserAgent, 300), AuthMethod: n.AuthMethod, Amr: amr,
 		SsoIssuer: n.SSOIssuer, SsoSid: n.SSOSid, Pending: pj})
 	if err != nil {
 		return "", nil, err
+	}
+	if inserted != 1 { // the user is locked, disabled or gone, possibly since the caller read it (EXTERNAL-7 #2)
+		return "", nil, apierr.New("account_locked")
 	}
 	// Built from what was just inserted instead of re-reading the row (one query less per login, PERF G6b).
 	us := func(t time.Time) time.Time { return t.Truncate(time.Microsecond) } // Postgres timestamptz precision
@@ -149,7 +154,7 @@ func (s *Service) loadSession(ctx context.Context, q dbq, h []byte) (*Session, e
 	}
 	x := Session{IDHash: r.IDHash, UserID: r.UserID, State: r.State, CreatedAt: r.CreatedAt, LastSeenAt: r.LastSeenAt, ExpiresAt: r.ExpiresAt,
 		IP: r.Ip, UserAgent: r.UserAgent, MFAAttempts: int(r.MfaAttempts), ElevatedUntil: r.ElevatedUntil, AuthMethod: r.AuthMethod, AMR: r.Amr,
-		userName: r.UserName, userEmail: r.UserEmail, userSuper: r.UserSuper}
+		userName: r.UserName, userEmail: r.UserEmail, userSuper: r.UserSuper, userStatus: r.UserStatus}
 	if r.SsoIssuer != nil {
 		x.SSOIssuer = *r.SsoIssuer
 	}
@@ -170,10 +175,14 @@ func (s *Service) LookupSession(ctx context.Context, raw string, background bool
 	if err != nil {
 		return nil, err
 	}
+	if sess.userStatus != "active" {
+		_, _ = s.q().SessionDelete(ctx, h)
+		return nil, ErrSessionInvalid
+	}
 	now := s.now()
 	idle := s.idleTimeout(ctx)
 	if !now.Before(sess.ExpiresAt) || now.Sub(sess.LastSeenAt) > idle {
-		_ = s.q().SessionDelete(ctx, h)
+		_, _ = s.q().SessionDelete(ctx, h)
 		return nil, ErrSessionInvalid
 	}
 	if !background && now.Sub(sess.LastSeenAt) > time.Minute {
@@ -201,10 +210,18 @@ func (s *Service) RotateSession(ctx context.Context, old *Session, state string,
 	var raw string
 	var ns *Session
 	err := s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
-		if err := store.New(tx).SessionDelete(ctx, old.IDHash); err != nil {
+		q := store.New(tx)
+		// The user row first (lock order), then the session: lock/disable does the same.
+		if _, err := q.UserLockStatus(ctx, old.UserID); err != nil && !db.IsNoRows(err) {
 			return err
 		}
-		var err error
+		n, err := q.SessionDelete(ctx, old.IDHash)
+		if err != nil {
+			return err
+		}
+		if n != 1 { // revoked meanwhile (logout, lock, password reset): do not resurrect it
+			return apierr.New("session_expired")
+		}
 		raw, ns, err = s.CreateSession(ctx, tx, NewSession{UserID: old.UserID, State: state, AuthMethod: old.AuthMethod, AMR: amr,
 			SSOIssuer: old.SSOIssuer, SSOSid: old.SSOSid, CreatedAt: old.CreatedAt}, meta)
 		return err
@@ -213,7 +230,21 @@ func (s *Service) RotateSession(ctx context.Context, old *Session, state string,
 }
 
 func (s *Service) DeleteSession(ctx context.Context, h []byte) error {
-	return s.q().SessionDelete(ctx, h)
+	_, err := s.q().SessionDelete(ctx, h)
+	return err
+}
+
+// VoidOneTimeTokens voids every unused invitation, password reset, reactivation and email change of the user: a link
+// mailed before a lock, disable or reset must not work afterwards (EXTERNAL-7 #9). Call it in the tx of that change.
+func (s *Service) VoidOneTimeTokens(ctx context.Context, q dbq, userID uuid.UUID) error {
+	st := store.New(q)
+	if err := st.InvitationRevokeOpen(ctx, userID); err != nil {
+		return err
+	}
+	if err := st.PasswordResetDeleteOpen(ctx, userID); err != nil {
+		return err
+	}
+	return st.EmailChangeDeleteOpen(ctx, userID)
 }
 
 // RevokeUserSessions deletes all sessions of a user except `except` (nil = none) — AUTH-13. Call it in the same tx as the
@@ -222,21 +253,32 @@ func (s *Service) RevokeUserSessions(ctx context.Context, q dbq, userID uuid.UUI
 	return store.New(q).SessionDeleteForUser(ctx, store.SessionDeleteForUserParams{UserID: userID, Except: except})
 }
 
-// CountMFAFailure bumps the pending session's failure counter; at 5 the session is destroyed (expired=true).
-func (s *Service) CountMFAFailure(ctx context.Context, sess *Session) (expired bool, err error) {
-	// SEC-REV M2: the failure counter is per user (not per session) so re-logging in does not reset it.
-	// The first MaxMFAAttempts failures are free (one session's worth); beyond that the delay doubles from 30 s up to 15 min.
-	if err := s.mfaUserFail(ctx, sess.UserID); err != nil {
-		return false, err
+// TakeMFAAttempt reserves one second-factor attempt before the code is checked: one per user and one of the session's
+// MaxMFAAttempts. Reserving first is what bounds parallel guesses (EXTERNAL-7 #9): a counter bumped after the check lets
+// every request that passed the gate test a code.
+// SEC-REV M2: the user counter spans sessions, so logging in again does not reset it. Its first MaxMFAAttempts attempts
+// are free; beyond that the delay doubles from 30 s up to 15 min. MFAClear resets it after a right factor.
+func (s *Service) TakeMFAAttempt(ctx context.Context, sess *Session) error {
+	if err := s.take(ctx, "mfa_user", throttleKey(sess.UserID.String()), mfaUserPolicy); err != nil {
+		return err
 	}
-	n, err := s.q().SessionBumpMFAAttempts(ctx, sess.IDHash)
-	if err != nil {
-		return false, err
+	n, err := s.q().SessionTakeMFAAttempt(ctx, store.SessionTakeMFAAttemptParams{IDHash: sess.IDHash, State: sess.State, MaxAttempts: MaxMFAAttempts})
+	if db.IsNoRows(err) {
+		return apierr.New("session_expired")
 	}
-	if n >= MaxMFAAttempts {
-		return true, s.q().SessionDelete(ctx, sess.IDHash)
+	sess.MFAAttempts = int(n)
+	return err
+}
+
+// FailMFAAttempt ends an attempt taken by TakeMFAAttempt that was wrong; the last one destroys the session.
+func (s *Service) FailMFAAttempt(ctx context.Context, sess *Session) error {
+	if sess.MFAAttempts < MaxMFAAttempts {
+		return apierr.New("invalid_credentials")
 	}
-	return false, nil
+	if err := s.DeleteSession(ctx, sess.IDHash); err != nil {
+		return err
+	}
+	return apierr.New("session_expired")
 }
 
 func (s *Service) Elevate(ctx context.Context, sess *Session) (time.Time, error) {
@@ -244,36 +286,7 @@ func (s *Service) Elevate(ctx context.Context, sess *Session) (time.Time, error)
 	return until, s.q().SessionElevate(ctx, store.SessionElevateParams{IDHash: sess.IDHash, Until: &until})
 }
 
-// MFAGate rejects an MFA attempt while the user's progressive delay (per user, across sessions) is running.
-func (s *Service) MFAGate(ctx context.Context, userID uuid.UUID) error {
-	wait, err := s.Blocked(ctx, "mfa_user", throttleKey(userID.String()))
-	if err != nil {
-		return err
-	}
-	if wait > 0 {
-		return apierr.RateLimited(retrySecs(wait))
-	}
-	return nil
-}
-
 // MFAClear resets the per-user MFA failure counter after a successful second factor.
 func (s *Service) MFAClear(ctx context.Context, userID uuid.UUID) {
 	s.Clear(ctx, "mfa_user", throttleKey(userID.String()))
-}
-
-func (s *Service) mfaUserFail(ctx context.Context, userID uuid.UUID) error {
-	key := throttleKey(userID.String())
-	n, err := s.q().ThrottleFail(ctx, store.ThrottleFailParams{Scope: "mfa_user", Key: key})
-	if err != nil || int(n) < MaxMFAAttempts {
-		return err
-	}
-	e := int(n) - MaxMFAAttempts
-	if e > 5 {
-		e = 5
-	}
-	d := 30 * time.Second << e
-	if d > 15*time.Minute {
-		d = 15 * time.Minute
-	}
-	return s.q().ThrottleSetDelay(ctx, store.ThrottleSetDelayParams{Scope: "mfa_user", Key: key, DelaySecs: d.Seconds()})
 }

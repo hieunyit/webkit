@@ -137,14 +137,14 @@ FROM core.exports WHERE id = @id;
 SELECT id, kind, format, escape_formulas, status, row_count, filename, file_size, last_error,
        created_by, expires_at, created_at, updated_at
 FROM core.exports
-WHERE created_by = @created_by
+WHERE created_by = @created_by AND kind = ANY(@kinds::text[])
   AND (sqlc.narg('after_created_at')::timestamptz IS NULL
        OR (created_at, id) < (sqlc.narg('after_created_at')::timestamptz, sqlc.narg('after_id')::uuid))
 ORDER BY created_at DESC, id DESC
 LIMIT @max_rows;
 
 -- name: GetExportFile :one
-SELECT status, content_type, filename, file_size, created_by, expires_at FROM core.exports WHERE id = @id;
+SELECT kind, status, content_type, filename, file_size, created_by, expires_at FROM core.exports WHERE id = @id;
 
 -- name: ImportActorStillValid :one
 -- EXT M6: at commit the creator must not have been locked/disabled meanwhile (user or service account) and, when the

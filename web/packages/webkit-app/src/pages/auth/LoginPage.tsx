@@ -106,8 +106,9 @@ export default function LoginPage() {
                 size="lg"
                 className="w-full"
                 onClick={() => {
+                  const baseUrl = api.getBaseUrl().replace(/\/$/, '');
                   window.location.assign(
-                    `/api/v1/auth/sso/${encodeURIComponent(p.id)}/authorize?return_to=${encodeURIComponent(returnTo)}`,
+                    `${baseUrl}/auth/sso/${encodeURIComponent(p.id)}/authorize?return_to=${encodeURIComponent(returnTo)}`,
                   );
                 }}
               >

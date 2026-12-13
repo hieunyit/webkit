@@ -228,7 +228,12 @@ export function useConflict412<TValues = Record<string, unknown>>(opts: UseConfl
       if (!isConflict412(error)) return false;
       const o = optsRef.current;
       const local = localValues ?? o.form?.getValues() ?? {};
-      const latest = await o.loadLatest();
+      let latest: Conflict412Latest<TValues>;
+      try {
+        latest = await o.loadLatest();
+      } catch {
+        return false;
+      }
       setState({ local: pick(flattenFormValues(local)), server: pick(flattenFormValues(latest.values)), latest });
       return true;
     },

@@ -155,24 +155,58 @@ type forwardLine struct {
 // Forward delivers the audit events named by a batch of core.audit.recorded outbox events. An event whose audit row
 // no longer exists (partition dropped past retention) is skipped.
 func (f *Forwarder) Forward(ctx context.Context, evs []module.Event) error {
-	var body bytes.Buffer
-	ids := make([]string, 0, len(evs))
+	want := make([]uuid.UUID, 0, len(evs)) // in delivery order
+	rows := make(map[uuid.UUID]store.GetEventRow, len(evs))
+	q := store.New(f.db)
+	var keyIDs []uuid.UUID
+	var keyAts []time.Time
+	var unkeyed []uuid.UUID // payload without occurred_at
 	for _, ev := range evs {
 		var d struct {
-			ID uuid.UUID `json:"id"`
+			ID         uuid.UUID `json:"id"`
+			OccurredAt time.Time `json:"occurred_at"`
 		}
 		if err := json.Unmarshal(ev.Data, &d); err != nil || d.ID == uuid.Nil {
 			slog.Warn("audit forward: malformed core.audit.recorded event skipped", "event_id", ev.ID.String())
 			continue
 		}
-		row, err := store.New(f.db).GetEvent(ctx, d.ID)
+		want = append(want, d.ID)
+		if d.OccurredAt.IsZero() {
+			unkeyed = append(unkeyed, d.ID)
+		} else {
+			keyIDs, keyAts = append(keyIDs, d.ID), append(keyAts, d.OccurredAt)
+		}
+	}
+	loadErr := func(err error) error {
+		metrics.AuditForwardFailures.WithLabelValues("load").Inc()
+		return fmt.Errorf("audit forward: load %d events: %w", len(want), err)
+	}
+	if len(keyIDs) > 0 {
+		found, err := q.EventsForForward(ctx, store.EventsForForwardParams{Ids: keyIDs, Ats: keyAts})
+		if err != nil {
+			return loadErr(err)
+		}
+		for _, r := range found {
+			rows[r.ID] = store.GetEventRow(r)
+		}
+	}
+	for _, id := range unkeyed {
+		r, err := q.GetEvent(ctx, id)
 		if db.IsNoRows(err) {
-			slog.Warn("audit forward: audit event not found, skipped", "audit_event_id", d.ID.String())
 			continue
 		}
 		if err != nil {
-			metrics.AuditForwardFailures.WithLabelValues("load").Inc()
-			return fmt.Errorf("audit forward: load %s: %w", d.ID, err)
+			return loadErr(err)
+		}
+		rows[id] = r
+	}
+	var body bytes.Buffer
+	ids := make([]string, 0, len(want))
+	for _, id := range want {
+		row, ok := rows[id]
+		if !ok {
+			slog.Warn("audit forward: audit event not found, skipped", "audit_event_id", id.String())
+			continue
 		}
 		e := eventFromRow(row)
 		if !f.cfg.IncludePII {

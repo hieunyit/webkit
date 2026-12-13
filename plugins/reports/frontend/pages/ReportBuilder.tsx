@@ -6,22 +6,32 @@ import { useReportsApi, type Dataset, type DatasetQuery, type Report, type Repor
 import { ReportChart } from './ReportChart';
 
 // Report builder: name + chart type + 1-4 sources. Each source: pick a dataset (GET /reports/datasets, already
-// narrowed to what the viewer may query), then its metrics, up to two group-by dimensions and one filter. Preview
-// runs the unsaved definition (POST /reports:preview); Save creates or updates (PATCH with If-Match).
+// narrowed to what the viewer may query), then its metrics, up to two group-by dimensions and its filters. Preview
+// runs the unsaved definition (POST /reports:preview); Save creates or updates (PATCH with If-Match). PATCH replaces
+// the whole definition, so a draft keeps every query field it does not edit (time range, limit, order, row level).
 
 type Filter = NonNullable<DatasetQuery['filters']>[number];
-type Draft = { dataset_id: string; metrics: string[]; group_by: string[]; filter: Filter | null };
+type FilterSpec = Dataset['filters'][number];
+// edited: the user changed the values, so blank ones are unfilled inputs; a blank value loaded from the server is a real one.
+type FilterDraft = Filter & { edited?: boolean };
+type Draft = { dataset_id: string; metrics: string[]; group_by: string[]; filters: FilterDraft[]; rest: Omit<DatasetQuery, 'metrics' | 'group_by' | 'filters'> };
 
 const MAX_SOURCES = 4;
-const emptyDraft = (): Draft => ({ dataset_id: '', metrics: [], group_by: [], filter: null });
+const MAX_FILTERS = 20; // the server's limit per query
+const emptyDraft = (): Draft => ({ dataset_id: '', metrics: [], group_by: [], filters: [], rest: {} });
+const newFilter = (f: FilterSpec): FilterDraft => ({ field: f.name, op: f.ops?.[0] ?? 'eq', values: [''], edited: true });
 
 function toDraft(s: ReportDefinition['sources'][number]): Draft {
-  return { dataset_id: s.dataset_id, metrics: s.query.metrics ?? [], group_by: s.query.group_by ?? [], filter: s.query.filters?.[0] ?? null };
+  const { metrics = [], group_by = [], filters = [], ...rest } = s.query;
+  return { dataset_id: s.dataset_id, metrics, group_by, filters, rest };
 }
 
 function toSource(d: Draft): ReportDefinition['sources'][number] {
-  const query: DatasetQuery = { metrics: d.metrics, group_by: d.group_by };
-  if (d.filter && d.filter.values.some((v) => v !== '')) query.filters = [{ ...d.filter, values: d.filter.values.filter((v) => v !== '') }];
+  const query: DatasetQuery = { ...d.rest, metrics: d.metrics, group_by: d.group_by };
+  const filters = d.filters.map(({ edited, ...f }) => (edited ? { ...f, values: f.values.filter((v) => v !== '') } : f)).filter((f) => f.values.length > 0);
+  if (filters.length) query.filters = filters;
+  // Sorting by a metric the user just removed would be refused (removed dimensions: see group_by); no metrics = all.
+  if (d.rest.order_by && d.metrics.length) query.order_by = d.rest.order_by.filter((o) => d.metrics.includes(o.field) || d.group_by.includes(o.field));
   return { dataset_id: d.dataset_id, query };
 }
 
@@ -33,6 +43,62 @@ export function errorText(err: unknown, t: (k: string, o?: Record<string, unknow
   if (e?.code === 'etag_mismatch') return t('error.conflict');
   if (e?.code === 'permission_denied') return t('error.forbidden');
   return t('error.generic');
+}
+
+function FilterRow({
+  id,
+  n,
+  specs,
+  filter,
+  label,
+  onChange,
+}: {
+  id: string;
+  n: number;
+  specs: FilterSpec[];
+  filter: FilterDraft;
+  label: (x?: { vi: string; en: string }) => string;
+  onChange: (next: FilterDraft | null) => void;
+}) {
+  const { t } = useTranslation('reports');
+  const spec = specs.find((f) => f.name === filter.field);
+  const set = (k: number, v: string) => onChange({ ...filter, values: filter.values.map((x, m) => (m === k ? v : x)), edited: true });
+  const name = t('builder.filterValue', { n });
+  return (
+    <div role="group" aria-label={t('builder.filter', { n })} className="space-y-1">
+      <Label htmlFor={id}>{t('builder.filter', { n })}</Label>
+      <Select
+        id={id}
+        value={filter.field}
+        onChange={(e) => {
+          const next = specs.find((f) => f.name === e.target.value);
+          onChange(next ? newFilter(next) : null);
+        }}
+      >
+        <option value="">{t('builder.none')}</option>
+        {specs.map((f) => (
+          <option key={f.name} value={f.name}>
+            {label(f.label)}
+          </option>
+        ))}
+      </Select>
+      {filter.op !== 'eq' && <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t(`op.${filter.op}`)}</div>}
+      {filter.values.map((v, k) =>
+        spec?.values?.length ? (
+          <Select key={k} aria-label={name} value={v} onChange={(e) => set(k, e.target.value)}>
+            <option value="">{t('builder.pickValue')}</option>
+            {spec.values.map((x) => (
+              <option key={x} value={x}>
+                {x}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <Input key={k} aria-label={name} value={v} maxLength={200} onChange={(e) => set(k, e.target.value)} />
+        ),
+      )}
+    </div>
+  );
 }
 
 export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id?: string) => void }) {
@@ -66,7 +132,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
   const update = (i: number, patch: Partial<Draft>) => setDrafts((all) => all.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const pickDataset = (i: number, id: string) => {
     const ds = byID.get(id);
-    update(i, { dataset_id: id, metrics: ds?.metrics.slice(0, 1).map((m) => m.name) ?? [], group_by: ds?.dimensions.slice(0, 1).map((d) => d.name) ?? [], filter: null });
+    update(i, { dataset_id: id, metrics: ds?.metrics.slice(0, 1).map((m) => m.name) ?? [], group_by: ds?.dimensions.slice(0, 1).map((d) => d.name) ?? [], filters: [], rest: {} });
   };
 
   const runPreview = async () => {
@@ -174,60 +240,52 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
                     ))}
                   </div>
                   <div className="space-y-1">
-                    {[0, 1].map((g) => (
-                      <div key={g} className="space-y-1">
-                        <Label htmlFor={`gb-${i}-${g}`}>{t('builder.groupBy', { n: g + 1 })}</Label>
-                        <Select
-                          id={`gb-${i}-${g}`}
-                          value={d.group_by[g] ?? ''}
-                          onChange={(e) => {
-                            const next = [...d.group_by];
-                            next[g] = e.target.value;
-                            update(i, { group_by: next.filter(Boolean) });
-                          }}
-                        >
-                          <option value="">{t('builder.none')}</option>
-                          {ds.dimensions.map((x) => (
-                            <option key={x.name} value={x.name}>
-                              {label(x.label)}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                    ))}
+                    {[0, 1].map((g) => {
+                      const other = d.group_by[g === 0 ? 1 : 0];
+                      return (
+                        <div key={g} className="space-y-1">
+                          <Label htmlFor={`gb-${i}-${g}`}>{t('builder.groupBy', { n: g + 1 })}</Label>
+                          <Select
+                            id={`gb-${i}-${g}`}
+                            value={d.group_by[g] ?? ''}
+                            onChange={(e) => {
+                              const next = [...d.group_by];
+                              next[g] = e.target.value;
+                              const dedup = [...new Set(next.filter(Boolean))];
+                              const gone = d.group_by.filter((x) => !dedup.includes(x));
+                              const rest = d.rest.order_by ? { ...d.rest, order_by: d.rest.order_by.filter((o) => !gone.includes(o.field)) } : d.rest;
+                              update(i, { group_by: dedup, rest });
+                            }}
+                          >
+                            <option value="">{t('builder.none')}</option>
+                            {ds.dimensions.map((x) => (
+                              <option key={x.name} value={x.name} disabled={Boolean(other && other === x.name)}>
+                                {label(x.label)}
+                              </option>
+                            ))}
+                          </Select>
+                        </div>
+                      );
+                    })}
                   </div>
                   {ds.filters.length > 0 && (
-                    <div className="space-y-1">
-                      <Label htmlFor={`ff-${i}`}>{t('builder.filter')}</Label>
-                      <Select
-                        id={`ff-${i}`}
-                        value={d.filter?.field ?? ''}
-                        onChange={(e) => update(i, { filter: e.target.value ? { field: e.target.value, op: 'eq', values: [''] } : null })}
-                      >
-                        <option value="">{t('builder.none')}</option>
-                        {ds.filters.map((f) => (
-                          <option key={f.name} value={f.name}>
-                            {label(f.label)}
-                          </option>
-                        ))}
-                      </Select>
-                      {d.filter &&
-                        (() => {
-                          const spec = ds.filters.find((f) => f.name === d.filter?.field);
-                          const set = (v: string) => update(i, { filter: { ...(d.filter as Filter), values: [v] } });
-                          return spec?.values?.length ? (
-                            <Select aria-label={t('builder.filterValue')} value={d.filter.values[0] ?? ''} onChange={(e) => set(e.target.value)}>
-                              <option value="">{t('builder.pickValue')}</option>
-                              {spec.values.map((v) => (
-                                <option key={v} value={v}>
-                                  {v}
-                                </option>
-                              ))}
-                            </Select>
-                          ) : (
-                            <Input aria-label={t('builder.filterValue')} value={d.filter.values[0] ?? ''} maxLength={200} onChange={(e) => set(e.target.value)} />
-                          );
-                        })()}
+                    <div className="space-y-2">
+                      {d.filters.map((f, k) => (
+                        <FilterRow
+                          key={k}
+                          id={`ff-${i}-${k}`}
+                          n={k + 1}
+                          specs={ds.filters}
+                          filter={f}
+                          label={label}
+                          onChange={(next) => update(i, { filters: next ? d.filters.map((x, m) => (m === k ? next : x)) : d.filters.filter((_, m) => m !== k) })}
+                        />
+                      ))}
+                      {d.filters.length < MAX_FILTERS && (
+                        <Button variant="ghost" size="sm" onClick={() => update(i, { filters: [...d.filters, newFilter(ds.filters[0] as FilterSpec)] })}>
+                          {t('builder.addFilter')}
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>
@@ -260,7 +318,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
         {preview && (
           <div className="grid gap-4 md:grid-cols-2" data-testid="report-preview">
             {preview.sources.map((s, i) => (
-              <div key={i} className="space-y-2">
+              <div key={`${s.dataset_id}-${i}`} className="space-y-2">
                 <h3 className="text-[length:var(--wk-text-sm)] font-semibold">{label(s.title) || s.dataset_id}</h3>
                 <ReportChart source={s} chart={preview.chart} title={label(s.title) || s.dataset_id} />
               </div>

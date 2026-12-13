@@ -12,24 +12,16 @@ import (
 	"github.com/google/uuid"
 )
 
-const sessionBumpMFAAttempts = `-- name: SessionBumpMFAAttempts :one
-UPDATE core.sessions SET mfa_attempts = mfa_attempts + 1 WHERE id_hash= $1 RETURNING mfa_attempts
-`
-
-func (q *Queries) SessionBumpMFAAttempts(ctx context.Context, idHash []byte) (int32, error) {
-	row := q.db.QueryRow(ctx, sessionBumpMFAAttempts, idHash)
-	var mfa_attempts int32
-	err := row.Scan(&mfa_attempts)
-	return mfa_attempts, err
-}
-
-const sessionDelete = `-- name: SessionDelete :exec
+const sessionDelete = `-- name: SessionDelete :execrows
 DELETE FROM core.sessions WHERE id_hash= $1
 `
 
-func (q *Queries) SessionDelete(ctx context.Context, idHash []byte) error {
-	_, err := q.db.Exec(ctx, sessionDelete, idHash)
-	return err
+func (q *Queries) SessionDelete(ctx context.Context, idHash []byte) (int64, error) {
+	result, err := q.db.Exec(ctx, sessionDelete, idHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const sessionDeleteForUser = `-- name: SessionDeleteForUser :execrows
@@ -65,7 +57,7 @@ func (q *Queries) SessionElevate(ctx context.Context, arg SessionElevateParams) 
 
 const sessionGet = `-- name: SessionGet :one
 SELECT s.id_hash,s.user_id,s.state,s.created_at,s.last_seen_at,s.expires_at,s.ip,s.user_agent,s.mfa_attempts,s.elevated_until,s.auth_method,s.amr,s.sso_issuer,s.sso_sid,s.pending,
-  u.name AS user_name, u.email AS user_email, u.is_super_admin AS user_super
+  u.name AS user_name, u.email AS user_email, u.is_super_admin AS user_super, u.status AS user_status
 FROM core.sessions s JOIN core.users u ON u.id = s.user_id WHERE s.id_hash= $1
 `
 
@@ -88,6 +80,7 @@ type SessionGetRow struct {
 	UserName      string
 	UserEmail     string
 	UserSuper     bool
+	UserStatus    string
 }
 
 // JOINs the owner so the cookie path needs no extra UserIsSuper/GetUserRef query (P2): is_super_admin is read fresh with
@@ -114,18 +107,20 @@ func (q *Queries) SessionGet(ctx context.Context, idHash []byte) (SessionGetRow,
 		&i.UserName,
 		&i.UserEmail,
 		&i.UserSuper,
+		&i.UserStatus,
 	)
 	return i, err
 }
 
-const sessionInsert = `-- name: SessionInsert :exec
+const sessionInsert = `-- name: SessionInsert :execrows
 INSERT INTO core.sessions(id_hash,user_id,state,created_at,last_seen_at,expires_at,ip,user_agent,auth_method,amr,sso_issuer,sso_sid,pending)
-VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11::text,''),NULLIF($12::text,''),$13)
+SELECT $1::bytea,u.id,$2::text,$3::timestamptz,$4::timestamptz,$5::timestamptz,$6::text,$7::text,$8::text,$9::text[],
+  NULLIF($10::text,''),NULLIF($11::text,''),$12::jsonb
+FROM core.users u WHERE u.id= $13 AND u.status='active' FOR NO KEY UPDATE
 `
 
 type SessionInsertParams struct {
 	IDHash     []byte
-	UserID     uuid.UUID
 	State      string
 	CreatedAt  time.Time
 	LastSeenAt time.Time
@@ -137,12 +132,15 @@ type SessionInsertParams struct {
 	SsoIssuer  string
 	SsoSid     string
 	Pending    []byte
+	UserID     uuid.UUID
 }
 
-func (q *Queries) SessionInsert(ctx context.Context, arg SessionInsertParams) error {
-	_, err := q.db.Exec(ctx, sessionInsert,
+// EXTERNAL-7 #2: no session for a user that is not active. The row lock serialises with lock/disable (which update the
+// user, then delete its sessions): either this insert waits and sees the new status, or the delete sees this session.
+// FOR NO KEY UPDATE and not FOR SHARE: the same tx updates last_login_at, and two logins upgrading a share lock deadlock.
+func (q *Queries) SessionInsert(ctx context.Context, arg SessionInsertParams) (int64, error) {
+	result, err := q.db.Exec(ctx, sessionInsert,
 		arg.IDHash,
-		arg.UserID,
 		arg.State,
 		arg.CreatedAt,
 		arg.LastSeenAt,
@@ -154,8 +152,12 @@ func (q *Queries) SessionInsert(ctx context.Context, arg SessionInsertParams) er
 		arg.SsoIssuer,
 		arg.SsoSid,
 		arg.Pending,
+		arg.UserID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const sessionMergePending = `-- name: SessionMergePending :exec
@@ -170,6 +172,26 @@ type SessionMergePendingParams struct {
 func (q *Queries) SessionMergePending(ctx context.Context, arg SessionMergePendingParams) error {
 	_, err := q.db.Exec(ctx, sessionMergePending, arg.Patch, arg.IDHash)
 	return err
+}
+
+const sessionTakeMFAAttempt = `-- name: SessionTakeMFAAttempt :one
+UPDATE core.sessions SET mfa_attempts = mfa_attempts + 1
+WHERE id_hash= $1 AND state= $2 AND mfa_attempts < $3::int RETURNING mfa_attempts
+`
+
+type SessionTakeMFAAttemptParams struct {
+	IDHash      []byte
+	State       string
+	MaxAttempts int32
+}
+
+// Counts the attempt before the code is checked, so N parallel requests cannot share one attempt; no row = no session or
+// no attempt left.
+func (q *Queries) SessionTakeMFAAttempt(ctx context.Context, arg SessionTakeMFAAttemptParams) (int32, error) {
+	row := q.db.QueryRow(ctx, sessionTakeMFAAttempt, arg.IDHash, arg.State, arg.MaxAttempts)
+	var mfa_attempts int32
+	err := row.Scan(&mfa_attempts)
+	return mfa_attempts, err
 }
 
 const sessionTouch = `-- name: SessionTouch :exec

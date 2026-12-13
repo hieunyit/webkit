@@ -188,3 +188,111 @@ Sửa:
 | C1 lexer `U&''`/`E''` | Đã sửa | `check` giải mã `E''` và cấm `U&` (Go guard đã có) | `TestP_7_sql_escaped_keywords` |
 | Low ESLint alias `const w = window` | Đã sửa | Rule `no-global-alias`, `no-beacon-element`: bắt alias, `new Image().src` tuyệt đối, `createElement('script'/'iframe'/'link'…)`; CSP vẫn là chốt chặn thật | ca "P7 …" trong `eslint.test.mjs` |
 
+
+## Đợt R (wip/wave-r, 55e7535 + cây làm việc)
+
+DB `webkit_psr3`. Các test `TestR_1_*`, `TestP_7_InitTimeout`, `TestP_7_PendingApprovalNarrowsDeps`, `TestP_7_UnapprovedCriticalDoesNotStopStartup` đều pass. PoC đặt ở `scratchpad/psr/r1`, `r2`.
+
+### High
+**R-H1. `isolation: trusted` lấy từ manifest đã biên dịch, không lấy từ bản đã duyệt.**
+- Vị trí: `go/webkit/plugins.go:231`, `go/webkit/plugin_iso.go:54-77`, `go/webkit/migrate.go:33`.
+- Hậu quả: plugin isolated bị sửa `plugin.yaml` thành trusted sẽ chạy migration bằng migrate role, tức DDL tự do trên `core`. Init của nó cũng nhận pool lõi, ngay cả khi đang `pending_approval`.
+- Hệ quả: lớp chặn duy nhất là CI (`check` so `plugins_gen.go` với `plugins.capabilities.json`) cùng CODEOWNERS của `plugins.lock`. Trong khi đó `cmd/server/plugins_gen.go` và `plugins/*/plugin.yaml` không thuộc CODEOWNERS. Chỉ cần sửa đồng bộ yaml và JSON nhúng là `GitApproved` cũng khớp.
+- Xác minh bằng đọc code.
+- Sửa:
+  - chỉ coi plugin là trusted khi `GitApproved(id)` hoặc bản duyệt ghi `isolation: trusted`, nếu không thì hạ về isolated hoặc failed;
+  - thêm `/cmd/server/plugins_gen.go` và `/plugins/*/plugin.yaml` vào CODEOWNERS;
+  - ghi trong tài liệu rằng branch protection phải bắt buộc job `plugins` và review của code owner.
+
+**R-H2. FK `core_references` chặn được việc xoá group lõi, kể cả SCIM deprovision.**
+- Vị trí: `go/internal/migrations/guard_plugin.go:80-100`, `iam/queries/groups.sql:24`, `sso/queries/scim.sql:68`.
+- Guard cho qua:
+  - `g uuid NOT NULL REFERENCES core.groups(id) ON DELETE SET NULL`;
+  - `ON DELETE SET NULL` đi kèm `CHECK (g IS NOT NULL)`;
+  - FK CASCADE sang bảng A, trong khi bảng B của plugin tham chiếu A với mặc định NO ACTION.
+- Đã kiểm: guard trả `nil` (test `psr3_guard_test.go`), và `DELETE FROM core.groups` báo lỗi `null value … violates not-null constraint`. DETAIL của lỗi còn lộ dòng dữ liệu của plugin vào log lõi.
+- Users chỉ bị anonymize bằng UPDATE nên không bị ảnh hưởng.
+- Sửa:
+  - guard từ chối `NOT NULL`/`CHECK` trên cột SET NULL;
+  - mọi FK nội bộ trỏ tới bảng có `core_references` phải là CASCADE;
+  - provision kiểm lại bằng `pg_constraint`.
+
+### Medium
+- **R-M1. Plugin trusted dùng pool lõi mà không có trần.**
+  - `max_conns` mặc định là 10, trong khi tier standard cho `concurrency` 64 (`plugins.go:144-147`, `budget.go:103`).
+  - Một plugin trusted chạy truy vấn chậm sẽ chiếm hết pool lõi, trái với mục tiêu (a).
+  - Sửa: dùng semaphore theo `db_pool` của tier quanh mọi lần acquire của plugin trusted.
+- **R-M2. Egress SSRF qua thư viện bên thứ ba vẫn chỉ là cảnh báo.**
+  - Analyzer báo `otlptracehttp.New(WithEndpointURL("http://169.254.169.254"))` và `push.New(...)` chỉ ở mức `[warning] not declared`, và không báo gì khi module đã khai trong `dependencies:`.
+  - Đã kiểm bằng analyzer. Các PoC cũ (procfs, goose, oauth2 nil, ServerContextKey, reflect, file `!cgo`) nay đều là **error**.
+  - Sửa: thêm các client HTTP thường gặp vào denylist, hoặc chặn ở mức process (proxy và NetworkPolicy chặn metadata).
+- **R-M3. Registry dataset dùng chung một semaphore 8 suất.**
+  - Vị trí: `reporting.go:40`, không có trần theo actor.
+  - Đã kiểm (subagent R2): 8 truy vấn chậm làm truy vấn của người khác chờ 4,8/5s rồi nhận 503.
+  - Sửa: giới hạn theo actor và rate limit cho route `/datasets`.
+
+### Low
+- `plugin_read_apply` chỉ xét `enabled` và `missing`, nên khi target hoặc reader ở trạng thái `tripped`, `pending_approval` hay `failed` thì quyền vẫn còn. `Trip()` cũng không gọi apply.
+- `checkGenerated` chỉ đòi CODEOWNERS phủ `plugins/<id>/plugin.yaml`, chưa đòi phủ cả cây plugin.
+- `verifyExternal` không phát hiện EXECUTE thừa trên `core_api.*` ngoài danh sách. Phần còn lại đạt: quyền thừa trên view, thiếu/thừa REFERENCES qua `verifyIsolation`, mật khẩu bằng biến psql, `ON_ERROR_STOP`.
+- Dataset: kết quả row-level không kiểm cột (`reporting.go:316`); `stats_audit_daily` có `scope_id` cùng số đếm nhỏ.
+- `users_directory` (id, name, status, created_at) và `group_member_counts` không có dữ liệu liên lạc, đạt.
+- Lỗi FK `23503` cho plugin biết một UUID user có tồn tại hay không (rủi ro thấp).
+
+### Đã kiểm và đạt
+- `:approveCapabilities` từ chối trusted (409).
+- Manifest buộc trusted đi với git.
+- ApprovalHash phủ `isolation`, `approval_mode` và `tier`.
+- Disable/enable thu hồi `plugin_read`.
+- Trigger (`EXECUTE PROCEDURE`) và RULE bị guard chặn.
+- Phía R2: cache chỉ dùng chung cho người giữ quyền toàn hệ thống, và không tiêm SQL được qua tên dimension/filter/sort (đã chạy).
+- Gate `datasets_read` hoạt động; plugin reports truy vấn dưới quyền của người xem.
+- **TestP_7 (100 thay cho 64):** trần `max_concurrency` là 256 nên giá trị 100 không bị kẹp; test vẫn chứng minh được `critical`/limits chưa duyệt không có hiệu lực.
+
+### R3 (storage/upload)
+Review đã xong. Trạng thái dưới đây do bên sửa (R3) tự ghi, chưa được rà soát lại. Đã kiểm rằng các test nêu tên bắt được lỗi: chạy trên code cũ, hoặc đưa từng lỗi trở lại code mới.
+
+| Finding | Mức | Trạng thái | Cách sửa | Test |
+|---|---|---|---|---|
+| R3-M1. Byte đang tải lên không tính vào quota (PoC: quota 1 MB giữ 6,29 MB) | Medium | Đã sửa | Giữ chỗ dần dưới khoá dòng namespace (migration `202612231202`) | `TestR_3_PendingBytesCountTowardQuota` |
+| R3-M2a. Reconcile/discard xoá được byte của object đang dùng | Medium | Đã sửa | UPDATE có điều kiện `pending → deleting` trước khi chạm blob | `TestR_3_ReconcileNeverTouchesCommitted`, `TestR_3_SlowPutReclaimed` |
+| R3-M2b. twophase chạy `Undo` trước khi kiểm state | Medium | Đã sửa | Nhận quyền bằng state `rolling_back` trong transaction ngắn, `Undo` ngoài transaction | `TestR_3_TwoPhaseConcurrentRollback`, `TestR_3_TwoPhaseRollbackVsCommit` |
+| R3-M2c. `PGBlobStore.Open` không phát hiện chunk thiếu | Medium | Đã sửa | Kiểm dãy chunk liên tục và tổng kích thước | `TestR_3_MissingChunksDetected` |
+| R3-L3. Phân trang List bỏ sót key | Low | Đã sửa | `key COLLATE "C" > $3` | `TestR_3_ListPagesEveryKey` |
+| R3-L4. Khoá ký download là hằng số khi thiếu env | Low | Đã sửa | Khoá dẫn xuất riêng; thiếu env thì ngẫu nhiên theo process | `TestR_3_DownloadKeyNotConstant` |
+| R3-L5. Download không kiểm gate của plugin | Low | Đã sửa | 404 khi plugin tắt, tripped, chưa duyệt hoặc đã gỡ | `TestR_3_DownloadChecksGate`, `TestR_3_InventoryAttachmentsPlugin` |
+| R3-L6. clamd trả OK cho file không quét hết | Low | Đã ghi tài liệu | `AlertExceedsMax`, `AlertEncrypted` và các giới hạn trong plugin-sidecars.md; đã thử với clamd 1.4 thật. Lõi không tự phát hiện được cấu hình sai | không có test tự động |
+| R3-L7. Tên file còn ký tự bidi/format | Low | Đã sửa | Bỏ mọi ký tự Cc, Cf, Zl, Zp | `TestR_3_Sniff` |
+| R3-L8. Client gửi cookie và CSRF tới origin khác | Low | Đã sửa | `resolveUrl` từ chối URL khác origin | `upload.test.ts` |
+
+Phần bổ sung từ review ngoài #7: xem EXTERNAL-7-R3.md.
+
+### Kết luận
+**Chưa merge vào master được.** Phải sửa trước:
+1. R-H1 (trusted theo bản duyệt, cộng CODEOWNERS)
+2. R-H2 (FK chặn xoá group)
+3. Hoàn tất review R3
+
+R-M1 và R-M3 nên sửa cùng đợt. R-M2 chấp nhận được theo mô hình tin cậy, nhưng phải ghi rõ trong tài liệu.
+
+### Trạng thái sửa phần R1 (bên sửa tự ghi, chưa được rà soát lại)
+
+| Mục | Trạng thái | Cách sửa | Test |
+|---|---|---|---|
+| R-H1 trusted theo manifest | Đã sửa | `App.pluginIsolation` chỉ trả `trusted` khi hash manifest khớp bản commit hoặc hash đã duyệt trong `core.plugins`; không khớp hay không đọc được thì chạy isolated. Cài lần đầu mà chưa duyệt: `pending_approval`, không tự duyệt. CODEOWNERS thêm `cmd/server/plugins_gen.go`, `plugins/*/plugin.yaml`. Branch protection ghi trong plugin-isolation.md, **phải bật tay trên GitHub** | `TestR_1_TrustedOnlyWhenApproved`, `TestR_1_UnapprovedTrustedMigrationCannotTouchCore`, `TestR_1_repo_codeowners` |
+| R-H2 FK chặn xoá group | Đã sửa (có phần còn lại) | Guard tĩnh `checkPluginForeignKeys`; provision kiểm catalog bằng `verifyCoreDeletes`; `webkit-plugin check` bắt ca cùng một cột; logger không ghi `DETAIL`. Còn lại: ca chỉ lộ ở bước catalog thì ràng buộc đã tồn tại cho tới khi chạy lệnh `DROP CONSTRAINT` in trong lỗi; log của chính PostgreSQL vẫn có `DETAIL` nếu không đặt `log_error_verbosity = terse`; FK của plugin trusted không bị kiểm | `TestR_1_PluginGuardForeignKeysNeverBlockCore` (gồm PoC), `TestR_1_ProvisionRefusesBlockingConstraints` (có `DELETE FROM core.groups` thật), `TestR_1_PluginRowDataStaysOutOfCoreLogs`, `TestR_1_sql_set_null_not_null` |
+| R-M1 pool lõi không trần | Đã sửa | Pool riêng trên role lõi, `max_conns` = `db_pool` của tier (thay cho semaphore, vì `Deps.DB` là `*pgxpool.Pool`); tính vào ngân sách kết nối | `TestR_1_TrustedPluginCannotStarveCorePool` |
+| R-M2 egress qua thư viện | Chấp nhận | Ghi trong plugin-isolation.md kèm biện pháp bù; analyzer vẫn cảnh báo | không có test mới |
+| Low `plugin_read` | Đã sửa | Migration `202612231204`: chỉ cấp khi cả hai plugin `active`; `Trip()` gọi apply trong cùng transaction (savepoint) | `TestR_1_PluginReadFollowsState` |
+| Low CODEOWNERS cả cây | Đã sửa | `check` đòi mọi file (cả file thêm sau) của plugin trusted có owner | `TestR_1_trusted_codeowners_whole_tree` |
+| Low `verifyExternal` | Đã sửa | Từ chối EXECUTE thừa trên `core_api`, kể cả qua PUBLIC | `TestR_1_ExternalProvisioning` |
+| Low `23503` | Chấp nhận | Ghi trong plugin-isolation.md | không có test mới |
+| Bổ sung: `-- +goose ENVSUB ON` chép biến môi trường của job migrate vào bảng plugin | Đã sửa ("main" sửa) | `badGooseAnnotation` trong `guard_plugin.go`: chỉ cho Up, Down, StatementBegin, StatementEnd, NO TRANSACTION | `TestT_PluginGuardGooseEnvsub` |
+
+### Trạng thái sửa phần R2 (bên sửa tự ghi, chưa được rà soát lại)
+
+| Mục | Trạng thái | Cách sửa | Test |
+|---|---|---|---|
+| R-M3 semaphore dataset chung | Đã sửa trong một pod; trần toàn cụm vẫn nhân theo số pod | Tối đa 2 truy vấn mỗi actor trong 8 suất của process; `/datasets` và `:query` 60 lần/phút mỗi actor. Trần toàn cụm và phương án: reporting.md "Cluster-wide ceiling" | `TestR_2_PerActorConcurrency`, `TestR_2_DatasetsRateLimited` |
+| Low cột của kết quả row-level | Đã sửa | `checkResult` chỉ nhận chiều/chỉ số đã khai, đúng kiểu | `TestR_2_RowLevelColumns` |
+| Low `stats_audit_daily` | Đã sửa (có phần còn lại) | Migration `202612231101` bỏ cột phạm vi; `core.audit_daily` bỏ nhóm dưới 5 sự kiện với người xem theo phạm vi. Còn lại: so hai truy vấn chồng nhau vẫn suy ra được số nhỏ | `TestR_2_CoreDatasetsHTTP`, `TestR_2_MinCountHaving` |

@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -118,7 +119,19 @@ func (c *collector) handle(method, path string, h http.Handler, batch bool, opts
 	h = preconditions(spec, val) // MergePatch (415) then RequireIfMatch (428), outside the schema check and WithMiddleware
 	info := module.RouteInfo{Module: c.module, Method: method, Path: full, Spec: spec}
 	t.infos = append(t.infos, info)
-	t.routes = append(t.routes, route{info: info, h: logModule(info.Module, t.app.deadline(spec, t.guard(spec, info, h))), val: val})
+	t.routes = append(t.routes, route{info: info, h: logModule(info.Module, t.app.deadline(spec, t.guard(spec, info, t.app.idempotent(h)))), val: val})
+}
+
+// idempotent applies the Idempotency-Key middleware of Serve to a route, resolved at the first request (the database pool
+// does not exist while routes are registered).
+func (a *App) idempotent(h http.Handler) http.Handler {
+	wrapped := sync.OnceValue(func() http.Handler {
+		if a.idempotency == nil {
+			return h
+		}
+		return a.idempotency(h)
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { wrapped().ServeHTTP(w, r) })
 }
 
 // logModule records the route's owning module for the access log line (OPS-02, §2 #19).

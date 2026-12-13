@@ -418,6 +418,9 @@ func (s *Service) runInactiveLock(ctx context.Context) error {
 			if _, err := s.auth().RevokeUserSessions(ctx, tx, c.ID); err != nil {
 				return err
 			}
+			if err := s.auth().VoidOneTimeTokens(ctx, tx, c.ID); err != nil {
+				return err
+			}
 			return s.auditInTx(ctx, tx, module.AuditEntry{
 				Action:     "user.locked",
 				TargetType: "user",

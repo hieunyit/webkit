@@ -232,13 +232,21 @@ func (q *Queries) CountJobs(ctx context.Context, arg CountJobsParams) (int64, er
 }
 
 const deleteDeliveredEvents = `-- name: DeleteDeliveredEvents :execrows
-DELETE FROM core.outbox_events e
-WHERE e.created_at < $1
-  AND NOT EXISTS (SELECT 1 FROM core.event_deliveries d WHERE d.event_id = e.id AND d.status IN ('pending','running'))
+DELETE FROM core.outbox_events WHERE ctid IN (
+    SELECT e.ctid FROM core.outbox_events e
+    WHERE e.created_at < $1
+      AND NOT EXISTS (SELECT 1 FROM core.event_deliveries d WHERE d.event_id = e.id AND d.status IN ('pending','running'))
+    LIMIT $2::int
+)
 `
 
-func (q *Queries) DeleteDeliveredEvents(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteDeliveredEvents, cutoff)
+type DeleteDeliveredEventsParams struct {
+	Cutoff  time.Time
+	MaxRows int32
+}
+
+func (q *Queries) DeleteDeliveredEvents(ctx context.Context, arg DeleteDeliveredEventsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteDeliveredEvents, arg.Cutoff, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -246,11 +254,18 @@ func (q *Queries) DeleteDeliveredEvents(ctx context.Context, cutoff time.Time) (
 }
 
 const deleteExpiredEmailChanges = `-- name: DeleteExpiredEmailChanges :execrows
-DELETE FROM core.email_changes WHERE expires_at < $1
+DELETE FROM core.email_changes WHERE ctid IN (
+    SELECT c.ctid FROM core.email_changes c WHERE c.expires_at < $1 LIMIT $2::int
+)
 `
 
-func (q *Queries) DeleteExpiredEmailChanges(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredEmailChanges, cutoff)
+type DeleteExpiredEmailChangesParams struct {
+	Cutoff  time.Time
+	MaxRows int32
+}
+
+func (q *Queries) DeleteExpiredEmailChanges(ctx context.Context, arg DeleteExpiredEmailChangesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredEmailChanges, arg.Cutoff, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -258,11 +273,18 @@ func (q *Queries) DeleteExpiredEmailChanges(ctx context.Context, cutoff time.Tim
 }
 
 const deleteExpiredIdempotencyKeys = `-- name: DeleteExpiredIdempotencyKeys :execrows
-DELETE FROM core.idempotency_keys WHERE expires_at < $1
+DELETE FROM core.idempotency_keys WHERE ctid IN (
+    SELECT k.ctid FROM core.idempotency_keys k WHERE k.expires_at < $1 LIMIT $2::int
+)
 `
 
-func (q *Queries) DeleteExpiredIdempotencyKeys(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredIdempotencyKeys, cutoff)
+type DeleteExpiredIdempotencyKeysParams struct {
+	Cutoff  time.Time
+	MaxRows int32
+}
+
+func (q *Queries) DeleteExpiredIdempotencyKeys(ctx context.Context, arg DeleteExpiredIdempotencyKeysParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredIdempotencyKeys, arg.Cutoff, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -270,11 +292,18 @@ func (q *Queries) DeleteExpiredIdempotencyKeys(ctx context.Context, cutoff time.
 }
 
 const deleteExpiredInvitations = `-- name: DeleteExpiredInvitations :execrows
-DELETE FROM core.invitations WHERE expires_at < $1
+DELETE FROM core.invitations WHERE ctid IN (
+    SELECT i.ctid FROM core.invitations i WHERE i.expires_at < $1 LIMIT $2::int
+)
 `
 
-func (q *Queries) DeleteExpiredInvitations(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredInvitations, cutoff)
+type DeleteExpiredInvitationsParams struct {
+	Cutoff  time.Time
+	MaxRows int32
+}
+
+func (q *Queries) DeleteExpiredInvitations(ctx context.Context, arg DeleteExpiredInvitationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredInvitations, arg.Cutoff, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -282,12 +311,19 @@ func (q *Queries) DeleteExpiredInvitations(ctx context.Context, cutoff time.Time
 }
 
 const deleteExpiredPasswordResets = `-- name: DeleteExpiredPasswordResets :execrows
-DELETE FROM core.password_resets WHERE expires_at < $1
+DELETE FROM core.password_resets WHERE ctid IN (
+    SELECT p.ctid FROM core.password_resets p WHERE p.expires_at < $1 LIMIT $2::int
+)
 `
 
+type DeleteExpiredPasswordResetsParams struct {
+	Cutoff  time.Time
+	MaxRows int32
+}
+
 // Q1: one-time tokens past expiry are never valid again (spec 7.4: 24 h after expiry); same for the two below.
-func (q *Queries) DeleteExpiredPasswordResets(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredPasswordResets, cutoff)
+func (q *Queries) DeleteExpiredPasswordResets(ctx context.Context, arg DeleteExpiredPasswordResetsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredPasswordResets, arg.Cutoff, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -295,11 +331,18 @@ func (q *Queries) DeleteExpiredPasswordResets(ctx context.Context, cutoff time.T
 }
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
-DELETE FROM core.sessions WHERE expires_at < $1
+DELETE FROM core.sessions WHERE ctid IN (
+    SELECT s.ctid FROM core.sessions s WHERE s.expires_at < $1 LIMIT $2::int
+)
 `
 
-func (q *Queries) DeleteExpiredSessions(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredSessions, cutoff)
+type DeleteExpiredSessionsParams struct {
+	Cutoff  time.Time
+	MaxRows int32
+}
+
+func (q *Queries) DeleteExpiredSessions(ctx context.Context, arg DeleteExpiredSessionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredSessions, arg.Cutoff, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -307,11 +350,18 @@ func (q *Queries) DeleteExpiredSessions(ctx context.Context, cutoff time.Time) (
 }
 
 const deleteFinishedJobs = `-- name: DeleteFinishedJobs :execrows
-DELETE FROM core.jobs WHERE status IN ('succeeded','failed','cancelled') AND finished_at < $1::timestamptz
+DELETE FROM core.jobs WHERE ctid IN (
+    SELECT j.ctid FROM core.jobs j WHERE j.status IN ('succeeded','failed','cancelled') AND j.finished_at < $1::timestamptz LIMIT $2::int
+)
 `
 
-func (q *Queries) DeleteFinishedJobs(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteFinishedJobs, cutoff)
+type DeleteFinishedJobsParams struct {
+	Cutoff  time.Time
+	MaxRows int32
+}
+
+func (q *Queries) DeleteFinishedJobs(ctx context.Context, arg DeleteFinishedJobsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteFinishedJobs, arg.Cutoff, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -319,13 +369,20 @@ func (q *Queries) DeleteFinishedJobs(ctx context.Context, cutoff time.Time) (int
 }
 
 const deleteOldLoginEvents = `-- name: DeleteOldLoginEvents :execrows
-DELETE FROM core.login_events WHERE at < $1
+DELETE FROM core.login_events WHERE ctid IN (
+    SELECT l.ctid FROM core.login_events l WHERE l.at < $1 LIMIT $2::int
+)
 `
+
+type DeleteOldLoginEventsParams struct {
+	Cutoff  time.Time
+	MaxRows int32
+}
 
 // Q1: login history (personal data: IP, user agent) is shown for 30 days and kept 90 (DECISIONS 2026-12-21); the
 // session.login audit events stay for audit.retention_months. BRIN login_events_at_brin serves the range.
-func (q *Queries) DeleteOldLoginEvents(ctx context.Context, cutoff time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOldLoginEvents, cutoff)
+func (q *Queries) DeleteOldLoginEvents(ctx context.Context, arg DeleteOldLoginEventsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldLoginEvents, arg.Cutoff, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
@@ -333,36 +390,50 @@ func (q *Queries) DeleteOldLoginEvents(ctx context.Context, cutoff time.Time) (i
 }
 
 const deleteStaleAuthThrottle = `-- name: DeleteStaleAuthThrottle :execrows
-DELETE FROM core.auth_throttle WHERE window_start < $1 AND (next_allowed_at IS NULL OR next_allowed_at < $2::timestamptz)
+DELETE FROM core.auth_throttle WHERE ctid IN (
+    SELECT a.ctid FROM core.auth_throttle a WHERE a.window_start < $1 AND (a.next_allowed_at IS NULL OR a.next_allowed_at < $2::timestamptz) LIMIT $3::int
+)
 `
 
 type DeleteStaleAuthThrottleParams struct {
-	Cutoff time.Time
-	Now    time.Time
+	Cutoff  time.Time
+	Now     time.Time
+	MaxRows int32
 }
 
 // Q1: one row per (scope, key) ever throttled, including every client IP that logged in. A row whose window started
 // before @cutoff (longer than the longest window, 24 h) and that holds no pending delay is equivalent to no row.
 func (q *Queries) DeleteStaleAuthThrottle(ctx context.Context, arg DeleteStaleAuthThrottleParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteStaleAuthThrottle, arg.Cutoff, arg.Now)
+	result, err := q.db.Exec(ctx, deleteStaleAuthThrottle, arg.Cutoff, arg.Now, arg.MaxRows)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
-const extendJobLease = `-- name: ExtendJobLease :exec
-UPDATE core.jobs SET lease_until = $1::timestamptz WHERE id = $2 AND status = 'running'
+const extendJobLease = `-- name: ExtendJobLease :execrows
+UPDATE core.jobs SET lease_until = $1::timestamptz
+WHERE id = $2 AND status = 'running' AND worker_id = $3 AND attempt = $4
 `
 
 type ExtendJobLeaseParams struct {
 	LeaseUntil time.Time
 	ID         uuid.UUID
+	WorkerID   string
+	Attempt    int32
 }
 
-func (q *Queries) ExtendJobLease(ctx context.Context, arg ExtendJobLeaseParams) error {
-	_, err := q.db.Exec(ctx, extendJobLease, arg.LeaseUntil, arg.ID)
-	return err
+func (q *Queries) ExtendJobLease(ctx context.Context, arg ExtendJobLeaseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, extendJobLease,
+		arg.LeaseUntil,
+		arg.ID,
+		arg.WorkerID,
+		arg.Attempt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getJob = `-- name: GetJob :one
@@ -600,6 +671,38 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]ListJobsR
 	return items, nil
 }
 
+const markDeliveriesDelivered = `-- name: MarkDeliveriesDelivered :exec
+UPDATE core.event_deliveries SET status = 'delivered', delivered_at = $1::timestamptz, last_error = ''
+WHERE subscription = $2 AND event_id = ANY($3::uuid[])
+`
+
+type MarkDeliveriesDeliveredParams struct {
+	DeliveredAt  time.Time
+	Subscription string
+	EventIds     []uuid.UUID
+}
+
+func (q *Queries) MarkDeliveriesDelivered(ctx context.Context, arg MarkDeliveriesDeliveredParams) error {
+	_, err := q.db.Exec(ctx, markDeliveriesDelivered, arg.DeliveredAt, arg.Subscription, arg.EventIds)
+	return err
+}
+
+const markDeliveriesFailed = `-- name: MarkDeliveriesFailed :exec
+UPDATE core.event_deliveries SET status = 'failed', last_error = $1
+WHERE subscription = $2 AND event_id = ANY($3::uuid[])
+`
+
+type MarkDeliveriesFailedParams struct {
+	LastError    string
+	Subscription string
+	EventIds     []uuid.UUID
+}
+
+func (q *Queries) MarkDeliveriesFailed(ctx context.Context, arg MarkDeliveriesFailedParams) error {
+	_, err := q.db.Exec(ctx, markDeliveriesFailed, arg.LastError, arg.Subscription, arg.EventIds)
+	return err
+}
+
 const markDeliveryDelivered = `-- name: MarkDeliveryDelivered :exec
 UPDATE core.event_deliveries SET status = 'delivered', delivered_at = $1::timestamptz, last_error = ''
 WHERE event_id = $2 AND subscription = $3
@@ -632,37 +735,58 @@ func (q *Queries) MarkDeliveryFailed(ctx context.Context, arg MarkDeliveryFailed
 	return err
 }
 
-const markJobFailed = `-- name: MarkJobFailed :exec
+const markJobFailed = `-- name: MarkJobFailed :execrows
 UPDATE core.jobs
 SET status = 'failed', finished_at = $1::timestamptz, last_error = $2, lease_until = NULL, updated_at = $1::timestamptz
-WHERE id = $3 AND status = 'running'
+WHERE id = $3 AND status = 'running' AND worker_id = $4 AND attempt = $5
 `
 
 type MarkJobFailedParams struct {
 	DoneAt    time.Time
 	LastError []byte
 	ID        uuid.UUID
+	WorkerID  string
+	Attempt   int32
 }
 
-func (q *Queries) MarkJobFailed(ctx context.Context, arg MarkJobFailedParams) error {
-	_, err := q.db.Exec(ctx, markJobFailed, arg.DoneAt, arg.LastError, arg.ID)
-	return err
+func (q *Queries) MarkJobFailed(ctx context.Context, arg MarkJobFailedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markJobFailed,
+		arg.DoneAt,
+		arg.LastError,
+		arg.ID,
+		arg.WorkerID,
+		arg.Attempt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const markJobSucceeded = `-- name: MarkJobSucceeded :exec
+const markJobSucceeded = `-- name: MarkJobSucceeded :execrows
 UPDATE core.jobs
 SET status = 'succeeded', progress = 100, finished_at = $1::timestamptz, lease_until = NULL, updated_at = $1::timestamptz
-WHERE id = $2 AND status = 'running'
+WHERE id = $2 AND status = 'running' AND worker_id = $3 AND attempt = $4
 `
 
 type MarkJobSucceededParams struct {
-	DoneAt time.Time
-	ID     uuid.UUID
+	DoneAt   time.Time
+	ID       uuid.UUID
+	WorkerID string
+	Attempt  int32
 }
 
-func (q *Queries) MarkJobSucceeded(ctx context.Context, arg MarkJobSucceededParams) error {
-	_, err := q.db.Exec(ctx, markJobSucceeded, arg.DoneAt, arg.ID)
-	return err
+func (q *Queries) MarkJobSucceeded(ctx context.Context, arg MarkJobSucceededParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markJobSucceeded,
+		arg.DoneAt,
+		arg.ID,
+		arg.WorkerID,
+		arg.Attempt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const nextDeliveryDue = `-- name: NextDeliveryDue :one
@@ -688,15 +812,55 @@ func (q *Queries) NextJobDue(ctx context.Context) (time.Time, error) {
 	return run_at, err
 }
 
-const reclaimExpiredLeases = `-- name: ReclaimExpiredLeases :exec
+const reclaimExpiredLeases = `-- name: ReclaimExpiredLeases :many
 UPDATE core.jobs
-SET status = 'queued', worker_id = '', lease_until = NULL, updated_at = $1::timestamptz
+SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'queued' END,
+    finished_at = CASE WHEN attempt >= max_attempts THEN $1::timestamptz ELSE NULL END,
+    last_error = CASE WHEN attempt >= max_attempts THEN $2::jsonb ELSE last_error END,
+    worker_id = '', lease_until = NULL, updated_at = $1::timestamptz
 WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < $1::timestamptz
+RETURNING id, name, status, attempt, created_by
 `
 
-func (q *Queries) ReclaimExpiredLeases(ctx context.Context, now time.Time) error {
-	_, err := q.db.Exec(ctx, reclaimExpiredLeases, now)
-	return err
+type ReclaimExpiredLeasesParams struct {
+	Now       time.Time
+	LastError []byte
+}
+
+type ReclaimExpiredLeasesRow struct {
+	ID        uuid.UUID
+	Name      string
+	Status    string
+	Attempt   int32
+	CreatedBy *uuid.UUID
+}
+
+// A running job past its lease lost its worker (crash, OOM kill, SIGKILL). The attempt it used counts: queued again
+// while attempts remain, failed otherwise, so a job that kills its process stops after max_attempts processes.
+func (q *Queries) ReclaimExpiredLeases(ctx context.Context, arg ReclaimExpiredLeasesParams) ([]ReclaimExpiredLeasesRow, error) {
+	rows, err := q.db.Query(ctx, reclaimExpiredLeases, arg.Now, arg.LastError)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ReclaimExpiredLeasesRow{}
+	for rows.Next() {
+		var i ReclaimExpiredLeasesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Status,
+			&i.Attempt,
+			&i.CreatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const reclaimStuckDeliveries = `-- name: ReclaimStuckDeliveries :execrows
@@ -724,7 +888,7 @@ func (q *Queries) ReclaimStuckDeliveries(ctx context.Context, arg ReclaimStuckDe
 const requeueJob = `-- name: RequeueJob :exec
 UPDATE core.jobs
 SET status = 'queued', run_at = $1, last_error = $2, lease_until = NULL, updated_at = $3
-WHERE id = $4 AND status = 'running'
+WHERE id = $4 AND status = 'running' AND worker_id = $5 AND attempt = $6
 `
 
 type RequeueJobParams struct {
@@ -732,6 +896,8 @@ type RequeueJobParams struct {
 	LastError []byte
 	Now       time.Time
 	ID        uuid.UUID
+	WorkerID  string
+	Attempt   int32
 }
 
 func (q *Queries) RequeueJob(ctx context.Context, arg RequeueJobParams) error {
@@ -740,6 +906,30 @@ func (q *Queries) RequeueJob(ctx context.Context, arg RequeueJobParams) error {
 		arg.LastError,
 		arg.Now,
 		arg.ID,
+		arg.WorkerID,
+		arg.Attempt,
+	)
+	return err
+}
+
+const retryDeliveries = `-- name: RetryDeliveries :exec
+UPDATE core.event_deliveries SET status = 'pending', next_attempt_at = $1::timestamptz, last_error = $2
+WHERE subscription = $3 AND event_id = ANY($4::uuid[])
+`
+
+type RetryDeliveriesParams struct {
+	NextAttemptAt time.Time
+	LastError     string
+	Subscription  string
+	EventIds      []uuid.UUID
+}
+
+func (q *Queries) RetryDeliveries(ctx context.Context, arg RetryDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, retryDeliveries,
+		arg.NextAttemptAt,
+		arg.LastError,
+		arg.Subscription,
+		arg.EventIds,
 	)
 	return err
 }
@@ -797,6 +987,22 @@ type SetJobResultParams struct {
 
 func (q *Queries) SetJobResult(ctx context.Context, arg SetJobResultParams) error {
 	_, err := q.db.Exec(ctx, setJobResult, arg.Result, arg.Now, arg.ID)
+	return err
+}
+
+const startDeliveries = `-- name: StartDeliveries :exec
+UPDATE core.event_deliveries SET status = 'running', attempt = attempt + 1, started_at = $1::timestamptz
+WHERE subscription = $2 AND event_id = ANY($3::uuid[])
+`
+
+type StartDeliveriesParams struct {
+	Now          time.Time
+	Subscription string
+	EventIds     []uuid.UUID
+}
+
+func (q *Queries) StartDeliveries(ctx context.Context, arg StartDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, startDeliveries, arg.Now, arg.Subscription, arg.EventIds)
 	return err
 }
 

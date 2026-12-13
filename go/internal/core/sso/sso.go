@@ -288,12 +288,26 @@ type ssoUser struct {
 	hasPw  bool
 }
 
+// mayLinkByEmail reports whether an IdP login may claim this account by its email alone, without the local password
+// (EXTERNAL-7 #6): an invited user, for whom the link replaces the invitation, or an account SCIM provisioned that never
+// signed in. "No password" is not enough: a reset MFA deletes the password, and the account was then open to whoever
+// holds that address at the IdP. Such a user sets a new password first and confirms the link with it.
+func mayLinkByEmail(u store.UserForSSOLockRow) bool {
+	if u.HasPassword || u.IdpLinked {
+		return false
+	}
+	return u.Status == "invited" || (u.Status == "active" && u.ScimManaged && !u.IsSuperAdmin)
+}
+
+// errNotProvisioned aborts the login transaction with the public code sso_not_provisioned.
+var errNotProvisioned = errors.New("account is not available for this identity")
+
 // login maps validated claims to a user and a session; it returns the redirect target or an error code.
 func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl Claims, returnTo string) (string, string, error) {
 	ctx := r.Context()
 	s := m.svc
 	meta := s.Meta(r)
-	if m.cfg.MFASource == "idp" && !MFASatisfiedByIdP(cl, m.cfg.AMRValues) {
+	if m.cfg.MFASource == "idp" && !m.cfg.mfaSatisfied(rt.p, cl) {
 		return "", "sso_mfa_not_satisfied", errors.New("idp amr/acr not accepted")
 	}
 	email := strings.ToLower(strings.TrimSpace(cl.Email))
@@ -307,7 +321,8 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 	if found {
 		u = ssoUser{id: idr.UserID, email: idr.Email, status: idr.Status, hasPw: idr.HasPassword}
 	}
-	pendingLink := false
+	pendingLink, isNew := false, false
+	var newName string
 	if !found {
 		if email == "" {
 			return "", "sso_email_not_verified", errors.New("no email claim")
@@ -315,7 +330,7 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 		er, err := qs.UserForSSOByEmail(ctx, email)
 		switch {
 		case err == nil: // SSO-05: link an existing local user only for a verified email in an allowed domain
-			u = ssoUser{id: er.UserID, email: er.Email, status: er.Status, hasPw: er.HasPassword}
+			u = ssoUser{id: er.ID, email: er.Email, status: er.Status, hasPw: er.HasPassword}
 			if !cl.EmailVerified {
 				return "", "sso_email_not_verified", nil
 			}
@@ -326,6 +341,9 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 				return "", "sso_not_provisioned", nil
 			}
 			pendingLink = u.hasPw
+			if !pendingLink && !mayLinkByEmail(store.UserForSSOLockRow(er)) {
+				return "", "sso_not_provisioned", errors.New("existing account without a password: link refused, send a password reset and confirm the link")
+			}
 		case db.IsNoRows(err):
 			if m.cfg.Provisioning != "jit" {
 				return "", "sso_not_provisioned", nil
@@ -336,14 +354,12 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 			if !m.cfg.domainAllowed(email) {
 				return "", "sso_domain_not_allowed", nil
 			}
-			name := cl.Name
-			if name == "" {
-				name = email
+			// The account itself is created below, in the transaction of its identity and session.
+			isNew, newName = true, cl.Name
+			if newName == "" {
+				newName = email
 			}
-			if u.id, err = qs.UserInsertJIT(ctx, store.UserInsertJITParams{Email: email, Name: name}); err != nil {
-				return "", "sso_not_provisioned", err
-			}
-			u.email, u.status = email, "active"
+			u = ssoUser{email: email, status: "active"}
 		default:
 			return "", "sso_idp_error", err
 		}
@@ -352,17 +368,23 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 	case "disabled", "anonymized", "locked":
 		return "", "sso_not_provisioned", nil
 	}
-	ctx = auth.AsUser(ctx, u.id, meta)
 	state := auth.StateActive
 	pending := map[string]any{"return_to": returnTo}
-	hasMFA, err := s.HasConfirmedFactor(ctx, u.id)
-	if err != nil {
-		return "", "sso_idp_error", err
+	if !isNew {
+		ctx = auth.AsUser(ctx, u.id, meta)
 	}
 	if m.cfg.MFASource != "idp" {
+		hasMFA, need := false, false
+		if isNew {
+			need = s.MFARequiredForNew(ctx)
+		} else if hasMFA, err = s.HasConfirmedFactor(ctx, u.id); err != nil {
+			return "", "sso_idp_error", err
+		} else {
+			need = s.MFARequiredFor(ctx, u.id)
+		}
 		if hasMFA {
 			state = auth.StatePendingMFA
-		} else if s.MFARequiredFor(ctx, u.id) {
+		} else if need {
 			state = auth.StateEnrollment
 		}
 	}
@@ -373,6 +395,30 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 	}
 	var rawSess string
 	err = s.Do(ctx, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		switch {
+		case isNew:
+			id, e := q.UserInsertJIT(ctx, store.UserInsertJITParams{Email: email, Name: newName})
+			if db.IsUniqueViolation(e) { // created meanwhile (double click, invitation): the next try links it
+				return errNotProvisioned
+			}
+			if e != nil {
+				return e
+			}
+			u.id = id
+			ctx = auth.AsUser(ctx, id, meta)
+			if e := s.Auditf(ctx, tx, "sso.provision", "user", id, map[string]any{"provider_id": rt.p.ID, "issuer": cl.Issuer}); e != nil {
+				return e
+			}
+		case !found && !pendingLink:
+			cur, e := q.UserForSSOLock(ctx, u.id)
+			if e != nil {
+				return e
+			}
+			if !mayLinkByEmail(cur) {
+				return errNotProvisioned
+			}
+		}
 		if !found && !pendingLink {
 			if e := store.New(tx).IdentityInsert(ctx, store.IdentityInsertParams{UserID: u.id, ProviderID: rt.p.ID, Issuer: cl.Issuer, Subject: cl.Subject, EmailAtLink: email}); e != nil {
 				return e
@@ -382,7 +428,15 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 			}
 		}
 		if !pendingLink {
-			_ = store.New(tx).UserActivateInvited(ctx, u.id)
+			n, e := q.UserActivateInvited(ctx, u.id)
+			if e != nil {
+				return e
+			}
+			if n == 1 { // the mailed invitation would set a local password on an account the IdP now signs in
+				if e := s.VoidOneTimeTokens(ctx, tx, u.id); e != nil {
+					return e
+				}
+			}
 		}
 		if found {
 			_ = store.New(tx).IdentityTouchLogin(ctx, store.IdentityTouchLoginParams{Issuer: cl.Issuer, Subject: cl.Subject})
@@ -399,6 +453,9 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 		}
 		return e
 	})
+	if errors.Is(err, errNotProvisioned) || isCode(err, "account_locked") {
+		return "", "sso_not_provisioned", err
+	}
 	if err != nil {
 		return "", "sso_idp_error", err
 	}
@@ -479,12 +536,7 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) {
 	}
 	s := m.svc
 	ctx := r.Context()
-	// EXT M5: the per-user MFA throttle (SECREV M2) applies here too, otherwise confirmLink is an unthrottled TOTP
-	// oracle; and the account must still be active (it may have been locked/disabled after the IdP callback).
-	if err := s.MFAGate(ctx, sess.UserID); err != nil {
-		httpx.Fail(w, r, err)
-		return
-	}
+	// EXT M5: the account must still be active (it may have been locked/disabled after the IdP callback).
 	if active, e := s.UserIsActive(ctx, sess.UserID); e != nil {
 		httpx.Fail(w, r, e)
 		return
@@ -494,15 +546,14 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.New("account_locked"))
 		return
 	}
-	// EXT4 #4a: the password outcome is recorded in the (email, IP) acct_ip throttle like Login, so failures here
-	// slow down password logins too. The gate here stays MFAGate + five failures per session (SSO-05).
-	akey, err := s.AcctIPKey(ctx, sess.UserID, s.Meta(r))
-	if err != nil {
+	// EXT M5: the per-user MFA throttle (SECREV M2) and five attempts per session (SSO-05) apply here too, otherwise
+	// confirmLink is an unthrottled TOTP oracle. The attempt is reserved before anything is checked (EXTERNAL-7 #9).
+	if err := s.TakeMFAAttempt(ctx, sess); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
-	pwdOK := s.VerifyUserPassword(ctx, sess.UserID, in.Password)
-	if err := s.AcctIPRecord(ctx, akey, pwdOK); err != nil {
+	pwdOK, err := s.CheckLinkPassword(ctx, sess.UserID, in.Password, s.Meta(r))
+	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
@@ -520,19 +571,15 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) {
 		ok = ok && okc
 	}
 	if !ok {
-		if exp, e := s.CountMFAFailure(ctx, sess); e != nil {
-			httpx.Fail(w, r, e)
-			return
-		} else if exp {
+		err := s.FailMFAAttempt(ctx, sess)
+		if isCode(err, "session_expired") {
 			s.ClearCookie(w)
-			httpx.Fail(w, r, apierr.New("session_expired"))
-			return
 		}
-		httpx.Fail(w, r, apierr.New("invalid_credentials"))
+		httpx.Fail(w, r, err)
 		return
 	}
 	// EXT4 #4a: a successful confirmation clears the per-user failure throttle whether or not the user has a factor
-	// (its password-only failures were counted by CountMFAFailure too), as activate does after a login.
+	// (its password-only attempts were counted too), as activate does after a login.
 	s.MFAClear(ctx, sess.UserID)
 	var link struct{ ProviderID, Issuer, Subject, Email string }
 	var lm map[string]string
@@ -678,4 +725,10 @@ func (m *Module) backchannel(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, 200, nil)
+}
+
+// isCode reports whether err is the API error with this code.
+func isCode(err error, code string) bool {
+	var ae *apierr.Error
+	return errors.As(err, &ae) && ae.Code == code
 }

@@ -299,6 +299,9 @@ func (m *Module) applyUser(ctx context.Context, id uuid.UUID, name *string, emai
 				if err := m.svc.RevokeOwnerTokens(ctx, tx, auth.OwnerUser, id); err != nil {
 					return err
 				}
+				if err := m.svc.VoidOneTimeTokens(ctx, tx, id); err != nil {
+					return err
+				}
 				// IAM-03: disabling strips bindings and group memberships (audited one by one).
 				if err := m.stripAccess(ctx, tx, id, "scim_deactivated"); err != nil {
 					return err
@@ -694,6 +697,9 @@ func (m *Module) scimReplaceGroup(w http.ResponseWriter, r *http.Request) {
 		if e := m.addMembers(ctx, tx, id, in.Members); e != nil {
 			return e
 		}
+		if e := touchGroup(ctx, tx, id); e != nil {
+			return e
+		}
 		return m.svc.Auditf(ctx, tx, "scim.group_updated", "group", id, map[string]any{"op": "replace"})
 	})
 	if err != nil {
@@ -709,9 +715,21 @@ func lockGroup(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	return err
 }
 
+// renameGroup renames a group SCIM created. A group made by a local admin keeps its name (EXTERNAL-7 #9): admins bind
+// roles by that name. Sending the current name is fine, IdPs do on every PUT.
 func renameGroup(ctx context.Context, tx pgx.Tx, id uuid.UUID, name string) error {
 	if !validGroupName(name) {
 		return &scimFail{400, "invalidValue", "Invalid displayName"}
+	}
+	g, e := store.New(tx).ScimGroupLock(ctx, id)
+	if e != nil {
+		return e
+	}
+	if strings.TrimSpace(name) == g.Name {
+		return nil
+	}
+	if g.Source != "scim" {
+		return &scimFail{403, "mutability", "SCIM may rename only groups it created"}
 	}
 	if e := store.New(tx).ScimGroupRename(ctx, store.ScimGroupRenameParams{ID: id, Name: strings.TrimSpace(name)}); e != nil {
 		if db.IsUniqueViolation(e) {
@@ -731,9 +749,12 @@ func (m *Module) scimDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	err = m.svc.Do(ctx, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		name, e := q.ScimGroupLockName(ctx, id)
+		g, e := q.ScimGroupLock(ctx, id)
 		if e != nil {
 			return e
+		}
+		if g.Source != "scim" {
+			return &scimFail{403, "mutability", "SCIM may delete only groups it created"}
 		}
 		n, e := q.ScimGroupBindingCount(ctx, id)
 		if e != nil {
@@ -745,7 +766,7 @@ func (m *Module) scimDeleteGroup(w http.ResponseWriter, r *http.Request) {
 		if e := q.ScimGroupDelete(ctx, id); e != nil {
 			return e
 		}
-		return m.svc.Auditf(ctx, tx, "scim.group_deleted", "group", id, map[string]any{"name": name})
+		return m.svc.Auditf(ctx, tx, "scim.group_deleted", "group", id, map[string]any{"name": g.Name})
 	})
 	if err != nil {
 		m.groupErr(w, err)

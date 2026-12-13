@@ -54,7 +54,7 @@ func init() {
 	// the plugin.yaml `dependencies:` of each fixture (webkit-plugin check passes them the same way)
 	_ = pluginlint.Analyzer.Flags.Set("deps", "good=github.com/jackc/pgx/v5;badcalls=github.com/jackc/pgx/v5;"+
 		"badimports=github.com/jackc/pgx/v5;badnet=github.com/jackc/pgx/v5;psrpoc=github.com/jackc/pgx/v5;"+
-		"psr2poc=golang.org/x/oauth2,github.com/pressly/goose/v3,github.com/prometheus/procfs")
+		"psr2poc=golang.org/x/oauth2,github.com/pressly/goose/v3,github.com/prometheus/procfs;t4poc=golang.org/x/oauth2;t4good=golang.org/x/oauth2")
 }
 
 // TestP_7_AnalyzerReReviewPoC replays the P7 re-review PoC (note 1): procfs environment, goose.OpenDBWithDriver,
@@ -69,4 +69,15 @@ func TestP_7_AnalyzerReReviewPoC(t *testing.T) {
 func TestP_7_AnalyzerBuildConstraints(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
 	analysistest.Run(t, analysistest.TestData(), pluginlint.Analyzer, "example.com/app/plugins/buildtags/backend")
+}
+
+// TestT_4_AnalyzerBypasses replays the bypasses of EXTERNAL-7 §3.2 and the variants found while fixing them: each one
+// compiles, reads a host file or opens an unrestricted client, and must be reported.
+func TestT_4_AnalyzerBypasses(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), pluginlint.Analyzer, "example.com/app/plugins/t4poc/backend")
+}
+
+// TestT_4_AnalyzerLegitimate: the supported patterns next to those bypasses stay free of findings.
+func TestT_4_AnalyzerLegitimate(t *testing.T) {
+	analysistest.Run(t, analysistest.TestData(), pluginlint.Analyzer, "example.com/app/plugins/t4good/backend")
 }

@@ -4,12 +4,31 @@ export type ImportStatus = ImportSession['status'];
 export type ExportStatus = ExportJob['status'];
 
 const IMPORT_SETTLED = new Set<ImportStatus>(['ready', 'succeeded', 'failed', 'cancelled', 'expired']);
+const IMPORT_COMMIT_SETTLED = new Set<ImportStatus>(['succeeded', 'failed', 'cancelled', 'expired']);
 const EXPORT_SETTLED = new Set<ExportStatus>(['succeeded', 'failed', 'cancelled', 'expired']);
 
 export interface PollOptions<T> {
   signal?: AbortSignal;
   delaysMs?: number[];
   onUpdate?: (v: T) => void;
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 async function poll<T extends { status: string }>(
@@ -20,11 +39,11 @@ async function poll<T extends { status: string }>(
   const delays = opts?.delaysMs ?? [800, 1500, 3000, 6000];
   let attempt = 0;
   for (;;) {
-    if (opts?.signal?.aborted) throw new Error('aborted');
+    if (opts?.signal?.aborted) throw opts.signal.reason ?? new DOMException('Aborted', 'AbortError');
     const item = await fetchOnce(opts?.signal);
     opts?.onUpdate?.(item);
     if (settled.has(item.status)) return item;
-    await new Promise((r) => setTimeout(r, delays[Math.min(attempt++, delays.length - 1)]));
+    await sleepAbortable(delays[Math.min(attempt++, delays.length - 1)] ?? 6000, opts?.signal);
   }
 }
 
@@ -55,6 +74,14 @@ export const waitImport = (api: WebkitApiClient, id: string, opts?: PollOptions<
   poll<ImportSession>(
     (signal) => api.GET('/imports/{import_id}', { path: { import_id: id }, background: true, signal }),
     IMPORT_SETTLED,
+    opts,
+  );
+
+/** Chờ kết thúc sau khi đã gọi :commit (không dừng ở 'ready' vì hàng đợi có thể còn trạng thái cũ). */
+export const waitImportCommit = (api: WebkitApiClient, id: string, opts?: PollOptions<ImportSession>) =>
+  poll<ImportSession>(
+    (signal) => api.GET('/imports/{import_id}', { path: { import_id: id }, background: true, signal }),
+    IMPORT_COMMIT_SETTLED,
     opts,
   );
 
@@ -96,7 +123,7 @@ export function saveBlob(blob: Blob, filename: string): void {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function downloadExport(api: WebkitApiClient, job: ExportJob): Promise<void> {

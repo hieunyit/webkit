@@ -52,6 +52,7 @@ var coreAuditFields = map[string][]string{
 	"sso.login":                 {"method", "new_device"},
 	"sso.link":                  {"issuer", "confirmed"},
 	"sso.unlink":                {"identity_id"},
+	"sso.provision":             {"provider_id", "issuer"},
 	"sso.break_glass":           {"method"},
 	"sso.group_mapping_created": {"idp_group", "group_id"},
 	"sso.group_mapping_deleted": {},

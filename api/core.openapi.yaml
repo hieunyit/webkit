@@ -8,9 +8,11 @@ info:
     - version: 1.0.0
       date: '2026-12-23'
       changes:
+        - 'PluginCapabilities (R2): bổ sung datasets và datasets_read (chỉ có khi plugin khai) để đồng bộ 3 chiều giữa Go manifest, OpenAPI và giao diện duyệt năng lực.'
         - 'Lưu trữ (R3): GET /files/{token} tải file qua URL ký sẵn do Deps.Storage.PresignGet cấp (không cần phiên; token HMAC ngắn hạn gắn với đúng phiên bản object; 404 khi sai, hết hạn hoặc object đã đổi/xoá; luôn nosniff, CSP sandbox, mặc định attachment). PluginCapabilities có thêm storage {quota_mb, max_object_mb, max_objects} (chỉ có khi plugin khai). ErrorCode thêm storage_quota_exceeded (409), file_type_not_allowed (415), file_infected (422).'
         - 'Plugin (R1): Plugin có thêm isolation (trusted|isolated|remote), approval_mode (git|ui), tier (light|standard|heavy) và limits.tier; PluginCapabilities có thêm plugin_read, exports, core_references (chỉ có khi plugin khai). Plugin trusted chỉ được duyệt qua deploy (plugins.capabilities.json, CODEOWNERS): :approveCapabilities trả 409 capability_not_approved kèm approval_mode git. Ở approval_mode git, bộ năng lực khớp file đã commit được duyệt lúc khởi động (audit plugin.capabilities_approved với approved_by deploy). violations có thêm kind isolation và plugin_read.'
         - 'Báo cáo (R2): GET /datasets (danh mục dataset người gọi được truy vấn: chỉ số, chiều, bộ lọc, quyền, giới hạn) và POST /datasets/{dataset_id}:query (metrics + group_by + filters + start_at/end_at + limit + order_by; chỉ trả dữ liệu đã gộp; 403 permission_denied khi thiếu quyền của dataset, 404 dataset không có hoặc plugin không bật, 422 validation_failed với pointer cho tên ngoài allowlist, giá trị sai kiểu, khoảng thời gian hoặc limit vượt trần; 503 khi truy vấn quá thời gian). Dataset lõi: core.users_by_status, core.logins_daily, core.audit_daily (theo phạm vi audit:read), core.jobs, core.plugins.'
+        - 'Báo cáo (R2, rà soát bảo mật): GET /datasets và POST /datasets/{dataset_id}:query dùng chung giới hạn 60 lần/phút mỗi người gọi (GET /datasets thêm phản hồi 429). Mỗi người gọi chạy tối đa 2 truy vấn dataset cùng lúc, truy vấn tiếp theo chờ tới hết thời gian của dataset rồi trả 503. core.audit_daily bỏ các nhóm dưới 5 sự kiện khi người gọi chỉ có audit:read theo phạm vi.'
     - version: 1.0.0
       date: '2026-12-22'
       changes:
@@ -5499,6 +5501,7 @@ paths:
       summary: Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật)
       tags: [reporting]
       x-permission: authenticated
+      x-rate-limit: 60/min/user
       parameters:
         - $ref: '#/components/parameters/PageSize'
         - $ref: '#/components/parameters/PageToken'
@@ -5526,6 +5529,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /datasets/{dataset_id}:query:
     post:
@@ -5536,7 +5541,9 @@ paths:
         có time_dimension nhận start_at (gồm) và end_at (không gồm), mặc định default_days ngày gần nhất, tối đa max_days ngày.
         limit mặc định và tối đa là max_rows; is_truncated=true khi còn nhóm vượt limit. Người chỉ có quyền theo phạm vi
         (dataset scoped) chỉ thấy dữ liệu trong phạm vi của mình. Kết quả có thể được dùng lại tối đa 15 giây cho cùng
-        người gọi và cùng truy vấn khi người gọi có quyền toàn hệ thống.
+        người gọi và cùng truy vấn khi người gọi có quyền toàn hệ thống. Mỗi người gọi chạy tối đa 2 truy vấn cùng lúc;
+        truy vấn tiếp theo chờ, quá thời gian của dataset thì trả 503. Giới hạn 60 lần/phút dùng chung với GET /datasets.
+        core.audit_daily bỏ các nhóm dưới 5 sự kiện khi người gọi chỉ có audit:read theo phạm vi.
       tags: [reporting]
       x-permission: authenticated
       x-rate-limit: 60/min/user
@@ -9191,6 +9198,14 @@ components:
           description: 'R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai'
           type: array
           items: {type: string, enum: [users, groups]}
+        datasets:
+          description: 'R2: các dataset ("<id>.<name>") mà plugin cung cấp cho hệ thống báo cáo; chỉ có khi khai'
+          type: array
+          items: {type: string}
+        datasets_read:
+          description: 'R2: các dataset (exact, "<module>.*" hoặc "*") mà plugin được truy vấn thay mặt người gọi; chỉ có khi khai'
+          type: array
+          items: {type: string}
         storage:
           description: 'R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai'
           type: object

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"net/http"
 	"time"
 
 	"github.com/google/uuid"
@@ -55,7 +54,8 @@ type Deps struct {
 
 	// HTTP is the outbound client of a plugin: egress allowlisted by capabilities.egress (private, link-local and
 	// metadata addresses blocked at dial time). nil for core components and plain modules (P2, plugin-contract §4).
-	HTTP *http.Client
+	// The transport cannot be replaced; StdClient gives a *http.Client to a library that needs one (T4).
+	HTTP HTTPClient
 	// Secrets returns a plugin's declared WEBKIT_PLUGIN_<ID>_* environment secrets; nil for non-plugins.
 	Secrets SecretReader
 	// Go runs fn in a goroutine bound to the app lifetime with panic recovery and the module label; ctx is cancelled

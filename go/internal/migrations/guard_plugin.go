@@ -17,10 +17,12 @@ import (
 //   - SECURITY DEFINER functions/procedures (plain CREATE FUNCTION in LANGUAGE sql/plpgsql with a '...' body is
 //     allowed: it is SECURITY INVOKER and owned by the plugin role);
 //   - GRANT / REVOKE of any kind, ALTER DEFAULT PRIVILEGES, SET/RESET ROLE, SET/RESET SESSION AUTHORIZATION, RESET ALL;
+//   - goose annotations other than Up, Down, StatementBegin, StatementEnd and NO TRANSACTION (see badGooseAnnotation);
 //   - LISTEN / NOTIFY / UNLISTEN, pg_notify(), advisory locks (pg_advisory_*), large objects (lo_*);
 //   - any reference to core.* or core_api.* (no read of the core: Deps.Users and friends), except exactly
 //     REFERENCES core.users(id) / core.groups(id) followed by ON DELETE CASCADE or ON DELETE SET NULL (R1: a foreign
-//     key that can never block a core delete; the database grants REFERENCES only for capabilities.core_references).
+//     key that can never block a core delete, see checkPluginForeignKeys; the database grants REFERENCES only for
+//     capabilities.core_references).
 //
 // Objects may live in schema <schema> or <schema>_api (R1: the views other plugins read with plugin_read).
 func CheckPluginSchema(schema string, fsys fs.FS) error {
@@ -31,7 +33,7 @@ func CheckPluginSchema(schema string, fsys fs.FS) error {
 	if err := CheckModuleSchema(schema, apiAsOwnSchema(schema, fsys)); err != nil {
 		return err
 	}
-	return fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".sql") {
 			return err
 		}
@@ -43,6 +45,10 @@ func CheckPluginSchema(schema string, fsys fs.FS) error {
 			return fmt.Errorf("migration %s of plugin %q: %s is not allowed in a plugin migration", p, schema, what)
 		}
 		src := string(b)
+		if line := badGooseAnnotation(src); line != "" {
+			return bad(fmt.Sprintf("goose annotation %q (only Up, Down, StatementBegin, StatementEnd and NO TRANSACTION;"+
+				" ENVSUB expands ${NAME} from the environment of the migrate job)", line))
+		}
 		if hasDollarQuote(src) {
 			return bad("dollar-quoted text ($$ / $tag$; quote function bodies with '...')")
 		}
@@ -55,6 +61,10 @@ func CheckPluginSchema(schema string, fsys fs.FS) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return checkPluginForeignKeys(schema, fsys) // R-H2: no foreign key of the plugin may block a core delete
 }
 
 // apiAsOwnSchema returns fsys with every "<schema>_api." qualifier read as "<schema>." for CheckModuleSchema: a
@@ -115,6 +125,28 @@ func coreReferenceOK(toks []sqlTok, i int) bool {
 		}
 	}
 	return false
+}
+
+// badGooseAnnotation returns the first goose annotation of src a plugin may not use, or "". The one that matters is
+// ENVSUB ON: goose then replaces ${NAME} with environment variables of the migrate job, which holds the database URLs
+// and the HMAC keys, so a migration could copy them into a table the plugin reads. Lines are read the way goose reads
+// them (sqlparser: every "--" is dropped, names compare with EqualFold), so "ENV--SUB ON" does not get through; an
+// allow-list also covers annotations a later goose version may add.
+func badGooseAnnotation(src string) string {
+	for line := range strings.Lines(src) {
+		if !strings.HasPrefix(strings.TrimSpace(line), "--") || !strings.Contains(line, "+goose") {
+			continue
+		}
+		cmd := strings.TrimSpace(strings.Replace(strings.ReplaceAll(line, "--", ""), "+goose", "", 1))
+		ok := false
+		for _, a := range []string{"Up", "Down", "StatementBegin", "StatementEnd", "NO TRANSACTION"} {
+			ok = ok || strings.EqualFold(cmd, a)
+		}
+		if !ok {
+			return strings.TrimSpace(line)
+		}
+	}
+	return ""
 }
 
 // hasDollarQuote reports whether s contains a dollar-quoted string outside comments, '...' strings and "identifiers".
@@ -179,13 +211,20 @@ func checkPluginTokens(toks []sqlTok) string {
 		return false
 	}
 	op := func(i int, v string) bool { return at(i).k == 'o' && at(i).v == v }
-	stmtStart := func(i int) bool { return i == 0 || op(i-1, ";") || kw(i-1, "begin", "then", "else", "loop", "as") }
+	// A statement also starts after a PL/pgSQL label (<<name>>), which the lexer splits into "<" "<" name ">" ">".
+	stmtStart := func(i int) bool {
+		return i == 0 || op(i-1, ";") || kw(i-1, "begin", "then", "else", "loop", "as") || (op(i-1, ">") && op(i-2, ">"))
+	}
 	for i, t := range toks {
 		if t.isName() && strings.ToLower(t.v) == "core" && op(i+1, ".") && coreReferenceOK(toks, i) {
 			continue
 		}
 		if t.isName() && (strings.ToLower(t.v) == "core" || strings.ToLower(t.v) == "core_api") && op(i+1, ".") {
 			return "a reference to " + strings.ToLower(t.v) + "." + at(i+2).v + " (a plugin reads the core through Deps only)"
+		}
+		if fn := strings.ToLower(t.v); t.isName() && op(i+1, "(") && (fn == "pg_notify" || strings.HasPrefix(fn, "pg_advisory") ||
+			strings.HasPrefix(fn, "pg_try_advisory") || strings.HasPrefix(fn, "lo_")) { // quoted names too: "pg_notify"(...)
+			return "function " + fn + "()"
 		}
 		if t.k != 'i' {
 			continue
@@ -228,10 +267,6 @@ func checkPluginTokens(toks []sqlTok) string {
 			if stmtStart(i) {
 				return strings.ToUpper(t.v)
 			}
-		}
-		if op(i+1, "(") && (t.v == "pg_notify" || strings.HasPrefix(t.v, "pg_advisory") || strings.HasPrefix(t.v, "pg_try_advisory") ||
-			strings.HasPrefix(t.v, "lo_")) {
-			return "function " + t.v + "()"
 		}
 	}
 	return ""

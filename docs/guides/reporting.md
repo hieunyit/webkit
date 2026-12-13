@@ -6,7 +6,7 @@ Three ways for a module or plugin to put numbers on a report. Pick by **who read
 |---|---|---|---|
 | Reader | people (UI, Deps.Datasets on behalf of a user) | another plugin's **code** (its DB role) | the owning module (then usually served as a dataset) |
 | Authz | **per viewer**: spec permissions + scope narrowing in the provider | per **plugin role**: approved capability, every row of the view | owner decides; serve it through a dataset for people |
-| Cost per read | one aggregate query on the provider's pool (timeout, 8 concurrent, 15 s cache for global holders) | whatever the reader's SQL costs, on the reader's pool | O(1): pre-aggregated rows |
+| Cost per read | one aggregate query on the provider's pool (timeout, 2 concurrent per actor, 8 per process, 15 s cache for global holders) | whatever the reader's SQL costs, on the reader's pool | O(1): pre-aggregated rows |
 | Use when | a report or dashboard tile | a plugin joins another plugin's counts into its own data (no user in the loop) | the aggregate is too expensive on read (millions of rows, long ranges, cross-module joins) |
 
 Default to a **DatasetProvider**. Use a view only for plugin-to-plugin data flows not tied to a viewer. Build a table
@@ -64,7 +64,8 @@ func (d resourcesDataset) Query(ctx context.Context, q module.DatasetQuery) (*mo
   approved `capabilities.datasets_read` (exact, `<module>.*` or `*`); other ids answer `ErrNotFound`.
 - HTTP (core spec, tag `reporting`): `GET /datasets` (catalog filtered by the caller's permissions and the plugin
   gate) and `POST /datasets/{dataset_id}:query`. Errors: 403 `permission_denied` (`required_permission` = the dataset
-  permission), 404 unknown dataset or plugin disabled, 422 `validation_failed` with a JSON pointer, 503 timeout/busy.
+  permission), 404 unknown dataset or plugin disabled, 422 `validation_failed` with a JSON pointer, 429 above 60 requests per
+  minute per actor (both routes share the budget), 503 timeout/busy.
 
 ## 2. Authorization rules
 
@@ -74,21 +75,57 @@ func (d resourcesDataset) Query(ctx context.Context, q module.DatasetQuery) (*mo
    at least one scope. `GET /datasets` lists only datasets that pass this check.
 3. A `Scoped` provider **must** narrow rows to the viewer's scopes itself (`Authz.ScopeFilter`); rows without a scope
    are for system-wide holders only. The registry cannot know which row lies in which scope. `core.audit_daily` does
-   this for `audit:read` (AUD-06): a scoped auditor counts only the events of its scopes.
+   this for `audit:read` (AUD-06): a scoped auditor counts only the events of its scopes, and buckets of fewer than
+   5 events are dropped for it (`dataset.Source.MinCount`, SQL `HAVING count(*) >= n`); a system-wide holder sees
+   every bucket. The threshold applies per bucket: it hides single events in a result, it does not stop someone from
+   comparing the totals of two overlapping queries.
 4. **Aggregates only.** The registry rejects a result whose columns differ from the requested ones, so a provider
    cannot add an e-mail column. Never declare a dimension that identifies a person (user id, e-mail, name, IP); a
    dimension with very few rows per bucket is as identifying as a raw row.
 5. **Row-level output** (one row per object) only when the spec sets `RowLevelPermission`, a permission *stronger*
    than (not one of) `Permissions`, held system-wide, and the query sets `is_row_level`. Never cached; still no
-   secrets.
+   secrets. Columns are checked here too: each one must be a declared dimension or metric with its declared type,
+   otherwise the query fails with 500.
 6. **Plugin gate:** datasets of a disabled, failed or pending plugin disappear from the catalog and answer 404.
 7. **Cache:** a result is reused for 15 s for the *same actor and the same normalized query*, and only when the actor
    holds every permission system-wide (the result cannot depend on scopes). The permission check runs on every call
    before the cache, so a revoked actor is refused at once; only the numbers may be up to 15 s old. Row-level and
    `NoCache` datasets are never cached. In memory, per process, at most 512 entries.
-8. Limits: 8 dataset queries at once per process (the rest wait until their own timeout, then 503), the spec timeout
+8. Limits: 2 dataset queries at once per actor and 8 per process (the rest wait until their own timeout, then 503),
+   60 HTTP requests per minute per actor on `/datasets` and `:query`, the spec timeout
    per query, and the provider's own pool (a plugin's dataset runs on the plugin's role and pool, under its
    `statement_timeout`).
+
+### Cluster-wide ceiling
+
+The caps in rule 8 are **per pod**, like the DB pools; nothing coordinates them between pods:
+
+| | Per pod | Deployment (`R` pods) | 10 pods |
+|---|---|---|---|
+| Dataset queries at once | 8 (`MaxConcurrent`) | 8 x R | 80 |
+| Of one actor | 2 (`MaxPerActor`) | up to 2 x R, if its requests reach every pod | 20 |
+| HTTP requests of one actor on `/datasets` | - | 60/min with `limits.rate_limit_store: postgres`; 60 x R with `memory` | 60/min |
+
+Two more facts bound the load. Each query ends at its dataset timeout (5 s by default, 15 s at most). Core datasets run
+on the core pool, so at most `min(8, db.max_conns)` per pod reach Postgres, inside the connection budget checked at
+start; with the default `db.max_conns: 10` that can be 8 of the pod's 10 connections. A plugin's datasets are bounded
+by the plugin's own pool. The 60/min limit covers the core routes only: a report run by `plugins/reports` (up to 4
+sources) is bounded by the concurrency caps, not by that limit.
+
+When 8 x R aggregate queries are too many for the primary, the options are, cheapest first (none is built in yet):
+
+1. **Make the per-pod cap configurable** and derive it from a deployment total: `max(2, total / db.expected_replicas)`.
+   No coordination and no new dependency, but capacity is unused when the load sits on one pod, and with the
+   floor of 2 per pod a large `R` still exceeds the total.
+2. **Let Postgres enforce the total**: a separate read-only login role and small pool for core datasets, with
+   `CONNECTION LIMIT` on the role. A hard ceiling, and datasets stop competing for the core pool. Costs one more role,
+   secret and pool; queries above the limit must be mapped to 503.
+3. **A read replica** for that pool (section 6): removes the load from the primary instead of capping it.
+4. **Slots in Postgres** (a lease table with `FOR UPDATE SKIP LOCKED`, or advisory locks): an exact total and an exact
+   per-actor cap, for an extra round trip per query, lease expiry after a crash and, for session advisory locks, no
+   transaction pooling.
+
+Until then, lower the load by using fewer pods for the same capacity or an event-built table (section 5).
 
 ## 3. Core datasets and stats views
 
@@ -100,10 +137,11 @@ func (d resourcesDataset) Query(ctx context.Context, q module.DatasetQuery) (*mo
 | `core.jobs` | `system:manage` | state, kind | `core.jobs` |
 | `core.plugins` | `system:manage` | state | `core.plugins` |
 
-The same shapes exist as `core_api.stats_*` views (migration 202612231100) for **plugin roles**:
+The same counts exist as `core_api.stats_*` views (migrations 202612231100, 202612231101) for **plugin roles**:
 `stats_users_by_status`, `stats_logins_daily`, `stats_audit_daily`, `stats_jobs`, `stats_plugins`, one
 `capabilities.core_read` entry each. A view shows every scope: approving one means the plugin's code sees those counts
-whoever the viewer is. Prefer `datasets_read` + `Deps.Datasets` for anything shown to people.
+whoever the viewer is. `stats_audit_daily` is `(day, module, action, result, n)`: it has no scope columns, so a plugin
+cannot follow one customer's activity through it. Prefer `datasets_read` + `Deps.Datasets` for anything shown to people.
 
 Performance (EXPLAIN on 50k users / 224k audit events in one month / 50k jobs; `tools/perf/explain_reporting.sql`,
 run `PERF_SQL=tools/perf/explain_reporting.sql tools/perf/explain.sh <label>`):

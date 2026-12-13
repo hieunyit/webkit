@@ -16,8 +16,12 @@ SELECT email FROM core.users WHERE is_super_admin AND status='active';
 -- name: UserEmailExists :one
 SELECT EXISTS(SELECT 1 FROM core.users WHERE email= @email);
 
--- name: UserActivate :exec
-UPDATE core.users SET status='active', name=CASE WHEN @name::text<>'' THEN @name::text ELSE name END, version=version+1, updated_at=now() WHERE id= @id;
+-- name: UserLockStatus :one
+-- Lock order everywhere: the user row first, then its sessions, tokens and factors.
+SELECT status FROM core.users WHERE id= @id FOR NO KEY UPDATE;
+
+-- name: UserActivate :execrows
+UPDATE core.users SET status='active', name=CASE WHEN @name::text<>'' THEN @name::text ELSE name END, version=version+1, updated_at=now() WHERE id= @id AND status='invited';
 
 -- name: UserSetEmail :exec
 UPDATE core.users SET email= @email, version=version+1, updated_at=now() WHERE id= @id;

@@ -21,6 +21,9 @@ func (m *Manager) Capabilities(id string) module.Capabilities {
 	}
 	c := p.Manifest.Capabilities
 	r, ok := m.row(id)
+	if !ok && m.unapprovedTrusted(p) {
+		return module.Capabilities{}
+	}
 	if !ok || r.ApprovedHash == p.Hash {
 		return c
 	}
@@ -104,18 +107,38 @@ func keepOpt(vals, ok []string) []string {
 }
 
 // Pending reports whether the shipped manifest of plugin id differs from the approved one (its core.plugins row has
-// another approval hash). A legacy "sha256:" approval of the same capabilities counts as approved, as in Sync.
+// another approval hash). A legacy "sha256:" approval counts as approved as in Sync (legacyApproved).
 func (m *Manager) Pending(id string) bool {
 	p := m.plugins[id]
 	if p == nil {
 		return false
 	}
 	r, ok := m.row(id)
-	if !ok || r.ApprovedHash == p.Hash {
-		return false
+	if !ok {
+		return m.unapprovedTrusted(p)
 	}
-	legacy := r.ApprovedHash == p.Manifest.Capabilities.Hash() && approvedEqual(r.Approved, p.Manifest)
-	return !legacy
+	return r.ApprovedHash != p.Hash && !legacyApproved(p, r)
+}
+
+// unapprovedTrusted: p asks for isolation trusted and the committed snapshot does not approve it. Without a
+// core.plugins row such a plugin is pending, unlike an isolated one (its first install is approved by the deploy).
+func (m *Manager) unapprovedTrusted(p *Plugin) bool {
+	return p.Manifest.EffectiveIsolation() == module.IsolationTrusted && !m.GitApproved(p.ID)
+}
+
+// legacyApproved: row r holds an approval from before the approval hash covered the other security fields (P7: the
+// "sha256:" hash of the capabilities alone) that still stands for p. That hash says nothing about isolation, critical,
+// limits, dependencies and the rest, so it is carried over only when nothing security-sensitive can have been upgraded:
+// same installed version, isolated, non-critical, default limits, no declared dependencies, non-heavy tier.
+func legacyApproved(p *Plugin, r Row) bool {
+	return p.Manifest.EffectiveIsolation() == module.IsolationIsolated &&
+		!p.Manifest.Critical &&
+		p.Manifest.Limits == (module.PluginLimits{}) &&
+		len(p.Manifest.Dependencies) == 0 &&
+		p.Manifest.EffectiveTier() != module.TierHeavy &&
+		r.VersionInstalled == p.Manifest.Version &&
+		r.ApprovedHash == p.Manifest.Capabilities.Hash() &&
+		approvedEqual(r.Approved, p.Manifest)
 }
 
 // Critical is manifest.critical, only once approved (P7 re-review, M1): an update that sets critical: true is not

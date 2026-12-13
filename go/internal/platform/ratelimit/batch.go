@@ -29,18 +29,18 @@ func (p *PGLimiter) AddBatch(ctx context.Context, scope string, keys []string, n
 	}
 	rows, err := p.pool.Query(ctx, `
 		INSERT INTO core.rate_limits AS r (scope, key, count, window_start, window_seconds)
-		SELECT $1, t.k, t.n, $3, $4 FROM unnest($2::text[], $5::int[]) AS t(k, n) ORDER BY t.k
+		SELECT $1, t.k, t.n, COALESCE($3::timestamptz, now()), $4 FROM unnest($2::text[], $5::int[]) AS t(k, n) ORDER BY t.k
 		ON CONFLICT (scope, key) DO UPDATE
 		SET count = CASE
-				WHEN r.window_start + make_interval(secs => r.window_seconds) <= $3 THEN EXCLUDED.count
+				WHEN r.window_start + make_interval(secs => r.window_seconds) <= COALESCE($3::timestamptz, now()) THEN EXCLUDED.count
 				ELSE LEAST(r.count::bigint + EXCLUDED.count, 2147483647)::int
 			END,
 			window_start = CASE
-				WHEN r.window_start + make_interval(secs => r.window_seconds) <= $3 THEN $3
+				WHEN r.window_start + make_interval(secs => r.window_seconds) <= COALESCE($3::timestamptz, now()) THEN COALESCE($3::timestamptz, now())
 				ELSE r.window_start
 			END,
 			window_seconds = $4
-		RETURNING r.key, r.count`, scope, keys, p.now(), winSec, ns32)
+		RETURNING r.key, r.count`, scope, keys, p.nowArg(), winSec, ns32)
 	if err != nil {
 		return nil, err
 	}

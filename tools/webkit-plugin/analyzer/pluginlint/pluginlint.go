@@ -65,32 +65,33 @@ func isolationOf(id string) string {
 }
 
 // warnOnlyImports are imports that are only warnings for an isolated plugin: they touch process-wide state or core
-// conventions but neither read the core's memory, environment or configuration, nor open a database or network path.
+// conventions but neither read the core's memory, environment or configuration, nor open a database or network path,
+// nor intercept process signals.
 var warnOnlyImports = []string{"runtime/debug", "runtime/pprof", "runtime/trace", "encoding/gob", "expvar",
-	"net/http/pprof", "log/syslog", "os/signal", "debug/"}
+	"net/http/pprof", "log/syslog", "debug/"}
 
 // warnOnlyObjects (prefixes of forbiddenObjects keys) are only warnings for an isolated plugin.
-var warnOnlyObjects = []string{"os.Exit ", "os.Chdir ", "log.Fatal", "(*log.Logger).Fatal", "runtime.GOMAXPROCS ",
-	"runtime/debug.Set", "net/http.Handle", "net/http.DefaultServeMux ", webkitRoot + "go/platform/pagination.SetMaxPageSize ",
+var warnOnlyObjects = []string{"net/http.Handle", "net/http.DefaultServeMux ", webkitRoot + "go/platform/pagination.SetMaxPageSize ",
 	webkitRoot + "go/platform/errors.SetBaseURL "}
 
 // Severity classifies a finding for a plugin with the given isolation (R1, plugin-contract §R.3). trusted: every
-// finding is a warning. isolated: errors for the dangerous set (unsafe, linkname, cgo and non-Go sources, build
-// constraints, core env/config/files, opening database connections, raw network and default HTTP clients,
-// ServerContextKey, reflect, exec/syscall, go/webkit and go/platform/config); everything else is a warning (bare go
-// statements, the webkit package allowlist, undeclared third-party modules, process-wide settings…).
+// finding is a warning. isolated: errors for the dangerous/escape/crash set (unsafe, linkname, cgo and non-Go sources,
+// build constraints, core env/config/files, opening database connections, raw network, default/mutated HTTP clients,
+// ServerContextKey, reflect, exec/syscall, go/webkit, go/platform/config, go/testkit, the code of a trusted plugin) and
+// for what stops or changes the whole process (T4, DECISIONS 2026-12-13: os.Exit, log.Fatal*, bare go statements whose
+// panic nothing can recover, os/signal, os.Chdir, runtime limits, core error codes). Convention rules stay warnings,
+// undeclared third-party modules included: declaring a module does not make it safer, go.mod review does.
 func Severity(isolation, msg string) string {
 	if isolation == "trusted" {
 		return SeverityWarning
 	}
-	switch {
-	case strings.HasPrefix(msg, "bare go statement"),
-		strings.Contains(msg, "is not declared: list its module"),
-		strings.Contains(msg, "reaches into plugin"),
-		strings.Contains(msg, "may only register constant error codes"):
+	if strings.Contains(msg, "is not declared: list its module") || strings.Contains(msg, "reaches into plugin") {
 		return SeverityWarning
-	case strings.Contains(msg, "only go/module and the plugin-safe go/platform packages"):
-		if strings.Contains(msg, `"`+webkitRoot+"go/webkit") || strings.Contains(msg, `"`+webkitRoot+"go/platform/config") {
+	}
+	if strings.Contains(msg, "only go/module and the plugin-safe go/platform packages") {
+		if strings.Contains(msg, `"`+webkitRoot+"go/webkit") ||
+			strings.Contains(msg, `"`+webkitRoot+"go/platform/config") ||
+			strings.Contains(msg, `"`+webkitRoot+"go/testkit") {
 			return SeverityError
 		}
 		return SeverityWarning
@@ -306,8 +307,8 @@ var forbiddenObjects = map[string]string{
 	"net/http.ServerContextKey":    "the request context's *http.Server belongs to the core",
 	"net/http.LocalAddrContextKey": "the request context's listener address belongs to the core",
 	// oauth2 clients fall back to http.DefaultClient (no egress allowlist): put Deps.HTTP in the context with
-	// context.WithValue(ctx, oauth2.HTTPClient, deps.HTTP) and use Config.Client / TokenSource with that ctx.
-	"golang.org/x/oauth2.NewClient":                                    "oauth2.NewClient(ctx, nil) uses http.DefaultClient; use Deps.HTTP via oauth2.HTTPClient in the context",
+	// context.WithValue(ctx, oauth2.HTTPClient, deps.HTTP.StdClient()) and use Config.Client / TokenSource with that ctx.
+	"golang.org/x/oauth2.NewClient":                                    "oauth2.NewClient(ctx, nil) uses http.DefaultClient; use Deps.HTTP.StdClient() via oauth2.HTTPClient in the context",
 	"github.com/hieunyit/webkit/go/platform/pagination.KeyFor":         "KeyFor returns the page-token key material; use Deps.Pages",
 	"github.com/hieunyit/webkit/go/platform/pagination.SetMaxPageSize": "page_size_max is set process-wide by the core",
 	"github.com/hieunyit/webkit/go/platform/errors.SetBaseURL":         "the problem base URL belongs to the core",
@@ -372,6 +373,7 @@ var forbiddenObjects = map[string]string{
 	"(*net/http.Server).ListenAndServe":    "plugins must not open listeners",
 	"(*net/http.Server).ListenAndServeTLS": "plugins must not open listeners",
 	"(*net/http.Server).Serve":             "plugins must not open listeners",
+	"(*net/http.Server).ServeTLS":          "plugins must not open listeners",
 	"net/http.Handle":                      "register routes through module.Router",
 	"net/http.HandleFunc":                  "register routes through module.Router",
 	"net/http.DefaultServeMux":             "register routes through module.Router",
@@ -409,8 +411,19 @@ var fsCalls = map[string][]int{
 	"io/ioutil.WriteFile": {0}, "io/ioutil.ReadFile": {0}, "io/ioutil.ReadDir": {0}, "io/ioutil.TempFile": {0},
 	"io/ioutil.TempDir": {0},
 	"os.CreateTemp":     {0}, "os.MkdirTemp": {0}, // dir "" = os.TempDir()
+	"path/filepath.Glob": {0}, "path/filepath.Walk": {0}, "path/filepath.WalkDir": {0},
+	// library readers of a host path
+	"text/template.ParseFiles": allArgs, "text/template.ParseGlob": {0}, "(*text/template.Template).ParseFiles": allArgs,
+	"(*text/template.Template).ParseGlob": {0}, "html/template.ParseFiles": allArgs, "html/template.ParseGlob": {0},
+	"(*html/template.Template).ParseFiles": allArgs, "(*html/template.Template).ParseGlob": {0},
+	"crypto/tls.LoadX509KeyPair": {0, 1}, "archive/zip.OpenReader": {0},
 	"net/http.ServeFile": {2}, // serves a host file; use http.ServeFileFS with an embed.FS
 }
+
+var typeFindingRE = regexp.MustCompile(`(net/http\.(Client|Transport|Server|Dir)|net\.(Dialer|Resolver)|crypto/tls\.Dialer) `)
+
+// allArgs marks a variadic function whose every argument is a path.
+var allArgs = []int{-1}
 
 // hostFSTypes are string types that open host paths when used (http.Dir via http.FileServer / http.FS).
 var hostFSTypes = map[string]string{
@@ -422,6 +435,9 @@ var tempSources = map[string]bool{
 	"os.TempDir": true, "os.MkdirTemp": true, "(*testing.T).TempDir": true, "(*testing.B).TempDir": true,
 	"io/ioutil.TempDir": true,
 }
+
+// hiddenPkgRE matches packages the ./plugins/<id>/... pattern leaves out although the go tool builds them when imported.
+var hiddenPkgRE = regexp.MustCompile(`/(testdata|[_.][^/]*)(/|$)`)
 
 var pluginPathRE = regexp.MustCompile(`(?:^|/)plugins/([a-z][a-z0-9_]*)(?:/|$)`)
 
@@ -452,12 +468,23 @@ func run(pass *analysis.Pass) (any, error) {
 			report(pass, pos, "%s: excluded by build constraints under this configuration; build-tag-conditional files are not allowed in plugins (they may reach the production build unchecked)", filepath.Base(name))
 		}
 	}
-	temps := tempVars(pass)
-	checkTempReassign(pass, temps)
+	vars := tempVars(pass)
+	checkTempReassign(pass, vars)
+	// lines of the current file with a finding about a client/dialer/host-dir type: checkForbiddenTypeNames skips them
+	var done map[int]bool
+	emit := pass.Report
+	defer func() { pass.Report = emit }()
+	pass.Report = func(d analysis.Diagnostic) {
+		if done != nil && d.Pos.IsValid() && typeFindingRE.MatchString(d.Message) {
+			done[pass.Fset.File(d.Pos).Line(d.Pos)] = true
+		}
+		emit(d)
+	}
 	for _, f := range pass.Files {
 		if isTestFile(pass, f) {
 			continue
 		}
+		done = map[int]bool{}
 		checkImports(pass, f, ownID)
 		checkBuildConstraints(pass, f)
 		for _, cg := range f.Comments {
@@ -467,6 +494,17 @@ func run(pass *analysis.Pass) (any, error) {
 				}
 			}
 		}
+		// Collect identifiers that are the direct Fun of a CallExpr so function-value indirection (`fn := os.ReadFile`)
+		// on fsCalls / errors.Register* is caught on the Ident itself.
+		directCalls := map[*ast.Ident]bool{}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				if id := calleeIdent(call); id != nil {
+					directCalls[id] = true
+				}
+			}
+			return true
+		})
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.Ident:
@@ -478,20 +516,63 @@ func run(pass *analysis.Pass) (any, error) {
 					if why, ok := forbiddenObjects[name]; ok {
 						report(pass, n.Pos(), "%s is forbidden in plugins: %s", name, why)
 					}
+					if _, isFS := fsCalls[name]; isFS && !directCalls[n] {
+						report(pass, n.Pos(), "%s as a function value is forbidden in plugins: call it directly with a temp-dir path", name)
+					}
+					if (name == errorsPkg+".Register" || name == errorsPkg+".RegisterI18n") && !directCalls[n] {
+						report(pass, n.Pos(), "%s as a function value is forbidden in plugins: call it directly with a constant prefixed error code", name)
+					}
+				}
+			case *ast.AssignStmt:
+				for _, lhs := range n.Lhs {
+					if isClientTransport(pass, lhs) {
+						report(pass, lhs.Pos(), "replacing the Transport of a net/http.Client is forbidden in plugins: it enforces the egress allowlist")
+					}
+					checkHostFSType(pass, lhs.Pos(), pass.TypesInfo.TypeOf(lhs), "assigning to")
+				}
+			case *ast.RangeStmt:
+				for _, e := range []ast.Expr{n.Key, n.Value} {
+					if e != nil && isClientTransport(pass, e) {
+						report(pass, e.Pos(), "replacing the Transport of a net/http.Client is forbidden in plugins: it enforces the egress allowlist")
+					}
+				}
+			case *ast.UnaryExpr:
+				if n.Op == token.AND && isClientTransport(pass, n.X) {
+					report(pass, n.Pos(), "taking the address of the Transport of a net/http.Client is forbidden in plugins: it enforces the egress allowlist")
+				}
+			case *ast.StarExpr:
+				if tv, ok := pass.TypesInfo.Types[n]; ok && tv.IsValue() {
+					checkValueType(pass, n.Pos(), tv.Type, "dereferencing")
 				}
 			case *ast.CompositeLit:
-				checkLiteral(pass, n.Pos(), pass.TypesInfo.TypeOf(n))
+				t := pass.TypesInfo.TypeOf(n)
+				checkLiteral(pass, n.Pos(), t)
+				checkHostFSType(pass, n.Pos(), t, "constructing")
 			case *ast.CallExpr:
+				isNewOrMake := false
 				if id, ok := ast.Unparen(n.Fun).(*ast.Ident); ok && (id.Name == "new" || id.Name == "make") && len(n.Args) >= 1 {
 					if _, builtin := pass.TypesInfo.Uses[id].(*types.Builtin); builtin {
+						isNewOrMake = true
+						argT := pass.TypesInfo.TypeOf(n.Args[0])
 						if id.Name == "new" {
-							checkLiteral(pass, n.Pos(), pass.TypesInfo.TypeOf(n.Args[0]))
+							checkLiteral(pass, n.Pos(), argT)
+							checkHostFSType(pass, n.Pos(), argT, "new() of")
 						} else {
-							checkValueType(pass, n.Pos(), pass.TypesInfo.TypeOf(n.Args[0]), "make() of")
+							checkValueType(pass, n.Pos(), argT, "make() of")
+							checkHostFSType(pass, n.Pos(), argT, "make() of")
 						}
 					}
 				}
-				checkHostFSConversion(pass, n, temps)
+				isTypeConv := false
+				if tv, ok := pass.TypesInfo.Types[n.Fun]; ok && tv.IsType() {
+					isTypeConv = true
+					checkHostFSConversion(pass, n, vars)
+				}
+				if !isNewOrMake && !isTypeConv {
+					resT := pass.TypesInfo.TypeOf(n)
+					checkValueType(pass, n.Pos(), resT, "call returning")
+					checkHostFSType(pass, n.Pos(), resT, "call returning")
+				}
 				fn, _ := typeutil.Callee(pass.TypesInfo, n).(*types.Func)
 				if fn == nil {
 					return true
@@ -503,7 +584,16 @@ func run(pass *analysis.Pass) (any, error) {
 						report(pass, n.Pos(), "%s: a plugin may only register constant error codes prefixed with %q (core codes must not be overwritten)", name, ownID+".")
 					}
 				}
-				for _, idx := range fsCalls[name] {
+				paths := fsCalls[name]
+				if len(paths) == 1 && paths[0] == -1 {
+					paths = nil
+					for i := range n.Args {
+						paths = append(paths, i)
+					}
+				}
+				checkDecodeTarget(pass, n, fn)
+				checkOAuthContext(pass, n, name)
+				for _, idx := range paths {
 					if idx >= len(n.Args) {
 						continue
 					}
@@ -511,17 +601,31 @@ func run(pass *analysis.Pass) (any, error) {
 					if (name == "os.CreateTemp" || name == "os.MkdirTemp" || name == "io/ioutil.TempFile" || name == "io/ioutil.TempDir") && isEmptyString(pass, arg) {
 						continue
 					}
-					if !isTemp(pass, arg, temps) {
+					if !isTemp(pass, arg, vars) {
 						report(pass, n.Pos(), "%s outside the temp dir is forbidden in plugins: use os.MkdirTemp/os.CreateTemp (os.OpenRoot(dir) for names not known at compile time), or go:embed for static files", name)
 						break
 					}
 				}
 			case *ast.ValueSpec:
-				// `var c http.Client`: a zero-value client/dialer/transport has no egress allowlist.
+				what := "declaring a value of type"
 				if len(n.Values) == 0 {
-					for _, id := range n.Names {
-						if obj := pass.TypesInfo.Defs[id]; obj != nil {
-							checkValueType(pass, id.Pos(), obj.Type(), "declaring a zero-value")
+					what = "declaring a zero-value"
+				}
+				for _, id := range n.Names {
+					if obj := pass.TypesInfo.Defs[id]; obj != nil {
+						checkValueType(pass, id.Pos(), obj.Type(), what)
+						checkHostFSType(pass, id.Pos(), obj.Type(), what)
+					}
+				}
+			case *ast.FuncType:
+				for _, list := range []*ast.FieldList{n.Params, n.Results} {
+					if list == nil {
+						continue
+					}
+					for _, fld := range list.List {
+						if t := pass.TypesInfo.TypeOf(fld.Type); t != nil {
+							checkValueType(pass, fld.Pos(), t, "function signature with type")
+							checkHostFSType(pass, fld.Pos(), t, "function signature with type")
 						}
 					}
 				}
@@ -530,11 +634,13 @@ func run(pass *analysis.Pass) (any, error) {
 				for _, f := range n.Fields.List {
 					if t := pass.TypesInfo.TypeOf(f.Type); t != nil {
 						checkValueType(pass, f.Pos(), t, "a struct field (or embedded field) of type")
+						checkHostFSType(pass, f.Pos(), t, "a struct field (or embedded field) of type")
 					}
 				}
 			}
 			return true
 		})
+		checkForbiddenTypeNames(pass, f, done)
 	}
 	return nil, nil
 }
@@ -568,6 +674,10 @@ func checkImports(pass *analysis.Pass, f *ast.File, ownID string) {
 		if err != nil {
 			continue
 		}
+		if hiddenPkgRE.MatchString(path) && pluginPathRE.MatchString(path) {
+			report(pass, imp.Pos(), "import %q is forbidden in plugins: ./... skips testdata, _* and .* directories, so the package is never analyzed", path)
+			continue
+		}
 		if why, ok := forbiddenImports[path]; ok {
 			report(pass, imp.Pos(), "import %q is forbidden in plugins: %s", path, why)
 			continue
@@ -583,7 +693,11 @@ func checkImports(pass *analysis.Pass, f *ast.File, ownID string) {
 			continue
 		}
 		if m := pluginPathRE.FindStringSubmatch(path); m != nil && ownID != "" && m[1] != ownID && strings.Contains(path, "/plugins/"+m[1]) {
-			report(pass, imp.Pos(), "import %q reaches into plugin %q: call it through a service (requires_services)", path, m[1])
+			if isolationOf(m[1]) == "trusted" { // its packages run with the core database role
+				report(pass, imp.Pos(), "import %q reaches into trusted plugin %q: call it through a service (requires_services)", path, m[1])
+			} else {
+				report(pass, imp.Pos(), "import %q reaches into plugin %q: call it through a service (requires_services)", path, m[1])
+			}
 			continue
 		}
 		if strings.HasPrefix(path, webkitRoot) && !webkitAllowed[path] && !strings.HasPrefix(path, webkitInternal) &&
@@ -666,8 +780,222 @@ func forbiddenValue(t types.Type, seen map[types.Type]bool) string {
 				return n
 			}
 		}
+	case *types.Tuple:
+		for i := range u.Len() {
+			if n := forbiddenValue(u.At(i).Type(), seen); n != "" {
+				return n
+			}
+		}
 	}
 	return ""
+}
+
+func calleeIdent(call *ast.CallExpr) *ast.Ident {
+	switch f := ast.Unparen(call.Fun).(type) {
+	case *ast.Ident:
+		return f
+	case *ast.SelectorExpr:
+		return f.Sel
+	}
+	return nil
+}
+
+// isClientTransport reports whether e selects the field Transport of http.Client, also through an embedded client.
+func isClientTransport(pass *analysis.Pass, e ast.Expr) bool {
+	sel, ok := ast.Unparen(e).(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Transport" {
+		return false
+	}
+	v, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Var)
+	return ok && v.IsField() && v.Pkg() != nil && v.Pkg().Path() == "net/http"
+}
+
+// checkForbiddenTypeNames: a client/dialer/server type may only be named as `*T`. Any other spelling (a named result, a
+// type argument, `type C http.Client`, an array, a conversion) yields a usable value without the egress allowlist. http.Dir may only
+// be named as the conversion of a temp-dir path (checkHostFSConversion). Lines in done already carry a finding.
+func checkForbiddenTypeNames(pass *analysis.Pass, f *ast.File, done map[int]bool) {
+	line := func(p token.Pos) int { return pass.Fset.File(p).Line(p) }
+	allowed := map[ast.Node]bool{}
+	typeName := func(id *ast.Ident) string {
+		tn, ok := pass.TypesInfo.Uses[id].(*types.TypeName)
+		if !ok {
+			return ""
+		}
+		named, ok := types.Unalias(tn.Type()).(*types.Named)
+		if !ok || named.Obj().Pkg() == nil {
+			return ""
+		}
+		return named.Obj().Pkg().Path() + "." + named.Obj().Name()
+	}
+	nameOf := func(e ast.Expr) *ast.Ident {
+		switch e := ast.Unparen(e).(type) {
+		case *ast.Ident:
+			return e
+		case *ast.SelectorExpr:
+			return e.Sel
+		}
+		return nil
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.StarExpr: // visited before the name it points to
+			if id := nameOf(n.X); id != nil && forbiddenLiterals[typeName(id)] != "" {
+				allowed[id] = true
+			}
+		case *ast.CallExpr:
+			if id := nameOf(n.Fun); id != nil && hostFSTypes[typeName(id)] != "" {
+				allowed[id] = true
+			}
+		case *ast.Ident:
+			if inst, ok := pass.TypesInfo.Instances[n]; ok && !done[line(n.Pos())] {
+				for i := range inst.TypeArgs.Len() {
+					checkValueType(pass, n.Pos(), inst.TypeArgs.At(i), "a type argument holding")
+					checkHostFSType(pass, n.Pos(), inst.TypeArgs.At(i), "a type argument holding")
+				}
+			}
+			name := typeName(n)
+			if name == "" || allowed[n] || done[line(n.Pos())] {
+				return true
+			}
+			if why := forbiddenLiterals[name]; why != "" {
+				report(pass, n.Pos(), "using %s as a value type is forbidden in plugins: %s", name, why)
+			} else if why := hostFSTypes[name]; why != "" {
+				report(pass, n.Pos(), "using %s other than as a conversion of a temp-dir path is forbidden in plugins: %s", name, why)
+			}
+		}
+		return true
+	})
+}
+
+// decodable returns the forbidden type a decoder (encoding/json and friends) would allocate or overwrite when it
+// fills a value of type t: `var c *http.Client; json.Unmarshal([]byte("{}"), &c)` builds a client with the default transport.
+func decodable(t types.Type, seen map[types.Type]bool) string {
+	if t == nil || seen[t] {
+		return ""
+	}
+	seen[t] = true
+	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
+		if name := n.Obj().Pkg().Path() + "." + n.Obj().Name(); forbiddenLiterals[name] != "" || hostFSTypes[name] != "" {
+			return name
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return decodable(u.Elem(), seen)
+	case *types.Slice:
+		return decodable(u.Elem(), seen)
+	case *types.Array:
+		return decodable(u.Elem(), seen)
+	case *types.Map:
+		return decodable(u.Elem(), seen)
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if f := u.Field(i); f.Exported() || f.Embedded() {
+				if n := decodable(f.Type(), seen); n != "" {
+					return n
+				}
+			}
+		}
+	}
+	return ""
+}
+
+var decoderRE = regexp.MustCompile(`(?i)^(unmarshal|decode|getinto)`)
+
+func checkDecodeTarget(pass *analysis.Pass, call *ast.CallExpr, fn *types.Func) {
+	if !decoderRE.MatchString(fn.Name()) {
+		return
+	}
+	for _, a := range call.Args {
+		t := pass.TypesInfo.TypeOf(a)
+		if t == nil {
+			continue
+		}
+		if _, ok := t.Underlying().(*types.Pointer); !ok {
+			continue
+		}
+		if name := decodable(t, map[types.Type]bool{}); name != "" {
+			report(pass, a.Pos(), "decoding into %s is forbidden in plugins: the decoder builds one without the plugin limits", name)
+		}
+	}
+}
+
+// checkOAuthContext: oauth2 silently falls back to http.DefaultClient when the context value is not a *http.Client, as
+// with `context.WithValue(ctx, oauth2.HTTPClient, deps.HTTP)`.
+func checkOAuthContext(pass *analysis.Pass, call *ast.CallExpr, name string) {
+	if name != "context.WithValue" || len(call.Args) != 3 {
+		return
+	}
+	var id *ast.Ident
+	switch k := ast.Unparen(call.Args[1]).(type) {
+	case *ast.Ident:
+		id = k
+	case *ast.SelectorExpr:
+		id = k.Sel
+	}
+	if id == nil || objName(pass.TypesInfo.Uses[id]) != "golang.org/x/oauth2.HTTPClient" {
+		return
+	}
+	if p, ok := types.Unalias(pass.TypesInfo.TypeOf(call.Args[2])).(*types.Pointer); ok {
+		if n, ok := types.Unalias(p.Elem()).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "net/http" && n.Obj().Name() == "Client" {
+			return
+		}
+	}
+	report(pass, call.Args[2].Pos(), "oauth2.HTTPClient needs a *http.Client, otherwise oauth2 uses http.DefaultClient (no egress allowlist): pass Deps.HTTP.StdClient()")
+}
+
+func hostFSTypeName(t types.Type, seen map[types.Type]bool) string {
+	if t == nil || seen[t] {
+		return ""
+	}
+	seen[t] = true
+	switch u := types.Unalias(t).(type) {
+	case *types.Named:
+		if u.Obj().Pkg() != nil {
+			if name := u.Obj().Pkg().Path() + "." + u.Obj().Name(); hostFSTypes[name] != "" {
+				return name
+			}
+		}
+		if st, ok := u.Underlying().(*types.Struct); ok {
+			for i := range st.NumFields() {
+				if n := hostFSTypeName(st.Field(i).Type(), seen); n != "" {
+					return n
+				}
+			}
+		}
+	case *types.Pointer:
+		return hostFSTypeName(u.Elem(), seen)
+	case *types.Array:
+		return hostFSTypeName(u.Elem(), seen)
+	case *types.Slice:
+		return hostFSTypeName(u.Elem(), seen)
+	case *types.Map:
+		if n := hostFSTypeName(u.Key(), seen); n != "" {
+			return n
+		}
+		return hostFSTypeName(u.Elem(), seen)
+	case *types.Chan:
+		return hostFSTypeName(u.Elem(), seen)
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if n := hostFSTypeName(u.Field(i).Type(), seen); n != "" {
+				return n
+			}
+		}
+	case *types.Tuple:
+		for i := range u.Len() {
+			if n := hostFSTypeName(u.At(i).Type(), seen); n != "" {
+				return n
+			}
+		}
+	}
+	return ""
+}
+
+func checkHostFSType(pass *analysis.Pass, pos token.Pos, t types.Type, what string) {
+	if name := hostFSTypeName(t, map[types.Type]bool{}); name != "" {
+		report(pass, pos, "%s %s is forbidden in plugins: %s", what, name, hostFSTypes[name])
+	}
 }
 
 // checkValueType reports t when it holds an http.Client, http.Transport, net.Dialer, net.Resolver, tls.Dialer or
@@ -679,7 +1007,7 @@ func checkValueType(pass *analysis.Pass, pos token.Pos, t types.Type, what strin
 }
 
 // checkHostFSConversion reports http.Dir(path) on a path outside the temp dir.
-func checkHostFSConversion(pass *analysis.Pass, call *ast.CallExpr, temps map[types.Object]bool) {
+func checkHostFSConversion(pass *analysis.Pass, call *ast.CallExpr, vars temps) {
 	tv, ok := pass.TypesInfo.Types[call.Fun]
 	if !ok || !tv.IsType() || len(call.Args) != 1 {
 		return
@@ -689,7 +1017,7 @@ func checkHostFSConversion(pass *analysis.Pass, call *ast.CallExpr, temps map[ty
 		return
 	}
 	name := named.Obj().Pkg().Path() + "." + named.Obj().Name()
-	if why, ok := hostFSTypes[name]; ok && !isTemp(pass, call.Args[0], temps) {
+	if why, ok := hostFSTypes[name]; ok && !isTemp(pass, call.Args[0], vars) {
 		report(pass, call.Pos(), "%s on a host path is forbidden in plugins: %s", name, why)
 	}
 }
@@ -712,28 +1040,31 @@ func isEmptyString(pass *analysis.Pass, e ast.Expr) bool {
 	return ok && tv.Value != nil && tv.Value.String() == `""`
 }
 
+// temps maps a variable that holds a path in the temp dir to the constant text appended to that dir so far.
+type temps map[types.Object]string
+
 // tempVars collects variables assigned from a temp-dir source (os.MkdirTemp, os.TempDir, t.TempDir, filepath.Join
 // on one of those, or os.CreateTemp(...) whose Name() is then used). Two passes reach a fixpoint for short chains.
-func tempVars(pass *analysis.Pass) map[types.Object]bool {
-	temps := map[types.Object]bool{}
-	mark := func(lhs []ast.Expr, rhs []ast.Expr) {
-		if len(rhs) == 1 && len(lhs) >= 1 {
-			if call, ok := ast.Unparen(rhs[0]).(*ast.CallExpr); ok {
-				if fn, _ := typeutil.Callee(pass.TypesInfo, call).(*types.Func); fn != nil && (fn.FullName() == "os.CreateTemp" || fn.FullName() == "io/ioutil.TempFile") {
-					if len(call.Args) > 0 && (isEmptyString(pass, call.Args[0]) || isTemp(pass, call.Args[0], temps)) {
-						markIdent(pass, lhs[0], temps)
-					}
-					return
-				}
-			}
-			if isTemp(pass, rhs[0], temps) {
-				markIdent(pass, lhs[0], temps)
-			}
+// Only variables whose every assignment is visible here qualify: not parameters, receivers and range variables (bound
+// by the caller or the loop) and not exported package variables (another package may assign them).
+func tempVars(pass *analysis.Pass) temps {
+	vars := temps{}
+	bound := boundElsewhere(pass)
+	mark := func(lhs ast.Expr, suffix string) {
+		id, ok := ast.Unparen(lhs).(*ast.Ident)
+		if !ok || id.Name == "_" {
 			return
 		}
+		obj := pass.TypesInfo.ObjectOf(id)
+		if obj == nil || bound[obj] || (obj.Exported() && obj.Parent() == pass.Pkg.Scope()) {
+			return
+		}
+		vars[obj] = suffix
+	}
+	markAll := func(lhs []ast.Expr, rhs []ast.Expr) {
 		for i := range lhs {
-			if i < len(rhs) && isTemp(pass, rhs[i], temps) {
-				markIdent(pass, lhs[i], temps)
+			if suffix, ok := tempRHS(pass, rhs, i, vars); ok {
+				mark(lhs[i], suffix)
 			}
 		}
 	}
@@ -742,71 +1073,139 @@ func tempVars(pass *analysis.Pass) map[types.Object]bool {
 			ast.Inspect(f, func(n ast.Node) bool {
 				switch n := n.(type) {
 				case *ast.AssignStmt:
-					mark(n.Lhs, n.Rhs)
+					markAll(n.Lhs, n.Rhs)
 				case *ast.ValueSpec:
 					lhs := make([]ast.Expr, len(n.Names))
 					for i, id := range n.Names {
 						lhs[i] = id
 					}
-					mark(lhs, n.Values)
+					markAll(lhs, n.Values)
 				}
 				return true
 			})
 		}
 	}
-	return temps
+	return vars
 }
 
-func markIdent(pass *analysis.Pass, e ast.Expr, temps map[types.Object]bool) {
-	id, ok := ast.Unparen(e).(*ast.Ident)
-	if !ok || id.Name == "_" {
-		return
-	}
-	if obj := pass.TypesInfo.ObjectOf(id); obj != nil {
-		temps[obj] = true
-	}
-}
-
-// isTemp reports whether e is a path inside the temp dir: a temp source call, a temp variable, (*os.File).Name()
-// of a temp file, filepath.Join/path.Join(temp, ...) without literal "..", or temp + "...".
-func isTemp(pass *analysis.Pass, e ast.Expr, temps map[types.Object]bool) bool {
-	switch e := ast.Unparen(e).(type) {
-	case *ast.Ident:
-		return temps[pass.TypesInfo.ObjectOf(e)]
-	case *ast.BinaryExpr:
-		return e.Op == token.ADD && isTemp(pass, e.X, temps) && isSafeConst(pass, e.Y)
-	case *ast.CallExpr:
-		fn, _ := typeutil.Callee(pass.TypesInfo, e).(*types.Func)
-		if fn == nil {
-			return false
+// boundElsewhere returns the parameters, receivers and range variables of the package.
+func boundElsewhere(pass *analysis.Pass) map[types.Object]bool {
+	out := map[types.Object]bool{}
+	fields := func(list *ast.FieldList) {
+		if list == nil {
+			return
 		}
-		name := fn.FullName()
-		if tempSources[name] {
-			return true
-		}
-		if name == "(*os.File).Name" {
-			if sel, ok := ast.Unparen(e.Fun).(*ast.SelectorExpr); ok {
-				return isTemp(pass, sel.X, temps)
+		for _, f := range list.List {
+			for _, id := range f.Names {
+				out[pass.TypesInfo.Defs[id]] = true
 			}
 		}
-		// Join(temp, x) stays in the temp dir only when x is a constant without "..": a runtime value may hold
-		// "../../etc/passwd" (use os.OpenRoot(temp) for names not known at compile time; os.Root confines them).
-		if (name == "path/filepath.Join" || name == "path.Join") && len(e.Args) > 0 && isTemp(pass, e.Args[0], temps) {
-			for _, a := range e.Args[1:] {
-				if !isSafeConst(pass, a) {
-					return false
+	}
+	for _, f := range pass.Files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncDecl:
+				fields(n.Recv)
+			case *ast.FuncType:
+				fields(n.Params)
+			case *ast.RangeStmt:
+				for _, e := range []ast.Expr{n.Key, n.Value} {
+					if id, ok := e.(*ast.Ident); ok {
+						out[pass.TypesInfo.ObjectOf(id)] = true
+					}
 				}
 			}
 			return true
-		}
+		})
 	}
-	return false
+	return out
 }
 
-// isSafeConst reports a compile-time constant path element without "..".
-func isSafeConst(pass *analysis.Pass, e ast.Expr) bool {
+// tempRHS reports whether the value assigned to variable i of an assignment is a temp-dir path (or a temp file).
+func tempRHS(pass *analysis.Pass, rhs []ast.Expr, i int, vars temps) (string, bool) {
+	if len(rhs) == 1 && i > 0 || i >= len(rhs) {
+		return "", false // the other results of a call (an error)
+	}
+	if call, ok := ast.Unparen(rhs[i]).(*ast.CallExpr); ok {
+		if fn, _ := typeutil.Callee(pass.TypesInfo, call).(*types.Func); fn != nil && (fn.FullName() == "os.CreateTemp" || fn.FullName() == "io/ioutil.TempFile") {
+			return "", len(call.Args) > 0 && (isEmptyString(pass, call.Args[0]) || isTemp(pass, call.Args[0], vars))
+		}
+	}
+	return tempPath(pass, rhs[i], vars)
+}
+
+// isTemp reports whether e is a path inside the temp dir: a temp source call, a temp variable, (*os.File).Name()
+// of a temp file, filepath.Join/path.Join(temp, constants...) or temp + constant, when the text appended to the temp
+// dir has no ".." and does not start with a system directory. The latter matters because the dir itself may be empty
+// (os.MkdirTemp failed, or a variable not assigned yet): Join("", "/proc/self/environ") is a host path.
+func isTemp(pass *analysis.Pass, e ast.Expr, vars temps) bool {
+	suffix, ok := tempPath(pass, e, vars)
+	if !ok || strings.Contains(suffix, "..") {
+		return false
+	}
+	for _, el := range strings.Split(suffix, "/") {
+		if el != "" && el != "." {
+			return !systemDirs[el]
+		}
+	}
+	return true
+}
+
+var systemDirs = map[string]bool{"proc": true, "sys": true, "dev": true, "etc": true, "run": true, "var": true, "root": true, "home": true}
+
+// tempPath returns the constant text e appends to a temp dir; ok is false when e is not built from a temp dir and
+// constants only (use os.OpenRoot(temp) for names not known at compile time; os.Root confines them).
+func tempPath(pass *analysis.Pass, e ast.Expr, vars temps) (suffix string, ok bool) {
+	constant := func(e ast.Expr) (string, bool) { return constString(pass, e) }
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		suffix, ok = vars[pass.TypesInfo.ObjectOf(e)]
+		return suffix, ok
+	case *ast.BinaryExpr:
+		if e.Op != token.ADD {
+			return "", false
+		}
+		l, okL := tempPath(pass, e.X, vars)
+		r, okR := constant(e.Y)
+		return l + r, okL && okR
+	case *ast.CallExpr:
+		fn, _ := typeutil.Callee(pass.TypesInfo, e).(*types.Func)
+		if fn == nil {
+			return "", false
+		}
+		name := fn.FullName()
+		if tempSources[name] {
+			return "", true
+		}
+		if name == "(*os.File).Name" {
+			if sel, ok := ast.Unparen(e.Fun).(*ast.SelectorExpr); ok {
+				return tempPath(pass, sel.X, vars)
+			}
+		}
+		if (name == "path/filepath.Join" || name == "path.Join") && len(e.Args) > 0 && !e.Ellipsis.IsValid() {
+			if suffix, ok = tempPath(pass, e.Args[0], vars); !ok {
+				return "", false
+			}
+			for _, a := range e.Args[1:] {
+				c, isConst := constant(a)
+				if !isConst {
+					return "", false
+				}
+				suffix += "/" + c
+			}
+			return suffix, true
+		}
+	}
+	return "", false
+}
+
+// constString returns the value of a constant string expression (never constant.Value.String, which shortens it).
+func constString(pass *analysis.Pass, e ast.Expr) (string, bool) {
 	tv, ok := pass.TypesInfo.Types[e]
-	return ok && tv.Value != nil && !strings.Contains(tv.Value.String(), "..")
+	if !ok || tv.Value == nil || tv.Value.Kind() != constant.String {
+		return "", false
+	}
+	return constant.StringVal(tv.Value), true
 }
 
 func runGo(pass *analysis.Pass) (any, error) {
@@ -828,19 +1227,21 @@ func runGo(pass *analysis.Pass) (any, error) {
 // (`p := os.TempDir(); p = "/proc/self/environ"`) or taking its address (which lets it be rewritten through the
 // pointer) would let a host path reach a file call that the analyzer considers inside the temp dir (P7, review C2).
 // Use a new variable, or os.OpenRoot(dir) for names not known at compile time.
-func checkTempReassign(pass *analysis.Pass, temps map[types.Object]bool) {
+func checkTempReassign(pass *analysis.Pass, vars temps) {
 	seen := map[types.Object]bool{}
-	assign := func(e ast.Expr) {
+	assign := func(e ast.Expr, rhs []ast.Expr, i int) {
 		id, ok := ast.Unparen(e).(*ast.Ident)
 		if !ok || id.Name == "_" {
 			return
 		}
 		obj := pass.TypesInfo.ObjectOf(id)
-		if obj == nil || !temps[obj] {
+		if _, ok := vars[obj]; !ok {
 			return
 		}
 		if seen[obj] {
 			report(pass, id.Pos(), "reassigning %s, which holds a temp-dir path, is forbidden in plugins: use a new variable (os.OpenRoot for dynamic names)", id.Name)
+		} else if _, ok := tempRHS(pass, rhs, i, vars); !ok {
+			report(pass, id.Pos(), "assigning a non-temp path to %s, which holds a temp-dir path, is forbidden in plugins: use a new variable", id.Name)
 		}
 		seen[obj] = true
 	}
@@ -851,24 +1252,20 @@ func checkTempReassign(pass *analysis.Pass, temps map[types.Object]bool) {
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.AssignStmt:
-				for _, l := range n.Lhs {
-					assign(l)
+				for i, l := range n.Lhs {
+					assign(l, n.Rhs, i)
 				}
 			case *ast.ValueSpec:
 				if len(n.Values) > 0 {
-					for _, id := range n.Names {
-						assign(id)
-					}
-				}
-			case *ast.RangeStmt:
-				for _, e := range []ast.Expr{n.Key, n.Value} {
-					if e != nil {
-						assign(e)
+					for i, id := range n.Names {
+						assign(id, n.Values, i)
 					}
 				}
 			case *ast.UnaryExpr:
-				if id, ok := ast.Unparen(n.X).(*ast.Ident); ok && n.Op == token.AND && temps[pass.TypesInfo.ObjectOf(id)] {
-					report(pass, n.Pos(), "taking the address of %s, which holds a temp-dir path, is forbidden in plugins", id.Name)
+				if id, ok := ast.Unparen(n.X).(*ast.Ident); ok && n.Op == token.AND {
+					if _, temp := vars[pass.TypesInfo.ObjectOf(id)]; temp {
+						report(pass, n.Pos(), "taking the address of %s, which holds a temp-dir path, is forbidden in plugins", id.Name)
+					}
 				}
 			}
 			return true

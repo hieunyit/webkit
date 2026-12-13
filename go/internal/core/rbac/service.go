@@ -637,6 +637,9 @@ func (s *Service) hasAnyScopePermission(ctx context.Context, perm string) (bool,
 		if !slices.Contains(tok.Permissions, perm) {
 			return false, nil
 		}
+		if tok.ScopeID != nil {
+			return s.tokenScopeReaches(ctx, actor, tok, perm)
+		}
 	}
 	now := s.now()
 	q := store.New(s.DB)
@@ -644,6 +647,36 @@ func (s *Service) hasAnyScopePermission(ctx context.Context, perm string) (bool,
 		return q.UserHasPermAnywhere(ctx, store.UserHasPermAnywhereParams{Perm: perm, Now: now, UserID: actor.ID})
 	}
 	return q.SubjectHasPermAnywhere(ctx, store.SubjectHasPermAnywhereParams{Perm: perm, SubjectType: actor.SubjectType, SubjectID: actor.ID, Now: now})
+}
+
+// tokenScopeReaches is hasAnyScopePermission for a scope-locked token: "anywhere" ends at the token's scope, whatever its
+// owner holds elsewhere (EXTERNAL-7 #3).
+func (s *Service) tokenScopeReaches(ctx context.Context, actor module.Actor, tok *auth.TokenInfo, perm string) (bool, error) {
+	ok, err := s.checkSubject(ctx, actor.SubjectType, actor.ID, perm, tok.ScopeModule, []uuid.UUID{*tok.ScopeID}, s.now())
+	if err != nil || ok {
+		return ok, err
+	}
+	for _, full := range s.scopeKinds() { // held above the token's scope, or on a scope below it
+		set, err := s.ScopeFilter(ctx, perm, full)
+		if err != nil {
+			return false, err
+		}
+		if set.All || len(set.IDs) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// scopeKinds lists the registered scope kinds as "module.kind".
+func (s *Service) scopeKinds() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	kinds := make([]string, 0, len(s.scopesByFull))
+	for full := range s.scopesByFull {
+		kinds = append(kinds, full)
+	}
+	return kinds
 }
 
 // IsAdminUser reports whether userID holds super_admin or any global-only admin permission (for auth SEC-05).
@@ -768,13 +801,7 @@ func (s *Service) memberManageScopes(ctx context.Context) (all bool, ids []uuid.
 	if s.Check(ctx, "member:manage", nil) == nil {
 		return true, nil, nil
 	}
-	s.mu.RLock()
-	kinds := make([]string, 0, len(s.scopesByFull))
-	for full := range s.scopesByFull {
-		kinds = append(kinds, full)
-	}
-	s.mu.RUnlock()
-	for _, full := range kinds {
+	for _, full := range s.scopeKinds() {
 		set, err := s.ScopeFilter(ctx, "member:manage", full)
 		if err != nil {
 			return false, nil, err // fail closed: no partial scope set
@@ -788,7 +815,14 @@ func (s *Service) memberManageScopes(ctx context.Context) (all bool, ids []uuid.
 			if err != nil {
 				return false, nil, err
 			}
-			ids = append(ids, raw...)
+			tok, _ := auth.TokenFrom(ctx)
+			for _, id := range raw {
+				// The raw bindings are the owner's: a token adds its own limits (EXTERNAL-7 #3).
+				if tok != nil && (!slices.Contains(tok.Permissions, "member:manage") || (tok.ScopeID != nil && id != *tok.ScopeID)) {
+					continue
+				}
+				ids = append(ids, id)
+			}
 		}
 	}
 	return false, ids, nil

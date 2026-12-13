@@ -26,6 +26,15 @@ SELECT version FROM core.identities WHERE id = @id AND user_id = @user_id FOR UP
 -- name: IdentityDelete :exec
 DELETE FROM core.identities WHERE id = @id AND user_id = @user_id;
 
+-- name: UserHoldsSuperAdmin :one
+-- super_admin bound to the user or to one of its groups, whatever the account status (the flag is ScimUserIsSuper).
+SELECT EXISTS(
+  SELECT 1 FROM core.role_bindings rb JOIN core.roles r ON r.id = rb.role_id
+  WHERE r.code = 'super_admin' AND (rb.expires_at IS NULL OR rb.expires_at > @now::timestamptz)
+    AND ((rb.subject_type = 'user' AND rb.subject_id = @user_id)
+      OR (rb.subject_type = 'group' AND rb.subject_id IN (SELECT gm.group_id FROM core.group_members gm
+        WHERE gm.user_id = @user_id AND (gm.expires_at IS NULL OR gm.expires_at > @now::timestamptz)))))::boolean;
+
 -- name: ScimTokenList :many
 SELECT id,name,expires_at,last_used_at,created_at FROM core.scim_tokens WHERE revoked_at IS NULL ORDER BY created_at DESC;
 

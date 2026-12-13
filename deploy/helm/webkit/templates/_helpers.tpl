@@ -71,3 +71,31 @@ app.kubernetes.io/component: web
       key: WEBKIT_PLUGIN_{{ upper . }}_DB_PASSWORD
 {{- end }}
 {{- end -}}
+
+{{/* Grace period: the delay plus the app's own shutdown budget (go/webkit/app.go: requests 15s, workers 15s, bulk-read
+flush 5s, DB pool 5s, trace exporter 5s = 45s). Shorter = SIGKILL in the middle of it. */}}
+{{- define "webkit.terminationGracePeriodSeconds" -}}
+{{- $min := add (int .Values.shutdownDelaySeconds) 45 -}}
+{{- if lt (int .Values.terminationGracePeriodSeconds) (int $min) -}}
+{{- fail (printf "terminationGracePeriodSeconds must be >= shutdownDelaySeconds + 45 = %d (the app's shutdown budget)" $min) -}}
+{{- end -}}
+{{- int .Values.terminationGracePeriodSeconds -}}
+{{- end -}}
+
+{{/* /tmp of the app pods (values: tmp). Spools: an upload with an Idempotency-Key is one file of upload_max_mb; with the
+s3 backend every object being stored is one more: the upload itself, and what a running job writes (max_object_mb). */}}
+{{- define "webkit.tmpSizeLimit" -}}
+{{- if .Values.tmp.sizeLimit -}}
+{{- .Values.tmp.sizeLimit -}}
+{{- else -}}
+{{- $l := .Values.config.limits | default dict -}}
+{{- $st := .Values.config.storage | default dict -}}
+{{- $upload := add (int ($l.upload_max_mb | default (max 10 (int ($l.import_max_mb | default 10))))) 1 -}}
+{{- $mb := add 16 (mul (int .Values.tmp.concurrentUploads) $upload) -}}
+{{- if eq ($st.backend | default "db") "s3" -}}
+{{- $jobs := (.Values.config.jobs | default dict).concurrency | default 4 -}}
+{{- $mb = add $mb (mul (int .Values.tmp.concurrentUploads) $upload) (mul (int $jobs) (int ($st.max_object_mb | default 100))) -}}
+{{- end -}}
+{{- printf "%dMi" $mb -}}
+{{- end -}}
+{{- end -}}

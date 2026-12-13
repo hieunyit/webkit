@@ -246,6 +246,10 @@ func (m *Module) handleDownload(w http.ResponseWriter, r *http.Request) {
 		apierr.Write(w, r, apierr.Internal(err))
 		return
 	}
+	if m.Active != nil && !m.Active(row.Namespace) { // plugin disabled, tripped or not approved: its files go with it
+		apierr.Write(w, r, apierr.NotFound())
+		return
+	}
 	rc, err := m.svc.open(r.Context(), row)
 	if err != nil {
 		if errors.Is(err, module.ErrNotFound) {

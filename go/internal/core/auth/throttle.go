@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
@@ -43,21 +44,6 @@ func (s *Service) Hit(ctx context.Context, scope, key string, limit int, window 
 	return true, 0, nil
 }
 
-// BlockedState is Blocked plus whether a throttle row exists at all (one statement), so callers can skip Clear.
-func (s *Service) BlockedState(ctx context.Context, scope, key string) (wait time.Duration, exists bool, err error) {
-	until, err := s.q().ThrottleState(ctx, store.ThrottleStateParams{Scope: scope, Key: key})
-	if err != nil {
-		if db.IsNoRows(err) {
-			return 0, false, nil
-		}
-		return 0, false, err
-	}
-	if until != nil && time.Until(*until) > 0 {
-		return time.Until(*until), true, nil
-	}
-	return 0, true, nil
-}
-
 // Blocked returns the remaining progressive delay for the key, if any.
 func (s *Service) Blocked(ctx context.Context, scope, key string) (time.Duration, error) {
 	until, err := s.q().ThrottleNextAllowed(ctx, store.ThrottleNextAllowedParams{Scope: scope, Key: key})
@@ -70,16 +56,30 @@ func (s *Service) Blocked(ctx context.Context, scope, key string) (time.Duration
 	return time.Until(*until), nil
 }
 
-// Fail records a failure and sets next_allowed_at from Delay.
-func (s *Service) Fail(ctx context.Context, scope, key string) error {
-	n, err := s.q().ThrottleFail(ctx, store.ThrottleFailParams{Scope: scope, Key: key})
+// throttlePolicy is the progressive delay of a scope: base doubling from the threshold-th attempt on, capped at max.
+type throttlePolicy struct {
+	threshold int
+	base, max time.Duration
+}
+
+var (
+	acctIPPolicy  = throttlePolicy{threshold: 3, base: time.Second, max: 15 * time.Minute} // see Delay
+	mfaUserPolicy = throttlePolicy{threshold: MaxMFAAttempts, base: 30 * time.Second, max: 15 * time.Minute}
+)
+
+// take reserves one attempt on (scope, key) before the credential is checked (EXTERNAL-7 4.5): the read-then-count
+// sequence let N parallel guesses through one gate. It answers rate_limited while the delay runs. The caller calls
+// Clear after a right credential; a wrong one needs nothing more.
+func (s *Service) take(ctx context.Context, scope, key string, p throttlePolicy) error {
+	_, err := s.q().ThrottleTake(ctx, store.ThrottleTakeParams{Scope: scope, Key: key, Threshold: int32(p.threshold), BaseSecs: p.base.Seconds(), MaxSecs: p.max.Seconds()})
+	if !db.IsNoRows(err) {
+		return err
+	}
+	wait, err := s.Blocked(ctx, scope, key)
 	if err != nil {
 		return err
 	}
-	if d := Delay(int(n)); d > 0 {
-		err = s.q().ThrottleSetDelay(ctx, store.ThrottleSetDelayParams{Scope: scope, Key: key, DelaySecs: d.Seconds()})
-	}
-	return err
+	return apierr.RateLimited(retrySecs(wait))
 }
 
 func (s *Service) Clear(ctx context.Context, scope, key string) {

@@ -11,8 +11,11 @@ import { writeIfChanged, rel, CliError } from './util.mjs';
 export function genApi(root, { check = false, log = console } = {}) {
   const bin = path.join(root, 'web', 'node_modules', '.bin', 'openapi-typescript');
   const script = path.join(root, 'web', 'scripts', 'gen-api.mjs');
-  if (!fs.existsSync(bin) || !fs.existsSync(script)) {
-    log.warn('gen-api skipped: web/node_modules is not installed (run `npm ci` in web/)');
+  const missing = !fs.existsSync(script)
+    ? 'web/scripts/gen-api.mjs is missing (copy it and openapi-zod.mjs from a project created with create-webkit-app)'
+    : !fs.existsSync(bin) && 'openapi-typescript is not installed (run `npm install` in web/; it must be a devDependency)';
+  if (missing) {
+    log.warn(`gen-api skipped: ${missing}`);
     return false;
   }
   const args = [script, '--plugins-only', ...(check ? ['--check'] : [])];

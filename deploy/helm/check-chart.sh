@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Chart checks of EXTERNAL-7 4.3: migrate hook ordering, plugin DB passwords without a cluster, shutdown budget, /tmp.
+# Usage: deploy/helm/check-chart.sh  (needs `helm` on PATH). What needs a live cluster (lookup: the passwords survive an
+# upgrade) is described in docs/review-ext/EXTERNAL-7-T2.md.
+set -euo pipefail
+c="$(dirname "$0")/webkit"
+t() { helm template w "$c" --set pluginDB.existingSecret=p "$@"; }
+die() { echo "$*" >&2; exit 1; }
+has() { grep -qF -- "$2" <<<"$1" || die "$3"; }
+hasnt() { if grep -qF -- "$2" <<<"$1"; then die "$3"; fi; }
+refused() { # <message part> <helm args...>
+  local want="$1" out; shift
+  if out="$(helm template w "$c" "$@" 2>&1)"; then die "accepted: $*"; fi
+  has "$out" "$want" "refused for another reason: $* -> $out"
+}
+# doc <yaml> <kind> <name>: the one document with this kind and metadata.name
+doc() {
+  awk -v k="kind: $2" -v n="  name: $3" 'function f() { if (a && b) printf "%s", d; d=""; a=b=0 }
+    /^---/ { f(); next } { d=d $0 "\n" } $0==k { a=1 } $0==n { b=1 } END { f() }' <<<"$1"
+}
+
+out="$(t)"
+# The migrate Job runs before the release resources: every ConfigMap it mounts must be a hook that comes earlier.
+job="$(doc "$out" Job w-webkit-migrate-1)"; has "$job" 'name: w-webkit-config' "the migrate Job does not mount the hook ConfigMap"
+hook="$(doc "$out" ConfigMap w-webkit-config)"; has "$hook" '"helm.sh/hook": pre-install,pre-upgrade' "the migrate Job's ConfigMap does not exist at hook time"
+has "$hook" '"helm.sh/hook-weight": "-10"' "the migrate Job's ConfigMap must come before the Job"
+# The app pods and the CronJob mount the normal one, which no upgrade deletes.
+app="$(doc "$out" ConfigMap w-webkit-app-config)"; has "$app" 'webkit.yaml' "no app ConfigMap"
+hasnt "$app" 'helm.sh/hook' "the app ConfigMap is a hook: an upgrade deletes it under running pods"
+dep="$(doc "$out" Deployment w-webkit)"; cron="$(doc "$out" CronJob w-webkit-partitions)"
+has "$dep" 'name: w-webkit-app-config' "the Deployment mounts another ConfigMap"
+has "$cron" 'name: w-webkit-app-config' "the CronJob mounts another ConfigMap"
+[ "$(sed -n '/webkit.yaml/,$p' <<<"$app")" = "$(sed -n '/webkit.yaml/,$p' <<<"$hook")" ] || die "the two ConfigMaps differ"
+off="$(t --set migrate.enabled=false)"; hasnt "$off" 'name: w-webkit-config' "hook ConfigMap without a migrate Job"
+
+# Plugin DB passwords: never generated when the cluster cannot be read; no Secret when one is given or none is needed.
+refused 'set pluginDB.existingSecret'
+hasnt "$out" 'kind: Secret' "a Secret is rendered although pluginDB.existingSecret is set"
+hasnt "$(helm template w "$c" --set 'pluginDB.ids=null')" 'kind: Secret' "a Secret without plugins"
+
+# Shutdown: the delay reaches the app; the grace period holds the whole budget.
+has "$dep" 'value: "5s"' "WEBKIT_SERVER_SHUTDOWN_DELAY missing"
+has "$dep" 'terminationGracePeriodSeconds: 60' "grace period"
+hasnt "$dep" 'preStop' "preStop.sleep needs Kubernetes 1.30; Chart.yaml allows 1.26"
+refused 'terminationGracePeriodSeconds must be >=' --set pluginDB.existingSecret=p --set shutdownDelaySeconds=20
+
+# /tmp follows the config.
+tmp() { doc "$(t "$@")" Deployment w-webkit | sed -n 's/.*sizeLimit: //p'; }
+eq() { [ "$1" = "$2" ] || die "/tmp is $1, want $2"; }
+eq "$(tmp)" 192Mi                                                                       # 16 + 16 x 11
+eq "$(tmp --set config.limits.upload_max_mb=50 --set tmp.concurrentUploads=4)" 220Mi      # 16 + 4 x 51
+eq "$(tmp --set config.storage.backend=s3 --set config.storage.max_object_mb=50)" 568Mi   # 16 + 2 x 176 + 4 x 50
+eq "$(tmp --set tmp.sizeLimit=1Gi)" 1Gi
+echo ok

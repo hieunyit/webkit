@@ -2603,7 +2603,13 @@ type PluginCapabilities struct {
 	// CoreReferences R1: khoá ngoại tới core.users(id) / core.groups(id); chỉ có khi khai
 	CoreReferences *[]PluginCapabilitiesCoreReferences `json:"core_references,omitempty"`
 	CsvExports     []string                            `json:"csv_exports"`
-	Egress         []struct {
+
+	// Datasets R2: các dataset ("<id>.<name>") mà plugin cung cấp cho hệ thống báo cáo; chỉ có khi khai
+	Datasets *[]string `json:"datasets,omitempty"`
+
+	// DatasetsRead R2: các dataset (exact, "<module>.*" hoặc "*") mà plugin được truy vấn thay mặt người gọi; chỉ có khi khai
+	DatasetsRead *[]string `json:"datasets_read,omitempty"`
+	Egress       []struct {
 		Host  string `json:"host"`
 		Ports []int  `json:"ports"`
 	} `json:"egress"`

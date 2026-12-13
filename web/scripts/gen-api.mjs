@@ -17,7 +17,10 @@ const bin = join(root, 'node_modules/.bin/openapi-typescript');
 const check = process.argv.includes('--check');
 
 /** @type {{spec: string, targets: string[]}[]} */
-const jobs = [{ spec: join(repo, 'api', 'core.openapi.yaml'), targets: [join(root, 'packages/webkit-core/src/api/schema.d.ts')] }];
+const jobs = [];
+// Chỉ repo webkit có spec lõi; dự án do create-webkit-app sinh dùng cùng script này cho module và plugin của nó.
+const coreSpec = join(repo, 'api', 'core.openapi.yaml');
+if (existsSync(coreSpec)) jobs.push({ spec: coreSpec, targets: [join(root, 'packages/webkit-core/src/api/schema.d.ts')] });
 const exDir = join(repo, 'examples');
 if (existsSync(exDir)) {
   for (const mod of readdirSync(exDir)) {

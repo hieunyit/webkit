@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
 
@@ -19,8 +20,8 @@ type Provider struct {
 	Scopes       []string
 	GroupsClaim  string
 	ClientAuth   string   // client_secret_post (default) | private_key_jwt (unsupported, rejected at login)
-	AcceptAMR    []string // amr values this IdP is trusted to assert for MFA (empty = Config.AMRValues)
-	AcceptACR    []string
+	AcceptAMR    []string // amr values this IdP is trusted to assert for MFA (both lists empty = Config.AMRValues)
+	AcceptACR    []string // acr values, same rule
 	IPRanges     []string // optional CIDRs the IdP calls back-channel logout from (spec 7); empty = any
 }
 
@@ -138,14 +139,5 @@ func ipAllowed(ranges []string, ip string) bool {
 	if err != nil {
 		return false
 	}
-	for _, r := range ranges {
-		r = strings.TrimSpace(r)
-		if pf, err := netip.ParsePrefix(r); err == nil && pf.Contains(addr) {
-			return true
-		}
-		if a, err := netip.ParseAddr(r); err == nil && a == addr {
-			return true
-		}
-	}
-	return false
+	return middleware.AddrIn(middleware.ParseTrustedProxies(ranges), addr)
 }

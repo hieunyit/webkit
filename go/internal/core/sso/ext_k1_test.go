@@ -156,17 +156,21 @@ func TestEXT_M5_ConfirmLinkGateAndStatus(t *testing.T) {
 		t.Fatal("no pending session")
 		return nil
 	}
-	call := func(sc *http.Cookie, pw string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest("POST", "/", strings.NewReader(`{"password":"`+pw+`"}`))
-		r.Header.Set("Content-Type", "application/json")
+	lookup := func(sc *http.Cookie) *auth.Session {
 		sess, err := s.LookupSession(ctx, sc.Value, false)
 		if err != nil {
 			t.Fatal(err)
 		}
+		return sess
+	}
+	confirm := func(sess *auth.Session, pw string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(`{"password":"`+pw+`"}`))
+		r.Header.Set("Content-Type", "application/json")
 		rec := httptest.NewRecorder()
 		m.confirmLink(rec, r.WithContext(auth.WithSession(r.Context(), sess)))
 		return rec
 	}
+	call := func(sc *http.Cookie, pw string) *httptest.ResponseRecorder { return confirm(lookup(sc), pw) }
 	sc := pending()
 	if rec := call(sc, "wrong-wrong-wrong"); rec.Code != 401 {
 		t.Fatalf("wrong: %d", rec.Code)
@@ -176,9 +180,13 @@ func TestEXT_M5_ConfirmLinkGateAndStatus(t *testing.T) {
 		t.Fatalf("throttled user: %d %s", rec.Code, rec.Body.String())
 	}
 	pool.Exec(ctx, `DELETE FROM core.auth_throttle WHERE scope='mfa_user'`)
+	sess := lookup(sc) // the lock commits after the request resolved its session; a later lookup already fails
 	pool.Exec(ctx, `UPDATE core.users SET status='locked' WHERE id=$1`, uid)
-	if rec := call(sc, "correct horse battery staple"); rec.Code != 401 || !strings.Contains(rec.Body.String(), "account_locked") {
+	if rec := confirm(sess, "correct horse battery staple"); rec.Code != 401 || !strings.Contains(rec.Body.String(), "account_locked") {
 		t.Fatalf("locked user: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := s.LookupSession(ctx, sc.Value, false); err == nil {
+		t.Fatal("session of a locked user still resolves")
 	}
 	var n int
 	pool.QueryRow(ctx, `SELECT count(*) FROM core.identities WHERE user_id=$1`, uid).Scan(&n)

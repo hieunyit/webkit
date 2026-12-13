@@ -51,13 +51,28 @@ export function checkGenerated(root, { log = console, apiCheck = true } = {}) {
   }
   // R1: a trusted plugin runs on the core role: its tree must be CODEOWNERS-reviewed like core code.
   for (const p of plugins.filter((x) => isolationOf(x) === 'trusted')) {
-    if (!codeownersCovers(root, `plugins/${p.id}/plugin.yaml`)) {
-      problems.push(`plugins/${p.id}: isolation: trusted needs a CODEOWNERS rule with owners covering plugins/${p.id}/ (e.g. \`/plugins/${p.id}/ @owner\` in .github/CODEOWNERS)`);
+    const open = pluginFiles(p.dir).map((f) => `plugins/${p.id}/${f}`).filter((f) => !codeownersCovers(root, f));
+    if (open.length) {
+      problems.push(`plugins/${p.id}: isolation: trusted needs a CODEOWNERS rule with owners covering every file of plugins/${p.id}/; not covered: ${open.slice(0, 5).join(', ')}${open.length > 5 ? ` and ${open.length - 5} more` : ''} (e.g. \`/plugins/${p.id}/ @owner\` in .github/CODEOWNERS)`);
     }
   }
   if (problems.length) throw new CliError(`${problems.join('\n')}\nrun \`make plugin-sync\` (webkit-plugin sync) and commit the result`);
   if (apiCheck && plugins.some((p) => p.manifest.openapi && p.hasFrontend)) genApi(root, { check: true, log });
   return plugins;
+}
+
+/** Every file of a plugin tree (relative, '/'-separated), without installed node_modules; plus probes for new files. */
+function pluginFiles(dir) {
+  const out = new Set(['any-new-file', 'plugin.yaml', 'backend/any-new-file', 'frontend/any-new-file']);
+  const walk = (d, pre) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.name === 'node_modules') continue;
+      if (e.isDirectory()) walk(path.join(d, e.name), `${pre}${e.name}/`);
+      else out.add(pre + e.name);
+    }
+  };
+  walk(dir, '');
+  return [...out].sort();
 }
 
 /** CODEOWNERS files GitHub reads, in its order. */
@@ -119,7 +134,9 @@ const SQL_RULES = [
   [/\b(re)?set\s+(session\s+)?(session\s+)?authorization\b/gi, 'SET SESSION AUTHORIZATION'],
   [/\breset\s+all\b/gi, 'RESET ALL (resets the role and the session guards)'],
   [/\bsearch_path\b/gi, 'changes search_path'],
-  [/\bset_config\s*\(/gi, 'set_config() changes session settings (role, search_path)'],
+  [/\bset_config"?\s*\(/gi, 'set_config() changes session settings (role, search_path)'],
+  [/\b(standard_conforming_strings|backslash_quote)\b/gi, 'changes how string literals are read (the checks would see other SQL than the server)'],
+  [/\b(query_to_xml\w*|cursor_to_xml\w*|ts_stat|ts_rewrite)"?\s*\(/gi, 'runs SQL given as a string (dynamic SQL)'],
   [/\bsecurity\s+definer\b/gi, 'SECURITY DEFINER functions belong to the core'],
   [/\bcopy\b[^;]*\bprogram\b/gi, 'COPY ... PROGRAM'],
   [/\b(dblink\w*|lo_\w+|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_execute_server_program|pg_terminate_backend|pg_cancel_backend|pg_advisory\w*|pg_try_advisory\w*|pg_notify)\b/gi, 'server-side file/connection/lock/notify functions'],
@@ -128,12 +145,29 @@ const SQL_RULES = [
   [/\b(grant|revoke)\b/gi, 'GRANT/REVOKE (the core migration job owns privileges)'],
   [/\balter\s+(role|user|default\s+privileges|schema)\b/gi, 'ALTER ROLE/USER/SCHEMA/DEFAULT PRIVILEGES'],
   [/\bpg_(authid|shadow|roles|hba_file_rules)\b/gi, 'reads role catalogs'],
-  [/(?:^|;)\s*do\b/gi, 'DO blocks (dynamic SQL) are not allowed in plugins'],
+  [/(?:^|;|>>|\b(?:begin|then|else|loop|as)\b)\s*do\b/gi, 'DO blocks (dynamic SQL) are not allowed in plugins'],
   [/\bexecute\b(?!\s+(function|procedure)\b)/gi, 'EXECUTE (dynamic SQL) is not allowed in plugins'],
-  [/(?:^|;)\s*(listen|notify|unlisten)\b/gi, 'LISTEN/NOTIFY (core channels belong to the core)'],
-  // only inside CREATE FUNCTION / PROCEDURE (a column may be called "language")
-  [/(?:^|;)\s*create\s+(?:or\s+replace\s+)?(?:function|procedure)\b[^;]*?\blanguage\s+(?!(?:sql|plpgsql)\b)"?\w+/gi, 'function LANGUAGE other than sql/plpgsql'],
+  [/(?:^|;|>>|\b(?:begin|then|else|loop|as|do|also|instead)\b)[\s(]*(listen|notify|unlisten)\b/gi, 'LISTEN/NOTIFY (core channels belong to the core)'],
 ];
+
+// Scanned with function bodies blanked (a ';' in the body would end the match before LANGUAGE), and only inside
+// CREATE FUNCTION / PROCEDURE (a column may be called "language").
+const SQL_DECL_RULES = [
+  [/(?:^|;)\s*create\s+(?:or\s+replace\s+)?(?:function|procedure)\b[^;]*?\blanguage\s+(?!"?(?:sql|plpgsql)\b)"?\w+/gi, 'function LANGUAGE other than sql/plpgsql'],
+];
+
+const GOOSE_ALLOWED = new Set(['up', 'down', 'statementbegin', 'statementend', 'no transaction']);
+
+/**
+ * True for a goose annotation a plugin may not use; same rule as badGooseAnnotation in go/internal/migrations/guard_plugin.go.
+ * ENVSUB ON replaces ${NAME} with the migrate job's environment (database URLs, HMAC keys). Goose drops every "--" of the
+ * line and folds case by Unicode, so only an allow-list is safe. U+0085 is white space to Go but not to JavaScript.
+ */
+function badGooseAnnotation(line) {
+  const trim = (t) => t.replace(/^[\s\u0085]+|[\s\u0085]+$/g, '');
+  if (!trim(line).startsWith('--') || !line.includes('+goose')) return false;
+  return !GOOSE_ALLOWED.has(trim(line.replaceAll('--', '').replace('+goose', '')).toLowerCase());
+}
 
 /**
  * Lexes SQL: comments are blanked, data string literals ('...', E'...') keep only their quotes, the body strings of
@@ -166,18 +200,71 @@ function decodeNestedE(code) {
 export function lexSql(s) {
   const keepNl = (m) => m.replace(/[^\n]/g, ' ');
   let out = '';
+  let decl = ''; // out with function bodies blanked
+  const put = (text, declText = text) => { out += text; decl += declText; };
   const dollar = [];
   const uamp = []; // lines of U&'...' / U&"..." (unicode escapes): refused outright in plugins
-  let stmt = ''; // normalized head of the current statement
+  let stmt = ''; // normalized head of the current statement (leading/repeated whitespace collapsed)
+  const appendStmt = (ch) => {
+    if (ch === ';') {
+      stmt = '';
+      return;
+    }
+    if (/\s/.test(ch)) {
+      if (stmt.length > 0 && stmt[stmt.length - 1] !== ' ' && stmt.length < 200) stmt += ' ';
+      return;
+    }
+    if (stmt.length < 200) stmt += ch;
+  };
   const isBody = () => /^\s*create\s+(or\s+replace\s+)?(function|procedure)\b/i.test(stmt);
   const line = () => out.split('\n').length;
+  // Postgres ends a `--` comment at \n or \r: SQL behind a lone \r is code.
+  const lineEnd = (pos) => {
+    while (pos < s.length && s[pos] !== '\n' && s[pos] !== '\r') pos++;
+    return pos;
+  };
+  const wordBefore = (pos) => /[\w$\u0080-\uffff]/.test(s[pos - 1] || '');
+  // Advance past a single quoted string starting at pos (pointing at the opening `'`); returns { body, end }.
+  const readQuoted = (pos, esc) => {
+    let j = pos + 1;
+    while (j < s.length) {
+      if (esc && s[j] === '\\') { j += 2; continue; }
+      if (s[j] === "'" && s[j + 1] === "'") { j += 2; continue; }
+      if (s[j] === "'") break;
+      j++;
+    }
+    return { body: s.slice(pos + 1, j), end: j < s.length ? j + 1 : j };
+  };
+  // SQL standard / Postgres string literal continuation: `'a' <ws/comments containing \n> 'b'` is one literal `'ab'`.
+  const skipContSep = (pos) => {
+    let j = pos;
+    let hasNl = false;
+    let nls = '';
+    while (j < s.length) {
+      const ch = s[j];
+      if (ch === '\n') { hasNl = true; nls += '\n'; j++; }
+      else if (ch === '\r') { hasNl = true; j++; }
+      else if (ch === ' ' || ch === '\t' || ch === '\v' || ch === '\f') j++;
+      else if (ch === '-' && s[j + 1] === '-') {
+        j = lineEnd(j);
+      } else if (ch === '/' && s[j + 1] === '*') {
+        let depth = 0;
+        while (j < s.length) {
+          if (s.startsWith('/*', j)) { depth++; j += 2; }
+          else if (s.startsWith('*/', j)) { depth--; j += 2; if (!depth) break; }
+          else { if (s[j] === '\n') { hasNl = true; nls += '\n'; } j++; }
+        }
+      } else break;
+    }
+    return hasNl && s[j] === "'" ? { next: j, nls } : null;
+  };
   let i = 0;
   while (i < s.length) {
     const c = s[i];
     if (c === '-' && s[i + 1] === '-') {
-      const j = s.indexOf('\n', i);
-      const end = j < 0 ? s.length : j;
-      out += keepNl(s.slice(i, end));
+      const end = lineEnd(i);
+      put(keepNl(s.slice(i, end)));
+      appendStmt(' ');
       i = end;
     } else if (c === '/' && s[i + 1] === '*') {
       let depth = 0;
@@ -185,48 +272,64 @@ export function lexSql(s) {
       while (j < s.length) {
         if (s.startsWith('/*', j)) { depth++; j += 2; } else if (s.startsWith('*/', j)) { depth--; j += 2; if (!depth) break; } else j++;
       }
-      out += keepNl(s.slice(i, j));
+      put(keepNl(s.slice(i, j)));
+      appendStmt(' ');
       i = j;
-    } else if ((c === 'u' || c === 'U') && s[i + 1] === '&' && (s[i + 2] === "'" || s[i + 2] === '"') && !/[\w$]/.test(s[i - 1] || '')) {
+    } else if ((c === 'u' || c === 'U') && s[i + 1] === '&' && (s[i + 2] === "'" || s[i + 2] === '"') && !wordBefore(i)) {
       uamp.push(line());
-      out += c;
+      put(c);
       i++;
-    } else if (c === "'" || ((c === 'e' || c === 'E') && s[i + 1] === "'" && !/[\w$]/.test(s[i - 1] || ''))) {
+    } else if (c === '"') {
+      // A quoted identifier: a quote, ';' or comment mark inside it is part of the name, not syntax.
+      let j = i + 1;
+      while (j < s.length && !(s[j] === '"' && s[j + 1] !== '"')) j += s[j] === '"' ? 2 : 1;
+      const name = s.slice(i, j + 1);
+      put(name.replace(/[';]|--|\/\*|\*\//g, (m) => '_'.repeat(m.length)));
+      appendStmt('"');
+      i = j + 1;
+    } else if (c === "'" || ((c === 'e' || c === 'E') && s[i + 1] === "'" && !wordBefore(i))) {
       const esc = c !== "'";
-      let j = i + (esc ? 2 : 1);
-      while (j < s.length) {
-        if (esc && s[j] === '\\') { j += 2; continue; }
-        if (s[j] === "'" && s[j + 1] === "'") { j += 2; continue; }
-        if (s[j] === "'") break;
-        j++;
+      let cur = readQuoted(i + (esc ? 1 : 0), esc);
+      let rawBody = cur.body;
+      let sepNls = '';
+      let end = cur.end;
+      for (;;) {
+        const cont = skipContSep(end);
+        if (!cont) break;
+        sepNls += cont.nls;
+        cur = readQuoted(cont.next, esc);
+        rawBody += cur.body;
+        end = cur.end;
       }
-      const lit = s.slice(i, j + 1);
       if (isBody()) {
-        let body = lit.slice(esc ? 2 : 1, -1);
-        body = esc ? decodeEscapes(body.replace(/\\'/g, "''")) : body;
+        let body = esc ? decodeEscapes(rawBody.replace(/\\'/g, "''")) : rawBody;
         body = decodeNestedE(body.replace(/''/g, "'"));
         if (/(^|[^\w$])[uU]&['"]/.test(body)) uamp.push(line());
-        out += ' ' + body + ' ';
-        // keep line count stable: the replacement has the same newlines as the literal
-      } else out += `''${keepNl(lit.slice(2))}`;
-      stmt += " '' ";
-      i = j + 1;
-    } else if (c === '$' && /[A-Za-z_$]/.test(s[i + 1] || '') && !/[\w$]/.test(s[i - 1] || '')) {
-      const m = /^\$([A-Za-z_][A-Za-z_0-9]*)?\$/.exec(s.slice(i));
-      if (!m) { out += c; i++; continue; }
+        put(' ' + body + ' ' + sepNls, keepNl(' ' + body + ' ' + sepNls));
+      } else {
+        put(`''${keepNl(s.slice(i, end).slice(2))}`);
+      }
+      appendStmt(' ');
+      stmt = stmt.length < 200 ? stmt + "''" : stmt;
+      appendStmt(' ');
+      i = end;
+    } else if (c === '$' && /[A-Za-z_$\u0080-\uffff]/.test(s[i + 1] || '') && !wordBefore(i)) {
+      const m = /^\$([A-Za-z_\u0080-\uffff][\w\u0080-\uffff]*)?\$/.exec(s.slice(i));
+      if (!m) { put(c); appendStmt(c); i++; continue; }
       const tag = m[0];
       const end = s.indexOf(tag, i + tag.length);
       dollar.push(line());
       const stop = end < 0 ? s.length : end;
-      out += ' '.repeat(tag.length) + s.slice(i + tag.length, stop) + ' '.repeat(end < 0 ? 0 : tag.length);
+      const body = ' '.repeat(tag.length) + s.slice(i + tag.length, stop) + ' '.repeat(end < 0 ? 0 : tag.length);
+      put(body, keepNl(body));
       i = end < 0 ? s.length : end + tag.length;
     } else {
-      out += c;
-      stmt = c === ';' ? '' : stmt.length < 200 ? stmt + c : stmt;
+      put(c);
+      appendStmt(c);
       i++;
     }
   }
-  return { text: out, dollar, uamp };
+  return { text: out, decl, dollar, uamp };
 }
 
 /** Blanks comments and data string literals (function bodies and dollar-quoted text are kept: they are code). */
@@ -234,7 +337,25 @@ export function stripSql(s) {
   return lexSql(s).text;
 }
 
-/** Problems in one SQL source: [{line, why}]. ownSchema: sqlc prelude may declare the plugin's own schema. */
+/** The column definition (or table element) around index at: up to the next ',' / ';' / unmatched parenthesis. */
+function columnDef(t, at) {
+  let a = at, b = at;
+  for (let depth = 0; a > 0; a--) {
+    const c = t[a - 1];
+    if (c === ')') depth++;
+    else if (c === '(' && depth-- === 0) break;
+    else if ((c === ',' && depth === 0) || c === ';') break;
+  }
+  for (let depth = 0; b < t.length; b++) {
+    const c = t[b];
+    if (c === '(') depth++;
+    else if (c === ')' && depth-- === 0) break;
+    else if ((c === ',' && depth === 0) || c === ';') break;
+  }
+  return t.slice(a, b);
+}
+
+/** Problems in one SQL source: [{line, why}]. ownSchema: sqlc prelude may declare the plugin's own schemas (<id>, <id>_api). */
 export function scanSql(text, { ownSchema = '' } = {}) {
   const lexed = lexSql(text);
   let t = lexed.text;
@@ -242,16 +363,27 @@ export function scanSql(text, { ownSchema = '' } = {}) {
   // allowed (the database grants REFERENCES only for capabilities.core_references); blank the "core" of those.
   t = t.replace(/\breferences\s+"?core"?\s*\.\s*"?(?:users|groups)"?\s*\(\s*"?id"?\s*\)[^,;()]*?\bon\s+delete\s+(?:cascade|set\s+null)\b/gi,
     (m) => m.replace(/"?core"?(?=\s*\.)/i, (c) => ' '.repeat(c.length)));
+  // R-H2: ON DELETE SET NULL on a column that refuses NULL would block the core's delete (group removal, SCIM). Same
+  // column definition only ("core" is blanked above); the migrate job's guard and the catalog check cover table constraints and FK chains.
+  const notNull = [];
+  for (const m of t.matchAll(/\breferences\s+\.\s*"?(?:users|groups)"?\s*\(\s*"?id"?\s*\)/gi)) {
+    const def = columnDef(t, m.index);
+    if (/\bon\s+delete\s+set\s+null\b/i.test(def) && /\bnot\s+null\b|\bcheck\s*\(|\bprimary\s+key\b/i.test(def)) notNull.push(t.slice(0, m.index).split('\n').length);
+  }
   if (ownSchema) {
-    const re = new RegExp(`\\bcreate\\s+schema\\s+(if\\s+not\\s+exists\\s+)?"?${ownSchema}"?\\s*(;|$)`, 'gi');
+    const re = new RegExp(`\\bcreate\\s+schema\\s+(if\\s+not\\s+exists\\s+)?"?${ownSchema}(?:_api)?"?\\s*(;|$)`, 'gi');
     t = t.replace(re, (m) => m.replace(/[^\n]/g, ' '));
   }
   const out = lexed.dollar.map((line) => ({ line, why: 'dollar-quoted text ($$ / $tag$) is not allowed in plugins: use a \'...\' function body' }));
+  text.split('\n').forEach((l, i) => {
+    if (badGooseAnnotation(l)) out.push({ line: i + 1, why: 'goose annotation other than Up, Down, StatementBegin, StatementEnd and NO TRANSACTION (ENVSUB expands ${NAME} from the environment of the migrate job)' });
+  });
   for (const line of lexed.uamp) out.push({ line, why: "U&'...' / U&\"...\" (unicode-escaped strings or identifiers) is not allowed in plugins" });
-  for (const [re, why] of SQL_RULES) {
-    for (const m of t.matchAll(re)) {
-      const at = m.index + (m[0].match(/^[;\s]*/)?.[0].length || 0);
-      out.push({ line: t.slice(0, at).split('\n').length, why });
+  for (const line of notNull) out.push({ line, why: 'ON DELETE SET NULL on a column with NOT NULL / CHECK / PRIMARY KEY would block a delete in the core: drop the constraint or use ON DELETE CASCADE' });
+  for (const [re, why, src] of [...SQL_RULES, ...SQL_DECL_RULES.map((r) => [...r, lexed.decl])]) {
+    for (const m of (src ?? t).matchAll(re)) {
+      const at = m.index + (m[0].match(/^(?:[;>(]|\b(?:begin|then|else|loop|as|also|instead)\b|\bdo\b(?=\s+(?:also|instead|\(|listen|notify|unlisten))|\s)*/i)?.[0].length || 0);
+      out.push({ line: (src ?? t).slice(0, at).split('\n').length, why });
     }
   }
   return out.sort((a, b) => a.line - b.line);
@@ -265,15 +397,12 @@ export function checkSql(root, plugins, { log = console } = {}) {
   for (const p of plugins) {
     // R1: a trusted plugin's migrations run as the migrate role like a core module's: the rules only warn.
     const sink = isolationOf(p) === 'trusted' ? { push: (m) => log.warn(`warning: ${m}`) } : problems;
-    for (const sub of ['backend/queries', 'backend/migrations', 'backend/sqlc']) {
-      const dir = path.join(p.dir, sub);
-      if (!fs.existsSync(dir)) continue;
-      for (const f of fs.readdirSync(dir, { recursive: true }).filter((n) => String(n).endsWith('.sql')).sort()) {
-        const abs = path.join(dir, String(f));
-        // backend/sqlc holds sqlc-only preludes (never run): declaring the plugin's own schema there is allowed.
-        for (const { line, why } of scanSql(fs.readFileSync(abs, 'utf8'), { ownSchema: sub === 'backend/sqlc' ? p.id : '' })) {
-          sink.push(`${rel(root, abs)}:${line}: ${why}`);
-        }
+    // T4: every .sql file of the plugin, wherever Module.Migrations embeds it from.
+    for (const f of pluginFiles(p.dir).filter((n) => n.toLowerCase().endsWith('.sql'))) {
+      const abs = path.join(p.dir, f);
+      // backend/sqlc holds sqlc-only preludes (never run): declaring the plugin's own schema there is allowed.
+      for (const { line, why } of scanSql(fs.readFileSync(abs, 'utf8'), { ownSchema: f.startsWith('backend/sqlc/') ? p.id : '' })) {
+        sink.push(`${rel(root, abs)}:${line}: ${why}`);
       }
     }
   }
@@ -398,7 +527,54 @@ export function checkGoTools(root, plugins, { goMode } = {}) {
 
 // ---------------------------------------------------------------- eslint / npm audit
 
+// File types the frontend may hold: source ESLint reads, plus data and assets that run no code.
+const FRONTEND_EXT = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.mts', '.cts', '.cjs', '.json', '.css', '.md', '.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.ico', '.woff', '.woff2', '.gitkeep']);
+
+/** T4: what ESLint cannot see. Returns [{file, why}] for the plugin's frontend directory. */
+export function scanFrontend(dir) {
+  const out = [];
+  const walk = (d, pre) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const f = pre + e.name;
+      if (e.isSymbolicLink()) {
+        if (e.name !== 'node_modules') out.push({ file: f, why: 'symbolic links are not allowed (the target is not checked)' });
+        continue;
+      }
+      if (e.isDirectory()) {
+        if (e.name === 'node_modules') continue; // npm's; imports reach it by package name only (boundaries)
+        walk(path.join(d, e.name), `${f}/`);
+        continue;
+      }
+      const ext = e.name === '.gitkeep' ? '.gitkeep' : path.extname(e.name).toLowerCase();
+      if (!FRONTEND_EXT.has(ext)) out.push({ file: f, why: `file type "${ext || e.name}" is not checked by any rule` });
+      if (ext === '.css') {
+        const css = fs.readFileSync(path.join(d, e.name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ');
+        if (/(?:url\(|@import)\s*(?:url\()?\s*["']?\s*(?:https?:|[\\/]{2})/i.test(css)) out.push({ file: f, why: 'CSS must not load from another origin' });
+      }
+    }
+  };
+  walk(dir, '');
+  const pkg = path.join(dir, 'package.json');
+  if (fs.existsSync(pkg)) {
+    const { main, module, browser, exports, imports } = JSON.parse(fs.readFileSync(pkg, 'utf8'));
+    const targets = [];
+    const collect = (v) => (typeof v === 'string' ? targets.push(v) : v && typeof v === 'object' && Object.values(v).forEach(collect));
+    [main, module, browser, exports, imports].forEach(collect);
+    for (const t of targets) {
+      if (/(^|\/)(\.\.|node_modules)(\/|$)/.test(t)) out.push({ file: 'package.json', why: `entry "${t}" points outside the checked sources` });
+    }
+  }
+  return out;
+}
+
 export function checkEslint(root, plugins, { log = console } = {}) {
+  const bad = [];
+  for (const p of plugins.filter((x) => fs.existsSync(path.join(x.dir, 'frontend')))) {
+    const lines = scanFrontend(path.join(p.dir, 'frontend')).map(({ file, why }) => `plugins/${p.id}/frontend/${file}: ${why}`);
+    if (isolationOf(p) === 'trusted') lines.forEach((l) => log.warn(l));
+    else bad.push(...lines);
+  }
+  if (bad.length) throw new CliError(bad.join('\n'));
   const fe = plugins.filter((p) => fs.existsSync(path.join(p.dir, 'frontend'))).map((p) => `plugins/${p.id}/frontend`);
   if (!fe.length) return;
   // The project's own eslint, else the one of the webkit checkout this tool lives in (a create-webkit-app project
@@ -523,11 +699,23 @@ export function checkLicenses(npm, go) {
 
 // ---------------------------------------------------------------- capabilities diff
 
-const flat = (caps) => {
+const flat = (entry) => {
   const out = new Set();
-  for (const [k, v] of Object.entries(caps || {})) {
+  if (!entry) return out;
+  const add = (k, v) => {
+    if (v === undefined || v === null) return;
+    if (Array.isArray(v)) v.forEach((x) => out.add(`${k}: ${typeof x === 'string' ? x : JSON.stringify(x)}`));
+    else if (typeof v === 'object') {
+      for (const [sk, sv] of Object.entries(v)) add(`${k}.${sk}`, sv);
+    } else out.add(`${k}: ${JSON.stringify(v)}`);
+  };
+  for (const [k, v] of Object.entries(entry.capabilities || {})) {
     if (Array.isArray(v)) v.forEach((x) => out.add(`${k}: ${typeof x === 'string' ? x : JSON.stringify(x)}`));
     else out.add(`${k}: ${JSON.stringify(v)}`);
+  }
+  for (const [k, v] of Object.entries(entry)) {
+    if (k === 'capabilities' || k === 'version') continue;
+    add(k, v);
   }
   return out;
 };
@@ -538,8 +726,8 @@ export function diffCapabilities(base, head) {
   const h = head?.plugins || {};
   const out = [];
   for (const id of [...new Set([...Object.keys(b), ...Object.keys(h)])].sort()) {
-    const bs = flat(b[id]?.capabilities);
-    const hs = flat(h[id]?.capabilities);
+    const bs = flat(b[id]);
+    const hs = flat(h[id]);
     const added = [...hs].filter((x) => !bs.has(x)).sort();
     const removed = [...bs].filter((x) => !hs.has(x)).sort();
     if (!b[id]) out.push({ id, change: 'added', added, removed });

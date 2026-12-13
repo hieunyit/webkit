@@ -383,13 +383,18 @@ Người dùng đã duyệt. Triển khai trong đợt R.
 - Cache kết quả 15 giây theo actor + truy vấn chuẩn hoá, chỉ khi actor giữ mọi quyền toàn hệ thống (kết quả không phụ thuộc phạm vi); quyền vẫn kiểm mỗi lần gọi. Không cache dòng chi tiết.
 - View `core_api.stats_*` cho role plugin (mỗi view một năng lực `core_read`); dataset lõi đọc bảng gốc để lọc thời gian theo cột thô (cắt partition). Không thêm index (status, name) cho `core.jobs` (bảng ghi nhiều); thêm extended statistics cho `core.audit_events`.
 - `migrations.Up` (module thường) tạo thêm schema `<id>_api` khi migration nhắc tới nó, để plugin xuất view vẫn chạy được ở chế độ module thường và trong test.
+- Sau rà soát bảo mật đợt R: mỗi actor chạy tối đa 2 truy vấn dataset cùng lúc (8 suất cho cả process), route `/datasets` giới hạn 60 lần/phút mỗi actor; kết quả dòng chi tiết cũng chỉ được chứa cột đã khai; `core_api.stats_audit_daily` không còn cột phạm vi; `core.audit_daily` bỏ nhóm dưới 5 sự kiện với người chỉ có `audit:read` theo phạm vi.
 
 ## 2026-12-23 (R3): Lưu trữ file và nhất quán cho module và plugin
 - **`Deps.Storage` (`module.Storage`) cho mọi module, không chỉ plugin.** Namespace là tên module hoặc id plugin.
   Metadata nằm ở `core.storage_objects`; byte nằm trong một BlobStore cùng hợp đồng với `dataio.FileStore`, có hai
   bản: `core.storage_chunks` (mặc định) và S3 tương thích. Key của object trong bucket là `<prefix><uuid phiên bản>`,
-  không chứa namespace hay key (liệt kê bucket không lộ gì). Quota (byte và số object) được kiểm lúc commit, dưới khoá
-  dòng `core.storage_namespaces`; khi stream chỉ có kiểm nhanh. Mỗi Put là một phiên bản mới
+  không chứa namespace hay key (liệt kê bucket không lộ gì). Quota (byte và số object) được **giữ chỗ trước khi
+  stream**, dưới khoá dòng `core.storage_namespaces` (`reserved_bytes`, `reserved_objects`), trả lại lúc commit
+  hoặc discard, nên byte đang tải lên cũng tính vào quota. Chỗ được giữ theo từng bước bám sát byte thật sự tới (256 KB
+  đầu, sau đó gấp đôi, tối đa 8 MB mỗi bước), nên một upload chậm không rõ kích thước không chiếm trọn quota. Ghi đè chỉ
+  giữ phần lớn hơn bản cũ; đổi lại, trong lúc ghi đè kho có thể chứa tạm tối đa gấp đôi quota. Blob chỉ bị xoá sau khi dòng đã chuyển sang `deleting`
+  bằng UPDATE có điều kiện. Mỗi Put là một phiên bản mới
   (`pending → committed → deleting`), ghi đè là nguyên tử, crash ở bất kỳ bước nào cũng được `storage.reconcile` dọn.
 - **S3 dùng SigV4 tự viết bằng thư viện chuẩn, không thêm AWS SDK.** Đã kiểm với MinIO thật (`TestR_3_S3RealBucket`
   với `WEBKIT_TEST_S3`). Credential chỉ đọc từ env `WEBKIT_STORAGE_S3_*`; `config` từ chối các khoá này trong
@@ -397,8 +402,10 @@ Người dùng đã duyệt. Triển khai trong đợt R.
   tạm, vì S3 cần Content-Length và chunked signing thì phức tạp hơn cần thiết.
 - **Tải xuống luôn đi qua lõi** (`GET /api/v1/files/{token}`, public, token HMAC gắn với id phiên bản, TTL ≤ 1 giờ).
   Không dùng URL ký sẵn của S3: trình duyệt không bao giờ gọi bucket, CSP không phải mở thêm, và object bị thay hay
-  xoá thì URL cũ hết hiệu lực ngay. Đổi lại, băng thông tải xuống đi qua pod webkit. Khoá ký dẫn xuất từ
-  `WEBKIT_KEYS_PAGE_TOKEN` (`pagination.KeyFor("core.storage.download")`). Inline chỉ cho ảnh và PDF; phản hồi luôn có
+  xoá thì URL cũ hết hiệu lực ngay. Đổi lại, băng thông tải xuống đi qua pod webkit. Khoá ký là
+  HMAC-SHA256 của nhãn riêng `webkit/storage/download/v1` với `WEBKIT_KEYS_PAGE_TOKEN`; chưa đặt biến này (chỉ xảy ra
+  ngoài production) thì dùng khoá ngẫu nhiên theo process, không dùng hằng số. Plugin sở hữu không hoạt động (tắt,
+  tripped, chưa duyệt, đã gỡ) thì URL trả 404. Inline chỉ cho ảnh và PDF; phản hồi luôn có
   `nosniff` và CSP `sandbox`.
 - **Năng lực `storage: {quota_mb, max_object_mb, max_objects}` là con trỏ với `omitempty`.** Nhờ vậy hash duyệt của
   plugin không khai storage giữ nguyên. Giao với bản đã duyệt bằng cách lấy giá trị nhỏ hơn ở từng trường, nên tăng quota
@@ -411,7 +418,10 @@ Người dùng đã duyệt. Triển khai trong đợt R.
 - **Trần body multipart chuyển thành cấu hình** `limits.upload_max_mb` (mặc định `max(10, import_max_mb)`, trước đây
   viết cứng 10 MB). Idempotency spool tối đa bằng trần này cộng 1 MB.
 - **`platform/twophase` đặt bảng operation trong schema của module**, vì role plugin không được ghi `core.*`. DDL lấy từ
-  `twophase.Schema`; bảng được lease bằng `SKIP LOCKED`. Bước ngoài chỉ chạy được trong request (stream upload) thì
+  `twophase.Schema`; bảng được lease bằng `SKIP LOCKED`. Rollback gồm ba bước: transaction ngắn
+  chuyển `pending → rolling_back` (từ đó không commit được nữa), `Undo` chạy ngoài transaction và không theo việc client
+  huỷ, transaction ngắn thứ hai chạy `Rollback` và ghi `rolled_back`. Không giữ khoá hay transaction qua mạng; `Undo`
+  lỗi thì dòng ở lại `rolling_back` cho reconciler. Bước ngoài chỉ chạy được trong request (stream upload) thì
   dùng `RunWith`; reconciler khi đó chạy `Handler.External`, ở đây là kiểm `Stat`: thấy object thì commit, không thấy thì
   `Permanent` → rollback.
 - **Mã lỗi mới**: `storage_quota_exceeded` (409), `file_type_not_allowed` (415), `file_infected` (422).
@@ -427,3 +437,41 @@ Chi tiết: plugin-contract.md mục R.
 - **Tự duyệt khi dùng git:** bản manifest khớp `plugins.capabilities.json` đã commit (nhúng vào bản build qua `plugins_gen.go`) thì được coi là đã duyệt. Bản build và file cùng đi qua review CODEOWNERS.
 - **Rate limit mặc định của plugin** tăng từ 50 lên 500 req/s (tier standard); trần tăng lên 5000.
 - **Id plugin không được kết thúc bằng `_api`**, để không trùng với schema export của plugin khác.
+
+## 2026-12-23 (R1): Sửa sau rà soát bảo mật đợt R
+- **Mức `trusted` lấy từ bản duyệt, không lấy từ manifest đã biên dịch.** Manifest phải khớp `plugins.capabilities.json` đã commit, hoặc khớp hash đã duyệt trong `core.plugins`. Nếu không khớp (hoặc không đọc được), plugin chạy `isolated` và chờ duyệt. Chọn hạ mức thay vì dừng startup để một plugin sai không làm sập lõi; migration cần quyền lõi vẫn làm job migrate lỗi.
+- **Plugin `trusted` có pool riêng trên role lõi, trần là `db_pool` của tier**, thay cho semaphore quanh pool lõi: `Deps.DB` là `*pgxpool.Pool` cụ thể nên không bọc semaphore được mà không đổi API public. Đánh đổi: thêm kết nối, đã tính vào ngân sách kết nối.
+- **FK của plugin không được chặn việc xoá ở lõi**: guard tĩnh chặn trước khi chạy, provision kiểm lại `pg_constraint` và là chốt quyết định. Không tự xoá ràng buộc của plugin; job migrate lỗi và in câu lệnh sửa.
+- **`core_api` theo bản duyệt và theo trạng thái plugin** (một định nghĩa cuối cho mỗi hàm: migration `202612231005`).
+  - Luôn fail-closed theo bản duyệt: mục không có trong `approved_capabilities` thì không được cấp gì. Chỉ plugin chưa có dòng `core.plugins` (khởi động lần đầu, được duyệt bởi lần deploy) dùng danh sách đã provision.
+  - Cần `enabled` và `state = 'active'`: view `stats_*`, `group_member_counts`, `notify_send`, quyền `plugin_read`, và mọi view thêm sau này cho tới khi được liệt kê trong `core.plugin_may_read`.
+  - Không xét trạng thái, chỉ xét bản duyệt: `audit_append`, `publish_event`, `enqueue_job`, view `users_public`, `users_contact`, `users_directory`, `groups_public`, `group_members_public`. Lý do: plugin bị tắt, tripped, failed hay chờ duyệt vẫn phải xuất dữ liệu cá nhân, ẩn danh, chạy job retention và ghi audit; chặn ở đây thì yêu cầu xoá dữ liệu của người dùng bị treo. Request và job thường của plugin đã bị gate chặn.
+- **Chấp nhận:** egress qua thư viện bên thứ ba chỉ cảnh báo (R-M2), và lỗi `23503` cho biết một UUID có tồn tại hay không. Lý do và biện pháp bù ở docs/guides/plugin-isolation.md.
+
+## 2026-12-13 (T4): Deps.HTTP, mức lỗi của pluginlint, cache riêng cho plugin
+- **`Deps.HTTP` đổi từ `*http.Client` sang interface `module.HTTPClient`** (`Do`, `Get`, `Head`, `Post`, `PostForm`, `StdClient`).
+  Với con trỏ, một plugin gán `Deps.HTTP.Transport` là bỏ được allowlist; lint chỉ bắt được cách viết trực tiếp. Đây là thay đổi
+  phá vỡ API công khai, chấp nhận vì `Deps.HTTP` chưa có trong bản phát hành nào. Lời gọi `Deps.HTTP.Do/Get/Post` giữ nguyên;
+  thư viện cần `*http.Client` thì dùng `StdClient()` (bản sao, đổi transport của nó không ảnh hưởng client gốc).
+- **Mức `isolated`: các lệnh dừng hoặc đổi cả tiến trình là lỗi** (`os.Exit`, `log.Fatal*`, `go` trần, `os/signal`, `os.Chdir`,
+  `GOMAXPROCS`, `runtime/debug.Set*`). Lý do: chúng bỏ qua `recover`, breaker và shutdown, nên một plugin làm sập mọi plugin và lõi.
+  Dependency chưa khai vẫn chỉ cảnh báo (người dùng đã yêu cầu nới; `go.sum` và CODEOWNERS là nơi duyệt). `trusted`: mọi thứ chỉ cảnh báo.
+- **Mỗi plugin có QueryClient riêng và `useAuth().api` thu hẹp, làm lúc chạy**, không chỉ bằng ESLint. Đây không phải sandbox: cùng
+  JavaScript realm. Cách ly thật cần origin khác (mức `remote`).
+
+## 2026-12-13 (T2): Migrate, tắt êm, Helm (EXTERNAL-7 mục 4)
+- **DETACH vẫn không `CONCURRENTLY`** (giữ quyết định 2026-12-21: Postgres từ chối khi có DEFAULT partition). Rút ngắn khoá bằng `VACUUM (ANALYZE)` chạy trước; DETACH và DROP chung một transaction để lần chạy bị ngắt không để lại bảng mồ côi.
+- **`lock_timeout` cho DDL, trừ migration `NO TRANSACTION` có `CONCURRENTLY`.** CIC chờ khoá mà không chặn ai; cắt nó chỉ để lại index INVALID.
+- **Trễ khi tắt pod nằm trong app (`server.shutdown_delay`), không dùng `preStop.sleep`**: `sleep` cần Kubernetes 1.30, chart hỗ trợ từ 1.26, image không có shell.
+- **Job migrate có bản sao ConfigMap riêng dạng hook; pod app dùng ConfigMap thường.** Job chạy trước tài nguyên của release nên không bỏ hook được; pod app không được phụ thuộc thứ mà mỗi lần upgrade xoá đi.
+- **Chart từ chối sinh mật khẩu plugin khi không đọc được cluster**, thay vì sinh ngẫu nhiên. Đánh đổi: Argo CD phải tự tạo Secret; đổi lại không lần sync nào làm pod đang chạy mất kết nối DB.
+- **Chưa làm, chờ quyết định** (docs/review-ext/EXTERNAL-7-T2.md › Phương án): trần cluster cho breaker, truy vấn báo cáo và rate limit API; tách chuỗi hash audit.
+
+## 2026-12-13: Redis là kho tuỳ chọn của core
+- Người dùng duyệt thêm Redis vào core (docs/adr/ADR-redis-optional.md chuyển sang Accepted). Ngoại lệ có ADR của mục "Không dùng Redis" trong spec.
+- **Tuỳ chọn, PostgreSQL vẫn là mặc định và là nguồn dữ liệu gốc.** Không cấu hình Redis thì mọi thứ chạy như cũ; Redis hỏng thì dùng
+  bộ đếm trong bộ nhớ của từng pod, không làm hỏng request.
+- **Mục đích chính là hiệu năng** (người dùng, 2026-12-13): cache đọc phiên và quyền, cache báo cáo, cache dùng chung cho core và plugin làm
+  trước; bộ đếm giới hạn tần suất làm sau. Mỗi bước phải đo trước/sau bằng tools/perf.
+- Phiên và quyền chỉ cache cho request đọc, tối đa 5 giây; mọi request ghi luôn đọc PostgreSQL. **Không dùng cho**: phiên đăng nhập gốc, bộ đếm đăng nhập/MFA,
+  idempotency, job, audit, RBAC.

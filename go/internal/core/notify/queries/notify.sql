@@ -18,19 +18,29 @@ SELECT email::text AS email, locale FROM core.users WHERE id = @id;
 -- name: GetEmailTemplateTexts :one
 SELECT subject, body_text FROM core.email_templates WHERE code = @code AND locale = @locale;
 
--- name: ListDigestCandidates :many
-SELECT n.id, n.user_id, n.type, n.title, n.body, n.link
-FROM core.notifications n
-JOIN core.notification_preferences p
-  ON p.user_id = n.user_id AND p.notification_type = n.type AND p.digest = true
-WHERE n.digest_sent_at IS NULL AND n.created_at >= @since
-ORDER BY n.user_id, n.created_at ASC;
+-- name: ListDigestUsers :many
+SELECT DISTINCT user_id FROM core.notification_preferences
+WHERE digest AND user_id > @after_user_id
+ORDER BY user_id
+LIMIT @max_rows::int;
 
--- name: MarkDigestSent :exec
-UPDATE core.notifications SET digest_sent_at = @sent_at::timestamptz WHERE id = ANY(@ids::uuid[]);
+-- name: TakeDigestItems :many
+-- Marks everything the user's digest covers in one statement (a concurrent run gets no row) and returns the first
+-- @max_rows of them, with the total.
+WITH taken AS (
+    UPDATE core.notifications n SET digest_sent_at = @sent_at::timestamptz
+    WHERE n.user_id = @user_id AND n.digest_sent_at IS NULL AND n.created_at >= @since
+      AND n.type IN (SELECT p.notification_type FROM core.notification_preferences p WHERE p.user_id = @user_id AND p.digest)
+    RETURNING n.id, n.title, n.link, n.created_at
+)
+SELECT title, link, count(*) OVER () AS total FROM taken
+ORDER BY created_at, id
+LIMIT @max_rows::int;
 
 -- name: DeleteNotificationsBefore :execrows
-DELETE FROM core.notifications WHERE created_at < @cutoff;
+DELETE FROM core.notifications WHERE ctid IN (
+    SELECT n.ctid FROM core.notifications n WHERE n.created_at < @cutoff LIMIT @max_rows::int
+);
 
 -- name: ListNotifications :many
 -- Filters are optional (NULL / empty = no filter); the keyset cursor (after_*) is NULL for the first page.

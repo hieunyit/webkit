@@ -32,6 +32,12 @@ export const ERROR_CODES = {
   RATE_LIMITED: 'rate_limited',
   INTERNAL: 'internal',
   UNAVAILABLE: 'unavailable',
+  BATCH_TOO_LARGE: 'batch_too_large',
+  BATCH_FAILED: 'batch_failed',
+  PLUGIN_DISABLED: 'plugin_disabled',
+  PLUGIN_UNAVAILABLE: 'plugin_unavailable',
+  // Mã chỉ có ở trang quản trị plugin (dependency_disabled, capability_*...) có chuỗi trong bundle i18n nạp lười
+  // `plugins` của webkit-app, nên không nằm ở đây: mọi mã trong bảng này phải có chuỗi ở bundle core.
   STORAGE_QUOTA_EXCEEDED: 'storage_quota_exceeded',
   FILE_TYPE_NOT_ALLOWED: 'file_type_not_allowed',
   FILE_INFECTED: 'file_infected',

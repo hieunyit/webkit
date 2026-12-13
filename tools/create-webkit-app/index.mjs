@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const APP_NAME_RE = /^[a-z][a-z0-9-]{1,40}$/;
 const MODULE_NAME_RE = /^[a-z][a-z0-9_]{1,30}$/;
+const OWNER_RE = /^(@[A-Za-z0-9-]+(\/[A-Za-z0-9_.-]+)?|[^\s@]+@[^\s@]+)$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 /** Goose version prefix: YYYYMMDDHHMM (12 digits, UTC), like go/internal/migrations/core. */
@@ -22,6 +23,7 @@ export function parseArgs(argv) {
     primary: '#2563eb',
     webkitVersion: 'v1.0.0',
     webkitPath: '',
+    owner: '',
     help: false,
   };
 
@@ -39,6 +41,8 @@ export function parseArgs(argv) {
       opts.baseUrl = argv[++i];
     } else if (arg === '--webkit-path' && argv[i + 1]) {
       opts.webkitPath = path.resolve(argv[++i]); // local webkit checkout: go.mod replace + file: web deps (dev/CI)
+    } else if (arg === '--owner' && argv[i + 1]) {
+      opts.owner = argv[++i];
     } else if (arg === '--webkit-version' && argv[i + 1]) {
       opts.webkitVersion = argv[++i];
     } else if (arg === '--primary' && argv[i + 1]) {
@@ -63,6 +67,11 @@ export function parseArgs(argv) {
     }
     if (!opts.targetDir) opts.targetDir = path.resolve(process.cwd(), opts.appName);
     if (!opts.goModule) opts.goModule = `github.com/hieunyit/${opts.appName}`;
+    // CODEOWNERS owner: GitHub ignores a rule whose owner does not exist, so derive it from the repository path.
+    if (!opts.owner) opts.owner = /^github\.com\/([^/]+)\//.test(opts.goModule) ? `@${opts.goModule.split('/')[1]}` : '';
+    if (opts.owner && !OWNER_RE.test(opts.owner)) {
+      throw new Error(`Invalid owner "${opts.owner}" (expected @user, @org/team or an email)`);
+    }
     if (!opts.baseUrl) opts.baseUrl = `https://${opts.appName}.example.internal`;
   }
   return opts;
@@ -81,7 +90,33 @@ function tokenPrefix(appName) {
   return (letters.slice(0, 3) || 'app').padEnd(3, 'x');
 }
 
+/** What decides which plugin code runs and with which capabilities (docs/guides/plugin-isolation.md). */
+function codeowners(owner) {
+  const paths = ['/.github/CODEOWNERS', '/plugins.capabilities.json', '/plugins.lock', '/cmd/server/plugins_gen.go', '/plugins/*/plugin.yaml', '/go.mod', '/go.sum', '/api/'];
+  const head = `# Needs "Require review from Code Owners" on the default branch; on its own this file blocks nothing.
+# \`webkit-plugin new --isolation trusted\` adds a rule for the plugin, with the owner of the first rule below.
+`;
+  if (owner) return head + paths.map((f) => `${f} ${owner}`).join('\n') + '\n';
+  return `${head}# TODO: replace @OWNER with a user or @org/team that exists, then uncomment (GitHub ignores unknown owners).
+${paths.map((f) => `# ${f} @OWNER`).join('\n')}
+`;
+}
+
+/**
+ * OpenAPI -> TypeScript + zod generator, the same files as web/scripts of webkit (`webkit-plugin sync` runs them too).
+ * In the published package `npm pack` copies them to templates/ (prepack).
+ */
+function genScript(name) {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const file = [path.join(here, '../../web/scripts', name), path.join(here, 'templates', name)].find((f) => fs.existsSync(f));
+  if (!file) throw new Error(`create-webkit-app: ${name} is missing from the package`);
+  return fs.readFileSync(file, 'utf8');
+}
+
 export function buildFiles(opts) {
+  const pluginCli = opts.webkitPath
+    ? `node ${opts.webkitPath}/tools/webkit-plugin/bin/webkit-plugin.mjs --root $(CURDIR)`
+    : 'cd web && npx --yes @hieunyit/webkit-plugin@1 --root ..';
   const webDep = (pkg) => (opts.webkitPath ? `file:${opts.webkitPath}/web/packages/${pkg}` : '^1.0.0');
   const mod = opts.moduleName;
   const modPascal = toPascal(mod);
@@ -217,9 +252,12 @@ DROP TABLE IF EXISTS ${mod}.${mod};
         // `webkit-plugin sync` adds ../plugins/<id>/frontend for every plugin with a frontend
         workspaces: [],
         scripts: {
-          dev: 'vite',
-          build: 'tsc -p tsconfig.json --noEmit && vite build',
+          // src/modules/*/api/schema.d.ts comes from api/*.openapi.yaml: regenerate it so a fresh clone builds
+          dev: 'npm run gen:api && vite',
+          build: 'npm run gen:api && tsc -p tsconfig.json --noEmit && vite build',
           typecheck: 'tsc -p tsconfig.json --noEmit',
+          'gen:api': 'node scripts/gen-api.mjs',
+          'check:api': 'node scripts/gen-api.mjs --check',
         },
         dependencies: {
           '@hieunyit/webkit-app': webDep('webkit-app'),
@@ -239,10 +277,12 @@ DROP TABLE IF EXISTS ${mod}.${mod};
           '@types/react-dom': '^18.3.1',
           '@vitejs/plugin-react': '^4.3.4',
           autoprefixer: '^10.4.20',
+          'openapi-typescript': '^7.13.0',
           postcss: '^8.4.49',
           tailwindcss: '^3.4.17',
           typescript: '^5.7.2',
           vite: '^6.0.6',
+          yaml: '^2.9.1',
         },
       },
       null,
@@ -268,6 +308,13 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  // Same origin as the API, like production. The server only accepts writes whose Origin is app.base_url: \`make env\`
+  // sets it to this address, so open http://localhost:5173 (not 127.0.0.1) and keep the port.
+  server: {
+    port: 5173,
+    strictPort: true,
+    proxy: { '/api': process.env.WEBKIT_API ?? 'http://localhost:8080' },
+  },
   build: { target: 'es2022', sourcemap: false },
 });
 `,
@@ -364,7 +411,7 @@ export default defineModule({
     {
       section: 'main',
       label: 'nav.${mod}',
-      icon: 'box',
+      icon: 'server',
       to: '/${resource}',
       permission: '${mod}:read',
       order: 20,
@@ -377,19 +424,51 @@ export default defineModule({
 });
 `,
 
-    [`web/src/modules/${mod}/pages/ListPage.tsx`]: `export default function ListPage() {
-  return null;
+    [`web/src/modules/${mod}/pages/ListPage.tsx`]: `import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useTranslation } from 'react-i18next';
+import { createTypedClient, useAuth } from '@hieunyit/webkit-core';
+import { ListPage as ListTemplate, type ListPageProps } from '@hieunyit/webkit-ui';
+import type { components, paths } from '../api/schema';
+
+type Item = components['schemas']['${modPascal}Item'];
+
+export default function ListPage() {
+  const { t } = useTranslation('${mod}');
+  const { api } = useAuth();
+  const client = useMemo(() => createTypedClient<paths>(api), [api]);
+  const query = useQuery({ queryKey: ['${mod}', 'list'], queryFn: () => client.GET('/${resource}') });
+  const columns = useMemo<ListPageProps<Item>['tableProps']['columns']>(
+    () => [
+      { id: 'name', accessorKey: 'name', header: t('fields.name') },
+      { id: 'status', accessorKey: 'status', header: t('fields.status') },
+    ],
+    [t],
+  );
+  return (
+    <ListTemplate
+      title={t('title')}
+      tableProps={{
+        tableId: '${mod}.list',
+        data: query.data?.items ?? [],
+        columns,
+        isLoading: query.isLoading,
+        error: query.error,
+        onRetry: () => void query.refetch(),
+      }}
+    />
+  );
 }
 `,
 
     [`web/src/modules/${mod}/i18n/vi.json`]: JSON.stringify(
-      { nav: { [mod]: modPascal }, title: `Quản lý ${mod}` },
+      { nav: { [mod]: modPascal }, title: `Quản lý ${mod}`, fields: { name: 'Tên', status: 'Trạng thái' } },
       null,
       2
     ) + '\n',
 
     [`web/src/modules/${mod}/i18n/en.json`]: JSON.stringify(
-      { nav: { [mod]: modPascal }, title: `${modPascal} Management` },
+      { nav: { [mod]: modPascal }, title: `${modPascal} Management`, fields: { name: 'Name', status: 'Status' } },
       null,
       2
     ) + '\n',
@@ -582,6 +661,91 @@ config:
     mode: "off"
 `,
 
+    'web/scripts/gen-api.mjs': genScript('gen-api.mjs'),
+    'web/scripts/openapi-zod.mjs': genScript('openapi-zod.mjs'),
+
+    // Without the scope mapping npm would look for @hieunyit/* on the public registry.
+    'web/.npmrc': `@hieunyit:registry=https://npm.pkg.github.com
+`,
+
+    '.gitignore': `.env
+node_modules/
+web/dist/
+`,
+
+    'compose.yaml': `# Local development only: Postgres and an SMTP sink (http://localhost:8025).
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: webkit
+      POSTGRES_PASSWORD: webkit
+      POSTGRES_DB: webkit
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+volumes:
+  pgdata:
+`,
+
+    'Makefile': `# First run: make env, make db, make migrate, make admin EMAIL=you@example.com (prints the invitation link), then
+# make dev-server and make dev-web in two terminals; open the link at http://localhost:5173.
+.PHONY: env db migrate admin dev-server dev-web build test gen-api plugin-sync plugin-check
+
+PLUGIN_CLI ?= ${pluginCli}
+WITH_ENV = set -a; . ./.env; set +a;
+
+# .env holds random local keys: never commit it, never reuse it for a deployment.
+env:
+\t@test ! -e .env || { echo ".env already exists"; exit 1; }
+\t@umask 077; key() { printf '1:%s' "$$(openssl rand -base64 32)"; }; { \\
+\t\techo "WEBKIT_APP_DEPLOY_ENV=dev"; \\
+\t\techo "WEBKIT_APP_BASE_URL=http://localhost:5173"; \\
+\t\techo "WEBKIT_DB_URL='postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable'"; \\
+\t\techo "WEBKIT_SMTP_URL='smtp://localhost:1025?tls=none'"; \\
+\t\techo "WEBKIT_KEYS_PAGE_TOKEN='$$(key)'"; echo "WEBKIT_KEYS_TOTP='$$(key)'"; \\
+\t\techo "WEBKIT_KEYS_CSRF='$$(key)'"; echo "WEBKIT_KEYS_SSO_COOKIE='$$(key)'"; \\
+\t\techo "WEBKIT_KEYS_AUDIT_HMAC=$$(openssl rand -hex 32)"; } > .env
+\t@echo "wrote .env"
+
+db:
+\tdocker compose up -d --wait db mailpit
+
+migrate:
+\t$(WITH_ENV) go run ./cmd/server migrate
+
+admin:
+\t@test -n "$(EMAIL)" || { echo "usage: make admin EMAIL=you@example.com"; exit 1; }
+\t$(WITH_ENV) go run ./cmd/server create-admin "$(EMAIL)" "Admin"
+
+dev-server:
+\t$(WITH_ENV) go run ./cmd/server serve
+
+dev-web:
+\tcd web && npm run dev
+
+build:
+\tgo build ./...
+\tcd web && npm run build
+
+test:
+\tgo test -race ./...
+
+# TypeScript types and zod schemas from api/*.openapi.yaml (and plugins/*/api).
+gen-api:
+\tcd web && npm run gen:api
+
+plugin-sync:
+\t$(PLUGIN_CLI) sync
+
+plugin-check:
+\t$(PLUGIN_CLI) check $(PLUGIN_CHECK_ARGS)
+`,
+
+    '.github/CODEOWNERS': codeowners(opts.owner),
+
     '.github/workflows/ci.yml': `name: CI
 
 on:
@@ -616,7 +780,22 @@ Dự án khởi tạo từ \`create-webkit-app\` (webkit 1.0). Không chứa b�
 - Plugins: \`plugins/<id>/\` (\`webkit-plugin new <id>\`; \`webkit-plugin sync\` regenerates
   \`cmd/server/plugins_gen.go\`, \`web/src/plugins_gen.ts\`, workspaces, Tailwind globs, \`plugins.lock\`)
 - API spec: \`api/${mod}.openapi.yaml\`
+- Cấu hình chạy máy cục bộ: \`.env\` (do \`make env\` tạo, không commit)
 - Cấu hình triển khai: \`webkit.yaml\`, \`deploy/values.yaml\`
+
+## Chạy lần đầu
+
+\`\`\`sh
+(cd web && npm install)          # gói @hieunyit/* ở GitHub Packages: cần token read:packages trong ~/.npmrc
+go mod tidy                      # module riêng: export GOPRIVATE=github.com/hieunyit/*
+make env db migrate
+make admin EMAIL=ban@example.com # in ra link mời
+make dev-server                  # API ở :8080
+make dev-web                     # terminal khác; mở link mời tại http://localhost:5173
+\`\`\`
+
+Đổi \`api/*.openapi.yaml\` thì chạy \`make gen-api\`. Nếu đổi cổng 5432, 8080 hay 5173, sửa \`.env\` và
+\`web/vite.config.ts\` cho khớp.
 `,
   };
 }
@@ -645,7 +824,7 @@ if (isDirectRun) {
     const opts = parseArgs(process.argv.slice(2));
     if (opts.help) {
       console.log(
-        'Usage: create-webkit-app <app-name> [--module <name>] [--dir <path>] [--go-module <path>] [--base-url <url>] [--primary <#rrggbb>]'
+        'Usage: create-webkit-app <app-name> [--module <name>] [--dir <path>] [--go-module <path>] [--base-url <url>] [--primary <#rrggbb>] [--owner <@org/team>]'
       );
       process.exit(0);
     }

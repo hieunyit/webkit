@@ -260,18 +260,31 @@ func toImportRecord(r store.GetImportRow) ImportRecord {
 	return rec
 }
 
+// allowed reports whether the caller holds perm now (EXTERNAL-7 #5). Having created the record is not enough: an API token
+// of the same user without that permission, or a user who lost it, must not reach the data. Empty perm = the kind asks none.
+func (m *Module) allowed(ctx context.Context, perm string, sc *module.ScopeRef) bool {
+	return perm == "" || m.svc.Authz == nil || m.svc.Authz.Check(ctx, perm, sc) == nil
+}
+
 func (m *Module) canReadImport(ctx context.Context, a module.Actor, rec *ImportRecord) bool {
-	if rec.CreatedBy == a.ID {
-		return true
+	k, ok := m.svc.ImportKind(rec.Kind)
+	if !ok {
+		return false // unknown kind: its permission cannot be checked
 	}
-	if k, ok := m.svc.ImportKind(rec.Kind); ok && m.svc.Authz != nil && k.Permission() != "" {
-		var sc *module.ScopeRef
-		if rec.ScopeID != nil {
-			sc = &module.ScopeRef{Module: rec.ScopeModule, Kind: rec.ScopeKind, ID: *rec.ScopeID}
-		}
-		return m.svc.Authz.Check(ctx, k.Permission(), sc) == nil
+	if rec.CreatedBy != a.ID && (k.Permission() == "" || m.svc.Authz == nil) {
+		return false
 	}
-	return false
+	var sc *module.ScopeRef
+	if rec.ScopeID != nil {
+		sc = &module.ScopeRef{Module: rec.ScopeModule, Kind: rec.ScopeKind, ID: *rec.ScopeID}
+	}
+	return m.allowed(ctx, k.Permission(), sc)
+}
+
+// canReadExport: exports belong to their creator, who must still hold the permission of the kind (system-wide, as on create).
+func (m *Module) canReadExport(ctx context.Context, a module.Actor, createdBy uuid.UUID, kind string) bool {
+	k, ok := m.svc.ExportKind(kind)
+	return ok && createdBy == a.ID && m.allowed(ctx, k.Permission(), nil)
 }
 
 func (m *Module) handleListImports(w http.ResponseWriter, r *http.Request) {
@@ -470,7 +483,7 @@ func (m *Module) handleCommitImport(w http.ResponseWriter, r *http.Request) {
 			sc = &module.ScopeRef{Module: rec.ScopeModule, Kind: rec.ScopeKind, ID: *rec.ScopeID}
 		}
 		restr, _ := store.New(m.svc.DB).GetImportTokenRestriction(r.Context(), id)
-		if err := m.svc.recheckImportAuthority(r.Context(), a.ID, restr, kind.Permission(), sc); err != nil {
+		if err := m.svc.recheckAuthority(r.Context(), a.ID, restr, kind.Permission(), sc); err != nil {
 			httpx.Fail(w, r, err)
 			return
 		}
@@ -551,7 +564,7 @@ func (m *Module) handleCancelImport(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	if rec.CreatedBy != a.ID {
+	if rec.CreatedBy != a.ID || !m.canReadImport(r.Context(), a, rec) {
 		httpx.Fail(w, r, apierr.PermissionDenied(""))
 		return
 	}
@@ -753,7 +766,12 @@ func (m *Module) handleListExports(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, perr)
 		return
 	}
-	arg := store.ListExportsParams{CreatedBy: a.ID, MaxRows: int32(pageSize + 1)}
+	arg := store.ListExportsParams{CreatedBy: a.ID, Kinds: []string{}, MaxRows: int32(pageSize + 1)}
+	for code, k := range m.svc.exportKindsCopy() {
+		if m.allowed(r.Context(), k.Permission(), nil) {
+			arg.Kinds = append(arg.Kinds, code)
+		}
+	}
 	if arg.AfterCreatedAt, arg.AfterID, perr = timeIDCursor(after); perr != nil {
 		httpx.Fail(w, r, perr)
 		return
@@ -794,7 +812,7 @@ func (m *Module) handleGetExport(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	if rec.CreatedBy != a.ID {
+	if !m.canReadExport(r.Context(), a, rec.CreatedBy, rec.Kind) {
 		httpx.Fail(w, r, apierr.NotFound())
 		return
 	}
@@ -814,7 +832,7 @@ func (m *Module) handleDownloadExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f, err := store.New(m.svc.DB).GetExportFile(r.Context(), id)
-	if db.IsNoRows(err) || (err == nil && f.CreatedBy != a.ID) {
+	if db.IsNoRows(err) || (err == nil && !m.canReadExport(r.Context(), a, f.CreatedBy, f.Kind)) {
 		httpx.Fail(w, r, apierr.NotFound())
 		return
 	}

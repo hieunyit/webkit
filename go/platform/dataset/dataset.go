@@ -52,6 +52,9 @@ type Source struct {
 	// Time is the raw timestamptz column the query range [From, To) applies to; required when the spec has a
 	// TimeDimension.
 	Time string
+	// MinCount, when > 0, drops buckets built from fewer than MinCount rows (HAVING count(*) >= MinCount): small-count
+	// suppression for viewers whose numbers could single out one person or event (k-anonymity style).
+	MinCount int
 }
 
 // Build returns the SQL and arguments of q (normalized by spec.Normalize) over src.
@@ -144,6 +147,9 @@ func Build(spec module.DatasetSpec, q module.DatasetQuery, src Source) (string, 
 	if len(group) > 0 {
 		b.WriteString(" GROUP BY ")
 		b.WriteString(strings.Join(group, ", "))
+	}
+	if src.MinCount > 0 {
+		b.WriteString(" HAVING count(*) >= " + bind(int64(src.MinCount)))
 	}
 	b.WriteString(") s")
 	var order []string

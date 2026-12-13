@@ -65,6 +65,23 @@
       "id": "ID",
       "version": "Version",
       "installed": "Installed version",
+      "isolation": "Isolation",
+      "approvalMode": "Approval mode",
+      "tier": "Resource tier",
+      "isolationValue": {
+        "trusted": "Trusted (core role & pool)",
+        "isolated": "Isolated (dedicated DB role)",
+        "remote": "Remote (out-of-process)"
+      },
+      "approvalModeValue": {
+        "git": "Git / deploy (plugins.capabilities.json)",
+        "ui": "UI (super admin)"
+      },
+      "tierValue": {
+        "light": "Light",
+        "standard": "Standard",
+        "heavy": "Heavy"
+      },
       "critical": "Critical",
       "securityRelevant": "Security relevant",
       "defaultEnabled": "Enabled by default",
@@ -75,6 +92,7 @@
       "yes": "Yes",
       "no": "No",
       "limit": {
+        "tier": "Resource tier",
         "concurrency": "Concurrent requests",
         "timeout_ms": "Timeout (ms)",
         "db_pool": "DB connections",
@@ -88,15 +106,18 @@
       "pendingTitle": "Capabilities changed since the last approval",
       "pendingDesc": "The plugin stays off until you review the difference and approve it.",
       "approve": "Approve capabilities",
+      "gitApprovalOnly": "This plugin uses Git-based approval (or trusted isolation). Approve capabilities by updating plugins.capabilities.json via a reviewed pull request and deploying.",
       "approveTitle": "Approve the new capabilities of {{name}}?",
       "approveDesc": "This requires re-authentication and is audited (plugin.capabilities_approved).",
       "approved": "Capabilities approved",
       "added": "Added",
       "removed": "Removed",
       "pii": "personal data: user e-mail",
-      "noDiff": "No difference.",
+      "otherDiff": "The capability list is unchanged, but another part of the manifest changed (isolation, tier, limits, dependencies, or the critical/security flags). Check the Overview tab and plugin.yaml in Git before approving.",
       "none": "None declared",
       "yes": "Yes",
+      "storageSummary": "Quota {{quota}} MB · max file {{maxObject}} MB · max files {{maxObjects}}",
+      "storageCoreDefault": "core default",
       "kind": {
         "routes": "Route prefixes",
         "public_routes": "Public routes (no sign-in)",
@@ -107,6 +128,11 @@
         "events_subscribe": "Subscribes to events",
         "jobs": "Background jobs",
         "core_read": "Reads core data",
+        "plugin_read": "Reads other plugins' data",
+        "exports": "Exports read views",
+        "core_references": "Foreign keys to core tables",
+        "datasets": "Publishes report datasets",
+        "datasets_read": "Queries report datasets",
         "egress": "Outbound calls",
         "secrets": "Secret variables",
         "personal_data": "Processes personal data",

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -114,4 +115,13 @@ func MFASatisfiedByIdP(c Claims, accepted []string) bool {
 		}
 	}
 	return false
+}
+
+// mfaSatisfied applies the lists of the provider that signed the token: what one IdP is trusted to assert says nothing
+// about another. accept_amr / accept_acr, when either is set, replace the global sso.mfa_amr_values (EXTERNAL-7 #9).
+func (c Config) mfaSatisfied(p Provider, cl Claims) bool {
+	if len(p.AcceptAMR) == 0 && len(p.AcceptACR) == 0 {
+		return MFASatisfiedByIdP(cl, c.AMRValues)
+	}
+	return slices.Contains(p.AcceptACR, cl.Acr) || slices.ContainsFunc(cl.Amr, func(a string) bool { return slices.Contains(p.AcceptAMR, a) })
 }

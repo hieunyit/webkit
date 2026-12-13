@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"sync"
@@ -24,7 +25,6 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/dataio/store"
-	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	logx "github.com/hieunyit/webkit/go/internal/platform/log"
@@ -152,6 +152,12 @@ func (s *Service) ImportKind(code string) (module.ImportKind, bool) {
 	return k, ok
 }
 
+func (s *Service) exportKindsCopy() map[string]module.ExportKind {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return maps.Clone(s.exportKinds)
+}
+
 func (s *Service) ExportKind(code string) (module.ExportKind, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -178,7 +184,7 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 	if s.KindGate("import", kindCode) != nil { // P5: the plugin of this kind was disabled/tripped meanwhile
 		return s.failImport(ctx, importID, publicMsg("plugin_disabled: the plugin of import kind "+kindCode+" is not enabled"))
 	}
-	actCtx := withTokenRestriction(actorctx.With(ctx, module.Actor{SubjectType: "user", ID: createdBy}), imp.TokenRestriction)
+	actCtx := jobActor(ctx, createdBy, imp.TokenRestriction)
 
 	rawRows, err := dbq.ListImportRawRows(ctx, importID)
 	if err != nil {
@@ -204,6 +210,11 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 	params := map[string]any{}
 	_ = json.Unmarshal(paramsRaw, &params)
 	req := module.ImportRequest{Mode: imp.Mode, Scope: scopeRef, Params: params}
+
+	// Validation reads business data on the creator's behalf (EXTERNAL-7 #5), so it needs the same authority as the commit.
+	if err := s.recheckAuthority(actCtx, createdBy, imp.TokenRestriction, kind.Permission(), scopeRef); err != nil {
+		return s.failImport(ctx, importID, err)
+	}
 
 	snapHash := ""
 	if sn, ok := kind.(Snapshotter); ok {
@@ -304,7 +315,7 @@ func (s *Service) CommitImport(ctx context.Context, importID uuid.UUID, skipErro
 	if s.KindGate("import", kindCode) != nil { // P5: the plugin of this kind was disabled/tripped meanwhile
 		return s.failImport(ctx, importID, publicMsg("plugin_disabled: the plugin of import kind "+kindCode+" is not enabled"))
 	}
-	actCtx := withTokenRestriction(actorctx.With(ctx, module.Actor{SubjectType: "user", ID: createdBy}), imp.TokenRestriction)
+	actCtx := jobActor(ctx, createdBy, imp.TokenRestriction)
 	var scopeRef *module.ScopeRef
 	if scopeMod != nil && scopeKind != nil && scopeID != nil {
 		scopeRef = &module.ScopeRef{Module: *scopeMod, Kind: *scopeKind, ID: *scopeID}
@@ -316,7 +327,7 @@ func (s *Service) CommitImport(ctx context.Context, importID uuid.UUID, skipErro
 	// EXT M6: authority is re-checked when the commit runs (it may be minutes after validation): the creator must
 	// still be active, the API token that created the import must still be live, and the kind's permission must
 	// still hold at the import's scope (with the token restriction re-applied).
-	if err := s.recheckImportAuthority(actCtx, createdBy, imp.TokenRestriction, kind.Permission(), scopeRef); err != nil {
+	if err := s.recheckAuthority(actCtx, createdBy, imp.TokenRestriction, kind.Permission(), scopeRef); err != nil {
 		return s.failImport(ctx, importID, err)
 	}
 
@@ -468,7 +479,11 @@ func (s *Service) RunExport(ctx context.Context, exportID uuid.UUID) error {
 	}
 	params := map[string]any{}
 	_ = json.Unmarshal(filterRaw, &params)
-	actCtx := withTokenRestriction(actorctx.With(ctx, module.Actor{SubjectType: "user", ID: createdBy}), exp.TokenRestriction)
+	actCtx := jobActor(ctx, createdBy, exp.TokenRestriction)
+	// EXTERNAL-7 #5: as for imports, the job may run long after the request: creator, token and permission are re-checked.
+	if err := s.recheckAuthority(actCtx, createdBy, exp.TokenRestriction, kind.Permission(), nil); err != nil {
+		return s.failExport(ctx, exportID, err)
+	}
 	cols := kind.Columns()
 
 	// Stream: rows go from the ExportKind straight into a chunk writer that appends to core.exports.file_data, so memory
@@ -892,8 +907,9 @@ type rowError struct {
 func (e rowError) Error() string { return fmt.Sprintf("row %d: %v", e.line, e.err) }
 func (e rowError) Unwrap() error { return e.err }
 
-// recheckImportAuthority is the commit-time authority check of EXT M6 (see CommitImport and POST /imports/{id}:commit).
-func (s *Service) recheckImportAuthority(ctx context.Context, userID uuid.UUID, restriction []byte, perm string, scope *module.ScopeRef) error {
+// recheckAuthority is the run-time authority check of EXT M6 (validate, commit, export and POST /imports/{id}:commit): the
+// creator is still active, its API token still live, and it still holds the kind's permission.
+func (s *Service) recheckAuthority(ctx context.Context, userID uuid.UUID, restriction []byte, perm string, scope *module.ScopeRef) error {
 	var tokenID *uuid.UUID
 	if len(restriction) > 0 {
 		var tr tokenRestriction

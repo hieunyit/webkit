@@ -16,6 +16,8 @@ class FakeXhr {
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
   onabort: (() => void) | null = null;
+  ontimeout: (() => void) | null = null;
+  timeout = 0;
   sent: unknown = null;
   constructor(private reply: { status: number; body?: string; type?: string; hold?: boolean; netError?: boolean }) {
     FakeXhr.last = this;
@@ -118,5 +120,122 @@ describe('R3 api.upload', () => {
     const p = api.upload('/x', new FormData(), { signal: ac.signal });
     ac.abort();
     await expect(p).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+describe('R3 review #8: absolute URLs of another origin are refused', () => {
+  const foreign = ['https://evil.example/api/v1/x', 'HTTP://evil.example/x', 'http://localhost.evil.example/x', `${location.protocol}//user@evil.example/x`];
+
+  it.each(foreign)('%s never leaves the client (request, download, upload)', async (url) => {
+    const fetchImpl = vi.fn(async () => new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
+    const xhrImpl = vi.fn(() => new FakeXhr({ status: 201, body: '{}' }) as unknown as XMLHttpRequest);
+    const api = createApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch, xhrImpl });
+    api.setCsrfToken('csrf-secret');
+    await expect(api.post(url, {})).rejects.toThrow(/Cross-origin/);
+    await expect(api.get(url)).rejects.toThrow(/Cross-origin/);
+    await expect(api.downloadBlob(url)).rejects.toThrow(/Cross-origin/);
+    await expect(api.upload(url, new FormData())).rejects.toThrow(/Cross-origin/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(xhrImpl).not.toHaveBeenCalled();
+  });
+
+  it('refuses a protocol-relative path when baseUrl is empty', async () => {
+    const fetchImpl = vi.fn();
+    const api = createApiClient({ baseUrl: '', fetchImpl: fetchImpl as unknown as typeof fetch });
+    await expect(api.post('//evil.example/x', {})).rejects.toThrow(/Cross-origin/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('still accepts relative paths and absolute URLs of the same origin', async () => {
+    const fetchImpl = vi.fn(async (..._args: unknown[]) => new Response('{}', { headers: { 'Content-Type': 'application/json' } }));
+    const api = createApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    await api.get('/users');
+    await api.get(`${location.origin}/api/v1/users`);
+    expect(fetchImpl.mock.calls.map((c) => c[0])).toEqual(['/api/v1/users', `${location.origin}/api/v1/users`]);
+  });
+});
+
+describe('R3 external review #7: upload error handling', () => {
+  /** Mỗi lần gửi lấy một phản hồi trong danh sách (phần tử cuối lặp lại). */
+  const sequence = (replies: ConstructorParameters<typeof FakeXhr>[0][], hooks = {}) => {
+    const sent: FakeXhr[] = [];
+    const api = createApiClient({
+      hooks,
+      xhrImpl: () => {
+        const x = new FakeXhr(replies[Math.min(sent.length, replies.length - 1)]!);
+        sent.push(x);
+        return x as unknown as XMLHttpRequest;
+      },
+    });
+    return { api, sent };
+  };
+  const privacy = { status: 403, body: '{"code":"privacy_notice_required"}' };
+  const reauth = { status: 403, body: '{"code":"reauthentication_required"}' };
+
+  it('asks for the privacy notice, then sends again with the same key', async () => {
+    const onPrivacyNoticeRequired = vi.fn(async () => true);
+    const { api, sent } = sequence([privacy, { status: 201, body: '{"id":"1"}' }], { onPrivacyNoticeRequired });
+    await expect(api.upload('/x', new FormData())).resolves.toEqual({ id: '1' });
+    expect(onPrivacyNoticeRequired).toHaveBeenCalledTimes(1);
+    expect(sent.map((x) => x.headers['Idempotency-Key'])).toEqual([sent[0]!.headers['Idempotency-Key'], sent[0]!.headers['Idempotency-Key']]);
+  });
+
+  it('still runs the 401/503 hooks on the retry, and asks for each confirmation only once', async () => {
+    for (const [status, hook] of [[401, 'onUnauthenticated'], [503, 'onMaintenance']] as const) {
+      const spy = vi.fn();
+      const { api } = sequence([reauth, { status, body: '{}' }], { onReauthRequired: async () => true, [hook]: spy });
+      await expect(api.upload('/x', new FormData())).rejects.toMatchObject({ status });
+      expect(spy).toHaveBeenCalledTimes(1);
+    }
+    const onReauthRequired = vi.fn(async () => true);
+    const { api, sent } = sequence([reauth], { onReauthRequired });
+    await expect(api.upload('/x', new FormData())).rejects.toMatchObject({ status: 403 });
+    expect(onReauthRequired).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(2);
+  });
+
+  it('rejects with a network error when the request times out', async () => {
+    const { api, sent } = sequence([{ status: 0, hold: true }]);
+    const p = api.upload('/x', new FormData(), { timeoutMs: 1234 });
+    await vi.waitFor(() => expect(sent[0]?.sent).toBeTruthy());
+    expect(sent[0]!.timeout).toBe(1234);
+    sent[0]!.ontimeout?.();
+    await expect(p).rejects.toMatchObject({ code: 'network_error', status: 0 });
+  });
+
+  it('does not pass a broken JSON body off as the result', async () => {
+    const { api } = sequence([{ status: 201, body: '{"id":' }]);
+    await expect(api.upload('/x', new FormData())).rejects.toBeInstanceOf(SyntaxError);
+  });
+
+  it('maps a proxy error without problem+json by status', async () => {
+    const { api } = sequence([{ status: 413, type: 'text/html', body: '<h1>too big</h1>' }]);
+    await expect(api.upload('/x', new FormData())).rejects.toMatchObject({ code: 'payload_too_large', status: 413 });
+  });
+});
+
+describe('R3 external review #7: ETag cache and aborted requests', () => {
+  const reply = (etag: string) => new Response('{}', { headers: { 'Content-Type': 'application/json', ETag: etag } });
+
+  it('a custom POST refreshes the ETag of its resource, a custom GET does not touch it', async () => {
+    const etags = ['"v1"', '"count"', '"v2"'];
+    const fetchImpl = vi.fn(async (_url: unknown, _init?: RequestInit) => reply(etags[fetchImpl.mock.calls.length - 1] ?? '"v3"'));
+    const api = createApiClient({ fetchImpl: fetchImpl as unknown as typeof fetch });
+    await api.get('/users/1');
+    await api.get('/users/1:count');
+    expect(api.getCachedEtag('/users/1')).toBe('"v1"');
+    await api.post('/users/1:lock');
+    await api.patch('/users/1', {});
+    const ifMatch = fetchImpl.mock.calls.map((c) => (c[1]!.headers as Record<string, string>)['If-Match']);
+    expect(ifMatch).toEqual([undefined, undefined, '"v1"', '"v2"']);
+  });
+
+  it('keeps an abort an abort instead of a network error', async () => {
+    const ac = new AbortController();
+    const fetchImpl = (async () => {
+      ac.abort();
+      throw new DOMException('Aborted', 'AbortError');
+    }) as unknown as typeof fetch;
+    await expect(createApiClient({ fetchImpl }).get('/x', undefined, { signal: ac.signal })).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

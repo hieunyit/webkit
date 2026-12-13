@@ -18,6 +18,7 @@ import {
   applyProblemErrorsToForm,
   useToast,
 } from '@hieunyit/webkit-ui';
+import { EmailPreviewFrame } from './EmailPreviewFrame';
 
 type Locale = 'vi' | 'en';
 export type Tpl = { code?: string; locale?: string; subject?: string; body_text?: string; body_html?: string; version?: number; updated_at?: string };
@@ -197,8 +198,7 @@ function TemplateEditor({ tpl, items, onClose }: { tpl: Tpl; items: Tpl[]; onClo
         <div className="space-y-2 rounded border border-[var(--wk-border)] p-3" data-testid="template-preview">
           <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.system.templatePreviewNote')}</div>
           <div className="font-semibold">{renderTemplatePreview(subject)}</div>
-          {/* sandbox rỗng: không chạy script, không truy cập origin của ứng dụng */}
-          <iframe title={t('admin.system.templatePreview')} sandbox="" srcDoc={previewDoc} className="h-64 w-full bg-white" />
+          <EmailPreviewFrame title={t('admin.system.templatePreview')} html={previewDoc} />
         </div>
       )}
     </FormPage>

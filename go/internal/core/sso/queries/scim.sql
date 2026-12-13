@@ -53,10 +53,7 @@ UPDATE core.groups SET version=version+1, updated_at=now() WHERE id = @id;
 INSERT INTO core.groups(id,name,source) VALUES(@id,@name,'scim'); -- N6: groups.source
 
 -- name: ScimGroupLock :one
-SELECT id FROM core.groups WHERE id = @id FOR UPDATE;
-
--- name: ScimGroupLockName :one
-SELECT name FROM core.groups WHERE id = @id FOR UPDATE;
+SELECT name, source FROM core.groups WHERE id = @id FOR UPDATE;
 
 -- name: ScimGroupRename :exec
 UPDATE core.groups SET name = @name, version=version+1, updated_at=now() WHERE id = @id;

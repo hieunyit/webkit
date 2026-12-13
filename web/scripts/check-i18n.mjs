@@ -14,14 +14,28 @@ function flatten(obj, prefix = '') {
   return out;
 }
 
-const pairs = [
+const corePairs = [
   ['packages/webkit-app/src/i18n/admin.vi.json', 'packages/webkit-app/src/i18n/admin.en.json'],
   ['packages/webkit-app/src/i18n/settings.vi.json', 'packages/webkit-app/src/i18n/settings.en.json'],
   ['packages/webkit-app/src/i18n/bulk.vi.json', 'packages/webkit-app/src/i18n/bulk.en.json'],
   ['packages/webkit-app/src/i18n/plugins.vi.json', 'packages/webkit-app/src/i18n/plugins.en.json'],
   ['packages/webkit-core/src/i18n/vi.json', 'packages/webkit-core/src/i18n/en.json'],
-  ['../plugins/inventory/frontend/i18n/vi.json', '../plugins/inventory/frontend/i18n/en.json'],
 ];
+
+const pluginDirs = [];
+const pluginPairs = [];
+const pluginsRoot = path.resolve('../plugins');
+if (fs.existsSync(pluginsRoot)) {
+  for (const entry of fs.readdirSync(pluginsRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const feDir = path.join('..', 'plugins', entry.name, 'frontend');
+    if (!fs.existsSync(path.resolve(feDir))) continue;
+    pluginDirs.push({ id: entry.name, dir: feDir });
+    pluginPairs.push([`${feDir}/i18n/vi.json`, `${feDir}/i18n/en.json`]);
+  }
+}
+
+const pairs = [...corePairs, ...pluginPairs];
 
 let failed = false;
 for (const [viPath, enPath] of pairs) {
@@ -48,11 +62,15 @@ console.log('i18n key completeness check passed.');
 // O2 (C4): key dùng trong code (t('a.b'), i18n.t("a.b"), i18nKey="a.b") phải có trong bundle vi của namespace tương ứng.
 // Namespace: tiền tố `ns:` của key, hoặc useTranslation('<ns>') của file; mặc định core (core + admin/settings/bulk).
 // Key động (template literal) không kiểm được ở đây; dùng helper có fallback (enumLabel, describeError...).
-const coreBundles = pairs.slice(0, 5).map(([vi]) => vi);
+const coreBundles = corePairs.map(([vi]) => vi);
 const nsBundles = { core: coreBundles };
 for (const dir of fs.existsSync('apps/demo/src/modules') ? fs.readdirSync('apps/demo/src/modules') : []) {
   const vi = `apps/demo/src/modules/${dir}/i18n/vi.json`;
   if (fs.existsSync(vi)) nsBundles[dir] = [vi];
+}
+for (const { id, dir } of pluginDirs) {
+  const vi = `${dir}/i18n/vi.json`;
+  if (fs.existsSync(path.resolve(vi))) nsBundles[id] = [vi];
 }
 const nsKeys = {};
 for (const [ns, files] of Object.entries(nsBundles)) {
@@ -77,7 +95,7 @@ function* sourceFiles(dir) {
 }
 const missingUsed = [];
 const callRe = /(?:\bt|i18n\.t)\(\s*(['"])([A-Za-z0-9_.:-]+)\1|i18nKey=(['"])([A-Za-z0-9_.:-]+)\3/g;
-for (const root of ['packages', 'apps']) {
+for (const root of ['packages', 'apps', ...pluginDirs.map((p) => p.dir)]) {
   for (const file of sourceFiles(root)) {
     const src = fs.readFileSync(file, 'utf8');
     const fileNs = /useTranslation\(\s*'([a-z0-9_-]+)'\s*\)/.exec(src)?.[1] ?? 'core';

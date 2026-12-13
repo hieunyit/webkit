@@ -108,12 +108,13 @@ Hoặc đặt `WEBKIT_WEB_DIR=web/apps/demo/dist` để server Go tự phục v�
 
 ```sh
 node tools/create-webkit-app/index.mjs my-app --module orders [--dir ../my-app] [--go-module example.com/my-app] \
-  [--base-url https://my-app.example.com] [--primary '#2563eb'] [--webkit-path /path/to/webkit]
+  [--base-url https://my-app.example.com] [--primary '#2563eb'] [--owner @org/team] [--webkit-path /path/to/webkit]
 ```
 
 Sinh repo theo spec mục 2: `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`, `webkit.yaml`, `README.md`.
 `go.mod` require `github.com/hieunyit/webkit v1.0.0`; khi gói chưa publish, dùng `--webkit-path` trỏ tới checkout này
-(sinh `replace` cho Go và dependency `file:` cho npm).
+(sinh `replace` cho Go và dependency `file:` cho npm; chạy `npm run build:libs` trong `web/` của checkout trước).
+Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` của dự án sinh ra (`make env db migrate`, `make admin`, `make dev-server`, `make dev-web`).
 
 ## Viết module
 
@@ -164,7 +165,7 @@ loạt dùng `r.Batch` + `go/platform/batch`. Bảng đối chiếu từng việ
 
 ```sh
 helm lint deploy/helm/webkit --strict
-helm template w deploy/helm/webkit --set secrets.existingSecret=s
+helm template w deploy/helm/webkit --set secrets.existingSecret=s --set pluginDB.existingSecret=p
 helm upgrade --install webkit deploy/helm/webkit -n <ns> -f my-values.yaml
 ```
 

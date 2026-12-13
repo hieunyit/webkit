@@ -1,6 +1,7 @@
 package sso
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -252,6 +253,43 @@ func (m *Module) userIdentities(w http.ResponseWriter, r *http.Request) {
 	pagination.WriteSlice(w, r, "sso", out)
 }
 
+// checkUnlinkTarget lets only another active super admin (or the super admin itself) unlink a super admin, the same rule as
+// iam checkSuperAdminTarget for reset MFA, lock and disable (EXTERNAL-7 #7): user:manage alone must not cut one off.
+func (m *Module) checkUnlinkTarget(ctx context.Context, tx pgx.Tx, target uuid.UUID) error {
+	q := store.New(tx)
+	roles, err := q.HasRoleTables(ctx)
+	if err != nil {
+		return err
+	}
+	super := func(id uuid.UUID) (bool, error) {
+		ok, err := q.ScimUserIsSuper(ctx, id)
+		if db.IsNoRows(err) {
+			return false, nil
+		}
+		if err != nil || ok || !roles {
+			return ok, err
+		}
+		return q.UserHoldsSuperAdmin(ctx, store.UserHoldsSuperAdminParams{UserID: id, Now: time.Now()})
+	}
+	if ok, err := super(target); err != nil || !ok {
+		return err
+	}
+	if a, ok := module.ActorFrom(ctx); ok && a.SubjectType == "user" {
+		caller, err := super(a.ID)
+		if err != nil {
+			return err
+		}
+		active, err := m.svc.UserIsActive(ctx, a.ID)
+		if err != nil {
+			return err
+		}
+		if caller && active {
+			return nil
+		}
+	}
+	return apierr.RoleRequired("super_admin")
+}
+
 func (m *Module) unlink(w http.ResponseWriter, r *http.Request) {
 	if !m.elevated(w, r) {
 		return
@@ -269,6 +307,9 @@ func (m *Module) unlink(w http.ResponseWriter, r *http.Request) {
 			return db.NotFound(e)
 		}
 		if e := etag.CheckIfMatch(r, ver); e != nil {
+			return e
+		}
+		if e := m.checkUnlinkTarget(r.Context(), tx, uid); e != nil {
 			return e
 		}
 		if e := q.IdentityDelete(r.Context(), store.IdentityDeleteParams{ID: iid, UserID: uid}); e != nil {

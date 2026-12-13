@@ -6,7 +6,13 @@
   "bin": {
     "create-webkit-app": "./index.mjs"
   },
+  "files": [
+    "index.mjs",
+    "templates"
+  ],
   "scripts": {
+    "prepack": "node -e \"const fs=require('fs');fs.mkdirSync('templates',{recursive:true});for(const f of ['gen-api.mjs','openapi-zod.mjs'])fs.copyFileSync('../../web/scripts/'+f,'templates/'+f)\"",
+    "postpack": "node -e \"require('fs').rmSync('templates',{recursive:true,force:true})\"",
     "test": "node --test test.mjs"
   },
   "engines": {

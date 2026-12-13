@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/jobs/store"
+	"github.com/hieunyit/webkit/go/internal/platform/pglisten"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
@@ -24,7 +25,9 @@ const (
 
 	// DefaultListenFallback is the safety poll interval while LISTEN is connected (a lost NOTIFY, clock skew).
 	DefaultListenFallback = 30 * time.Second
-	listenAppName         = "webkit-listener"
+	// DefaultListenKeepalive is how often an idle LISTEN connection is checked with a query (pglisten.Wait).
+	DefaultListenKeepalive = 25 * time.Second
+	listenAppName          = "webkit-listener"
 )
 
 // signal is a broadcast: every waiter of C() is released by Broadcast (all job workers wake, not just one).
@@ -118,10 +121,20 @@ func (s *Service) listenOnce(ctx context.Context, w *waker) error {
 	w.connects.Add(1)
 	w.jobs.Broadcast()
 	w.events.Broadcast()
+	keepalive, kto := s.ListenKeepalive, s.ListenKeepaliveTimeout
+	if keepalive <= 0 {
+		keepalive = DefaultListenKeepalive
+	}
+	if kto <= 0 {
+		kto = 5 * time.Second
+	}
 	for {
-		n, err := conn.WaitForNotification(ctx)
+		n, err := pglisten.Wait(ctx, conn, keepalive, kto)
 		if err != nil {
 			return err
+		}
+		if n == nil {
+			continue
 		}
 		switch n.Channel {
 		case chanJobs:

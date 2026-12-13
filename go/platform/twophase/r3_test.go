@@ -3,6 +3,7 @@ package twophase_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -270,5 +271,272 @@ func TestR_3_TwoPhaseConcurrentReconcilers(t *testing.T) {
 	_ = w.pool.QueryRow(ctx, `SELECT count(*) FROM r3tp.items WHERE status = 'committed'`).Scan(&committed)
 	if total != 20 || committed != 20 {
 		t.Fatalf("committed %d (reported %d)", committed, total)
+	}
+}
+
+// TestR_3_TwoPhaseConcurrentRollback: two rollbacks of one pending op (a client Abort racing the reconciler) run
+// Undo at most once (the review's finding: Undo ran before the state was checked under FOR UPDATE).
+func TestR_3_TwoPhaseConcurrentRollback(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.failCom = 1 // the external step succeeded, the commit did not: there is an object to undo
+	op, _ := w.runner().Run(ctx, "item.put", "cr", payload{"x"}, w.prepare("x"))
+	if !w.objects["x"] {
+		t.Fatal("the external step did not create the object")
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errs[i] = w.runner().Abort(ctx, op)
+		}(i)
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("rollback %d: %v", i, err)
+		}
+	}
+	if st, _ := w.op("cr"); st != "rolled_back" || w.item("x") != "absent" {
+		t.Fatalf("op %s item %s", st, w.item("x"))
+	}
+	if n := len(w.undone); n != 1 {
+		t.Fatalf("Undo ran %d times, want 1", n)
+	}
+}
+
+// TestR_3_TwoPhaseRollbackVsCommit: a rollback that holds a stale pending Op never undoes a committed operation's
+// object, and a rollback racing a committing Run ends either committed with the object or rolled back without it.
+func TestR_3_TwoPhaseRollbackVsCommit(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	pending := func(key string) twophase.Op {
+		t.Helper()
+		w.failCom = 1 // the external step succeeded, the commit did not
+		op, err := w.runner().Run(ctx, "item.put", key, payload{key}, w.prepare(key))
+		if err == nil || op.State != twophase.StatePending {
+			t.Fatalf("expected a pending op, got %q %v", op.State, err)
+		}
+		return op
+	}
+	// Deterministic order: commit, then Abort with the Op read before it.
+	stale := pending("stale")
+	if _, err := w.runner().Run(ctx, "item.put", "stale", payload{"stale"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.runner().Abort(ctx, stale); err == nil {
+		t.Fatal("aborting a committed operation must fail")
+	}
+	if !w.objects["stale"] || len(w.undone) != 0 || w.item("stale") != "committed" {
+		t.Fatalf("committed object undone: objects %v undone %v item %s", w.objects, w.undone, w.item("stale"))
+	}
+	for i := range 20 {
+		key := fmt.Sprintf("race-%d", i)
+		op := pending(key)
+		var wg sync.WaitGroup
+		var abortErr, runErr error
+		wg.Add(2)
+		go func() { defer wg.Done(); abortErr = w.runner().Abort(ctx, op) }()
+		go func() {
+			defer wg.Done()
+			_, runErr = w.runner().Run(ctx, "item.put", key, payload{key}, nil)
+		}()
+		wg.Wait()
+		st, _ := w.op(key)
+		switch {
+		case runErr == nil: // the commit won: the rollback is refused and nothing is undone
+			if abortErr == nil || st != "committed" || w.item(key) != "committed" || !w.objects[key] {
+				t.Fatalf("%s: commit won: op %s item %s object %v abort %v", key, st, w.item(key), w.objects[key], abortErr)
+			}
+		case errors.Is(runErr, twophase.ErrRolledBack):
+			if abortErr != nil || st != "rolled_back" || w.item(key) != "absent" || w.objects[key] {
+				t.Fatalf("%s: rollback won: op %s item %s object %v abort %v", key, st, w.item(key), w.objects[key], abortErr)
+			}
+		default:
+			t.Fatalf("%s: run: %v", key, runErr)
+		}
+	}
+}
+
+// custom is a one-handler runner on the world's tables.
+func (w *world) custom(h twophase.Handler) *twophase.Runner {
+	r := w.runner()
+	base := r.Handlers["item.put"]
+	if h.External == nil {
+		h.External = base.External
+	}
+	if h.Undo == nil {
+		h.Undo = base.Undo
+	}
+	h.Commit, h.Rollback, h.MaxAttempts = base.Commit, base.Rollback, 3
+	r.Handlers = map[string]twophase.Handler{"item.put": h}
+	return r
+}
+
+// TestR_3_TwoPhaseUndoOutsideTransaction (external review #7): Undo is a network call. It runs with no transaction and
+// no row lock held, after the rollback was made durable, and ignores the cancellation of the request that aborts.
+func TestR_3_TwoPhaseUndoOutsideTransaction(t *testing.T) {
+	w := newWorld(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	base := w.runner().Handlers["item.put"].Undo
+	ran := false
+	r := w.custom(twophase.Handler{Undo: func(uctx context.Context, op twophase.Op) error {
+		cancel() // the client goes away while the compensation runs
+		ran = true
+		if err := uctx.Err(); err != nil {
+			return err
+		}
+		if _, ok := uctx.Deadline(); !ok {
+			return errors.New("undo without a deadline")
+		}
+		var st string
+		if err := w.pool.QueryRow(uctx, `SELECT state FROM r3tp.ops WHERE id = $1 FOR UPDATE NOWAIT`, op.ID).Scan(&st); err != nil {
+			return fmt.Errorf("row locked while undoing: %w", err)
+		}
+		if st != twophase.StateRollingBack {
+			return fmt.Errorf("state %q while undoing", st)
+		}
+		return base(uctx, op)
+	}})
+	w.failCom = 1
+	op, err := r.Run(ctx, "item.put", "u1", payload{"u1"}, w.prepare("u1"))
+	if err == nil {
+		t.Fatal("expected the commit failure")
+	}
+	if err := r.Abort(ctx, op); err != nil || !ran {
+		t.Fatalf("abort: %v (undo ran %v)", err, ran)
+	}
+	if st, _ := w.op("u1"); st != "rolled_back" || w.item("u1") != "absent" || w.objects["u1"] {
+		t.Fatalf("op %s item %s object %v", st, w.item("u1"), w.objects["u1"])
+	}
+}
+
+// TestR_3_TwoPhaseUndoFailureResumes: a failed Undo (or a crash after the claim) leaves the operation rolling_back: it
+// can no longer commit, and the reconciler finishes the rollback.
+func TestR_3_TwoPhaseUndoFailureResumes(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	base := w.runner().Handlers["item.put"].Undo
+	down := true
+	r := w.custom(twophase.Handler{Undo: func(ctx context.Context, op twophase.Op) error {
+		if down {
+			return errors.New("storage down")
+		}
+		return base(ctx, op)
+	}})
+	w.failCom = 1
+	op, _ := r.Run(ctx, "item.put", "uf", payload{"uf"}, w.prepare("uf"))
+	if err := r.Abort(ctx, op); err == nil {
+		t.Fatal("the Undo error must be returned")
+	}
+	if st, _ := w.op("uf"); st != "rolling_back" || w.item("uf") != "pending" {
+		t.Fatalf("after a failed undo: op %s item %s", st, w.item("uf"))
+	}
+	if _, err := r.Run(ctx, "item.put", "uf", payload{"uf"}, nil); !errors.Is(err, twophase.ErrRolledBack) {
+		t.Fatalf("a rolling_back operation must not resume: %v", err)
+	}
+	down = false
+	w.age()
+	res, err := r.Reconcile(ctx, 5*time.Minute, 10, time.Hour*24)
+	if err != nil || res.RolledBack != 1 {
+		t.Fatalf("reconcile: %+v %v", res, err)
+	}
+	if st, _ := w.op("uf"); st != "rolled_back" || w.item("uf") != "absent" || w.objects["uf"] {
+		t.Fatalf("op %s item %s object %v", st, w.item("uf"), w.objects["uf"])
+	}
+}
+
+// TestR_3_TwoPhaseLateExternalIsCompensated: the operation is rolled back while its External is still running. The
+// effect that appears afterwards is undone, even when the caller's context is cancelled; when that Undo fails, the
+// rollback is reopened for the reconciler.
+func TestR_3_TwoPhaseLateExternalIsCompensated(t *testing.T) {
+	for _, undoFails := range []bool{false, true} {
+		w := newWorld(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		base := w.runner().Handlers["item.put"]
+		undos := 0
+		var r *twophase.Runner
+		r = w.custom(twophase.Handler{
+			External: func(ectx context.Context, op twophase.Op) error {
+				if err := r.Abort(ectx, op); err != nil { // a rollback lands before the put finishes
+					return err
+				}
+				return base.External(ectx, op)
+			},
+			Undo: func(uctx context.Context, op twophase.Op) error {
+				undos++
+				if undos == 2 {
+					cancel()
+					if uctx.Err() != nil {
+						return uctx.Err()
+					}
+					if undoFails {
+						return errors.New("storage down")
+					}
+				}
+				return base.Undo(uctx, op)
+			},
+		})
+		if _, err := r.Run(ctx, "item.put", "late", payload{"late"}, w.prepare("late")); !errors.Is(err, twophase.ErrRolledBack) {
+			t.Fatalf("run: %v", err)
+		}
+		st, _ := w.op("late")
+		if !undoFails && (st != "rolled_back" || w.objects["late"]) {
+			t.Fatalf("late object kept: op %s object %v", st, w.objects["late"])
+		}
+		if undoFails {
+			if st != "rolling_back" || !w.objects["late"] {
+				t.Fatalf("failed compensation not reopened: op %s object %v", st, w.objects["late"])
+			}
+			w.age()
+			if _, err := r.Reconcile(context.Background(), 5*time.Minute, 10, 0); err != nil {
+				t.Fatal(err)
+			}
+			if st, _ := w.op("late"); st != "rolled_back" || w.objects["late"] {
+				t.Fatalf("after reconcile: op %s object %v", st, w.objects["late"])
+			}
+		}
+	}
+}
+
+// TestR_3_TwoPhaseReconcileRechecksLease: the second operation of a batch is committed by a client retry while the
+// reconciler is busy with the first one. Its External must not run again (it could resurrect a file the user has
+// deleted since).
+func TestR_3_TwoPhaseReconcileRechecksLease(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	base := w.runner().Handlers["item.put"]
+	calls := map[string]int{}
+	inBatch := false
+	var r *twophase.Runner
+	r = w.custom(twophase.Handler{External: func(ectx context.Context, op twophase.Op) error {
+		calls[op.Key]++
+		if inBatch {
+			inBatch = false
+			other := map[string]string{"l1": "l2", "l2": "l1"}[op.Key]
+			if _, err := r.Run(ectx, "item.put", other, payload{other}, nil); err != nil {
+				return err
+			}
+			w.mu.Lock()
+			delete(w.objects, other) // the user deletes it right away
+			w.mu.Unlock()
+		}
+		return base.External(ectx, op)
+	}})
+	w.failExt = 2
+	for _, k := range []string{"l1", "l2"} {
+		_, _ = r.Run(ctx, "item.put", k, payload{k}, w.prepare(k))
+	}
+	w.age()
+	inBatch = true
+	res, err := r.Reconcile(ctx, 5*time.Minute, 10, 0)
+	if err != nil || res != (twophase.Result{Committed: 1}) {
+		t.Fatalf("reconcile: %+v %v", res, err)
+	}
+	if calls["l1"] != 2 || calls["l2"] != 2 || len(w.objects) != 1 {
+		t.Fatalf("external calls %v objects %v", calls, w.objects)
 	}
 }

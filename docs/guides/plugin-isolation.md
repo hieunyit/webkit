@@ -33,11 +33,58 @@ What P7 changed so that a plugin that stays inside pluginlint's rules finds noth
 ## Isolation levels (R1)
 
 Three levels (contract §R, DECISIONS 2026-12-12 "Ba mức cách ly plugin"). This guide describes `isolated`, the
-default. `trusted` plugins get the **core** `Deps` (core role and pool; migrations as the migrate role like a core
-module; no `webkit_plugin_<id>` role) and keep everything else: gate, breaker, limits, recover, Init deadline,
+default. `trusted` plugins get the **core** `Deps` (core role, on their own pool capped at `db_pool`; migrations as the
+migrate role like a core module; no `webkit_plugin_<id>` role) and keep everything else: gate, breaker, limits, recover, Init deadline,
 obligations, sealed Deps, egress allowlist and secrets. Trusted is refused unless `approval_mode: git` and a
 CODEOWNERS rule covers `plugins/<id>/` (`webkit-plugin check`), and it can never be `remote`. A compiled plugin with
 `isolation: remote` is `failed` (`incompatible`, violation `isolation`): the out-of-process runtime is not in this build.
+
+**Who decides that a plugin is trusted (R-H1).** `isolation: trusted` in the compiled `plugin.yaml` is a request. The app
+runs the plugin as trusted (migrations as the migrate role, core role for its pool) only when that exact manifest is
+approved: its approval hash, which covers `isolation`, equals its entry in the committed `plugins.capabilities.json`
+embedded in `cmd/server/plugins_gen.go`, or the approved hash recorded in `core.plugins` by an earlier such deploy.
+Otherwise, also when the record cannot be read, the plugin runs **isolated**: own role, plugin migration guard,
+`pending_approval`, and a warning in the log. A migration that needs the core then fails the migrate job without
+touching `core` (`TestR_1_TrustedOnlyWhenApproved`, `TestR_1_UnapprovedTrustedMigrationCannotTouchCore`).
+
+The approval is the review of a pull request, so it is worth what the repository settings enforce. `webkit-plugin check`
+and CODEOWNERS block nothing by themselves. **Branch protection of the default branch must:**
+1. require the `plugins` CI job ("Plugins (webkit-plugin check)"), which refuses a stale `plugins_gen.go` and a trusted
+   plugin with any file outside CODEOWNERS;
+2. require a pull request with "Require review from Code Owners" (and dismiss stale approvals), without a bypass.
+
+CODEOWNERS must cover `cmd/server/plugins_gen.go` (this repository covers all of `cmd/server/`), `plugins.capabilities.json`, `plugins/*/plugin.yaml` and the whole
+`plugins/<id>/` tree of every trusted plugin. The workflow file that defines the job (`.github/workflows/`) is worth
+an owner too; this repository gives it one.
+
+**A trusted plugin has its own connections (R-M1).** Its `Deps.DB`/`Deps.Tx` are a separate pool on the core role with
+`max_conns` = the tier's `db_pool` (after `plugins.max_db_pool`), so it waits on itself and cannot take the core pool's
+connections. The pool counts in the connection budget, and in the `CONNECTION LIMIT` of the app role. JOIN, foreign
+keys and one transaction with `core.*` work as before. It still shares the server's CPU, I/O and row locks.
+
+**Accepted limits of the in-process model:**
+- **Egress through a third-party library is only a warning (R-M2).** The allowlist, the SSRF block and the metadata
+  block live in `Deps.HTTP`. A library that opens its own connections (an OTLP exporter, a Prometheus pusher, an SDK
+  with its own client) bypasses them, to `169.254.169.254` too. pluginlint warns about a module missing from
+  `dependencies:` and says nothing once it is declared. This is accepted because plugins of these levels are reviewed,
+  trusted code: the control is the CODEOWNERS review of `go.mod`/`go.sum` and the dependency diff of `check`. Block
+  metadata and internal ranges for the whole pod as well (NetworkPolicy or an egress proxy, IMDSv2 with hop limit 1).
+  Code you would not trust with this belongs out of process.
+- **pluginlint and ESLint are not a boundary (T4).** They refuse the bypasses found in review (fixtures `t4poc`,
+  `t4.test.mjs`), but static analysis cannot follow every value: code inside a third-party module, or data flow through
+  interfaces and generics the analyzer does not model, is not seen. The controls that hold at run time are the database role,
+  the `core_api` functions, `Deps.HTTP` for traffic that goes through it, the gate and the CSP.
+- **Plugin frontends share the page (T4).** The route, slots and search results of a plugin get their own `QueryClient`,
+  and `useAuth().api` without `setHooks`, `setCsrfToken`, `getCsrfToken` and `clearEtagCache`. That stops accidents and
+  the direct route to the core cache. It is the same JavaScript realm, so hostile code can still reach the DOM, React
+  internals and the API as the user; the CSRF token cannot be kept secret from it. `useAuth()` still returns the current
+  user, the session and actions such as `logout`. Only a separate origin (iframe, level `remote`) would isolate it.
+- **A foreign key tells whether a UUID exists.** With `core_references`, inserting an unknown id fails with `23503` and
+  a known one works, so the plugin learns whether a user or group has that id. Accepted for both levels: ids are random
+  UUIDs (no enumeration), nothing else about the row is revealed, and a plugin with `core_read` reads more anyway. Do
+  not return the difference to callers: answer an unknown id like any other invalid input.
+- **A trusted plugin's foreign keys are not checked.** The rules below (a plugin never blocks a core delete) are
+  enforced for `isolated` only; for a trusted plugin they are part of the review, as for a core module.
 
 What `isolated` gained in R1, without reopening a PLUGIN-SECURITY-REVIEW fix (no table privilege on `core.*` beyond
 the column grants below, migrations still logged in as the plugin role, the same SQL guard, sealed Deps, approval
@@ -48,23 +95,45 @@ narrowing in Go and in the database):
   exporter's role, so they read its tables with its rights; nothing in `<id>` itself is ever granted. A reader with
   `plugin_read: [<target>.<object>]` (and `<target>` in `requires`) is recorded in `core.plugin_read_grants` by the
   migrate job; `core.plugin_read_apply()` (SECURITY DEFINER, owned by the migrate role, EXECUTE for `webkit_app`)
-  grants `USAGE` on `<target>_api` and `SELECT` on the object only while both plugins are enabled and present and
+  grants `USAGE` on `<target>_api` and `SELECT` on the object only while both plugins are enabled and `active` (not
+  tripped, failed, pending approval or missing) and
   the pair is approved (reader `approved_capabilities.plugin_read`, target `approved_capabilities.exports`), and
-  revokes otherwise. The core runs it after `:enable`, `:disable`, `:approveCapabilities` (same transaction) and at
-  startup; the migrate job after provisioning. Test: `TestR_1_IsolationLevels`.
+  revokes otherwise. The core runs it after `:enable`, `:disable`, `:approveCapabilities` (same transaction), when the
+  circuit breaker trips a plugin and at startup; the migrate job after provisioning. Tests: `TestR_1_IsolationLevels`,
+  `TestR_1_PluginReadFollowsState`.
 - **Foreign keys to the core.** `core_references: [users, groups]` grants `REFERENCES (id)` on `core.users` /
   `core.groups` (column privilege, nothing else). The migration guard allows exactly `REFERENCES core.users(id)` /
-  `core.groups(id)` followed by `ON DELETE CASCADE` or `ON DELETE SET NULL`, so a plugin row never blocks a core
-  delete. `USAGE` on schema `core` is granted only while the plugin's migrations run (the DDL must resolve the name);
+  `core.groups(id)` followed by `ON DELETE CASCADE` or `ON DELETE SET NULL`. `USAGE` on schema `core` is granted only while the plugin's migrations run (the DDL must resolve the name);
   at run time the FK check uses the referenced table owner's rights. `verifyIsolation` accepts exactly these column
   grants. Residual: an FK insert takes `FOR KEY SHARE` on the user/group row, so a plugin transaction can delay a core
   delete of that row; the watchdog's blocking ceiling (`plugins.max_lock_timeout`) covers it. A core migration that dropped and recreated `core.users` / `core.groups` (`DROP ... CASCADE`) would drop the plugin FKs with it: core migrations never do that (append-only), and a plugin that needs the FK re-creates it in a new migration if it is ever lost.
+- **A plugin never blocks a core delete (R-H2).** An admin or SCIM removing a group must not fail because of a plugin
+  table. The migration guard refuses, before anything runs, `SET NULL` on a column with `NOT NULL`, `PRIMARY KEY` or
+  `CHECK`, and any plugin foreign key onto a table such a cascade empties that is not itself `CASCADE` (or `SET NULL` on a
+  nullable column). The migrate job then checks the real catalog (`pg_constraint`, `pluginiso.verifyCoreDeletes`) along
+  every cascade, including domains, generated columns, partition keys, indexes a NULL could violate, triggers and
+  rules; a finding fails the job with the `ALTER TABLE … DROP CONSTRAINT` that fixes it. That second check runs after
+  the plugin's migrations committed: if only it catches the problem, the constraint exists until the statement is run.
+  Both run at migrate time; the plugin role owns its tables, so code that alters them at run time is outside this
+  check until the next migrate. Tests: `TestR_1_PluginGuardForeignKeysNeverBlockCore`,
+  `TestR_1_ProvisionRefusesBlockingConstraints`.
+- **Plugin rows stay out of the core logs.** PostgreSQL puts the failing row in the `DETAIL` of a constraint error. The
+  core logs and returns the message and SQLSTATE only (`TestR_1_PluginRowDataStaysOutOfCoreLogs`). The PostgreSQL server
+  log does contain `DETAIL` by default: set `log_error_verbosity = terse` if plugin rows must not reach it.
 - **More `core_api` views** (each its own `core_read` entry, granted only when declared, filtered by the approved set):
   `users_directory(id, name, status, created_at)` (no e-mail, phone or login; for pickers and "created by") and
   `group_member_counts(group_id, n)` (non-expired memberships, no member identities). R2 adds the PII-free stats views
   `stats_users_by_status`, `stats_logins_daily`, `stats_audit_daily`, `stats_jobs`, `stats_plugins`.
   `users_contact` stays the only view with an e-mail. A plugin that did not declare a view gets `42501`
   (`TestR_1_IsolationLevels` checks `users_directory`).
+- **`core_api` follows the approval, and for most of it the plugin's state.** An entry missing from
+  `core.plugins.approved_capabilities` approves nothing (`{}` withholds everything). Only a plugin without a
+  `core.plugins` row (its first start, approved by the deploy) uses its provisioned lists. The statistics views,
+  `group_member_counts`, `notify_send` and any view added later need the plugin enabled and `active`. The views about
+  people and groups (`users_public`, `users_contact`, `users_directory`, `groups_public`, `group_members_public`),
+  `audit_append`, `publish_event` and `enqueue_job` stay open to a disabled, tripped, failed or pending plugin, within
+  its approval, because its personal data export, anonymization and retention jobs still run. Tests:
+  `TestR_1_InactivePluginKeepsObligationsOnly`, `TestR_1_EmptyApprovalWithholdsEverything`.
 - **Dependencies.** `dependencies:` is no longer required: an undeclared third-party module is an analyzer warning;
   `go.mod`/`go.sum` stay CODEOWNERS-reviewed and `check` still lists new modules (dependency diff, govulncheck).
 
@@ -74,7 +143,8 @@ narrowing in Go and in the database):
 role"). `external`: the migrate job never runs `CREATE/ALTER ROLE` or grants on `core`/`core_api`; it runs the plugin
 migrations (as the plugin role), creates the schemas, hands objects over, writes `core.plugin_grants`, and verifies the
 role (`CONNECTION LIMIT ≥ pool × plugins.max_pods + 2`, `search_path`, the three guards, `CONNECT`, `core_api` usage,
-functions, exactly the declared views, `REFERENCES`); any gap fails the job with the statement that fixes it.
+exactly the four plugin functions (an extra `EXECUTE`, also through PUBLIC, is refused), exactly the declared views,
+`REFERENCES`); any gap fails the job with the statement that fixes it.
 The DBA script: `server migrate --plugin-sql plugins.sql` (or `webkit-plugin sync --dba-sql plugins.sql`), then
 `psql -v webkit_plugin_<id>_password='…' -f plugins.sql` (passwords are psql variables, never in the file). It is
 idempotent; rerun it after a manifest change (new `core_read`, tier, limits).
@@ -289,8 +359,11 @@ Other cross-pool paths (P5):
 
 - Only `capabilities.egress` host and port pairs are allowed (default port 443; `*.example.com` covers subdomains). The URL is checked before dialing, and every redirect hop is checked again.
 - The client resolves DNS itself and dials only the IP it checked (no rebinding window). The socket's `Control` hook re-checks the final address.
-- Blocked: loopback, RFC1918, CGNAT, unspecified, multicast, NAT64 and 6to4. They are allowed only for a rule whose host is `localhost`, `*.svc`, `*.svc.cluster.local` or `*.cluster.local`, which counts as an explicit declaration.
+- `Deps.HTTP` is a `module.HTTPClient`, not an `*http.Client` (T4): the plugin has no field through which to change the shared transport. `Deps.HTTP.StdClient()` returns a new `*http.Client` over the same guarded transport for libraries that need one (oauth2, SDKs). Replacing the transport of that copy affects only the copy, and pluginlint refuses it.
+- The `Host` header must name the URL's host or another allowlisted host (T4).
+- Blocked: loopback, RFC1918, CGNAT, unspecified and multicast. They are allowed only for a rule whose host is `localhost`, `*.svc`, `*.svc.cluster.local` or `*.cluster.local`, which counts as an explicit declaration.
 - **Never allowed, whatever the rule** (P7, review M4): all of `169.254.0.0/16` (cloud metadata, ECS/EKS Pod Identity 169.254.170.23), `fe80::/10`, `fd00:ec2::/64`, Azure `168.63.129.16`, Alibaba `100.100.100.200`, Oracle `192.0.0.192`, `100.100.100.100`.
+- Also never allowed (T4): transition addresses that can carry an IPv4 address inside (NAT64, 6to4, Teredo, SIIT). IPv6 zones (`%eth0`) are dropped before the check. A NAT64 prefix chosen by your own network cannot be recognised: block metadata on the network too.
 - The host must also be in the **approved** egress set (P7, review H3).
 - No proxy from the environment. Timeout 30 s, response body capped at 10 MiB (`ErrResponseTooLarge`).
 - Metrics: `webkit_plugin_egress_denied_total{plugin,reason}`, `webkit_plugin_egress_requests_total{plugin,outcome}`.

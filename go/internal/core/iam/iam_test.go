@@ -162,6 +162,15 @@ func (a *testAuthOps) RevokeUserSessions(ctx context.Context, tx pgx.Tx, userID 
 	ct, err := tx.Exec(ctx, `DELETE FROM core.sessions WHERE user_id=$1`, userID)
 	return ct.RowsAffected(), err
 }
+func (a *testAuthOps) VoidOneTimeTokens(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	for _, q := range []string{`UPDATE core.invitations SET revoked_at=now() WHERE user_id=$1 AND used_at IS NULL AND revoked_at IS NULL`,
+		`DELETE FROM core.password_resets WHERE user_id=$1 AND used_at IS NULL`, `DELETE FROM core.email_changes WHERE user_id=$1 AND used_at IS NULL`} {
+		if _, err := tx.Exec(ctx, q, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 func (a *testAuthOps) RevokeOwnerTokens(ctx context.Context, tx pgx.Tx, ownerType string, ownerID uuid.UUID) error {
 	_, err := tx.Exec(ctx, `UPDATE core.api_tokens SET revoked_at=now() WHERE owner_type=$1 AND owner_id=$2 AND revoked_at IS NULL`, ownerType, ownerID)
 	return err
@@ -173,6 +182,9 @@ func (a *testAuthOps) IssueServiceAccountToken(ctx context.Context, tx pgx.Tx, p
 	}
 	if p.ExpiresAt.IsZero() {
 		p.ExpiresAt = time.Now().AddDate(0, 0, 30)
+		if p.NotAfter != nil && p.NotAfter.Before(p.ExpiresAt) {
+			p.ExpiresAt = *p.NotAfter
+		}
 	}
 	t := &auth.APIToken{OwnerType: auth.OwnerServiceAccount, OwnerID: p.OwnerID, Name: p.Name, Permissions: p.Permissions, ExpiresAt: p.ExpiresAt}
 	err := tx.QueryRow(ctx, `INSERT INTO core.api_tokens(owner_type,owner_id,name,token_hash,permissions,expires_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id,created_at`,

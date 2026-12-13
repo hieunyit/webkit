@@ -2,6 +2,7 @@ package webkit
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -33,7 +34,11 @@ func (a *App) serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = shutdown(context.Background()) }()
+	defer func() {
+		octx, ocancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer ocancel()
+		_ = shutdown(octx)
+	}()
 
 	if warnNoTrustedProxies(cfg, os.Getenv("KUBERNETES_SERVICE_HOST") != "") {
 		a.log.Warn("server.trusted_proxies is empty while running behind a proxy/ingress: every client shares the proxy IP, so per-IP throttling becomes global and a single user can lock out others (SECREV-M7). Set server.trusted_proxies to the ingress controller CIDR")
@@ -108,21 +113,29 @@ func (a *App) serve(ctx context.Context) error {
 		Middleware(ratelimit.RouteRules(routeLimiter, ipFn)), // spec 7: search, imports/exports, client-errors, SSO
 		Middleware(bulkRead),
 		Middleware(ratelimit.Middleware(limiter, ratelimit.RegularAPIRule(cfg.Limits.APIPerMinute, ipFn))),
-		func(next http.Handler) http.Handler { // pool exists when Build applies the chain
-			// R3: a multipart upload with an Idempotency-Key is spooled up to the upload limit plus multipart framing
-			return idempotency.Middleware(idempotency.NewPGStore(a.Pool()), idempotency.Options{MaxUploadBody: uploadMaxBytes(cfg) + 1<<20})(next)
-		},
 	)
+	// Behind the permission guard of each route (EXTERNAL-7 #9): a caller who lost the permission gets 403, not a replay.
+	// The pool exists when the first request arrives.
+	a.idempotency = func(next http.Handler) http.Handler {
+		// R3: a multipart upload with an Idempotency-Key is spooled up to the upload limit plus multipart framing
+		return idempotency.Middleware(idempotency.NewPGStore(a.Pool()), idempotency.Options{MaxUploadBody: uploadMaxBytes(cfg) + 1<<20})(next)
+	}
 
 	if err := a.Start(ctx, cfg.Bool("migrate.on_start", false)); err != nil { // OPS-03: default false (Helm Job migrates)
 		return err
 	}
 	defer a.Close()
-	if a.bulkReads != nil { // Q2: timed flushes while serving; the final flush runs before the pool closes
+	if a.bulkReads != nil { // Q2: timed flushes while serving; wait for Run and flush before the pool closes
 		bctx, bcancel := context.WithCancel(ctx)
-		go a.bulkReads.Run(bctx)
+		var bulkWG sync.WaitGroup
+		bulkWG.Add(1)
+		go func() {
+			defer bulkWG.Done()
+			a.bulkReads.Run(bctx)
+		}()
 		defer func() {
 			bcancel()
+			bulkWG.Wait()
 			fctx, fc := context.WithTimeout(context.Background(), 5*time.Second)
 			defer fc()
 			if err := a.bulkReads.Close(fctx); err != nil {
@@ -144,11 +157,11 @@ func (a *App) serve(ctx context.Context) error {
 	opsAddr := cfg.String("server.ops_addr", ":9090")
 	probes := http.NewServeMux()
 	probes.Handle("/healthz", ops.HealthzHandler())
-	probes.Handle("/readyz", ops.ReadyzHandler(ops.DBCheck(a.Pool()), ops.MigrationCheck(a.Pool())))
+	probes.Handle("/readyz", a.readyz())
 	probes.Handle("/metrics", mx.Handler())
 	if opsAddr == "" || opsAddr == "-" {
 		a.Mount("/healthz", ops.HealthzHandler())
-		a.Mount("/readyz", ops.ReadyzHandler(ops.DBCheck(a.Pool()), ops.MigrationCheck(a.Pool())))
+		a.Mount("/readyz", a.readyz())
 		a.Mount("/metrics", mx.Handler())
 	} else {
 		a.Mount("/healthz", ops.HealthzHandler()) // liveness only; no internals
@@ -166,6 +179,15 @@ func (a *App) serve(ctx context.Context) error {
 		a.Mount("/", spaChain(dir, secure))
 	}
 	return a.Serve(ctx)
+}
+
+func (a *App) readyz() http.Handler {
+	return ops.ReadyzHandler(ops.Check{Name: "shutdown", Fn: func(context.Context) error {
+		if a.draining.Load() {
+			return errors.New("shutting down")
+		}
+		return nil
+	}}, ops.DBCheck(a.Pool()), ops.MigrationCheck(a.Pool()))
 }
 
 // preAuthChain is middleware.StandardPreAuth without its final Timeout: the request deadline is applied per route

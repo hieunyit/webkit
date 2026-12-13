@@ -24,6 +24,7 @@ type r1Plugin struct {
 	id, manifest string
 	mig          fstest.MapFS
 	deps         module.Deps
+	onInit       func(context.Context, module.Deps) error
 }
 
 func (p *r1Plugin) Name() string     { return p.id }
@@ -34,7 +35,13 @@ func (p *r1Plugin) Migrations() fs.FS {
 	}
 	return p.mig
 }
-func (p *r1Plugin) Init(_ context.Context, d module.Deps) error { p.deps = d; return nil }
+func (p *r1Plugin) Init(ctx context.Context, d module.Deps) error {
+	p.deps = d
+	if p.onInit != nil {
+		return p.onInit(ctx, d)
+	}
+	return nil
+}
 
 func r1Manifest(id, extra string) string {
 	return "id: " + id + "\nname: {vi: " + id + ", en: " + id + "}\nversion: 1.0.0\ndefault_enabled: true\n" + extra
@@ -86,7 +93,7 @@ func sqlState(err error) string {
 }
 
 // TestR_1_IsolationLevels covers the three levels end to end on a real database (plugin-contract §R):
-//   - trusted: core Deps (core pool and role): JOIN core.users, FK to core, one transaction with a core write; no
+//   - trusted: core Deps (core role, own capped pool): JOIN core.users, FK to core, one transaction with a core write; no
 //     plugin role; never approvable in the UI;
 //   - isolated: plugin_read reads a declared export of another plugin and nothing else (undeclared export, base
 //     table, undeclared core_api view users_directory); the grant follows :disable/:enable; FK to core.users(id)
@@ -166,7 +173,7 @@ CREATE TABLE r1tru.notes (id serial PRIMARY KEY, owner uuid NOT NULL REFERENCES 
 		t.Fatal("ON DELETE CASCADE did not remove the plugin row")
 	}
 
-	// --- trusted: core pool and role, JOIN and one transaction with the core
+	// --- trusted: core role, JOIN and one transaction with the core
 	if e.count(`SELECT count(*)::int FROM pg_roles WHERE rolname = 'webkit_plugin_r1tru'`) != 0 {
 		t.Fatal("a trusted plugin gets no plugin role")
 	}

@@ -184,6 +184,20 @@ describe('UI-05 WCAG AA brand contrast & UI-09 i18n', () => {
     ).toThrow(/WCAG 2\.1 AA/);
   });
 
+  it('TestT_3: brand colour is set through the CSSOM for light only; dark and a removed colour fall back to the token', () => {
+    const root = document.createElement('div');
+    const brand = { name: 'X', primaryColor: '#1d4ed8' };
+    applyBrandTokens(brand, root, 'light');
+    expect(root.style.getPropertyValue('--wk-primary')).toBe('#1d4ed8');
+    expect(root.style.getPropertyValue('--wk-primary-fg')).toBe('#ffffff');
+    applyBrandTokens(brand, root, 'dark');
+    expect(root.style.getPropertyValue('--wk-primary')).toBe('');
+    applyBrandTokens(brand, root, 'light');
+    applyBrandTokens({ name: 'X' }, root, 'light');
+    expect(root.style.getPropertyValue('--wk-primary-fg')).toBe('');
+    expect(document.querySelector('style#wk-brand-tokens')).toBeNull();
+  });
+
   it('defaults to vi, switches to en, and loads module i18n in isolated namespace', async () => {
     const i18n = createWebkitI18n('vi');
     expect(i18n.language).toBe('vi');

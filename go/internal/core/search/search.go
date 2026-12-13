@@ -60,10 +60,11 @@ type SavedFilter struct {
 }
 
 type Service struct {
-	DB      *pgxpool.Pool
-	Authz   module.Authz
-	Clock   module.Clock
-	Enabled bool
+	DB            *pgxpool.Pool
+	Authz         module.Authz
+	Clock         module.Clock
+	Enabled       bool
+	SearchTimeout time.Duration // defaults to 3s
 
 	mu        sync.RWMutex
 	providers []module.SearchProvider
@@ -113,7 +114,11 @@ func (s *Service) Search(ctx context.Context, q string, types []string, scope *m
 	}
 	s.mu.RUnlock()
 
-	sctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	timeout := s.SearchTimeout
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+	sctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	var wg sync.WaitGroup
@@ -172,21 +177,33 @@ func (s *Service) Search(ctx context.Context, q string, types []string, scope *m
 			mu.Unlock()
 		}()
 	}
-	wg.Wait()
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-sctx.Done():
+	}
 
-	sort.SliceStable(results, func(i, j int) bool {
-		if results[i].Score == results[j].Score {
-			return results[i].Title < results[j].Title
+	mu.Lock()
+	collected := append([]SearchResult(nil), results...)
+	mu.Unlock()
+
+	sort.SliceStable(collected, func(i, j int) bool {
+		if collected[i].Score == collected[j].Score {
+			return collected[i].Title < collected[j].Title
 		}
-		return results[i].Score > results[j].Score
+		return collected[i].Score > collected[j].Score
 	})
-	if len(results) > MaxSearchResults {
-		results = results[:MaxSearchResults]
+	if len(collected) > MaxSearchResults {
+		collected = collected[:MaxSearchResults]
 	}
-	if results == nil {
-		results = []SearchResult{}
+	if collected == nil {
+		collected = []SearchResult{}
 	}
-	return results, nil
+	return collected, nil
 }
 
 // searchCandidates is how many rows each KNN branch of SearchUsers hands to the ranking (Q1): 5x the page, at least 50,

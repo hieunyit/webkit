@@ -25,6 +25,7 @@ ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILT_AT=unknown
 ARG MAIN_PKG=./cmd/server
+ARG TARGETARCH
 
 COPY go.mod go.sum ./
 RUN go mod download
@@ -35,7 +36,7 @@ COPY examples/ ./examples/
 COPY plugins/ ./plugins/
 COPY api/ ./api/
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -trimpath \
     -ldflags="-s -w -X github.com/hieunyit/webkit/go/webkit.Version=${VERSION} -X github.com/hieunyit/webkit/go/webkit.Commit=${COMMIT} -X github.com/hieunyit/webkit/go/webkit.BuildTime=${BUILT_AT}" \
     -o /out/webkit "${MAIN_PKG}"

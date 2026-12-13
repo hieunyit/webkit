@@ -45,7 +45,9 @@ export async function mockApi(ctx: BrowserContext, opts: { perms?: string[]; pre
     }
     if (p === '/auth/sessions/current:verifyMfa' && m === 'POST') {
       const b = req.postDataJSON() as { code?: string };
-      if (st.authed !== 'mfa' || b.code !== totp(TOTP_SECRET_HEX)) return route.fulfill(json(problem(401, 'invalid_credentials', 'Invalid email, password or code'), 401));
+      // Như server thật (auth/totp.go, Skew: 1): nhận mã của bước 30 s liền trước/sau, để gõ đúng lúc sang bước mới không hỏng.
+      const valid = [-1, 0, 1].map((step) => totp(TOTP_SECRET_HEX, Date.now() + step * 30_000));
+      if (st.authed !== 'mfa' || !valid.includes(b.code ?? '')) return route.fulfill(json(problem(401, 'invalid_credentials', 'Invalid email, password or code'), 401));
       st.authed = 'active';
       return route.fulfill(json(session('active')));
     }

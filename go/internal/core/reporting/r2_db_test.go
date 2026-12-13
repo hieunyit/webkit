@@ -106,7 +106,18 @@ func TestR_2_CoreDatasetsHTTP(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM core.users WHERE id = $1`, uid) })
 	action := "r2test.a" + strings.ReplaceAll(uid.String()[:8], "-", "")
-	for _, sc := range []*uuid.UUID{&scopeA, &scopeA, &scopeB, nil} {
+	rare := action + "_rare" // 2 events in scope A: below the small-count threshold for a scoped viewer
+	type ev struct {
+		action string
+		sc     *uuid.UUID
+	}
+	var evs []ev
+	for _, sc := range []*uuid.UUID{&scopeA, &scopeA, &scopeA, &scopeA, &scopeA, &scopeA, &scopeB, nil} {
+		evs = append(evs, ev{action, sc})
+	}
+	evs = append(evs, ev{rare, &scopeA}, ev{rare, &scopeA})
+	for _, e := range evs {
+		sc := e.sc
 		var kind *string
 		if sc != nil {
 			k := "customer"
@@ -114,7 +125,7 @@ func TestR_2_CoreDatasetsHTTP(t *testing.T) {
 		}
 		if _, err := pool.Exec(ctx, `INSERT INTO core.audit_events (id, action, module, actor_type, actor_id, scope_module, scope_kind, scope_id)
 			VALUES ($1, $2, 'r2test', 'user', $3, CASE WHEN $4::text IS NULL THEN NULL ELSE 'r2scope' END, $4, $5)`,
-			uuid.New(), action, uid, kind, sc); err != nil {
+			uuid.New(), e.action, uid, kind, sc); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -172,8 +183,8 @@ func TestR_2_CoreDatasetsHTTP(t *testing.T) {
 	}
 
 	// audit per day: the global holder counts every scope, the scope-A holder only scope A
-	q := map[string]any{"group_by": []string{"action"}, "filters": []map[string]any{{"field": "action", "values": []string{action}}}}
-	count := func(actor uuid.UUID) float64 {
+	count := func(actor uuid.UUID, action string) float64 {
+		q := map[string]any{"group_by": []string{"action"}, "filters": []map[string]any{{"field": "action", "values": []string{action}}}}
 		code, body := do(actor, http.MethodPost, "/datasets/core.audit_daily:query", q)
 		if code != 200 {
 			t.Fatalf("audit_daily %d %s", code, body)
@@ -186,11 +197,35 @@ func TestR_2_CoreDatasetsHTTP(t *testing.T) {
 		}
 		return res.Rows[0][1].(float64)
 	}
-	if n := count(auditor); n != 4 {
-		t.Fatalf("global audit:read sees 4, got %v", n)
+	if n := count(auditor, action); n != 8 {
+		t.Fatalf("global audit:read sees 8, got %v", n)
 	}
-	if n := count(scoped); n != 2 {
-		t.Fatalf("scope-A holder sees only scope A (2), got %v", n)
+	if n := count(scoped, action); n != 6 {
+		t.Fatalf("scope-A holder sees only scope A (6), got %v", n)
+	}
+	// review R2-Low: a bucket below AuditMinCount is suppressed for a scope-limited viewer, kept for a global one
+	if n := count(scoped, rare); n != 0 {
+		t.Fatalf("scoped viewer must not see a bucket of 2 events, got %v", n)
+	}
+	if n := count(auditor, rare); n != 2 {
+		t.Fatalf("global audit:read sees small buckets, got %v", n)
+	}
+	var cols []string
+	if err := pool.QueryRow(ctx, `SELECT array_agg(column_name::text ORDER BY ordinal_position) FROM information_schema.columns
+		WHERE table_schema = 'core_api' AND table_name = 'stats_audit_daily'`).Scan(&cols); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(cols, ",") != "day,module,action,result,n" {
+		t.Fatalf("stats_audit_daily must not expose scopes: %v", cols)
+	}
+	// every stats view keeps the approved-capability guard (P7 H3), whichever migration created it last
+	var views, guarded int
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE position(format('plugin_may_read(%L', viewname) IN definition) > 0)
+		FROM pg_views WHERE schemaname = 'core_api' AND starts_with(viewname, 'stats_')`).Scan(&views, &guarded); err != nil {
+		t.Fatal(err)
+	}
+	if views != 5 || guarded != views {
+		t.Fatalf("stats views with the plugin_may_read guard: %d of %d, want 5 of 5", guarded, views)
 	}
 
 	// logins per day: global audit:read only

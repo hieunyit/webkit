@@ -141,6 +141,11 @@ func TestSECREV_L6_JobKeepsAPITokenRestriction(t *testing.T) {
 	scope := uuid.New()
 	tok := &auth.TokenInfo{ID: uuid.New(), OwnerID: uid, Permissions: []string{"demo:export"}, ScopeModule: "demo", ScopeID: &scope}
 
+	// The job re-checks that the token is still live (EXTERNAL-7 #5), so it must exist.
+	if _, err := svc.DB.Exec(ctx, `INSERT INTO core.api_tokens(id,owner_type,owner_id,name,token_hash,prefix,permissions,expires_at) VALUES($1,'user',$2,'l6',$3,'l6',$4,now()+interval '1 day')`,
+		tok.ID, uid, tok.ID[:], tok.Permissions); err != nil {
+		t.Fatal(err)
+	}
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/exports", strings.NewReader(`{"kind":"demo.items","format":"csv"}`))
 	r.Header.Set("Content-Type", "application/json")
 	r = asUser(r, uid)

@@ -129,6 +129,21 @@ func (q *Queries) DeleteBinding(ctx context.Context, id uuid.UUID) (int64, error
 	return result.RowsAffected(), nil
 }
 
+const deleteGroupMemberSessions = `-- name: DeleteGroupMemberSessions :exec
+DELETE FROM core.sessions WHERE user_id IN (
+	SELECT gm.user_id FROM core.group_members gm WHERE gm.group_id = $1 AND (gm.expires_at IS NULL OR gm.expires_at > $2::timestamptz))
+`
+
+type DeleteGroupMemberSessionsParams struct {
+	GroupID uuid.UUID
+	Now     time.Time
+}
+
+func (q *Queries) DeleteGroupMemberSessions(ctx context.Context, arg DeleteGroupMemberSessionsParams) error {
+	_, err := q.db.Exec(ctx, deleteGroupMemberSessions, arg.GroupID, arg.Now)
+	return err
+}
+
 const deleteRole = `-- name: DeleteRole :exec
 DELETE FROM core.roles WHERE id = $1
 `

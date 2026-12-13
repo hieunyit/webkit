@@ -166,6 +166,13 @@ func (s *Service) VerifyRecovery(ctx context.Context, userID uuid.UUID, code str
 // DeleteFactor removes a device; the last confirmed factor cannot be removed (409 in_use).
 func (s *Service) DeleteFactor(ctx context.Context, q dbq, userID, factorID uuid.UUID) error {
 	st := store.New(q)
+	// Lock the owning user row so concurrent deletes cannot both observe otherConfirmed == 1 and drop to zero factors.
+	if _, err := st.UserLockStatus(ctx, userID); err != nil {
+		if db.IsNoRows(err) {
+			return apierr.NotFound()
+		}
+		return err
+	}
 	confirmed, err := st.FactorIsConfirmed(ctx, store.FactorIsConfirmedParams{ID: factorID, UserID: userID})
 	if err != nil {
 		if db.IsNoRows(err) {

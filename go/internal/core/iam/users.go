@@ -354,6 +354,9 @@ func (s *Service) validateInviteInput(ctx context.Context, lk *inviteLookup, pre
 			if rb.ExpiresAt != nil {
 				fe = append(fe, apierr.Field(prefix+"/role_bindings/"+itoa(i)+"/expires_at", "not_allowed_type", "Super admin bindings cannot expire"))
 			}
+			if lk.actor.SubjectType != "user" || !lk.actor.Super { // as POST /role-bindings (EXTERNAL-7 #9)
+				return nil, apierr.RoleRequired("super_admin")
+			}
 			if err := s.auth().RequireElevated(ctx); err != nil {
 				return nil, err
 			}
@@ -965,6 +968,9 @@ func (s *Service) handleLockUser(w http.ResponseWriter, r *http.Request) {
 		if err := q.LockUser(r.Context(), store.LockUserParams{ID: id, Reason: &in.Reason}); err != nil {
 			return err
 		}
+		if err := s.auth().VoidOneTimeTokens(r.Context(), tx, id); err != nil {
+			return err
+		}
 		if _, err := s.auth().RevokeUserSessions(r.Context(), tx, id); err != nil {
 			return err
 		}
@@ -1172,7 +1178,9 @@ func (s *Service) disableUserIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, re
 	if err := s.auth().RevokeOwnerTokens(ctx, tx, auth.OwnerUser, id); err != nil {
 		return err
 	}
-	_ = q.RevokeInvitations(ctx, id)
+	if err := s.auth().VoidOneTimeTokens(ctx, tx, id); err != nil {
+		return err
+	}
 
 	// Strip bindings & group memberships (auditing each).
 	if err := s.stripUserAccessTx(ctx, tx, id); err != nil {

@@ -49,6 +49,34 @@ function renderForm(onSubmit: (p: Record<string, unknown>) => Promise<void> | vo
 }
 
 describe('P4: jsonSchemaToZod / diffMergePatch', () => {
+  it('TestR_3_SchemaUnsafeKeysAndBrokenPattern', () => {
+    const hostile = JSON.parse(
+      '{"type":"object","properties":{"__proto__":{"type":"string"},"constructor":{"type":"string"},"code":{"type":"string","pattern":"("}}}',
+    ) as JsonObjectSchema;
+    const z = jsonSchemaToZod(hostile);
+    expect(Object.keys(z.shape)).toEqual(['code']);
+    // Pattern hỏng không làm sập form; máy chủ vẫn kiểm.
+    expect(z.safeParse({ code: 'x' }).success).toBe(true);
+    const strict = jsonSchemaToZod({ type: 'object', properties: { code: { type: 'string', pattern: '^[a-z]+$' } } });
+    expect(strict.safeParse({ code: 'A1' }).success).toBe(false);
+  });
+
+  it('TestR_3_NullValueFallsBackToDefault', () => {
+    render(
+      <I18nextProvider i18n={createWebkitI18n('vi')}>
+        <SchemaForm
+          schema={{ type: 'object', properties: { port: { type: 'integer', default: 25, 'x-label': { vi: 'Cổng', en: 'Port' } } } }}
+          values={{ port: null }}
+          title="Cài đặt"
+          locale="vi"
+          messages={messages}
+          onSubmit={vi.fn()}
+        />
+      </I18nextProvider>,
+    );
+    expect(screen.getByLabelText(/Cổng/)).toHaveValue(25);
+  });
+
   it('TestP_4_SchemaToZodRules', () => {
     const z = jsonSchemaToZod(schema);
     expect(z.safeParse({ host: 'abc', port: 80, mode: 'a', on: true, tags: [] }).success).toBe(true);

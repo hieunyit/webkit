@@ -149,6 +149,11 @@ func (m *Manager) Trip(ctx context.Context, id, cause string) error {
 		if err != nil {
 			return err
 		}
+		// Review of wave R: a tripped plugin loses its plugin_read grants (as reader and as target). In a savepoint: a
+		// failed REVOKE must not keep the plugin active.
+		if gerr := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { return m.applyPluginRead(ctx, sp) }); gerr != nil {
+			m.log.Error("plugin tripped but its plugin_read grants were not re-applied", "plugin", id, "err", gerr)
+		}
 		if m.hooks.OnTrip != nil {
 			return m.hooks.OnTrip(ctx, tx, id, cause)
 		}

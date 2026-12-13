@@ -889,6 +889,8 @@ export const PluginCapabilitiesSchema = /* @__PURE__ */ (() =>
     plugin_read: z.array(z.string()).optional(),
     exports: z.array(z.string()).optional(),
     core_references: z.array(z.enum(['users', 'groups'])).optional(),
+    datasets: z.array(z.string()).optional(),
+    datasets_read: z.array(z.string()).optional(),
     storage: z.strictObject({
       quota_mb: z.int().min(1),
       max_object_mb: z.int().min(1),

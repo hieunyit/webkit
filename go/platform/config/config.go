@@ -432,6 +432,12 @@ func (c *Config) Validate() error {
 	if c.DB.StatementTimeout < 0 {
 		addErr("db.statement_timeout", "must be >= 0")
 	}
+	if d := c.Duration("server.shutdown_delay", 0); d < 0 || d > time.Minute {
+		addErr("server.shutdown_delay", "must be >= 0 and <= 1m")
+	}
+	if d := c.Duration("db.migrate_lock_timeout", 5*time.Second); d <= 0 || d > 10*time.Minute {
+		addErr("db.migrate_lock_timeout", "must be > 0 and <= 10m")
+	}
 	// PLT-01 schema step (M5): runtime request validation against the merged OpenAPI document. Empty = default
 	// (log when app.deploy_env=production, enforce elsewhere), see docs/DECISIONS.md.
 	switch strings.ToLower(strings.TrimSpace(c.String("api.validate_requests", ""))) {
