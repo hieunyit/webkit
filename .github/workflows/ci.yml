@@ -191,6 +191,16 @@ jobs:
           go test -p 1 -count=1 -race -coverprofile=coverage.out ./...
           go tool cover -func=coverage.out | tail -n 1
 
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the web packages (the generated apps link to them)
+        working-directory: web
+        run: npm ci && npm run build:libs
+
       - name: Run create-webkit-app & Spectral rule tests
         run: |
           node --test tools/create-webkit-app/test.mjs api/spectral/rules.test.mjs
