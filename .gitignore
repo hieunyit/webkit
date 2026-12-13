@@ -1,6 +1,8 @@
 node_modules/
 dist/
 bin/
+# the CLI entry point is source, not a build output
+!/tools/webkit-plugin/bin/
 /server
 *.test
 .env
