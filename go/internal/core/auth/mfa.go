@@ -340,6 +340,12 @@ func (s *Service) VerifyWebAuthn(ctx context.Context, userID uuid.UUID, sessionD
 	if err != nil {
 		return false, nil
 	}
+	if cred.Authenticator.CloneWarning {
+		// The signature counter went backwards: two copies of the key are in use. Synced passkeys always report 0 and
+		// never get here. Refuse (the user still has the other factors); the stored counter stays as it was.
+		s.Log.Warn("passkey refused: signature counter went backwards, the authenticator may be cloned", "user_id", userID)
+		return false, nil
+	}
 	cj, _ := json.Marshal(cred)
 	err = s.q().WebAuthnCredentialUpdate(ctx, store.WebAuthnCredentialUpdateParams{CredentialID: cred.ID, Credential: cj})
 	return err == nil, err

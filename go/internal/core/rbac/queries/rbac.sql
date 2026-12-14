@@ -399,3 +399,14 @@ UNION ALL
 SELECT id, name FROM core.groups WHERE id = ANY(@group_ids::uuid[])
 UNION ALL
 SELECT id, name FROM core.service_accounts WHERE id = ANY(@service_account_ids::uuid[]);
+
+-- name: DeleteSessionsOnAdminGroupChange :execrows
+-- AUTH-13: users joined or left groups; the ones whose change gives or takes an admin role lose their sessions at once.
+DELETE FROM core.sessions s
+WHERE s.user_id = ANY(@user_ids::uuid[])
+  AND EXISTS (
+	SELECT 1 FROM core.role_bindings b JOIN core.roles r ON r.id = b.role_id
+	WHERE b.subject_type = 'group' AND b.subject_id = ANY(@group_ids::uuid[])
+	  AND (b.expires_at IS NULL OR b.expires_at > @now::timestamptz)
+	  AND (r.code = 'super_admin' OR EXISTS (SELECT 1 FROM core.role_permissions rp
+	       WHERE rp.role_id = r.id AND rp.permission_code = ANY(@admin_permissions::text[]))));

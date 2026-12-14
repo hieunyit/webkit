@@ -115,10 +115,10 @@ UPDATE core.users SET status = 'locked', locked_at = now(), lock_reason = @reaso
 UPDATE core.users SET status = 'locked', locked_at = @locked_at, lock_reason = 'inactive_lock', version = version + 1, updated_at = now() WHERE id = @id AND status = 'active';
 
 -- name: UnlockUser :exec
-UPDATE core.users SET status = 'active', locked_at = NULL, lock_reason = NULL, version = version + 1, updated_at = now() WHERE id = @id;
+UPDATE core.users SET status = 'active', locked_at = NULL, lock_reason = NULL, reactivated_at = now(), version = version + 1, updated_at = now() WHERE id = @id;
 
 -- name: EnableUser :exec
-UPDATE core.users SET status = 'active', is_super_admin = false, disabled_at = NULL, disable_reason = NULL, version = version + 1, updated_at = now() WHERE id = @id;
+UPDATE core.users SET status = 'active', is_super_admin = false, disabled_at = NULL, disable_reason = NULL, reactivated_at = now(), version = version + 1, updated_at = now() WHERE id = @id;
 
 -- name: DisableUser :exec
 UPDATE core.users
@@ -142,15 +142,16 @@ SELECT id FROM core.users WHERE disable_at IS NOT NULL AND disable_at <= @now::t
 -- name: ListInactiveWarnCandidates :many
 SELECT id, email FROM core.users
 WHERE status = 'active'
-  AND COALESCE(last_login_at, created_at) <= @warn_cutoff::timestamptz
-  AND COALESCE(last_login_at, created_at) > @cutoff::timestamptz
+  -- GREATEST skips NULLs: never signed in, never reactivated = the creation time
+  AND GREATEST(created_at, last_login_at, reactivated_at) <= @warn_cutoff::timestamptz
+  AND GREATEST(created_at, last_login_at, reactivated_at) > @cutoff::timestamptz
   AND (inactive_warned_at IS NULL OR inactive_warned_at < @cutoff::timestamptz);
 
 -- name: MarkInactiveWarned :exec
 UPDATE core.users SET inactive_warned_at = @warned_at WHERE id = @id;
 
 -- name: ListInactiveLockCandidates :many
-SELECT id, email FROM core.users WHERE status = 'active' AND COALESCE(last_login_at, created_at) <= @cutoff::timestamptz;
+SELECT id, email FROM core.users WHERE status = 'active' AND GREATEST(created_at, last_login_at, reactivated_at) <= @cutoff::timestamptz;
 
 -- name: ListActiveSuperAdminsForUpdate :many
 SELECT u.id FROM core.users u

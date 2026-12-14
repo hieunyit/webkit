@@ -176,7 +176,7 @@ func setup(t *testing.T, mut func(*Config)) (*Module, *auth.Service, *idp, *pgxp
 		}
 	}
 	// Columns the SCIM scope checks read (EXT M4), normally added by the iam/privacy migrations.
-	if _, err := pool.Exec(ctx, `ALTER TABLE core.users ADD COLUMN IF NOT EXISTS scim_managed boolean NOT NULL DEFAULT false,
+	if _, err := pool.Exec(ctx, `ALTER TABLE core.users ADD COLUMN IF NOT EXISTS reactivated_at timestamptz, ADD COLUMN IF NOT EXISTS scim_managed boolean NOT NULL DEFAULT false,
 		ADD COLUMN IF NOT EXISTS anonymized_at timestamptz`); err != nil {
 		t.Fatal(err)
 	}

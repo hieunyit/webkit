@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # E2E thật (R2): Postgres thật + binary Go thật + trình duyệt, không mockApi.
-#   WEBKIT_DB_URL      (bắt buộc) DB rỗng, ví dụ postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable
+#   WEBKIT_DB_URL      (bắt buộc) URL superuser của một DB rỗng. App KHÔNG chạy bằng role này: như production, migrate dùng
+#                      webkit_migrate và server dùng webkit_login (deploy/db-roles.sql). Ví dụ postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable
 #   E2E_RECREATE_DB=1  drop/create DB trước khi chạy (cần quyền; dùng cục bộ)
 #   E2E_SERVER         đường dẫn binary đã build (mặc định: go build -tags e2e ./cmd/server -> .orch/e2e/server).
 #                      Bản e2e có thêm plugin plugins/_e2edep (requires: [inventory]) cho luồng chặn tắt theo phụ thuộc;
@@ -39,10 +40,14 @@ export WEBKIT_SMTP_URL=${WEBKIT_SMTP_URL:-smtp://localhost:1025?tls=none}
 pw() { printf 'e2e-%s-%s' "$1" "$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"; }
 export WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(pw inventory)" WEBKIT_PLUGIN_E2EDEP_DB_PASSWORD="$(pw e2edep)" WEBKIT_PLUGIN_REPORTS_DB_PASSWORD="$(pw reports)"
 cd "$ROOT"
-"$SERVER" migrate
+# Role ít quyền như production: lỗi thiếu quyền (SQLSTATE 42501) phải lộ ra ở đây, không phải sau khi triển khai.
+ADMIN_URL=$WEBKIT_DB_URL; MPW=$(pw migrate); APW=$(pw app)
+sql "$ADMIN_URL" -v migrate_password="$MPW" -v app_password="$APW" < deploy/db-roles.sql
+as() { printf '%s' "$ADMIN_URL" | sed -E "s#^([^:]+://)[^@]+@#\1$1:$2@#"; }
+WEBKIT_DB_URL=$(as webkit_migrate "$MPW") "$SERVER" migrate
+WEBKIT_DB_URL=$(as webkit_login "$APW"); export WEBKIT_DB_URL WEBKIT_MIGRATE_ON_START=false # như chart Helm: pod app không có DDL
 INVITE=$("$SERVER" create-admin "${E2E_ADMIN_EMAIL:-e2e-admin@example.test}" "E2E Admin" | tail -1)
-if [ "${PSQL[0]}" = psql ]; then psql "$WEBKIT_DB_URL" -v ON_ERROR_STOP=1 -q -f web/e2e/real/seed.sql
-else "${PSQL[@]}" -d "$DBNAME" -v ON_ERROR_STOP=1 -q < web/e2e/real/seed.sql; fi
+sql "$ADMIN_URL" < web/e2e/real/seed.sql
 
 "$SERVER" serve > "$WORK/server.log" 2>&1 &
 SPID=$!
@@ -61,3 +66,4 @@ if [ "${E2E_DOCKER:-}" = 1 ]; then
 else
   npx playwright test -c e2e/playwright.real.config.ts "$@"
 fi
+if grep -E '42501|permission denied for' "$WORK/server.log"; then echo "the app role lacks a database privilege (see above)"; exit 1; fi

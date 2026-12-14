@@ -22,6 +22,11 @@ Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-a
    - `storage.backend: s3`: cộng thêm `tmp.concurrentUploads × (upload_max_mb + 1)` (file spool thứ hai của mỗi upload) và `jobs.concurrency × storage.max_object_mb` (job ghi object). Mặc định 768.
    - `tmp.concurrentUploads` là số upload cùng lúc trên **một** pod (16). App không chặn vượt số này: tải cao hơn thì tăng nó, hoặc đặt thẳng `tmp.sizeLimit`.
 
+### 2.0 Cài lần đầu
+1. Tạo database rỗng `webkit`, rồi tạo hai login ít quyền bằng `deploy/db-roles.sql` (chạy một lần bằng superuser). `WEBKIT_DB_MIGRATE_URL` dùng `webkit_migrate` (DDL), `WEBKIT_DB_URL` dùng `webkit_login` (chỉ đọc/ghi dữ liệu, không sửa hay xoá được audit). Không cho app chạy bằng superuser.
+2. Production bắt buộc `sslmode=verify-full`. Nếu Postgres dùng CA riêng (CloudNativePG: Secret `<cluster>-ca`, khoá `ca.crt`; RDS: bundle của AWS), gắn CA bằng `extraVolumes`/`extraVolumeMounts` và thêm `&sslrootcert=/etc/webkit-db-ca/ca.crt` vào cả hai URL (mẫu trong `values.yaml`). Secret CA phải có trước `helm install` vì Job migrate là hook.
+3. Tạo `webkit-secrets` và `webkit-migrate-secrets`, `helm install ... --wait`, rồi tạo quản trị viên: `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`.
+
 ### 2.1 Nâng cấp lên bản có Secret migrate riêng (SECREV H1/H2/M5)
 1. Trước `helm upgrade`, tạo Secret `webkit-migrate-secrets` (đổi tên bằng `secrets.migrateSecret`) chỉ có khoá `WEBKIT_DB_MIGRATE_URL` (URL role DDL): `kubectl -n <ns> create secret generic webkit-migrate-secrets --from-literal=WEBKIT_DB_MIGRATE_URL='postgres://...'`. Thiếu Secret này thì Job migrate không chạy được.
 2. Chạy `helm upgrade`. Chỉ Job migrate và CronJob partitions mount Secret này; pod app không dùng `envFrom` và không thấy URL migrate.
@@ -86,6 +91,8 @@ Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên b�
   2. Dựng instance mới: `pgbackrest --stanza=webkit --type=time "--target=2026-01-01 10:00:00+07" --target-action=promote restore`.
   3. Trỏ `WEBKIT_DB_URL` và `WEBKIT_DB_MIGRATE_URL` về instance mới, chạy `migrate`, scale lên, kiểm `/readyz`.
   4. Kiểm chuỗi audit và số bản ghi quan trọng; ghi lại RPO/RTO thực tế.
+  5. **Trước khi mở lại cho người dùng:** mọi thay đổi sau mốc khôi phục đã mất, kể cả việc khoá người dùng, thu hồi token, gỡ quyền và ẩn danh hoá. Đối chiếu bản audit đã chuyển ra ngoài (`audit.forward`) để làm lại các việc đó, và xoá phiên cũ: `DELETE FROM core.sessions;`.
+- Biên bản diễn tập: `docs/drills.md`.
 - Diễn tập khôi phục mỗi quý trên môi trường staging; lưu biên bản. Bản sao staging dùng `anonymize-copy` (từ chối chạy khi `app.deploy_env=production`).
 - Partition audit: CronJob `<release>-partitions` hằng ngày chạy `partitions` bằng role migrate (tạo partition tháng tới, tách partition quá hạn lưu trữ). Theo dõi Job thất bại; nếu lỡ, chạy tay `kubectl create job --from=cronjob/<release>-partitions p-manual`.
 

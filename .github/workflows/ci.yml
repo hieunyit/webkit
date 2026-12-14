@@ -198,8 +198,8 @@ jobs:
           WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
           WEBKIT_TEST_DB_URL: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
         run: |
-          go test -p 1 -count=1 -race -coverprofile=coverage.out ./...
-          go tool cover -func=coverage.out | tail -n 1
+          go test -p 1 -count=1 -race -coverpkg=./... -coverprofile=coverage.out ./...
+          python3 tools/go-coverage.py coverage.out 75
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -613,7 +613,11 @@ jobs:
             WEBKIT_KEYS_TOTP="$K" WEBKIT_KEYS_CSRF="$K" WEBKIT_KEYS_SSO_COOKIE="$K" WEBKIT_KEYS_PAGE_TOKEN="$K" \
             WEBKIT_HTTP_ADDR=:8080 WEBKIT_LIMITS_API_PER_MINUTE=100000 WEBKIT_POLICIES_MFA_REQUIRED=false
           go build -o /tmp/server ./cmd/server
-          /tmp/server migrate
+          # The app runs with the least-privilege roles of production (deploy/db-roles.sql), not as a superuser.
+          docker run --rm --network host -e PGPASSWORD=webkit -v "$PWD/deploy":/d postgres:16-alpine \
+            psql -h localhost -U webkit webkit -v migrate_password=fuzz-mig -v app_password=fuzz-app -f /d/db-roles.sql
+          WEBKIT_DB_URL="postgres://webkit_migrate:fuzz-mig@localhost:5432/webkit?sslmode=disable" /tmp/server migrate
+          export WEBKIT_MIGRATE_ON_START=false WEBKIT_DB_URL="postgres://webkit_login:fuzz-app@localhost:5432/webkit?sslmode=disable"
           TOKEN="wk_$(openssl rand -hex 16)"; echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
           docker run --rm --network host -e PGPASSWORD=webkit -v "$PWD/tools/contract":/c postgres:16-alpine \
             psql -h localhost -U webkit webkit -v ON_ERROR_STOP=1 -v tok="$TOKEN" -f /c/seed-admin.sql
@@ -632,6 +636,9 @@ jobs:
           WORKERS: "4"
           PHASES: ${{ github.event_name == 'workflow_dispatch' && 'examples,coverage,fuzzing,stateful' || 'examples,fuzzing' }}
         run: tools/contract/schemathesis.sh
+      - name: The app role has every privilege it needs
+        run: |
+          if grep -E '42501|permission denied for' /tmp/server.log | head -n 20 | grep .; then exit 1; fi
       - if: failure()
         run: tail -n 200 /tmp/server.log
       - if: always()

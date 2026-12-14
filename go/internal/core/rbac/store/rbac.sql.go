@@ -200,6 +200,38 @@ func (q *Queries) DeleteSessionsOfRoleHolders(ctx context.Context, arg DeleteSes
 	return result.RowsAffected(), nil
 }
 
+const deleteSessionsOnAdminGroupChange = `-- name: DeleteSessionsOnAdminGroupChange :execrows
+DELETE FROM core.sessions s
+WHERE s.user_id = ANY($1::uuid[])
+  AND EXISTS (
+	SELECT 1 FROM core.role_bindings b JOIN core.roles r ON r.id = b.role_id
+	WHERE b.subject_type = 'group' AND b.subject_id = ANY($2::uuid[])
+	  AND (b.expires_at IS NULL OR b.expires_at > $3::timestamptz)
+	  AND (r.code = 'super_admin' OR EXISTS (SELECT 1 FROM core.role_permissions rp
+	       WHERE rp.role_id = r.id AND rp.permission_code = ANY($4::text[]))))
+`
+
+type DeleteSessionsOnAdminGroupChangeParams struct {
+	UserIds          []uuid.UUID
+	GroupIds         []uuid.UUID
+	Now              time.Time
+	AdminPermissions []string
+}
+
+// AUTH-13: users joined or left groups; the ones whose change gives or takes an admin role lose their sessions at once.
+func (q *Queries) DeleteSessionsOnAdminGroupChange(ctx context.Context, arg DeleteSessionsOnAdminGroupChangeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSessionsOnAdminGroupChange,
+		arg.UserIds,
+		arg.GroupIds,
+		arg.Now,
+		arg.AdminPermissions,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteUserSessions = `-- name: DeleteUserSessions :exec
 DELETE FROM core.sessions WHERE user_id = $1
 `

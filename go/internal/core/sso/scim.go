@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/internal/core/rbac"
 	"github.com/hieunyit/webkit/go/internal/core/sso/store"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/middleware"
@@ -627,6 +628,42 @@ func (m *Module) addMembers(ctx context.Context, tx pgx.Tx, gid uuid.UUID, mem [
 	return nil
 }
 
+// trackMembers runs fn and ends the sessions of the members it added to or removed from an admin group (AUTH-13). It
+// compares the membership before and after: an IdP that re-sends the same list must not sign everybody out.
+func (m *Module) trackMembers(ctx context.Context, tx pgx.Tx, id uuid.UUID, fn func() error) error {
+	q := store.New(tx)
+	now := time.Now()
+	before, err := q.ScimGroupMemberIDs(ctx, store.ScimGroupMemberIDsParams{GroupID: id, Now: now})
+	if err != nil {
+		return err
+	}
+	if err := fn(); err != nil {
+		return err
+	}
+	if has, err := q.HasRoleTables(ctx); err != nil || !has {
+		return err
+	}
+	after, err := q.ScimGroupMemberIDs(ctx, store.ScimGroupMemberIDsParams{GroupID: id, Now: now})
+	if err != nil {
+		return err
+	}
+	was := make(map[uuid.UUID]bool, len(before))
+	for _, u := range before {
+		was[u] = true
+	}
+	var changed []uuid.UUID
+	for _, u := range after {
+		if !was[u] {
+			changed = append(changed, u)
+		}
+		delete(was, u)
+	}
+	for u := range was {
+		changed = append(changed, u)
+	}
+	return rbac.RevokeSessionsOnGroupChange(ctx, tx, now, changed, id)
+}
+
 func touchGroup(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	return store.New(tx).ScimGroupTouch(ctx, id)
 }
@@ -691,10 +728,12 @@ func (m *Module) scimReplaceGroup(w http.ResponseWriter, r *http.Request) {
 		if e := renameGroup(ctx, tx, id, in.DisplayName); e != nil {
 			return e
 		}
-		if e := store.New(tx).ScimGroupMembersClear(ctx, id); e != nil {
-			return e
-		}
-		if e := m.addMembers(ctx, tx, id, in.Members); e != nil {
+		if e := m.trackMembers(ctx, tx, id, func() error {
+			if e := store.New(tx).ScimGroupMembersClear(ctx, id); e != nil {
+				return e
+			}
+			return m.addMembers(ctx, tx, id, in.Members)
+		}); e != nil {
 			return e
 		}
 		if e := touchGroup(ctx, tx, id); e != nil {
@@ -793,51 +832,56 @@ func (m *Module) scimPatchGroup(w http.ResponseWriter, r *http.Request) {
 		if e := lockGroup(ctx, tx, id); e != nil {
 			return e
 		}
-		for _, op := range body.Ops {
-			kind := strings.ToLower(op.Op)
-			if kind != "add" && kind != "replace" && kind != "remove" {
-				return &scimFail{400, "invalidValue", "Invalid op: " + op.Op}
-			}
-			path := strings.TrimSpace(op.Path)
-			switch {
-			case strings.EqualFold(path, "displayName"):
-				if kind == "remove" {
-					return &scimFail{400, "mutability", "displayName cannot be removed"}
+		if e := m.trackMembers(ctx, tx, id, func() error {
+			for _, op := range body.Ops {
+				kind := strings.ToLower(op.Op)
+				if kind != "add" && kind != "replace" && kind != "remove" {
+					return &scimFail{400, "invalidValue", "Invalid op: " + op.Op}
 				}
-				var s string
-				if json.Unmarshal(op.Value, &s) != nil {
-					return &scimFail{400, "invalidValue", "displayName must be a string"}
-				}
-				if e := renameGroup(ctx, tx, id, s); e != nil {
-					return e
-				}
-			case path == "" && kind != "remove": // value is an object {displayName, members}
-				var in scimGroupIn
-				if json.Unmarshal(op.Value, &in) != nil {
-					return &scimFail{400, "invalidValue", "Invalid value"}
-				}
-				if in.DisplayName != "" {
-					if e := renameGroup(ctx, tx, id, in.DisplayName); e != nil {
+				path := strings.TrimSpace(op.Path)
+				switch {
+				case strings.EqualFold(path, "displayName"):
+					if kind == "remove" {
+						return &scimFail{400, "mutability", "displayName cannot be removed"}
+					}
+					var s string
+					if json.Unmarshal(op.Value, &s) != nil {
+						return &scimFail{400, "invalidValue", "displayName must be a string"}
+					}
+					if e := renameGroup(ctx, tx, id, s); e != nil {
 						return e
 					}
-				}
-				if in.Members != nil {
-					if kind == "replace" {
-						if e := store.New(tx).ScimGroupMembersClear(ctx, id); e != nil {
+				case path == "" && kind != "remove": // value is an object {displayName, members}
+					var in scimGroupIn
+					if json.Unmarshal(op.Value, &in) != nil {
+						return &scimFail{400, "invalidValue", "Invalid value"}
+					}
+					if in.DisplayName != "" {
+						if e := renameGroup(ctx, tx, id, in.DisplayName); e != nil {
 							return e
 						}
 					}
-					if e := m.addMembers(ctx, tx, id, in.Members); e != nil {
+					if in.Members != nil {
+						if kind == "replace" {
+							if e := store.New(tx).ScimGroupMembersClear(ctx, id); e != nil {
+								return e
+							}
+						}
+						if e := m.addMembers(ctx, tx, id, in.Members); e != nil {
+							return e
+						}
+					}
+				case strings.HasPrefix(strings.ToLower(path), "members"):
+					if e := m.patchMembers(ctx, tx, id, kind, path, op.Value); e != nil {
 						return e
 					}
+				default:
+					return &scimFail{400, "invalidPath", "Unsupported path: " + op.Path}
 				}
-			case strings.HasPrefix(strings.ToLower(path), "members"):
-				if e := m.patchMembers(ctx, tx, id, kind, path, op.Value); e != nil {
-					return e
-				}
-			default:
-				return &scimFail{400, "invalidPath", "Unsupported path: " + op.Path}
 			}
+			return nil
+		}); e != nil {
+			return e
 		}
 		if e := touchGroup(ctx, tx, id); e != nil {
 			return e

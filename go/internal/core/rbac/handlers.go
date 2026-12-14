@@ -30,12 +30,21 @@ func requireAuth(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func isAdminPermission(code string) bool {
-	switch code {
-	case "user:manage", "group:manage", "role:manage", "system:manage", "member:manage":
-		return true
+// adminPermissions make a role an admin role (AUTH-13): gaining or losing one ends the user's sessions.
+var adminPermissions = []string{"user:manage", "group:manage", "role:manage", "system:manage", "member:manage"}
+
+func isAdminPermission(code string) bool { return slices.Contains(adminPermissions, code) }
+
+// RevokeSessionsOnGroupChange applies AUTH-13 to a membership change: when one of the groups carries an active binding
+// to an admin role, the users who joined or left it lose their sessions, like the subject of a role binding does. Every
+// path that writes core.group_members (admin API, SSO group mapping, SCIM) calls it in the same transaction.
+func RevokeSessionsOnGroupChange(ctx context.Context, tx pgx.Tx, now time.Time, userIDs []uuid.UUID, groupIDs ...uuid.UUID) error {
+	if len(userIDs) == 0 || len(groupIDs) == 0 {
+		return nil
 	}
-	return false
+	_, err := store.New(tx).DeleteSessionsOnAdminGroupChange(ctx, store.DeleteSessionsOnAdminGroupChangeParams{
+		UserIds: userIDs, GroupIds: groupIDs, Now: now, AdminPermissions: adminPermissions})
+	return err
 }
 
 // ---- Permissions ----
