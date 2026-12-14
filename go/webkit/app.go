@@ -41,6 +41,7 @@ type component struct {
 
 type App struct {
 	dbTracer          pgx.QueryTracer
+	redis             redisState // optional, see redis.go
 	cfg               *config.Config
 	log               *slog.Logger
 	comps             []component
@@ -182,6 +183,9 @@ func (a *App) Connect(ctx context.Context) error {
 	if a.pool != nil {
 		return nil
 	}
+	if err := a.openRedis(); err != nil {
+		return err
+	}
 	url := a.cfg.DB.URL
 	pool, err := db.ConnectWithOptions(ctx, url, a.dbOptions())
 	if err != nil {
@@ -198,7 +202,7 @@ func (a *App) dbOptions() db.Options {
 	mode, _ := db.ParseQueryExecMode(a.cfg.DB.QueryExecMode) // Q2: db.query_exec_mode, validated by config.Validate
 	return db.Options{MaxConns: int32(a.cfg.DB.MaxConns), MinConns: int32(a.cfg.DB.MinConns), StatementTimeout: a.cfg.DB.StatementTimeout,
 		MaxConnLifetime: a.cfg.DB.MaxConnLifetime, MaxConnIdleTime: a.cfg.DB.MaxConnIdleTime, HealthCheckPeriod: a.cfg.DB.HealthCheckPeriod,
-		Tracer: a.dbTracer, QueryExecMode: mode}
+		Tracer: a.tracer(), QueryExecMode: mode}
 }
 
 // SetDBTracer attaches a pgx query tracer to the pool Connect opens (testkit.QueryCounter); call before Start/Connect.
@@ -220,6 +224,7 @@ func (a *App) Close() {
 	case <-time.After(poolCloseTimeout):
 		a.log.Warn("shutdown: DB connections still in use; closing without them")
 	}
+	a.closeRedis()
 }
 
 // Pool is the DB pool (after Connect/Start).

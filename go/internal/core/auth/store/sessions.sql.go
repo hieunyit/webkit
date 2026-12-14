@@ -84,7 +84,7 @@ type SessionGetRow struct {
 }
 
 // JOINs the owner so the cookie path needs no extra UserIsSuper/GetUserRef query (P2): is_super_admin is read fresh with
-// the session on every request and never cached beyond it.
+// the session on every request and cached beyond it only by PrincipalCache (reads, 5 s).
 func (q *Queries) SessionGet(ctx context.Context, idHash []byte) (SessionGetRow, error) {
 	row := q.db.QueryRow(ctx, sessionGet, idHash)
 	var i SessionGetRow

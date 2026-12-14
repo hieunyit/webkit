@@ -404,3 +404,17 @@ Schema thử riêng, partition 2,1 triệu event, `audit_pii` 4 triệu dòng (k
 | `VACUUM (ANALYZE)` hai bảng | index-only | 0,43-0,54 s |
 
 VACUUM tốn 3,9 s + 1,5 s nhưng chạy ngoài khoá. Số đo trên máy dev dùng chung; tỷ lệ đáng tin hơn giá trị tuyệt đối.
+
+## Redis: cache phiên và quyền (2026-12-14)
+`tools/perf`, k6 12 giây mỗi API, 1.000 phiên khác nhau, 20.000 user, Redis 7.2 cùng máy. Trong lúc đo, cache bị xoá toàn bộ khoảng 6 lần mỗi giây; tỷ lệ trúng 87-92%. Không có request lỗi.
+
+| VU | API | PostgreSQL (req/s) | Có Redis (req/s) | p95 trước | p95 sau |
+|---|---|---|---|---|---|
+| 100 | count | 2.599 / 2.759 | 5.310 / 5.779 | 50 / 46 ms | 30 / 27 ms |
+| 100 | user_get | 937 / 1.056 | 1.544 / 1.470 | 127 / 116 ms | 116 / 105 ms |
+| 100 | users | 746 / 759 | 1.198 / 1.012 | 168 / 181 ms | 138 / 160 ms |
+| 10 | count | 1.808 | 2.976 | 8,1 ms | 5,6 ms |
+| 10 | user_get | 892 | 967 | 15,2 ms | 17,8 ms |
+| 10 | users | 571 | 750 | 23,9 ms | 20,8 ms |
+
+Hai số cách nhau bằng "/" là hai cặp chạy xen kẽ. Ở tải thấp lợi ích nhỏ, và p95 của `user_get` không giảm (một lần chạy). Ở lần `count` đầu, p99 tăng từ 58 lên 72 ms. Máy dev dùng chung; k6, app, PostgreSQL và Redis giành CPU của nhau, và PostgreSQL đi qua port mapping của Docker còn Redis thì không, nên tỷ lệ này có phần lợi cho Redis.

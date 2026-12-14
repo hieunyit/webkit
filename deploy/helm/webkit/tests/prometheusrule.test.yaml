@@ -177,6 +177,20 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning}
             exp_annotations: {summary: "Partition audit của tháng tới chưa được tạo trên w-webkit (CronJob partitions)"}
+  # Optional Redis: a short burst is quiet, a lasting failure warns
+  - interval: 1m
+    input_series:
+      - series: 'webkit_redis_errors_total{namespace="n",pod="a",op="mget"}'
+        values: '0x10 60x20 60+60x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: WebkitRedisFailing
+        exp_alerts: []
+      - eval_time: 55m
+        alertname: WebkitRedisFailing
+        exp_alerts:
+          - exp_labels: {namespace: n, severity: warning}
+            exp_annotations: {summary: "Redis lỗi liên tục trên w-webkit: đang đọc thẳng PostgreSQL"}
   # Q2: connection budget above 80% for 15 minutes (one identical value per pod: max, not sum); per-plugin pool waits
   - interval: 1m
     input_series:

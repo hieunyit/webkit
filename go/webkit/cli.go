@@ -177,6 +177,9 @@ func (a *App) connectDDL(ctx context.Context) error {
 	if a.pool != nil {
 		return nil
 	}
+	if err := a.openRedis(); err != nil {
+		return err
+	}
 	pool, err := db.ConnectWithOptions(ctx, a.cfg.DB.URL, a.ddlOptions())
 	if err != nil {
 		return fmt.Errorf("db: %w", err)

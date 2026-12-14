@@ -475,3 +475,10 @@ Chi tiết: plugin-contract.md mục R.
   trước; bộ đếm giới hạn tần suất làm sau. Mỗi bước phải đo trước/sau bằng tools/perf.
 - Phiên và quyền chỉ cache cho request đọc, tối đa 5 giây; mọi request ghi luôn đọc PostgreSQL. **Không dùng cho**: phiên đăng nhập gốc, bộ đếm đăng nhập/MFA,
   idempotency, job, audit, RBAC.
+
+## 2026-12-14: Cache phiên và quyền bằng Redis
+- **Trễ tối đa 5 giây cho request đọc** khi lệnh xoá cache không tới được Redis (người dùng duyệt). Request ghi luôn đọc PostgreSQL.
+- **Xoá cache gắn vào kết nối database (pgx tracer), không gọi tay ở từng nơi ghi.** Đánh đổi: phải nhận dạng câu SQL; đổi lại đường ghi mới
+  không thể quên xoá. Câu ghi không có trong danh sách thì xoá toàn bộ.
+- **Nội dung cache được mã hoá bằng khoá dẫn xuất từ khoá CSRF**: ai ghi được vào Redis cũng không giả được phiên hay quyền.
+- **Không hỗ trợ Redis Cluster**; dùng một endpoint có failover.

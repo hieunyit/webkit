@@ -108,6 +108,7 @@ func (a *App) installCore() {
 	}
 	c.auth.Mailer = &queuedMailer{app: a, baseURL: cfg.App.BaseURL, render: mail.DefaultRenderer(cfg.App.Name)}
 	c.auth.Hooks = func(s *auth.Service) {
+		a.usePrincipalCache(s)
 		c.iam.SetAuthService(s)
 		s.IsAdmin = c.rbac.Service().IsAdminUser
 		c.settings.Service().ElevatedCheck = s.IsElevated

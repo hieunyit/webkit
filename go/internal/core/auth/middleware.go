@@ -142,7 +142,11 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				ctx = audit.WithActorInfo(ctx, ti.OwnerName, ti.OwnerEmail) // audit needs no extra user lookup
 			}
 		case ck != nil:
-			sess, err := s.LookupSession(ctx, ck.Value, strings.EqualFold(r.Header.Get("Background-Request"), "true"))
+			lookup := s.LookupSession
+			if (r.Method == http.MethodGet || r.Method == http.MethodHead) && !strings.HasPrefix(p, "/auth/") {
+				lookup = s.cachedSession
+			}
+			sess, err := lookup(ctx, ck.Value, strings.EqualFold(r.Header.Get("Background-Request"), "true"))
 			if err != nil {
 				if !errors.Is(err, ErrSessionInvalid) {
 					apierr.Write(w, r, apierr.Internal(err))
@@ -161,6 +165,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 				}
 			}
 			ctx = context.WithValue(ctx, sessionKey, sess)
+			if sess.principal != nil {
+				defer sess.principal.flush(ctx)
+			}
 			if sess.State == StateActive {
 				// is_super_admin, name and email come from the session lookup's JOIN (P2): no extra query, and audit
 				// needs no GetUserRef per write.

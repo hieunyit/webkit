@@ -175,6 +175,15 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis:7.2-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -185,6 +194,7 @@ jobs:
 
       - name: Run go test with race & coverage
         env:
+          WEBKIT_TEST_REDIS: redis://localhost:6379/0
           WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
           WEBKIT_TEST_DB_URL: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
         run: |

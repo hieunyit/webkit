@@ -14,6 +14,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
@@ -43,9 +44,10 @@ type Session struct {
 	SSOIssuer     string
 	SSOSid        string
 	Pending       map[string]json.RawMessage
-	user          *userRow // set by Login so View does not reload the user (spec 9.2 SQL budget)
-	// owner fields read in the same query as the session (P2); they live only as long as this *Session, i.e. one
-	// request, so is_super_admin is as fresh as before (no cross-request cache).
+	user          *userRow   // set by Login so View does not reload the user (spec 9.2 SQL budget)
+	principal     *principal // the cache entry this request may use for permission answers; nil = PostgreSQL only
+	// owner fields read in the same query as the session (P2). Writes always read them fresh; reads may get them from
+	// PrincipalCache when Redis is configured.
 	userName, userEmail string
 	userSuper           bool
 	userStatus          string
@@ -170,6 +172,32 @@ func (s *Service) loadSession(ctx context.Context, q dbq, h []byte) (*Session, e
 	}
 	_ = json.Unmarshal(r.Pending, &x.Pending)
 	return &x, nil
+}
+
+// cachedSession is LookupSession for reads: from PrincipalCache when an entry can answer without any write or doubt.
+func (s *Service) cachedSession(ctx context.Context, raw string, background bool) (*Session, error) {
+	c := s.Principals
+	if c == nil || c.aead == nil || len(raw) < 20 || len(raw) > 128 {
+		return s.LookupSession(ctx, raw, background)
+	}
+	p, fill := c.get(ctx, sha([]byte(raw)))
+	if p != nil {
+		now := s.now()
+		sess := p.session()
+		idle := now.Sub(sess.LastSeenAt)
+		// Past a minute last_seen_at has to be written, and expired or inactive sessions deleted: PostgreSQL's job.
+		if sess.State == StateActive && sess.userStatus == "active" && now.Before(sess.ExpiresAt) &&
+			(idle <= time.Minute || (background && idle <= s.idleTimeout(ctx))) {
+			metrics.PrincipalCache.WithLabelValues("hit").Inc()
+			return sess, nil
+		}
+		metrics.PrincipalCache.WithLabelValues("miss").Inc()
+	}
+	sess, err := s.LookupSession(ctx, raw, background)
+	if err == nil && sess.State == StateActive {
+		sess.principal = c.put(ctx, sess, fill)
+	}
+	return sess, err
 }
 
 // LookupSession resolves a cookie value: idle (30 min) and absolute (12 h) limits apply; background requests do not extend idle time.

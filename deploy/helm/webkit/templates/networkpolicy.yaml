@@ -46,7 +46,7 @@ spec:
         - protocol: TCP
           port: {{ .Values.networkPolicy.egress.dns.port }}
     {{- end }}
-    {{- range $name := list "postgres" "smtp" "idp" "kms" "otel" "siem" "auditArchive" "objectStorage" }}
+    {{- range $name := list "postgres" "redis" "smtp" "idp" "kms" "otel" "siem" "auditArchive" "objectStorage" }}
     {{- $rule := index $.Values.networkPolicy.egress $name }}
     {{- if and $rule.enabled (gt (len $rule.cidrs) 0) }}
     - to:

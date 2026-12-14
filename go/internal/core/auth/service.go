@@ -74,7 +74,9 @@ type Service struct {
 	// IsAdmin reports admin permissions (user:manage, ...) so MFA stays mandatory for them (SEC-05); nil = only is_super_admin.
 	IsAdmin  func(ctx context.Context, userID uuid.UUID) (bool, error)
 	Settings module.Settings
-	wa       *webauthn.WebAuthn
+	// Principals caches sessions and permission answers of read requests in Redis; nil = every request reads PostgreSQL.
+	Principals *PrincipalCache
+	wa         *webauthn.WebAuthn
 }
 
 func NewService(db *pgxpool.Pool, tx module.TxRunner, cfg Config, log *slog.Logger) (*Service, error) {

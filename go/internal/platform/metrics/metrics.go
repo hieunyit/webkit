@@ -51,6 +51,7 @@ func New() *Collector {
 	reg.MustRegister(pluginCollectors()...)
 	reg.MustRegister(pluginIsoCollectors()...) // P2: egress + plugin DB pools
 	reg.MustRegister(storageCollectors()...)   // R3: Deps.Storage, orphan GC
+	reg.MustRegister(redisCollectors()...)     // optional Redis
 	return c
 }
 
