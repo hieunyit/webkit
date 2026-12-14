@@ -64,7 +64,7 @@ func (a *App) cliMigrate(ctx context.Context, args []string) error {
 			fmt.Print(sql)
 			return nil
 		}
-		return os.WriteFile(out, []byte(sql), 0o600)
+		return os.WriteFile(out, []byte(sql), 0o600) // #nosec G703 -- path typed by the operator on the command line
 	}
 	if u := a.cfg.DB.MigrateURL; u != "" {
 		a.cfg.DB.URL = u

@@ -1,0 +1,8 @@
+# OSV-Scanner takes the Go version from the "go" line of go.mod, which is the oldest version the module supports, not the
+# one that builds the release (deploy/Dockerfile). govulncheck, in the same CI job, checks the standard library of the
+# toolchain that is really used.
+[[PackageOverrides]]
+name = "stdlib"
+ecosystem = "Go"
+ignore = true
+reason = "standard library: checked by govulncheck against the toolchain in use"

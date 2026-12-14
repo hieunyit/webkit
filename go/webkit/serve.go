@@ -238,7 +238,7 @@ func spaHandler(dir string) http.Handler {
 			apierr.Write(w, r, apierr.New("not_found"))
 			return
 		}
-		if st, err := os.Stat(dir + p); err != nil || st.IsDir() {
+		if st, err := os.Stat(dir + p); err != nil || st.IsDir() { // #nosec G703 -- p is path.Clean of an absolute path
 			w.Header().Set("Cache-Control", "no-cache")
 			http.ServeFile(w, r, dir+"/index.html")
 			return

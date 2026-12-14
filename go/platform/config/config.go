@@ -164,7 +164,7 @@ func Load(path string) (*Config, error) {
 		lines: map[string]int{},
 	}
 	var rootNode yaml.Node
-	if b, err := os.ReadFile(path); err == nil {
+	if b, err := os.ReadFile(path); err == nil { // #nosec G703 -- config path chosen by the operator
 		if err := yaml.Unmarshal(b, &rootNode); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}

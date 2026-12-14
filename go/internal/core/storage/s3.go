@@ -178,12 +178,12 @@ func (s *S3Store) Open(ctx context.Context, id uuid.UUID) (_ io.ReadCloser, ok b
 			cancel()
 		}
 	}()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.objectURL(id).String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.objectURL(id).String(), nil) // #nosec G704 -- host from the config, id is a UUID
 	if err != nil {
 		return nil, false, err
 	}
 	s.sign(req, emptySHA256)
-	resp, err := s.cfg.HTTP.Do(req)
+	resp, err := s.cfg.HTTP.Do(req) // #nosec G704 -- see above
 	if err != nil {
 		return nil, false, fmt.Errorf("storage.s3: get: %w", err)
 	}

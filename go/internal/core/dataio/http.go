@@ -68,7 +68,7 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, MaxImportBytes+1<<20)
-	if err := r.ParseMultipartForm(MaxImportBytes); err != nil {
+	if err := r.ParseMultipartForm(MaxImportBytes); err != nil { // #nosec G120 -- the body is capped just above
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			httpx.Fail(w, r, apierr.New("payload_too_large"))

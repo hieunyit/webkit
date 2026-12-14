@@ -421,19 +421,24 @@ jobs:
       - name: gosec SAST
         uses: securego/gosec@4d3f35919d6561487c5a1f528f3086c8f35c34b3 # master
         with:
-          args: "-no-fail=false ./go/... ./examples/... ./plugins/..."
+          # Same excluded rules as .golangci.yml (reasons there). Generated code and the deliberately bad test plugin are
+          # skipped; every other exception is a "#nosec <rule> -- reason" next to the code.
+          args: "-exclude=G104,G115,G304,G404 -exclude-generated -exclude-dir=plugins/_evil ./go/... ./examples/... ./plugins/..."
 
       - name: OSV-Scanner dependency vulnerabilities
         uses: google/osv-scanner-action/osv-scanner-action@764c91816374ff2d8fc2095dab36eecd42d61638 # v1.9.2
         with:
           scan-args: |-
             --lockfile=go.mod
+            --config=osv-scanner.toml
 
       - name: Dependency license check (SEC-24)
         run: |
           go install github.com/google/go-licenses@latest
           go-licenses check ./... --disallowed_types=forbidden,restricted
 
+  # Publishes (push to ghcr.io, Cosign signature in the public, permanent Rekor log) only for a v* tag. Every other run
+  # builds and scans the image without pushing it.
   build-image:
     name: Build Image, Trivy Scan, SBOM & Cosign Sign
     runs-on: ubuntu-latest
@@ -448,7 +453,7 @@ jobs:
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Log in to registry
-        if: github.event_name != 'pull_request'
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -470,8 +475,8 @@ jobs:
         with:
           context: .
           file: deploy/Dockerfile
-          load: ${{ github.event_name == 'pull_request' }}
-          push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
@@ -503,9 +508,9 @@ jobs:
           path: sbom.spdx.json
 
       - name: Sign image & attest SBOM with Cosign (SEC-24)
-        if: github.event_name != 'pull_request'
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3
-      - if: github.event_name != 'pull_request'
+      - if: startsWith(github.ref, 'refs/tags/v')
         run: |
           IMAGE_DIGEST="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}"
           cosign sign --yes "${IMAGE_DIGEST}"
@@ -559,6 +564,8 @@ jobs:
           target: http://localhost:8080
           fail_action: true
           cmd_options: -a
+          rules_file_name: .zap/rules.tsv # accepted warnings, with reasons; any other warning fails the job
+          allow_issue_writing: false # read-only token; the report is an artifact
 
   # 9 / A68 (N5): schemathesis against the live app on every PR and push (blocking). PR runs are bounded: 10 examples
   # per operation, phases examples+fuzzing, ~3 min (the coverage phase enumerates every query-parameter combination,
