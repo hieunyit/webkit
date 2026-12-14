@@ -106,7 +106,7 @@ describe('webkit-core API client & UI-08 error handling', () => {
       if (step === 1) return problemResponse({ code: ERROR_CODES.UNAUTHENTICATED }, 401);
       if (step === 2) return problemResponse({ code: ERROR_CODES.RATE_LIMITED }, 429, { 'Retry-After': '45' });
       if (step === 3) return problemResponse({ code: ERROR_CODES.UNAVAILABLE }, 503);
-      return problemResponse({ code: ERROR_CODES.UNAVAILABLE, maintenance: true }, 503);
+      return problemResponse({ code: ERROR_CODES.UNAVAILABLE, is_maintenance: true }, 503);
     });
 
     const client = createApiClient({

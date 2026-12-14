@@ -184,7 +184,7 @@ func TestOPS05_MaintenanceMode(t *testing.T) {
 	h.ServeHTTP(wUser, rUser)
 	var prob map[string]any
 	_ = json.Unmarshal(wUser.Body.Bytes(), &prob)
-	if wUser.Code != 503 || prob["code"] != apierr.CodeUnavailable || prob["maintenance"] != true || wUser.Header().Get("Retry-After") != "30" {
+	if wUser.Code != 503 || prob["code"] != apierr.CodeUnavailable || prob["is_maintenance"] != true || wUser.Header().Get("Retry-After") != "30" {
 		t.Fatalf("regular user maintenance: %d %v", wUser.Code, prob)
 	}
 

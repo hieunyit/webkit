@@ -388,7 +388,7 @@ export class WebkitApiClient {
             });
           }
           this.hooks.onRateLimited?.(apiError, waitSeconds);
-        } else if (response.status === 503 && apiError.problem.maintenance === true) {
+        } else if (response.status === 503 && apiError.problem.is_maintenance === true) {
           // Chỉ chế độ bảo trì mới che cả ứng dụng; 503 khác (quá tải, hết giờ truy vấn) là lỗi của riêng yêu cầu đó.
           this.hooks.onMaintenance?.(apiError);
         }

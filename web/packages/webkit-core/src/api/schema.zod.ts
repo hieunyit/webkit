@@ -89,7 +89,7 @@ export const ProblemSchema = /* @__PURE__ */ (() =>
     state: z.string().optional(),
     missing: z.array(z.string()).optional(),
     required_by: z.array(z.string()).optional(),
-    maintenance: z.boolean().optional(),
+    is_maintenance: z.boolean().optional(),
     violating_count: z.int().optional(),
     count: z.int().min(0).optional(),
     max: z.int().min(1).optional(),

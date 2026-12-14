@@ -2,7 +2,7 @@ import { MutationCache } from '@tanstack/react-query';
 import { describeError, isApiError, type ApiError, type ErrorTranslate } from '@hieunyit/webkit-core';
 
 // Lỗi đã có lớp phủ riêng (đăng nhập lại, giới hạn tốc độ, bảo trì) thì không báo thêm.
-const hasOverlay = (e: ApiError) => e.status === 401 || e.status === 429 || (e.status === 503 && e.problem.maintenance === true);
+const hasOverlay = (e: ApiError) => e.status === 401 || e.status === 429 || (e.status === 503 && e.problem.is_maintenance === true);
 
 /** Nơi nhận lỗi: `message` đã dịch theo `code`; `detail` (tiếng Anh của server) chỉ để hiện phụ. */
 export type ErrorSink = { current: ((message: string, detail?: string) => void) | null };

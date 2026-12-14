@@ -521,7 +521,7 @@ func Timeout(d time.Duration) func(http.Handler) http.Handler {
 }
 
 // Maintenance blocks unsafe API writes with 503 unavailable when active, while allowing super admins (OPS-05). The
-// problem carries maintenance: true, which tells it apart from the 503s of a busy or timed-out dependency. Dataset
+// problem carries is_maintenance: true, which tells it apart from the 503s of a busy or timed-out dependency. Dataset
 // queries are POST requests that only read, so they keep working like every other read.
 func Maintenance(active func(ctx context.Context) bool, retryAfterSeconds int) func(http.Handler) http.Handler {
 	if retryAfterSeconds <= 0 {
@@ -537,7 +537,7 @@ func Maintenance(active func(ctx context.Context) bool, retryAfterSeconds int) f
 				next.ServeHTTP(w, r)
 				return
 			}
-			apierr.Write(w, r, apierr.Unavailable(retryAfterSeconds).With("maintenance", true))
+			apierr.Write(w, r, apierr.Unavailable(retryAfterSeconds).With("is_maintenance", true))
 		})
 	}
 }

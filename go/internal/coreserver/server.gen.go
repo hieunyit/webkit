@@ -2684,8 +2684,8 @@ type Problem struct {
 	Errors   *[]FieldError `json:"errors,omitempty"`
 	Instance *string       `json:"instance,omitempty"`
 
-	// Maintenance 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác
-	Maintenance *bool `json:"maintenance,omitempty"`
+	// IsMaintenance 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác
+	IsMaintenance *bool `json:"is_maintenance,omitempty"`
 
 	// Max batch_too_large - số mục tối đa của một lô
 	Max *int `json:"max,omitempty"`
@@ -5562,12 +5562,12 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 		delete(object, "instance")
 	}
 
-	if raw, found := object["maintenance"]; found {
-		err = runtime.JSONUnmarshal(raw, &a.Maintenance)
+	if raw, found := object["is_maintenance"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.IsMaintenance)
 		if err != nil {
-			return fmt.Errorf("error reading 'maintenance': %w", err)
+			return fmt.Errorf("error reading 'is_maintenance': %w", err)
 		}
-		delete(object, "maintenance")
+		delete(object, "is_maintenance")
 	}
 
 	if raw, found := object["max"]; found {
@@ -5733,10 +5733,10 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		}
 	}
 
-	if a.Maintenance != nil {
-		object["maintenance"], err = runtime.JSONMarshal(a.Maintenance)
+	if a.IsMaintenance != nil {
+		object["is_maintenance"], err = runtime.JSONMarshal(a.IsMaintenance)
 		if err != nil {
-			return nil, fmt.Errorf("error marshaling 'maintenance': %w", err)
+			return nil, fmt.Errorf("error marshaling 'is_maintenance': %w", err)
 		}
 	}
 

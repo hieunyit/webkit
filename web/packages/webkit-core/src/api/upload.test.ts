@@ -181,7 +181,7 @@ describe('R3 external review #7: upload error handling', () => {
   });
 
   it('still runs the 401/503 hooks on the retry, and asks for each confirmation only once', async () => {
-    for (const [status, hook, body] of [[401, 'onUnauthenticated', '{}'], [503, 'onMaintenance', '{"maintenance":true}']] as const) {
+    for (const [status, hook, body] of [[401, 'onUnauthenticated', '{}'], [503, 'onMaintenance', '{"is_maintenance":true}']] as const) {
       const spy = vi.fn();
       const { api } = sequence([reauth, { status, body }], { onReauthRequired: async () => true, [hook]: spy });
       await expect(api.upload('/x', new FormData())).rejects.toMatchObject({ status });

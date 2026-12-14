@@ -8,7 +8,7 @@ info:
     - version: 1.0.0
       date: '2026-12-23'
       changes:
-        - 'Problem của lỗi 503 có thêm maintenance (true) khi yêu cầu bị chặn vì chế độ bảo trì, để phân biệt với quá tải tạm thời. POST /datasets/{dataset_id}:query chỉ đọc nên không còn bị chặn lúc bảo trì.'
+        - 'Problem của lỗi 503 có thêm is_maintenance (true) khi yêu cầu bị chặn vì chế độ bảo trì, để phân biệt với quá tải tạm thời. POST /datasets/{dataset_id}:query chỉ đọc nên không còn bị chặn lúc bảo trì.'
         - 'ServiceAccount có thêm owner_name (chỉ đọc): tên hiển thị của chủ sở hữu.'
         - 'RoleBinding có thêm subject_name (chỉ đọc): tên hiển thị của người dùng, nhóm hoặc service account; vắng mặt khi chủ thể không còn.'
         - 'GET /auth/sso/providers có thêm deploy_env để trang đăng nhập hiện nhãn môi trường; GET /meta vẫn cần đăng nhập.'
@@ -7498,7 +7498,7 @@ components:
           type: array
           items:
             type: string
-        maintenance:
+        is_maintenance:
           description: 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác
           type: boolean
         violating_count:
