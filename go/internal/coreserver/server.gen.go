@@ -2684,6 +2684,9 @@ type Problem struct {
 	Errors   *[]FieldError `json:"errors,omitempty"`
 	Instance *string       `json:"instance,omitempty"`
 
+	// IsMaintenance 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác
+	IsMaintenance *bool `json:"is_maintenance,omitempty"`
+
 	// Max batch_too_large - số mục tối đa của một lô
 	Max *int `json:"max,omitempty"`
 
@@ -2762,7 +2765,10 @@ type RoleBinding struct {
 	Scope  *ScopeRef `json:"scope,omitempty"`
 
 	// SubjectId Chuỗi UUIDv7
-	SubjectId   Id                     `json:"subject_id"`
+	SubjectId Id `json:"subject_id"`
+
+	// SubjectName Tên hiển thị của chủ thể; vắng mặt khi chủ thể không còn tồn tại
+	SubjectName *string                `json:"subject_name,omitempty"`
 	SubjectType RoleBindingSubjectType `json:"subject_type"`
 
 	// Version Phiên bản cho If-Match của PATCH/DELETE (mỗi phần tử danh sách đều có)
@@ -2861,6 +2867,9 @@ type ServiceAccount struct {
 	// Id Chuỗi UUIDv7
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
+
+	// OwnerName Tên hiển thị của chủ sở hữu
+	OwnerName *string `json:"owner_name,omitempty"`
 
 	// OwnerUserId Chuỗi UUIDv7
 	OwnerUserId Id                   `json:"owner_user_id"`
@@ -5553,6 +5562,14 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 		delete(object, "instance")
 	}
 
+	if raw, found := object["is_maintenance"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.IsMaintenance)
+		if err != nil {
+			return fmt.Errorf("error reading 'is_maintenance': %w", err)
+		}
+		delete(object, "is_maintenance")
+	}
+
 	if raw, found := object["max"]; found {
 		err = runtime.JSONUnmarshal(raw, &a.Max)
 		if err != nil {
@@ -5713,6 +5730,13 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		object["instance"], err = runtime.JSONMarshal(a.Instance)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'instance': %w", err)
+		}
+	}
+
+	if a.IsMaintenance != nil {
+		object["is_maintenance"], err = runtime.JSONMarshal(a.IsMaintenance)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'is_maintenance': %w", err)
 		}
 	}
 
@@ -18520,6 +18544,8 @@ type GetPublicSsoConfigResponseObject interface {
 }
 
 type GetPublicSsoConfig200JSONResponse struct {
+	// DeployEnv Nhãn môi trường triển khai cho trang đăng nhập (GET /meta cần đăng nhập)
+	DeployEnv *string                                   `json:"deploy_env,omitempty"`
 	Mode      GetPublicSsoConfig200JSONResponseBodyMode `json:"mode"`
 	Providers []struct {
 		Id   string `json:"id"`

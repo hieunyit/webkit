@@ -5,7 +5,7 @@ import { EmailTemplatesSection, type Tpl } from './system/EmailTemplatesSection'
 import { JobDetailDialog } from './system/JobDetailDialog';
 import { useBulkTable } from '../../bulk/useBulkTable';
 import { PrivacyNoticeSection } from './system/PrivacyNoticeSection';
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useId } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
@@ -112,6 +112,31 @@ function toPatch(v: SettingsFormValues, server: SystemSettings | undefined): Sys
   return { core: { ...core, banner: { enabled: vi !== '', message: { vi, en: vi && (en || vi) } } } };
 }
 
+function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="space-y-4 border-b border-[var(--wk-border)] pb-6 last:border-0 last:pb-0">
+      <h3 id={id} className="text-[length:var(--wk-text-base)] font-semibold text-[var(--wk-fg)]">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+/** API tính bằng giây; người dùng nhập phút. Giữ nguyên số lẻ (90 giây = 1,5 phút) thay vì làm tròn mất giá trị cũ. */
+function MinutesInput({ seconds, onChange, ...rest }: { seconds: number; onChange: (seconds: number) => void } & Omit<React.ComponentProps<typeof Input>, 'onChange' | 'value'>) {
+  return (
+    <Input
+      {...rest}
+      type="number"
+      step="any"
+      value={Number.isFinite(seconds) ? seconds / 60 : ''}
+      onChange={(e) => onChange(e.target.value === '' ? Number.NaN : Math.round(Number(e.target.value) * 60))}
+    />
+  );
+}
+
 /** Giá trị form phẳng theo đường dẫn (core.smtp.host...) cho hộp thoại xung đột 412. */
 function SystemSettingsSection() {
   const { t, i18n } = useTranslation('core');
@@ -205,66 +230,77 @@ function SystemSettingsSection() {
             )}
           </>
         }
-        footerStart={
-          <>
+      >
+        <SettingsGroup title={t('admin.system.groupSignIn')}>
+          <FormField label={t('admin.passwordMinLength')} error={fe?.password_policy?.min_length?.message}>
+            <Input type="number" {...form.register('core.password_policy.min_length', { valueAsNumber: true })} />
+          </FormField>
+          <FormField
+            label={t('admin.system.sessionIdleMinutes')}
+            description={t('admin.system.sessionIdleHelp')}
+            error={fe?.session?.idle_timeout_seconds?.message}
+          >
+            <MinutesInput
+              seconds={form.watch('core.session.idle_timeout_seconds')}
+              onChange={(v) =>
+                form.setValue('core.session.idle_timeout_seconds', v, { shouldDirty: true, shouldValidate: form.formState.isSubmitted })
+              }
+            />
+          </FormField>
+        </SettingsGroup>
+        <SettingsGroup title={t('admin.system.groupEmail')}>
+          <FormField label={t('admin.smtpHost')} error={fe?.smtp?.host?.message}>
+            <Input {...form.register('core.smtp.host')} />
+          </FormField>
+          <FormField label={t('admin.smtpPort')} error={fe?.smtp?.port?.message}>
+            <Input type="number" {...form.register('core.smtp.port', { valueAsNumber: true })} />
+          </FormField>
+          <FormField label={t('admin.smtpFrom')} error={fe?.smtp?.from?.message}>
+            <Input type="email" {...form.register('core.smtp.from')} />
+          </FormField>
+          <FormField label={t('admin.testEmailTo')} description={t('admin.system.testEmailHelp')}>
             <Input
               type="email"
-              aria-label={t('admin.testEmailTo')}
-              className="w-64"
               value={testTo}
               onChange={(e) => setTestTo(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') e.preventDefault();
               }}
             />
-            <Button
-              variant="outline"
-              disabled={testTo.trim() === '' || testEmail.isPending}
-              aria-busy={testEmail.isPending || undefined}
-              onClick={() => testEmail.mutate(testTo.trim())}
-            >
-              {testEmail.isPending ? t('admin.testEmailSending') : t('admin.testEmail')}
-            </Button>
-          </>
-        }
-      >
-        <FormField label={t('admin.passwordMinLength')} error={fe?.password_policy?.min_length?.message}>
-          <Input type="number" {...form.register('core.password_policy.min_length', { valueAsNumber: true })} />
-        </FormField>
-        <FormField label={t('admin.sessionIdleSeconds')} error={fe?.session?.idle_timeout_seconds?.message}>
-          <Input type="number" {...form.register('core.session.idle_timeout_seconds', { valueAsNumber: true })} />
-        </FormField>
-        <FormField label={t('admin.smtpHost')} error={fe?.smtp?.host?.message}>
-          <Input {...form.register('core.smtp.host')} />
-        </FormField>
-        <FormField label={t('admin.smtpPort')} error={fe?.smtp?.port?.message}>
-          <Input type="number" {...form.register('core.smtp.port', { valueAsNumber: true })} />
-        </FormField>
-        <FormField label={t('admin.smtpFrom')} error={fe?.smtp?.from?.message}>
-          <Input type="email" {...form.register('core.smtp.from')} />
-        </FormField>
-        <FormField label={t('admin.bannerMessage')} error={fe?.banner?.message?.vi?.message}>
-          <Input {...form.register('core.banner.message.vi')} />
-        </FormField>
-        <FormField
-          label={t('admin.system.bannerMessageEn')}
-          description={t('admin.system.bannerMessageEnHelp')}
-          error={fe?.banner?.message?.en?.message}
-        >
-          <Input {...form.register('core.banner.message.en')} />
-        </FormField>
-        <div className="flex items-center justify-between pt-1">
-          <span>{t('admin.maintenanceMode')}</span>
-          <Switch
-            checked={form.watch('core.maintenance.enabled')}
-            onCheckedChange={(v) => form.setValue('core.maintenance.enabled', v, { shouldDirty: true })}
-          />
-        </div>
-        {testEmail.isError && (
-          <Alert variant="danger" role="alert" data-testid="wk-test-email-error">
-            {t('admin.testEmailFailed', { message: errorText(testEmail.error, t) })}
-          </Alert>
-        )}
+          </FormField>
+          <Button
+            variant="outline"
+            disabled={testTo.trim() === '' || testEmail.isPending}
+            aria-busy={testEmail.isPending || undefined}
+            onClick={() => testEmail.mutate(testTo.trim())}
+          >
+            {testEmail.isPending ? t('admin.testEmailSending') : t('admin.testEmail')}
+          </Button>
+          {testEmail.isError && (
+            <Alert variant="danger" role="alert" data-testid="wk-test-email-error">
+              {t('admin.testEmailFailed', { message: errorText(testEmail.error, t) })}
+            </Alert>
+          )}
+        </SettingsGroup>
+        <SettingsGroup title={t('admin.system.groupNotice')}>
+          <FormField label={t('admin.bannerMessage')} error={fe?.banner?.message?.vi?.message}>
+            <Input {...form.register('core.banner.message.vi')} />
+          </FormField>
+          <FormField
+            label={t('admin.system.bannerMessageEn')}
+            description={t('admin.system.bannerMessageEnHelp')}
+            error={fe?.banner?.message?.en?.message}
+          >
+            <Input {...form.register('core.banner.message.en')} />
+          </FormField>
+          <div className="flex items-center justify-between pt-1">
+            <span>{t('admin.maintenanceMode')}</span>
+            <Switch
+              checked={form.watch('core.maintenance.enabled')}
+              onCheckedChange={(v) => form.setValue('core.maintenance.enabled', v, { shouldDirty: true })}
+            />
+          </div>
+        </SettingsGroup>
       </FormPage>
 
       <Slot name="settings.system.sections" className="max-w-[880px] space-y-4" />
@@ -272,7 +308,14 @@ function SystemSettingsSection() {
   );
 }
 
-const JOBS_URL_SPEC = { page_token: PAGE_TOKEN_FIELD, page_size: PAGE_SIZE_FIELD } as const;
+const JOB_STATUSES = ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'expired'] as const;
+type JobStatus = (typeof JOB_STATUSES)[number];
+const JOBS_URL_SPEC = {
+  jstatus: { default: '', oneOf: ['', ...JOB_STATUSES] },
+  jkind: { default: '' },
+  page_token: PAGE_TOKEN_FIELD,
+  page_size: PAGE_SIZE_FIELD,
+} as const;
 
 function JobsSection() {
   const { t } = useTranslation('core');
@@ -281,9 +324,18 @@ function JobsSection() {
   const qc = useQueryClient();
 
   const [pg, setPg] = useUrlState(JOBS_URL_SPEC);
+  const status = (pg.jstatus || undefined) as JobStatus | undefined;
+  const kind = pg.jkind || undefined;
+  // Danh mục loại tác vụ đang có (dữ liệu đã gộp, cùng quyền system:manage).
+  const kinds = useQuery({
+    queryKey: ['admin', 'jobs', 'kinds'],
+    staleTime: 60_000,
+    queryFn: () => api.POST('/datasets/{dataset_id}:query', { path: { dataset_id: 'core.jobs' }, body: { group_by: ['kind'] } }),
+    select: (r) => r.rows.map((row) => String(row[0])).sort(),
+  });
   const query = useQuery({
-    queryKey: ['admin', 'jobs', 'list', pg.page_token, pg.page_size],
-    queryFn: () => api.GET('/jobs', { query: { page_token: pg.page_token || undefined, page_size: Number(pg.page_size) } }),
+    queryKey: ['admin', 'jobs', 'list', status, kind, pg.page_token, pg.page_size],
+    queryFn: () => api.GET('/jobs', { query: { status, kind, page_token: pg.page_token || undefined, page_size: Number(pg.page_size) } }),
   });
   const pager = useUrlPagination(pg.page_token, setPg, query.data?.next_page_token);
 
@@ -370,8 +422,8 @@ function JobsSection() {
   );
   // Thử lại sau lỗi "dữ liệu đã đổi": tải lại job (version mới) qua GET /jobs.
   const loadAllJobs = useCallback(
-    (max: number) => collectPages((pageToken) => api.GET('/jobs', { query: { page_size: 200, page_token: pageToken } }), max),
-    [api],
+    (max: number) => collectPages((pageToken) => api.GET('/jobs', { query: { status, kind, page_size: 200, page_token: pageToken } }), max),
+    [api, status, kind],
   );
   const bulk = useBulkTable<JobItem>({
     tableId: 'admin.jobs',
@@ -385,8 +437,26 @@ function JobsSection() {
     <>
       {bulk.element}
       <ListPage
+        filters={[
+          {
+            key: 'status',
+            label: t('admin.colStatus'),
+            value: pg.jstatus,
+            options: JOB_STATUSES.map((v) => ({ value: v, label: enumLabel(t, 'jobStatus', v) })),
+            onChange: (v) => setPg({ jstatus: v }),
+          },
+          {
+            key: 'kind',
+            label: t('admin.colKind'),
+            value: pg.jkind,
+            valueLabel: pg.jkind || undefined,
+            options: (kinds.data ?? []).map((v) => ({ value: v, label: v })),
+            onChange: (v) => setPg({ jkind: v }),
+          },
+        ]}
         tableProps={{
           tableId: 'admin.jobs',
+          selectionResetKey: `${pg.jstatus}|${pg.jkind}`,
           data: query.data?.items ?? [],
           columns: cols,
           enableSelection: true,

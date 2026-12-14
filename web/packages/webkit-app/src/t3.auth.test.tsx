@@ -115,6 +115,8 @@ describe('TestT_3 đăng xuất và đổi người dùng', () => {
     api.setCachedEtag('/x', '"1"');
     await act(async () => auth.logout());
     await waitFor(() => expect(history.location.pathname).toBe('/login')); // không phải /session-expired
+    // Trang đăng nhập tự tải lại cấu hình công khai (không cần phiên); ngoài nó ra cache phải trống.
+    queryClient.removeQueries({ queryKey: ['auth', 'sign-in-config'], exact: true });
     expect(cachedData(queryClient)).toEqual([]);
     expect(api.getCsrfToken()).toBeNull();
     expect(api.getCachedEtag('/x')).toBeUndefined();

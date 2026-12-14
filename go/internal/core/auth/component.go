@@ -120,14 +120,32 @@ func (c *Module) Init(ctx context.Context, d module.Deps) error {
 }
 
 func (c *Module) AuditActions() []module.AuditAction {
-	var out []module.AuditAction
-	for _, a := range []string{"auth.login", "auth.login_failed", "auth.mfa_failed", "auth.logout", "auth.password_changed", "auth.password_reset", "auth.invitation_accepted",
-		"auth.mfa_enrolled", "auth.mfa_factor_added", "auth.mfa_factor_removed", "auth.mfa_reset", "auth.recovery_codes_regenerated",
-		"auth.reauthenticated", "auth.session_revoked", "auth.email_change_requested", "auth.email_changed", "auth.api_token_created",
-		"auth.api_token_revoked", "auth.admin_created", "me.profile_updated", "me.preferences_updated"} {
-		out = append(out, module.AuditAction{Code: a, Label: module.I18n{"vi": a, "en": a}})
+	a := func(code, vi, en string) module.AuditAction {
+		return module.AuditAction{Code: code, Label: module.I18n{"vi": vi, "en": en}}
 	}
-	return out
+	return []module.AuditAction{
+		a("auth.login", "Đăng nhập", "Signed in"),
+		a("auth.login_failed", "Đăng nhập thất bại", "Sign-in failed"),
+		a("auth.mfa_failed", "Nhập sai mã xác thực", "MFA code rejected"),
+		a("auth.logout", "Đăng xuất", "Signed out"),
+		a("auth.password_changed", "Đổi mật khẩu", "Password changed"),
+		a("auth.password_reset", "Đặt lại mật khẩu", "Password reset"),
+		a("auth.invitation_accepted", "Chấp nhận lời mời", "Invitation accepted"),
+		a("auth.mfa_enrolled", "Đăng ký xác thực hai lớp", "MFA enrolled"),
+		a("auth.mfa_factor_added", "Thêm yếu tố xác thực", "MFA factor added"),
+		a("auth.mfa_factor_removed", "Gỡ yếu tố xác thực", "MFA factor removed"),
+		a("auth.mfa_reset", "Đặt lại xác thực hai lớp", "MFA reset"),
+		a("auth.recovery_codes_regenerated", "Tạo lại mã khôi phục", "Recovery codes regenerated"),
+		a("auth.reauthenticated", "Xác thực lại", "Re-authenticated"),
+		a("auth.session_revoked", "Thu hồi phiên", "Session revoked"),
+		a("auth.email_change_requested", "Yêu cầu đổi email", "Email change requested"),
+		a("auth.email_changed", "Đổi email", "Email changed"),
+		a("auth.api_token_created", "Tạo token API", "API token created"),
+		a("auth.api_token_revoked", "Thu hồi token API", "API token revoked"),
+		a("auth.admin_created", "Tạo quản trị viên đầu tiên", "First administrator created"),
+		a("me.profile_updated", "Cập nhật hồ sơ cá nhân", "Own profile updated"),
+		a("me.preferences_updated", "Cập nhật tuỳ chọn cá nhân", "Own preferences updated"),
+	}
 }
 
 // SetService injects a prebuilt Service (tests, or a wiring that builds it itself).

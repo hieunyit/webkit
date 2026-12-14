@@ -26,6 +26,7 @@ type ServiceAccountView struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description,omitempty"`
 	OwnerUserID uuid.UUID `json:"owner_user_id"`
+	OwnerName   string    `json:"owner_name,omitempty"`
 	Status      string    `json:"status"`
 	Version     int64     `json:"version"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -81,7 +82,7 @@ func (s *Service) loadServiceAccount(ctx context.Context, id uuid.UUID) (*Servic
 	if err != nil {
 		return nil, db.NotFound(err)
 	}
-	return &ServiceAccountView{ID: r.ID, Name: r.Name, Description: r.Description, OwnerUserID: r.OwnerUserID, Status: r.Status,
+	return &ServiceAccountView{ID: r.ID, Name: r.Name, Description: r.Description, OwnerUserID: r.OwnerUserID, OwnerName: r.OwnerName, Status: r.Status,
 		Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}, nil
 }
 

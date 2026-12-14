@@ -338,6 +338,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
       },
       {
         id: 'status',
+        meta: { nowrap: true },
         accessorKey: 'status',
         header: t('admin.colStatus'),
         cell: ({ getValue }) => {
@@ -347,18 +348,21 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
       },
       {
         id: 'groups',
+        meta: { hideOnMobile: true },
         header: t('admin.colGroups'),
         enableSorting: false,
         cell: ({ row }) => <UserGroupsCell groups={row.original.groups} />,
       },
       {
         id: 'auth_methods',
+        meta: { nowrap: true, hideOnMobile: true },
         header: t('admin.colSignIn'),
         enableSorting: false,
         cell: ({ row }) => <AuthMethodsCell methods={row.original.auth_methods} />,
       },
       {
         id: 'is_mfa_enrolled',
+        meta: { nowrap: true, hideOnMobile: true },
         accessorKey: 'is_mfa_enrolled',
         header: t('admin.colMfa'),
         enableSorting: false,
@@ -371,6 +375,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
       },
       {
         id: 'last_login_at',
+        meta: { nowrap: true, hideOnMobile: true },
         accessorKey: 'last_login_at',
         header: t('admin.colLastLogin'),
         cell: ({ getValue }) =>
@@ -382,6 +387,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
       },
       {
         id: 'id',
+        meta: { nowrap: true, defaultHidden: true },
         accessorKey: 'id',
         header: 'ID',
         cell: ({ getValue }) => <CopyableValue value={String(getValue())} />,
@@ -621,7 +627,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
   );
 }
 
-const GROUPS_URL_SPEC = { gid: { default: '' }, page_token: PAGE_TOKEN_FIELD, page_size: PAGE_SIZE_FIELD } as const;
+const GROUPS_URL_SPEC = { gid: { default: '' }, gq: { default: '' }, page_token: PAGE_TOKEN_FIELD, page_size: PAGE_SIZE_FIELD } as const;
 const SA_URL_SPEC = { sa: { default: '' }, page_token: PAGE_TOKEN_FIELD, page_size: PAGE_SIZE_FIELD } as const;
 
 function GroupsSection({ dialog, setDialog }: IamSectionProps) {
@@ -635,8 +641,8 @@ function GroupsSection({ dialog, setDialog }: IamSectionProps) {
   const [gUrl, setGUrl] = useUrlState(GROUPS_URL_SPEC);
 
   const query = useQuery({
-    queryKey: ['admin', 'groups', 'list', gUrl.page_token, gUrl.page_size],
-    queryFn: () => api.GET('/groups', { query: { page_token: gUrl.page_token || undefined, page_size: Number(gUrl.page_size) } }),
+    queryKey: ['admin', 'groups', 'list', gUrl.gq.trim(), gUrl.page_token, gUrl.page_size],
+    queryFn: () => api.GET('/groups', { query: { q: gUrl.gq.trim() || undefined, page_token: gUrl.page_token || undefined, page_size: Number(gUrl.page_size) } }),
   });
   const gPager = useUrlPagination(gUrl.page_token, setGUrl, query.data?.next_page_token);
 
@@ -657,7 +663,14 @@ function GroupsSection({ dialog, setDialog }: IamSectionProps) {
   const columns = useMemo<ColumnDef<Group, any>[]>(
     () => [
       { id: 'name', accessorKey: 'name', header: t('admin.colName') },
-      { id: 'description', accessorKey: 'description', header: t('admin.colDescription') },
+      {
+        id: 'member_count',
+        accessorKey: 'member_count',
+        header: t('admin.groups.members'),
+        meta: { nowrap: true },
+        cell: ({ getValue }) => t('admin.groups.memberCount', { count: Number(getValue() ?? 0) }),
+      },
+      { id: 'description', accessorKey: 'description', header: t('admin.colDescription'), meta: { hideOnMobile: true } },
       {
         id: 'source',
         accessorKey: 'source',
@@ -673,8 +686,13 @@ function GroupsSection({ dialog, setDialog }: IamSectionProps) {
   return (
     <>
       <ListPage
+        searchValue={gUrl.gq}
+        onSearchChange={(v) => setGUrl({ gq: v }, { replace: true })}
+        searchPlaceholder={t('admin.groups.search')}
         tableProps={{
           tableId: 'admin.groups',
+          filtered: gUrl.gq.trim() !== '',
+          onClearFilters: gUrl.gq ? () => setGUrl({ gq: '' }) : undefined,
           data: query.data?.items ?? [],
           columns,
           isLoading: query.isLoading,
@@ -755,7 +773,7 @@ function ServiceAccountsSection({ dialog, setDialog }: IamSectionProps) {
         id: 'owner_user_id',
         accessorKey: 'owner_user_id',
         header: t('admin.colOwner'),
-        cell: ({ getValue }) => <CopyableValue value={String(getValue())} />,
+        cell: ({ row }) => row.original.owner_name || <CopyableValue value={row.original.owner_user_id} />,
       },
     ],
     [t],

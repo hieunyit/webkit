@@ -54,7 +54,7 @@ describe('N2/O3 IAM-11: token lâu không dùng ở hub IAM (cần user:manage, 
     expect(screen.getByText('billing-bot')).toBeInTheDocument();
     expect(screen.getByText('Token API không dùng quá 90 ngày')).toBeInTheDocument();
     // Hub IAM cũng có tab "Service account": kiểm trong bảng.
-    expect(within(screen.getByRole('table')).getByText('Service account')).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('Tài khoản dịch vụ')).toBeInTheDocument();
     expect(screen.getByText('Chưa dùng')).toBeInTheDocument();
     const r = await axe(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
     expect(r.violations.map((v) => v.id)).toEqual([]);

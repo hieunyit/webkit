@@ -871,6 +871,45 @@ func (q *Queries) SubjectHasPermInScopes(ctx context.Context, arg SubjectHasPerm
 	return allowed, err
 }
 
+const subjectNames = `-- name: SubjectNames :many
+SELECT id, name FROM core.users WHERE id = ANY($1::uuid[])
+UNION ALL
+SELECT id, name FROM core.groups WHERE id = ANY($2::uuid[])
+UNION ALL
+SELECT id, name FROM core.service_accounts WHERE id = ANY($3::uuid[])
+`
+
+type SubjectNamesParams struct {
+	UserIds           []uuid.UUID
+	GroupIds          []uuid.UUID
+	ServiceAccountIds []uuid.UUID
+}
+
+type SubjectNamesRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+func (q *Queries) SubjectNames(ctx context.Context, arg SubjectNamesParams) ([]SubjectNamesRow, error) {
+	rows, err := q.db.Query(ctx, subjectNames, arg.UserIds, arg.GroupIds, arg.ServiceAccountIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SubjectNamesRow{}
+	for rows.Next() {
+		var i SubjectNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const subjectScopeIDs = `-- name: SubjectScopeIDs :many
 SELECT DISTINCT rb.scope_id::uuid AS scope_id
 FROM core.role_bindings rb

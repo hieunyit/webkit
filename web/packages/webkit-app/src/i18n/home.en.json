@@ -1,0 +1,20 @@
+{
+  "home": {
+    "greeting": "Hello, {{name}}",
+    "users": "Users",
+    "usersActive": "{{count}} active",
+    "usersLocked": "{{count}} locked",
+    "usersInvited": "{{count}} invited",
+    "signIns": "Sign-ins (7 days)",
+    "signInsFailed": "{{count}} failed",
+    "signInsNoFailed": "No failed sign-ins",
+    "jobsFailed": "Failed jobs",
+    "jobsWaiting": "{{count}} queued or running",
+    "unread": "Unread notifications",
+    "openInbox": "Open inbox",
+    "recent": "Recent activity",
+    "viewAll": "View all",
+    "noRecent": "No activity in the last 7 days",
+    "system": "System"
+  }
+}

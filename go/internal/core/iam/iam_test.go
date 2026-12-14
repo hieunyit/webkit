@@ -718,8 +718,16 @@ func TestIAM08_ServiceAccountsAntiEscalation(t *testing.T) {
 	// RBAC-06/API-HIDDEN: the filtering happens in SQL and the unseen account is only counted
 	var saList struct {
 		HiddenCount int `json:"hidden_count"`
+		Items       []struct {
+			OwnerName string `json:"owner_name"`
+		} `json:"items"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &saList)
+	for _, it := range saList.Items {
+		if it.OwnerName == "" {
+			t.Errorf("service account without owner_name: %s", rec.Body.String())
+		}
+	}
 	if saList.HiddenCount < 1 {
 		t.Fatalf("API-HIDDEN hidden_count missing/zero: %s", rec.Body.String())
 	}

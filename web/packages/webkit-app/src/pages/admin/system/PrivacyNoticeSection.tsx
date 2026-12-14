@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth } from '@hieunyit/webkit-core';
+import { isApiError, useAuth } from '@hieunyit/webkit-core';
 import {
   Alert,
   ConfirmDialog,
@@ -21,7 +21,18 @@ export function PrivacyNoticeSection() {
   const { api } = useAuth();
   const qc = useQueryClient();
   const { toast } = useToast();
-  const query = useQuery({ queryKey: ['admin', 'privacy-notice'], queryFn: () => api.GET('/privacy-notice') });
+  const query = useQuery({
+    queryKey: ['admin', 'privacy-notice'],
+    queryFn: async () => {
+      try {
+        return await api.GET('/privacy-notice');
+      } catch (err) {
+        // 404 = chưa phát hành bản nào: mở form trống để phát hành bản đầu tiên, không phải lỗi.
+        if (isApiError(err) && err.status === 404) return null;
+        throw err;
+      }
+    },
+  });
   const [content, setContent] = useState('');
   const [confirm, setConfirm] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
@@ -76,6 +87,7 @@ export function PrivacyNoticeSection() {
                 {t('admin.system.privacyCurrent', { version: query.data.version })} · <RelativeTime value={query.data.published_at} />
               </p>
             )}
+            {query.data === null && <Alert variant="info">{t('admin.system.privacyNone')}</Alert>}
             <Alert variant="warning">{t('admin.system.privacyWarning')}</Alert>
           </>
         }

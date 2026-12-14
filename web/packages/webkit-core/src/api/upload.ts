@@ -154,7 +154,7 @@ export async function runUpload<T>(ctx: UploadContext, formData: FormData, optio
         })) as T;
       }
       hooks.onRateLimited?.(err, waitSeconds);
-    } else if (result.status === 503) {
+    } else if (result.status === 503 && err.problem.is_maintenance === true) {
       hooks.onMaintenance?.(err);
     }
   }

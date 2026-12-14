@@ -4,9 +4,12 @@ import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useAuth, type AuditEvent } from '@hieunyit/webkit-core';
-import { Badge, CopyableValue, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
+import { Alert, Badge, CopyableValue, Input, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
 import { ExportDialog } from '../../../dataio/ExportDialog';
 import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
+import { SubjectPicker } from '../../../lib/SubjectPicker';
+import { enumLabel } from '../../../lib/enumLabel';
+import { toIso } from '../../../lib/formDates';
 import { useLocalized } from '../rbac/permissions';
 
 function useAuditActions() {
@@ -38,6 +41,26 @@ export function ResultBadge({ result }: { result: string }) {
 }
 
 /** Danh sách audit: filter (action, result) nằm trên URL; mỗi dòng/hành động dẫn tới chi tiết `?event=<id>`. */
+const MAX_RANGE_MS = 92 * 86_400_000;
+const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Đối tượng của sự kiện: tên nếu có, không thì loại và 8 ký tự đầu của id (đủ id ở tooltip và trang chi tiết). */
+function TargetCell({ event }: { event: AuditEvent }) {
+  const { t } = useTranslation('core');
+  const target = event.target;
+  if (!target) return <span className="text-[var(--wk-muted-fg)]">—</span>;
+  const name = target.name && !UUID_RE.test(target.name) ? target.name : undefined;
+  return (
+    <span title={target.id ?? undefined}>
+      {name && <span className="mr-1.5">{name}</span>}
+      <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+        {enumLabel(t, 'subjectType', target.type)}
+        {!name && target.id ? ` ${String(target.id).slice(0, 8)}…` : ''}
+      </span>
+    </span>
+  );
+}
+
 export function AuditSection() {
   const { t } = useTranslation('core');
   const { api } = useAuth();
@@ -46,19 +69,37 @@ export function AuditSection() {
     action: { default: '' },
     result: { default: '', oneOf: ['', 'success', 'failed', 'denied'] },
     event: { default: '' },
+    actor: { default: '' },
+    from: { default: '' },
+    to: { default: '' },
     page_token: PAGE_TOKEN_FIELD,
     page_size: PAGE_SIZE_FIELD,
   });
   const [exportOpen, setExportOpen] = useState(false);
   const actions = useAuditActions();
 
+  const [actorName, setActorName] = useState('');
+  // Một bộ lọc cho cả bảng lẫn file xuất. Không chọn ngày thì server lấy 7 ngày gần nhất.
+  const filter = {
+    action: url.action || undefined,
+    result: (url.result || undefined) as AuditEvent['result'] | undefined,
+    actor_id: url.actor || undefined,
+    occurred_after: toIso(url.from && `${url.from}T00:00`),
+    occurred_before: toIso(url.to, true),
+  };
+
+  // GET /audit-events chỉ nhận tối đa 92 ngày (thiếu "đến ngày" thì tính tới bây giờ): báo trước, không gửi để nhận lỗi.
+  const tooLong =
+    filter.occurred_after !== undefined &&
+    (filter.occurred_before ? Date.parse(filter.occurred_before) : Date.now()) - Date.parse(filter.occurred_after) > MAX_RANGE_MS;
+
   const query = useQuery({
-    queryKey: ['admin', 'audit-events', url.action, url.result, url.page_token, url.page_size],
+    enabled: !tooLong,
+    queryKey: ['admin', 'audit-events', filter, url.page_token, url.page_size],
     queryFn: () =>
       api.GET('/audit-events', {
         query: {
-          action: url.action || undefined,
-          result: (url.result || undefined) as AuditEvent['result'] | undefined,
+          ...filter,
           order_by: '-occurred_at',
           page_token: url.page_token || undefined,
           page_size: Number(url.page_size),
@@ -74,40 +115,96 @@ export function AuditSection() {
   }, [actions.data]);
   const known = (actions.data ?? []).some((a) => a.code === url.action);
 
+  const labels = useMemo(() => new Map((actions.data ?? []).map((a) => [a.code, loc(a.label)])), [actions.data, loc]);
+
   const columns = useMemo<ColumnDef<AuditEvent, any>[]>(
     () => [
-      { id: 'occurred_at', accessorKey: 'occurred_at', header: t('admin.colTime'), cell: ({ getValue }) => <RelativeTime value={getValue()} /> },
+      { id: 'occurred_at', accessorKey: 'occurred_at', header: t('admin.colTime'), meta: { nowrap: true }, cell: ({ getValue }) => <RelativeTime value={getValue()} /> },
       { id: 'actor_name', accessorFn: (e) => e.actor.name, header: t('admin.colActor'), cell: ({ row }) => row.original.actor.name || row.original.actor.id || t('admin.audit.system') },
       {
         id: 'action',
         accessorKey: 'action',
         header: t('admin.colAction'),
         cell: ({ row }) => (
-          <Link
-            to={'.' as never}
-            search={((prev: Record<string, unknown>) => ({ ...prev, event: row.original.id })) as never}
-            aria-label={`${t('admin.audit.viewDetail')}: ${row.original.action}`}
-            className="font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-primary)] hover:underline"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {row.original.action}
-          </Link>
+          <span className="flex flex-col">
+            <Link
+              to={'.' as never}
+              search={((prev: Record<string, unknown>) => ({ ...prev, event: row.original.id })) as never}
+              aria-label={`${t('admin.audit.viewDetail')}: ${row.original.action}`}
+              className="text-[var(--wk-primary)] hover:underline"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {labels.get(row.original.action) || row.original.action}
+            </Link>
+            {labels.get(row.original.action) && (
+              <span className="font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{row.original.action}</span>
+            )}
+          </span>
         ),
       },
-      { id: 'result', accessorKey: 'result', header: t('admin.colResult'), cell: ({ getValue }) => <ResultBadge result={String(getValue())} /> },
+      {
+        id: 'target',
+        accessorFn: (e) => e.target?.name ?? e.target?.id,
+        header: t('admin.audit.target'),
+        cell: ({ row: { original: e } }) => <TargetCell event={e} />,
+      },
+      { id: 'result', accessorKey: 'result', header: t('admin.colResult'), meta: { nowrap: true }, cell: ({ getValue }) => <ResultBadge result={String(getValue())} /> },
       {
         id: 'request_id',
         accessorKey: 'request_id',
         header: t('app.requestId'),
+        meta: { nowrap: true, defaultHidden: true },
         cell: ({ getValue }) => (getValue() ? <CopyableValue value={String(getValue())} /> : '—'),
       },
     ],
-    [t],
+    [t, labels],
   );
 
   return (
     <>
+    {tooLong && (
+      <Alert variant="warning" role="alert" className="mb-4">
+        {t('admin.audit.rangeTooLong')}
+      </Alert>
+    )}
     <ListPage
+      filterControls={
+        <>
+          <Input type="date" className="w-36" aria-label={t('admin.audit.from')} title={t('admin.audit.from')} max={url.to || undefined} value={url.from} onChange={(e) => setUrl({ from: e.target.value })} />
+          <span aria-hidden="true" className="text-[var(--wk-muted-fg)]">–</span>
+          <Input type="date" className="w-36" aria-label={t('admin.audit.to')} title={t('admin.audit.to')} min={url.from || undefined} value={url.to} onChange={(e) => setUrl({ to: e.target.value })} />
+          {!url.actor && (
+            <div className="w-60">
+              <SubjectPicker
+                kind="user"
+                value=""
+                aria-label={t('admin.audit.actor')}
+                placeholder={t('admin.audit.actorPlaceholder')}
+                onChange={(id, opt) => {
+                  setActorName(opt?.label ?? '');
+                  setUrl({ actor: id });
+                }}
+              />
+            </div>
+          )}
+        </>
+      }
+      filterChips={[
+        ...(url.actor
+          ? [
+              {
+                key: 'actor',
+                label: t('admin.audit.actor'),
+                value: actorName || query.data?.items.find((e) => e.actor.id === url.actor)?.actor.name || url.actor,
+                onRemove: () => setUrl({ actor: '' }),
+              },
+            ]
+          : []),
+        ...(url.from || url.to
+          ? [{ key: 'time', label: t('admin.colTime'), value: `${url.from || '…'} – ${url.to || '…'}`, onRemove: () => setUrl({ from: '', to: '' }) }]
+          : []),
+      ]}
+      onClearAllFilters={() => setUrl({ action: '', result: '', actor: '', from: '', to: '' })}
       filters={[
         {
           key: 'action',
@@ -133,7 +230,7 @@ export function AuditSection() {
       ]}
       tableProps={{
         tableId: 'admin.audit',
-        data: query.data?.items ?? [],
+        data: tooLong ? [] : (query.data?.items ?? []),
         columns,
         isLoading: query.isLoading,
         error: query.error,
@@ -141,14 +238,14 @@ export function AuditSection() {
         onRowClick: (e) => setUrl({ event: e.id }),
         ...pagerProps(pager),
         ...pageSizeProps(url.page_size, setUrl),
-        onExportCsv: () => setExportOpen(true),
+        onExportCsv: tooLong ? undefined : () => setExportOpen(true),
       }}
     />
       <ExportDialog
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         kind="core.audit_events"
-        filter={{ action: url.action || undefined, result: url.result || undefined }}
+        filter={filter}
         title={t('admin.audit.exportTitle')}
       />
     </>

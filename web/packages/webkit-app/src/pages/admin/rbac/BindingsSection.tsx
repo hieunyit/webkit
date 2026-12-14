@@ -39,6 +39,8 @@ function useIfMatch() {
   return (id: string) => api.getCachedEtag(`/role-bindings/${id}`) ?? '*';
 }
 
+const subjectLabel = (b: RoleBinding) => b.subject_name || `${b.subject_type}:${b.subject_id}`;
+
 /** Hộp thoại tạo mới điều khiển từ hub (nút mở nằm ở header HubPage). */
 interface HubCreateProps {
   createOpen: boolean;
@@ -66,6 +68,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
   const [expires, setExpires] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [subjectName, setSubjectName] = useState('');
   // form tạo
   const [cSubject, setCSubject] = useState<SubjectType>('user');
   const [cId, setCId] = useState('');
@@ -199,25 +202,34 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
   const reason = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'member:manage' });
   const columns = useMemo<ColumnDef<RoleBinding, any>[]>(
     () => [
-      { id: 'subject_type', accessorKey: 'subject_type', header: t('admin.colSubjectType'), cell: ({ getValue }) => <Badge>{enumLabel(t, 'subjectType', String(getValue()))}</Badge> },
       {
         id: 'subject_id',
         accessorKey: 'subject_id',
-        header: t('admin.colSubjectId'),
-        cell: ({ getValue }) => <CopyableValue value={String(getValue())} />,
+        header: t('admin.rbac.binding.colSubject'),
+        cell: ({ row: { original: b } }) =>
+          b.subject_name ? <span className="font-semibold" title={b.subject_id}>{b.subject_name}</span> : <CopyableValue value={b.subject_id} />,
+      },
+      {
+        id: 'subject_type',
+        accessorKey: 'subject_type',
+        header: t('admin.colSubjectType'),
+        meta: { nowrap: true },
+        cell: ({ getValue }) => <Badge>{enumLabel(t, 'subjectType', String(getValue()))}</Badge>,
       },
       {
         id: 'role_id',
         accessorKey: 'role_id',
         header: t('admin.colRole'),
-        cell: ({ row }) => <span className="font-semibold">{roleNames.get(row.original.role_id) ?? row.original.role_id}</span>,
+        cell: ({ row }) => roleNames.get(row.original.role_id) ?? row.original.role_id,
       },
       {
         id: 'scope',
         accessorFn: (b) => formatScope(b.scope),
         header: t('admin.colScope'),
-        cell: ({ getValue }) =>
-          getValue() ? (
+        cell: ({ getValue, row }) =>
+          row.original.scope?.name ? (
+            <span title={String(getValue())}>{row.original.scope.name}</span>
+          ) : getValue() ? (
             <span className="font-mono text-[length:var(--wk-text-xs)]">{String(getValue())}</span>
           ) : (
             <Badge>{t('admin.scopeGlobal')}</Badge>
@@ -227,11 +239,13 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
         id: 'expires_at',
         accessorKey: 'expires_at',
         header: t('admin.rbac.colExpires'),
+        meta: { nowrap: true },
         cell: ({ getValue }) => (getValue() ? <RelativeTime value={String(getValue())} /> : <span className="text-[var(--wk-muted-fg)]">{t('admin.rbac.noExpiry')}</span>),
       },
       {
         id: 'actions',
         header: t('admin.rbac.colActions'),
+        meta: { nowrap: true },
         enableSorting: false,
         cell: ({ row }) => (
           <div className="flex gap-1">
@@ -284,7 +298,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
     tableId: 'admin.role-bindings',
     actions: bindingActions,
     loadAll: loadAllBindings,
-    getRowLabel: (b) => `${b.subject_type}:${b.subject_id} → ${roleNames.get(b.role_id) ?? b.role_id}`,
+    getRowLabel: (b) => `${subjectLabel(b)} → ${roleNames.get(b.role_id) ?? b.role_id}`,
     onDone: () => void refresh(),
   });
 
@@ -303,8 +317,9 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
             key: 'subject',
             label: t('admin.rbac.binding.filterSubjectType'),
             value: url.bsubject,
-            options: SUBJECTS.map((s) => ({ value: s, label: s })),
-            onChange: (v) => setUrl({ bsubject: v }),
+            options: SUBJECTS.map((s) => ({ value: s, label: enumLabel(t, 'subjectType', s) })),
+            // Đổi loại chủ thể thì người/nhóm đang lọc không còn đúng loại.
+            onChange: (v) => setUrl({ bsubject: v, bsid: '' }),
           },
           {
             key: 'role',
@@ -315,10 +330,34 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
             onChange: (v) => setUrl({ brole: v }),
           },
         ]}
+        filterChips={
+          url.bsid
+            ? [
+                {
+                  key: 'subject-id',
+                  label: t('admin.rbac.binding.colSubject'),
+                  value: subjectName || (query.data?.items.find((b) => b.subject_id === url.bsid)?.subject_name ?? url.bsid),
+                  onRemove: () => setUrl({ bsid: '' }),
+                },
+              ]
+            : []
+        }
         onClearAllFilters={() => setUrl({ bsubject: '', bsid: '', brole: '', bscope: '' })}
         filterControls={
           <>
-            <Input aria-label={t('admin.rbac.binding.filterSubjectId')} placeholder={t('admin.rbac.binding.filterSubjectId')} className="h-8 w-44" value={url.bsid} onChange={(e) => setUrl({ bsid: e.target.value }, { replace: true })} />
+            {!url.bsid && (
+              <div className="w-60">
+                <SubjectPicker
+                  kind={(url.bsubject || 'user') as SubjectType}
+                  value=""
+                  aria-label={t('admin.rbac.binding.filterSubject')}
+                  onChange={(id, opt) => {
+                    setSubjectName(opt?.label ?? '');
+                    setUrl({ bsid: id, bsubject: url.bsubject || 'user' });
+                  }}
+                />
+              </div>
+            )}
             <Input aria-label={t('admin.colScope')} placeholder={t('admin.rbac.binding.filterScope')} className="h-8 w-56" value={url.bscope} onChange={(e) => setUrl({ bscope: e.target.value }, { replace: true })} />
           </>
         }
@@ -329,7 +368,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
           enableSelection: true,
           bulkActions: bulk.bulkActions,
           selectionResetKey: [url.bsubject, url.bsid, url.brole, scopeFilter].join('|'),
-          getRowLabel: (b: RoleBinding) => `${b.subject_type}:${b.subject_id}`,
+          getRowLabel: subjectLabel,
           isLoading: query.isLoading,
           error: query.error,
           onRetry: () => void query.refetch(),

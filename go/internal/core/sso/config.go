@@ -36,6 +36,7 @@ type Config struct {
 	SCIM           bool
 	BaseURL        string
 	Providers      []Provider
+	DeployEnv      string // app.deploy_env, for the environment badge of the sign-in page
 	// SCIMGrantable (sso.scim_grantable_permissions) is the permission set a SCIM token acts with when feeding
 	// groups (EXT2 R2-S4): SCIM may add members only to groups whose every active role binding is within it.
 	SCIMGrantable []string
@@ -46,6 +47,7 @@ func LoadConfig(c *config.Config) Config {
 		Mode: c.String("sso.mode", "off"), Provisioning: c.String("sso.provisioning", "invite_only"),
 		MFASource: c.String("sso.mfa_source", "app"), RPLogout: c.Bool("sso.rp_logout", true),
 		GroupMapping: c.Feature("sso_group_mapping"), SCIM: c.Bool("features.scim", false), BaseURL: strings.TrimRight(c.App.BaseURL, "/"),
+		DeployEnv:     c.App.DeployEnv,
 		AMRValues:     c.List("sso.mfa_amr_values", []string{"mfa", "otp", "hwk"}),
 		SCIMGrantable: c.List("sso.scim_grantable_permissions", nil),
 	}

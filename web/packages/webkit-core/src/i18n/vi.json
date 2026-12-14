@@ -166,7 +166,7 @@
       "title": "Nhóm"
     },
     "serviceAccounts": {
-      "title": "Service account"
+      "title": "Tài khoản dịch vụ"
     },
     "roles": "Vai trò",
     "roleBindings": "Gán quyền",
@@ -177,7 +177,7 @@
     "jobs": "Hàng đợi tác vụ",
     "inviteUser": "Mời người dùng",
     "createGroup": "Tạo nhóm",
-    "createServiceAccount": "Tạo service account",
+    "createServiceAccount": "Tạo tài khoản dịch vụ",
     "createRole": "Tạo vai trò",
     "assignRole": "Gán vai trò",
     "testEmail": "Gửi thư thử",

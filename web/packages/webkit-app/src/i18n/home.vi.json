@@ -1,0 +1,20 @@
+{
+  "home": {
+    "greeting": "Xin chào, {{name}}",
+    "users": "Người dùng",
+    "usersActive": "{{count}} đang hoạt động",
+    "usersLocked": "{{count}} bị khoá",
+    "usersInvited": "{{count}} chờ nhận lời mời",
+    "signIns": "Đăng nhập (7 ngày)",
+    "signInsFailed": "{{count}} lần thất bại",
+    "signInsNoFailed": "Không có lần thất bại",
+    "jobsFailed": "Tác vụ thất bại",
+    "jobsWaiting": "{{count}} đang chờ hoặc đang chạy",
+    "unread": "Thông báo chưa đọc",
+    "openInbox": "Mở hộp thông báo",
+    "recent": "Hoạt động gần đây",
+    "viewAll": "Xem tất cả",
+    "noRecent": "Chưa có hoạt động nào trong 7 ngày qua",
+    "system": "Hệ thống"
+  }
+}

@@ -78,12 +78,27 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 }
 
 func (m *Module) AuditActions() []module.AuditAction {
-	var out []module.AuditAction
-	for _, a := range []string{"sso.login", "sso.link", "sso.unlink", "sso.provision", "sso.break_glass", "sso.id_token_invalid", "sso.group_mapping_created", "sso.group_mapping_deleted",
-		"scim.token_created", "scim.token_revoked", "scim.user_created", "scim.user_updated", "scim.user_deactivated", "scim.group_updated", "scim.group_created", "scim.group_deleted"} {
-		out = append(out, module.AuditAction{Code: a, Label: module.I18n{"vi": a, "en": a}})
+	a := func(code, vi, en string) module.AuditAction {
+		return module.AuditAction{Code: code, Label: module.I18n{"vi": vi, "en": en}}
 	}
-	return out
+	return []module.AuditAction{
+		a("sso.login", "Đăng nhập bằng SSO", "Signed in with SSO"),
+		a("sso.link", "Liên kết tài khoản SSO", "SSO identity linked"),
+		a("sso.unlink", "Gỡ liên kết SSO", "SSO identity unlinked"),
+		a("sso.provision", "Tạo tài khoản từ SSO", "Account provisioned from SSO"),
+		a("sso.break_glass", "Đăng nhập khẩn cấp bỏ qua SSO", "Break-glass sign-in"),
+		a("sso.id_token_invalid", "Từ chối ID token không hợp lệ", "Invalid ID token rejected"),
+		a("sso.group_mapping_created", "Thêm ánh xạ nhóm IdP", "IdP group mapping created"),
+		a("sso.group_mapping_deleted", "Xoá ánh xạ nhóm IdP", "IdP group mapping deleted"),
+		a("scim.token_created", "Tạo token SCIM", "SCIM token created"),
+		a("scim.token_revoked", "Thu hồi token SCIM", "SCIM token revoked"),
+		a("scim.user_created", "SCIM tạo người dùng", "User created by SCIM"),
+		a("scim.user_updated", "SCIM cập nhật người dùng", "User updated by SCIM"),
+		a("scim.user_deactivated", "SCIM ngừng kích hoạt người dùng", "User deactivated by SCIM"),
+		a("scim.group_updated", "SCIM cập nhật nhóm", "Group updated by SCIM"),
+		a("scim.group_created", "SCIM tạo nhóm", "Group created by SCIM"),
+		a("scim.group_deleted", "SCIM xoá nhóm", "Group deleted by SCIM"),
+	}
 }
 
 func (m *Module) Permissions() []module.Permission { return nil }
@@ -114,7 +129,11 @@ func (m *Module) providers(w http.ResponseWriter, r *http.Request) {
 	if !m.cfg.Enabled() {
 		mode = "off"
 	}
-	httpx.JSON(w, 200, map[string]any{"mode": mode, "providers": list})
+	out := map[string]any{"mode": mode, "providers": list}
+	if m.cfg.DeployEnv != "" {
+		out["deploy_env"] = m.cfg.DeployEnv
+	}
+	httpx.JSON(w, 200, out)
 }
 
 type stateCookie struct {

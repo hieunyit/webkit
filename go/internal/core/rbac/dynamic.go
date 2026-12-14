@@ -243,10 +243,15 @@ func (s *Service) queryBindings(ctx context.Context, bf bindingFilter, limit int
 		return nil, err
 	}
 	views := make([]*ScopeRefView, 0, len(pg.Items))
+	bindings := make([]*RoleBindingView, 0, len(pg.Items))
 	for i := range pg.Items {
 		views = append(views, pg.Items[i].Scope)
+		bindings = append(bindings, &pg.Items[i])
 	}
 	s.nameScopes(ctx, views)
+	if err := s.nameSubjects(ctx, bindings); err != nil {
+		return nil, err
+	}
 	return pg, nil
 }
 

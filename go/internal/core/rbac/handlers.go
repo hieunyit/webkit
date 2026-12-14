@@ -446,6 +446,7 @@ type RoleBindingView struct {
 	ID          uuid.UUID     `json:"id"`
 	SubjectType string        `json:"subject_type"`
 	SubjectID   uuid.UUID     `json:"subject_id"`
+	SubjectName string        `json:"subject_name,omitempty"`
 	RoleID      uuid.UUID     `json:"role_id"`
 	Scope       *ScopeRefView `json:"scope,omitempty"`
 	ExpiresAt   *time.Time    `json:"expires_at,omitempty"`
@@ -466,6 +467,9 @@ func (s *Service) loadBinding(ctx context.Context, id uuid.UUID) (*RoleBindingVi
 	if sm != nil && sk != nil && sid != nil {
 		sc = &module.ScopeRef{Module: *sm, Kind: *sk, ID: *sid}
 		b.Scope = s.describeScope(ctx, *sm, *sk, *sid)
+	}
+	if err := s.nameSubjects(ctx, []*RoleBindingView{&b}); err != nil {
+		return nil, nil, "", err
 	}
 	return &b, sc, roleCode, nil
 }

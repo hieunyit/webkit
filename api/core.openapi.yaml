@@ -8,6 +8,10 @@ info:
     - version: 1.0.0
       date: '2026-12-23'
       changes:
+        - 'Problem của lỗi 503 có thêm is_maintenance (true) khi yêu cầu bị chặn vì chế độ bảo trì, để phân biệt với quá tải tạm thời. POST /datasets/{dataset_id}:query chỉ đọc nên không còn bị chặn lúc bảo trì.'
+        - 'ServiceAccount có thêm owner_name (chỉ đọc): tên hiển thị của chủ sở hữu.'
+        - 'RoleBinding có thêm subject_name (chỉ đọc): tên hiển thị của người dùng, nhóm hoặc service account; vắng mặt khi chủ thể không còn.'
+        - 'GET /auth/sso/providers có thêm deploy_env để trang đăng nhập hiện nhãn môi trường; GET /meta vẫn cần đăng nhập.'
         - 'PluginCapabilities (R2): bổ sung datasets và datasets_read (chỉ có khi plugin khai) để đồng bộ 3 chiều giữa Go manifest, OpenAPI và giao diện duyệt năng lực.'
         - 'Lưu trữ (R3): GET /files/{token} tải file qua URL ký sẵn do Deps.Storage.PresignGet cấp (không cần phiên; token HMAC ngắn hạn gắn với đúng phiên bản object; 404 khi sai, hết hạn hoặc object đã đổi/xoá; luôn nosniff, CSP sandbox, mặc định attachment). PluginCapabilities có thêm storage {quota_mb, max_object_mb, max_objects} (chỉ có khi plugin khai). ErrorCode thêm storage_quota_exceeded (409), file_type_not_allowed (415), file_infected (422).'
         - 'POST /users:batchInvite khai thêm phản hồi 409 already_exists (kèm conflicting_id) khi một email trong lô đã có tài khoản. Hành vi không đổi, trước đây chưa ghi trong spec.'
@@ -652,6 +656,9 @@ paths:
                   mode:
                     type: string
                     enum: [off, optional, enforced]
+                  deploy_env:
+                    type: string
+                    description: Nhãn môi trường triển khai cho trang đăng nhập (GET /meta cần đăng nhập)
                   providers:
                     type: array
                     items:
@@ -7491,6 +7498,9 @@ components:
           type: array
           items:
             type: string
+        is_maintenance:
+          description: 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác
+          type: boolean
         violating_count:
           type: integer
         count:
@@ -8329,6 +8339,10 @@ components:
           maxLength: 500
         owner_user_id:
           $ref: '#/components/schemas/Id'
+        owner_name:
+          type: string
+          readOnly: true
+          description: Tên hiển thị của chủ sở hữu
         status:
           type: string
           enum: [active, disabled]
@@ -8484,6 +8498,10 @@ components:
           enum: [user, group, service_account]
         subject_id:
           $ref: '#/components/schemas/Id'
+        subject_name:
+          type: string
+          readOnly: true
+          description: Tên hiển thị của chủ thể; vắng mặt khi chủ thể không còn tồn tại
         role_id:
           $ref: '#/components/schemas/Id'
         scope:

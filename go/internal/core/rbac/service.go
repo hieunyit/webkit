@@ -754,6 +754,37 @@ func (s *Service) nameScopes(ctx context.Context, views []*ScopeRefView) {
 	}
 }
 
+// nameSubjects fills SubjectName for a page of bindings with one query. A subject that no longer exists keeps an empty
+// name (the field is then omitted).
+func (s *Service) nameSubjects(ctx context.Context, views []*RoleBindingView) error {
+	if len(views) == 0 {
+		return nil
+	}
+	p := store.SubjectNamesParams{UserIds: []uuid.UUID{}, GroupIds: []uuid.UUID{}, ServiceAccountIds: []uuid.UUID{}}
+	for _, v := range views {
+		switch v.SubjectType {
+		case "user":
+			p.UserIds = append(p.UserIds, v.SubjectID)
+		case "group":
+			p.GroupIds = append(p.GroupIds, v.SubjectID)
+		case "service_account":
+			p.ServiceAccountIds = append(p.ServiceAccountIds, v.SubjectID)
+		}
+	}
+	rows, err := store.New(s.DB).SubjectNames(ctx, p)
+	if err != nil {
+		return err
+	}
+	names := make(map[uuid.UUID]string, len(rows))
+	for _, r := range rows {
+		names[r.ID] = r.Name
+	}
+	for _, v := range views {
+		v.SubjectName = names[v.SubjectID]
+	}
+	return nil
+}
+
 // EffectiveGrant represents one source line for IAM-06 / RBAC-08.
 type EffectiveGrant struct {
 	Role        RoleSummary    `json:"role"`

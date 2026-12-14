@@ -26,6 +26,8 @@ interface SubjectPickerProps {
   id?: string;
   'aria-invalid'?: boolean;
   'aria-describedby'?: string;
+  /** Khi dùng ngoài FormField (vd. ô lọc của danh sách). */
+  'aria-label'?: string;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -56,6 +58,7 @@ export function SubjectPicker({
   id,
   'aria-invalid': ariaInvalid,
   'aria-describedby': describedBy,
+  'aria-label': ariaLabel,
 }: SubjectPickerProps) {
   const { t } = useTranslation('core');
   const { api } = useAuth();
@@ -165,6 +168,7 @@ export function SubjectPicker({
         aria-activedescendant={showList && activeOpt ? `${listId}-${active}` : undefined}
         aria-invalid={ariaInvalid}
         aria-describedby={describedBy}
+        aria-label={ariaLabel}
         autoComplete="off"
         disabled={disabled}
         value={text}

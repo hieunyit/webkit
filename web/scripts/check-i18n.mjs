@@ -16,6 +16,7 @@ function flatten(obj, prefix = '') {
 
 const corePairs = [
   ['packages/webkit-app/src/i18n/admin.vi.json', 'packages/webkit-app/src/i18n/admin.en.json'],
+  ['packages/webkit-app/src/i18n/home.vi.json', 'packages/webkit-app/src/i18n/home.en.json'],
   ['packages/webkit-app/src/i18n/settings.vi.json', 'packages/webkit-app/src/i18n/settings.en.json'],
   ['packages/webkit-app/src/i18n/bulk.vi.json', 'packages/webkit-app/src/i18n/bulk.en.json'],
   ['packages/webkit-app/src/i18n/plugins.vi.json', 'packages/webkit-app/src/i18n/plugins.en.json'],

@@ -141,6 +141,27 @@ function columnIds<T>(columns: ColumnDef<T, any>[]): string[] {
     .filter((x): x is string => typeof x === 'string');
 }
 
+/** Gợi ý bố cục của một cột, đặt ở `ColumnDef.meta`. */
+export interface DataTableColumnMeta {
+  editable?: boolean;
+  /** Nội dung ngắn (ngày giờ, trạng thái, mã): không xuống dòng, để cột chữ dài nhận phần rộng còn lại. */
+  nowrap?: boolean;
+  /** Ẩn lúc đầu; người dùng bật lại trong menu Cột. Bố cục đã lưu của người dùng luôn được ưu tiên. */
+  defaultHidden?: boolean;
+  /** Ẩn trên màn hình hẹp (< 768px). Chỉ dùng cho cột phụ có trong trang chi tiết của dòng. */
+  hideOnMobile?: boolean;
+}
+const metaOf = (def: { meta?: unknown }) => (def.meta ?? {}) as DataTableColumnMeta;
+
+function defaultVisibility<T>(columns: ColumnDef<T, any>[]): VisibilityState {
+  const ids = columnIds(columns);
+  const out: VisibilityState = {};
+  columns.filter((c) => c.id ?? (c as { accessorKey?: unknown }).accessorKey).forEach((c, i) => {
+    if (metaOf(c).defaultHidden) out[ids[i]!] = false;
+  });
+  return out;
+}
+
 export interface DataTableProps<T extends { id: string }> {
   tableId: string;
   data: T[];
@@ -234,7 +255,7 @@ export function DataTable<T extends { id: string }>({
     [initialPrefs, tableId],
   );
 
-  const [columnVisibility, setColumnVisibilityRaw] = useState<VisibilityState>(saved?.visibility ?? {});
+  const [columnVisibility, setColumnVisibilityRaw] = useState<VisibilityState>(() => saved?.visibility ?? defaultVisibility(columns));
   const [columnOrder, setColumnOrderRaw] = useState<ColumnOrderState>(saved?.order ?? []);
   const [columnSizing, setColumnSizingRaw] = useState<ColumnSizingState>(saved?.sizing ?? {});
   const [columnPinning, setColumnPinningRaw] = useState<ColumnPinningState>(
@@ -331,7 +352,7 @@ export function DataTable<T extends { id: string }>({
   const resetLayout = () => {
     dirty.current = false;
     if (saveTimer.current) clearTimeout(saveTimer.current);
-    setColumnVisibilityRaw({});
+    setColumnVisibilityRaw(defaultVisibility(columns));
     setColumnOrderRaw([]);
     setColumnSizingRaw({});
     setColumnPinningRaw({ left: [], right: [] });
@@ -696,6 +717,7 @@ export function DataTable<T extends { id: string }>({
                         className={cn(
                           'relative select-none whitespace-nowrap border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-[var(--wk-cell-px)] py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]',
                           isPinned && 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-subtle)]',
+                          metaOf(header.column.columnDef).hideOnMobile && 'max-md:hidden',
                         )}
                       >
                         <div className="flex items-center gap-1">
@@ -763,7 +785,7 @@ export function DataTable<T extends { id: string }>({
                     {row.getVisibleCells().map((cell) => {
                       const isPinned = cell.column.getIsPinned();
                       const editable = Boolean(
-                        onInlineEdit && (cell.column.columnDef.meta as { editable?: boolean } | undefined)?.editable,
+                        onInlineEdit && metaOf(cell.column.columnDef).editable,
                       );
                       const isEditing =
                         editingCell?.rowId === row.original.id && editingCell.colId === cell.column.id;
@@ -784,6 +806,8 @@ export function DataTable<T extends { id: string }>({
                           className={cn(
                             'px-[var(--wk-cell-px)] py-[var(--wk-row-py)] align-middle text-[var(--wk-fg)]',
                             !isLast && 'border-b border-[var(--wk-border)]',
+                            metaOf(cell.column.columnDef).nowrap && 'whitespace-nowrap',
+                            metaOf(cell.column.columnDef).hideOnMobile && 'max-md:hidden',
                             isPinned &&
                               (isSelected
                                 ? 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-primary-soft)]'

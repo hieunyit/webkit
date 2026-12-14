@@ -95,7 +95,7 @@ describe('webkit-core API client & UI-08 error handling', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('UI-08: invokes onUnauthenticated on 401, onRateLimited on 429, onMaintenance on 503', async () => {
+  it('UI-08: invokes onUnauthenticated on 401, onRateLimited on 429, onMaintenance on a maintenance 503 only', async () => {
     const onUnauthenticated = vi.fn();
     const onRateLimited = vi.fn();
     const onMaintenance = vi.fn();
@@ -105,7 +105,8 @@ describe('webkit-core API client & UI-08 error handling', () => {
       step += 1;
       if (step === 1) return problemResponse({ code: ERROR_CODES.UNAUTHENTICATED }, 401);
       if (step === 2) return problemResponse({ code: ERROR_CODES.RATE_LIMITED }, 429, { 'Retry-After': '45' });
-      return problemResponse({ code: ERROR_CODES.UNAVAILABLE }, 503);
+      if (step === 3) return problemResponse({ code: ERROR_CODES.UNAVAILABLE }, 503);
+      return problemResponse({ code: ERROR_CODES.UNAVAILABLE, is_maintenance: true }, 503);
     });
 
     const client = createApiClient({
@@ -115,6 +116,8 @@ describe('webkit-core API client & UI-08 error handling', () => {
 
     await expect(client.get('/me')).rejects.toSatisfy((e: unknown) => isApiError(e) && e.status === 401);
     await expect(client.get('/me')).rejects.toSatisfy((e: unknown) => isApiError(e) && e.retryAfterSeconds === 45);
+    await expect(client.get('/me')).rejects.toSatisfy((e: unknown) => isApiError(e) && e.status === 503);
+    expect(onMaintenance).not.toHaveBeenCalled(); // busy or timed out: the caller shows its own error
     await expect(client.get('/me')).rejects.toSatisfy((e: unknown) => isApiError(e) && e.status === 503);
 
     expect(onUnauthenticated).toHaveBeenCalledTimes(1);

@@ -18,7 +18,9 @@
     "requiresWrite": "Requires resource:write",
     "allEnv": "All environments",
     "kind": "Kind",
-    "scopeLabel": "Scope"
+    "scopeLabel": "Scope",
+    "summaryEmpty": "No resources yet",
+    "summaryNoEnv": "Not set"
   },
   "bulk": {
     "setEnv": "Change environment",

@@ -1,6 +1,20 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth, useTheme, type AppMeta } from '@hieunyit/webkit-core';
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useAuth, useTheme } from '@hieunyit/webkit-core';
 import { Card, EnvBadge } from '@hieunyit/webkit-ui';
+
+/** GET /auth/sso/providers (công khai): chế độ SSO, danh sách IdP, nhãn môi trường. Dùng chung một lần tải. */
+export function usePublicSignInConfig(enabled = true) {
+  const { api } = useAuth();
+  return useQuery({
+    queryKey: ['auth', 'sign-in-config'],
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+    meta: { silent: true },
+    queryFn: () => api.GET('/auth/sso/providers', { skipErrorHooks: true, background: true }),
+  });
+}
 
 export function AuthCardShell({
   title,
@@ -12,22 +26,10 @@ export function AuthCardShell({
   children: React.ReactNode;
 }) {
   const { brand } = useTheme();
-  const { meta: authMeta, api } = useAuth();
-  // /meta là endpoint public: chưa đăng nhập vẫn lấy được nhãn môi trường.
-  const [publicMeta, setPublicMeta] = useState<AppMeta | null>(null);
-  useEffect(() => {
-    if (authMeta) return;
-    let alive = true;
-    api
-      .GET('/meta', { skipErrorHooks: true, background: true })
-      .then((m) => alive && setPublicMeta(m as AppMeta))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [api, authMeta]);
-  const meta = authMeta ?? publicMeta;
-  const deployEnv = meta?.deploy_env?.toLowerCase();
+  const { meta: authMeta } = useAuth();
+  // GET /meta cần đăng nhập: trước đó nhãn môi trường lấy từ cấu hình công khai của trang đăng nhập.
+  const publicConfig = usePublicSignInConfig(!authMeta);
+  const deployEnv = (authMeta?.deploy_env ?? publicConfig.data?.deploy_env)?.toLowerCase();
   const showEnv = Boolean(deployEnv && deployEnv !== 'production' && deployEnv !== 'prod');
   const brandLetter = (brand.name || 'W').trim().charAt(0).toUpperCase();
 
