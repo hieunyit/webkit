@@ -186,6 +186,9 @@ export interface DataTableProps<T extends { id: string }> {
   hasNextPage?: boolean;
   onPrevPage?: () => void;
   onNextPage?: () => void;
+  /** Câu hiện khi danh sách rỗng và không lọc, vd. "Chưa có tài khoản dịch vụ" kèm lời giải thích ngắn. */
+  emptyTitle?: string;
+  emptyDescription?: string;
   totalSize?: number;
   onExportCsv?: () => void | Promise<void>;
   initialPrefs?: TableColumnPrefs;
@@ -225,6 +228,8 @@ export function DataTable<T extends { id: string }>({
   hasNextPage = false,
   onPrevPage,
   onNextPage,
+  emptyTitle,
+  emptyDescription,
   totalSize,
   onExportCsv,
   initialPrefs,
@@ -698,6 +703,8 @@ export function DataTable<T extends { id: string }>({
         onCreate={onCreate}
         createLabel={createLabel}
         onClearFilters={onClearFilters}
+        emptyTitle={emptyTitle}
+        emptyDescription={emptyDescription}
       >
         <div className="wk-frame overflow-x-auto rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-1)]">
           <table className="w-full border-separate border-spacing-0 text-left text-[length:var(--wk-text-sm)]">

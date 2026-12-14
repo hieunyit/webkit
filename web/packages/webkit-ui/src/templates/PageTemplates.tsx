@@ -380,6 +380,8 @@ export interface DetailPageProps {
     isLoading?: boolean;
     error?: unknown;
     onRetry?: () => void;
+    /** Tên dễ đọc của mã hành động (vd. từ GET /audit-actions); không có thì hiện mã. */
+    actionLabel?: (action: string) => string | undefined;
   };
   activeTab?: string;
   onTabChange?: (id: string) => void;
@@ -459,10 +461,10 @@ export function DetailPage({
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
                         <Badge variant={ev.result === 'success' ? 'success' : 'danger'} dot>
-                          {ev.action}
+                          {history.actionLabel?.(ev.action) ?? ev.action}
                         </Badge>
-                        <span className="text-[length:var(--wk-text-sm)] font-medium">
-                          {ev.actor.name || ev.actor.id || 'system'}
+                        <span title={ev.actor.id ?? undefined} className="text-[length:var(--wk-text-sm)] font-medium">
+                          {ev.actor.name || (ev.actor.id ? `${ev.actor.id.slice(0, 8)}…` : '') || t('admin.audit.system', { defaultValue: 'system' })}
                         </span>
                       </div>
                       {ev.request_id && <CopyableValue value={ev.request_id} />}
@@ -482,24 +484,27 @@ export function DetailPage({
   return (
     <div className="space-y-4">
       {onBack && <BackButton onClick={onBack} label={backLabel} />}
-      <div className="flex flex-wrap items-center gap-4">
+      {/* Dưới 640px các nút xuống hàng riêng: cùng hàng thì tên bị ép còn vài ký tự và nút đè lên email. */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
         {avatar}
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h1 className="min-w-0 [overflow-wrap:anywhere] text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
               {title}
             </h1>
             {statusBadge}
           </div>
           {(subtitle || copyableId) && (
             <div className="flex flex-wrap items-center gap-2 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
-              {subtitle && <span>{subtitle}</span>}
-              {subtitle && copyableId && <span aria-hidden="true">·</span>}
+              {subtitle && <span className="[overflow-wrap:anywhere]">{subtitle}</span>}
+              {subtitle && copyableId && <span aria-hidden="true" className="max-sm:hidden">·</span>}
               {copyableId && <CopyableValue value={copyableId} />}
             </div>
           )}
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+        </div>
+        {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
       </div>
 
       {banner}

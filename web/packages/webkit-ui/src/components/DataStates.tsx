@@ -48,6 +48,8 @@ export interface EmptyStateProps {
   createLabel?: string;
   onCreate?: () => void;
   onClearFilters?: () => void;
+  /** Một dòng chữ, cho thẻ nhỏ (cột phụ của trang chi tiết). */
+  compact?: boolean;
 }
 
 export function EmptyState({
@@ -57,9 +59,17 @@ export function EmptyState({
   createLabel,
   onCreate,
   onClearFilters,
+  compact = false,
 }: EmptyStateProps) {
   const { t } = useTranslation('core');
   const Icon = filtered ? Filter : Inbox;
+  if (compact) {
+    return (
+      <p data-testid="wk-empty-state" className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
+        {title ?? (filtered ? t('app.noMatchingData') : t('app.noData'))}
+      </p>
+    );
+  }
   return (
     <div
       data-testid="wk-empty-state"
@@ -192,6 +202,11 @@ export interface DataRegionProps {
   onCreate?: () => void;
   createLabel?: string;
   onClearFilters?: () => void;
+  /** Câu hiện khi chưa có dữ liệu, thay cho "Chưa có dữ liệu". */
+  emptyTitle?: string;
+  emptyDescription?: string;
+  /** Trạng thái rỗng và đang tải thu gọn, cho thẻ nhỏ. */
+  compact?: boolean;
   children: React.ReactNode;
 }
 
@@ -207,6 +222,9 @@ export function DataRegion({
   onCreate,
   createLabel,
   onClearFilters,
+  emptyTitle,
+  emptyDescription,
+  compact,
   children,
 }: DataRegionProps) {
   if (isForbidden || (isApiError(error) && error.status === 403 && error.code === 'permission_denied')) {
@@ -215,7 +233,7 @@ export function DataRegion({
     return <ForbiddenState requiredPermission={perm} scope={scope} />;
   }
   if (isLoading) {
-    return <LoadingState />;
+    return compact ? <Skeleton className="h-4 w-3/5" /> : <LoadingState />;
   }
   if (error) {
     return <ErrorState error={error} onRetry={onRetry} />;
@@ -227,6 +245,9 @@ export function DataRegion({
         onCreate={onCreate}
         createLabel={createLabel}
         onClearFilters={onClearFilters}
+        title={filtered ? undefined : emptyTitle}
+        description={filtered ? undefined : emptyDescription}
+        compact={compact}
       />
     );
   }

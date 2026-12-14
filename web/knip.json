@@ -37,6 +37,7 @@
     "@hieunyit/webkit-testkit",
     "playwright-core",
     "@tanstack/react-router",
-    "openapi-typescript"
+    "openapi-typescript",
+    "@fontsource-variable/inter"
   ]
 }

@@ -65,7 +65,8 @@ import { ServiceAccountDetail } from './service-accounts/ServiceAccountDetail';
 import { SubjectPicker } from '../../lib/SubjectPicker';
 import { enumLabel } from '../../lib/enumLabel';
 import { UnusedTokensSection } from './system/UnusedTokensSection';
-import { EffectivePermissionsTab, OwnershipsCard, UserSessionsTab, UserTokensTab } from './UserDetailPanels';
+import { useAuditActionLabel } from './audit/AuditSection';
+import { EffectivePermissionsTab, OwnershipsCard, UserOverviewTab, UserSessionsTab, UserTokensTab } from './UserDetailPanels';
 
 // Schema sinh từ OpenAPI (POST /users, /groups, /service-accounts), spec §5 #31.
 const inviteSchema = UserInviteRequestSchema.pick({ email: true, name: true });
@@ -171,6 +172,17 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
   });
 
   const pager = useUrlPagination(urlState.page_token, setUrl, usersQuery.data?.next_page_token);
+  // GET /users chỉ đếm khi được hỏi: đếm một lần cho mỗi bộ lọc, không đếm lại ở từng trang. Thiếu tổng thật thì chân
+  // bảng hiện số dòng của trang và "Chọn tất cả N" không bao giờ xuất hiện.
+  const onePage = !urlState.page_token && usersQuery.data !== undefined && !usersQuery.data.next_page_token;
+  const totalQuery = useQuery({
+    queryKey: ['admin', 'users', 'total', { q: q.length >= 2 ? q : '', status, groupId }],
+    enabled: usersQuery.data !== undefined && usersQuery.data.total_size === undefined && !onePage,
+    queryFn: () =>
+      api.GET('/users', {
+        query: { q: q.length >= 2 ? q : undefined, status: status || undefined, group_id: groupId || undefined, page_size: 1, include_total: true },
+      }),
+  });
 
   const groupsQuery = useQuery({
     queryKey: ['admin', 'groups', 'options'],
@@ -225,6 +237,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
   });
 
   const extraUserTabs = useSlot('user.detail.tabs');
+  const actionLabel = useAuditActionLabel(Boolean(selectedUser));
 
   const inviteForm = useWebkitForm(inviteSchema, { defaultValues: { email: '', name: '' } });
 
@@ -330,7 +343,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
               </span>
               <span className="flex min-w-0 flex-col">
                 <span className="font-semibold text-[var(--wk-fg)]">{u.name}</span>
-                <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{u.email}</span>
+                <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] [overflow-wrap:anywhere]">{u.email}</span>
               </span>
             </div>
           );
@@ -460,17 +473,19 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
                 void qc.invalidateQueries({ queryKey: ['admin', 'users'] });
               }}
             />
-            <Button
-              variant="danger"
-              disabledReason={
-                canManage.allowed
-                  ? undefined
-                  : t('admin.requiresPermission', { permission: 'user:manage' })
-              }
-              onClick={() => setDisableTargets([selectedUser])}
-            >
-              {t('admin.actionDisable')}
-            </Button>
+            {selectedUser.status !== 'disabled' && (
+              <Button
+                variant="danger"
+                disabledReason={
+                  canManage.allowed
+                    ? undefined
+                    : t('admin.requiresPermission', { permission: 'user:manage' })
+                }
+                onClick={() => setDisableTargets([selectedUser])}
+              >
+                {t('admin.actionDisable')}
+              </Button>
+            )}
             </>
           }
           aside={
@@ -507,26 +522,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
             {
               id: 'overview',
               label: t('app.overview'),
-              content: (
-                <Card>
-                  <CardContent className="p-5">
-                    <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-[length:var(--wk-text-sm)]">
-                      <div>
-                        <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">ID</dt>
-                        <dd className="mt-1">
-                          <CopyableValue value={selectedUser.id} />
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.colCreated')}</dt>
-                        <dd className="mt-1">
-                          <RelativeTime value={selectedUser.created_at} />
-                        </dd>
-                      </div>
-                    </dl>
-                  </CardContent>
-                </Card>
-              ),
+              content: <UserOverviewTab user={selectedUser} />,
             },
             ...(canManage.allowed
               ? [
@@ -551,6 +547,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
             isLoading: historyQuery.isLoading,
             error: historyQuery.error,
             onRetry: () => void historyQuery.refetch(),
+            actionLabel,
           }}
         />
         {disableDialog}
@@ -583,7 +580,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
           error: usersQuery.error,
           ...pagerProps(pager),
           ...pageSizeProps(urlState.page_size, setUrl),
-          totalSize: usersQuery.data?.total_size ?? usersQuery.data?.items.length,
+          totalSize: usersQuery.data?.total_size ?? (onePage ? usersQuery.data?.items.length : totalQuery.data?.total_size),
           onRetry: () => void usersQuery.refetch(),
           orderBy,
           onOrderByChange: setOrderBy,
@@ -691,6 +688,8 @@ function GroupsSection({ dialog, setDialog }: IamSectionProps) {
         searchPlaceholder={t('admin.groups.search')}
         tableProps={{
           tableId: 'admin.groups',
+          emptyTitle: t('admin.groups.emptyTitle'),
+          emptyDescription: t('admin.groups.emptyDesc'),
           filtered: gUrl.gq.trim() !== '',
           onClearFilters: gUrl.gq ? () => setGUrl({ gq: '' }) : undefined,
           data: query.data?.items ?? [],
@@ -786,6 +785,8 @@ function ServiceAccountsSection({ dialog, setDialog }: IamSectionProps) {
       <ListPage
         tableProps={{
           tableId: 'admin.service-accounts',
+          emptyTitle: t('admin.serviceAccounts.emptyTitle'),
+          emptyDescription: t('admin.serviceAccounts.emptyDesc'),
           data: query.data?.items ?? [],
           columns,
           isLoading: query.isLoading,

@@ -52,7 +52,9 @@
         "removed": "Member removed",
         "sourceLocked": "Member is managed by {{source}} and cannot be changed here"
       },
-      "search": "Search groups by name"
+      "search": "Search groups by name",
+      "emptyTitle": "No groups yet",
+      "emptyDesc": "Assign roles to groups instead of people to keep access easy to manage."
     },
     "serviceAccounts": {
       "editTitle": "Edit service account",
@@ -72,7 +74,9 @@
       "tokenSaved": "I have saved the token",
       "tokenRevoked": "Token revoked",
       "revokeTitle": "Revoke token {{name}}",
-      "revokeDesc": "Every system using this token will be rejected immediately. This cannot be undone."
+      "revokeDesc": "Every system using this token will be rejected immediately. This cannot be undone.",
+      "emptyTitle": "No service accounts yet",
+      "emptyDesc": "For software that calls the API, instead of a person's account."
     },
     "rbac": {
       "back": "Back to list",
@@ -225,7 +229,10 @@
       "batchAllOk": "Invited {{count}} people.",
       "batchNoneApplied": "Nobody was invited (all or nothing). Fix the failing rows and retry.",
       "batchNotApplied": "Not applied",
-      "exportTitle": "Export users"
+      "exportTitle": "Export users",
+      "roles": "Roles",
+      "noRoles": "No roles yet",
+      "ownsNothing": "Owns no resources"
     },
     "unusedTokens": {
       "tab": "Unused tokens",
@@ -337,7 +344,20 @@
       "user": "User",
       "group": "Group",
       "service_account": "Service account",
-      "system": "System"
+      "system": "System",
+      "api_token": "API token",
+      "email_template": "Email template",
+      "export": "Export",
+      "export_kind": "Export kind",
+      "idp": "SSO provider",
+      "import": "Import",
+      "job": "Job",
+      "plugin": "Plugin",
+      "privacy_notice": "Privacy notice",
+      "role": "Role",
+      "role_binding": "Role binding",
+      "settings": "Settings",
+      "storage_object": "File"
     },
     "groupSource": {
       "manual": "Manual",
