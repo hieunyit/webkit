@@ -21,5 +21,15 @@ services:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 5s
       retries: 10
+  # Dev read cache: app -> WEBKIT_REDIS_URL=redis://localhost:6379/0 (docs/guides/redis.md). No password, so it listens on
+  # this machine only; nothing is kept on disk.
+  redis:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-ttl"]
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 10
 volumes:
   pgdata:

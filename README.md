@@ -52,7 +52,7 @@ Yêu cầu: Docker, Node.js ≥ 20 (CI dùng 24), Go 1.26 (hoặc dùng image `g
 ### 1. Hạ tầng dev
 
 ```sh
-docker compose up -d          # Postgres 16 (localhost:5432, user/pass/db = webkit) + Mailpit (SMTP :1025, UI http://localhost:8025)
+docker compose up -d          # Postgres 16 (localhost:5432, user/pass/db = webkit) + Mailpit (SMTP :1025, UI http://localhost:8025) + Redis 7.2 (localhost:6379)
 make db                       # chỉ Postgres
 ```
 
@@ -76,7 +76,7 @@ k() { echo "1:$(openssl rand -base64 32)"; }
 export WEBKIT_DB_URL='postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable'
 export WEBKIT_KEYS_PAGE_TOKEN="$(k)" WEBKIT_KEYS_TOTP="$(k)" WEBKIT_KEYS_CSRF="$(k)" WEBKIT_KEYS_SSO_COOKIE="$(k)"
 export WEBKIT_SMTP_URL='smtp://localhost:1025?tls=none'   # Mailpit; tls=none chỉ hợp lệ khi app.deploy_env=dev
-# tuỳ chọn, cache đọc dùng chung (docs/guides/redis.md): export WEBKIT_REDIS_URL='redis://localhost:6379/0'
+export WEBKIT_REDIS_URL='redis://localhost:6379/0'         # cache đọc (docs/guides/redis.md); bỏ dòng này thì chỉ dùng PostgreSQL
 
 go run ./cmd/server migrate                                   # lõi + plugin: tạo role webkit_plugin_inventory (dev: mật khẩu dẫn xuất)
 go run ./cmd/server create-admin admin@example.test "Admin"   # in ra link mời để đặt mật khẩu

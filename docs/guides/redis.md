@@ -2,7 +2,10 @@
 
 Không cấu hình Redis thì webkit chạy đầy đủ chỉ với PostgreSQL. Có Redis thì request đọc nhanh hơn (số đo: docs/PERF.md). Lý do và giới hạn: docs/adr/ADR-redis-optional.md.
 
-## Bật
+## Chạy trên máy dev
+`docker compose up -d` đã có sẵn Redis (chỉ nghe ở `127.0.0.1:6379`, không mật khẩu). Đặt `WEBKIT_REDIS_URL=redis://localhost:6379/0` rồi chạy server.
+
+## Bật khi triển khai
 1. Đặt `WEBKIT_REDIS_URL` cho **mọi pod của app**. Production bắt buộc TLS: `rediss://user:mật-khẩu@host:6380/0`.
 2. Helm: thêm khoá `WEBKIT_REDIS_URL` vào Secret của app, rồi mở đường mạng:
    ```yaml
