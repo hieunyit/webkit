@@ -184,8 +184,17 @@ func TestOPS05_MaintenanceMode(t *testing.T) {
 	h.ServeHTTP(wUser, rUser)
 	var prob map[string]any
 	_ = json.Unmarshal(wUser.Body.Bytes(), &prob)
-	if wUser.Code != 503 || prob["code"] != apierr.CodeUnavailable || wUser.Header().Get("Retry-After") != "30" {
+	if wUser.Code != 503 || prob["code"] != apierr.CodeUnavailable || prob["maintenance"] != true || wUser.Header().Get("Retry-After") != "30" {
 		t.Fatalf("regular user maintenance: %d %v", wUser.Code, prob)
+	}
+
+	// A dataset query is a read sent as POST: it keeps working; a lookalike path does not.
+	for path, want := range map[string]int{"/api/v1/datasets/core.jobs:query": 200, "/api/v1/jobs:batchCancel": 503, "/api/v1/datasets/core.jobs:other": 503} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", path, nil).WithContext(rUser.Context()))
+		if w.Code != want {
+			t.Errorf("POST %s during maintenance: %d, want %d", path, w.Code, want)
+		}
 	}
 
 	// Super admin write -> 200

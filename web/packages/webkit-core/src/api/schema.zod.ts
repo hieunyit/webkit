@@ -89,6 +89,7 @@ export const ProblemSchema = /* @__PURE__ */ (() =>
     state: z.string().optional(),
     missing: z.array(z.string()).optional(),
     required_by: z.array(z.string()).optional(),
+    maintenance: z.boolean().optional(),
     violating_count: z.int().optional(),
     count: z.int().min(0).optional(),
     max: z.int().min(1).optional(),
@@ -503,6 +504,7 @@ export const ServiceAccountSchema = /* @__PURE__ */ (() =>
     name: z.string().max(120),
     description: z.string().max(500).optional(),
     owner_user_id: IdSchema,
+    owner_name: z.string().optional(),
     status: z.enum(['active', 'disabled']),
     created_at: TimestampSchema,
     updated_at: TimestampSchema,
@@ -513,6 +515,7 @@ export const ServiceAccountInputSchema = /* @__PURE__ */ (() =>
   ServiceAccountSchema.omit({
     version: true,
     id: true,
+    owner_name: true,
     status: true,
     created_at: true,
     updated_at: true,
@@ -587,6 +590,7 @@ export const RoleBindingSchema = /* @__PURE__ */ (() =>
     version: z.int(),
     subject_type: z.enum(['user', 'group', 'service_account']),
     subject_id: IdSchema,
+    subject_name: z.string().optional(),
     role_id: IdSchema,
     scope: ScopeRefSchema.optional(),
     expires_at: TimestampSchema.optional(),
@@ -599,6 +603,7 @@ export const RoleBindingInputSchema = /* @__PURE__ */ (() =>
   RoleBindingSchema.omit({
     id: true,
     version: true,
+    subject_name: true,
     created_by: true,
     created_at: true,
   }))();

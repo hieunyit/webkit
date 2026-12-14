@@ -18,7 +18,9 @@
     "requiresWrite": "Cần quyền resource:write",
     "allEnv": "Mọi môi trường",
     "kind": "Loại",
-    "scopeLabel": "Phạm vi"
+    "scopeLabel": "Phạm vi",
+    "summaryEmpty": "Chưa có tài nguyên nào",
+    "summaryNoEnv": "Chưa gán"
   },
   "bulk": {
     "setEnv": "Đổi môi trường",

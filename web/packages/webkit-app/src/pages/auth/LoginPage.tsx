@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import type { z } from 'zod';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +19,7 @@ import {
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
 import { safeInternalPath } from '../../lib/safePath';
-import { AuthCardShell } from './AuthCardShell';
+import { AuthCardShell, usePublicSignInConfig } from './AuthCardShell';
 
 // Schema sinh từ OpenAPI (POST /auth/sessions), spec §5 #31.
 const loginSchema = CreateSessionBodySchema;
@@ -39,8 +39,9 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const privacyUrl = safePrivacyUrl(useTheme().brand.privacyPolicyUrl);
 
-  const [ssoMode, setSsoMode] = useState<'off' | 'optional' | 'enforced'>('optional');
-  const [providers, setProviders] = useState<{ id: string; name: string }[]>([]);
+  const signIn = usePublicSignInConfig().data;
+  const ssoMode = signIn?.mode ?? 'optional';
+  const providers = signIn?.providers ?? [];
   const [topErrors, setTopErrors] = useState<string[]>([]);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -56,23 +57,6 @@ export default function LoginPage() {
   const form = useWebkitForm(loginSchema, {
     defaultValues: { email: '', password: '' },
   });
-
-  useEffect(() => {
-    let active = true;
-    api
-      .GET('/auth/sso/providers', { skipErrorHooks: true })
-      .then((res) => {
-        if (!active) return;
-        setSsoMode(res.mode ?? 'optional');
-        setProviders(res.providers ?? []);
-      })
-      .catch(() => {
-        // Ignore if SSO endpoint unavailable
-      });
-    return () => {
-      active = false;
-    };
-  }, [api]);
 
   const onSubmit = form.handleSubmit(async (values: LoginFormValues) => {
     setTopErrors([]);

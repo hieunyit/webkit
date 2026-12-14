@@ -520,14 +520,16 @@ func Timeout(d time.Duration) func(http.Handler) http.Handler {
 	}
 }
 
-// Maintenance blocks unsafe API writes with 503 unavailable when active, while allowing super admins (OPS-05).
+// Maintenance blocks unsafe API writes with 503 unavailable when active, while allowing super admins (OPS-05). The
+// problem carries maintenance: true, which tells it apart from the 503s of a busy or timed-out dependency. Dataset
+// queries are POST requests that only read, so they keep working like every other read.
 func Maintenance(active func(ctx context.Context) bool, retryAfterSeconds int) func(http.Handler) http.Handler {
 	if retryAfterSeconds <= 0 {
 		retryAfterSeconds = 60
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if isSafeMethod(r.Method) || active == nil || !active(r.Context()) {
+			if isSafeMethod(r.Method) || isDatasetQuery(r) || active == nil || !active(r.Context()) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -535,9 +537,13 @@ func Maintenance(active func(ctx context.Context) bool, retryAfterSeconds int) f
 				next.ServeHTTP(w, r)
 				return
 			}
-			apierr.Write(w, r, apierr.Unavailable(retryAfterSeconds))
+			apierr.Write(w, r, apierr.Unavailable(retryAfterSeconds).With("maintenance", true))
 		})
 	}
+}
+
+func isDatasetQuery(r *http.Request) bool {
+	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/v1/datasets/") && strings.HasSuffix(r.URL.Path, ":query")
 }
 
 func isSafeMethod(m string) bool {

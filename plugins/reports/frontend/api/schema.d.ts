@@ -230,6 +230,8 @@ export interface components {
             missing?: string[];
             /** @description plugin_required_by - các plugin đang bật phụ thuộc plugin này */
             required_by?: string[];
+            /** @description 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác */
+            maintenance?: boolean;
             violating_count?: number;
             /** @description batch_too_large - số mục khớp (filter) hoặc số id gửi lên */
             count?: number;

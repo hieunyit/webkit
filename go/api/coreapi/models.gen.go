@@ -2678,6 +2678,9 @@ type Problem struct {
 	Errors   *[]FieldError `json:"errors,omitempty"`
 	Instance *string       `json:"instance,omitempty"`
 
+	// Maintenance 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác
+	Maintenance *bool `json:"maintenance,omitempty"`
+
 	// Max batch_too_large - số mục tối đa của một lô
 	Max *int `json:"max,omitempty"`
 
@@ -2756,7 +2759,10 @@ type RoleBinding struct {
 	Scope  *ScopeRef `json:"scope,omitempty"`
 
 	// SubjectId Chuỗi UUIDv7
-	SubjectId   Id                     `json:"subject_id"`
+	SubjectId Id `json:"subject_id"`
+
+	// SubjectName Tên hiển thị của chủ thể; vắng mặt khi chủ thể không còn tồn tại
+	SubjectName *string                `json:"subject_name,omitempty"`
 	SubjectType RoleBindingSubjectType `json:"subject_type"`
 
 	// Version Phiên bản cho If-Match của PATCH/DELETE (mỗi phần tử danh sách đều có)
@@ -2855,6 +2861,9 @@ type ServiceAccount struct {
 	// Id Chuỗi UUIDv7
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
+
+	// OwnerName Tên hiển thị của chủ sở hữu
+	OwnerName *string `json:"owner_name,omitempty"`
 
 	// OwnerUserId Chuỗi UUIDv7
 	OwnerUserId Id                   `json:"owner_user_id"`
@@ -5547,6 +5556,14 @@ func (a *Problem) UnmarshalJSON(b []byte) error {
 		delete(object, "instance")
 	}
 
+	if raw, found := object["maintenance"]; found {
+		err = runtime.JSONUnmarshal(raw, &a.Maintenance)
+		if err != nil {
+			return fmt.Errorf("error reading 'maintenance': %w", err)
+		}
+		delete(object, "maintenance")
+	}
+
 	if raw, found := object["max"]; found {
 		err = runtime.JSONUnmarshal(raw, &a.Max)
 		if err != nil {
@@ -5707,6 +5724,13 @@ func (a Problem) MarshalJSON() ([]byte, error) {
 		object["instance"], err = runtime.JSONMarshal(a.Instance)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'instance': %w", err)
+		}
+	}
+
+	if a.Maintenance != nil {
+		object["maintenance"], err = runtime.JSONMarshal(a.Maintenance)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'maintenance': %w", err)
 		}
 	}
 

@@ -1,6 +1,6 @@
 -- name: GetServiceAccount :one
-SELECT id, name, description, owner_user_id, status, version, created_at, updated_at
-FROM core.service_accounts WHERE id = @id;
+SELECT sa.id, sa.name, sa.description, sa.owner_user_id, u.name AS owner_name, sa.status, sa.version, sa.created_at, sa.updated_at
+FROM core.service_accounts sa JOIN core.users u ON u.id = sa.owner_user_id WHERE sa.id = @id;
 
 -- name: ListServiceAccountBindingScopes :many
 SELECT DISTINCT scope_module, scope_kind, scope_id FROM core.role_bindings

@@ -1,39 +1,203 @@
 import React from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { Slot, useAuth, useTheme } from '@hieunyit/webkit-core';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, LoadingState } from '@hieunyit/webkit-ui';
+import { Slot, useAuth, usePermission, useTheme } from '@hieunyit/webkit-core';
+import { Card, CardContent, CardHeader, CardTitle, DataRegion, RelativeTime } from '@hieunyit/webkit-ui';
+import { RequireBundle } from '../i18n/lazyBundles';
+import { NOTIFICATION_COUNT_KEY } from '../shell/notificationKeys';
 
-export default function HomePage() {
+type Row = (string | number | boolean | null)[];
+
+/** Tổng của cột cuối (chỉ số count) trên các dòng có giá trị chiều đầu tiên nằm trong `keys` (bỏ trống = mọi dòng). */
+function sum(rows: Row[], ...keys: string[]): number {
+  return rows.reduce((n, r) => (keys.length === 0 || keys.includes(String(r[0])) ? n + Number(r[r.length - 1] ?? 0) : n), 0);
+}
+
+/** Số liệu đã gộp của lõi (POST /datasets/{id}:query). Chỉ gọi khi người xem có quyền của dataset. */
+function useDataset(id: string, groupBy: string, enabled: boolean, days?: number) {
+  const { api } = useAuth();
+  return useQuery({
+    queryKey: ['home', id],
+    enabled,
+    staleTime: 60_000,
+    queryFn: () => {
+      const start = new Date();
+      start.setUTCHours(0, 0, 0, 0);
+      start.setUTCDate(start.getUTCDate() - ((days ?? 1) - 1));
+      return api.POST('/datasets/{dataset_id}:query', {
+        path: { dataset_id: id },
+        body: { group_by: [groupBy], ...(days ? { start_at: start.toISOString() } : {}) },
+      });
+    },
+    select: (r) => r.rows as Row[],
+  });
+}
+
+interface StatProps {
+  label: string;
+  to: string;
+  search?: Record<string, string>;
+  query: { data?: Row[]; isLoading: boolean; error: unknown; refetch: () => unknown };
+  value: (rows: Row[]) => number;
+  detail: (rows: Row[]) => string;
+}
+
+function Stat({ label, to, search, query, value, detail }: StatProps) {
+  return (
+    <Card className="relative p-5 focus-within:ring-2 focus-within:ring-[var(--wk-focus)] hover:border-[var(--wk-primary)]">
+      <Link
+        to={to as never}
+        search={(search ?? {}) as never}
+        className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] after:absolute after:inset-0 focus-visible:outline-none"
+      >
+        {label}
+      </Link>
+      {query.data ? (
+        <>
+          <p className="text-[length:var(--wk-text-xl)] font-semibold tabular-nums text-[var(--wk-fg)]">{value(query.data).toLocaleString()}</p>
+          <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{detail(query.data)}</p>
+        </>
+      ) : (
+        // Lỗi hoặc đang tải: không bao giờ hiện số 0 giả.
+        <p className="text-[length:var(--wk-text-xl)] text-[var(--wk-muted-fg)]" aria-busy={query.isLoading || undefined}>
+          {query.error ? '—' : '…'}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function RecentActivity() {
+  const { t, i18n } = useTranslation('core');
+  const { api } = useAuth();
+  const events = useQuery({
+    queryKey: ['home', 'recent-activity'],
+    staleTime: 30_000,
+    queryFn: () => api.GET('/audit-events', { query: { order_by: '-occurred_at', page_size: 6 } }),
+  });
+  const actions = useQuery({
+    queryKey: ['home', 'audit-actions'],
+    staleTime: 5 * 60_000,
+    queryFn: () => api.GET('/audit-actions', { query: { page_size: 200 } }),
+    select: (r) => new Map(r.items.map((a) => [a.code, a.label])),
+  });
+  const label = (code: string) => actions.data?.get(code)?.[i18n.language.startsWith('en') ? 'en' : 'vi'] || code;
+  const items = events.data?.items ?? [];
+  return (
+    <Card>
+      <CardHeader bordered className="flex-row items-center justify-between">
+        <CardTitle>{t('home.recent')}</CardTitle>
+        <Link to={'/admin/security' as never} className="text-[length:var(--wk-text-sm)] text-[var(--wk-primary)] hover:underline">
+          {t('home.viewAll')}
+        </Link>
+      </CardHeader>
+      <CardContent>
+        <DataRegion
+          isLoading={events.isLoading}
+          error={events.error}
+          isEmpty={false}
+          onRetry={() => void events.refetch()}
+        >
+          {items.length === 0 && <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('home.noRecent')}</p>}
+          <ul className="divide-y divide-[var(--wk-border)] text-[length:var(--wk-text-sm)]">
+            {items.map((e) => (
+              <li key={e.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
+                <span className="min-w-0">
+                  <span className="font-semibold">{e.actor.name || t('home.system')}</span>{' · '}
+                  <Link to={'/admin/security' as never} search={{ event: e.id } as never} className="hover:underline">
+                    {label(e.action)}
+                  </Link>
+                </span>
+                <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                  <RelativeTime value={e.occurred_at} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </DataRegion>
+      </CardContent>
+    </Card>
+  );
+}
+
+function Home() {
   const { t } = useTranslation('core');
-  const { user } = useAuth();
+  const { user, api } = useAuth();
   const { brand } = useTheme();
+  const users = usePermission('user:manage').allowed;
+  const audit = usePermission('audit:read').allowed;
+  const system = usePermission('system:manage').allowed;
+
+  const usersBy = useDataset('core.users_by_status', 'status', users);
+  const logins = useDataset('core.logins_daily', 'result', audit, 7);
+  const jobs = useDataset('core.jobs', 'state', system);
+  const unread = useQuery({
+    queryKey: NOTIFICATION_COUNT_KEY, // cùng khoá với chấm chưa đọc trên thanh trên cùng
+    queryFn: () => api.GET('/me/notifications:count', { background: true, skipErrorHooks: true }),
+    select: (r): Row[] => [['unread', r.unread_count]],
+  });
 
   return (
     <div className="space-y-6">
       <div className="space-y-1">
         <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
-          {t('nav.home')}
+          {user ? t('home.greeting', { name: user.name || user.email }) : t('nav.home')}
         </h1>
-        <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
-          {brand.name} {user ? `— ${user.name}` : ''}
-        </p>
+        <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{brand.name}</p>
       </div>
 
-      <Slot
-        name="home.widgets"
-        fallback={<LoadingState rows={2} />}
-        className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
-      />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {users && (
+          <Stat
+            label={t('home.users')}
+            to="/admin/iam"
+            query={usersBy}
+            value={(r) => sum(r)}
+            detail={(r) =>
+              [
+                t('home.usersActive', { count: sum(r, 'active') }),
+                sum(r, 'locked') > 0 && t('home.usersLocked', { count: sum(r, 'locked') }),
+                sum(r, 'invited') > 0 && t('home.usersInvited', { count: sum(r, 'invited') }),
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            }
+          />
+        )}
+        {audit && (
+          <Stat
+            label={t('home.signIns')}
+            to="/admin/security"
+            query={logins}
+            value={(r) => sum(r, 'success')}
+            detail={(r) => (sum(r, 'failure') > 0 ? t('home.signInsFailed', { count: sum(r, 'failure') }) : t('home.signInsNoFailed'))}
+          />
+        )}
+        {system && (
+          <Stat
+            label={t('home.jobsFailed')}
+            to="/admin/system"
+            search={{ tab: 'jobs', jstatus: 'failed' }}
+            query={jobs}
+            value={(r) => sum(r, 'failed')}
+            detail={(r) => t('home.jobsWaiting', { count: sum(r, 'queued', 'running') })}
+          />
+        )}
+        <Stat label={t('home.unread')} to="/inbox" query={unread} value={(r) => sum(r)} detail={() => t('home.openInbox')} />
+      </div>
 
-      <Card>
-        <CardHeader bordered>
-          <CardTitle>{brand.name}</CardTitle>
-          <CardDescription>{t('shortcuts.globalSearch')}: Ctrl K</CardDescription>
-        </CardHeader>
-        <CardContent className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
-          {t('shortcuts.showHelp')}: ?
-        </CardContent>
-      </Card>
+      <Slot name="home.widgets" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" />
+
+      {audit && <RecentActivity />}
     </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <RequireBundle name="home">
+      <Home />
+    </RequireBundle>
   );
 }

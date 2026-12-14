@@ -221,7 +221,7 @@ export function AcceptInvitePage() {
           <Input type="password" {...form.register('password')} />
         </FormField>
         <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting}>
-          {t('auth.continue')}
+          {t('auth.inviteTitle')}
         </Button>
       </form>
     </AuthCardShell>

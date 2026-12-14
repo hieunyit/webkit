@@ -324,7 +324,7 @@ func (s *Service) queryServiceAccounts(ctx context.Context, sf saFilter, sortCol
 	}
 	seek := pagination.KeysetWhere(sortCols, after, f.add)
 	rows, err := s.DB.Query(ctx, `
-		SELECT sa.id, sa.name, sa.description, sa.owner_user_id, sa.status, sa.version, sa.created_at, sa.updated_at`+pagination.SelectKeys(sortCols)+`
+		SELECT sa.id, sa.name, sa.description, sa.owner_user_id, (SELECT u.name FROM core.users u WHERE u.id = sa.owner_user_id), sa.status, sa.version, sa.created_at, sa.updated_at`+pagination.SelectKeys(sortCols)+`
 		FROM core.service_accounts sa
 		WHERE (`+cond+`) AND (`+allowed+`) AND `+seek+`
 		ORDER BY `+pagination.OrderBy(sortCols)+`
@@ -335,7 +335,7 @@ func (s *Service) queryServiceAccounts(ctx context.Context, sf saFilter, sortCol
 	defer rows.Close()
 	for rows.Next() {
 		var sa ServiceAccountView
-		dest, kv := scanKeys([]any{&sa.ID, &sa.Name, &sa.Description, &sa.OwnerUserID, &sa.Status, &sa.Version, &sa.CreatedAt, &sa.UpdatedAt}, len(sortCols))
+		dest, kv := scanKeys([]any{&sa.ID, &sa.Name, &sa.Description, &sa.OwnerUserID, &sa.OwnerName, &sa.Status, &sa.Version, &sa.CreatedAt, &sa.UpdatedAt}, len(sortCols))
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}

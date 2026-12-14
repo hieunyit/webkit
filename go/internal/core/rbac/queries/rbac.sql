@@ -392,3 +392,10 @@ SELECT (EXISTS(SELECT 1 FROM core.service_accounts sa WHERE sa.id = @sa_id::uuid
               WHERE ae.actor_type = 'user' AND ae.actor_id = @user_id::uuid
                 AND ((ae.action = 'service_account.created' AND ae.target_type = 'service_account' AND ae.target_id = @sa_id::uuid)
                   OR (ae.action = 'service_account.token_created' AND ae.changes->>'service_account_id' = (@sa_id::uuid)::text))))::boolean AS controlled;
+
+-- name: SubjectNames :many
+SELECT id, name FROM core.users WHERE id = ANY(@user_ids::uuid[])
+UNION ALL
+SELECT id, name FROM core.groups WHERE id = ANY(@group_ids::uuid[])
+UNION ALL
+SELECT id, name FROM core.service_accounts WHERE id = ANY(@service_account_ids::uuid[]);

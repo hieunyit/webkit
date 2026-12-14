@@ -36,8 +36,8 @@ func (q *Queries) EnableServiceAccount(ctx context.Context, id uuid.UUID) error 
 }
 
 const getServiceAccount = `-- name: GetServiceAccount :one
-SELECT id, name, description, owner_user_id, status, version, created_at, updated_at
-FROM core.service_accounts WHERE id = $1
+SELECT sa.id, sa.name, sa.description, sa.owner_user_id, u.name AS owner_name, sa.status, sa.version, sa.created_at, sa.updated_at
+FROM core.service_accounts sa JOIN core.users u ON u.id = sa.owner_user_id WHERE sa.id = $1
 `
 
 type GetServiceAccountRow struct {
@@ -45,6 +45,7 @@ type GetServiceAccountRow struct {
 	Name        string
 	Description string
 	OwnerUserID uuid.UUID
+	OwnerName   string
 	Status      string
 	Version     int64
 	CreatedAt   time.Time
@@ -59,6 +60,7 @@ func (q *Queries) GetServiceAccount(ctx context.Context, id uuid.UUID) (GetServi
 		&i.Name,
 		&i.Description,
 		&i.OwnerUserID,
+		&i.OwnerName,
 		&i.Status,
 		&i.Version,
 		&i.CreatedAt,

@@ -51,7 +51,8 @@
         "removeDesc": "The user will lose access granted through group {{group}}.",
         "removed": "Member removed",
         "sourceLocked": "Member is managed by {{source}} and cannot be changed here"
-      }
+      },
+      "search": "Search groups by name"
     },
     "serviceAccounts": {
       "editTitle": "Edit service account",
@@ -132,7 +133,9 @@
         "revokeTitle": "Revoke this binding?",
         "revokeDesc": "The subject loses the permissions granted by this binding.",
         "conflict": "The binding changed or cannot be edited. Reload and try again.",
-        "save": "Save"
+        "save": "Save",
+        "colSubject": "Assigned to",
+        "filterSubject": "Filter by user, group or service account"
       }
     },
     "audit": {
@@ -161,7 +164,10 @@
       "back": "Back to audit log",
       "system": "System",
       "viewDetail": "View details",
-      "exportTitle": "Export audit log"
+      "exportTitle": "Export audit log",
+      "from": "From date",
+      "to": "To date",
+      "actorPlaceholder": "Filter by actor"
     },
     "users": {
       "actionEnable": "Re-enable account",
@@ -281,7 +287,14 @@
       "download": "Download",
       "downloadFailed": "Could not download the file",
       "pluginsTab": "Plugins",
-      "apiCatalogTab": "API catalog"
+      "apiCatalogTab": "API catalog",
+      "groupSignIn": "Passwords and sessions",
+      "groupEmail": "Outgoing email (SMTP)",
+      "groupNotice": "Announcements and maintenance",
+      "sessionIdleMinutes": "Sign out when idle (minutes)",
+      "sessionIdleHelp": "A session ends after this long without activity.",
+      "testEmailHelp": "The test email uses the saved configuration; save your changes first. If it does not arrive, check the notify.send_email job in the job queue.",
+      "privacyNone": "No notice has been published yet. Write the content below to publish the first version."
     },
     "bulk": {
       "enable": "Re-enable",

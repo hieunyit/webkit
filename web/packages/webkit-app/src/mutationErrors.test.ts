@@ -34,7 +34,12 @@ describe('mutation error handling (one toast path)', () => {
     expect(await run({ error: problem(422, 'x'), onError: () => undefined })).not.toHaveBeenCalled();
     expect(await run({ error: problem(422, 'x'), silent: true })).not.toHaveBeenCalled();
   });
-  it('skips errors that already have an overlay (401/429/503)', async () => {
-    for (const s of [401, 429, 503]) expect(await run({ error: problem(s, 'x') })).not.toHaveBeenCalled();
+  it('reports a transient 503, but not the one of maintenance mode (it has its own page)', async () => {
+    expect(await run({ error: problem(503, 'busy') })).toHaveBeenCalledTimes(1);
+    const blocked = new ApiError({ status: 503, problem: { ...problem(503, 'x').problem, maintenance: true } } as never);
+    expect(await run({ error: blocked })).not.toHaveBeenCalled();
+  });
+  it('skips errors that already have an overlay (401/429)', async () => {
+    for (const s of [401, 429]) expect(await run({ error: problem(s, 'x') })).not.toHaveBeenCalled();
   });
 });

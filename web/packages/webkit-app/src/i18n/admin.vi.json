@@ -4,7 +4,7 @@
       "placeholder": {
         "user": "Tìm người dùng theo tên hoặc email",
         "group": "Tìm nhóm theo tên",
-        "service_account": "Tìm service account theo tên"
+        "service_account": "Tìm tài khoản dịch vụ theo tên"
       },
       "useId": "Dùng ID {{id}}",
       "clear": "Bỏ chọn {{label}}",
@@ -51,20 +51,21 @@
         "removeDesc": "Người dùng sẽ mất quyền cấp qua nhóm {{group}}.",
         "removed": "Đã gỡ thành viên",
         "sourceLocked": "Thành viên do {{source}} quản lý, không sửa được ở đây"
-      }
+      },
+      "search": "Tìm nhóm theo tên"
     },
     "serviceAccounts": {
-      "editTitle": "Sửa service account",
-      "updated": "Đã cập nhật service account",
+      "editTitle": "Sửa tài khoản dịch vụ",
+      "updated": "Đã cập nhật tài khoản dịch vụ",
       "disable": "Vô hiệu hoá",
       "disableTitle": "Vô hiệu hoá {{name}}",
-      "disableDesc": "Mọi token của service account sẽ ngừng hoạt động.",
-      "disabled": "Đã vô hiệu hoá service account",
+      "disableDesc": "Mọi token của tài khoản dịch vụ sẽ ngừng hoạt động.",
+      "disabled": "Đã vô hiệu hoá tài khoản dịch vụ",
       "enable": "Kích hoạt lại",
-      "enabled": "Đã kích hoạt lại service account",
+      "enabled": "Đã kích hoạt lại tài khoản dịch vụ",
       "createToken": "Tạo token",
-      "disabledNoToken": "Service account đang bị vô hiệu hoá",
-      "permsHelp": "Chọn quyền cho token. Để trống nếu dùng toàn bộ quyền của service account.",
+      "disabledNoToken": "Tài khoản dịch vụ đang bị vô hiệu hoá",
+      "permsHelp": "Chọn quyền cho token. Để trống nếu dùng toàn bộ quyền của tài khoản dịch vụ.",
       "expiresHelp": "Tối đa 365 ngày. Cần phiên đã xác thực lại gần đây.",
       "tokenCreatedTitle": "Token đã được tạo",
       "tokenOnce": "Sao chép token ngay bây giờ. Token chỉ hiện MỘT lần và không thể xem lại sau khi đóng hộp thoại này.",
@@ -132,7 +133,9 @@
         "revokeTitle": "Thu hồi gán quyền?",
         "revokeDesc": "Chủ thể sẽ mất các quyền do gán quyền này cấp.",
         "conflict": "Gán quyền đã thay đổi hoặc không thể sửa. Hãy tải lại rồi thử lại.",
-        "save": "Lưu"
+        "save": "Lưu",
+        "colSubject": "Người được gán",
+        "filterSubject": "Lọc theo người, nhóm hoặc tài khoản dịch vụ"
       }
     },
     "audit": {
@@ -161,7 +164,10 @@
       "back": "Quay lại nhật ký",
       "system": "Hệ thống",
       "viewDetail": "Xem chi tiết",
-      "exportTitle": "Xuất nhật ký kiểm toán"
+      "exportTitle": "Xuất nhật ký kiểm toán",
+      "from": "Từ ngày",
+      "to": "Đến ngày",
+      "actorPlaceholder": "Lọc theo người thực hiện"
     },
     "users": {
       "actionEnable": "Bật lại tài khoản",
@@ -223,13 +229,13 @@
     "unusedTokens": {
       "tab": "Token lâu không dùng",
       "title": "Token API không dùng quá {{days}} ngày",
-      "desc": "Token cá nhân và token service account còn hiệu lực nhưng không được dùng quá {{days}} ngày (policies.unused_token_days). Chủ token và super admin nhận thông báo hằng ngày; hãy thu hồi token không còn cần.",
+      "desc": "Token cá nhân và token tài khoản dịch vụ còn hiệu lực nhưng không được dùng quá {{days}} ngày (policies.unused_token_days). Chủ token và super admin nhận thông báo hằng ngày; hãy thu hồi token không còn cần.",
       "disabled": "Danh sách đang tắt (policies.unused_token_days = 0).",
       "empty": "Không có token nào lâu không dùng.",
       "name": "Token",
       "owner": "Chủ sở hữu",
       "ownerUser": "Người dùng",
-      "ownerSa": "Service account",
+      "ownerSa": "Tài khoản dịch vụ",
       "lastUsed": "Dùng lần cuối",
       "never": "Chưa dùng",
       "idleDays": "Số ngày không dùng",
@@ -281,7 +287,14 @@
       "download": "Tải xuống",
       "downloadFailed": "Không tải được file",
       "pluginsTab": "Plugin",
-      "apiCatalogTab": "Danh mục API"
+      "apiCatalogTab": "Danh mục API",
+      "groupSignIn": "Mật khẩu và phiên đăng nhập",
+      "groupEmail": "Email gửi đi (SMTP)",
+      "groupNotice": "Thông báo và bảo trì",
+      "sessionIdleMinutes": "Tự đăng xuất khi không hoạt động (phút)",
+      "sessionIdleHelp": "Phiên kết thúc sau khoảng thời gian này nếu người dùng không thao tác.",
+      "testEmailHelp": "Thư thử dùng cấu hình đã lưu; hãy lưu thay đổi trước khi gửi. Không nhận được thư thì xem tác vụ notify.send_email trong Hàng đợi tác vụ.",
+      "privacyNone": "Chưa phát hành thông báo nào. Soạn nội dung bên dưới để phát hành phiên bản đầu tiên."
     },
     "bulk": {
       "enable": "Bật lại",
@@ -322,7 +335,7 @@
     "subjectType": {
       "user": "Người dùng",
       "group": "Nhóm",
-      "service_account": "Service account",
+      "service_account": "Tài khoản dịch vụ",
       "system": "Hệ thống"
     },
     "groupSource": {
@@ -369,7 +382,7 @@
     },
     "ownerType": {
       "user": "Người dùng",
-      "service_account": "Service account"
+      "service_account": "Tài khoản dịch vụ"
     }
   },
   "rolePerm": {

@@ -38,7 +38,7 @@ describe('O2 C4: i18n', () => {
     expect(enumLabel(t, 'jobStatus', 'running')).toBe('Đang chạy');
     expect(enumLabel(t, 'importStatus', 'validating')).toBe('Đang kiểm tra');
     expect(enumLabel(t, 'importMode', 'upsert')).toBe('Tạo mới hoặc cập nhật');
-    expect(enumLabel(t, 'subjectType', 'service_account')).toBe('Service account');
+    expect(enumLabel(t, 'subjectType', 'service_account')).toBe('Tài khoản dịch vụ');
     expect(enumLabel(t, 'notificationType', 'core.job_finished')).toBe('Tác vụ nền hoàn tất');
     expect(enumKey('notificationType', 'core.job_finished')).toBe('enums.notificationType.core_job_finished');
     // Giá trị enum mới (spec: client chịu được) hiện nguyên văn.

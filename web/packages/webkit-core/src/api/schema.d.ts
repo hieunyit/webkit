@@ -2562,6 +2562,8 @@ export interface components {
             missing?: string[];
             /** @description plugin_required_by - các plugin đang bật phụ thuộc plugin này */
             required_by?: string[];
+            /** @description 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác */
+            maintenance?: boolean;
             violating_count?: number;
             /** @description batch_too_large - số mục khớp (filter) hoặc số id gửi lên */
             count?: number;
@@ -2908,6 +2910,8 @@ export interface components {
             name: string;
             description?: string;
             owner_user_id: components["schemas"]["Id"];
+            /** @description Tên hiển thị của chủ sở hữu */
+            readonly owner_name?: string;
             /** @enum {string} */
             readonly status: "active" | "disabled";
             readonly created_at: components["schemas"]["Timestamp"];
@@ -2980,6 +2984,8 @@ export interface components {
             /** @enum {string} */
             subject_type: "user" | "group" | "service_account";
             subject_id: components["schemas"]["Id"];
+            /** @description Tên hiển thị của chủ thể; vắng mặt khi chủ thể không còn tồn tại */
+            readonly subject_name?: string;
             role_id: components["schemas"]["Id"];
             scope?: components["schemas"]["ScopeRef"];
             expires_at?: components["schemas"]["Timestamp"];
@@ -4235,6 +4241,8 @@ export interface operations {
                     "application/json": {
                         /** @enum {string} */
                         mode: "off" | "optional" | "enforced";
+                        /** @description Nhãn môi trường triển khai cho trang đăng nhập (GET /meta cần đăng nhập) */
+                        deploy_env?: string;
                         providers: {
                             id: string;
                             name: string;
