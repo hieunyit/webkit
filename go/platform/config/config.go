@@ -52,7 +52,7 @@ type Config struct {
 		ReadHeaderTimeout time.Duration
 		MaxBodyBytes      int64
 	}
-	// Redis is optional (docs/adr/ADR-redis-optional.md): without a URL nothing uses it.
+	// `serve` requires the URL (docs/adr/ADR-redis.md); the other commands run without it.
 	Redis struct {
 		URL            string // secret: env only (WEBKIT_REDIS_URL)
 		Prefix         string // of every key; default wk:<app.name>:<app.deploy_env>:

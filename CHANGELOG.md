@@ -8,6 +8,9 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Phá vỡ
+- Redis là thành phần bắt buộc: `serve` không khởi động khi thiếu `WEBKIT_REDIS_URL`, và `limits.rate_limit_store` mặc định là
+  `redis`. Trước khi nâng cấp: thêm khoá này vào Secret của app và sửa `networkPolicy.egress.redis`. Tài khoản Redis cần thêm
+  quyền `+pttl +incrby`. Xem docs/guides/redis.md.
 - T2 (Helm): với Argo CD và mọi công cụ dùng `helm template`, phải đặt `pluginDB.existingSecret`; chart từ chối render thay vì
   sinh mật khẩu plugin mới ở mỗi lần sync. Pod app và CronJob mount ConfigMap `<fullname>-app-config`; `<fullname>-config`
   chỉ còn cho Job migrate. Cách chuyển: docs/runbook.md 2.1b.
@@ -67,7 +70,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   (`limits.bulk_read_flush_interval`/`_keys`, metric `webkit_bulk_read_*`), timeout phiên cho role plugin
   (manifest `limits.statement_timeout`/`lock_timeout`/`idle_in_transaction_timeout`, trần `plugins.max_lock_timeout`/
   `plugins.max_idle_in_transaction_timeout`), `webkit_db_pool_*{plugin}` và hàng dashboard theo pool/role. Tài liệu:
-  `docs/guides/pgbouncer.md`, `docs/adr/ADR-redis-optional.md` (đề xuất, chưa duyệt), docs/PERF.md "Q — DBA: Q2".
+  `docs/guides/pgbouncer.md`, `docs/adr/ADR-redis.md` (đề xuất, chưa duyệt), docs/PERF.md "Q — DBA: Q2".
 
 ### Thay đổi
 - Q2: pool DB của plugin mặc định 2 (trước 4), trần `plugins.max_db_pool` mặc định 8 (trước 16); pool plugin không giữ

@@ -25,7 +25,8 @@ Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-a
 ### 2.0 Cài lần đầu
 1. Tạo database rỗng `webkit`, rồi tạo hai login ít quyền bằng `deploy/db-roles.sql` (chạy một lần bằng superuser). `WEBKIT_DB_MIGRATE_URL` dùng `webkit_migrate` (DDL), `WEBKIT_DB_URL` dùng `webkit_login` (chỉ đọc/ghi dữ liệu, không sửa hay xoá được audit). Không cho app chạy bằng superuser.
 2. Production bắt buộc `sslmode=verify-full`. Nếu Postgres dùng CA riêng (CloudNativePG: Secret `<cluster>-ca`, khoá `ca.crt`; RDS: bundle của AWS), gắn CA bằng `extraVolumes`/`extraVolumeMounts` và thêm `&sslrootcert=/etc/webkit-db-ca/ca.crt` vào cả hai URL (mẫu trong `values.yaml`). Secret CA phải có trước `helm install` vì Job migrate là hook.
-3. Tạo `webkit-secrets` và `webkit-migrate-secrets`, `helm install ... --wait`, rồi tạo quản trị viên: `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`.
+3. Redis là bắt buộc: đặt `WEBKIT_REDIS_URL` (`rediss://`) trong `webkit-secrets` và sửa `networkPolicy.egress.redis` cho đúng máy chủ (docs/guides/redis.md).
+4. Tạo `webkit-secrets` và `webkit-migrate-secrets`, `helm install ... --wait`, rồi tạo quản trị viên: `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`.
 
 ### 2.1 Nâng cấp lên bản có Secret migrate riêng (SECREV H1/H2/M5)
 1. Trước `helm upgrade`, tạo Secret `webkit-migrate-secrets` (đổi tên bằng `secrets.migrateSecret`) chỉ có khoá `WEBKIT_DB_MIGRATE_URL` (URL role DDL): `kubectl -n <ns> create secret generic webkit-migrate-secrets --from-literal=WEBKIT_DB_MIGRATE_URL='postgres://...'`. Thiếu Secret này thì Job migrate không chạy được.
@@ -199,7 +200,7 @@ Bật bằng `metrics.prometheusRule.enabled=true`.
 | WebkitSLOErrorBudgetSlowBurn | warning | Đốt 6x trong 6 giờ. Xử lý trong giờ làm việc, cân nhắc đóng băng phát hành. |
 | WebkitDBPoolWaiting | warning | Một pod có request chờ kết nối DB (pool đầy) kéo dài 10 phút; nhãn `plugin` rỗng là pool core, có giá trị là pool của plugin đó. Xem mục 10.1. |
 | WebkitDBConnectionBudgetHigh | warning | (Q2) Kế hoạch kết nối (replica × (max_conns + LISTEN + Σ pool plugin) + dự phòng) vượt 80% `max_connections` hoặc CONNECTION LIMIT của role app. Trên 100% pod không khởi động (log "db connection budget exceeded"). Xem mục 10.1. |
-| WebkitRedisFailing | warning | Redis (tuỳ chọn) lỗi liên tục 10 phút. App vẫn chạy bằng PostgreSQL nhưng chậm hơn; khoá tài khoản hay thu hồi quyền có thể trễ tối đa 5 giây với request đọc. Xem docs/guides/redis.md. |
+| WebkitRedisFailing | warning | Redis lỗi liên tục 10 phút. App vẫn chạy bằng PostgreSQL nhưng chậm hơn; khoá tài khoản hay thu hồi quyền có thể trễ tối đa 5 giây với request đọc. Xem docs/guides/redis.md. |
 | WebkitPluginTripped / WebkitPluginFailed / WebkitPluginBacklog | critical / warning / warning | Plugin bị ngắt cầu dao, lỗi lúc khởi động, hoặc tồn đọng event/job khi tắt. Xem mục "Plugin bị ngắt hoặc lỗi". |
 | WebkitPluginWatchdogTerminations / WebkitAuditPluginForged | warning / critical | P7: watchdog ngắt phiên DB của plugin; audit plugin có MAC sai. Xem mục "Plugin bị ngắt hoặc lỗi". |
 | WebkitBreakGlassUsed | critical | Có người dùng tài khoản khẩn cấp. Xem mục 10.3. |
@@ -321,7 +322,7 @@ Xử lý:
 2. Backlog tăng nhưng không có lỗi: worker job đang dừng hoặc quá tải. Xem `webkit_job_queue_depth` và mục 10.1.
 3. Có dead-letter: audit vẫn còn đủ trong DB (`core.audit_events`); chỉ SIEM bị thiếu. Sau khi sửa đích, xuất lại khoảng thời gian bị thiếu (Audit, export) rồi nạp tay vào SIEM. Ghi lại vào phiếu sự cố, vì SIEM đã bị mù trong khoảng đó.
 
-Giới hạn tần suất (PLT-06/A64): `limits.rate_limit_store` mặc định `postgres` trong Helm, và trong binary khi `app.deploy_env=production` mà không đặt giá trị. Các giới hạn cho search, nhập/xuất, client-errors và SSO dùng chung giữa các pod qua `core.rate_limits`. Nếu DB lỗi, giới hạn tạm chuyển sang đếm theo từng pod (log `pg rate limiter failed`) thay vì chặn request. `memory` chỉ dùng cho dev hoặc chạy một pod.
+Giới hạn tần suất (PLT-06/A64): `limits.rate_limit_store` mặc định `redis`. Các giới hạn cho search, nhập/xuất, client-errors và SSO dùng chung giữa các pod. Redis lỗi thì đếm trong `core.rate_limits` (log `redis rate limiter failed`); DB cũng lỗi thì đếm theo từng pod (log `pg rate limiter failed`) thay vì chặn request. `memory` chỉ dùng khi chạy một pod.
 
 Cảnh báo chứng chỉ TLS (cần cert-manager, bật `metrics.prometheusRule.enabled=true` và `monitoring.certManagerAlerts.enabled=true`; ngưỡng `warnDays` 21, `criticalDays` 7):
 | Alert | Mức | Ý nghĩa và hành động |

@@ -58,7 +58,7 @@ spec:
             severity: warning
           annotations:
             summary: "Partition audit của tháng tới chưa được tạo trên {{ include "webkit.fullname" . }} (CronJob partitions)"
-        # Optional Redis: requests still work (PostgreSQL answers), but slower, and a revoked session or permission may
+        # Redis outage: requests still work (PostgreSQL answers), but slower, and a revoked session or permission may
         # be honoured by reads for up to 5s. Runbook: docs/guides/redis.md.
         - alert: WebkitRedisFailing
           expr: sum by (namespace) (rate(webkit_redis_errors_total[5m])) > 0.1

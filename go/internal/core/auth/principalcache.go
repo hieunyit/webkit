@@ -29,7 +29,7 @@ const (
 )
 
 // PrincipalCache keeps, in Redis, what every authenticated read asks PostgreSQL for again: the session with its owner,
-// and the owner's permission answers (docs/adr/ADR-redis-optional.md, step 3). PostgreSQL stays the source of truth:
+// and the owner's permission answers (docs/adr/ADR-redis.md, step 3). PostgreSQL stays the source of truth:
 //   - only GET and HEAD outside /auth/ read the cache, every other request reads PostgreSQL;
 //   - Invalidator drops entries when a write to one of the tables behind them commits, whichever code did it;
 //   - any Redis error or doubt is a miss.

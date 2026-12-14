@@ -1,4 +1,9 @@
-# ADR: optional Redis for counters and caches
+# ADR: Redis for counters and caches
+
+- **Amended 2026-12-14 by the maintainer: Redis is a standard component, not an option.** `serve` refuses to start
+  without `WEBKIT_REDIS_URL`, and `limits.rate_limit_store` defaults to `redis`. Where the text below says "optional" or
+  "PostgreSQL is the only required store", this amendment wins. What did not change: PostgreSQL is the source of truth,
+  and an outage of Redis (at startup too) never stops the app: reads and counters fall back to PostgreSQL.
 
 - **Status: Accepted 2026-12-13 by the maintainer** ("Thêm cho tôi redis vào core đi"), as an **optional** store:
   PostgreSQL stays the only required one and the default. The adoption thresholds below are now guidance for operators
@@ -125,7 +130,8 @@ lost on crash; one DDL, no new technology). Only if the thresholds still hold, a
 | 3. **Read cache of session + permission checks** (the 2 lookups every authenticated read repeats) | done 2026-12-14: `go/internal/core/auth/principalcache.go`, `principalinvalidate.go`; numbers in docs/PERF.md |
 | 4. **Dataset reports**: result cache shared by pods, one query for concurrent identical requests, cluster-wide cap | to do |
 | 5. Cache helper for slow, rarely changing reads of core and plugins (counts, lookups), namespaced per plugin | to do |
-| 6. `limits.rate_limit_store: redis`, bulk-read counter; settings invalidation | to do |
+| 6. `limits.rate_limit_store: redis` (default), bulk-read counter, fallback to PostgreSQL | done 2026-12-14: `go/webkit/redis.go` |
+| 7. Settings invalidation instead of the 5 s TTL | to do |
 
 Priority (maintainer, 2026-12-13: Redis is there mainly for performance): caches first, counters after. Each step is kept
 only if `tools/perf` shows a gain against the same run without Redis, and the numbers go to docs/PERF.md.

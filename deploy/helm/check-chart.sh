@@ -50,6 +50,11 @@ has "$dep" 'terminationGracePeriodSeconds: 60' "grace period"
 hasnt "$dep" 'preStop' "preStop.sleep needs Kubernetes 1.30; Chart.yaml allows 1.26"
 refused 'terminationGracePeriodSeconds must be >=' --set pluginDB.existingSecret=p --set shutdownDelaySeconds=20
 
+# Redis is a standard component: its URL reaches the app, its endpoint is open by default, the counters use it.
+has "$dep" 'WEBKIT_REDIS_URL' "the app does not get WEBKIT_REDIS_URL"
+has "$(doc "$out" NetworkPolicy w-webkit)" 'port: 6379' "no egress to Redis"
+has "$app" 'rate_limit_store: redis' "the rate limit counters are not in Redis"
+
 # A private Postgres CA (extraVolumes) reaches every pod that opens a database connection.
 ca="$(t --set 'extraVolumes[0].name=db-ca' --set 'extraVolumes[0].secret.secretName=pg-ca' \
   --set 'extraVolumeMounts[0].name=db-ca' --set 'extraVolumeMounts[0].mountPath=/etc/webkit-db-ca')"

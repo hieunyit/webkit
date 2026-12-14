@@ -104,7 +104,7 @@ The caps in rule 8 are **per pod**, like the DB pools; nothing coordinates them 
 |---|---|---|---|
 | Dataset queries at once | 8 (`MaxConcurrent`) | 8 x R | 80 |
 | Of one actor | 2 (`MaxPerActor`) | up to 2 x R, if its requests reach every pod | 20 |
-| HTTP requests of one actor on `/datasets` | - | 60/min with `limits.rate_limit_store: postgres`; 60 x R with `memory` | 60/min |
+| HTTP requests of one actor on `/datasets` | - | 60/min with `limits.rate_limit_store: redis` (default) or `postgres`; 60 x R with `memory` | 60/min |
 
 Two more facts bound the load. Each query ends at its dataset timeout (5 s by default, 15 s at most). Core datasets run
 on the core pool, so at most `min(8, db.max_conns)` per pod reach Postgres, inside the connection budget checked at

@@ -177,7 +177,7 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning}
             exp_annotations: {summary: "Partition audit của tháng tới chưa được tạo trên w-webkit (CronJob partitions)"}
-  # Optional Redis: a short burst is quiet, a lasting failure warns
+  # Redis: a short burst is quiet, a lasting failure warns
   - interval: 1m
     input_series:
       - series: 'webkit_redis_errors_total{namespace="n",pod="a",op="mget"}'

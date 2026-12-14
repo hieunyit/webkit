@@ -2,6 +2,7 @@ package webkit
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -12,23 +13,24 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// TestM_5_RateLimitStoreDefault: unset limits.rate_limit_store is postgres in production and memory elsewhere; an
-// explicit value always wins (PLT-06/A64).
+// TestM_5_RateLimitStoreDefault: unset limits.rate_limit_store is redis in every environment; an explicit value wins and
+// an unknown one is refused (PLT-06/A64).
 func TestM_5_RateLimitStoreDefault(t *testing.T) {
 	cases := []struct{ yaml, want string }{
-		{"app:\n  deploy_env: production\n", "postgres"},
-		{"app:\n  deploy_env: dev\n", "memory"},
-		{"app:\n  deploy_env: staging\n", "memory"},
-		{"app:\n  deploy_env: production\nlimits:\n  rate_limit_store: memory\n", "memory"},
-		{"app:\n  deploy_env: dev\nlimits:\n  rate_limit_store: postgres\n", "postgres"},
+		{"app:\n  deploy_env: production\n", "*webkit.redisLimiter"},
+		{"app:\n  deploy_env: dev\n", "*webkit.redisLimiter"},
+		{"app:\n  deploy_env: production\nlimits:\n  rate_limit_store: memory\n", "*ratelimit.MemoryLimiter"},
+		{"app:\n  deploy_env: dev\nlimits:\n  rate_limit_store: postgres\n", "*webkit.lazyPGLimiter"},
+		{"limits:\n  rate_limit_store: redsi\n", "<nil>"},
 	}
 	for _, c := range cases {
 		p := filepath.Join(t.TempDir(), "webkit.yaml")
 		if err := os.WriteFile(p, []byte(c.yaml), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got := rateLimitStore(mustLoad(t, p)); got != c.want {
-			t.Errorf("%q: store=%s want %s", c.yaml, got, c.want)
+		l, err := New(mustLoad(t, p)).routeLimiter(ratelimit.NewMemoryLimiter())
+		if got := fmt.Sprintf("%T", l); got != c.want || (err != nil) != (c.want == "<nil>") {
+			t.Errorf("%q: store=%s err=%v want %s", c.yaml, got, err, c.want)
 		}
 	}
 }

@@ -73,7 +73,7 @@ Việc nền
 Bảng job trong Postgres (River hoặc tương đương)
 Không thêm broker
 Cache
-Không dùng Redis
+Redis 7+ (bắt buộc, theo docs/adr/ADR-redis.md); PostgreSQL vẫn là nguồn dữ liệu gốc
 Bộ đếm đăng nhập và MFA nằm trong Postgres
 Email
 SMTP nội bộ
@@ -87,7 +87,7 @@ Dự án chỉ cung cấp values
 Thư viện bảo mật
 coreos/go-oidc + golang.org/x/oauth2 (SSO), go-webauthn (passkey), golang.org/x/crypto/argon2, pquerna/otp (TOTP)
 KHÔNG ĐƯỢC tự viết mã hoá, kiểm chữ ký token hay giao thức xác thực; chỉ dùng thư viện được duy trì rộng rãi
-Dự án KHÔNG ĐƯỢC thay công nghệ trong bảng (ví dụ thêm Redis, đổi ORM) mà không có ADR được người duy trì khung duyệt.
+Dự án KHÔNG ĐƯỢC thay công nghệ trong bảng (ví dụ thêm broker, đổi ORM) mà không có ADR được người duy trì khung duyệt.
 Các lớp và trách nhiệm
 Lớp
 Thuộc
