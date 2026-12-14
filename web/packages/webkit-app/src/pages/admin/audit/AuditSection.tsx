@@ -4,7 +4,7 @@ import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useAuth, type AuditEvent } from '@hieunyit/webkit-core';
-import { Badge, CopyableValue, Input, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
+import { Alert, Badge, CopyableValue, Input, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
 import { ExportDialog } from '../../../dataio/ExportDialog';
 import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { SubjectPicker } from '../../../lib/SubjectPicker';
@@ -41,6 +41,7 @@ export function ResultBadge({ result }: { result: string }) {
 }
 
 /** Danh sách audit: filter (action, result) nằm trên URL; mỗi dòng/hành động dẫn tới chi tiết `?event=<id>`. */
+const MAX_RANGE_MS = 92 * 86_400_000;
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** Đối tượng của sự kiện: tên nếu có, không thì loại và 8 ký tự đầu của id (đủ id ở tooltip và trang chi tiết). */
@@ -87,7 +88,13 @@ export function AuditSection() {
     occurred_before: toIso(url.to, true),
   };
 
+  // GET /audit-events chỉ nhận tối đa 92 ngày (thiếu "đến ngày" thì tính tới bây giờ): báo trước, không gửi để nhận lỗi.
+  const tooLong =
+    filter.occurred_after !== undefined &&
+    (filter.occurred_before ? Date.parse(filter.occurred_before) : Date.now()) - Date.parse(filter.occurred_after) > MAX_RANGE_MS;
+
   const query = useQuery({
+    enabled: !tooLong,
     queryKey: ['admin', 'audit-events', filter, url.page_token, url.page_size],
     queryFn: () =>
       api.GET('/audit-events', {
@@ -155,6 +162,11 @@ export function AuditSection() {
 
   return (
     <>
+    {tooLong && (
+      <Alert variant="warning" role="alert" className="mb-4">
+        {t('admin.audit.rangeTooLong')}
+      </Alert>
+    )}
     <ListPage
       filterControls={
         <>
@@ -218,7 +230,7 @@ export function AuditSection() {
       ]}
       tableProps={{
         tableId: 'admin.audit',
-        data: query.data?.items ?? [],
+        data: tooLong ? [] : (query.data?.items ?? []),
         columns,
         isLoading: query.isLoading,
         error: query.error,
@@ -226,7 +238,7 @@ export function AuditSection() {
         onRowClick: (e) => setUrl({ event: e.id }),
         ...pagerProps(pager),
         ...pageSizeProps(url.page_size, setUrl),
-        onExportCsv: () => setExportOpen(true),
+        onExportCsv: tooLong ? undefined : () => setExportOpen(true),
       }}
     />
       <ExportDialog

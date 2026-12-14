@@ -167,7 +167,8 @@
       "exportTitle": "Xuất nhật ký kiểm toán",
       "from": "Từ ngày",
       "to": "Đến ngày",
-      "actorPlaceholder": "Lọc theo người thực hiện"
+      "actorPlaceholder": "Lọc theo người thực hiện",
+      "rangeTooLong": "Mỗi lần chỉ xem được tối đa 92 ngày. Hãy chọn khoảng ngày ngắn hơn (chọn cả \"Đến ngày\" nếu muốn xem dữ liệu cũ)."
     },
     "users": {
       "actionEnable": "Bật lại tài khoản",

@@ -105,6 +105,17 @@ describe('Audit', () => {
   });
 });
 
+describe('Audit: khoảng ngày quá dài', () => {
+  it('quá 92 ngày: báo rõ và không gửi yêu cầu chắc chắn lỗi; đủ ngắn thì gửi', async () => {
+    const { calls } = start('/admin/security?from=2020-01-01', ['audit:read']);
+    expect(await screen.findByText(/tối đa 92 ngày/)).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/audit-events')).toBe(false);
+    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2020-02-01' } });
+    await waitFor(() => expect(calls.some((c) => c.path === '/audit-events')).toBe(true));
+    expect(screen.queryByText(/tối đa 92 ngày/)).toBeNull();
+  });
+});
+
 describe('Hệ thống', () => {
   it('hàng đợi: trạng thái và loại tác vụ đi vào truy vấn', async () => {
     const { last } = start('/admin/system?tab=jobs&jstatus=failed', ['system:manage'], {

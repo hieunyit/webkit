@@ -167,7 +167,8 @@
       "exportTitle": "Export audit log",
       "from": "From date",
       "to": "To date",
-      "actorPlaceholder": "Filter by actor"
+      "actorPlaceholder": "Filter by actor",
+      "rangeTooLong": "At most 92 days can be shown at a time. Choose a shorter range (set the \"To date\" too for older data)."
     },
     "users": {
       "actionEnable": "Re-enable account",
