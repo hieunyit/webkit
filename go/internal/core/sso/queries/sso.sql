@@ -37,8 +37,8 @@ SELECT (to_regclass('core.role_bindings') IS NOT NULL AND to_regclass('core.role
 -- name: IdpMappedGroups :many
 SELECT group_id FROM core.idp_group_mappings WHERE provider_id = @provider_id AND idp_group = ANY(@groups::text[]);
 
--- name: GroupMembersDeleteIdpExcept :exec
-DELETE FROM core.group_members WHERE user_id = @user_id AND source='idp' AND group_id <> ALL(@keep::uuid[]);
+-- name: GroupMembersDeleteIdpExcept :many
+DELETE FROM core.group_members WHERE user_id = @user_id AND source='idp' AND group_id <> ALL(@keep::uuid[]) RETURNING group_id;
 
 -- name: GroupMemberInsertIdp :execrows
 INSERT INTO core.group_members(group_id,user_id,source) VALUES(@group_id,@user_id,'idp') ON CONFLICT DO NOTHING;

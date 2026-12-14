@@ -164,7 +164,7 @@ func (q *Queries) DisableUser(ctx context.Context, arg DisableUserParams) error 
 }
 
 const enableUser = `-- name: EnableUser :exec
-UPDATE core.users SET status = 'active', is_super_admin = false, disabled_at = NULL, disable_reason = NULL, version = version + 1, updated_at = now() WHERE id = $1
+UPDATE core.users SET status = 'active', is_super_admin = false, disabled_at = NULL, disable_reason = NULL, reactivated_at = now(), version = version + 1, updated_at = now() WHERE id = $1
 `
 
 func (q *Queries) EnableUser(ctx context.Context, id uuid.UUID) error {
@@ -506,7 +506,7 @@ func (q *Queries) ListActiveSuperAdminsForUpdate(ctx context.Context) ([]uuid.UU
 }
 
 const listInactiveLockCandidates = `-- name: ListInactiveLockCandidates :many
-SELECT id, email FROM core.users WHERE status = 'active' AND COALESCE(last_login_at, created_at) <= $1::timestamptz
+SELECT id, email FROM core.users WHERE status = 'active' AND GREATEST(created_at, last_login_at, reactivated_at) <= $1::timestamptz
 `
 
 type ListInactiveLockCandidatesRow struct {
@@ -537,8 +537,9 @@ func (q *Queries) ListInactiveLockCandidates(ctx context.Context, cutoff time.Ti
 const listInactiveWarnCandidates = `-- name: ListInactiveWarnCandidates :many
 SELECT id, email FROM core.users
 WHERE status = 'active'
-  AND COALESCE(last_login_at, created_at) <= $1::timestamptz
-  AND COALESCE(last_login_at, created_at) > $2::timestamptz
+  -- GREATEST skips NULLs: never signed in, never reactivated = the creation time
+  AND GREATEST(created_at, last_login_at, reactivated_at) <= $1::timestamptz
+  AND GREATEST(created_at, last_login_at, reactivated_at) > $2::timestamptz
   AND (inactive_warned_at IS NULL OR inactive_warned_at < $2::timestamptz)
 `
 
@@ -906,7 +907,7 @@ func (q *Queries) TransferServiceAccounts(ctx context.Context, arg TransferServi
 }
 
 const unlockUser = `-- name: UnlockUser :exec
-UPDATE core.users SET status = 'active', locked_at = NULL, lock_reason = NULL, version = version + 1, updated_at = now() WHERE id = $1
+UPDATE core.users SET status = 'active', locked_at = NULL, lock_reason = NULL, reactivated_at = now(), version = version + 1, updated_at = now() WHERE id = $1
 `
 
 func (q *Queries) UnlockUser(ctx context.Context, id uuid.UUID) error {

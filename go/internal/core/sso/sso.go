@@ -19,6 +19,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/internal/core/rbac"
 	"github.com/hieunyit/webkit/go/internal/core/sso/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
@@ -521,7 +522,8 @@ func (m *Module) syncGroups(ctx context.Context, tx pgx.Tx, provider string, use
 	if err != nil {
 		return err
 	}
-	if err := q.GroupMembersDeleteIdpExcept(ctx, store.GroupMembersDeleteIdpExceptParams{UserID: userID, Keep: want}); err != nil {
+	changed, err := q.GroupMembersDeleteIdpExcept(ctx, store.GroupMembersDeleteIdpExceptParams{UserID: userID, Keep: want})
+	if err != nil {
 		return err
 	}
 	var super []uuid.UUID
@@ -544,6 +546,7 @@ func (m *Module) syncGroups(ctx context.Context, tx pgx.Tx, provider string, use
 		if n == 0 {
 			continue // already a member: nothing changed
 		}
+		changed = append(changed, g)
 		// A new IdP membership is audited like a manual one (group.member_added, source idp); when the group holds
 		// super_admin the entry carries grants_super_admin and counts as rbac.super_admin_granted.
 		changes := map[string]any{"user_id": userID, "source": "idp"}
@@ -554,7 +557,11 @@ func (m *Module) syncGroups(ctx context.Context, tx pgx.Tx, provider string, use
 			return err
 		}
 	}
-	return nil
+	if has, err := q.HasRoleTables(ctx); err != nil || !has {
+		return err
+	}
+	// AUTH-13: the sessions opened before this sign-in end; the caller creates the new one after this.
+	return rbac.RevokeSessionsOnGroupChange(ctx, tx, time.Now(), []uuid.UUID{userID}, changed...)
 }
 
 // confirmLink (SSO-05): password + local MFA code; five failures destroy the pending session.

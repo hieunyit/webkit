@@ -33,6 +33,12 @@ has "$cron" 'name: w-webkit-app-config' "the CronJob mounts another ConfigMap"
 [ "$(sed -n '/webkit.yaml/,$p' <<<"$app")" = "$(sed -n '/webkit.yaml/,$p' <<<"$hook")" ] || die "the two ConfigMaps differ"
 off="$(t --set migrate.enabled=false)"; hasnt "$off" 'name: w-webkit-config' "hook ConfigMap without a migrate Job"
 
+# migrate.enabled can be switched on a running release: the ServiceAccount is adopted and never deleted as a left-over.
+for v in "$out" "$off"; do
+  sa="$(doc "$v" ServiceAccount w-webkit)"; has "$sa" 'meta.helm.sh/release-name: w' "the ServiceAccount cannot be adopted"
+  has "$sa" '"helm.sh/resource-policy": keep' "the ServiceAccount can be deleted by an upgrade"
+done
+
 # Plugin DB passwords: never generated when the cluster cannot be read; no Secret when one is given or none is needed.
 refused 'set pluginDB.existingSecret'
 hasnt "$out" 'kind: Secret' "a Secret is rendered although pluginDB.existingSecret is set"
@@ -43,6 +49,14 @@ has "$dep" 'value: "5s"' "WEBKIT_SERVER_SHUTDOWN_DELAY missing"
 has "$dep" 'terminationGracePeriodSeconds: 60' "grace period"
 hasnt "$dep" 'preStop' "preStop.sleep needs Kubernetes 1.30; Chart.yaml allows 1.26"
 refused 'terminationGracePeriodSeconds must be >=' --set pluginDB.existingSecret=p --set shutdownDelaySeconds=20
+
+# A private Postgres CA (extraVolumes) reaches every pod that opens a database connection.
+ca="$(t --set 'extraVolumes[0].name=db-ca' --set 'extraVolumes[0].secret.secretName=pg-ca' \
+  --set 'extraVolumeMounts[0].name=db-ca' --set 'extraVolumeMounts[0].mountPath=/etc/webkit-db-ca')"
+for w in "Deployment w-webkit" "Job w-webkit-migrate-1" "CronJob w-webkit-partitions"; do
+  # shellcheck disable=SC2086
+  d="$(doc "$ca" $w)"; has "$d" 'secretName: pg-ca' "$w has no extraVolumes"; has "$d" 'mountPath: /etc/webkit-db-ca' "$w has no extraVolumeMounts"
+done
 
 # /tmp follows the config.
 tmp() { doc "$(t "$@")" Deployment w-webkit | sed -n 's/.*sizeLimit: //p'; }

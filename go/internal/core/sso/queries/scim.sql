@@ -25,7 +25,8 @@ UPDATE core.users SET name = @name, version=version+1, updated_at=now() WHERE id
 UPDATE core.users SET email = @email, version=version+1, updated_at=now() WHERE id = @id;
 
 -- name: ScimUserSetStatus :exec
-UPDATE core.users SET status = @status, version=version+1, updated_at=now() WHERE id = @id;
+UPDATE core.users SET status = @status, reactivated_at = CASE WHEN @status = 'active' THEN now() ELSE reactivated_at END,
+       version=version+1, updated_at=now() WHERE id = @id;
 
 -- name: ScimUserExists :one
 SELECT count(*) FROM core.users WHERE id = @id;
@@ -85,3 +86,6 @@ DELETE FROM core.group_members WHERE user_id = @user_id RETURNING group_id, sour
 SELECT u.is_super_admin, u.scim_managed, (u.anonymized_at IS NOT NULL)::boolean AS anonymized,
        EXISTS(SELECT 1 FROM core.identities i WHERE i.user_id = u.id)::boolean AS idp_linked
 FROM core.users u WHERE u.id = @id;
+
+-- name: ScimGroupMemberIDs :many
+SELECT user_id FROM core.group_members WHERE group_id = @group_id AND (expires_at IS NULL OR expires_at > @now::timestamptz);

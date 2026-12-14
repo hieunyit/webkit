@@ -29,8 +29,8 @@ func (q *Queries) GroupMemberInsertIdp(ctx context.Context, arg GroupMemberInser
 	return result.RowsAffected(), nil
 }
 
-const groupMembersDeleteIdpExcept = `-- name: GroupMembersDeleteIdpExcept :exec
-DELETE FROM core.group_members WHERE user_id = $1 AND source='idp' AND group_id <> ALL($2::uuid[])
+const groupMembersDeleteIdpExcept = `-- name: GroupMembersDeleteIdpExcept :many
+DELETE FROM core.group_members WHERE user_id = $1 AND source='idp' AND group_id <> ALL($2::uuid[]) RETURNING group_id
 `
 
 type GroupMembersDeleteIdpExceptParams struct {
@@ -38,9 +38,24 @@ type GroupMembersDeleteIdpExceptParams struct {
 	Keep   []uuid.UUID
 }
 
-func (q *Queries) GroupMembersDeleteIdpExcept(ctx context.Context, arg GroupMembersDeleteIdpExceptParams) error {
-	_, err := q.db.Exec(ctx, groupMembersDeleteIdpExcept, arg.UserID, arg.Keep)
-	return err
+func (q *Queries) GroupMembersDeleteIdpExcept(ctx context.Context, arg GroupMembersDeleteIdpExceptParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, groupMembersDeleteIdpExcept, arg.UserID, arg.Keep)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var group_id uuid.UUID
+		if err := rows.Scan(&group_id); err != nil {
+			return nil, err
+		}
+		items = append(items, group_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const hasGroupMembersTable = `-- name: HasGroupMembersTable :one

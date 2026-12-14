@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/iam/store"
+	"github.com/hieunyit/webkit/go/internal/core/rbac"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
@@ -364,6 +365,9 @@ func (s *Service) addGroupMemberIn(ctx context.Context, tx pgx.Tx, actor module.
 		}
 		return err
 	}
+	if err := rbac.RevokeSessionsOnGroupChange(ctx, tx, s.now(), []uuid.UUID{userID}, groupID); err != nil {
+		return err
+	}
 	changes := map[string]any{"user_id": userID, "expires_at": expiresAt}
 	if err := s.markSuperAdminGrant(ctx, tx, changes, groupID); err != nil {
 		return err
@@ -595,6 +599,9 @@ func (s *Service) removeGroupMemberIn(ctx context.Context, tx pgx.Tx, groupID, u
 		}
 	}
 	if err := q.DeleteGroupMember(ctx, store.DeleteGroupMemberParams{GroupID: groupID, UserID: userID}); err != nil {
+		return err
+	}
+	if err := rbac.RevokeSessionsOnGroupChange(ctx, tx, s.now(), []uuid.UUID{userID}, groupID); err != nil {
 		return err
 	}
 	return s.auditInTx(ctx, tx, module.AuditEntry{

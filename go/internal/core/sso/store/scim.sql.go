@@ -129,6 +129,35 @@ func (q *Queries) ScimGroupMemberAdd(ctx context.Context, arg ScimGroupMemberAdd
 	return result.RowsAffected(), nil
 }
 
+const scimGroupMemberIDs = `-- name: ScimGroupMemberIDs :many
+SELECT user_id FROM core.group_members WHERE group_id = $1 AND (expires_at IS NULL OR expires_at > $2::timestamptz)
+`
+
+type ScimGroupMemberIDsParams struct {
+	GroupID uuid.UUID
+	Now     time.Time
+}
+
+func (q *Queries) ScimGroupMemberIDs(ctx context.Context, arg ScimGroupMemberIDsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, scimGroupMemberIDs, arg.GroupID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var user_id uuid.UUID
+		if err := rows.Scan(&user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, user_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const scimGroupMemberRemove = `-- name: ScimGroupMemberRemove :exec
 DELETE FROM core.group_members WHERE group_id = $1 AND user_id = $2 AND source='scim'
 `
@@ -388,7 +417,8 @@ func (q *Queries) ScimUserSetName(ctx context.Context, arg ScimUserSetNameParams
 }
 
 const scimUserSetStatus = `-- name: ScimUserSetStatus :exec
-UPDATE core.users SET status = $1, version=version+1, updated_at=now() WHERE id = $2
+UPDATE core.users SET status = $1, reactivated_at = CASE WHEN $1 = 'active' THEN now() ELSE reactivated_at END,
+       version=version+1, updated_at=now() WHERE id = $2
 `
 
 type ScimUserSetStatusParams struct {

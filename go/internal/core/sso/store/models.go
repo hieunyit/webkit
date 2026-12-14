@@ -745,6 +745,7 @@ type CoreUser struct {
 	ScimManaged      bool
 	InactiveWarnedAt *time.Time
 	AnonymizedAt     *time.Time
+	ReactivatedAt    *time.Time
 }
 
 type CoreUserPreference struct {

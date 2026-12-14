@@ -175,6 +175,18 @@ secrets:
 
 extraEnv: []
 
+# Extra volumes of every pod that opens a database connection (app, migrate Job, partitions CronJob). Production requires
+# sslmode=verify-full: when Postgres has a certificate of a private CA (CloudNativePG, RDS...), mount the CA here and
+# add &sslrootcert=/etc/webkit-db-ca/ca.crt to WEBKIT_DB_URL and WEBKIT_DB_MIGRATE_URL. The Secret must exist before
+# `helm install` (the migrate Job is a hook):
+#   extraVolumes:
+#     - name: db-ca
+#       secret: { secretName: webkit-db-ca, items: [{ key: ca.crt, path: ca.crt }] }
+#   extraVolumeMounts:
+#     - { name: db-ca, mountPath: /etc/webkit-db-ca, readOnly: true }
+extraVolumes: []
+extraVolumeMounts: []
+
 # SEC-23: Default-deny Ingress & Egress NetworkPolicy
 networkPolicy:
   enabled: true
