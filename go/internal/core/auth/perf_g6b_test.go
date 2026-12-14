@@ -27,7 +27,8 @@ func TestG6b_GarbageBearerFast401(t *testing.T) {
 			w := httptest.NewRecorder()
 			t0 := time.Now()
 			h.ServeHTTP(w, r)
-			if d := time.Since(t0); d > 100*time.Millisecond {
+			// the shortest throttle delay is 1 s; a tighter limit only measures how busy the machine is (60 in parallel, -race)
+			if d := time.Since(t0); d > 500*time.Millisecond {
 				t.Errorf("token %.12q took %v", tok, d)
 			}
 			if tok != "" && w.Code != 401 {

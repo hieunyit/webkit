@@ -449,7 +449,7 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 				}
 				w.WriteHeader(status)
 				if len(existing.ResponseBody) > 0 {
-					_, _ = w.Write(existing.ResponseBody)
+					_, _ = w.Write(existing.ResponseBody) // #nosec G705 -- replays the stored API response with its content type
 				}
 				return
 			}
@@ -709,6 +709,6 @@ func (c *captureWriter) flush(status int) {
 	}
 	c.w.WriteHeader(status)
 	if c.buf.Len() > 0 {
-		_, _ = c.w.Write(c.buf.Bytes())
+		_, _ = c.w.Write(c.buf.Bytes()) // #nosec G705 -- passes the API response through
 	}
 }

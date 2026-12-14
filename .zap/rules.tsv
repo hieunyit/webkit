@@ -1,0 +1,5 @@
+10049	IGNORE	(Storable and Cacheable Content: hashed static assets are meant to be cached)
+10094	IGNORE	(Base64 Disclosure: strings in the public JavaScript bundle)
+10109	IGNORE	(Modern Web Application: informational, the app is an SPA)
+90004	IGNORE	(Cross-Origin-Embedder-Policy: not set, it would block images and embeds from other origins)
+90005	IGNORE	(Sec-Fetch-Dest: a request header the scanner itself does not send)

@@ -22,11 +22,13 @@ export interface MockState {
   perms: string[];
   /** Mọi GET /users đã nhận (để kiểm lọc truyền xuống API). */
   userQueries: string[];
+  /** Nền lưu ở máy chủ: app áp tuỳ chọn này đè lên localStorage sau khi tải. */
+  theme: 'light' | 'dark';
 }
 
 /** API giả có trạng thái phiên: POST /auth/sessions -> mfa_required -> verifyMfa(TOTP đúng) -> active. */
 export async function mockApi(ctx: BrowserContext, opts: { perms?: string[]; preAuthed?: boolean } = {}): Promise<MockState> {
-  const st: MockState = { authed: opts.preAuthed ? 'active' : 'none', perms: opts.perms ?? ['*'], userQueries: [] };
+  const st: MockState = { authed: opts.preAuthed ? 'active' : 'none', perms: opts.perms ?? ['*'], userQueries: [], theme: 'light' };
   const me = { ...USERS[0]!, id: 'usr_me' };
   const session = (status: string) => ({ id: 'ses_1', status, csrf_token: 'csrf', is_current: true, created_at: iso(5), idle_expires_at: iso(-60), expires_at: iso(-600), mfa_types: ['totp'] });
   const json = (body: unknown, status = 200) => ({ status, contentType: status >= 400 ? 'application/problem+json' : 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) });
@@ -57,7 +59,7 @@ export async function mockApi(ctx: BrowserContext, opts: { perms?: string[]; pre
     }
     if (st.authed !== 'active') return route.fulfill(json(problem(401, 'unauthenticated', 'Unauthorized'), 401));
     if (p === '/me') return route.fulfill(json(me));
-    if (p === '/me/preferences') return route.fulfill(json({ theme: 'light', density: 'comfortable', locale: 'vi' }));
+    if (p === '/me/preferences') return route.fulfill(json({ theme: st.theme, density: 'comfortable', locale: 'vi' }));
     if (p === '/me/permissions') return route.fulfill(json({ permissions: st.perms }));
     if (p === '/me/notifications:count') return route.fulfill(json({ unread_count: 0 }));
     if (p === '/search' && m === 'GET') {

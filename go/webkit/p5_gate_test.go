@@ -102,8 +102,9 @@ func TestP_5_GateGaps(t *testing.T) {
 
 	// Runner: runs while active, stopped when gated (here: its requirement is disabled), restarted when re-enabled.
 	rctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go e.app.plugins.RunPluginRunner(rctx, "p5gated", g)
+	runnerDone := make(chan struct{})
+	go func() { defer close(runnerDone); e.app.plugins.RunPluginRunner(rctx, "p5gated", g) }()
+	defer func() { cancel(); <-runnerDone }() // before the cleanup that restores RunnerPoll
 	waitFor(t, "runner started", func() bool { return g.running.Load() == 1 })
 
 	// Search: a panicking provider is recovered, counted, and the other providers still answer.

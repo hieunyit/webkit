@@ -22,7 +22,7 @@ const (
 	CodeUnauthenticated          = "unauthenticated"
 	CodeMFARequired              = "mfa_required"
 	CodeSessionExpired           = "session_expired"
-	CodeInvalidCredentials       = "invalid_credentials"
+	CodeInvalidCredentials       = "invalid_credentials" // #nosec G101 -- an error code, not a credential
 	CodeAccountLocked            = "account_locked"
 	CodeCSRFFailed               = "csrf_failed"
 	CodePermissionDenied         = "permission_denied"
@@ -90,7 +90,7 @@ const (
 // Stable SSO redirect error codes (/login?error=<code>).
 const (
 	SSOStateMismatch    = "sso_state_mismatch"
-	SSOInvalidToken     = "sso_invalid_token"
+	SSOInvalidToken     = "sso_invalid_token" // #nosec G101 -- an error code, not a credential
 	SSOEmailNotVerified = "sso_email_not_verified"
 	SSONotProvisioned   = "sso_not_provisioned"
 	SSODomainNotAllowed = "sso_domain_not_allowed"

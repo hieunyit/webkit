@@ -118,7 +118,7 @@ func NewForwarder(cfg ForwardConfig, dbtx store.DBTX) (*Forwarder, error) {
 	f := &Forwarder{cfg: cfg, db: dbtx, out: os.Stdout, sleep: sleepCtx}
 	f.host, _ = os.Hostname()
 	if cfg.Destination != "stdout" {
-		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: !cfg.TLSVerify} //nolint:gosec // opt-out documented, default verifies
+		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: !cfg.TLSVerify} // #nosec G402 -- opt-out documented, default verifies
 		if cfg.CAFile != "" {
 			pem, err := os.ReadFile(cfg.CAFile)
 			if err != nil {

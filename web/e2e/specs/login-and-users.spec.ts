@@ -96,14 +96,16 @@ test('axe: đăng nhập và danh sách người dùng', async ({ page, context 
 
 test('axe (kể cả tương phản): chi tiết người dùng, menu thao tác, SSO, SCIM, phiên hết hạn; cả sáng và tối', async ({ page, context }) => {
   test.setTimeout(120_000);
-  await mockApi(context, { preAuthed: true });
+  const st = await mockApi(context, { preAuthed: true });
   const check = async (label: string, opts: { popup?: boolean } = {}) => {
     // Popup render trong portal ngoài landmark: quy tắc `region` không áp dụng cho nội dung nổi.
     const builder = new AxeBuilder({ page });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', st.theme); // đo đúng nền đang kiểm
     const r = await (opts.popup ? builder.disableRules(['region']) : builder).analyze();
     expect(r.violations.map((v) => `${label} ${v.id}: ${v.nodes.map((n) => n.target).join(',')}`)).toEqual([]);
   };
   for (const theme of ['light', 'dark'] as const) {
+    st.theme = theme; // máy chủ và localStorage giống nhau, như người dùng thật
     await page.addInitScript((t) => localStorage.setItem('wk.theme', t), theme);
     await page.goto('/admin/iam?user=usr_4');
     await expect(page.getByRole('button', { name: /Thêm thao tác/ })).toBeVisible();
