@@ -351,4 +351,6 @@ UI và e2e; S3 thật; migrate lock với nhiều tiến trình và race của t
 | T-3 | Đã sửa: tạo phiên kiểm lại hash đã dùng để đăng nhập, vẫn trong một câu SQL | `TestT_LoginRacingPasswordReset` |
 | rediskit | Đã sửa: hết pool không bật cooldown; khoá dùng HMAC | `TestRedis_BusyPoolIsNotAnOutage`, `TestRedis_KeysHideTheirInputAndDoNotCollide` |
 | T-4 | Chưa sửa: plugin sở hữu bảng của mình nên DDL lúc chạy không chặn được trong cùng database; cần mức `remote` | |
-| T-6, fencing token của job khi `:retry`, event delivery | Chưa sửa, mức Thấp, làm sau | |
+| T-6 | Đã sửa 2026-12-14: cấm import `go/*` trong plugin | `TestP_P3_Analyzer` (badimports) |
+| Fencing của job khi `:retry` | Đã sửa 2026-12-14: mỗi lần nhận job có mã riêng trong `worker_id`; `UpdateProgress`/`SetResult` trả `ErrClaimLost` cho lần chạy cũ | `TestU_RetriedJobIsFencedFromItsOldRun` |
+| Fencing của event delivery | Đã sửa 2026-12-14: kết quả chỉ ghi khi `started_at` còn là của lần nhận đó. Vẫn là giao ít nhất một lần, người nhận khử trùng theo event id | `TestU_LateDeliveryOutcomeIsIgnored` |
