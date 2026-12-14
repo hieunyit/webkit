@@ -225,6 +225,7 @@ var forbiddenImportPrefixes = map[string]string{
 	webkitInternal:             "plugins may only import public webkit packages",
 	"github.com/jackc/pgx/v4/": "use Deps.DB (the plugin's isolated pool)",
 	"debug/":                   "debug/* reads binaries and process internals",
+	"go/":                      "go/* opens source files by host path (parser errors quote them); a server plugin has no use for it",
 }
 
 // webkitRoot is the framework module. A plugin may import only the packages in webkitAllowed (the plugin-safe

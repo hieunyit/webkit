@@ -671,68 +671,110 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]ListJobsR
 	return items, nil
 }
 
-const markDeliveriesDelivered = `-- name: MarkDeliveriesDelivered :exec
+const markDeliveriesDelivered = `-- name: MarkDeliveriesDelivered :execrows
 UPDATE core.event_deliveries SET status = 'delivered', delivered_at = $1::timestamptz, last_error = ''
 WHERE subscription = $2 AND event_id = ANY($3::uuid[])
+  AND status = 'running' AND started_at = $4::timestamptz
 `
 
 type MarkDeliveriesDeliveredParams struct {
 	DeliveredAt  time.Time
 	Subscription string
 	EventIds     []uuid.UUID
+	StartedAt    time.Time
 }
 
-func (q *Queries) MarkDeliveriesDelivered(ctx context.Context, arg MarkDeliveriesDeliveredParams) error {
-	_, err := q.db.Exec(ctx, markDeliveriesDelivered, arg.DeliveredAt, arg.Subscription, arg.EventIds)
-	return err
+func (q *Queries) MarkDeliveriesDelivered(ctx context.Context, arg MarkDeliveriesDeliveredParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markDeliveriesDelivered,
+		arg.DeliveredAt,
+		arg.Subscription,
+		arg.EventIds,
+		arg.StartedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const markDeliveriesFailed = `-- name: MarkDeliveriesFailed :exec
+const markDeliveriesFailed = `-- name: MarkDeliveriesFailed :execrows
 UPDATE core.event_deliveries SET status = 'failed', last_error = $1
 WHERE subscription = $2 AND event_id = ANY($3::uuid[])
+  AND status = 'running' AND started_at = $4::timestamptz
 `
 
 type MarkDeliveriesFailedParams struct {
 	LastError    string
 	Subscription string
 	EventIds     []uuid.UUID
+	StartedAt    time.Time
 }
 
-func (q *Queries) MarkDeliveriesFailed(ctx context.Context, arg MarkDeliveriesFailedParams) error {
-	_, err := q.db.Exec(ctx, markDeliveriesFailed, arg.LastError, arg.Subscription, arg.EventIds)
-	return err
+func (q *Queries) MarkDeliveriesFailed(ctx context.Context, arg MarkDeliveriesFailedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markDeliveriesFailed,
+		arg.LastError,
+		arg.Subscription,
+		arg.EventIds,
+		arg.StartedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const markDeliveryDelivered = `-- name: MarkDeliveryDelivered :exec
+const markDeliveryDelivered = `-- name: MarkDeliveryDelivered :execrows
 UPDATE core.event_deliveries SET status = 'delivered', delivered_at = $1::timestamptz, last_error = ''
 WHERE event_id = $2 AND subscription = $3
+  AND status = 'running' AND started_at = $4::timestamptz
 `
 
 type MarkDeliveryDeliveredParams struct {
 	DeliveredAt  time.Time
 	EventID      uuid.UUID
 	Subscription string
+	StartedAt    time.Time
 }
 
-func (q *Queries) MarkDeliveryDelivered(ctx context.Context, arg MarkDeliveryDeliveredParams) error {
-	_, err := q.db.Exec(ctx, markDeliveryDelivered, arg.DeliveredAt, arg.EventID, arg.Subscription)
-	return err
+// started_at is the claim: a dispatcher that was presumed dead (ReclaimStuckDeliveries) and reports late writes nothing.
+// Same for the five below.
+func (q *Queries) MarkDeliveryDelivered(ctx context.Context, arg MarkDeliveryDeliveredParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markDeliveryDelivered,
+		arg.DeliveredAt,
+		arg.EventID,
+		arg.Subscription,
+		arg.StartedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const markDeliveryFailed = `-- name: MarkDeliveryFailed :exec
+const markDeliveryFailed = `-- name: MarkDeliveryFailed :execrows
 UPDATE core.event_deliveries SET status = 'failed', last_error = $1
 WHERE event_id = $2 AND subscription = $3
+  AND status = 'running' AND started_at = $4::timestamptz
 `
 
 type MarkDeliveryFailedParams struct {
 	LastError    string
 	EventID      uuid.UUID
 	Subscription string
+	StartedAt    time.Time
 }
 
-func (q *Queries) MarkDeliveryFailed(ctx context.Context, arg MarkDeliveryFailedParams) error {
-	_, err := q.db.Exec(ctx, markDeliveryFailed, arg.LastError, arg.EventID, arg.Subscription)
-	return err
+func (q *Queries) MarkDeliveryFailed(ctx context.Context, arg MarkDeliveryFailedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markDeliveryFailed,
+		arg.LastError,
+		arg.EventID,
+		arg.Subscription,
+		arg.StartedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markJobFailed = `-- name: MarkJobFailed :execrows
@@ -912,9 +954,10 @@ func (q *Queries) RequeueJob(ctx context.Context, arg RequeueJobParams) error {
 	return err
 }
 
-const retryDeliveries = `-- name: RetryDeliveries :exec
+const retryDeliveries = `-- name: RetryDeliveries :execrows
 UPDATE core.event_deliveries SET status = 'pending', next_attempt_at = $1::timestamptz, last_error = $2
 WHERE subscription = $3 AND event_id = ANY($4::uuid[])
+  AND status = 'running' AND started_at = $5::timestamptz
 `
 
 type RetryDeliveriesParams struct {
@@ -922,21 +965,27 @@ type RetryDeliveriesParams struct {
 	LastError     string
 	Subscription  string
 	EventIds      []uuid.UUID
+	StartedAt     time.Time
 }
 
-func (q *Queries) RetryDeliveries(ctx context.Context, arg RetryDeliveriesParams) error {
-	_, err := q.db.Exec(ctx, retryDeliveries,
+func (q *Queries) RetryDeliveries(ctx context.Context, arg RetryDeliveriesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retryDeliveries,
 		arg.NextAttemptAt,
 		arg.LastError,
 		arg.Subscription,
 		arg.EventIds,
+		arg.StartedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
-const retryDelivery = `-- name: RetryDelivery :exec
+const retryDelivery = `-- name: RetryDelivery :execrows
 UPDATE core.event_deliveries SET status = 'pending', next_attempt_at = $1, last_error = $2
 WHERE event_id = $3 AND subscription = $4
+  AND status = 'running' AND started_at = $5::timestamptz
 `
 
 type RetryDeliveryParams struct {
@@ -944,16 +993,21 @@ type RetryDeliveryParams struct {
 	LastError     string
 	EventID       uuid.UUID
 	Subscription  string
+	StartedAt     time.Time
 }
 
-func (q *Queries) RetryDelivery(ctx context.Context, arg RetryDeliveryParams) error {
-	_, err := q.db.Exec(ctx, retryDelivery,
+func (q *Queries) RetryDelivery(ctx context.Context, arg RetryDeliveryParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retryDelivery,
 		arg.NextAttemptAt,
 		arg.LastError,
 		arg.EventID,
 		arg.Subscription,
+		arg.StartedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const retryJob = `-- name: RetryJob :execrows
@@ -975,19 +1029,29 @@ func (q *Queries) RetryJob(ctx context.Context, arg RetryJobParams) (int64, erro
 	return result.RowsAffected(), nil
 }
 
-const setJobResult = `-- name: SetJobResult :exec
-UPDATE core.jobs SET result = $1, updated_at = $2 WHERE id = $3
+const setJobResult = `-- name: SetJobResult :execrows
+UPDATE core.jobs SET result = $1, updated_at = $2
+WHERE id = $3 AND ($4::text = '' OR (status = 'running' AND worker_id = $4::text))
 `
 
 type SetJobResultParams struct {
-	Result []byte
-	Now    time.Time
-	ID     uuid.UUID
+	Result   []byte
+	Now      time.Time
+	ID       uuid.UUID
+	WorkerID string
 }
 
-func (q *Queries) SetJobResult(ctx context.Context, arg SetJobResultParams) error {
-	_, err := q.db.Exec(ctx, setJobResult, arg.Result, arg.Now, arg.ID)
-	return err
+func (q *Queries) SetJobResult(ctx context.Context, arg SetJobResultParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setJobResult,
+		arg.Result,
+		arg.Now,
+		arg.ID,
+		arg.WorkerID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const startDeliveries = `-- name: StartDeliveries :exec
@@ -1054,8 +1118,9 @@ func (q *Queries) StartJob(ctx context.Context, arg StartJobParams) error {
 	return err
 }
 
-const updateJobProgress = `-- name: UpdateJobProgress :exec
-UPDATE core.jobs SET progress = $1, progress_message = $2, updated_at = $3 WHERE id = $4
+const updateJobProgress = `-- name: UpdateJobProgress :execrows
+UPDATE core.jobs SET progress = $1, progress_message = $2, updated_at = $3
+WHERE id = $4 AND ($5::text = '' OR (status = 'running' AND worker_id = $5::text))
 `
 
 type UpdateJobProgressParams struct {
@@ -1063,16 +1128,22 @@ type UpdateJobProgressParams struct {
 	Message  string
 	Now      time.Time
 	ID       uuid.UUID
+	WorkerID string
 }
 
-func (q *Queries) UpdateJobProgress(ctx context.Context, arg UpdateJobProgressParams) error {
-	_, err := q.db.Exec(ctx, updateJobProgress,
+// worker_id ” = the caller is not a job handler; otherwise only the run that holds the claim may write.
+func (q *Queries) UpdateJobProgress(ctx context.Context, arg UpdateJobProgressParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateJobProgress,
 		arg.Progress,
 		arg.Message,
 		arg.Now,
 		arg.ID,
+		arg.WorkerID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertSchedule = `-- name: UpsertSchedule :exec

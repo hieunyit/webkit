@@ -185,16 +185,17 @@ func TestAUTH05_UnknownAccountDoesSameArgonWork(t *testing.T) {
 		return time.Since(st)
 	}
 	measure("ok@x.vn", "192.0.2.1") // warm up
-	var known, unknown time.Duration
+	// The fastest run is what the work costs; a busy CI machine only adds to the others.
+	known, unknown := time.Hour, time.Hour
 	for i := 0; i < 4; i++ {
-		known += measure("ok@x.vn", fmt.Sprintf("192.0.2.%d", 10+i))
-		unknown += measure("ghost@x.vn", fmt.Sprintf("192.0.2.%d", 20+i))
+		known = min(known, measure("ok@x.vn", fmt.Sprintf("192.0.2.%d", 10+i)))
+		unknown = min(unknown, measure("ghost@x.vn", fmt.Sprintf("192.0.2.%d", 20+i)))
 	}
 	ratio := float64(unknown) / float64(known)
 	if ratio < 0.5 || ratio > 2 {
 		t.Errorf("unknown-account login must cost about the same as a wrong password: known=%v unknown=%v", known, unknown)
 	}
-	if unknown < 4*5*time.Millisecond {
+	if unknown < 5*time.Millisecond {
 		t.Errorf("unknown account skipped Argon2 (%v)", unknown)
 	}
 }
