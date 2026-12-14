@@ -2,6 +2,8 @@ package jobs_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -102,5 +104,43 @@ func TestN_extra_B_StuckRunningDeliveryReclaimed(t *testing.T) {
 	}
 	if st, _, _ := deliveryState(t, svc, "demo.slow"); st != "failed" {
 		t.Fatalf("exhausted: status=%s", st)
+	}
+}
+
+// TestU_LateDeliveryOutcomeIsIgnored: a subscriber that outlives DeliveryLease loses the delivery to a later claim; its
+// own outcome, good or bad, single or batch, changes nothing.
+func TestU_LateDeliveryOutcomeIsIgnored(t *testing.T) {
+	for _, batch := range []bool{false, true} {
+		for _, late := range []error{nil, errors.New("boom")} {
+			t.Run(fmt.Sprintf("batch=%v err=%v", batch, late), func(t *testing.T) {
+				now := time.Now().UTC().Truncate(time.Second)
+				var svc *jobs.Service
+				ctx := context.Background()
+				handle := func() error {
+					now = now.Add(time.Hour)
+					if n, err := svc.ReclaimStuckDeliveries(ctx); n != 1 || err != nil {
+						t.Errorf("reclaim: %d %v", n, err)
+					}
+					// claimed again by another dispatcher, which is still working
+					if _, err := svc.DB.Exec(ctx, `UPDATE core.event_deliveries SET status='running', attempt=attempt+1, started_at=$1 WHERE subscription='demo.late'`, now); err != nil {
+						t.Error(err)
+					}
+					return late
+				}
+				svc = n2Setup(t, module.Subscription{Name: "demo.late", Event: "demo.thing", Handle: func(context.Context, module.Event) error { return handle() }}, &now)
+				if batch {
+					svc.SetBatchHandler("demo.late", 10, 0, func(context.Context, []module.Event) error { return handle() })
+				}
+				if err := db.WithTx(ctx, svc.DB, func(tx pgx.Tx) error { return svc.Publish(ctx, tx, "demo.thing", nil) }); err != nil {
+					t.Fatal(err)
+				}
+				if worked, err := svc.DispatchEventsOnce(ctx); !worked || err != nil {
+					t.Fatal(worked, err)
+				}
+				if st, att, _ := deliveryState(t, svc, "demo.late"); st != "running" || att != 2 {
+					t.Fatalf("status=%s attempt=%d: the late outcome overwrote the second claim", st, att)
+				}
+			})
+		}
 	}
 }

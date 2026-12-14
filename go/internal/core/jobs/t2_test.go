@@ -361,3 +361,63 @@ func TestT_2_ListenDetectsDeadConnection(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	wake("after reconnect")
 }
+
+// TestU_RetriedJobIsFencedFromItsOldRun: :retry starts again at attempt 1, possibly on the same worker, while the old
+// run is still finishing. The old run can neither finish the new one nor write its progress or result.
+func TestU_RetriedJobIsFencedFromItsOldRun(t *testing.T) {
+	var svc *jobs.Service
+	var runs atomic.Int32
+	oldStarted, newStarted, oldDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	jm, sent := t2Jobs(t, func() time.Time { return time.Now().UTC() }, []module.JobHandler{{Name: "demo.aba", Handle: func(ctx context.Context, j module.Job) error {
+		if runs.Add(1) == 1 {
+			if err := svc.UpdateProgress(ctx, j.ID, 5, "old"); err != nil {
+				t.Errorf("the owner's progress was refused: %v", err)
+			}
+			close(oldStarted)
+			<-newStarted
+			if err := svc.UpdateProgress(ctx, j.ID, 99, "old"); !errors.Is(err, jobs.ErrClaimLost) {
+				t.Errorf("stale progress: %v", err)
+			}
+			if err := svc.SetResult(ctx, j.ID, "old"); !errors.Is(err, jobs.ErrClaimLost) {
+				t.Errorf("stale result: %v", err)
+			}
+			return nil
+		}
+		close(newStarted)
+		<-oldDone
+		if st, _, _, _ := jobRow(t, svc, j.ID); st != jobs.StatusRunning {
+			t.Errorf("the old run finished the new one: %s", st)
+		}
+		return svc.SetResult(ctx, j.ID, "new")
+	}}})
+	svc = jm.Service()
+	ctx := module.WithActor(context.Background(), module.Actor{SubjectType: "user", ID: uuid.New()})
+	id, err := svc.EnqueueID(ctx, nil, module.EnqueueRequest{Name: "demo.aba"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		defer close(oldDone)
+		if _, err := svc.ProcessOnce(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	<-oldStarted
+	// Presumed dead and failed; an admin presses retry (RetryJob); the same worker process claims it, again as attempt 1.
+	if _, err := svc.DB.Exec(ctx, `UPDATE core.jobs SET status='queued', attempt=0, lease_until=NULL WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := svc.ProcessOnce(ctx); !worked || err != nil {
+		t.Fatal(worked, err)
+	}
+	var result string
+	if err := svc.DB.QueryRow(ctx, `SELECT COALESCE(result #>> '{}','') FROM core.jobs WHERE id=$1`, id).Scan(&result); err != nil {
+		t.Fatal(err)
+	}
+	if st, att, _, _ := jobRow(t, svc, id); st != jobs.StatusSucceeded || att != 1 || result != "new" {
+		t.Fatalf("status=%s attempt=%d result=%q", st, att, result)
+	}
+	if got, want := sent.all(), id.String()+" succeeded"; got != want {
+		t.Fatalf("notifications %q, want %q", got, want)
+	}
+}

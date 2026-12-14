@@ -15,11 +15,14 @@ INSERT INTO core.event_deliveries (event_id, subscription, status, next_attempt_
 VALUES (@event_id, @subscription, 'pending', @next_attempt_at)
 ON CONFLICT DO NOTHING;
 
--- name: UpdateJobProgress :exec
-UPDATE core.jobs SET progress = @progress, progress_message = @message, updated_at = @now WHERE id = @id;
+-- name: UpdateJobProgress :execrows
+-- worker_id '' = the caller is not a job handler; otherwise only the run that holds the claim may write.
+UPDATE core.jobs SET progress = @progress, progress_message = @message, updated_at = @now
+WHERE id = @id AND (@worker_id::text = '' OR (status = 'running' AND worker_id = @worker_id::text));
 
--- name: SetJobResult :exec
-UPDATE core.jobs SET result = @result, updated_at = @now WHERE id = @id;
+-- name: SetJobResult :execrows
+UPDATE core.jobs SET result = @result, updated_at = @now
+WHERE id = @id AND (@worker_id::text = '' OR (status = 'running' AND worker_id = @worker_id::text));
 
 -- name: ReclaimExpiredLeases :many
 -- A running job past its lease lost its worker (crash, OOM kill, SIGKILL). The attempt it used counts: queued again
@@ -92,29 +95,37 @@ SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'pending' END,
     next_attempt_at = @now::timestamptz, started_at = NULL, last_error = 'delivery_lease_expired'
 WHERE status = 'running' AND (started_at IS NULL OR started_at < @cutoff::timestamptz);
 
--- name: MarkDeliveryDelivered :exec
+-- name: MarkDeliveryDelivered :execrows
+-- started_at is the claim: a dispatcher that was presumed dead (ReclaimStuckDeliveries) and reports late writes nothing.
+-- Same for the five below.
 UPDATE core.event_deliveries SET status = 'delivered', delivered_at = @delivered_at::timestamptz, last_error = ''
-WHERE event_id = @event_id AND subscription = @subscription;
+WHERE event_id = @event_id AND subscription = @subscription
+  AND status = 'running' AND started_at = @started_at::timestamptz;
 
--- name: MarkDeliveriesDelivered :exec
+-- name: MarkDeliveriesDelivered :execrows
 UPDATE core.event_deliveries SET status = 'delivered', delivered_at = @delivered_at::timestamptz, last_error = ''
-WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[]);
+WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[])
+  AND status = 'running' AND started_at = @started_at::timestamptz;
 
--- name: RetryDelivery :exec
+-- name: RetryDelivery :execrows
 UPDATE core.event_deliveries SET status = 'pending', next_attempt_at = @next_attempt_at, last_error = @last_error
-WHERE event_id = @event_id AND subscription = @subscription;
+WHERE event_id = @event_id AND subscription = @subscription
+  AND status = 'running' AND started_at = @started_at::timestamptz;
 
--- name: RetryDeliveries :exec
+-- name: RetryDeliveries :execrows
 UPDATE core.event_deliveries SET status = 'pending', next_attempt_at = @next_attempt_at::timestamptz, last_error = @last_error
-WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[]);
+WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[])
+  AND status = 'running' AND started_at = @started_at::timestamptz;
 
--- name: MarkDeliveryFailed :exec
+-- name: MarkDeliveryFailed :execrows
 UPDATE core.event_deliveries SET status = 'failed', last_error = @last_error
-WHERE event_id = @event_id AND subscription = @subscription;
+WHERE event_id = @event_id AND subscription = @subscription
+  AND status = 'running' AND started_at = @started_at::timestamptz;
 
--- name: MarkDeliveriesFailed :exec
+-- name: MarkDeliveriesFailed :execrows
 UPDATE core.event_deliveries SET status = 'failed', last_error = @last_error
-WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[]);
+WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[])
+  AND status = 'running' AND started_at = @started_at::timestamptz;
 
 -- name: UpsertSchedule :exec
 INSERT INTO core.job_schedules (name, cron_expr, next_run_at, updated_at)

@@ -88,12 +88,10 @@ func (s *Service) dispatchBatch(ctx context.Context, tx pgx.Tx, subName string, 
 	dbq := store.New(s.DB)
 	doneAt := s.now()
 	if handleErr == nil {
-		if err := dbq.MarkDeliveriesDelivered(bookCtx, store.MarkDeliveriesDeliveredParams{
-			Subscription: subName, EventIds: allIDs, DeliveredAt: doneAt,
-		}); err != nil {
-			return true, err
-		}
-		return true, nil
+		n, err := dbq.MarkDeliveriesDelivered(bookCtx, store.MarkDeliveriesDeliveredParams{
+			Subscription: subName, EventIds: allIDs, DeliveredAt: doneAt, StartedAt: now,
+		})
+		return true, s.deliveryBooked(subName, len(allIDs), n, err)
 	}
 	code, _ := apierr.Public(handleErr)
 	s.logger().Error("event batch delivery failed", "subscription", subName, "events", len(items), "attempt", first.attempt, "error", handleErr)
@@ -112,16 +110,18 @@ func (s *Service) dispatchBatch(ctx context.Context, tx pgx.Tx, subName string, 
 		}
 	}
 	for d, ids := range retryByDelay {
-		if err := dbq.RetryDeliveries(bookCtx, store.RetryDeliveriesParams{
-			Subscription: subName, EventIds: ids, NextAttemptAt: doneAt.Add(d), LastError: code,
-		}); err != nil {
+		n, err := dbq.RetryDeliveries(bookCtx, store.RetryDeliveriesParams{
+			Subscription: subName, EventIds: ids, NextAttemptAt: doneAt.Add(d), LastError: code, StartedAt: now,
+		})
+		if err := s.deliveryBooked(subName, len(ids), n, err); err != nil {
 			return true, err
 		}
 	}
 	if len(failedIDs) > 0 {
-		if err := dbq.MarkDeliveriesFailed(bookCtx, store.MarkDeliveriesFailedParams{
-			Subscription: subName, EventIds: failedIDs, LastError: code,
-		}); err != nil {
+		n, err := dbq.MarkDeliveriesFailed(bookCtx, store.MarkDeliveriesFailedParams{
+			Subscription: subName, EventIds: failedIDs, LastError: code, StartedAt: now,
+		})
+		if err := s.deliveryBooked(subName, len(failedIDs), n, err); err != nil {
 			return true, err
 		}
 	}

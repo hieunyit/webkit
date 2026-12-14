@@ -2,6 +2,8 @@ package backend
 
 import (
 	"database/sql" // want `import "database/sql" is forbidden in plugins`
+	"go/build"     // want `import "go/build" is forbidden in plugins`
+	"go/parser"    // want `import "go/parser" is forbidden in plugins`
 	"os/exec"      // want `import "os/exec" is forbidden in plugins`
 	"plugin"       // want `import "plugin" is forbidden in plugins`
 	"syscall"      // want `import "syscall" is forbidden in plugins`
@@ -14,6 +16,8 @@ import (
 //go:linkname evil runtime.evil // want `//go:linkname is not allowed in plugins`
 
 var (
+	_ = build.Default
+	_ = parser.ParseFile
 	_ = sql.ErrNoRows
 	_ = exec.Command
 	_ = plugin.Open

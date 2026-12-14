@@ -275,7 +275,9 @@ func (s *Service) UpdateProgress(ctx context.Context, jobID uuid.UUID, progress 
 	if progress > 100 {
 		progress = 100
 	}
-	return store.New(s.DB).UpdateJobProgress(ctx, store.UpdateJobProgressParams{ID: jobID, Progress: int32(progress), Message: msg, Now: s.now()})
+	claim := claimOf(ctx, jobID)
+	n, err := store.New(s.DB).UpdateJobProgress(ctx, store.UpdateJobProgressParams{ID: jobID, Progress: int32(progress), Message: msg, Now: s.now(), WorkerID: claim})
+	return lostClaim(claim, n, err)
 }
 
 // SetResult stores a JSON result on a job.
@@ -284,7 +286,35 @@ func (s *Service) SetResult(ctx context.Context, jobID uuid.UUID, result any) er
 	if err != nil {
 		return err
 	}
-	return store.New(s.DB).SetJobResult(ctx, store.SetJobResultParams{ID: jobID, Result: b, Now: s.now()})
+	claim := claimOf(ctx, jobID)
+	n, err := store.New(s.DB).SetJobResult(ctx, store.SetJobResultParams{ID: jobID, Result: b, Now: s.now(), WorkerID: claim})
+	return lostClaim(claim, n, err)
+}
+
+// ErrClaimLost: the handler's run no longer owns the job (cancelled, lease expired, retried); it should stop.
+var ErrClaimLost = errors.New("jobs: this run no longer owns the job")
+
+type (
+	claimKey struct{}
+	jobClaim struct {
+		id    uuid.UUID
+		token string
+	}
+)
+
+// claimOf is the claim token of the run that ctx belongs to, "" outside a handler of job id.
+func claimOf(ctx context.Context, id uuid.UUID) string {
+	if c, ok := ctx.Value(claimKey{}).(jobClaim); ok && c.id == id {
+		return c.token
+	}
+	return ""
+}
+
+func lostClaim(claim string, n int64, err error) error {
+	if err == nil && n == 0 && claim != "" {
+		return ErrClaimLost
+	}
+	return err
 }
 
 // ProcessOnce claims and runs at most one due job using FOR UPDATE SKIP LOCKED (JOB-01).
@@ -316,9 +346,11 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	rec.Attempt++
+	// Unique per claim: :retry starts again at attempt 1, possibly on this worker, while an old run is still finishing.
+	claim := s.WorkerID + "/" + uuid.NewString()
 	leaseUntil := now.Add(lease)
 	if err := store.New(tx).StartJob(ctx, store.StartJobParams{
-		ID: rec.ID, Attempt: rec.Attempt, Now: now, WorkerID: s.WorkerID, LeaseUntil: leaseUntil,
+		ID: rec.ID, Attempt: rec.Attempt, Now: now, WorkerID: claim, LeaseUntil: leaseUntil,
 	}); err != nil {
 		return false, err
 	}
@@ -343,7 +375,7 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 		rec.MaxAttempts = rec.Attempt
 		runErr = fmt.Errorf("job %q belongs to %s, enqueued by %s", rec.Name, owner, rec.Module)
 	} else {
-		runErr = s.runHandler(ctx, h, rec.ID, module.Job{ID: rec.ID, Name: rec.Name, Payload: rec.Payload, Attempt: int(rec.Attempt)}, lease)
+		runErr = s.runHandler(ctx, h, claim, module.Job{ID: rec.ID, Name: rec.Name, Payload: rec.Payload, Attempt: int(rec.Attempt)}, lease)
 	}
 
 	// Bookkeeping must survive shutdown: ctx may already be cancelled while the handler was running.
@@ -352,7 +384,7 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 	dbq := store.New(s.DB)
 	doneAt := s.now()
 	if runErr == nil {
-		n, err := dbq.MarkJobSucceeded(bookCtx, store.MarkJobSucceededParams{ID: rec.ID, WorkerID: s.WorkerID, Attempt: rec.Attempt, DoneAt: doneAt})
+		n, err := dbq.MarkJobSucceeded(bookCtx, store.MarkJobSucceededParams{ID: rec.ID, WorkerID: claim, Attempt: rec.Attempt, DoneAt: doneAt})
 		if err == nil && n > 0 {
 			s.notifyFinished(bookCtx, rec.ID, rec.Name, rec.CreatedBy, true, "")
 		}
@@ -365,10 +397,10 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 	errObj, _ := json.Marshal(map[string]any{"code": code, "detail": detail})
 	if rec.Attempt < rec.MaxAttempts {
 		nextAt := doneAt.Add(s.backoff(int(rec.Attempt)))
-		err = dbq.RequeueJob(bookCtx, store.RequeueJobParams{ID: rec.ID, WorkerID: s.WorkerID, Attempt: rec.Attempt, RunAt: nextAt, LastError: errObj, Now: doneAt})
+		err = dbq.RequeueJob(bookCtx, store.RequeueJobParams{ID: rec.ID, WorkerID: claim, Attempt: rec.Attempt, RunAt: nextAt, LastError: errObj, Now: doneAt})
 		return true, err
 	}
-	n, err := dbq.MarkJobFailed(bookCtx, store.MarkJobFailedParams{ID: rec.ID, WorkerID: s.WorkerID, Attempt: rec.Attempt, DoneAt: doneAt, LastError: errObj})
+	n, err := dbq.MarkJobFailed(bookCtx, store.MarkJobFailedParams{ID: rec.ID, WorkerID: claim, Attempt: rec.Attempt, DoneAt: doneAt, LastError: errObj})
 	if err == nil && n > 0 {
 		metrics.JobsFailed.Inc()
 		s.notifyFinished(bookCtx, rec.ID, rec.Name, rec.CreatedBy, false, detail)
@@ -404,8 +436,9 @@ var minHeartbeatInterval = time.Second
 // runHandler runs one job handler with panic recovery (a panicking job fails instead of crashing the server) and a
 // heartbeat that extends the lease every lease/3 while the handler runs (S2). If the lease is lost (ExtendJobLease
 // affects 0 rows because another worker reclaimed or cancelled the job), the handler's context is cancelled at once.
-func (s *Service) runHandler(ctx context.Context, h module.JobHandler, id uuid.UUID, job module.Job, lease time.Duration) (err error) {
-	runCtx, cancelRun := context.WithCancel(ctx)
+func (s *Service) runHandler(ctx context.Context, h module.JobHandler, claim string, job module.Job, lease time.Duration) (err error) {
+	id := job.ID
+	runCtx, cancelRun := context.WithCancel(context.WithValue(ctx, claimKey{}, jobClaim{id: id, token: claim}))
 	defer cancelRun()
 	hbCtx, stop := context.WithCancel(context.WithoutCancel(ctx))
 	done := make(chan struct{})
@@ -419,7 +452,7 @@ func (s *Service) runHandler(ctx context.Context, h module.JobHandler, id uuid.U
 				return
 			case <-t.C:
 				n, e := store.New(s.DB).ExtendJobLease(hbCtx, store.ExtendJobLeaseParams{
-					ID: id, WorkerID: s.WorkerID, Attempt: int32(job.Attempt), LeaseUntil: s.now().Add(lease),
+					ID: id, WorkerID: claim, Attempt: int32(job.Attempt), LeaseUntil: s.now().Add(lease),
 				})
 				if e != nil && hbCtx.Err() == nil {
 					s.logger().Warn("job lease heartbeat failed", "job_id", id.String(), "err", e)
@@ -534,16 +567,27 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	dbq := store.New(s.DB)
 	doneAt := s.now()
 	if handleErr == nil {
-		return true, dbq.MarkDeliveryDelivered(bookCtx, store.MarkDeliveryDeliveredParams{EventID: ev.ID, Subscription: subName, DeliveredAt: doneAt})
+		n, err := dbq.MarkDeliveryDelivered(bookCtx, store.MarkDeliveryDeliveredParams{EventID: ev.ID, Subscription: subName, DeliveredAt: doneAt, StartedAt: now})
+		return true, s.deliveryBooked(subName, 1, n, err)
 	}
 	code, _ := apierr.Public(handleErr)
 	s.logger().Error("event delivery failed", "event_id", ev.ID.String(), "subscription", subName, "attempt", attempt, "error", handleErr)
 	if attempt < maxAttempts {
-		return true, dbq.RetryDelivery(bookCtx, store.RetryDeliveryParams{
-			EventID: ev.ID, Subscription: subName, NextAttemptAt: doneAt.Add(s.backoff(int(attempt))), LastError: code,
+		n, err := dbq.RetryDelivery(bookCtx, store.RetryDeliveryParams{
+			EventID: ev.ID, Subscription: subName, NextAttemptAt: doneAt.Add(s.backoff(int(attempt))), LastError: code, StartedAt: now,
 		})
+		return true, s.deliveryBooked(subName, 1, n, err)
 	}
-	return true, dbq.MarkDeliveryFailed(bookCtx, store.MarkDeliveryFailedParams{EventID: ev.ID, Subscription: subName, LastError: code})
+	n, err := dbq.MarkDeliveryFailed(bookCtx, store.MarkDeliveryFailedParams{EventID: ev.ID, Subscription: subName, LastError: code, StartedAt: now})
+	return true, s.deliveryBooked(subName, 1, n, err)
+}
+
+// deliveryBooked logs outcomes that were not recorded because the delivery was reclaimed while its handler ran.
+func (s *Service) deliveryBooked(sub string, want int, n int64, err error) error {
+	if err == nil && n < int64(want) {
+		s.logger().Warn("event delivery outlived its lease; its outcome is left to the later claim", "subscription", sub, "events", int64(want)-n)
+	}
+	return err
 }
 
 // safeHandle runs a subscriber, turning a panic into an error: the delivery is then retried with backoff (or

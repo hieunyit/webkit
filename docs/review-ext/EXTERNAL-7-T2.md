@@ -42,7 +42,7 @@ Cây làm việc đã có sẵn bản vá không rõ nguồn cho phần lớn m�
 
 ## Giới hạn còn lại
 - Thêm id plugin: hook xoá rồi tạo lại Secret. Nếu `helm` chết giữa hai bước đó, lần sau sinh mật khẩu mới và Job migrate đặt lại cho role; pod cũ mất kết nối DB plugin tới khi rollout.
-- Delivery và `UpdateJobProgress`/`SetJobResult` không có fencing: delivery là at-least-once, người nhận khử trùng theo event id.
+- (Đã có fencing từ 2026-12-14, xem PLUGIN-SECURITY-REVIEW.md.) Delivery là at-least-once, người nhận khử trùng theo event id.
 - Digest và thông báo mail dùng chung hàng đợi job; một SMTP chậm (dưới 30 s) vẫn làm chậm worker.
 
 ## Phương án chờ quyết định
