@@ -327,7 +327,8 @@
               "type": "string",
               "enum": [
                 "memory",
-                "postgres"
+                "postgres",
+                "redis"
               ]
             },
             "bulk_read_flush_interval": {
@@ -424,7 +425,7 @@
         "redis": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Optional cache; the URL is a secret (WEBKIT_REDIS_URL)",
+          "description": "Cache and rate limit counters; the URL is a secret (WEBKIT_REDIS_URL, required)",
           "properties": {
             "prefix": {
               "type": "string",

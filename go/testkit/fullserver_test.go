@@ -40,6 +40,12 @@ func startFullServer(t *testing.T, tracer pgx.QueryTracer) (string, *webkit.App)
 	base := "http://localhost:" + strings.Split(addr, ":")[1]
 	t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "testkit-audit-hmac-key-0123456789abcdef")
 	t.Setenv("WEBKIT_DB_URL", dsn)
+	redisURL := os.Getenv("WEBKIT_TEST_REDIS")
+	if redisURL == "" {
+		redisURL = "redis://127.0.0.1:1/0" // nothing listens: the server must work on its fallbacks
+	}
+	t.Setenv("WEBKIT_REDIS_URL", redisURL)
+	t.Setenv("WEBKIT_REDIS_PREFIX", "wktest:"+addr+":"+time.Now().Format("150405.000000")+":")
 	t.Setenv("WEBKIT_HTTP_ADDR", addr)
 	t.Setenv("WEBKIT_APP_BASE_URL", base)
 	t.Setenv("WEBKIT_SERVER_OPS_ADDR", "-")

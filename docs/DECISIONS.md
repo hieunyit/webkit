@@ -468,7 +468,7 @@ Chi tiết: plugin-contract.md mục R.
 - **Chưa làm, chờ quyết định** (docs/review-ext/EXTERNAL-7-T2.md › Phương án): trần cluster cho breaker, truy vấn báo cáo và rate limit API; tách chuỗi hash audit.
 
 ## 2026-12-13: Redis là kho tuỳ chọn của core
-- Người dùng duyệt thêm Redis vào core (docs/adr/ADR-redis-optional.md chuyển sang Accepted). Ngoại lệ có ADR của mục "Không dùng Redis" trong spec.
+- Người dùng duyệt thêm Redis vào core (docs/adr/ADR-redis.md chuyển sang Accepted). Ngoại lệ có ADR của mục "Không dùng Redis" trong spec.
 - **Tuỳ chọn, PostgreSQL vẫn là mặc định và là nguồn dữ liệu gốc.** Không cấu hình Redis thì mọi thứ chạy như cũ; Redis hỏng thì dùng
   bộ đếm trong bộ nhớ của từng pod, không làm hỏng request.
 - **Mục đích chính là hiệu năng** (người dùng, 2026-12-13): cache đọc phiên và quyền, cache báo cáo, cache dùng chung cho core và plugin làm
@@ -482,3 +482,9 @@ Chi tiết: plugin-contract.md mục R.
   không thể quên xoá. Câu ghi không có trong danh sách thì xoá toàn bộ.
 - **Nội dung cache được mã hoá bằng khoá dẫn xuất từ khoá CSRF**: ai ghi được vào Redis cũng không giả được phiên hay quyền.
 - **Không hỗ trợ Redis Cluster**; dùng một endpoint có failover.
+
+## 2026-12-14: Redis là thành phần mặc định, không còn tuỳ chọn
+- Người dùng quyết định; thay cho mục 2026-12-13 ở trên. `serve` từ chối khởi động khi thiếu `WEBKIT_REDIS_URL`; chart, CI, E2E và bộ khung dự án mới đều có Redis.
+- **Chỉ bắt buộc có địa chỉ, không bắt buộc Redis đang sống.** Redis hỏng, kể cả lúc khởi động, thì app dùng PostgreSQL. Đánh đổi: cấu hình sai địa chỉ không làm app dừng mà chỉ hiện ở cảnh báo `WebkitRedisFailing`.
+- **Bộ đếm giới hạn tần suất mặc định ở Redis**, lùi về `core.rate_limits` rồi mới tới bộ nhớ từng pod, để giới hạn vẫn dùng chung khi Redis hỏng.
+- Không đổi: phiên gốc, bộ đếm đăng nhập/MFA, idempotency, job, audit và quyền nằm ở PostgreSQL.

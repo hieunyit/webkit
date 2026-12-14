@@ -1,5 +1,5 @@
-// Package rediskit is the optional Redis (7+, or Valkey 7.2+) store of the core: docs/adr/ADR-redis-optional.md.
-// PostgreSQL stays the only required store and the source of truth. Redis holds only short-lived shared state, so every
+// Package rediskit is the Redis (7+, or Valkey 7.2+) store of the core: docs/adr/ADR-redis.md. Every deployment has one,
+// but PostgreSQL stays the source of truth. Redis holds only short-lived shared state, so every
 // caller has a fallback and losing Redis, or everything in it, never fails a request.
 package rediskit
 

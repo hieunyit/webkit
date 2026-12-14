@@ -155,11 +155,11 @@ secrets:
   # The app pod never mounts it (and never uses envFrom): it only gets the keys listed in appKeys.
   migrateSecret: webkit-migrate-secrets
   dbMigrateUrlKey: WEBKIT_DB_MIGRATE_URL
-  # Keys of existingSecret mapped into the app pod one by one (all optional: absent keys are simply not set).
+  # Keys of existingSecret mapped into the app pod one by one (absent keys are simply not set; WEBKIT_DB_URL and WEBKIT_REDIS_URL are required).
   # Add WEBKIT_SSO_<ID>_CLIENT_KEY for each IdP here or via extraEnv.
   appKeys:
     - WEBKIT_DB_URL
-    - WEBKIT_REDIS_URL                     # optional: shared read cache, rediss://user:pass@host:6380/0 (docs/guides/redis.md)
+    - WEBKIT_REDIS_URL                     # required: the app does not start without it, rediss://user:pass@host:6379/0 (docs/guides/redis.md)
     - WEBKIT_SMTP_URL
     - WEBKIT_KEYS_PAGE_TOKEN
     - WEBKIT_KEYS_TOTP
@@ -212,10 +212,12 @@ networkPolicy:
       cidrs:
         - 10.0.0.0/8
       port: 5432
-    # Only with WEBKIT_REDIS_URL: the endpoint of the external Redis (the chart does not ship one).
+    # The endpoint of WEBKIT_REDIS_URL (the chart does not ship a Redis). Set the real cidrs and port: when they are
+    # wrong the app runs on PostgreSQL only, slower, and WebkitRedisFailing fires.
     redis:
-      enabled: false
-      cidrs: []
+      enabled: true
+      cidrs:
+        - 10.0.0.0/8
       port: 6379
     smtp:
       enabled: false
@@ -359,12 +361,12 @@ config:
     import_max_rows: 5000
     page_size_max: 200
     api_per_minute: 600
-    # PLT-06/A64: "postgres" shares the sensitive route limits (search, imports/exports, client-errors, SSO) across
-    # pods via core.rate_limits (replicaCount >= 2). "memory" keeps counters per pod: dev / single pod only.
-    # Unset in webkit.yaml, the binary picks postgres when app.deploy_env=production, memory otherwise.
-    rate_limit_store: postgres
-    # Q2: with the postgres store the bulk-read counter (20,000 rows/hour per actor) is summed in memory and written
-    # with one multi-row UPSERT per pod every bulk_read_flush_interval (or bulk_read_flush_keys actors); alert lag <= interval.
+    # PLT-06/A64: "redis" (default) and "postgres" (core.rate_limits) share the sensitive route limits (search,
+    # imports/exports, client-errors, SSO) across pods; redis falls back to postgres while it fails. "memory" keeps
+    # counters per pod: single pod only.
+    rate_limit_store: redis
+    # Q2: with the shared stores the bulk-read counter (20,000 rows/hour per actor) is summed in memory and written
+    # with one batch per pod every bulk_read_flush_interval (or bulk_read_flush_keys actors); alert lag <= interval.
     bulk_read_flush_interval: 5s
     bulk_read_flush_keys: 500
   db:

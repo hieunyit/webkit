@@ -3,6 +3,7 @@ package webkit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/ops"
 	"github.com/hieunyit/webkit/go/internal/platform/otel"
 	"github.com/hieunyit/webkit/go/internal/platform/ratelimit"
+	"github.com/hieunyit/webkit/go/internal/platform/rediskit"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/idempotency"
@@ -29,6 +31,9 @@ import (
 // serve = standard middleware chain + probes/metrics/docs/SPA mounts + Start + Serve (+ internal ops listener).
 func (a *App) serve(ctx context.Context) error {
 	cfg := a.cfg
+	if err := requireRedis(cfg); err != nil {
+		return err
+	}
 	shutdown, err := otel.Setup(ctx, otel.Config{ServiceName: cfg.App.Name, ServiceVersion: Version, Environment: cfg.App.DeployEnv,
 		Enabled: cfg.Observability.Tracing, OTLPEndpoint: cfg.Observability.OTLPEndpoint})
 	if err != nil {
@@ -81,10 +86,11 @@ func (a *App) serve(ctx context.Context) error {
 	})
 	limiter := ratelimit.NewMemoryLimiter()
 	// S4: with several replicas the sensitive route limits (search, imports/exports, client-errors, SSO) must be shared:
-	// limits.rate_limit_store=postgres keeps their counters in core.rate_limits. The hot regular-API limiter stays per pod.
-	var routeLimiter ratelimit.Limiter = limiter
-	if rateLimitStore(cfg) == "postgres" {
-		routeLimiter = &lazyPGLimiter{pool: a.Pool, fallback: limiter, log: a.log}
+	// in Redis (default), or in core.rate_limits with limits.rate_limit_store=postgres. The hot regular-API limiter stays
+	// per pod.
+	routeLimiter, err := a.routeLimiter(limiter)
+	if err != nil {
+		return err
 	}
 	bulkAlert := func(ctx context.Context, actor, path string, total int) {
 		a.log.Warn("security alert: bulk read over 20000 records/hour", "actor", actor, "records", total, "path", path)
@@ -274,16 +280,21 @@ func warnNoTrustedProxies(cfg *config.Config, inCluster bool) bool {
 	return inCluster || (cfg.IsProduction() && strings.HasPrefix(cfg.App.BaseURL, "https://"))
 }
 
-// rateLimitStore is limits.rate_limit_store; when unset it is "postgres" for app.deploy_env=production (PLT-06/A64:
-// several replicas must share the sensitive-route counters) and "memory" otherwise (dev, staging single pod).
-func rateLimitStore(cfg *config.Config) string {
-	if v := strings.TrimSpace(cfg.String("limits.rate_limit_store", "")); v != "" {
-		return v
+// routeLimiter is the store of limits.rate_limit_store: "redis" (default; PLT-06/A64: replicas must share the counters
+// of the sensitive routes), "postgres", or "memory" (per pod). Each store falls back to the next one when it fails, so
+// an outage of Redis keeps the limits shared.
+func (a *App) routeLimiter(memory *ratelimit.MemoryLimiter) (ratelimit.Limiter, error) {
+	pg := &lazyPGLimiter{pool: a.Pool, fallback: memory, log: a.log}
+	switch v := strings.TrimSpace(a.cfg.String("limits.rate_limit_store", "redis")); v {
+	case "redis":
+		return &redisLimiter{client: func() *rediskit.Client { return a.redis.client }, fallback: pg, log: a.log}, nil
+	case "postgres":
+		return pg, nil
+	case "memory":
+		return memory, nil
+	default:
+		return nil, fmt.Errorf("invalid config: limits.rate_limit_store: %q is not redis, postgres or memory", v)
 	}
-	if cfg.IsProduction() {
-		return "postgres"
-	}
-	return "memory"
 }
 
 // lazyPGLimiter defers the pool lookup (the pool exists only after Build) and fails open to the per-pod limiter if the

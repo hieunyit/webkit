@@ -673,7 +673,7 @@ node_modules/
 web/dist/
 `,
 
-    'compose.yaml': `# Local development only: Postgres and an SMTP sink (http://localhost:8025).
+    'compose.yaml': `# Local development only: Postgres, Redis and an SMTP sink (http://localhost:8025).
 services:
   db:
     image: postgres:16
@@ -683,6 +683,10 @@ services:
       POSTGRES_DB: webkit
     ports: ["127.0.0.1:5432:5432"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
+  redis:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-ttl"]
+    ports: ["127.0.0.1:6379:6379"]
   mailpit:
     image: axllent/mailpit:v1.21
     ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
@@ -704,6 +708,7 @@ env:
 \t\techo "WEBKIT_APP_DEPLOY_ENV=dev"; \\
 \t\techo "WEBKIT_APP_BASE_URL=http://localhost:5173"; \\
 \t\techo "WEBKIT_DB_URL='postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable'"; \\
+\t\techo "WEBKIT_REDIS_URL='redis://localhost:6379/0'"; \\
 \t\techo "WEBKIT_SMTP_URL='smtp://localhost:1025?tls=none'"; \\
 \t\techo "WEBKIT_KEYS_PAGE_TOKEN='$$(key)'"; echo "WEBKIT_KEYS_TOTP='$$(key)'"; \\
 \t\techo "WEBKIT_KEYS_CSRF='$$(key)'"; echo "WEBKIT_KEYS_SSO_COOKIE='$$(key)'"; \\
@@ -711,7 +716,7 @@ env:
 \t@echo "wrote .env"
 
 db:
-\tdocker compose up -d --wait db mailpit
+\tdocker compose up -d --wait db redis mailpit
 
 migrate:
 \t$(WITH_ENV) go run ./cmd/server migrate

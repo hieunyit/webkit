@@ -14,6 +14,7 @@ k() { echo "1:$(head -c 32 /dev/zero | tr '\0' "$1" | base64)"; }
 cat > $OUT/env.sh <<EOT
 export WEBKIT_DB_URL='postgres://webkit:webkit@localhost:5432/$DB?sslmode=disable'
 export WEBKIT_KEYS_PAGE_TOKEN='$(k a)' WEBKIT_KEYS_TOTP='$(k b)' WEBKIT_KEYS_CSRF='$(k c)' WEBKIT_KEYS_SSO_COOKIE='$(k d)'
+export WEBKIT_REDIS_URL='${PERF_REDIS_URL:-redis://localhost:6379/0}' WEBKIT_REDIS_PREFIX='wkperf:$DB:'
 export WEBKIT_SMTP_URL='smtp://localhost:1025?tls=none'
 export WEBKIT_POLICIES_MFA_REQUIRED=false WEBKIT_HTTP_ADDR=:${PERF_HTTP_PORT:-28080} WEBKIT_SERVER_OPS_ADDR=:${PERF_OPS_PORT:-29090} WEBKIT_SERVER_TRUSTED_PROXIES=127.0.0.0/8 WEBKIT_LIMITS_API_PER_MINUTE=100000
 EOT

@@ -1,7 +1,7 @@
 webkit {{ .Chart.AppVersion }} has been deployed as {{ include "webkit.fullname" . }}.
 
 Ensure Secret "{{ .Values.secrets.existingSecret }}" exists in namespace "{{ .Release.Namespace }}"
-with keys: WEBKIT_DB_URL, WEBKIT_SMTP_URL, WEBKIT_KEYS_PAGE_TOKEN (required when app.deploy_env=production),
+with keys: WEBKIT_DB_URL, WEBKIT_REDIS_URL (both required: the app does not start without them), WEBKIT_SMTP_URL, WEBKIT_KEYS_PAGE_TOKEN (required when app.deploy_env=production),
 WEBKIT_KEYS_TOTP, WEBKIT_KEYS_CSRF, WEBKIT_KEYS_SSO_COOKIE, WEBKIT_KEYS_AUDIT_HMAC,
 and (optional) WEBKIT_KEYS_JOB_SEAL (same "1:<base64 32B>" format; unset = derived with HKDF from WEBKIT_KEYS_TOTP),
 WEBKIT_DB_PRIVACY_URL (role webkit_privacy).

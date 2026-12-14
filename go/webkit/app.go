@@ -41,7 +41,7 @@ type component struct {
 
 type App struct {
 	dbTracer          pgx.QueryTracer
-	redis             redisState // optional, see redis.go
+	redis             redisState // see redis.go
 	cfg               *config.Config
 	log               *slog.Logger
 	comps             []component
