@@ -159,6 +159,7 @@ secrets:
   # Add WEBKIT_SSO_<ID>_CLIENT_KEY for each IdP here or via extraEnv.
   appKeys:
     - WEBKIT_DB_URL
+    - WEBKIT_REDIS_URL                     # optional: shared read cache, rediss://user:pass@host:6380/0 (docs/guides/redis.md)
     - WEBKIT_SMTP_URL
     - WEBKIT_KEYS_PAGE_TOKEN
     - WEBKIT_KEYS_TOTP
@@ -199,6 +200,11 @@ networkPolicy:
       cidrs:
         - 10.0.0.0/8
       port: 5432
+    # Only with WEBKIT_REDIS_URL: the endpoint of the external Redis (the chart does not ship one).
+    redis:
+      enabled: false
+      cidrs: []
+      port: 6379
     smtp:
       enabled: false
       cidrs: []

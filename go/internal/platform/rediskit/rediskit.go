@@ -42,6 +42,8 @@ type Options struct {
 	Cooldown time.Duration
 	// RequireTLS refuses redis:// and unverified TLS (app.deploy_env=production, same rule as db.url, SEC-18).
 	RequireTLS bool
+	// Observe, when set, is told about every operation that reached the network (metrics).
+	Observe func(op string, d time.Duration, err error)
 }
 
 type Client struct {
@@ -52,7 +54,15 @@ type Client struct {
 	cooldown  time.Duration
 	downUntil atomic.Int64 // unix nanoseconds
 	failures  atomic.Int64
+	observe   func(op string, d time.Duration, err error)
 }
+
+type voidLogger struct{}
+
+func (voidLogger) Printf(context.Context, string, ...any) {}
+
+// go-redis prints every failed dial to stderr, unstructured; Observe and the returned errors already report them.
+func init() { redis.SetLogger(voidLogger{}) }
 
 // New validates o and returns a client. It does not connect: the app starts without Redis and runs on the fallbacks.
 func New(o Options) (*Client, error) {
@@ -79,10 +89,11 @@ func New(o Options) (*Client, error) {
 	if o.Cooldown <= 0 {
 		o.Cooldown = defaultCooldown
 	}
-	ro.MaxRetries = -1 // a retried INCR counts twice, and the fallback is faster
+	ro.MaxRetries = -1   // a retried INCR counts twice, and the fallback is faster
+	ro.DialerRetries = 1 // the cooldown decides when to try again
 	ro.ContextTimeoutEnabled = true
 	ro.DialTimeout, ro.ReadTimeout, ro.WriteTimeout, ro.PoolTimeout = o.Timeout, o.Timeout, o.Timeout, o.Timeout
-	return &Client{rdb: redis.NewClient(ro), prefix: o.Prefix, secret: o.KeySecret, timeout: o.Timeout, cooldown: o.Cooldown}, nil
+	return &Client{rdb: redis.NewClient(ro), prefix: o.Prefix, secret: o.KeySecret, timeout: o.Timeout, cooldown: o.Cooldown, observe: o.Observe}, nil
 }
 
 func (c *Client) Close() error { return c.rdb.Close() }
@@ -92,7 +103,44 @@ func (c *Client) Failures() int64 { return c.failures.Load() }
 
 // Ping reports whether Redis answers. Use it for metrics and startup logs, never for readiness: the app works without Redis.
 func (c *Client) Ping(ctx context.Context) error {
-	return c.do(ctx, func(ctx context.Context) error { return c.rdb.Ping(ctx).Err() })
+	return c.do(ctx, "ping", func(ctx context.Context) error { return c.rdb.Ping(ctx).Err() })
+}
+
+// Plain is a key under the deployment prefix whose parts are readable in Redis: fixed names, random ids and hashes of
+// random secrets only. Personal data (an IP address, an e-mail) goes through Key.
+func (c *Client) Plain(parts ...string) string { return c.prefix + strings.Join(parts, ":") }
+
+// MGet reads keys in one round trip; a missing key is "" (no caller stores empty values).
+func (c *Client) MGet(ctx context.Context, keys ...string) ([]string, error) {
+	out := make([]string, len(keys))
+	err := c.do(ctx, "mget", func(ctx context.Context) error {
+		vals, err := c.rdb.MGet(ctx, keys...).Result()
+		for i, v := range vals {
+			out[i], _ = v.(string)
+		}
+		return err
+	})
+	return out, err
+}
+
+// Script is a Lua script, sent by hash after its first use. Keys it derives itself rule out Redis Cluster (one endpoint
+// with failover is what the ADR asks for).
+type Script struct{ s *redis.Script }
+
+func NewScript(src string) Script { return Script{redis.NewScript(src)} }
+
+// Run executes s and returns its integer result. must = also try during the cooldown: for an invalidation, skipping is
+// worse than one more timeout.
+func (c *Client) Run(ctx context.Context, op string, must bool, s Script, keys []string, args ...any) (int64, error) {
+	var n int64
+	fn := func(ctx context.Context) (err error) {
+		n, err = s.s.Run(ctx, c.rdb, keys, args...).Int64()
+		return err
+	}
+	if must {
+		return n, c.try(ctx, op, fn)
+	}
+	return n, c.do(ctx, op, fn)
 }
 
 // Key builds a key under the deployment prefix. The variable part is hashed: it may hold an IP address or a user id,
@@ -107,14 +155,25 @@ func (c *Client) Key(space string, parts ...string) string {
 
 // do runs fn under the operation timeout, and fails at once while Redis is in its cooldown after an error. The end of
 // the caller's own context is not held against Redis.
-func (c *Client) do(ctx context.Context, fn func(context.Context) error) error {
+func (c *Client) do(ctx context.Context, op string, fn func(context.Context) error) error {
 	if time.Now().UnixNano() < c.downUntil.Load() {
 		return ErrUnavailable
 	}
+	return c.try(ctx, op, fn)
+}
+
+func (c *Client) try(ctx context.Context, op string, fn func(context.Context) error) error {
 	octx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
+	start := time.Now()
 	err := fn(octx)
-	if err == nil || errors.Is(err, redis.Nil) || ctx.Err() != nil {
+	if errors.Is(err, redis.Nil) {
+		err = nil // an answer, not a failure; callers see the missing value
+	}
+	if c.observe != nil && (err == nil || ctx.Err() == nil) { // a caller that left is not a Redis failure
+		c.observe(op, time.Since(start), err)
+	}
+	if err == nil || ctx.Err() != nil {
 		return err
 	}
 	if errors.Is(err, redis.ErrPoolTimeout) { // this pod is busy, Redis is not down: no cooldown for the other calls

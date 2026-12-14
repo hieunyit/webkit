@@ -123,11 +123,11 @@ func TestRedis_CountersAddAndAlwaysExpire(t *testing.T) {
 // A full connection pool sends that call to the fallback, but does not turn Redis off for the others.
 func TestRedis_BusyPoolIsNotAnOutage(t *testing.T) {
 	c := &Client{timeout: time.Second, cooldown: time.Minute}
-	err := c.do(context.Background(), func(context.Context) error { return redis.ErrPoolTimeout })
+	err := c.do(context.Background(), "test", func(context.Context) error { return redis.ErrPoolTimeout })
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)
 	}
-	if err := c.do(context.Background(), func(context.Context) error { return nil }); err != nil {
+	if err := c.do(context.Background(), "test", func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("cooldown after a busy pool: %v", err)
 	}
 }

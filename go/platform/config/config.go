@@ -52,6 +52,12 @@ type Config struct {
 		ReadHeaderTimeout time.Duration
 		MaxBodyBytes      int64
 	}
+	// Redis is optional (docs/adr/ADR-redis-optional.md): without a URL nothing uses it.
+	Redis struct {
+		URL            string // secret: env only (WEBKIT_REDIS_URL)
+		Prefix         string // of every key; default wk:<app.name>:<app.deploy_env>:
+		PrincipalCache bool   // session + permission cache of reads, at most 5 s behind when an invalidation is lost
+	}
 	Server struct {
 		TrustedProxies       []string
 		TrustedProxyPrefixes []netip.Prefix
@@ -254,6 +260,10 @@ func (c *Config) populate() {
 	c.DB.ExpectedReplicas = c.Int("db.expected_replicas", 1)
 	c.DB.ReservedConns = c.Int("db.reserved_conns", 3)
 	c.DB.AllowOvercommit = c.Bool("db.allow_overcommit", false)
+
+	c.Redis.URL = strings.TrimSpace(c.String("redis.url", ""))
+	c.Redis.Prefix = c.String("redis.prefix", "wk:"+c.App.Name+":"+c.App.DeployEnv+":")
+	c.Redis.PrincipalCache = c.Bool("redis.principal_cache", true)
 
 	c.SMTP.URL = c.String("smtp.url", "")
 	c.SMTP.From = c.String("smtp.from", "")
@@ -489,6 +499,16 @@ func (c *Config) Validate() error {
 			if mode := sslMode(u.val); mode != "verify-full" {
 				addErr(u.key, fmt.Sprintf("sslmode must be verify-full when app.deploy_env=production (got %q) (SEC-18)", mode))
 			}
+		}
+	}
+	if c.Redis.URL != "" {
+		if u, err := url.Parse(c.Redis.URL); err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Hostname() == "" {
+			addErr("redis.url", "must be redis://[user:pass@]host[:port][/db] or rediss://... (TLS)")
+		} else if c.IsProduction() && u.Scheme != "rediss" {
+			addErr("redis.url", "must be rediss:// (TLS) when app.deploy_env=production (SEC-18)")
+		}
+		if strings.TrimSpace(c.Redis.Prefix) == "" {
+			addErr("redis.prefix", "must not be empty")
 		}
 	}
 	if c.SMTP.URL != "" {
@@ -861,7 +881,7 @@ func isSecretKey(k string) bool {
 		return true
 	}
 	switch lk {
-	case "db.url", "db.migrate_url", "db.listen_url", "smtp.url",
+	case "db.url", "db.migrate_url", "db.listen_url", "smtp.url", "redis.url",
 		"storage.s3.access_key_id", "storage.s3.secret_access_key": // R3: env WEBKIT_STORAGE_S3_*
 		return true
 	}

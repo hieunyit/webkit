@@ -16,7 +16,7 @@ FROM u WHERE @password_hash::text='' OR EXISTS(SELECT 1 FROM c);
 
 -- name: SessionGet :one
 -- JOINs the owner so the cookie path needs no extra UserIsSuper/GetUserRef query (P2): is_super_admin is read fresh with
--- the session on every request and never cached beyond it.
+-- the session on every request and cached beyond it only by PrincipalCache (reads, 5 s).
 SELECT s.id_hash,s.user_id,s.state,s.created_at,s.last_seen_at,s.expires_at,s.ip,s.user_agent,s.mfa_attempts,s.elevated_until,s.auth_method,s.amr,s.sso_issuer,s.sso_sid,s.pending,
   u.name AS user_name, u.email AS user_email, u.is_super_admin AS user_super, u.status AS user_status
 FROM core.sessions s JOIN core.users u ON u.id = s.user_id WHERE s.id_hash= @id_hash;

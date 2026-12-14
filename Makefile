@@ -1,5 +1,5 @@
 GO_IMG ?= golang:1.26
-DOCKER_GO = docker run --rm -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e WEBKIT_TEST_DB $(GO_IMG)
+DOCKER_GO = docker run --rm -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e WEBKIT_TEST_DB -e WEBKIT_TEST_REDIS $(GO_IMG)
 
 .PHONY: build test lint tidy db
 build: ; $(DOCKER_GO) sh -c 'go build ./... && go vet ./...'

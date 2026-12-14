@@ -480,7 +480,9 @@ func (s *Service) checkSubject(ctx context.Context, subjectType string, subjectI
 	q := store.New(s.DB)
 	if subjectType == "user" {
 		if len(ancIDs) == 0 {
-			return q.UserHasGlobalPerm(ctx, store.UserHasGlobalPermParams{Perm: perm, Now: now, UserID: subjectID})
+			return auth.CachedPerm(ctx, subjectID, "global|"+perm, func() (bool, error) {
+				return q.UserHasGlobalPerm(ctx, store.UserHasGlobalPermParams{Perm: perm, Now: now, UserID: subjectID})
+			})
 		}
 		return q.UserHasPermInScopes(ctx, store.UserHasPermInScopesParams{Perm: perm, Now: now, ScopeModule: scopeMod, ScopeIds: ancIDs, UserID: subjectID})
 	}
@@ -554,7 +556,9 @@ func (s *Service) scopeFilter(ctx context.Context, perm, scopeKind string) (modu
 	var ids []uuid.UUID
 	q := store.New(s.DB)
 	if actor.SubjectType == "user" {
-		ids, err = q.UserScopeIDs(ctx, store.UserScopeIDsParams{Perm: perm, Now: now, ScopeModule: scopeMod, ScopeKind: kind, UserID: actor.ID})
+		ids, err = auth.CachedScopeIDs(ctx, actor.ID, perm+"|"+scopeMod+"|"+kind, func() ([]uuid.UUID, error) {
+			return q.UserScopeIDs(ctx, store.UserScopeIDsParams{Perm: perm, Now: now, ScopeModule: scopeMod, ScopeKind: kind, UserID: actor.ID})
+		})
 	} else {
 		ids, err = q.SubjectScopeIDs(ctx, store.SubjectScopeIDsParams{Perm: perm, SubjectType: actor.SubjectType, SubjectID: actor.ID, Now: now, ScopeModule: scopeMod, ScopeKind: kind})
 	}
@@ -644,7 +648,9 @@ func (s *Service) hasAnyScopePermission(ctx context.Context, perm string) (bool,
 	now := s.now()
 	q := store.New(s.DB)
 	if actor.SubjectType == "user" {
-		return q.UserHasPermAnywhere(ctx, store.UserHasPermAnywhereParams{Perm: perm, Now: now, UserID: actor.ID})
+		return auth.CachedPerm(ctx, actor.ID, "any|"+perm, func() (bool, error) {
+			return q.UserHasPermAnywhere(ctx, store.UserHasPermAnywhereParams{Perm: perm, Now: now, UserID: actor.ID})
+		})
 	}
 	return q.SubjectHasPermAnywhere(ctx, store.SubjectHasPermAnywhereParams{Perm: perm, SubjectType: actor.SubjectType, SubjectID: actor.ID, Now: now})
 }

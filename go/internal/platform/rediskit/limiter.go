@@ -45,7 +45,7 @@ func (l *Limiter) Allow(ctx context.Context, scope, key string, limit int, win t
 		return ratelimit.Decision{Allowed: true}, nil
 	}
 	var r []int64
-	err := l.c.do(ctx, func(ctx context.Context) (err error) {
+	err := l.c.do(ctx, "rate_limit", func(ctx context.Context) (err error) {
 		r, err = window.Run(ctx, l.c.rdb, []string{l.c.Key("rl", scope, key)}, 1, win.Milliseconds(), limit).Int64Slice()
 		return err
 	})
@@ -83,7 +83,7 @@ func (l *Limiter) AddBatch(ctx context.Context, scope string, keys []string, ns 
 		return nil, nil
 	}
 	out := make([]int, len(keys))
-	err := l.c.do(ctx, func(ctx context.Context) error {
+	err := l.c.do(ctx, "rate_limit", func(ctx context.Context) error {
 		cmds := make([]*redis.Cmd, len(keys))
 		// EVAL, not EVALSHA: a pipeline cannot recover from NOSCRIPT after a failover or a script flush.
 		if _, err := l.c.rdb.Pipelined(ctx, func(p redis.Pipeliner) error {

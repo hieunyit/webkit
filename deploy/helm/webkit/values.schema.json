@@ -421,6 +421,22 @@
             }
           }
         },
+        "redis": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Optional cache; the URL is a secret (WEBKIT_REDIS_URL)",
+          "properties": {
+            "prefix": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Of every key; default wk:<app.name>:<app.deploy_env>:"
+            },
+            "principal_cache": {
+              "type": "boolean",
+              "description": "Session and permission cache of read requests (default true)"
+            }
+          }
+        },
         "smtp": {
           "type": "object",
           "additionalProperties": false,

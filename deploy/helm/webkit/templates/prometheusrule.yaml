@@ -58,6 +58,15 @@ spec:
             severity: warning
           annotations:
             summary: "Partition audit của tháng tới chưa được tạo trên {{ include "webkit.fullname" . }} (CronJob partitions)"
+        # Optional Redis: requests still work (PostgreSQL answers), but slower, and a revoked session or permission may
+        # be honoured by reads for up to 5s. Runbook: docs/guides/redis.md.
+        - alert: WebkitRedisFailing
+          expr: sum by (namespace) (rate(webkit_redis_errors_total[5m])) > 0.1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Redis lỗi liên tục trên {{ include "webkit.fullname" . }}: đang đọc thẳng PostgreSQL"
         # P4a: requests queue for a DB connection (pool exhausted) on a pod for 10 minutes. rate(wait seconds) is the
         # average number of waiters; it stays 0 while the pool has room. Runbook: docs/runbook.md "Pool DB chờ kết nối".
         # Q2: per pool: plugin="" is the core pool, plugin="<id>" a plugin's own pool (raise its limits.db_pool instead).

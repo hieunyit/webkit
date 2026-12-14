@@ -192,6 +192,7 @@ Bật bằng `metrics.prometheusRule.enabled=true`.
 | WebkitSLOErrorBudgetSlowBurn | warning | Đốt 6x trong 6 giờ. Xử lý trong giờ làm việc, cân nhắc đóng băng phát hành. |
 | WebkitDBPoolWaiting | warning | Một pod có request chờ kết nối DB (pool đầy) kéo dài 10 phút; nhãn `plugin` rỗng là pool core, có giá trị là pool của plugin đó. Xem mục 10.1. |
 | WebkitDBConnectionBudgetHigh | warning | (Q2) Kế hoạch kết nối (replica × (max_conns + LISTEN + Σ pool plugin) + dự phòng) vượt 80% `max_connections` hoặc CONNECTION LIMIT của role app. Trên 100% pod không khởi động (log "db connection budget exceeded"). Xem mục 10.1. |
+| WebkitRedisFailing | warning | Redis (tuỳ chọn) lỗi liên tục 10 phút. App vẫn chạy bằng PostgreSQL nhưng chậm hơn; khoá tài khoản hay thu hồi quyền có thể trễ tối đa 5 giây với request đọc. Xem docs/guides/redis.md. |
 | WebkitPluginTripped / WebkitPluginFailed / WebkitPluginBacklog | critical / warning / warning | Plugin bị ngắt cầu dao, lỗi lúc khởi động, hoặc tồn đọng event/job khi tắt. Xem mục "Plugin bị ngắt hoặc lỗi". |
 | WebkitPluginWatchdogTerminations / WebkitAuditPluginForged | warning / critical | P7: watchdog ngắt phiên DB của plugin; audit plugin có MAC sai. Xem mục "Plugin bị ngắt hoặc lỗi". |
 | WebkitBreakGlassUsed | critical | Có người dùng tài khoản khẩn cấp. Xem mục 10.3. |

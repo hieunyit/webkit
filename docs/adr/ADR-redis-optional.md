@@ -121,8 +121,8 @@ lost on crash; one DDL, no new technology). Only if the thresholds still hold, a
 | Step | State |
 |---|---|
 | 1. `go/internal/platform/rediskit`: client (TLS rule, 50 ms per operation, fail-fast cooldown of 1 s after an error, hashed keys) and `Limiter` (`Limiter`, `Counter`, `BatchCounter` in one Lua script) | done, tested against Redis 7.2 (`WEBKIT_TEST_REDIS`) |
-| 2. Wiring: `WEBKIT_REDIS_URL`, metrics (hit ratio, latency, fallbacks), Helm values and NetworkPolicy, CI service, guide | to do, after wave R/T is merged |
-| 3. **Read cache of session + permission checks** (the 2 lookups every authenticated read repeats) | to do, first use |
+| 2. Wiring: `WEBKIT_REDIS_URL`, metrics (hit ratio, latency, fallbacks), Helm values and NetworkPolicy, CI service, guide | done 2026-12-14: `go/webkit/redis.go`, docs/guides/redis.md |
+| 3. **Read cache of session + permission checks** (the 2 lookups every authenticated read repeats) | done 2026-12-14: `go/internal/core/auth/principalcache.go`, `principalinvalidate.go`; numbers in docs/PERF.md |
 | 4. **Dataset reports**: result cache shared by pods, one query for concurrent identical requests, cluster-wide cap | to do |
 | 5. Cache helper for slow, rarely changing reads of core and plugins (counts, lookups), namespaced per plugin | to do |
 | 6. `limits.rate_limit_store: redis`, bulk-read counter; settings invalidation | to do |
@@ -131,10 +131,23 @@ Priority (maintainer, 2026-12-13: Redis is there mainly for performance): caches
 only if `tools/perf` shows a gain against the same run without Redis, and the numbers go to docs/PERF.md.
 
 Rules for the session/permission cache (step 3), because it trades freshness for speed:
-- only safe methods (GET/HEAD) use it; every write, and everything that needs an elevated session, reads PostgreSQL;
+- only safe methods (GET/HEAD) outside `/auth/` use it; every write reads PostgreSQL. A GET that needs an elevated session
+  may take `elevated_until` from the cache: it is only ever extended, so an old value cannot grant elevation;
 - lock, disable, logout, password/role/binding/group changes invalidate it after commit; the TTL (5 s) bounds what an
   invalidation lost in a Redis outage, or a concurrent fill, can leave behind;
 - a Redis error or miss reads PostgreSQL; a cached entry can never grant more than PostgreSQL did at most 5 s earlier.
+
+How step 3 does it:
+- invalidation is a pgx tracer on the core pool: every statement that writes a table behind an entry is recognised and
+  applied after commit, before the committer continues. A new write path is covered without knowing about the cache; an
+  unlisted write drops every entry;
+- a fill is refused when anything was invalidated since the request started to read PostgreSQL, and learning another
+  permission never extends an entry's life;
+- entries are AES-GCM sealed with a key derived from the CSRF key and bound to their Redis key: no readable personal
+  data, and write access to Redis cannot forge a session or a permission;
+- up to 5 s late, accepted by the maintainer on 2026-12-14: changes whose invalidation did not reach Redis; changes made
+  outside the app's pool (psql, the migrate Job, which has no Redis URL); a binding or membership reaching its end date;
+- Redis Cluster mode is not supported (the scripts touch several keys); use one endpoint with failover.
 
 Differences from the proposal: the operation budget is 50 ms, not 5 ms (a 5 ms limit would turn ordinary network jitter
 into fallbacks; the cooldown is what protects requests in an outage). Idempotency keys stay in PostgreSQL: they guard
