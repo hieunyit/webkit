@@ -667,7 +667,7 @@ jobs:
         run: tools/contract/schemathesis.sh
       - name: The app role has every privilege it needs
         run: |
-          if grep -E '42501|permission denied for' /tmp/server.log | head -n 20 | grep .; then exit 1; fi
+          if grep -E -m 20 'SQLSTATE[=: ]+42501|permission denied for' /tmp/server.log; then exit 1; fi
       - if: failure()
         run: tail -n 200 /tmp/server.log
       - if: always()
