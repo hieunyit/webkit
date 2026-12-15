@@ -147,7 +147,7 @@ export default function UploadFieldImpl<T>({
       <div
         className={`rounded-[var(--wk-r-2)] border-2 border-dashed px-4 py-6 text-center transition-colors ${
           dragging ? 'border-[var(--wk-primary)] bg-[var(--wk-subtle)]' : 'border-[var(--wk-border)]'
-        } ${disabled ? 'opacity-60' : ''}`}
+        } ${disabled ? 'bg-[var(--wk-subtle)]' : ''}`}
         onDragOver={(e) => {
           e.preventDefault();
           if (!disabled) setDragging(true);
@@ -164,7 +164,7 @@ export default function UploadFieldImpl<T>({
         }}
         data-testid="wk-dropzone"
       >
-        <label htmlFor={inputId} className="block cursor-pointer text-[length:var(--wk-text-sm)] font-medium">
+        <label htmlFor={inputId} className={`block text-[length:var(--wk-text-sm)] font-medium ${disabled ? 'cursor-not-allowed text-[var(--wk-muted-fg)]' : 'cursor-pointer'}`}>
           {label ?? t('label')}
         </label>
         <p id={hintId} className="mt-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">

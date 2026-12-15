@@ -418,3 +418,15 @@ VACUUM tốn 3,9 s + 1,5 s nhưng chạy ngoài khoá. Số đo trên máy dev d
 | 10 | users | 571 | 750 | 23,9 ms | 20,8 ms |
 
 Hai số cách nhau bằng "/" là hai cặp chạy xen kẽ. Ở tải thấp lợi ích nhỏ, và p95 của `user_get` không giảm (một lần chạy). Ở lần `count` đầu, p99 tăng từ 58 lên 72 ms. Máy dev dùng chung; k6, app, PostgreSQL và Redis giành CPU của nhau, và PostgreSQL đi qua port mapping của Docker còn Redis thì không, nên tỷ lệ này có phần lợi cho Redis.
+
+## Soak 2 giờ của đợt ổn định nền (2026-12-14)
+`SOAK_DUR=2h SOAK_RPS=100 tools/perf/soak.sh`, 1 tiến trình, 50.000 user, không có Redis, máy dev dùng chung.
+
+| Chỉ số | Kết quả |
+|---|---|
+| Lỗi | 0% |
+| Độ trễ p50 / p95 / p99 | 9,2 / 21,5 / 35,5 ms |
+| RSS trung bình mỗi 20 phút | 67,0 → 64,5 → 64,2 → 63,4 → 63,9 → 64,4 MiB |
+| Goroutine khi có tải | 47-48, về 28 khi hết tải |
+
+Không thấy rò rỉ. Giới hạn: tải đều 100 RPS, một tiến trình; bản build có trước thay đổi bắt buộc dùng Redis và trước hai bản sửa khoá do không hoạt động và passkey.

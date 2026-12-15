@@ -448,7 +448,7 @@ export function AppShell({
   return (
     <div className="flex min-h-screen flex-col bg-[var(--wk-bg)] text-[var(--wk-fg)]">
       {/* Topbar (56px, surface bg) */}
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 sm:gap-4 sm:px-4">
+      <header className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-2 border-b border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 py-2 sm:h-14 sm:flex-nowrap sm:gap-4 sm:px-4 sm:py-0">
         <Button
           variant="ghost"
           size="icon"
@@ -472,14 +472,18 @@ export function AppShell({
                 {brandLetter}
               </span>
             )}
-            {/* O4: <640px ẩn tên thương hiệu (chỉ còn cho trình đọc màn hình) để topbar còn chỗ cho CustomerSwitcher.
+            {/* O4: <640px ẩn tên thương hiệu (chỉ còn cho trình đọc màn hình) để topbar còn chỗ cho các nút.
                 Không dùng aria-label: tên truy cập phải chứa chữ nhìn thấy (axe label-content-name-mismatch). */}
             <span className="sr-only truncate sm:not-sr-only">{brand.name}</span>
           </button>
           {showDeployEnvBadge && <EnvBadge env={deployEnv!} />}
         </div>
 
-        <Slot name="topbar.context" className="flex min-w-0 flex-1 items-center sm:flex-none [&_select]:max-w-full" />
+        {/* <640px: bộ chọn phạm vi chiếm hàng thứ hai, đủ rộng để đọc được phạm vi đang chọn. */}
+        <Slot
+          name="topbar.context"
+          className="order-last flex w-full min-w-0 items-center max-sm:[&_select]:w-full sm:order-none sm:w-auto"
+        />
 
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
           <Button

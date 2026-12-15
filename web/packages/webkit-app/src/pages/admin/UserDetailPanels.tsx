@@ -23,6 +23,7 @@ import {
   useToast,
 } from '@hieunyit/webkit-ui';
 import { formatScope } from '../../lib/scope';
+import { AuthMethodsCell } from './UserCells';
 
 /** Tab "Quyền hiệu lực": GET /users/{id}/effective-permissions (nguồn cấp quyền: vai trò, phạm vi, đường cấp). */
 export function EffectivePermissionsTab({ userId }: { userId: string }) {
@@ -155,6 +156,75 @@ export function UserSessionsTab({ user }: { user: User }) {
   );
 }
 
+/** Tab "Tổng quan": người này đăng nhập bằng gì, ở nhóm nào và có vai trò gì (kèm nguồn cấp). */
+export function UserOverviewTab({ user }: { user: User }) {
+  const { t } = useTranslation('core');
+  const { api } = useAuth();
+  const canManage = usePermission('user:manage');
+  const roles = useQuery({
+    queryKey: ['admin', 'users', user.id, 'effective-permissions'],
+    queryFn: () => api.GET('/users/{user_id}/effective-permissions', { path: { user_id: user.id } }),
+    enabled: canManage.allowed,
+  });
+  const groups = user.groups ?? [];
+  const items = roles.data?.items ?? [];
+  const row = 'grid grid-cols-1 gap-1 px-5 py-3 sm:grid-cols-[160px_1fr] sm:gap-4';
+  return (
+    <Card>
+      <dl className="divide-y divide-[var(--wk-border)] text-[length:var(--wk-text-sm)]">
+        <div className={row}>
+          <dt className="text-[var(--wk-muted-fg)]">{t('admin.colSignIn')}</dt>
+          <dd>
+            <AuthMethodsCell methods={user.auth_methods} />
+          </dd>
+        </div>
+        <div className={row}>
+          <dt className="text-[var(--wk-muted-fg)]">{t('admin.colMfa')}</dt>
+          <dd>{user.is_mfa_enrolled ? t('admin.mfaEnrolled') : t('admin.mfaNotEnrolled')}</dd>
+        </div>
+        <div className={row}>
+          <dt className="text-[var(--wk-muted-fg)]">{t('admin.colGroups')}</dt>
+          <dd className="flex flex-wrap gap-1">
+            {groups.length === 0 ? (
+              <span className="text-[var(--wk-muted-fg)]">{t('admin.noGroups')}</span>
+            ) : (
+              groups.map((g) => <Badge key={g.id}>{g.name}</Badge>)
+            )}
+          </dd>
+        </div>
+        {canManage.allowed && (
+          <div className={row}>
+            <dt className="text-[var(--wk-muted-fg)]">{t('admin.users.roles')}</dt>
+            <dd>
+              <DataRegion
+                compact
+                isLoading={roles.isLoading}
+                error={roles.error}
+                isEmpty={items.length === 0}
+                emptyTitle={t('admin.users.noRoles')}
+                onRetry={() => void roles.refetch()}
+              >
+                <ul className="space-y-1">
+                  {items.map((s, i) => (
+                    <li key={`${s.via.binding_id}:${i}`}>
+                      <span className="font-medium">{s.role.name}</span>{' '}
+                      <span className="text-[var(--wk-muted-fg)]">
+                        ({s.via.group_name ?? t('admin.viaDirect')}
+                        {s.scope ? `, ${formatScope(s.scope)}` : ''})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </DataRegion>
+              <HiddenCountNote count={roles.data?.hidden_count} />
+            </dd>
+          </div>
+        )}
+      </dl>
+    </Card>
+  );
+}
+
 /** Thẻ "Đang sở hữu": GET /users/{id}/ownerships (tài nguyên lõi và module). */
 export function OwnershipsCard({ userId }: { userId: string }) {
   const { t } = useTranslation('core');
@@ -187,6 +257,8 @@ export function OwnershipsCard({ userId }: { userId: string }) {
           isLoading={query.isLoading}
           error={query.error}
           isEmpty={groups.length === 0}
+          emptyTitle={t('admin.users.ownsNothing')}
+          compact
           onRetry={() => void query.refetch()}
         >
           <ul className="space-y-2 text-[length:var(--wk-text-sm)]">

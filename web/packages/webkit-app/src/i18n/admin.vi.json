@@ -52,7 +52,9 @@
         "removed": "Đã gỡ thành viên",
         "sourceLocked": "Thành viên do {{source}} quản lý, không sửa được ở đây"
       },
-      "search": "Tìm nhóm theo tên"
+      "search": "Tìm nhóm theo tên",
+      "emptyTitle": "Chưa có nhóm nào",
+      "emptyDesc": "Gán vai trò cho nhóm thay vì từng người để dễ quản lý quyền."
     },
     "serviceAccounts": {
       "editTitle": "Sửa tài khoản dịch vụ",
@@ -72,7 +74,9 @@
       "tokenSaved": "Tôi đã lưu token",
       "tokenRevoked": "Đã thu hồi token",
       "revokeTitle": "Thu hồi token {{name}}",
-      "revokeDesc": "Mọi hệ thống đang dùng token này sẽ bị từ chối ngay. Không thể hoàn tác."
+      "revokeDesc": "Mọi hệ thống đang dùng token này sẽ bị từ chối ngay. Không thể hoàn tác.",
+      "emptyTitle": "Chưa có tài khoản dịch vụ",
+      "emptyDesc": "Dùng cho phần mềm gọi API, thay vì dùng tài khoản của một người."
     },
     "rbac": {
       "back": "Quay lại danh sách",
@@ -225,7 +229,10 @@
       "batchAllOk": "Đã mời {{count}} người.",
       "batchNoneApplied": "Không ai được mời (tất cả hoặc không gì). Sửa các dòng lỗi rồi thử lại.",
       "batchNotApplied": "Không áp dụng",
-      "exportTitle": "Xuất danh sách người dùng"
+      "exportTitle": "Xuất danh sách người dùng",
+      "roles": "Vai trò",
+      "noRoles": "Chưa có vai trò nào",
+      "ownsNothing": "Không sở hữu tài nguyên nào"
     },
     "unusedTokens": {
       "tab": "Token lâu không dùng",
@@ -337,7 +344,20 @@
       "user": "Người dùng",
       "group": "Nhóm",
       "service_account": "Tài khoản dịch vụ",
-      "system": "Hệ thống"
+      "system": "Hệ thống",
+      "api_token": "Token API",
+      "email_template": "Mẫu email",
+      "export": "Tệp xuất",
+      "export_kind": "Loại dữ liệu xuất",
+      "idp": "Nhà cung cấp SSO",
+      "import": "Lượt nhập",
+      "job": "Tác vụ",
+      "plugin": "Plugin",
+      "privacy_notice": "Thông báo riêng tư",
+      "role": "Vai trò",
+      "role_binding": "Gán quyền",
+      "settings": "Cài đặt",
+      "storage_object": "Tệp"
     },
     "groupSource": {
       "manual": "Thủ công",

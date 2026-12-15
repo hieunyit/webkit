@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
-import { useAuth, type AuditEvent } from '@hieunyit/webkit-core';
+import { useAuth, usePermission, type AuditEvent } from '@hieunyit/webkit-core';
 import { Alert, Badge, CopyableValue, Input, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
 import { ExportDialog } from '../../../dataio/ExportDialog';
 import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
@@ -12,9 +12,10 @@ import { enumLabel } from '../../../lib/enumLabel';
 import { toIso } from '../../../lib/formDates';
 import { useLocalized } from '../rbac/permissions';
 
-function useAuditActions() {
+function useAuditActions(enabled = true) {
   const { api } = useAuth();
   return useQuery({
+    enabled,
     queryKey: ['admin', 'audit-actions'],
     staleTime: 5 * 60_000,
     queryFn: async () => {
@@ -29,6 +30,15 @@ function useAuditActions() {
       return all;
     },
   });
+}
+
+/** Tên dễ đọc của mã hành động audit, theo ngôn ngữ đang dùng; chưa tải xong hoặc không có quyền thì undefined. */
+export function useAuditActionLabel(enabled: boolean): (action: string) => string | undefined {
+  const loc = useLocalized();
+  const canRead = usePermission('audit:read');
+  const { data } = useAuditActions(enabled && canRead.allowed);
+  const labels = useMemo(() => new Map((data ?? []).map((a) => [a.code, loc(a.label)])), [data, loc]);
+  return (action) => labels.get(action) || undefined;
 }
 
 export function ResultBadge({ result }: { result: string }) {
@@ -59,6 +69,13 @@ function TargetCell({ event }: { event: AuditEvent }) {
       </span>
     </span>
   );
+}
+
+/** Người thực hiện: tên lúc xảy ra sự kiện; tên đã bị xoá (ẩn danh hoá) thì 8 ký tự đầu của id. */
+function ActorCell({ event }: { event: AuditEvent }) {
+  const { t } = useTranslation('core');
+  const { name, id } = event.actor;
+  return <span title={id ?? undefined}>{name || (id ? `${id.slice(0, 8)}…` : t('admin.audit.system'))}</span>;
 }
 
 export function AuditSection() {
@@ -119,8 +136,8 @@ export function AuditSection() {
 
   const columns = useMemo<ColumnDef<AuditEvent, any>[]>(
     () => [
-      { id: 'occurred_at', accessorKey: 'occurred_at', header: t('admin.colTime'), meta: { nowrap: true }, cell: ({ getValue }) => <RelativeTime value={getValue()} /> },
-      { id: 'actor_name', accessorFn: (e) => e.actor.name, header: t('admin.colActor'), cell: ({ row }) => row.original.actor.name || row.original.actor.id || t('admin.audit.system') },
+      { id: 'occurred_at', accessorKey: 'occurred_at', header: t('admin.colTime'), meta: { nowrap: true, hideOnMobile: true }, cell: ({ getValue }) => <RelativeTime value={getValue()} /> },
+      { id: 'actor_name', accessorFn: (e) => e.actor.name, header: t('admin.colActor'), meta: { hideOnMobile: true }, cell: ({ row }) => <ActorCell event={row.original} /> },
       {
         id: 'action',
         accessorKey: 'action',
@@ -137,8 +154,12 @@ export function AuditSection() {
               {labels.get(row.original.action) || row.original.action}
             </Link>
             {labels.get(row.original.action) && (
-              <span className="font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{row.original.action}</span>
+              <span className="font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] max-md:hidden">{row.original.action}</span>
             )}
+            {/* Điện thoại: người làm và thời gian nằm dưới hành động, để cột kết quả không trôi ra ngoài màn hình. */}
+            <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] md:hidden">
+              <ActorCell event={row.original} /> · <RelativeTime value={row.original.occurred_at} />
+            </span>
           </span>
         ),
       },
@@ -146,6 +167,7 @@ export function AuditSection() {
         id: 'target',
         accessorFn: (e) => e.target?.name ?? e.target?.id,
         header: t('admin.audit.target'),
+        meta: { hideOnMobile: true },
         cell: ({ row: { original: e } }) => <TargetCell event={e} />,
       },
       { id: 'result', accessorKey: 'result', header: t('admin.colResult'), meta: { nowrap: true }, cell: ({ getValue }) => <ResultBadge result={String(getValue())} /> },
