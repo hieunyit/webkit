@@ -15,7 +15,8 @@ COPY web/ ./
 # through plugins/node_modules -> ../web/node_modules (a committed symlink, excluded by .dockerignore: recreated here).
 COPY plugins/ /src/plugins/
 RUN ln -sfn ../web/node_modules /src/plugins/node_modules
-RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+RUN --mount=type=cache,target=/root/.npm \
+    if [ -f package-lock.json ]; then npm ci; else npm install; fi
 RUN npm run build --if-present
 
 # Stage 2: Build static Go binary
@@ -25,10 +26,11 @@ ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILT_AT=unknown
 ARG MAIN_PKG=./cmd/server
-ARG TARGETARCH
+ARG TARGETARCH=amd64
 
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 
 COPY go/ ./go/
 COPY cmd/ ./cmd/
@@ -36,7 +38,9 @@ COPY examples/ ./examples/
 COPY plugins/ ./plugins/
 COPY api/ ./api/
 
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH:-amd64} \
     go build -trimpath \
     -ldflags="-s -w -X github.com/hieunyit/webkit/go/webkit.Version=${VERSION} -X github.com/hieunyit/webkit/go/webkit.Commit=${COMMIT} -X github.com/hieunyit/webkit/go/webkit.BuildTime=${BUILT_AT}" \
     -o /out/webkit "${MAIN_PKG}"
@@ -53,3 +57,4 @@ ENV WEBKIT_WEB_DIR=/app/web
 EXPOSE 8080 9090
 USER 65532:65532
 ENTRYPOINT ["/webkit"]
+CMD ["serve"]

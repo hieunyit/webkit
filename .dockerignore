@@ -1,9 +1,14 @@
 .git
 .orch
+.env
+.env.*
 docs
 **/node_modules
 **/dist
 **/coverage
+**/storybook-static
+web/test-results*
+web/playwright-report
 *.docx
 *.html
 web/**/*.tsbuildinfo
