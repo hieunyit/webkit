@@ -317,7 +317,6 @@
       "brandPrimary": "Màu chủ đạo",
       "brandPrimaryHelp": "Mã màu hex (#rrggbb) đạt độ tương phản WCAG AA (>= 4.5:1) với chữ trắng.",
       "brandPrimaryContrastError": "Màu này chưa đạt độ tương phản WCAG AA (>= 4.5:1) với chữ trắng.",
-      "brandPreview": "Xem trước",
       "groupEmail": "Email gửi đi (SMTP)",
       "groupNotice": "Thông báo và bảo trì",
       "sessionIdleMinutes": "Tự đăng xuất khi không hoạt động (phút)",

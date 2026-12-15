@@ -45,7 +45,7 @@ import {
   type PluginCrashInfo,
   type WebkitModule,
 } from '@hieunyit/webkit-core';
-import { LoadingState, NavigationGuardContext, ToastProvider, useToast } from '@hieunyit/webkit-ui';
+import { NavigationGuardContext, ToastProvider, useToast } from '@hieunyit/webkit-ui';
 import { RouterNavigationGuard } from './shell/NavigationGuard';
 import { createMutationCache, type ErrorSink } from './lib/mutationErrors';
 import { RequireBundle, type LazyBundleName } from './i18n/lazyBundles';
@@ -107,6 +107,26 @@ const SessionExpiredPage = lazy(() =>
 );
 const PluginDisabledPage = lazy(() => import('./pages/errors/PluginDisabledPage'));
 
+/** Tiny route fallback kept in the shell chunk; detailed table skeletons load with their destination page. */
+function AppLoadingFallback() {
+  const { t } = useTranslation('core');
+  return (
+    <div
+      role="status"
+      aria-busy="true"
+      aria-label={t('app.loading')}
+      data-testid="wk-loading-state"
+      className="flex min-h-[240px] items-center justify-center gap-3 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]"
+    >
+      <span
+        aria-hidden="true"
+        className="h-5 w-5 animate-spin rounded-full border-2 border-[var(--wk-primary)] border-r-transparent"
+      />
+      <span>{t('app.loading')}</span>
+    </div>
+  );
+}
+
 export interface CreateAppOptions {
   /** Module luôn bật. */
   modules: WebkitModule[];
@@ -141,7 +161,7 @@ function ModuleI18nGate({ resource, children }: { resource: ModuleI18nResource; 
 
 function LazyPage({ children, bundle }: { children: React.ReactNode; bundle?: LazyBundleName }) {
   return (
-    <Suspense fallback={<LoadingState rows={4} />}>
+    <Suspense fallback={<AppLoadingFallback />}>
       {bundle ? <RequireBundle name={bundle}>{children}</RequireBundle> : children}
     </Suspense>
   );
@@ -194,11 +214,11 @@ function ProtectedRouteGuard({
   }
 
   if (status === 'loading' || (status === 'active' && isLoading && (permission || anyPermission))) {
-    return <LoadingState rows={4} />;
+    return <AppLoadingFallback />;
   }
 
   if (status !== 'active') {
-    return <LoadingState rows={2} />;
+    return <AppLoadingFallback />;
   }
 
   if ((permission || anyPermission) && !allowed && permissionsFailed) {
@@ -539,7 +559,7 @@ export function createApp(options: CreateAppOptions) {
       };
 
       return (
-        <Suspense fallback={<LoadingState rows={4} />}>
+        <Suspense fallback={<AppLoadingFallback />}>
           <ModuleI18nGate resource={moduleI18n}>
             <AppShell modules={activeModules} overlays={overlays}>
               <Outlet />
@@ -637,7 +657,7 @@ export function createApp(options: CreateAppOptions) {
     if (plugin && !enabled)
       return (
         <LazyPage bundle="plugins">
-          {enabled === undefined ? <LoadingState rows={4} /> : <PluginDisabledPage plugin={moduleId} />}
+          {enabled === undefined ? <AppLoadingFallback /> : <PluginDisabledPage plugin={moduleId} />}
         </LazyPage>
       );
     return (
@@ -646,7 +666,7 @@ export function createApp(options: CreateAppOptions) {
           <PluginSurface
             pluginId={moduleId}
             loader={loader}
-            fallback={<LoadingState rows={4} />}
+            fallback={<AppLoadingFallback />}
             onError={(err) => reportUncaught(api, err, { appVersion, pathname: router.state.location.pathname })}
             crash={PluginCrashPage}
           />

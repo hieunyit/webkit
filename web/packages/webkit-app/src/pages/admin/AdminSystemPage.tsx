@@ -8,7 +8,7 @@ import { PrivacyNoticeSection } from './system/PrivacyNoticeSection';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useId } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Plus, Upload, X } from 'lucide-react';
+import { AlertTriangle, Plus, Upload, X } from 'lucide-react';
 import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
@@ -39,6 +39,7 @@ import {
   FormPage,
   HubPage,
   Input,
+  Label,
   ListPage,
   LoadingState,
   RelativeTime,
@@ -162,6 +163,7 @@ function MinutesInput({ seconds, onChange, ...rest }: { seconds: number; onChang
 function SystemSettingsSection() {
   const { t, i18n } = useTranslation('core');
   const { api, user, refreshMeta } = useAuth();
+  const brandLogoId = useId();
   const logoFileRef = useRef<HTMLInputElement>(null);
   const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const [testTo, setTestTo] = useState(user?.email ?? '');
@@ -308,104 +310,117 @@ function SystemSettingsSection() {
         }
       >
         <SettingsGroup title={t('admin.system.groupBrand')}>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] px-4 py-3">
-            <div className="flex items-center gap-2.5">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField
+              label={t('admin.system.brandName')}
+              description={t('admin.system.brandNameHelp')}
+              error={fe?.brand?.name?.message}
+            >
+              <Input {...form.register('core.brand.name')} />
+            </FormField>
+            <FormField
+              label={t('admin.system.brandPrimary')}
+              description={t('admin.system.brandPrimaryHelp')}
+              error={fe?.brand?.primary?.message ?? (!primaryContrastOk ? t('admin.system.brandPrimaryContrastError') : undefined)}
+              inputSuffix={
+                <input
+                  type="color"
+                  aria-label={`${t('admin.system.brandPrimary')} (picker)`}
+                  value={isHexColor(brandPrimaryVal) && brandPrimaryVal.length === 7 ? brandPrimaryVal : DEFAULT_BRAND_PRIMARY}
+                  onChange={(e) =>
+                    form.setValue('core.brand.primary', e.target.value, { shouldDirty: true, shouldValidate: true })
+                  }
+                  className="h-6 w-7 cursor-pointer rounded border border-[var(--wk-border)] bg-transparent p-0.5"
+                />
+              }
+            >
+              <Input
+                placeholder="#2563eb"
+                className="pr-12"
+                {...form.register('core.brand.primary')}
+              />
+            </FormField>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={brandLogoId}>{t('admin.system.brandLogo')}</Label>
+            <div className="flex flex-wrap items-center gap-2">
               {brandLogoVal ? (
-                <img src={brandLogoVal} alt={brandNameVal || 'Logo'} className="h-8 w-8 shrink-0 rounded-[var(--wk-r-2)] object-contain" />
+                <img
+                  src={brandLogoVal}
+                  alt={brandNameVal || 'Logo'}
+                  className="h-[var(--wk-control-h)] w-[var(--wk-control-h)] shrink-0 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] object-contain p-1"
+                />
               ) : (
                 <span
                   aria-hidden="true"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--wk-r-2)] text-[length:var(--wk-text-sm)] font-bold text-white"
+                  className="flex h-[var(--wk-control-h)] w-[var(--wk-control-h)] shrink-0 items-center justify-center rounded-[var(--wk-r-2)] text-[length:var(--wk-text-sm)] font-bold text-white"
                   style={{ backgroundColor: isHexColor(brandPrimaryVal) ? brandPrimaryVal : DEFAULT_BRAND_PRIMARY }}
                 >
                   {previewLetter}
                 </span>
               )}
-              <div className="min-w-0">
-                <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.system.brandPreview')}</div>
-                <div className="truncate text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">{brandNameVal || 'Webkit'}</div>
-              </div>
-            </div>
-            <span
-              className="inline-flex h-8 items-center rounded-[var(--wk-r-2)] px-3 text-[length:var(--wk-text-xs)] font-medium text-white"
-              style={{ backgroundColor: isHexColor(brandPrimaryVal) ? brandPrimaryVal : DEFAULT_BRAND_PRIMARY }}
-            >
-              {brandPrimaryVal || DEFAULT_BRAND_PRIMARY}
-            </span>
-          </div>
-          <FormField
-            label={t('admin.system.brandName')}
-            description={t('admin.system.brandNameHelp')}
-            error={fe?.brand?.name?.message}
-          >
-            <Input {...form.register('core.brand.name')} />
-          </FormField>
-          <FormField
-            label={t('admin.system.brandLogo')}
-            description={t('admin.system.brandLogoHelp')}
-            error={logoUploadError ?? fe?.brand?.logo?.message}
-          >
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  ref={logoFileRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-                  aria-label={t('admin.system.brandLogoUpload')}
-                  className="sr-only"
-                  onChange={onLogoFileSelected}
-                />
-                <Button type="button" variant="outline" size="sm" onClick={() => logoFileRef.current?.click()}>
-                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                  {t('admin.system.brandLogoUpload')}
-                </Button>
+              <Input
+                id={brandLogoId}
+                aria-invalid={logoUploadError || fe?.brand?.logo?.message ? true : undefined}
+                aria-describedby={
+                  logoUploadError || fe?.brand?.logo?.message ? `${brandLogoId}-error` : `${brandLogoId}-desc`
+                }
+                placeholder="/brand/logo.svg"
+                className="min-w-[200px] flex-1"
+                {...form.register('core.brand.logo')}
+              />
+              <input
+                ref={logoFileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                aria-label={t('admin.system.brandLogoUpload')}
+                className="sr-only"
+                onChange={onLogoFileSelected}
+              />
+              <Button type="button" variant="outline" onClick={() => logoFileRef.current?.click()}>
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                {t('admin.system.brandLogoUpload')}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setLogoUploadError(null);
+                  form.setValue('core.brand.logo', DEFAULT_BRAND_LOGO, { shouldDirty: true, shouldValidate: true });
+                }}
+              >
+                {t('admin.system.brandLogoDefault')}
+              </Button>
+              {brandLogoVal && (
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
                   onClick={() => {
                     setLogoUploadError(null);
-                    form.setValue('core.brand.logo', DEFAULT_BRAND_LOGO, { shouldDirty: true, shouldValidate: true });
+                    form.setValue('core.brand.logo', '', { shouldDirty: true, shouldValidate: true });
                   }}
                 >
-                  {t('admin.system.brandLogoDefault')}
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  {t('admin.system.brandLogoClear')}
                 </Button>
-                {brandLogoVal && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      setLogoUploadError(null);
-                      form.setValue('core.brand.logo', '', { shouldDirty: true, shouldValidate: true });
-                    }}
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                    {t('admin.system.brandLogoClear')}
-                  </Button>
-                )}
-              </div>
-              <Input aria-label={t('admin.system.brandLogo')} placeholder="/brand/logo.svg" {...form.register('core.brand.logo')} />
+              )}
             </div>
-          </FormField>
-          <FormField
-            label={t('admin.system.brandPrimary')}
-            description={t('admin.system.brandPrimaryHelp')}
-            error={fe?.brand?.primary?.message ?? (!primaryContrastOk ? t('admin.system.brandPrimaryContrastError') : undefined)}
-          >
-            <div className="flex items-center gap-2">
-              <input
-                type="color"
-                aria-label={`${t('admin.system.brandPrimary')} (picker)`}
-                value={isHexColor(brandPrimaryVal) && brandPrimaryVal.length === 7 ? brandPrimaryVal : DEFAULT_BRAND_PRIMARY}
-                onChange={(e) =>
-                  form.setValue('core.brand.primary', e.target.value, { shouldDirty: true, shouldValidate: true })
-                }
-                className="h-9 w-12 cursor-pointer rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-1"
-              />
-              <Input aria-label={t('admin.system.brandPrimary')} placeholder="#2563eb" {...form.register('core.brand.primary')} />
-            </div>
-          </FormField>
+            {!(logoUploadError || fe?.brand?.logo?.message) && (
+              <p id={`${brandLogoId}-desc`} className="text-[length:var(--wk-text-xs)] leading-4 text-[var(--wk-muted-fg)]">
+                {t('admin.system.brandLogoHelp')}
+              </p>
+            )}
+            {(logoUploadError || fe?.brand?.logo?.message) && (
+              <p
+                id={`${brandLogoId}-error`}
+                role="alert"
+                className="flex items-center gap-1.5 text-[length:var(--wk-text-xs)] font-medium leading-4 text-[var(--wk-danger)]"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{logoUploadError ?? fe?.brand?.logo?.message}</span>
+              </p>
+            )}
+          </div>
         </SettingsGroup>
         <SettingsGroup title={t('admin.system.groupSignIn')}>
           <FormField label={t('admin.passwordMinLength')} error={fe?.password_policy?.min_length?.message}>
@@ -479,7 +494,7 @@ function SystemSettingsSection() {
         </SettingsGroup>
       </FormPage>
 
-      <Slot name="settings.system.sections" className="max-w-[880px] space-y-4" />
+      <Slot name="settings.system.sections" className="w-full space-y-4" />
     </div>
   );
 }

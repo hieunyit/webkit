@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { usePermission } from '@hieunyit/webkit-core';
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, ConfirmDialog, EmptyState, ErrorState, LoadingState } from '@hieunyit/webkit-ui';
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, ConfirmDialog, DataRegion, ErrorState, LoadingState, PageContainer, PageHeader } from '@hieunyit/webkit-ui';
 import { useReportsApi, type Report } from '../api/client';
 import { ReportBuilder, errorText } from './ReportBuilder';
 import { ReportChart } from './ReportChart';
@@ -45,14 +45,12 @@ export default function ReportsPage() {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold">{t('title')}</h1>
-          <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('subtitle')}</p>
-        </div>
-        {canWrite && editing === null && <Button onClick={() => setEditing('new')}>{t('new')}</Button>}
-      </div>
+    <PageContainer className="space-y-4">
+      <PageHeader
+        title={t('title')}
+        description={t('subtitle')}
+        actions={canWrite && editing === null ? <Button onClick={() => setEditing('new')}>{t('new')}</Button> : undefined}
+      />
 
       {editing !== null ? (
         <ReportBuilder
@@ -62,16 +60,11 @@ export default function ReportsPage() {
             if (id) setSelected(id);
           }}
         />
-      ) : list.isLoading ? (
-        <LoadingState />
-      ) : list.error ? (
-        <ErrorState error={list.error} onRetry={() => list.refetch()} />
-      ) : !list.data?.length ? (
-        <EmptyState title={t('empty')} />
       ) : (
+        <DataRegion isLoading={list.isLoading} error={list.error} isEmpty={!list.data?.length} emptyTitle={t('empty')} onRetry={() => void list.refetch()}>
         <div className="grid gap-4 lg:grid-cols-[16rem_1fr]">
           <nav aria-label={t('listLabel')} className="space-y-1">
-            {list.data.map((r) => (
+          {(list.data ?? []).map((r) => (
               <button
                 key={r.id}
                 type="button"
@@ -124,6 +117,7 @@ export default function ReportsPage() {
             </Card>
           )}
         </div>
+        </DataRegion>
       )}
       <ConfirmDialog
         open={deleting !== null}
@@ -138,6 +132,6 @@ export default function ReportsPage() {
         danger
         error={deleteError}
       />
-    </div>
+    </PageContainer>
   );
 }

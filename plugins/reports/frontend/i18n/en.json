@@ -21,6 +21,7 @@
     "shared": "Share with everyone who can view reports",
     "source": "Source {{n}}",
     "dataset": "Dataset",
+    "noDatasets": "No datasets are available for your account.",
     "pickDataset": "Choose a dataset",
     "removeSource": "Remove",
     "addSource": "Add source",

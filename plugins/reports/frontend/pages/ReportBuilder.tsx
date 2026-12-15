@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Button, Card, CardContent, CardHeader, CardTitle, Checkbox, Input, Label, Select, Textarea } from '@hieunyit/webkit-ui';
+import { Button, Checkbox, DataRegion, FormPage, Input, Label, Select, Textarea } from '@hieunyit/webkit-ui';
 import { useReportsApi, type Dataset, type DatasetQuery, type Report, type ReportDefinition, type ReportRun } from '../api/client';
 import { ReportChart } from './ReportChart';
 
@@ -111,10 +111,20 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
   const [shared, setShared] = useState(report?.is_shared ?? false);
   const [chart, setChart] = useState<ReportDefinition['chart']>(report?.definition.chart ?? 'bar');
   const [rangeDays, setRangeDays] = useState<number>(report?.definition.range_days ?? 0);
-  const [drafts, setDrafts] = useState<Draft[]>(report ? report.definition.sources.map(toDraft) : [emptyDraft()]);
+  const initialDrafts = report ? report.definition.sources.map(toDraft) : [emptyDraft()];
+  const [drafts, setDrafts] = useState<Draft[]>(initialDrafts);
+  const initialValues = useRef({
+    name: report?.name ?? '',
+    description: report?.description ?? '',
+    shared: report?.is_shared ?? false,
+    chart: report?.definition.chart ?? 'bar',
+    rangeDays: report?.definition.range_days ?? 0,
+    drafts: initialDrafts,
+  });
   const [preview, setPreview] = useState<ReportRun | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const datasets = useQuery({
     queryKey: ['reports', 'datasets'],
@@ -123,6 +133,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
   const byID = useMemo(() => new Map((datasets.data ?? []).map((d) => [d.id, d] as const)), [datasets.data]);
   const label = (x?: { vi: string; en: string }) => (x ? x[lang] : '');
   const timeRanged = drafts.some((d) => byID.get(d.dataset_id)?.time_dimension);
+  const isDirty = JSON.stringify({ name, description, shared, chart, rangeDays, drafts }) !== JSON.stringify(initialValues.current);
 
   const definition = (): ReportDefinition => ({
     chart,
@@ -149,6 +160,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
   const save = async () => {
     setError(null);
     setBusy(true);
+    setSaving(true);
     try {
       const body = { name, description, is_shared: shared, definition: definition() };
       const saved = report
@@ -160,15 +172,40 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
       setError(errorText(err, t));
     } finally {
       setBusy(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Card data-testid="report-builder">
-      <CardHeader>
-        <CardTitle>{report ? t('builder.editTitle') : t('builder.newTitle')}</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <div data-testid="report-builder">
+      <FormPage
+        title={report ? t('builder.editTitle') : t('builder.newTitle')}
+        headingLevel={2}
+        isDirty={isDirty}
+        isSubmitting={saving}
+        submitLabel={t('builder.save')}
+        submitDisabled={busy || !name.trim() || !drafts.some((d) => d.dataset_id)}
+        onCancel={() => onDone()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy && name.trim() && drafts.some((d) => d.dataset_id)) void save();
+        }}
+        footerStart={(
+          <Button variant="secondary" onClick={runPreview} disabled={busy || !drafts.some((d) => d.dataset_id)}>
+            {t('builder.preview')}
+          </Button>
+        )}
+      >
+        <DataRegion
+          compact
+          isLoading={datasets.isLoading}
+          error={datasets.error}
+          isEmpty={!datasets.isLoading && !datasets.error && datasets.data?.length === 0}
+          emptyTitle={t('builder.noDatasets')}
+          onRetry={() => void datasets.refetch()}
+        >
+          <></>
+        </DataRegion>
         <div className="grid gap-3 md:grid-cols-2">
           <div className="space-y-1">
             <Label htmlFor="rep-name">{t('builder.name')}</Label>
@@ -304,17 +341,6 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
             {error}
           </p>
         )}
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={runPreview} disabled={busy || !drafts.some((d) => d.dataset_id)}>
-            {t('builder.preview')}
-          </Button>
-          <Button onClick={save} disabled={busy || !name.trim() || !drafts.some((d) => d.dataset_id)}>
-            {t('builder.save')}
-          </Button>
-          <Button variant="ghost" onClick={() => onDone()}>
-            {t('builder.cancel')}
-          </Button>
-        </div>
         {preview && (
           <div className="grid gap-4 md:grid-cols-2" data-testid="report-preview">
             {preview.sources.map((s, i) => (
@@ -325,7 +351,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
             ))}
           </div>
         )}
-      </CardContent>
-    </Card>
+      </FormPage>
+    </div>
   );
 }

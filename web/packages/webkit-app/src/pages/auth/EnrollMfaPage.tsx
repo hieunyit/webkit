@@ -113,8 +113,8 @@ export default function EnrollMfaPage() {
             )}
           />
 
-          <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting}>
-            {t('auth.enrollConfirmAndView')}
+          <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+            {form.formState.isSubmitting ? t('app.loading') : t('auth.enrollConfirmAndView')}
           </Button>
 
           {/* Phiên đang "mfa_enrollment_required" chỉ đăng ký được TOTP (/login/mfa là bước xác minh, không phải đăng ký):

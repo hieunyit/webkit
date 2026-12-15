@@ -4,14 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
-  Bell,
   ChevronDown,
   KeyRound,
   LayoutDashboard,
-  Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Search,
   Server,
   Settings,
   Shield,
@@ -35,14 +30,26 @@ import {
 import {
   Button,
   EnvBadge,
-  cn,
+  PageContainer,
 } from '@hieunyit/webkit-ui';
 import { ADMIN_ACCESS } from './adminAccess';
+import { Breadcrumb, type BreadcrumbItem } from './Breadcrumb';
 import { BreadcrumbTailContext } from './BreadcrumbTail';
 import { NOTIFICATION_COUNT_KEY } from './notificationKeys';
+import { Topbar } from './Topbar';
 
 const UserMenu = lazy(() => import('./UserMenu'));
 const ShellDialogs = lazy(() => import('./ShellDialogs'));
+const Sidebar = lazy(() => import('./Sidebar').then((module) => ({ default: module.Sidebar })));
+
+function SidebarFallback({ collapsed }: { collapsed: boolean }) {
+  return (
+    <aside
+      aria-hidden="true"
+      className={`hidden shrink-0 border-r border-[var(--wk-border)] md:block ${collapsed ? 'w-[var(--wk-sidebar-collapsed-width)]' : 'w-[var(--wk-sidebar-width)]'}`}
+    />
+  );
+}
 
 function UserMenuTrigger({ initials, label }: { initials: string; label: string }) {
   return (
@@ -119,13 +126,13 @@ function MobileDrawer({ label, closeLabel, onClose, children }: { label: string;
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-40 md:hidden" data-testid="wk-mobile-drawer">
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} aria-hidden="true" />
+      <div className="absolute inset-0 bg-[var(--wk-overlay)]" onClick={onClose} aria-hidden="true" />
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-label={label}
-        className="absolute inset-y-0 left-0 flex w-64 max-w-[85vw] flex-col overflow-y-auto bg-[var(--wk-surface)] shadow-lg"
+        className="absolute inset-y-0 left-0 flex w-[var(--wk-sidebar-width)] max-w-[85vw] flex-col overflow-y-auto bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-3)]"
       >
         <div className="flex justify-end px-2 pt-2">
           <Button variant="ghost" size="icon" aria-label={closeLabel} onClick={onClose}>
@@ -336,208 +343,69 @@ export function AppShell({
   const segments = location.pathname.split('/').filter(Boolean);
   const initials = getInitials(user?.name, user?.email);
   const brandLetter = (brand.name || 'W').trim().charAt(0).toUpperCase();
+  const breadcrumbItems: BreadcrumbItem[] = segments.map((seg, index) => {
+    const path = `/${segments.slice(0, index + 1).join('/')}`;
+    return {
+      label: routeTitleFor(path) ?? segmentLabelMap[seg] ?? seg,
+      to: seg === 'admin' ? (adminNav[0]?.to ?? '/') : path,
+      current: index === segments.length - 1 && !crumbTail,
+    };
+  });
+  if (crumbTail) breadcrumbItems.push({ label: crumbTail, current: true });
 
-  const renderNav = (mobile: boolean) => {
-    const collapsed = mobile ? false : collapsedDesktop;
-    return (
-        <nav
-          aria-label={t('nav.mainNav')}
-          data-mobile={mobile ? 'true' : undefined}
-          className={cn(
-            'flex-col gap-1 bg-[var(--wk-surface)] px-3 py-4',
-            mobile ? 'flex flex-1' : 'hidden shrink-0 border-r border-[var(--wk-border)] transition-all md:flex',
-            !mobile && (collapsed ? 'w-16' : 'w-60'),
-          )}
-        >
-          {!collapsed && (
-            <div className="px-2 pb-1 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
-              {t('nav.sectionMain')}
-            </div>
-          )}
-          <ul className="space-y-1">
-            {mainNav.map((item) => {
-              const Icon = ICON_MAP[item.icon] ?? Server;
-              const active =
-                item.to === '/'
-                  ? location.pathname === '/'
-                  : location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
-              return (
-                <li key={item.to}>
-                  <button
-                    type="button"
-                    onClick={() => void navigate({ to: item.to as any })}
-                    aria-current={active ? 'page' : undefined}
-                    title={collapsed ? item.label : undefined}
-                    className={cn(
-                      'flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] transition-colors',
-                      active
-                        ? 'bg-[var(--wk-primary-soft)] font-semibold text-[var(--wk-primary)]'
-                        : 'text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
-                    )}
-                  >
-                    <Icon
-                      className={cn(
-                        'h-4 w-4 shrink-0',
-                        active ? 'text-[var(--wk-primary)]' : 'text-[var(--wk-muted-fg)]',
-                      )}
-                    />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-
-          {adminNav.length > 0 && (
-            <div className="pt-4">
-              {!collapsed && (
-                <div className="px-2 pb-1 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
-                  {t('nav.sectionAdmin')}
-                </div>
-              )}
-              <ul className="space-y-1">
-                {adminNav.map((item) => {
-                  const Icon = ICON_MAP[item.icon] ?? Settings;
-                  const active = location.pathname === item.to || location.pathname.startsWith(`${item.to}/`);
-                  return (
-                    <li key={item.to}>
-                      <button
-                        type="button"
-                        onClick={() => void navigate({ to: item.to as any })}
-                        aria-current={active ? 'page' : undefined}
-                        title={collapsed ? item.label : undefined}
-                        className={cn(
-                          'flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] transition-colors',
-                          active
-                            ? 'bg-[var(--wk-primary-soft)] font-semibold text-[var(--wk-primary)]'
-                            : 'text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
-                        )}
-                      >
-                        <Icon
-                          className={cn(
-                            'h-4 w-4 shrink-0',
-                            active ? 'text-[var(--wk-primary)]' : 'text-[var(--wk-muted-fg)]',
-                          )}
-                        />
-                        {!collapsed && <span className="truncate">{item.label}</span>}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          )}
-
-          {!mobile && <button
-            type="button"
-            onClick={toggleSidebar}
-            aria-label={collapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}
-            className="mt-auto flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] transition-colors hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]"
-          >
-            {collapsed ? (
-              <PanelLeftOpen className="h-4 w-4 shrink-0" />
-            ) : (
-              <PanelLeftClose className="h-4 w-4 shrink-0" />
-            )}
-            {!collapsed && <span>{t('nav.collapseSidebar')}</span>}
-          </button>}
-        </nav>
-    );
+  const mainSidebarItems = mainNav.map((item) => ({
+    to: item.to,
+    label: item.label,
+    icon: ICON_MAP[item.icon] ?? Server,
+  }));
+  const adminSidebarItems = adminNav.map((item) => ({
+    to: item.to,
+    label: item.label,
+    icon: ICON_MAP[item.icon] ?? Settings,
+  }));
+  const navigateTo = (to: string) => void navigate({ to: to as any });
+  const sidebarProps = {
+    mainItems: mainSidebarItems,
+    adminItems: adminSidebarItems,
+    pathname: location.pathname,
+    navLabel: t('nav.mainNav'),
+    mainHeading: t('nav.sectionMain'),
+    adminHeading: t('nav.sectionAdmin'),
+    expandLabel: t('nav.expandSidebar'),
+    collapseLabel: t('nav.collapseSidebar'),
+    onNavigate: navigateTo,
   };
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--wk-bg)] text-[var(--wk-fg)]">
-      {/* Topbar (56px, surface bg) */}
-      <header className="sticky top-0 z-30 flex min-h-14 flex-wrap items-center gap-2 border-b border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 py-2 sm:h-14 sm:flex-nowrap sm:gap-4 sm:px-4 sm:py-0">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="md:hidden"
-          aria-label={t('nav.openMenu')}
-          aria-expanded={drawerOpen}
-          onClick={() => setDrawerOpen(true)}
-        >
-          <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
-        </Button>
-        <div className="flex shrink-0 items-center gap-2 md:w-[224px]">
-          <button
-            type="button"
-            onClick={() => void navigate({ to: '/' })}
-            className="flex min-w-0 items-center gap-2 text-left text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]"
-          >
-            {brand.logo ? (
-              <img src={brand.logo} alt="" className="h-7 w-7 shrink-0 rounded-[var(--wk-r-2)]" />
-            ) : (
-              <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--wk-r-2)] bg-[var(--wk-primary)] text-[length:var(--wk-text-sm)] font-bold text-[var(--wk-primary-fg)]">
-                {brandLetter}
-              </span>
-            )}
-            {/* O4: <640px ẩn tên thương hiệu (chỉ còn cho trình đọc màn hình) để topbar còn chỗ cho các nút.
-                Không dùng aria-label: tên truy cập phải chứa chữ nhìn thấy (axe label-content-name-mismatch). */}
-            <span className="sr-only truncate sm:not-sr-only">{brand.name}</span>
-          </button>
-          {showDeployEnvBadge && <EnvBadge env={deployEnv!} />}
-        </div>
-
-        {/* <640px: bộ chọn phạm vi chiếm hàng thứ hai, đủ rộng để đọc được phạm vi đang chọn. */}
-        <Slot
-          name="topbar.context"
-          className="order-last flex w-full min-w-0 items-center max-sm:[&_select]:w-full sm:order-none sm:w-auto"
-        />
-
-        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="sm:hidden"
-            aria-label={t('nav.openSearch')}
-            aria-keyshortcuts="Control+K"
-            onClick={() => setSearchOpen(true)}
-          >
-            <Search className="h-[18px] w-[18px]" aria-hidden="true" />
-          </Button>
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-keyshortcuts="Control+K"
-            className="hidden h-8 w-[260px] items-center gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] pl-3 pr-2 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] transition-colors hover:border-[var(--wk-primary)]/40 sm:flex lg:w-[360px]"
-          >
-            <Search className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 flex-1 truncate text-left">{t('app.searchPlaceholder')}</span>
-            <kbd className="rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-1 font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-              Ctrl K
-            </kbd>
-          </button>
-
-          <Slot name="topbar.actions" className="flex items-center gap-1" />
-
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={
-              unreadCount > 0
-                ? t('nav.unreadNotifications', { count: unreadCount })
-                : t('nav.inbox')
-            }
-            onClick={() => void navigate({ to: '/inbox' })}
-            className="relative"
-          >
-            <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
-            {unreadCount > 0 && (
-              <span
-                data-testid="wk-unread-badge"
-                className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--wk-primary)] ring-2 ring-[var(--wk-surface)]"
-              >
-                <span className="sr-only">{unreadCount}</span>
-              </span>
-            )}
-          </Button>
-
+      <Topbar
+        brand={brand}
+        brandLetter={brandLetter}
+        deployBadge={showDeployEnvBadge ? <EnvBadge env={deployEnv!} /> : undefined}
+        searchPlaceholder={t('app.searchPlaceholder')}
+        openSearchLabel={t('nav.openSearch')}
+        openMenuLabel={t('nav.openMenu')}
+        inboxLabel={t('nav.inbox')}
+        unreadLabel={t('nav.unreadNotifications', { count: unreadCount })}
+        unreadCount={unreadCount}
+        menuExpanded={drawerOpen}
+        contextSlot={
+          <Slot
+            name="topbar.context"
+            className="flex w-full min-w-0 items-center max-sm:[&_select]:w-full sm:w-auto"
+          />
+        }
+        actionsSlot={<Slot name="topbar.actions" />}
+        userMenu={
           <Suspense fallback={<UserMenuTrigger initials={initials} label={t('nav.userMenu')} />}>
             <UserMenu initials={initials} />
           </Suspense>
-        </div>
-      </header>
+        }
+        onHome={() => void navigate({ to: '/' })}
+        onOpenSearch={() => setSearchOpen(true)}
+        onOpenMenu={() => setDrawerOpen(true)}
+        onOpenInbox={() => void navigate({ to: '/inbox' })}
+      />
 
       {/* Global Banners (below topbar, soft warning bg) */}
       {meta?.banners?.is_maintenance && (
@@ -601,56 +469,23 @@ export function AppShell({
       )}
 
       <div className="flex flex-1">
-        {renderNav(false)}
+        <Suspense fallback={<SidebarFallback collapsed={collapsedDesktop} />}>
+          <Sidebar {...sidebarProps} collapsed={collapsedDesktop} onToggleCollapse={toggleSidebar} />
+        </Suspense>
 
-        {/* Main Content */}
-        <main className="min-w-0 flex-1 px-4 py-6 md:px-6 lg:px-8">
-          {/* Breadcrumbs */}
-          {segments.length > 0 && (
-            <nav
-              aria-label={t('nav.breadcrumb')}
-              className="mb-3 flex flex-wrap items-center gap-1.5 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
-            >
-              {segments.map((seg, i) => {
-                const path = `/${segments.slice(0, i + 1).join('/')}`;
-                const label = routeTitleFor(path) ?? segmentLabelMap[seg] ?? seg;
-                const isLast = i === segments.length - 1 && !crumbTail;
-                return (
-                  <React.Fragment key={path}>
-                    {i > 0 && <span aria-hidden="true">/</span>}
-                    {isLast ? (
-                      <span aria-current="page" className="text-[var(--wk-muted-fg)]">
-                        {label}
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void navigate({ to: (seg === 'admin' ? (adminNav[0]?.to ?? '/') : path) as any })}
-                        className="text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
-                      >
-                        {label}
-                      </button>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-              {crumbTail && (
-                <>
-                  <span aria-hidden="true">/</span>
-                  <span aria-current="page" className="text-[var(--wk-muted-fg)]">
-                    {crumbTail}
-                  </span>
-                </>
-              )}
-            </nav>
-          )}
-          <BreadcrumbTailContext.Provider value={setCrumbTail}>{children}</BreadcrumbTailContext.Provider>
+        <main className="min-w-0 flex-1 px-[var(--wk-page-padding)] py-6">
+          <PageContainer>
+            <Breadcrumb items={breadcrumbItems} label={t('nav.breadcrumb')} onNavigate={navigateTo} />
+            <BreadcrumbTailContext.Provider value={setCrumbTail}>{children}</BreadcrumbTailContext.Provider>
+          </PageContainer>
         </main>
       </div>
 
       {drawerOpen && (
         <MobileDrawer label={t('nav.mainNav')} closeLabel={t('nav.closeMenu')} onClose={closeDrawer}>
-          {renderNav(true)}
+          <Suspense fallback={<div className="flex-1 bg-[var(--wk-surface)]" />}>
+            <Sidebar {...sidebarProps} mobile />
+          </Suspense>
         </MobileDrawer>
       )}
 

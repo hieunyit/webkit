@@ -193,8 +193,8 @@ function TemplateEditor({ tpl, items, onClose }: { tpl: Tpl; items: Tpl[]; onClo
         </FormField>
         <FormField label={t('settings.language')}>
           <Select value={locale} disabled={!isNew} onChange={(e) => setLocale(e.target.value === 'en' ? 'en' : 'vi')}>
-            <option value="vi">Tiếng Việt</option>
-            <option value="en">English</option>
+            <option value="vi">{t('app.localeVietnamese')}</option>
+            <option value="en">{t('app.localeEnglish')}</option>
           </Select>
         </FormField>
       </div>

@@ -63,7 +63,7 @@ export default function PluginsSection({ onOpen }: { onOpen: (id: string) => voi
           <div className="min-w-0">
             <button
               type="button"
-              className="font-medium text-[var(--wk-primary)] hover:underline"
+              className="text-left font-semibold text-[var(--wk-primary)] hover:underline"
               onClick={(e) => {
                 e.stopPropagation();
                 onOpenRef.current(row.original.id);
@@ -71,12 +71,22 @@ export default function PluginsSection({ onOpen }: { onOpen: (id: string) => voi
             >
               {pick(row.original.name, lang) || row.original.id}
             </button>
-            <div className="truncate text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-              <span className="font-mono">{row.original.id}</span>
-              {pick(row.original.description, lang) && ` · ${pick(row.original.description, lang)}`}
-            </div>
+            <div className="font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{row.original.id}</div>
           </div>
         ),
+      },
+      {
+        id: 'description',
+        header: t('plugins.col.description'),
+        accessorFn: (p) => pick(p.description, lang),
+        cell: ({ getValue }) => {
+          const desc = String(getValue() || '');
+          return desc ? (
+            <span className="text-[var(--wk-fg)]">{desc}</span>
+          ) : (
+            <span className="text-[var(--wk-muted-fg)]">{t('plugins.none')}</span>
+          );
+        },
       },
       {
         id: 'version',

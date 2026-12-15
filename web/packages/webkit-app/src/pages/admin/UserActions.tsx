@@ -188,8 +188,8 @@ export function UserActions({ user, onChanged }: { user: User; onChanged: () => 
         </FormField>
         <FormField label={t('admin.colLocale')} error={editForm.formState.errors.locale?.message}>
           <Select {...editForm.register('locale')}>
-            <option value="vi">Tiếng Việt</option>
-            <option value="en">English</option>
+            <option value="vi">{t('app.localeVietnamese')}</option>
+            <option value="en">{t('app.localeEnglish')}</option>
           </Select>
         </FormField>
       </FormDialog>

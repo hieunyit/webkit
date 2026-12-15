@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
   ConfirmDialog,
@@ -47,16 +48,20 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 function Overview({ p }: { p: PluginInfo }) {
   const { t, i18n } = useTranslation('core');
+  const desc = pick(p.description, i18n.language);
   const yn = (v: boolean) => (v ? t('plugins.overview.yes') : t('plugins.overview.no'));
   const ids = (list: string[]) => (list.length ? list.join(', ') : t('plugins.none'));
   return (
     <div className="space-y-4">
       <Card>
-        <CardContent className="p-4">
-          <p className="mb-2 text-[length:var(--wk-text-sm)]">{pick(p.description, i18n.language)}</p>
+        <CardHeader bordered>
+          <CardTitle>{t('plugins.tabs.overview')}</CardTitle>
+          {desc && <CardDescription>{desc}</CardDescription>}
+        </CardHeader>
+        <CardContent className="py-2">
           <dl className="divide-y divide-[var(--wk-border)]">
             <Row label={t('plugins.overview.id')}>
-              <code>{p.id}</code>
+              <code className="font-mono text-[length:var(--wk-text-xs)]">{p.id}</code>
             </Row>
             <Row label={t('plugins.overview.version')}>{p.plugin_version || '—'}</Row>
             <Row label={t('plugins.overview.installed')}>{p.version_installed || '—'}</Row>
@@ -101,10 +106,10 @@ function Overview({ p }: { p: PluginInfo }) {
       )}
       {p.limits && (
         <Card>
-          <CardHeader>
+          <CardHeader bordered>
             <CardTitle>{t('plugins.overview.limits')}</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="py-2">
             <dl className="divide-y divide-[var(--wk-border)]">
               {Object.entries(p.limits).map(([k, v]) => (
                 <Row key={k} label={t(`plugins.overview.limit.${k}`, { defaultValue: k })}>
@@ -151,11 +156,11 @@ function Capabilities({ p, onChanged }: { p: PluginInfo; onChanged: () => void }
     <div className="space-y-4">
       {pending && (
         <Card>
-          <CardHeader>
+          <CardHeader bordered>
             <CardTitle>{t('plugins.cap.pendingTitle')}</CardTitle>
+            <CardDescription>{t('plugins.cap.pendingDesc')}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('plugins.cap.pendingDesc')}</p>
             <CapabilityDiffView diff={diffCapabilities(p.approved_capabilities, p.capabilities, formatStorage)} />
             {gitOnlyApproval ? (
               <>
@@ -173,8 +178,11 @@ function Capabilities({ p, onChanged }: { p: PluginInfo; onChanged: () => void }
         </Card>
       )}
       <Card>
-        <CardContent className="p-4">
-          <p className="mb-2 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('plugins.cap.hint')}</p>
+        <CardHeader bordered>
+          <CardTitle>{t('plugins.tabs.capabilities')}</CardTitle>
+          <CardDescription>{t('plugins.cap.hint')}</CardDescription>
+        </CardHeader>
+        <CardContent>
           <CapabilityList caps={p.capabilities} />
         </CardContent>
       </Card>
@@ -210,7 +218,7 @@ function Permissions({ p }: { p: PluginInfo }) {
             {p.permissions.map((perm) => (
               <TableRow key={perm.code}>
                 <TableCell>
-                  <code className="text-[length:var(--wk-text-xs)]">{perm.code}</code>
+                  <code className="font-mono text-[length:var(--wk-text-xs)]">{perm.code}</code>
                   {perm.is_plugin_disabled && (
                     <Badge className="ml-2" variant="warning">
                       {t('plugins.perm.disabledMark')}
@@ -251,13 +259,13 @@ function RoutesJobs({ p }: { p: PluginInfo }) {
                       <Badge>{r.method}</Badge>
                     </TableCell>
                     <TableCell>
-                      <code className="text-[length:var(--wk-text-xs)]">{r.path}</code>
+                      <code className="font-mono text-[length:var(--wk-text-xs)]">{r.path}</code>
                     </TableCell>
                     <TableCell>
                       {r.is_public ? (
                         <Badge variant="warning">{t('plugins.routes.public')}</Badge>
                       ) : r.permissions.length ? (
-                        <code className="text-[length:var(--wk-text-xs)]">{r.permissions.join(' + ')}</code>
+                        <code className="font-mono text-[length:var(--wk-text-xs)]">{r.permissions.join(' + ')}</code>
                       ) : (
                         t('plugins.routes.authenticated')
                       )}
@@ -270,7 +278,7 @@ function RoutesJobs({ p }: { p: PluginInfo }) {
         </CardContent>
       </Card>
       <Card>
-        <CardHeader>
+        <CardHeader bordered>
           <CardTitle>{t('plugins.routes.jobs')}</CardTitle>
         </CardHeader>
         <CardContent>
@@ -280,7 +288,7 @@ function RoutesJobs({ p }: { p: PluginInfo }) {
             <ul className="space-y-1 text-[length:var(--wk-text-sm)]">
               {p.jobs.map((j) => (
                 <li key={j.kind}>
-                  <code>{j.kind}</code> — {j.schedule || t('plugins.routes.enqueueOnly')}
+                  <code className="font-mono text-[length:var(--wk-text-xs)]">{j.kind}</code> — {j.schedule || t('plugins.routes.enqueueOnly')}
                 </li>
               ))}
             </ul>
@@ -289,14 +297,14 @@ function RoutesJobs({ p }: { p: PluginInfo }) {
       </Card>
       {p.subscriptions.length > 0 && (
         <Card>
-          <CardHeader>
+          <CardHeader bordered>
             <CardTitle>{t('plugins.routes.subscriptions')}</CardTitle>
           </CardHeader>
           <CardContent>
             <ul className="space-y-1 text-[length:var(--wk-text-sm)]">
               {p.subscriptions.map((s) => (
                 <li key={s.name}>
-                  <code>{s.name}</code> ← <code>{s.event}</code>
+                  <code className="font-mono text-[length:var(--wk-text-xs)]">{s.name}</code> ← <code className="font-mono text-[length:var(--wk-text-xs)]">{s.event}</code>
                 </li>
               ))}
             </ul>

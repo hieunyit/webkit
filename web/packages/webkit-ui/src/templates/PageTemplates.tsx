@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useState } from 'react';
 import { ArrowLeft, Bookmark, Check, Download, Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AuditEvent, SavedFilter } from '@hieunyit/webkit-core';
@@ -16,16 +16,20 @@ import {
   RelativeTime,
   Select,
 } from '../components/primitives';
-import { Dialog } from '../components/Dialog';
+import { Dialog, type DialogSize } from '../components/Dialog';
 import { Tabs, type TabItem } from '../components/Tabs';
-import { DataRegion } from '../components/DataStates';
-import { DataTable, type DataTableProps } from '../components/DataTable';
+import { DataRegion, LoadingState } from '../components/DataStates';
+import type { DataTableProps } from '../components/DataTable';
 import { HiddenCountNote } from '../components/HiddenCountNote';
 import type { Conflict412Guard } from '../components/Form';
 import { UnsavedChangesGuard } from '../components/NavigationGuard';
 import { useDiscardChangesGuard } from '../components/DiscardGuard';
+import { PageHeader } from './LayoutPrimitives';
 
 const SavedFiltersMenu = lazy(() => import('./SavedFiltersMenu'));
+const LazyDataTable = lazy(async () => ({
+  default: (await import('../components/DataTable')).DataTable as React.ComponentType<DataTableProps<any>>,
+}));
 
 export interface FilterChip {
   key: string;
@@ -68,6 +72,8 @@ export interface ListPageProps<T extends { id: string }> {
   searchPlaceholder?: string;
   /** Ô lọc tự do (vd. ô nhập id); bộ lọc chọn-giá-trị dùng `filters`. */
   filterControls?: React.ReactNode;
+  /** Bật xử lý tìm kiếm/sắp xếp/phân trang tại client khi data đã chứa toàn bộ tập kết quả. */
+  clientSide?: boolean;
   /** Bộ lọc chọn một giá trị, hiển thị theo mẫu chip (xem ListFilter). */
   filters?: ListFilter[];
   filterChips?: FilterChip[];
@@ -97,7 +103,7 @@ function AddFilterSelect({ filter }: { filter: ListFilter }) {
       data-testid={`wk-add-filter-${filter.key}`}
       value=""
       onChange={(e) => filter.onChange(e.target.value)}
-      className="h-7 w-auto max-w-[220px] rounded-[14px] border-dashed py-0 pl-3 pr-7 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
+      className="h-8 w-auto max-w-56 rounded-[var(--wk-r-2)] border-dashed py-0 pl-3 pr-7 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]"
     >
       <option value="">+ {filter.label}</option>
       {[...groups.entries()].map(([g, opts]) =>
@@ -123,6 +129,7 @@ export function ListPage<T extends { id: string }>({
   onSearchChange,
   searchPlaceholder,
   filterControls,
+  clientSide = false,
   filters = [],
   filterChips: extraChips = [],
   onClearAllFilters,
@@ -158,8 +165,14 @@ export function ListPage<T extends { id: string }>({
     })),
     ...extraChips,
   ];
-  const clearAll =
-    onClearAllFilters ?? (activeFilters.length > 0 ? () => activeFilters.forEach((f) => f.onChange('')) : undefined);
+  const clearAll = onClearAllFilters ?? (
+    activeFilters.length > 0 || (clientSide && Boolean(searchValue) && Boolean(onSearchChange))
+      ? () => {
+          activeFilters.forEach((f) => f.onChange(''));
+          if (clientSide) onSearchChange?.('');
+        }
+      : undefined
+  );
 
   const toolbarLeft =
     onSearchChange || filterControls || filterChips.length > 0 || idleFilters.length > 0 ? (
@@ -184,7 +197,7 @@ export function ListPage<T extends { id: string }>({
           <span
             key={chip.key}
             data-testid={`wk-filter-chip-${chip.key}`}
-            className="inline-flex h-7 items-center gap-1 rounded-[14px] border border-[var(--wk-border)] bg-[var(--wk-surface)] pl-3 pr-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)]"
+            className="inline-flex h-8 items-center gap-1 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] pl-3 pr-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)]"
           >
             <span className="text-[var(--wk-muted-fg)]">{chip.label}</span>
             <span>{chip.value}</span>
@@ -233,46 +246,41 @@ export function ListPage<T extends { id: string }>({
       </Suspense>
     ) : undefined;
 
-  const Heading = headingLevel === 1 ? 'h1' : 'h2';
+  const headerActions = (
+    <>
+      {secondaryActions}
+      {exportButton}
+      {primaryAction}
+    </>
+  );
   return (
     <div className="space-y-4">
       {headerShown && (
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          {title && (
-            <div className="flex flex-col gap-1">
-              <Heading
-                className={
-                  headingLevel === 1
-                    ? 'text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]'
-                    : 'text-[length:var(--wk-text-base)] font-semibold leading-6 text-[var(--wk-fg)]'
-                }
-              >
-                {title}
-              </Heading>
-              {description && (
-                <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
-              )}
-            </div>
-          )}
-          <div className="ml-auto flex flex-wrap items-center gap-3">
-            {secondaryActions}
-            {exportButton}
-            {primaryAction}
+        title ? (
+          <PageHeader title={title} description={description} headingLevel={headingLevel} actions={headerActions} />
+        ) : (
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div />
+            <div className="ml-auto flex flex-wrap items-center gap-3">{headerActions}</div>
           </div>
-        </div>
+        )
       )}
       {!title && description && (
         <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
       )}
 
-      <DataTable
-        {...tableProps}
-        onExportCsv={exportInHeader ? undefined : tableProps.onExportCsv}
-        toolbarLeft={toolbarLeft}
-        toolbarRight={toolbarRight}
-        filtered={tableProps.filtered ?? filterChips.length > 0}
-        onClearFilters={tableProps.onClearFilters ?? clearAll}
-      />
+      <Suspense fallback={<LoadingState rows={3} />}>
+        <LazyDataTable
+          {...tableProps}
+          clientSide={clientSide}
+          searchValue={clientSide ? searchValue : undefined}
+          onExportCsv={exportInHeader ? undefined : tableProps.onExportCsv}
+          toolbarLeft={toolbarLeft}
+          toolbarRight={toolbarRight}
+          filtered={tableProps.filtered ?? (filterChips.length > 0 || (clientSide && Boolean(searchValue)))}
+          onClearFilters={tableProps.onClearFilters ?? clearAll}
+        />
+      </Suspense>
       <HiddenCountNote count={hiddenCount} />
       {onSaveFilter && (
         <Dialog open={saveOpen} onClose={() => setSaveOpen(false)} title={t('app.saveFilterTitle')} maxWidthClass="max-w-[420px]">
@@ -338,22 +346,14 @@ export function HubPage({ title, description, actions, tabs, activeTab, onTabCha
   const current = tabs.find((tab) => tab.id === activeTab) ?? tabs[0];
   if (detail) return <div className="space-y-4">{detail}</div>;
   const headerActions = current?.actions || actions ? (
-    <div className="ml-auto flex flex-wrap items-center gap-3" data-testid="wk-hub-actions">
+    <div className="flex flex-wrap items-center gap-3" data-testid="wk-hub-actions">
       {current?.actions}
       {actions}
     </div>
   ) : null;
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
-            {title}
-          </h1>
-          {description && <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>}
-        </div>
-        {headerActions}
-      </div>
+      <PageHeader title={title} description={description} actions={headerActions} />
       <Tabs tabs={tabs} activeId={current?.id} onChange={onTabChange} />
     </div>
   );
@@ -535,6 +535,8 @@ export interface FormDialogProps {
   conflict?: Conflict412Guard;
   /** Khoá nút gửi (vd. ô bắt buộc còn trống) — Enter cũng không gửi được vì nút submit bị khoá. */
   submitDisabled?: boolean;
+  /** Kích thước hộp thoại theo preset chuẩn. */
+  size?: DialogSize;
   /** Độ rộng tối đa (mặc định 600px). */
   maxWidthClass?: string;
   children: React.ReactNode;
@@ -552,7 +554,8 @@ export function FormDialog({
   onSubmit,
   conflict,
   submitDisabled = false,
-  maxWidthClass = 'max-w-[600px]',
+  size = 'md',
+  maxWidthClass,
   children,
 }: FormDialogProps) {
   const { t } = useTranslation('core');
@@ -560,7 +563,7 @@ export function FormDialog({
   const discard = useDiscardChangesGuard(open && isDirty && !isSubmitting, onClose);
 
   return (
-    <Dialog open={open} onClose={discard.requestClose} title={title} description={description} maxWidthClass={maxWidthClass}>
+    <Dialog open={open} onClose={discard.requestClose} title={title} description={description} size={size} maxWidthClass={maxWidthClass}>
       {/* Đang gửi thì không chặn: lần ghi thành công có thể điều hướng ngay sau đó. */}
       <UnsavedChangesGuard when={open && isDirty && !isSubmitting} />
       {discard.element}
@@ -596,7 +599,7 @@ export interface FormPageProps {
   description?: string;
   /**
    * 1 (mặc định): trang form độc lập, tiêu đề h1 phía trên thẻ, căn giữa.
-   * 2: form là một mục trong HubPage/SettingsLayout — tiêu đề h2 ở đầu thẻ, căn trái, rộng tối đa 880px.
+   * 2: form là một mục trong HubPage — tiêu đề h2 ở đầu thẻ, tràn đủ chiều rộng như các tab khác.
    */
   headingLevel?: 1 | 2;
   isSubmitting?: boolean;
@@ -632,6 +635,8 @@ export function FormPage({
 }: FormPageProps) {
   const { t } = useTranslation('core');
   const embedded = headingLevel === 2;
+  const closeForm = useCallback(() => onCancel?.(), [onCancel]);
+  const discard = useDiscardChangesGuard(Boolean(onCancel && isDirty && !isSubmitting), closeForm);
 
   const heading = embedded ? (
     <CardHeader bordered>
@@ -639,19 +644,13 @@ export function FormPage({
       {description && <CardDescription>{description}</CardDescription>}
     </CardHeader>
   ) : (
-    <div>
-      <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
-        {title}
-      </h1>
-      {description && (
-        <p className="mt-1 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{description}</p>
-      )}
-    </div>
+    <PageHeader title={title} description={description} />
   );
 
   return (
-    <div className={embedded ? 'max-w-[880px] space-y-4' : 'mx-auto max-w-3xl space-y-4'}>
+    <div className={embedded ? 'w-full space-y-4' : 'mx-auto w-full max-w-3xl space-y-4'}>
       <UnsavedChangesGuard when={isDirty && !isSubmitting} />
+      {discard.element}
       {conflict?.dialog}
       {!embedded && heading}
       <Card>
@@ -663,7 +662,7 @@ export function FormPage({
             <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[var(--wk-border)] pt-4">
               {footerStart && <div className="mr-auto flex flex-wrap items-center gap-2">{footerStart}</div>}
               {onCancel && (
-                <Button variant="outline" onClick={onCancel} disabled={isSubmitting}>
+                <Button variant="outline" onClick={discard.requestClose} disabled={isSubmitting}>
                   {t('app.cancel')}
                 </Button>
               )}
@@ -894,7 +893,7 @@ export function SettingsLayout({
             </button>
           ))}
         </nav>
-        <div className="min-w-0 max-w-[880px]">{children}</div>
+        <div className="min-w-0 w-full">{children}</div>
       </div>
     </div>
   );

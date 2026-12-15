@@ -21,6 +21,7 @@
     "shared": "Chia sẻ cho mọi người được xem báo cáo",
     "source": "Nguồn {{n}}",
     "dataset": "Dataset",
+    "noDatasets": "Tài khoản của bạn hiện chưa có dataset nào.",
     "pickDataset": "Chọn dataset",
     "removeSource": "Bỏ",
     "addSource": "Thêm nguồn",

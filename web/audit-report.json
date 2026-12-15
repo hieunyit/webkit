@@ -1,0 +1,26 @@
+{
+  "summary": {
+    "total_issues": 0,
+    "by_severity": {
+      "critical": 0,
+      "major": 0,
+      "minor": 0
+    },
+    "by_category": {
+      "color": 0,
+      "spacing": 0,
+      "typography": 0,
+      "radius": 0,
+      "shadow": 0,
+      "duplicate": 0,
+      "layout": 0,
+      "form": 0,
+      "i18n": 0,
+      "permission": 0,
+      "state": 0
+    }
+  },
+  "issues": [],
+  "duplicate_components": [],
+  "pages_needing_migration": []
+}

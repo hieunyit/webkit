@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { Slot, useAuth, usePermission, useTheme } from '@hieunyit/webkit-core';
-import { Card, CardContent, CardHeader, CardTitle, DataRegion, RelativeTime } from '@hieunyit/webkit-ui';
+import { Card, CardContent, CardHeader, CardTitle, DataRegion, PageContainer, PageHeader, RelativeTime } from '@hieunyit/webkit-ui';
 import { RequireBundle } from '../i18n/lazyBundles';
 import { NOTIFICATION_COUNT_KEY } from '../shell/notificationKeys';
 
@@ -49,21 +49,24 @@ function Stat({ label, to, search, query, value, detail }: StatProps) {
       <Link
         to={to as never}
         search={(search ?? {}) as never}
-        className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] after:absolute after:inset-0 focus-visible:outline-none"
+        className="relative z-0 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)] after:absolute after:inset-0 focus-visible:outline-none"
       >
         {label}
       </Link>
-      {query.data ? (
+      <div className="relative z-10 pointer-events-none">
+      <DataRegion
+        compact
+        isLoading={query.isLoading && !query.data}
+        error={query.data ? undefined : query.error}
+        isEmpty={false}
+        onRetry={() => void query.refetch()}
+      >
         <>
-          <p className="text-[length:var(--wk-text-xl)] font-semibold tabular-nums text-[var(--wk-fg)]">{value(query.data).toLocaleString()}</p>
-          <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{detail(query.data)}</p>
+          <p className="text-[length:var(--wk-text-xl)] font-semibold tabular-nums text-[var(--wk-fg)]">{value(query.data ?? []).toLocaleString()}</p>
+          <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{detail(query.data ?? [])}</p>
         </>
-      ) : (
-        // Lỗi hoặc đang tải: không bao giờ hiện số 0 giả.
-        <p className="text-[length:var(--wk-text-xl)] text-[var(--wk-muted-fg)]" aria-busy={query.isLoading || undefined}>
-          {query.error ? '—' : '…'}
-        </p>
-      )}
+      </DataRegion>
+      </div>
     </Card>
   );
 }
@@ -96,10 +99,10 @@ function RecentActivity() {
         <DataRegion
           isLoading={events.isLoading}
           error={events.error}
-          isEmpty={false}
+          isEmpty={items.length === 0}
+          emptyTitle={t('home.noRecent')}
           onRetry={() => void events.refetch()}
         >
-          {items.length === 0 && <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('home.noRecent')}</p>}
           <ul className="divide-y divide-[var(--wk-border)] text-[length:var(--wk-text-sm)]">
             {items.map((e) => (
               <li key={e.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5">
@@ -139,13 +142,11 @@ function Home() {
   });
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-[length:var(--wk-text-xl)] font-semibold leading-8 tracking-[-0.01em] text-[var(--wk-fg)]">
-          {user ? t('home.greeting', { name: user.name || user.email }) : t('nav.home')}
-        </h1>
-        <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{brand.name}</p>
-      </div>
+    <PageContainer className="space-y-6">
+      <PageHeader
+        title={user ? t('home.greeting', { name: user.name || user.email }) : t('nav.home')}
+        description={brand.name}
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {users && (
@@ -190,7 +191,7 @@ function Home() {
       <Slot name="home.widgets" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" />
 
       {audit && <RecentActivity />}
-    </div>
+    </PageContainer>
   );
 }
 

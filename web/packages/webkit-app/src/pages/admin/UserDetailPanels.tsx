@@ -249,10 +249,10 @@ export function OwnershipsCard({ userId }: { userId: string }) {
   if (!canManage.allowed) return null;
   return (
     <Card>
-      <CardHeader>
+      <CardHeader bordered>
         <CardTitle>{t('admin.ownedTitle')}</CardTitle>
       </CardHeader>
-      <CardContent className="pt-0">
+      <CardContent>
         <DataRegion
           isLoading={query.isLoading}
           error={query.error}

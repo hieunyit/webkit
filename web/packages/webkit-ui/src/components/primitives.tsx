@@ -211,7 +211,7 @@ export function Switch({ checked, onCheckedChange, disabled, id, 'aria-label': a
 }
 
 const badgeVariants = cva(
-  'inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-[11px] px-2 text-[length:var(--wk-text-xs)] font-semibold',
+  'inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[var(--wk-r-2)] px-2 text-[length:var(--wk-text-xs)] font-semibold',
   {
     variants: {
       variant: {

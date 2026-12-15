@@ -84,7 +84,7 @@ export function RolesSection({
         cell: ({ row }) => (
           <button
             type="button"
-            className="font-semibold text-[var(--wk-primary)] hover:underline"
+            className="text-left font-semibold text-[var(--wk-primary)] hover:underline"
             onClick={(e) => {
               e.stopPropagation();
               onOpen(row.original.id);
@@ -115,7 +115,7 @@ export function RolesSection({
         accessorKey: 'permissions',
         header: t('admin.colPermissions'),
         cell: ({ getValue }) => (
-          <span className="font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+          <span className="tabular-nums text-[var(--wk-fg)]">
             {((getValue() as string[]) ?? []).length}
           </span>
         ),
@@ -143,7 +143,7 @@ export function RolesSection({
         open={openCreate}
         onClose={close}
         title={t('admin.createRole')}
-        maxWidthClass="max-w-[720px]"
+        maxWidthClass="max-w-4xl"
         isSubmitting={busy}
         isDirty={Boolean(name.trim() || description.trim() || perms.length > 0)}
         submitLabel={t('app.create')}
@@ -153,14 +153,16 @@ export function RolesSection({
         }}
       >
         {error && <Alert variant="danger">{error}</Alert>}
-        <FormField label={t('admin.colName')} error={fieldErr.name} required>
-          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
-        </FormField>
-        <FormField label={t('admin.colDescription')}>
-          <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
-        </FormField>
-        <div className="space-y-1.5">
-          <div className="text-[length:var(--wk-text-sm)] font-medium">{t('admin.colPermissions')}</div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label={t('admin.colName')} error={fieldErr.name} required>
+            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+          </FormField>
+          <FormField label={t('admin.colDescription')}>
+            <Input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
+          </FormField>
+        </div>
+        <div className="space-y-2">
+          <div className="text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">{t('admin.colPermissions')}</div>
           <PermissionPicker value={perms} onChange={setPerms} />
           {fieldErr.perms && <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-danger)]">{fieldErr.perms}</p>}
         </div>

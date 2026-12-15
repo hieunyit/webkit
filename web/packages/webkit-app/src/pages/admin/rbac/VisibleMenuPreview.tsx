@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Badge, Card, CardContent } from '@hieunyit/webkit-ui';
+import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@hieunyit/webkit-ui';
 import { ADMIN_ACCESS } from '../../../shell/adminAccess';
 import { useAppModules } from '../../../shell/appModules';
 
@@ -56,7 +56,7 @@ export function VisibleMenuPreview({ permissions }: { permissions: string[] }) {
     if (list.length === 0) return null;
     return (
       <div>
-        <h3 className="mb-1 text-[length:var(--wk-text-xs)] font-semibold uppercase text-[var(--wk-muted-fg)]">{title}</h3>
+        <h3 className="mb-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">{title}</h3>
         <ul className="divide-y divide-[var(--wk-border)]">
           {list.map((i) => (
             <li
@@ -82,8 +82,11 @@ export function VisibleMenuPreview({ permissions }: { permissions: string[] }) {
 
   return (
     <Card>
-      <CardContent className="space-y-4 p-4">
-        <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('rolePerm.menuHint')}</p>
+      <CardHeader bordered>
+        <CardTitle>{t('rolePerm.menuTab')}</CardTitle>
+        <CardDescription>{t('rolePerm.menuHint')}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
         <ul className="text-[length:var(--wk-text-sm)]">
           <li className="font-medium">{t('nav.home')}</li>
         </ul>

@@ -2,7 +2,20 @@ import React, { Suspense, useEffect, useId, useMemo, useRef, useState } from 're
 import { RequireBundle } from '../../../i18n/lazyBundles';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Badge, Button, Checkbox, ErrorState, Input, LoadingState } from '@hieunyit/webkit-ui';
+import {
+  Badge,
+  Button,
+  Checkbox,
+  ErrorState,
+  Input,
+  LoadingState,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@hieunyit/webkit-ui';
 import { groupPermissionTree, useLocalized, usePermissionCatalog } from './permissions';
 
 interface PermissionPickerProps {
@@ -111,32 +124,26 @@ function PermissionTable({ value, onChange, disabled, allowedCodes }: Permission
       <div
         role="region"
         aria-label={t('rolePerm.tree')}
-        className="max-h-[380px] overflow-auto rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)]"
+        className="overflow-hidden rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)]"
       >
-        <table className="w-full border-collapse text-left text-[length:var(--wk-text-sm)]">
-          <thead className="sticky top-0 z-10 border-b border-[var(--wk-border)] bg-[var(--wk-surface)] text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-wide text-[var(--wk-muted-fg)]">
-            <tr>
-              <th scope="col" className="w-10 px-3 py-2">
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="w-10">
                 <span className="sr-only">{t('app.actions')}</span>
-              </th>
-              <th scope="col" className="px-3 py-2">
-                {t('admin.rbac.colPermission')}
-              </th>
-              <th scope="col" className="px-3 py-2">
-                {t('admin.colDescription')}
-              </th>
-              <th scope="col" className="whitespace-nowrap px-3 py-2 text-right">
-                {t('admin.colScope')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </TableHead>
+              <TableHead>{t('admin.rbac.colPermission')}</TableHead>
+              <TableHead>{t('admin.colDescription')}</TableHead>
+              <TableHead className="whitespace-nowrap text-right">{t('admin.colScope')}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {groups.length === 0 && unknown.length === 0 && (
-              <tr>
-                <td colSpan={4} className="px-3 py-6 text-center text-[var(--wk-muted-fg)]">
+              <TableRow className="hover:bg-transparent">
+                <TableCell colSpan={4} className="py-6 text-center text-[var(--wk-muted-fg)]">
                   {t('admin.rbac.permNone')}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             )}
             {groups.map((g) => {
               const codes = g.items.map((p) => p.code);
@@ -145,8 +152,8 @@ function PermissionTable({ value, onChange, disabled, allowedCodes }: Permission
               const Chevron = open ? ChevronDown : ChevronRight;
               return (
                 <React.Fragment key={g.key}>
-                  <tr data-group={g.key} className="border-b border-[var(--wk-border)] bg-[var(--wk-subtle)]">
-                    <td className="w-10 px-3 py-2 align-middle">
+                  <TableRow data-group={g.key} className="bg-[var(--wk-subtle)] hover:bg-[var(--wk-subtle)]">
+                    <TableCell className="w-10 py-2">
                       <TriStateCheckbox
                         aria-label={t('admin.rbac.permSelectModule', { module: g.label })}
                         checked={count === codes.length && codes.length > 0}
@@ -154,8 +161,8 @@ function PermissionTable({ value, onChange, disabled, allowedCodes }: Permission
                         disabled={disabled}
                         onChange={() => toggle(codes, count < codes.length)}
                       />
-                    </td>
-                    <td colSpan={3} className="px-3 py-2 align-middle">
+                    </TableCell>
+                    <TableCell colSpan={3} className="py-2">
                       <div className="flex items-center gap-2 font-semibold text-[var(--wk-fg)]">
                         <button
                           type="button"
@@ -173,21 +180,18 @@ function PermissionTable({ value, onChange, disabled, allowedCodes }: Permission
                             {t('rolePerm.pluginOff')}
                           </Badge>
                         )}
-                        <span className="ml-auto font-mono text-[length:var(--wk-text-xs)] font-normal text-[var(--wk-muted-fg)]">
+                        <span className="ml-auto tabular-nums text-[length:var(--wk-text-xs)] font-normal text-[var(--wk-muted-fg)]">
                           {count}/{codes.length}
                         </span>
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                   {open &&
                     g.items.map((p) => {
                       const cid = `${baseId}-${p.code}`;
                       return (
-                        <tr
-                          key={p.code}
-                          className="border-b border-[var(--wk-border)] last:border-b-0 hover:bg-[var(--wk-subtle)]/50"
-                        >
-                          <td className="w-10 px-3 py-2 align-middle">
+                        <TableRow key={p.code}>
+                          <TableCell className="w-10 py-2">
                             <Checkbox
                               id={cid}
                               aria-label={p.code}
@@ -195,21 +199,21 @@ function PermissionTable({ value, onChange, disabled, allowedCodes }: Permission
                               disabled={disabled}
                               onChange={(e) => toggle([p.code], e.target.checked)}
                             />
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2 align-middle">
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap py-2">
                             <label
                               htmlFor={cid}
                               className={`cursor-pointer font-mono text-[length:var(--wk-text-xs)]${p.is_plugin_disabled ? ' line-through text-[var(--wk-muted-fg)]' : ''}`}
                             >
                               {p.code}
                             </label>
-                          </td>
-                          <td className="px-3 py-2 align-middle text-[var(--wk-muted-fg)]">
+                          </TableCell>
+                          <TableCell className="py-2">
                             <label htmlFor={cid} className="block cursor-pointer">
-                              {loc(p.description)}
+                              {loc(p.description) || <span className="text-[var(--wk-muted-fg)]">—</span>}
                             </label>
-                          </td>
-                          <td className="whitespace-nowrap px-3 py-2 text-right align-middle">
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap py-2 text-right">
                             <span className="inline-flex flex-wrap justify-end gap-1">
                               {p.is_global_only && (
                                 <Badge variant="warning" title={t('admin.rbac.globalOnlyHint')}>
@@ -225,8 +229,8 @@ function PermissionTable({ value, onChange, disabled, allowedCodes }: Permission
                                 <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">—</span>
                               )}
                             </span>
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       );
                     })}
                 </React.Fragment>
@@ -234,28 +238,28 @@ function PermissionTable({ value, onChange, disabled, allowedCodes }: Permission
             })}
             {unknown.length > 0 && (
               <>
-                <tr className="border-b border-[var(--wk-border)] bg-[var(--wk-subtle)]">
-                  <td colSpan={4} className="px-3 py-2 font-semibold text-[var(--wk-fg)]">
+                <TableRow className="bg-[var(--wk-subtle)] hover:bg-[var(--wk-subtle)]">
+                  <TableCell colSpan={4} className="py-2 font-semibold text-[var(--wk-fg)]">
                     {t('admin.rbac.permUnknown')}
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
                 {unknown.map((c) => {
                   const cid = `${baseId}-unk-${c}`;
                   return (
-                    <tr key={c} className="border-b border-[var(--wk-border)] last:border-b-0">
-                      <td className="w-10 px-3 py-2 align-middle">
+                    <TableRow key={c}>
+                      <TableCell className="w-10 py-2">
                         <Checkbox id={cid} aria-label={c} checked disabled={disabled} onChange={() => toggle([c], false)} />
-                      </td>
-                      <td colSpan={3} className="px-3 py-2 align-middle font-mono text-[length:var(--wk-text-xs)]">
+                      </TableCell>
+                      <TableCell colSpan={3} className="py-2 font-mono text-[length:var(--wk-text-xs)]">
                         <label htmlFor={cid}>{c}</label>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
               </>
             )}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
     </div>
   );

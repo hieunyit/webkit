@@ -107,14 +107,25 @@ export interface ErrorStateProps {
   error: unknown;
   title?: string;
   onRetry?: () => void;
+  compact?: boolean;
 }
 
-export function ErrorState({ error, title, onRetry }: ErrorStateProps) {
+export function ErrorState({ error, title, onRetry, compact = false }: ErrorStateProps) {
   const { t } = useTranslation('core');
   const requestId = isApiError(error) ? error.requestId : undefined;
   // O2: thông điệp chính dịch theo `code`; `detail` tiếng Anh của server chỉ là dòng phụ (lang="en").
   const described = describeError(error, (key, opts) => String(t(key, opts as never)));
   const message = described.message;
+
+  if (compact) {
+    return (
+      <div role="alert" data-testid="wk-error-state" className="flex items-center gap-2 text-[length:var(--wk-text-xs)] text-[var(--wk-danger)]">
+        <span aria-hidden="true">—</span>
+        <span className="min-w-0 flex-1">{title ?? message}</span>
+        {onRetry && <Button variant="ghost" size="sm" className="pointer-events-auto" onClick={onRetry}>{t('app.retry')}</Button>}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -236,7 +247,7 @@ export function DataRegion({
     return compact ? <Skeleton className="h-4 w-3/5" /> : <LoadingState />;
   }
   if (error) {
-    return <ErrorState error={error} onRetry={onRetry} />;
+    return <ErrorState error={error} onRetry={onRetry} compact={compact} />;
   }
   if (isEmpty) {
     return (

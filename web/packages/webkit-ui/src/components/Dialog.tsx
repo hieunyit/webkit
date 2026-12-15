@@ -11,6 +11,8 @@ export interface DialogProps {
   description?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** Chuẩn kích thước cho dialog. `maxWidthClass` có thể dùng để giữ các kích thước tuỳ biến hiện có. */
+  size?: DialogSize;
   maxWidthClass?: string;
   /**
    * Có thì thân + footer nằm trong một `<form>` (Enter trong ô nhập = gửi, nút `type="submit"` ở footer).
@@ -18,6 +20,16 @@ export interface DialogProps {
    */
   onSubmit?: (e: React.FormEvent<HTMLFormElement>) => void;
 }
+
+export type DialogSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
+
+const dialogSizeClasses: Record<DialogSize, string> = {
+  sm: 'max-w-[420px]',
+  md: 'max-w-[600px]',
+  lg: 'max-w-3xl',
+  xl: 'max-w-5xl',
+  full: 'min-h-[calc(100dvh-2rem)] max-w-none',
+};
 
 /** Hộp thoại dựa trên Radix Dialog (bẫy tiêu điểm, Esc, aria-modal, trả tiêu điểm). */
 export function Dialog({
@@ -27,7 +39,8 @@ export function Dialog({
   description,
   children,
   footer,
-  maxWidthClass = 'max-w-[600px]',
+  size = 'md',
+  maxWidthClass,
   onSubmit,
 }: DialogProps) {
   const { t } = useTranslation('core');
@@ -67,7 +80,7 @@ export function Dialog({
             {...(description ? {} : { 'aria-describedby': undefined })}
             className={cn(
               'pointer-events-auto flex w-full flex-col rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] [box-shadow:var(--wk-shadow-3)] focus:outline-none',
-              maxWidthClass,
+              maxWidthClass ?? dialogSizeClasses[size],
             )}
           >
             <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-1">

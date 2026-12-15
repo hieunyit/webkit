@@ -2,7 +2,24 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { isApiError, useAuth } from '@hieunyit/webkit-core';
-import { BackButton, Card, CardContent, CardHeader, CardTitle, CopyableValue, DetailPage, DetailPageFallback, ErrorState, RelativeTime } from '@hieunyit/webkit-ui';
+import {
+  BackButton,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CopyableValue,
+  DetailPage,
+  DetailPageFallback,
+  ErrorState,
+  RelativeTime,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@hieunyit/webkit-ui';
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { ResultBadge } from './AuditSection';
 
@@ -31,29 +48,27 @@ function ChangesTable({ changes }: { changes: Array<{ field: string; before?: un
   const { t } = useTranslation('core');
   if (changes.length === 0) return <p className="text-[var(--wk-muted-fg)]">{t('admin.audit.noChanges')}</p>;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-[length:var(--wk-text-xs)]">
-        <thead>
-          <tr className="border-b border-[var(--wk-border)] text-[var(--wk-muted-fg)]">
-            <th scope="col" className="py-2 pr-3 font-semibold">{t('admin.audit.field')}</th>
-            <th scope="col" className="py-2 pr-3 font-semibold">{t('admin.audit.before')}</th>
-            <th scope="col" className="py-2 font-semibold">{t('admin.audit.after')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {changes.map((c, i) => {
-            const changed = isMasked(c.before) || isMasked(c.after) ? true : JSON.stringify(c.before) !== JSON.stringify(c.after);
-            return (
-              <tr key={`${c.field}-${i}`} data-changed={changed} className="border-b border-[var(--wk-border)] align-top">
-                <th scope="row" className="py-2 pr-3 font-mono font-medium">{c.field}</th>
-                <td className={`py-2 pr-3 ${changed ? 'bg-[var(--wk-danger-soft)]' : ''}`}><Value v={c.before} /></td>
-                <td className={`py-2 ${changed ? 'bg-[var(--wk-success-soft)]' : ''}`}><Value v={c.after} /></td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+    <Table>
+      <TableHeader>
+        <TableRow className="hover:bg-transparent">
+          <TableHead>{t('admin.audit.field')}</TableHead>
+          <TableHead>{t('admin.audit.before')}</TableHead>
+          <TableHead>{t('admin.audit.after')}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {changes.map((c, i) => {
+          const changed = isMasked(c.before) || isMasked(c.after) ? true : JSON.stringify(c.before) !== JSON.stringify(c.after);
+          return (
+            <TableRow key={`${c.field}-${i}`} data-changed={changed} className="align-top text-[length:var(--wk-text-xs)]">
+              <TableCell className="font-mono font-medium">{c.field}</TableCell>
+              <TableCell className={changed ? 'bg-[var(--wk-danger-soft)]' : undefined}><Value v={c.before} /></TableCell>
+              <TableCell className={changed ? 'bg-[var(--wk-success-soft)]' : undefined}><Value v={c.after} /></TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -97,7 +112,7 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
       statusBadge={<ResultBadge result={e.result} />}
     >
       <Card>
-        <CardHeader>
+        <CardHeader bordered>
           <CardTitle>{t('admin.audit.general')}</CardTitle>
         </CardHeader>
         <CardContent>
@@ -128,10 +143,10 @@ export function AuditEventDetail({ eventId, onBack }: { eventId: string; onBack:
         </CardContent>
       </Card>
       <Card>
-        <CardHeader>
+        <CardHeader bordered>
           <CardTitle>{t('admin.audit.changes')}</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className={e.changes && e.changes.length > 0 ? 'p-0' : undefined}>
           <ChangesTable changes={e.changes ?? []} />
         </CardContent>
       </Card>

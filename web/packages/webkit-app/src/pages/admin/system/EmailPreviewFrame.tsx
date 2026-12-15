@@ -43,7 +43,7 @@ export function EmailPreviewFrame({ title, html }: { title: string; html: string
       sandbox="allow-same-origin"
       srcDoc={srcDoc}
       onLoad={() => ref.current?.contentDocument && applyInlineStyles(ref.current.contentDocument, css)}
-      className="h-64 w-full bg-white"
+      className="h-64 w-full bg-[var(--wk-email-canvas)]"
     />
   );
 }

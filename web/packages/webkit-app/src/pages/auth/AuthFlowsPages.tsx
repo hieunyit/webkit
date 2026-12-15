@@ -70,8 +70,8 @@ export function ForgotPasswordPage() {
           <FormField label={t('auth.email')} error={form.formState.errors.email?.message} required>
             <Input type="email" {...form.register('email')} />
           </FormField>
-          <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting}>
-            {t('app.confirm')}
+          <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+            {form.formState.isSubmitting ? t('app.loading') : t('app.confirm')}
           </Button>
           <div className="text-center">
             <button
@@ -122,8 +122,8 @@ export function ResetPasswordPage() {
         <FormField label={t('auth.newPassword')} error={form.formState.errors.new_password?.message} required>
           <Input type="password" {...form.register('new_password')} />
         </FormField>
-        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting}>
-          {t('app.save')}
+        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+          {form.formState.isSubmitting ? t('app.loading') : t('app.save')}
         </Button>
       </form>
     </AuthCardShell>
@@ -180,8 +180,8 @@ export function ReactivatePage() {
         >
           <Input type="password" autoComplete="new-password" {...form.register('confirm_password')} />
         </FormField>
-        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting}>
-          {t('auth.reactivateSubmit')}
+        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+          {form.formState.isSubmitting ? t('app.loading') : t('auth.reactivateSubmit')}
         </Button>
       </form>
     </AuthCardShell>
@@ -220,8 +220,8 @@ export function AcceptInvitePage() {
         <FormField label={t('auth.newPassword')} error={form.formState.errors.password?.message} required>
           <Input type="password" {...form.register('password')} />
         </FormField>
-        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting}>
-          {t('auth.inviteTitle')}
+        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+          {form.formState.isSubmitting ? t('app.loading') : t('auth.inviteTitle')}
         </Button>
       </form>
     </AuthCardShell>
@@ -296,8 +296,8 @@ export function ConfirmSsoLinkPage() {
         <FormField label={t('auth.mfaCode')} error={form.formState.errors.code?.message}>
           <Input inputMode="numeric" {...form.register('code')} />
         </FormField>
-        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting}>
-          {t('app.confirm')}
+        <Button type="submit" size="lg" className="w-full" disabled={form.formState.isSubmitting} aria-busy={form.formState.isSubmitting || undefined}>
+          {form.formState.isSubmitting ? t('app.loading') : t('app.confirm')}
         </Button>
       </form>
     </AuthCardShell>

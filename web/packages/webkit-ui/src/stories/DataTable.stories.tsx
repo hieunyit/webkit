@@ -39,3 +39,13 @@ export const Empty: Story = { args: { tableId: 'sb.empty', data: [], columns } }
 export const Selectable: Story = {
   args: { tableId: 'sb.selectable', data: many, columns, enableSelection: true, totalSize: 1234, bulkActions },
 };
+
+/** Client side mode supplies search, sort and pagination when the full result set is already loaded. */
+export const ClientSide: Story = {
+  args: { tableId: 'sb.client-side', data: many, columns, clientSide: true, searchValue: 'Người dùng' },
+};
+
+/** CSV export built into the table for data already loaded in this table. */
+export const CsvExport: Story = {
+  args: { tableId: 'sb.csv-export', data: rows, columns, enableCsvExport: true },
+};

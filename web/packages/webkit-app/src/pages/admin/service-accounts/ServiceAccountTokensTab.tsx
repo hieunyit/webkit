@@ -165,23 +165,27 @@ export function ServiceAccountTokensTab({ account }: { account: ServiceAccount }
         open={createOpen}
         onClose={closeCreate}
         title={t('admin.serviceAccounts.createToken')}
-        maxWidthClass="max-w-[720px]"
+        maxWidthClass="max-w-4xl"
         isSubmitting={form.formState.isSubmitting}
         isDirty={form.formState.isDirty || perms.length > 0}
         onSubmit={onCreate}
       >
         <FormErrorSummary errors={errors} />
-        <FormField label={t('admin.tokenName')} error={form.formState.errors.name?.message} required>
-          <Input {...form.register('name')} />
-        </FormField>
-        <fieldset className="space-y-1.5">
-          <legend className="text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">{t('admin.tokenPermissions')}</legend>
-          <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.serviceAccounts.permsHelp')}</p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label={t('admin.tokenName')} error={form.formState.errors.name?.message} required>
+            <Input {...form.register('name')} />
+          </FormField>
+          <FormField label={t('admin.tokenExpires')} description={t('admin.serviceAccounts.expiresHelp')} error={form.formState.errors.expires_on?.message} required>
+            <Input type="date" min={datePlus(1)} max={datePlus(364)} {...form.register('expires_on')} />
+          </FormField>
+        </div>
+        <div className="space-y-2">
+          <div>
+            <div className="text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">{t('admin.tokenPermissions')}</div>
+            <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.serviceAccounts.permsHelp')}</p>
+          </div>
           <PermissionPicker value={perms} onChange={setPerms} disabled={form.formState.isSubmitting} />
-        </fieldset>
-        <FormField label={t('admin.tokenExpires')} description={t('admin.serviceAccounts.expiresHelp')} error={form.formState.errors.expires_on?.message} required>
-          <Input type="date" min={datePlus(1)} max={datePlus(364)} {...form.register('expires_on')} />
-        </FormField>
+        </div>
       </FormDialog>
 
       <Dialog

@@ -31,6 +31,10 @@
     "selectedCount": "{{count}} selected",
     "columns": "Columns",
     "resetColumns": "Reset columns",
+    "moveColumnLeft": "Move {{column}} left",
+    "moveColumnRight": "Move {{column}} right",
+    "pinColumn": "Pin {{column}}",
+    "unpinColumn": "Unpin {{column}}",
     "previousPage": "Previous",
     "nextPage": "Next",
     "pageSize": "Rows",
@@ -46,7 +50,9 @@
     "goHome": "Back to home",
     "retryNow": "Retry now",
     "selectAllRows": "Select all rows",
-    "overview": "Overview"
+    "overview": "Overview",
+    "localeVietnamese": "Tiếng Việt",
+    "localeEnglish": "English"
   },
   "nav": {
     "sectionMain": "Main",

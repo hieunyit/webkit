@@ -50,7 +50,7 @@ export function ConfirmDialog({
       onClose={onClose}
       title={title}
       description={description}
-      maxWidthClass="max-w-lg"
+      size="sm"
       // <form>: Enter trong ô "gõ để xác nhận" gửi luôn (khi đã khớp).
       onSubmit={(e) => {
         e.preventDefault();

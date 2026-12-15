@@ -194,15 +194,17 @@ function ProfileTab() {
           <ChangeEmailButton />
         </div>
       </FormField>
-      <FormField label={t('auth.fullName')} error={form.formState.errors.name?.message} required>
-        <Input {...form.register('name')} />
-      </FormField>
-      <FormField label={t('settings.language')}>
-        <Select {...form.register('locale')}>
-          <option value="vi">Tiếng Việt</option>
-          <option value="en">English</option>
-        </Select>
-      </FormField>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <FormField label={t('auth.fullName')} error={form.formState.errors.name?.message} required>
+          <Input {...form.register('name')} />
+        </FormField>
+        <FormField label={t('settings.language')}>
+          <Select {...form.register('locale')}>
+            <option value="vi">{t('app.localeVietnamese')}</option>
+            <option value="en">{t('app.localeEnglish')}</option>
+          </Select>
+        </FormField>
+      </div>
     </FormPage>
   );
 }
@@ -617,7 +619,7 @@ function AppearanceTab() {
       <CardHeader bordered>
         <CardTitle>{t('settings.appearance')}</CardTitle>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <FormField label={t('settings.theme')}>
           <Select value={theme} onChange={(e) => persist(actions.setTheme(e.target.value as 'light' | 'dark' | 'system'))}>
             <option value="light">{t('settings.themeLight')}</option>
@@ -649,8 +651,8 @@ function AppearanceTab() {
             value={i18n.language}
             onChange={(e) => persist(actions.setLocale(e.target.value === 'en' ? 'en' : 'vi'))}
           >
-            <option value="vi">Tiếng Việt</option>
-            <option value="en">English</option>
+            <option value="vi">{t('app.localeVietnamese')}</option>
+            <option value="en">{t('app.localeEnglish')}</option>
           </Select>
         </FormField>
       </CardContent>
@@ -767,11 +769,16 @@ function SavedFiltersTab() {
   );
 }
 
-function ApiTokensTab() {
+function ApiTokensTab({
+  createOpen,
+  onCreateOpenChange,
+}: {
+  createOpen: boolean;
+  onCreateOpenChange: (open: boolean) => void;
+}) {
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
-  const [openCreate, setOpenCreate] = useState(false);
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
 
@@ -787,6 +794,14 @@ function ApiTokensTab() {
   const [tokenPerms, setTokenPerms] = useState<string[]>([]);
   const [permError, setPermError] = useState<string | null>(null);
   const confirmAction = useConfirmAction();
+
+  const closeCreate = () => {
+    onCreateOpenChange(false);
+    setErrors([]);
+    setPermError(null);
+    setTokenPerms([]);
+    form.reset({ name: '', expires_at: '', scope: '' });
+  };
 
   const onCreate = form.handleSubmit(async (values) => {
     setErrors([]);
@@ -810,95 +825,135 @@ function ApiTokensTab() {
         },
       });
       setCreatedToken(res.token ?? null);
-      setOpenCreate(false);
-      form.reset();
-      setTokenPerms([]);
+      closeCreate();
       await qc.invalidateQueries({ queryKey: ['me', 'api-tokens'] });
     } catch (err) {
       setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'expires_at', 'scope']));
     }
   });
 
+  const items = query.data?.items ?? [];
+
   return (
-    <Card>
-      <CardHeader bordered className="flex-row items-center justify-between gap-3">
-        <CardTitle>{t('settings.tokens')}</CardTitle>
-        <Button size="sm" onClick={() => setOpenCreate(true)}>
-          {t('settings.createToken')}
-        </Button>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {createdToken && (
-          <Alert variant="warning">
-            <div className="mb-1 font-medium">{t('settings.tokenCreatedOnce')}</div>
-            <CopyableValue value={createdToken} />
-          </Alert>
-        )}
-        <DataRegion
-          isLoading={query.isLoading}
-          error={query.error}
-          isEmpty={(query.data?.items.length ?? 0) === 0}
-          onCreate={() => setOpenCreate(true)}
-          createLabel={t('settings.createToken')}
-        >
-          <ul className="divide-y divide-[var(--wk-border)]">
-            {(query.data?.items ?? []).map((tok) => (
-              <li key={tok.id} className="flex items-center justify-between py-3">
-                <div>
-                  <div className="font-medium text-[var(--wk-fg)]">{tok.name}</div>
-                  <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-                    <RelativeTime value={tok.expires_at} />
-                  </div>
-                </div>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  onClick={() =>
-                    confirmAction.ask({
-                      title: t('settings.deleteTokenTitle', { name: tok.name }),
-                      description: t('settings.deleteTokenDesc'),
-                      confirmLabel: t('app.delete'),
-                      successMessage: t('settings.tokenDeleted'),
-                      run: async () => {
-                        await api.DELETE('/me/api-tokens/{token_id}', { path: { token_id: tok.id } });
-                        await qc.invalidateQueries({ queryKey: ['me', 'api-tokens'] });
-                      },
-                    })
-                  }
-                >
-                  {t('app.delete')}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </DataRegion>
-      </CardContent>
+    <div className="space-y-4">
+      {createdToken && (
+        <Alert variant="warning">
+          <div className="mb-1 font-medium">{t('settings.tokenCreatedOnce')}</div>
+          <CopyableValue value={createdToken} />
+        </Alert>
+      )}
+      <Card className="overflow-hidden">
+        <CardHeader bordered>
+          <CardTitle>{t('settings.tokens')}</CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          <DataRegion
+            isLoading={query.isLoading}
+            error={query.error}
+            isEmpty={items.length === 0}
+            onRetry={() => void query.refetch()}
+          >
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t('settings.tokenName')}</TableHead>
+                  <TableHead>{t('settings.tokenPermissions')}</TableHead>
+                  <TableHead className="w-[160px]">{t('settings.tokenExpiresAt')}</TableHead>
+                  <TableHead className="w-[100px] text-right">
+                    <span className="sr-only">{t('app.actions')}</span>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {items.map((tok) => (
+                  <TableRow key={tok.id}>
+                    <TableCell className="font-medium text-[var(--wk-fg)]">{tok.name}</TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {(tok.permissions ?? []).map((p) => (
+                          <Badge key={p}>{p}</Badge>
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-[var(--wk-muted-fg)]">
+                      <RelativeTime value={tok.expires_at} />
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() =>
+                          confirmAction.ask({
+                            title: t('settings.deleteTokenTitle', { name: tok.name }),
+                            description: t('settings.deleteTokenDesc'),
+                            confirmLabel: t('app.delete'),
+                            successMessage: t('settings.tokenDeleted'),
+                            run: async () => {
+                              await api.DELETE('/me/api-tokens/{token_id}', { path: { token_id: tok.id } });
+                              await qc.invalidateQueries({ queryKey: ['me', 'api-tokens'] });
+                            },
+                          })
+                        }
+                      >
+                        {t('app.delete')}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </DataRegion>
+        </CardContent>
+      </Card>
 
       <FormDialog
-        open={openCreate}
-        onClose={() => setOpenCreate(false)}
+        open={createOpen}
+        onClose={closeCreate}
         title={t('settings.createToken')}
-        maxWidthClass="max-w-[720px]"
+        maxWidthClass="max-w-4xl"
         isSubmitting={form.formState.isSubmitting}
         isDirty={form.formState.isDirty || tokenPerms.length > 0}
         onSubmit={onCreate}
       >
         <FormErrorSummary errors={errors} />
-        <FormField label={t('settings.tokenName')} error={form.formState.errors.name?.message} required>
-          <Input {...form.register('name')} />
-        </FormField>
-        <FormField label={t('settings.tokenExpiresAt')} description={t('settings.tokenMaxExpiry')} error={form.formState.errors.expires_at?.message} required>
-          <Input type="date" min={datePlus(1)} max={datePlus(90)} {...form.register('expires_at')} />
-        </FormField>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label={t('settings.tokenName')} error={form.formState.errors.name?.message} required>
+            <Input {...form.register('name')} />
+          </FormField>
+          <FormField label={t('settings.tokenExpiresAt')} description={t('settings.tokenMaxExpiry')} error={form.formState.errors.expires_at?.message} required>
+            <Input type="date" min={datePlus(1)} max={datePlus(90)} {...form.register('expires_at')} />
+          </FormField>
+        </div>
         <FormField label={t('settings.tokenScope')} description={t('settings.tokenScopeHint')} error={form.formState.errors.scope?.message}>
           <Input placeholder="module.type:id" {...form.register('scope')} />
         </FormField>
-        <FormField label={t('settings.tokenPermissions')} description={t('settings.tokenPermissionsHint')} error={permError ?? undefined} required>
-          <PermissionPicker value={tokenPerms} onChange={setTokenPerms} allowedCodes={myPerms} />
-        </FormField>
+        <div className="space-y-2">
+          <div>
+            <div className="text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">
+              {t('settings.tokenPermissions')}
+              <span aria-hidden="true" className="ml-0.5 text-[var(--wk-danger)]">
+                *
+              </span>
+            </div>
+            <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('settings.tokenPermissionsHint')}</p>
+          </div>
+          <PermissionPicker
+            value={tokenPerms}
+            onChange={(next) => {
+              setTokenPerms(next);
+              if (next.length > 0) setPermError(null);
+            }}
+            allowedCodes={myPerms}
+          />
+          {permError && (
+            <p role="alert" className="text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-danger)]">
+              {permError}
+            </p>
+          )}
+        </div>
       </FormDialog>
       {confirmAction.element}
-    </Card>
+    </div>
   );
 }
 
@@ -911,7 +966,8 @@ export default function PersonalSettingsPage({
   const navigate = useNavigate();
   const extraTabs = useSlot('settings.personal.tabs');
   const [activeExtra, setActiveExtra] = useState<string | null>(null);
-  const wrap = (node: React.ReactNode) => <div className="max-w-[880px]">{node}</div>;
+  const [createTokenOpen, setCreateTokenOpen] = useState(false);
+  const wrap = (node: React.ReactNode) => <div className="w-full">{node}</div>;
 
   const tabs: HubTab[] = [
     { id: 'profile', label: t('settings.profile.title'), content: wrap(<ProfileTab />) },
@@ -919,7 +975,17 @@ export default function PersonalSettingsPage({
     { id: 'appearance', label: t('settings.appearance'), content: wrap(<AppearanceTab />) },
     { id: 'notifications', label: t('settings.notifications'), content: wrap(<NotificationsTab />) },
     { id: 'filters', label: t('settings.filters'), content: wrap(<SavedFiltersTab />) },
-    { id: 'tokens', label: t('settings.tokens'), content: wrap(<ApiTokensTab />) },
+    {
+      id: 'tokens',
+      label: t('settings.tokens'),
+      content: wrap(<ApiTokensTab createOpen={createTokenOpen} onCreateOpenChange={setCreateTokenOpen} />),
+      actions: (
+        <Button onClick={() => setCreateTokenOpen(true)}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {t('settings.createToken')}
+        </Button>
+      ),
+    },
     ...extraTabs.map((slot) => ({
       id: slot.id,
       label: slot.title ?? slot.id,

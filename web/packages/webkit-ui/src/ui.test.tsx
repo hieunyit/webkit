@@ -17,6 +17,7 @@ import {
   EnvBadge,
   FormErrorSummary,
   FormField,
+  FormPage,
   Input,
   SafeExternalLink,
   Wizard,
@@ -80,6 +81,17 @@ describe('UI-04 Four data states & UI-05 primitives', () => {
     expect(screen.getByText('req-xyz-999')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <DataRegion isLoading={false} error={apiErr} compact onRetry={onRetry}>
+          <div>content</div>
+        </DataRegion>
+      </I18nextProvider>,
+    );
+    expect(screen.getByTestId('wk-error-state')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(onRetry).toHaveBeenCalledTimes(2);
 
     rerender(
       <I18nextProvider i18n={i18n}>
@@ -294,5 +306,27 @@ describe('UI-10 Dialog focus trap', () => {
   it('EnvBadge shows unknown environments by name instead of forcing DEV', () => {
     render(<EnvBadge env="uat" />);
     expect(screen.getByText('UAT')).toBeInTheDocument();
+  });
+});
+
+describe('UI-11 Form and Dialog consistency', () => {
+  it('supports standard dialog size presets while custom widths remain available', () => {
+    const { rerender } = withI18n(<Dialog open onClose={() => undefined} title="Small" size="sm">content</Dialog>);
+    expect(screen.getByRole('dialog')).toHaveClass('max-w-[420px]');
+    const i18n = createWebkitI18n('vi');
+    rerender(<I18nextProvider i18n={i18n}><Dialog open onClose={() => undefined} title="Wide" size="xl">content</Dialog></I18nextProvider>);
+    expect(screen.getByRole('dialog')).toHaveClass('max-w-5xl');
+    rerender(<I18nextProvider i18n={i18n}><Dialog open onClose={() => undefined} title="Custom" size="sm" maxWidthClass="max-w-4xl">content</Dialog></I18nextProvider>);
+    expect(screen.getByRole('dialog')).toHaveClass('max-w-4xl');
+  });
+
+  it('asks before discarding dirty FormPage values from Cancel', () => {
+    const onCancel = vi.fn();
+    withI18n(<FormPage title="Edit" isDirty onCancel={onCancel} onSubmit={(e) => e.preventDefault()}><Input aria-label="Name" /></FormPage>);
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ' }));
+    expect(screen.getByText('Bỏ thay đổi chưa lưu?')).toBeInTheDocument();
+    expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Bỏ thay đổi' }));
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

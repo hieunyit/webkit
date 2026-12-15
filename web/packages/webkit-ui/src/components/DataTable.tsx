@@ -2,12 +2,17 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   flexRender,
   getCoreRowModel,
+  getFilteredRowModel,
+  getPaginationRowModel,
+  getSortedRowModel,
   useReactTable,
   type ColumnDef,
   type ColumnOrderState,
   type ColumnPinningState,
   type ColumnSizingState,
+  type PaginationState,
   type RowSelectionState,
+  type SortingState,
   type Updater,
   type VisibilityState,
 } from '@tanstack/react-table';
@@ -129,6 +134,20 @@ const LAYOUT_MIN_WIDTH = 40;
 const LAYOUT_MAX_WIDTH = 2000;
 const SAVE_DEBOUNCE_MS = 600;
 
+function normalizeSearch(value: string) {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+}
+
+function globalTextFilter(row: { getAllCells: () => Array<{ getValue: () => unknown }> }, _columnId: string, value: unknown) {
+  const needle = normalizeSearch(String(value ?? '').trim());
+  if (!needle) return true;
+  return row.getAllCells().some((cell) => {
+    const cellValue = cell.getValue();
+    if (cellValue == null || typeof cellValue === 'object') return false;
+    return normalizeSearch(String(cellValue)).includes(needle);
+  });
+}
+
 /** Click/phím xuất phát từ phần tử tương tác bên trong dòng (nút, link, ô nhập...) thì không mở dòng. */
 function isFromInteractive(target: EventTarget | null, row: HTMLElement): boolean {
   const el = target instanceof Element ? target.closest('button,a,input,select,textarea,label,[role="button"],[data-row-click-ignore]') : null;
@@ -177,6 +196,9 @@ export interface DataTableProps<T extends { id: string }> {
   createLabel?: string;
   onClearFilters?: () => void;
   enableSelection?: boolean;
+  /** Dữ liệu đầy đủ ở client: bật tìm kiếm trên cột, sắp xếp và phân trang nội bộ. */
+  clientSide?: boolean;
+  searchValue?: string;
   bulkActions?: BulkAction<T>[];
   orderBy?: string;
   onOrderByChange?: (nextOrderBy: string) => void;
@@ -191,6 +213,8 @@ export interface DataTableProps<T extends { id: string }> {
   emptyDescription?: string;
   totalSize?: number;
   onExportCsv?: () => void | Promise<void>;
+  /** Bật xuất CSV tại chỗ cho các bảng có đủ dữ liệu trong `data`; callback tùy chỉnh luôn được ưu tiên. */
+  enableCsvExport?: boolean;
   initialPrefs?: TableColumnPrefs;
   onPrefsChange?: (tableId: string, prefs: TableColumnPrefs) => void;
   onRowClick?: (row: T) => void;
@@ -219,6 +243,8 @@ export function DataTable<T extends { id: string }>({
   createLabel,
   onClearFilters,
   enableSelection = false,
+  clientSide = false,
+  searchValue,
   bulkActions = [],
   orderBy,
   onOrderByChange,
@@ -232,6 +258,7 @@ export function DataTable<T extends { id: string }>({
   emptyDescription,
   totalSize,
   onExportCsv,
+  enableCsvExport = false,
   initialPrefs,
   onPrefsChange,
   onRowClick,
@@ -293,6 +320,8 @@ export function DataTable<T extends { id: string }>({
   const [selected, setSelected] = useState<Map<string, T>>(() => new Map());
   const [allMatching, setAllMatching] = useState(false);
   const lastClicked = useRef<number | null>(null);
+  const currentPageRows = useRef<T[]>(data);
+  const pageAllSelectedRef = useRef(false);
   const clearSelection = useCallback(() => {
     setSelected(new Map());
     setAllMatching(false);
@@ -332,6 +361,23 @@ export function DataTable<T extends { id: string }>({
     else setLocalDensity(next);
   };
   const [editingCell, setEditingCell] = useState<{ rowId: string; colId: string; value: string } | null>(null);
+  const [localSorting, setLocalSorting] = useState<SortingState>([]);
+  const [localPageIndex, setLocalPageIndex] = useState(0);
+  const [localPageSize, setLocalPageSize] = useState(pageSize);
+  const effectivePageSize = clientSide && !onPageSizeChange ? localPageSize : pageSize;
+  const sortingState: SortingState = !clientSide && onOrderByChange
+    ? orderBy
+      ? [{ id: orderBy.startsWith('-') ? orderBy.slice(1) : orderBy, desc: orderBy.startsWith('-') }]
+      : []
+    : localSorting;
+
+  useEffect(() => {
+    if (!onPageSizeChange) setLocalPageSize(pageSize);
+  }, [pageSize, onPageSizeChange]);
+  useEffect(() => {
+    setLocalPageIndex(0);
+    lastClicked.current = null;
+  }, [clientSide, searchValue]);
 
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const storeSave = layoutStore?.save;
@@ -365,24 +411,21 @@ export function DataTable<T extends { id: string }>({
     void storeSave?.(null);
   };
 
-  const pageSelectedCount = data.reduce((n, r) => n + (selected.has(r.id) ? 1 : 0), 0);
-  const pageAllSelected = data.length > 0 && (allMatching || pageSelectedCount === data.length);
-  const pageSomeSelected = !pageAllSelected && pageSelectedCount > 0;
-  const selectedCount = allMatching && totalSize !== undefined ? totalSize : selected.size;
-
   const togglePage = () => {
     setAllMatching(false);
     setSelected((prev) => {
       const next = new Map(prev);
-      if (pageAllSelected) for (const r of data) next.delete(r.id);
-      else for (const r of data) next.set(r.id, r);
+      if (pageAllSelectedRef.current) for (const r of currentPageRows.current) next.delete(r.id);
+      else for (const r of currentPageRows.current) next.set(r.id, r);
       return next;
     });
   };
 
-  const toggleRow = (index: number, shift: boolean) => {
-    const row = data[index];
-    if (!row) return;
+  const toggleRow = (rowId: string, shift: boolean) => {
+    const visibleRows = currentPageRows.current;
+    const index = visibleRows.findIndex((r) => r.id === rowId);
+    const row = visibleRows[index];
+    if (!row || index < 0) return;
     const wasMatching = allMatching;
     // Đọc mốc trước khi cập nhật: updater của setState chạy muộn hơn dòng gán lastClicked bên dưới.
     const anchor = shift ? lastClicked.current : null;
@@ -391,10 +434,10 @@ export function DataTable<T extends { id: string }>({
     setAllMatching(false);
     setSelected((prev) => {
       const next = new Map(prev);
-      if (wasMatching) for (const r of data) next.set(r.id, r);
+      if (wasMatching) for (const r of visibleRows) next.set(r.id, r);
       const target = !(wasMatching || prev.has(row.id));
       for (let i = from; i <= to; i++) {
-        const r = data[i];
+        const r = visibleRows[i];
         if (!r) continue;
         if (target) next.set(r.id, r);
         else next.delete(r.id);
@@ -413,8 +456,7 @@ export function DataTable<T extends { id: string }>({
 
   // Hàm vẽ cột chọn phải giữ nguyên danh tính (flexRender coi hàm là component: đổi hàm = mount lại ô,
   // mất focus/click đang diễn ra). Trạng thái mới nhất đọc qua ref.
-  const sel = useRef({ togglePage, toggleRow, pageAllSelected, pageSomeSelected, t, getRowLabel });
-  sel.current = { togglePage, toggleRow, pageAllSelected, pageSomeSelected, t, getRowLabel };
+  const sel = useRef({ togglePage, toggleRow, pageAllSelected: false, pageSomeSelected: false, t, getRowLabel });
   const selectCol = useMemo<ColumnDef<T, any>>(
     () => ({
       id: SELECT_COL,
@@ -439,13 +481,13 @@ export function DataTable<T extends { id: string }>({
           onChange={() => undefined}
           onClick={(e) => {
             e.stopPropagation();
-            sel.current.toggleRow(row.index, e.shiftKey);
+            sel.current.toggleRow(row.original.id, e.shiftKey);
           }}
           onKeyDown={(e) => {
             // Space đã được trình duyệt chuyển thành click; Shift+Space vẫn chọn dải.
             if (e.key === ' ' && e.shiftKey) {
               e.preventDefault();
-              sel.current.toggleRow(row.index, true);
+              sel.current.toggleRow(row.original.id, true);
             }
           }}
           data-row-index={row.index}
@@ -465,6 +507,27 @@ export function DataTable<T extends { id: string }>({
     return { left: enableSelection && left.length > 0 ? [SELECT_COL, ...left] : left, right: columnPinning.right ?? [] };
   }, [columnPinning, enableSelection]);
 
+  const changeSorting = (updater: Updater<SortingState>) => {
+    const next = typeof updater === 'function' ? updater(sortingState) : updater;
+    if (!clientSide && onOrderByChange) {
+      const first = next[0];
+      onOrderByChange(first ? `${first.desc ? '-' : ''}${first.id}` : '');
+      return;
+    }
+    setLocalSorting(next);
+    setLocalPageIndex(0);
+  };
+  const changePagination = (updater: Updater<PaginationState>) => {
+    if (!clientSide) return;
+    const current = { pageIndex: localPageIndex, pageSize: effectivePageSize };
+    const next = typeof updater === 'function' ? updater(current) : updater;
+    setLocalPageIndex(next.pageIndex);
+    if (next.pageSize !== effectivePageSize) {
+      if (onPageSizeChange) onPageSizeChange(next.pageSize);
+      else setLocalPageSize(next.pageSize);
+    }
+  };
+
   const table = useReactTable({
     data,
     columns: allColumns,
@@ -475,6 +538,9 @@ export function DataTable<T extends { id: string }>({
       columnSizing,
       columnPinning: effectivePinning,
       rowSelection,
+      sorting: sortingState,
+      pagination: { pageIndex: localPageIndex, pageSize: effectivePageSize },
+      globalFilter: clientSide ? (searchValue ?? '') : undefined,
     },
     columnResizeMode: 'onChange',
     enableRowSelection: enableSelection,
@@ -482,8 +548,56 @@ export function DataTable<T extends { id: string }>({
     onColumnOrderChange: setColumnOrder,
     onColumnSizingChange: setColumnSizing,
     onColumnPinningChange: setColumnPinning,
+    onSortingChange: changeSorting,
+    onPaginationChange: changePagination,
     getCoreRowModel: getCoreRowModel(),
+    getFilteredRowModel: clientSide ? getFilteredRowModel() : undefined,
+    getSortedRowModel: clientSide ? getSortedRowModel() : undefined,
+    getPaginationRowModel: clientSide ? getPaginationRowModel() : undefined,
+    globalFilterFn: globalTextFilter,
   });
+
+  const visiblePageRows = clientSide ? table.getRowModel().rows.map((row) => row.original) : data;
+  currentPageRows.current = visiblePageRows;
+  const pageSelectedCount = visiblePageRows.reduce((n, r) => n + (selected.has(r.id) ? 1 : 0), 0);
+  const pageAllSelected = visiblePageRows.length > 0 && (allMatching || pageSelectedCount === visiblePageRows.length);
+  const pageSomeSelected = !pageAllSelected && pageSelectedCount > 0;
+  const selectedCount = allMatching && totalSize !== undefined && !clientSide ? totalSize : selected.size;
+  pageAllSelectedRef.current = pageAllSelected;
+  sel.current = { togglePage, toggleRow, pageAllSelected, pageSomeSelected, t, getRowLabel };
+  const totalItems = clientSide ? table.getFilteredRowModel().rows.length : totalSize;
+
+  const exportCsv = () => {
+    if (onExportCsv) {
+      void onExportCsv();
+      return;
+    }
+    const exportColumns = table.getVisibleLeafColumns().filter((column) => column.id !== SELECT_COL);
+    const exportRows = clientSide ? table.getPrePaginationRowModel().rows : table.getCoreRowModel().rows;
+    const encode = (value: unknown) => {
+      const raw = value == null
+        ? ''
+        : typeof value === 'string'
+          ? value
+          : typeof value === 'object'
+            ? JSON.stringify(value)
+            : String(value);
+      const safe = typeof value === 'string' && /^\s*[=+@-]/.test(raw) ? `'${raw}` : raw;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const header = exportColumns.map((column) => encode(typeof column.columnDef.header === 'string' ? column.columnDef.header : column.id));
+    const records = exportRows.map((row) => exportColumns.map((column) => encode(row.getValue(column.id))).join(','));
+    const csv = `\uFEFF${[header.join(','), ...records].join('\r\n')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${tableId.replace(/[^A-Za-z0-9._-]/g, '_') || 'table'}.csv`;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
 
   // Chỉ cột chọn và cột người dùng đã kéo giãn mới có độ rộng cố định; còn lại bảng tự chia (khớp mockup).
   const explicitWidth = (id: string) => id === SELECT_COL || columnSizing[id] !== undefined;
@@ -500,9 +614,10 @@ export function DataTable<T extends { id: string }>({
   };
   const selectedRows = useMemo(() => [...selected.values()], [selected]);
   const selection: TableSelection<T> =
-    allMatching && totalSize !== undefined ? { kind: 'filter', count: totalSize } : { kind: 'ids', rows: selectedRows };
+    allMatching && totalSize !== undefined && !clientSide ? { kind: 'filter', count: totalSize } : { kind: 'ids', rows: selectedRows };
   const canSelectAllMatching =
     enableSelection &&
+    !clientSide &&
     pageAllSelected &&
     !allMatching &&
     totalSize !== undefined &&
@@ -566,8 +681,8 @@ export function DataTable<T extends { id: string }>({
 
         <div className="relative ml-auto flex items-center gap-2">
           {toolbarRight}
-          {onExportCsv && (
-            <Button variant="outline" size="md" onClick={() => void onExportCsv()}>
+          {(onExportCsv || enableCsvExport) && (
+            <Button variant="outline" size="md" onClick={exportCsv}>
               <Download className="h-4 w-4" aria-hidden="true" />
               {t('app.exportCsv')}
             </Button>
@@ -631,7 +746,7 @@ export function DataTable<T extends { id: string }>({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            aria-label={`Move ${col.id} left`}
+                            aria-label={t('app.moveColumnLeft', { column: col.id })}
                             onClick={() => moveColumn(col.id, -1)}
                             className="px-1 text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
                           >
@@ -639,7 +754,7 @@ export function DataTable<T extends { id: string }>({
                           </button>
                           <button
                             type="button"
-                            aria-label={`Move ${col.id} right`}
+                            aria-label={t('app.moveColumnRight', { column: col.id })}
                             onClick={() => moveColumn(col.id, 1)}
                             className="px-1 text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
                           >
@@ -647,7 +762,7 @@ export function DataTable<T extends { id: string }>({
                           </button>
                           <button
                             type="button"
-                            aria-label={isPinned ? `Unpin ${col.id}` : `Pin ${col.id}`}
+                            aria-label={t(isPinned ? 'app.unpinColumn' : 'app.pinColumn', { column: col.id })}
                             onClick={() => col.pin(isPinned ? false : 'left')}
                             className="p-0.5 text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
                           >
@@ -697,8 +812,8 @@ export function DataTable<T extends { id: string }>({
         isForbidden={isForbidden}
         requiredPermission={requiredPermission}
         scope={scope}
-        isEmpty={data.length === 0}
-        filtered={filtered}
+        isEmpty={clientSide ? table.getFilteredRowModel().rows.length === 0 : data.length === 0}
+        filtered={filtered ?? Boolean(searchValue)}
         onRetry={onRetry}
         onCreate={onCreate}
         createLabel={createLabel}
@@ -712,14 +827,14 @@ export function DataTable<T extends { id: string }>({
               {table.getHeaderGroups().map((hg) => (
                 <tr key={hg.id}>
                   {hg.headers.map((header) => {
-                    const sortable = Boolean(onOrderByChange && header.column.getCanSort());
-                    const isAsc = orderBy === header.column.id;
-                    const isDesc = orderBy === `-${header.column.id}`;
+                    const sortable = Boolean((onOrderByChange || clientSide) && header.column.getCanSort());
+                    const sortDirection = header.column.getIsSorted();
                     const isPinned = header.column.getIsPinned();
                     return (
                       <th
                         key={header.id}
                         scope="col"
+                        aria-sort={sortDirection === 'asc' ? 'ascending' : sortDirection === 'desc' ? 'descending' : 'none'}
                         style={cellStyle(header.column)}
                         className={cn(
                           'relative select-none whitespace-nowrap border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-[var(--wk-cell-px)] py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]',
@@ -731,13 +846,13 @@ export function DataTable<T extends { id: string }>({
                           {sortable ? (
                             <button
                               type="button"
-                              onClick={() => toggleSort(header.column.id)}
+                              onClick={() => clientSide ? header.column.toggleSorting(undefined, false) : toggleSort(header.column.id)}
                               className="inline-flex items-center gap-1 hover:text-[var(--wk-fg)]"
                             >
                               {flexRender(header.column.columnDef.header, header.getContext())}
-                              {isAsc ? (
+                              {sortDirection === 'asc' ? (
                                 <ArrowUp className="h-3.5 w-3.5" />
-                              ) : isDesc ? (
+                              ) : sortDirection === 'desc' ? (
                                 <ArrowDown className="h-3.5 w-3.5" />
                               ) : (
                                 <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />
@@ -864,18 +979,22 @@ export function DataTable<T extends { id: string }>({
           }))}
         />
 
-        {(onPrevPage || onNextPage || onPageSizeChange || totalSize !== undefined) && (
+        {(clientSide || onPrevPage || onNextPage || onPageSizeChange || totalSize !== undefined) && (
           <div className="flex flex-wrap items-center gap-2 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
-            {totalSize !== undefined && (
-              <span>{t('app.totalItems', { count: totalSize })}</span>
+            {totalItems !== undefined && (
+              <span>{t('app.totalItems', { count: totalItems })}</span>
             )}
             <div className="ml-auto flex items-center gap-2">
-              {onPageSizeChange && (
+              {(onPageSizeChange || clientSide) && (
                 <div className="flex items-center gap-1.5">
                   <Select
                     aria-label={t('app.pageSize')}
-                    value={String(pageSize)}
-                    onChange={(e) => onPageSizeChange(Number(e.target.value))}
+                    value={String(clientSide ? effectivePageSize : pageSize)}
+                    onChange={(e) => {
+                      const size = Number(e.target.value);
+                      if (clientSide) table.setPageSize(size);
+                      else onPageSizeChange?.(size);
+                    }}
                     className="h-8 w-20 text-[length:var(--wk-text-xs)]"
                   >
                     {[20, 50, 100, 200].map((s) => (
@@ -887,13 +1006,13 @@ export function DataTable<T extends { id: string }>({
                   <span>{t('app.pageSize')}</span>
                 </div>
               )}
-              {onPrevPage && (
-                <Button size="md" variant="outline" disabled={!hasPrevPage} onClick={onPrevPage}>
+              {(onPrevPage || clientSide) && (
+                <Button size="md" variant="outline" disabled={clientSide ? !table.getCanPreviousPage() : !hasPrevPage} onClick={clientSide ? () => table.previousPage() : onPrevPage}>
                   {t('app.previousPage')}
                 </Button>
               )}
-              {onNextPage && (
-                <Button size="md" variant="outline" disabled={!hasNextPage} onClick={onNextPage}>
+              {(onNextPage || clientSide) && (
+                <Button size="md" variant="outline" disabled={clientSide ? !table.getCanNextPage() : !hasNextPage} onClick={clientSide ? () => table.nextPage() : onNextPage}>
                   {t('app.nextPage')}
                 </Button>
               )}

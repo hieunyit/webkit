@@ -491,10 +491,10 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
           aside={
             <div className="space-y-4">
             <Card>
-              <CardHeader>
+              <CardHeader bordered>
                 <CardTitle>{t('admin.infoSection')}</CardTitle>
               </CardHeader>
-              <CardContent className="pt-0">
+              <CardContent>
                 <dl className="grid grid-cols-[112px_1fr] gap-x-4 gap-y-3 text-[length:var(--wk-text-sm)]">
                   <dt className="text-[var(--wk-muted-fg)]">{t('admin.colStatus')}</dt>
                   <dd>{statusInfo.label}</dd>
@@ -507,7 +507,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
                     )}
                   </dd>
                   <dt className="text-[var(--wk-muted-fg)]">{t('settings.language')}</dt>
-                  <dd>{selectedUser.locale === 'en' ? 'English' : 'Tiếng Việt'}</dd>
+                  <dd>{t(selectedUser.locale === 'en' ? 'app.localeEnglish' : 'app.localeVietnamese')}</dd>
                   <dt className="text-[var(--wk-muted-fg)]">{t('admin.colCreated')}</dt>
                   <dd>
                     <RelativeTime value={selectedUser.created_at} />

@@ -31,6 +31,10 @@
     "selectedCount": "{{count}} đã chọn",
     "columns": "Cột",
     "resetColumns": "Đặt lại cột",
+    "moveColumnLeft": "Chuyển {{column}} sang trái",
+    "moveColumnRight": "Chuyển {{column}} sang phải",
+    "pinColumn": "Ghim {{column}}",
+    "unpinColumn": "Bỏ ghim {{column}}",
     "previousPage": "Trang trước",
     "nextPage": "Trang sau",
     "pageSize": "mỗi trang",
@@ -46,7 +50,9 @@
     "goHome": "Về trang chủ",
     "retryNow": "Thử ngay",
     "selectAllRows": "Chọn tất cả các dòng",
-    "overview": "Tổng quan"
+    "overview": "Tổng quan",
+    "localeVietnamese": "Tiếng Việt",
+    "localeEnglish": "English"
   },
   "nav": {
     "sectionMain": "Chính",

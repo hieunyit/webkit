@@ -21,6 +21,12 @@ import {
   Input,
   LoadingState,
   RelativeTime,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
   useConflict412,
   versionIfMatch,
 } from '@hieunyit/webkit-ui';
@@ -111,7 +117,7 @@ function EditRoleDialog({ role, onClose, onSaved }: { role: Role; onClose: () =>
       open
       onClose={onClose}
       title={t('admin.rbac.role.edit')}
-      maxWidthClass="max-w-[720px]"
+      maxWidthClass="max-w-4xl"
       isSubmitting={busy}
       isDirty={dirty}
       conflict={conflict}
@@ -128,33 +134,38 @@ function EditRoleDialog({ role, onClose, onSaved }: { role: Role; onClose: () =>
     >
       <div className="space-y-4">
         {error && <Alert variant="danger">{error}</Alert>}
-        <FormField label={t('admin.colName')} error={nameErr ?? undefined} required>
-          <Input
-            value={name}
-            maxLength={120}
-            onChange={(e) => {
-              setName(e.target.value);
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label={t('admin.colName')} error={nameErr ?? undefined} required>
+            <Input
+              value={name}
+              maxLength={120}
+              onChange={(e) => {
+                setName(e.target.value);
+                reset();
+              }}
+            />
+          </FormField>
+          <FormField label={t('admin.colDescription')}>
+            <Input
+              value={description}
+              maxLength={500}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                reset();
+              }}
+            />
+          </FormField>
+        </div>
+        <div className="space-y-2">
+          <div className="text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-fg)]">{t('admin.colPermissions')}</div>
+          <PermissionPicker
+            value={perms}
+            onChange={(v) => {
+              setPerms(v);
               reset();
             }}
           />
-        </FormField>
-        <FormField label={t('admin.colDescription')}>
-          <Input
-            value={description}
-            maxLength={500}
-            onChange={(e) => {
-              setDescription(e.target.value);
-              reset();
-            }}
-          />
-        </FormField>
-        <PermissionPicker
-          value={perms}
-          onChange={(v) => {
-            setPerms(v);
-            reset();
-          }}
-        />
+        </div>
         {preview && (
           <Alert variant="info" aria-label={t('admin.rbac.role.previewTitle')}>
             <p className="font-semibold">{t('admin.rbac.role.previewTitle')}</p>
@@ -222,7 +233,7 @@ function RoleHistory({ roleId }: { roleId: string }) {
   const items: AuditEvent[] = q.data?.items ?? [];
   return (
     <Card>
-      <CardHeader>
+      <CardHeader bordered>
         <CardTitle>{t('admin.rbac.role.history')}</CardTitle>
       </CardHeader>
       <CardContent>
@@ -330,68 +341,62 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
             badge: role.permissions.length,
             content: (
               <Card>
-                <CardHeader>
+                <CardHeader bordered>
                   <CardTitle>{t('admin.rbac.role.permissionsCount', { count: role.permissions.length })}</CardTitle>
                 </CardHeader>
                 <CardContent className="p-0">
-                  <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left text-[length:var(--wk-text-sm)]">
-                      <thead className="border-b border-[var(--wk-border)] text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-wide text-[var(--wk-muted-fg)]">
-                        <tr>
-                          <th scope="col" className="px-4 py-2.5">
-                            {t('admin.rbac.colPermission')}
-                          </th>
-                          <th scope="col" className="px-4 py-2.5">
-                            {t('admin.colDescription')}
-                          </th>
-                          <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-right">
-                            {t('admin.colScope')}
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {groups.map((g) => (
-                          <React.Fragment key={g.key}>
-                            <tr data-group={g.key} className="border-b border-[var(--wk-border)] bg-[var(--wk-subtle)]">
-                              <td colSpan={3} className="px-4 py-2">
-                                <div className="flex items-center gap-2 font-semibold text-[var(--wk-fg)]">
-                                  <span>{g.label}</span>
-                                  {g.plugin && <Badge>{t('rolePerm.pluginTag')}</Badge>}
-                                  {g.pluginDisabled && (
-                                    <Badge variant="warning" title={t('rolePerm.pluginOffHint')} data-testid="wk-perm-plugin-off">
-                                      {t('rolePerm.pluginOff')}
-                                    </Badge>
-                                  )}
-                                  <span className="ml-auto font-mono text-[length:var(--wk-text-xs)] font-normal text-[var(--wk-muted-fg)]">
-                                    {g.items.length}
-                                  </span>
-                                </div>
-                              </td>
-                            </tr>
-                            {g.items.map((p) => (
-                              <tr key={p.code} className="border-b border-[var(--wk-border)] last:border-b-0">
-                                <td className="whitespace-nowrap px-4 py-2 font-mono text-[length:var(--wk-text-xs)]">
-                                  <span className={p.is_plugin_disabled ? 'line-through text-[var(--wk-muted-fg)]' : ''}>
-                                    {p.code}
-                                  </span>
-                                </td>
-                                <td className="px-4 py-2 text-[var(--wk-muted-fg)]">{loc(p.description) || '—'}</td>
-                                <td className="whitespace-nowrap px-4 py-2 text-right">
-                                  {p.is_global_only ? (
-                                    <Badge variant="warning" title={t('admin.rbac.globalOnlyHint')}>
-                                      {t('admin.rbac.globalOnly')}
-                                    </Badge>
-                                  ) : (
-                                    <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">—</span>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                          </React.Fragment>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{t('admin.rbac.colPermission')}</TableHead>
+                        <TableHead>{t('admin.colDescription')}</TableHead>
+                        <TableHead className="whitespace-nowrap text-right">{t('admin.colScope')}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {groups.map((g) => (
+                        <React.Fragment key={g.key}>
+                          <TableRow data-group={g.key} className="bg-[var(--wk-subtle)] hover:bg-[var(--wk-subtle)]">
+                            <TableCell colSpan={3} className="py-2">
+                              <div className="flex items-center gap-2 font-semibold text-[var(--wk-fg)]">
+                                <span>{g.label}</span>
+                                {g.plugin && <Badge>{t('rolePerm.pluginTag')}</Badge>}
+                                {g.pluginDisabled && (
+                                  <Badge variant="warning" title={t('rolePerm.pluginOffHint')} data-testid="wk-perm-plugin-off">
+                                    {t('rolePerm.pluginOff')}
+                                  </Badge>
+                                )}
+                                <span className="ml-auto tabular-nums text-[length:var(--wk-text-xs)] font-normal text-[var(--wk-muted-fg)]">
+                                  {g.items.length}
+                                </span>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                          {g.items.map((p) => (
+                            <TableRow key={p.code}>
+                              <TableCell className="whitespace-nowrap">
+                                <code
+                                  className={`font-mono text-[length:var(--wk-text-xs)]${p.is_plugin_disabled ? ' line-through text-[var(--wk-muted-fg)]' : ''}`}
+                                >
+                                  {p.code}
+                                </code>
+                              </TableCell>
+                              <TableCell className="text-[var(--wk-fg)]">{loc(p.description) || <span className="text-[var(--wk-muted-fg)]">—</span>}</TableCell>
+                              <TableCell className="whitespace-nowrap text-right">
+                                {p.is_global_only ? (
+                                  <Badge variant="warning" title={t('admin.rbac.globalOnlyHint')}>
+                                    {t('admin.rbac.globalOnly')}
+                                  </Badge>
+                                ) : (
+                                  <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">—</span>
+                                )}
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </React.Fragment>
+                      ))}
+                    </TableBody>
+                  </Table>
                 </CardContent>
               </Card>
             ),

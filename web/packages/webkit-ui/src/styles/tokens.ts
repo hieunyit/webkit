@@ -1,0 +1,86 @@
+/** Runtime CSS token references for consumers that need inline styles or typed theme metadata. */
+const token = (name: string) => `var(--wk-${name})`;
+
+export const WEBKIT_TOKENS = {
+  color: {
+    background: token('bg'),
+    surface: token('surface'),
+    emailCanvas: token('email-canvas'),
+    subtle: token('subtle'),
+    foreground: token('fg'),
+    mutedForeground: token('muted-fg'),
+    border: token('border'),
+    primary: token('primary'),
+    primaryForeground: token('primary-fg'),
+    primarySoft: token('primary-soft'),
+    focus: token('focus'),
+    success: token('success'),
+    successForeground: token('success-fg'),
+    successSoft: token('success-soft'),
+    warning: token('warning'),
+    warningForeground: token('warning-fg'),
+    warningSoft: token('warning-soft'),
+    danger: token('danger'),
+    dangerForeground: token('danger-fg'),
+    dangerSoft: token('danger-soft'),
+    overlay: token('overlay'),
+    skeleton: token('sk'),
+  },
+  typography: {
+    fontSans: token('font-sans'),
+    fontMono: token('font-mono'),
+    size: {
+      xs: token('text-xs'),
+      sm: token('text-sm'),
+      base: token('text-base'),
+      md: token('text-md'),
+      lg: token('text-lg'),
+      xl: token('text-xl'),
+      '2xl': token('text-2xl'),
+      '3xl': token('text-3xl'),
+    },
+    weight: {
+      normal: token('weight-normal'),
+      medium: token('weight-medium'),
+      semibold: token('weight-semibold'),
+      bold: token('weight-bold'),
+    },
+    lineHeight: {
+      tight: token('leading-tight'),
+      snug: token('leading-snug'),
+      normal: token('leading-normal'),
+      relaxed: token('leading-relaxed'),
+      loose: token('leading-loose'),
+    },
+  },
+  spacing: {
+    1: token('space-1'),
+    2: token('space-2'),
+    3: token('space-3'),
+    4: token('space-4'),
+    6: token('space-6'),
+    8: token('space-8'),
+    12: token('space-12'),
+    16: token('space-16'),
+  },
+  radius: {
+    sm: token('radius-sm'),
+    md: token('radius-md'),
+    lg: token('radius-lg'),
+    pill: token('radius-pill'),
+  },
+  shadow: {
+    sm: token('shadow-sm'),
+    md: token('shadow-md'),
+    lg: token('shadow-lg'),
+  },
+  layout: {
+    sidebarWidth: token('sidebar-width'),
+    sidebarCollapsedWidth: token('sidebar-collapsed-width'),
+    topbarHeight: token('topbar-height'),
+    pagePadding: token('page-padding'),
+    pageMaxWidth: token('page-max-width'),
+  },
+} as const;
+
+export type WebkitTokenGroup = keyof typeof WEBKIT_TOKENS;

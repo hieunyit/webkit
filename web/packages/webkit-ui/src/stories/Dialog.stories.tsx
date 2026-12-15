@@ -52,3 +52,21 @@ export const Confirm: Story = {
     />
   ),
 };
+
+export const PresetSizes: Story = {
+  args: { open: false, onClose: () => undefined, title: 'Dialog size', children: null },
+  render: () => {
+    const [size, setSize] = useState<'sm' | 'md' | 'lg' | 'xl' | 'full'>('md');
+    const [open, setOpen] = useState(false);
+    return (
+      <div className="flex flex-wrap gap-2">
+        {(['sm', 'md', 'lg', 'xl', 'full'] as const).map((preset) => (
+          <Button key={preset} variant="outline" onClick={() => { setSize(preset); setOpen(true); }}>{preset}</Button>
+        ))}
+        <Dialog open={open} onClose={() => setOpen(false)} title={`Dialog size: ${size}`} size={size}>
+          Dialog layout at the selected preset size.
+        </Dialog>
+      </div>
+    );
+  },
+};

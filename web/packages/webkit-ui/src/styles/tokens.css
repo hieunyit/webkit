@@ -31,6 +31,8 @@
   /* Surface & text semantic tokens (mockup light palette) */
   --wk-bg: #f8f9fb;
   --wk-surface: #ffffff;
+  /* Email previews render a document canvas, which intentionally remains white in dark UI mode. */
+  --wk-email-canvas: #ffffff;
   --wk-subtle: #f2f4f7;
   --wk-fg: #111318;
   --wk-muted-fg: #5c6370;
@@ -74,8 +76,22 @@
   --wk-text-xs: 12px;
   --wk-text-sm: 14px;
   --wk-text-base: 16px;
+  --wk-text-md: 18px;
   --wk-text-lg: 20px;
   --wk-text-xl: 24px;
+  --wk-text-2xl: 30px;
+  --wk-text-3xl: 36px;
+
+  --wk-weight-normal: 400;
+  --wk-weight-medium: 500;
+  --wk-weight-semibold: 600;
+  --wk-weight-bold: 700;
+
+  --wk-leading-tight: 16px;
+  --wk-leading-snug: 20px;
+  --wk-leading-normal: 24px;
+  --wk-leading-relaxed: 28px;
+  --wk-leading-loose: 32px;
 
   /* Spacing base 4px */
   --wk-space-1: 4px;
@@ -84,6 +100,8 @@
   --wk-space-4: 16px;
   --wk-space-6: 24px;
   --wk-space-8: 32px;
+  --wk-space-12: 48px;
+  --wk-space-16: 64px;
 
   /* 3 radius levels */
   --wk-r-1: 4px;
@@ -92,6 +110,14 @@
   --wk-radius-sm: var(--wk-r-1);
   --wk-radius-md: var(--wk-r-2);
   --wk-radius-lg: var(--wk-r-3);
+  --wk-radius-pill: 9999px;
+
+  /* Application shell layout */
+  --wk-sidebar-width: 240px;
+  --wk-sidebar-collapsed-width: 64px;
+  --wk-topbar-height: 56px;
+  --wk-page-padding: 24px;
+  --wk-page-max-width: 1400px;
 
   /* 3 shadow levels */
   --wk-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.05);
@@ -102,9 +128,15 @@
   --wk-shadow-lg: var(--wk-shadow-3);
 
   /* Density */
-  --wk-row-py: 10px;
-  --wk-cell-px: 12px;
+  --wk-row-py: var(--wk-space-2);
+  --wk-cell-px: var(--wk-space-3);
   --wk-control-h: 36px;
+}
+
+@media (max-width: 767px) {
+  :root {
+    --wk-page-padding: 16px;
+  }
 }
 
 [data-theme='dark'],
@@ -112,6 +144,7 @@
   color-scheme: dark;
   --wk-bg: #0d1015;
   --wk-surface: #141920;
+  --wk-email-canvas: #ffffff;
   --wk-subtle: #1b222b;
   --wk-fg: #e7ebf1;
   --wk-muted-fg: #949eae;
@@ -150,8 +183,8 @@
 }
 
 [data-density='compact'] {
-  --wk-row-py: 6px;
-  --wk-cell-px: 10px;
+  --wk-row-py: var(--wk-space-1);
+  --wk-cell-px: var(--wk-space-2);
   --wk-control-h: 32px;
 }
 
@@ -160,7 +193,7 @@ body {
   color: var(--wk-fg);
   font-family: var(--wk-font-sans);
   font-size: var(--wk-text-sm);
-  line-height: 20px;
+  line-height: var(--wk-leading-snug);
   -webkit-font-smoothing: antialiased;
   margin: 0;
 }

@@ -317,7 +317,6 @@
       "brandPrimary": "Primary color",
       "brandPrimaryHelp": "Hex color (#rrggbb) meeting WCAG AA contrast (>= 4.5:1) with white text.",
       "brandPrimaryContrastError": "This color does not meet WCAG AA contrast (>= 4.5:1) against white text.",
-      "brandPreview": "Preview",
       "groupEmail": "Outgoing email (SMTP)",
       "groupNotice": "Announcements and maintenance",
       "sessionIdleMinutes": "Sign out when idle (minutes)",

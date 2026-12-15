@@ -111,6 +111,7 @@ export default function MfaPage() {
           size="lg"
           className="w-full"
           disabled={form.formState.isSubmitting}
+          aria-busy={form.formState.isSubmitting || undefined}
         >
           {form.formState.isSubmitting ? t('app.loading') : t('auth.verify')}
         </Button>
