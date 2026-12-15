@@ -46,7 +46,18 @@ import (
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"github.com/hieunyit/webkit/go/platform/validate"
 )
+
+func init() {
+	// Match Zod v4 z.email() so runtime schema checks reject dotless hosts (e.g. admin@localhost) before handlers run.
+	openapi3.DefineStringFormatValidator("email", openapi3.NewCallbackValidator(func(s string) error {
+		if !validate.IsEmail(s) {
+			return errors.New("invalid email")
+		}
+		return nil
+	}))
+}
 
 // Mode is the api.validate_requests setting.
 type Mode string

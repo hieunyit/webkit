@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { describeFieldError, errorText, isApiError, useAuth } from '@hieunyit/webkit-core';
+import { describeFieldError, errorText, isApiError, UserInviteRequestSchema, useAuth } from '@hieunyit/webkit-core';
 import {
   Alert,
   Badge,
@@ -19,7 +19,7 @@ import {
 } from '@hieunyit/webkit-ui';
 
 const BATCH_INVITE_MAX = 200;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const inviteEmailSchema = UserInviteRequestSchema.shape.email.max(254);
 
 interface InviteRow {
   line: number;
@@ -39,7 +39,7 @@ export function parseInviteList(text: string): InviteRow[] {
     const email = (emailPart ?? '').trim();
     const name = rest.join(' ').trim() || email.split('@')[0] || email;
     const row: InviteRow = { line: idx + 1, email, name: name.slice(0, 120) };
-    if (!EMAIL_RE.test(email) || email.length > 255) row.error = 'invalidEmail';
+    if (!inviteEmailSchema.safeParse(email).success) row.error = 'invalidEmail';
     else if (seen.has(email.toLowerCase())) row.error = 'duplicate';
     else if (rows.length >= BATCH_INVITE_MAX) row.error = 'overLimit';
     seen.add(email.toLowerCase());
@@ -52,7 +52,7 @@ type Result = { line: number; email: string; ok: boolean; message?: string };
 
 /** Mời hàng loạt (POST /users:batchInvite, tất cả hoặc không gì): nhập, xem trước, gửi, xem kết quả từng dòng. */
 export function BatchInviteDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
-  const { t } = useTranslation('core');
+  const { t, i18n } = useTranslation('core');
   const { api } = useAuth();
   const [text, setText] = useState('');
   const [stage, setStage] = useState<'input' | 'preview' | 'result'>('input');
@@ -134,7 +134,16 @@ export function BatchInviteDialog({ open, onClose, onDone }: { open: boolean; on
       <FormErrorSummary errors={errors} />
       {stage === 'input' && (
         <FormField label={t('admin.users.batchListLabel')} description={t('admin.users.batchListHelp')}>
-          <Textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder={'an@example.com, Nguyễn An\nbinh@example.com'} />
+          <Textarea
+            rows={8}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={
+              i18n.language?.startsWith('en')
+                ? 'alice@example.com, Alice Nguyen\nbob@example.com'
+                : 'an@example.com, Nguyễn An\nbinh@example.com'
+            }
+          />
         </FormField>
       )}
       {stage === 'preview' && (

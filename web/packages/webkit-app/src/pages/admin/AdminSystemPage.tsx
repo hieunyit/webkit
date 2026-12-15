@@ -8,10 +8,11 @@ import { PrivacyNoticeSection } from './system/PrivacyNoticeSection';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, useId } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Plus } from 'lucide-react';
+import { Plus, Upload, X } from 'lucide-react';
 import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
+  SettingsBrandSchema,
   SettingsMaintenanceSchema,
   SettingsMessageSchema,
   SettingsPasswordPolicySchema,
@@ -22,6 +23,8 @@ import {
   collectPages,
   defineBulkAction,
   errorText,
+  isHexColor,
+  meetsWCAGAA,
   useAuth,
   type JobItem,
   type SystemSettings,
@@ -64,8 +67,14 @@ function PluginsLazy({ children }: { children: React.ReactNode }) {
 // Schema form dựng từ schema zod sinh từ OpenAPI (Settings* của GET/PATCH /settings, spec §5 #31): mọi ràng buộc
 // (min/max, pattern tên máy, email hoặc rỗng, tối đa 500 ký tự) lấy từ spec, không viết tay. Tên trường lồng theo
 // mục/khoá như body PATCH để lỗi 422 (pointer /core/smtp/from...) gắn thẳng vào ô.
+const DEFAULT_BRAND_LOGO = '/brand/logo.svg';
+const DEFAULT_BRAND_PRIMARY = '#2563eb';
+const MAX_LOGO_FILE_BYTES = 180 * 1024;
+const ALLOWED_LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml']);
+
 const settingsSchema = z.object({
   core: z.object({
+    brand: SettingsBrandSchema.pick({ name: true, logo: true, primary: true }),
     password_policy: SettingsPasswordPolicySchema.pick({ min_length: true }),
     session: SettingsSessionSchema.pick({ idle_timeout_seconds: true }),
     smtp: SettingsSmtpInputSchema.pick({ host: true, port: true, from: true }),
@@ -78,6 +87,7 @@ type SettingsFormValues = z.infer<typeof settingsSchema>;
 
 const DEFAULT_VALUES: SettingsFormValues = {
   core: {
+    brand: { name: 'Webkit', logo: DEFAULT_BRAND_LOGO, primary: DEFAULT_BRAND_PRIMARY },
     password_policy: { min_length: 12 },
     session: { idle_timeout_seconds: 1800 },
     smtp: { host: '', port: 587, from: '' },
@@ -86,11 +96,16 @@ const DEFAULT_VALUES: SettingsFormValues = {
   },
 };
 
-/** GET /settings -> giá trị form (mục core: password_policy, session, smtp, banner, maintenance). */
+/** GET /settings -> giá trị form (mục core: brand, password_policy, session, smtp, banner, maintenance). */
 function toFormValues(data: SystemSettings): SettingsFormValues {
   const c = data.sections.core;
   return {
     core: {
+      brand: {
+        name: c.brand?.name ?? 'Webkit',
+        logo: c.brand?.logo ?? DEFAULT_BRAND_LOGO,
+        primary: c.brand?.primary ?? DEFAULT_BRAND_PRIMARY,
+      },
       password_policy: { min_length: c.password_policy.min_length },
       session: { idle_timeout_seconds: c.session.idle_timeout_seconds },
       smtp: { host: c.smtp.host, port: c.smtp.port, from: c.smtp.from },
@@ -102,14 +117,20 @@ function toFormValues(data: SystemSettings): SettingsFormValues {
 
 /**
  * Giá trị form -> merge-patch theo mục của PATCH /settings (SettingsPatch). Ô tiếng Anh để trống nghĩa là dùng chung bản
- * tiếng Việt. Banner không đổi thì không gửi: lưu một cài đặt khác không được bật lại banner đang tắt.
+ * tiếng Việt. Banner và brand không đổi thì không gửi: lưu một cài đặt khác không ghi đè ngoài ý muốn.
  */
 function toPatch(v: SettingsFormValues, server: SystemSettings | undefined): SystemSettingsPatch {
-  const { banner, ...core } = v.core;
+  const { banner, brand, ...core } = v.core;
+  const cur = server && toFormValues(server).core;
+  const nextCore: NonNullable<SystemSettingsPatch['core']> = { ...core };
+  if (!cur || cur.brand.name !== brand.name || cur.brand.logo !== brand.logo || cur.brand.primary !== brand.primary) {
+    nextCore.brand = brand;
+  }
   const { vi, en } = banner.message;
-  const current = server && toFormValues(server).core.banner.message;
-  if (current && current.vi === vi && current.en === en) return { core };
-  return { core: { ...core, banner: { enabled: vi !== '', message: { vi, en: vi && (en || vi) } } } };
+  if (!cur || cur.banner.message.vi !== vi || cur.banner.message.en !== en) {
+    nextCore.banner = { enabled: vi !== '', message: { vi, en: vi && (en || vi) } };
+  }
+  return { core: nextCore };
 }
 
 function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) {
@@ -140,7 +161,9 @@ function MinutesInput({ seconds, onChange, ...rest }: { seconds: number; onChang
 /** Giá trị form phẳng theo đường dẫn (core.smtp.host...) cho hộp thoại xung đột 412. */
 function SystemSettingsSection() {
   const { t, i18n } = useTranslation('core');
-  const { api, user } = useAuth();
+  const { api, user, refreshMeta } = useAuth();
+  const logoFileRef = useRef<HTMLInputElement>(null);
+  const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const [testTo, setTestTo] = useState(user?.email ?? '');
   useEffect(() => {
     setTestTo((cur) => cur || (user?.email ?? ''));
@@ -173,6 +196,9 @@ function SystemSettingsSection() {
       return { values: toFormValues(serverRef.current) };
     },
     fieldLabels: {
+      'core.brand.name': t('admin.system.brandName'),
+      'core.brand.logo': t('admin.system.brandLogo'),
+      'core.brand.primary': t('admin.system.brandPrimary'),
       'core.password_policy.min_length': t('admin.passwordMinLength'),
       'core.session.idle_timeout_seconds': t('admin.sessionIdleSeconds'),
       'core.smtp.host': t('admin.smtpHost'),
@@ -191,14 +217,64 @@ function SystemSettingsSection() {
     }
   }, [query.data, form]);
 
+  const brandNameVal = form.watch('core.brand.name');
+  const brandLogoVal = form.watch('core.brand.logo');
+  const brandPrimaryVal = form.watch('core.brand.primary');
+  const primaryContrastOk = !brandPrimaryVal || (isHexColor(brandPrimaryVal) && meetsWCAGAA('#ffffff', brandPrimaryVal));
+  const previewLetter = (brandNameVal || 'W').trim().charAt(0).toUpperCase();
+
+  const onLogoFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLogoUploadError(null);
+    if (!ALLOWED_LOGO_TYPES.has(file.type)) {
+      setLogoUploadError(t('admin.system.brandLogoUnsupported'));
+      return;
+    }
+    if (file.size > MAX_LOGO_FILE_BYTES) {
+      setLogoUploadError(t('admin.system.brandLogoTooLarge'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result) return;
+      if (file.type === 'image/svg+xml') {
+        const b64 = result.split(',')[1] ?? '';
+        try {
+          const decoded = atob(b64).toLowerCase();
+          if (!decoded.includes('<svg') || decoded.includes('<script') || decoded.includes('<foreignobject') || decoded.includes('javascript:') || /\bon[a-z]+\s*=/.test(decoded)) {
+            setLogoUploadError(t('admin.system.brandLogoUnsupported'));
+            return;
+          }
+        } catch {
+          setLogoUploadError(t('admin.system.brandLogoUnsupported'));
+          return;
+        }
+      }
+      form.setValue('core.brand.logo', result, { shouldDirty: true, shouldValidate: true });
+    };
+    reader.readAsDataURL(file);
+  };
+
   const onSubmit = form.handleSubmit(async (values: SettingsFormValues) => {
     setErrors([]);
     setSaved(false);
+    setLogoUploadError(null);
+    if (values.core.brand.primary && (!isHexColor(values.core.brand.primary) || !meetsWCAGAA('#ffffff', values.core.brand.primary))) {
+      form.setError('core.brand.primary', { message: t('admin.system.brandPrimaryContrastError') });
+      return;
+    }
     try {
       await api.PATCH('/settings', { body: toPatch(values, serverRef.current) });
       form.reset(values);
       setSaved(true);
-      await qc.invalidateQueries({ queryKey: ['admin', 'settings'] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['admin', 'settings'] }),
+        qc.invalidateQueries({ queryKey: ['auth', 'sign-in-config'] }),
+        refreshMeta().catch(() => undefined),
+      ]);
     } catch (err) {
       if (await conflict.handle(err, values)) return;
       setErrors(applyProblemErrorsToForm(err, form.setError));
@@ -231,6 +307,106 @@ function SystemSettingsSection() {
           </>
         }
       >
+        <SettingsGroup title={t('admin.system.groupBrand')}>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] px-4 py-3">
+            <div className="flex items-center gap-2.5">
+              {brandLogoVal ? (
+                <img src={brandLogoVal} alt={brandNameVal || 'Logo'} className="h-8 w-8 shrink-0 rounded-[var(--wk-r-2)] object-contain" />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--wk-r-2)] text-[length:var(--wk-text-sm)] font-bold text-white"
+                  style={{ backgroundColor: isHexColor(brandPrimaryVal) ? brandPrimaryVal : DEFAULT_BRAND_PRIMARY }}
+                >
+                  {previewLetter}
+                </span>
+              )}
+              <div className="min-w-0">
+                <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('admin.system.brandPreview')}</div>
+                <div className="truncate text-[length:var(--wk-text-sm)] font-semibold text-[var(--wk-fg)]">{brandNameVal || 'Webkit'}</div>
+              </div>
+            </div>
+            <span
+              className="inline-flex h-8 items-center rounded-[var(--wk-r-2)] px-3 text-[length:var(--wk-text-xs)] font-medium text-white"
+              style={{ backgroundColor: isHexColor(brandPrimaryVal) ? brandPrimaryVal : DEFAULT_BRAND_PRIMARY }}
+            >
+              {brandPrimaryVal || DEFAULT_BRAND_PRIMARY}
+            </span>
+          </div>
+          <FormField
+            label={t('admin.system.brandName')}
+            description={t('admin.system.brandNameHelp')}
+            error={fe?.brand?.name?.message}
+          >
+            <Input {...form.register('core.brand.name')} />
+          </FormField>
+          <FormField
+            label={t('admin.system.brandLogo')}
+            description={t('admin.system.brandLogoHelp')}
+            error={logoUploadError ?? fe?.brand?.logo?.message}
+          >
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={logoFileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
+                  aria-label={t('admin.system.brandLogoUpload')}
+                  className="sr-only"
+                  onChange={onLogoFileSelected}
+                />
+                <Button type="button" variant="outline" size="sm" onClick={() => logoFileRef.current?.click()}>
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  {t('admin.system.brandLogoUpload')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setLogoUploadError(null);
+                    form.setValue('core.brand.logo', DEFAULT_BRAND_LOGO, { shouldDirty: true, shouldValidate: true });
+                  }}
+                >
+                  {t('admin.system.brandLogoDefault')}
+                </Button>
+                {brandLogoVal && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setLogoUploadError(null);
+                      form.setValue('core.brand.logo', '', { shouldDirty: true, shouldValidate: true });
+                    }}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    {t('admin.system.brandLogoClear')}
+                  </Button>
+                )}
+              </div>
+              <Input aria-label={t('admin.system.brandLogo')} placeholder="/brand/logo.svg" {...form.register('core.brand.logo')} />
+            </div>
+          </FormField>
+          <FormField
+            label={t('admin.system.brandPrimary')}
+            description={t('admin.system.brandPrimaryHelp')}
+            error={fe?.brand?.primary?.message ?? (!primaryContrastOk ? t('admin.system.brandPrimaryContrastError') : undefined)}
+          >
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                aria-label={`${t('admin.system.brandPrimary')} (picker)`}
+                value={isHexColor(brandPrimaryVal) && brandPrimaryVal.length === 7 ? brandPrimaryVal : DEFAULT_BRAND_PRIMARY}
+                onChange={(e) =>
+                  form.setValue('core.brand.primary', e.target.value, { shouldDirty: true, shouldValidate: true })
+                }
+                className="h-9 w-12 cursor-pointer rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-1"
+              />
+              <Input aria-label={t('admin.system.brandPrimary')} placeholder="#2563eb" {...form.register('core.brand.primary')} />
+            </div>
+          </FormField>
+        </SettingsGroup>
         <SettingsGroup title={t('admin.system.groupSignIn')}>
           <FormField label={t('admin.passwordMinLength')} error={fe?.password_policy?.min_length?.message}>
             <Input type="number" {...form.register('core.password_policy.min_length', { valueAsNumber: true })} />

@@ -28,6 +28,8 @@ import (
 
 type BuildInfo struct {
 	AppName       string
+	BrandLogo     string
+	BrandPrimary  string
 	Version       string
 	Commit        string
 	BuildTime     string
@@ -104,6 +106,12 @@ func New(info ...BuildInfo) *Module {
 		in := info[0]
 		if in.AppName != "" {
 			b.AppName = in.AppName
+		}
+		if in.BrandLogo != "" {
+			b.BrandLogo = in.BrandLogo
+		}
+		if in.BrandPrimary != "" {
+			b.BrandPrimary = in.BrandPrimary
 		}
 		if in.Version != "" {
 			b.Version = in.Version
@@ -250,6 +258,7 @@ func (m *Module) handleMeta(w http.ResponseWriter, r *http.Request) {
 		Commit:         m.Build.Commit,
 		BuiltAt:        built,
 		DeployEnv:      m.Build.DeployEnv,
+		Brand:          m.brand(r.Context()),
 		Locales:        locales,
 		Features:       features,
 		Modules:        mods,
@@ -258,6 +267,37 @@ func (m *Module) handleMeta(w http.ResponseWriter, r *http.Request) {
 		EnabledPlugins: enabled,
 		Banners:        m.banners(r.Context()),
 	})
+}
+
+func (m *Module) brand(ctx context.Context) *coreapi.Brand {
+	var sb struct {
+		Name    string `json:"name"`
+		Logo    string `json:"logo"`
+		Primary string `json:"primary"`
+	}
+	if m.settings != nil && m.settings.GetInto(ctx, "core.brand", &sb) == nil {
+		name := strings.TrimSpace(sb.Name)
+		logo := strings.TrimSpace(sb.Logo)
+		primary := strings.TrimSpace(sb.Primary)
+		return &coreapi.Brand{Name: &name, Logo: &logo, Primary: &primary}
+	}
+	name := strings.TrimSpace(m.Build.AppName)
+	logo := strings.TrimSpace(m.Build.BrandLogo)
+	primary := strings.TrimSpace(m.Build.BrandPrimary)
+	if name == "" && logo == "" && primary == "" {
+		return nil
+	}
+	b := &coreapi.Brand{}
+	if name != "" {
+		b.Name = &name
+	}
+	if logo != "" {
+		b.Logo = &logo
+	}
+	if primary != "" {
+		b.Primary = &primary
+	}
+	return b
 }
 
 // activeKinds drops the kinds of plugins that are not enabled (caller holds m.mu).

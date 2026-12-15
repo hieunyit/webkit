@@ -24,6 +24,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
+	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
 // SCIM 2.0 (RFC 7644) for Users and Groups. Users are never hard-deleted: active=false and DELETE both disable the
@@ -206,8 +207,8 @@ func (m *Module) scimCreateUser(w http.ResponseWriter, r *http.Request) {
 		scimErr(w, 400, "invalidSyntax", "Invalid JSON")
 		return
 	}
-	email := in.email()
-	if !strings.Contains(email, "@") || len(email) > 254 {
+	email, ok := validate.NormalizeEmail(in.email())
+	if !ok {
 		scimErr(w, 400, "invalidValue", "userName must be an email")
 		return
 	}
@@ -281,10 +282,14 @@ func (m *Module) applyUser(ctx context.Context, id uuid.UUID, name *string, emai
 			}
 		}
 		if email != nil && *email != "" {
-			if len(m.cfg.AllowedDomains) > 0 && !m.cfg.domainAllowed(*email) {
+			normEmail, ok := validate.NormalizeEmail(*email)
+			if !ok {
+				return &scimFail{400, "invalidValue", "userName must be an email"}
+			}
+			if len(m.cfg.AllowedDomains) > 0 && !m.cfg.domainAllowed(normEmail) {
 				return &scimFail{400, "invalidValue", "Email domain is not allowed"}
 			}
-			if err := q.ScimUserSetEmail(ctx, store.ScimUserSetEmailParams{ID: id, Email: *email}); err != nil {
+			if err := q.ScimUserSetEmail(ctx, store.ScimUserSetEmailParams{ID: id, Email: normEmail}); err != nil {
 				return err
 			}
 		}

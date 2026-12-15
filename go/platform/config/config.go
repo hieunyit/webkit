@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
 type SSOProviderConfig struct {
@@ -394,6 +396,17 @@ func (c *Config) Validate() error {
 	}
 	if len(c.SSO.BreakGlassUsers) > 2 {
 		addErr("sso.break_glass_users", "at most 2 emergency emails allowed (SSO-11)")
+	}
+	for i, raw := range c.SSO.BreakGlassUsers {
+		if _, ok := validate.NormalizeEmail(raw); !ok {
+			addErr(fmt.Sprintf("sso.break_glass_users[%d]", i), fmt.Sprintf("must be a valid email address with domain (got %q)", raw))
+		}
+	}
+	if logo := strings.TrimSpace(c.Brand.Logo); logo != "" && !validBrandLogo(logo) {
+		addErr("brand.logo", "must be a relative /path or http/https URL")
+	}
+	if primary := strings.TrimSpace(c.Brand.Primary); primary != "" && !validHexColor(primary) {
+		addErr("brand.primary", "must be a hex color (#rgb or #rrggbb)")
 	}
 	if c.SSO.Mode == "optional" || c.SSO.Mode == "enforced" {
 		for i, p := range c.SSO.Providers {
@@ -891,4 +904,31 @@ func isSecretKey(k string) bool {
 		}
 	}
 	return false
+}
+
+func validBrandLogo(s string) bool {
+	if strings.ContainsAny(s, " \t\r\n") {
+		return false
+	}
+	if strings.HasPrefix(s, "/") {
+		return !strings.HasPrefix(s, "//")
+	}
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+}
+
+func validHexColor(s string) bool {
+	if len(s) != 4 && len(s) != 7 {
+		return false
+	}
+	if s[0] != '#' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -61,4 +62,22 @@ func n2Counter(c interface{ Write(*dto.Metric) error }) float64 {
 		return 0
 	}
 	return m.Counter.GetValue()
+}
+
+func TestCLIAdminRejectsInvalidEmail(t *testing.T) {
+	cfg, err := config.Load("../../webkit.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := New(cfg)
+	for _, cmd := range []string{"create-admin", "reset-mfa"} {
+		for _, bad := range []string{"admin@localhost", "admin", "   ", "a@b"} {
+			if err := app.RunCommand(context.Background(), cmd, []string{bad}); err == nil || !strings.Contains(err.Error(), "invalid email") {
+				t.Errorf("%s(%q): got %v, want invalid email error", cmd, bad, err)
+			}
+		}
+	}
+	if err := app.RunCommand(context.Background(), "create-admin", []string{"admin@example.com", "   "}); err == nil || !strings.Contains(err.Error(), "name") {
+		t.Errorf("create-admin blank name: got %v, want name error", err)
+	}
 }

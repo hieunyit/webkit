@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/privacy"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
+	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
 const commands = "serve|migrate|partitions|create-admin|reset-mfa|anonymize-copy|rotate-keys|routes"
@@ -87,7 +89,20 @@ func (a *App) cliAdmin(ctx context.Context, cmd string, args []string) error {
 	if len(args) < 1 {
 		return fmt.Errorf("usage: %s EMAIL [NAME]", cmd)
 	}
-	email := strings.ToLower(strings.TrimSpace(args[0]))
+	email, ok := validate.NormalizeEmail(args[0])
+	if !ok {
+		return fmt.Errorf("invalid email %q: must be a valid email address with domain (e.g. admin@example.com)", args[0])
+	}
+	name := email
+	if utf8.RuneCountInString(name) > 120 {
+		name = string([]rune(name)[:120])
+	}
+	if cmd == "create-admin" && len(args) > 1 {
+		name = strings.TrimSpace(strings.Join(args[1:], " "))
+		if name == "" || utf8.RuneCountInString(name) > 120 {
+			return errors.New("name must be 1-120 characters")
+		}
+	}
 	if err := a.Start(ctx, a.cfg.Bool("migrate.on_start", false)); err != nil {
 		return err
 	}
@@ -109,10 +124,6 @@ func (a *App) cliAdmin(ctx context.Context, cmd string, args []string) error {
 		}
 		if !db.IsNoRows(err) {
 			return err
-		}
-		name := email
-		if len(args) > 1 {
-			name = strings.Join(args[1:], " ")
 		}
 		id = db.NewID()
 		if err := insertInvitedSuperAdmin(ctx, tx, id, db.NewID(), email, name, a.cfg.DefaultLocale); err != nil {

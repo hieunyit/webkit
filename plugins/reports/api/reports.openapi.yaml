@@ -24,6 +24,7 @@ paths:
     get:
       operationId: listReports
       summary: Báo cáo của tôi, báo cáo chia sẻ và báo cáo có sẵn
+      x-summary-en: List own, shared, and built-in reports
       tags: [reports]
       x-permission: reports:read
       parameters:
@@ -61,6 +62,7 @@ paths:
     post:
       operationId: createReport
       summary: Lưu báo cáo mới (mọi dataset phải là dataset người gọi được xem)
+      x-summary-en: Save a new report (all datasets must be accessible to caller)
       tags: [reports]
       x-permission: reports:write
       parameters:
@@ -106,6 +108,7 @@ paths:
     get:
       operationId: listReportDatasets
       summary: Dataset dùng được trong báo cáo (người gọi đủ quyền và nằm trong datasets_read của plugin)
+      x-summary-en: List datasets available for reports
       tags: [reports]
       x-permission: reports:read
       parameters:
@@ -145,6 +148,7 @@ paths:
     post:
       operationId: previewReport
       summary: Chạy thử một định nghĩa chưa lưu (trình dựng báo cáo)
+      x-summary-en: Preview an unsaved report definition
       tags: [reports]
       x-permission: reports:read
       requestBody:
@@ -186,6 +190,7 @@ paths:
     get:
       operationId: getReport
       summary: Xem báo cáo (của tôi, chia sẻ hoặc có sẵn)
+      x-summary-en: Get report (own, shared, or built-in)
       tags: [reports]
       x-permission: reports:read
       responses:
@@ -209,6 +214,7 @@ paths:
     patch:
       operationId: updateReport
       summary: Sửa báo cáo của tôi (JSON Merge Patch, If-Match)
+      x-summary-en: Update own report (JSON Merge Patch, If-Match)
       tags: [reports]
       x-permission: reports:write
       parameters:
@@ -267,6 +273,7 @@ paths:
     delete:
       operationId: deleteReport
       summary: Xoá báo cáo của tôi (báo cáo có sẵn hoặc của người khác trả 403)
+      x-summary-en: "Delete own report (403 for built-in or other users' reports)"
       tags: [reports]
       x-permission: reports:write
       parameters:
@@ -297,6 +304,7 @@ paths:
     get:
       operationId: getReportResults
       summary: Chạy báo cáo với quyền của người gọi (không lưu kết quả)
+      x-summary-en: Execute report with caller permissions (results not stored)
       description: >-
         Mỗi nguồn chạy qua registry dataset của lõi với người gọi làm actor: quyền của dataset được kiểm, dữ liệu thu hẹp
         theo phạm vi người gọi. Nguồn không được phép hoặc không có trả error riêng; các nguồn khác vẫn có kết quả.

@@ -3241,11 +3241,17 @@ export interface components {
                 message: components["schemas"]["I18n"];
             };
         };
+        Brand: {
+            name?: string;
+            logo?: string;
+            primary?: string;
+        };
         Meta: {
             version: string;
             commit: string;
             built_at: components["schemas"]["Timestamp"];
             deploy_env: string;
+            brand?: components["schemas"]["Brand"];
             modules: components["schemas"]["MetaModule"][];
             features: {
                 [key: string]: boolean;
@@ -3494,8 +3500,15 @@ export interface components {
             vi: string;
             en: string;
         };
+        /** @description core.brand: tên ứng dụng, logo và màu chủ đạo hiển thị trên giao diện (có thể cập nhật qua System Settings). */
+        SettingsBrand: {
+            name: string;
+            logo: string;
+            primary: string;
+        };
         /** @description Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings). */
         SettingsCore: {
+            brand: components["schemas"]["SettingsBrand"];
             password_policy: components["schemas"]["SettingsPasswordPolicy"];
             session: components["schemas"]["SettingsSession"];
             smtp: components["schemas"]["SettingsSmtp"];
@@ -3567,8 +3580,15 @@ export interface components {
             vi?: string;
             en?: string;
         };
+        /** @description Merge-patch của core.brand (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        SettingsBrandPatch: {
+            name?: string;
+            logo?: string;
+            primary?: string;
+        };
         /** @description Merge-patch của mục core: chỉ gửi khoá cần đổi. */
         SettingsCorePatch: {
+            brand?: components["schemas"]["SettingsBrandPatch"];
             password_policy?: components["schemas"]["SettingsPasswordPolicyPatch"];
             session?: components["schemas"]["SettingsSessionPatch"];
             smtp?: components["schemas"]["SettingsSmtpPatch"];
@@ -4243,6 +4263,7 @@ export interface operations {
                         mode: "off" | "optional" | "enforced";
                         /** @description Nhãn môi trường triển khai cho trang đăng nhập (GET /meta cần đăng nhập) */
                         deploy_env?: string;
+                        brand?: components["schemas"]["Brand"];
                         providers: {
                             id: string;
                             name: string;

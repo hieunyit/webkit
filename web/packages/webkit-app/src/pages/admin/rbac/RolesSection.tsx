@@ -6,6 +6,7 @@ import { errorText as coreErrorText, useAuth, type Role } from '@hieunyit/webkit
 import { Alert, Badge, FormDialog, FormField, Input, ListPage } from '@hieunyit/webkit-ui';
 import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { PermissionPicker } from './PermissionPicker';
+import { useRoleDescription } from './permissions';
 
 const PAGE_SPEC = { page_token: PAGE_TOKEN_FIELD, page_size: PAGE_SIZE_FIELD } as const;
 
@@ -27,6 +28,7 @@ export function RolesSection({
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const qc = useQueryClient();
+  const roleDescription = useRoleDescription();
   const openCreate = createOpen;
   const setOpenCreate = onCreateOpenChange;
   const [name, setName] = useState('');
@@ -54,7 +56,7 @@ export function RolesSection({
 
   const submit = async () => {
     const fe: typeof fieldErr = {};
-    if (!name.trim()) fe.name = t('validation.required', { defaultValue: 'Bắt buộc' });
+    if (!name.trim()) fe.name = t('validation.required');
     if (perms.length === 0) fe.perms = t('admin.rbac.role.needPermission');
     setFieldErr(fe);
     if (fe.name || fe.perms) return;
@@ -92,7 +94,12 @@ export function RolesSection({
           </button>
         ),
       },
-      { id: 'description', accessorKey: 'description', header: t('admin.colDescription') },
+      {
+        id: 'description',
+        accessorFn: (r) => roleDescription(r),
+        header: t('admin.colDescription'),
+        cell: ({ row }) => roleDescription(row.original) || '—',
+      },
       {
         id: 'is_system',
         accessorKey: 'is_system',
@@ -114,7 +121,7 @@ export function RolesSection({
         ),
       },
     ],
-    [t, onOpen],
+    [t, onOpen, roleDescription],
   );
 
   return (

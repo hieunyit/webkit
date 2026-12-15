@@ -23,3 +23,18 @@ func TestBase_PublicConfigCarriesDeployEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestBase_PublicConfigCarriesBrand(t *testing.T) {
+	m := &Module{cfg: Config{Mode: "off", AppName: "Webkit App", BrandLogo: "/brand/logo.svg", BrandPrimary: "#2563eb"}}
+	rec := httptest.NewRecorder()
+	m.providers(rec, httptest.NewRequest("GET", "/api/v1/auth/sso/providers", nil))
+	var out struct {
+		Brand map[string]string `json:"brand"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Brand["name"] != "Webkit App" || out.Brand["logo"] != "/brand/logo.svg" || out.Brand["primary"] != "#2563eb" {
+		t.Fatalf("brand = %+v", out.Brand)
+	}
+}

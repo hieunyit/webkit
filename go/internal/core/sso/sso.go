@@ -31,13 +31,14 @@ const cookieName = "__Host-sso"
 
 type Module struct {
 	module.Base
-	cfg   Config
-	auth  *auth.Module
-	rt    map[string]*runtime
-	keys  *auth.Keyring
-	svc   *auth.Service
-	authz module.Authz
-	log   interface {
+	cfg      Config
+	auth     *auth.Module
+	rt       map[string]*runtime
+	keys     *auth.Keyring
+	svc      *auth.Service
+	authz    module.Authz
+	settings module.Settings
+	log      interface {
 		Error(string, ...any)
 		Warn(string, ...any)
 	}
@@ -62,7 +63,7 @@ func (m *Module) Name() string { return "sso" }
 func (m *Module) IsCore()      {}
 
 func (m *Module) Init(_ context.Context, d module.Deps) error {
-	m.svc, m.authz, m.log = m.auth.Service(), d.Authz, d.Log
+	m.svc, m.authz, m.settings, m.log = m.auth.Service(), d.Authz, d.Settings, d.Log
 	if m.cfg.Enabled() {
 		k, err := auth.ParseKeyring(os.Getenv("WEBKIT_KEYS_SSO_COOKIE"))
 		if err != nil {
@@ -134,7 +135,36 @@ func (m *Module) providers(w http.ResponseWriter, r *http.Request) {
 	if m.cfg.DeployEnv != "" {
 		out["deploy_env"] = m.cfg.DeployEnv
 	}
+	if brand := m.publicBrand(r.Context()); len(brand) > 0 {
+		out["brand"] = brand
+	}
 	httpx.JSON(w, 200, out)
+}
+
+func (m *Module) publicBrand(ctx context.Context) map[string]string {
+	var sb struct {
+		Name    string `json:"name"`
+		Logo    string `json:"logo"`
+		Primary string `json:"primary"`
+	}
+	if m.settings != nil && m.settings.GetInto(ctx, "core.brand", &sb) == nil {
+		return map[string]string{
+			"name":    strings.TrimSpace(sb.Name),
+			"logo":    strings.TrimSpace(sb.Logo),
+			"primary": strings.TrimSpace(sb.Primary),
+		}
+	}
+	brand := map[string]string{}
+	if name := strings.TrimSpace(m.cfg.AppName); name != "" {
+		brand["name"] = name
+	}
+	if logo := strings.TrimSpace(m.cfg.BrandLogo); logo != "" {
+		brand["logo"] = logo
+	}
+	if primary := strings.TrimSpace(m.cfg.BrandPrimary); primary != "" {
+		brand["primary"] = primary
+	}
+	return brand
 }
 
 type stateCookie struct {

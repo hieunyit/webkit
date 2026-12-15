@@ -17,6 +17,7 @@ export interface ApiCatalogRow {
   deprecated: boolean;
   sunset?: string;
   summary: string;
+  summaryEn?: string;
 }
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
@@ -40,6 +41,7 @@ export function catalogFromSpec(spec: unknown): ApiCatalogRow[] {
         deprecated: op.deprecated === true,
         sunset: typeof op['x-sunset'] === 'string' ? (op['x-sunset'] as string) : undefined,
         summary: typeof op.summary === 'string' ? op.summary : '',
+        summaryEn: typeof op['x-summary-en'] === 'string' ? (op['x-summary-en'] as string) : undefined,
       });
     }
   }
@@ -59,9 +61,10 @@ const METHOD_TONE: Record<string, 'primary' | 'success' | 'warning' | 'danger' |
  * GET /api/openapi.json (spec gộp; operation của plugin mang `x-plugin`). Lọc theo method/plugin/ngừng hỗ trợ.
  */
 export default function ApiCatalogSection() {
-  const { t } = useTranslation('core');
+  const { t, i18n } = useTranslation('core');
   const { api } = useAuth();
   const enabled = useEnabledPlugins();
+  const isEn = i18n.language?.startsWith('en');
   const [url, setUrl] = useUrlState({ aq: { default: '' }, amethod: { default: '' }, aplugin: { default: '' }, adep: { default: '' } });
   const q = useQuery({
     queryKey: ['admin', 'api-catalog'],
@@ -73,6 +76,7 @@ export default function ApiCatalogSection() {
     },
   });
   const all = q.data ?? [];
+  const summaryOf = (r: ApiCatalogRow) => (isEn ? r.summaryEn || r.summary : r.summary || r.summaryEn || '');
   const plugins = useMemo(() => [...new Set(all.map((r) => r.plugin).filter(Boolean))].sort(), [all]);
   const rows = useMemo(() => {
     const needle = url.aq.trim().toLowerCase();
@@ -81,9 +85,9 @@ export default function ApiCatalogSection() {
         (!url.amethod || r.method === url.amethod) &&
         (!url.aplugin || (url.aplugin === 'core' ? !r.plugin : r.plugin === url.aplugin)) &&
         (!url.adep || r.deprecated) &&
-        (!needle || `${r.path} ${r.permission} ${r.summary}`.toLowerCase().includes(needle)),
+        (!needle || `${r.path} ${r.permission} ${isEn ? r.summaryEn || r.summary : r.summary || r.summaryEn || ''}`.toLowerCase().includes(needle)),
     );
-  }, [all, url.aq, url.amethod, url.aplugin, url.adep]);
+  }, [all, url.aq, url.amethod, url.aplugin, url.adep, isEn]);
 
   const columns = useMemo<ColumnDef<ApiCatalogRow, any>[]>(
     () => [
@@ -97,14 +101,17 @@ export default function ApiCatalogSection() {
         id: 'path',
         accessorKey: 'path',
         header: t('plugins.api.path'),
-        cell: ({ row }) => (
-          <div className="min-w-0">
-            <code className="text-[length:var(--wk-text-xs)]">{row.original.path}</code>
-            {row.original.summary && (
-              <div className="truncate text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{row.original.summary}</div>
-            )}
-          </div>
-        ),
+        cell: ({ row }) => {
+          const summary = summaryOf(row.original);
+          return (
+            <div className="min-w-0">
+              <code className="text-[length:var(--wk-text-xs)]">{row.original.path}</code>
+              {summary && (
+                <div className="truncate text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{summary}</div>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: 'permission',
@@ -142,7 +149,7 @@ export default function ApiCatalogSection() {
           ),
       },
     ],
-    [t, enabled],
+    [t, enabled, isEn],
   );
 
   return (

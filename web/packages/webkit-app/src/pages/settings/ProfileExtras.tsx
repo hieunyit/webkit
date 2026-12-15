@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useAuth, type SavedFilter } from '@hieunyit/webkit-core';
+import { RequestEmailChangeBodySchema, useAuth, type SavedFilter } from '@hieunyit/webkit-core';
 import {
   Alert,
   Button,
@@ -26,6 +26,7 @@ import {
   TableRow,
   applyProblemErrorsToForm,
   useToast,
+  useWebkitForm,
 } from '@hieunyit/webkit-ui';
 
 /** GET /me/login-history (30 ngày gần nhất), phân trang theo page_token. */
@@ -91,29 +92,26 @@ export function ChangeEmailButton() {
   const { t } = useTranslation('core');
   const { api } = useAuth();
   const [open, setOpen] = useState(false);
-  const [email, setEmail] = useState('');
+  const [sentEmail, setSentEmail] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
-  const [sent, setSent] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const form = useWebkitForm(RequestEmailChangeBodySchema, { defaultValues: { new_email: '' } });
   const close = () => {
     setOpen(false);
-    setEmail('');
+    form.reset({ new_email: '' });
     setErrors([]);
-    setSent(false);
+    setSentEmail(null);
   };
-  const discard = useDiscardChangesGuard(!sent && email.trim() !== '', close);
-  const submit = async () => {
-    setBusy(true);
+  const discard = useDiscardChangesGuard(sentEmail === null && form.formState.isDirty, close);
+  const onSubmit = form.handleSubmit(async ({ new_email }) => {
     setErrors([]);
+    const trimmed = new_email.trim();
     try {
-      await api.POST('/me/email-changes', { body: { new_email: email.trim() } });
-      setSent(true);
+      await api.POST('/me/email-changes', { body: { new_email: trimmed } });
+      setSentEmail(trimmed);
     } catch (err) {
-      setErrors(applyProblemErrorsToForm(err, () => undefined, []));
-    } finally {
-      setBusy(false);
+      setErrors(applyProblemErrorsToForm(err, form.setError, ['new_email']));
     }
-  };
+  });
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
@@ -124,21 +122,22 @@ export function ChangeEmailButton() {
         open={open}
         onClose={discard.requestClose}
         title={t('settings.profile.changeEmailTitle')}
-        description={sent ? undefined : t('settings.profile.changeEmailDesc')}
+        description={sentEmail ? undefined : t('settings.profile.changeEmailDesc')}
         maxWidthClass="max-w-lg"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!sent && !busy && email.trim() !== '') void submit();
-        }}
+        onSubmit={sentEmail ? (e) => e.preventDefault() : onSubmit}
         footer={
-          sent ? (
+          sentEmail ? (
             <Button onClick={close}>{t('app.close')}</Button>
           ) : (
             <>
-              <Button variant="outline" onClick={discard.requestClose} disabled={busy}>
+              <Button variant="outline" onClick={discard.requestClose} disabled={form.formState.isSubmitting}>
                 {t('app.cancel')}
               </Button>
-              <Button type="submit" disabled={busy || email.trim() === ''} aria-busy={busy || undefined}>
+              <Button
+                type="submit"
+                disabled={form.formState.isSubmitting || form.watch('new_email').trim() === ''}
+                aria-busy={form.formState.isSubmitting || undefined}
+              >
                 {t('settings.profile.sendConfirmLink')}
               </Button>
             </>
@@ -146,11 +145,11 @@ export function ChangeEmailButton() {
         }
       >
         <FormErrorSummary errors={errors} />
-        {sent ? (
-          <Alert variant="success">{t('settings.profile.changeEmailSent', { email })}</Alert>
+        {sentEmail ? (
+          <Alert variant="success">{t('settings.profile.changeEmailSent', { email: sentEmail })}</Alert>
         ) : (
-          <FormField label={t('settings.profile.newEmail')} required>
-            <Input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <FormField label={t('settings.profile.newEmail')} error={form.formState.errors.new_email?.message} required>
+            <Input type="email" autoComplete="email" {...form.register('new_email')} />
           </FormField>
         )}
       </Dialog>
@@ -201,7 +200,9 @@ export function NotificationPreferencesCard() {
               {items.map((p) => (
                 <TableRow key={p.type}>
                   <TableCell>
-                    <div className="font-medium">{p.label?.[i18n.language] ?? p.label?.vi ?? p.type}</div>
+                    <div className="font-medium">
+                      {(i18n.language?.startsWith('en') ? p.label?.en || p.label?.vi : p.label?.vi || p.label?.en) ?? p.type}
+                    </div>
                     {p.is_mandatory && <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('settings.profile.notifMandatory')}</div>}
                   </TableCell>
                   {channels.map(([field, label]) => (

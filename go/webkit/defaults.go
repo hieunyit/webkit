@@ -73,8 +73,11 @@ func (a *App) installCore() {
 	c := &core{
 		auth: auth.Component(cfg), iam: iam.Component(), rbac: rbac.Component(), jobs: jobs.New(),
 		settings: settings.New(), privacy: privacy.New(), dataio: dataio.New(),
-		system: system.New(system.BuildInfo{AppName: cfg.App.Name, Version: Version, Commit: Commit, BuildTime: BuildTime,
-			DeployEnv: cfg.App.DeployEnv, Locales: cfg.Locales, DefaultLocale: cfg.DefaultLocale, Features: cfg.Features}),
+		system: system.New(system.BuildInfo{
+			AppName: cfg.App.Name, BrandLogo: cfg.Brand.Logo, BrandPrimary: cfg.Brand.Primary,
+			Version: Version, Commit: Commit, BuildTime: BuildTime,
+			DeployEnv: cfg.App.DeployEnv, Locales: cfg.Locales, DefaultLocale: cfg.DefaultLocale, Features: cfg.Features,
+		}),
 	}
 	ssoCfg := sso.LoadConfig(cfg)
 	c.iam.SetFeatureChecker(cfg.Feature).SetBreakGlassUsers(cfg.SSO.BreakGlassUsers)

@@ -111,6 +111,22 @@ func TestS_SettingsSchemaValidPatch(t *testing.T) {
 	if w2.Code != http.StatusOK {
 		t.Fatalf("empty host/from: %d %s", w2.Code, w2.Body.String())
 	}
+	// Brand update via UI settings (name, base64 PNG logo, WCAG-compliant primary).
+	w3 := do(http.MethodPatch, "/api/v1/settings",
+		`{"core":{"brand":{"name":"Acme Hub","logo":"data:image/png;base64,iVBORw0KGgo=","primary":"#1d4ed8"}}}`,
+		w2.Header().Get("ETag"))
+	if w3.Code != http.StatusOK {
+		t.Fatalf("brand patch: %d %s", w3.Code, w3.Body.String())
+	}
+	// Low contrast primary and XSS SVG data URI are rejected with 422.
+	tag3 := w3.Header().Get("ETag")
+	if wBad := do(http.MethodPatch, "/api/v1/settings", `{"core":{"brand":{"primary":"#e5e7eb"}}}`, tag3); wBad.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("low contrast brand primary: %d %s", wBad.Code, wBad.Body.String())
+	}
+	// <svg><script>alert(1)</script></svg>
+	if wBad := do(http.MethodPatch, "/api/v1/settings", `{"core":{"brand":{"logo":"data:image/svg+xml;base64,PHN2Zz48c2NyaXB0PmFsZXJ0KDEpPC9zY3JpcHQ+PC9zdmc+"}}}`, tag3); wBad.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unsafe svg logo: %d %s", wBad.Code, wBad.Body.String())
+	}
 }
 
 // S1: smtp.from of webkit.yaml may carry a display name; the initial core.smtp.from keeps the bare address so the
@@ -181,6 +197,7 @@ func TestS_SettingsSchemaMatchesOpenAPI(t *testing.T) {
 		return out
 	}
 	names := map[string]string{
+		"core.brand":           "SettingsBrand",
 		"core.password_policy": "SettingsPasswordPolicy", "core.session": "SettingsSession", "core.smtp": "SettingsSmtp",
 		"core.banner": "SettingsBanner", "core.maintenance": "SettingsMaintenance", "core.audit": "SettingsAudit",
 		"core.privacy": "SettingsPrivacy",

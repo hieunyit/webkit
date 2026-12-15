@@ -18,7 +18,7 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 const perm = (code: string, module: string, g = false) => ({ code, module, is_global_only: g, description: { vi: `Mô tả ${code}`, en: code } });
 const PERMS = [perm('user:manage', 'core'), perm('system:manage', 'core', true), perm('resource:read', 'inventory'), perm('resource:write', 'inventory')];
 const custom = { id: 'r2', name: 'Vận hành', description: 'ops', permissions: ['user:manage', 'resource:read'], is_system: false };
-const system = { id: 'r1', name: 'Super admin', permissions: ['system:manage'], is_system: true };
+const system = { id: 'r1', code: 'super_admin', name: 'Super admin', description: 'Toàn quyền hệ thống', permissions: ['system:manage'], is_system: true };
 const binding = { id: 'b1', subject_type: 'user', subject_id: 'u9', role_id: 'r2', created_at: '2026-01-01T00:00:00Z' };
 const event = {
   id: 'e1', occurred_at: '2026-02-01T10:00:00Z', actor: { type: 'user', id: 'u1', name: 'Alice' }, action: 'user.updated', module: 'core',
@@ -52,7 +52,7 @@ function setup(entry: string, extra: Record<string, Handler> = {}, permissions =
     if (method === 'GET') return json({ items: [] });
     return new Response(null, { status: 204 });
   };
-  const { App } = createApp({
+  const { App, i18n } = createApp({
     modules: [],
     brand: { name: 'T' },
     apiClient: createApiClient({ fetchImpl: fetchImpl as typeof fetch }),
@@ -65,10 +65,18 @@ function setup(entry: string, extra: Record<string, Handler> = {}, permissions =
     },
   });
   render(<App />);
-  return { calls };
+  return { calls, i18n };
 }
 
 describe('I2b: RBAC', () => {
+  it('role hệ thống dịch mô tả sang tiếng Anh khi chọn en', async () => {
+    const { i18n } = setup('/admin/rbac');
+    expect(await screen.findByText('Toàn quyền hệ thống')).toBeInTheDocument();
+    await i18n.changeLanguage('en');
+    expect(await screen.findByText('Full system access')).toBeInTheDocument();
+    expect(screen.queryByText('Toàn quyền hệ thống')).toBeNull();
+  });
+
   it('role hệ thống: chỉ xem, nút sửa/xoá bị khoá', async () => {
     setup('/admin/rbac?role=r1');
     expect(await screen.findByRole('heading', { name: 'Super admin' })).toBeInTheDocument();

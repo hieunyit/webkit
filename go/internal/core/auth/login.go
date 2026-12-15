@@ -16,6 +16,7 @@ import (
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/platform/db"
+	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
 type userRow struct {
@@ -722,8 +723,8 @@ func (s *Service) AcceptInvitation(ctx context.Context, token, password, name st
 }
 
 func (s *Service) RequestEmailChange(ctx context.Context, userID uuid.UUID, newEmail string) error {
-	newEmail = strings.ToLower(strings.TrimSpace(newEmail))
-	if !strings.Contains(newEmail, "@") || len(newEmail) > 254 {
+	var ok bool
+	if newEmail, ok = validate.NormalizeEmail(newEmail); !ok {
 		return apierr.Validation(apierr.Field("/new_email", "invalid_format", "Invalid email"))
 	}
 	exists, err := s.q().UserEmailExists(ctx, newEmail)

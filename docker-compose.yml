@@ -8,7 +8,7 @@ x-webkit-build: &webkit-build
 
 x-webkit-env: &webkit-env
   WEBKIT_CONFIG: /app/webkit.yaml
-  WEBKIT_APP_NAME: ${WEBKIT_APP_NAME:-webkit}
+  WEBKIT_APP_NAME: ${WEBKIT_APP_NAME:-Webkit}
   WEBKIT_APP_DEPLOY_ENV: ${WEBKIT_APP_DEPLOY_ENV:-dev}
   WEBKIT_APP_BASE_URL: ${WEBKIT_APP_BASE_URL:-http://localhost:8080}
   WEBKIT_HTTP_ADDR: ":8080"
@@ -17,7 +17,7 @@ x-webkit-env: &webkit-env
   WEBKIT_DB_URL: ${WEBKIT_DB_URL:-postgres://webkit:webkit@db:5432/webkit?sslmode=disable}
   WEBKIT_REDIS_URL: ${WEBKIT_REDIS_URL:-redis://redis:6379/0}
   WEBKIT_SMTP_URL: ${WEBKIT_SMTP_URL:-smtp://mailpit:1025?tls=none}
-  WEBKIT_SMTP_FROM: ${WEBKIT_SMTP_FROM:-webkit@localhost}
+  WEBKIT_SMTP_FROM: ${WEBKIT_SMTP_FROM:-noreply@webkit.local}
   # Dev-only fallback keys (32 bytes base64, <ver>:<base64>). Override via .env / env vars; NEVER use in production.
   WEBKIT_KEYS_PAGE_TOKEN: ${WEBKIT_KEYS_PAGE_TOKEN:-1:d2Via2l0LWRldi1wYWdlLXRva2VuLWtleS0wMDAwMDE=}
   WEBKIT_KEYS_TOTP: ${WEBKIT_KEYS_TOTP:-1:d2Via2l0LWRldi10b3RwLWVuY3J5cHQta2V5LTAwMDI=}

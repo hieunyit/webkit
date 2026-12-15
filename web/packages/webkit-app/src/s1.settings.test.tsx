@@ -16,6 +16,7 @@ import { createApp } from './index';
 const SETTINGS: SystemSettings = {
   sections: {
     core: {
+      brand: { name: 'Webkit', logo: '/brand/logo.svg', primary: '#2563eb' },
       password_policy: { min_length: 12, check_breached: true, max_age_days: 0 },
       session: { idle_timeout_seconds: 1800, absolute_timeout_seconds: 28800, mfa_required: true },
       smtp: { host: 'mail.example.com', port: 587, username: '', from: '', tls_mode: 'starttls', has_password: false },
@@ -173,5 +174,39 @@ describe('TestS_1_SettingsSchema', () => {
       fireEvent.change(screen.getByLabelText(VI), { target: { value: 'B' } });
       expect((await save(calls)).banner).toEqual({ enabled: true, message: { vi: 'B', en: 'B' } });
     });
+  });
+
+  it('cập nhật tên, màu chủ đạo và upload logo trong System Settings và đồng bộ lại /meta', async () => {
+    const calls = setup((c) => {
+      if (c.method === 'PATCH' && c.path === '/settings') {
+        const b = (c.body as any)?.core?.brand;
+        return json({
+          ...SETTINGS,
+          sections: { ...SETTINGS.sections, core: { ...SETTINGS.sections.core, brand: b } },
+          version: 4,
+        }, 200, { ETag: '"v4"' });
+      }
+      return json(SETTINGS);
+    });
+    const nameInput = (await screen.findByLabelText('Tên ứng dụng')) as HTMLInputElement;
+    await waitFor(() => expect((screen.getByLabelText('Máy chủ SMTP') as HTMLInputElement).value).toBe('mail.example.com'));
+    expect(nameInput.value).toBe('Webkit');
+    fireEvent.change(nameInput, { target: { value: 'My Portal' } });
+    fireEvent.change(screen.getByLabelText('Màu chủ đạo'), { target: { value: '#1d4ed8' } });
+
+    const fileInput = screen.getByLabelText('Tải ảnh lên') as HTMLInputElement;
+    const pngFile = new File([new Uint8Array([137, 80, 78, 71])], 'logo.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [pngFile] } });
+    await waitFor(() =>
+      expect((screen.getByLabelText('Logo') as HTMLInputElement).value).toMatch(/^data:image\/png;base64,/),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
+    await waitFor(() => expect(patches(calls)).toHaveLength(1));
+    const core = (patches(calls)[0]!.body as Record<string, any>).core;
+    expect(core.brand.name).toBe('My Portal');
+    expect(core.brand.primary).toBe('#1d4ed8');
+    expect(core.brand.logo).toMatch(/^data:image\/png;base64,/);
+    await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.path === '/meta')).toBe(true));
   });
 });

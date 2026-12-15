@@ -4,11 +4,15 @@ package settings
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/mail"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +29,7 @@ import (
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/platform/etag"
+	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
 func init() {
@@ -113,10 +118,25 @@ func InitialFromConfig(c *config.Config) map[string]json.RawMessage {
 		"core.privacy":                enc(map[string]any{"notice_enabled": c.Privacy.Notice}),
 		"policies.inactive_lock_days": enc(c.Policies.InactiveLockDays),
 	}
-	// core.smtp.from is a bare address (format: email); smtp.from may carry a display name ("Webkit <noreply@x>").
+	// core.smtp.from is a bare address (format: email); smtp.from may carry a display name ("Webkit <noreply@example.com>").
 	if a, err := mail.ParseAddress(c.SMTP.From); err == nil {
-		out["core.smtp"] = enc(map[string]any{"host": "", "port": 587, "username": "", "from": a.Address, "tls_mode": "starttls"})
+		if addr, ok := validate.NormalizeEmail(a.Address); ok {
+			out["core.smtp"] = enc(map[string]any{"host": "", "port": 587, "username": "", "from": addr, "tls_mode": "starttls"})
+		}
 	}
+	brandName := strings.TrimSpace(c.App.Name)
+	if brandName == "" {
+		brandName = "Webkit"
+	}
+	brandLogo := strings.TrimSpace(c.Brand.Logo)
+	if brandLogo == "" {
+		brandLogo = "/brand/logo.svg"
+	}
+	brandPrimary := strings.TrimSpace(c.Brand.Primary)
+	if brandPrimary == "" {
+		brandPrimary = "#2563eb"
+	}
+	out["core.brand"] = enc(map[string]any{"name": brandName, "logo": brandLogo, "primary": brandPrimary})
 	return out
 }
 
@@ -367,6 +387,7 @@ func (m *Module) AuditActions() []module.AuditAction {
 const (
 	i18nMessage = `{"type":"object","additionalProperties":false,"required":["vi","en"],"properties":{"vi":{"type":"string","maxLength":500},"en":{"type":"string","maxLength":500}}}`
 
+	schemaBrand          = `{"type":"object","additionalProperties":false,"required":["name","logo","primary"],"properties":{"name":{"type":"string","minLength":1,"maxLength":80},"logo":{"type":"string","maxLength":262144},"primary":{"type":"string","maxLength":7,"pattern":"^$|^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"}}}`
 	schemaPasswordPolicy = `{"type":"object","additionalProperties":false,"required":["min_length","check_breached","max_age_days"],"properties":{"min_length":{"type":"integer","minimum":8,"maximum":128},"check_breached":{"type":"boolean"},"max_age_days":{"type":"integer","minimum":0,"maximum":3650}}}` // #nosec G101 -- a JSON Schema, not a credential
 	schemaSession        = `{"type":"object","additionalProperties":false,"required":["idle_timeout_seconds","absolute_timeout_seconds","mfa_required"],"properties":{"idle_timeout_seconds":{"type":"integer","minimum":60,"maximum":86400},"absolute_timeout_seconds":{"type":"integer","minimum":300,"maximum":604800},"mfa_required":{"type":"boolean"}}}`
 	schemaSMTP           = `{"type":"object","additionalProperties":false,"required":["host","port","username","from","tls_mode"],"properties":{"host":{"type":"string","maxLength":253,"pattern":"^$|^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"},"port":{"type":"integer","minimum":1,"maximum":65535},"username":{"type":"string","maxLength":256},"from":{"anyOf":[{"type":"string","format":"email","maxLength":254},{"type":"string","maxLength":0}]},"tls_mode":{"type":"string","enum":["starttls","tls","none"]}}}`
@@ -378,6 +399,12 @@ const (
 
 func (m *Module) Settings() []module.SettingDef {
 	return []module.SettingDef{
+		{
+			Key:     "core.brand",
+			Label:   module.I18n{"vi": "Thương hiệu", "en": "Branding"},
+			Default: []byte(`{"name":"Webkit","logo":"/brand/logo.svg","primary":"#2563eb"}`),
+			Schema:  []byte(schemaBrand),
+		},
 		{
 			Key:     "core.password_policy",
 			Label:   module.I18n{"vi": "Chính sách mật khẩu", "en": "Password policy"},
@@ -580,6 +607,12 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
+			if key == "core.brand" {
+				if e := checkBrand(nextVal); e != nil {
+					ferrs = append(ferrs, *e)
+					continue
+				}
+			}
 			b, err := json.Marshal(nextVal)
 			if err != nil {
 				ferrs = append(ferrs, apierr.Field("/"+sec+"/"+field, "invalid_format", "Invalid value"))
@@ -643,8 +676,8 @@ func (m *Module) handleTestEmail(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	body.To = strings.TrimSpace(body.To)
-	if _, err := mail.ParseAddress(body.To); err != nil {
+	var ok bool
+	if body.To, ok = validate.NormalizeEmail(body.To); !ok {
 		httpx.Fail(w, r, apierr.Validation(apierr.Field("/to", "invalid_format", "Invalid email")))
 		return
 	}
@@ -770,4 +803,105 @@ func (s *Service) Store(ctx context.Context, curVer int64, values map[string]jso
 		return 0, err
 	}
 	return s.version(ctx), nil
+}
+
+var svgEventAttrRe = regexp.MustCompile(`(?i)\bon[a-z]+\s*=`)
+
+// checkBrand validates core.brand beyond JSON Schema: non-blank name, safe logo URL/data URI, and WCAG AA contrast
+// (>= 4.5:1 with #ffffff) when a custom primary color is set.
+func checkBrand(v any) *apierr.FieldError {
+	mp, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	if name, _ := mp["name"].(string); strings.TrimSpace(name) == "" {
+		e := apierr.Field("/core/brand/name", "invalid_format", "Brand name is required")
+		return &e
+	}
+	if logo, _ := mp["logo"].(string); strings.TrimSpace(logo) != "" && !validBrandLogo(strings.TrimSpace(logo)) {
+		e := apierr.Field("/core/brand/logo", "invalid_format", "Logo must be a /path, http(s) URL, or safe base64 image data URI")
+		return &e
+	}
+	if primary, _ := mp["primary"].(string); strings.TrimSpace(primary) != "" && !meetsWCAGAAWhite(strings.TrimSpace(primary)) {
+		e := apierr.Field("/core/brand/primary", "invalid_format", "Primary color must meet WCAG AA contrast (>= 4.5:1) against white")
+		return &e
+	}
+	return nil
+}
+
+func validBrandLogo(s string) bool {
+	if strings.ContainsAny(s, " \t\r\n") {
+		return false
+	}
+	if strings.HasPrefix(s, "/") {
+		return !strings.HasPrefix(s, "//")
+	}
+	if strings.HasPrefix(s, "data:image/") {
+		for _, prefix := range []string{
+			"data:image/png;base64,",
+			"data:image/jpeg;base64,",
+			"data:image/webp;base64,",
+			"data:image/gif;base64,",
+		} {
+			if strings.HasPrefix(s, prefix) {
+				raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, prefix))
+				return err == nil && len(raw) > 0
+			}
+		}
+		const svgPrefix = "data:image/svg+xml;base64,"
+		if strings.HasPrefix(s, svgPrefix) {
+			raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, svgPrefix))
+			if err != nil || len(raw) == 0 {
+				return false
+			}
+			lower := strings.ToLower(string(raw))
+			return strings.Contains(lower, "<svg") &&
+				!strings.Contains(lower, "<script") &&
+				!strings.Contains(lower, "<foreignobject") &&
+				!strings.Contains(lower, "javascript:") &&
+				!svgEventAttrRe.MatchString(lower)
+		}
+		return false
+	}
+	u, err := url.Parse(s)
+	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != ""
+}
+
+func meetsWCAGAAWhite(hex string) bool {
+	clean := strings.TrimPrefix(hex, "#")
+	var r, g, b uint64
+	var err error
+	switch len(clean) {
+	case 3:
+		r, err = strconv.ParseUint(strings.Repeat(clean[0:1], 2), 16, 8)
+		if err == nil {
+			g, err = strconv.ParseUint(strings.Repeat(clean[1:2], 2), 16, 8)
+		}
+		if err == nil {
+			b, err = strconv.ParseUint(strings.Repeat(clean[2:3], 2), 16, 8)
+		}
+	case 6:
+		r, err = strconv.ParseUint(clean[0:2], 16, 8)
+		if err == nil {
+			g, err = strconv.ParseUint(clean[2:4], 16, 8)
+		}
+		if err == nil {
+			b, err = strconv.ParseUint(clean[4:6], 16, 8)
+		}
+	default:
+		return false
+	}
+	if err != nil {
+		return false
+	}
+	chanLum := func(c uint64) float64 {
+		v := float64(c) / 255.0
+		if v <= 0.03928 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	lum := 0.2126*chanLum(r) + 0.7152*chanLum(g) + 0.0722*chanLum(b)
+	contrast := (1.0 + 0.05) / (lum + 0.05)
+	return contrast >= 4.5
 }

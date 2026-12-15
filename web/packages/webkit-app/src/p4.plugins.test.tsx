@@ -127,7 +127,7 @@ function setup(
     return json({}, 201);
   };
   const meta = opts.enabled === null ? META : { ...META, enabled_plugins: opts.enabled ?? ['hello'] };
-  const { App } = createApp({
+  const { App, i18n } = createApp({
     modules: [],
     plugins: [hello],
     brand: { name: 'T' },
@@ -142,7 +142,7 @@ function setup(
     },
   });
   const r = render(<App />);
-  return { calls, container: r.container };
+  return { calls, container: r.container, i18n };
 }
 
 const helloLinks = () => screen.queryAllByRole('button', { name: 'Hello' });
@@ -319,6 +319,23 @@ describe('P4.3: Danh mục API', () => {
     expect(rows.map((r) => r.id)).toEqual(['DELETE /hello/items', 'GET /hello/items', 'GET /users']);
     expect(rows[0]).toMatchObject({ path: '/api/v1/hello/items', plugin: 'hello', deprecated: true, permission: 'hello:write' });
     expect(rows[2]).toMatchObject({ plugin: '', permission: 'user:manage' });
+  });
+
+  it('TestP_4_3_CatalogPageUsesEnglishSummariesWhenLocaleIsEn', async () => {
+    const bilingualSpec = {
+      servers: [{ url: '/api/v1' }],
+      paths: {
+        '/users': { get: { summary: 'Danh sách người dùng', 'x-summary-en': 'List users', 'x-permission': 'user:manage' } },
+      },
+    };
+    const { i18n } = setup('/admin/system?tab=api-catalog', {
+      enabled: [],
+      handlers: { 'GET /api/openapi.json': () => json(bilingualSpec) },
+    });
+    expect(await screen.findByText('Danh sách người dùng')).toBeInTheDocument();
+    await i18n.changeLanguage('en');
+    expect(await screen.findByText('List users')).toBeInTheDocument();
+    expect(screen.queryByText('Danh sách người dùng')).toBeNull();
   });
 
   it('TestP_4_3_CatalogPageFilters', async () => {

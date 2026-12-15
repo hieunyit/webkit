@@ -165,6 +165,7 @@ export function ServiceAccountTokensTab({ account }: { account: ServiceAccount }
         open={createOpen}
         onClose={closeCreate}
         title={t('admin.serviceAccounts.createToken')}
+        maxWidthClass="max-w-[720px]"
         isSubmitting={form.formState.isSubmitting}
         isDirty={form.formState.isDirty || perms.length > 0}
         onSubmit={onCreate}

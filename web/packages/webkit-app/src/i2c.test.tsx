@@ -233,6 +233,21 @@ describe('I2c: hồ sơ cá nhân', () => {
     expect(find(calls, 'POST', '/me/email-changes')?.body).toEqual({ new_email: 'moi@x.io' });
   });
 
+  it('đổi email từ chối admin@localhost ngay trên UI trước khi gọi API', async () => {
+    const { calls } = setup({
+      entry: '/settings/profile',
+      permissions: [],
+      extra: { 'POST /me/email-changes': () => new Response(null, { status: 202 }) },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Đổi email' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText(/Email mới/), 'admin@localhost');
+    await user.click(within(dialog).getByRole('button', { name: 'Gửi liên kết xác nhận' }));
+    expect(await within(dialog).findByText('Email không hợp lệ')).toBeInTheDocument();
+    expect(find(calls, 'POST', '/me/email-changes')).toBeUndefined();
+  });
+
   it('lịch sử đăng nhập hiện ở tab Bảo mật', async () => {
     setup({
       entry: '/settings/security',

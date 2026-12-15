@@ -2,18 +2,7 @@ import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import {
-  Bell,
-  Bookmark,
-  KeyRound,
-  Lock,
-  LogOut,
-  Monitor,
-  Palette,
-  Plus,
-  Smartphone,
-  User as UserIcon,
-} from 'lucide-react';
+import { KeyRound, Lock, LogOut, Monitor, Plus, Smartphone } from 'lucide-react';
 import { z } from 'zod';
 import {
   Slot,
@@ -45,10 +34,10 @@ import {
   FormErrorSummary,
   FormField,
   FormPage,
+  HubPage,
   Input,
   RelativeTime,
   Select,
-  SettingsLayout,
   Switch,
   Table,
   TableBody,
@@ -61,7 +50,7 @@ import {
   useConflict412,
   useToast,
   useWebkitForm,
-  type SettingsNavItem,
+  type HubTab,
 } from '@hieunyit/webkit-ui';
 import { createAttestation } from '../../lib/webauthn';
 import { RecoveryCodesList } from '../auth/RecoveryCodesList';
@@ -889,6 +878,7 @@ function ApiTokensTab() {
         open={openCreate}
         onClose={() => setOpenCreate(false)}
         title={t('settings.createToken')}
+        maxWidthClass="max-w-[720px]"
         isSubmitting={form.formState.isSubmitting}
         isDirty={form.formState.isDirty || tokenPerms.length > 0}
         onSubmit={onCreate}
@@ -921,93 +911,37 @@ export default function PersonalSettingsPage({
   const navigate = useNavigate();
   const extraTabs = useSlot('settings.personal.tabs');
   const [activeExtra, setActiveExtra] = useState<string | null>(null);
+  const wrap = (node: React.ReactNode) => <div className="max-w-[880px]">{node}</div>;
 
-  const navItems: SettingsNavItem[] = [
-    {
-      id: 'profile',
-      label: t('settings.profile.title'),
-      icon: <UserIcon className="h-4 w-4" />,
-      active: !activeExtra && section === 'profile',
-      onClick: () => {
-        setActiveExtra(null);
-        void navigate({ to: '/settings/profile' });
-      },
-    },
-    {
-      id: 'security',
-      label: t('settings.security'),
-      icon: <Lock className="h-4 w-4" />,
-      active: !activeExtra && section === 'security',
-      onClick: () => {
-        setActiveExtra(null);
-        void navigate({ to: '/settings/security' });
-      },
-    },
-    {
-      id: 'appearance',
-      label: t('settings.appearance'),
-      icon: <Palette className="h-4 w-4" />,
-      active: !activeExtra && section === 'appearance',
-      onClick: () => {
-        setActiveExtra(null);
-        void navigate({ to: '/settings/appearance' });
-      },
-    },
-    {
-      id: 'notifications',
-      label: t('settings.notifications'),
-      icon: <Bell className="h-4 w-4" />,
-      active: !activeExtra && section === 'notifications',
-      onClick: () => {
-        setActiveExtra(null);
-        void navigate({ to: '/settings/notifications' });
-      },
-    },
-    {
-      id: 'filters',
-      label: t('settings.filters'),
-      icon: <Bookmark className="h-4 w-4" />,
-      active: !activeExtra && section === 'filters',
-      onClick: () => {
-        setActiveExtra(null);
-        void navigate({ to: '/settings/filters' });
-      },
-    },
-    {
-      id: 'tokens',
-      label: t('settings.tokens'),
-      icon: <KeyRound className="h-4 w-4" />,
-      active: !activeExtra && section === 'tokens',
-      onClick: () => {
-        setActiveExtra(null);
-        void navigate({ to: '/settings/tokens' });
-      },
-    },
+  const tabs: HubTab[] = [
+    { id: 'profile', label: t('settings.profile.title'), content: wrap(<ProfileTab />) },
+    { id: 'security', label: t('settings.security'), content: wrap(<SecurityTab />) },
+    { id: 'appearance', label: t('settings.appearance'), content: wrap(<AppearanceTab />) },
+    { id: 'notifications', label: t('settings.notifications'), content: wrap(<NotificationsTab />) },
+    { id: 'filters', label: t('settings.filters'), content: wrap(<SavedFiltersTab />) },
+    { id: 'tokens', label: t('settings.tokens'), content: wrap(<ApiTokensTab />) },
     ...extraTabs.map((slot) => ({
       id: slot.id,
       label: slot.title ?? slot.id,
-      active: activeExtra === slot.id,
-      onClick: () => setActiveExtra(slot.id),
+      content: wrap(<Slot name="settings.personal.tabs" onlyId={slot.id} slotProps={{ activeId: slot.id }} />),
     })),
   ];
 
+  const activeTab = activeExtra && extraTabs.some((s) => s.id === activeExtra) ? activeExtra : section;
+
   return (
-    <SettingsLayout title={t('settings.title')} navItems={navItems}>
-      {activeExtra ? (
-        <Slot name="settings.personal.tabs" onlyId={activeExtra} slotProps={{ activeId: activeExtra }} />
-      ) : section === 'profile' ? (
-        <ProfileTab />
-      ) : section === 'security' ? (
-        <SecurityTab />
-      ) : section === 'appearance' ? (
-        <AppearanceTab />
-      ) : section === 'notifications' ? (
-        <NotificationsTab />
-      ) : section === 'filters' ? (
-        <SavedFiltersTab />
-      ) : (
-        <ApiTokensTab />
-      )}
-    </SettingsLayout>
+    <HubPage
+      title={t('settings.title')}
+      tabs={tabs}
+      activeTab={activeTab}
+      onTabChange={(id) => {
+        if (extraTabs.some((s) => s.id === id)) {
+          setActiveExtra(id);
+          return;
+        }
+        setActiveExtra(null);
+        void navigate({ to: `/settings/${id}` });
+      }}
+    />
   );
 }

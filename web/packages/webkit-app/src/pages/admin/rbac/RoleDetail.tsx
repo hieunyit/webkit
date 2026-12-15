@@ -26,7 +26,7 @@ import {
 } from '@hieunyit/webkit-ui';
 import { useBreadcrumbTail } from '../../../shell/BreadcrumbTail';
 import { PermissionPicker } from './PermissionPicker';
-import { groupPermissionTree, useLocalized, usePermissionCatalog } from './permissions';
+import { groupPermissionTree, useLocalized, usePermissionCatalog, useRoleDescription } from './permissions';
 import { VisibleMenuPreview } from './VisibleMenuPreview';
 import { errorText } from './RolesSection';
 
@@ -76,7 +76,7 @@ function EditRoleDialog({ role, onClose, onSaved }: { role: Role; onClose: () =>
     permissions: perms,
   });
   const validate = () => {
-    setNameErr(name.trim() ? null : t('validation.required', { defaultValue: 'Bắt buộc' }));
+    setNameErr(name.trim() ? null : t('validation.required'));
     if (!name.trim()) return false;
     if (perms.length === 0) {
       setError(t('admin.rbac.role.needPermission'));
@@ -266,6 +266,7 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
   const { api } = useAuth();
   const qc = useQueryClient();
   const loc = useLocalized();
+  const roleDescription = useRoleDescription();
   const canManage = usePermission('role:manage');
   const canHistory = usePermission('audit:read');
   const catalog = usePermissionCatalog();
@@ -304,7 +305,7 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
         onBack={onBack}
         backLabel={backLabel}
         title={role.name}
-        subtitle={role.description || undefined}
+        subtitle={roleDescription(role) || undefined}
         copyableId={role.id}
         statusBadge={
           <Badge variant={role.is_system ? 'primary' : 'default'}>
@@ -332,33 +333,65 @@ export function RoleDetail({ roleId, onBack }: { roleId: string; onBack: () => v
                 <CardHeader>
                   <CardTitle>{t('admin.rbac.role.permissionsCount', { count: role.permissions.length })}</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-3">
-                  {groups.map((g) => (
-                    <div key={g.key} data-group={g.key}>
-                      <div className="mb-1 flex items-center gap-2 text-[length:var(--wk-text-sm)] font-semibold">
-                        {g.label}
-                        {g.plugin && <Badge>{t('rolePerm.pluginTag')}</Badge>}
-                        {g.pluginDisabled && (
-                          <Badge variant="warning" title={t('rolePerm.pluginOffHint')} data-testid="wk-perm-plugin-off">
-                            {t('rolePerm.pluginOff')}
-                          </Badge>
-                        )}
-                      </div>
-                      <ul className="space-y-1 pl-2">
-                        {g.items.map((p) => (
-                          <li key={p.code} className="text-[length:var(--wk-text-sm)]">
-                            <span className="font-mono text-[length:var(--wk-text-xs)]">{p.code}</span>
-                            {p.is_global_only && (
-                              <Badge variant="warning" className="ml-2" title={t('admin.rbac.globalOnlyHint')}>
-                                {t('admin.rbac.globalOnly')}
-                              </Badge>
-                            )}
-                            <span className="ml-2 text-[var(--wk-muted-fg)]">{loc(p.description)}</span>
-                          </li>
+                <CardContent className="p-0">
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-[length:var(--wk-text-sm)]">
+                      <thead className="border-b border-[var(--wk-border)] text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-wide text-[var(--wk-muted-fg)]">
+                        <tr>
+                          <th scope="col" className="px-4 py-2.5">
+                            {t('admin.rbac.colPermission')}
+                          </th>
+                          <th scope="col" className="px-4 py-2.5">
+                            {t('admin.colDescription')}
+                          </th>
+                          <th scope="col" className="whitespace-nowrap px-4 py-2.5 text-right">
+                            {t('admin.colScope')}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {groups.map((g) => (
+                          <React.Fragment key={g.key}>
+                            <tr data-group={g.key} className="border-b border-[var(--wk-border)] bg-[var(--wk-subtle)]">
+                              <td colSpan={3} className="px-4 py-2">
+                                <div className="flex items-center gap-2 font-semibold text-[var(--wk-fg)]">
+                                  <span>{g.label}</span>
+                                  {g.plugin && <Badge>{t('rolePerm.pluginTag')}</Badge>}
+                                  {g.pluginDisabled && (
+                                    <Badge variant="warning" title={t('rolePerm.pluginOffHint')} data-testid="wk-perm-plugin-off">
+                                      {t('rolePerm.pluginOff')}
+                                    </Badge>
+                                  )}
+                                  <span className="ml-auto font-mono text-[length:var(--wk-text-xs)] font-normal text-[var(--wk-muted-fg)]">
+                                    {g.items.length}
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>
+                            {g.items.map((p) => (
+                              <tr key={p.code} className="border-b border-[var(--wk-border)] last:border-b-0">
+                                <td className="whitespace-nowrap px-4 py-2 font-mono text-[length:var(--wk-text-xs)]">
+                                  <span className={p.is_plugin_disabled ? 'line-through text-[var(--wk-muted-fg)]' : ''}>
+                                    {p.code}
+                                  </span>
+                                </td>
+                                <td className="px-4 py-2 text-[var(--wk-muted-fg)]">{loc(p.description) || '—'}</td>
+                                <td className="whitespace-nowrap px-4 py-2 text-right">
+                                  {p.is_global_only ? (
+                                    <Badge variant="warning" title={t('admin.rbac.globalOnlyHint')}>
+                                      {t('admin.rbac.globalOnly')}
+                                    </Badge>
+                                  ) : (
+                                    <span className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">—</span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </React.Fragment>
                         ))}
-                      </ul>
-                    </div>
-                  ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </CardContent>
               </Card>
             ),

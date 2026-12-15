@@ -19,7 +19,7 @@ export function PermissionsCatalog() {
       .filter((p) => !url.pmodule || p.module === url.pmodule)
       .filter((p) => !needle || `${p.code} ${loc(p.description)}`.toLowerCase().includes(needle))
       .map((p) => ({ ...p, id: p.code }));
-  }, [catalog.data, url.pq, url.pmodule]);
+  }, [catalog.data, url.pq, url.pmodule, loc]);
 
   const columns = useMemo<ColumnDef<PermissionEntry & { id: string }, any>[]>(
     () => [
@@ -60,7 +60,7 @@ export function PermissionsCatalog() {
           ),
       },
     ],
-    [t],
+    [t, loc],
   );
 
   return (

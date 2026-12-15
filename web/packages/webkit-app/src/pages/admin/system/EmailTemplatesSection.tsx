@@ -23,7 +23,7 @@ import { EmailPreviewFrame } from './EmailPreviewFrame';
 type Locale = 'vi' | 'en';
 export type Tpl = { code?: string; locale?: string; subject?: string; body_text?: string; body_html?: string; version?: number; updated_at?: string };
 
-const SAMPLE: Record<string, string> = {
+const SAMPLE_VI: Record<string, string> = {
   name: 'Nguyễn Văn A',
   email: 'nguyen.a@example.com',
   link: 'https://app.example.com/action/abc123',
@@ -33,8 +33,18 @@ const SAMPLE: Record<string, string> = {
   expires_in: '24 giờ',
 };
 
+const SAMPLE_EN: Record<string, string> = {
+  name: 'Alex Nguyen',
+  email: 'alex.nguyen@example.com',
+  link: 'https://app.example.com/action/abc123',
+  url: 'https://app.example.com/action/abc123',
+  token: 'abc123',
+  app_name: 'Webkit',
+  expires_in: '24 hours',
+};
+
 /** Thay biến {{ biến }} bằng dữ liệu mẫu để xem trước (không gọi server, không gửi email). */
-export function renderTemplatePreview(src: string, vars: Record<string, string> = SAMPLE): string {
+export function renderTemplatePreview(src: string, vars: Record<string, string> = SAMPLE_VI): string {
   return src.replace(/\{\{\s*\.?([\w.]+)\s*\}\}/g, (_m, k: string) => vars[k] ?? `[${k}]`);
 }
 
@@ -131,8 +141,12 @@ function TemplateEditor({ tpl, items, onClose }: { tpl: Tpl; items: Tpl[]; onClo
 
   const existing = useMemo(() => items.find((x) => x.code === code.trim() && x.locale === locale), [items, code, locale]);
   const previewDoc = useMemo(
-    () => renderTemplatePreview(bodyHtml || `<pre style="font-family:inherit;white-space:pre-wrap">${bodyText.replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]!)}</pre>`),
-    [bodyHtml, bodyText],
+    () =>
+      renderTemplatePreview(
+        bodyHtml || `<pre style="font-family:inherit;white-space:pre-wrap">${bodyText.replace(/[<>&]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[c]!)}</pre>`,
+        locale === 'en' ? SAMPLE_EN : SAMPLE_VI,
+      ),
+    [bodyHtml, bodyText, locale],
   );
 
   const save = async () => {

@@ -40,6 +40,7 @@ paths:
     get:
       operationId: listResources
       summary: Danh sách tài nguyên
+      x-summary-en: List resources
       tags: [inventory]
       x-permission: resource:read
       parameters:
@@ -114,6 +115,7 @@ paths:
     post:
       operationId: createResource
       summary: Tạo tài nguyên mới
+      x-summary-en: Create a resource
       tags: [inventory]
       x-permission: resource:write
       parameters:
@@ -166,6 +168,7 @@ paths:
     post:
       operationId: batchUpdateResources
       summary: Cập nhật hàng loạt nhãn hoặc trạng thái tài nguyên
+      x-summary-en: Batch update resource labels or status
       description: >-
         Tất cả hoặc không gì. Nhận items [{id, version}] (1-200): version là phiên bản (ETag) của tài nguyên đọc từ GET /resources, so như If-Match của PATCH trên dòng đã khoá. Gửi ids/filter hoặc thiếu version là 428 if_match_required; version cũ là lỗi etag_mismatch của mục đó và cả lô rollback. Không có chế độ filter: "chọn tất cả N" lấy danh sách (kèm version) rồi gửi items. Quyền resource:write kiểm tra trên phạm vi của từng tài nguyên, như PATCH /resources/{resource_id}.
       tags: [inventory]
@@ -224,6 +227,7 @@ paths:
     post:
       operationId: batchDeleteResources
       summary: Xoá hẳn hàng loạt tài nguyên đã lưu trữ
+      x-summary-en: Batch permanently delete archived resources
       description: >-
         Tất cả hoặc không gì. Nhận items [{id, version}] như batchUpdate (thiếu version là 428, version cũ là etag_mismatch). Chỉ tài nguyên đã lưu trữ (archived) mới xoá được; còn active thì lỗi invalid_state_transition. Quyền resource:archive kiểm tra trên phạm vi của từng tài nguyên. Lịch sử audit vẫn giữ.
       tags: [inventory]
@@ -273,6 +277,7 @@ paths:
     get:
       operationId: getResource
       summary: Chi tiết tài nguyên
+      x-summary-en: Get resource details
       tags: [inventory]
       x-permission: resource:read
       parameters:
@@ -304,6 +309,7 @@ paths:
     patch:
       operationId: updateResource
       summary: Cập nhật tài nguyên theo JSON Merge Patch
+      x-summary-en: Update resource via JSON Merge Patch
       tags: [inventory]
       x-permission: resource:write
       parameters:
@@ -355,6 +361,7 @@ paths:
     post:
       operationId: archiveResource
       summary: Lưu trữ tài nguyên (hỗ trợ dry_run)
+      x-summary-en: Archive resource (supports dry_run)
       tags: [inventory]
       x-permission: resource:archive
       parameters:
@@ -411,6 +418,7 @@ paths:
     get:
       operationId: listResourceAttachments
       summary: Danh sách tệp đính kèm của tài nguyên (tối đa 50, một trang)
+      x-summary-en: List resource attachments (max 50, single page)
       tags: [inventory]
       x-permission: resource:read
       parameters:
@@ -441,6 +449,7 @@ paths:
     post:
       operationId: uploadResourceAttachment
       summary: Tải lên tệp đính kèm (multipart/form-data, trường file)
+      x-summary-en: Upload an attachment (multipart/form-data, field file)
       tags: [inventory]
       x-permission: resource:write
       parameters:
@@ -505,6 +514,7 @@ paths:
     delete:
       operationId: deleteResourceAttachment
       summary: Xoá tệp đính kèm (object được xoá bất đồng bộ qua sự kiện)
+      x-summary-en: Delete attachment (object removed asynchronously via event)
       tags: [inventory]
       x-permission: resource:write
       responses:

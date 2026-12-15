@@ -24,6 +24,7 @@ import (
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/platform/etag"
 	"github.com/hieunyit/webkit/go/platform/pagination"
+	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
 type UserRef struct {
@@ -298,9 +299,10 @@ func (s *Service) newInviteLookup(ctx context.Context, items []inviteUserInput) 
 
 func (s *Service) validateInviteInput(ctx context.Context, lk *inviteLookup, prefix string, in *inviteUserInput) ([]apierr.FieldError, error) {
 	var fe []apierr.FieldError
-	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
+	var emailOK bool
+	in.Email, emailOK = validate.NormalizeEmail(in.Email)
 	in.Name = strings.TrimSpace(in.Name)
-	if in.Email == "" || !strings.Contains(in.Email, "@") || len(in.Email) > 254 {
+	if !emailOK {
 		fe = append(fe, apierr.Field(prefix+"/email", "invalid_format", "Invalid email"))
 	}
 	if in.Name == "" || len([]rune(in.Name)) > 200 {

@@ -1,7 +1,7 @@
 # Demo config for cmd/server. Spec 8.1 keys with their defaults; secrets only via env WEBKIT_* (db.url, smtp.url,
 # keys.*, WEBKIT_KEYS_AUDIT_HMAC when audit.tamper_evidence is not none) - never in this file.
 app:
-  name: webkit-demo
+  name: Webkit
   base_url: http://localhost:8080
   deploy_env: dev          # production (default) enforces sslmode=verify-full and STARTTLS; tls=none SMTP only in dev
   token_prefix: wk

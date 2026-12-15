@@ -78,6 +78,15 @@ describe('O3 hub quản trị dùng HubPage', () => {
     // Token lâu không dùng (user:manage) đã chuyển sang hub IAM.
     expect(within(tablist).queryByRole('tab', { name: /Token lâu không dùng/ })).toBeNull();
   });
+
+  it('Cài đặt cá nhân: dùng tab bên trên đồng bộ HubPage và chuyển route khi đổi tab', async () => {
+    const { history } = setup('/settings/profile', []);
+    expect(await screen.findByRole('heading', { level: 1, name: /Cài đặt cá nhân/ })).toBeInTheDocument();
+    const tablist = screen.getByRole('tablist');
+    expect(tablist.className).toContain('overflow-x-auto');
+    await userEvent.setup().click(within(tablist).getByRole('tab', { name: /Bảo mật/ }));
+    await waitFor(() => expect(history.location.pathname).toBe('/settings/security'));
+  });
 });
 
 describe('O3 breadcrumb và trang chi tiết', () => {

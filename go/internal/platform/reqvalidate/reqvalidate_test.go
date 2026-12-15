@@ -272,3 +272,28 @@ func TestM_8_ConfirmLinkWithoutMFA(t *testing.T) {
 		}
 	}
 }
+
+func TestEmailFormatMatchesStrictDomainRule(t *testing.T) {
+	v, err := New(api.CoreSpec, Enforce, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reached := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(299) })
+	h := v.Wrap("POST", "/api/v1/auth/sessions", RouteOptions{}, reached)
+	for _, tc := range []struct {
+		email string
+		want  int
+	}{
+		{"admin@example.com", 299},
+		{"admin@localhost", 422},
+		{"not-an-email", 422},
+	} {
+		r := httptest.NewRequest("POST", "/api/v1/auth/sessions", bytes.NewReader([]byte(`{"email":"`+tc.email+`","password":"p"}`)))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("email %q: got %d, want %d (%s)", tc.email, w.Code, tc.want, w.Body.String())
+		}
+	}
+}

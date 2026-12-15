@@ -849,12 +849,20 @@ export const MetaBannersSchema = /* @__PURE__ */ (() =>
     }).optional(),
   }))();
 
+export const BrandSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    name: z.string().optional(),
+    logo: z.string().optional(),
+    primary: z.string().optional(),
+  }))();
+
 export const MetaSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     version: z.string(),
     commit: z.string(),
     built_at: TimestampSchema,
     deploy_env: z.string(),
+    brand: BrandSchema.optional(),
     modules: z.array(MetaModuleSchema),
     features: z.record(z.string(), z.boolean()),
     locales: z.array(z.enum(['vi', 'en'])),
@@ -983,6 +991,13 @@ export const PluginSettingsSchema = /* @__PURE__ */ (() =>
     version: z.int(),
   }))();
 
+export const SettingsBrandSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    name: z.string().min(1).max(80),
+    logo: z.string().max(262144),
+    primary: z.string().max(7).regex(new RegExp('^$|^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$')),
+  }))();
+
 export const SettingsPasswordPolicySchema = /* @__PURE__ */ (() =>
   z.strictObject({
     min_length: z.int().min(8).max(128),
@@ -1046,6 +1061,7 @@ export const SettingsPrivacySchema = /* @__PURE__ */ (() =>
 
 export const SettingsCoreSchema = /* @__PURE__ */ (() =>
   z.strictObject({
+    brand: SettingsBrandSchema,
     password_policy: SettingsPasswordPolicySchema,
     session: SettingsSessionSchema,
     smtp: SettingsSmtpSchema,
@@ -1072,6 +1088,13 @@ export const SettingsSchema = /* @__PURE__ */ (() =>
       message: I18nSchema,
     })),
     version: z.int(),
+  }))();
+
+export const SettingsBrandPatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    name: z.string().min(1).max(80).optional(),
+    logo: z.string().max(262144).optional(),
+    primary: z.string().max(7).regex(new RegExp('^$|^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$')).optional(),
   }))();
 
 export const SettingsPasswordPolicyPatchSchema = /* @__PURE__ */ (() =>
@@ -1130,6 +1153,7 @@ export const SettingsPrivacyPatchSchema = /* @__PURE__ */ (() =>
 
 export const SettingsCorePatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
+    brand: SettingsBrandPatchSchema.optional(),
     password_policy: SettingsPasswordPolicyPatchSchema.optional(),
     session: SettingsSessionPatchSchema.optional(),
     smtp: SettingsSmtpPatchSchema.optional(),

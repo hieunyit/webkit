@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useAuth, type PermissionEntry } from '@hieunyit/webkit-core';
@@ -26,7 +27,22 @@ export function usePermissionCatalog() {
 export function useLocalized() {
   const { i18n } = useTranslation();
   const lang = i18n.language?.startsWith('en') ? 'en' : 'vi';
-  return (v?: { vi: string; en: string }) => (v ? v[lang] || v.vi || v.en : '');
+  return useCallback((v?: { vi: string; en: string }) => (v ? v[lang] || v.vi || v.en : ''), [lang]);
+}
+
+/** Mô tả vai trò: vai trò hệ thống dùng bản dịch theo `code` (DB seed tiếng Việt), vai trò tuỳ chỉnh giữ nguyên. */
+export function useRoleDescription() {
+  const { t, i18n } = useTranslation('core');
+  const lang = i18n.language;
+  return useCallback(
+    (role: { is_system?: boolean; code?: string | null; description?: string | null }) => {
+      if (role.is_system && role.code) {
+        return t(`admin.rbac.systemRoleDesc.${role.code}`, { defaultValue: role.description ?? '' });
+      }
+      return role.description ?? '';
+    },
+    [t, lang],
+  );
 }
 
 /** Nhóm của cây quyền: theo plugin (nếu quyền thuộc plugin) hoặc module lõi; lõi trước, plugin sau. */

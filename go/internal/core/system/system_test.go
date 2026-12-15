@@ -22,7 +22,10 @@ import (
 func TestSYS_MetaClientErrorsAndProbes(t *testing.T) {
 	ctx := context.Background()
 	var logBuf bytes.Buffer
-	smod := system.New(system.BuildInfo{AppName: "webkit-demo", Version: "1.0.0", Commit: "abc123", DeployEnv: "staging"})
+	smod := system.New(system.BuildInfo{
+		AppName: "webkit-demo", BrandLogo: "/brand/logo.svg", BrandPrimary: "#2563eb",
+		Version: "1.0.0", Commit: "abc123", DeployEnv: "staging",
+	})
 	app := webkit.New(&config.Config{}).Middleware(contract.Middleware(t)).UseCore(smod)
 	app.SetLogger(slog.New(slog.NewJSONHandler(&logBuf, nil)))
 	app.Mount("/healthz", smod.Healthz())
@@ -67,6 +70,11 @@ func TestSYS_MetaClientErrorsAndProbes(t *testing.T) {
 	_ = json.Unmarshal(wMeta.Body.Bytes(), &mr)
 	if mr.Commit != "abc123" || mr.DeployEnv != "staging" {
 		t.Fatalf("unexpected meta: %+v", mr)
+	}
+	if mr.Brand == nil || mr.Brand.Name == nil || *mr.Brand.Name != "webkit-demo" ||
+		mr.Brand.Logo == nil || *mr.Brand.Logo != "/brand/logo.svg" ||
+		mr.Brand.Primary == nil || *mr.Brand.Primary != "#2563eb" {
+		t.Fatalf("unexpected meta brand: %+v", mr.Brand)
 	}
 
 	// POST /api/v1/client-errors -> 204 and redacts Bearer token & email in server log

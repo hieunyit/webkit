@@ -1948,6 +1948,13 @@ type BatchResult struct {
 // BatchResultMode defines model for BatchResult.Mode.
 type BatchResultMode string
 
+// Brand defines model for Brand.
+type Brand struct {
+	Logo    *string `json:"logo,omitempty"`
+	Name    *string `json:"name,omitempty"`
+	Primary *string `json:"primary,omitempty"`
+}
+
 // Dataset defines model for Dataset.
 type Dataset struct {
 	DefaultDays *int  `json:"default_days,omitempty"`
@@ -2344,6 +2351,7 @@ type MeStatus string
 type Meta struct {
 	// Banners Biểu ngữ toàn cục (spec mục 8.4 và 5): chế độ bảo trì (core.maintenance, mọi người dùng thấy) và cảnh báo mặc định bảo mật bị nới (core.session/core.password_policy; chỉ trả cho người có system:manage), kèm biểu ngữ thông báo tuỳ ý của quản trị (core.banner).
 	Banners *MetaBanners `json:"banners,omitempty"`
+	Brand   *Brand       `json:"brand,omitempty"`
 
 	// BuiltAt RFC 3339 UTC có hậu tố Z
 	BuiltAt   Timestamp `json:"built_at"`
@@ -2997,6 +3005,20 @@ type SettingsBannerPatch struct {
 // SettingsBannerPatchLevel defines model for SettingsBannerPatch.Level.
 type SettingsBannerPatchLevel string
 
+// SettingsBrand core.brand: tên ứng dụng, logo và màu chủ đạo hiển thị trên giao diện (có thể cập nhật qua System Settings).
+type SettingsBrand struct {
+	Logo    string `json:"logo"`
+	Name    string `json:"name"`
+	Primary string `json:"primary"`
+}
+
+// SettingsBrandPatch Merge-patch của core.brand (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+type SettingsBrandPatch struct {
+	Logo    *string `json:"logo,omitempty"`
+	Name    *string `json:"name,omitempty"`
+	Primary *string `json:"primary,omitempty"`
+}
+
 // SettingsCore Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings).
 type SettingsCore struct {
 	// Audit core.audit: lưu giữ và chống sửa nhật ký audit.
@@ -3004,6 +3026,9 @@ type SettingsCore struct {
 
 	// Banner core.banner: biểu ngữ thông báo của quản trị (hiện trong Meta.banners khi enabled và có message.vi).
 	Banner SettingsBanner `json:"banner"`
+
+	// Brand core.brand: tên ứng dụng, logo và màu chủ đạo hiển thị trên giao diện (có thể cập nhật qua System Settings).
+	Brand SettingsBrand `json:"brand"`
 
 	// Maintenance core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được).
 	Maintenance SettingsMaintenance `json:"maintenance"`
@@ -3028,6 +3053,9 @@ type SettingsCorePatch struct {
 
 	// Banner Merge-patch của core.banner (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
 	Banner *SettingsBannerPatch `json:"banner,omitempty"`
+
+	// Brand Merge-patch của core.brand (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	Brand *SettingsBrandPatch `json:"brand,omitempty"`
 
 	// Maintenance Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
 	Maintenance *SettingsMaintenancePatch `json:"maintenance,omitempty"`

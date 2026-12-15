@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
-	"net/mail"
 	"regexp"
 	"sync"
 	"unicode/utf8"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
 // validateAgainstSchema validates a decoded JSON value against a subset of JSON Schema Draft 2020-12: type, enum,
@@ -163,8 +163,7 @@ func compilePattern(p string) *regexp.Regexp {
 	return re
 }
 
-// isEmail accepts a bare addr-spec (no display name, no surrounding spaces), as format: email of the OpenAPI spec.
+// isEmail accepts a normalized bare addr-spec with a valid domain (matching OpenAPI format: email and Zod z.email()).
 func isEmail(s string) bool {
-	a, err := mail.ParseAddress(s)
-	return err == nil && a.Name == "" && a.Address == s
+	return validate.IsEmail(s)
 }

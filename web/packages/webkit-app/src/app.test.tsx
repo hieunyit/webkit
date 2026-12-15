@@ -68,7 +68,7 @@ describe('webkit-app shell, routes, auth 2-step + MFA, permissions, slots, short
 
     const { App } = createApp({
       modules: [sampleModule],
-      brand: { name: 'FCI Demo' },
+      brand: { name: 'Webkit' },
       apiClient: api,
       history,
       initialAuth: {
@@ -117,7 +117,7 @@ describe('webkit-app shell, routes, auth 2-step + MFA, permissions, slots, short
 
     const { App } = createApp({
       modules: [sampleModule],
-      brand: { name: 'FCI Demo' },
+      brand: { name: 'Webkit' },
       apiClient: api,
       history,
       initialAuth: {
@@ -163,7 +163,7 @@ describe('webkit-app shell, routes, auth 2-step + MFA, permissions, slots, short
 
     const { App } = createApp({
       modules: [sampleModule],
-      brand: { name: 'FCI Demo' },
+      brand: { name: 'Webkit' },
       apiClient: api,
       history,
       initialAuth: { skipInitialFetch: true },
@@ -195,7 +195,7 @@ describe('webkit-app shell, routes, auth 2-step + MFA, permissions, slots, short
 
     const { App } = createApp({
       modules: [sampleModule],
-      brand: { name: 'FCI Demo' },
+      brand: { name: 'Webkit' },
       apiClient: api,
       history,
       initialAuth: {
@@ -208,5 +208,83 @@ describe('webkit-app shell, routes, auth 2-step + MFA, permissions, slots, short
     render(<App />);
     expect(await screen.findByTestId('wk-page-404')).toBeInTheDocument();
     expect(screen.getByText('Không tìm thấy trang')).toBeInTheDocument();
+  });
+
+  it('ghi đè brand.name, brand.logo, brand.primary và document.title từ /meta và /auth/sso/providers', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/auth/sso/providers')) {
+        return jsonRes({
+          mode: 'off',
+          providers: [],
+          brand: { name: 'Acme Portal', logo: '/brand/acme.svg', primary: '#1d4ed8' },
+        });
+      }
+      return jsonRes({ items: [] });
+    });
+
+    const loginApp = createApp({
+      modules: [sampleModule],
+      brand: { name: 'Fallback Brand' },
+      apiClient: createApiClient({ fetchImpl: fetchMock as unknown as typeof fetch }),
+      history: createMemoryHistory({ initialEntries: ['/login'] }),
+      initialAuth: { skipInitialFetch: true },
+    });
+    const { unmount } = render(<loginApp.App />);
+    expect(await screen.findByText('Acme Portal')).toBeInTheDocument();
+    expect(document.querySelector('img[src="/brand/acme.svg"]')).toBeInTheDocument();
+    expect(document.documentElement.style.getPropertyValue('--wk-primary')).toBe('#1d4ed8');
+    expect(document.title).toBe('Acme Portal');
+    unmount();
+
+    const metaApp = createApp({
+      modules: [sampleModule],
+      brand: { name: 'Fallback Brand' },
+      apiClient: createApiClient({ fetchImpl: vi.fn(async () => jsonRes({ unread_count: 0 })) as unknown as typeof fetch }),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      initialAuth: {
+        skipInitialFetch: true,
+        session: { id: 's1', status: 'active', csrf_token: 'csrf1' },
+        user: { id: 'u1', email: 'alice@example.com', name: 'Alice', status: 'active', created_at: '2026-01-01T00:00:00Z' },
+        meta: {
+          version: '1.0.0',
+          deploy_env: 'production',
+          locales: ['vi', 'en'],
+          features: {},
+          brand: { name: 'Runtime Name', logo: '/brand/logo.svg', primary: '#2563eb' },
+        },
+        permissions: ['resource:read'],
+      },
+    });
+    const metaRender = render(<metaApp.App />);
+    expect(await screen.findAllByText('Runtime Name')).not.toHaveLength(0);
+    expect(document.querySelector('img[src="/brand/logo.svg"]')).toBeInTheDocument();
+    expect(document.documentElement.style.getPropertyValue('--wk-primary')).toBe('#2563eb');
+    expect(document.title).toBe('Runtime Name');
+    metaRender.unmount();
+
+    const clearedApp = createApp({
+      modules: [sampleModule],
+      brand: { name: 'Fallback Brand', logo: '/brand/logo.svg', primaryColor: '#1d4ed8' },
+      apiClient: createApiClient({ fetchImpl: vi.fn(async () => jsonRes({ unread_count: 0 })) as unknown as typeof fetch }),
+      history: createMemoryHistory({ initialEntries: ['/'] }),
+      initialAuth: {
+        skipInitialFetch: true,
+        session: { id: 's1', status: 'active', csrf_token: 'csrf1' },
+        user: { id: 'u1', email: 'alice@example.com', name: 'Alice', status: 'active', created_at: '2026-01-01T00:00:00Z' },
+        meta: {
+          version: '1.0.0',
+          deploy_env: 'production',
+          locales: ['vi', 'en'],
+          features: {},
+          brand: { name: 'Plain Brand', logo: '', primary: '' },
+        },
+        permissions: ['resource:read'],
+      },
+    });
+    render(<clearedApp.App />);
+    expect(await screen.findAllByText('Plain Brand')).not.toHaveLength(0);
+    expect(document.querySelector('img[src="/brand/logo.svg"]')).not.toBeInTheDocument();
+    expect(document.documentElement.style.getPropertyValue('--wk-primary')).toBe('');
   });
 });

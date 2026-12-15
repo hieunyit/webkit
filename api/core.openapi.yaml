@@ -136,6 +136,7 @@ paths:
     post:
       operationId: createSession
       summary: Đăng nhập bước 1 (email và mật khẩu)
+      x-summary-en: Sign in step 1 (email and password)
       tags: [auth]
       x-public: true
       x-rate-limit: 20/min/ip
@@ -185,6 +186,7 @@ paths:
     get:
       operationId: getCurrentSession
       summary: Lấy phiên hiện tại kèm csrf_token
+      x-summary-en: Get current session with csrf_token
       tags: [auth]
       x-permission: authenticated
       responses:
@@ -205,6 +207,7 @@ paths:
     delete:
       operationId: deleteCurrentSession
       summary: Đăng xuất và xoá cookie phiên
+      x-summary-en: Sign out and clear session cookie
       tags: [auth]
       x-permission: authenticated
       responses:
@@ -223,6 +226,7 @@ paths:
     post:
       operationId: verifySessionMfa
       summary: Xác thực bước 2 (TOTP, recovery code hoặc WebAuthn assertion)
+      x-summary-en: Verify step 2 (TOTP, recovery code, or WebAuthn assertion)
       tags: [auth]
       x-permission: authenticated
       x-rate-limit: 5/session
@@ -267,6 +271,7 @@ paths:
     post:
       operationId: enrollSessionMfa
       summary: Sinh secret TOTP cho lần đăng ký MFA đầu tiên
+      x-summary-en: Generate TOTP secret for initial MFA enrollment
       tags: [auth]
       x-permission: authenticated
       requestBody:
@@ -298,6 +303,7 @@ paths:
     post:
       operationId: confirmSessionMfa
       summary: Xác nhận mã TOTP lần đầu và trả mã khôi phục một lần duy nhất
+      x-summary-en: Confirm initial TOTP code and return one-time recovery codes
       tags: [auth]
       x-permission: authenticated
       x-rate-limit: 5/session
@@ -346,6 +352,7 @@ paths:
     post:
       operationId: reauthenticateSession
       summary: Mở phiên nâng cấp 15 phút bằng mã MFA
+      x-summary-en: Open a 15-minute elevated session with MFA
       description: >-
         Gửi đúng một trong code (TOTP), recovery_code, webauthn_assertion. Tài khoản chưa có yếu tố MFA nào thì
         gửi password; tài khoản đã có MFA gửi password nhận 401 invalid_credentials. Không gửi gì là 400 invalid_request.
@@ -401,6 +408,7 @@ paths:
     post:
       operationId: confirmSsoLink
       summary: Xác nhận liên kết danh tính SSO với tài khoản local sẵn có
+      x-summary-en: Confirm linking SSO identity to an existing local account
       tags: [auth]
       x-permission: authenticated
       x-rate-limit: 5/session
@@ -443,6 +451,7 @@ paths:
     post:
       operationId: createWebauthnChallenge
       summary: Lấy challenge WebAuthn cho bước MFA bằng passkey
+      x-summary-en: Get WebAuthn challenge for passkey MFA verification
       tags: [auth]
       x-permission: authenticated
       requestBody:
@@ -474,6 +483,7 @@ paths:
     post:
       operationId: requestPasswordReset
       summary: Yêu cầu đặt lại mật khẩu
+      x-summary-en: Request a password reset
       tags: [auth]
       x-public: true
       x-no-location: true
@@ -508,6 +518,7 @@ paths:
     post:
       operationId: resetPassword
       summary: Đặt mật khẩu mới bằng token đặt lại hoặc kích hoạt lại
+      x-summary-en: Set a new password using reset or reactivation token
       tags: [auth]
       x-public: true
       x-rate-limit: 10/hour/ip
@@ -555,6 +566,7 @@ paths:
     post:
       operationId: acceptInvitation
       summary: Chấp nhận lời mời và đặt mật khẩu ban đầu
+      x-summary-en: Accept invitation and set initial password
       tags: [auth]
       x-public: true
       x-rate-limit: 10/hour/ip
@@ -604,6 +616,7 @@ paths:
     post:
       operationId: confirmEmailChange
       summary: Xác nhận thay đổi email
+      x-summary-en: Confirm email change
       tags: [auth]
       x-public: true
       x-rate-limit: 10/hour/ip
@@ -637,6 +650,7 @@ paths:
     get:
       operationId: getPublicSsoConfig
       summary: Danh sách IdP đang bật và chế độ SSO cho trang đăng nhập
+      x-summary-en: List enabled IdPs and SSO mode for sign-in page
       tags: [auth]
       x-public: true
       security: []
@@ -659,6 +673,8 @@ paths:
                   deploy_env:
                     type: string
                     description: Nhãn môi trường triển khai cho trang đăng nhập (GET /meta cần đăng nhập)
+                  brand:
+                    $ref: '#/components/schemas/Brand'
                   providers:
                     type: array
                     items:
@@ -676,6 +692,7 @@ paths:
     get:
       operationId: authorizeSso
       summary: Chuyển hướng tới IdP theo OIDC Authorization Code + PKCE
+      x-summary-en: Redirect to IdP via OIDC Authorization Code + PKCE
       tags: [auth]
       x-public: true
       x-browser-flow: true
@@ -713,6 +730,7 @@ paths:
     get:
       operationId: callbackSso
       summary: Tiếp nhận callback từ IdP và khởi tạo phiên
+      x-summary-en: Handle IdP callback and establish session
       tags: [auth]
       x-public: true
       x-browser-flow: true
@@ -757,6 +775,7 @@ paths:
     get:
       operationId: logoutSsoRp
       summary: Đăng xuất phía RP (huỷ phiên rồi chuyển tới end_session_endpoint của IdP khi bật sso.rp_logout)
+      x-summary-en: RP-initiated logout (end session and redirect to IdP end_session_endpoint when sso.rp_logout is enabled)
       tags: [auth]
       x-public: true
       x-browser-flow: true
@@ -783,6 +802,7 @@ paths:
     post:
       operationId: backchannelLogoutSso
       summary: Tiếp nhận OIDC Back-Channel Logout token từ IdP
+      x-summary-en: Receive OIDC Back-Channel Logout token from IdP
       tags: [auth]
       x-public: true
       x-browser-flow: true
@@ -825,6 +845,7 @@ paths:
     get:
       operationId: getMe
       summary: Hồ sơ người dùng hiện tại
+      x-summary-en: Get current user profile
       tags: [me]
       x-permission: authenticated
       responses:
@@ -848,6 +869,7 @@ paths:
     patch:
       operationId: updateMe
       summary: Cập nhật tên hoặc ngôn ngữ cá nhân
+      x-summary-en: Update current user name or locale
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -896,6 +918,7 @@ paths:
     post:
       operationId: requestEmailChange
       summary: Yêu cầu đổi email cá nhân (cần phiên nâng cấp)
+      x-summary-en: Request email change (requires elevated session)
       tags: [me]
       x-permission: authenticated
       x-elevated: true
@@ -933,6 +956,7 @@ paths:
     get:
       operationId: getMyPreferences
       summary: Lấy cài đặt cá nhân
+      x-summary-en: Get personal preferences
       tags: [me]
       x-permission: authenticated
       responses:
@@ -956,6 +980,7 @@ paths:
     patch:
       operationId: updateMyPreferences
       summary: Cập nhật cài đặt cá nhân
+      x-summary-en: Update personal preferences
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -995,6 +1020,7 @@ paths:
     get:
       operationId: getMyPermissions
       summary: Lấy danh sách quyền hiệu lực của bản thân
+      x-summary-en: List own effective permissions
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1033,6 +1059,7 @@ paths:
     get:
       operationId: listMySessions
       summary: Danh sách phiên đang hoạt động của bản thân
+      x-summary-en: List own active sessions
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1067,6 +1094,7 @@ paths:
     delete:
       operationId: revokeMySession
       summary: Đăng xuất một thiết bị khác
+      x-summary-en: Revoke another device session
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1095,6 +1123,7 @@ paths:
     post:
       operationId: revokeOtherMySessions
       summary: Thu hồi toàn bộ phiên trên các thiết bị khác
+      x-summary-en: Revoke all sessions on other devices
       tags: [me]
       x-permission: authenticated
       requestBody:
@@ -1131,6 +1160,7 @@ paths:
     get:
       operationId: listMyLoginHistory
       summary: Lịch sử đăng nhập 30 ngày gần nhất
+      x-summary-en: Sign-in history for the last 30 days
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1165,6 +1195,7 @@ paths:
     put:
       operationId: changeMyPassword
       summary: Đổi mật khẩu và huỷ các phiên khác
+      x-summary-en: Change password and revoke other sessions
       tags: [me]
       x-permission: authenticated
       requestBody:
@@ -1203,6 +1234,7 @@ paths:
     get:
       operationId: listMyMfaFactors
       summary: Danh sách thiết bị MFA của bản thân
+      x-summary-en: List own MFA factors
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1235,6 +1267,7 @@ paths:
     post:
       operationId: createMyMfaFactor
       summary: Bắt đầu đăng ký thiết bị MFA (totp hoặc webauthn)
+      x-summary-en: Start enrolling an MFA factor (totp or webauthn)
       tags: [me]
       x-permission: authenticated
       x-elevated: true
@@ -1291,6 +1324,7 @@ paths:
     post:
       operationId: confirmMyMfaFactor
       summary: Xác nhận kích hoạt thiết bị MFA (code TOTP hoặc attestation WebAuthn)
+      x-summary-en: Confirm MFA factor activation (TOTP code or WebAuthn attestation)
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1339,6 +1373,7 @@ paths:
     delete:
       operationId: deleteMyMfaFactor
       summary: Gỡ thiết bị MFA (cần phiên nâng cấp)
+      x-summary-en: Remove an MFA factor (requires elevated session)
       tags: [me]
       x-permission: authenticated
       x-elevated: true
@@ -1368,6 +1403,7 @@ paths:
     post:
       operationId: regenerateMyRecoveryCodes
       summary: Sinh bộ 10 mã khôi phục mới (mã cũ hết hiệu lực)
+      x-summary-en: Regenerate 10 new recovery codes (invalidates previous codes)
       tags: [me]
       x-permission: authenticated
       x-elevated: true
@@ -1408,6 +1444,7 @@ paths:
     get:
       operationId: listMyApiTokens
       summary: Danh sách API token cá nhân
+      x-summary-en: List personal API tokens
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1440,6 +1477,7 @@ paths:
     post:
       operationId: createMyApiToken
       summary: Tạo API token cá nhân (hạn tối đa 90 ngày, cần phiên nâng cấp)
+      x-summary-en: Create a personal API token (max 90 days, requires elevated session)
       tags: [me]
       x-permission: authenticated
       x-elevated: true
@@ -1493,6 +1531,7 @@ paths:
     delete:
       operationId: revokeMyApiToken
       summary: Thu hồi API token cá nhân
+      x-summary-en: Revoke a personal API token
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1519,6 +1558,7 @@ paths:
     get:
       operationId: listMySavedFilters
       summary: Danh sách bộ lọc đã lưu (của mình và được chia sẻ)
+      x-summary-en: List saved filters (own and shared)
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1555,6 +1595,7 @@ paths:
     post:
       operationId: createMySavedFilter
       summary: Lưu bộ lọc mới
+      x-summary-en: Create a saved filter
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1607,6 +1648,7 @@ paths:
     patch:
       operationId: updateMySavedFilter
       summary: Cập nhật bộ lọc đã lưu (chỉ chủ sở hữu)
+      x-summary-en: Update a saved filter (owner only)
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1662,6 +1704,7 @@ paths:
     delete:
       operationId: deleteMySavedFilter
       summary: Xoá bộ lọc đã lưu
+      x-summary-en: Delete a saved filter
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1693,6 +1736,7 @@ paths:
     get:
       operationId: listMyNotifications
       summary: Danh sách thông báo trong ứng dụng
+      x-summary-en: List in-app notifications
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1735,6 +1779,7 @@ paths:
     get:
       operationId: countMyUnreadNotifications
       summary: Đếm số thông báo chưa đọc
+      x-summary-en: Count unread notifications
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1764,6 +1809,7 @@ paths:
     post:
       operationId: markMyNotificationsRead
       summary: Đánh dấu thông báo đã đọc
+      x-summary-en: Mark notifications as read
       tags: [me]
       x-permission: authenticated
       requestBody:
@@ -1809,6 +1855,7 @@ paths:
     get:
       operationId: getMyNotificationPreferences
       summary: Tuỳ chọn kênh nhận thông báo theo loại (NTF-02); tập nhỏ cố định theo loại đã đăng ký nên không phân trang
+      x-summary-en: Get notification channel preferences by type
       tags: [me]
       x-permission: authenticated
       parameters:
@@ -1845,6 +1892,7 @@ paths:
     patch:
       operationId: patchMyNotificationPreferences
       summary: Sửa tuỳ chọn kênh nhận thông báo (loại security.* không tắt được); upsert theo người dùng nên không cần If-Match
+      x-summary-en: "Update notification channel preferences (security.* cannot be disabled)"
       tags: [me]
       x-permission: authenticated
       requestBody:
@@ -1888,6 +1936,7 @@ paths:
     get:
       operationId: listMyIdentities
       summary: Danh tính SSO đã liên kết với tài khoản hiện tại
+      x-summary-en: List SSO identities linked to current account
       tags: [me, sso]
       x-permission: authenticated
       parameters:
@@ -1926,6 +1975,7 @@ paths:
     post:
       operationId: acknowledgePrivacyNotice
       summary: Xác nhận đã đọc thông báo xử lý dữ liệu cá nhân
+      x-summary-en: Acknowledge personal data processing notice
       tags: [me, privacy]
       x-permission: authenticated
       requestBody:
@@ -1966,6 +2016,7 @@ paths:
     get:
       operationId: exportMyPersonalData
       summary: Tải xuống toàn bộ dữ liệu cá nhân khung lưu trữ về bản thân
+      x-summary-en: Download all stored personal data (DSAR export)
       tags: [me, privacy]
       x-permission: authenticated
       responses:
@@ -1997,6 +2048,7 @@ paths:
     get:
       operationId: listUsers
       summary: Danh sách người dùng (hoặc tìm kiếm UserRef tối đa 20 mục khi không có user:manage)
+      x-summary-en: "List users (or search up to 20 UserRefs without user:manage)"
       tags: [users]
       x-permission: authenticated
       parameters:
@@ -2062,6 +2114,7 @@ paths:
     post:
       operationId: inviteUser
       summary: Mời người dùng mới (email hạn 72 giờ)
+      x-summary-en: Invite a new user (72-hour link)
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2101,6 +2154,7 @@ paths:
     post:
       operationId: batchInviteUsers
       summary: Mời hàng loạt tối đa 200 người dùng (tất cả hoặc không gì)
+      x-summary-en: Batch invite up to 200 users (all or nothing)
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2153,6 +2207,7 @@ paths:
     post:
       operationId: batchDisableUsers
       summary: Vô hiệu hoá hàng loạt người dùng
+      x-summary-en: Batch disable users
       description: >-
         Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter: "chọn tất cả N" lấy dòng (kèm version) qua GET /users rồi gửi items. Mỗi mục chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin).
       tags: [users]
@@ -2195,6 +2250,7 @@ paths:
     post:
       operationId: batchEnableUsers
       summary: Kích hoạt lại hàng loạt người dùng
+      x-summary-en: Batch re-enable users
       description: >-
         Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter (xem batchDisable).
       tags: [users]
@@ -2233,6 +2289,7 @@ paths:
     post:
       operationId: batchResendUserInvitations
       summary: Gửi lại lời mời hàng loạt
+      x-summary-en: Batch resend user invitations
       description: >-
         Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (chỉ mục đó lỗi). Mỗi mục chạy và commit riêng; trả 200 với kết quả từng id.
       tags: [users]
@@ -2274,6 +2331,7 @@ paths:
     get:
       operationId: getUser
       summary: Chi tiết người dùng
+      x-summary-en: Get user details
       tags: [users]
       x-permission: authenticated # handler: user:manage hoặc chính mình (spec 8.3)
       parameters:
@@ -2303,6 +2361,7 @@ paths:
     patch:
       operationId: updateUser
       summary: Cập nhật hồ sơ người dùng hoặc lịch vô hiệu hoá
+      x-summary-en: Update user profile or disable schedule
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2359,6 +2418,7 @@ paths:
     post:
       operationId: resendUserInvitation
       summary: Gửi lại lời mời (liên kết cũ hết hiệu lực)
+      x-summary-en: Resend invitation (invalidates previous link)
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2402,6 +2462,7 @@ paths:
     post:
       operationId: revokeUserInvitation
       summary: Thu hồi lời mời và chuyển người dùng sang disabled
+      x-summary-en: Revoke invitation and disable user
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2444,6 +2505,7 @@ paths:
     post:
       operationId: lockUser
       summary: Khoá người dùng (huỷ phiên, từ chối token, giữ quyền)
+      x-summary-en: Lock user (revoke sessions, reject tokens, keep roles)
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2492,6 +2554,7 @@ paths:
     post:
       operationId: unlockUser
       summary: Mở khoá người dùng
+      x-summary-en: Unlock user
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2534,6 +2597,7 @@ paths:
     post:
       operationId: disableUser
       summary: Vô hiệu hoá người dùng, chuyển quyền sở hữu và gỡ quyền/nhóm
+      x-summary-en: Disable user, transfer ownerships, and remove roles/groups
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2584,6 +2648,7 @@ paths:
     post:
       operationId: enableUser
       summary: Kích hoạt lại người dùng (không có vai trò nào)
+      x-summary-en: Re-enable user (without roles)
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2626,6 +2691,7 @@ paths:
     post:
       operationId: resetUserMfa
       summary: Đặt lại MFA và gửi liên kết kích hoạt lại 24 giờ (cần phiên nâng cấp)
+      x-summary-en: Reset MFA and send 24-hour reactivation link (requires elevated session)
       tags: [users]
       x-permission: user:manage
       x-elevated: true
@@ -2673,6 +2739,7 @@ paths:
     post:
       operationId: sendUserPasswordReset
       summary: Gửi email đặt lại mật khẩu cho người dùng
+      x-summary-en: Send password reset email to user
       tags: [users]
       x-permission: user:manage
       x-no-location: true
@@ -2718,6 +2785,7 @@ paths:
     post:
       operationId: anonymizeUser
       summary: Ẩn danh hoá dữ liệu cá nhân của người dùng đã disabled (không hoàn tác)
+      x-summary-en: Anonymize personal data of a disabled user (irreversible)
       tags: [users, privacy]
       x-permission: user:manage
       x-elevated: true
@@ -2767,6 +2835,7 @@ paths:
     get:
       operationId: getUserEffectivePermissions
       summary: Quyền hiệu lực của người dùng kèm nguồn cấp quyền
+      x-summary-en: Get user effective permissions with grant sources
       tags: [users, rbac]
       x-permission: user:manage
       parameters:
@@ -2815,6 +2884,7 @@ paths:
     get:
       operationId: listUserSessions
       summary: Danh sách phiên đang hoạt động của người dùng
+      x-summary-en: List user active sessions
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2852,6 +2922,7 @@ paths:
     post:
       operationId: revokeAllUserSessions
       summary: Thu hồi toàn bộ phiên của người dùng
+      x-summary-en: Revoke all user sessions
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2892,6 +2963,7 @@ paths:
     get:
       operationId: listUserOwnerships
       summary: Tài nguyên người dùng đang sở hữu (lõi và các module)
+      x-summary-en: List resources owned by user (core and modules)
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2944,6 +3016,7 @@ paths:
     get:
       operationId: listUserApiTokens
       summary: API token cá nhân đang hiệu lực của người dùng (chỉ metadata, không có bí mật)
+      x-summary-en: List active personal API tokens of user (metadata only)
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -2984,6 +3057,7 @@ paths:
     delete:
       operationId: revokeUserApiToken
       summary: Thu hồi API token của người dùng (ghi audit user.api_token_revoked)
+      x-summary-en: Revoke a user API token
       tags: [users]
       x-permission: user:manage
       parameters:
@@ -3016,6 +3090,7 @@ paths:
     get:
       operationId: listUnusedApiTokens
       summary: API token (cá nhân và service account) không dùng quá policies.unused_token_days ngày (IAM-11)
+      x-summary-en: List unused API tokens idle past policies.unused_token_days
       description: >-
         Danh sách cần xử lý của IAM-11: token còn hiệu lực có lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng) cũ hơn
         threshold_days. Chỉ metadata, không có bí mật. Job hằng ngày iam.unused_tokens gửi thông báo
@@ -3062,6 +3137,7 @@ paths:
     get:
       operationId: listUserIdentities
       summary: Danh tính SSO đã liên kết của người dùng
+      x-summary-en: List user linked SSO identities
       tags: [users, sso]
       x-permission: user:manage
       parameters:
@@ -3103,6 +3179,7 @@ paths:
     delete:
       operationId: unlinkUserIdentity
       summary: Gỡ liên kết danh tính SSO và huỷ phiên người dùng (cần phiên nâng cấp)
+      x-summary-en: Unlink SSO identity and revoke sessions (requires elevated session)
       tags: [users, sso]
       x-permission: user:manage
       x-elevated: true
@@ -3136,6 +3213,7 @@ paths:
     get:
       operationId: listUserHistory
       summary: Lịch sử thay đổi (audit) của người dùng
+      x-summary-en: Get user change history (audit)
       tags: [users, audit]
       x-permission: user:manage
       parameters:
@@ -3169,6 +3247,7 @@ paths:
     get:
       operationId: listGroups
       summary: Danh sách nhóm
+      x-summary-en: List groups
       tags: [groups]
       x-permission: authenticated
       parameters:
@@ -3210,6 +3289,7 @@ paths:
     post:
       operationId: createGroup
       summary: Tạo nhóm mới
+      x-summary-en: Create a group
       tags: [groups]
       x-permission: group:manage
       parameters:
@@ -3261,6 +3341,7 @@ paths:
     get:
       operationId: getGroup
       summary: Chi tiết nhóm
+      x-summary-en: Get group details
       tags: [groups]
       x-permission: authenticated
       parameters:
@@ -3290,6 +3371,7 @@ paths:
     patch:
       operationId: updateGroup
       summary: Cập nhật nhóm
+      x-summary-en: Update group
       tags: [groups]
       x-permission: group:manage
       parameters:
@@ -3340,6 +3422,7 @@ paths:
     delete:
       operationId: deleteGroup
       summary: Xoá nhóm (chỉ khi không còn role binding)
+      x-summary-en: Delete group (only when no role bindings remain)
       tags: [groups]
       x-permission: group:manage
       parameters:
@@ -3370,6 +3453,7 @@ paths:
     get:
       operationId: listGroupMembers
       summary: Danh sách thành viên nhóm
+      x-summary-en: List group members
       tags: [groups]
       x-permission: [group:manage, member:manage]
       parameters:
@@ -3404,6 +3488,7 @@ paths:
     post:
       operationId: addGroupMember
       summary: Thêm thành viên vào nhóm
+      x-summary-en: Add a member to group
       tags: [groups]
       x-permission: group:manage
       parameters:
@@ -3452,6 +3537,7 @@ paths:
     post:
       operationId: batchAddGroupMembers
       summary: Thêm hàng loạt thành viên vào nhóm
+      x-summary-en: Batch add members to group
       description: >-
         Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id. Tạo thành viên mới (như POST /groups/{group_id}/members), không sửa đối tượng đã có nên không có version/If-Match.
       tags: [groups]
@@ -3495,6 +3581,7 @@ paths:
     post:
       operationId: batchRemoveGroupMembers
       summary: Gỡ hàng loạt thành viên khỏi nhóm
+      x-summary-en: Batch remove members from group
       description: >-
         Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id. Cần If-Match là ETag của nhóm, giống DELETE /groups/{group_id}/members/{user_id} (thành viên không có version riêng): thiếu là 428, cũ là 412 cho cả request.
       tags: [groups]
@@ -3541,6 +3628,7 @@ paths:
     patch:
       operationId: updateGroupMember
       summary: Cập nhật thời hạn thành viên nhóm
+      x-summary-en: Update group member expiry
       tags: [groups]
       x-permission: group:manage
       parameters:
@@ -3585,6 +3673,7 @@ paths:
     delete:
       operationId: removeGroupMember
       summary: Bỏ thành viên khỏi nhóm
+      x-summary-en: Remove member from group
       tags: [groups]
       x-permission: group:manage
       parameters:
@@ -3613,6 +3702,7 @@ paths:
     get:
       operationId: listGroupHistory
       summary: Lịch sử thay đổi (audit) của nhóm
+      x-summary-en: Get group change history (audit)
       tags: [groups, audit]
       x-permission: [audit:read, group:manage]
       parameters:
@@ -3647,6 +3737,7 @@ paths:
     get:
       operationId: listServiceAccounts
       summary: Danh sách service account trong phạm vi người gọi quản lý
+      x-summary-en: List service accounts within caller scope
       tags: [service-accounts]
       x-permission: member:manage
       parameters:
@@ -3693,6 +3784,7 @@ paths:
     post:
       operationId: createServiceAccount
       summary: Tạo service account mới
+      x-summary-en: Create a service account
       tags: [service-accounts]
       x-permission: member:manage
       parameters:
@@ -3747,6 +3839,7 @@ paths:
     get:
       operationId: getServiceAccount
       summary: Chi tiết service account
+      x-summary-en: Get service account details
       tags: [service-accounts]
       x-permission: member:manage
       parameters:
@@ -3776,6 +3869,7 @@ paths:
     patch:
       operationId: updateServiceAccount
       summary: Cập nhật service account
+      x-summary-en: Update service account
       tags: [service-accounts]
       x-permission: member:manage
       parameters:
@@ -3828,6 +3922,7 @@ paths:
     post:
       operationId: disableServiceAccount
       summary: Vô hiệu hoá service account và ngừng mọi token
+      x-summary-en: Disable service account and stop all tokens
       tags: [service-accounts]
       x-permission: member:manage
       parameters:
@@ -3874,6 +3969,7 @@ paths:
     post:
       operationId: enableServiceAccount
       summary: Kích hoạt lại service account
+      x-summary-en: Re-enable service account
       tags: [service-accounts]
       x-permission: member:manage
       parameters:
@@ -3916,6 +4012,7 @@ paths:
     get:
       operationId: listServiceAccountTokens
       summary: Danh sách API token của service account
+      x-summary-en: List service account API tokens
       tags: [service-accounts]
       x-permission: member:manage
       parameters:
@@ -3950,6 +4047,7 @@ paths:
     post:
       operationId: createServiceAccountToken
       summary: Tạo API token cho service account (hạn tối đa 365 ngày, cần phiên nâng cấp)
+      x-summary-en: Create API token for service account (max 365 days, requires elevated session)
       tags: [service-accounts]
       x-permission: member:manage
       x-elevated: true
@@ -4002,6 +4100,7 @@ paths:
     delete:
       operationId: revokeServiceAccountToken
       summary: Thu hồi token của service account
+      x-summary-en: Revoke service account token
       tags: [service-accounts]
       x-permission: member:manage
       parameters:
@@ -4029,6 +4128,7 @@ paths:
     get:
       operationId: listServiceAccountHistory
       summary: Lịch sử thay đổi (audit) của service account
+      x-summary-en: Get service account change history (audit)
       tags: [service-accounts, audit]
       x-permission: member:manage
       parameters:
@@ -4062,6 +4162,7 @@ paths:
     get:
       operationId: listPermissions
       summary: Danh mục quyền của lõi và mọi module
+      x-summary-en: List permission catalog of core and all modules
       tags: [rbac]
       x-permission: authenticated
       parameters:
@@ -4100,6 +4201,7 @@ paths:
     get:
       operationId: listRoles
       summary: Danh sách vai trò mặc định và tuỳ chỉnh
+      x-summary-en: List system and custom roles
       tags: [rbac]
       x-permission: authenticated
       parameters:
@@ -4132,6 +4234,7 @@ paths:
     post:
       operationId: createRole
       summary: Tạo vai trò tuỳ chỉnh
+      x-summary-en: Create a custom role
       tags: [rbac]
       x-permission: role:manage
       parameters:
@@ -4189,6 +4292,7 @@ paths:
     get:
       operationId: getRole
       summary: Chi tiết vai trò
+      x-summary-en: Get role details
       tags: [rbac]
       x-permission: authenticated
       parameters:
@@ -4218,6 +4322,7 @@ paths:
     patch:
       operationId: updateRole
       summary: Cập nhật vai trò tuỳ chỉnh (hỗ trợ dry_run)
+      x-summary-en: Update custom role (supports dry_run)
       tags: [rbac]
       x-permission: role:manage
       parameters:
@@ -4287,6 +4392,7 @@ paths:
     delete:
       operationId: deleteRole
       summary: Xoá vai trò tuỳ chỉnh không còn binding
+      x-summary-en: Delete custom role with no bindings
       tags: [rbac]
       x-permission: role:manage
       parameters:
@@ -4315,6 +4421,7 @@ paths:
     get:
       operationId: listRoleHistory
       summary: Lịch sử thay đổi (audit) của vai trò
+      x-summary-en: Get role change history (audit)
       tags: [rbac, audit]
       x-permission: [audit:read, role:manage]
       parameters:
@@ -4345,6 +4452,7 @@ paths:
     get:
       operationId: listRoleBindings
       summary: Danh sách phân quyền (role bindings)
+      x-summary-en: List role bindings
       tags: [rbac]
       x-permission: authenticated # handler: member:manage (toàn hệ thống hoặc tại scope) hoặc binding của chính mình (spec 8.4)
       parameters:
@@ -4400,6 +4508,7 @@ paths:
     post:
       operationId: createRoleBinding
       summary: Gán vai trò cho user, nhóm hoặc service account
+      x-summary-en: Assign role to user, group, or service account
       tags: [rbac]
       x-permission: member:manage
       parameters:
@@ -4453,6 +4562,7 @@ paths:
     post:
       operationId: batchDeleteRoleBindings
       summary: Xoá hàng loạt phân quyền
+      x-summary-en: Batch delete role bindings
       description: >-
         Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback). Quyền member:manage được kiểm tra trên phạm vi của từng binding trước khi so version; gỡ super admin cần super admin trong phiên step-up.
       tags: [rbac]
@@ -4497,6 +4607,7 @@ paths:
     patch:
       operationId: updateRoleBinding
       summary: Cập nhật thời hạn role binding (không áp cho super admin)
+      x-summary-en: Update role binding expiry (not applicable to super admin)
       tags: [rbac]
       x-permission: member:manage
       parameters:
@@ -4545,6 +4656,7 @@ paths:
     delete:
       operationId: deleteRoleBinding
       summary: Gỡ vai trò
+      x-summary-en: Revoke role binding
       tags: [rbac]
       x-permission: member:manage
       parameters:
@@ -4576,6 +4688,7 @@ paths:
     get:
       operationId: listAuditEvents
       summary: Tra cứu nhật ký kiểm toán (mặc định 7 ngày, tối đa 92 ngày)
+      x-summary-en: Query audit events (default 7 days, max 92 days)
       tags: [audit]
       x-permission: audit:read
       # Accept: text/csv additionally needs audit:export (403 permission_denied, required_permission=audit:export).
@@ -4659,6 +4772,7 @@ paths:
     get:
       operationId: getAuditEvent
       summary: Chi tiết bản ghi audit kèm changes
+      x-summary-en: Get audit event details with changes
       tags: [audit]
       x-permission: audit:read
       parameters:
@@ -4689,6 +4803,7 @@ paths:
     get:
       operationId: listAuditActions
       summary: Danh mục hành động audit của lõi và module
+      x-summary-en: List audit actions of core and modules
       tags: [audit]
       x-permission: audit:read
       parameters:
@@ -4738,6 +4853,7 @@ paths:
     post:
       operationId: createImport
       summary: Tải lên file CSV để kiểm tra (chưa ghi dữ liệu)
+      x-summary-en: Upload CSV file for dry-run validation
       tags: [dataio]
       x-permission: authenticated
       x-rate-limit: 20/hour/user
@@ -4788,6 +4904,7 @@ paths:
     get:
       operationId: listImports
       summary: Danh sách phiên nhập dữ liệu
+      x-summary-en: List CSV import sessions
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -4835,6 +4952,7 @@ paths:
     get:
       operationId: getImport
       summary: Trạng thái và tổng kết phiên nhập
+      x-summary-en: Get import session status and summary
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -4865,6 +4983,7 @@ paths:
     get:
       operationId: listImportRows
       summary: Danh sách từng dòng trong phiên nhập
+      x-summary-en: List rows in an import session
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -4907,6 +5026,7 @@ paths:
     post:
       operationId: commitImport
       summary: Thực thi ghi dữ liệu phiên nhập trong một transaction
+      x-summary-en: Commit import session in a single transaction
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -4956,6 +5076,7 @@ paths:
     post:
       operationId: cancelImport
       summary: Huỷ phiên nhập khi chưa commit
+      x-summary-en: Cancel an uncommitted import session
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -4998,6 +5119,7 @@ paths:
     get:
       operationId: downloadImportTemplate
       summary: Tải file CSV mẫu có dòng tiêu đề chuẩn
+      x-summary-en: Download CSV template with standard header
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -5028,6 +5150,7 @@ paths:
     post:
       operationId: createExport
       summary: Tạo tác vụ xuất dữ liệu nền (CSV hoặc JSON)
+      x-summary-en: Create a background data export job (CSV or JSON)
       tags: [dataio]
       x-permission: authenticated
       x-rate-limit: 20/hour/user
@@ -5073,6 +5196,7 @@ paths:
     get:
       operationId: listExports
       summary: Danh sách file xuất của bản thân
+      x-summary-en: List own data export jobs
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -5107,6 +5231,7 @@ paths:
     get:
       operationId: getExport
       summary: Trạng thái và số dòng của tác vụ xuất
+      x-summary-en: Get export job status and row count
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -5134,6 +5259,7 @@ paths:
     get:
       operationId: downloadExportFile
       summary: Tải file đã xuất (lưu giữ 24 giờ)
+      x-summary-en: Download exported file (retained for 24 hours)
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -5171,6 +5297,7 @@ paths:
     get:
       operationId: downloadStoredFile
       summary: Tải file lưu trữ qua URL ký sẵn (Deps.Storage.PresignGet)
+      x-summary-en: Download stored file via presigned URL
       description: >-
         Token là quyền truy cập: ký HMAC, ngắn hạn (mặc định 5 phút, tối đa 1 giờ), gắn với đúng phiên bản object. Lõi
         tự stream nội dung (trình duyệt không nói chuyện với bucket). Sai, hết hạn, object đã bị thay hay xoá đều trả 404.
@@ -5215,6 +5342,7 @@ paths:
     get:
       operationId: listJobs
       summary: Danh sách hàng đợi job nền
+      x-summary-en: List background job queue
       tags: [dataio]
       x-permission: system:manage
       parameters:
@@ -5261,6 +5389,7 @@ paths:
     post:
       operationId: batchCancelJobs
       summary: Huỷ hàng loạt job
+      x-summary-en: Batch cancel background jobs
       description: >-
         Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel; version so sau bước kiểm quyền.
       tags: [dataio]
@@ -5299,6 +5428,7 @@ paths:
     post:
       operationId: batchRetryJobs
       summary: Chạy lại hàng loạt job thất bại
+      x-summary-en: Batch retry failed background jobs
       description: >-
         Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (chỉ job đó lỗi).
       tags: [dataio]
@@ -5337,6 +5467,7 @@ paths:
     get:
       operationId: getJob
       summary: Trạng thái một job nền
+      x-summary-en: Get background job status
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -5364,6 +5495,7 @@ paths:
     post:
       operationId: cancelJob
       summary: Huỷ job chưa hoàn tất
+      x-summary-en: Cancel an unfinished job
       tags: [dataio]
       x-permission: authenticated
       parameters:
@@ -5406,6 +5538,7 @@ paths:
     post:
       operationId: retryJob
       summary: Chạy lại job thất bại
+      x-summary-en: Retry a failed job
       tags: [dataio]
       x-permission: system:manage
       parameters:
@@ -5451,6 +5584,7 @@ paths:
     get:
       operationId: globalSearch
       summary: Tìm kiếm toàn cục (gộp lõi và module, tối đa 20 kết quả, lọc quyền)
+      x-summary-en: Global search across core and modules (max 20 results, permission-filtered)
       tags: [system]
       x-permission: authenticated
       x-rate-limit: 60/min/user
@@ -5509,6 +5643,7 @@ paths:
     get:
       operationId: listDatasets
       summary: Danh mục dataset báo cáo người gọi được truy vấn (đủ quyền, plugin đang bật)
+      x-summary-en: List queryable reporting datasets for caller
       tags: [reporting]
       x-permission: authenticated
       x-rate-limit: 60/min/user
@@ -5546,6 +5681,7 @@ paths:
     post:
       operationId: queryDataset
       summary: Truy vấn một dataset (chỉ trả dữ liệu đã gộp, lọc theo quyền và phạm vi người gọi)
+      x-summary-en: Query a dataset (aggregated data, filtered by caller permissions and scopes)
       description: >-
         Mọi tên chỉ số, chiều và bộ lọc phải có trong khai báo của dataset; giá trị bộ lọc được kiểm theo kiểu. Dataset
         có time_dimension nhận start_at (gồm) và end_at (không gồm), mặc định default_days ngày gần nhất, tối đa max_days ngày.
@@ -5600,6 +5736,7 @@ paths:
     get:
       operationId: getMeta
       summary: Siêu dữ liệu ứng dụng (phiên bản, tính năng, ngôn ngữ, loại nhập/xuất)
+      x-summary-en: Application metadata (version, features, locales, import/export kinds)
       tags: [system]
       x-permission: authenticated
       responses:
@@ -5622,6 +5759,7 @@ paths:
     get:
       operationId: getSettings
       summary: Lấy cài đặt hệ thống theo mục (không trả mật khẩu SMTP)
+      x-summary-en: Get system settings by section (excludes SMTP password)
       tags: [system]
       x-permission: system:manage
       responses:
@@ -5645,6 +5783,7 @@ paths:
     patch:
       operationId: updateSettings
       summary: Cập nhật cài đặt hệ thống bằng merge-patch theo mục (cần phiên nâng cấp)
+      x-summary-en: Update system settings via JSON Merge Patch (requires elevated session)
       tags: [system]
       x-permission: system:manage
       x-elevated: true
@@ -5685,6 +5824,7 @@ paths:
     get:
       operationId: listPlugins
       summary: Danh sách plugin (manifest, trạng thái, phụ thuộc, năng lực, quyền, route, job, schema cài đặt)
+      x-summary-en: List plugins (manifest, state, dependencies, capabilities, routes, jobs, settings schema)
       description: >-
         Mọi plugin biên dịch trong bản build cùng các plugin còn trong DB nhưng đã gỡ khỏi bản build (state missing).
         Tập nhỏ, một trang duy nhất (không có next_page_token). state là trạng thái hiệu lực trên pod trả lời:
@@ -5723,6 +5863,7 @@ paths:
     get:
       operationId: getPlugin
       summary: Chi tiết một plugin
+      x-summary-en: Get plugin details
       tags: [plugins]
       x-permission: system:manage
       parameters:
@@ -5752,6 +5893,7 @@ paths:
     post:
       operationId: enablePlugin
       summary: Bật plugin (cần phiên nâng cấp; xoá trạng thái tripped)
+      x-summary-en: Enable plugin (requires elevated session; clears tripped state)
       description: >-
         Từ chối 409 dependency_disabled (kèm missing[]) khi một plugin trong requires chưa bật, 409 plugin_failed khi
         plugin lỗi lúc khởi động (sửa và khởi động lại), 409 capability_not_approved khi năng lực đổi chưa được duyệt.
@@ -5793,6 +5935,7 @@ paths:
     post:
       operationId: disablePlugin
       summary: Tắt plugin (cần phiên nâng cấp; dữ liệu và role binding giữ nguyên)
+      x-summary-en: Disable plugin (requires elevated session; preserves data and role bindings)
       description: >-
         Từ chối 409 plugin_cannot_disable (can_disable false) và 409 plugin_required_by (kèm required_by[]: các plugin
         đang bật phụ thuộc plugin này). Khi tắt, route trả 404 plugin_disabled, job mới không được lấy ra chạy, event giữ
@@ -5835,6 +5978,7 @@ paths:
     post:
       operationId: approvePluginCapabilities
       summary: Duyệt bộ năng lực hiện tại của plugin (cần phiên nâng cấp)
+      x-summary-en: Approve current plugin capabilities (requires elevated session)
       description: >-
         capabilities_hash phải bằng hash hiện tại (409 capability_hash_mismatch nếu manifest đã đổi kể từ lúc tải).
         Plugin pending_approval trở lại trạng thái theo enabled. Ghi audit plugin.capabilities_approved.
@@ -5891,6 +6035,7 @@ paths:
     get:
       operationId: getPluginSettings
       summary: Giá trị cài đặt hiệu lực của plugin (không gồm trường bí mật)
+      x-summary-en: Get effective plugin settings (excludes secrets)
       tags: [plugins]
       x-permission: system:manage
       parameters:
@@ -5918,6 +6063,7 @@ paths:
     patch:
       operationId: updatePluginSettings
       summary: Cập nhật cài đặt plugin bằng merge-patch (cần phiên nâng cấp)
+      x-summary-en: Update plugin settings via JSON Merge Patch (requires elevated session)
       description: >-
         Khoá là tên cài đặt bỏ tiền tố "<plugin_id>."; mỗi giá trị được kiểm theo JSON Schema của SettingDef. Trường bí
         mật (x-secret, writeOnly hoặc format password) chỉ đặt qua biến môi trường: gửi lên là 422 mã trường
@@ -5966,6 +6112,7 @@ paths:
     get:
       operationId: listEmailTemplates
       summary: Danh sách mẫu email ghi đè (theo mã và ngôn ngữ; tập nhỏ, không phân trang)
+      x-summary-en: List overridden email templates by code and locale
       tags: [system]
       x-permission: system:manage
       parameters:
@@ -6004,6 +6151,7 @@ paths:
     put:
       operationId: putEmailTemplate
       summary: Ghi đè (upsert) một mẫu email cho một ngôn ngữ
+      x-summary-en: Upsert an email template override for a locale
       tags: [system]
       x-permission: system:manage
       parameters:
@@ -6053,6 +6201,7 @@ paths:
     post:
       operationId: sendTestEmail
       summary: Gửi email thử qua SMTP đã cấu hình
+      x-summary-en: Send a test email via configured SMTP
       tags: [system]
       x-permission: system:manage
       x-no-location: true
@@ -6089,6 +6238,7 @@ paths:
     get:
       operationId: getHealthz
       summary: Liveness probe (ngoài /api/v1, chỉ trong cluster)
+      x-summary-en: Liveness probe (outside /api/v1, cluster-internal)
       tags: [system]
       x-public: true
       security: []
@@ -6112,6 +6262,7 @@ paths:
     get:
       operationId: getReadyz
       summary: Readiness probe kiểm tra DB và migration (ngoài /api/v1)
+      x-summary-en: Readiness probe checking DB and migrations (outside /api/v1)
       tags: [system]
       x-public: true
       security: []
@@ -6141,6 +6292,7 @@ paths:
     get:
       operationId: getMetrics
       summary: Metric Prometheus (chỉ trong cluster)
+      x-summary-en: Prometheus metrics (cluster-internal)
       tags: [system]
       x-public: true
       security: []
@@ -6161,6 +6313,7 @@ paths:
     get:
       operationId: getApiDocs
       summary: Trang tài liệu API dựng từ OpenAPI spec
+      x-summary-en: API reference page built from merged OpenAPI spec
       tags: [system]
       x-permission: authenticated
       responses:
@@ -6178,6 +6331,7 @@ paths:
     get:
       operationId: listSsoProviders
       summary: Danh sách IdP đã cấu hình và trạng thái kết nối
+      x-summary-en: List configured IdPs and connection status
       tags: [sso]
       x-permission: system:manage
       parameters:
@@ -6216,6 +6370,7 @@ paths:
     post:
       operationId: testSsoProvider
       summary: Kiểm tra discovery, JWKS và xác thực client với IdP
+      x-summary-en: Test OIDC discovery, JWKS, and client auth with IdP
       tags: [sso]
       x-permission: system:manage
       parameters:
@@ -6270,6 +6425,7 @@ paths:
     get:
       operationId: listSsoGroupMappings
       summary: Danh sách ánh xạ nhóm IdP sang nhóm nội bộ
+      x-summary-en: List IdP-to-local group mappings
       tags: [sso]
       x-permission: group:manage
       parameters:
@@ -6302,6 +6458,7 @@ paths:
     post:
       operationId: createSsoGroupMapping
       summary: Tạo ánh xạ nhóm IdP (cần phiên nâng cấp, từ chối nhóm super admin)
+      x-summary-en: Create IdP group mapping (requires elevated session, blocks super admin groups)
       tags: [sso]
       x-permission: group:manage
       x-elevated: true
@@ -6351,6 +6508,7 @@ paths:
     delete:
       operationId: deleteSsoGroupMapping
       summary: Xoá ánh xạ nhóm IdP (cần phiên nâng cấp)
+      x-summary-en: Delete IdP group mapping (requires elevated session)
       tags: [sso]
       x-permission: group:manage
       x-elevated: true
@@ -6383,6 +6541,7 @@ paths:
     get:
       operationId: listScimTokens
       summary: Danh sách SCIM token
+      x-summary-en: List SCIM tokens
       tags: [sso]
       x-permission: system:manage
       parameters:
@@ -6415,6 +6574,7 @@ paths:
     post:
       operationId: createScimToken
       summary: Tạo SCIM token cho IdP (hạn tối đa 365 ngày, cần phiên nâng cấp)
+      x-summary-en: Create SCIM token for IdP (max 365 days, requires elevated session)
       tags: [sso]
       x-permission: system:manage
       x-elevated: true
@@ -6466,6 +6626,7 @@ paths:
     delete:
       operationId: revokeScimToken
       summary: Thu hồi SCIM token
+      x-summary-en: Revoke SCIM token
       tags: [sso]
       x-permission: system:manage
       parameters:
@@ -6496,6 +6657,7 @@ paths:
     get:
       operationId: getScimServiceProviderConfig
       summary: SCIM 2.0 ServiceProviderConfig
+      x-summary-en: SCIM 2.0 ServiceProviderConfig
       tags: [sso]
       x-protocol: scim
       x-rate-limit: 300/min/token
@@ -6520,6 +6682,7 @@ paths:
     get:
       operationId: listScimSchemas
       summary: SCIM 2.0 Schemas
+      x-summary-en: SCIM 2.0 Schemas
       tags: [sso]
       x-protocol: scim
       x-rate-limit: 300/min/token
@@ -6544,6 +6707,7 @@ paths:
     get:
       operationId: listScimResourceTypes
       summary: SCIM 2.0 ResourceTypes
+      x-summary-en: SCIM 2.0 ResourceTypes
       tags: [sso]
       x-protocol: scim
       x-rate-limit: 300/min/token
@@ -6568,6 +6732,7 @@ paths:
     get:
       operationId: listScimUsers
       summary: SCIM 2.0 liệt kê người dùng
+      x-summary-en: SCIM 2.0 list users
       tags: [sso]
       x-protocol: scim
       x-rate-limit: 300/min/token
@@ -6603,6 +6768,7 @@ paths:
     post:
       operationId: createScimUser
       summary: SCIM 2.0 cấp tài khoản người dùng
+      x-summary-en: SCIM 2.0 provision user
       tags: [sso]
       x-protocol: scim
       x-rate-limit: 300/min/token
@@ -6647,6 +6813,7 @@ paths:
     get:
       operationId: getScimUser
       summary: SCIM 2.0 đọc người dùng
+      x-summary-en: SCIM 2.0 get user
       tags: [sso]
       x-protocol: scim
       security:
@@ -6669,6 +6836,7 @@ paths:
     put:
       operationId: replaceScimUser
       summary: SCIM 2.0 cập nhật toàn bộ người dùng (active false = vô hiệu hoá)
+      x-summary-en: SCIM 2.0 replace user (active false = deactivate)
       tags: [sso]
       x-protocol: scim
       security:
@@ -6695,6 +6863,7 @@ paths:
     patch:
       operationId: patchScimUser
       summary: SCIM 2.0 sửa từng phần người dùng (PatchOp)
+      x-summary-en: SCIM 2.0 patch user (PatchOp)
       tags: [sso]
       x-protocol: scim
       security:
@@ -6722,6 +6891,7 @@ paths:
     delete:
       operationId: deleteScimUser
       summary: SCIM 2.0 xoá người dùng = vô hiệu hoá (active false, IAM-03); không xoá cứng
+      x-summary-en: SCIM 2.0 delete user (deactivates user, no hard delete)
       tags: [sso]
       x-protocol: scim
       security:
@@ -6739,6 +6909,7 @@ paths:
     get:
       operationId: listScimGroups
       summary: SCIM 2.0 liệt kê nhóm
+      x-summary-en: SCIM 2.0 list groups
       tags: [sso]
       x-protocol: scim
       security:
@@ -6773,6 +6944,7 @@ paths:
     post:
       operationId: createScimGroup
       summary: SCIM 2.0 tạo nhóm
+      x-summary-en: SCIM 2.0 create group
       tags: [sso]
       x-protocol: scim
       security:
@@ -6810,6 +6982,7 @@ paths:
     get:
       operationId: getScimGroup
       summary: SCIM 2.0 đọc nhóm
+      x-summary-en: SCIM 2.0 get group
       tags: [sso]
       x-protocol: scim
       security:
@@ -6828,6 +7001,7 @@ paths:
     put:
       operationId: replaceScimGroup
       summary: SCIM 2.0 thay thế nhóm (displayName và thành viên nguồn scim)
+      x-summary-en: SCIM 2.0 replace group (displayName and SCIM-managed members)
       tags: [sso]
       x-protocol: scim
       security:
@@ -6854,6 +7028,7 @@ paths:
     patch:
       operationId: patchScimGroup
       summary: SCIM 2.0 cập nhật tên và thành viên nhóm (add/replace/remove)
+      x-summary-en: SCIM 2.0 patch group name and members
       tags: [sso]
       x-protocol: scim
       security:
@@ -6880,6 +7055,7 @@ paths:
     delete:
       operationId: deleteScimGroup
       summary: SCIM 2.0 xoá nhóm (409 nếu nhóm đang được gán quyền; không xoá user)
+      x-summary-en: SCIM 2.0 delete group (409 if bound to a role)
       tags: [sso]
       x-protocol: scim
       security:
@@ -6896,6 +7072,7 @@ paths:
     get:
       operationId: getPrivacyNotice
       summary: Phiên bản hiện tại của thông báo xử lý dữ liệu cá nhân
+      x-summary-en: Get current personal data processing notice
       tags: [privacy]
       x-permission: authenticated
       responses:
@@ -6921,6 +7098,7 @@ paths:
     put:
       operationId: publishPrivacyNotice
       summary: Phát hành phiên bản mới của thông báo xử lý dữ liệu cá nhân (cần phiên nâng cấp)
+      x-summary-en: Publish a new personal data notice version (requires elevated session)
       tags: [privacy]
       x-permission: system:manage
       x-elevated: true
@@ -6977,6 +7155,7 @@ paths:
     post:
       operationId: reportClientError
       summary: Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log)
+      x-summary-en: Ingest browser error report (redacted before logging)
       tags: [system]
       x-permission: authenticated
       x-rate-limit: 30/min/session
@@ -9120,6 +9299,18 @@ components:
             message:
               $ref: '#/components/schemas/I18n'
 
+    Brand:
+      type: object
+      x-not-resource: true
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        logo:
+          type: string
+        primary:
+          type: string
+
     Meta:
       type: object
       x-not-resource: true
@@ -9134,6 +9325,8 @@ components:
           $ref: '#/components/schemas/Timestamp'
         deploy_env:
           type: string
+        brand:
+          $ref: '#/components/schemas/Brand'
         modules:
           type: array
           items:
@@ -9621,14 +9814,37 @@ components:
           type: string
           maxLength: 500
 
+    SettingsBrand:
+      description: >-
+        core.brand: tên ứng dụng, logo và màu chủ đạo hiển thị trên giao diện (có thể cập nhật qua System Settings).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      required: [name, logo, primary]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        logo:
+          type: string
+          maxLength: 262144
+        primary:
+          type: string
+          maxLength: 7
+          pattern: '^$|^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
+
     SettingsCore:
       description: >-
         Mục core của cài đặt hệ thống (mỗi khoá là một SettingDef của component settings).
       type: object
       x-not-resource: true
       additionalProperties: false
-      required: [password_policy, session, smtp, banner, maintenance, audit, privacy]
+      required: [brand, password_policy, session, smtp, banner, maintenance, audit, privacy]
       properties:
+        brand:
+          $ref: '#/components/schemas/SettingsBrand'
         password_policy:
           $ref: '#/components/schemas/SettingsPasswordPolicy'
         session:
@@ -9805,6 +10021,26 @@ components:
           type: string
           maxLength: 500
 
+    SettingsBrandPatch:
+      description: >-
+        Merge-patch của core.brand (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        logo:
+          type: string
+          maxLength: 262144
+        primary:
+          type: string
+          maxLength: 7
+          pattern: '^$|^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
+
     SettingsCorePatch:
       description: >-
         Merge-patch của mục core: chỉ gửi khoá cần đổi.
@@ -9812,6 +10048,8 @@ components:
       x-not-resource: true
       additionalProperties: false
       properties:
+        brand:
+          $ref: '#/components/schemas/SettingsBrandPatch'
         password_policy:
           $ref: '#/components/schemas/SettingsPasswordPolicyPatch'
         session:

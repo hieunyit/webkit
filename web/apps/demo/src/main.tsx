@@ -11,8 +11,9 @@ void loadPlugins(plugins).then((loaded) =>
     modules: [showcase],
     plugins: loaded,
     brand: {
-      name: 'FCI Inventory',
-      primaryColor: '#1d4ed8',
+      name: 'Webkit',
+      logo: '/brand/logo.svg',
+      primaryColor: '#2563eb',
       primaryForegroundColor: '#ffffff',
     },
   }).mount('#root'),

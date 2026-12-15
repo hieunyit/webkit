@@ -36,7 +36,7 @@ describe('demo app with inventory module', () => {
 
     const { App } = createApp({
       modules: [inventory],
-      brand: { name: 'FCI Inventory', primaryColor: '#1d4ed8', primaryForegroundColor: '#ffffff' },
+      brand: { name: 'Webkit', primaryColor: '#2563eb', primaryForegroundColor: '#ffffff' },
       apiClient: api,
       history,
       initialAuth: {
@@ -70,7 +70,7 @@ describe('TestM_7: inventory hidden_count', () => {
     });
     const { App } = createApp({
       modules: [inventory],
-      brand: { name: 'FCI Inventory' },
+      brand: { name: 'Webkit' },
       apiClient: createApiClient({ fetchImpl: fetchMock as unknown as typeof fetch }),
       history: createMemoryHistory({ initialEntries: ['/resources'] }),
       initialAuth: {
