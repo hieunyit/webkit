@@ -616,7 +616,7 @@ Luồng đăng nhập SSO:
 User bấm “Đăng nhập bằng &lt;IdP&gt;” → GET /api/v1/auth/sso/{provider_id}/authorize?return_to=/resources.
 Khung sinh state, nonce, code_verifier, ghi cookie __Host-sso, chuyển hướng tới IdP.
 IdP xác thực user rồi chuyển về GET /api/v1/auth/sso/{provider_id}/callback?code=...&amp;state=...&amp;iss=....
-Khung kiểm state, iss; đổi code lấy token qua kênh server–server (xác thực client bằng private_key_jwt hoặc client secret); kiểm ID token; tìm user theo (issuer, sub).
+Khung kiểm state, iss; đổi code lấy token qua kênh server–server (xác thực client bằng client secret qua client_secret_post; private_key_jwt chưa được hỗ trợ); kiểm ID token; tìm user theo (issuer, sub).
 Cần liên kết thì phiên ở trạng thái pending_link; cần MFA của khung thì pending_mfa; xong thì phiên active, đổi ID phiên, ghi audit sso.login, chuyển về return_to.
 Lỗi trong luồng chuyển về /login?error=&lt;mã&gt; (mã ở mục 6.2 tab Chuẩn API); giao diện chỉ hiện thông điệp chung kèm request_id, chi tiết kỹ thuật chỉ nằm trong log.
 3.14 Dữ liệu cá nhân (PRIV)
@@ -1040,7 +1040,7 @@ off
 off / optional / enforced (SSO-01)
 sso.providers[]
 rỗng
-Mỗi IdP: id, tên nút, issuer, client_id, cách xác thực client (private_key_jwt hoặc client_secret_post), scopes, claim nhóm, amr/acr chấp nhận; cấu hình IdP nằm trong file để mọi thay đổi đi qua review
+Mỗi IdP: id, tên nút, issuer, client_id, cách xác thực client client_secret_post (private_key_jwt chưa được hỗ trợ), scopes, claim nhóm, amr/acr chấp nhận; cấu hình IdP nằm trong file để mọi thay đổi đi qua review
 sso.provisioning, sso.allowed_domains
 invite_only, rỗng
 SSO-05, SSO-06
@@ -1076,7 +1076,7 @@ Khoá mã hoá secret TOTP, dạng danh sách có số phiên bản
 WEBKIT_KEYS_CSRF
 Khoá ký CSRF token
 WEBKIT_SSO_&lt;ID&gt;_CLIENT_KEY
-Khoá riêng (private_key_jwt) hoặc client secret của từng IdP
+Client secret của từng IdP (private_key_jwt chưa được hỗ trợ)
 WEBKIT_KEYS_SSO_COOKIE
 Khoá mã hoá cookie tạm __Host-sso, có số phiên bản
 Bí mật KHÔNG ĐƯỢC nằm trong webkit.yaml hay bất kỳ file nào trong repo; khung từ chối khởi động nếu thấy khoá bí mật trong file.

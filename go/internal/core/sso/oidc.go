@@ -46,7 +46,10 @@ func (r *runtime) connect(ctx context.Context) (*oidc.Provider, error) {
 }
 
 func (r *runtime) oauth(p *oidc.Provider, redirect string) *oauth2.Config {
-	return &oauth2.Config{ClientID: r.p.ClientID, ClientSecret: r.p.ClientSecret, Endpoint: p.Endpoint(), RedirectURL: redirect, Scopes: r.p.Scopes}
+	endpoint := p.Endpoint()
+	// Config validation only permits client_secret_post; set it explicitly instead of relying on oauth2 auto-detection.
+	endpoint.AuthStyle = oauth2.AuthStyleInParams
+	return &oauth2.Config{ClientID: r.p.ClientID, ClientSecret: r.p.ClientSecret, Endpoint: endpoint, RedirectURL: redirect, Scopes: r.p.Scopes}
 }
 
 func (r *runtime) verifier(p *oidc.Provider, now func() time.Time) *oidc.IDTokenVerifier {

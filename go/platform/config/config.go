@@ -26,7 +26,7 @@ type SSOProviderConfig struct {
 	Name       string   `yaml:"name" json:"name"`
 	Issuer     string   `yaml:"issuer" json:"issuer"`
 	ClientID   string   `yaml:"client_id" json:"client_id"`
-	ClientAuth string   `yaml:"client_auth" json:"client_auth"` // private_key_jwt | client_secret_post
+	ClientAuth string   `yaml:"client_auth" json:"client_auth"` // client_secret_post (only supported method)
 	Scopes     []string `yaml:"scopes" json:"scopes"`
 	GroupClaim string   `yaml:"group_claim" json:"group_claim"`
 	AcceptAMR  []string `yaml:"accept_amr" json:"accept_amr"`
@@ -420,8 +420,8 @@ func (c *Config) Validate() error {
 			if u, err := url.Parse(p.Issuer); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 				addErr(pfx+".issuer", "must be a valid http/https URL")
 			}
-			if p.ClientAuth != "" && !slices.Contains([]string{"private_key_jwt", "client_secret_post"}, p.ClientAuth) {
-				addErr(pfx+".client_auth", "must be private_key_jwt or client_secret_post")
+			if p.ClientAuth != "" && p.ClientAuth != "client_secret_post" {
+				addErr(pfx+".client_auth", "must be client_secret_post; other client authentication methods are not supported")
 			}
 		}
 	}

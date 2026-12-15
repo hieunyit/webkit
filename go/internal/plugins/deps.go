@@ -77,11 +77,10 @@ func (m *Manager) Violate(id, kind, value string) {
 // ErrCapability is returned by the plugin Deps wrappers for a call outside the declared capabilities.
 var ErrCapability = errors.New("outside the plugin's declared capabilities")
 
-// SharedDeps is the fallback DepsBuilder used until P2's isolated builder is wired: the plugin keeps the shared core
-// pool, and Audit/Events/Jobs are wrapped with capability checks (defence in depth at the Go level only).
-//
-// TODO(P2): replace with pluginiso (own login role webkit_plugin_<id>, own pool, core_api views/functions, egress
-// client, secrets). Until then a plugin can still reach core.* through Deps.DB (PLATFORM-EXT-PLAN §1.8).
+// SharedDeps adds Go-level capability checks to Audit/Events/Jobs. It does not provide database or network isolation:
+// the caller must supply already-scoped Deps when isolation is required. The application wires pluginiso.Builder for
+// non-trusted plugins; pluginiso also uses SharedDeps to add these checks around its isolated Deps. A direct fallback
+// to SharedDeps (for example in a harness without pluginiso configured) must not be treated as production isolation.
 type SharedDeps struct{}
 
 // Deps implements DepsBuilder.

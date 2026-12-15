@@ -19,7 +19,7 @@ type Provider struct {
 	ClientSecret string // env WEBKIT_SSO_<ID>_CLIENT_KEY; private_key_jwt is not supported (see docs/progress/A2.md)
 	Scopes       []string
 	GroupsClaim  string
-	ClientAuth   string   // client_secret_post (default) | private_key_jwt (unsupported, rejected at login)
+	ClientAuth   string   // client_secret_post (only supported method; enforced during config validation)
 	AcceptAMR    []string // amr values this IdP is trusted to assert for MFA (both lists empty = Config.AMRValues)
 	AcceptACR    []string // acr values, same rule
 	IPRanges     []string // optional CIDRs the IdP calls back-channel logout from (spec 7); empty = any

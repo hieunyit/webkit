@@ -87,14 +87,16 @@ func (a *App) setupPlugins() error {
 	}
 	m.SetDB(a.pool)
 	m.SetListenURL(a.cfg.DB.ListenURL)
-	if a.pool != nil { // P7 (M1, H3): the approval state decides critical and the limits before anything runs
+	if a.pool != nil && a.hasPlugins() { // P7 (M1, H3): approvals decide plugin limits before any plugin code runs
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		if err := m.Refresh(ctx); err != nil {
-			a.log.Warn("plugin state not loaded at startup; treating plugins as approved", "err", err)
-		} else {
-			a.pluginRowsLoaded = true
-		}
+		err := m.Refresh(ctx)
 		cancel()
+		if err != nil {
+			// Do not initialize plugins from their shipped manifests when the persisted approval state is unavailable.
+			// Init can access secrets and egress through the capability-scoped Deps, so a DB read failure must fail closed.
+			return fmt.Errorf("load plugin approval state: %w", err)
+		}
+		a.pluginRowsLoaded = true
 		m.ApplyApproval()
 	}
 	for _, p := range m.Plugins() {
@@ -223,7 +225,7 @@ func (a *App) initPlugin(ctx context.Context, mod module.Module, d module.Deps) 
 	}
 	if !a.pluginRowsLoaded && a.pool != nil { // P7 (H3): the approved capabilities must be known before Init
 		if rerr := m.Refresh(ctx); rerr != nil {
-			a.log.Warn("plugin state not loaded before Init; capabilities from the manifests", "err", rerr)
+			return fmt.Errorf("load plugin approval state before initializing %s: %w", p.ID, rerr)
 		}
 		a.pluginRowsLoaded = true
 	}
