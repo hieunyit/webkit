@@ -100,6 +100,31 @@ sso:
 	if !c.Feature("scim") || !c.Feature("webauthn") {
 		t.Fatalf("features = %v", c.Features)
 	}
+	for _, method := range []string{"client_secret_basic", "client_secret_post", "private_key_jwt"} {
+		cp := *c
+		cp.SSO.Providers = []SSOProviderConfig{{ID: "corp", Issuer: "https://idp.example.com", ClientID: "webkit", ClientAuth: method}}
+		if err := cp.Validate(); err != nil {
+			t.Errorf("client_auth %q rejected: %v", method, err)
+		}
+	}
+	if err := func() error {
+		cp := *c
+		cp.SSO.Providers = []SSOProviderConfig{{ID: "corp", Issuer: "http://idp.example.com", ClientID: "webkit"}}
+		return cp.Validate()
+	}(); err == nil {
+		t.Error("production-like deploy_env must reject an HTTP OIDC issuer")
+	}
+	dev := *c
+	dev.App.DeployEnv = "dev"
+	dev.SSO.Providers = []SSOProviderConfig{{ID: "corp", Issuer: "http://idp.local", ClientID: "webkit"}}
+	if err := dev.Validate(); err != nil {
+		t.Errorf("dev deploy_env should allow an HTTP local OIDC issuer: %v", err)
+	}
+	withWrongKeyID := *c
+	withWrongKeyID.SSO.Providers = []SSOProviderConfig{{ID: "corp", Issuer: "https://idp.example.com", ClientID: "webkit", ClientAuth: "client_secret_post", ClientKeyID: "key-1"}}
+	if err := withWrongKeyID.Validate(); err == nil {
+		t.Error("client_key_id should be rejected unless client_auth=private_key_jwt")
+	}
 
 	// Invalid cases
 	bad := []struct {

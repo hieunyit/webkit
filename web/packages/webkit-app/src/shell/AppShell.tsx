@@ -38,6 +38,9 @@ import { BreadcrumbTailContext } from './BreadcrumbTail';
 import { NOTIFICATION_COUNT_KEY } from './notificationKeys';
 import { Topbar } from './Topbar';
 
+const SESSION_EXPIRY_WARNING_MS = 5 * 60 * 1000;
+const SESSION_EXPIRY_REFRESH_MS = 15_000;
+
 const UserMenu = lazy(() => import('./UserMenu'));
 const ShellDialogs = lazy(() => import('./ShellDialogs'));
 const Sidebar = lazy(() => import('./Sidebar').then((module) => ({ default: module.Sidebar })));
@@ -158,6 +161,53 @@ function getInitials(name?: string, email?: string): string {
     return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
   }
   return source.slice(0, 2).toUpperCase();
+}
+
+/** Chỉ dùng timer dày trong 5 phút cuối; trước đó một timeout duy nhất đánh thức banner đúng lúc. */
+function SessionExpiryBanner({
+  session,
+  onExtend,
+}: {
+  session: ReturnType<typeof useAuth>['session'];
+  onExtend: () => void;
+}) {
+  const { t } = useTranslation('core');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const idleAt = session?.idle_expires_at ? Date.parse(session.idle_expires_at) : Infinity;
+  const absAt = session?.expires_at ? Date.parse(session.expires_at) : Infinity;
+  const expiresAt = Math.min(idleAt, absAt);
+  const nearExpiry = expiresAt - nowMs <= SESSION_EXPIRY_WARNING_MS;
+  const expired = expiresAt <= nowMs;
+
+  useEffect(() => {
+    if (!Number.isFinite(expiresAt) || expired) return;
+    if (!nearExpiry) {
+      const timer = window.setTimeout(() => setNowMs(Date.now()), Math.max(0, expiresAt - Date.now() - SESSION_EXPIRY_WARNING_MS));
+      return () => window.clearTimeout(timer);
+    }
+    const timer = window.setInterval(() => setNowMs(Date.now()), SESSION_EXPIRY_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [expiresAt, nearExpiry, expired]);
+
+  const msLeft = Math.min(idleAt, absAt) - nowMs;
+  if (!session || !Number.isFinite(msLeft) || msLeft <= 0 || msLeft >= SESSION_EXPIRY_WARNING_MS) return null;
+
+  // Chỉ gia hạn được khi giới hạn gần nhất là idle; hạn tuyệt đối thì phải đăng nhập lại.
+  const canExtend = idleAt <= absAt;
+  return (
+    <div
+      role="status"
+      className="flex items-center gap-3 border-b border-[var(--wk-border)] bg-[var(--wk-warning-soft)] px-4 py-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)]"
+    >
+      <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--wk-warning)]" aria-hidden="true" />
+      <span>{t('banners.sessionExpiring')}</span>
+      {canExtend && (
+        <button type="button" onClick={onExtend} className="ml-auto font-medium text-[var(--wk-primary)] hover:underline">
+          {t('banners.extendSession')}
+        </button>
+      )}
+    </div>
+  );
 }
 
 export function AppShell({
@@ -293,19 +343,6 @@ export function AppShell({
   const deployEnv = meta?.deploy_env?.toLowerCase();
   const showDeployEnvBadge = Boolean(deployEnv && deployEnv !== 'production' && deployEnv !== 'prod');
 
-  // Cảnh báo sắp hết phiên: đo theo mốc đến sớm hơn trong idle_expires_at và expires_at (tuyệt đối), cập nhật mỗi 15 giây.
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 15_000);
-    return () => clearInterval(timer);
-  }, []);
-  const idleAt = session?.idle_expires_at ? Date.parse(session.idle_expires_at) : Infinity;
-  const absAt = session?.expires_at ? Date.parse(session.expires_at) : Infinity;
-  const msLeft = Math.min(idleAt, absAt) - nowMs;
-  const sessionExpiringSoon = Number.isFinite(msLeft) && msLeft > 0 && msLeft < 5 * 60 * 1000;
-  /** Chỉ gia hạn được khi giới hạn gần nhất là idle (mỗi request hợp lệ làm trượt idle); hạn tuyệt đối thì phải đăng nhập lại. */
-  const canExtend = idleAt <= absAt;
-
   const segmentLabelMap: Record<string, string> = {
     admin: t('nav.sectionAdmin'),
     iam: t('nav.adminIam'),
@@ -382,7 +419,6 @@ export function AppShell({
         brand={brand}
         brandLetter={brandLetter}
         deployBadge={showDeployEnvBadge ? <EnvBadge env={deployEnv!} /> : undefined}
-        searchPlaceholder={t('app.searchPlaceholder')}
         openSearchLabel={t('nav.openSearch')}
         openMenuLabel={t('nav.openMenu')}
         inboxLabel={t('nav.inbox')}
@@ -444,20 +480,7 @@ export function AppShell({
           )}
         </div>
       )}
-      {sessionExpiringSoon && (
-        <div
-          role="status"
-          className="flex items-center gap-3 border-b border-[var(--wk-border)] bg-[var(--wk-warning-soft)] px-4 py-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)]"
-        >
-          <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--wk-warning)]" aria-hidden="true" />
-          <span>{t('banners.sessionExpiring')}</span>
-          {canExtend && (
-            <button type="button" onClick={() => void refreshSession()} className="ml-auto font-medium text-[var(--wk-primary)] hover:underline">
-              {t('banners.extendSession')}
-            </button>
-          )}
-        </div>
-      )}
+      <SessionExpiryBanner session={session} onExtend={() => void refreshSession()} />
       {overlays?.rateLimitSeconds != null && overlays.rateLimitSeconds > 0 && (
         <div
           role="alert"

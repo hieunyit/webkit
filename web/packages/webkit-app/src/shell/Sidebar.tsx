@@ -56,9 +56,9 @@ export function Sidebar({
               aria-label={compact ? label : undefined}
               title={compact ? label : undefined}
               className={cn(
-                'flex h-8 w-full items-center gap-3 rounded-[var(--wk-r-1)] px-2 text-left text-[length:var(--wk-text-sm)] transition-colors',
+                'relative flex h-9 w-full items-center gap-3 rounded-[var(--wk-r-2)] px-3 text-left text-[length:var(--wk-text-sm)] transition-[background-color,color] duration-150',
                 active
-                  ? 'bg-[var(--wk-primary-soft)] font-semibold text-[var(--wk-primary)]'
+                  ? 'bg-[var(--wk-primary-soft)] font-semibold text-[var(--wk-primary)] before:absolute before:bottom-2 before:left-0 before:top-2 before:w-0.5 before:rounded-full before:bg-[var(--wk-primary)]'
                   : 'text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
               )}
             >
@@ -88,7 +88,7 @@ export function Sidebar({
       )}
     >
       {!compact && (
-        <div className="px-2 pb-1 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
+          <div className="px-3 pb-2 pt-1 text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-[0.08em] text-[var(--wk-muted-fg)]">
           {mainHeading}
         </div>
       )}
@@ -97,7 +97,7 @@ export function Sidebar({
       {adminItems.length > 0 && (
         <div className="pt-4">
           {!compact && (
-            <div className="px-2 pb-1 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]">
+            <div className="px-3 pb-2 pt-1 text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-[0.08em] text-[var(--wk-muted-fg)]">
               {adminHeading}
             </div>
           )}

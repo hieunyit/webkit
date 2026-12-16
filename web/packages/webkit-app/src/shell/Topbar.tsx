@@ -6,7 +6,6 @@ interface TopbarProps {
   brand: { name: string; logo?: string };
   brandLetter: string;
   deployBadge?: React.ReactNode;
-  searchPlaceholder: string;
   openSearchLabel: string;
   openMenuLabel: string;
   inboxLabel: string;
@@ -26,7 +25,6 @@ export function Topbar({
   brand,
   brandLetter,
   deployBadge,
-  searchPlaceholder,
   openSearchLabel,
   openMenuLabel,
   inboxLabel,
@@ -93,10 +91,10 @@ export function Topbar({
           onClick={onOpenSearch}
         >
           <Search className="h-[18px] w-[18px] shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />
-          <span className="hidden min-w-0 flex-1 truncate text-left text-[length:var(--wk-text-sm)] font-normal text-[var(--wk-muted-fg)] sm:inline">
-            {searchPlaceholder}
+          <span className="hidden min-w-0 flex-1 truncate text-left text-[length:var(--wk-text-sm)] font-normal text-[var(--wk-muted-fg)] sm:inline-flex">
+            {openSearchLabel}
           </span>
-          <kbd className="hidden rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-1 font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] sm:inline">
+          <kbd aria-hidden="true" className="hidden rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-1 font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] sm:inline">
             Ctrl K
           </kbd>
         </Button>

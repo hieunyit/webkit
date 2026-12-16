@@ -179,7 +179,7 @@ Trước khi cài: tạo Secret ứng dụng (`secrets.existingSecret`) và Secr
 |---|---|
 | Go unit + tích hợp | `make test`; CI: `go test -p 1 -count=1 -race ./...` với `WEBKIT_TEST_DB`/`WEBKIT_TEST_DB_URL` trỏ Postgres |
 | Lint Go | `make lint` |
-| Web (đủ bộ) | `cd web && npm run verify`: check:api, lint, typecheck, vitest, build, check:i18n, check:budget (JS shell ≤ 200 KB gzip), storybook:build, knip |
+| Web (đủ bộ) | `cd web && npm run verify`: check:api, lint, typecheck, vitest, build, check:i18n, check:budget (JS khởi tạo ≤ 152 KB gzip), storybook:build, knip |
 | E2E (mock API) | `cd web && npm run test:e2e` (Playwright + axe trên `vite preview`) |
 | E2E thật | `cd web && WEBKIT_DB_URL=postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable npm run test:e2e:real` (trình duyệt → Go → Postgres, không mock; DB phải rỗng, `E2E_RECREATE_DB=1` để tạo lại) |
 | a11y Storybook | `cd web && npm run storybook:build && npm run test:storybook-a11y` |

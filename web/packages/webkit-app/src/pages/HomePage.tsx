@@ -142,7 +142,7 @@ function Home() {
   });
 
   return (
-    <PageContainer className="space-y-6">
+    <PageContainer className="space-y-2">
       <PageHeader
         title={user ? t('home.greeting', { name: user.name || user.email }) : t('nav.home')}
         description={brand.name}

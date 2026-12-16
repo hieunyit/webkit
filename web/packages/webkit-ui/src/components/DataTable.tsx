@@ -837,7 +837,7 @@ export function DataTable<T extends { id: string }>({
                         aria-sort={sortDirection === 'asc' ? 'ascending' : sortDirection === 'desc' ? 'descending' : 'none'}
                         style={cellStyle(header.column)}
                         className={cn(
-                          'relative select-none whitespace-nowrap border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-[var(--wk-cell-px)] py-2 text-[length:var(--wk-text-xs)] font-semibold text-[var(--wk-muted-fg)]',
+                          'relative select-none whitespace-nowrap border-b border-[var(--wk-border)] bg-[var(--wk-subtle)] px-[var(--wk-cell-px)] py-2 text-[length:var(--wk-text-xs)] font-semibold uppercase tracking-[0.045em] text-[var(--wk-muted-fg)]',
                           isPinned && 'sticky z-10 overflow-hidden text-ellipsis bg-[var(--wk-subtle)]',
                           metaOf(header.column.columnDef).hideOnMobile && 'max-md:hidden',
                         )}

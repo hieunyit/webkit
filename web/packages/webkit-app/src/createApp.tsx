@@ -312,6 +312,9 @@ export function createApp(options: CreateAppOptions) {
         queries: {
           retry: false,
           refetchOnWindowFocus: false,
+          // Reuse freshly loaded page data during quick tab/route changes. Mutations still invalidate their keys;
+          // queries with an explicit staleTime keep their own freshness policy.
+          staleTime: 5_000,
         },
       },
     });

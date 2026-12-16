@@ -22,16 +22,17 @@ import (
 )
 
 type SSOProviderConfig struct {
-	ID         string   `yaml:"id" json:"id"`
-	Name       string   `yaml:"name" json:"name"`
-	Issuer     string   `yaml:"issuer" json:"issuer"`
-	ClientID   string   `yaml:"client_id" json:"client_id"`
-	ClientAuth string   `yaml:"client_auth" json:"client_auth"` // client_secret_post (only supported method)
-	Scopes     []string `yaml:"scopes" json:"scopes"`
-	GroupClaim string   `yaml:"group_claim" json:"group_claim"`
-	AcceptAMR  []string `yaml:"accept_amr" json:"accept_amr"`
-	AcceptACR  []string `yaml:"accept_acr" json:"accept_acr"`
-	IPRanges   []string `yaml:"ip_ranges" json:"ip_ranges"` // CIDRs the IdP calls back-channel logout from
+	ID          string   `yaml:"id" json:"id"`
+	Name        string   `yaml:"name" json:"name"`
+	Issuer      string   `yaml:"issuer" json:"issuer"`
+	ClientID    string   `yaml:"client_id" json:"client_id"`
+	ClientAuth  string   `yaml:"client_auth" json:"client_auth"`     // client_secret_post (default), client_secret_basic or private_key_jwt
+	ClientKeyID string   `yaml:"client_key_id" json:"client_key_id"` // optional kid header for private_key_jwt
+	Scopes      []string `yaml:"scopes" json:"scopes"`
+	GroupClaim  string   `yaml:"group_claim" json:"group_claim"`
+	AcceptAMR   []string `yaml:"accept_amr" json:"accept_amr"`
+	AcceptACR   []string `yaml:"accept_acr" json:"accept_acr"`
+	IPRanges    []string `yaml:"ip_ranges" json:"ip_ranges"` // CIDRs the IdP calls back-channel logout from
 }
 
 type Config struct {
@@ -417,11 +418,17 @@ func (c *Config) Validate() error {
 			if strings.TrimSpace(p.ClientID) == "" {
 				addErr(pfx+".client_id", "required")
 			}
-			if u, err := url.Parse(p.Issuer); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				addErr(pfx+".issuer", "must be a valid http/https URL")
+			u, err := url.Parse(p.Issuer)
+			if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+				addErr(pfx+".issuer", "must be an http/https issuer URL without userinfo, query or fragment")
+			} else if c.App.DeployEnv != "dev" && u.Scheme != "https" {
+				addErr(pfx+".issuer", "must use HTTPS outside deploy_env=dev")
 			}
-			if p.ClientAuth != "" && p.ClientAuth != "client_secret_post" {
-				addErr(pfx+".client_auth", "must be client_secret_post; other client authentication methods are not supported")
+			if p.ClientAuth != "" && p.ClientAuth != "client_secret_post" && p.ClientAuth != "client_secret_basic" && p.ClientAuth != "private_key_jwt" {
+				addErr(pfx+".client_auth", "must be client_secret_basic, client_secret_post or private_key_jwt")
+			}
+			if strings.TrimSpace(p.ClientKeyID) != "" && p.ClientAuth != "private_key_jwt" {
+				addErr(pfx+".client_key_id", "is only valid with client_auth=private_key_jwt")
 			}
 		}
 	}

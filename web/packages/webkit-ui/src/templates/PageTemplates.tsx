@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bookmark, Check, Download, Search, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { AuditEvent, SavedFilter } from '@hieunyit/webkit-core';
@@ -69,6 +69,8 @@ export interface ListPageProps<T extends { id: string }> {
   secondaryActions?: React.ReactNode;
   searchValue?: string;
   onSearchChange?: (val: string) => void;
+  /** Delay server-backed search callbacks while keeping the input responsive. */
+  searchDebounceMs?: number;
   searchPlaceholder?: string;
   /** Ô lọc tự do (vd. ô nhập id); bộ lọc chọn-giá-trị dùng `filters`. */
   filterControls?: React.ReactNode;
@@ -127,6 +129,7 @@ export function ListPage<T extends { id: string }>({
   secondaryActions,
   searchValue,
   onSearchChange,
+  searchDebounceMs = 0,
   searchPlaceholder,
   filterControls,
   clientSide = false,
@@ -143,6 +146,31 @@ export function ListPage<T extends { id: string }>({
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveName, setSaveName] = useState('');
   const [saving, setSaving] = useState(false);
+  const [searchDraft, setSearchDraft] = useState(searchValue ?? '');
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = null;
+    setSearchDraft(searchValue ?? '');
+  }, [searchValue]);
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
+  const handleSearchChange = (value: string) => {
+    if (searchDebounceMs <= 0) {
+      onSearchChange?.(value);
+      return;
+    }
+    setSearchDraft(value);
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      searchTimer.current = null;
+      onSearchChange?.(value);
+    }, searchDebounceMs);
+  };
   const headerShown = Boolean(title || primaryAction || secondaryActions);
   // Nút "Xuất CSV" nằm ở header trang như mockup; khi không có header thì để ở toolbar bảng.
   const exportInHeader = headerShown && Boolean(tableProps.onExportCsv);
@@ -185,8 +213,8 @@ export function ListPage<T extends { id: string }>({
             />
             <Input
               data-wk-page-search="true"
-              value={searchValue ?? ''}
-              onChange={(e) => onSearchChange(e.target.value)}
+              value={searchDebounceMs > 0 ? searchDraft : searchValue ?? ''}
+              onChange={(e) => handleSearchChange(e.target.value)}
               placeholder={searchPlaceholder ?? t('app.search')}
               className="pl-9"
             />
@@ -254,7 +282,7 @@ export function ListPage<T extends { id: string }>({
     </>
   );
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       {headerShown && (
         title ? (
           <PageHeader title={title} description={description} headingLevel={headingLevel} actions={headerActions} />
@@ -352,7 +380,7 @@ export function HubPage({ title, description, actions, tabs, activeTab, onTabCha
     </div>
   ) : null;
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       <PageHeader title={title} description={description} actions={headerActions} />
       <Tabs tabs={tabs} activeId={current?.id} onChange={onTabChange} />
     </div>
@@ -480,12 +508,12 @@ export function DetailPage({
     : tabs;
 
   const body =
-    allTabs.length > 0 ? <Tabs tabs={allTabs} activeId={activeTab} onChange={onTabChange} /> : <div className="space-y-4">{children}</div>;
+    allTabs.length > 0 ? <Tabs tabs={allTabs} activeId={activeTab} onChange={onTabChange} /> : <div className="space-y-6">{children}</div>;
   return (
-    <div className="space-y-4">
+    <div className="space-y-2">
       {onBack && <BackButton onClick={onBack} label={backLabel} />}
       {/* Dưới 640px các nút xuống hàng riêng: cùng hàng thì tên bị ép còn vài ký tự và nút đè lên email. */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-4 border-b border-[var(--wk-border)] pb-5 sm:flex-row sm:items-center">
         <div className="flex min-w-0 flex-1 items-center gap-4">
         {avatar}
         <div className="min-w-0 flex-1 space-y-1">
@@ -648,7 +676,7 @@ export function FormPage({
   );
 
   return (
-    <div className={embedded ? 'w-full space-y-4' : 'mx-auto w-full max-w-3xl space-y-4'}>
+    <div className={embedded ? 'w-full space-y-2' : 'mx-auto w-full max-w-3xl space-y-2'}>
       <UnsavedChangesGuard when={isDirty && !isSubmitting} />
       {discard.element}
       {conflict?.dialog}

@@ -19,7 +19,8 @@ func TestEXT_W1_ProvidersFromYAMLList(t *testing.T) {
       name: Corp SSO
       issuer: https://idp.example.com
       client_id: webkit
-      client_auth: client_secret_post
+      client_auth: private_key_jwt
+      client_key_id: signing-2026
       scopes: [openid, email]
       group_claim: roles
       accept_amr: [hwk]
@@ -39,7 +40,7 @@ func TestEXT_W1_ProvidersFromYAMLList(t *testing.T) {
 	}
 	got := cfg.Providers[0]
 	if got.ID != "corp-idp" || got.Name != "Corp SSO" || got.Issuer != "https://idp.example.com" || got.ClientID != "webkit" ||
-		got.GroupsClaim != "roles" || got.ClientAuth != "client_secret_post" || len(got.AcceptAMR) != 1 || len(got.AcceptACR) != 1 || len(got.IPRanges) != 1 || len(got.Scopes) != 2 || got.ClientSecret != "s3cret" {
+		got.GroupsClaim != "roles" || got.ClientAuth != "private_key_jwt" || got.ClientKeyID != "signing-2026" || len(got.AcceptAMR) != 1 || len(got.AcceptACR) != 1 || len(got.IPRanges) != 1 || len(got.Scopes) != 2 || got.ClientSecret != "s3cret" {
 		t.Fatalf("provider=%+v", got)
 	}
 	// legacy form still works

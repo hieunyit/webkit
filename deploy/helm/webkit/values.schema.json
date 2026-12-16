@@ -533,8 +533,12 @@
                     "type": "string",
                     "enum": [
                       "private_key_jwt",
+                      "client_secret_basic",
                       "client_secret_post"
                     ]
+                  },
+                  "client_key_id": {
+                    "type": "string"
                   },
                   "scopes": {
                     "type": "array",

@@ -106,9 +106,10 @@ const USER_STATUSES = ['active', 'invited', 'locked', 'disabled'] as const;
 const SAVED_FILTER_TARGET = 'admin.users';
 
 /** Số đếm trên tab (GET ...?page_size=1&include_total=true). */
-function useTabCount(path: '/users' | '/groups' | '/service-accounts', key: string): number | undefined {
+function useTabCount(path: '/users' | '/groups' | '/service-accounts', key: string, enabled: boolean): number | undefined {
   const { api } = useAuth();
   return useQuery({
+    enabled,
     queryKey: ['admin', key, 'count'],
     queryFn: () => api.GET(path, { query: { page_size: 1, include_total: true } }),
     select: (r) => r.total_size ?? r.items.length,
@@ -135,10 +136,11 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
 
   const [urlState, setUrl] = useUrlState(USERS_URL_SPEC);
   const q = urlState.q;
+  const searchThreshold = canManage.allowed ? 2 : 3;
+  const searchQuery = q.length >= searchThreshold ? q : '';
   const orderBy = urlState.order;
   const status = urlState.status;
   const groupId = urlState.group;
-  const setQ = (v: string) => setUrl({ q: v }, { replace: true });
   const setOrderBy = (v: string) => setUrl({ order: v });
   const userQuery = useQuery({
     queryKey: ['admin', 'users', 'detail', urlState.user],
@@ -156,18 +158,20 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
   const idem = useIdempotencyKey(openInvite);
 
   const usersQuery = useQuery({
-    queryKey: ['admin', 'users', 'list', { q: q.length >= 2 ? q : '', orderBy, status, groupId, pageToken: urlState.page_token, pageSize: urlState.page_size }],
+    enabled: canManage.allowed || q.length >= 3,
+    queryKey: ['admin', 'users', 'list', { q: searchQuery, orderBy, status, groupId, pageToken: urlState.page_token, pageSize: urlState.page_size }],
     // Spec: items là User | UserRef (UserRef khi dùng `fields`); không dùng `fields` nên là User.
-    queryFn: async () =>
+    queryFn: async ({ signal }) =>
       (await api.GET('/users', {
         query: {
-          q: q.length >= 2 ? q : undefined,
+          q: searchQuery || undefined,
           status: status || undefined,
           group_id: groupId || undefined,
           order_by: orderBy || undefined,
           page_token: urlState.page_token || undefined,
           page_size: Number(urlState.page_size),
         },
+        signal,
       })) as ListResponse<User>,
   });
 
@@ -176,21 +180,24 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
   // bảng hiện số dòng của trang và "Chọn tất cả N" không bao giờ xuất hiện.
   const onePage = !urlState.page_token && usersQuery.data !== undefined && !usersQuery.data.next_page_token;
   const totalQuery = useQuery({
-    queryKey: ['admin', 'users', 'total', { q: q.length >= 2 ? q : '', status, groupId }],
+    queryKey: ['admin', 'users', 'total', { q: searchQuery, status, groupId }],
     enabled: usersQuery.data !== undefined && usersQuery.data.total_size === undefined && !onePage,
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api.GET('/users', {
-        query: { q: q.length >= 2 ? q : undefined, status: status || undefined, group_id: groupId || undefined, page_size: 1, include_total: true },
+        query: { q: searchQuery || undefined, status: status || undefined, group_id: groupId || undefined, page_size: 1, include_total: true },
+        signal,
       }),
   });
 
   const groupsQuery = useQuery({
+    enabled: canManage.allowed,
     queryKey: ['admin', 'groups', 'options'],
     queryFn: () => api.GET('/groups'),
   });
   const groupName = (id: string) => groupsQuery.data?.items.find((g) => g.id === id)?.name ?? id;
 
   const savedQuery = useQuery({
+    enabled: canManage.allowed,
     queryKey: ['me', 'saved-filters', SAVED_FILTER_TARGET],
     // Spec GET /me/saved-filters không có tham số `target`: lọc phía client.
     queryFn: () => api.GET('/me/saved-filters'),
@@ -561,7 +568,8 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
       {bulk.element}
       <ListPage
         searchValue={q}
-        onSearchChange={setQ}
+        onSearchChange={(value) => setUrl({ q: value, page_token: '' }, { replace: true })}
+        searchDebounceMs={250}
         searchPlaceholder={t('admin.searchUsersPlaceholder')}
         filters={filters}
         onClearAllFilters={() => setUrl({ status: '', group: '' })}
@@ -636,10 +644,17 @@ function GroupsSection({ dialog, setDialog }: IamSectionProps) {
   const setOpenCreate = (open: boolean) => setDialog(open ? 'group' : null);
   const [errors, setErrors] = useState<string[]>([]);
   const [gUrl, setGUrl] = useUrlState(GROUPS_URL_SPEC);
+  const groupSearch = gUrl.gq.trim();
+  const groupSearchReady = groupSearch.length === 0 || groupSearch.length >= 2;
 
   const query = useQuery({
-    queryKey: ['admin', 'groups', 'list', gUrl.gq.trim(), gUrl.page_token, gUrl.page_size],
-    queryFn: () => api.GET('/groups', { query: { q: gUrl.gq.trim() || undefined, page_token: gUrl.page_token || undefined, page_size: Number(gUrl.page_size) } }),
+    enabled: groupSearchReady,
+    queryKey: ['admin', 'groups', 'list', groupSearch, gUrl.page_token, gUrl.page_size],
+    queryFn: ({ signal }) =>
+      api.GET('/groups', {
+        query: { q: groupSearch || undefined, page_token: gUrl.page_token || undefined, page_size: Number(gUrl.page_size) },
+        signal,
+      }),
   });
   const gPager = useUrlPagination(gUrl.page_token, setGUrl, query.data?.next_page_token);
 
@@ -684,7 +699,8 @@ function GroupsSection({ dialog, setDialog }: IamSectionProps) {
     <>
       <ListPage
         searchValue={gUrl.gq}
-        onSearchChange={(v) => setGUrl({ gq: v }, { replace: true })}
+        onSearchChange={(v) => setGUrl({ gq: v, page_token: '' }, { replace: true })}
+        searchDebounceMs={250}
         searchPlaceholder={t('admin.groups.search')}
         tableProps={{
           tableId: 'admin.groups',
@@ -841,11 +857,11 @@ export default function AdminIamPage() {
     gid: { default: '' },
     sa: { default: '' },
   });
-  const activeTab = urlState.tab || (canUsers ? 'users' : canGroups ? 'groups' : 'users');
+  const activeTab = urlState.tab || (canUsers ? 'users' : canGroups ? 'groups' : canMembers ? 'service-accounts' : 'users');
   const [dialog, setDialog] = useState<IamDialog>(null);
-  const usersCount = useTabCount('/users', 'users');
-  const groupsCount = useTabCount('/groups', 'groups');
-  const saCount = useTabCount('/service-accounts', 'service-accounts');
+  const usersCount = useTabCount('/users', 'users', canUsers);
+  const groupsCount = useTabCount('/groups', 'groups', canGroups);
+  const saCount = useTabCount('/service-accounts', 'service-accounts', canMembers);
   const denied = (allowed: boolean, permission: string) =>
     allowed ? undefined : t('admin.requiresPermission', { permission });
   const sectionProps = { dialog, setDialog };

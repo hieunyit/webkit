@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -52,7 +53,7 @@ func p5DBAppWith(t *testing.T, setup func(*App), ids []string, ps ...module.Plug
 	}
 	ctx := context.Background()
 	app := New(cfg)
-	app.SetLogger(slog.New(slog.NewTextHandler(p5LogWriter{t}, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	app.SetLogger(slog.New(slog.NewTextHandler(newP5LogWriter(t), &slog.HandlerOptions{Level: slog.LevelWarn})))
 	app.UsePlugin(ps...)
 	app.installCore()
 	if err := app.Connect(ctx); err != nil {
@@ -216,10 +217,25 @@ func (e *p5Env) coreHealthy(what string) {
 	}
 }
 
-// p5LogWriter sends warnings and errors of the app to the test log (shown on failure or with -v).
-type p5LogWriter struct{ t *testing.T }
+// p5LogWriter sends warnings and errors of the app to the test log (shown on failure or with -v). Goroutines of the app
+// (a plugin breaker retrying) may still log after the test returned, when t.Log is a data race: those lines are dropped.
+type p5LogWriter struct {
+	t    *testing.T
+	mu   *sync.Mutex
+	done *bool
+}
+
+func newP5LogWriter(t *testing.T) p5LogWriter {
+	w := p5LogWriter{t: t, mu: &sync.Mutex{}, done: new(bool)}
+	t.Cleanup(func() { w.mu.Lock(); *w.done = true; w.mu.Unlock() })
+	return w
+}
 
 func (w p5LogWriter) Write(b []byte) (int, error) {
-	w.t.Log(strings.TrimSpace(string(b)))
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !*w.done {
+		w.t.Log(strings.TrimSpace(string(b)))
+	}
 	return len(b), nil
 }

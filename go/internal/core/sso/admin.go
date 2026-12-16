@@ -2,10 +2,14 @@ package sso
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -74,19 +78,70 @@ func (m *Module) testProvider(w http.ResponseWriter, r *http.Request) {
 	add("discovery", err)
 	if err == nil {
 		var d struct {
-			JWKS string `json:"jwks_uri"`
+			JWKS        string   `json:"jwks_uri"`
+			SigningAlgs []string `json:"id_token_signing_alg_values_supported"`
 		}
-		add("jwks", p.Claims(&d))
-		_, e := rt.verifier(p, time.Now), error(nil)
-		add("verifier", e)
-		add("client_secret_configured", func() error {
+		metadataErr := p.Claims(&d)
+		jwksErr := metadataErr
+		if jwksErr == nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			jwksErr = fetchProviderJWKS(ctx, d.JWKS)
+			cancel()
+		}
+		add("jwks", jwksErr)
+		algErr := metadataErr
+		if algErr == nil {
+			algErr = validateIDTokenSigningAlgs(d.SigningAlgs)
+		}
+		add("id_token_signing_alg", algErr)
+		add("client_auth_configured", func() error {
 			if rt.p.ClientSecret == "" {
-				return apierr.InvalidRequest("client secret is not configured")
+				return apierr.InvalidRequest("client authentication credential is not configured")
+			}
+			if rt.clientAuth() == "private_key_jwt" {
+				if _, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(rt.p.ClientSecret)); err != nil {
+					return apierr.InvalidRequest("private_key_jwt credential is not a valid RSA PEM key")
+				}
 			}
 			return nil
 		}())
 	}
 	httpx.JSON(w, 200, map[string]any{"checks": checks})
+}
+
+// fetchProviderJWKS makes the connection check exercise the endpoint, instead of only decoding jwks_uri from discovery.
+func fetchProviderJWKS(ctx context.Context, endpoint string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := (&http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return errors.New("JWKS endpoint returned a non-200 status")
+	}
+	var set struct {
+		Keys []struct {
+			KTY string `json:"kty"`
+		} `json:"keys"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&set); err != nil {
+		return errors.New("JWKS endpoint returned invalid JSON")
+	}
+	if len(set.Keys) == 0 {
+		return errors.New("JWKS endpoint returned no keys")
+	}
+	for _, key := range set.Keys {
+		if key.KTY == "" {
+			return errors.New("JWKS contains a key without kty")
+		}
+	}
+	return nil
 }
 
 func (m *Module) listMappings(w http.ResponseWriter, r *http.Request) {

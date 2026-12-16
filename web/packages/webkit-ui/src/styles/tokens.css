@@ -29,15 +29,15 @@
 :root {
   color-scheme: light;
   /* Surface & text semantic tokens (mockup light palette) */
-  --wk-bg: #f8f9fb;
+  --wk-bg: #f5f7fa;
   --wk-surface: #ffffff;
   /* Email previews render a document canvas, which intentionally remains white in dark UI mode. */
   --wk-email-canvas: #ffffff;
-  --wk-subtle: #f2f4f7;
+  --wk-subtle: #f1f4f8;
   --wk-fg: #111318;
   --wk-muted-fg: #5c6370;
   --wk-muted: #f2f4f7; /* alias for subtle surface hover compatibility */
-  --wk-border: #e4e7ec;
+  --wk-border: #e3e8ef;
 
   /* Brand tokens (project overridable, WCAG AA checked) */
   --wk-primary: #1d5fd1;
@@ -120,9 +120,9 @@
   --wk-page-max-width: 1400px;
 
   /* 3 shadow levels */
-  --wk-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --wk-shadow-2: 0 4px 12px rgba(16, 24, 40, 0.08);
-  --wk-shadow-3: 0 16px 40px rgba(16, 24, 40, 0.18);
+  --wk-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.035);
+  --wk-shadow-2: 0 6px 18px rgba(16, 24, 40, 0.09), 0 2px 5px rgba(16, 24, 40, 0.04);
+  --wk-shadow-3: 0 18px 48px rgba(16, 24, 40, 0.2), 0 4px 10px rgba(16, 24, 40, 0.06);
   --wk-shadow-sm: var(--wk-shadow-1);
   --wk-shadow-md: var(--wk-shadow-2);
   --wk-shadow-lg: var(--wk-shadow-3);

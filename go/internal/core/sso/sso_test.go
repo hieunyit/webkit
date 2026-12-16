@@ -15,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	golangjwt "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -73,6 +75,203 @@ func TestSSO03_CheckClaims(t *testing.T) {
 		if (err == nil) != c.wantOK {
 			t.Errorf("%s: err=%v wantOK=%v", c.name, err, c.wantOK)
 		}
+	}
+}
+
+func TestSSO03_AdvertisedIDTokenSigningAlgorithms(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		algs []string
+		bad  bool
+	}{
+		{"OIDC default RS256", nil, false},
+		{"RS256", []string{"RS256"}, false},
+		{"ES256", []string{"ES256"}, false},
+		{"PS256", []string{"PS256"}, false},
+		{"unsupported only", []string{"HS256", "none"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateIDTokenSigningAlgs(tc.algs); (err != nil) != tc.bad {
+				t.Fatalf("validateIDTokenSigningAlgs(%v)=%v bad=%v", tc.algs, err, tc.bad)
+			}
+		})
+	}
+}
+
+func TestSSO03_PrivateKeyJWTClientAssertion(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Unix(1_800_000_000, 0)
+	assertion, err := makeClientAssertion("client-123", "https://idp.example/token", key, "client-key-1", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := golangjwt.Parse(assertion, func(token *golangjwt.Token) (any, error) {
+		if token.Method != golangjwt.SigningMethodRS256 {
+			t.Fatalf("unexpected signing method %v", token.Method)
+		}
+		return &key.PublicKey, nil
+	})
+	if err != nil || !tok.Valid {
+		t.Fatalf("client assertion signature invalid: %v", err)
+	}
+	if got := tok.Header["kid"]; got != "client-key-1" {
+		t.Errorf("kid=%v, want client-key-1", got)
+	}
+	claims := tok.Claims.(golangjwt.MapClaims)
+	for name, want := range map[string]string{"iss": "client-123", "sub": "client-123", "aud": "https://idp.example/token"} {
+		if got, _ := claims[name].(string); got != want {
+			t.Errorf("%s=%q, want %q", name, got, want)
+		}
+	}
+	iat, _ := claims["iat"].(float64)
+	exp, _ := claims["exp"].(float64)
+	if int64(iat) != now.Unix() || int64(exp) != now.Add(time.Minute).Unix() {
+		t.Errorf("unexpected assertion lifetime iat=%v exp=%v", iat, exp)
+	}
+	if jti, _ := claims["jti"].(string); jti == "" {
+		t.Error("assertion is missing jti")
+	}
+}
+
+func TestSSO03_OIDCEndpointsRequireTLSOutsideDev(t *testing.T) {
+	cases := []struct {
+		url, name string
+		insecure  bool
+		wantErr   bool
+	}{
+		{"https://idp.example/token", "production HTTPS", false, false},
+		{"http://idp.example/token", "production HTTP", false, true},
+		{"http://127.0.0.1:8080/token", "HTTP loopback outside dev", false, true},
+		{"http://127.0.0.1:8080/token", "dev loopback IdP", true, false},
+		{"http://idp.internal/token", "dev HTTP IdP", true, false},
+		{"https://user:pass@idp.example/token", "userinfo", false, true},
+		{"https://idp.example/token?tenant=corp", "endpoint query", false, false},
+		{"https://idp.example/token#fragment", "fragment", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := validateOIDCEndpoint(tc.url, tc.insecure); (err != nil) != tc.wantErr {
+				t.Fatalf("validateOIDCEndpoint(%q)=%v, wantErr=%v", tc.url, err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestSSOAdminJWKSConnectionCheckFetchesAndValidatesKeys(t *testing.T) {
+	tests := []struct {
+		name, body string
+		status     int
+		wantErr    bool
+	}{
+		{"valid", `{"keys":[{"kty":"RSA"}]}`, http.StatusOK, false},
+		{"empty", `{"keys":[]}`, http.StatusOK, true},
+		{"invalid", `not-json`, http.StatusOK, true},
+		{"unavailable", `{"keys":[{"kty":"RSA"}]}`, http.StatusServiceUnavailable, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+			if err := fetchProviderJWKS(context.Background(), srv.URL); (err != nil) != tc.wantErr {
+				t.Fatalf("fetchProviderJWKS err=%v wantErr=%v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestSSO03_PrivateKeyJWTExchangeSendsClientAssertion(t *testing.T) {
+	clientKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	srv = httptest.NewServer(mux)
+	defer srv.Close()
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"issuer": srv.URL, "authorization_endpoint": srv.URL + "/authorize",
+			"token_endpoint": srv.URL + "/token", "jwks_uri": srv.URL + "/jwks",
+		})
+	})
+	mux.HandleFunc("/token", func(w http.ResponseWriter, req *http.Request) {
+		if err := req.ParseForm(); err != nil {
+			t.Errorf("parse token request: %v", err)
+		}
+		if got := req.PostForm.Get("client_secret"); got != "" {
+			t.Errorf("client_secret must not be sent with private_key_jwt")
+		}
+		if got := req.PostForm.Get("client_assertion_type"); got != "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" {
+			t.Errorf("client_assertion_type=%q", got)
+		}
+		assertion := req.PostForm.Get("client_assertion")
+		parsed, parseErr := golangjwt.Parse(assertion, func(token *golangjwt.Token) (any, error) {
+			return &clientKey.PublicKey, nil
+		})
+		if parseErr != nil || !parsed.Valid {
+			t.Errorf("invalid client assertion: %v", parseErr)
+		} else {
+			claims := parsed.Claims.(golangjwt.MapClaims)
+			if got := parsed.Header["kid"]; got != "client-key-1" {
+				t.Errorf("kid=%v, want client-key-1", got)
+			}
+			for claim, want := range map[string]string{"iss": "webkit-client", "sub": "webkit-client", "aud": srv.URL + "/token"} {
+				if got, _ := claims[claim].(string); got != want {
+					t.Errorf("assertion %s=%q, want %q", claim, got, want)
+				}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"access","token_type":"Bearer","expires_in":3600}`))
+	})
+	provider, err := oidc.NewProvider(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &runtime{p: Provider{ClientID: "webkit-client", ClientAuth: "private_key_jwt", ClientKeyID: "client-key-1", AllowInsecure: true}, signingKey: clientKey}
+	if _, err := rt.exchange(context.Background(), provider, srv.URL+"/callback", "auth-code", "pkce-verifier"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSSO03_ClientSecretBasicExchangeUsesAuthorizationHeader(t *testing.T) {
+	var srv *httptest.Server
+	mux := http.NewServeMux()
+	srv = httptest.NewServer(mux)
+	defer srv.Close()
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"issuer": srv.URL, "authorization_endpoint": srv.URL + "/authorize",
+			"token_endpoint": srv.URL + "/token", "jwks_uri": srv.URL + "/jwks",
+		})
+	})
+	mux.HandleFunc("/token", func(w http.ResponseWriter, req *http.Request) {
+		if err := req.ParseForm(); err != nil {
+			t.Errorf("parse token request: %v", err)
+		}
+		id, secret, ok := req.BasicAuth()
+		if !ok || id != "webkit-client" || secret != "client-secret" {
+			t.Errorf("unexpected Basic credentials: id=%q ok=%v", id, ok)
+		}
+		if req.PostForm.Get("client_secret") != "" {
+			t.Error("client_secret must not be sent in the request body")
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"access","token_type":"Bearer","expires_in":3600}`))
+	})
+	provider, err := oidc.NewProvider(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &runtime{p: Provider{ClientID: "webkit-client", ClientSecret: "client-secret", ClientAuth: "client_secret_basic", AllowInsecure: true}}
+	if _, err := rt.exchange(context.Background(), provider, srv.URL+"/callback", "auth-code", "pkce-verifier"); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -185,7 +384,7 @@ func setup(t *testing.T, mut func(*Config)) (*Module, *auth.Service, *idp, *pgxp
 	ik := newIdP(t)
 	cfg := Config{Mode: "optional", Provisioning: "invite_only", MFASource: "app", AMRValues: []string{"mfa"}, AllowedDomains: []string{"corp.vn"},
 		BaseURL: "https://app.example.com", RPLogout: true, GroupMapping: true, SCIM: true,
-		Providers: []Provider{{ID: "kc", Name: "KC", Issuer: ik.srv.URL, ClientID: "cid", ClientSecret: "sec", Scopes: []string{"openid", "email"}, GroupsClaim: "groups"}}}
+		Providers: []Provider{{ID: "kc", Name: "KC", Issuer: ik.srv.URL, ClientID: "cid", ClientSecret: "sec", AllowInsecure: true, Scopes: []string{"openid", "email"}, GroupsClaim: "groups"}}}
 	if mut != nil {
 		mut(&cfg)
 	}

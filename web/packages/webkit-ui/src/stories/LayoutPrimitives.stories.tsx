@@ -4,7 +4,7 @@ import { PageContainer, PageHeader } from '../templates/LayoutPrimitives';
 
 function LayoutExample() {
   return (
-    <PageContainer className="space-y-6">
+    <PageContainer className="space-y-2">
       <PageHeader
         title="Danh tính và truy cập"
         description="Quản lý người dùng, nhóm và chính sách truy cập của tổ chức."

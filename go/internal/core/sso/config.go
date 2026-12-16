@@ -12,17 +12,19 @@ import (
 )
 
 type Provider struct {
-	ID           string
-	Name         string
-	Issuer       string
-	ClientID     string
-	ClientSecret string // env WEBKIT_SSO_<ID>_CLIENT_KEY; private_key_jwt is not supported (see docs/progress/A2.md)
-	Scopes       []string
-	GroupsClaim  string
-	ClientAuth   string   // client_secret_post (only supported method; enforced during config validation)
-	AcceptAMR    []string // amr values this IdP is trusted to assert for MFA (both lists empty = Config.AMRValues)
-	AcceptACR    []string // acr values, same rule
-	IPRanges     []string // optional CIDRs the IdP calls back-channel logout from (spec 7); empty = any
+	ID            string
+	Name          string
+	Issuer        string
+	ClientID      string
+	ClientSecret  string // env WEBKIT_SSO_<ID>_CLIENT_KEY; secret for client_secret_basic/post, PEM private key for private_key_jwt
+	ClientKeyID   string // optional JWK key id sent as the private_key_jwt header kid
+	Scopes        []string
+	GroupsClaim   string
+	ClientAuth    string   // client_secret_post (default), client_secret_basic or private_key_jwt
+	AllowInsecure bool     // set only for deploy_env=dev; loopback endpoints are also allowed for local development
+	AcceptAMR     []string // amr values this IdP is trusted to assert for MFA (both lists empty = Config.AMRValues)
+	AcceptACR     []string // acr values, same rule
+	IPRanges      []string // optional CIDRs the IdP calls back-channel logout from (spec 7); empty = any
 }
 
 type Config struct {
@@ -68,7 +70,7 @@ func LoadConfig(c *config.Config) Config {
 		if id == "" {
 			continue
 		}
-		p := Provider{ID: id, Name: sp.Name, Issuer: sp.Issuer, ClientID: sp.ClientID, ClientSecret: providerSecret(id),
+		p := Provider{ID: id, Name: sp.Name, Issuer: sp.Issuer, ClientID: sp.ClientID, ClientSecret: providerSecret(id), ClientKeyID: sp.ClientKeyID, AllowInsecure: c.App.DeployEnv == "dev",
 			Scopes: sp.Scopes, GroupsClaim: sp.GroupClaim,
 			ClientAuth: sp.ClientAuth, AcceptAMR: sp.AcceptAMR, AcceptACR: sp.AcceptACR, IPRanges: sp.IPRanges}
 		if p.Name == "" {
@@ -91,7 +93,7 @@ func LoadConfig(c *config.Config) Config {
 			continue
 		}
 		k := "sso.providers." + id + "."
-		cfg.Providers = append(cfg.Providers, Provider{ID: id, Name: c.String(k+"name", id), Issuer: c.String(k+"issuer", ""),
+		cfg.Providers = append(cfg.Providers, Provider{ID: id, Name: c.String(k+"name", id), Issuer: c.String(k+"issuer", ""), ClientAuth: c.String(k+"client_auth", "client_secret_post"), ClientKeyID: c.String(k+"client_key_id", ""), AllowInsecure: c.App.DeployEnv == "dev",
 			ClientID: c.String(k+"client_id", ""), ClientSecret: providerSecret(id),
 			Scopes: c.List(k+"scopes", []string{"openid", "profile", "email"}), GroupsClaim: c.String(k+"groups_claim", "groups"), IPRanges: c.List(k+"ip_ranges", nil)})
 	}

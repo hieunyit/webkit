@@ -14,6 +14,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-chi/chi/v5"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
@@ -71,8 +72,22 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 		}
 		m.keys = k
 		for _, p := range m.cfg.Providers {
-			if p.Issuer == "" || p.ClientID == "" || p.ClientSecret == "" {
-				return errors.New("sso provider " + p.ID + ": issuer, client_id and env WEBKIT_SSO_" + strings.ToUpper(p.ID) + "_CLIENT_KEY are required")
+			if p.Issuer == "" || p.ClientID == "" {
+				return errors.New("sso provider " + p.ID + ": issuer and client_id are required")
+			}
+			switch p.ClientAuth {
+			case "", "client_secret_post", "client_secret_basic":
+				if p.ClientSecret == "" {
+					return errors.New("sso provider " + p.ID + ": WEBKIT_SSO_" + strings.ToUpper(strings.NewReplacer("-", "_").Replace(p.ID)) + "_CLIENT_KEY is required for client secret authentication")
+				}
+			case "private_key_jwt":
+				key, err := jwt.ParseRSAPrivateKeyFromPEM([]byte(p.ClientSecret))
+				if err != nil {
+					return errors.New("sso provider " + p.ID + ": WEBKIT_SSO_" + strings.ToUpper(strings.NewReplacer("-", "_").Replace(p.ID)) + "_CLIENT_KEY must contain an RSA PEM private key for private_key_jwt")
+				}
+				m.rt[p.ID].signingKey = key
+			default:
+				return errors.New("sso provider " + p.ID + ": client_auth must be client_secret_basic, client_secret_post or private_key_jwt")
 			}
 		}
 	}
@@ -296,7 +311,7 @@ func (m *Module) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	tok, err := rt.oauth(p, m.redirectURL(rt.p.ID)).Exchange(ctx, q.Get("code"), oauth2.VerifierOption(sc.Verifier))
+	tok, err := rt.exchange(ctx, p, m.redirectURL(rt.p.ID), q.Get("code"), sc.Verifier)
 	if err != nil {
 		m.fail(w, r, "sso_idp_error", err)
 		return

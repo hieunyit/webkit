@@ -12,8 +12,8 @@ test('TestT_3: màu thương hiệu có hiệu lực dưới CSP production ở 
   const violations = collectCSPViolations(page);
   await page.goto('/login');
   await expect(page.getByRole('button', { name: /Đăng nhập/ })).toBeVisible();
-  expect(await token(page, '--wk-primary')).toBe('#1d4ed8'); // brand của apps/demo, khác mặc định #1d5fd1
-  await expect(page.getByRole('button', { name: /Đăng nhập/ })).toHaveCSS('background-color', 'rgb(29, 78, 216)');
+  expect(await token(page, '--wk-primary')).toBe('#2563eb'); // brand cấu hình của apps/demo
+  await expect(page.getByRole('button', { name: /Đăng nhập/ })).toHaveCSS('background-color', 'rgb(37, 99, 235)');
   expect(await page.locator('#wk-brand-tokens').count()).toBe(0);
 
   await page.evaluate(() => localStorage.setItem('wk.theme', 'dark'));

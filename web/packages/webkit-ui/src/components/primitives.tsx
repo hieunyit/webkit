@@ -13,12 +13,12 @@ import { formatDateTime, formatRelativeTime, useUserTimeZone } from '@hieunyit/w
 import { cn } from '../lib/cn';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] disabled:pointer-events-none disabled:opacity-55',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium transition-[color,background-color,border-color,box-shadow,transform,filter] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] disabled:pointer-events-none disabled:opacity-55',
   {
     variants: {
       variant: {
         primary:
-          'border border-[var(--wk-primary)] bg-[var(--wk-primary)] text-[var(--wk-primary-fg)] font-semibold [box-shadow:var(--wk-shadow-1)] hover:opacity-90',
+          'border border-[var(--wk-primary)] bg-[var(--wk-primary)] text-[var(--wk-primary-fg)] font-semibold [box-shadow:var(--wk-shadow-1)] hover:brightness-[0.97] active:translate-y-px active:brightness-95',
         secondary:
           'border border-[var(--wk-border)] bg-[var(--wk-surface)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
         outline:
@@ -211,7 +211,7 @@ export function Switch({ checked, onCheckedChange, disabled, id, 'aria-label': a
 }
 
 const badgeVariants = cva(
-  'inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-[var(--wk-r-2)] px-2 text-[length:var(--wk-text-xs)] font-semibold',
+  'inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[length:var(--wk-text-xs)] font-semibold tracking-[0.005em]',
   {
     variants: {
       variant: {

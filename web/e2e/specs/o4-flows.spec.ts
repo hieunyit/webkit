@@ -7,7 +7,7 @@ test('Ctrl+K: ↓/Enter mở kết quả; API lỗi hiện thông báo lỗi ch�
   await mockApi(context, { preAuthed: true });
   await page.goto('/');
   // Chờ shell sẵn sàng (phím tắt gắn sau khi AppShell mount).
-  await expect(page.getByRole('button', { name: /Tìm người, nhóm, trang/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Tìm kiếm/ })).toBeVisible();
   await page.keyboard.press('Control+k');
   const box = page.getByRole('combobox', { name: /Tìm kiếm/ });
   await box.fill('fci');

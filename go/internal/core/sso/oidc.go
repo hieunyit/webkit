@@ -2,14 +2,18 @@ package sso
 
 import (
 	"context"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 )
 
@@ -18,11 +22,12 @@ var allowedAlgs = []string{oidc.RS256, oidc.ES256, oidc.PS256} // none and HS* a
 const clockSkew = 60 * time.Second
 
 type runtime struct {
-	p        Provider
-	mu       sync.Mutex
-	oidcP    *oidc.Provider
-	endSess  string
-	issParam bool
+	p          Provider
+	signingKey *rsa.PrivateKey
+	mu         sync.Mutex
+	oidcP      *oidc.Provider
+	endSess    string
+	issParam   bool
 }
 
 // connect performs discovery lazily and caches it (the JWKS cache and kid-miss refetch live in go-oidc's RemoteKeySet).
@@ -38,22 +43,97 @@ func (r *runtime) connect(ctx context.Context) (*oidc.Provider, error) {
 	}
 	var d struct {
 		EndSession string `json:"end_session_endpoint"`
+		JWKS       string `json:"jwks_uri"`
 		ISSParam   bool   `json:"authorization_response_iss_parameter_supported"`
 	}
 	_ = p.Claims(&d)
+	endpoint := p.Endpoint()
+	for name, raw := range map[string]string{"authorization": endpoint.AuthURL, "token": endpoint.TokenURL, "jwks": d.JWKS} {
+		if err := validateOIDCEndpoint(raw, r.p.AllowInsecure); err != nil {
+			return nil, fmt.Errorf("OIDC %s endpoint: %w", name, err)
+		}
+	}
 	r.oidcP, r.endSess, r.issParam = p, d.EndSession, d.ISSParam
 	return p, nil
 }
 
 func (r *runtime) oauth(p *oidc.Provider, redirect string) *oauth2.Config {
 	endpoint := p.Endpoint()
-	// Config validation only permits client_secret_post; set it explicitly instead of relying on oauth2 auto-detection.
 	endpoint.AuthStyle = oauth2.AuthStyleInParams
-	return &oauth2.Config{ClientID: r.p.ClientID, ClientSecret: r.p.ClientSecret, Endpoint: endpoint, RedirectURL: redirect, Scopes: r.p.Scopes}
+	secret := ""
+	if r.clientAuth() == "client_secret_post" || r.clientAuth() == "client_secret_basic" {
+		secret = r.p.ClientSecret
+	}
+	if r.clientAuth() == "client_secret_basic" {
+		endpoint.AuthStyle = oauth2.AuthStyleInHeader
+	}
+	return &oauth2.Config{ClientID: r.p.ClientID, ClientSecret: secret, Endpoint: endpoint, RedirectURL: redirect, Scopes: r.p.Scopes}
+}
+
+func (r *runtime) clientAuth() string {
+	if r.p.ClientAuth == "" {
+		return "client_secret_post"
+	}
+	return r.p.ClientAuth
+}
+
+// exchange uses OIDC Core's configured token endpoint authentication method. For private_key_jwt,
+// each exchange gets a fresh RFC 7523 client assertion with the token endpoint as audience.
+func (r *runtime) exchange(ctx context.Context, p *oidc.Provider, redirect, code, verifier string) (*oauth2.Token, error) {
+	cfg := r.oauth(p, redirect)
+	opts := []oauth2.AuthCodeOption{oauth2.VerifierOption(verifier)}
+	if r.clientAuth() == "private_key_jwt" {
+		if r.signingKey == nil {
+			return nil, errors.New("private_key_jwt signing key is not configured")
+		}
+		endpoint, err := url.Parse(p.Endpoint().TokenURL)
+		if err != nil || validateOIDCEndpoint(endpoint.String(), r.p.AllowInsecure) != nil {
+			return nil, errors.New("invalid OIDC token endpoint URL")
+		}
+		assertion, err := makeClientAssertion(r.p.ClientID, endpoint.String(), r.signingKey, r.p.ClientKeyID, time.Now())
+		if err != nil {
+			return nil, fmt.Errorf("sign private_key_jwt assertion: %w", err)
+		}
+		opts = append(opts,
+			oauth2.SetAuthURLParam("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
+			oauth2.SetAuthURLParam("client_assertion", assertion),
+		)
+	}
+	return cfg.Exchange(ctx, code, opts...)
+}
+
+func validateOIDCEndpoint(raw string, allowInsecure bool) error {
+	u, err := url.Parse(raw)
+	if err != nil || u == nil || u.Host == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
+		return errors.New("must be an absolute http/https URL without userinfo or fragment")
+	}
+	if u.Scheme == "https" || allowInsecure {
+		return nil
+	}
+	return errors.New("must use HTTPS outside deploy_env=dev")
+}
+
+func makeClientAssertion(clientID, audience string, key *rsa.PrivateKey, kid string, now time.Time) (string, error) {
+	claims := jwt.MapClaims{"iss": clientID, "sub": clientID, "aud": audience, "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(), "jti": uuid.NewString()}
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+	if kid != "" {
+		token.Header["kid"] = kid
+	}
+	return token.SignedString(key)
 }
 
 func (r *runtime) verifier(p *oidc.Provider, now func() time.Time) *oidc.IDTokenVerifier {
 	return p.Verifier(&oidc.Config{ClientID: r.p.ClientID, SupportedSigningAlgs: allowedAlgs, Now: now})
+}
+
+func validateIDTokenSigningAlgs(advertised []string) error {
+	if len(advertised) == 0 { // OIDC Core default when the metadata claim is omitted.
+		advertised = []string{oidc.RS256}
+	}
+	if !slices.ContainsFunc(advertised, func(alg string) bool { return slices.Contains(allowedAlgs, alg) }) {
+		return errors.New("provider advertises no supported ID token signing algorithm")
+	}
+	return nil
 }
 
 // Claims is what we read from the ID token.
