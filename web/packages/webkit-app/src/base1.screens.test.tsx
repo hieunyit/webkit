@@ -181,17 +181,17 @@ describe('Trang chủ', () => {
       'POST /datasets/core.logins_daily:query': rows('core.logins_daily', [['success', 120], ['failure', 7]]),
       'POST /datasets/core.jobs:query': rows('core.jobs', [['failed', 5], ['queued', 1]]),
     });
-    expect(await screen.findByText('42')).toBeInTheDocument();
+    expect(await screen.findByText('2')).toBeInTheDocument();
     expect(screen.getByText(/40 đang hoạt động · 2 bị khoá/)).toBeInTheDocument();
-    expect(await screen.findByText('120')).toBeInTheDocument();
-    expect(screen.getByText('7 lần thất bại')).toBeInTheDocument();
+    expect(await screen.findByText('7')).toBeInTheDocument();
+    expect(screen.getByText('120 lượt đăng nhập thành công trong 7 ngày')).toBeInTheDocument();
     expect(screen.getByText('5')).toBeInTheDocument();
   });
 
   it('người không có quyền: không gọi số liệu quản trị, chỉ thấy thông báo', async () => {
     const { calls } = start('/', []);
     expect(await screen.findByText('Thông báo chưa đọc')).toBeInTheDocument();
-    expect(screen.queryByText('Người dùng')).toBeNull();
+    expect(screen.queryByText('Tài khoản cần xử lý')).toBeNull();
     expect(calls.filter((c) => c.path.startsWith('/datasets') || c.path.startsWith('/audit'))).toEqual([]);
   });
 
