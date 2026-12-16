@@ -14,7 +14,7 @@ cd "$(dirname "$0")/../.."
 BASE=${BASE:-http://localhost:28080}; EXAMPLES=${EXAMPLES:-50}; RATE=${RATE:-20/s}; OUT=${OUT:-.orch/contract}
 PHASES=${PHASES:-examples,coverage,fuzzing,stateful}; WORKERS=${WORKERS:-1}
 mkdir -p "$OUT"
-IMG=schemathesis/schemathesis:4.4.1
+IMG=ghcr.io/schemathesis/schemathesis:4.4.1@sha256:18e6fce33567abdcca38bf4e83fd81b4bcf57b07127e58ec739668692fa2a46c
 # a named container, removed on exit: killing this script (timeout, Ctrl-C) must not leave the fuzzer running
 NAME="schemathesis-$$"; trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
 # Copy of the spec adapted to schemathesis 4.4.1 limits (tools/contract/prepare-spec.py), written next to the report.
