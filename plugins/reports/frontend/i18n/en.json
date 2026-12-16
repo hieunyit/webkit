@@ -17,7 +17,7 @@
   "deleteTitle": "Delete report?",
   "deleteBody": "The report \"{{name}}\" will be deleted. This cannot be undone.",
   "dashboard": {
-    "rangeDefault": "Default",
+    "rangeDefault": "Report default",
     "rangeDaysOption": "Last {{days}} days",
     "editLayout": "Customize layout",
     "doneLayout": "Done editing",
@@ -27,7 +27,10 @@
     "duplicate": "Duplicate & customize",
     "copySuffix": " (Copy)",
     "layoutSaved": "Dashboard layout saved.",
-    "readonlyHint": "Drag cards to move, drag the bottom-right corner to resize widgets, or drag column borders to resize table widths."
+    "readonlyHint": "Drag cards to move, drag the bottom-right corner to resize widgets, or drag column borders to resize table widths.",
+    "addPanel": "Add panel",
+    "saveAsCopy": "Save customized copy",
+    "saveAsCopyHint": "This is a built-in or shared dashboard — saving creates your own editable copy without modifying the original."
   },
   "layout": {
     "selectedWidget": "Widget #{{n}}",
@@ -44,7 +47,21 @@
     "heightM": "H:2",
     "heightL": "H:3",
     "configureSource": "Configure query",
+    "duplicateWidget": "Duplicate widget",
     "resizeWidget": "Resize {{title}}"
+  },
+  "panelDialog": {
+    "addTitle": "Add new panel",
+    "editTitle": "Configure panel",
+    "description": "Pick a dataset from any enabled plugin, choose a chart visualization, and set the panel size on the dashboard.",
+    "addSubmit": "Add to dashboard",
+    "saveSubmit": "Update panel",
+    "sourcePlugin": "Source plugin",
+    "allPlugins": "All plugins",
+    "panelWidth": "Panel width",
+    "panelHeight": "Panel height",
+    "maxRows": "Max rows",
+    "previewHint": "Click Preview to verify the chart and live data from the selected dataset."
   },
   "table": {
     "filterPlaceholder": "Filter rows…",
@@ -59,7 +76,8 @@
     "widgetTitle": "Widget title (optional)",
     "widgetChart": "Widget visualization",
     "inheritChart": "Use report default",
-    "rangeDays": "Last N days (0 = dataset default)",
+    "rangeDays": "Data time range",
+    "rangeDaysHint": "Only applies to datasets with a time field. The report default uses its saved range or the dataset default.",
     "shared": "Share with everyone who can view reports",
     "source": "Source {{n}}",
     "dataset": "Dataset",

@@ -143,3 +143,18 @@ export function resizeWidget(
   next[index] = clampLayout({ ...item, w: size.w, h: size.h });
   return packLayouts(next, index);
 }
+
+/** Finds the first collision-free slot (row, col) for a newly added or duplicated panel. */
+export function findNextSlot(layouts: WidgetLayout[], w = 6, h = 2): WidgetLayout {
+  const clampedW = Math.max(MIN_W, Math.min(GRID_COLS, w));
+  const clampedH = Math.max(MIN_H, Math.min(MAX_H, h));
+  for (let r = 1; r <= 100; r++) {
+    for (let c = 1; c <= GRID_COLS - clampedW + 1; c++) {
+      const candidate: WidgetLayout = { col: c, row: r, w: clampedW, h: clampedH };
+      if (!layouts.some((other) => collides(candidate, other))) {
+        return candidate;
+      }
+    }
+  }
+  return { col: 1, row: 1, w: clampedW, h: clampedH };
+}

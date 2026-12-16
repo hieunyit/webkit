@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Check, Copy, LayoutGrid, RefreshCw, Save, Undo2 } from 'lucide-react';
+import { Check, Copy, LayoutGrid, Plus, RefreshCw, Save, Undo2 } from 'lucide-react';
 import { collectPages, usePermission } from '@hieunyit/webkit-core';
 import {
   Alert,
@@ -25,9 +25,11 @@ import {
 import { useReportsApi, type Report, type ReportSource } from '../api/client';
 import { DashboardGrid } from './DashboardGrid';
 import { ReportBuilder, errorText } from './ReportBuilder';
+import { WidgetEditorDialog } from './WidgetEditorDialog';
+import { findNextSlot, resolveLayouts } from './layoutUtils';
 
 // Reports & Dashboards studio (R2): lists saved/built-in dashboards and renders an interactive 12-column grid
-// where owners can select widgets, drag to reorder, resize grid tiles and table column widths, and persist layout.
+// where authorized users can add/configure panels from any plugin dataset, drag-and-drop or resize cards, and save.
 export default function ReportsPage() {
   const { t, i18n } = useTranslation('reports');
   const api = useReportsApi();
@@ -44,6 +46,7 @@ export default function ReportsPage() {
   const [editLayout, setEditLayout] = useState(false);
   const [selectedWidget, setSelectedWidget] = useState<number | null>(null);
   const [draftSources, setDraftSources] = useState<ReportSource[] | null>(null);
+  const [panelDialog, setPanelDialog] = useState<{ mode: 'add' } | { mode: 'edit'; index: number } | null>(null);
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const [layoutSaved, setLayoutSaved] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
@@ -68,9 +71,10 @@ export default function ReportsPage() {
   });
 
   const reports = list.data?.rows ?? [];
+  const datasets = datasetCatalog.data?.rows ?? [];
   const datasetByID = useMemo(
-    () => new Map((datasetCatalog.data?.rows ?? []).map((d) => [d.id, d] as const)),
-    [datasetCatalog.data?.rows],
+    () => new Map(datasets.map((d) => [d.id, d] as const)),
+    [datasets],
   );
   const current = reports.find((r) => r.id === selected) ?? reports[0] ?? null;
 
@@ -84,7 +88,52 @@ export default function ReportsPage() {
       }),
   });
 
-  const activeSources = draftSources ?? current?.definition.sources ?? [];
+  const activeSources = useMemo(
+    () => draftSources ?? current?.definition.sources ?? [],
+    [draftSources, current?.definition.sources],
+  );
+
+  const draftQueryKey = useMemo(() => {
+    if (!draftSources) return null;
+    return JSON.stringify(draftSources.map((s) => ({ dataset_id: s.dataset_id, query: s.query })));
+  }, [draftSources]);
+
+  const savedQueryKey = useMemo(() => {
+    if (!current) return '';
+    return JSON.stringify(
+      current.definition.sources.map((s) => ({ dataset_id: s.dataset_id, query: s.query })),
+    );
+  }, [current]);
+
+  const needsPreview = Boolean(
+    current &&
+      editing === null &&
+      draftSources &&
+      draftQueryKey !== null &&
+      draftQueryKey !== savedQueryKey &&
+      draftSources.length > 0,
+  );
+
+  const previewRun = useQuery({
+    queryKey: ['reports', 'preview-draft', current?.id, rangeDays, draftQueryKey],
+    enabled: needsPreview,
+    queryFn: () =>
+      api.POST('/reports:preview', {
+        body: {
+          definition: {
+            ...current!.definition,
+            ...(rangeDays > 0 ? { range_days: rangeDays } : {}),
+            sources: draftSources!,
+          },
+        },
+      }),
+  });
+
+  const nextSlotDefault = useMemo(
+    () => findNextSlot(resolveLayouts(activeSources), 6, 2),
+    [activeSources],
+  );
+
   const layoutDirty =
     draftSources !== null &&
     JSON.stringify(draftSources) !== JSON.stringify(current?.definition.sources ?? []);
@@ -94,23 +143,52 @@ export default function ReportsPage() {
     setEditLayout(false);
     setSelectedWidget(null);
     setDraftSources(null);
+    setPanelDialog(null);
     setLayoutError(null);
     setLayoutSaved(false);
   };
 
   const toggleEditLayout = () => {
-    if (!current || !current.is_mine || !canWrite) return;
+    if (!current || !canWrite) return;
     if (editLayout) {
       setEditLayout(false);
       setSelectedWidget(null);
       setDraftSources(null);
+      setPanelDialog(null);
     } else {
       setDraftSources(current.definition.sources.map((s) => ({ ...s })));
-      setSelectedWidget(0);
+      setSelectedWidget(current.definition.sources.length ? 0 : null);
       setEditLayout(true);
       setLayoutSaved(false);
       setLayoutError(null);
     }
+  };
+
+  const openAddPanel = () => {
+    if (!current || !canWrite) return;
+    if (!draftSources) {
+      setDraftSources(current.definition.sources.map((s) => ({ ...s })));
+    }
+    setEditLayout(true);
+    setLayoutSaved(false);
+    setLayoutError(null);
+    setPanelDialog({ mode: 'add' });
+  };
+
+  const handleSavePanel = (savedSource: ReportSource) => {
+    if (!current || !panelDialog) return;
+    const base = draftSources ?? current.definition.sources.map((s) => ({ ...s }));
+    if (panelDialog.mode === 'add') {
+      const next = [...base, savedSource];
+      setDraftSources(next);
+      setSelectedWidget(next.length - 1);
+      setEditLayout(true);
+    } else {
+      const idx = panelDialog.index;
+      setDraftSources(base.map((item, i) => (i === idx ? savedSource : item)));
+      setSelectedWidget(idx);
+    }
+    setPanelDialog(null);
   };
 
   const saveLayout = async () => {
@@ -119,20 +197,36 @@ export default function ReportsPage() {
     setLayoutError(null);
     setLayoutSaved(false);
     try {
-      await api.PATCH('/reports/{report_id}', {
-        path: { report_id: current.id },
-        ifMatch: `"v${current.version}"`,
-        body: {
-          definition: {
-            ...current.definition,
-            sources: draftSources,
+      if (current.is_mine) {
+        await api.PATCH('/reports/{report_id}', {
+          path: { report_id: current.id },
+          ifMatch: `"v${current.version}"`,
+          body: {
+            definition: {
+              ...current.definition,
+              sources: draftSources,
+            },
           },
-        },
-      });
+        });
+      } else {
+        const created = await api.POST('/reports', {
+          body: {
+            name: `${current.name}${t('dashboard.copySuffix')}`.slice(0, 120),
+            description: current.description,
+            is_shared: false,
+            definition: {
+              ...current.definition,
+              sources: draftSources,
+            },
+          },
+        });
+        setSelected(created.id);
+      }
       await qc.invalidateQueries({ queryKey: ['reports'] });
       setDraftSources(null);
       setEditLayout(false);
       setSelectedWidget(null);
+      setPanelDialog(null);
       setLayoutSaved(true);
     } catch (err) {
       setLayoutError(errorText(err, t));
@@ -256,9 +350,9 @@ export default function ReportsPage() {
               <Card className="min-w-0 overflow-hidden">
                 <CardHeader
                   bordered
-                  className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between"
+                  className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between"
                 >
-                  <div className="min-w-0 space-y-1.5">
+                  <div className="min-w-[260px] flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <CardTitle className="text-xl">{current.name}</CardTitle>
                       {current.is_builtin ? (
@@ -275,7 +369,7 @@ export default function ReportsPage() {
                     </p>
                   </div>
 
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2 lg:max-w-[60%] lg:justify-end">
                     <Select
                       aria-label={t('builder.rangeDays')}
                       value={String(rangeDays)}
@@ -293,26 +387,17 @@ export default function ReportsPage() {
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() => void run.refetch()}
-                      disabled={run.isFetching}
+                      onClick={() => void (needsPreview ? previewRun.refetch() : run.refetch())}
+                      disabled={needsPreview ? previewRun.isFetching : run.isFetching}
                     >
-                      <RefreshCw className={cn('h-3.5 w-3.5', run.isFetching && 'animate-spin')} aria-hidden="true" />
-                      {run.isFetching ? t('refreshing') : t('refresh')}
+                      <RefreshCw
+                        className={cn('h-3.5 w-3.5', (needsPreview ? previewRun.isFetching : run.isFetching) && 'animate-spin')}
+                        aria-hidden="true"
+                      />
+                      {(needsPreview ? previewRun.isFetching : run.isFetching) ? t('refreshing') : t('refresh')}
                     </Button>
 
-                    {canWrite && !current.is_mine && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={duplicating}
-                        onClick={() => void duplicateDashboard()}
-                      >
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        {t('dashboard.duplicate')}
-                      </Button>
-                    )}
-
-                    {current.is_mine && canWrite && (
+                    {canWrite && (
                       <>
                         {layoutDirty && (
                           <>
@@ -333,10 +418,24 @@ export default function ReportsPage() {
                               onClick={() => void saveLayout()}
                             >
                               <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                              {savingLayout ? t('dashboard.savingLayout') : t('dashboard.saveLayout')}
+                              {savingLayout
+                                ? t('dashboard.savingLayout')
+                                : current.is_mine
+                                  ? t('dashboard.saveLayout')
+                                  : t('dashboard.saveAsCopy')}
                             </Button>
                           </>
                         )}
+
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={activeSources.length >= 12}
+                          onClick={openAddPanel}
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          {t('dashboard.addPanel')}
+                        </Button>
 
                         <Button
                           variant={editLayout ? 'primary' : 'secondary'}
@@ -347,6 +446,22 @@ export default function ReportsPage() {
                           {editLayout ? t('dashboard.doneLayout') : t('dashboard.editLayout')}
                         </Button>
 
+                        {!current.is_mine && !editLayout && !layoutDirty && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={duplicating}
+                            onClick={() => void duplicateDashboard()}
+                          >
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            {t('dashboard.duplicate')}
+                          </Button>
+                        )}
+                      </>
+                    )}
+
+                    {current.is_mine && canWrite && (
+                      <>
                         <Button
                           variant="secondary"
                           size="sm"
@@ -367,6 +482,9 @@ export default function ReportsPage() {
                 </CardHeader>
 
                 <CardContent className="space-y-4 p-4 sm:p-5">
+                  {editLayout && !current.is_mine && (
+                    <Alert variant="info">{t('dashboard.saveAsCopyHint')}</Alert>
+                  )}
                   {layoutSaved && (
                     <Alert variant="success" className="flex items-center gap-2">
                       <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -383,15 +501,24 @@ export default function ReportsPage() {
                     <DashboardGrid
                       reportId={current.id}
                       sources={activeSources}
-                      results={run.data?.sources ?? []}
-                      defaultChart={run.data?.chart ?? current.definition.chart}
+                      results={needsPreview ? (previewRun.data?.sources ?? run.data?.sources ?? []) : (run.data?.sources ?? [])}
+                      defaultChart={
+                        needsPreview
+                          ? (previewRun.data?.chart ?? run.data?.chart ?? current.definition.chart)
+                          : (run.data?.chart ?? current.definition.chart)
+                      }
                       datasetByID={datasetByID}
                       lang={lang}
                       editMode={editLayout}
                       selectedIdx={selectedWidget}
                       onSelect={setSelectedWidget}
                       onChangeSources={setDraftSources}
-                      onEditSource={() => setEditing(current)}
+                      onEditSource={(idx) => {
+                        if (!draftSources) {
+                          setDraftSources(current.definition.sources.map((s) => ({ ...s })));
+                        }
+                        setPanelDialog({ mode: 'edit', index: idx });
+                      }}
                     />
                   )}
                 </CardContent>
@@ -399,6 +526,25 @@ export default function ReportsPage() {
             )}
           </div>
         </DataRegion>
+      )}
+
+      {panelDialog && current && (
+        <WidgetEditorDialog
+          key={panelDialog.mode === 'add' ? `add-${activeSources.length}` : `edit-${panelDialog.index}`}
+          open
+          mode={panelDialog.mode}
+          initialSource={panelDialog.mode === 'edit' ? activeSources[panelDialog.index] : undefined}
+          defaultLayout={
+            panelDialog.mode === 'edit'
+              ? (activeSources[panelDialog.index]?.layout ?? nextSlotDefault)
+              : nextSlotDefault
+          }
+          datasets={datasets}
+          datasetsLoading={datasetCatalog.isLoading}
+          rangeDays={rangeDays}
+          onClose={() => setPanelDialog(null)}
+          onSave={handleSavePanel}
+        />
       )}
 
       <ConfirmDialog

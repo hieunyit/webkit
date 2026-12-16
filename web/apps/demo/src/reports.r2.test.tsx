@@ -86,11 +86,11 @@ describe('reports plugin (R2)', () => {
     const svg = await within(region).findByTestId('report-bar');
     expect(within(svg).getAllByRole('graphics-symbol')).toHaveLength(2);
     expect(within(svg).getByLabelText(/server: 7/)).toBeInTheDocument();
-    expect(within(region).getByRole('button', { name: /export csv|xuất csv/i })).toBeInTheDocument();
     // no edit/delete on a built-in report, no "new" without reports:write
     expect(screen.queryByRole('button', { name: /delete|xoá/i })).not.toBeInTheDocument();
     fireEvent.click(within(region).getByRole('button', { name: /table|bảng/i }));
     expect(within(region).getByTestId('report-table')).toHaveTextContent('server');
+    expect(within(region).getByRole('button', { name: /export csv|xuất csv/i })).toBeInTheDocument();
   });
 
   it('exports only the returned aggregate rows as formula-safe localized CSV', () => {
@@ -308,7 +308,7 @@ describe('reports plugin (R2)', () => {
     expect(await screen.findByTestId('report-area')).toBeInTheDocument();
     expect(await screen.findByTestId('report-donut')).toBeInTheDocument();
 
-    const rangeSelect = screen.getByLabelText(/last n days|n ngày gần nhất/i);
+    const rangeSelect = screen.getByLabelText(/data time range|khoảng thời gian dữ liệu/i);
     fireEvent.change(rangeSelect, { target: { value: '7' } });
     await waitFor(() =>
       expect(r.api.calls.some((c) => c.path.includes(`/reports/${dashboard.id}/results`) && c.query === '?range_days=7')).toBe(true),
@@ -347,5 +347,125 @@ describe('reports plugin (R2)', () => {
     };
     expect(patchBody.definition.sources[0]?.layout?.w).toBe(4);
     expect(patchBody.definition.sources[0]?.chart).toBe('donut');
+  });
+
+  it('allows adding a panel from another plugin on a built-in dashboard and saving as a copy', async () => {
+    const crossDatasets = {
+      items: [
+        ...datasets.items,
+        {
+          id: 'billing.invoices',
+          module: 'billing',
+          title: { vi: 'Hoá đơn', en: 'Invoices' },
+          metrics: [{ name: 'amount', label: { vi: 'Tổng tiền', en: 'Amount' }, type: 'integer', aggregation: 'sum' }],
+          dimensions: [{ name: 'status', label: { vi: 'Trạng thái', en: 'Status' }, type: 'string', values: ['paid', 'open'] }],
+          filters: [],
+          permissions: ['billing:read'],
+          is_scoped: false,
+          max_rows: 500,
+          timeout_ms: 5000,
+        },
+      ],
+    };
+    const copiedReport = {
+      ...overview,
+      id: '01900000-0000-7000-8000-00000000a099',
+      name: `${overview.name} (Bản sao)`,
+      is_builtin: false,
+      is_shared: false,
+      is_mine: true,
+    };
+    const r = renderModule(reports, {
+      path: '/reports',
+      permissions: ['reports:read', 'reports:write'],
+      api: {
+        'GET /reports': { items: [overview] },
+        'GET /reports/datasets': crossDatasets,
+        [`GET /reports/${overview.id}/results`]: run,
+        'POST /reports:preview': {
+          chart: 'bar',
+          sources: [
+            ...run.sources,
+            {
+              dataset_id: 'billing.invoices',
+              title: { vi: 'Hoá đơn', en: 'Invoices' },
+              columns: [
+                { name: 'status', type: 'string', role: 'dimension' },
+                { name: 'amount', type: 'integer', role: 'metric' },
+              ],
+              rows: [['paid', 1200]],
+              is_truncated: false,
+            },
+          ],
+        },
+        'POST /reports': copiedReport,
+        [`GET /reports/${copiedReport.id}/results`]: run,
+      },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /add panel|thêm panel/i }));
+    const dialog = await screen.findByTestId('widget-editor-dialog');
+    // Filter dataset list to another plugin ('billing')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'billing' }));
+    const dsSelect = within(dialog).getByLabelText(/dataset/i) as HTMLSelectElement;
+    expect(Array.from(dsSelect.options).some((o) => o.value === 'billing.invoices')).toBe(true);
+    fireEvent.change(dsSelect, { target: { value: 'billing.invoices' } });
+    fireEvent.change(within(dialog).getByLabelText(/widget title|tiêu đề thẻ/i), {
+      target: { value: 'Monthly Invoices' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /add to dashboard|thêm vào dashboard/i }));
+
+    await waitFor(() => expect(screen.getByText('Monthly Invoices')).toBeInTheDocument());
+    await waitFor(() => expect(r.api.calls.some((c) => c.path === '/reports:preview')).toBe(true));
+
+    // Built-in dashboard triggers saving a personal customized copy via POST /reports
+    fireEvent.click(screen.getByRole('button', { name: /save customized copy|lưu bản sao tùy biến/i }));
+    await waitFor(() => expect(r.api.calls.some((c) => c.method === 'POST' && c.path === '/reports')).toBe(true));
+    const postCall = r.api.calls.find((c) => c.method === 'POST' && c.path === '/reports');
+    const postBody = postCall?.body as { definition: { sources: Array<{ dataset_id: string; title?: string }> } };
+    expect(postBody.definition.sources).toHaveLength(3);
+    expect(postBody.definition.sources[2]?.dataset_id).toBe('billing.invoices');
+    expect(postBody.definition.sources[2]?.title).toBe('Monthly Invoices');
+  });
+
+  it('allows configuring a panel inline and duplicating widgets on owned dashboards', async () => {
+    const mine = own({
+      chart: 'bar',
+      sources: [
+        { dataset_id: 'inventory.resources', title: 'Widget A', chart: 'bar', layout: { col: 1, row: 1, w: 6, h: 2 }, query: { metrics: ['count'], group_by: ['kind'] } },
+      ],
+    });
+    const r = renderModule(reports, {
+      path: '/reports',
+      permissions: ['reports:read', 'reports:write'],
+      api: {
+        'GET /reports': { items: [mine] },
+        'GET /reports/datasets': datasets,
+        [`GET /reports/${overview.id}/results`]: { ...run, sources: [run.sources[1]] },
+        'POST /reports:preview': { chart: 'bar', sources: [run.sources[1], run.sources[1]] },
+        [`PATCH /reports/${overview.id}`]: mine,
+      },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /customize layout|sắp xếp bố cục/i }));
+    const inspector = await screen.findByTestId('widget-inspector-bar');
+    fireEvent.click(within(inspector).getByRole('button', { name: /duplicate widget|nhân bản thẻ/i }));
+    await waitFor(() => expect(screen.getAllByText(/Widget A/i).length).toBeGreaterThanOrEqual(2));
+
+    fireEvent.click(within(inspector).getByRole('button', { name: /configure query|cấu hình nguồn/i }));
+    const dialog = await screen.findByTestId('widget-editor-dialog');
+    fireEvent.change(within(dialog).getByLabelText(/widget title|tiêu đề thẻ/i), {
+      target: { value: 'Updated Panel Title' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /update panel|cập nhật panel/i }));
+    expect(await screen.findByText('Updated Panel Title')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /save layout|lưu bố cục/i }));
+    await waitFor(() => expect(r.api.calls.some((c) => c.method === 'PATCH')).toBe(true));
+    const patchBody = r.api.calls.find((c) => c.method === 'PATCH')?.body as {
+      definition: { sources: Array<{ title?: string }> };
+    };
+    expect(patchBody.definition.sources).toHaveLength(2);
+    expect(patchBody.definition.sources[1]?.title).toBe('Updated Panel Title');
   });
 });

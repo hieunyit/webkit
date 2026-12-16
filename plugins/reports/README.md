@@ -3,7 +3,7 @@
 Sample reporting plugin (R2, docs/guides/reporting.md). Saved report definitions (1-4 sources of dataset + query,
 chart `table | bar | line`, optional `range_days`) live in schema `reports`; every number is computed at run time
 through the core dataset registry (`Deps.Datasets`) **as the viewer**, so the plugin never holds data its viewers
-could not compute themselves. `isolation: isolated`, `datasets_read: [core.*, inventory.*]`, no `core_read`.
+could not compute themselves. `isolation: isolated`, `datasets_read: [*]`, no `core_read`.
 
 | Path | What |
 |---|---|

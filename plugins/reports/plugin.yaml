@@ -35,5 +35,5 @@ capabilities:
   routes: [/reports]
   permissions: ["reports:*"]
   audit_actions: ["reports.*"]
-  # Deps.Datasets: the core datasets and inventory's (R2); the viewer's own permissions still apply to each query
-  datasets_read: ["core.*", "inventory.*"]
+  # Deps.Datasets: allow reading datasets from core and any enabled plugin (the viewer's own permissions still apply to each query)
+  datasets_read: ["*"]

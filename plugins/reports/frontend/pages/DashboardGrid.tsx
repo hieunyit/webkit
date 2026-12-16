@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  Copy,
   GripVertical,
   Maximize2,
   SlidersHorizontal,
@@ -23,7 +24,7 @@ import {
 } from '@hieunyit/webkit-ui';
 import type { ChartType, Dataset, ReportSource, SourceResult, WidgetLayout } from '../api/client';
 import { ReportChart } from './ReportChart';
-import { clampLayout, moveWidget, resizeWidget, resolveLayouts, swapWidgets } from './layoutUtils';
+import { clampLayout, findNextSlot, moveWidget, packLayouts, resizeWidget, resolveLayouts } from './layoutUtils';
 import './dashboard.css';
 
 const WIDTH_PRESETS = [
@@ -69,8 +70,7 @@ export function DashboardGrid({
 }) {
   const { t } = useTranslation('reports');
   const gridRef = useRef<HTMLDivElement>(null);
-  const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
-  const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
+  const [dragPreview, setDragPreview] = useState<{ index: number; target: WidgetLayout } | null>(null);
   const [resizingInfo, setResizingInfo] = useState<{ index: number; w: number; h: number } | null>(null);
 
   const layouts = resolveLayouts(sources);
@@ -98,11 +98,72 @@ export function DashboardGrid({
     );
   }
 
+  function duplicateWidget(index: number) {
+    if (sources.length >= 12) return;
+    const src = sources[index];
+    if (!src) return;
+    const curLayout = layouts[index]!;
+    const slot = findNextSlot(layouts, curLayout.w, curLayout.h);
+    const cloned: ReportSource = {
+      ...src,
+      ...(src.title ? { title: `${src.title}${t('dashboard.copySuffix')}`.slice(0, 120) } : {}),
+      layout: slot,
+    };
+    const next = [...sources, cloned];
+    onChangeSources(next);
+    onSelect(next.length - 1);
+  }
+
   function removeWidget(index: number) {
     if (sources.length <= 1) return;
     const filtered = sources.filter((_, i) => i !== index);
     onChangeSources(filtered);
     onSelect(null);
+  }
+
+  /** Pure pointer drag from the header handle: works cleanly over empty grid slots and cards without HTML5 DnD glitches. */
+  function startPointerDrag(e: React.PointerEvent<HTMLElement>, index: number) {
+    if (!editMode || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const gridEl = gridRef.current;
+    if (!gridEl) return;
+    const baseLayouts = layouts.map((l) => ({ ...l }));
+    const cur = baseLayouts[index]!;
+    const rect = gridEl.getBoundingClientRect();
+    const colWidth = Math.max(40, rect.width / 12);
+    const rowStep = 172;
+    onSelect(index);
+
+    const calcTarget = (clientX: number, clientY: number): WidgetLayout => {
+      const relX = clientX - rect.left;
+      const relY = clientY - rect.top;
+      const rawCol = Math.floor(relX / colWidth) + 1 - Math.floor(cur.w / 2);
+      const rawRow = Math.floor(relY / rowStep) + 1;
+      return clampLayout({ col: rawCol, row: rawRow, w: cur.w, h: cur.h });
+    };
+
+    let latestTarget = cur;
+    setDragPreview({ index, target: cur });
+
+    const onMove = (ev: PointerEvent) => {
+      latestTarget = calcTarget(ev.clientX, ev.clientY);
+      setDragPreview({ index, target: latestTarget });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setDragPreview(null);
+      if (latestTarget.col !== cur.col || latestTarget.row !== cur.row) {
+        const moved = baseLayouts.map((l, i) => (i === index ? latestTarget : l));
+        commitLayouts(packLayouts(moved, index));
+      }
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
   }
 
   function startPointerResize(e: React.PointerEvent<HTMLButtonElement>, index: number) {
@@ -265,6 +326,17 @@ export function DashboardGrid({
               </Button>
             )}
 
+            {sources.length < 12 && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => duplicateWidget(selectedIdx)}
+                title={t('layout.duplicateWidget')}
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            )}
+
             {sources.length > 1 && (
               <Button
                 size="sm"
@@ -281,9 +353,24 @@ export function DashboardGrid({
 
       <div
         ref={gridRef}
-        className="reports-dashboard-grid grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12"
+        className="reports-dashboard-grid relative grid min-w-0 grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12"
         data-testid="report-sources"
       >
+        {dragPreview && (
+          <div
+            aria-hidden="true"
+            style={
+              {
+                '--rg-col': dragPreview.target.col,
+                '--rg-row': dragPreview.target.row,
+                '--rg-w': dragPreview.target.w,
+                '--rg-h': dragPreview.target.h,
+              } as React.CSSProperties
+            }
+            className="reports-dashboard-item pointer-events-none z-10 min-h-[140px] rounded-[var(--wk-r-3)] border-2 border-dashed border-[var(--wk-primary)] bg-[var(--wk-primary-soft)]/70"
+          />
+        )}
+
         {orderedIndices.map((i) => {
           const src = sources[i]!;
           const result = results[i] ?? { dataset_id: src.dataset_id };
@@ -300,14 +387,13 @@ export function DashboardGrid({
           const dimensions = result.columns?.filter((c) => c.role === 'dimension').length ?? 0;
           const metrics = result.columns?.filter((c) => c.role === 'metric').length ?? 0;
           const isSelected = editMode && selectedIdx === i;
-          const isDropTarget = editMode && dropTargetIdx === i && draggingIdx !== i;
+          const isDraggingThis = dragPreview?.index === i;
 
           return (
             <Card
               key={`${reportId}-${i}-${src.dataset_id}`}
               data-testid={`dashboard-widget-${i}`}
               aria-label={widgetTitle}
-              draggable={editMode}
               style={
                 {
                   '--rg-col': layout.col,
@@ -317,53 +403,27 @@ export function DashboardGrid({
                 } as React.CSSProperties
               }
               onClick={() => editMode && onSelect(i)}
-              onDragStart={(e) => {
-                if (!editMode) return;
-                setDraggingIdx(i);
-                onSelect(i);
-                e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData('text/plain', String(i));
-              }}
-              onDragOver={(e) => {
-                if (!editMode || draggingIdx === null) return;
-                e.preventDefault();
-                setDropTargetIdx(i);
-              }}
-              onDragLeave={() => {
-                if (dropTargetIdx === i) setDropTargetIdx(null);
-              }}
-              onDrop={(e) => {
-                if (!editMode || draggingIdx === null) return;
-                e.preventDefault();
-                if (draggingIdx !== i) {
-                  commitLayouts(swapWidgets(layouts, draggingIdx, i));
-                  onSelect(i);
-                }
-                setDraggingIdx(null);
-                setDropTargetIdx(null);
-              }}
-              onDragEnd={() => {
-                setDraggingIdx(null);
-                setDropTargetIdx(null);
-              }}
               className={cn(
                 'reports-dashboard-item relative flex min-w-0 flex-col overflow-hidden transition-shadow',
                 widgetChart === 'kpi' ? 'md:col-span-1' : 'md:col-span-2',
                 editMode && 'cursor-pointer hover:border-[var(--wk-primary)]/60',
                 isSelected && 'ring-2 ring-[var(--wk-primary)]',
-                isDropTarget && 'border-dashed border-2 border-[var(--wk-primary)] bg-[var(--wk-primary-soft)]/40',
+                isDraggingThis && 'opacity-65 shadow-lg',
               )}
             >
               <CardHeader
                 bordered
-                className={cn(
-                  'flex flex-row items-center justify-between gap-2 px-4 py-3',
-                  editMode && 'cursor-grab active:cursor-grabbing',
-                )}
+                className="flex flex-row items-center justify-between gap-2 px-4 py-3"
               >
-                <div className="flex min-w-0 items-center gap-2">
+                <div
+                  onPointerDown={editMode ? (e) => startPointerDrag(e, i) : undefined}
+                  className={cn(
+                    'flex min-w-0 flex-1 items-center gap-2',
+                    editMode && 'cursor-grab select-none active:cursor-grabbing',
+                  )}
+                >
                   {editMode && (
-                    <GripVertical className="h-4 w-4 shrink-0 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+                    <GripVertical className="h-4 w-4 shrink-0 text-[var(--wk-primary)]" aria-hidden="true" />
                   )}
                   <div className="min-w-0">
                     <CardTitle className="truncate text-[length:var(--wk-text-sm)]">{widgetTitle}</CardTitle>
@@ -382,6 +442,30 @@ export function DashboardGrid({
                         ? `${resizingInfo.w}×${resizingInfo.h}`
                         : `${layout.w}×${layout.h}`}
                     </Badge>
+                    {onEditSource && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7"
+                        aria-label={t('layout.configureSource')}
+                        title={t('layout.configureSource')}
+                        onClick={() => onEditSource(i)}
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    )}
+                    {sources.length > 1 && (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-[var(--wk-danger)] hover:bg-[var(--wk-danger-soft)]"
+                        aria-label={t('builder.removeSource')}
+                        title={t('builder.removeSource')}
+                        onClick={() => removeWidget(i)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    )}
                   </div>
                 )}
               </CardHeader>

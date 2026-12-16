@@ -17,7 +17,7 @@
   "deleteTitle": "Xoá báo cáo?",
   "deleteBody": "Báo cáo \"{{name}}\" sẽ bị xoá và không khôi phục được.",
   "dashboard": {
-    "rangeDefault": "Mặc định",
+    "rangeDefault": "Theo mặc định báo cáo",
     "rangeDaysOption": "{{days}} ngày qua",
     "editLayout": "Sắp xếp bố cục",
     "doneLayout": "Thoát sửa bố cục",
@@ -27,7 +27,10 @@
     "duplicate": "Nhân bản để tùy biến",
     "copySuffix": " (Bản sao)",
     "layoutSaved": "Đã lưu bố cục dashboard.",
-    "readonlyHint": "Kéo thẻ để đổi vị trí, kéo góc để resize kích thước hoặc kéo mép cột để chỉnh độ rộng bảng."
+    "readonlyHint": "Kéo thẻ để đổi vị trí, kéo góc để resize kích thước hoặc kéo mép cột để chỉnh độ rộng bảng.",
+    "addPanel": "Thêm Panel",
+    "saveAsCopy": "Lưu bản sao tùy biến",
+    "saveAsCopyHint": "Đây là dashboard mẫu/chia sẻ — khi bấm Lưu, hệ thống sẽ tạo một bản sao riêng để giữ nguyên mẫu gốc."
   },
   "layout": {
     "selectedWidget": "Thẻ #{{n}}",
@@ -44,7 +47,21 @@
     "heightM": "H:2",
     "heightL": "H:3",
     "configureSource": "Cấu hình nguồn",
+    "duplicateWidget": "Nhân bản thẻ",
     "resizeWidget": "Thay đổi kích thước {{title}}"
+  },
+  "panelDialog": {
+    "addTitle": "Thêm panel mới",
+    "editTitle": "Cấu hình panel",
+    "description": "Chọn nguồn dữ liệu từ bất kỳ plugin nào đang bật, kiểu biểu đồ và kích thước thẻ trên dashboard.",
+    "addSubmit": "Thêm vào dashboard",
+    "saveSubmit": "Cập nhật panel",
+    "sourcePlugin": "Nguồn dữ liệu (Plugin)",
+    "allPlugins": "Tất cả plugin",
+    "panelWidth": "Độ rộng thẻ",
+    "panelHeight": "Chiều cao thẻ",
+    "maxRows": "Số dòng tối đa",
+    "previewHint": "Nhấn Xem trước để kiểm tra biểu đồ và dữ liệu thực tế từ dataset đã chọn."
   },
   "table": {
     "filterPlaceholder": "Lọc trong bảng…",
@@ -59,7 +76,8 @@
     "widgetTitle": "Tiêu đề thẻ (tùy chọn)",
     "widgetChart": "Kiểu hiển thị thẻ",
     "inheritChart": "Theo mặc định của báo cáo",
-    "rangeDays": "N ngày gần nhất (0 = mặc định của dataset)",
+    "rangeDays": "Khoảng thời gian dữ liệu",
+    "rangeDaysHint": "Chỉ áp dụng cho dataset có trường thời gian; mặc định báo cáo dùng phạm vi đã lưu hoặc mặc định của dataset.",
     "shared": "Chia sẻ cho mọi người được xem báo cáo",
     "source": "Nguồn {{n}}",
     "dataset": "Dataset",

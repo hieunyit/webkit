@@ -262,7 +262,13 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
           {timeRanged && (
             <div className="space-y-1">
               <Label htmlFor="rep-range">{t('builder.rangeDays')}</Label>
-              <Input id="rep-range" type="number" min={0} max={366} value={rangeDays} onChange={(e) => setRangeDays(Number(e.target.value) || 0)} />
+              <Select id="rep-range" value={String(rangeDays)} onChange={(e) => setRangeDays(Number(e.target.value) || 0)}>
+                <option value="0">{t('dashboard.rangeDefault')}</option>
+                {[7, 30, 90, 365].map((days) => (
+                  <option key={days} value={String(days)}>{t('dashboard.rangeDaysOption', { days })}</option>
+                ))}
+              </Select>
+              <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('builder.rangeDaysHint')}</p>
             </div>
           )}
           <label className="flex items-center gap-2 text-[length:var(--wk-text-sm)]">

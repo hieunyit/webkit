@@ -113,8 +113,7 @@ const pluginCapabilities = `{
           "reports.*"
         ],
         "datasets_read": [
-          "core.*",
-          "inventory.*"
+          "*"
         ],
         "permissions": [
           "reports:*"

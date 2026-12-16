@@ -144,10 +144,6 @@ export function ReportChart({
               {asTable ? t('chart.showChart') : t('chart.showTable')}
             </Button>
           </div>
-          <Button variant="secondary" size="sm" onClick={() => downloadReportCsv(source, title, columnLabels)}>
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('chart.exportCsv')}
-          </Button>
         </div>
       )}
 
@@ -177,7 +173,7 @@ export function ReportChart({
           columnWidths={columnWidths}
           editableWidths={editableWidths}
           onColumnWidthsChange={onColumnWidthsChange}
-          onExportCsv={() => downloadReportCsv(source, title, columnLabels)}
+          onExportCsv={(filteredRows) => downloadReportCsv({ ...source, rows: filteredRows }, title, columnLabels)}
           show={show}
         />
       )}
@@ -261,15 +257,6 @@ function KpiTile({
             </>
           )}
         </div>
-        <Button
-          variant="ghost"
-          size="icon"
-          title={t('chart.exportCsv')}
-          aria-label={t('chart.exportCsv')}
-          onClick={() => downloadReportCsv(source, title, columnLabels)}
-        >
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-        </Button>
       </div>
 
       {breakdown.length > 0 && (
@@ -301,7 +288,7 @@ function ResizableReportTable({
   columnWidths: Record<string, number>;
   editableWidths: boolean;
   onColumnWidthsChange?: (next: Record<string, number>) => void;
-  onExportCsv?: () => void;
+  onExportCsv?: (visibleRows: Cell[][]) => void;
   show: (v: Cell) => string;
 }) {
   const { t } = useTranslation('reports');
@@ -370,7 +357,7 @@ function ResizableReportTable({
             <span />
           )}
           {onExportCsv && (
-            <Button variant="secondary" size="sm" onClick={onExportCsv}>
+            <Button variant="secondary" size="sm" onClick={() => onExportCsv(visibleRows)}>
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               {t('chart.exportCsv')}
             </Button>
