@@ -1,13 +1,14 @@
 {
   "home": {
+    "description": "Accounts, sign-ins, jobs, and notifications that may need attention.",
+    "summary": "Needs attention",
     "greeting": "Hello, {{name}}",
-    "users": "Users",
+    "usersAttention": "Accounts to review",
     "usersActive": "{{count}} active",
     "usersLocked": "{{count}} locked",
     "usersInvited": "{{count}} invited",
-    "signIns": "Sign-ins (7 days)",
-    "signInsFailed": "{{count}} failed",
-    "signInsNoFailed": "No failed sign-ins",
+    "signInsFailed": "Failed sign-ins · 7 days",
+    "signInsSuccess": "{{count}} successful sign-ins in 7 days",
     "jobsFailed": "Failed jobs",
     "jobsWaiting": "{{count}} queued or running",
     "unread": "Unread notifications",

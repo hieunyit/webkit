@@ -2,7 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
-import { Slot, useAuth, usePermission, useTheme } from '@hieunyit/webkit-core';
+import { Slot, useAuth, usePermission } from '@hieunyit/webkit-core';
 import { Card, CardContent, CardHeader, CardTitle, DataRegion, PageContainer, PageHeader, RelativeTime } from '@hieunyit/webkit-ui';
 import { RequireBundle } from '../i18n/lazyBundles';
 import { NOTIFICATION_COUNT_KEY } from '../shell/notificationKeys';
@@ -41,11 +41,14 @@ interface StatProps {
   query: { data?: Row[]; isLoading: boolean; error: unknown; refetch: () => unknown };
   value: (rows: Row[]) => number;
   detail: (rows: Row[]) => string;
+  attention?: boolean;
 }
 
-function Stat({ label, to, search, query, value, detail }: StatProps) {
+function Stat({ label, to, search, query, value, detail, attention = false }: StatProps) {
+  const count = value(query.data ?? []);
+  const needsAttention = attention && count > 0;
   return (
-    <Card className="relative p-5 focus-within:ring-2 focus-within:ring-[var(--wk-focus)] hover:border-[var(--wk-primary)]">
+    <Card className={`relative p-4 focus-within:ring-2 focus-within:ring-[var(--wk-focus)] hover:border-[var(--wk-primary)] ${needsAttention ? 'border-l-4 border-l-[var(--wk-warning)]' : ''}`}>
       <Link
         to={to as never}
         search={(search ?? {}) as never}
@@ -62,7 +65,7 @@ function Stat({ label, to, search, query, value, detail }: StatProps) {
         onRetry={() => void query.refetch()}
       >
         <>
-          <p className="text-[length:var(--wk-text-xl)] font-semibold tabular-nums text-[var(--wk-fg)]">{value(query.data ?? []).toLocaleString()}</p>
+          <p className={`text-[length:var(--wk-text-xl)] font-semibold tabular-nums ${needsAttention ? 'text-[var(--wk-warning)]' : 'text-[var(--wk-fg)]'}`}>{count.toLocaleString()}</p>
           <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{detail(query.data ?? [])}</p>
         </>
       </DataRegion>
@@ -127,7 +130,6 @@ function RecentActivity() {
 function Home() {
   const { t } = useTranslation('core');
   const { user, api, meta } = useAuth();
-  const { brand } = useTheme();
   const users = usePermission('user:manage').allowed;
   const audit = usePermission('audit:read').allowed;
   const system = usePermission('system:manage').allowed;
@@ -144,19 +146,22 @@ function Home() {
   });
 
   return (
-    <PageContainer className="space-y-2">
+    <PageContainer className="space-y-6">
       <PageHeader
         title={user ? t('home.greeting', { name: user.name || user.email }) : t('nav.home')}
-        description={brand.name}
+        description={t('home.description')}
       />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section aria-label={t('home.summary')} className="space-y-3">
+        <h2 className="text-[length:var(--wk-text-lg)] font-semibold">{t('home.summary')}</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {users && (
           <Stat
-            label={t('home.users')}
+            label={t('home.usersAttention')}
             to="/admin/iam"
             query={usersBy}
-            value={(r) => sum(r)}
+            value={(r) => sum(r, 'locked', 'invited')}
+            attention
             detail={(r) =>
               [
                 t('home.usersActive', { count: sum(r, 'active') }),
@@ -170,11 +175,12 @@ function Home() {
         )}
         {audit && (
           <Stat
-            label={t('home.signIns')}
+            label={t('home.signInsFailed')}
             to="/admin/security"
             query={logins}
-            value={(r) => sum(r, 'success')}
-            detail={(r) => (sum(r, 'failure') > 0 ? t('home.signInsFailed', { count: sum(r, 'failure') }) : t('home.signInsNoFailed'))}
+            value={(r) => sum(r, 'failure')}
+            attention
+            detail={(r) => t('home.signInsSuccess', { count: sum(r, 'success') })}
           />
         )}
         {system && (
@@ -184,15 +190,16 @@ function Home() {
             search={{ tab: 'jobs', jstatus: 'failed' }}
             query={jobs}
             value={(r) => sum(r, 'failed')}
+            attention
             detail={(r) => t('home.jobsWaiting', { count: sum(r, 'queued', 'running') })}
           />
         )}
         {inboxEnabled && <Stat label={t('home.unread')} to="/inbox" query={unread} value={(r) => sum(r)} detail={() => t('home.openInbox')} />}
-      </div>
-
-      <Slot name="home.widgets" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" />
+        </div>
+      </section>
 
       {audit && <RecentActivity />}
+      <Slot name="home.widgets" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" />
     </PageContainer>
   );
 }

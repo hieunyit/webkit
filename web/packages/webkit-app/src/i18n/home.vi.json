@@ -1,13 +1,14 @@
 {
   "home": {
+    "description": "Tình trạng tài khoản, đăng nhập, tác vụ và thông báo cần chú ý.",
+    "summary": "Tổng quan cần chú ý",
     "greeting": "Xin chào, {{name}}",
-    "users": "Người dùng",
+    "usersAttention": "Tài khoản cần xử lý",
     "usersActive": "{{count}} đang hoạt động",
     "usersLocked": "{{count}} bị khoá",
     "usersInvited": "{{count}} chờ nhận lời mời",
-    "signIns": "Đăng nhập (7 ngày)",
-    "signInsFailed": "{{count}} lần thất bại",
-    "signInsNoFailed": "Không có lần thất bại",
+    "signInsFailed": "Đăng nhập thất bại · 7 ngày",
+    "signInsSuccess": "{{count}} lượt đăng nhập thành công trong 7 ngày",
     "jobsFailed": "Tác vụ thất bại",
     "jobsWaiting": "{{count}} đang chờ hoặc đang chạy",
     "unread": "Thông báo chưa đọc",
