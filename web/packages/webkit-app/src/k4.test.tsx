@@ -334,7 +334,7 @@ describe('TestEXT_F7: AppShell responsive', () => {
 describe('TestEXT_search: tìm kiếm toàn cục trên mobile', () => {
   it('nút kính lúp mở hộp tìm kiếm; Ctrl+K cũng mở', async () => {
     setup({ entry: '/', permissions: [] });
-    const btn = await screen.findByRole('button', { name: 'Tìm kiếm' });
+    const btn = await screen.findByRole('button', { name: /Tìm kiếm/ });
     fireEvent.click(btn);
     expect(await screen.findByTestId('wk-global-search')).toBeInTheDocument();
     await userEvent.setup().keyboard('{Escape}');
@@ -445,11 +445,11 @@ describe('TestEXT_R2S6: GlobalSearch chặn link_path nguy hiểm', () => {
       },
     });
     const u = userEvent.setup();
-    await u.click(await screen.findByRole('button', { name: 'Tìm kiếm' }));
+    await u.click(await screen.findByRole('button', { name: /Tìm kiếm/ }));
     await u.type(await screen.findByPlaceholderText('Tìm người, nhóm, trang…'), 'ev');
     await u.click(await screen.findByText('Evil'));
     expect(history.location.pathname).toBe('/');
-    await u.click(await screen.findByRole('button', { name: 'Tìm kiếm' }));
+    await u.click(await screen.findByRole('button', { name: /Tìm kiếm/ }));
     await u.type(await screen.findByPlaceholderText('Tìm người, nhóm, trang…'), 'go');
     await u.click(await screen.findByText('Good'));
     await waitFor(() => expect(history.location.pathname).toBe('/inbox'));

@@ -86,7 +86,7 @@ export function Topbar({
           variant="ghost"
           size="icon"
           className="h-[var(--wk-control-h)] w-[var(--wk-control-h)] shrink-0 p-0 sm:h-8 sm:w-[260px] sm:justify-start sm:gap-2 sm:border sm:border-[var(--wk-border)] sm:bg-[var(--wk-subtle)] sm:px-3 sm:font-normal sm:text-[var(--wk-muted-fg)] sm:hover:border-[var(--wk-primary)]/40 lg:w-[360px]"
-          aria-label={openSearchLabel}
+          aria-label={`${openSearchLabel} Ctrl K`}
           aria-keyshortcuts="Control+K"
           onClick={onOpenSearch}
         >
