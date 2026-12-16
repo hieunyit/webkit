@@ -3036,6 +3036,9 @@ type SettingsCore struct {
 	// Maintenance core.maintenance: chế độ bảo trì (API ghi trả 503, super admin vẫn vào được).
 	Maintenance SettingsMaintenance `json:"maintenance"`
 
+	// Mcp Cấu hình MCP của core; xác thực dùng personal API token Webkit.
+	Mcp SettingsMcp `json:"mcp"`
+
 	// PasswordPolicy core.password_policy: chính sách mật khẩu (SET-02; min_length < 12 hoặc tắt check_breached là nới, SET-03).
 	PasswordPolicy SettingsPasswordPolicy `json:"password_policy"`
 
@@ -3062,6 +3065,9 @@ type SettingsCorePatch struct {
 
 	// Maintenance Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
 	Maintenance *SettingsMaintenancePatch `json:"maintenance,omitempty"`
+
+	// Mcp Merge-patch của core.mcp.
+	Mcp *SettingsMcpPatch `json:"mcp,omitempty"`
 
 	// PasswordPolicy Merge-patch của core.password_policy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
 	PasswordPolicy *SettingsPasswordPolicyPatch `json:"password_policy,omitempty"`
@@ -3090,6 +3096,17 @@ type SettingsMaintenancePatch struct {
 
 	// Message Merge-patch của SettingsMessage.
 	Message *SettingsMessagePatch `json:"message,omitempty"`
+}
+
+// SettingsMcp Cấu hình MCP của core; xác thực dùng personal API token Webkit.
+type SettingsMcp struct {
+	// Enabled Cho phép client MCP kết nối tại /mcp
+	Enabled bool `json:"enabled"`
+}
+
+// SettingsMcpPatch Merge-patch của core.mcp.
+type SettingsMcpPatch struct {
+	Enabled *bool `json:"enabled,omitempty"`
 }
 
 // SettingsMessage Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).
@@ -3399,7 +3416,8 @@ type UserInviteRequestLocale string
 
 // UserPreferences defines model for UserPreferences.
 type UserPreferences struct {
-	DateFormat UserPreferencesDateFormat `json:"date_format"`
+	DateFormat    UserPreferencesDateFormat `json:"date_format"`
+	HiddenReports []Id                      `json:"hidden_reports"`
 
 	// IsSidebarCollapsed Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
 	IsSidebarCollapsed bool                                                          `json:"is_sidebar_collapsed"`
@@ -3436,7 +3454,8 @@ type UserPreferencesTheme string
 
 // UserPreferencesPatch defines model for UserPreferencesPatch.
 type UserPreferencesPatch struct {
-	DateFormat *UserPreferencesPatchDateFormat `json:"date_format,omitempty"`
+	DateFormat    *UserPreferencesPatchDateFormat `json:"date_format,omitempty"`
+	HiddenReports *[]Id                           `json:"hidden_reports,omitempty"`
 
 	// IsSidebarCollapsed Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
 	IsSidebarCollapsed *bool                                                               `json:"is_sidebar_collapsed,omitempty"`

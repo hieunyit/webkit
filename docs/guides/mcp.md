@@ -1,46 +1,32 @@
 # Webkit MCP endpoint
 
-Webkit exposes an optional, stateless MCP Streamable HTTP endpoint at `POST /mcp`. It is disabled by default and
-configured by the deployment; there is no browser setting or API-token fallback. The endpoint accepts OAuth access
-tokens signed with RS256 and checks issuer, exact resource audience, expiry, `mcp:tools` scope, and a configured claim
-containing the UUID of an active Webkit user. Every call then runs as that user's normal Webkit actor and authorization
-context.
+Webkit exposes an optional, stateless MCP Streamable HTTP endpoint at `POST /mcp`. It is disabled by default and is
+managed from **Admin → System settings → MCP integration**. No MCP or token secrets belong in deployment configuration.
 
-## Deployment configuration
+## Enable and connect
 
-Set these keys in the deployment's Webkit config (Helm `config` values are mounted as `webkit.yaml`):
+1. In Admin → System settings, enable **MCP endpoint** and save. The endpoint URL is `https://<your-webkit-host>/mcp`.
+2. As the user who will own the integration, open Personal settings → API tokens and create a named personal token.
+3. Select `mcp:connect` and only the business permissions that the MCP client needs. The effective permissions are the
+   intersection of the token's selected permissions and the user's current permissions; disabling or revoking the user,
+   permission, or token takes effect on subsequent requests. Personal token lifetime remains limited by the normal API
+   token policy.
+4. Configure the MCP client for Streamable HTTP and set `Authorization: Bearer <personal Webkit API token>`.
+   Copy the secret when it is created; Webkit stores only its hash and will not show it again.
 
-```yaml
-mcp:
-  enabled: true
-  issuer: https://identity.example.com/
-  authorization_server: https://identity.example.com/
-  jwks_url: https://identity.example.com/.well-known/jwks.json
-  resource_uri: https://portal.example.com/mcp
-  audience: https://portal.example.com/mcp
-  user_id_claim: webkit_user_id
-```
-
-All URLs must be absolute HTTPS URLs. `audience` must exactly equal `resource_uri`; MCP will fail closed during startup
-if the configuration is incomplete or inconsistent. `authorization_server` defaults to `issuer`. Local development
-also needs HTTPS endpoints for the MCP issuer and JWKS; MCP does not relax transport checks for loopback. Keep this endpoint disabled until the identity provider is
-configured to issue an RS256-signed access token for the MCP resource, with the configured issuer and audience, a
-`mcp:tools` scope, and `webkit_user_id` (or the configured claim) set to the Webkit user's UUID. The token's `kid` must
-identify a signing key in the HTTPS JWKS document. The provider must use OAuth resource indicators so the token is
-audience-bound to this MCP server.
-
-Webkit serves the RFC 9728 protected-resource metadata document at
-`/.well-known/oauth-protected-resource/mcp`. MCP clients should discover it and obtain a resource-specific token from
-the configured authorization server. Personal `wk_` tokens, cookies, query-string tokens, tokens for another
-audience, and tokens without the MCP scope are rejected. Only same-origin browser `Origin` values are accepted; clients
-without an `Origin` header may connect as native clients.
+The credential is a Webkit personal API token created by a user. It is not an IdP access token, and there is no OAuth
+protected-resource discovery endpoint for this custom bearer-token mode. OAuth authorization is optional in MCP; clients
+must use the Webkit token described above. See the [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 
 ## Built-in tools and authorization
 
 The core currently exposes `webkit_me`, `webkit_search`, and, when the Dataset service is enabled,
-`webkit_dataset_catalog` and `webkit_dataset_query`. Dataset permissions and their existing bounded query rules are
-applied by the Dataset service. Search is limited to active providers and a small result count. Tool output is capped at
-1 MiB. Each tool call writes an audit record containing the tool name and outcome, but not its arguments.
+`webkit_dataset_catalog` and `webkit_dataset_query`. Every tool requires `mcp:connect`; dataset permissions and their
+existing bounded query rules are applied by the Dataset service. Search is limited to active providers and a small result
+count. Tool output is capped at 1 MiB.
+
+Each tool invocation writes an audit event with the authenticated user, personal credential ID/name/prefix, tool,
+required permission, success/failure and duration. Raw token values and tool arguments are never written to the audit log.
 
 Plugins may register read-only tools through `module.Extensions.MCPTools`. Every tool must declare a permission, a strict
 object schema with `additionalProperties: false`, an argument validator and a handler. Its name is exposed only while
@@ -50,9 +36,6 @@ not a generic SQL or arbitrary function execution interface.
 
 ## Operational notes
 
-- Rotate signing keys by publishing overlapping JWKS keys and keep each JWT `kid` unique during the overlap.
-- Keep the resource URL stable; changing it requires matching changes to both `mcp.audience` and the authorization
-  server's resource registration.
-- Test the deployed authorization server's token claims and discovery from an MCP client before enabling it in
-  production. Unsupported issuers, algorithms, scopes, or user claims fail closed.
-- The HTTP transport is stateless and returns JSON responses; it does not keep MCP sessions in process memory.
+The endpoint rejects cookies, service-account tokens and query-string credentials. Same-origin browser `Origin` values
+are accepted; clients without an `Origin` header may connect as native clients. The HTTP transport is stateless and
+returns JSON responses; it does not keep MCP sessions in process memory.

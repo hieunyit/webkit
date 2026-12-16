@@ -46,7 +46,7 @@ func New() *Collector {
 			Help:      "Current number of in-flight HTTP requests.",
 		}),
 	}
-	reg.MustRegister(c.requests, c.duration, c.inFlight, AuditEvents, LoginFailures, JobsFailed, ClientErrors,
+	reg.MustRegister(c.requests, c.duration, c.inFlight, AuditEvents, LoginFailures, JobsFailed, JobDuration, ClientErrors,
 		SecurityEvents, AuditForwarded, AuditForwardFailures, RequestValidationFailures, DeprecatedCalls, ExportFileDeleteFailures, newAuditOutboxCollector())
 	reg.MustRegister(pluginCollectors()...)
 	reg.MustRegister(pluginIsoCollectors()...) // P2: egress + plugin DB pools

@@ -33,7 +33,7 @@ export function PermissionProvider({
   skipInitialFetch = false,
   children,
 }: PermissionProviderProps) {
-  const { api, status, scope: activeScope } = useAuth();
+  const { api, status, scope: activeScope, user } = useAuth();
   const [permissions, setPermissions] = useState<Set<string>>(
     () => new Set(initialPermissions ?? []),
   );
@@ -56,6 +56,7 @@ export function PermissionProvider({
   const seqRef = useRef<Map<string, number>>(new Map());
   const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const hadSessionRef = useRef(false);
+  const previousUserIDRef = useRef(user?.id ?? null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
 
   const abortAll = useCallback(() => {
@@ -120,15 +121,24 @@ export function PermissionProvider({
   );
 
   useEffect(() => {
+    const previousUserID = previousUserIDRef.current;
+    const userChanged = Boolean(previousUserID && user?.id && previousUserID !== user.id);
+    previousUserIDRef.current = user?.id ?? null;
     if (skipInitialFetch) return;
     if (status === 'active') {
+      const shouldRefresh = !hadSessionRef.current || userChanged || (!fetched && !isLoading);
       hadSessionRef.current = true;
-      void refreshPermissions(null);
-    } else if (status !== 'loading' || hadSessionRef.current) {
-      // 'loading' sau khi đã có phiên = phiên vừa chuyển sang người dùng khác.
-      reset();
+      if (shouldRefresh) {
+        if (userChanged) reset();
+        void refreshPermissions(null);
+      }
+    } else {
+      if (status !== 'loading' || hadSessionRef.current) {
+        // 'loading' sau khi đã có phiên = phiên vừa chuyển sang người dùng khác.
+        reset();
+      }
     }
-  }, [status, skipInitialFetch, refreshPermissions, reset]);
+  }, [status, user?.id, fetched, skipInitialFetch, refreshPermissions, reset]);
 
   useEffect(() => {
     if (skipInitialFetch) return;

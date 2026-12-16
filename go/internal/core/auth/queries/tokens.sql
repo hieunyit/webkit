@@ -5,7 +5,7 @@ VALUES(@owner_type,@owner_id,@name,@token_hash,@permissions,NULLIF(@scope_module
 -- name: TokenByHash :one
 -- One round trip per authenticated request: token + owner status + owner super flag (PERF G6b; was 3 queries).
 -- owner_status is '' / owner_super false for non-user owners (service accounts).
-SELECT t.id,t.owner_type,t.owner_id,t.permissions,t.scope_module,t.scope_id,t.last_used_at,
+SELECT t.id,t.name,t.prefix,t.owner_type,t.owner_id,t.permissions,t.scope_module,t.scope_id,t.last_used_at,
   COALESCE(u.status::text,'')::text AS owner_status, COALESCE(u.is_super_admin,false)::boolean AS owner_super,
   COALESCE(u.name,'')::text AS owner_name, COALESCE(u.email::text,'')::text AS owner_email
 FROM core.api_tokens t

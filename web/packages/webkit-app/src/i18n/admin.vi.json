@@ -180,6 +180,9 @@
       "to": "Đến ngày",
       "dateRange": "Khoảng thời gian",
       "quickRanges": "Khoảng thời gian nhanh",
+      "previousMonth": "Tháng trước",
+      "nextMonth": "Tháng sau",
+      "chooseDate": "Chọn ngày",
       "last7Days": "7 ngày",
       "last30Days": "30 ngày",
       "last90Days": "90 ngày",
@@ -328,7 +331,13 @@
       "sessionIdleMinutes": "Tự đăng xuất khi không hoạt động (phút)",
       "sessionIdleHelp": "Phiên kết thúc sau khoảng thời gian này nếu người dùng không thao tác.",
       "testEmailHelp": "Thư thử dùng cấu hình đã lưu; hãy lưu thay đổi trước khi gửi. Không nhận được thư thì xem tác vụ notify.send_email trong Hàng đợi tác vụ.",
-      "privacyNone": "Chưa phát hành thông báo nào. Soạn nội dung bên dưới để phát hành phiên bản đầu tiên."
+      "privacyNone": "Chưa phát hành thông báo nào. Soạn nội dung bên dưới để phát hành phiên bản đầu tiên.",
+      "groupMcp": "Tích hợp MCP",
+      "mcpEnabled": "Bật endpoint MCP",
+      "mcpEnabledHelp": "Cho phép client MCP kết nối tới Webkit này. Quyền truy cập vẫn được kiểm soát theo permissions của từng personal API token.",
+      "mcpSetupHelp": "Tạo personal API token trong cài đặt tài khoản. Chọn mcp:connect và chỉ chọn thêm các quyền nghiệp vụ client MCP cần dùng. Quyền user được kiểm tra lại ở mỗi request; thu hồi token sẽ chặn truy cập ngay.",
+      "mcpEndpoint": "Endpoint MCP",
+      "mcpTokenHelp": "Cấu hình client MCP với endpoint này và gửi token Webkit qua Authorization: Bearer <token>. Token chỉ hiển thị một lần khi tạo. Không dùng token từ IdP."
     },
     "bulk": {
       "enable": "Bật lại",

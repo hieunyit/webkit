@@ -54,7 +54,7 @@ function start(entry: string, over: Partial<Server> = {}) {
     const h = srv.override[`${method} ${path}`] ?? srv.override[path + url.search] ?? srv.override[path];
     if (h) return h();
     const who = srv.who;
-    const session = { id: `s${who}`, status: 'active', csrf_token: `csrf-${who}` };
+    const session = { id: `s${who}`, status: 'active', csrf_token: `csrf-${who}`, user: who ? { id: `u${who}`, email: `${who}@x.io`, name: `User ${who}` } : undefined };
     if (path === '/auth/sessions' && method === 'POST') {
       srv.who = 'B';
       return json({ ...session, id: 'sB', csrf_token: 'csrf-B' }, 201);

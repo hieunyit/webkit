@@ -154,7 +154,9 @@ func (q *Queries) ClaimDueDelivery(ctx context.Context, arg ClaimDueDeliveryPara
 const claimDueJob = `-- name: ClaimDueJob :one
 SELECT id, name, module, payload, attempt, max_attempts, created_by
 FROM core.jobs
-WHERE status = 'queued' AND run_at <= $1 AND NOT (name = ANY($2::text[]))
+WHERE status = 'queued' AND run_at <= $1
+  AND ($2::uuid IS NULL OR id = $2::uuid)
+  AND NOT (name = ANY($3::text[]))
 ORDER BY run_at ASC, id ASC
 FOR UPDATE SKIP LOCKED
 LIMIT 1
@@ -162,6 +164,7 @@ LIMIT 1
 
 type ClaimDueJobParams struct {
 	Now       time.Time
+	JobID     *uuid.UUID
 	SkipNames []string
 }
 
@@ -177,7 +180,7 @@ type ClaimDueJobRow struct {
 
 // skip_names: jobs of plugins that are not enabled (or at their worker cap) stay queued (plugin gate, P1).
 func (q *Queries) ClaimDueJob(ctx context.Context, arg ClaimDueJobParams) (ClaimDueJobRow, error) {
-	row := q.db.QueryRow(ctx, claimDueJob, arg.Now, arg.SkipNames)
+	row := q.db.QueryRow(ctx, claimDueJob, arg.Now, arg.JobID, arg.SkipNames)
 	var i ClaimDueJobRow
 	err := row.Scan(
 		&i.ID,
@@ -209,6 +212,36 @@ func (q *Queries) ClaimDueSchedule(ctx context.Context, now time.Time) (ClaimDue
 	var i ClaimDueScheduleRow
 	err := row.Scan(&i.Name, &i.NextRunAt)
 	return i, err
+}
+
+const claimJobForRedisDispatch = `-- name: ClaimJobForRedisDispatch :one
+WITH candidate AS (
+    SELECT jobs.id FROM core.jobs AS jobs
+    WHERE jobs.status = 'queued' AND jobs.run_at <= $1
+      AND (jobs.redis_published_at IS NULL OR jobs.redis_published_at <= $2::timestamptz)
+      AND NOT (jobs.name = ANY($3::text[]))
+    ORDER BY jobs.run_at ASC, jobs.id ASC
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+UPDATE core.jobs AS j SET redis_published_at = $1::timestamptz
+FROM candidate AS c WHERE j.id = c.id
+RETURNING j.id
+`
+
+type ClaimJobForRedisDispatchParams struct {
+	Now         time.Time
+	RetryBefore time.Time
+	SkipNames   []string
+}
+
+// The job row is the durable outbox. Timestamp leases prevent pods from repeatedly publishing the same due job;
+// stale timestamps are re-published after Redis restart/data loss. Duplicate messages are fenced by ClaimDueJob.
+func (q *Queries) ClaimJobForRedisDispatch(ctx context.Context, arg ClaimJobForRedisDispatchParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, claimJobForRedisDispatch, arg.Now, arg.RetryBefore, arg.SkipNames)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const countJobs = `-- name: CountJobs :one
@@ -859,7 +892,9 @@ UPDATE core.jobs
 SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'queued' END,
     finished_at = CASE WHEN attempt >= max_attempts THEN $1::timestamptz ELSE NULL END,
     last_error = CASE WHEN attempt >= max_attempts THEN $2::jsonb ELSE last_error END,
-    worker_id = '', lease_until = NULL, updated_at = $1::timestamptz
+    worker_id = '', lease_until = NULL,
+    redis_published_at = CASE WHEN attempt >= max_attempts THEN redis_published_at ELSE NULL END,
+    updated_at = $1::timestamptz
 WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < $1::timestamptz
 RETURNING id, name, status, attempt, created_by
 `
@@ -929,7 +964,8 @@ func (q *Queries) ReclaimStuckDeliveries(ctx context.Context, arg ReclaimStuckDe
 
 const requeueJob = `-- name: RequeueJob :exec
 UPDATE core.jobs
-SET status = 'queued', run_at = $1, last_error = $2, lease_until = NULL, updated_at = $3
+SET status = 'queued', run_at = $1, last_error = $2, lease_until = NULL,
+    redis_published_at = NULL, updated_at = $3
 WHERE id = $4 AND status = 'running' AND worker_id = $5 AND attempt = $6
 `
 
@@ -952,6 +988,24 @@ func (q *Queries) RequeueJob(ctx context.Context, arg RequeueJobParams) error {
 		arg.Attempt,
 	)
 	return err
+}
+
+const resetJobRedisDispatch = `-- name: ResetJobRedisDispatch :execrows
+UPDATE core.jobs SET redis_published_at = NULL
+WHERE id = $1 AND status = 'queued' AND redis_published_at = $2::timestamptz
+`
+
+type ResetJobRedisDispatchParams struct {
+	ID        uuid.UUID
+	AttemptAt time.Time
+}
+
+func (q *Queries) ResetJobRedisDispatch(ctx context.Context, arg ResetJobRedisDispatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, resetJobRedisDispatch, arg.ID, arg.AttemptAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const retryDeliveries = `-- name: RetryDeliveries :execrows
@@ -1012,7 +1066,8 @@ func (q *Queries) RetryDelivery(ctx context.Context, arg RetryDeliveryParams) (i
 
 const retryJob = `-- name: RetryJob :execrows
 UPDATE core.jobs
-SET status = 'queued', attempt = 0, run_at = $1, finished_at = NULL, last_error = NULL, lease_until = NULL, updated_at = $1
+SET status = 'queued', attempt = 0, run_at = $1, finished_at = NULL, last_error = NULL, lease_until = NULL,
+    redis_published_at = NULL, updated_at = $1
 WHERE id = $2 AND status = 'failed'
 `
 

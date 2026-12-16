@@ -555,11 +555,19 @@ func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err = module.Write(r.Context(), m.deps, func(tx pgx.Tx) (Report, *module.Change, error) {
-		rep, err := m.editable(r.Context(), tx, id, me)
-		if err == nil {
-			err = etag.CheckIfMatch(r, rep.Version)
-		}
+		rep, err := scanReport(tx.QueryRow(r.Context(), `SELECT `+reportCols+` FROM reports.reports
+			WHERE id = $1 AND (owner_user_id = $2 OR owner_user_id IS NULL OR is_shared) FOR UPDATE`, id, me), me)
 		if err != nil {
+			return rep, nil, db.NotFound(err)
+		}
+		if rep.IsBuiltin {
+			if m.deps.Authz == nil || m.deps.Authz.Check(r.Context(), "reports:manage", nil) != nil {
+				return rep, nil, apierr.PermissionDenied("reports:manage").WithDetail("Deleting a built-in report removes it for every user")
+			}
+		} else if !rep.IsMine {
+			return rep, nil, apierr.PermissionDenied("reports:write").WithDetail("Only the owner can delete this report")
+		}
+		if err := etag.CheckIfMatch(r, rep.Version); err != nil {
 			return rep, nil, err
 		}
 		if _, err := tx.Exec(r.Context(), `DELETE FROM reports.reports WHERE id = $1`, id); err != nil {

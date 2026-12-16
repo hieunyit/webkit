@@ -482,6 +482,7 @@ type CoreNotification struct {
 	ReadAt       *time.Time
 	DigestSentAt *time.Time
 	CreatedAt    time.Time
+	InApp        bool
 }
 
 type CoreNotificationPreference struct {
@@ -745,6 +746,7 @@ type CoreUser struct {
 	ScimManaged      bool
 	InactiveWarnedAt *time.Time
 	AnonymizedAt     *time.Time
+	ReactivatedAt    *time.Time
 }
 
 type CoreUserPreference struct {

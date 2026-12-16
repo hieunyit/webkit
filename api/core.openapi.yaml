@@ -8166,7 +8166,7 @@ components:
 
     UserPreferences:
       type: object
-      required: [timezone, date_format, theme, table_density, landing_page, is_sidebar_collapsed, table_layouts, notifications, updated_at]
+      required: [timezone, date_format, theme, table_density, landing_page, is_sidebar_collapsed, table_layouts, hidden_reports, notifications, updated_at]
       additionalProperties: false
       properties:
         timezone:
@@ -8195,6 +8195,12 @@ components:
             pattern: '^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$'
           additionalProperties:
             $ref: '#/components/schemas/TableLayoutConfig'
+        hidden_reports:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Id'
         notifications:
           type: object
           additionalProperties:
@@ -8238,6 +8244,12 @@ components:
             oneOf:
               - $ref: '#/components/schemas/TableLayoutConfig'
               - type: 'null'
+        hidden_reports:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Id'
         notifications:
           type: object
           additionalProperties:
@@ -9845,7 +9857,7 @@ components:
       type: object
       x-not-resource: true
       additionalProperties: false
-      required: [brand, password_policy, session, smtp, banner, maintenance, audit, privacy]
+      required: [brand, password_policy, session, smtp, banner, maintenance, audit, privacy, mcp]
       properties:
         brand:
           $ref: '#/components/schemas/SettingsBrand'
@@ -9863,6 +9875,8 @@ components:
           $ref: '#/components/schemas/SettingsAudit'
         privacy:
           $ref: '#/components/schemas/SettingsPrivacy'
+        mcp:
+          $ref: '#/components/schemas/SettingsMcp'
 
     SettingsPolicies:
       description: >-
@@ -10045,6 +10059,27 @@ components:
           maxLength: 7
           pattern: '^$|^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$'
 
+    SettingsMcp:
+      description: Cấu hình MCP của core; xác thực dùng personal API token Webkit.
+      type: object
+      x-not-resource: true
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled:
+          type: boolean
+          description: Cho phép client MCP kết nối tại /mcp
+
+    SettingsMcpPatch:
+      description: Merge-patch của core.mcp.
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+
     SettingsCorePatch:
       description: >-
         Merge-patch của mục core: chỉ gửi khoá cần đổi.
@@ -10068,6 +10103,8 @@ components:
           $ref: '#/components/schemas/SettingsAuditPatch'
         privacy:
           $ref: '#/components/schemas/SettingsPrivacyPatch'
+        mcp:
+          $ref: '#/components/schemas/SettingsMcpPatch'
 
     SettingsPoliciesPatch:
       description: >-

@@ -200,7 +200,7 @@ func TestS_SettingsSchemaMatchesOpenAPI(t *testing.T) {
 		"core.brand":           "SettingsBrand",
 		"core.password_policy": "SettingsPasswordPolicy", "core.session": "SettingsSession", "core.smtp": "SettingsSmtp",
 		"core.banner": "SettingsBanner", "core.maintenance": "SettingsMaintenance", "core.audit": "SettingsAudit",
-		"core.privacy": "SettingsPrivacy",
+		"core.privacy": "SettingsPrivacy", "core.mcp": "SettingsMcp",
 	}
 	defs := settings.New().Settings()
 	if len(defs) != len(names) {

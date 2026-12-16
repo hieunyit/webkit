@@ -29,6 +29,9 @@ func TestJ_PreferencesTableLayoutsValidation(t *testing.T) {
 	if c, _ := patch(`{"table_layouts":{"admin.users":null}}`); c != http.StatusOK {
 		t.Fatalf("null removes a layout: %d", c)
 	}
+	if c, _ := patch(`{"hidden_reports":["01900000-0000-7000-8000-00000000a002"]}`); c != http.StatusOK {
+		t.Fatalf("valid hidden report preference: %d", c)
+	}
 	big := map[string]any{}
 	for i := 0; i < 51; i++ {
 		big[fmt.Sprintf("t%d", i)] = map[string]any{"columns": []string{"a"}}
@@ -58,6 +61,8 @@ func TestJ_PreferencesTableLayoutsValidation(t *testing.T) {
 		{`{"table_layouts":"x"}`, 422},
 		{`{"table_layouts":{"admin.users":{"columns":["a","b"],"hidden":["c"]}}}`, 422},
 		{`{"table_layouts":{"admin.users":{"columns":["a","b"],"hidden":["b","b"]}}}`, 422},
+		{`{"hidden_reports":["not-a-uuid"]}`, 422},
+		{`{"hidden_reports":["01900000-0000-7000-8000-00000000a002","01900000-0000-7000-8000-00000000a002"]}`, 422},
 		{string(tooMany), 422},
 		{string(tooBig), 413},
 	} {

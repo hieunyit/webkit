@@ -98,6 +98,101 @@ func New(o Options) (*Client, error) {
 
 func (c *Client) Close() error { return c.rdb.Close() }
 
+// JobMessage is a transport hint; job data and status remain in PostgreSQL.
+type JobMessage struct {
+	ID    string
+	JobID string
+}
+
+func (c *Client) jobStreamKey() string { return c.prefix + "jobs:stream" }
+func (c *Client) jobGroup() string     { return "webkit-workers" }
+
+// EnsureJobGroup creates the per-deployment consumer group. BUSYGROUP means another pod already created it.
+func (c *Client) EnsureJobGroup(ctx context.Context) error {
+	return c.do(ctx, "job_stream_group", func(ctx context.Context) error {
+		err := c.rdb.XGroupCreateMkStream(ctx, c.jobStreamKey(), c.jobGroup(), "0").Err()
+		if err != nil && strings.Contains(err.Error(), "BUSYGROUP") {
+			return nil
+		}
+		return err
+	})
+}
+
+// PublishJob puts only the PostgreSQL job UUID on the stream; payloads and personal data never enter Redis.
+func (c *Client) PublishJob(ctx context.Context, jobID string) error {
+	return c.do(ctx, "job_stream_publish", func(ctx context.Context) error {
+		return c.rdb.XAdd(ctx, &redis.XAddArgs{Stream: c.jobStreamKey(), Values: map[string]any{"job_id": jobID}}).Err()
+	})
+}
+
+// ReadJob returns one new stream entry without blocking, allowing the caller to retain a PostgreSQL fallback.
+func (c *Client) ReadJob(ctx context.Context, consumer string) (*JobMessage, error) {
+	var message *JobMessage
+	err := c.do(ctx, "job_stream_read", func(ctx context.Context) error {
+		streams, err := c.rdb.XReadGroup(ctx, &redis.XReadGroupArgs{
+			Group: c.jobGroup(), Consumer: consumer, Streams: []string{c.jobStreamKey(), ">"}, Count: 1,
+		}).Result()
+		if errors.Is(err, redis.Nil) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		message = firstJobMessage(streams)
+		return nil
+	})
+	return message, err
+}
+
+// ClaimPendingJob recovers an entry whose previous consumer died. PostgreSQL claim/lease checks fence duplicate work.
+func (c *Client) ClaimPendingJob(ctx context.Context, consumer, start string, minIdle time.Duration) (*JobMessage, string, error) {
+	var message *JobMessage
+	next := "0-0"
+	err := c.do(ctx, "job_stream_reclaim", func(ctx context.Context) error {
+		messages, nextCursor, err := c.rdb.XAutoClaim(ctx, &redis.XAutoClaimArgs{
+			Stream: c.jobStreamKey(), Group: c.jobGroup(), Consumer: consumer, MinIdle: minIdle, Start: start, Count: 1,
+		}).Result()
+		if errors.Is(err, redis.Nil) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		next = nextCursor
+		if len(messages) > 0 {
+			message = jobMessage(messages[0])
+		}
+		return nil
+	})
+	return message, next, err
+}
+
+var ackJobScript = redis.NewScript(`
+redis.call('XACK', KEYS[1], ARGV[1], ARGV[2])
+redis.call('XDEL', KEYS[1], ARGV[2])
+return 1`)
+
+// AckJob acknowledges and removes a stream entry atomically so completed transport records do not grow without bound.
+func (c *Client) AckJob(ctx context.Context, id string) error {
+	return c.do(ctx, "job_stream_ack", func(ctx context.Context) error {
+		return ackJobScript.Run(ctx, c.rdb, []string{c.jobStreamKey()}, c.jobGroup(), id).Err()
+	})
+}
+
+func firstJobMessage(streams []redis.XStream) *JobMessage {
+	for _, stream := range streams {
+		if len(stream.Messages) > 0 {
+			return jobMessage(stream.Messages[0])
+		}
+	}
+	return nil
+}
+
+func jobMessage(message redis.XMessage) *JobMessage {
+	id, _ := message.Values["job_id"].(string)
+	return &JobMessage{ID: message.ID, JobID: id}
+}
+
 // Failures is the number of failed operations since start (metrics); calls skipped during a cooldown do not count.
 func (c *Client) Failures() int64 { return c.failures.Load() }
 

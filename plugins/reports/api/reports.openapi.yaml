@@ -1,9 +1,13 @@
 openapi: 3.1.0
 info:
   title: Reports plugin API
-  version: 1.1.0
+  version: 1.2.0
   summary: Plugin báo cáo & dashboard tương tác (R2) - định nghĩa báo cáo lưu trong schema reports, chạy qua registry dataset của lõi
   x-changelog: # newest first; add an entry with every API change (Spectral wk-changelog, shown in /api/docs)
+    - version: 1.2.0
+      date: '2026-12-16'
+      changes:
+        - 'Quản trị viên có reports:manage có thể xoá báo cáo/dashboard dựng sẵn dùng chung; thao tác xoá yêu cầu If-Match và áp dụng cho toàn hệ thống.'
     - version: 1.1.0
       date: '2026-12-16'
       changes:
@@ -17,6 +21,7 @@ x-module: reports
 x-permissions:
   - reports:read
   - reports:write
+  - reports:manage
 servers:
   - url: /api/v1
 tags:
@@ -276,8 +281,9 @@ paths:
           $ref: '../../../api/core.openapi.yaml#/components/responses/RateLimited'
     delete:
       operationId: deleteReport
-      summary: Xoá báo cáo của tôi (báo cáo có sẵn hoặc của người khác trả 403)
-      x-summary-en: "Delete own report (403 for built-in or other users' reports)"
+      summary: Xoá báo cáo của tôi hoặc báo cáo dựng sẵn nếu có quyền quản lý
+      x-summary-en: "Delete own reports, or built-in reports with the manage permission"
+      description: Xoá báo cáo dựng sẵn sẽ gỡ khỏi danh sách của tất cả người dùng. Yêu cầu reports:manage ngoài reports:write.
       tags: [reports]
       x-permission: reports:write
       parameters:

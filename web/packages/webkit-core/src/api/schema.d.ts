@@ -2773,6 +2773,7 @@ export interface components {
             table_layouts: {
                 [key: string]: components["schemas"]["TableLayoutConfig"];
             };
+            hidden_reports: components["schemas"]["Id"][];
             notifications: {
                 [key: string]: boolean | ("off" | "weekly");
             };
@@ -2793,6 +2794,7 @@ export interface components {
             table_layouts?: {
                 [key: string]: components["schemas"]["TableLayoutConfig"] | null;
             };
+            hidden_reports?: components["schemas"]["Id"][];
             notifications?: {
                 [key: string]: boolean | ("off" | "weekly");
             };
@@ -3518,6 +3520,7 @@ export interface components {
             maintenance: components["schemas"]["SettingsMaintenance"];
             audit: components["schemas"]["SettingsAudit"];
             privacy: components["schemas"]["SettingsPrivacy"];
+            mcp: components["schemas"]["SettingsMcp"];
         };
         /** @description Mục policies (do component iam đăng ký). */
         SettingsPolicies: {
@@ -3588,6 +3591,15 @@ export interface components {
             logo?: string;
             primary?: string;
         };
+        /** @description Cấu hình MCP của core; xác thực dùng personal API token Webkit. */
+        SettingsMcp: {
+            /** @description Cho phép client MCP kết nối tại /mcp */
+            enabled: boolean;
+        };
+        /** @description Merge-patch của core.mcp. */
+        SettingsMcpPatch: {
+            enabled?: boolean;
+        };
         /** @description Merge-patch của mục core: chỉ gửi khoá cần đổi. */
         SettingsCorePatch: {
             brand?: components["schemas"]["SettingsBrandPatch"];
@@ -3598,6 +3610,7 @@ export interface components {
             maintenance?: components["schemas"]["SettingsMaintenancePatch"];
             audit?: components["schemas"]["SettingsAuditPatch"];
             privacy?: components["schemas"]["SettingsPrivacyPatch"];
+            mcp?: components["schemas"]["SettingsMcpPatch"];
         };
         /** @description Merge-patch của mục policies. */
         SettingsPoliciesPatch: {

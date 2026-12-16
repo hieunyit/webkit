@@ -69,7 +69,10 @@ export interface paths {
         get: operations["getReport"];
         put?: never;
         post?: never;
-        /** Xoá báo cáo của tôi (báo cáo có sẵn hoặc của người khác trả 403) */
+        /**
+         * Xoá báo cáo của tôi hoặc báo cáo dựng sẵn nếu có quyền quản lý
+         * @description Xoá báo cáo dựng sẵn sẽ gỡ khỏi danh sách của tất cả người dùng. Yêu cầu reports:manage ngoài reports:write.
+         */
         delete: operations["deleteReport"];
         options?: never;
         head?: never;

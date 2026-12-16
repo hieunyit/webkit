@@ -80,6 +80,8 @@ export function AuthProvider({
   children,
 }: AuthProviderProps) {
   const [session, setSession] = useState<SessionInfo | null>(initialSession as SessionInfo | null);
+  const sessionRef = useRef<SessionInfo | null>(initialSession as SessionInfo | null);
+  sessionRef.current = session;
   const [user, setUser] = useState<User | null>(initialUser as User | null);
   const [meta, setMeta] = useState<AppMeta | null>(initialMeta as AppMeta | null);
   const [preferences, setPreferences] = useState<UserPreferences | null>(initialPreferences as UserPreferences | null);
@@ -183,14 +185,35 @@ export function AuthProvider({
         api.setCsrfToken(csrfRef.current); // client tự nhận csrf_token trong body: trả lại token của phiên hiện tại
         return;
       }
-      await acceptSession(current);
+      if (current.status === 'active' && sessionRef.current?.status === 'active' && userIdRef.current !== null) {
+        if (current.csrf_token) {
+          csrfRef.current = current.csrf_token;
+          api.setCsrfToken(current.csrf_token);
+        }
+        setSession(current);
+        setSessionError(null);
+        // The session endpoint identifies its owner. A different account may have replaced the
+        // shared cookie in another tab, so reload user-scoped state only when that identity changed.
+        if (current.user && userIdRef.current !== current.user.id) {
+          const csrf = csrfRef.current;
+          dropUserData();
+          csrfRef.current = csrf;
+          api.setCsrfToken(csrf);
+          setStatus('loading');
+          const resetEpoch = epochRef.current;
+          await loadUserAndMeta();
+          if (epochRef.current === resetEpoch) setStatus('active');
+        } else if (!current.user) await acceptSession(current);
+      } else {
+        await acceptSession(current);
+      }
     } catch (err) {
       if (epochRef.current !== epoch) return;
       // Chỉ 401/403 nghĩa là không còn phiên. Lỗi mạng, 5xx, 429 giữ nguyên trạng thái đang có.
       if (isApiError(err) && (err.status === 401 || err.status === 403)) clearAuth();
       else setSessionError(err instanceof Error ? err : new Error(String(err)));
     }
-  }, [api, acceptSession, clearAuth]);
+  }, [api, acceptSession, clearAuth, dropUserData, loadUserAndMeta]);
 
   useEffect(() => {
     if (initialSession?.csrf_token) {

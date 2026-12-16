@@ -102,7 +102,7 @@ func TestR_2_ReportsAuthzPerActor(t *testing.T) {
 	custA, custB := uuid.New(), uuid.New()
 	admin, scoped, reader, outsider := testkit.NewUser(t, pool), testkit.NewUser(t, pool), testkit.NewUser(t, pool), testkit.NewUser(t, pool)
 	az := perActor{
-		admin:    testkit.Allow("reports:read", "reports:write", "user:manage", "resource:read", "audit:read"),
+		admin:    testkit.Allow("reports:read", "reports:write", "reports:manage", "user:manage", "resource:read", "audit:read"),
 		scoped:   {Global: map[string]bool{"reports:read": true, "reports:write": true}, Scopes: map[uuid.UUID]bool{custA: true}},
 		reader:   testkit.Allow("reports:read", "reports:write"),
 		outsider: testkit.Allow(),
@@ -216,14 +216,20 @@ func TestR_2_ReportsAuthzPerActor(t *testing.T) {
 	if code, _, _ = e.do(admin, http.MethodDelete, "/reports/"+rep.ID, nil, "If-Match", `"v1"`); code != 412 {
 		t.Fatalf("stale If-Match on delete: %d", code)
 	}
-	if code, _, _ = e.do(admin, http.MethodDelete, "/reports/"+overview, nil, "If-Match", `"v1"`); code != 403 {
-		t.Fatalf("a built-in report is read-only: %d", code)
-	}
 	if code, _, _ = e.do(admin, http.MethodDelete, "/reports/"+rep.ID, nil, "If-Match", hdr.Get("ETag")); code != 204 {
 		t.Fatalf("delete: %d", code)
 	}
 	code, body, _ = e.do(scoped, http.MethodGet, "/reports", nil)
 	if code != 200 || !strings.Contains(body, overview) || strings.Contains(body, rep.ID) {
 		t.Fatalf("list: %d %s", code, body)
+	}
+	if code, _, _ = e.do(scoped, http.MethodDelete, "/reports/"+overview, nil, "If-Match", `"v1"`); code != 403 {
+		t.Fatalf("reports:write alone cannot delete a shared built-in: %d", code)
+	}
+	if code, _, _ = e.do(admin, http.MethodDelete, "/reports/"+overview, nil, "If-Match", `"v1"`); code != 204 {
+		t.Fatalf("reports:manage can delete a shared built-in: %d", code)
+	}
+	if code, body, _ = e.do(scoped, http.MethodGet, "/reports", nil); code != 200 || strings.Contains(body, overview) {
+		t.Fatalf("deleted built-in is removed for every user: %d %s", code, body)
 	}
 }

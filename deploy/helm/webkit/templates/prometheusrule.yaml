@@ -48,6 +48,14 @@ spec:
             severity: warning
           annotations:
             summary: "Hàng đợi job nền ứ đọng trên {{ include "webkit.fullname" . }}"
+        - alert: WebkitJobQueueDelayed
+          expr: max by (module) (webkit_job_queue_oldest_seconds) > {{ .Values.metrics.prometheusRule.thresholds.jobQueueAgeSeconds | default 900 }}
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Job nền của module {{ "{{ $labels.module }}" }} đang chờ quá lâu trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#job-queue-bị-trễ"
         # Q1 / spec 7.3: the partitions CronJob keeps 3 months ahead; warn 7 days before the next month has none (the
         # rows would go to the DEFAULT partition, which also blocks DETACH PARTITION CONCURRENTLY). Every pod reports
         # the same value: min, not sum.

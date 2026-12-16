@@ -85,6 +85,8 @@ func (s *Service) IssueToken(ctx context.Context, q dbq, p IssueTokenParams) (st
 // TokenInfo is what the middleware knows about an authenticated token.
 type TokenInfo struct {
 	ID          uuid.UUID
+	Name        string
+	Prefix      string
 	OwnerType   string
 	OwnerID     uuid.UUID
 	Permissions []string // write-side permissions on the token; effective = this ∩ owner's current permissions
@@ -109,7 +111,7 @@ func (s *Service) VerifyToken(ctx context.Context, raw string) (*TokenInfo, erro
 		}
 		return nil, err
 	}
-	t := TokenInfo{ID: r.ID, OwnerType: r.OwnerType, OwnerID: r.OwnerID, Permissions: r.Permissions, ScopeID: r.ScopeID}
+	t := TokenInfo{ID: r.ID, Name: r.Name, Prefix: r.Prefix, OwnerType: r.OwnerType, OwnerID: r.OwnerID, Permissions: r.Permissions, ScopeID: r.ScopeID}
 	if r.ScopeModule != nil {
 		t.ScopeModule = *r.ScopeModule
 	}

@@ -100,7 +100,6 @@ func (a *App) installCore() {
 	}
 	c.plugins = plugins.NewComponent(a.pm(), c.settings.Service())
 	a.Mount("/mcp", c.mcp.Handler())
-	a.Mount("/.well-known/oauth-protected-resource/mcp", c.mcp.ProtectedResourceMetadataHandler())
 	if a.hasPlugins() {
 		a.pluginDeps = a.newPluginIso() // P2: isolated login role + pool per plugin (plugin-contract §8)
 	}

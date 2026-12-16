@@ -168,13 +168,20 @@ func (m *Module) patch(w http.ResponseWriter, r *http.Request) {
 		if n != 1 {
 			return apierr.ETagMismatch()
 		}
-		return m.s().Auditf(r.Context(), tx, "me.profile_updated", "user", a.ID, map[string]any{"name": name, "locale": locale})
+		return m.s().Auditf(r.Context(), tx, "me.profile_updated", "user", a.ID, profileAuditChanges(p.Name, p.Locale, name, locale))
 	})
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
 	m.get(w, r)
+}
+
+func profileAuditChanges(beforeName, beforeLocale, afterName, afterLocale string) map[string]any {
+	return map[string]any{
+		"name":   map[string]any{"before": beforeName, "after": afterName},
+		"locale": map[string]any{"before": beforeLocale, "after": afterLocale},
+	}
 }
 
 func (m *Module) elevated(w http.ResponseWriter, r *http.Request) bool {
@@ -231,7 +238,7 @@ func (m *Module) prefs(ctx context.Context, id uuid.UUID) (map[string]any, int64
 		return nil, 0, err
 	}
 	d := map[string]any{"timezone": "Asia/Ho_Chi_Minh", "date_format": "dd/mm/yyyy", "theme": "system", "table_density": "comfortable",
-		"landing_page": "/", "is_sidebar_collapsed": false, "table_layouts": map[string]any{}, "notifications": map[string]any{}}
+		"landing_page": "/", "is_sidebar_collapsed": false, "table_layouts": map[string]any{}, "hidden_reports": []any{}, "notifications": map[string]any{}}
 	stored := map[string]any{}
 	_ = json.Unmarshal(r.Data, &stored)
 	for k, v := range stored {
@@ -293,6 +300,10 @@ func (m *Module) patchPrefs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := validateTableLayouts(next["table_layouts"]); err != nil { // J1: size, key count, column schema
+		httpx.Fail(w, r, err)
+		return
+	}
+	if err := validateHiddenReports(next["hidden_reports"]); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}

@@ -39,12 +39,10 @@ import { BreadcrumbTailContext } from './BreadcrumbTail';
 import { NOTIFICATION_COUNT_KEY } from './notificationKeys';
 import { Topbar } from './Topbar';
 
-const SESSION_EXPIRY_WARNING_MS = 5 * 60 * 1000;
-const SESSION_EXPIRY_REFRESH_MS = 15_000;
-
 const UserMenu = lazy(() => import('./UserMenu'));
 const ShellDialogs = lazy(() => import('./ShellDialogs'));
 const Sidebar = lazy(() => import('./Sidebar').then((module) => ({ default: module.Sidebar })));
+const SessionExpiryBanner = lazy(() => import('./SessionExpiryBanner').then((module) => ({ default: module.SessionExpiryBanner })));
 
 function SidebarFallback({ collapsed }: { collapsed: boolean }) {
   return (
@@ -164,48 +162,6 @@ function getInitials(name?: string, email?: string): string {
   return source.slice(0, 2).toUpperCase();
 }
 
-/** Đồng hồ tách khỏi AppShell để cập nhật banner không render lại toàn bộ khung ứng dụng. */
-function SessionExpiryBanner({
-  session,
-  onExtend,
-}: {
-  session: ReturnType<typeof useAuth>['session'];
-  onExtend: () => void;
-}) {
-  const { t } = useTranslation('core');
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const idleAt = session?.idle_expires_at ? Date.parse(session.idle_expires_at) : Infinity;
-  const absAt = session?.expires_at ? Date.parse(session.expires_at) : Infinity;
-  const expiresAt = Math.min(idleAt, absAt);
-  const expired = expiresAt <= nowMs;
-
-  useEffect(() => {
-    if (!Number.isFinite(expiresAt) || expired) return;
-    const timer = window.setInterval(() => setNowMs(Date.now()), SESSION_EXPIRY_REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [expiresAt, expired]);
-
-  const msLeft = Math.min(idleAt, absAt) - nowMs;
-  if (!session || !Number.isFinite(msLeft) || msLeft <= 0 || msLeft >= SESSION_EXPIRY_WARNING_MS) return null;
-
-  // Chỉ gia hạn được khi giới hạn gần nhất là idle; hạn tuyệt đối thì phải đăng nhập lại.
-  const canExtend = idleAt <= absAt;
-  return (
-    <div
-      role="status"
-      className="flex items-center gap-3 border-b border-[var(--wk-border)] bg-[var(--wk-warning-soft)] px-4 py-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)]"
-    >
-      <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--wk-warning)]" aria-hidden="true" />
-      <span>{t('banners.sessionExpiring')}</span>
-      {canExtend && (
-        <button type="button" onClick={onExtend} className="ml-auto font-medium text-[var(--wk-primary)] hover:underline">
-          {t('banners.extendSession')}
-        </button>
-      )}
-    </div>
-  );
-}
-
 export function AppShell({
   modules,
   overlays,
@@ -246,6 +202,16 @@ export function AppShell({
   const [crumbTail, setCrumbTail] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  useEffect(() => {
+    if (status !== 'active') return;
+    let stop: (() => void) | undefined;
+    let disposed = false;
+    void import('./sessionActivity').then(({ watchSessionActivity }) => {
+      if (disposed) return;
+      stop = watchSessionActivity(refreshSession);
+    });
+    return () => { disposed = true; stop?.(); };
+  }, [status, refreshSession]);
   const closeDrawer = React.useCallback(() => setDrawerOpen(false), []);
   const ICON_MAP = useMemo(() => Object.assign({}, DEFAULT_ICONS, ...modules.map((m) => m.icons ?? {})) as typeof DEFAULT_ICONS, [modules]);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -497,7 +463,7 @@ export function AppShell({
           )}
         </div>
       )}
-      <SessionExpiryBanner session={session} onExtend={() => void refreshSession()} />
+      <Suspense fallback={null}><SessionExpiryBanner session={session} onExtend={() => void refreshSession()} /></Suspense>
       {overlays?.rateLimitSeconds != null && overlays.rateLimitSeconds > 0 && (
         <div
           role="alert"

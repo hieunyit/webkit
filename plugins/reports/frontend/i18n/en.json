@@ -1,5 +1,7 @@
 {
-  "nav": { "reports": "Reports" },
+  "nav": {
+    "reports": "Reports"
+  },
   "title": "Reports & Dashboards",
   "subtitle": "Interactive dashboards built from datasets. Every number is computed with your current permissions.",
   "new": "New report",
@@ -16,6 +18,7 @@
   "sourceSummary": "{{rows}} rows · {{dimensions}} dimensions · {{metrics}} metrics",
   "deleteTitle": "Delete report?",
   "deleteBody": "The report \"{{name}}\" will be deleted. This cannot be undone.",
+  "deleteBuiltinBody": "The built-in report or dashboard \"{{name}}\" will be permanently removed for every user. This cannot be undone.",
   "dashboard": {
     "rangeDefault": "Report default",
     "rangeDaysOption": "Last {{days}} days",
@@ -30,7 +33,13 @@
     "readonlyHint": "Drag cards to move, drag the bottom-right corner to resize widgets, or drag column borders to resize table widths.",
     "addPanel": "Add panel",
     "saveAsCopy": "Save customized copy",
-    "saveAsCopyHint": "This is a built-in or shared dashboard — saving creates your own editable copy without modifying the original."
+    "saveAsCopyHint": "This is a built-in or shared dashboard — saving creates your own editable copy without modifying the original.",
+    "hide": "Remove from my list",
+    "hidden": "Dashboard removed from your list.",
+    "restored": "Dashboard restored.",
+    "restore": "Restore",
+    "hiddenCount": "Hidden dashboards ({{count}})",
+    "allHidden": "All dashboards are hidden. Restore a dashboard above to show it again."
   },
   "layout": {
     "selectedWidget": "Widget #{{n}}",

@@ -45,12 +45,13 @@ func (*Module) Manifest() []byte { return reports.Manifest }
 // OpenAPI implements module.OpenAPIProvider: the spec is merged into /api/docs.
 func (*Module) OpenAPI() []byte { return reports.OpenAPISpec }
 
-// Permissions: reports:read views and runs reports; reports:write saves the caller's own. Neither grants any data:
-// each dataset still needs its own permission.
+// Permissions: reports:read views and runs reports; reports:write saves the caller's own; reports:manage can delete
+// built-in reports shared by everyone. None grants dataset data: each dataset still needs its own permission.
 func (*Module) Permissions() []module.Permission {
 	return []module.Permission{
 		module.Perm("reports:read", "Xem và chạy báo cáo", "View and run reports", module.RoleOwner, module.RoleEditor, module.RoleViewer, module.RoleAuditor),
 		module.Perm("reports:write", "Tạo và sửa báo cáo của mình", "Create and edit own reports", module.RoleOwner, module.RoleEditor),
+		module.Perm("reports:manage", "Quản lý báo cáo dùng chung có sẵn", "Manage shared built-in reports", module.RoleOwner),
 	}
 }
 

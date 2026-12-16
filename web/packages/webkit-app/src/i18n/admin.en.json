@@ -180,6 +180,9 @@
       "to": "To date",
       "dateRange": "Date range",
       "quickRanges": "Quick date ranges",
+      "previousMonth": "Previous month",
+      "nextMonth": "Next month",
+      "chooseDate": "Choose date",
       "last7Days": "7 days",
       "last30Days": "30 days",
       "last90Days": "90 days",
@@ -328,7 +331,13 @@
       "sessionIdleMinutes": "Sign out when idle (minutes)",
       "sessionIdleHelp": "A session ends after this long without activity.",
       "testEmailHelp": "The test email uses the saved configuration; save your changes first. If it does not arrive, check the notify.send_email job in the job queue.",
-      "privacyNone": "No notice has been published yet. Write the content below to publish the first version."
+      "privacyNone": "No notice has been published yet. Write the content below to publish the first version.",
+      "groupMcp": "MCP integration",
+      "mcpEnabled": "Enable MCP endpoint",
+      "mcpEnabledHelp": "Allows MCP clients to connect to this Webkit instance. Access is still controlled by each personal API token and its permissions.",
+      "mcpSetupHelp": "Create a personal API token from your user settings. Select mcp:connect and only the business permissions required by your MCP client. User permissions are rechecked on every request; revoking the token immediately blocks access.",
+      "mcpEndpoint": "MCP endpoint",
+      "mcpTokenHelp": "Configure your MCP client with this endpoint and pass the Webkit token as Authorization: Bearer <token>. The token is displayed once when created. This does not use an IdP token."
     },
     "bulk": {
       "enable": "Re-enable",

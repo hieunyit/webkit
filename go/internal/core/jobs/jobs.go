@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"runtime/debug"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/jobs/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/ratelimit"
+	"github.com/hieunyit/webkit/go/internal/platform/rediskit"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -84,10 +86,13 @@ type Service struct {
 	NoListen               bool
 	// ListenURL is db.listen_url (Q2): the LISTEN connection's DSN when the pool goes through a transaction pooler.
 	ListenURL string
+	// Redis is an at-least-once worker transport. PostgreSQL remains the transactional producer and canonical status store.
+	Redis *rediskit.Client
 
 	wake atomic.Pointer[waker]
 
-	lastReclaim atomic.Int64 // unix nanos of the last lease reclaim (throttled, S2)
+	lastReclaim     atomic.Int64 // unix nanos of the last lease reclaim (throttled, S2)
+	redisGroupReady atomic.Bool
 	// DeliveryLease bounds how long an event delivery may stay 'running' before the dispatcher reclaims it (N2,
 	// default 10m): the dispatcher was killed or the handler hangs. The attempt counts; backoff then applies.
 	DeliveryLease       time.Duration
@@ -101,6 +106,7 @@ type Service struct {
 	subsByName  map[string]module.Subscription
 	batchSubs   map[string]batchSub // M1: subscriptions delivered in batches (SetBatchHandler); kept across SetRegistry
 	subModules  map[string]string   // subscription name -> module (plugin gate)
+	redisCursor map[string]string   // XAUTOCLAIM cursor per Redis consumer
 
 	// Plugins gates the jobs and deliveries of plugins that are not enabled and wraps their handlers with the
 	// plugin isolation (recover, worker cap, breaker). nil = no plugins (P1, plugin-contract §5).
@@ -318,7 +324,17 @@ func lostClaim(claim string, n int64, err error) error {
 }
 
 // ProcessOnce claims and runs at most one due job using FOR UPDATE SKIP LOCKED (JOB-01).
-func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
+func (s *Service) ProcessOnce(ctx context.Context) (bool, error) { return s.processOne(ctx, nil) }
+
+// ProcessJob claims the specified due job. Stream delivery is only a hint; PostgreSQL status/lease fences duplicates.
+func (s *Service) ProcessJob(ctx context.Context, id uuid.UUID) (bool, error) {
+	if id == uuid.Nil {
+		return false, errors.New("job id is required")
+	}
+	return s.processOne(ctx, &id)
+}
+
+func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error) {
 	now := s.now()
 	lease := s.LeaseDuration
 	if lease <= 0 {
@@ -338,7 +354,7 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	skipJobs, _ := s.skipLists()
-	rec, err := store.New(tx).ClaimDueJob(ctx, store.ClaimDueJobParams{Now: now, SkipNames: skipJobs})
+	rec, err := store.New(tx).ClaimDueJob(ctx, store.ClaimDueJobParams{Now: now, SkipNames: skipJobs, JobID: jobID})
 	if db.IsNoRows(err) {
 		return false, nil
 	}
@@ -375,7 +391,17 @@ func (s *Service) ProcessOnce(ctx context.Context) (bool, error) {
 		rec.MaxAttempts = rec.Attempt
 		runErr = fmt.Errorf("job %q belongs to %s, enqueued by %s", rec.Name, owner, rec.Module)
 	} else {
+		handlerStarted := time.Now()
 		runErr = s.runHandler(ctx, h, claim, module.Job{ID: rec.ID, Name: rec.Name, Payload: rec.Payload, Attempt: int(rec.Attempt)}, lease)
+		outcome := "success"
+		if runErr != nil {
+			outcome = "error"
+		}
+		jobModule := owner
+		if jobModule == "" {
+			jobModule = rec.Module
+		}
+		metrics.JobDuration.WithLabelValues(jobModule, outcome).Observe(time.Since(handlerStarted).Seconds())
 	}
 
 	// Bookkeeping must survive shutdown: ctx may already be cancelled while the handler was running.
@@ -427,6 +453,94 @@ func (s *Service) ReclaimLeases(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+const redisDispatchRecovery = time.Minute
+
+// DispatchRedisOnce publishes one due PostgreSQL job to Redis. The jobs row is the durable outbox: a stale publish
+// timestamp is retried after Redis loss, while the PostgreSQL claim token prevents duplicate execution.
+func (s *Service) DispatchRedisOnce(ctx context.Context) (bool, error) {
+	if s.Redis == nil {
+		return false, nil
+	}
+	now := s.now().UTC().Truncate(time.Microsecond)
+	skipJobs, _ := s.skipLists()
+	id, err := store.New(s.DB).ClaimJobForRedisDispatch(ctx, store.ClaimJobForRedisDispatchParams{
+		Now: now, RetryBefore: now.Add(-redisDispatchRecovery), SkipNames: skipJobs,
+	})
+	if db.IsNoRows(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := s.Redis.PublishJob(ctx, id.String()); err != nil {
+		resetCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		defer cancel()
+		_, _ = store.New(s.DB).ResetJobRedisDispatch(resetCtx, store.ResetJobRedisDispatchParams{ID: id, AttemptAt: now})
+		return true, err
+	}
+	if w := s.wake.Load(); w != nil {
+		w.jobs.Broadcast()
+	}
+	return true, nil
+}
+
+// ProcessRedisOnce consumes at most one Redis stream entry. On Redis failure it falls back to PostgreSQL polling;
+// Redis never becomes a dependency for job completion or recovery.
+func (s *Service) ProcessRedisOnce(ctx context.Context, consumer string) (bool, error) {
+	if s.Redis == nil {
+		return s.ProcessOnce(ctx)
+	}
+	if !s.redisGroupReady.Load() {
+		if err := s.Redis.EnsureJobGroup(ctx); err != nil {
+			worked, dbErr := s.ProcessOnce(ctx)
+			return worked, errors.Join(err, dbErr)
+		}
+		s.redisGroupReady.Store(true)
+	}
+	s.mu.RLock()
+	cursor := s.redisCursor[consumer]
+	s.mu.RUnlock()
+	if cursor == "" {
+		cursor = "0-0"
+	}
+	message, nextCursor, err := s.Redis.ClaimPendingJob(ctx, consumer, cursor, 30*time.Second)
+	if err != nil {
+		// Redis can lose consumer groups independently of the stream (for example after restore).
+		// Recreate the group on the next poll while PostgreSQL continues doing the work.
+		s.redisGroupReady.Store(false)
+	}
+	s.mu.Lock()
+	if s.redisCursor == nil {
+		s.redisCursor = make(map[string]string)
+	}
+	s.redisCursor[consumer] = nextCursor
+	s.mu.Unlock()
+	if err == nil && message == nil {
+		message, err = s.Redis.ReadJob(ctx, consumer)
+		if err != nil {
+			s.redisGroupReady.Store(false)
+		}
+	}
+	if err != nil {
+		worked, dbErr := s.ProcessOnce(ctx)
+		return worked, errors.Join(err, dbErr)
+	}
+	if message == nil {
+		return false, nil
+	}
+	id, parseErr := uuid.Parse(message.JobID)
+	if parseErr == nil {
+		_, err = s.ProcessJob(ctx, id)
+		if err != nil {
+			return false, err // leave it pending; a later delivery will retry after the database recovers
+		}
+	}
+	if err := s.Redis.AckJob(ctx, message.ID); err != nil {
+		return true, err
+	}
+	return true, nil
 }
 
 const reclaimEvery = 15 * time.Second
@@ -846,6 +960,11 @@ func (m *Module) Provide(d *module.Deps) error {
 	return nil
 }
 
+func (s *Service) SetRedis(c *rediskit.Client) {
+	s.Redis = c
+	s.redisGroupReady.Store(false)
+}
+
 func (m *Module) SetRegistry(r module.Registry) error {
 	m.svc.mu.Lock()
 	defer m.svc.mu.Unlock()
@@ -965,9 +1084,21 @@ func (m *Module) Run(ctx context.Context) error {
 			wait = min(wait*2, idleMax)
 		}
 	}
-	for i := 0; i < n; i++ {
+	if m.svc.Redis == nil {
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			go loop("job process", chanJobs, m.svc.ProcessOnce)
+		}
+	} else {
 		wg.Add(1)
-		go loop("job process", chanJobs, m.svc.ProcessOnce)
+		go loop("job Redis dispatcher", chanJobs, m.svc.DispatchRedisOnce)
+		for i := 0; i < n; i++ {
+			consumer := m.svc.WorkerID + "-" + strconv.Itoa(i)
+			wg.Add(1)
+			go loop("job Redis worker", chanJobs, func(ctx context.Context) (bool, error) {
+				return m.svc.ProcessRedisOnce(ctx, consumer)
+			})
+		}
 	}
 	wg.Add(1)
 	go loop("event dispatch", chanEvents, m.svc.DispatchEventsOnce)

@@ -21,6 +21,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/jobs"
 	"github.com/hieunyit/webkit/go/internal/migrations"
+	"github.com/hieunyit/webkit/go/internal/platform/rediskit"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -263,5 +264,85 @@ func TestJOB01_JOB02_JOB04_QueueEventsRetryAndAPI(t *testing.T) {
 	wCancel2 := req(http.MethodPost, "/api/v1/jobs/"+failID.String()+":cancel", wCancel.Header().Get("ETag"))
 	if wCancel2.Code != http.StatusConflict {
 		t.Fatalf("expected 409 on double cancel, got %d", wCancel2.Code)
+	}
+}
+
+func TestJobs_RedisStreamDispatchesAndPersistsResultInPostgres(t *testing.T) {
+	redisURL := os.Getenv("WEBKIT_TEST_REDIS")
+	if redisURL == "" {
+		t.Skip("WEBKIT_TEST_REDIS not set")
+	}
+	pool := testPool(t)
+	ctx := context.Background()
+	stream, err := rediskit.New(rediskit.Options{URL: redisURL, Prefix: "wktest:jobs:" + uuid.NewString() + ":", KeySecret: []byte("0123456789abcdef"), Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stream.Close() })
+	var calls atomic.Int32
+	jmod := jobs.New()
+	dmod := demoMod{jobs: []module.JobHandler{{Name: "demo.redis_roundtrip", Handle: func(_ context.Context, job module.Job) error {
+		calls.Add(1)
+		return nil
+	}}}}
+	app := webkit.New(&config.Config{}).Middleware(contract.Middleware(t)).UseCore(jmod).Use(dmod).SetDeps(func(d *module.Deps) {
+		d.DB, d.Tx = pool, db.Tx{Pool: pool}
+		d.Authz = fakeAuthz{allow: map[string]bool{"system:manage": true}}
+	})
+	if err := app.Build(ctx); err != nil {
+		t.Fatal(err)
+	}
+	svc := jmod.Service()
+	svc.SetRedis(stream)
+	id, err := svc.EnqueueID(ctx, nil, module.EnqueueRequest{Name: "demo.redis_roundtrip", Payload: map[string]string{"private": "payload stays in PostgreSQL"}})
+	if err != nil || id == uuid.Nil {
+		t.Fatalf("enqueue: id=%s err=%v", id, err)
+	}
+	if dispatched, err := svc.DispatchRedisOnce(ctx); err != nil || !dispatched {
+		t.Fatalf("dispatch: dispatched=%v err=%v", dispatched, err)
+	}
+	if processed, err := svc.ProcessRedisOnce(ctx, "test-consumer"); err != nil || !processed {
+		t.Fatalf("consume: processed=%v err=%v", processed, err)
+	}
+	rec, err := svc.Get(ctx, id)
+	if err != nil || rec.Status != jobs.StatusSucceeded || calls.Load() != 1 {
+		t.Fatalf("job was not persisted as succeeded exactly once: record=%+v calls=%d err=%v", rec, calls.Load(), err)
+	}
+}
+
+func TestJobs_RedisUnavailableFallsBackToPostgres(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	stream, err := rediskit.New(rediskit.Options{URL: "redis://127.0.0.1:1/0", Prefix: "wktest:jobs:" + uuid.NewString() + ":", KeySecret: []byte("0123456789abcdef"), Timeout: 20 * time.Millisecond, Cooldown: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stream.Close() })
+	var calls atomic.Int32
+	jmod := jobs.New()
+	dmod := demoMod{jobs: []module.JobHandler{{Name: "demo.redis_fallback", Handle: func(context.Context, module.Job) error {
+		calls.Add(1)
+		return nil
+	}}}}
+	app := webkit.New(&config.Config{}).Middleware(contract.Middleware(t)).UseCore(jmod).Use(dmod).SetDeps(func(d *module.Deps) {
+		d.DB, d.Tx = pool, db.Tx{Pool: pool}
+		d.Authz = fakeAuthz{allow: map[string]bool{"system:manage": true}}
+	})
+	if err := app.Build(ctx); err != nil {
+		t.Fatal(err)
+	}
+	svc := jmod.Service()
+	svc.SetRedis(stream)
+	id, err := svc.EnqueueID(ctx, nil, module.EnqueueRequest{Name: "demo.redis_fallback"})
+	if err != nil || id == uuid.Nil {
+		t.Fatalf("enqueue: id=%s err=%v", id, err)
+	}
+	worked, err := svc.ProcessRedisOnce(ctx, "fallback-consumer")
+	if err == nil || !worked {
+		t.Fatalf("Redis outage should report the transport error and processed DB fallback: worked=%v err=%v", worked, err)
+	}
+	rec, err := svc.Get(ctx, id)
+	if err != nil || rec.Status != jobs.StatusSucceeded || calls.Load() != 1 {
+		t.Fatalf("PostgreSQL fallback did not persist exactly one success: record=%+v calls=%d err=%v", rec, calls.Load(), err)
 	}
 }

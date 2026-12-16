@@ -181,7 +181,10 @@ type EnqueueRequest struct {
 }
 
 type Jobs interface {
-	// Enqueue inserts in tx (transactional outbox); tx nil = own transaction.
+	// Enqueue stages a durable job in the caller's PostgreSQL transaction (or its own transaction if tx is nil).
+	// The pgx transaction is intentional: it gives business writes atomic enqueue semantics. A future Redis Streams or
+	// Kafka execution transport must sit behind the transactional outbox/dispatcher; replacing this producer directly
+	// would lose atomicity or require a distributed transaction and change module behavior.
 	Enqueue(ctx context.Context, tx pgx.Tx, r EnqueueRequest) error
 }
 

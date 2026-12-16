@@ -47,10 +47,11 @@ func TestMetrics_AppSeriesScraped(t *testing.T) {
 	mx.RegisterBuildInfo("v", "c")
 	metrics.AuditEvents.WithLabelValues("success").Inc()
 	metrics.LoginFailures.WithLabelValues("mfa_failed").Inc()
+	metrics.JobDuration.WithLabelValues("mx", "success").Observe(0.01)
 	rec := httptest.NewRecorder()
 	mx.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
 	body := rec.Body.String()
-	for _, n := range []string{`webkit_job_queue_depth{module="mx",state="queued"}`, "webkit_jobs_running ", "webkit_audit_events_total", "webkit_auth_login_failures_total", `webkit_build_info{commit="c",version="v"} 1`} {
+	for _, n := range []string{`webkit_job_queue_depth{module="mx",state="queued"}`, `webkit_job_queue_oldest_seconds{module="mx"}`, `webkit_job_handler_duration_seconds_count{module="mx",outcome="success"} 1`, "webkit_jobs_running ", "webkit_audit_events_total", "webkit_auth_login_failures_total", `webkit_build_info{commit="c",version="v"} 1`} {
 		if !strings.Contains(body, n) {
 			t.Errorf("missing %s", n)
 		}

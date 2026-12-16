@@ -185,8 +185,8 @@ spec:
 - Cách 1, Grafana sidecar (kube-prometheus-stack, `sidecar.dashboards.enabled=true`, `label: grafana_dashboard`): `helm upgrade ... --set monitoring.grafanaDashboard.enabled=true` (tuỳ chọn `monitoring.grafanaDashboard.folder`). Cần cho sidecar quét namespace của release (`sidecar.dashboards.searchNamespace=ALL`).
 - Cách 2, thủ công: Grafana > Dashboards > New > Import > tải `dashboard.json`, chọn datasource Prometheus.
 - Biến: `datasource` (Prometheus) và `namespace` (lấy từ `label_values(webkit_up, namespace)`; cần ServiceMonitor gắn nhãn namespace, mặc định có).
-- Panel: uptime, pod up, request đang xử lý, phiên bản Go; request rate; error rate 5xx/4xx; latency p50/p95/p99 theo route; job queued/running/failed; pool DB; đăng nhập thất bại và 429; sự kiện audit.
-- Metric app xuất: `webkit_http_*`, `webkit_db_pool_*`, `webkit_up`, `webkit_uptime_seconds`, `webkit_build_info`, `webkit_client_errors_total`, `webkit_job_queue_depth`, `webkit_jobs_running`, `webkit_jobs_failed_total`, `webkit_audit_events_total`, `webkit_auth_login_failures_total`. Audit ghi cùng transaction nên không có outbox.
+- Panel: uptime, pod up, request đang xử lý, phiên bản Go; request rate; error rate 5xx/4xx; latency p50/p95/p99 theo route; job queued/running/failed, tuổi job chờ lâu nhất và p95 handler duration; pool DB; đăng nhập thất bại và 429; sự kiện audit.
+- Metric app xuất: `webkit_http_*`, `webkit_db_pool_*`, `webkit_up`, `webkit_uptime_seconds`, `webkit_build_info`, `webkit_client_errors_total`, `webkit_job_queue_depth`, `webkit_job_queue_oldest_seconds`, `webkit_job_handler_duration_seconds`, `webkit_jobs_running`, `webkit_jobs_failed_total`, `webkit_audit_events_total`, `webkit_auth_login_failures_total`. Audit ghi cùng transaction nên không có outbox.
 
 ## 10. Ý nghĩa cảnh báo (PrometheusRule)
 Bật bằng `metrics.prometheusRule.enabled=true`.
@@ -195,6 +195,7 @@ Bật bằng `metrics.prometheusRule.enabled=true`.
 | WebkitHigh5xxRate | critical | Tỉ lệ 5xx > ngưỡng 5 phút. Xem log theo `request_id`, kiểm DB và bản phát hành mới nhất, cân nhắc rollback. |
 | WebkitHighP95Latency | warning | p95 > ngưỡng 10 phút. Kiểm pool DB, truy vấn chậm, CPU/throttling. |
 | WebkitJobQueueBacklog | warning | Hàng đợi job ứ đọng. Kiểm worker, job thất bại, tăng replica. |
+| WebkitJobQueueDelayed | warning | Job đến hạn chờ trên 15 phút liên tục. Kiểm worker health/concurrency, Redis errors, PostgreSQL pool và job failed; xem queue metrics trong Grafana. Ngưỡng chỉnh tại `metrics.prometheusRule.thresholds.jobQueueAgeSeconds`. |
 | WebkitFailedLoginSpike | critical | Đăng nhập thất bại tăng vọt, có thể brute force. Xem mục 5, khoá IP/tài khoản, kiểm rate limit. |
 | WebkitSLOErrorBudgetFastBurn | critical | Đốt ngân sách lỗi 14,4x (1 giờ và 5 phút). Trực ngay. |
 | WebkitSLOErrorBudgetSlowBurn | warning | Đốt 6x trong 6 giờ. Xử lý trong giờ làm việc, cân nhắc đóng băng phát hành. |
@@ -210,6 +211,14 @@ Bật bằng `metrics.prometheusRule.enabled=true`.
 | WebkitExportRateHigh | warning | Số lượt tạo/tải export trong 1 giờ vượt ngưỡng. Xem mục 10.7. |
 | WebkitIDTokenInvalidSignature | critical | ID token SSO không hợp lệ hoặc sai chữ ký vượt ngưỡng trong 10 phút. Xem mục 10.8. |
 | WebkitAuditForwardBacklog / WebkitAuditForwardFailing / WebkitAuditForwardDeadLetter | warning / warning / critical | Audit không tới được SIEM. Xem mục 10.9. |
+
+### Job queue bị trễ
+`webkit_job_queue_oldest_seconds{module}` đo tuổi của job đến hạn cũ nhất theo module; mỗi pod đọc cùng PostgreSQL nên dashboard/alert dùng `max`, không cộng giữa pod. Metric được cache 10 giây. `WebkitJobQueueDelayed` cảnh báo mặc định khi tuổi vượt 900 giây trong 5 phút; chỉnh ngưỡng bằng `metrics.prometheusRule.thresholds.jobQueueAgeSeconds`.
+
+1. So sánh `queued`, `running`, `failed` và tuổi job theo module trong Grafana.
+2. Kiểm log `job Redis dispatcher` / `job Redis worker`, `webkit_redis_errors_total`, và trạng thái consumer group Redis.
+3. Kiểm `webkit_db_pool_wait_duration_seconds_total`, kết nối PostgreSQL và số worker `core.jobs.concurrency`; tăng concurrency chỉ khi DB pool còn dư.
+4. Job pending có thể xử lý lại sau khi worker khởi động. Job failed cần xem `last_error`, rồi retry qua giao diện quản trị sau khi xử lý nguyên nhân.
 
 ### 10.1 Pool DB chờ kết nối
 Metric (P4a, lấy từ pgxpool Stat, cộng dồn từ lúc pod chạy):

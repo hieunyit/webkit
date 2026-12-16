@@ -257,6 +257,9 @@ var (
 // Serve starts Runners (workers) and the HTTP server after Start, until ctx is done; it shuts down gracefully.
 func (a *App) Serve(ctx context.Context) error {
 	a.h = a.handler() // picks up Mounts added after Start
+	if a.core != nil && a.core.jobs != nil {
+		a.core.jobs.Service().SetRedis(a.redis.client)
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	errc := make(chan error, len(a.comps)+3)

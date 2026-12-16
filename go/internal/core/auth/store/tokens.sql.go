@@ -13,7 +13,7 @@ import (
 )
 
 const tokenByHash = `-- name: TokenByHash :one
-SELECT t.id,t.owner_type,t.owner_id,t.permissions,t.scope_module,t.scope_id,t.last_used_at,
+SELECT t.id,t.name,t.prefix,t.owner_type,t.owner_id,t.permissions,t.scope_module,t.scope_id,t.last_used_at,
   COALESCE(u.status::text,'')::text AS owner_status, COALESCE(u.is_super_admin,false)::boolean AS owner_super,
   COALESCE(u.name,'')::text AS owner_name, COALESCE(u.email::text,'')::text AS owner_email
 FROM core.api_tokens t
@@ -28,6 +28,8 @@ type TokenByHashParams struct {
 
 type TokenByHashRow struct {
 	ID          uuid.UUID
+	Name        string
+	Prefix      string
 	OwnerType   string
 	OwnerID     uuid.UUID
 	Permissions []string
@@ -47,6 +49,8 @@ func (q *Queries) TokenByHash(ctx context.Context, arg TokenByHashParams) (Token
 	var i TokenByHashRow
 	err := row.Scan(
 		&i.ID,
+		&i.Name,
+		&i.Prefix,
 		&i.OwnerType,
 		&i.OwnerID,
 		&i.Permissions,

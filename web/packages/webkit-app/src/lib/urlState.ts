@@ -109,12 +109,14 @@ export function useUrlPagination(
  * sau đó đổi bên nào thì bên kia theo. Đổi scope xoá `page_token`.
  */
 export function useScopeUrlSync() {
-  const { scope, setScope } = useAuth();
+  const { scope, setScope, user } = useAuth();
   const raw = useSearch({ strict: false }) as Record<string, unknown>;
   const navigate = useNavigate();
   const urlScope = coerce(raw.scope) || null;
   const prevUrl = useRef<string | null | undefined>(undefined);
   const prevCtx = useRef<string | null | undefined>(undefined);
+  const prevUserID = useRef(user?.id ?? null);
+  const clearingForUserChange = useRef(false);
 
   useEffect(() => {
     const writeUrl = (value: string | null) =>
@@ -129,6 +131,22 @@ export function useScopeUrlSync() {
           return next;
         }) as never,
       } as never);
+
+    if (prevUserID.current && prevUserID.current !== user?.id) {
+      prevUserID.current = user?.id ?? null;
+      clearingForUserChange.current = true;
+    }
+
+    // A URL scope belonged to the previous account. Ignore it until it has been removed so a
+    // router update cannot restore that account's scope after the auth state was cleared.
+    if (clearingForUserChange.current) {
+      if (scope) setScope(null);
+      if (urlScope || prevUrl.current) writeUrl(null);
+      else clearingForUserChange.current = false;
+      prevUrl.current = urlScope;
+      return;
+    }
+    prevUserID.current = user?.id ?? null;
 
     if (prevUrl.current === undefined) {
       prevUrl.current = urlScope;

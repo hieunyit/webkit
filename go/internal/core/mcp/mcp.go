@@ -1,11 +1,9 @@
-// Package mcp exposes Webkit's stateless MCP surface. OAuth bearer validation happens before the protocol SDK,
-// and the only credential accepted here is a signed access token whose issuer and audience match deployment config.
+// Package mcp exposes Webkit's stateless MCP surface using scoped, user-owned Webkit API tokens.
 package mcp
 
 import (
 	"bytes"
 	"context"
-	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,16 +13,14 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
-	jose "github.com/go-jose/go-jose/v4"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/hieunyit/webkit/go/internal/core/auth"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
@@ -36,7 +32,6 @@ type Module struct {
 	cfg         *config.Config
 	deps        module.Deps
 	server      http.Handler
-	keys        keyCache
 	gate        plugingate.Gate
 	tools       []registeredTool
 	search      []registeredSearch
@@ -54,35 +49,21 @@ type registeredSearch struct {
 	provider module.SearchProvider
 }
 
-type keyCache struct {
-	mu           sync.RWMutex
-	set          jose.JSONWebKeySet
-	loadedAt     time.Time
-	lastForcedAt time.Time
-	client       *http.Client
-	url          string
-}
-
-var errInsufficientScope = errors.New("MCP token requires mcp:tools scope")
-
 func New(cfg *config.Config) *Module {
-	return &Module{cfg: cfg, keys: keyCache{url: cfg.MCP.JWKSURL, client: &http.Client{Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}}
+	return &Module{cfg: cfg}
 }
 
 func (*Module) Name() string { return "mcp" }
+func (*Module) Permissions() []module.Permission {
+	return []module.Permission{{Code: "mcp:connect", Description: module.I18n{"vi": "Kết nối MCP bằng API token cá nhân", "en": "Connect to MCP with a personal API token"}, DefaultRoles: []string{"owner"}}}
+}
 func (*Module) AuditActions() []module.AuditAction {
-	return []module.AuditAction{module.Action("mcp.tool_call", "Gọi công cụ MCP", "MCP tool call").WithFields("tool")}
+	return []module.AuditAction{module.Action("mcp.tool_call", "Gọi công cụ MCP", "MCP tool call").WithFields("tool", "permission", "credential_id", "credential_prefix", "credential_name", "duration_ms")}
 }
 func (m *Module) Init(_ context.Context, d module.Deps) error {
 	m.deps = d
-	if !m.cfg.MCP.Enabled {
-		return nil
-	}
 	if m.deps.Users == nil || m.deps.Authz == nil {
 		return errors.New("mcp requires core user and authorization services")
-	}
-	if _, err := m.keys.refresh(context.Background(), false); err != nil {
-		return fmt.Errorf("mcp JWKS initialization: %w", err)
 	}
 	m.server = mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server { return m.newServer(r.Context()) }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	if m.privacyGate != nil {
@@ -93,8 +74,18 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 
 func (m *Module) SetPluginGate(g plugingate.Gate) { m.gate = g }
 
-// SetPrivacyGate applies the core privacy-notice requirement after MCP maps the OAuth token to a Webkit actor.
+// SetPrivacyGate applies the core privacy-notice requirement after auth middleware maps the API token to a Webkit actor.
 func (m *Module) SetPrivacyGate(gate func(http.Handler) http.Handler) { m.privacyGate = gate }
+
+func (m *Module) enabled(ctx context.Context) bool {
+	if m.deps.Settings == nil {
+		return false
+	}
+	var value struct {
+		Enabled bool `json:"enabled"`
+	}
+	return m.deps.Settings.GetInto(ctx, "core.mcp", &value) == nil && value.Enabled
+}
 
 func (m *Module) SetRegistry(r module.Registry) error {
 	seen := map[string]bool{"webkit_me": true}
@@ -139,11 +130,14 @@ func strictSchema(raw json.RawMessage) bool {
 
 func (m *Module) newServer(ctx context.Context) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "webkit", Version: "1.0.0"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}})
-	s.AddTool(&mcp.Tool{Name: "webkit_me", Description: "Return the authenticated Webkit user's own basic profile.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}, m.auditTool("webkit_me", m.handleMe))
-	s.AddTool(&mcp.Tool{Name: "webkit_search", Description: "Search records visible to the authenticated Webkit user.", InputSchema: map[string]any{"type": "object", "required": []string{"q"}, "properties": map[string]any{"q": map[string]any{"type": "string", "minLength": 2, "maxLength": 200}}, "additionalProperties": false}}, m.auditTool("webkit_search", m.handleSearch))
+	if m.deps.Authz.Check(ctx, "mcp:connect", nil) != nil {
+		return s
+	}
+	s.AddTool(&mcp.Tool{Name: "webkit_me", Description: "Return the authenticated Webkit user's own basic profile.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}, m.auditTool("webkit_me", "mcp:connect", m.handleMe))
+	s.AddTool(&mcp.Tool{Name: "webkit_search", Description: "Search records visible to the authenticated Webkit user.", InputSchema: map[string]any{"type": "object", "required": []string{"q"}, "properties": map[string]any{"q": map[string]any{"type": "string", "minLength": 2, "maxLength": 200}}, "additionalProperties": false}}, m.auditTool("webkit_search", "mcp:connect", m.handleSearch))
 	if m.deps.Datasets != nil {
-		s.AddTool(&mcp.Tool{Name: "webkit_dataset_catalog", Description: "List datasets the authenticated user is allowed to query.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}, m.auditTool("webkit_dataset_catalog", m.handleDatasetCatalog))
-		s.AddTool(&mcp.Tool{Name: "webkit_dataset_query", Description: "Run a permission-filtered bounded query against one registered Webkit dataset.", InputSchema: map[string]any{"type": "object", "required": []string{"id", "query"}, "properties": map[string]any{"id": map[string]any{"type": "string", "minLength": 3, "maxLength": 96}, "query": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"metrics": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 20}, "group_by": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 20}, "filters": map[string]any{"type": "array", "maxItems": 50}, "start_at": map[string]any{"type": "string", "format": "date-time"}, "end_at": map[string]any{"type": "string", "format": "date-time"}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 500}}}}, "additionalProperties": false}}, m.auditTool("webkit_dataset_query", m.handleDatasetQuery))
+		s.AddTool(&mcp.Tool{Name: "webkit_dataset_catalog", Description: "List datasets the authenticated user is allowed to query.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}, m.auditTool("webkit_dataset_catalog", "mcp:connect", m.handleDatasetCatalog))
+		s.AddTool(&mcp.Tool{Name: "webkit_dataset_query", Description: "Run a permission-filtered bounded query against one registered Webkit dataset.", InputSchema: map[string]any{"type": "object", "required": []string{"id", "query"}, "properties": map[string]any{"id": map[string]any{"type": "string", "minLength": 3, "maxLength": 96}, "query": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"metrics": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 20}, "group_by": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 20}, "filters": map[string]any{"type": "array", "maxItems": 50}, "start_at": map[string]any{"type": "string", "format": "date-time"}, "end_at": map[string]any{"type": "string", "format": "date-time"}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 500}}}}, "additionalProperties": false}}, m.auditTool("webkit_dataset_query", "mcp:connect", m.handleDatasetQuery))
 	}
 	for _, registered := range m.tools {
 		entry := registered
@@ -154,7 +148,7 @@ func (m *Module) newServer(ctx context.Context) *mcp.Server {
 		if json.Unmarshal(entry.tool.InputSchema, &schema) != nil {
 			continue
 		}
-		s.AddTool(&mcp.Tool{Name: entry.name, Description: entry.tool.Description, InputSchema: schema}, m.auditTool(entry.name, func(callCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		s.AddTool(&mcp.Tool{Name: entry.name, Description: entry.tool.Description, InputSchema: schema}, m.auditTool(entry.name, entry.tool.Permission, func(callCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			if !plugingate.Active(m.gate, entry.module) || m.deps.Authz.Check(callCtx, entry.tool.Permission, nil) != nil {
 				return nil, errors.New("permission denied")
 			}
@@ -178,15 +172,22 @@ func (m *Module) newServer(ctx context.Context) *mcp.Server {
 	return s
 }
 
-func (m *Module) auditTool(name string, next mcp.ToolHandler) mcp.ToolHandler {
+func (m *Module) auditTool(name, permission string, next mcp.ToolHandler) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		started := time.Now()
 		result, callErr := next(ctx, req)
 		outcome := "success"
 		if callErr != nil || result != nil && result.IsError {
 			outcome = "failure"
 		}
+		changes := map[string]any{"tool": name, "permission": permission, "duration_ms": time.Since(started).Milliseconds()}
+		if credential, ok := auth.TokenFrom(ctx); ok {
+			changes["credential_id"] = credential.ID.String()
+			changes["credential_prefix"] = credential.Prefix
+			changes["credential_name"] = credential.Name
+		}
 		_, auditErr := module.Write(ctx, m.deps, func(_ pgx.Tx) (struct{}, *module.Change, error) {
-			return struct{}{}, &module.Change{Audit: module.AuditEntry{Action: "mcp.tool_call", TargetType: "mcp_tool_call", TargetID: uuid.New(), Changes: map[string]any{"tool": name}, Result: outcome}}, nil
+			return struct{}{}, &module.Change{Audit: module.AuditEntry{Action: "mcp.tool_call", TargetType: "mcp_tool_call", TargetID: uuid.New(), Changes: changes, Result: outcome}}, nil
 		})
 		if auditErr != nil {
 			return nil, errors.New("MCP audit unavailable")
@@ -269,32 +270,9 @@ func (m *Module) toolResult(value any) (*mcp.CallToolResult, error) {
 
 func (m *Module) Handler() http.Handler { return http.HandlerFunc(m.serveMCP) }
 
-// ProtectedResourceMetadataHandler serves RFC 9728 metadata at the well-known resource path outside /api/v1.
-func (m *Module) ProtectedResourceMetadataHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !m.cfg.MCP.Enabled {
-			http.NotFound(w, r)
-			return
-		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "public, max-age=300")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"resource":                 m.cfg.MCP.ResourceURI,
-			"authorization_servers":    []string{m.cfg.MCP.AuthorizationServer},
-			"scopes_supported":         []string{"mcp:tools"},
-			"bearer_methods_supported": []string{"header"},
-		})
-	})
-}
-
 func (m *Module) serveMCP(w http.ResponseWriter, r *http.Request) {
-	if !m.cfg.MCP.Enabled || m.server == nil {
-		http.Error(w, "MCP disabled", http.StatusNotFound)
+	if !m.enabled(r.Context()) || m.server == nil {
+		http.NotFound(w, r)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -313,74 +291,30 @@ func (m *Module) serveMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if r.Header.Get("Cookie") != "" {
-		http.Error(w, "MCP requires an OAuth bearer token", http.StatusBadRequest)
+		http.Error(w, "MCP requires a user API token", http.StatusBadRequest)
 		return
 	}
-	actorID, err := m.actorID(r)
-	if err != nil {
-		metadata := strings.TrimRight(m.cfg.App.BaseURL, "/") + "/.well-known/oauth-protected-resource/mcp"
-		if errors.Is(err, errInsufficientScope) {
-			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", resource_metadata="`+metadata+`", scope="mcp:tools"`)
-			w.WriteHeader(http.StatusForbidden)
-			return
-		}
-		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+metadata+`", scope="mcp:tools"`)
-		w.WriteHeader(http.StatusUnauthorized)
+	if _, present := r.URL.Query()["access_token"]; present {
+		http.Error(w, "access token in query is not accepted", http.StatusBadRequest)
 		return
 	}
-	user, err := m.deps.Users.Get(r.Context(), actorID)
+	token, ok := auth.TokenFrom(r.Context())
+	actor, hasActor := module.ActorFrom(r.Context())
+	if !ok || token.OwnerType != auth.OwnerUser || !hasActor || actor.SubjectType != "user" || actor.ID != token.OwnerID {
+		http.Error(w, "MCP requires a user-owned Webkit API token", http.StatusUnauthorized)
+		return
+	}
+	if m.deps.Authz.Check(r.Context(), "mcp:connect", nil) != nil {
+		http.Error(w, "MCP permission denied", http.StatusForbidden)
+		return
+	}
+	user, err := m.deps.Users.Get(r.Context(), token.OwnerID)
 	if err != nil || user == nil || user.Status != "active" {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	a := module.Actor{SubjectType: "user", ID: actorID, IP: r.RemoteAddr}
-	ctx := module.WithActor(r.Context(), a)
-	m.server.ServeHTTP(w, r.WithContext(ctx))
-}
-
-func (m *Module) actorID(r *http.Request) (uuid.UUID, error) {
-	if _, present := r.URL.Query()["access_token"]; present {
-		return uuid.Nil, errors.New("access token in query is not accepted")
-	}
-	scheme, raw, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || raw == "" || strings.HasPrefix(raw, "wk_") {
-		return uuid.Nil, errors.New("OAuth bearer access token required")
-	}
-	token, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
-		if t.Method.Alg() != jwt.SigningMethodRS256.Alg() {
-			return nil, errors.New("unsupported signing algorithm")
-		}
-		kid, _ := t.Header["kid"].(string)
-		key, err := m.keys.lookup(kid)
-		if err != nil {
-			return nil, err
-		}
-		return key, nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}), jwt.WithIssuer(m.cfg.MCP.Issuer), jwt.WithAudience(m.cfg.MCP.Audience), jwt.WithExpirationRequired(), jwt.WithLeeway(30*time.Second))
-	if err != nil || !token.Valid {
-		return uuid.Nil, errors.New("invalid OAuth access token")
-	}
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return uuid.Nil, errors.New("invalid OAuth token claims")
-	}
-	audiences, err := claims.GetAudience()
-	if err != nil || len(audiences) != 1 || audiences[0] != m.cfg.MCP.Audience {
-		return uuid.Nil, errors.New("OAuth token audience must be restricted to the MCP resource")
-	}
-	if !hasToolScope(claims) {
-		return uuid.Nil, errInsufficientScope
-	}
-	claim, ok := claims[m.cfg.MCP.UserIDClaim].(string)
-	if !ok {
-		return uuid.Nil, errors.New("user mapping claim missing")
-	}
-	id, err := uuid.Parse(claim)
-	if err != nil || id == uuid.Nil {
-		return uuid.Nil, errors.New("user mapping claim is not a Webkit user id")
-	}
-	return id, nil
+	m.server.ServeHTTP(w, r)
 }
 
 func (m *Module) handleMe(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -397,97 +331,6 @@ func (m *Module) handleMe(ctx context.Context, _ *mcp.CallToolRequest) (*mcp.Cal
 		return nil, errors.New("tool response exceeds size limit")
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}, StructuredContent: map[string]any{"id": u.ID, "name": u.Name, "email": u.Email, "locale": u.Locale}}, nil
-}
-
-func (k *keyCache) lookup(kid string) (*rsa.PublicKey, error) {
-	k.mu.RLock()
-	key := k.find(kid)
-	fresh := time.Since(k.loadedAt) < 10*time.Minute
-	k.mu.RUnlock()
-	if key != nil && fresh {
-		return key, nil
-	}
-	set, err := k.refresh(context.Background(), key == nil)
-	if err != nil {
-		return nil, err
-	}
-	for _, jwk := range set.Keys {
-		if jwk.KeyID == kid && (jwk.Use == "" || jwk.Use == "sig") && (jwk.Algorithm == "" || jwk.Algorithm == "RS256") {
-			if p, ok := jwk.Public().Key.(*rsa.PublicKey); ok {
-				return p, nil
-			}
-		}
-	}
-	return nil, errors.New("unknown signing key")
-}
-
-func (k *keyCache) find(kid string) *rsa.PublicKey {
-	for _, jwk := range k.set.Keys {
-		if jwk.KeyID == kid && (jwk.Use == "" || jwk.Use == "sig") && (jwk.Algorithm == "" || jwk.Algorithm == "RS256") {
-			if p, ok := jwk.Public().Key.(*rsa.PublicKey); ok {
-				return p
-			}
-		}
-	}
-	return nil
-}
-
-func (k *keyCache) refresh(ctx context.Context, force bool) (jose.JSONWebKeySet, error) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if force && len(k.set.Keys) > 0 && time.Since(k.lastForcedAt) < 30*time.Second {
-		return k.set, nil
-	}
-	if force {
-		k.lastForcedAt = time.Now()
-	}
-	if !force && len(k.set.Keys) > 0 && time.Since(k.loadedAt) < 10*time.Minute {
-		return k.set, nil
-	}
-	u, err := url.Parse(k.url)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
-		return jose.JSONWebKeySet{}, errors.New("JWKS URL must be absolute HTTPS")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
-	if err != nil {
-		return jose.JSONWebKeySet{}, err
-	}
-	resp, err := k.client.Do(req)
-	if err != nil {
-		return jose.JSONWebKeySet{}, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK || resp.ContentLength > 1<<20 {
-		return jose.JSONWebKeySet{}, errors.New("JWKS endpoint returned an invalid response")
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, (1<<20)+1))
-	if err != nil || len(body) > 1<<20 {
-		return jose.JSONWebKeySet{}, errors.New("JWKS response exceeds 1 MiB")
-	}
-	var set jose.JSONWebKeySet
-	if err := json.Unmarshal(body, &set); err != nil || len(set.Keys) == 0 {
-		return jose.JSONWebKeySet{}, errors.New("JWKS response has no usable keys")
-	}
-	k.set, k.loadedAt = set, time.Now()
-	return set, nil
-}
-
-func hasToolScope(claims jwt.MapClaims) bool {
-	if raw, ok := claims["scope"].(string); ok {
-		for _, scope := range strings.Fields(raw) {
-			if scope == "mcp:tools" {
-				return true
-			}
-		}
-	}
-	if raw, ok := claims["scp"].([]any); ok {
-		for _, v := range raw {
-			if scope, ok := v.(string); ok && scope == "mcp:tools" {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func validOrigin(r *http.Request, baseURL string) bool {

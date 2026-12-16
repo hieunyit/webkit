@@ -82,6 +82,7 @@ const settingsSchema = z.object({
     smtp: SettingsSmtpInputSchema.pick({ host: true, port: true, from: true }),
     banner: z.object({ message: SettingsMessageSchema.pick({ vi: true, en: true }) }),
     maintenance: SettingsMaintenanceSchema.pick({ enabled: true }),
+    mcp: z.object({ enabled: z.boolean() }),
   }),
 });
 
@@ -95,6 +96,7 @@ const DEFAULT_VALUES: SettingsFormValues = {
     smtp: { host: '', port: 587, from: '' },
     banner: { message: { vi: '', en: '' } },
     maintenance: { enabled: false },
+    mcp: { enabled: false },
   },
 };
 
@@ -113,6 +115,7 @@ function toFormValues(data: SystemSettings): SettingsFormValues {
       smtp: { host: c.smtp.host, port: c.smtp.port, from: c.smtp.from },
       banner: { message: { vi: c.banner.message.vi, en: c.banner.message.en === c.banner.message.vi ? '' : c.banner.message.en } },
       maintenance: { enabled: c.maintenance.enabled },
+      mcp: { enabled: c.mcp?.enabled ?? false },
     },
   };
 }
@@ -173,7 +176,6 @@ function SystemSettingsSection() {
   }, [user?.email]);
   const qc = useQueryClient();
   const [errors, setErrors] = useState<string[]>([]);
-  const [saved, setSaved] = useState(false);
   const { toast } = useToast();
   // O4: "Gửi thư thử" có trạng thái đang gửi, toast thành công và báo lỗi tại chỗ.
   const testEmail = useMutation({
@@ -263,7 +265,6 @@ function SystemSettingsSection() {
 
   const onSubmit = form.handleSubmit(async (values: SettingsFormValues) => {
     setErrors([]);
-    setSaved(false);
     setLogoUploadError(null);
     if (values.core.brand.primary && (!isHexColor(values.core.brand.primary) || !meetsWCAGAA('#ffffff', values.core.brand.primary))) {
       form.setError('core.brand.primary', { message: t('admin.system.brandPrimaryContrastError') });
@@ -272,7 +273,7 @@ function SystemSettingsSection() {
     try {
       await api.PATCH('/settings', { body: toPatch(values, serverRef.current) });
       form.reset(values);
-      setSaved(true);
+      toast({ title: t('app.savedChanges'), tone: 'success' });
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['admin', 'settings'] }),
         qc.invalidateQueries({ queryKey: ['auth', 'sign-in-config'] }),
@@ -302,11 +303,6 @@ function SystemSettingsSection() {
               </Alert>
             ))}
             <FormErrorSummary errors={errors} />
-            {saved && (
-              <Alert variant="success" role="status">
-                {t('app.savedChanges')}
-              </Alert>
-            )}
           </>
         }
       >
@@ -492,6 +488,24 @@ function SystemSettingsSection() {
               onCheckedChange={(v) => form.setValue('core.maintenance.enabled', v, { shouldDirty: true })}
             />
           </div>
+        </SettingsGroup>
+        <SettingsGroup title={t('admin.system.groupMcp')}>
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="font-medium text-[var(--wk-fg)]">{t('admin.system.mcpEnabled')}</p>
+              <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('admin.system.mcpEnabledHelp')}</p>
+            </div>
+            <Switch
+              checked={form.watch('core.mcp.enabled')}
+              aria-label={t('admin.system.mcpEnabled')}
+              onCheckedChange={(v) => form.setValue('core.mcp.enabled', v, { shouldDirty: true })}
+            />
+          </div>
+          <Alert variant="info">
+            <p>{t('admin.system.mcpSetupHelp')}</p>
+            <p className="mt-2"><span className="font-medium">{t('admin.system.mcpEndpoint')}:</span> <code>{typeof window === 'undefined' ? '/mcp' : `${window.location.origin}/mcp`}</code></p>
+            <p className="mt-2">{t('admin.system.mcpTokenHelp')}</p>
+          </Alert>
         </SettingsGroup>
       </FormPage>
 

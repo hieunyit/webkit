@@ -254,39 +254,10 @@ func TestSEC18_ProductionTLSAndSMTP(t *testing.T) {
 	}
 }
 
-func TestMCPDeploymentConfig(t *testing.T) {
-	base := `app:
-  name: Demo
-  base_url: https://app.example.com
-mcp:
-  enabled: true
-  issuer: https://idp.example.com/
-  authorization_server: https://idp.example.com/
-  jwks_url: https://idp.example.com/keys
-  resource_uri: https://app.example.com/mcp
-  audience: https://app.example.com/mcp
-  user_id_claim: webkit_user_id
-`
-	c := writeCfg(t, base)
-	if c.MCP.AuthorizationServer != "https://idp.example.com/" || c.MCP.ResourceURI != "https://app.example.com/mcp" {
-		t.Fatalf("MCP URLs were changed: authorization_server=%q resource_uri=%q", c.MCP.AuthorizationServer, c.MCP.ResourceURI)
-	}
-
-	for name, invalid := range map[string]string{
-		"http issuer":         strings.Replace(base, "https://idp.example.com/", "http://idp.example.com/", 1),
-		"audience mismatch":   strings.Replace(base, "audience: https://app.example.com/mcp", "audience: https://other.example.com/mcp", 1),
-		"blank user claim":    strings.Replace(base, "user_id_claim: webkit_user_id", "user_id_claim: ''", 1),
-		"blank JWKS endpoint": strings.Replace(base, "jwks_url: https://idp.example.com/keys", "jwks_url: ''", 1),
-	} {
-		t.Run(name, func(t *testing.T) {
-			p := filepath.Join(t.TempDir(), "webkit.yaml")
-			if err := os.WriteFile(p, []byte(invalid), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := Load(p); err == nil {
-				t.Fatal("expected invalid MCP config to be rejected")
-			}
-		})
+func TestMCPIsNotDeploymentConfig(t *testing.T) {
+	c := writeCfg(t, "app: {name: Demo, base_url: https://app.example.com}\nmcp: {enabled: true, issuer: https://idp.example.com}\n")
+	if c == nil {
+		t.Fatal("MCP must not require IdP deployment configuration")
 	}
 }
 

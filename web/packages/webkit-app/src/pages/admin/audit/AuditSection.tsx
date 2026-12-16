@@ -1,11 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
-import { CalendarDays, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useAuth, usePermission, type AuditEvent } from '@hieunyit/webkit-core';
-import { Alert, Badge, Button, CopyableValue, Input, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
+import { Alert, Badge, Button, CopyableValue, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
 import { ExportDialog } from '../../../dataio/ExportDialog';
 import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { SubjectPicker } from '../../../lib/SubjectPicker';
@@ -55,6 +55,75 @@ export function ResultBadge({ result }: { result: string }) {
 const MAX_RANGE_MS = 92 * 86_400_000;
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+function dateFromValue(value: string): Date | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return undefined;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return Number.isNaN(date.getTime()) || localDateValue(date) !== value ? undefined : date;
+}
+
+function AuditDatePicker({
+  id, label, locale, previousMonth, nextMonth, chooseDate, value, min, max, open, onOpenChange, onChange,
+}: {
+  id: string; label: string; value: string; locale: string; previousMonth: string; nextMonth: string; chooseDate: string; min?: string; max?: string; open: boolean; onOpenChange: (open: boolean) => void; onChange: (value: string) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const [month, setMonth] = useState(() => {
+    const date = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date();
+    return new Date(date.getFullYear(), date.getMonth(), 1);
+  });
+  const isVi = locale.startsWith('vi');
+  const dateFormat = useMemo(() => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' }), [locale]);
+  const monthLabel = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(month);
+  const dayOffset = (month.getDay() - (isVi ? 1 : 0) + 7) % 7;
+  const firstCell = new Date(month.getFullYear(), month.getMonth(), 1 - dayOffset);
+  const dates = Array.from({ length: 42 }, (_, i) => new Date(firstCell.getFullYear(), firstCell.getMonth(), firstCell.getDate() + i));
+  const weekdayBase = new Date(2024, 0, isVi ? 1 : 7);
+  const weekdays = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(new Date(weekdayBase.getFullYear(), weekdayBase.getMonth(), weekdayBase.getDate() + i)));
+  const selected = dateFromValue(value);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: PointerEvent) => {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) onOpenChange(false);
+    };
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') onOpenChange(false); };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [open, onOpenChange]);
+  return (
+    <div ref={root} onKeyDown={(event) => { if (event.key === 'Escape') onOpenChange(false); }} className="relative grid gap-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+      <span id={`${id}-label`}>{label}</span>
+      <button id={id} type="button" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-calendar`} onClick={() => { const activeDate = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date(); setMonth(new Date(activeDate.getFullYear(), activeDate.getMonth(), 1)); onOpenChange(!open); }} className="inline-flex h-9 min-w-[10.5rem] items-center justify-start gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]">
+        <CalendarDays className="h-4 w-4" aria-hidden="true" />
+        <span id={`${id}-value`}>{selected ? dateFormat.format(selected) : chooseDate}</span>
+      </button>
+      {open && (
+        <div id={`${id}-calendar`} role="dialog" aria-label={label} className="absolute left-0 top-full z-30 mt-1 w-72 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 text-[var(--wk-fg)] shadow-[var(--wk-shadow-md)]">
+          <div className="mb-2 flex items-center justify-between">
+            <Button type="button" size="sm" variant="ghost" aria-label={previousMonth} onClick={() => setMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
+            <span className="text-sm font-medium" aria-live="polite">{monthLabel}</span>
+            <Button type="button" size="sm" variant="ghost" aria-label={nextMonth} onClick={() => setMonth((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))}><ChevronRight className="h-4 w-4" aria-hidden="true" /></Button>
+          </div>
+          <div role="group" aria-label={monthLabel} className="grid grid-cols-7 gap-1">
+            {weekdays.map((day, i) => <span key={`${day}-${i}`} className="py-1 text-center text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{day}</span>)}
+            {dates.map((date) => {
+              const iso = localDateValue(date);
+              const disabled = Boolean((min && iso < min) || (max && iso > max));
+              const inMonth = date.getMonth() === month.getMonth();
+              const isSelected = iso === value;
+              return <button key={iso} type="button" aria-label={dateFormat.format(date)} aria-pressed={isSelected} disabled={disabled} onClick={() => { onChange(iso); onOpenChange(false); }} className={`h-8 rounded-[var(--wk-r-2)] text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] disabled:cursor-not-allowed disabled:opacity-35 ${isSelected ? 'bg-[var(--wk-primary)] text-white' : inMonth ? 'hover:bg-[var(--wk-subtle)]' : 'text-[var(--wk-muted-fg)]'}`}>{date.getDate()}</button>;
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function localDateValue(date: Date): string {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');
@@ -93,7 +162,7 @@ function ActorCell({ event }: { event: AuditEvent }) {
 }
 
 export function AuditSection() {
-  const { t } = useTranslation('core');
+  const { t, i18n } = useTranslation('core');
   const { api } = useAuth();
   const loc = useLocalized();
   const [url, setUrl] = useUrlState({
@@ -107,6 +176,7 @@ export function AuditSection() {
     page_size: PAGE_SIZE_FIELD,
   });
   const [exportOpen, setExportOpen] = useState(false);
+  const [openDatePicker, setOpenDatePicker] = useState<'from' | 'to' | null>(null);
   const actions = useAuditActions();
 
   const [actorName, setActorName] = useState('');
@@ -227,14 +297,8 @@ export function AuditSection() {
             </legend>
             <div className="flex flex-wrap items-end gap-3">
               <div className="grid grid-cols-2 gap-2">
-                <label htmlFor="audit-from-date" className="grid gap-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-                  {t('admin.audit.from')}
-                  <Input id="audit-from-date" type="date" className="w-[min(9.5rem,38vw)]" max={url.to || undefined} value={url.from} onChange={(e) => setUrl({ from: e.target.value, page_token: '' })} />
-                </label>
-                <label htmlFor="audit-to-date" className="grid gap-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-                  {t('admin.audit.to')}
-                  <Input id="audit-to-date" type="date" className="w-[min(9.5rem,38vw)]" min={url.from || undefined} value={url.to} onChange={(e) => setUrl({ to: e.target.value, page_token: '' })} />
-                </label>
+                <AuditDatePicker id="audit-from-date" label={t('admin.audit.from')} value={url.from} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} max={url.to || undefined} open={openDatePicker === 'from'} onOpenChange={(open) => setOpenDatePicker(open ? 'from' : null)} onChange={(from) => setUrl({ from, page_token: '' })} />
+                <AuditDatePicker id="audit-to-date" label={t('admin.audit.to')} value={url.to} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} min={url.from || undefined} open={openDatePicker === 'to'} onOpenChange={(open) => setOpenDatePicker(open ? 'to' : null)} onChange={(to) => setUrl({ to, page_token: '' })} />
               </div>
               <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t('admin.audit.quickRanges')}>
                 {[7, 30, 90].map((days) => (

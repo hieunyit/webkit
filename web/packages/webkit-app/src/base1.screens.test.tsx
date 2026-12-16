@@ -110,7 +110,13 @@ describe('Audit: khoảng ngày quá dài', () => {
     const { calls } = start('/admin/security?from=2020-01-01', ['audit:read']);
     expect(await screen.findByText(/tối đa 92 ngày/)).toBeInTheDocument();
     expect(calls.some((c) => c.path === '/audit-events')).toBe(false);
-    fireEvent.change(screen.getByLabelText('Đến ngày'), { target: { value: '2020-02-01' } });
+    expect(document.querySelector('input[type="date"]')).toBeNull();
+    const toDateButton = document.getElementById('audit-to-date')!;
+    fireEvent.click(toDateButton);
+    const calendar = document.getElementById('audit-to-date-calendar');
+    expect(calendar).toBeInTheDocument();
+    fireEvent.click(calendar!.querySelector('[aria-label="Tháng sau"], [aria-label="Next month"]')!);
+    fireEvent.click(calendar!.querySelector('[aria-label="2 thg 2, 2020"], [aria-label="Feb 2, 2020"]')!);
     await waitFor(() => expect(calls.some((c) => c.path === '/audit-events')).toBe(true));
     expect(screen.queryByText(/tối đa 92 ngày/)).toBeNull();
   });

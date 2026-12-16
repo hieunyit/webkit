@@ -66,6 +66,30 @@ func TestRedis_KeysHideTheirInputAndDoNotCollide(t *testing.T) {
 	}
 }
 
+func TestRedis_JobStreamGroupPublishReadAndAck(t *testing.T) {
+	c := testClient(t, "wktest:jobs:"+uuid.NewString()+":")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.EnsureJobGroup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	jobID := uuid.NewString()
+	if err := c.PublishJob(ctx, jobID); err != nil {
+		t.Fatal(err)
+	}
+	message, err := c.ReadJob(ctx, "worker-a")
+	if err != nil || message == nil || message.JobID != jobID {
+		t.Fatalf("stream message = %+v, err=%v", message, err)
+	}
+	if err := c.AckJob(ctx, message.ID); err != nil {
+		t.Fatal(err)
+	}
+	message, _, err = c.ClaimPendingJob(ctx, "worker-b", "0-0", time.Millisecond)
+	if err != nil || message != nil {
+		t.Fatalf("acknowledged message remained pending: %+v, err=%v", message, err)
+	}
+}
+
 // Two pods share one limit exactly, also under concurrency; the window expires and refused calls do not extend it.
 func TestRedis_LimitSharedAcrossPods(t *testing.T) {
 	prefix := "wktest:" + uuid.NewString() + ":"

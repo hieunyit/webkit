@@ -273,6 +273,7 @@ metrics:
       error5xxRate: 0.01
       p95LatencySeconds: 0.3
       jobQueueBacklog: 500
+      jobQueueAgeSeconds: 900
       failedLoginsPer5m: 50
       # P4a: average number of requests waiting for a DB connection per pod (seconds waited per second, 10m).
       # 0.05 = 50 ms of waiting every second; raise db.max_conns or add replicas (docs/runbook.md "Pool DB chờ kết nối").
@@ -421,16 +422,6 @@ config:
     scim_grantable_permissions: []
     break_glass_users: []
     rp_logout: true
-  # Remote MCP clients use the deployment IdP as OAuth authorization server. Tokens must be minted
-  # specifically for resource_uri and include user_id_claim resolving to an active Webkit user UUID.
-  mcp:
-    enabled: false
-    issuer: ""
-    audience: ""
-    jwks_url: ""
-    user_id_claim: sub
-    authorization_server: ""
-    resource_uri: ""
   privacy:
     notice: true
   migrate:

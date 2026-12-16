@@ -311,6 +311,7 @@ export const UserPreferencesSchema = /* @__PURE__ */ (() =>
     landing_page: z.string().max(255),
     is_sidebar_collapsed: z.boolean(),
     table_layouts: z.record(z.string().regex(new RegExp('^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$')), TableLayoutConfigSchema).refine((o) => Object.keys(o).length <= 50),
+    hidden_reports: z.array(IdSchema).max(100).refine((a) => new Set(a).size === a.length),
     notifications: z.record(z.string(), z.union([z.boolean(), z.enum(['off', 'weekly'])])),
     updated_at: TimestampSchema,
   }))();
@@ -330,6 +331,7 @@ export const UserPreferencesPatchSchema = /* @__PURE__ */ (() =>
     landing_page: z.string().max(255).optional(),
     is_sidebar_collapsed: z.boolean().optional(),
     table_layouts: z.record(z.string().regex(new RegExp('^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$')), TableLayoutConfigSchema.nullable()).refine((o) => Object.keys(o).length <= 50).optional(),
+    hidden_reports: z.array(IdSchema).max(100).refine((a) => new Set(a).size === a.length).optional(),
     notifications: z.record(z.string(), z.union([z.boolean(), z.enum(['off', 'weekly'])])).optional(),
   }))();
 
@@ -1060,6 +1062,11 @@ export const SettingsPrivacySchema = /* @__PURE__ */ (() =>
     notice_enabled: z.boolean(),
   }))();
 
+export const SettingsMcpSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    enabled: z.boolean(),
+  }))();
+
 export const SettingsCoreSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     brand: SettingsBrandSchema,
@@ -1070,6 +1077,7 @@ export const SettingsCoreSchema = /* @__PURE__ */ (() =>
     maintenance: SettingsMaintenanceSchema,
     audit: SettingsAuditSchema,
     privacy: SettingsPrivacySchema,
+    mcp: SettingsMcpSchema,
   }))();
 
 export const SettingsPoliciesSchema = /* @__PURE__ */ (() =>
@@ -1152,6 +1160,11 @@ export const SettingsPrivacyPatchSchema = /* @__PURE__ */ (() =>
     notice_enabled: z.boolean().optional(),
   }))();
 
+export const SettingsMcpPatchSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    enabled: z.boolean().optional(),
+  }))();
+
 export const SettingsCorePatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     brand: SettingsBrandPatchSchema.optional(),
@@ -1162,6 +1175,7 @@ export const SettingsCorePatchSchema = /* @__PURE__ */ (() =>
     maintenance: SettingsMaintenancePatchSchema.optional(),
     audit: SettingsAuditPatchSchema.optional(),
     privacy: SettingsPrivacyPatchSchema.optional(),
+    mcp: SettingsMcpPatchSchema.optional(),
   }))();
 
 export const SettingsPoliciesPatchSchema = /* @__PURE__ */ (() =>

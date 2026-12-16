@@ -136,8 +136,8 @@ function useConfirmAction() {
 function ProfileTab() {
   const { t, i18n } = useTranslation('core');
   const { api, user, refreshSession } = useAuth();
+  const { toast } = useToast();
   const [errors, setErrors] = useState<string[]>([]);
-  const [savedMsg, setSavedMsg] = useState(false);
 
   const form = useWebkitForm(profileSchema, {
     defaultValues: {
@@ -158,13 +158,12 @@ function ProfileTab() {
 
   const onSubmit = form.handleSubmit(async (values) => {
     setErrors([]);
-    setSavedMsg(false);
     try {
       await api.PATCH('/me', { body: values });
       await i18n.changeLanguage(values.locale);
       await refreshSession();
       form.reset(values);
-      setSavedMsg(true);
+      toast({ title: t('app.savedChanges'), tone: 'success' });
     } catch (err) {
       if (await conflict.handle(err)) return;
       setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'locale']));
@@ -182,11 +181,6 @@ function ProfileTab() {
       banner={
         <>
           <FormErrorSummary errors={errors} />
-          {savedMsg && (
-            <Alert variant="success" role="status">
-              {t('app.savedChanges')}
-            </Alert>
-          )}
         </>
       }
       footerStart={

@@ -1869,6 +1869,115 @@
         }
       },
       "description": "Kết nối Postgres theo role (core, webkit_plugin_<id>, migrate) từ postgres_exporter; 'idle in transaction' kéo dài của một role plugin bị cắt bởi idle_in_transaction_session_timeout đặt trên role. Dòng cuối: số UPSERT core.rate_limits trên mỗi request danh sách (gộp theo lô, Q2)."
+    },
+    {
+      "id": 41,
+      "title": "Tuổi job đến hạn đang chờ theo module",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (module) (webkit_job_queue_oldest_seconds{namespace=\"$namespace\"})",
+          "legendFormat": "{{module}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 300
+              },
+              {
+                "color": "red",
+                "value": 900
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "Tuổi job queued đã đến hạn. Dùng max giữa các pod vì chúng đọc cùng PostgreSQL. Cảnh báo mặc định khi vượt 900 giây liên tục 5 phút."
+    },
+    {
+      "id": 42,
+      "title": "Độ trễ handler job p95 theo module",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le,module,outcome) (rate(webkit_job_handler_duration_seconds_bucket{namespace=\"$namespace\"}[5m])))",
+          "legendFormat": "{{module}} / {{outcome}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "description": "p95 thời gian xử lý handler, tách theo module và kết quả. Chỉ gồm thời gian chạy handler, không gồm thời gian chờ queue/DB claim."
     }
   ]
 }

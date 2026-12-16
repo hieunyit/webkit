@@ -242,6 +242,16 @@ func TestME_Endpoints(t *testing.T) {
 	}
 }
 
+func TestME_ProfileAuditKeepsBeforeAndAfter(t *testing.T) {
+	changes := profileAuditChanges("Old Name", "vi", "New Name", "en")
+	for field, want := range map[string][2]string{"name": {"Old Name", "New Name"}, "locale": {"vi", "en"}} {
+		pair, ok := changes[field].(map[string]any)
+		if !ok || pair["before"] != want[0] || pair["after"] != want[1] {
+			t.Fatalf("%s audit diff = %#v, want before=%q after=%q", field, changes[field], want[0], want[1])
+		}
+	}
+}
+
 // bodyContentType is the media type the spec requires for a request body: merge-patch for PATCH, JSON otherwise.
 func bodyContentType(method string) string {
 	if method == "PATCH" {

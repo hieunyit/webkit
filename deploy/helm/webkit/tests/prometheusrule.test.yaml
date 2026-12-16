@@ -191,6 +191,22 @@ tests:
         exp_alerts:
           - exp_labels: {namespace: n, severity: warning}
             exp_annotations: {summary: "Redis lỗi liên tục trên w-webkit: đang đọc thẳng PostgreSQL"}
+  # Job queue: a sustained wait warns even when total queue depth is below its threshold.
+  - interval: 1m
+    input_series:
+      - series: 'webkit_job_queue_oldest_seconds{module="reports",pod="a"}'
+        values: '0x2 1200x20'
+      - series: 'webkit_job_queue_oldest_seconds{module="reports",pod="b"}'
+        values: '0x2 1200x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: WebkitJobQueueDelayed
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: WebkitJobQueueDelayed
+        exp_alerts:
+          - exp_labels: {module: reports, severity: warning}
+            exp_annotations: {runbook: "docs/runbook.md#job-queue-bị-trễ", summary: "Job nền của module reports đang chờ quá lâu trên w-webkit"}
   # Q2: connection budget above 80% for 15 minutes (one identical value per pod: max, not sum); per-plugin pool waits
   - interval: 1m
     input_series:

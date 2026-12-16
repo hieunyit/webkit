@@ -15,6 +15,7 @@ var (
 	AuditEvents   = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "webkit_audit_events_total", Help: "Audit events recorded, by result."}, []string{"result"})
 	LoginFailures = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "webkit_auth_login_failures_total", Help: "Failed login steps, by reason (invalid_credentials, mfa_failed)."}, []string{"reason"})
 	JobsFailed    = prometheus.NewCounter(prometheus.CounterOpts{Name: "webkit_jobs_failed_total", Help: "Jobs that exhausted their attempts and failed."})
+	JobDuration   = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: "webkit", Name: "job_handler_duration_seconds", Help: "Background job handler duration partitioned by module and outcome.", Buckets: []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300}}, []string{"module", "outcome"})
 	// ExportFileDeleteFailures counts stored export files the retention job could not delete (P6): the export stays
 	// unexpired and is retried on the next run.
 	ExportFileDeleteFailures = prometheus.NewCounter(prometheus.CounterOpts{Name: "webkit_export_file_delete_failures_total", Help: "Expired export files whose deletion failed (retried on the next retention run)."})
@@ -47,21 +48,27 @@ func (c *Collector) RegisterJobs(pool *pgxpool.Pool, minInterval time.Duration) 
 	}
 	c.Registry.MustRegister(&jobsCollector{pool: pool, every: minInterval,
 		depth:   prometheus.NewDesc("webkit_job_queue_depth", "Jobs waiting or running, by module and state (queued|running).", []string{"module", "state"}, nil),
+		lag:     prometheus.NewDesc("webkit_job_queue_oldest_seconds", "Age of the oldest due queued job, by module; zero when no due job is waiting.", []string{"module"}, nil),
 		running: prometheus.NewDesc("webkit_jobs_running", "Jobs currently running.", nil, nil)})
 }
 
 type jobRow struct{ module, state string }
 
 type jobsCollector struct {
-	pool           *pgxpool.Pool
-	every          time.Duration
-	depth, running *prometheus.Desc
-	mu             sync.Mutex
-	at             time.Time
-	last           map[jobRow]float64
+	pool                *pgxpool.Pool
+	every               time.Duration
+	depth, lag, running *prometheus.Desc
+	mu                  sync.Mutex
+	at                  time.Time
+	last                map[jobRow]float64
+	lastLag             map[string]float64
 }
 
-func (j *jobsCollector) Describe(ch chan<- *prometheus.Desc) { ch <- j.depth; ch <- j.running }
+func (j *jobsCollector) Describe(ch chan<- *prometheus.Desc) {
+	ch <- j.depth
+	ch <- j.lag
+	ch <- j.running
+}
 
 func (j *jobsCollector) Collect(ch chan<- prometheus.Metric) {
 	j.mu.Lock()
@@ -78,11 +85,28 @@ func (j *jobsCollector) Collect(ch chan<- prometheus.Metric) {
 				}
 			}
 			rows.Close()
-			j.last, j.at = m, time.Now()
+			if rows.Err() == nil {
+				lagRows, lagErr := j.pool.Query(ctx, `SELECT module, COALESCE(GREATEST(EXTRACT(EPOCH FROM (now() - MIN(run_at) FILTER (WHERE run_at <= now()))), 0), 0)::float8 FROM core.jobs WHERE status = 'queued' GROUP BY module`)
+				if lagErr == nil {
+					lag := map[string]float64{"": 0}
+					for lagRows.Next() {
+						var module string
+						var seconds float64
+						if lagRows.Scan(&module, &seconds) == nil {
+							lag[module] = seconds
+						}
+					}
+					lagRows.Close()
+					if lagRows.Err() == nil {
+						j.last, j.lastLag, j.at = m, lag, time.Now()
+					}
+				}
+			}
 		}
 		cancel()
 	}
 	snap := j.last
+	lagSnap := j.lastLag
 	j.mu.Unlock()
 	var running float64
 	for r, n := range snap {
@@ -90,6 +114,9 @@ func (j *jobsCollector) Collect(ch chan<- prometheus.Metric) {
 		if r.state == "running" {
 			running += n
 		}
+	}
+	for module, seconds := range lagSnap {
+		ch <- prometheus.MustNewConstMetric(j.lag, prometheus.GaugeValue, seconds, module)
 	}
 	ch <- prometheus.MustNewConstMetric(j.running, prometheus.GaugeValue, running)
 }

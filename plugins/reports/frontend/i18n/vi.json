@@ -1,5 +1,7 @@
 {
-  "nav": { "reports": "Báo cáo" },
+  "nav": {
+    "reports": "Báo cáo"
+  },
   "title": "Báo cáo & Dashboard",
   "subtitle": "Dashboard tương tác dựng từ dataset. Mọi con số đều tính theo quyền hiện tại của bạn.",
   "new": "Báo cáo mới",
@@ -16,6 +18,7 @@
   "sourceSummary": "{{rows}} dòng · {{dimensions}} chiều · {{metrics}} chỉ số",
   "deleteTitle": "Xoá báo cáo?",
   "deleteBody": "Báo cáo \"{{name}}\" sẽ bị xoá và không khôi phục được.",
+  "deleteBuiltinBody": "Báo cáo hoặc dashboard có sẵn \"{{name}}\" sẽ bị xoá vĩnh viễn khỏi danh sách của tất cả người dùng. Không thể hoàn tác.",
   "dashboard": {
     "rangeDefault": "Theo mặc định báo cáo",
     "rangeDaysOption": "{{days}} ngày qua",
@@ -30,7 +33,13 @@
     "readonlyHint": "Kéo thẻ để đổi vị trí, kéo góc để resize kích thước hoặc kéo mép cột để chỉnh độ rộng bảng.",
     "addPanel": "Thêm Panel",
     "saveAsCopy": "Lưu bản sao tùy biến",
-    "saveAsCopyHint": "Đây là dashboard mẫu/chia sẻ — khi bấm Lưu, hệ thống sẽ tạo một bản sao riêng để giữ nguyên mẫu gốc."
+    "saveAsCopyHint": "Đây là dashboard mẫu/chia sẻ — khi bấm Lưu, hệ thống sẽ tạo một bản sao riêng để giữ nguyên mẫu gốc.",
+    "hide": "Ẩn khỏi danh sách của tôi",
+    "hidden": "Đã ẩn dashboard khỏi danh sách của bạn.",
+    "restored": "Đã khôi phục dashboard.",
+    "restore": "Khôi phục",
+    "hiddenCount": "Dashboard đã ẩn ({{count}})",
+    "allHidden": "Tất cả dashboard đang bị ẩn. Hãy khôi phục một dashboard ở trên để hiển thị lại."
   },
   "layout": {
     "selectedWidget": "Thẻ #{{n}}",

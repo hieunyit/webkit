@@ -133,15 +133,6 @@ type Config struct {
 		BreakGlassUsers []string
 		RPLogout        bool
 	}
-	MCP struct {
-		Enabled             bool
-		Issuer              string
-		Audience            string
-		JWKSURL             string
-		UserIDClaim         string
-		AuthorizationServer string
-		ResourceURI         string
-	}
 	Privacy struct {
 		Notice bool
 	}
@@ -213,9 +204,6 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	c.populate()
-	if err := c.validateMCP(); err != nil {
-		return nil, err
-	}
 	if c.Audit.TamperEvidence == "object_lock" { // AUD-07: removed option; old files keep starting (hash chain stays on)
 		slog.Warn("config audit.tamper_evidence=object_lock is unsupported, ignored (using hash_chain)")
 		c.Audit.TamperEvidence = "hash_chain"
@@ -319,19 +307,6 @@ func (c *Config) populate() {
 	c.SSO.MFASource = c.String("sso.mfa_source", "app")
 	c.SSO.BreakGlassUsers = c.List("sso.break_glass_users", nil)
 	c.SSO.RPLogout = c.Bool("sso.rp_logout", true)
-	c.MCP.Enabled = c.Bool("mcp.enabled", false)
-	c.MCP.Issuer = strings.TrimSpace(c.String("mcp.issuer", ""))
-	c.MCP.Audience = strings.TrimSpace(c.String("mcp.audience", ""))
-	c.MCP.JWKSURL = strings.TrimSpace(c.String("mcp.jwks_url", ""))
-	c.MCP.UserIDClaim = strings.TrimSpace(c.String("mcp.user_id_claim", "sub"))
-	c.MCP.AuthorizationServer = strings.TrimSpace(c.String("mcp.authorization_server", ""))
-	if c.MCP.AuthorizationServer == "" {
-		c.MCP.AuthorizationServer = c.MCP.Issuer
-	}
-	c.MCP.ResourceURI = strings.TrimSpace(c.String("mcp.resource_uri", ""))
-	if c.MCP.ResourceURI == "" {
-		c.MCP.ResourceURI = c.App.BaseURL + "/mcp"
-	}
 	c.Privacy.Notice = c.Bool("privacy.notice", true)
 	c.Migrate.OnStart = c.Bool("migrate.on_start", false) // OPS-03: production migrates with the Helm Job; dev sets it in webkit.yaml
 
@@ -352,31 +327,6 @@ func (c *Config) populate() {
 			c.Features[name] = c.Bool(k, true)
 		}
 	}
-}
-
-func (c *Config) validateMCP() error {
-	if !c.MCP.Enabled {
-		return nil
-	}
-	for _, endpoint := range []struct{ key, raw string }{
-		{"mcp.issuer", c.MCP.Issuer},
-		{"mcp.jwks_url", c.MCP.JWKSURL},
-		{"mcp.authorization_server", c.MCP.AuthorizationServer},
-		{"mcp.resource_uri", c.MCP.ResourceURI},
-	} {
-		key, raw := endpoint.key, endpoint.raw
-		u, err := url.Parse(raw)
-		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
-			return fmt.Errorf("%s must be an absolute HTTPS URL when MCP is enabled", key)
-		}
-	}
-	if c.MCP.Audience == "" || c.MCP.UserIDClaim == "" {
-		return fmt.Errorf("mcp.audience and mcp.user_id_claim are required when MCP is enabled")
-	}
-	if c.MCP.Audience != c.MCP.ResourceURI {
-		return fmt.Errorf("mcp.audience must exactly match mcp.resource_uri")
-	}
-	return nil
 }
 
 // MustLoad loads $WEBKIT_CONFIG or ./webkit.yaml and exits on error.

@@ -31,7 +31,9 @@ UPDATE core.jobs
 SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'queued' END,
     finished_at = CASE WHEN attempt >= max_attempts THEN @now::timestamptz ELSE NULL END,
     last_error = CASE WHEN attempt >= max_attempts THEN @last_error::jsonb ELSE last_error END,
-    worker_id = '', lease_until = NULL, updated_at = @now::timestamptz
+    worker_id = '', lease_until = NULL,
+    redis_published_at = CASE WHEN attempt >= max_attempts THEN redis_published_at ELSE NULL END,
+    updated_at = @now::timestamptz
 WHERE status = 'running' AND lease_until IS NOT NULL AND lease_until < @now::timestamptz
 RETURNING id, name, status, attempt, created_by;
 
@@ -39,10 +41,32 @@ RETURNING id, name, status, attempt, created_by;
 -- skip_names: jobs of plugins that are not enabled (or at their worker cap) stay queued (plugin gate, P1).
 SELECT id, name, module, payload, attempt, max_attempts, created_by
 FROM core.jobs
-WHERE status = 'queued' AND run_at <= @now AND NOT (name = ANY(@skip_names::text[]))
+WHERE status = 'queued' AND run_at <= @now
+  AND (sqlc.narg('job_id')::uuid IS NULL OR id = sqlc.narg('job_id')::uuid)
+  AND NOT (name = ANY(@skip_names::text[]))
 ORDER BY run_at ASC, id ASC
 FOR UPDATE SKIP LOCKED
 LIMIT 1;
+
+-- name: ClaimJobForRedisDispatch :one
+-- The job row is the durable outbox. Timestamp leases prevent pods from repeatedly publishing the same due job;
+-- stale timestamps are re-published after Redis restart/data loss. Duplicate messages are fenced by ClaimDueJob.
+WITH candidate AS (
+    SELECT jobs.id FROM core.jobs AS jobs
+    WHERE jobs.status = 'queued' AND jobs.run_at <= @now
+      AND (jobs.redis_published_at IS NULL OR jobs.redis_published_at <= @retry_before::timestamptz)
+      AND NOT (jobs.name = ANY(@skip_names::text[]))
+    ORDER BY jobs.run_at ASC, jobs.id ASC
+    FOR UPDATE SKIP LOCKED
+    LIMIT 1
+)
+UPDATE core.jobs AS j SET redis_published_at = @now::timestamptz
+FROM candidate AS c WHERE j.id = c.id
+RETURNING j.id;
+
+-- name: ResetJobRedisDispatch :execrows
+UPDATE core.jobs SET redis_published_at = NULL
+WHERE id = @id AND status = 'queued' AND redis_published_at = @attempt_at::timestamptz;
 
 -- name: StartJob :exec
 UPDATE core.jobs
@@ -61,7 +85,8 @@ WHERE id = @id AND status = 'running' AND worker_id = @worker_id AND attempt = @
 
 -- name: RequeueJob :exec
 UPDATE core.jobs
-SET status = 'queued', run_at = @run_at, last_error = @last_error, lease_until = NULL, updated_at = @now
+SET status = 'queued', run_at = @run_at, last_error = @last_error, lease_until = NULL,
+    redis_published_at = NULL, updated_at = @now
 WHERE id = @id AND status = 'running' AND worker_id = @worker_id AND attempt = @attempt;
 
 -- name: MarkJobFailed :execrows
@@ -228,7 +253,8 @@ WHERE id = @id AND status IN ('queued','running') AND cancellable = true;
 
 -- name: RetryJob :execrows
 UPDATE core.jobs
-SET status = 'queued', attempt = 0, run_at = @now, finished_at = NULL, last_error = NULL, lease_until = NULL, updated_at = @now
+SET status = 'queued', attempt = 0, run_at = @now, finished_at = NULL, last_error = NULL, lease_until = NULL,
+    redis_published_at = NULL, updated_at = @now
 WHERE id = @id AND status = 'failed';
 
 -- name: NextJobDue :one

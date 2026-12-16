@@ -406,28 +406,29 @@ type CoreInvitation struct {
 }
 
 type CoreJob struct {
-	ID              uuid.UUID
-	Name            string
-	Module          string
-	Payload         []byte
-	DedupeKey       *string
-	Status          string
-	Attempt         int32
-	MaxAttempts     int32
-	RunAt           time.Time
-	StartedAt       *time.Time
-	FinishedAt      *time.Time
-	Progress        int32
-	ProgressMessage string
-	Result          []byte
-	LastError       []byte
-	Cancellable     bool
-	CreatedBy       *uuid.UUID
-	WorkerID        string
-	LeaseUntil      *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	Version         int64
+	ID               uuid.UUID
+	Name             string
+	Module           string
+	Payload          []byte
+	DedupeKey        *string
+	Status           string
+	Attempt          int32
+	MaxAttempts      int32
+	RunAt            time.Time
+	StartedAt        *time.Time
+	FinishedAt       *time.Time
+	Progress         int32
+	ProgressMessage  string
+	Result           []byte
+	LastError        []byte
+	Cancellable      bool
+	CreatedBy        *uuid.UUID
+	WorkerID         string
+	LeaseUntil       *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Version          int64
+	RedisPublishedAt *time.Time
 }
 
 type CoreJobSchedule struct {
@@ -482,6 +483,7 @@ type CoreNotification struct {
 	ReadAt       *time.Time
 	DigestSentAt *time.Time
 	CreatedAt    time.Time
+	InApp        bool
 }
 
 type CoreNotificationPreference struct {
@@ -745,6 +747,7 @@ type CoreUser struct {
 	ScimManaged      bool
 	InactiveWarnedAt *time.Time
 	AnonymizedAt     *time.Time
+	ReactivatedAt    *time.Time
 }
 
 type CoreUserPreference struct {

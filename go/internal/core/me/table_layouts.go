@@ -3,11 +3,35 @@ package me
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/google/uuid"
 	"regexp"
 	"slices"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 )
+
+func validateHiddenReports(v any) error {
+	if v == nil {
+		return nil
+	}
+	items, ok := v.([]any)
+	if !ok || len(items) > 100 {
+		return apierr.Validation(apierr.Field("/hidden_reports", "invalid_format", "hidden_reports must be an array of at most 100 report IDs"))
+	}
+	seen := make(map[uuid.UUID]struct{}, len(items))
+	for i, raw := range items {
+		text, ok := raw.(string)
+		id, err := uuid.Parse(text)
+		if !ok || err != nil || id == uuid.Nil {
+			return apierr.Validation(apierr.Field(fmt.Sprintf("/hidden_reports/%d", i), "invalid_format", "report ID must be a UUID"))
+		}
+		if _, ok := seen[id]; ok {
+			return apierr.Validation(apierr.Field(fmt.Sprintf("/hidden_reports/%d", i), "invalid_format", "report IDs must be unique"))
+		}
+		seen[id] = struct{}{}
+	}
+	return nil
+}
 
 // Limits of preferences.table_layouts (J1): the per-user, per-table layout of data tables (visible columns in
 // order, widths, pinned columns, hidden columns), saved with PATCH /me/preferences. Mirrors TableLayoutConfig in the OpenAPI spec.

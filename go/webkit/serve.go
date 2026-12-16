@@ -85,17 +85,20 @@ func (a *App) serve(ctx context.Context) error {
 		}})(next)
 	})
 	limiter := ratelimit.NewMemoryLimiter()
-	// Root mounts bypass App.Middleware. MCP has its own OAuth checks, but still needs the standard request boundary,
-	// security headers, trusted client IP and regular API throttling used by routes under /api/v1.
+	// Root mounts bypass App.Middleware. MCP needs the standard request boundary and its own auth middleware so a
+	// Webkit Bearer token is verified and mapped to the same actor/permission context as API requests.
 	mcpPreAuth := middleware.StandardPreAuth(middleware.StandardPreAuthOptions{
 		ServiceName: cfg.App.Name, BaseURL: cfg.App.BaseURL, TrustedProxies: cfg.Server.TrustedProxyPrefixes,
 		Logger: a.log, Metrics: mx, SecurityHeaders: apiSecure, JSONMaxBytes: 1 << 20,
 		UploadMaxBytes: uploadMaxBytes(cfg), RequestTimeout: a.requestTimeout(),
 	})
-	mcpPreAuth = append(mcpPreAuth, audit.Middleware, ratelimit.Middleware(limiter, ratelimit.RegularAPIRule(cfg.Limits.APIPerMinute, ipFn)))
+	mcpPreAuth = append(mcpPreAuth, audit.Middleware)
+	if c != nil {
+		mcpPreAuth = append(mcpPreAuth, c.auth.Middleware)
+	}
+	mcpPreAuth = append(mcpPreAuth, ratelimit.Middleware(limiter, ratelimit.RegularAPIRule(cfg.Limits.APIPerMinute, ipFn)))
 	rootBoundary := middleware.Chain(mcpPreAuth...)
 	a.wrapRoot("/mcp", rootBoundary)
-	a.wrapRoot("/.well-known/oauth-protected-resource/mcp", rootBoundary)
 	// S4: with several replicas the sensitive route limits (search, imports/exports, client-errors, SSO) must be shared:
 	// in Redis (default), or in core.rate_limits with limits.rate_limit_store=postgres. The hot regular-API limiter stays
 	// per pod.
