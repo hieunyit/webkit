@@ -904,6 +904,7 @@ export const PluginCapabilitiesSchema = /* @__PURE__ */ (() =>
     core_references: z.array(z.enum(['users', 'groups'])).optional(),
     datasets: z.array(z.string()).optional(),
     datasets_read: z.array(z.string()).optional(),
+    mcp_tools: z.array(z.string().regex(new RegExp('^[a-z][a-z0-9_]{1,30}\\\\.[a-z][a-z0-9_]{1,50}$'))).optional(),
     storage: z.strictObject({
       quota_mb: z.int().min(1),
       max_object_mb: z.int().min(1),

@@ -10,6 +10,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const wsRoot = path.resolve(__dirname, '../..');
 const tmpRoot = path.join(wsRoot, '.orch', 'tmp', `create-webkit-app-test-${Date.now()}`);
 
+test.after(() => {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+});
+
 test('parseArgs validates app and module names', () => {
   assert.throws(() => parseArgs([]), /App name is required/);
   assert.throws(() => parseArgs(['BadName']), /Invalid app name/);

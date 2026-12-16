@@ -605,6 +605,34 @@
             }
           }
         },
+        "mcp": {
+          "type": "object",
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": { "properties": { "enabled": { "const": true } }, "required": ["enabled"] },
+              "then": {
+                "required": ["issuer", "audience", "jwks_url", "user_id_claim", "resource_uri"],
+                "properties": {
+                  "issuer": { "minLength": 1 },
+                  "audience": { "minLength": 1 },
+                  "jwks_url": { "minLength": 1 },
+                  "user_id_claim": { "minLength": 1 },
+                  "resource_uri": { "minLength": 1 }
+                }
+              }
+            }
+          ],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "issuer": { "type": "string" },
+            "audience": { "type": "string" },
+            "jwks_url": { "type": "string" },
+            "user_id_claim": { "type": "string", "minLength": 1 },
+            "authorization_server": { "type": "string" },
+            "resource_uri": { "type": "string" }
+          }
+        },
         "privacy": {
           "type": "object",
           "additionalProperties": false,

@@ -1,4 +1,5 @@
 export * from './lib/cn';
+export * from './lib/download';
 export * from './styles/tokens';
 export * from './components/primitives';
 export * from './components/ConfirmDialog';

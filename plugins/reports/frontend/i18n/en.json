@@ -7,8 +7,13 @@
   "listLabel": "Reports",
   "builtin": "Built-in",
   "shared": "Shared",
+  "private": "Private",
   "edit": "Edit",
   "delete": "Delete",
+  "refresh": "Refresh data",
+  "refreshing": "Refreshing…",
+  "liveResults": "Live results · calculated with your current permissions",
+  "sourceSummary": "{{rows}} rows · {{dimensions}} dimensions · {{metrics}} metrics",
   "deleteTitle": "Delete report?",
   "deleteBody": "The report \"{{name}}\" will be deleted. This cannot be undone.",
   "builder": {
@@ -43,6 +48,8 @@
     "lte": "at most"
   },
   "chart": {
+    "metric": "Chart metric",
+    "exportCsv": "Export CSV",
     "table": "Table",
     "bar": "Bar chart",
     "line": "Line chart",

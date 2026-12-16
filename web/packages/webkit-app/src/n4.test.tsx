@@ -56,6 +56,13 @@ function setup(opts: {
 
 const group = { id: 'g1', name: 'Vận hành', description: 'Nhóm ops', member_count: 0, version: 7, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-02T00:00:00Z' };
 
+it('chuyển /settings tới trang cài đặt cá nhân mặc định', async () => {
+  const { history } = setup({ entry: '/settings', permissions: [] });
+  await waitFor(() => expect(history.location.pathname).toBe('/settings/profile'));
+  expect(await screen.findByRole('heading', { name: 'Cài đặt cá nhân' })).toBeInTheDocument();
+  expect(screen.queryByTestId('wk-page-404')).not.toBeInTheDocument();
+});
+
 it('chuyển từ múi giờ đã lưu sang múi giờ trình duyệt', async () => {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const saved = tz === 'Europe/Paris' ? 'Asia/Tokyo' : 'Europe/Paris';

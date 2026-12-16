@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { axe } from 'vitest-axe';
 import { checkRoutePermissions, renderModule } from '@hieunyit/webkit-testkit';
 import reports from '@webkit-plugin/reports';
+import { serializeReportCsv } from '../../../../plugins/reports/frontend/pages/reportCsv';
 
 // R2: the reports plugin page. Each source of a report is rendered from GET /reports/{id}/results; a source the viewer
 // may not see shows its own permission message, the others still render (bar chart with a table view).
@@ -85,10 +86,24 @@ describe('reports plugin (R2)', () => {
     const svg = await within(region).findByTestId('report-bar');
     expect(within(svg).getAllByRole('graphics-symbol')).toHaveLength(2);
     expect(within(svg).getByLabelText(/server: 7/)).toBeInTheDocument();
+    expect(within(region).getByRole('button', { name: /export csv|xuất csv/i })).toBeInTheDocument();
     // no edit/delete on a built-in report, no "new" without reports:write
     expect(screen.queryByRole('button', { name: /delete|xoá/i })).not.toBeInTheDocument();
     fireEvent.click(within(region).getByRole('button', { name: /table|bảng/i }));
     expect(within(region).getByTestId('report-table')).toHaveTextContent('server');
+  });
+
+  it('exports only the returned aggregate rows as formula-safe localized CSV', () => {
+    const csv = serializeReportCsv({
+      dataset_id: 'inventory.resources',
+      columns: [
+        { name: 'kind', type: 'string', role: 'dimension' },
+        { name: 'count', type: 'integer', role: 'metric' },
+      ],
+      rows: [['=1+1', 4], ['server, "primary"', 7]],
+      is_truncated: true,
+    }, { kind: 'Loại', count: 'Số lượng' });
+    expect(csv).toBe('\uFEFF"Loại","Số lượng"\r\n"\'=1+1","4"\r\n"server, ""primary""","7"');
   });
 
   it('the builder previews an unsaved definition with only allowlisted fields', async () => {
@@ -193,7 +208,8 @@ describe('reports plugin (R2)', () => {
       api: { [`GET /reports/${overview.id}/results`]: { ...run, chart, sources: [source] }, 'GET /reports': { items: [overview] } },
     });
     const svg = await screen.findByTestId(`report-${chart}`);
-    const zero = Number(within(svg).getByText('0').getAttribute('y'));
+    const zeroLabel = within(svg).getAllByText('0').find((el) => el.getAttribute('x') === '42');
+    const zero = Number(zeroLabel?.getAttribute('y'));
     const end = (name: RegExp) => {
       const mark = within(svg).getByLabelText(name);
       const c = mark.querySelector('circle');
@@ -203,7 +219,7 @@ describe('reports plugin (R2)', () => {
     expect(end(/gain: 10/)).toBeLessThan(zero);
     // marks are focusable, so the svg must use role="graphics-document" (not role="img")
     expect(svg).toHaveAttribute('role', 'graphics-document');
-    expect(svg).toHaveAccessibleName('Tài nguyên');
+    expect(svg).toHaveAccessibleName('Tài nguyên · count');
     expect((await axe(svg.parentElement as HTMLElement)).violations).toEqual([]);
   });
 

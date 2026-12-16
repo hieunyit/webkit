@@ -8,6 +8,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  redirect,
   useNavigate,
   useRouter,
   type RouterHistory,
@@ -609,6 +610,13 @@ export function createApp(options: CreateAppOptions) {
       ),
     }),
   );
+  const settingsIndexRoute = createRoute({
+    getParentRoute: () => shellLayoutRoute,
+    path: '/settings',
+    beforeLoad: () => {
+      throw redirect({ to: '/settings/profile' });
+    },
+  });
 
   const adminIamRoute = createRoute({
     getParentRoute: () => shellLayoutRoute,
@@ -712,6 +720,7 @@ export function createApp(options: CreateAppOptions) {
     shellLayoutRoute.addChildren([
       homeRoute,
       inboxRoute,
+      settingsIndexRoute,
       ...settingsRoutes,
       adminIamRoute,
       adminRbacRoute,

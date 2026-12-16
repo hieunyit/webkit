@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { collectPages } from '@hieunyit/webkit-core';
 import { Button, Checkbox, DataRegion, FormPage, Input, Label, Select, Textarea } from '@hieunyit/webkit-ui';
 import { useReportsApi, type Dataset, type DatasetQuery, type Report, type ReportDefinition, type ReportRun } from '../api/client';
 import { ReportChart } from './ReportChart';
@@ -128,9 +129,13 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
 
   const datasets = useQuery({
     queryKey: ['reports', 'datasets'],
-    queryFn: async () => (await api.GET('/reports/datasets', { query: { page_size: 200 } })).items,
+    queryFn: () => collectPages(
+      (page_token) => api.GET('/reports/datasets', { query: { page_size: 200, page_token } }),
+      Infinity,
+    ),
   });
-  const byID = useMemo(() => new Map((datasets.data ?? []).map((d) => [d.id, d] as const)), [datasets.data]);
+  const datasetRows = datasets.data?.rows ?? [];
+  const byID = useMemo(() => new Map(datasetRows.map((d) => [d.id, d] as const)), [datasetRows]);
   const label = (x?: { vi: string; en: string }) => (x ? x[lang] : '');
   const timeRanged = drafts.some((d) => byID.get(d.dataset_id)?.time_dimension);
   const isDirty = JSON.stringify({ name, description, shared, chart, rangeDays, drafts }) !== JSON.stringify(initialValues.current);
@@ -200,7 +205,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
           compact
           isLoading={datasets.isLoading}
           error={datasets.error}
-          isEmpty={!datasets.isLoading && !datasets.error && datasets.data?.length === 0}
+          isEmpty={!datasets.isLoading && !datasets.error && datasetRows.length === 0}
           emptyTitle={t('builder.noDatasets')}
           onRetry={() => void datasets.refetch()}
         >
@@ -247,7 +252,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
                   <Label htmlFor={`ds-${i}`}>{t('builder.dataset')}</Label>
                   <Select id={`ds-${i}`} value={d.dataset_id} onChange={(e) => pickDataset(i, e.target.value)}>
                     <option value="">{t('builder.pickDataset')}</option>
-                    {(datasets.data ?? []).map((x: Dataset) => (
+                    {datasetRows.map((x: Dataset) => (
                       <option key={x.id} value={x.id}>
                         {label(x.title)}
                       </option>
@@ -343,12 +348,19 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
         )}
         {preview && (
           <div className="grid gap-4 md:grid-cols-2" data-testid="report-preview">
-            {preview.sources.map((s, i) => (
-              <div key={`${s.dataset_id}-${i}`} className="space-y-2">
-                <h3 className="text-[length:var(--wk-text-sm)] font-semibold">{label(s.title) || s.dataset_id}</h3>
-                <ReportChart source={s} chart={preview.chart} title={label(s.title) || s.dataset_id} />
-              </div>
-            ))}
+            {preview.sources.map((s, i) => {
+              const dataset = byID.get(s.dataset_id);
+              const columnLabels = Object.fromEntries(
+                [...(dataset?.dimensions ?? []), ...(dataset?.metrics ?? [])].map((field) => [field.name, label(field.label) || field.name]),
+              );
+              const title = label(s.title) || s.dataset_id;
+              return (
+                <div key={`${s.dataset_id}-${i}`} className="space-y-2">
+                  <h3 className="text-[length:var(--wk-text-sm)] font-semibold">{title}</h3>
+                  <ReportChart source={s} chart={preview.chart} title={title} columnLabels={columnLabels} />
+                </div>
+              );
+            })}
           </div>
         )}
       </FormPage>

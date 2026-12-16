@@ -8,6 +8,7 @@ export default defineModule({
   routes: [
     {
       path: '/reports',
+      title: 'nav.reports',
       page: () => import('./pages/ReportsPage'),
       permission: 'reports:read',
     },

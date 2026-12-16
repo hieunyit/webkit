@@ -2631,8 +2631,11 @@ type PluginCapabilities struct {
 	EventsSubscribe []string `json:"events_subscribe"`
 
 	// Exports R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai
-	Exports      *[]string `json:"exports,omitempty"`
-	Jobs         []string  `json:"jobs"`
+	Exports *[]string `json:"exports,omitempty"`
+	Jobs    []string  `json:"jobs"`
+
+	// McpTools MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai
+	McpTools     *[]string `json:"mcp_tools,omitempty"`
 	Notify       bool      `json:"notify"`
 	Permissions  []string  `json:"permissions"`
 	PersonalData bool      `json:"personal_data"`

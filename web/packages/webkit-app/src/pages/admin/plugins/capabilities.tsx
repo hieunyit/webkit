@@ -29,6 +29,7 @@ const CAPABILITY_KINDS = [
   'saved_filters',
   'slots',
   'settings',
+  'mcp_tools',
 ] as const satisfies ReadonlyArray<keyof PluginCapabilities>;
 
 type CapabilityKind = (typeof CAPABILITY_KINDS)[number];

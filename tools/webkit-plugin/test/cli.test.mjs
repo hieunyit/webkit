@@ -88,6 +88,35 @@ test('TestP_P3_new: full skeleton per §1.1, then sync is clean and deterministi
   }
 });
 
+test('TestP_P3_new_crud: CRUD profile includes audited REST operations, migration, permissions and localized UI', () => {
+  const root = makeRepo();
+  try {
+    const files = pluginFiles(root, 'help_desk', { crud: true });
+    const manifest = yamlLib().parse(files['plugin.yaml']);
+    const api = yamlLib().parse(files['api/help_desk.openapi.yaml']);
+    assert.deepEqual(validate(loadSchema(), manifest), []);
+    assert.ok(manifest.dependencies.includes('github.com/go-chi/chi/v5'));
+    assert.ok(api.paths['/help-desk'].get && api.paths['/help-desk'].post);
+    assert.ok(api.paths['/help-desk/{item_id}'].get && api.paths['/help-desk/{item_id}'].patch && api.paths['/help-desk/{item_id}'].delete);
+    assert.match(files['backend/plugin.go'], /module\.RequireIfMatch\(\)/);
+    assert.match(files['backend/handlers.go'], /module\.Write/);
+    assert.match(files['backend/handlers.go'], /help_desk\.create/);
+    assert.match(files['backend/handlers.go'], /help_desk\.update/);
+    assert.match(files['backend/handlers.go'], /help_desk\.delete/);
+    assert.ok(Object.keys(files).some((f) => /^backend\/migrations\/\d{12}_crud\.sql$/.test(f)));
+    assert.match(files['frontend/pages/ListPage.tsx'], /usePermission\('help_desk:write'\)/);
+    assert.ok(files['frontend/pages/DetailPage.tsx']);
+    assert.match(files['frontend/pages/ListPage.tsx'], /isSubmitting=\{submitting\}/);
+    assert.match(files['frontend/pages/DetailPage.tsx'], /If-Match/);
+    assert.match(files['frontend/index.ts'], /\/help-desk\/:item_id/);
+    assert.equal(JSON.parse(files['frontend/i18n/vi.json']).actions.create, 'Tạo mới');
+    assert.equal(JSON.parse(files['frontend/i18n/en.json']).fields.archived, 'Archived');
+    assert.equal(JSON.parse(files['frontend/i18n/en.json']).actions.create, 'Create');
+  } finally {
+    rm(root);
+  }
+});
+
 test('TestP_P3_sync: generated Go/TS, workspaces, Tailwind globs, lock and capabilities are sorted', () => {
   const root = makeRepo();
   try {
@@ -202,6 +231,19 @@ test('TestP_P3_cli: the bin runs new/sync/check and exits non-zero on failure', 
     assert.match(r.stderr, /unknown check step/);
     r = run(root, 'frobnicate');
     assert.equal(r.status, 1);
+  } finally {
+    rm(root);
+  }
+});
+
+test('TestP_P3_cli_crud: new --crud writes and syncs the end-to-end example', () => {
+  const root = makeRepo();
+  try {
+    const result = run(root, 'new', 'crud_demo', '--crud');
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.ok(fs.existsSync(path.join(root, 'plugins/crud_demo/frontend/pages/DetailPage.tsx')));
+    assert.match(read(root, 'plugins/crud_demo/api/crud_demo.openapi.yaml'), /deleteCrudDemo/);
+    assert.match(result.stdout, /webkit-plugin sync: 1 plugin/);
   } finally {
     rm(root);
   }

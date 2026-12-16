@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/google/uuid"
@@ -27,6 +28,24 @@ type Extensions struct {
 	// Datasets are the module's reporting datasets (R2, dataset.go): GET /datasets, POST /datasets/{id}:query and
 	// Deps.Datasets. A plugin lists every id in capabilities.datasets.
 	Datasets []DatasetProvider
+	// MCPTools are explicit, permission-bound tool contributions. Each provider must validate its input and enforce
+	// domain-specific scope rules; the MCP core rechecks the declared permission at listing and invocation time.
+	MCPTools []MCPToolProvider
+}
+
+// MCPToolProvider contributes narrowly scoped tools to the core MCP gateway.
+type MCPToolProvider interface{ MCPTools() []MCPTool }
+
+// MCPTool is a named module capability. ReadOnly must be true until Webkit's reviewed write-tool confirmation
+// contract is implemented. InputSchema must be a strict object schema and Validate rejects invalid/unknown fields.
+type MCPTool struct {
+	Name        string
+	Description string
+	Permission  string
+	ReadOnly    bool
+	InputSchema json.RawMessage
+	Validate    func(json.RawMessage) error
+	Call        func(context.Context, json.RawMessage) (any, error)
 }
 
 // SearchProvider feeds GET /search (SRCH-01). Implementation must itself restrict to what the actor may see.

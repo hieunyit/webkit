@@ -1,9 +1,15 @@
 # Kế hoạch Triển khai Chi tiết: `plugins/ai_mcp` (AI-MCP Server & Governance)
 
-> **Trạng thái:** Ready for Agent Execution (Wave U)  
+> **Trạng thái:** Superseded; do not implement from this draft.
 > **Đối tượng sử dụng:** Bản đặc tả kỹ thuật đầy đủ để giao trực tiếp cho các agent triển khai (Backend MCP Protocol, Tool Registry/Built-in Tools, Frontend Governance UI, E2E).  
 > **Tiền đề:** Hoàn tất/ổn định đợt R (`DatasetProvider`, `plugin_read`, 3 mức cách ly).  
 > **Lưu ý định danh:** Theo `tools/webkit-plugin/plugin.schema.json` (`^[a-z][a-z0-9_]{1,30}$`), plugin ID dùng gạch dưới là **`ai_mcp`** (thư mục `plugins/ai_mcp/`, route `/api/v1/mcp` và `/api/v1/ai-mcp`).
+
+> **Security/protocol review 2026-12:** This draft is not compatible with the current MCP Streamable HTTP revision.
+> It requires stateful `Mcp-Session-Id` plus GET/DELETE session endpoints and proposes direct Webkit API tokens. The
+> current protocol is stateless for HTTP and requires audience-bound OAuth access tokens; API-token passthrough is
+> not acceptable. Use [plugin-authoring-and-ai-mcp.md](plugin-authoring-and-ai-mcp.md) as the active design. Keep this
+> file only as historical requirements material until it is replaced.
 
 ---
 

@@ -132,6 +132,8 @@ type Capabilities struct {
 	// DatasetsRead are the dataset ids the plugin may query through Deps.Datasets on behalf of the current actor
 	// (exact, "<module>.*" or "*"; R2). The actor's own permissions still apply.
 	DatasetsRead []string `yaml:"datasets_read" json:"datasets_read,omitempty"`
+	// MCPTools are explicit module.tool names approved for the core MCP gateway; unapproved plugin tools are rejected.
+	MCPTools []string `yaml:"mcp_tools" json:"mcp_tools,omitempty"`
 }
 
 // Isolation levels of a plugin (PluginManifest.Isolation, plugin-contract §R.2).

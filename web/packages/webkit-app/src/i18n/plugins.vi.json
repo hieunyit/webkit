@@ -142,7 +142,8 @@
         "slots": "Tiện ích giao diện",
         "settings": "Cài đặt",
         "notify": "Gửi thông báo",
-        "storage": "Hạn mức lưu trữ file"
+        "storage": "Hạn mức lưu trữ file",
+        "mcp_tools": "Công cụ MCP chỉ đọc"
       },
       "risk": {
         "high": "Nhạy cảm",

@@ -5,6 +5,7 @@ contract: docs/plans/plugin-contract.md.
 
 Related guides: [plugin-isolation.md](plugin-isolation.md) (database role, core_api, egress, secrets),
 [module-authoring.md](module-authoring.md) (the module API a plugin uses), runbook §2.1b (operations).
+For deployment-managed AI tool access, see [mcp.md](mcp.md).
 The reference plugin is `plugins/inventory` (CRUD, scopes, CSV import/export, search, bulk actions, DSAR, ownership
 transfer); `examples/hello` stays the smallest plain module.
 
@@ -30,7 +31,7 @@ Directories starting with `_` are fixtures (`plugins/_evil`, `plugins/_e2edep`):
 
 | Step | Where | What happens |
 |---|---|---|
-| Author | `webkit-plugin new <id>` | Skeleton (Go, OpenAPI, migration, frontend, i18n, test, README), then `sync`. |
+| Author | `webkit-plugin new <id> [--crud]` | Bare skeleton or a CRUD example (Go, OpenAPI, migration, frontend, i18n, tests), then `sync`. |
 | Review | CI `plugins` job + CODEOWNERS | `check` (generated files, SQL, Go analyzer, ESLint, `go vet`/gosec/govulncheck, npm audit, licenses); a change of `plugins.capabilities.json` needs CODEOWNERS approval. |
 | Deploy | Helm migrate Job | Core + plugin migrations, then `pluginiso.Provision`: role `webkit_plugin_<id>`, grants, `core.plugin_grants`. The migrate role needs `CREATEROLE` (runbook §2.1b). |
 | First start | every pod | The registry adds the row to `core.plugins` with `enabled = default_enabled`; the deploy counts as the first capability approval. |
@@ -232,15 +233,20 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
 openapi-typescript from `web/node_modules`). Run it from anywhere inside the repo:
 
 ```sh
-node tools/webkit-plugin/bin/webkit-plugin.mjs <command>   # or: make plugin-sync / make plugin-check
+node tools/webkit-plugin/bin/webkit-plugin.mjs <command>   # or: make plugin-sync / make plugin-preflight / make plugin-check
 ```
 
 | Command | What it does |
 |---|---|
-| `new <id> [--name "<display>"]` | Creates `plugins/<id>/` (layout below), then runs `sync`. `<id>` matches `^[a-z][a-z0-9_]{1,30}$`. |
+| `new <id> [--name "<display>"] [--crud]` | Creates `plugins/<id>/` (layout below), then runs `sync`. `--crud` adds a typed OpenAPI resource API, migration, transactional audit and ETag-protected Go handlers, localized list/detail pages, and create/edit/delete dialogs. Review scopes, tenant isolation and domain rules before production. `<id>` matches `^[a-z][a-z0-9_]{1,30}$`. |
 | `sync [--no-gen-api]` | Validates, checks and regenerates everything derived from the manifests. Run it after every manifest or spec change and commit the result. |
 | `add <git-url>@<tag\|commit> [--path <subdir>] [--force]` | Fetches a **pinned** plugin into `plugins/<id>/`, records it in `plugins.lock`, runs `sync`. Sources: `https://`, `ssh://`, `git@host:path` only (`file://`, `ext::`, `git://`, `http://`, local paths refused); `--path` must stay inside the checkout after resolving symlinks. `plugins.lock` is CODEOWNERS-owned. |
 | `check [--skip s,…] [--only s,…] [--go docker\|local] [--base <ref>] [--sbom <file>]` | The CI gate. Exits non-zero when any step fails. |
+
+`make plugin-preflight` is the short author loop: generated files/capability lock, OpenAPI generation, i18n, and (when a
+demo build already exists) the bundle budget. The budget step is reported as skipped on a clean checkout because it
+needs a production build; use `npm run build` before preflight when you need a fresh measurement. This target does not
+replace `make plugin-check` or CI.
 
 ### `new`
 
@@ -427,6 +433,7 @@ These rules catch the obvious paths in review; the Content-Security-Policy (`con
 | Target | |
 |---|---|
 | `make plugin-sync` | `webkit-plugin sync` |
+| `make plugin-preflight` | Fast API/generated/i18n checks and current bundle budget when available |
 | `make plugin-check [PLUGIN_BASE=origin/main] [PLUGIN_CHECK_ARGS=--skip audit]` | `webkit-plugin check` |
 | `make plugin-test` | `node --test tools/webkit-plugin/test/*.test.mjs` + analyzer `go vet`/`go test` (docker) |
 

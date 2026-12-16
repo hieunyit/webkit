@@ -132,6 +132,15 @@ func (a *App) Mount(pattern string, h http.Handler) *App {
 	return a
 }
 
+// wrapRoot applies the normal HTTP boundary to selected mounts outside /api/v1 (MCP, docs, etc.).
+func (a *App) wrapRoot(pattern string, chain func(http.Handler) http.Handler) {
+	for i := range a.root {
+		if a.root[i].pattern == pattern {
+			a.root[i].h = chain(a.root[i].h)
+		}
+	}
+}
+
 func (a *App) Logger() *slog.Logger     { return a.log }
 func (a *App) SetLogger(l *slog.Logger) { a.log = l }
 func (a *App) Handler() http.Handler    { return a.h }

@@ -1,7 +1,8 @@
 import { useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hieunyit/webkit-ui';
+import { Button, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hieunyit/webkit-ui';
 import type { SourceResult } from '../api/client';
+import { downloadReportCsv } from './reportCsv';
 
 // A small SVG chart (no chart library: the page stays a few KB). One series per chart: the first dimension on the
 // x axis and the first metric on the y axis, in the theme's primary color (single hue, the title names the series,
@@ -37,7 +38,17 @@ function axis(values: number[]): number[] {
   return Array.from({ length: to - from + 1 }, (_, i) => Number(((from + i) * step).toPrecision(12)) + 0); // + 0: no "-0"
 }
 
-export function ReportChart({ source, chart, title }: { source: SourceResult; chart: Chart; title: string }) {
+export function ReportChart({
+  source,
+  chart,
+  title,
+  columnLabels = {},
+}: {
+  source: SourceResult;
+  chart: Chart;
+  title: string;
+  columnLabels?: Record<string, string>;
+}) {
   const { t, i18n } = useTranslation('reports');
   // Another chart type starts with its own default view (the component stays mounted in the builder preview).
   const [asTable, setAsTable] = useState(chart === 'table');
@@ -55,6 +66,10 @@ export function ReportChart({ source, chart, title }: { source: SourceResult; ch
   const rows = (source.rows ?? []) as Cell[][];
   const dims = columns.filter((c) => c.role === 'dimension');
   const metrics = columns.filter((c) => c.role === 'metric');
+  const [selectedMetric, setSelectedMetric] = useState('');
+  const metric = metrics.find((m) => m.name === selectedMetric) ?? metrics[0];
+  const metricIndex = metric ? columns.findIndex((c) => c.name === metric.name) : -1;
+  const metricLabel = metric ? columnLabels[metric.name] || metric.name : '';
   const show = (v: Cell) => (typeof v === 'number' ? (Number.isFinite(v) ? fmt.format(v) : '—') : v === null || v === '' ? '—' : String(v));
 
   if (source.error) {
@@ -70,24 +85,31 @@ export function ReportChart({ source, chart, title }: { source: SourceResult; ch
   }
   if (dims.length === 0) {
     return (
-      <div className="flex flex-wrap gap-6">
-        {metrics.map((m, i) => (
-          <div key={m.name}>
-            <div className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{m.name}</div>
-            <div className="font-mono text-2xl font-semibold text-[var(--wk-fg)]">{show(rows[0]?.[i] ?? null)}</div>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-wrap gap-6">
+            {metrics.map((m, i) => (
+              <div key={m.name}>
+                <div className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{columnLabels[m.name] || m.name}</div>
+                <div className="font-mono text-2xl font-semibold text-[var(--wk-fg)]">{show(rows[0]?.[columns.findIndex((c) => c.name === m.name)] ?? null)}</div>
+              </div>
+            ))}
           </div>
-        ))}
+          <Button variant="secondary" size="sm" onClick={() => downloadReportCsv(source, title, columnLabels)}>
+            {t('chart.exportCsv')}
+          </Button>
+        </div>
       </div>
     );
   }
-  const chartable = chart !== 'table' && dims.length === 1 && metrics.length > 0;
+  const chartable = chart !== 'table' && dims.length === 1 && metrics.length > 0 && metricIndex >= 0;
   const table = (
     <Table data-testid="report-table">
       <TableHeader>
         <TableRow>
           {columns.map((c) => (
             <TableHead key={c.name} className={c.role === 'metric' ? 'text-right' : undefined}>
-              {c.name}
+              {columnLabels[c.name] || c.name}
             </TableHead>
           ))}
         </TableRow>
@@ -108,23 +130,42 @@ export function ReportChart({ source, chart, title }: { source: SourceResult; ch
   return (
     <div className="space-y-2">
       {chartable && (
-        <div className="flex justify-end">
-          <Button variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)}>
-            {asTable ? t('chart.showChart') : t('chart.showTable')}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            {metrics.length > 1 && (
+              <Select aria-label={t('chart.metric')} value={metric?.name} onChange={(e) => setSelectedMetric(e.target.value)}>
+                {metrics.map((m) => (
+                  <option key={m.name} value={m.name}>{columnLabels[m.name] || m.name}</option>
+                ))}
+              </Select>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)}>
+              {asTable ? t('chart.showChart') : t('chart.showTable')}
+            </Button>
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => downloadReportCsv(source, title, columnLabels)}>
+            {t('chart.exportCsv')}
           </Button>
         </div>
       )}
       {chartable && !asTable ? (
         <Plot
           chart={chart}
-          title={title}
+          title={`${title} · ${metricLabel}`}
           labels={rows.map((r) => show(r[0] ?? null))}
-          values={rows.map((r) => safeNum(r[1]))}
+          values={rows.map((r) => safeNum(r[metricIndex]))}
           show={(v) => fmt.format(v)}
           showAxis={(v) => fmtAxis.format(v)}
         />
       ) : (
         table
+      )}
+      {!chartable && rows.length > 0 && (
+        <div className="flex justify-end">
+          <Button variant="secondary" size="sm" onClick={() => downloadReportCsv(source, title, columnLabels)}>
+            {t('chart.exportCsv')}
+          </Button>
+        </div>
       )}
       {!chartable && chart !== 'table' && <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('chart.oneDimension')}</p>}
       {source.is_truncated && <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('chart.truncated')}</p>}
@@ -169,14 +210,15 @@ function Plot({
         {ticks.map((v) => (
           <g key={v}>
             <line x1={PAD.left} x2={W - PAD.right} y1={y(v)} y2={y(v)} stroke={v === 0 && lo < 0 ? 'var(--wk-muted-fg)' : 'var(--wk-border)'} strokeWidth={1} />
-            <text x={PAD.left - 6} y={y(v)} dy="0.32em" textAnchor="end" fontSize={11} fill="var(--wk-muted-fg)">
+            <text x={PAD.left - 6} y={y(v)} dy="0.32em" textAnchor="end" fontSize={12} fill="var(--wk-muted-fg)">
               {showAxis(v)}
             </text>
           </g>
         ))}
         {labels.map((l, i) =>
           i % every === 0 ? (
-            <text key={i} x={x(i)} y={H - PAD.bottom + 16} textAnchor="middle" fontSize={11} fill="var(--wk-muted-fg)">
+            <text key={i} x={x(i)} y={H - PAD.bottom + 16} textAnchor="middle" fontSize={12} fill="var(--wk-muted-fg)">
+              <title>{l}</title>
               {l.length > 12 ? `${l.slice(0, 11)}…` : l}
             </text>
           ) : null,
@@ -219,6 +261,11 @@ function Plot({
             <g key={i} {...common}>
               <rect x={x(i) - step / 2} y={PAD.top} width={step} height={ih} fill="transparent" />
               {d && <path d={d} fill="var(--wk-primary)" opacity={hover === null || hover === i ? 1 : 0.6} />}
+              {labels.length <= 12 && (
+                <text x={x(i)} y={v >= 0 ? Math.max(PAD.top + 12, end - 8) : Math.min(PAD.top + ih - 2, end + 16)} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--wk-fg)">
+                  {show(v)}
+                </text>
+              )}
             </g>
           );
         })}

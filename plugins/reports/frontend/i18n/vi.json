@@ -7,8 +7,13 @@
   "listLabel": "Danh sách báo cáo",
   "builtin": "Có sẵn",
   "shared": "Chia sẻ",
+  "private": "Riêng tư",
   "edit": "Sửa",
   "delete": "Xoá",
+  "refresh": "Làm mới dữ liệu",
+  "refreshing": "Đang làm mới…",
+  "liveResults": "Dữ liệu trực tiếp · tính theo quyền hiện tại của bạn",
+  "sourceSummary": "{{rows}} dòng · {{dimensions}} chiều · {{metrics}} chỉ số",
   "deleteTitle": "Xoá báo cáo?",
   "deleteBody": "Báo cáo \"{{name}}\" sẽ bị xoá và không khôi phục được.",
   "builder": {
@@ -43,6 +48,8 @@
     "lte": "đến"
   },
   "chart": {
+    "metric": "Chỉ số biểu đồ",
+    "exportCsv": "Xuất CSV",
     "table": "Bảng",
     "bar": "Biểu đồ cột",
     "line": "Biểu đồ đường",

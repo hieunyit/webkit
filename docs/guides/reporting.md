@@ -204,3 +204,29 @@ dataset + query, chart `table|bar|line`, optional `range_days`) in schema `repor
 `core.users_by_status` and `inventory.resources`: an admin sees both; a user with `resource:read` on one customer sees
 that customer's resources and a `permission_denied` (`user:manage`) for the users source. The page is a lazy chunk
 with a small SVG chart (no chart library, single hue, hover/focus values), a table view for every chart, vi/en strings.
+
+## 8. Make a business module reportable
+
+Expose an aggregate dataset when a module needs reporting; do not make the report plugin read the module's tables.
+This keeps the module responsible for its data and the dataset provider responsible for authorization and query cost.
+
+1. **Choose the audience and scope first.** Name the permission the viewer needs, decide which scopes they may query,
+   and include only dimensions and metrics that are safe to aggregate. Do not expose identifiers or arbitrary SQL.
+2. **Declare the dataset capability.** Register the provider in `Extensions.Datasets`, declare the matching
+   `capabilities.datasets` entry, and expose a `DatasetSpec` with localized labels and bounded dimensions, metrics,
+   filters, row count, and timeout. Treat the capability ID and its hash as a release contract.
+3. **Apply viewer authorization in the provider.** Use the viewer's `Authz.ScopeFilter` and `dataset.Run` query
+   helpers; never use a system-wide database role to answer a per-viewer request. Return only grouped rows and honor
+   the requested range and row limit.
+4. **Test the boundary.** Cover a permitted viewer, a viewer missing the permission, two viewers with different
+   scopes, an empty result, the maximum row count, and a timeout. Include a test proving that no identifying columns
+   leave the provider. Run `make plugin-sync` and the API, capability, i18n, and budget checks before merging.
+5. **Use the built-in report experience.** The Reports builder discovers all paginated datasets and presents their
+   localized fields. A saved report stores only the query definition; each source runs as the current viewer. Multiple
+   metrics can be selected in the chart, the table remains available, and CSV exports only the rows returned to that
+   viewer. A truncated-result notice means the dataset row limit was reached; CSV does not bypass that limit.
+
+The current sample report backend accepts at most four sources. Source queries execute sequentially and each dataset
+can take up to 15 seconds, so a four-source report can approach 60 seconds in the worst case. The saved report list is
+capped at 500. Keep dashboards to a few bounded aggregates; move expensive or long-range analytics to a summary table
+or read replica (§5–6), rather than raising per-query limits.

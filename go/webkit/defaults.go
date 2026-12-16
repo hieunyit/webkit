@@ -13,6 +13,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/dataio"
 	"github.com/hieunyit/webkit/go/internal/core/iam"
 	"github.com/hieunyit/webkit/go/internal/core/jobs"
+	mcpcore "github.com/hieunyit/webkit/go/internal/core/mcp"
 	"github.com/hieunyit/webkit/go/internal/core/me"
 	"github.com/hieunyit/webkit/go/internal/core/notify"
 	"github.com/hieunyit/webkit/go/internal/core/privacy"
@@ -56,6 +57,7 @@ type core struct {
 	system   *system.Module
 	plugins  *plugins.Component
 	storage  *storage.Module // R3: Deps.Storage of every module
+	mcp      *mcpcore.Module
 }
 
 // installCore registers the 13 core components (UseCore order = Provide/SetRegistry/Init order) in front of
@@ -72,13 +74,14 @@ func (a *App) installCore() {
 	cfg := a.cfg
 	c := &core{
 		auth: auth.Component(cfg), iam: iam.Component(), rbac: rbac.Component(), jobs: jobs.New(),
-		settings: settings.New(), privacy: privacy.New(), dataio: dataio.New(),
+		settings: settings.New(), privacy: privacy.New(), dataio: dataio.New(), mcp: mcpcore.New(cfg),
 		system: system.New(system.BuildInfo{
 			AppName: cfg.App.Name, BrandLogo: cfg.Brand.Logo, BrandPrimary: cfg.Brand.Primary,
 			Version: Version, Commit: Commit, BuildTime: BuildTime,
 			DeployEnv: cfg.App.DeployEnv, Locales: cfg.Locales, DefaultLocale: cfg.DefaultLocale, Features: cfg.Features,
 		}),
 	}
+	c.mcp.SetPrivacyGate(c.privacy.Service().RequireNoticeMiddleware())
 	ssoCfg := sso.LoadConfig(cfg)
 	c.iam.SetFeatureChecker(cfg.Feature).SetBreakGlassUsers(cfg.SSO.BreakGlassUsers)
 	c.rbac.SetFeatureChecker(cfg.Feature)
@@ -96,6 +99,8 @@ func (a *App) installCore() {
 		return a.plugins == nil || a.plugins.Active(mod) && a.plugins.State(mod) != plugingate.Missing
 	}
 	c.plugins = plugins.NewComponent(a.pm(), c.settings.Service())
+	a.Mount("/mcp", c.mcp.Handler())
+	a.Mount("/.well-known/oauth-protected-resource/mcp", c.mcp.ProtectedResourceMetadataHandler())
 	if a.hasPlugins() {
 		a.pluginDeps = a.newPluginIso() // P2: isolated login role + pool per plugin (plugin-contract §8)
 	}
@@ -121,7 +126,7 @@ func (a *App) installCore() {
 	a.core = c
 	a.wirePluginObligations() // P2: plugin anonymizers run on the plugin pool
 	mods := []module.Module{
-		c.settings, c.jobs, audit.Component(), c.notify,
+		c.settings, c.jobs, audit.Component(), c.notify, c.mcp,
 		c.rbac, c.auth, sso.Component(ssoCfg, c.auth), me.Component(c.auth), c.iam,
 		c.dataio, c.storage, search.Component(), reporting.Component(), c.privacy, c.system, c.plugins, coreExports{pool: a.Pool},
 	}

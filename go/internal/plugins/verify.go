@@ -107,6 +107,13 @@ func Verify(p *Plugin, reg Registrations) []Violation {
 			add("dataset", id)
 		}
 	}
+	for _, provider := range ext.MCPTools {
+		for _, tool := range provider.MCPTools() {
+			if !slices.Contains(c.MCPTools, p.ID+"."+tool.Name) {
+				add("mcp_tool", p.ID+"."+tool.Name)
+			}
+		}
+	}
 	for _, oc := range ext.OrphanCollectors { // R3
 		if !strings.HasPrefix(oc.Name, p.ID+".") {
 			add("orphan_collector", oc.Name)

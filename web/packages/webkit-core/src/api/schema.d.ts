@@ -3300,6 +3300,8 @@ export interface components {
             datasets?: string[];
             /** @description R2: các dataset (exact, "<module>.*" hoặc "*") mà plugin được truy vấn thay mặt người gọi; chỉ có khi khai */
             datasets_read?: string[];
+            /** @description MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai */
+            mcp_tools?: string[];
             /** @description R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai */
             storage?: {
                 /** Format: int64 */

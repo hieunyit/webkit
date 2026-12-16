@@ -142,7 +142,8 @@
         "slots": "UI widgets",
         "settings": "Settings",
         "notify": "Sends notifications",
-        "storage": "File storage quota"
+        "storage": "File storage quota",
+        "mcp_tools": "Read-only MCP tools"
       },
       "risk": {
         "high": "Sensitive",

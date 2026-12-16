@@ -420,6 +420,15 @@
             "pattern": "^(\\*|[a-z][a-z0-9_]{1,30}\\.(\\*|[a-z][a-z0-9_]{0,62}))$"
           },
           "description": "R2: dataset ids the plugin may query through Deps.Datasets for the current actor (exact, <module>.* or *)."
+        },
+        "mcp_tools": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{1,30}\\.[a-z][a-z0-9_]{1,50}$"
+          },
+          "description": "MCP tools explicitly contributed by the plugin and approved through capabilities."
         }
       }
     }

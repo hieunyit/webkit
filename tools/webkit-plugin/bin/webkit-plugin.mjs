@@ -8,7 +8,7 @@ import { check, STEPS } from '../lib/check.mjs';
 
 const USAGE = `Usage: webkit-plugin <command> [options]
 
-  new <id> [--name <display name>] [--isolation isolated|trusted] [--tier light|standard|heavy]
+  new <id> [--name <display name>] [--crud] [--isolation isolated|trusted] [--tier light|standard|heavy]
                                          create plugins/<id> (Go, OpenAPI, migration, frontend, i18n, test, README), then sync;
                                          trusted adds a CODEOWNERS rule for plugins/<id>/
   sync [--no-gen-api] [--dba-sql <file>] validate manifests, check webkit_compat + requires, regenerate
@@ -35,6 +35,7 @@ function parse(argv) {
     if (a === '-h' || a === '--help') o.help = true;
     else if (a === '--root') o.root = val();
     else if (a === '--name') o.name = val();
+    else if (a === '--crud') o.crud = true;
     else if (a === '--isolation') o.isolation = val();
     else if (a === '--tier') o.tier = val();
     else if (a === '--dba-sql') o.dbaSql = val();
@@ -65,7 +66,7 @@ try {
   switch (cmd) {
     case 'new': {
       if (!arg) throw new CliError('usage: webkit-plugin new <id>');
-      const files = newPlugin(root, arg, { name: o.name, isolation: o.isolation, tier: o.tier });
+      const files = newPlugin(root, arg, { name: o.name, isolation: o.isolation, tier: o.tier, crud: o.crud });
       console.log(`created plugins/${arg}:\n  ${files.join('\n  ')}`);
       sync(root, { genApi: !o.noGenApi });
       break;

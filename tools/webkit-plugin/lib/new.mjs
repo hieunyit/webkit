@@ -6,6 +6,7 @@ import { buildFiles } from '../../create-webkit-app/index.mjs';
 import { goModulePath, coreVersion, pascal, CliError } from './util.mjs';
 import { manifestGo } from './gen.mjs';
 import { parseSemver } from './semver.mjs';
+import { crudProfile } from './crud-template.mjs';
 
 export const ID_RE = /^[a-z][a-z0-9_]{1,30}$/;
 
@@ -33,11 +34,14 @@ export function pluginFiles(root, id, opts = {}) {
     return [k, tpl[k]];
   };
   const [migName, migration] = pick('_init.sql');
+  const initMigrationName = path.basename(migName);
+  const initMigrationPrefix = /^(\d{12})_/.exec(initMigrationName)?.[1] || '000000000001';
+  const crudMigrationName = `${String(Number(initMigrationPrefix) + 1).padStart(12, '0')}_crud.sql`;
   const spec = pick(`api/${id}.openapi.yaml`)[1]
     .replace(/^  title: .*$/m, `  title: ${display} plugin API`)
     .replace(/Bản đầu tiên của module/, 'Bản đầu tiên của plugin');
 
-  return {
+  const files = {
     'plugin.yaml': `# Plugin manifest (docs/plans/plugin-contract.md §2; schema: tools/webkit-plugin/plugin.schema.json).
 # Everything the plugin registers must be declared under capabilities; a capability change needs CODEOWNERS
 # review (plugins.capabilities.json) and a super admin re-approval in the Plugins page.
@@ -56,6 +60,7 @@ requires: []
 backend:
   package: ${gomod}/plugins/${id}/backend
   constructor: New
+${opts.crud ? `dependencies:\n  - github.com/go-chi/chi/v5\n  - github.com/google/uuid\n  - github.com/jackc/pgx/v5\n` : ''}
 frontend:
   entry: frontend/index.ts
 openapi: api/${id}.openapi.yaml
@@ -273,6 +278,7 @@ ${display}. Created with \`webkit-plugin new ${id}\`; see docs/guides/plugins.md
 After editing the manifest or the spec: \`make plugin-sync\`, then \`make plugin-check\` before opening a PR.
 `,
   };
+  return opts.crud ? { ...files, ...crudProfile({ id, resource, P, display, gomod, migrationName: crudMigrationName }) } : files;
 }
 
 export const ISOLATIONS = ['isolated', 'trusted'];
