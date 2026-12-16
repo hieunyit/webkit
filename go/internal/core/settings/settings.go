@@ -395,7 +395,7 @@ const (
 	schemaMaintenance    = `{"type":"object","additionalProperties":false,"required":["enabled","message"],"properties":{"enabled":{"type":"boolean"},"message":` + i18nMessage + `}}`
 	schemaAudit          = `{"type":"object","additionalProperties":false,"required":["retention_months","tamper_evidence","forward"],"properties":{"retention_months":{"type":"integer","minimum":1,"maximum":120},"tamper_evidence":{"type":"boolean"},"forward":{"type":"boolean"}}}`
 	schemaPrivacy        = `{"type":"object","additionalProperties":false,"required":["notice_enabled"],"properties":{"notice_enabled":{"type":"boolean"}}}`
-	schemaMCP            = `{"type":"object","additionalProperties":false,"required":["enabled"],"properties":{"enabled":{"type":"boolean"}}}`
+	schemaMCP            = `{"type":"object","additionalProperties":false,"required":["is_enabled"],"properties":{"is_enabled":{"type":"boolean"}}}`
 )
 
 func (m *Module) Settings() []module.SettingDef {
@@ -451,7 +451,7 @@ func (m *Module) Settings() []module.SettingDef {
 		{
 			Key:     "core.mcp",
 			Label:   module.I18n{"vi": "MCP", "en": "MCP"},
-			Default: []byte(`{"enabled":false}`),
+			Default: []byte(`{"is_enabled":false}`),
 			Schema:  []byte(schemaMCP),
 		},
 	}

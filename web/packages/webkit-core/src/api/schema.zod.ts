@@ -1064,7 +1064,7 @@ export const SettingsPrivacySchema = /* @__PURE__ */ (() =>
 
 export const SettingsMcpSchema = /* @__PURE__ */ (() =>
   z.strictObject({
-    enabled: z.boolean(),
+    is_enabled: z.boolean(),
   }))();
 
 export const SettingsCoreSchema = /* @__PURE__ */ (() =>
@@ -1162,7 +1162,7 @@ export const SettingsPrivacyPatchSchema = /* @__PURE__ */ (() =>
 
 export const SettingsMcpPatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
-    enabled: z.boolean().optional(),
+    is_enabled: z.boolean().optional(),
   }))();
 
 export const SettingsCorePatchSchema = /* @__PURE__ */ (() =>

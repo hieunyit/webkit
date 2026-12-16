@@ -3594,11 +3594,11 @@ export interface components {
         /** @description Cấu hình MCP của core; xác thực dùng personal API token Webkit. */
         SettingsMcp: {
             /** @description Cho phép client MCP kết nối tại /mcp */
-            enabled: boolean;
+            is_enabled: boolean;
         };
         /** @description Merge-patch của core.mcp. */
         SettingsMcpPatch: {
-            enabled?: boolean;
+            is_enabled?: boolean;
         };
         /** @description Merge-patch của mục core: chỉ gửi khoá cần đổi. */
         SettingsCorePatch: {

@@ -24,7 +24,7 @@ const SETTINGS: SystemSettings = {
       maintenance: { enabled: false, message: { vi: '', en: '' } },
       audit: { retention_months: 12, tamper_evidence: true, forward: false },
       privacy: { notice_enabled: true },
-      mcp: { enabled: false },
+      mcp: { is_enabled: false },
     },
     policies: { inactive_lock_days: 90 },
   },

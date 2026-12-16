@@ -82,7 +82,7 @@ func (m *Module) enabled(ctx context.Context) bool {
 		return false
 	}
 	var value struct {
-		Enabled bool `json:"enabled"`
+		Enabled bool `json:"is_enabled"`
 	}
 	return m.deps.Settings.GetInto(ctx, "core.mcp", &value) == nil && value.Enabled
 }

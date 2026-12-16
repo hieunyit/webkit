@@ -18,7 +18,7 @@ type testSettings struct{ enabled bool }
 func (s testSettings) Get(context.Context, string) (json.RawMessage, error) { return nil, nil }
 func (s testSettings) GetInto(_ context.Context, _ string, into any) error {
 	v := into.(*struct {
-		Enabled bool `json:"enabled"`
+		Enabled bool `json:"is_enabled"`
 	})
 	v.Enabled = s.enabled
 	return nil

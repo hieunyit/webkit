@@ -3106,13 +3106,13 @@ type SettingsMaintenancePatch struct {
 
 // SettingsMcp Cấu hình MCP của core; xác thực dùng personal API token Webkit.
 type SettingsMcp struct {
-	// Enabled Cho phép client MCP kết nối tại /mcp
-	Enabled bool `json:"enabled"`
+	// IsEnabled Cho phép client MCP kết nối tại /mcp
+	IsEnabled bool `json:"is_enabled"`
 }
 
 // SettingsMcpPatch Merge-patch của core.mcp.
 type SettingsMcpPatch struct {
-	Enabled *bool `json:"enabled,omitempty"`
+	IsEnabled *bool `json:"is_enabled,omitempty"`
 }
 
 // SettingsMessage Nội dung song ngữ của banner/bảo trì (tối đa 500 ký tự mỗi ngôn ngữ).

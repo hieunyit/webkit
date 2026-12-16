@@ -10064,9 +10064,9 @@ components:
       type: object
       x-not-resource: true
       additionalProperties: false
-      required: [enabled]
+      required: [is_enabled]
       properties:
-        enabled:
+        is_enabled:
           type: boolean
           description: Cho phép client MCP kết nối tại /mcp
 
@@ -10077,7 +10077,7 @@ components:
       x-config-keys: true
       additionalProperties: false
       properties:
-        enabled:
+        is_enabled:
           type: boolean
 
     SettingsCorePatch:

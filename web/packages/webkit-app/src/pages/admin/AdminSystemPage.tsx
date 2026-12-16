@@ -82,7 +82,7 @@ const settingsSchema = z.object({
     smtp: SettingsSmtpInputSchema.pick({ host: true, port: true, from: true }),
     banner: z.object({ message: SettingsMessageSchema.pick({ vi: true, en: true }) }),
     maintenance: SettingsMaintenanceSchema.pick({ enabled: true }),
-    mcp: z.object({ enabled: z.boolean() }),
+    mcp: z.object({ is_enabled: z.boolean() }),
   }),
 });
 
@@ -96,7 +96,7 @@ const DEFAULT_VALUES: SettingsFormValues = {
     smtp: { host: '', port: 587, from: '' },
     banner: { message: { vi: '', en: '' } },
     maintenance: { enabled: false },
-    mcp: { enabled: false },
+    mcp: { is_enabled: false },
   },
 };
 
@@ -115,7 +115,7 @@ function toFormValues(data: SystemSettings): SettingsFormValues {
       smtp: { host: c.smtp.host, port: c.smtp.port, from: c.smtp.from },
       banner: { message: { vi: c.banner.message.vi, en: c.banner.message.en === c.banner.message.vi ? '' : c.banner.message.en } },
       maintenance: { enabled: c.maintenance.enabled },
-      mcp: { enabled: c.mcp?.enabled ?? false },
+      mcp: { is_enabled: c.mcp?.is_enabled ?? false },
     },
   };
 }
@@ -496,9 +496,9 @@ function SystemSettingsSection() {
               <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('admin.system.mcpEnabledHelp')}</p>
             </div>
             <Switch
-              checked={form.watch('core.mcp.enabled')}
+              checked={form.watch('core.mcp.is_enabled')}
               aria-label={t('admin.system.mcpEnabled')}
-              onCheckedChange={(v) => form.setValue('core.mcp.enabled', v, { shouldDirty: true })}
+              onCheckedChange={(v) => form.setValue('core.mcp.is_enabled', v, { shouldDirty: true })}
             />
           </div>
           <Alert variant="info">
