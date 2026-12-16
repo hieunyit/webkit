@@ -77,7 +77,6 @@
     "widgetChart": "Kiểu hiển thị thẻ",
     "inheritChart": "Theo mặc định của báo cáo",
     "rangeDays": "Khoảng thời gian dữ liệu",
-    "rangeDaysHint": "Chỉ áp dụng cho dataset có trường thời gian; mặc định báo cáo dùng phạm vi đã lưu hoặc mặc định của dataset.",
     "shared": "Chia sẻ cho mọi người được xem báo cáo",
     "source": "Nguồn {{n}}",
     "dataset": "Dataset",
@@ -104,7 +103,6 @@
   },
   "chart": {
     "metric": "Chỉ số biểu đồ",
-    "exportCsv": "Xuất CSV",
     "table": "Bảng",
     "bar": "Biểu đồ cột",
     "line": "Biểu đồ đường",

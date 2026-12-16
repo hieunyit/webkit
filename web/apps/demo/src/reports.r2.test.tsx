@@ -4,7 +4,6 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { axe } from 'vitest-axe';
 import { checkRoutePermissions, renderModule } from '@hieunyit/webkit-testkit';
 import reports from '@webkit-plugin/reports';
-import { serializeReportCsv } from '../../../../plugins/reports/frontend/pages/reportCsv';
 
 // R2: the reports plugin page. Each source of a report is rendered from GET /reports/{id}/results; a source the viewer
 // may not see shows its own permission message, the others still render (bar chart with a table view).
@@ -90,20 +89,7 @@ describe('reports plugin (R2)', () => {
     expect(screen.queryByRole('button', { name: /delete|xoá/i })).not.toBeInTheDocument();
     fireEvent.click(within(region).getByRole('button', { name: /table|bảng/i }));
     expect(within(region).getByTestId('report-table')).toHaveTextContent('server');
-    expect(within(region).getByRole('button', { name: /export csv|xuất csv/i })).toBeInTheDocument();
-  });
-
-  it('exports only the returned aggregate rows as formula-safe localized CSV', () => {
-    const csv = serializeReportCsv({
-      dataset_id: 'inventory.resources',
-      columns: [
-        { name: 'kind', type: 'string', role: 'dimension' },
-        { name: 'count', type: 'integer', role: 'metric' },
-      ],
-      rows: [['=1+1', 4], ['server, "primary"', 7]],
-      is_truncated: true,
-    }, { kind: 'Loại', count: 'Số lượng' });
-    expect(csv).toBe('\uFEFF"Loại","Số lượng"\r\n"\'=1+1","4"\r\n"server, ""primary""","7"');
+    expect(within(region).queryByRole('button', { name: /export csv|xuất csv/i })).not.toBeInTheDocument();
   });
 
   it('the builder previews an unsaved definition with only allowlisted fields', async () => {
@@ -296,6 +282,7 @@ describe('reports plugin (R2)', () => {
       path: '/reports',
       permissions: ['reports:read'],
       api: {
+        'GET /reports/datasets': { items: [{ ...datasets.items[0], time_dimension: 'created_at' }] },
         [`GET /reports/${dashboard.id}/results`]: {
           ...run,
           report_id: dashboard.id,

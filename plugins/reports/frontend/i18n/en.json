@@ -77,7 +77,6 @@
     "widgetChart": "Widget visualization",
     "inheritChart": "Use report default",
     "rangeDays": "Data time range",
-    "rangeDaysHint": "Only applies to datasets with a time field. The report default uses its saved range or the dataset default.",
     "shared": "Share with everyone who can view reports",
     "source": "Source {{n}}",
     "dataset": "Dataset",
@@ -104,7 +103,6 @@
   },
   "chart": {
     "metric": "Chart metric",
-    "exportCsv": "Export CSV",
     "table": "Table",
     "bar": "Bar chart",
     "line": "Line chart",

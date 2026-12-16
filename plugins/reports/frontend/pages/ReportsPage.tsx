@@ -77,21 +77,22 @@ export default function ReportsPage() {
     [datasets],
   );
   const current = reports.find((r) => r.id === selected) ?? reports[0] ?? null;
-
-  const run = useQuery({
-    queryKey: ['reports', 'run', current?.id, current?.version, rangeDays],
-    enabled: Boolean(current) && editing === null,
-    queryFn: () =>
-      api.GET('/reports/{report_id}/results', {
-        path: { report_id: current!.id },
-        query: rangeDays > 0 ? { range_days: rangeDays } : undefined,
-      }),
-  });
-
   const activeSources = useMemo(
     () => draftSources ?? current?.definition.sources ?? [],
     [draftSources, current?.definition.sources],
   );
+  const hasTimeDimension = activeSources.some((source) => datasetByID.get(source.dataset_id)?.time_dimension);
+  const effectiveRangeDays = hasTimeDimension ? rangeDays : 0;
+
+  const run = useQuery({
+    queryKey: ['reports', 'run', current?.id, current?.version, effectiveRangeDays],
+    enabled: Boolean(current) && editing === null,
+    queryFn: () =>
+      api.GET('/reports/{report_id}/results', {
+        path: { report_id: current!.id },
+        query: effectiveRangeDays > 0 ? { range_days: effectiveRangeDays } : undefined,
+      }),
+  });
 
   const draftQueryKey = useMemo(() => {
     if (!draftSources) return null;
@@ -115,14 +116,14 @@ export default function ReportsPage() {
   );
 
   const previewRun = useQuery({
-    queryKey: ['reports', 'preview-draft', current?.id, rangeDays, draftQueryKey],
+    queryKey: ['reports', 'preview-draft', current?.id, current?.version, effectiveRangeDays, draftQueryKey],
     enabled: needsPreview,
     queryFn: () =>
       api.POST('/reports:preview', {
         body: {
           definition: {
             ...current!.definition,
-            ...(rangeDays > 0 ? { range_days: rangeDays } : {}),
+            ...(effectiveRangeDays > 0 ? { range_days: effectiveRangeDays } : {}),
             sources: draftSources!,
           },
         },
@@ -140,6 +141,7 @@ export default function ReportsPage() {
 
   const switchDashboard = (id: string) => {
     setSelected(id);
+    setRangeDays(0);
     setEditLayout(false);
     setSelectedWidget(null);
     setDraftSources(null);
@@ -370,19 +372,21 @@ export default function ReportsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 lg:max-w-[60%] lg:justify-end">
-                    <Select
-                      aria-label={t('builder.rangeDays')}
-                      value={String(rangeDays)}
-                      onChange={(e) => setRangeDays(Number(e.target.value) || 0)}
-                      className="h-8 w-36 text-[length:var(--wk-text-xs)]"
-                    >
-                      <option value="0">{t('dashboard.rangeDefault')}</option>
-                      {[7, 30, 90, 365].map((days) => (
-                        <option key={days} value={String(days)}>
-                          {t('dashboard.rangeDaysOption', { days })}
-                        </option>
-                      ))}
-                    </Select>
+                    {hasTimeDimension && (
+                      <Select
+                        aria-label={t('builder.rangeDays')}
+                        value={String(rangeDays)}
+                        onChange={(e) => setRangeDays(Number(e.target.value) || 0)}
+                        className="h-8 w-36 text-[length:var(--wk-text-xs)]"
+                      >
+                        <option value="0">{t('dashboard.rangeDefault')}</option>
+                        {[7, 30, 90, 365].map((days) => (
+                          <option key={days} value={String(days)}>
+                            {t('dashboard.rangeDaysOption', { days })}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
 
                     <Button
                       variant="secondary"
@@ -541,7 +545,7 @@ export default function ReportsPage() {
           }
           datasets={datasets}
           datasetsLoading={datasetCatalog.isLoading}
-          rangeDays={rangeDays}
+          rangeDays={effectiveRangeDays}
           onClose={() => setPanelDialog(null)}
           onSave={handleSavePanel}
         />

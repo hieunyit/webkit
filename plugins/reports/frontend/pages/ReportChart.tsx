@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
 import {
   Badge,
   Button,
@@ -14,7 +14,6 @@ import {
   TableRow,
 } from '@hieunyit/webkit-ui';
 import type { ChartType, SourceResult } from '../api/client';
-import { downloadReportCsv } from './reportCsv';
 
 type Cell = string | number | boolean | null;
 
@@ -173,7 +172,6 @@ export function ReportChart({
           columnWidths={columnWidths}
           editableWidths={editableWidths}
           onColumnWidthsChange={onColumnWidthsChange}
-          onExportCsv={(filteredRows) => downloadReportCsv({ ...source, rows: filteredRows }, title, columnLabels)}
           show={show}
         />
       )}
@@ -279,7 +277,6 @@ function ResizableReportTable({
   columnWidths,
   editableWidths,
   onColumnWidthsChange,
-  onExportCsv,
   show,
 }: {
   columns: NonNullable<SourceResult['columns']>;
@@ -288,7 +285,6 @@ function ResizableReportTable({
   columnWidths: Record<string, number>;
   editableWidths: boolean;
   onColumnWidthsChange?: (next: Record<string, number>) => void;
-  onExportCsv?: (visibleRows: Cell[][]) => void;
   show: (v: Cell) => string;
 }) {
   const { t } = useTranslation('reports');
@@ -340,7 +336,7 @@ function ResizableReportTable({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-2">
-      {(rows.length > 5 || onExportCsv) && (
+      {rows.length > 5 && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           {rows.length > 5 ? (
             <div className="relative min-w-[160px] flex-1 sm:max-w-xs">
@@ -355,12 +351,6 @@ function ResizableReportTable({
             </div>
           ) : (
             <span />
-          )}
-          {onExportCsv && (
-            <Button variant="secondary" size="sm" onClick={() => onExportCsv(visibleRows)}>
-              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-              {t('chart.exportCsv')}
-            </Button>
           )}
         </div>
       )}

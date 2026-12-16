@@ -140,7 +140,6 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
   const [description, setDescription] = useState(report?.description ?? '');
   const [shared, setShared] = useState(report?.is_shared ?? false);
   const [chart, setChart] = useState<ReportDefinition['chart']>(report?.definition.chart ?? 'bar');
-  const [rangeDays, setRangeDays] = useState<number>(report?.definition.range_days ?? 0);
   const initialDrafts = report ? report.definition.sources.map(toDraft) : [emptyDraft()];
   const [drafts, setDrafts] = useState<Draft[]>(initialDrafts);
   const initialValues = useRef({
@@ -148,7 +147,6 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
     description: report?.description ?? '',
     shared: report?.is_shared ?? false,
     chart: report?.definition.chart ?? 'bar',
-    rangeDays: report?.definition.range_days ?? 0,
     drafts: initialDrafts,
   });
   const [preview, setPreview] = useState<ReportRun | null>(null);
@@ -166,12 +164,11 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
   const datasetRows = datasets.data?.rows ?? [];
   const byID = useMemo(() => new Map(datasetRows.map((d) => [d.id, d] as const)), [datasetRows]);
   const label = (x?: { vi: string; en: string }) => (x ? x[lang] : '');
-  const timeRanged = drafts.some((d) => byID.get(d.dataset_id)?.time_dimension);
-  const isDirty = JSON.stringify({ name, description, shared, chart, rangeDays, drafts }) !== JSON.stringify(initialValues.current);
+  const isDirty = JSON.stringify({ name, description, shared, chart, drafts }) !== JSON.stringify(initialValues.current);
 
   const definition = (): ReportDefinition => ({
     chart,
-    ...(rangeDays > 0 ? { range_days: rangeDays } : {}),
+    ...(report?.definition.range_days ? { range_days: report.definition.range_days } : {}),
     sources: drafts.filter((d) => d.dataset_id).map(toSource),
   });
   const update = (i: number, patch: Partial<Draft>) => setDrafts((all) => all.map((d, j) => (j === i ? { ...d, ...patch } : d)));
@@ -259,18 +256,6 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
             <Label htmlFor="rep-desc">{t('builder.description')}</Label>
             <Textarea id="rep-desc" value={description} maxLength={500} rows={2} onChange={(e) => setDescription(e.target.value)} />
           </div>
-          {timeRanged && (
-            <div className="space-y-1">
-              <Label htmlFor="rep-range">{t('builder.rangeDays')}</Label>
-              <Select id="rep-range" value={String(rangeDays)} onChange={(e) => setRangeDays(Number(e.target.value) || 0)}>
-                <option value="0">{t('dashboard.rangeDefault')}</option>
-                {[7, 30, 90, 365].map((days) => (
-                  <option key={days} value={String(days)}>{t('dashboard.rangeDaysOption', { days })}</option>
-                ))}
-              </Select>
-              <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('builder.rangeDaysHint')}</p>
-            </div>
-          )}
           <label className="flex items-center gap-2 text-[length:var(--wk-text-sm)]">
             <Checkbox checked={shared} onChange={(e) => setShared(e.target.checked)} />
             {t('builder.shared')}
