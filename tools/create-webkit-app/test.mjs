@@ -9,6 +9,7 @@ import { buildFiles, parseArgs, scaffoldApp } from './index.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const wsRoot = path.resolve(__dirname, '../..');
 const tmpRoot = path.join(wsRoot, '.orch', 'tmp', `create-webkit-app-test-${Date.now()}`);
+const goImage = process.env.WEBKIT_GO_IMAGE || 'golang:1.26';
 
 test.after(() => {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
@@ -158,7 +159,7 @@ test('generated project compiles against the real webkit API (go build) and its 
     execFileSync(
       'docker',
       ['run', '--rm', '--network', 'host', '-v', `${target}:/p`, '-v', `${wsRoot}:${wsRoot}:ro`, '-v', 'webkit-gomod:/go/pkg/mod',
-        '-e', 'GOFLAGS=-buildvcs=false', '-w', '/p', 'golang:1.26', 'sh', '-c', goCmd],
+        '-e', 'GOFLAGS=-buildvcs=false', '-w', '/p', goImage, 'sh', '-c', goCmd],
       { stdio: 'inherit' }
     );
   } else {
@@ -198,7 +199,7 @@ test('TestP_6_generated_project_with_plugin_syncs_and_builds', { timeout: 900000
     execFileSync(
       'docker',
       ['run', '--rm', '--network', 'host', '-v', `${target}:/p`, '-v', `${wsRoot}:${wsRoot}:ro`, '-v', 'webkit-gomod:/go/pkg/mod',
-        '-e', 'GOFLAGS=-buildvcs=false', '-w', '/p', 'golang:1.26', 'sh', '-c', goCmd],
+        '-e', 'GOFLAGS=-buildvcs=false', '-w', '/p', goImage, 'sh', '-c', goCmd],
       { stdio: 'inherit' }
     );
   } else {
