@@ -178,6 +178,12 @@
       "exportTitle": "Xuất nhật ký kiểm toán",
       "from": "Từ ngày",
       "to": "Đến ngày",
+      "dateRange": "Khoảng thời gian",
+      "quickRanges": "Khoảng thời gian nhanh",
+      "last7Days": "7 ngày",
+      "last30Days": "30 ngày",
+      "last90Days": "90 ngày",
+      "clearDates": "Xoá ngày",
       "actorPlaceholder": "Lọc theo người thực hiện",
       "rangeTooLong": "Mỗi lần chỉ xem được tối đa 92 ngày. Hãy chọn khoảng ngày ngắn hơn (chọn cả \"Đến ngày\" nếu muốn xem dữ liệu cũ)."
     },

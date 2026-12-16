@@ -348,7 +348,7 @@ export function DashboardGrid({
               }}
               className={cn(
                 'reports-dashboard-item relative flex min-w-0 flex-col overflow-hidden transition-shadow',
-                layout.w <= 4 ? 'md:col-span-1' : 'md:col-span-2',
+                widgetChart === 'kpi' ? 'md:col-span-1' : 'md:col-span-2',
                 editMode && 'cursor-pointer hover:border-[var(--wk-primary)]/60',
                 isSelected && 'ring-2 ring-[var(--wk-primary)]',
                 isDropTarget && 'border-dashed border-2 border-[var(--wk-primary)] bg-[var(--wk-primary-soft)]/40',

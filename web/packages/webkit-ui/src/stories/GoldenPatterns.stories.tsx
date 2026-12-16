@@ -5,7 +5,6 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Select 
 import { FormField } from '../components/FormField';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/Table';
 import { Dialog } from '../components/Dialog';
-import { DataTable } from '../components/DataTable';
 import { DetailPage, FormPage, HubPage, ListPage } from '../templates/PageTemplates';
 
 type Person = { id: string; name: string; email: string; status: 'active' | 'invited' };

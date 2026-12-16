@@ -178,6 +178,12 @@
       "exportTitle": "Export audit log",
       "from": "From date",
       "to": "To date",
+      "dateRange": "Date range",
+      "quickRanges": "Quick date ranges",
+      "last7Days": "7 days",
+      "last30Days": "30 days",
+      "last90Days": "90 days",
+      "clearDates": "Clear dates",
       "actorPlaceholder": "Filter by actor",
       "rangeTooLong": "At most 92 days can be shown at a time. Choose a shorter range (set the \"To date\" too for older data)."
     },

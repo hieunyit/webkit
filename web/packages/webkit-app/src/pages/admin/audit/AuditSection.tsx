@@ -3,8 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
+import { CalendarDays, X } from 'lucide-react';
 import { useAuth, usePermission, type AuditEvent } from '@hieunyit/webkit-core';
-import { Alert, Badge, CopyableValue, Input, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
+import { Alert, Badge, Button, CopyableValue, Input, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
 import { ExportDialog } from '../../../dataio/ExportDialog';
 import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { SubjectPicker } from '../../../lib/SubjectPicker';
@@ -53,6 +54,19 @@ export function ResultBadge({ result }: { result: string }) {
 /** Danh sách audit: filter (action, result) nằm trên URL; mỗi dòng/hành động dẫn tới chi tiết `?event=<id>`. */
 const MAX_RANGE_MS = 92 * 86_400_000;
 const UUID_RE = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function localDateValue(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+function daysAgo(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  return localDateValue(date);
+}
 
 /** Đối tượng của sự kiện: tên nếu có, không thì loại và 8 ký tự đầu của id (đủ id ở tooltip và trang chi tiết). */
 function TargetCell({ event }: { event: AuditEvent }) {
@@ -131,6 +145,21 @@ export function AuditSection() {
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
   }, [actions.data]);
   const known = (actions.data ?? []).some((a) => a.code === url.action);
+  const activeDatePreset =
+    url.from === daysAgo(6) && url.to === localDateValue(new Date())
+      ? '7'
+      : url.from === daysAgo(29) && url.to === localDateValue(new Date())
+        ? '30'
+        : url.from === daysAgo(89) && url.to === localDateValue(new Date())
+          ? '90'
+          : '';
+
+  const setDatePreset = (days: number) => {
+    const end = new Date();
+    const start = new Date(end);
+    start.setDate(start.getDate() - (days - 1));
+    setUrl({ from: localDateValue(start), to: localDateValue(end), page_token: '' });
+  };
 
   const labels = useMemo(() => new Map((actions.data ?? []).map((a) => [a.code, loc(a.label)])), [actions.data, loc]);
 
@@ -192,9 +221,35 @@ export function AuditSection() {
     <ListPage
       filterControls={
         <>
-          <Input type="date" className="w-36" aria-label={t('admin.audit.from')} title={t('admin.audit.from')} max={url.to || undefined} value={url.from} onChange={(e) => setUrl({ from: e.target.value })} />
-          <span aria-hidden="true" className="text-[var(--wk-muted-fg)]">–</span>
-          <Input type="date" className="w-36" aria-label={t('admin.audit.to')} title={t('admin.audit.to')} min={url.from || undefined} value={url.to} onChange={(e) => setUrl({ to: e.target.value })} />
+          <fieldset className="min-w-0 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-subtle)]/40 p-3">
+            <legend className="px-1 text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)]">
+              <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />{t('admin.audit.dateRange')}</span>
+            </legend>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="grid grid-cols-2 gap-2">
+                <label htmlFor="audit-from-date" className="grid gap-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                  {t('admin.audit.from')}
+                  <Input id="audit-from-date" type="date" className="w-[min(9.5rem,38vw)]" max={url.to || undefined} value={url.from} onChange={(e) => setUrl({ from: e.target.value, page_token: '' })} />
+                </label>
+                <label htmlFor="audit-to-date" className="grid gap-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                  {t('admin.audit.to')}
+                  <Input id="audit-to-date" type="date" className="w-[min(9.5rem,38vw)]" min={url.from || undefined} value={url.to} onChange={(e) => setUrl({ to: e.target.value, page_token: '' })} />
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t('admin.audit.quickRanges')}>
+                {[7, 30, 90].map((days) => (
+                  <Button key={days} type="button" size="sm" variant={activeDatePreset === String(days) ? 'secondary' : 'ghost'} aria-pressed={activeDatePreset === String(days)} onClick={() => setDatePreset(days)}>
+                    {t(`admin.audit.last${days}Days`)}
+                  </Button>
+                ))}
+              </div>
+              {(url.from || url.to) && (
+                <Button type="button" size="sm" variant="ghost" className="gap-1" onClick={() => setUrl({ from: '', to: '', page_token: '' })}>
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />{t('admin.audit.clearDates')}
+                </Button>
+              )}
+            </div>
+          </fieldset>
           {!url.actor && (
             <div className="w-60">
               <SubjectPicker

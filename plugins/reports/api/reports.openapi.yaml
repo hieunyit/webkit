@@ -9,7 +9,7 @@ info:
       changes:
         - 'Hỗ trợ dashboard đa widget (tối đa 12 nguồn), bố cục lưới 12 cột có thể di chuyển/resize (WidgetLayout), độ rộng cột bảng (column_widths), kiểu biểu đồ area/donut/kpi và tham số range_days cho GET /reports/{report_id}/results.'
     - version: 1.0.0
-      date: '2026-12-23'
+      date: '2026-12-13'
       changes:
         - 'Bổ sung IdempotencyKey và phản hồi 409/503 cho POST /reports, 429 cho mọi thao tác, mô tả riêng cho 415 trên PATCH, additionalProperties: false cho phản hồi danh sách, và dùng $ref Timestamp cho created_at/updated_at.'
         - 'Bản đầu tiên của plugin reports: GET/POST /reports, GET /reports/datasets, POST /reports:preview, GET/PATCH/DELETE /reports/{report_id} (PATCH và DELETE cần If-Match), GET /reports/{report_id}/results. Mỗi nguồn chạy qua registry dataset với quyền của người xem; nguồn không được phép trả error riêng (permission_denied, not_found), các nguồn khác vẫn hiển thị.'
