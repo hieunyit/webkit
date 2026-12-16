@@ -94,6 +94,7 @@ export function Topbar({
           <span className="hidden min-w-0 flex-1 truncate text-left text-[length:var(--wk-text-sm)] font-normal text-[var(--wk-muted-fg)] sm:inline-flex">
             {openSearchLabel}
           </span>
+          {' '}
           <kbd aria-hidden="true" className="hidden rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-1 font-mono text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)] sm:inline">
             Ctrl K
           </kbd>
