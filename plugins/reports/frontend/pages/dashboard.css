@@ -1,0 +1,10 @@
+/* Responsive 12-column dashboard placement: stacked visually by (row, col) on small screens, exact grid coords >= 1024px */
+@media (min-width: 1024px) {
+  .reports-dashboard-grid {
+    grid-auto-rows: minmax(156px, auto);
+  }
+  .reports-dashboard-item {
+    grid-column: var(--rg-col) / span var(--rg-w);
+    grid-row: var(--rg-row) / span var(--rg-h);
+  }
+}

@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { createTypedClient, useAuth, type TypedClient } from '@hieunyit/webkit-core';
 import type { components, paths } from './schema';
 
+export type ChartType = components['schemas']['ChartType'];
+export type WidgetLayout = components['schemas']['WidgetLayout'];
 export type Report = components['schemas']['Report'];
 export type ReportDefinition = components['schemas']['ReportDefinition'];
 export type ReportSource = components['schemas']['ReportSource'];

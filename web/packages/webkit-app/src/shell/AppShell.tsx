@@ -24,6 +24,7 @@ import {
   type WebkitModule,
   routeConflictKey,
   readPrefCache,
+  readNavigationPreference,
   usePreferenceActions,
   writePrefCache,
 } from '@hieunyit/webkit-core';
@@ -226,6 +227,16 @@ export function AppShell({
   // UI-01: server (/me/preferences.is_sidebar_collapsed) là nguồn chuẩn; localStorage chỉ là cache để vẽ ngay.
   const { setSidebarCollapsed } = usePreferenceActions();
   const [collapsedDesktop, setCollapsed] = useState<boolean>(() => readPrefCache('sidebarCollapsed') === 'true');
+  const [navigationPreference, setNavigationPreference] = useState(readNavigationPreference);
+  useEffect(() => {
+    const refreshNavigation = () => setNavigationPreference(readNavigationPreference());
+    window.addEventListener('wk:navigation-preferences', refreshNavigation);
+    window.addEventListener('storage', refreshNavigation);
+    return () => {
+      window.removeEventListener('wk:navigation-preferences', refreshNavigation);
+      window.removeEventListener('storage', refreshNavigation);
+    };
+  }, []);
   const serverCollapsed = preferences?.is_sidebar_collapsed;
   useEffect(() => {
     if (typeof serverCollapsed !== 'boolean') return;
@@ -300,7 +311,7 @@ export function AppShell({
       )
       .sort((a, b) => (a.order ?? 100) - (b.order ?? 100));
 
-    return [
+    const items = [
       { to: '/', label: t('nav.home'), icon: 'home', moduleId: 'core' },
       ...modItems.map((item) => ({
         to: item.to,
@@ -311,7 +322,12 @@ export function AppShell({
         moduleId: item.moduleId,
       })),
     ];
-  }, [modules, hasPermission, t, i18n]);
+    const nav = navigationPreference;
+    const order = new Map((nav?.order ?? []).map((path, index) => [path, index]));
+    return items
+      .filter((item) => !nav?.hidden?.includes(item.to))
+      .sort((a, b) => (a.to === '/' ? -1 : b.to === '/' ? 1 : (order.get(a.to) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.to) ?? Number.MAX_SAFE_INTEGER)));
+  }, [modules, hasPermission, t, i18n, navigationPreference]);
 
   const adminNav = useMemo(() => {
     const items: Array<{ to: string; label: string; icon: string }> = [];
@@ -333,8 +349,13 @@ export function AppShell({
       )
       .sort((a, b) => a.order - b.order);
 
-    return [...items, ...modAdmin];
-  }, [canSeeIam, canSeeRbac, canSeeSecurity, canSeeSystem, modules, hasPermission, t, i18n]);
+    const all = [...items, ...modAdmin];
+    const nav = navigationPreference;
+    const order = new Map((nav?.order ?? []).map((path, index) => [path, index]));
+    return all
+      .filter((item) => !nav?.hidden?.includes(item.to))
+      .sort((a, b) => (order.get(a.to) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.to) ?? Number.MAX_SAFE_INTEGER));
+  }, [canSeeIam, canSeeRbac, canSeeSecurity, canSeeSystem, modules, hasPermission, t, i18n, navigationPreference]);
 
   const deployEnv = meta?.deploy_env?.toLowerCase();
   const showDeployEnvBadge = Boolean(deployEnv && deployEnv !== 'production' && deployEnv !== 'prod');

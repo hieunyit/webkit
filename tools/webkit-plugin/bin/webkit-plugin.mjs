@@ -5,12 +5,14 @@ import { newPlugin } from '../lib/new.mjs';
 import { sync, dbaSql } from '../lib/sync.mjs';
 import { add } from '../lib/add.mjs';
 import { check, STEPS } from '../lib/check.mjs';
+import { loadFields } from '../lib/fields.mjs';
 
 const USAGE = `Usage: webkit-plugin <command> [options]
 
-  new <id> [--name <display name>] [--crud] [--isolation isolated|trusted] [--tier light|standard|heavy]
+  new <id> [--name <display name>] [--crud [--fields <json-file>]] [--isolation isolated|trusted] [--tier light|standard|heavy]
                                          create plugins/<id> (Go, OpenAPI, migration, frontend, i18n, test, README), then sync;
                                          trusted adds a CODEOWNERS rule for plugins/<id>/
+                                         --fields: add up to 20 typed, localized fields to the CRUD example
   sync [--no-gen-api] [--dba-sql <file>] validate manifests, check webkit_compat + requires, regenerate
                                          cmd/server/plugins_gen.go, web/apps/*/src/plugins_gen.ts, workspaces,
                                          Tailwind globs, plugin API types, plugins.lock, plugins.capabilities.json;
@@ -36,6 +38,7 @@ function parse(argv) {
     else if (a === '--root') o.root = val();
     else if (a === '--name') o.name = val();
     else if (a === '--crud') o.crud = true;
+    else if (a === '--fields') o.fieldsFile = val();
     else if (a === '--isolation') o.isolation = val();
     else if (a === '--tier') o.tier = val();
     else if (a === '--dba-sql') o.dbaSql = val();
@@ -66,7 +69,9 @@ try {
   switch (cmd) {
     case 'new': {
       if (!arg) throw new CliError('usage: webkit-plugin new <id>');
-      const files = newPlugin(root, arg, { name: o.name, isolation: o.isolation, tier: o.tier, crud: o.crud });
+      if (o.fieldsFile && !o.crud) throw new CliError('--fields requires --crud');
+      const fields = o.fieldsFile ? loadFields(o.fieldsFile) : [];
+      const files = newPlugin(root, arg, { name: o.name, isolation: o.isolation, tier: o.tier, crud: o.crud, fields });
       console.log(`created plugins/${arg}:\n  ${files.join('\n  ')}`);
       sync(root, { genApi: !o.noGenApi });
       break;

@@ -7,6 +7,7 @@ import { goModulePath, coreVersion, pascal, CliError } from './util.mjs';
 import { manifestGo } from './gen.mjs';
 import { parseSemver } from './semver.mjs';
 import { crudProfile } from './crud-template.mjs';
+import { validateFields } from './fields.mjs';
 
 export const ID_RE = /^[a-z][a-z0-9_]{1,30}$/;
 
@@ -17,6 +18,7 @@ export function pluginFiles(root, id, opts = {}) {
   const resource = id.replace(/_/g, '-');
   const P = pascal(id);
   const display = name || P;
+  const fields = validateFields(opts.fields ?? []);
   const core = parseSemver(coreVersion(root)) || [1, 0, 0];
   const tpl = buildFiles({
     appName: `${resource}-plugin`.slice(0, 40),
@@ -278,7 +280,7 @@ ${display}. Created with \`webkit-plugin new ${id}\`; see docs/guides/plugins.md
 After editing the manifest or the spec: \`make plugin-sync\`, then \`make plugin-check\` before opening a PR.
 `,
   };
-  return opts.crud ? { ...files, ...crudProfile({ id, resource, P, display, gomod, migrationName: crudMigrationName }) } : files;
+  return opts.crud ? { ...files, ...crudProfile({ id, resource, P, display, gomod, migrationName: crudMigrationName, fields }) } : files;
 }
 
 export const ISOLATIONS = ['isolated', 'trusted'];
@@ -304,6 +306,7 @@ export function newPlugin(root, id, opts = {}) {
   if (fs.existsSync(dir)) throw new CliError(`plugins/${id} already exists`);
   if (opts.isolation && !ISOLATIONS.includes(opts.isolation)) throw new CliError(`--isolation must be ${ISOLATIONS.join(' or ')}`);
   if (opts.tier && !TIERS.includes(opts.tier)) throw new CliError(`--tier must be ${TIERS.join(', ')}`);
+  if (opts.fields?.length && !opts.crud) throw new CliError('--fields requires --crud');
   const files = pluginFiles(root, id, opts);
   const owners = opts.isolation === 'trusted' ? addCodeowners(root, id) : ''; // before writing: fails without CODEOWNERS
   for (const [f, content] of Object.entries(files)) {

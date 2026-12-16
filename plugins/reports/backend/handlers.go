@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,21 +27,33 @@ import (
 
 // Limits of a definition.
 const (
-	maxSources  = 4
+	maxSources  = 12
 	maxRangeDay = 366
 	listLimit   = 500
 )
 
-var charts = []string{"table", "bar", "line"}
+var charts = []string{"table", "bar", "line", "area", "donut", "kpi"}
 
-// Source is one dataset query of a report.
-type Source struct {
-	DatasetID string              `json:"dataset_id"`
-	Query     module.DatasetQuery `json:"query"`
+// WidgetLayout positions and sizes one dashboard card on a 12-column grid.
+type WidgetLayout struct {
+	Col int `json:"col"`
+	Row int `json:"row"`
+	W   int `json:"w"`
+	H   int `json:"h"`
 }
 
-// Definition is what a report shows: one chart over 1-4 sources. RangeDays, when set, replaces the time range of
-// every source with the last RangeDays UTC days at run time (a saved report then stays current).
+// Source is one dataset query + optional widget layout/visual settings of a report/dashboard.
+type Source struct {
+	DatasetID    string              `json:"dataset_id"`
+	Query        module.DatasetQuery `json:"query"`
+	Title        string              `json:"title,omitempty"`
+	Chart        string              `json:"chart,omitempty"`
+	Layout       *WidgetLayout       `json:"layout,omitempty"`
+	ColumnWidths map[string]int      `json:"column_widths,omitempty"`
+}
+
+// Definition is what a report shows: default chart plus 1-12 dashboard widgets/sources. RangeDays, when set,
+// replaces the time range of every source with the last RangeDays UTC days at run time.
 type Definition struct {
 	Chart     string   `json:"chart"`
 	RangeDays int      `json:"range_days,omitempty"`
@@ -147,7 +160,7 @@ func (m *Module) handleDatasets(w http.ResponseWriter, r *http.Request) {
 func (m *Module) validateDefinition(ctx context.Context, d Definition, ptr string) error {
 	var errs []apierr.FieldError
 	if !slices.Contains(charts, d.Chart) {
-		errs = append(errs, apierr.Field(ptr+"/chart", "not_in_enum", "chart must be table, bar or line"))
+		errs = append(errs, apierr.Field(ptr+"/chart", "not_in_enum", "chart must be table, bar, line, area, donut or kpi"))
 	}
 	if d.RangeDays < 0 || d.RangeDays > maxRangeDay {
 		errs = append(errs, apierr.Field(ptr+"/range_days", "out_of_range", fmt.Sprintf("range_days must be between 0 and %d", maxRangeDay)))
@@ -164,6 +177,20 @@ func (m *Module) validateDefinition(ctx context.Context, d Definition, ptr strin
 	}
 	for i, s := range d.Sources {
 		sp := fmt.Sprintf("%s/sources/%d", ptr, i)
+		if len([]rune(s.Title)) > 120 {
+			errs = append(errs, apierr.Field(sp+"/title", "too_long", "Widget title must be at most 120 characters"))
+		}
+		if s.Chart != "" && !slices.Contains(charts, s.Chart) {
+			errs = append(errs, apierr.Field(sp+"/chart", "not_in_enum", "widget chart must be table, bar, line, area, donut or kpi"))
+		}
+		if s.Layout != nil {
+			errs = append(errs, validateWidgetLayout(sp+"/layout", *s.Layout)...)
+		}
+		for col, width := range s.ColumnWidths {
+			if width < 60 || width > 900 {
+				errs = append(errs, apierr.Field(sp+"/column_widths/"+col, "out_of_range", "column width must be between 60 and 900"))
+			}
+		}
 		spec, ok := by[s.DatasetID]
 		if !ok {
 			errs = append(errs, apierr.Field(sp+"/dataset_id", "not_found_reference", "Unknown dataset or not visible to you"))
@@ -182,6 +209,26 @@ func (m *Module) validateDefinition(ctx context.Context, d Definition, ptr strin
 		return apierr.Validation(errs...)
 	}
 	return nil
+}
+
+func validateWidgetLayout(ptr string, l WidgetLayout) []apierr.FieldError {
+	var errs []apierr.FieldError
+	if l.Col < 1 || l.Col > 12 {
+		errs = append(errs, apierr.Field(ptr+"/col", "out_of_range", "col must be between 1 and 12"))
+	}
+	if l.Row < 1 || l.Row > 100 {
+		errs = append(errs, apierr.Field(ptr+"/row", "out_of_range", "row must be between 1 and 100"))
+	}
+	if l.W < 2 || l.W > 12 {
+		errs = append(errs, apierr.Field(ptr+"/w", "out_of_range", "w must be between 2 and 12"))
+	}
+	if l.H < 1 || l.H > 8 {
+		errs = append(errs, apierr.Field(ptr+"/h", "out_of_range", "h must be between 1 and 8"))
+	}
+	if l.Col+l.W-1 > 12 {
+		errs = append(errs, apierr.Field(ptr+"/w", "out_of_range", "col + w - 1 must be <= 12"))
+	}
+	return errs
 }
 
 // withRange applies RangeDays to a source query of a time-ranged dataset.
@@ -269,13 +316,22 @@ func (m *Module) handleRun(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	srcs, err := m.run(r.Context(), rep.Definition)
+	def := rep.Definition
+	if rawDays := strings.TrimSpace(r.URL.Query().Get("range_days")); rawDays != "" {
+		days, convErr := strconv.Atoi(rawDays)
+		if convErr != nil || days < 1 || days > maxRangeDay {
+			httpx.Fail(w, r, apierr.Validation(apierr.Param("range_days", apierr.FieldOutOfRange, fmt.Sprintf("range_days must be between 1 and %d", maxRangeDay))))
+			return
+		}
+		def.RangeDays = days
+	}
+	srcs, err := m.run(r.Context(), def)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.JSON(w, http.StatusOK, RunResult{ReportID: &rep.ID, Chart: rep.Definition.Chart, Sources: srcs})
+	httpx.JSON(w, http.StatusOK, RunResult{ReportID: &rep.ID, Chart: def.Chart, Sources: srcs})
 }
 
 // ---- storage ----

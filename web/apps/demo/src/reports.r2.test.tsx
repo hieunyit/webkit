@@ -277,4 +277,75 @@ describe('reports plugin (R2)', () => {
     const ticks = [...svg.querySelectorAll('text[text-anchor="end"]')].map((x) => x.textContent?.replace(',', '.'));
     expect(ticks).toEqual(['0', '0.05', '0.1', '0.15']);
   });
+
+  it('renders interactive kpi, area, and donut widgets and supports global range_days switching', async () => {
+    const dashboard = {
+      ...overview,
+      id: '01900000-0000-7000-8000-00000000a002',
+      name: 'Executive Dashboard',
+      definition: {
+        chart: 'bar',
+        sources: [
+          { dataset_id: 'inventory.resources', title: 'KPI Total', chart: 'kpi', layout: { col: 1, row: 1, w: 4, h: 1 }, query: { metrics: ['count'], group_by: ['kind'] } },
+          { dataset_id: 'inventory.resources', title: 'Trend Area', chart: 'area', layout: { col: 5, row: 1, w: 4, h: 2 }, query: { metrics: ['count'], group_by: ['kind'] } },
+          { dataset_id: 'inventory.resources', title: 'Share Donut', chart: 'donut', layout: { col: 9, row: 1, w: 4, h: 2 }, query: { metrics: ['count'], group_by: ['kind'] } },
+        ],
+      },
+    };
+    const r = renderModule(reports, {
+      path: '/reports',
+      permissions: ['reports:read'],
+      api: {
+        [`GET /reports/${dashboard.id}/results`]: {
+          ...run,
+          report_id: dashboard.id,
+          sources: [run.sources[1], run.sources[1], run.sources[1]],
+        },
+        'GET /reports': { items: [dashboard] },
+      },
+    });
+    expect(await screen.findByTestId('report-kpi')).toHaveTextContent('10');
+    expect(await screen.findByTestId('report-area')).toBeInTheDocument();
+    expect(await screen.findByTestId('report-donut')).toBeInTheDocument();
+
+    const rangeSelect = screen.getByLabelText(/last n days|n ngày gần nhất/i);
+    fireEvent.change(rangeSelect, { target: { value: '7' } });
+    await waitFor(() =>
+      expect(r.api.calls.some((c) => c.path.includes(`/reports/${dashboard.id}/results`) && c.query === '?range_days=7')).toBe(true),
+    );
+  });
+
+  it('allows selecting, resizing, changing chart type, and saving dashboard layout', async () => {
+    const mine = own({
+      chart: 'bar',
+      sources: [
+        { dataset_id: 'inventory.resources', title: 'Widget A', chart: 'bar', layout: { col: 1, row: 1, w: 6, h: 2 }, query: { metrics: ['count'], group_by: ['kind'] } },
+        { dataset_id: 'inventory.resources', title: 'Widget B', chart: 'table', layout: { col: 7, row: 1, w: 6, h: 2 }, query: { metrics: ['count'], group_by: ['kind'] } },
+      ],
+    });
+    const r = renderModule(reports, {
+      path: '/reports',
+      permissions: ['reports:read', 'reports:write'],
+      api: {
+        'GET /reports/datasets': datasets,
+        [`GET /reports/${overview.id}/results`]: { ...run, sources: [run.sources[1], run.sources[1]] },
+        [`PATCH /reports/${overview.id}`]: mine,
+        'GET /reports': { items: [mine] },
+      },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /customize layout|sắp xếp bố cục/i }));
+    const inspector = await screen.findByTestId('widget-inspector-bar');
+    expect(inspector).toBeInTheDocument();
+
+    fireEvent.click(within(inspector).getByRole('button', { name: '1/3' }));
+    fireEvent.change(within(inspector).getByLabelText(/^(chart|biểu đồ)$/i), { target: { value: 'donut' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /save layout|lưu bố cục/i }));
+    await waitFor(() => expect(r.api.calls.some((c) => c.method === 'PATCH')).toBe(true));
+    const patchBody = r.api.calls.find((c) => c.method === 'PATCH')?.body as {
+      definition: { sources: Array<{ chart?: string; layout?: { w: number } }> };
+    };
+    expect(patchBody.definition.sources[0]?.layout?.w).toBe(4);
+    expect(patchBody.definition.sources[0]?.chart).toBe('donut');
+  });
 });

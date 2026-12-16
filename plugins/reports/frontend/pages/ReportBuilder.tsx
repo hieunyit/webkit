@@ -11,20 +11,42 @@ import { ReportChart } from './ReportChart';
 // runs the unsaved definition (POST /reports:preview); Save creates or updates (PATCH with If-Match). PATCH replaces
 // the whole definition, so a draft keeps every query field it does not edit (time range, limit, order, row level).
 
+import type { ChartType, ReportSource } from '../api/client';
+
 type Filter = NonNullable<DatasetQuery['filters']>[number];
 type FilterSpec = Dataset['filters'][number];
 // edited: the user changed the values, so blank ones are unfilled inputs; a blank value loaded from the server is a real one.
 type FilterDraft = Filter & { edited?: boolean };
-type Draft = { dataset_id: string; metrics: string[]; group_by: string[]; filters: FilterDraft[]; rest: Omit<DatasetQuery, 'metrics' | 'group_by' | 'filters'> };
+type Draft = {
+  dataset_id: string;
+  title?: string;
+  chart?: ChartType;
+  layout?: ReportSource['layout'];
+  column_widths?: ReportSource['column_widths'];
+  metrics: string[];
+  group_by: string[];
+  filters: FilterDraft[];
+  rest: Omit<DatasetQuery, 'metrics' | 'group_by' | 'filters'>;
+};
 
-const MAX_SOURCES = 4;
+const MAX_SOURCES = 12;
 const MAX_FILTERS = 20; // the server's limit per query
 const emptyDraft = (): Draft => ({ dataset_id: '', metrics: [], group_by: [], filters: [], rest: {} });
 const newFilter = (f: FilterSpec): FilterDraft => ({ field: f.name, op: f.ops?.[0] ?? 'eq', values: [''], edited: true });
 
 function toDraft(s: ReportDefinition['sources'][number]): Draft {
   const { metrics = [], group_by = [], filters = [], ...rest } = s.query;
-  return { dataset_id: s.dataset_id, metrics, group_by, filters, rest };
+  return {
+    dataset_id: s.dataset_id,
+    ...(s.title ? { title: s.title } : {}),
+    ...(s.chart ? { chart: s.chart } : {}),
+    ...(s.layout ? { layout: s.layout } : {}),
+    ...(s.column_widths ? { column_widths: s.column_widths } : {}),
+    metrics,
+    group_by,
+    filters,
+    rest,
+  };
 }
 
 function toSource(d: Draft): ReportDefinition['sources'][number] {
@@ -33,7 +55,14 @@ function toSource(d: Draft): ReportDefinition['sources'][number] {
   if (filters.length) query.filters = filters;
   // Sorting by a metric the user just removed would be refused (removed dimensions: see group_by); no metrics = all.
   if (d.rest.order_by && d.metrics.length) query.order_by = d.rest.order_by.filter((o) => d.metrics.includes(o.field) || d.group_by.includes(o.field));
-  return { dataset_id: d.dataset_id, query };
+  return {
+    dataset_id: d.dataset_id,
+    query,
+    ...(d.title?.trim() ? { title: d.title.trim() } : {}),
+    ...(d.chart ? { chart: d.chart } : {}),
+    ...(d.layout ? { layout: d.layout } : {}),
+    ...(d.column_widths && Object.keys(d.column_widths).length > 0 ? { column_widths: d.column_widths } : {}),
+  };
 }
 
 // The API speaks English only: the UI localizes by error code and shows the JSON pointer of a field error.
@@ -219,7 +248,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
           <div className="space-y-1">
             <Label htmlFor="rep-chart">{t('builder.chart')}</Label>
             <Select id="rep-chart" value={chart} onChange={(e) => setChart(e.target.value as ReportDefinition['chart'])}>
-              {(['table', 'bar', 'line'] as const).map((c) => (
+              {(['table', 'bar', 'line', 'area', 'donut', 'kpi'] as const).map((c) => (
                 <option key={c} value={c}>
                   {t(`chart.${c}`)}
                 </option>
@@ -265,6 +294,34 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
                   </Button>
                 )}
               </div>
+              {ds && (
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label htmlFor={`wt-${i}`}>{t('builder.widgetTitle')}</Label>
+                    <Input
+                      id={`wt-${i}`}
+                      value={d.title ?? ''}
+                      maxLength={120}
+                      onChange={(e) => update(i, { title: e.target.value || undefined })}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor={`wc-${i}`}>{t('builder.widgetChart')}</Label>
+                    <Select
+                      id={`wc-${i}`}
+                      value={d.chart ?? ''}
+                      onChange={(e) => update(i, { chart: (e.target.value || undefined) as ChartType | undefined })}
+                    >
+                      <option value="">{t('builder.inheritChart')}</option>
+                      {(['kpi', 'bar', 'line', 'area', 'donut', 'table'] as const).map((c) => (
+                        <option key={c} value={c}>
+                          {t(`chart.${c}`)}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                </div>
+              )}
               {ds && (
                 <div className="grid gap-3 md:grid-cols-3">
                   <div role="group" aria-label={t('builder.metrics')} className="space-y-1">
@@ -353,11 +410,12 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
               const columnLabels = Object.fromEntries(
                 [...(dataset?.dimensions ?? []), ...(dataset?.metrics ?? [])].map((field) => [field.name, label(field.label) || field.name]),
               );
-              const title = label(s.title) || s.dataset_id;
+              const srcDraft = drafts.filter((d) => d.dataset_id)[i];
+              const title = srcDraft?.title || label(s.title) || s.dataset_id;
               return (
                 <div key={`${s.dataset_id}-${i}`} className="space-y-2">
                   <h3 className="text-[length:var(--wk-text-sm)] font-semibold">{title}</h3>
-                  <ReportChart source={s} chart={preview.chart} title={title} columnLabels={columnLabels} />
+                  <ReportChart source={s} chart={(srcDraft?.chart ?? preview.chart) as ChartType} title={title} columnLabels={columnLabels} />
                 </div>
               );
             })}

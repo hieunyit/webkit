@@ -1,6 +1,8 @@
 package backend
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/hieunyit/webkit/go/module"
@@ -29,4 +31,18 @@ func TestManifest(t *testing.T) {
 	if !m.Capabilities.AllowsRoute("/reports") {
 		t.Error("route /reports is not declared in capabilities.routes")
 	}
+}
+
+func TestWidgetLayoutValidation(t *testing.T) {
+	if errs := validateWidgetLayout("/definition/sources/0/layout", WidgetLayout{Col: 1, Row: 1, W: 6, H: 2}); len(errs) != 0 {
+		t.Fatalf("expected valid layout, got %+v", errs)
+	}
+	if errs := validateWidgetLayout("/definition/sources/0/layout", WidgetLayout{Col: 9, Row: 1, W: 6, H: 2}); len(errs) == 0 {
+		t.Fatal("expected col + w - 1 > 12 validation error")
+	}
+	if errs := validateWidgetLayout("/definition/sources/0/layout", WidgetLayout{Col: 1, Row: 1, W: 1, H: 0}); len(errs) < 2 {
+		t.Fatalf("expected w and h out_of_range errors, got %+v", errs)
+	}
+	// Verify valid request path compiles cleanly with httptest
+	_ = httptest.NewRequest(http.MethodGet, "/reports/datasets", nil)
 }

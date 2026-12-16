@@ -8,10 +8,15 @@ capability, API-contract, permission, audit, or isolation guarantees.
 - **Implemented:** `webkit-plugin new <id> --crud` generates a typed CRUD resource, migration, audited and ETag-checked
   handlers, localized list/detail pages, guarded dialogs, and is validated by CLI tests, plugin ESLint, and workspace
   typecheck. `make plugin-preflight` remains the fast local gate.
+- **Implemented:** `--fields <json-file>` adds up to 20 validated string, integer, number, boolean, or enum attributes;
+  the generator keeps the field allowlist in OpenAPI, validates values in Go, stores them in plugin-owned JSONB, and
+  creates localized forms and detail/list columns. Metadata cannot declare SQL, permissions, or scope behavior.
+- **Implemented:** Storybook's `Golden patterns/Enterprise pages` documents list with filters, detail with history,
+  hub with a form, and a large dialog with a table.
 - **Implemented:** the core MCP endpoint is deployment-configured, disabled by default, stateless, OAuth resource
   audience-bound, permission-checked and audited. See [the operator guide](../guides/mcp.md).
-- **Next:** metadata-driven `--fields` generation and the four Storybook/Docs golden patterns. The CRUD profile is the
-  foundation for those additions; neither arbitrary SQL nor inferred tenant policy will be generated.
+- **Next:** contextual server filters and URL state in generated CRUD resources. The current profile keeps its bounded
+  default list API; field metadata does not invent query or tenant-scope rules.
 
 ## Plugin creation: progressive paths
 
@@ -32,14 +37,14 @@ Make the common path forgiving without discarding the production gates:
 
 1. Add `--crud` as a curated profile; do not ask new authors to discover every framework convention before they can
    see a working page.
-2. Add a `--fields <file>` option after the profile is stable. The file should be a small field description (name,
-   type, required, searchable, sortable, localized label), from which OpenAPI, validation, basic forms and table
-   columns can be generated. Arbitrary SQL, permissions, scope rules, and destructive actions remain explicit code.
+2. The `--fields <file>` option is implemented for bounded typed attributes (name, type, required, enum values,
+   localized label). Searchable/sortable metadata can be added after an explicit API query contract exists. Arbitrary
+   SQL, permissions, scope rules, and destructive actions remain explicit code.
 3. Add a `webkit-plugin doctor` or `make plugin-preflight` command that runs the fast author feedback checks. Keep
    security, SQL, dependency, license and supply-chain checks in CI; the local preflight is a shorter inner loop, not
    a bypass for CI.
-4. Publish four examples in docs/Storybook: list with filters and URL state, detail with audit history, hub with
-   tabs and a form, and large FormDialog with a table. Link every generated page to the matching example.
+4. Four Storybook examples are implemented in `web/packages/webkit-ui/src/stories/GoldenPatterns.stories.tsx`.
+   Add generated-page links to those examples in a follow-up docs pass.
 
 ## Lessons to borrow from Gin-Vue-Admin
 

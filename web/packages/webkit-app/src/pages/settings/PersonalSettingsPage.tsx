@@ -19,6 +19,9 @@ import {
   UpdateMeBodySchema,
   collectPages,
   errorText,
+  readNavigationPreference,
+  writeNavigationPreference,
+  type NavigationPreference,
 } from '@hieunyit/webkit-core';
 import {
   Alert,
@@ -56,6 +59,8 @@ import {
 } from '@hieunyit/webkit-ui';
 import { createAttestation } from '../../lib/webauthn';
 import { RecoveryCodesList } from '../auth/RecoveryCodesList';
+import { useActiveModules } from '../../shell/plugins';
+import { ADMIN_ACCESS } from '../../shell/adminAccess';
 import { datePlus } from '../../lib/formDates';
 import { parseScope } from '../../lib/scope';
 import { PermissionPicker } from '../admin/rbac/PermissionPicker';
@@ -594,13 +599,44 @@ function AppearanceTab() {
   const { t, i18n } = useTranslation('core');
   const { theme, density } = useTheme();
   const { preferences } = useAuth();
-  // Lưu lên server (PATCH /me/preferences, PATCH /me); localStorage chỉ là cache. Lỗi: toast, giá trị tự hoàn lại.
+  const modules = useActiveModules();
+  const { hasPermission } = usePermissions();
   const actions = usePreferenceActions();
   const { toast } = useToast();
+  const [navigation, setNavigation] = useState<NavigationPreference>(readNavigationPreference);
+  const navEntries = React.useMemo(() => {
+    const entries: Array<{ to: string; label: string; section: 'main' | 'admin' }> = [{ to: '/', label: t('nav.home'), section: 'main' }];
+    const admin = [
+      ['/admin/iam', 'nav.adminIam', ADMIN_ACCESS.iam],
+      ['/admin/rbac', 'nav.adminRbac', ADMIN_ACCESS.rbac],
+      ['/admin/security', 'nav.adminSecurity', ADMIN_ACCESS.security],
+      ['/admin/system', 'nav.adminSystem', ADMIN_ACCESS.system],
+    ] as const;
+    for (const [to, key, permissions] of admin) {
+      if (permissions.some((permission) => hasPermission(permission))) entries.push({ to, label: t(key), section: 'admin' });
+    }
+    for (const mod of modules) {
+      for (const item of mod.nav) {
+        if (hasPermission(item.permission)) {
+          entries.push({
+            to: item.to,
+            label: i18n.exists(`${mod.id}:${item.label}`) ? i18n.t(`${mod.id}:${item.label}`) : item.label,
+            section: item.section,
+          });
+        }
+      }
+    }
+    return entries;
+  }, [modules, hasPermission, t, i18n]);
+  const saveNavigation = (nextOrder: string[], nextHidden: string[]) => {
+    const next = { order: nextOrder, hidden: nextHidden };
+    setNavigation(next);
+    writeNavigationPreference(next);
+  };
   const persist = (p: Promise<unknown>) =>
     void p.catch((err) =>
       toast({
-        // 412: tuỳ chọn vừa đổi ở nơi khác; updatePreferences đã nạp bản mới, chỉ cần báo thử lại.
+        // 412: tuỳ chọn vừa đổi ở nơi khác; tải lại trang nếu thao tác tiếp tục thất bại.
         title: isConflict412(err) ? t('errors.conflict412Toast') : errorText(err, t),
         tone: 'danger',
       }),
@@ -657,6 +693,44 @@ function AppearanceTab() {
             <option value="en">{t('app.localeEnglish')}</option>
           </Select>
         </FormField>
+      </CardContent>
+      <CardContent className="space-y-3 border-t border-[var(--wk-border)]">
+        <div>
+          <h3 className="text-[length:var(--wk-text-sm)] font-semibold">{t('settings.navigationTitle')}</h3>
+          <p className="mt-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('settings.navigationHint')}</p>
+        </div>
+        <ol className="divide-y divide-[var(--wk-border)] rounded-[var(--wk-r-2)] border border-[var(--wk-border)]">
+          {[...navEntries]
+            .sort((a, b) => {
+              if (a.section !== b.section) return a.section === 'main' ? -1 : 1;
+              const saved = navigation.order;
+              const ai = saved.indexOf(a.to);
+              const bi = saved.indexOf(b.to);
+              return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
+            })
+            .map((entry, index, ordered) => {
+              const hidden = navigation.hidden.includes(entry.to);
+              const toggleHidden = () => {
+                const old = navigation.hidden;
+                saveNavigation(navigation.order.length ? navigation.order : ordered.map((item) => item.to), hidden ? old.filter((p) => p !== entry.to) : [...old, entry.to]);
+              };
+              const move = (delta: number) => {
+                const next = ordered.map((item) => item.to);
+                const target = index + delta;
+                if (target < 0 || target >= next.length || ordered[target]?.section !== entry.section || entry.to === '/') return;
+                [next[index], next[target]] = [next[target]!, next[index]!];
+                saveNavigation(next, navigation.hidden);
+              };
+              return (
+                <li key={entry.to} className="flex items-center gap-3 px-3 py-2">
+                  <span className={`min-w-0 flex-1 truncate text-[length:var(--wk-text-sm)] ${hidden ? 'text-[var(--wk-muted-fg)] line-through' : ''}`}>{entry.label}</span>
+                  <Button type="button" variant="ghost" size="sm" disabled={entry.to === '/' || index === 0 || ordered[index - 1]?.section !== entry.section} aria-label={t('settings.navigationMoveUp', { name: entry.label })} onClick={() => move(-1)}>↑</Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={entry.to === '/' || index === ordered.length - 1 || ordered[index + 1]?.section !== entry.section} aria-label={t('settings.navigationMoveDown', { name: entry.label })} onClick={() => move(1)}>↓</Button>
+                  <Switch checked={!hidden} disabled={entry.to === '/'} aria-label={hidden ? t('settings.navigationShow', { name: entry.label }) : t('settings.navigationHide', { name: entry.label })} onCheckedChange={toggleHidden} />
+                </li>
+              );
+            })}
+        </ol>
       </CardContent>
     </Card>
   );

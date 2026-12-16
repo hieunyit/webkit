@@ -1,20 +1,34 @@
-import { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@hieunyit/webkit-ui';
-import type { SourceResult } from '../api/client';
+import { ArrowDown, ArrowUp, ArrowUpDown, Download, Search } from 'lucide-react';
+import {
+  Badge,
+  Button,
+  Input,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@hieunyit/webkit-ui';
+import type { ChartType, SourceResult } from '../api/client';
 import { downloadReportCsv } from './reportCsv';
 
-// A small SVG chart (no chart library: the page stays a few KB). One series per chart: the first dimension on the
-// x axis and the first metric on the y axis, in the theme's primary color (single hue, the title names the series,
-// so no legend). Hover/focus on a mark shows its value; a table view of the same rows is one click away. Results
-// with no dimension are shown as numbers (stat tiles), more than one dimension as a table.
-
-type Chart = 'table' | 'bar' | 'line';
 type Cell = string | number | boolean | null;
 
 const W = 600;
 const H = 240;
 const PAD = { top: 12, right: 12, bottom: 40, left: 48 };
+const SERIES_COLORS = [
+  'var(--wk-primary)',
+  'var(--wk-success)',
+  'var(--wk-warning)',
+  'var(--wk-env-dev)',
+  'var(--wk-danger)',
+  'var(--wk-muted-fg)',
+];
 
 function nice(v: number): number {
   const p = 10 ** Math.floor(Math.log10(v));
@@ -35,7 +49,7 @@ function axis(values: number[]): number[] {
   const step = nice((max - min || 1) / 4);
   const from = Math.floor(min / step);
   const to = Math.max(from + 1, Math.ceil(max / step));
-  return Array.from({ length: to - from + 1 }, (_, i) => Number(((from + i) * step).toPrecision(12)) + 0); // + 0: no "-0"
+  return Array.from({ length: to - from + 1 }, (_, i) => Number(((from + i) * step).toPrecision(12)) + 0);
 }
 
 export function ReportChart({
@@ -43,25 +57,32 @@ export function ReportChart({
   chart,
   title,
   columnLabels = {},
+  columnWidths = {},
+  editableWidths = false,
+  onColumnWidthsChange,
 }: {
   source: SourceResult;
-  chart: Chart;
+  chart: ChartType;
   title: string;
   columnLabels?: Record<string, string>;
+  columnWidths?: Record<string, number>;
+  editableWidths?: boolean;
+  onColumnWidthsChange?: (next: Record<string, number>) => void;
 }) {
   const { t, i18n } = useTranslation('reports');
-  // Another chart type starts with its own default view (the component stays mounted in the builder preview).
   const [asTable, setAsTable] = useState(chart === 'table');
   const [prevChart, setPrevChart] = useState(chart);
   if (prevChart !== chart) {
     setPrevChart(chart);
     setAsTable(chart === 'table');
   }
+
   const fmt = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
   const fmtAxis = useMemo(
     () => new Intl.NumberFormat(i18n.language, { notation: 'compact', maximumSignificantDigits: 3 }),
     [i18n.language],
   );
+
   const columns = source.columns ?? [];
   const rows = (source.rows ?? []) as Cell[][];
   const dims = columns.filter((c) => c.role === 'dimension');
@@ -70,7 +91,9 @@ export function ReportChart({
   const metric = metrics.find((m) => m.name === selectedMetric) ?? metrics[0];
   const metricIndex = metric ? columns.findIndex((c) => c.name === metric.name) : -1;
   const metricLabel = metric ? columnLabels[metric.name] || metric.name : '';
-  const show = (v: Cell) => (typeof v === 'number' ? (Number.isFinite(v) ? fmt.format(v) : '—') : v === null || v === '' ? '—' : String(v));
+
+  const show = (v: Cell) =>
+    typeof v === 'number' ? (Number.isFinite(v) ? fmt.format(v) : '—') : v === null || v === '' ? '—' : String(v);
 
   if (source.error) {
     const key = `error.${source.error.code}`;
@@ -83,59 +106,37 @@ export function ReportChart({
   if (rows.length === 0) {
     return <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('chart.empty')}</p>;
   }
-  if (dims.length === 0) {
+
+  // KPI Card Mode: either explicit `chart === 'kpi'` or zero dimensions (scalar metrics)
+  if (chart === 'kpi' || dims.length === 0) {
     return (
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex flex-wrap gap-6">
-            {metrics.map((m, i) => (
-              <div key={m.name}>
-                <div className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{columnLabels[m.name] || m.name}</div>
-                <div className="font-mono text-2xl font-semibold text-[var(--wk-fg)]">{show(rows[0]?.[columns.findIndex((c) => c.name === m.name)] ?? null)}</div>
-              </div>
-            ))}
-          </div>
-          <Button variant="secondary" size="sm" onClick={() => downloadReportCsv(source, title, columnLabels)}>
-            {t('chart.exportCsv')}
-          </Button>
-        </div>
-      </div>
+      <KpiTile
+        source={source}
+        title={title}
+        columns={columns}
+        rows={rows}
+        dims={dims}
+        metrics={metrics}
+        columnLabels={columnLabels}
+        show={show}
+        fmt={fmt}
+      />
     );
   }
+
   const chartable = chart !== 'table' && dims.length === 1 && metrics.length > 0 && metricIndex >= 0;
-  const table = (
-    <Table data-testid="report-table">
-      <TableHeader>
-        <TableRow>
-          {columns.map((c) => (
-            <TableHead key={c.name} className={c.role === 'metric' ? 'text-right' : undefined}>
-              {columnLabels[c.name] || c.name}
-            </TableHead>
-          ))}
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {rows.map((r, i) => (
-          <TableRow key={i}>
-            {r.map((v, j) => (
-              <TableCell key={j} className={columns[j]?.role === 'metric' ? 'text-right font-mono' : undefined}>
-                {show(v)}
-              </TableCell>
-            ))}
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
-  );
+
   return (
-    <div className="space-y-2">
+    <div className="flex min-h-0 flex-1 flex-col space-y-2">
       {chartable && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {metrics.length > 1 && (
               <Select aria-label={t('chart.metric')} value={metric?.name} onChange={(e) => setSelectedMetric(e.target.value)}>
                 {metrics.map((m) => (
-                  <option key={m.name} value={m.name}>{columnLabels[m.name] || m.name}</option>
+                  <option key={m.name} value={m.name}>
+                    {columnLabels[m.name] || m.name}
+                  </option>
                 ))}
               </Select>
             )}
@@ -144,31 +145,421 @@ export function ReportChart({
             </Button>
           </div>
           <Button variant="secondary" size="sm" onClick={() => downloadReportCsv(source, title, columnLabels)}>
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
             {t('chart.exportCsv')}
           </Button>
         </div>
       )}
+
       {chartable && !asTable ? (
-        <Plot
-          chart={chart}
-          title={`${title} · ${metricLabel}`}
-          labels={rows.map((r) => show(r[0] ?? null))}
-          values={rows.map((r) => safeNum(r[metricIndex]))}
-          show={(v) => fmt.format(v)}
-          showAxis={(v) => fmtAxis.format(v)}
-        />
+        chart === 'donut' ? (
+          <DonutPlot
+            title={`${title} · ${metricLabel}`}
+            labels={rows.map((r) => show(r[0] ?? null))}
+            values={rows.map((r) => Math.max(0, safeNum(r[metricIndex])))}
+            show={(v) => fmt.format(v)}
+          />
+        ) : (
+          <Plot
+            chart={chart}
+            title={`${title} · ${metricLabel}`}
+            labels={rows.map((r) => show(r[0] ?? null))}
+            values={rows.map((r) => safeNum(r[metricIndex]))}
+            show={(v) => fmt.format(v)}
+            showAxis={(v) => fmtAxis.format(v)}
+          />
+        )
       ) : (
-        table
+        <ResizableReportTable
+          columns={columns}
+          rows={rows}
+          columnLabels={columnLabels}
+          columnWidths={columnWidths}
+          editableWidths={editableWidths}
+          onColumnWidthsChange={onColumnWidthsChange}
+          onExportCsv={() => downloadReportCsv(source, title, columnLabels)}
+          show={show}
+        />
       )}
-      {!chartable && rows.length > 0 && (
-        <div className="flex justify-end">
-          <Button variant="secondary" size="sm" onClick={() => downloadReportCsv(source, title, columnLabels)}>
-            {t('chart.exportCsv')}
-          </Button>
+
+      {!chartable && chart !== 'table' && (
+        <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('chart.oneDimension')}</p>
+      )}
+      {source.is_truncated && (
+        <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('chart.truncated')}</p>
+      )}
+    </div>
+  );
+}
+
+function KpiTile({
+  source,
+  title,
+  columns,
+  rows,
+  dims,
+  metrics,
+  columnLabels,
+  show,
+  fmt,
+}: {
+  source: SourceResult;
+  title: string;
+  columns: NonNullable<SourceResult['columns']>;
+  rows: Cell[][];
+  dims: NonNullable<SourceResult['columns']>;
+  metrics: NonNullable<SourceResult['columns']>;
+  columnLabels: Record<string, string>;
+  show: (v: Cell) => string;
+  fmt: Intl.NumberFormat;
+}) {
+  const { t } = useTranslation('reports');
+  const firstMetric = metrics[0];
+  const metricIdx = firstMetric ? columns.findIndex((c) => c.name === firstMetric.name) : -1;
+
+  // When grouped by 1 dimension, aggregate total across buckets & expose top breakdown pills.
+  const totalVal =
+    dims.length === 0
+      ? rows[0]?.[metricIdx] ?? 0
+      : rows.reduce((acc, r) => acc + safeNum(r[metricIdx]), 0);
+
+  const breakdown =
+    dims.length === 1 && metricIdx >= 0
+      ? [...rows]
+          .sort((a, b) => safeNum(b[metricIdx]) - safeNum(a[metricIdx]))
+          .slice(0, 3)
+          .map((r) => ({ label: show(r[0] ?? null), val: show(r[metricIdx] ?? 0) }))
+      : [];
+
+  return (
+    <div className="flex h-full flex-col justify-between gap-3" data-testid="report-kpi">
+      <div className="flex items-start justify-between gap-2">
+        <div className="space-y-1">
+          {metrics.length > 1 && dims.length === 0 ? (
+            <div className="flex flex-wrap gap-5">
+              {metrics.map((m) => (
+                <div key={m.name}>
+                  <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                    {columnLabels[m.name] || m.name}
+                  </div>
+                  <div className="font-mono text-2xl font-semibold tabular-nums text-[var(--wk-fg)]">
+                    {show(rows[0]?.[columns.findIndex((c) => c.name === m.name)] ?? null)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--wk-fg)]">
+                {typeof totalVal === 'number' ? fmt.format(totalVal) : show(totalVal)}
+              </div>
+              {firstMetric && (
+                <div className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                  {columnLabels[firstMetric.name] || firstMetric.name}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          title={t('chart.exportCsv')}
+          aria-label={t('chart.exportCsv')}
+          onClick={() => downloadReportCsv(source, title, columnLabels)}
+        >
+          <Download className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+      </div>
+
+      {breakdown.length > 0 && (
+        <div className="flex min-h-[52px] flex-wrap content-start items-start gap-1.5 border-t border-[var(--wk-border)] pt-2">
+          {breakdown.map((b) => (
+            <Badge key={b.label} variant="default" className="font-mono font-normal">
+              <span className="text-[var(--wk-muted-fg)]">{b.label}:</span> {b.val}
+            </Badge>
+          ))}
         </div>
       )}
-      {!chartable && chart !== 'table' && <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('chart.oneDimension')}</p>}
-      {source.is_truncated && <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('chart.truncated')}</p>}
+    </div>
+  );
+}
+
+function ResizableReportTable({
+  columns,
+  rows,
+  columnLabels,
+  columnWidths,
+  editableWidths,
+  onColumnWidthsChange,
+  onExportCsv,
+  show,
+}: {
+  columns: NonNullable<SourceResult['columns']>;
+  rows: Cell[][];
+  columnLabels: Record<string, string>;
+  columnWidths: Record<string, number>;
+  editableWidths: boolean;
+  onColumnWidthsChange?: (next: Record<string, number>) => void;
+  onExportCsv?: () => void;
+  show: (v: Cell) => string;
+}) {
+  const { t } = useTranslation('reports');
+  const [filter, setFilter] = useState('');
+  const [sortCol, setSortCol] = useState<number | null>(null);
+  const [sortDesc, setSortDesc] = useState(false);
+  const dragRef = useRef<{ col: string; startX: number; startW: number } | null>(null);
+
+  const visibleRows = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    const base = !q
+      ? rows
+      : rows.filter((r) => r.some((cell) => String(cell ?? '').toLowerCase().includes(q)));
+
+    if (sortCol === null) return base;
+    return [...base].sort((a, b) => {
+      const av = a[sortCol];
+      const bv = b[sortCol];
+      let cmp = 0;
+      if (typeof av === 'number' && typeof bv === 'number') {
+        cmp = av - bv;
+      } else {
+        cmp = String(av ?? '').localeCompare(String(bv ?? ''), undefined, { numeric: true });
+      }
+      return sortDesc ? -cmp : cmp;
+    });
+  }, [filter, rows, sortCol, sortDesc]);
+
+  function startColResize(e: React.PointerEvent<HTMLDivElement>, colName: string) {
+    if (!onColumnWidthsChange) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const th = e.currentTarget.parentElement;
+    const startW = columnWidths[colName] ?? (th ? th.getBoundingClientRect().width : 140);
+    dragRef.current = { col: colName, startX: e.clientX, startW };
+    const handleMove = (ev: PointerEvent) => {
+      if (!dragRef.current) return;
+      const w = Math.max(60, Math.min(900, Math.round(dragRef.current.startW + (ev.clientX - dragRef.current.startX))));
+      onColumnWidthsChange({ ...columnWidths, [dragRef.current.col]: w });
+    };
+    const handleUp = () => {
+      dragRef.current = null;
+      window.removeEventListener('pointermove', handleMove);
+      window.removeEventListener('pointerup', handleUp);
+    };
+    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointerup', handleUp);
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col space-y-2">
+      {(rows.length > 5 || onExportCsv) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {rows.length > 5 ? (
+            <div className="relative min-w-[160px] flex-1 sm:max-w-xs">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+              <Input
+                value={filter}
+                onChange={(e) => setFilter(e.target.value)}
+                placeholder={t('table.filterPlaceholder')}
+                aria-label={t('table.filterPlaceholder')}
+                className="h-8 pl-8 text-[length:var(--wk-text-xs)]"
+              />
+            </div>
+          ) : (
+            <span />
+          )}
+          {onExportCsv && (
+            <Button variant="secondary" size="sm" onClick={onExportCsv}>
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('chart.exportCsv')}
+            </Button>
+          )}
+        </div>
+      )}
+
+      <div className="min-h-0 flex-1 overflow-auto rounded-[var(--wk-r-2)] border border-[var(--wk-border)]">
+        <Table
+          data-testid="report-table"
+          style={Object.keys(columnWidths).length > 0 ? { tableLayout: 'fixed' } : undefined}
+        >
+          <TableHeader>
+            <TableRow>
+              {columns.map((c, colIdx) => {
+                const width = columnWidths[c.name];
+                const isSorted = sortCol === colIdx;
+                return (
+                  <TableHead
+                    key={c.name}
+                    style={width ? { width: `${width}px`, minWidth: '60px' } : undefined}
+                    className={`group relative select-none ${c.role === 'metric' ? 'text-right' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (sortCol === colIdx) {
+                          setSortDesc((d) => !d);
+                        } else {
+                          setSortCol(colIdx);
+                          setSortDesc(c.role === 'metric');
+                        }
+                      }}
+                      className={`inline-flex max-w-full items-center gap-1 hover:text-[var(--wk-fg)] ${c.role === 'metric' ? 'flex-row-reverse' : ''}`}
+                    >
+                      <span className="truncate">{columnLabels[c.name] || c.name}</span>
+                      {isSorted ? (
+                        sortDesc ? (
+                          <ArrowDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ArrowUp className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        )
+                      ) : (
+                        <ArrowUpDown className="h-3 w-3 shrink-0 opacity-40" aria-hidden="true" />
+                      )}
+                    </button>
+                    {editableWidths && onColumnWidthsChange && (
+                      <div
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={t('table.resizeColumn', { column: columnLabels[c.name] || c.name })}
+                        onPointerDown={(e) => startColResize(e, c.name)}
+                        className="absolute right-0 top-1 bottom-1 flex w-2.5 cursor-col-resize items-center justify-center rounded hover:bg-[var(--wk-primary)]/20"
+                      >
+                        <span className="h-3.5 w-px bg-[var(--wk-border)] group-hover:bg-[var(--wk-primary)]" />
+                      </div>
+                    )}
+                  </TableHead>
+                );
+              })}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visibleRows.map((r, i) => (
+              <TableRow key={i}>
+                {r.map((v, j) => {
+                  const text = show(v);
+                  const hasWidth = Boolean(columnWidths[columns[j]?.name ?? '']);
+                  return (
+                    <TableCell
+                      key={j}
+                      title={hasWidth ? text : undefined}
+                      className={
+                        (columns[j]?.role === 'metric' ? 'text-right font-mono tabular-nums' : '') +
+                        (hasWidth ? ' truncate' : '')
+                      }
+                    >
+                      {text}
+                    </TableCell>
+                  );
+                })}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
+
+function DonutPlot({
+  title,
+  labels,
+  values,
+  show,
+}: {
+  title: string;
+  labels: string[];
+  values: number[];
+  show: (v: number) => string;
+}) {
+  const id = useId();
+  const [hover, setHover] = useState<number | null>(null);
+  const total = values.reduce((a, b) => a + b, 0);
+
+  if (total <= 0) {
+    return (
+      <div className="py-6 text-center text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
+        {title}
+      </div>
+    );
+  }
+
+  const cx = 90;
+  const cy = 90;
+  const radius = 64;
+  const circumference = 2 * Math.PI * radius;
+  let acc = 0;
+
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-4" data-testid="report-donut">
+      <div className="relative shrink-0">
+        <svg width={180} height={180} viewBox="0 0 180 180" role="graphics-document" aria-labelledby={`${id}-donut`}>
+          <title id={`${id}-donut`}>{title}</title>
+          {values.map((v, i) => {
+            const frac = v / total;
+            const dash = frac * circumference;
+            const offset = -(acc * circumference);
+            acc += frac;
+            const color = SERIES_COLORS[i % SERIES_COLORS.length]!;
+            const active = hover === null || hover === i;
+            return (
+              <circle
+                key={i}
+                cx={cx}
+                cy={cy}
+                r={radius}
+                fill="none"
+                stroke={color}
+                strokeWidth={hover === i ? 26 : 22}
+                strokeDasharray={`${dash} ${circumference}`}
+                strokeDashoffset={offset}
+                transform={`rotate(-90 ${cx} ${cy})`}
+                opacity={active ? 1 : 0.45}
+                tabIndex={0}
+                role="graphics-symbol"
+                aria-label={`${labels[i]}: ${show(v)}`}
+                onMouseEnter={() => setHover(i)}
+                onMouseLeave={() => setHover(null)}
+                onFocus={() => setHover(i)}
+                onBlur={() => setHover(null)}
+              />
+            );
+          })}
+          <text x={cx} y={cy - 4} textAnchor="middle" fontSize={18} fontWeight={700} fill="var(--wk-fg)">
+            {hover !== null ? show(values[hover] ?? 0) : show(total)}
+          </text>
+          <text x={cx} y={cy + 14} textAnchor="middle" fontSize={11} fill="var(--wk-muted-fg)">
+            {hover !== null ? (labels[hover] ?? '').slice(0, 14) : `${Math.round(total > 0 ? 100 : 0)}%`}
+          </text>
+        </svg>
+      </div>
+
+      <ul className="min-w-[160px] flex-1 space-y-1.5 text-[length:var(--wk-text-xs)]">
+        {labels.slice(0, 8).map((lbl, i) => {
+          const val = values[i] ?? 0;
+          const pct = Math.round((val / total) * 100);
+          return (
+            <li
+              key={i}
+              onMouseEnter={() => setHover(i)}
+              onMouseLeave={() => setHover(null)}
+              className="flex items-center justify-between gap-2 rounded-[var(--wk-r-1)] px-2 py-1 hover:bg-[var(--wk-subtle)]"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <span
+                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                  style={{ backgroundColor: SERIES_COLORS[i % SERIES_COLORS.length] }}
+                  aria-hidden="true"
+                />
+                <span className="truncate font-medium text-[var(--wk-fg)]">{lbl}</span>
+              </span>
+              <span className="shrink-0 font-mono tabular-nums text-[var(--wk-muted-fg)]">
+                {show(val)} ({pct}%)
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -181,7 +572,7 @@ function Plot({
   show,
   showAxis,
 }: {
-  chart: 'bar' | 'line';
+  chart: 'bar' | 'line' | 'area';
   title: string;
   labels: string[];
   values: number[];
@@ -199,17 +590,38 @@ function Plot({
   const span = hi - lo || 1;
   const y = (v: number) => PAD.top + ((hi - v) / span) * ih;
   const x = (i: number) => PAD.left + step * i + step / 2;
-  const every = Math.max(1, Math.ceil(labels.length / 10)); // at most ~10 x labels
-  const barW = Math.max(2, Math.min(48, step - 2)); // 2px surface gap between neighbours
+  const every = Math.max(1, Math.ceil(labels.length / 10));
+  const barW = Math.max(2, Math.min(48, step - 2));
   const r = Math.min(4, barW / 2);
 
+  const linePts = values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
+  const firstX = x(0);
+  const lastX = x(Math.max(0, values.length - 1));
+  const baselineY = y(Math.max(lo, 0));
+  const areaPath =
+    values.length > 0 ? `M${firstX},${baselineY} L${linePts.replace(/ /g, ' L')} L${lastX},${baselineY} Z` : '';
+
   return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="graphics-document" aria-labelledby={`${id}-t`} data-testid={`report-${chart}`}>
+    <div className="relative flex min-h-[160px] flex-1 items-center justify-center">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="xMidYMid meet"
+        className="h-auto max-h-[340px] w-full"
+        role="graphics-document"
+        aria-labelledby={`${id}-t`}
+        data-testid={`report-${chart}`}
+      >
         <title id={`${id}-t`}>{title}</title>
         {ticks.map((v) => (
           <g key={v}>
-            <line x1={PAD.left} x2={W - PAD.right} y1={y(v)} y2={y(v)} stroke={v === 0 && lo < 0 ? 'var(--wk-muted-fg)' : 'var(--wk-border)'} strokeWidth={1} />
+            <line
+              x1={PAD.left}
+              x2={W - PAD.right}
+              y1={y(v)}
+              y2={y(v)}
+              stroke={v === 0 && lo < 0 ? 'var(--wk-muted-fg)' : 'var(--wk-border)'}
+              strokeWidth={1}
+            />
             <text x={PAD.left - 6} y={y(v)} dy="0.32em" textAnchor="end" fontSize={12} fill="var(--wk-muted-fg)">
               {showAxis(v)}
             </text>
@@ -223,13 +635,16 @@ function Plot({
             </text>
           ) : null,
         )}
-        {chart === 'line' && (
+        {chart === 'area' && areaPath && (
+          <path d={areaPath} fill="var(--wk-primary)" opacity={0.14} />
+        )}
+        {(chart === 'line' || chart === 'area') && (
           <polyline
             fill="none"
             stroke="var(--wk-primary)"
-            strokeWidth={2}
+            strokeWidth={2.5}
             strokeLinejoin="round"
-            points={values.map((v, i) => `${x(i)},${y(v)}`).join(' ')}
+            points={linePts}
           />
         )}
         {values.map((v, i) => {
@@ -243,43 +658,74 @@ function Plot({
             onFocus: () => setHover(i),
             onBlur: () => setHover(null),
           };
-          if (chart === 'line') {
+          if (chart === 'line' || chart === 'area') {
             return (
               <g key={i} {...common}>
                 <rect x={x(i) - step / 2} y={PAD.top} width={step} height={ih} fill="transparent" />
-                <circle cx={x(i)} cy={y(v)} r={hover === i ? 5 : 4} fill="var(--wk-primary)" stroke="var(--wk-surface)" strokeWidth={2} />
+                <circle
+                  cx={x(i)}
+                  cy={y(v)}
+                  r={hover === i ? 5 : 4}
+                  fill="var(--wk-primary)"
+                  stroke="var(--wk-surface)"
+                  strokeWidth={2}
+                />
               </g>
             );
           }
           const end = y(v);
           const base = y(0);
           const bx = x(i) - barW / 2;
-          const rr = Math.min(r, Math.abs(base - end)) * (v < 0 ? -1 : 1); // rounded at the value end, up or down
+          const rr = Math.min(r, Math.abs(base - end)) * (v < 0 ? -1 : 1);
           const rx = Math.abs(rr);
-          const d = end === base ? '' : `M${bx},${base} V${end + rr} Q${bx},${end} ${bx + rx},${end} H${bx + barW - rx} Q${bx + barW},${end} ${bx + barW},${end + rr} V${base} Z`;
+          const d =
+            end === base
+              ? ''
+              : `M${bx},${base} V${end + rr} Q${bx},${end} ${bx + rx},${end} H${bx + barW - rx} Q${bx + barW},${end} ${bx + barW},${end + rr} V${base} Z`;
           return (
             <g key={i} {...common}>
               <rect x={x(i) - step / 2} y={PAD.top} width={step} height={ih} fill="transparent" />
               {d && <path d={d} fill="var(--wk-primary)" opacity={hover === null || hover === i ? 1 : 0.6} />}
               {labels.length <= 12 && (
-                <text x={x(i)} y={v >= 0 ? Math.max(PAD.top + 12, end - 8) : Math.min(PAD.top + ih - 2, end + 16)} textAnchor="middle" fontSize={12} fontWeight={600} fill="var(--wk-fg)">
+                <text
+                  x={x(i)}
+                  y={v >= 0 ? Math.max(PAD.top + 12, end - 8) : Math.min(PAD.top + ih - 2, end + 16)}
+                  textAnchor="middle"
+                  fontSize={12}
+                  fontWeight={600}
+                  fill="var(--wk-fg)"
+                >
                   {show(v)}
                 </text>
               )}
             </g>
           );
         })}
-        {chart === 'line' && hover !== null && (
-          <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + ih} stroke="var(--wk-muted-fg)" strokeWidth={1} strokeDasharray="3 3" pointerEvents="none" />
+        {(chart === 'line' || chart === 'area') && hover !== null && (
+          <line
+            x1={x(hover)}
+            x2={x(hover)}
+            y1={PAD.top}
+            y2={PAD.top + ih}
+            stroke="var(--wk-muted-fg)"
+            strokeWidth={1}
+            strokeDasharray="3 3"
+            pointerEvents="none"
+          />
         )}
       </svg>
       {hover !== null && (
         <div
           role="tooltip"
           className="pointer-events-none absolute rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-2 py-1 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)] shadow-sm"
-          style={{ left: `${(x(hover) / W) * 100}%`, top: 0, transform: 'translateX(-50%)' }}
+          style={{
+            left: `${Math.max(12, Math.min(88, (x(hover) / W) * 100))}%`,
+            top: 0,
+            transform: 'translateX(-50%)',
+          }}
         >
-          <span className="text-[var(--wk-muted-fg)]">{labels[hover]}</span> <span className="font-mono font-semibold">{show(values[hover] ?? 0)}</span>
+          <span className="text-[var(--wk-muted-fg)]">{labels[hover]}</span>{' '}
+          <span className="font-mono font-semibold">{show(values[hover] ?? 0)}</span>
         </div>
       )}
     </div>

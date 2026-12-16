@@ -1,7 +1,43 @@
 /** The opinionated CRUD sample. Kept separate from the minimal scaffold so the default path stays small. */
-export function crudProfile({ id, resource, P, display, gomod, migrationName }) {
+export function crudProfile({ id, resource, P, display, gomod, migrationName, fields = [] }) {
   const collection = `/${resource}`;
   const itemPath = `${collection}/{item_id}`;
+  const requiredFields = fields.filter((field) => field.required).map((field) => field.name);
+  const attributeProperties = fields.map((field) => {
+    const type = field.type === 'enum' ? 'string' : field.type;
+    const constraints = field.type === 'string' ? `${field.required ? ', minLength: 1' : ''}, maxLength: 4000` : field.type === 'enum' ? `, enum: [${field.values.join(', ')}]` : '';
+    return `            ${field.name}: { type: ${type}${constraints} }`;
+  }).join('\n');
+  const attributeSchema = `        attributes:\n          type: object\n          additionalProperties: false\n${fields.length ? `          properties:\n${attributeProperties}\n` : ''}${requiredFields.length ? `          required: [${requiredFields.join(', ')}]\n` : ''}`;
+  const customFieldLabelsVi = Object.fromEntries(fields.map((field) => [field.name, field.label.vi]));
+  const customFieldLabelsEn = Object.fromEntries(fields.map((field) => [field.name, field.label.en]));
+  const customFields = JSON.stringify(fields, null, 2);
+  const auditFieldArgs = ['name', 'status', 'attributes', ...fields.map((field) => field.name)].map((field) => JSON.stringify(field)).join(', ');
+  const goFieldCases = fields.map((field) => {
+    const typ = field.type === 'string' || field.type === 'enum' ? 'string' : field.type === 'integer' ? 'int64' : field.type === 'number' ? 'float64' : 'bool';
+    const enumCheck = field.type === 'enum' ? `if !map[string]bool{${field.values.map((v) => `${JSON.stringify(v)}:true`).join(',')}}[value] { return invalidAttribute(name) }` : '';
+    const lengthCheck = field.type === 'string' ? `${field.required ? 'if strings.TrimSpace(value) == "" { return invalidAttribute(name) }; ' : ''}if len([]rune(value)) > 4000 { return invalidAttribute(name) }` : '';
+    return `case ${JSON.stringify(field.name)}:\n            var value ${typ}\n            if err := json.Unmarshal(raw, &value); err != nil { return invalidAttribute(name) }\n            ${lengthCheck}\n            ${enumCheck}`;
+  }).join('\n        ');
+  const knownFieldCases = fields.length ? `case ${fields.map((field) => JSON.stringify(field.name)).join(', ')}: return true` : '';
+  const requiredGo = requiredFields.map((field) => JSON.stringify(field)).join(', ');
+  const customGoValidator = `
+var requiredAttributes = []string{${requiredGo}}
+func invalidAttribute(name string) error { return apierr.Validation(apierr.Field("/attributes/"+name, "invalid_format", "Invalid custom field value")) }
+func knownAttribute(name string) bool { switch name { ${knownFieldCases} }; return false }
+func validateAttributes(attrs map[string]json.RawMessage, complete bool) error {
+    if attrs == nil { attrs = map[string]json.RawMessage{} }
+    for name, raw := range attrs {
+        if string(raw) == "null" { return invalidAttribute(name) }
+        switch name {
+        ${goFieldCases}
+        default: return invalidAttribute(name)
+        }
+    }
+    if complete { for _, name := range requiredAttributes { if _, ok := attrs[name]; !ok { return apierr.Validation(apierr.Field("/attributes/"+name, "required", "This field is required")) } } }
+    return nil
+}
+`;
   const schema = `openapi: 3.1.0
 info:
   title: ${display} plugin API
@@ -117,10 +153,11 @@ components:
     ${P}Input:
       type: object
       additionalProperties: false
-      required: [name]
+      required: [name, attributes]
       properties:
         name: { type: string, minLength: 1, maxLength: 120 }
         status: { type: string, enum: [active, archived] }
+${attributeSchema.trimEnd()}
     ${P}Item:
       allOf:
         - $ref: '#/components/schemas/${P}Input'
@@ -134,7 +171,54 @@ components:
 `;
   return {
     [`api/${id}.openapi.yaml`]: schema,
-    [`backend/migrations/${migrationName}`]: `-- +goose Up\nCREATE INDEX IF NOT EXISTS ${id}_created_idx ON ${id}.${id} (created_at DESC, id);\n\n-- +goose Down\nDROP INDEX IF EXISTS ${id}_created_idx;\n`,
+    [`backend/migrations/${migrationName}`]: `-- +goose Up\nALTER TABLE ${id}.${id} ADD COLUMN attributes jsonb NOT NULL DEFAULT '{}'::jsonb;\nCREATE INDEX IF NOT EXISTS ${id}_created_idx ON ${id}.${id} (created_at DESC, id);\n\n-- +goose Down\nDROP INDEX IF EXISTS ${id}_created_idx;\nALTER TABLE ${id}.${id} DROP COLUMN attributes;\n`,
+    [`backend/queries/${id}.sql`]: `-- name: List${P} :many
+SELECT id, name, status, attributes, created_at, updated_at
+FROM ${id}.${id}
+ORDER BY created_at DESC, id
+LIMIT $1;
+`,
+    'frontend/customFields.ts': `export type FieldDefinition = {
+  name: string;
+  type: 'string' | 'integer' | 'number' | 'boolean' | 'enum';
+  required: boolean;
+  label: { vi: string; en: string };
+  values?: readonly string[];
+};
+export const customFields: readonly FieldDefinition[] = ${customFields};
+export type FieldState = Record<string, string | boolean>;
+
+export function emptyFieldState(): FieldState {
+  return Object.fromEntries(customFields.map((field) => [field.name, field.type === 'boolean' ? false : '']));
+}
+
+export function toAttributes(values: FieldState): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const field of customFields) {
+    const value = values[field.name];
+    if ((value === '' || value === undefined) && !field.required) continue;
+    if (field.type === 'integer' || field.type === 'number') result[field.name] = Number(value);
+    else result[field.name] = value;
+  }
+  return result;
+}
+
+export function attributesToFieldState(values: object): FieldState {
+  const attributes = values as Record<string, unknown>;
+  return Object.fromEntries(customFields.map((field) => [field.name, attributes[field.name] === undefined ? field.type === 'boolean' ? false : '' : field.type === 'boolean' ? Boolean(attributes[field.name]) : String(attributes[field.name])])) as FieldState;
+}
+`,
+    'frontend/pages/CustomField.tsx': `import { useTranslation } from 'react-i18next';
+import { Checkbox, FormField, Input, Select } from '@hieunyit/webkit-ui';
+import type { FieldDefinition, FieldState } from '../customFields';
+
+export function CustomField({ field, value, onChange }: { field: FieldDefinition; value: FieldState[string] | undefined; onChange: (value: string | boolean) => void }) {
+  const { t } = useTranslation('${id}');
+  if (field.type === 'boolean') return <FormField label={t('fields.' + field.name)} required={field.required}><Checkbox checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} /></FormField>;
+  if (field.type === 'enum') return <FormField label={t('fields.' + field.name)} required={field.required}><Select value={String(value ?? '')} onChange={(event) => onChange(event.target.value)}><option value="">—</option>{(field.values ?? []).map((option) => <option key={option} value={option}>{option}</option>)}</Select></FormField>;
+  return <FormField label={t('fields.' + field.name)} required={field.required}><Input type={field.type === 'integer' || field.type === 'number' ? 'number' : 'text'} step={field.type === 'integer' ? '1' : field.type === 'number' ? 'any' : undefined} value={String(value ?? '')} onChange={(event) => onChange(event.target.value)} /></FormField>;
+}
+`,
     'backend/plugin.go': `package backend
 
 import (
@@ -158,8 +242,8 @@ func (*Module) Permissions() []module.Permission { return []module.Permission{
     module.Perm("${id}:write", "Quản lý ${display}", "Manage ${display}", module.RoleOwner, module.RoleEditor),
 } }
 func (*Module) AuditActions() []module.AuditAction { return []module.AuditAction{
-    module.Action("${id}.create", "Tạo ${display}", "Create ${display}").WithFields("name", "status"),
-    module.Action("${id}.update", "Cập nhật ${display}", "Update ${display}").WithFields("name", "status"),
+    module.Action("${id}.create", "Tạo ${display}", "Create ${display}").WithFields(${auditFieldArgs}),
+    module.Action("${id}.update", "Cập nhật ${display}", "Update ${display}").WithFields(${auditFieldArgs}),
     module.Action("${id}.delete", "Xóa ${display}", "Delete ${display}"),
 } }
 func (*Module) Migrations() fs.FS { sub, _ := fs.Sub(migrationFS, "migrations"); return sub }
@@ -175,7 +259,9 @@ func (m *Module) Routes(r module.Router) {
     'backend/handlers.go': `package backend
 
 import (
+    "encoding/json"
     "net/http"
+    "reflect"
     "strconv"
     "strings"
     "time"
@@ -191,29 +277,30 @@ import (
     "github.com/hieunyit/webkit/go/platform/validate"
 )
 
-type item struct { ID uuid.UUID \`json:"id"\`; Name string \`json:"name"\`; Status string \`json:"status"\`; Version int64 \`json:"version"\`; CreatedAt time.Time \`json:"created_at"\`; UpdatedAt time.Time \`json:"updated_at"\` }
-type input struct { Name string \`json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Name must be 1-120 characters"\`; Status string \`json:"status" validate:"oneof=active|archived" msg:"Status must be active or archived"\` }
-const cols = "id, name, status, version, created_at, updated_at"
+type item struct { ID uuid.UUID \`json:"id"\`; Name string \`json:"name"\`; Status string \`json:"status"\`; Attributes map[string]json.RawMessage \`json:"attributes"\`; Version int64 \`json:"version"\`; CreatedAt time.Time \`json:"created_at"\`; UpdatedAt time.Time \`json:"updated_at"\` }
+type input struct { Name string \`json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Name must be 1-120 characters"\`; Status string \`json:"status" validate:"oneof=active|archived" msg:"Status must be active or archived"\`; Attributes map[string]json.RawMessage \`json:"attributes"\` }
+const cols = "id, name, status, attributes, version, created_at, updated_at"
+${customGoValidator}
 func itemID(r *http.Request) (uuid.UUID, error) { id, err := uuid.Parse(chi.URLParam(r, "item_id")); if err != nil { return uuid.Nil, apierr.NotFound() }; return id, nil }
 func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
     limit := 50
     if raw := r.URL.Query().Get("limit"); raw != "" { n, err := strconv.Atoi(raw); if err != nil || n < 1 || n > 100 { httpx.Fail(w,r,apierr.InvalidRequest("limit must be between 1 and 100")); return }; limit=n }
     rows, err := m.deps.DB.Query(r.Context(), \`SELECT \`+cols+\` FROM ${id}.${id} ORDER BY created_at DESC,id LIMIT $1\`, limit)
     if err != nil { httpx.Fail(w,r,err); return }; defer rows.Close()
-    items := []item{}; for rows.Next() { var x item; if err := rows.Scan(&x.ID,&x.Name,&x.Status,&x.Version,&x.CreatedAt,&x.UpdatedAt); err != nil { httpx.Fail(w,r,err); return }; items=append(items,x) }
+    items := []item{}; for rows.Next() { var x item; if err := rows.Scan(&x.ID,&x.Name,&x.Status,&x.Attributes,&x.Version,&x.CreatedAt,&x.UpdatedAt); err != nil { httpx.Fail(w,r,err); return }; items=append(items,x) }
     if err := rows.Err(); err != nil { httpx.Fail(w,r,err); return }; httpx.JSON(w,http.StatusOK,map[string]any{"items":items})
 }
 func (m *Module) handleGet(w http.ResponseWriter, r *http.Request) { id,err:=itemID(r); if err!=nil { httpx.Fail(w,r,err); return }; var x item
-    err=m.deps.DB.QueryRow(r.Context(),\`SELECT \`+cols+\` FROM ${id}.${id} WHERE id=$1\`,id).Scan(&x.ID,&x.Name,&x.Status,&x.Version,&x.CreatedAt,&x.UpdatedAt)
+    err=m.deps.DB.QueryRow(r.Context(),\`SELECT \`+cols+\` FROM ${id}.${id} WHERE id=$1\`,id).Scan(&x.ID,&x.Name,&x.Status,&x.Attributes,&x.Version,&x.CreatedAt,&x.UpdatedAt)
     if err!=nil { httpx.Fail(w,r,db.NotFound(err)); return }; etag.Set(w,x.Version); httpx.JSON(w,http.StatusOK,x)
 }
-func (m *Module) handleCreate(w http.ResponseWriter, r *http.Request) { var in input; if err:=httpx.Decode(r,&in); err!=nil { httpx.Fail(w,r,err); return }; if in.Status=="" { in.Status="active" }; if errs:=validate.Fields(&in); len(errs)>0 { httpx.Fail(w,r,apierr.Validation(errs...)); return }
-    x,err:=module.Write(r.Context(),m.deps,func(tx pgx.Tx)(item,*module.Change,error){ var out item; err:=tx.QueryRow(r.Context(),\`INSERT INTO ${id}.${id} (id,name,status) VALUES ($1,$2,$3) RETURNING \`+cols,db.NewID(),in.Name,in.Status).Scan(&out.ID,&out.Name,&out.Status,&out.Version,&out.CreatedAt,&out.UpdatedAt); c:=&module.Change{Audit:module.AuditEntry{Action:"${id}.create",TargetType:"${resource}",TargetID:out.ID,Changes:map[string]any{"name":out.Name,"status":out.Status}}}; return out,c,err })
+func (m *Module) handleCreate(w http.ResponseWriter, r *http.Request) { var in input; if err:=httpx.Decode(r,&in); err!=nil { httpx.Fail(w,r,err); return }; if in.Status=="" { in.Status="active" }; if errs:=validate.Fields(&in); len(errs)>0 { httpx.Fail(w,r,apierr.Validation(errs...)); return }; if err:=validateAttributes(in.Attributes,true); err!=nil { httpx.Fail(w,r,err); return }; if in.Attributes==nil { in.Attributes=map[string]json.RawMessage{} }
+    x,err:=module.Write(r.Context(),m.deps,func(tx pgx.Tx)(item,*module.Change,error){ var out item; err:=tx.QueryRow(r.Context(),\`INSERT INTO ${id}.${id} (id,name,status,attributes) VALUES ($1,$2,$3,$4) RETURNING \`+cols,db.NewID(),in.Name,in.Status,in.Attributes).Scan(&out.ID,&out.Name,&out.Status,&out.Attributes,&out.Version,&out.CreatedAt,&out.UpdatedAt); c:=&module.Change{Audit:module.AuditEntry{Action:"${id}.create",TargetType:"${resource}",TargetID:out.ID,Changes:map[string]any{"name":out.Name,"status":out.Status,"attributes":out.Attributes}}}; return out,c,err })
     if err!=nil { httpx.Fail(w,r,err); return }; etag.Set(w,x.Version); w.Header().Set("Location","/api/v1/${resource}/"+x.ID.String()); httpx.JSON(w,http.StatusCreated,x)
 }
-func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) { id,err:=itemID(r); if err!=nil { httpx.Fail(w,r,err); return }; var patch struct { Name *string \`json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Name must be 1-120 characters"\`; Status *string \`json:"status" validate:"oneof=active|archived" msg:"Status must be active or archived"\` }
+func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) { id,err:=itemID(r); if err!=nil { httpx.Fail(w,r,err); return }; var patch struct { Name *string \`json:"name" validate:"trim,runes=1..120" code:"invalid_format" msg:"Name must be 1-120 characters"\`; Status *string \`json:"status" validate:"oneof=active|archived" msg:"Status must be active or archived"\`; Attributes map[string]json.RawMessage \`json:"attributes"\` }
     if err:=validate.DecodeMergePatch(r,&patch); err!=nil { httpx.Fail(w,r,err); return }
-    x,err:=module.Write(r.Context(),m.deps,func(tx pgx.Tx)(item,*module.Change,error){ var old item; err:=tx.QueryRow(r.Context(),\`SELECT \`+cols+\` FROM ${id}.${id} WHERE id=$1 FOR UPDATE\`,id).Scan(&old.ID,&old.Name,&old.Status,&old.Version,&old.CreatedAt,&old.UpdatedAt); if err!=nil { return item{},nil,db.NotFound(err) }; if err:=etag.CheckIfMatch(r,old.Version); err!=nil { return item{},nil,err }; next:=old; diff:=map[string]any{}; if patch.Name!=nil { next.Name=strings.TrimSpace(*patch.Name); diff["name"]=next.Name }; if patch.Status!=nil { next.Status=*patch.Status; diff["status"]=next.Status }; if len(diff)==0 { return old,nil,nil }; err=tx.QueryRow(r.Context(),\`UPDATE ${id}.${id} SET name=$2,status=$3,version=version+1,updated_at=now() WHERE id=$1 RETURNING \`+cols,id,next.Name,next.Status).Scan(&next.ID,&next.Name,&next.Status,&next.Version,&next.CreatedAt,&next.UpdatedAt); c:=&module.Change{Audit:module.AuditEntry{Action:"${id}.update",TargetType:"${resource}",TargetID:id,Changes:diff}}; return next,c,err })
+    x,err:=module.Write(r.Context(),m.deps,func(tx pgx.Tx)(item,*module.Change,error){ var old item; err:=tx.QueryRow(r.Context(),\`SELECT \`+cols+\` FROM ${id}.${id} WHERE id=$1 FOR UPDATE\`,id).Scan(&old.ID,&old.Name,&old.Status,&old.Attributes,&old.Version,&old.CreatedAt,&old.UpdatedAt); if err!=nil { return item{},nil,db.NotFound(err) }; if err:=etag.CheckIfMatch(r,old.Version); err!=nil { return item{},nil,err }; next:=old; diff:=map[string]any{}; if patch.Name!=nil { next.Name=strings.TrimSpace(*patch.Name); diff["name"]=next.Name }; if patch.Status!=nil { next.Status=*patch.Status; diff["status"]=next.Status }; if patch.Attributes!=nil { attrs:=map[string]json.RawMessage{}; for k,v:=range old.Attributes { attrs[k]=v }; for k,v:=range patch.Attributes { if !knownAttribute(k) { return item{},nil,invalidAttribute(k) }; if string(v)=="null" { delete(attrs,k) } else { attrs[k]=v } }; if err:=validateAttributes(attrs,true); err!=nil { return item{},nil,err }; if !reflect.DeepEqual(attrs,old.Attributes) { next.Attributes=attrs; diff["attributes"]=attrs } }; if len(diff)==0 { return old,nil,nil }; err=tx.QueryRow(r.Context(),\`UPDATE ${id}.${id} SET name=$2,status=$3,attributes=$4,version=version+1,updated_at=now() WHERE id=$1 RETURNING \`+cols,id,next.Name,next.Status,next.Attributes).Scan(&next.ID,&next.Name,&next.Status,&next.Attributes,&next.Version,&next.CreatedAt,&next.UpdatedAt); c:=&module.Change{Audit:module.AuditEntry{Action:"${id}.update",TargetType:"${resource}",TargetID:id,Changes:diff}}; return next,c,err })
     if err!=nil { httpx.Fail(w,r,err); return }; etag.Set(w,x.Version); httpx.JSON(w,http.StatusOK,x)
 }
 func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request) { id,err:=itemID(r); if err!=nil { httpx.Fail(w,r,err); return }; _,err=module.Write(r.Context(),m.deps,func(tx pgx.Tx)(struct{},*module.Change,error){ var version int64; err:=tx.QueryRow(r.Context(),\`SELECT version FROM ${id}.${id} WHERE id=$1 FOR UPDATE\`,id).Scan(&version); if err!=nil { return struct{}{},nil,db.NotFound(err) }; if err:=etag.CheckIfMatch(r,version); err!=nil { return struct{}{},nil,err }; _,err=tx.Exec(r.Context(),\`DELETE FROM ${id}.${id} WHERE id=$1\`,id); return struct{}{},&module.Change{Audit:module.AuditEntry{Action:"${id}.delete",TargetType:"${resource}",TargetID:id}},err }); if err!=nil { httpx.Fail(w,r,err); return }; w.WriteHeader(http.StatusNoContent)
@@ -232,56 +319,64 @@ export default defineModule({
   i18n: { vi: () => import('./i18n/vi.json'), en: () => import('./i18n/en.json') },
 });
 `,
-    'frontend/i18n/vi.json': JSON.stringify({ nav: { [id]: display }, title: `Quản lý ${display}`, fields: { name: 'Tên', status: 'Trạng thái', active: 'Đang hoạt động', archived: 'Đã lưu trữ' }, actions: { create: 'Tạo mới', edit: 'Chỉnh sửa', delete: 'Xóa', save: 'Lưu', cancel: 'Hủy', deleteConfirm: 'Bạn có chắc muốn xóa bản ghi này không?' }, states: { loading: 'Đang tải…', error: 'Không thể tải dữ liệu', empty: 'Chưa có dữ liệu', saveError: 'Không thể lưu thay đổi. Hãy thử lại.' } }, null, 2) + '\n',
-    'frontend/i18n/en.json': JSON.stringify({ nav: { [id]: display }, title: `${display} management`, fields: { name: 'Name', status: 'Status', active: 'Active', archived: 'Archived' }, actions: { create: 'Create', edit: 'Edit', delete: 'Delete', save: 'Save', cancel: 'Cancel', deleteConfirm: 'Are you sure you want to delete this record?' }, states: { loading: 'Loading…', error: 'Could not load data', empty: 'No data yet', saveError: 'Could not save changes. Please try again.' } }, null, 2) + '\n',
+    'frontend/i18n/vi.json': JSON.stringify({ nav: { [id]: display }, title: `Quản lý ${display}`, fields: { name: 'Tên', status: 'Trạng thái', active: 'Đang hoạt động', archived: 'Đã lưu trữ', ...customFieldLabelsVi }, actions: { create: 'Tạo mới', edit: 'Chỉnh sửa', delete: 'Xóa', save: 'Lưu', cancel: 'Hủy', deleteConfirm: 'Bạn có chắc muốn xóa bản ghi này không?' }, states: { loading: 'Đang tải…', error: 'Không thể tải dữ liệu', empty: 'Chưa có dữ liệu', saveError: 'Không thể lưu thay đổi. Hãy thử lại.' } }, null, 2) + '\n',
+    'frontend/i18n/en.json': JSON.stringify({ nav: { [id]: display }, title: `${display} management`, fields: { name: 'Name', status: 'Status', active: 'Active', archived: 'Archived', ...customFieldLabelsEn }, actions: { create: 'Create', edit: 'Edit', delete: 'Delete', save: 'Save', cancel: 'Cancel', deleteConfirm: 'Are you sure you want to delete this record?' }, states: { loading: 'Loading…', error: 'Could not load data', empty: 'No data yet', saveError: 'Could not save changes. Please try again.' } }, null, 2) + '\n',
     'frontend/pages/ListPage.tsx': `import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth, createTypedClient, usePermission } from '@hieunyit/webkit-core';
 import { Alert, Button, DataTable, FormDialog, FormField, Input, PageHeader, PageContainer } from '@hieunyit/webkit-ui';
+import { customFields, emptyFieldState, toAttributes, type FieldState } from '../customFields';
+import { CustomField } from './CustomField';
 import type { paths, components } from '../api/schema';
 
 type Item = components['schemas']['${P}Item'];
 export default function ListPage() {
   const { t } = useTranslation('${id}'); const { api } = useAuth();
   const client = useMemo(() => createTypedClient<paths>(api), [api]); const qc = useQueryClient();
-  const [name,setName]=useState(''); const [openCreate,setOpenCreate]=useState(false); const [submitting,setSubmitting]=useState(false); const [submitError,setSubmitError]=useState(false); const canWrite=usePermission('${id}:write').allowed;
+  const [name,setName]=useState(''); const [attributes,setAttributes]=useState<FieldState>(()=>emptyFieldState()); const [openCreate,setOpenCreate]=useState(false); const [submitting,setSubmitting]=useState(false); const [submitError,setSubmitError]=useState(false); const canWrite=usePermission('${id}:write').allowed;
   const query=useQuery({queryKey:['${id}','items'],queryFn:async()=>{const res=await client.GET('${collection}'); return res.items as Item[];}});
-  const columns=useMemo(()=>[{accessorKey:'name',header:t('fields.name'),cell:({row}:{row:{original:Item}})=><a className="text-primary underline-offset-4 hover:underline" href={'/${resource}/'+encodeURIComponent(row.original.id)}>{row.original.name}</a>},{accessorKey:'status',header:t('fields.status'),cell:({row}:{row:{original:Item}})=>t('fields.'+row.original.status)}], [t]);
-  async function create(e:React.FormEvent){e.preventDefault(); if(!name.trim()||submitting) return; setSubmitting(true); setSubmitError(false); try { await client.POST('${collection}',{body:{name:name.trim(),status:'active'}}); setName('');setOpenCreate(false); await qc.invalidateQueries({queryKey:['${id}','items']}); } catch { setSubmitError(true); } finally { setSubmitting(false); }}
+  const columns=useMemo(()=>[{accessorKey:'name',header:t('fields.name'),cell:({row}:{row:{original:Item}})=><a className="text-primary underline-offset-4 hover:underline" href={'/${resource}/'+encodeURIComponent(row.original.id)}>{row.original.name}</a>},{accessorKey:'status',header:t('fields.status'),cell:({row}:{row:{original:Item}})=>t('fields.'+row.original.status)},...customFields.map((field)=>({id:field.name,accessorFn:(row:Item)=>(row.attributes as Record<string,unknown>)[field.name],header:t('fields.'+field.name),cell:({getValue}:{getValue:()=>unknown})=>String(getValue()??'—')}))], [t]);
+  const hasMissingRequired=customFields.some((field)=>{const value=attributes[field.name];return field.required&&(value===''||value===undefined||(field.type==='string'&&typeof value==='string'&&!value.trim()));});
+  async function create(e:React.FormEvent){e.preventDefault(); if(!name.trim()||hasMissingRequired||submitting) return; setSubmitting(true); setSubmitError(false); try { await client.POST('${collection}',{body:{name:name.trim(),status:'active',attributes:toAttributes(attributes) as Item['attributes']}}); setName('');setAttributes(emptyFieldState());setOpenCreate(false); await qc.invalidateQueries({queryKey:['${id}','items']}); } catch { setSubmitError(true); } finally { setSubmitting(false); }}
   return <PageContainer><PageHeader title={t('title')} actions={canWrite&&<Button onClick={()=>setOpenCreate(true)}>{t('actions.create')}</Button>} />
     <DataTable tableId="${id}:items" data={query.data??[]} columns={columns} isLoading={query.isLoading} error={query.error} onRetry={()=>void query.refetch()} emptyTitle={t('states.empty')} onCreate={canWrite?()=>setOpenCreate(true):undefined} createLabel={t('actions.create')} />
-    <FormDialog open={openCreate} onClose={()=>{setOpenCreate(false);setSubmitError(false);}} title={t('actions.create')} onSubmit={create} isSubmitting={submitting} isDirty={name!==''} submitDisabled={!name.trim()} submitLabel={t('actions.save')}>
+    <FormDialog open={openCreate} onClose={()=>{setOpenCreate(false);setSubmitError(false);}} title={t('actions.create')} onSubmit={create} isSubmitting={submitting} isDirty={name!==''||JSON.stringify(attributes)!==JSON.stringify(emptyFieldState())} submitDisabled={!name.trim()||hasMissingRequired} submitLabel={t('actions.save')}>
       {submitError&&<Alert role="alert" variant="danger">{t('states.saveError')}</Alert>}
       <FormField label={t('fields.name')} required><Input value={name} onChange={e=>setName(e.target.value)} maxLength={120} /></FormField>
+      {customFields.map((field)=><CustomField key={field.name} field={field} value={attributes[field.name]} onChange={(value)=>setAttributes((current)=>({...current,[field.name]:value}))} />)}
     </FormDialog></PageContainer>;
 }
 `,
-    'frontend/pages/DetailPage.tsx': `import { useMemo, useState } from 'react';
+    'frontend/pages/DetailPage.tsx': `import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { createTypedClient, useAuth, usePermission } from '@hieunyit/webkit-core';
 import { Alert, Button, ConfirmDialog, ErrorState, FormDialog, FormField, Input, LoadingState, PageContainer, PageHeader, Select } from '@hieunyit/webkit-ui';
+import { customFields, attributesToFieldState, toAttributes, type FieldState } from '../customFields';
+import { CustomField } from './CustomField';
 import type { components, paths } from '../api/schema';
 
 type Item=components['schemas']['${P}Item'];
 export default function DetailPage(){
  const id=decodeURIComponent(window.location.pathname.split('/').filter(Boolean).at(-1)??''); const {t}=useTranslation('${id}'); const {api}=useAuth();
  const client=useMemo(()=>createTypedClient<paths>(api),[api]); const qc=useQueryClient();
- const canWrite=usePermission('${id}:write').allowed; const [open,setOpen]=useState(false); const [confirmDelete,setConfirmDelete]=useState(false); const [name,setName]=useState(''); const [status,setStatus]=useState<'active'|'archived'>('active'); const [submitting,setSubmitting]=useState(false); const [submitError,setSubmitError]=useState(false);
+ const canWrite=usePermission('${id}:write').allowed; const [open,setOpen]=useState(false); const [confirmDelete,setConfirmDelete]=useState(false); const [name,setName]=useState(''); const [status,setStatus]=useState<'active'|'archived'>('active'); const [attributes,setAttributes]=useState<FieldState>({}); const [submitting,setSubmitting]=useState(false); const [submitError,setSubmitError]=useState(false);
  const query=useQuery({queryKey:['${id}','item',id],queryFn:()=>client.GET('${itemPath}',{path:{item_id:id}}),enabled:!!id});
- async function save(e:React.FormEvent){e.preventDefault(); if(!query.data||submitting)return; setSubmitting(true);setSubmitError(false);try{await client.PATCH('${itemPath}',{path:{item_id:id},headers:{'If-Match':\`"v\${query.data.version}"\`},body:{name,status}});setOpen(false);await qc.invalidateQueries({queryKey:['${id}','item',id]});await qc.invalidateQueries({queryKey:['${id}','items']});}catch{setSubmitError(true);}finally{setSubmitting(false);}}
+ const hasMissingRequired=customFields.some((field)=>{const value=attributes[field.name];return field.required&&(value===''||value===undefined||(field.type==='string'&&typeof value==='string'&&!value.trim()));});
+ async function save(e:React.FormEvent){e.preventDefault(); if(!query.data||submitting||hasMissingRequired)return; setSubmitting(true);setSubmitError(false);try{await client.PATCH('${itemPath}',{path:{item_id:id},headers:{'If-Match':\`"v\${query.data.version}"\`},body:{name,status,attributes:toAttributes(attributes) as Item['attributes']}});setOpen(false);await qc.invalidateQueries({queryKey:['${id}','item',id]});await qc.invalidateQueries({queryKey:['${id}','items']});}catch{setSubmitError(true);}finally{setSubmitting(false);}}
  async function remove(){if(!query.data||submitting)return;setSubmitting(true);setSubmitError(false);try{await client.DELETE('${itemPath}',{path:{item_id:id},headers:{'If-Match':\`"v\${query.data.version}"\`}});await qc.invalidateQueries({queryKey:['${id}','items']});window.location.assign('/${resource}');}catch{setSubmitError(true);}finally{setSubmitting(false);}}
- return <PageContainer><PageHeader title={query.data?.name??t('title')} actions={canWrite&&query.data&&<><Button variant="outline" onClick={()=>{setName(query.data!.name);setStatus(query.data!.status??'active');setOpen(true);}}>{t('actions.edit')}</Button><Button variant="danger" onClick={()=>setConfirmDelete(true)}>{t('actions.delete')}</Button></>} />
-  {query.isLoading?<LoadingState rows={2}/>:query.error?<ErrorState error={query.error} onRetry={()=>void query.refetch()}/>:query.data&&<dl className="grid gap-3 sm:grid-cols-2"><dt>{t('fields.name')}</dt><dd>{query.data.name}</dd><dt>{t('fields.status')}</dt><dd>{t('fields.'+query.data.status)}</dd></dl>}
-  <FormDialog open={open} onClose={()=>{setOpen(false);setSubmitError(false);}} title={t('actions.edit')} onSubmit={save} isSubmitting={submitting} isDirty={name!==query.data?.name||status!==query.data?.status} submitLabel={t('actions.save')}>
+ return <PageContainer><PageHeader title={query.data?.name??t('title')} actions={canWrite&&query.data&&<><Button variant="outline" onClick={()=>{setName(query.data!.name);setStatus(query.data!.status??'active');setAttributes(attributesToFieldState(query.data!.attributes));setOpen(true);}}>{t('actions.edit')}</Button><Button variant="danger" onClick={()=>setConfirmDelete(true)}>{t('actions.delete')}</Button></>} />
+  {query.isLoading?<LoadingState rows={2}/>:query.error?<ErrorState error={query.error} onRetry={()=>void query.refetch()}/>:query.data&&<dl className="grid gap-3 sm:grid-cols-2"><dt>{t('fields.name')}</dt><dd>{query.data.name}</dd><dt>{t('fields.status')}</dt><dd>{t('fields.'+query.data.status)}</dd>{customFields.map((field)=><React.Fragment key={field.name}><dt>{t('fields.'+field.name)}</dt><dd>{String((query.data!.attributes as Record<string,unknown>)[field.name]??'—')}</dd></React.Fragment>)}</dl>}
+  <FormDialog open={open} onClose={()=>{setOpen(false);setSubmitError(false);}} title={t('actions.edit')} onSubmit={save} isSubmitting={submitting} isDirty={name!==query.data?.name||status!==query.data?.status||JSON.stringify(attributes)!==JSON.stringify(attributesToFieldState(query.data?.attributes??{}))} submitDisabled={hasMissingRequired} submitLabel={t('actions.save')}>
    {submitError&&<Alert role="alert" variant="danger">{t('states.saveError')}</Alert>}
    <FormField label={t('fields.name')} required><Input value={name} onChange={e=>setName(e.target.value)} /></FormField>
    <FormField label={t('fields.status')}><Select value={status} onChange={e=>setStatus(e.target.value as 'active'|'archived')}><option value="active">{t('fields.active')}</option><option value="archived">{t('fields.archived')}</option></Select></FormField>
+   {customFields.map((field)=><CustomField key={field.name} field={field} value={attributes[field.name]} onChange={(value)=>setAttributes((current)=>({...current,[field.name]:value}))} />)}
   </FormDialog><ConfirmDialog open={confirmDelete} onClose={()=>{setConfirmDelete(false);setSubmitError(false);}} onConfirm={remove} title={t('actions.delete')} description={t('actions.deleteConfirm')} confirmLabel={t('actions.delete')} loading={submitting} error={submitError?t('states.saveError'):undefined} /></PageContainer>;
 }
 `,
     'frontend/package.json': JSON.stringify({ name:`@webkit-plugin/${id}`,private:true,version:'0.1.0',type:'module',main:'./index.ts',types:'./index.ts',exports:{'.':'./index.ts'},peerDependencies:{'@hieunyit/webkit-core':'^1.0.0','@hieunyit/webkit-ui':'^1.0.0','@tanstack/react-query':'^5.0.0',react:'^18.3.1','react-i18next':'^16.6.6'}},null,2)+'\n',
-    'README.md': `# Plugin \`${id}\` CRUD sample\n\nGenerated with \`webkit-plugin new ${id} --crud\`. The sample includes list, create, read, update and delete routes, ETag checks for mutations, transactional audit records, a typed API spec, migration, and localized list/detail pages with create/edit/delete dialogs. Review permissions, tenant scopes, validation and business rules before production use.\n\nRun \`make plugin-sync\` after changing the manifest or OpenAPI spec.\n`,
+    'README.md': `# Plugin \`${id}\` CRUD sample\n\nGenerated with \`webkit-plugin new ${id} --crud\`. The sample includes list, create, read, update and delete routes, ETag checks for mutations, transactional audit records, a typed API spec, migration, and localized list/detail pages with create/edit/delete dialogs${fields.length ? `, plus ${fields.length} validated custom field(s) stored in JSONB` : ''}. Review permissions, tenant scopes, validation and business rules before production use.\n\nRun \`make plugin-sync\` after changing the manifest or OpenAPI spec.\n`,
   };
 }

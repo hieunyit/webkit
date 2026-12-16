@@ -2,6 +2,17 @@
 // zod v4, mỗi schema một export (bọc /* @__PURE__ */ để tree-shake). Chỉ form nên import file này.
 import { z } from 'zod';
 
+export const ChartTypeSchema = /* @__PURE__ */ (() =>
+  z.enum(['table', 'bar', 'line', 'area', 'donut', 'kpi']))();
+
+export const WidgetLayoutSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    col: z.int().min(1).max(12),
+    row: z.int().min(1).max(100),
+    w: z.int().min(2).max(12),
+    h: z.int().min(1).max(8),
+  }))();
+
 /** DatasetQuery từ core.openapi.yaml */
 const CoreDatasetQuerySchema = /* @__PURE__ */ (() =>
   z.strictObject({
@@ -26,13 +37,17 @@ export const ReportSourceSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     dataset_id: z.string().max(94),
     query: CoreDatasetQuerySchema,
+    title: z.string().max(120).optional(),
+    chart: ChartTypeSchema.optional(),
+    layout: WidgetLayoutSchema.optional(),
+    column_widths: z.record(z.string(), z.int().min(60).max(900)).optional(),
   }))();
 
 export const ReportDefinitionSchema = /* @__PURE__ */ (() =>
   z.strictObject({
-    chart: z.enum(['table', 'bar', 'line']),
+    chart: ChartTypeSchema,
     range_days: z.int().min(0).max(366).optional(),
-    sources: z.array(ReportSourceSchema).min(1).max(4),
+    sources: z.array(ReportSourceSchema).min(1).max(12),
   }))();
 
 export const ReportCreateSchema = /* @__PURE__ */ (() =>
@@ -110,7 +125,7 @@ export const ReportSourceResultSchema = /* @__PURE__ */ (() =>
 export const ReportRunSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     report_id: CoreIdSchema.optional(),
-    chart: z.enum(['table', 'bar', 'line']),
+    chart: ChartTypeSchema,
     sources: z.array(ReportSourceResultSchema),
   }))();
 

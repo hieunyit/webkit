@@ -103,13 +103,26 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        ChartType: "table" | "bar" | "line" | "area" | "donut" | "kpi";
+        WidgetLayout: {
+            col: number;
+            row: number;
+            w: number;
+            h: number;
+        };
         ReportSource: {
             dataset_id: string;
             query: components["schemas"]["DatasetQuery"];
+            title?: string;
+            chart?: components["schemas"]["ChartType"];
+            layout?: components["schemas"]["WidgetLayout"];
+            column_widths?: {
+                [key: string]: number;
+            };
         };
         ReportDefinition: {
-            /** @enum {string} */
-            chart: "table" | "bar" | "line";
+            chart: components["schemas"]["ChartType"];
             /** @description Nếu có, thay khoảng thời gian của mọi nguồn có time_dimension bằng range_days ngày gần nhất (UTC) lúc chạy */
             range_days?: number;
             sources: components["schemas"]["ReportSource"][];
@@ -154,8 +167,7 @@ export interface components {
         };
         ReportRun: {
             report_id?: components["schemas"]["Id"];
-            /** @enum {string} */
-            chart: "table" | "bar" | "line";
+            chart: components["schemas"]["ChartType"];
             sources: components["schemas"]["ReportSourceResult"][];
         };
         /**
@@ -651,7 +663,10 @@ export interface operations {
     };
     getReportResults: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Tạm ghi đè khoảng thời gian (N ngày gần nhất UTC) khi chạy dashboard */
+                range_days?: number;
+            };
             header?: never;
             path: {
                 report_id: components["schemas"]["Id"];

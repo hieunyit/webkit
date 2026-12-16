@@ -1,9 +1,13 @@
 openapi: 3.1.0
 info:
   title: Reports plugin API
-  version: 1.0.0
-  summary: Plugin mẫu báo cáo (R2) - định nghĩa báo cáo lưu trong schema reports, chạy qua registry dataset của lõi
+  version: 1.1.0
+  summary: Plugin báo cáo & dashboard tương tác (R2) - định nghĩa báo cáo lưu trong schema reports, chạy qua registry dataset của lõi
   x-changelog: # newest first; add an entry with every API change (Spectral wk-changelog, shown in /api/docs)
+    - version: 1.1.0
+      date: '2026-12-16'
+      changes:
+        - 'Hỗ trợ dashboard đa widget (tối đa 12 nguồn), bố cục lưới 12 cột có thể di chuyển/resize (WidgetLayout), độ rộng cột bảng (column_widths), kiểu biểu đồ area/donut/kpi và tham số range_days cho GET /reports/{report_id}/results.'
     - version: 1.0.0
       date: '2026-12-23'
       changes:
@@ -310,6 +314,15 @@ paths:
         theo phạm vi người gọi. Nguồn không được phép hoặc không có trả error riêng; các nguồn khác vẫn có kết quả.
       tags: [reports]
       x-permission: reports:read
+      parameters:
+        - name: range_days
+          in: query
+          required: false
+          description: Tạm ghi đè khoảng thời gian (N ngày gần nhất UTC) khi chạy dashboard
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 366
       responses:
         '200':
           description: Kết quả từng nguồn
@@ -328,6 +341,32 @@ paths:
 
 components:
   schemas:
+    ChartType:
+      type: string
+      enum: [table, bar, line, area, donut, kpi]
+
+    WidgetLayout:
+      type: object
+      required: [col, row, w, h]
+      additionalProperties: false
+      properties:
+        col:
+          type: integer
+          minimum: 1
+          maximum: 12
+        row:
+          type: integer
+          minimum: 1
+          maximum: 100
+        w:
+          type: integer
+          minimum: 2
+          maximum: 12
+        h:
+          type: integer
+          minimum: 1
+          maximum: 8
+
     ReportSource:
       type: object
       required: [dataset_id, query]
@@ -338,6 +377,19 @@ components:
           maxLength: 94
         query:
           $ref: '../../../api/core.openapi.yaml#/components/schemas/DatasetQuery'
+        title:
+          type: string
+          maxLength: 120
+        chart:
+          $ref: '#/components/schemas/ChartType'
+        layout:
+          $ref: '#/components/schemas/WidgetLayout'
+        column_widths:
+          type: object
+          additionalProperties:
+            type: integer
+            minimum: 60
+            maximum: 900
 
     ReportDefinition:
       type: object
@@ -345,8 +397,7 @@ components:
       additionalProperties: false
       properties:
         chart:
-          type: string
-          enum: [table, bar, line]
+          $ref: '#/components/schemas/ChartType'
         range_days:
           type: integer
           minimum: 0
@@ -355,7 +406,7 @@ components:
         sources:
           type: array
           minItems: 1
-          maxItems: 4
+          maxItems: 12
           items:
             $ref: '#/components/schemas/ReportSource'
 
@@ -465,8 +516,7 @@ components:
         report_id:
           $ref: '../../../api/core.openapi.yaml#/components/schemas/Id'
         chart:
-          type: string
-          enum: [table, bar, line]
+          $ref: '#/components/schemas/ChartType'
         sources:
           type: array
           items:

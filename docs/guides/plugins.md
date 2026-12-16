@@ -238,7 +238,7 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs <command>   # or: make plugin-syn
 
 | Command | What it does |
 |---|---|
-| `new <id> [--name "<display>"] [--crud]` | Creates `plugins/<id>/` (layout below), then runs `sync`. `--crud` adds a typed OpenAPI resource API, migration, transactional audit and ETag-protected Go handlers, localized list/detail pages, and create/edit/delete dialogs. Review scopes, tenant isolation and domain rules before production. `<id>` matches `^[a-z][a-z0-9_]{1,30}$`. |
+| `new <id> [--name "<display>"] [--crud [--fields <json-file>]]` | Creates `plugins/<id>/` (layout below), then runs `sync`. `--crud` adds a typed OpenAPI resource API, migration, transactional audit and ETag-protected Go handlers, localized list/detail pages, and create/edit/delete dialogs. `--fields` adds up to 20 validated string/integer/number/boolean/enum fields to the spec, JSONB storage, API validation and localized forms. Review scopes, tenant isolation and domain rules before production. `<id>` matches `^[a-z][a-z0-9_]{1,30}$`. |
 | `sync [--no-gen-api]` | Validates, checks and regenerates everything derived from the manifests. Run it after every manifest or spec change and commit the result. |
 | `add <git-url>@<tag\|commit> [--path <subdir>] [--force]` | Fetches a **pinned** plugin into `plugins/<id>/`, records it in `plugins.lock`, runs `sync`. Sources: `https://`, `ssh://`, `git@host:path` only (`file://`, `ext::`, `git://`, `http://`, local paths refused); `--path` must stay inside the checkout after resolving symlinks. `plugins.lock` is CODEOWNERS-owned. |
 | `check [--skip s,…] [--only s,…] [--go docker\|local] [--base <ref>] [--sbom <file>]` | The CI gate. Exits non-zero when any step fails. |
@@ -249,6 +249,22 @@ needs a production build; use `npm run build` before preflight when you need a f
 replace `make plugin-check` or CI.
 
 ### `new`
+
+For a metadata-driven CRUD example, create a JSON file such as:
+
+```json
+{
+  "fields": [
+    { "name": "priority", "type": "enum", "required": true, "values": ["normal", "urgent"], "label": { "vi": "Mức ưu tiên", "en": "Priority" } },
+    { "name": "notes", "type": "string", "label": { "vi": "Ghi chú", "en": "Notes" } },
+    { "name": "is_billable", "type": "boolean", "label": { "vi": "Tính phí", "en": "Billable" } }
+  ]
+}
+```
+
+Then run `node tools/webkit-plugin/bin/webkit-plugin.mjs new help_desk --crud --fields ./fields.json`. Names and enum values
+are validated identifiers; field data is stored in the plugin-owned table's `attributes` JSONB column. The generator
+does not infer permissions, tenant rules, or SQL from field metadata.
 
 ```
 plugins/<id>/
