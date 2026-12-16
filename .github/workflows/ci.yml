@@ -19,6 +19,8 @@ concurrency:
 env:
   GO_VERSION: "1.26"
   NODE_VERSION: "24"
+  GO_IMG: public.ecr.aws/docker/library/golang:1.26
+  WEBKIT_GO_IMAGE: public.ecr.aws/docker/library/golang:1.26
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 
@@ -92,7 +94,9 @@ jobs:
           docker run --rm -v /tmp/out.yaml:/o.yaml ghcr.io/yannh/kubeconform -strict -summary -ignore-missing-schemas /o.yaml
       - name: PrometheusRule promtool (check + unit tests)
         # renders templates/prometheusrule.yaml with the setup-helm binary, then promtool check rules + test rules
-        # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the digest-pinned prom/prometheus image
+        # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the digest-pinned official Prometheus GHCR image
+        env:
+          PROMTOOL_IMAGE: ghcr.io/prometheus/prometheus:v3.16.0@sha256:a85a695dd2368d80b5ce4cbd3ac1e4591b2273fa4fcbe353ac8f24d58254bc1b
         run: HELM=helm deploy/helm/promtool.sh
 
   actionlint:
@@ -166,7 +170,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:16-alpine
+        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
         env:
           POSTGRES_USER: webkit
           POSTGRES_PASSWORD: webkit
@@ -179,7 +183,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: redis:7.2-alpine
+        image: public.ecr.aws/docker/library/redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
         ports:
           - 6379:6379
         options: >-
@@ -352,7 +356,7 @@ jobs:
     needs: [lint, test-go, test-web]
     services:
       postgres:
-        image: postgres:16-alpine
+        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
         env:
           POSTGRES_USER: webkit
           POSTGRES_PASSWORD: webkit
@@ -365,7 +369,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: redis:7.2-alpine
+        image: public.ecr.aws/docker/library/redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
         ports:
           - 6379:6379
         options: >-
@@ -549,7 +553,7 @@ jobs:
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     services:
       postgres:
-        image: postgres:16-alpine
+        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
         env:
           POSTGRES_USER: webkit
           POSTGRES_PASSWORD: webkit
@@ -562,7 +566,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: redis:7.2-alpine
+        image: public.ecr.aws/docker/library/redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
         ports:
           - 6379:6379
         options: >-
@@ -612,7 +616,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:16-alpine
+        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
         env:
           POSTGRES_USER: webkit
           POSTGRES_PASSWORD: webkit
@@ -625,7 +629,7 @@ jobs:
           --health-timeout 5s
           --health-retries 5
       redis:
-        image: redis:7.2-alpine
+        image: public.ecr.aws/docker/library/redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335
         ports:
           - 6379:6379
         options: >-
@@ -648,12 +652,12 @@ jobs:
             WEBKIT_HTTP_ADDR=:8080 WEBKIT_LIMITS_API_PER_MINUTE=100000 WEBKIT_POLICIES_MFA_REQUIRED=false
           go build -o /tmp/server ./cmd/server
           # The app runs with the least-privilege roles of production (deploy/db-roles.sql), not as a superuser.
-          docker run --rm --network host -e PGPASSWORD=webkit -v "$PWD/deploy":/d postgres:16-alpine \
+          docker run --rm --network host -e PGPASSWORD=webkit -v "$PWD/deploy":/d public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585 \
             psql -h localhost -U webkit webkit -v migrate_password=fuzz-mig -v app_password=fuzz-app -f /d/db-roles.sql
           WEBKIT_DB_URL="postgres://webkit_migrate:fuzz-mig@localhost:5432/webkit?sslmode=disable" /tmp/server migrate
           export WEBKIT_MIGRATE_ON_START=false WEBKIT_DB_URL="postgres://webkit_login:fuzz-app@localhost:5432/webkit?sslmode=disable"
           TOKEN="wk_$(openssl rand -hex 16)"; echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
-          docker run --rm --network host -e PGPASSWORD=webkit -v "$PWD/tools/contract":/c postgres:16-alpine \
+          docker run --rm --network host -e PGPASSWORD=webkit -v "$PWD/tools/contract":/c public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585 \
             psql -h localhost -U webkit webkit -v ON_ERROR_STOP=1 -v tok="$TOKEN" -f /c/seed-admin.sql
           nohup /tmp/server serve > /tmp/server.log 2>&1 &
           ready=0

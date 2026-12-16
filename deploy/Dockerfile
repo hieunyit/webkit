@@ -8,7 +8,7 @@
 # ecosystem "docker", directory /deploy) proposes these digest bumps automatically.
 
 # Stage 1: Build React SPA
-FROM node:24-alpine@sha256:0b019592717d952c939500c73f855a8441f7b6d0b9ad4b4cdcaf086c7de477c4 AS web-builder
+FROM public.ecr.aws/docker/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web-builder
 WORKDIR /src/web
 COPY web/ ./
 # Plugin frontends are npm workspaces (../plugins/<id>/frontend, `webkit-plugin sync`); their bare imports resolve
@@ -20,7 +20,7 @@ RUN --mount=type=cache,target=/root/.npm \
 RUN npm run build --if-present
 
 # Stage 2: Build static Go binary
-FROM golang:1.26-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd AS go-builder
+FROM public.ecr.aws/docker/library/golang:1.26-alpine@sha256:d34389256c71ba781b9caf896befc399bc5327885fe91de8d3edf449a6c04b2c AS go-builder
 WORKDIR /src
 ARG VERSION=dev
 ARG COMMIT=unknown
