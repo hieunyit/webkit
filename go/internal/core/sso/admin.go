@@ -121,7 +121,7 @@ func fetchProviderJWKS(ctx context.Context, endpoint string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return errors.New("JWKS endpoint returned a non-200 status")
 	}

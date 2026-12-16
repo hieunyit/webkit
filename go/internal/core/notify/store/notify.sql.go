@@ -14,7 +14,7 @@ import (
 
 const countNotifications = `-- name: CountNotifications :one
 SELECT count(*) FROM core.notifications
-WHERE user_id = $1
+WHERE user_id = $1 AND in_app
   AND ($2::boolean IS NULL OR is_read = $2::boolean)
   AND (COALESCE(cardinality($3::text[]), 0) = 0 OR type = ANY($3::text[]))
 `
@@ -33,7 +33,7 @@ func (q *Queries) CountNotifications(ctx context.Context, arg CountNotifications
 }
 
 const countUnread = `-- name: CountUnread :one
-SELECT count(*) FROM core.notifications WHERE user_id = $1 AND is_read = false
+SELECT count(*) FROM core.notifications WHERE user_id = $1 AND in_app AND is_read = false
 `
 
 func (q *Queries) CountUnread(ctx context.Context, userID uuid.UUID) (int64, error) {
@@ -99,6 +99,27 @@ func (q *Queries) GetEmailTemplateVersion(ctx context.Context, arg GetEmailTempl
 	return version, err
 }
 
+const getGlobalNotificationPrefs = `-- name: GetGlobalNotificationPrefs :one
+SELECT COALESCE(data #>> '{notifications,in_app}' NOT IN ('false', 'off'), true)::boolean AS in_app,
+       COALESCE(data #>> '{notifications,email}' NOT IN ('false', 'off'), true)::boolean AS email,
+       COALESCE(data #>> '{notifications,job_finished}' NOT IN ('false', 'off'), true)::boolean AS job_finished
+FROM (SELECT $1::uuid AS id) u
+LEFT JOIN core.user_preferences p ON p.user_id = u.id
+`
+
+type GetGlobalNotificationPrefsRow struct {
+	InApp       bool
+	Email       bool
+	JobFinished bool
+}
+
+func (q *Queries) GetGlobalNotificationPrefs(ctx context.Context, userID uuid.UUID) (GetGlobalNotificationPrefsRow, error) {
+	row := q.db.QueryRow(ctx, getGlobalNotificationPrefs, userID)
+	var i GetGlobalNotificationPrefsRow
+	err := row.Scan(&i.InApp, &i.Email, &i.JobFinished)
+	return i, err
+}
+
 const getNotificationPrefs = `-- name: GetNotificationPrefs :one
 SELECT in_app, email, digest FROM core.notification_preferences
 WHERE user_id = $1 AND notification_type = $2
@@ -139,8 +160,8 @@ func (q *Queries) GetUserContact(ctx context.Context, id uuid.UUID) (GetUserCont
 }
 
 const insertNotification = `-- name: InsertNotification :exec
-INSERT INTO core.notifications (id, user_id, type, title, body, link, data, is_read, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8)
+INSERT INTO core.notifications (id, user_id, type, title, body, link, data, in_app, is_read, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false, $9)
 `
 
 type InsertNotificationParams struct {
@@ -151,6 +172,7 @@ type InsertNotificationParams struct {
 	Body      []byte
 	Link      string
 	Data      []byte
+	InApp     bool
 	CreatedAt time.Time
 }
 
@@ -163,6 +185,7 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 		arg.Body,
 		arg.Link,
 		arg.Data,
+		arg.InApp,
 		arg.CreatedAt,
 	)
 	return err
@@ -233,9 +256,9 @@ func (q *Queries) ListEmailTemplates(ctx context.Context) ([]CoreEmailTemplate, 
 }
 
 const listNotifications = `-- name: ListNotifications :many
-SELECT id, user_id, type, title, body, link, data, is_read, read_at, created_at
+SELECT id, type, title, body, link, is_read, created_at
 FROM core.notifications
-WHERE user_id = $1
+WHERE user_id = $1 AND in_app
   AND ($2::boolean IS NULL OR is_read = $2::boolean)
   AND (COALESCE(cardinality($3::text[]), 0) = 0 OR type = ANY($3::text[]))
   AND ($4::timestamptz IS NULL
@@ -255,14 +278,11 @@ type ListNotificationsParams struct {
 
 type ListNotificationsRow struct {
 	ID        uuid.UUID
-	UserID    uuid.UUID
 	Type      string
 	Title     []byte
 	Body      []byte
 	Link      string
-	Data      []byte
 	IsRead    bool
-	ReadAt    *time.Time
 	CreatedAt time.Time
 }
 
@@ -285,14 +305,11 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 		var i ListNotificationsRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.UserID,
 			&i.Type,
 			&i.Title,
 			&i.Body,
 			&i.Link,
-			&i.Data,
 			&i.IsRead,
-			&i.ReadAt,
 			&i.CreatedAt,
 		); err != nil {
 			return nil, err
@@ -306,7 +323,7 @@ func (q *Queries) ListNotifications(ctx context.Context, arg ListNotificationsPa
 }
 
 const markAllRead = `-- name: MarkAllRead :execrows
-UPDATE core.notifications SET is_read = true, read_at = $1::timestamptz WHERE user_id = $2 AND is_read = false
+UPDATE core.notifications SET is_read = true, read_at = $1::timestamptz WHERE user_id = $2 AND in_app AND is_read = false
 `
 
 type MarkAllReadParams struct {
@@ -324,7 +341,7 @@ func (q *Queries) MarkAllRead(ctx context.Context, arg MarkAllReadParams) (int64
 
 const markRead = `-- name: MarkRead :execrows
 UPDATE core.notifications SET is_read = true, read_at = $1::timestamptz
-WHERE user_id = $2 AND id = ANY($3::uuid[]) AND is_read = false
+WHERE user_id = $2 AND in_app AND id = ANY($3::uuid[]) AND is_read = false
 `
 
 type MarkReadParams struct {
@@ -345,6 +362,8 @@ const takeDigestItems = `-- name: TakeDigestItems :many
 WITH taken AS (
     UPDATE core.notifications n SET digest_sent_at = $2::timestamptz
     WHERE n.user_id = $3 AND n.digest_sent_at IS NULL AND n.created_at >= $4
+      AND n.type NOT LIKE 'security.%'
+      AND ($5::boolean OR n.type <> 'core.job_finished')
       AND n.type IN (SELECT p.notification_type FROM core.notification_preferences p WHERE p.user_id = $3 AND p.digest)
     RETURNING n.id, n.title, n.link, n.created_at
 )
@@ -354,10 +373,11 @@ LIMIT $1::int
 `
 
 type TakeDigestItemsParams struct {
-	MaxRows int32
-	SentAt  time.Time
-	UserID  uuid.UUID
-	Since   time.Time
+	MaxRows            int32
+	SentAt             time.Time
+	UserID             uuid.UUID
+	Since              time.Time
+	IncludeJobFinished bool
 }
 
 type TakeDigestItemsRow struct {
@@ -374,6 +394,7 @@ func (q *Queries) TakeDigestItems(ctx context.Context, arg TakeDigestItemsParams
 		arg.SentAt,
 		arg.UserID,
 		arg.Since,
+		arg.IncludeJobFinished,
 	)
 	if err != nil {
 		return nil, err

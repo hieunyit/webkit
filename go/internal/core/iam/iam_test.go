@@ -634,10 +634,31 @@ func TestIAM07_GroupsAndIDPManaged(t *testing.T) {
 	}
 
 	// Add manual member + list + delete
-	exp := time.Now().Add(24 * time.Hour).UTC()
+	exp := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
 	rec = e.doReq(t, admin, http.MethodPost, "/api/v1/groups/"+g.ID.String()+"/members", map[string]any{"user_id": memID, "expires_at": exp}, nil)
 	if rec.Code != 201 {
 		t.Fatalf("POST member: %d %s", rec.Code, rec.Body.String())
+	}
+	memberPath := "/api/v1/groups/" + g.ID.String() + "/members/" + memID.String()
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+		want *time.Time
+	}{
+		{name: "omitted expiry", body: map[string]any{}, want: &exp},
+		{name: "explicit null expiry", body: map[string]any{"expires_at": nil}},
+	} {
+		rec = e.doReq(t, admin, http.MethodPatch, memberPath, tc.body, e.ifm(t, "groups", g.ID))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PATCH member with %s: %d %s", tc.name, rec.Code, rec.Body.String())
+		}
+		var got *time.Time
+		if err := e.pool.QueryRow(context.Background(), `SELECT expires_at FROM core.group_members WHERE group_id=$1 AND user_id=$2`, g.ID, memID).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if (tc.want == nil && got != nil) || (tc.want != nil && (got == nil || !got.Equal(*tc.want))) {
+			t.Fatalf("PATCH member with %s: expiry = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 	rec = e.doReq(t, admin, http.MethodGet, "/api/v1/groups/"+g.ID.String()+"/members", nil, nil)
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), memID.String()) {

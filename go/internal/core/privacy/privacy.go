@@ -678,6 +678,8 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 		if err := q.DeleteUserAuthSecrets(r.Context(), store.DeleteUserAuthSecretsParams{UserID: targetID, Now: now}); err != nil {
 			return err
 		}
+		// The response describes the committed anonymized account, after all authentication factors are removed.
+		out.IsMFAEnrolled = false
 		_ = q.DestroyUserPrivacyKey(r.Context(), store.DestroyUserPrivacyKeyParams{UserID: targetID, Now: now})
 		_ = q.DeleteUserSessions(r.Context(), targetID)
 		_ = q.DeleteUserIdentities(r.Context(), targetID)

@@ -54,9 +54,11 @@ type ListResult struct {
 }
 
 type cursorPayload struct {
-	T int64  `json:"t"` // occurred_at unix micro
-	I string `json:"i"` // id uuid
-	F string `json:"f"` // filter hash
+	T int64  `json:"t"`           // occurred_at unix micro
+	I string `json:"i"`           // id uuid
+	F string `json:"f"`           // filter hash
+	A int64  `json:"a,omitempty"` // filter occurred_after unix nanoseconds
+	B int64  `json:"b,omitempty"` // filter occurred_before unix nanoseconds
 }
 
 func filterHash(f Filter) string {
@@ -92,6 +94,17 @@ func (s *Service) signCursor(p cursorPayload) string {
 }
 
 func (s *Service) verifyCursor(tok, wantFilterHash string) (*cursorPayload, error) {
+	p, err := s.decodeCursor(tok)
+	if err != nil {
+		return nil, err
+	}
+	if p.F != wantFilterHash {
+		return nil, apierr.InvalidRequest("page_token does not match the filter")
+	}
+	return p, nil
+}
+
+func (s *Service) decodeCursor(tok string) (*cursorPayload, error) {
 	raw, err := base64.RawURLEncoding.DecodeString(tok)
 	if err != nil || len(raw) <= 16 {
 		return nil, apierr.InvalidRequest("Invalid page_token")
@@ -105,9 +118,6 @@ func (s *Service) verifyCursor(tok, wantFilterHash string) (*cursorPayload, erro
 	var p cursorPayload
 	if err := json.Unmarshal(body, &p); err != nil {
 		return nil, apierr.InvalidRequest("Invalid page_token")
-	}
-	if p.F != wantFilterHash {
-		return nil, apierr.InvalidRequest("page_token does not match the filter")
 	}
 	return &p, nil
 }

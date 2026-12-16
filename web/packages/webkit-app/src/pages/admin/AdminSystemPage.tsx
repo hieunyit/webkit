@@ -48,6 +48,7 @@ import {
   useConflict412,
   useToast,
   useWebkitForm,
+  versionIfMatch,
 } from '@hieunyit/webkit-ui';
 
 import { RequireBundle } from '../../i18n/lazyBundles';
@@ -508,6 +509,10 @@ const JOBS_URL_SPEC = {
   page_size: PAGE_SIZE_FIELD,
 } as const;
 
+function canCancelJob(job: JobItem) {
+  return job.is_cancellable === true && (job.status === 'queued' || job.status === 'running');
+}
+
 function JobsSection() {
   const { t } = useTranslation('core');
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -531,12 +536,14 @@ function JobsSection() {
   const pager = useUrlPagination(pg.page_token, setPg, query.data?.next_page_token);
 
   const retryMutation = useMutation({
-    mutationFn: (id: string) => api.POST('/jobs/{job_id}:retry', { path: { job_id: id }, body: {} }),
+    mutationFn: (job: JobItem) =>
+      api.POST('/jobs/{job_id}:retry', { path: { job_id: job.id }, ifMatch: versionIfMatch(job.version), body: {} }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin', 'jobs'] }),
   });
 
   const cancelMutation = useMutation({
-    mutationFn: (id: string) => api.POST('/jobs/{job_id}:cancel', { path: { job_id: id }, body: {} }),
+    mutationFn: (job: JobItem) =>
+      api.POST('/jobs/{job_id}:cancel', { path: { job_id: job.id }, ifMatch: versionIfMatch(job.version), body: {} }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin', 'jobs'] }),
   });
 
@@ -574,12 +581,12 @@ function JobsSection() {
               {t('admin.system.jobDetail')}
             </Button>
             {row.original.status === 'failed' && (
-              <Button size="sm" variant="outline" onClick={() => retryJob(row.original.id)}>
+              <Button size="sm" variant="outline" onClick={() => retryJob(row.original)}>
                 {t('admin.retryJob')}
               </Button>
             )}
-            {(row.original.status === 'queued' || row.original.status === 'running') && (
-              <Button size="sm" variant="ghost" onClick={() => cancelJob(row.original.id)}>
+            {canCancelJob(row.original) && (
+              <Button size="sm" variant="ghost" onClick={() => cancelJob(row.original)}>
                 {t('admin.cancelJob')}
               </Button>
             )}
@@ -596,7 +603,7 @@ function JobsSection() {
         id: 'cancel',
         label: t('admin.bulk.cancelJobs'),
         variant: 'danger',
-        appliesTo: (j) => j.status === 'queued' || j.status === 'running',
+        appliesTo: canCancelJob,
         run: ({ api: c, idempotencyKey, ...ctx }) => c.POST('/jobs:batchCancel', { body: batchItems(ctx), idempotencyKey }),
       }),
       defineBulkAction<JobItem>({

@@ -126,7 +126,7 @@ function RecentActivity() {
 
 function Home() {
   const { t } = useTranslation('core');
-  const { user, api } = useAuth();
+  const { user, api, meta } = useAuth();
   const { brand } = useTheme();
   const users = usePermission('user:manage').allowed;
   const audit = usePermission('audit:read').allowed;
@@ -135,9 +135,11 @@ function Home() {
   const usersBy = useDataset('core.users_by_status', 'status', users);
   const logins = useDataset('core.logins_daily', 'result', audit, 7);
   const jobs = useDataset('core.jobs', 'state', system);
+  const inboxEnabled = meta?.features?.inbox !== false;
   const unread = useQuery({
     queryKey: NOTIFICATION_COUNT_KEY, // cùng khoá với chấm chưa đọc trên thanh trên cùng
     queryFn: () => api.GET('/me/notifications:count', { background: true, skipErrorHooks: true }),
+    enabled: inboxEnabled,
     select: (r): Row[] => [['unread', r.unread_count]],
   });
 
@@ -185,7 +187,7 @@ function Home() {
             detail={(r) => t('home.jobsWaiting', { count: sum(r, 'queued', 'running') })}
           />
         )}
-        <Stat label={t('home.unread')} to="/inbox" query={unread} value={(r) => sum(r)} detail={() => t('home.openInbox')} />
+        {inboxEnabled && <Stat label={t('home.unread')} to="/inbox" query={unread} value={(r) => sum(r)} detail={() => t('home.openInbox')} />}
       </div>
 
       <Slot name="home.widgets" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3" />

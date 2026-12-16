@@ -231,7 +231,8 @@ describe('J2: thao tác hàng loạt trên trang quản trị', () => {
   });
 
   it('TestJ_J2_permission: thiếu user:manage → nút bị khoá kèm lý do', async () => {
-    setup({ entry: '/admin/iam?tab=users', permissions: ['group:manage', 'audit:read'] });
+    // Non-admin directory lookup requires at least 3 search characters (GET /users contract).
+    setup({ entry: '/admin/iam?tab=users&q=u2x', permissions: ['group:manage', 'audit:read'] });
     const user = userEvent.setup();
     await user.click(await screen.findByLabelText('Chọn dòng u2@x.io'));
     expect(within(bar()).getByRole('button', { name: 'Vô hiệu hoá' })).toBeDisabled();

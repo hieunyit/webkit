@@ -2,6 +2,13 @@
 SELECT in_app, email, digest FROM core.notification_preferences
 WHERE user_id = @user_id AND notification_type = @notification_type;
 
+-- name: GetGlobalNotificationPrefs :one
+SELECT COALESCE(data #>> '{notifications,in_app}' NOT IN ('false', 'off'), true)::boolean AS in_app,
+       COALESCE(data #>> '{notifications,email}' NOT IN ('false', 'off'), true)::boolean AS email,
+       COALESCE(data #>> '{notifications,job_finished}' NOT IN ('false', 'off'), true)::boolean AS job_finished
+FROM (SELECT @user_id::uuid AS id) u
+LEFT JOIN core.user_preferences p ON p.user_id = u.id;
+
 -- name: UpsertNotificationPrefs :exec
 INSERT INTO core.notification_preferences (user_id, notification_type, in_app, email, digest, updated_at)
 VALUES (@user_id, @notification_type, @in_app, @email, @digest, @updated_at)
@@ -9,8 +16,8 @@ ON CONFLICT (user_id, notification_type)
 DO UPDATE SET in_app = EXCLUDED.in_app, email = EXCLUDED.email, digest = EXCLUDED.digest, updated_at = EXCLUDED.updated_at;
 
 -- name: InsertNotification :exec
-INSERT INTO core.notifications (id, user_id, type, title, body, link, data, is_read, created_at)
-VALUES (@id, @user_id, @type, @title, @body, @link, @data, false, @created_at);
+INSERT INTO core.notifications (id, user_id, type, title, body, link, data, in_app, is_read, created_at)
+VALUES (@id, @user_id, @type, @title, @body, @link, @data, @in_app, false, @created_at);
 
 -- name: GetUserContact :one
 SELECT email::text AS email, locale FROM core.users WHERE id = @id;
@@ -30,6 +37,8 @@ LIMIT @max_rows::int;
 WITH taken AS (
     UPDATE core.notifications n SET digest_sent_at = @sent_at::timestamptz
     WHERE n.user_id = @user_id AND n.digest_sent_at IS NULL AND n.created_at >= @since
+      AND n.type NOT LIKE 'security.%'
+      AND (@include_job_finished::boolean OR n.type <> 'core.job_finished')
       AND n.type IN (SELECT p.notification_type FROM core.notification_preferences p WHERE p.user_id = @user_id AND p.digest)
     RETURNING n.id, n.title, n.link, n.created_at
 )
@@ -44,9 +53,9 @@ DELETE FROM core.notifications WHERE ctid IN (
 
 -- name: ListNotifications :many
 -- Filters are optional (NULL / empty = no filter); the keyset cursor (after_*) is NULL for the first page.
-SELECT id, user_id, type, title, body, link, data, is_read, read_at, created_at
+SELECT id, type, title, body, link, is_read, created_at
 FROM core.notifications
-WHERE user_id = @user_id
+WHERE user_id = @user_id AND in_app
   AND (sqlc.narg('is_read')::boolean IS NULL OR is_read = sqlc.narg('is_read')::boolean)
   AND (COALESCE(cardinality(@types::text[]), 0) = 0 OR type = ANY(@types::text[]))
   AND (sqlc.narg('after_created_at')::timestamptz IS NULL
@@ -56,19 +65,19 @@ LIMIT @max_rows;
 
 -- name: CountNotifications :one
 SELECT count(*) FROM core.notifications
-WHERE user_id = @user_id
+WHERE user_id = @user_id AND in_app
   AND (sqlc.narg('is_read')::boolean IS NULL OR is_read = sqlc.narg('is_read')::boolean)
   AND (COALESCE(cardinality(@types::text[]), 0) = 0 OR type = ANY(@types::text[]));
 
 -- name: CountUnread :one
-SELECT count(*) FROM core.notifications WHERE user_id = @user_id AND is_read = false;
+SELECT count(*) FROM core.notifications WHERE user_id = @user_id AND in_app AND is_read = false;
 
 -- name: MarkAllRead :execrows
-UPDATE core.notifications SET is_read = true, read_at = @now::timestamptz WHERE user_id = @user_id AND is_read = false;
+UPDATE core.notifications SET is_read = true, read_at = @now::timestamptz WHERE user_id = @user_id AND in_app AND is_read = false;
 
 -- name: MarkRead :execrows
 UPDATE core.notifications SET is_read = true, read_at = @now::timestamptz
-WHERE user_id = @user_id AND id = ANY(@ids::uuid[]) AND is_read = false;
+WHERE user_id = @user_id AND in_app AND id = ANY(@ids::uuid[]) AND is_read = false;
 
 -- name: ListEmailTemplates :many
 SELECT * FROM core.email_templates ORDER BY code, locale;

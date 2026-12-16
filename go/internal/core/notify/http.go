@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/api/coreapi"
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/notify/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
@@ -26,9 +27,9 @@ import (
 )
 
 type ListResult struct {
-	Items         []NotificationRecord `json:"items"`
-	NextPageToken string               `json:"next_page_token,omitempty"`
-	TotalSize     *int64               `json:"total_size,omitempty"`
+	Items         []coreapi.Notification `json:"items"`
+	NextPageToken string                 `json:"next_page_token,omitempty"`
+	TotalSize     *int64                 `json:"total_size,omitempty"`
 }
 
 func (s *Service) cursorKey() []byte {
@@ -96,19 +97,28 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	items := make([]NotificationRecord, 0, len(rows))
+	locale := apierr.LocaleFromRequest(r)
+	items := make([]coreapi.Notification, 0, len(rows))
 	for _, row := range rows {
-		rec := NotificationRecord{ID: row.ID, UserID: row.UserID, Type: row.Type, Link: row.Link, IsRead: row.IsRead, ReadAt: row.ReadAt, CreatedAt: row.CreatedAt}
-		_ = json.Unmarshal(row.Title, &rec.Title)
-		_ = json.Unmarshal(row.Body, &rec.Body)
-		_ = json.Unmarshal(row.Data, &rec.Data)
+		var title, body module.I18n
+		_ = json.Unmarshal(row.Title, &title)
+		_ = json.Unmarshal(row.Body, &body)
+		rec := coreapi.Notification{
+			Id: row.ID, Type: row.Type, Title: pickLocale(title, locale), IsRead: row.IsRead, CreatedAt: row.CreatedAt.UTC(),
+		}
+		if text := pickLocale(body, locale); text != "" {
+			rec.Body = &text
+		}
+		if row.Link != "" {
+			rec.LinkPath = &row.Link
+		}
 		items = append(items, rec)
 	}
 	var nextTok string
 	if len(items) > pageSize {
 		items = items[:pageSize]
 		last := items[len(items)-1]
-		ts, id := last.CreatedAt.UTC().Format(time.RFC3339Nano), last.ID.String()
+		ts, id := last.CreatedAt.Format(time.RFC3339Nano), last.Id.String()
 		nextTok = pagination.EncodeKeyset(m.svc.cursorKey(), fhash, []*string{&ts, &id})
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -222,6 +232,9 @@ func (m *Module) handlePatchPrefs(w http.ResponseWriter, r *http.Request) {
 		if IsSecurityType(p.Type) {
 			if (p.InApp != nil && !*p.InApp) || (p.Email != nil && !*p.Email) {
 				ferrs = append(ferrs, apierr.Field(fmt.Sprintf("/preferences/%d", i), "read_only_field", "Security alerts cannot be turned off"))
+			}
+			if p.Digest != nil && *p.Digest {
+				ferrs = append(ferrs, apierr.Field(fmt.Sprintf("/preferences/%d/is_digest_enabled", i), "read_only_field", "Security alerts are sent immediately"))
 			}
 		}
 	}

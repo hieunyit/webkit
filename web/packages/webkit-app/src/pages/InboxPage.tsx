@@ -9,14 +9,14 @@ import { enumLabel } from '../lib/enumLabel';
 import { Badge, Button, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
 
 export default function InboxPage() {
-  const { t } = useTranslation('core');
+  const { t, i18n } = useTranslation('core');
   const { api } = useAuth();
   const queryClient = useQueryClient();
   const [unreadOnly, setUnreadOnly] = useState(false);
 
   const [tok, setTok] = useState('');
   const query = useQuery({
-    queryKey: ['me', 'notifications', unreadOnly, tok],
+    queryKey: ['me', 'notifications', i18n.language, unreadOnly, tok],
     queryFn: () =>
       api.GET('/me/notifications', {
         query: { ...(unreadOnly ? { is_read: false } : {}), ...(tok ? { page_token: tok } : {}) },

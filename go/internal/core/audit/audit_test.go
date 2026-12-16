@@ -337,6 +337,12 @@ func TestAUD06_QueryFilterScopeAndPagination(t *testing.T) {
 	if len(lr.Items) != 1 || lr.NextPageToken == "" {
 		t.Fatalf("expected page 1 with next token, got %+v", lr)
 	}
+	// An omitted range is resolved from the first page's cursor, not a fresh clock read.
+	now = now.Add(5 * time.Second)
+	wNext := reqWithActor("/api/v1/audit-events?page_size=1&page_token=" + lr.NextPageToken)
+	if wNext.Code != http.StatusOK {
+		t.Fatalf("expected next page with default date range to remain valid, got %d: %s", wNext.Code, wNext.Body.String())
+	}
 	wBad := reqWithActor("/api/v1/audit-events?page_size=1&action=user.*&page_token=" + lr.NextPageToken)
 	if wBad.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 on filter mismatch page_token, got %d", wBad.Code)

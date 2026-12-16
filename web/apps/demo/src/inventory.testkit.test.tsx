@@ -45,8 +45,9 @@ describe('inventory module with @hieunyit/webkit-testkit', () => {
       r.history.back();
     });
     await waitFor(() => {
-      const last = r.api.calls.filter((c) => c.path === '/resources').at(-1);
-      expect(last?.query).toMatch(/label=env(%3A|:)prod/);
+      expect(r.history.location.search).toContain('env=prod');
+      expect(screen.getByTestId('wk-filter-chip-env')).toHaveTextContent(/prod/i);
+      expect(screen.getByDisplayValue('pg')).toBeInTheDocument();
     });
   });
 });

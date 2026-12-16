@@ -32,7 +32,7 @@ export function PreferencesSync(): null {
     if (density) setDensity(density as DensityMode);
   }, [density, setDensity]);
   useEffect(() => {
-    if (timezone) writePrefCache('timezone', timezone);
+    if (timezone !== undefined) writePrefCache('timezone', timezone);
   }, [timezone]);
   useEffect(() => {
     if (!isSupportedLocale(locale)) return;

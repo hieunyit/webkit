@@ -163,7 +163,7 @@ function getInitials(name?: string, email?: string): string {
   return source.slice(0, 2).toUpperCase();
 }
 
-/** Chỉ dùng timer dày trong 5 phút cuối; trước đó một timeout duy nhất đánh thức banner đúng lúc. */
+/** Đồng hồ tách khỏi AppShell để cập nhật banner không render lại toàn bộ khung ứng dụng. */
 function SessionExpiryBanner({
   session,
   onExtend,
@@ -176,18 +176,13 @@ function SessionExpiryBanner({
   const idleAt = session?.idle_expires_at ? Date.parse(session.idle_expires_at) : Infinity;
   const absAt = session?.expires_at ? Date.parse(session.expires_at) : Infinity;
   const expiresAt = Math.min(idleAt, absAt);
-  const nearExpiry = expiresAt - nowMs <= SESSION_EXPIRY_WARNING_MS;
   const expired = expiresAt <= nowMs;
 
   useEffect(() => {
     if (!Number.isFinite(expiresAt) || expired) return;
-    if (!nearExpiry) {
-      const timer = window.setTimeout(() => setNowMs(Date.now()), Math.max(0, expiresAt - Date.now() - SESSION_EXPIRY_WARNING_MS));
-      return () => window.clearTimeout(timer);
-    }
     const timer = window.setInterval(() => setNowMs(Date.now()), SESSION_EXPIRY_REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [expiresAt, nearExpiry, expired]);
+  }, [expiresAt, expired]);
 
   const msLeft = Math.min(idleAt, absAt) - nowMs;
   if (!session || !Number.isFinite(msLeft) || msLeft <= 0 || msLeft >= SESSION_EXPIRY_WARNING_MS) return null;
@@ -258,10 +253,11 @@ export function AppShell({
 
   // Chấm chưa đọc: query dùng chung khoá NOTIFICATION_COUNT_KEY (con của ['me','notifications']) nên Inbox đánh dấu
   // đã đọc → invalidate là chấm cập nhật ngay, không chờ lần poll 60 giây.
+  const inboxEnabled = meta?.features?.inbox !== false;
   const unreadQuery = useQuery({
     queryKey: NOTIFICATION_COUNT_KEY,
     queryFn: () => api.GET('/me/notifications:count', { background: true, skipErrorHooks: true }),
-    enabled: status === 'active',
+    enabled: status === 'active' && inboxEnabled,
     refetchInterval: 60000,
     retry: false,
   });
@@ -440,7 +436,7 @@ export function AppShell({
         onHome={() => void navigate({ to: '/' })}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenMenu={() => setDrawerOpen(true)}
-        onOpenInbox={() => void navigate({ to: '/inbox' })}
+        onOpenInbox={inboxEnabled ? () => void navigate({ to: '/inbox' }) : undefined}
       />
 
       {/* Global Banners (below topbar, soft warning bg) */}

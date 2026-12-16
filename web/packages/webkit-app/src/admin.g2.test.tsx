@@ -6,7 +6,7 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { createApiClient } from '@hieunyit/webkit-core';
 import { createApp } from './index';
 
-type Call = { method: string; path: string; body: unknown; headers: Record<string, string> };
+type Call = { method: string; path: string; query: URLSearchParams; body: unknown; headers: Record<string, string> };
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -26,6 +26,7 @@ function setup(opts: { entry: string; permissions: string[]; user?: unknown; ext
     const call: Call = {
       method,
       path,
+      query: url.searchParams,
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
       headers: (init?.headers ?? {}) as Record<string, string>,
     };
@@ -116,11 +117,20 @@ describe('G2: SSO, ánh xạ nhóm và token SCIM', () => {
     'GET /groups': () => json({ items: [{ id: '00000000-0000-4000-8000-0000000000a1', name: 'Kỹ sư', created_at: '2026-01-01T00:00:00Z' }] }),
   };
 
-  it('tạo và xoá ánh xạ nhóm (xoá gửi If-Match theo version)', async () => {
+  it('tạo ánh xạ với IdP ở trang sau và nhóm tìm qua API, xoá ánh xạ ở trang sau theo version', async () => {
     const { calls } = setup({
       entry: '/admin/security?tab=sso',
       permissions: ['audit:read', 'system:manage', 'group:manage'],
-      extra: { ...sso, 'DELETE /sso-group-mappings/m1': () => new Response(null, { status: 204 }) },
+      extra: {
+        'GET /sso-providers': ({ query }) => query.get('page_token') === 'more-providers'
+          ? sso['GET /sso-providers']()
+          : json({ items: [{ id: 'local', name: 'Local', status: 'ok' }], next_page_token: 'more-providers' }),
+        'GET /sso-group-mappings': ({ query }) => query.get('page_token') === 'more-mappings'
+          ? sso['GET /sso-group-mappings']()
+          : json({ items: [{ id: 'first', provider_id: 'local', idp_group: 'first', group_id: 'g0' }], next_page_token: 'more-mappings' }),
+        'GET /groups': ({ query }) => query.get('q') === 'Kỹ' ? sso['GET /groups']() : json({ items: [] }),
+        'DELETE /sso-group-mappings/m1': () => new Response(null, { status: 204 }),
+      },
     });
     const user = userEvent.setup();
     expect((await screen.findAllByText('Okta')).length).toBeGreaterThan(0);
@@ -128,8 +138,8 @@ describe('G2: SSO, ánh xạ nhóm và token SCIM', () => {
     const dialog = await screen.findByRole('dialog');
     await user.selectOptions(within(dialog).getByLabelText(/Nhà cung cấp/), 'okta');
     await user.type(within(dialog).getByLabelText(/Nhóm IdP/), 'ops');
-    await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Kỹ sư' })).toBeInTheDocument());
-    await user.selectOptions(within(dialog).getByLabelText(/Nhóm nội bộ/), '00000000-0000-4000-8000-0000000000a1');
+    await user.type(within(dialog).getByLabelText(/Nhóm nội bộ/), 'Kỹ');
+    await user.click(await within(dialog).findByRole('option', { name: /Kỹ sư/ }));
     await user.click(within(dialog).getByRole('button', { name: /Lưu/ }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST' && c.path === '/sso-group-mappings')?.body).toEqual({
@@ -139,6 +149,9 @@ describe('G2: SSO, ánh xạ nhóm và token SCIM', () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const nextMappingPage = screen.getAllByRole('button', { name: 'Trang sau' }).find((b) => !b.hasAttribute('disabled'));
+    await user.click(nextMappingPage!);
+    expect(await screen.findByText('eng')).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: /Xoá ánh xạ/ }));
     const confirm = await screen.findByRole('dialog');
     await user.click(within(confirm).getByRole('button', { name: /Xác nhận/ }));
@@ -161,8 +174,9 @@ describe('G2: SSO, ánh xạ nhóm và token SCIM', () => {
       entry: '/admin/security?tab=scim',
       permissions: ['audit:read', 'system:manage'],
       extra: {
-        'GET /scim-tokens': () =>
-          json({ items: [{ id: 't1', name: 'okta-sync', prefix: 'scim_ab', expires_at: '2027-01-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z' }] }),
+        'GET /scim-tokens': ({ query }) => query.get('page_token') === 'older'
+          ? json({ items: [{ id: 't1', name: 'okta-sync', prefix: 'scim_ab', expires_at: '2027-01-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z' }] })
+          : json({ items: [{ id: 't3', name: 'recent-sync' }], next_page_token: 'older' }),
         'POST /scim-tokens': (c) =>
           json({ id: 't2', name: (c.body as { name: string }).name, expires_at: '2027-01-01T00:00:00Z', created_at: '2026-01-01T00:00:00Z', token: 'scim_SECRET_VALUE' }, 201),
         'DELETE /scim-tokens/t1': () => new Response(null, { status: 204 }),
@@ -178,6 +192,8 @@ describe('G2: SSO, ánh xạ nhóm và token SCIM', () => {
     expect(new Date(body.expires_at).getTime()).toBeGreaterThan(Date.now());
     await user.click(within(await screen.findByRole('dialog')).getAllByRole('button', { name: /Đóng/ })[0]!);
     await waitFor(() => expect(screen.queryByText('scim_SECRET_VALUE')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Trang sau' }));
+    expect(await screen.findByText('okta-sync')).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: /^Thu hồi$/ }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Thu hồi/ }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/scim-tokens/t1')).toBe(true));

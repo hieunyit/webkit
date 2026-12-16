@@ -350,6 +350,31 @@ describe('I2c: hệ thống', () => {
     await waitFor(() => expect(find(calls, 'PUT', '/privacy-notice')?.body).toEqual({ content: 'Nội dung mới' }));
   });
 
+  it('dùng phiên bản trong danh sách khi chạy lại hoặc huỷ job, chỉ cho huỷ job hỗ trợ', async () => {
+    const common = { module: 'core', progress: { total: 100, processed: 0 }, created_at: '2026-12-01T00:00:00Z' };
+    const jobs = [
+      { ...common, id: 'j1', kind: 'export.run', status: 'failed', version: 5, is_cancellable: false },
+      { ...common, id: 'j2', kind: 'import.run', status: 'queued', version: 9, is_cancellable: true },
+      { ...common, id: 'j3', kind: 'notify.send_email', status: 'running', version: 2, is_cancellable: false },
+    ];
+    const { calls } = setup({
+      entry: '/admin/system?tab=jobs',
+      permissions: ['system:manage'],
+      extra: {
+        'GET /jobs': () => json({ items: jobs }),
+        'POST /datasets/core.jobs:query': () => json({ rows: [] }),
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Chạy lại' }));
+    const running = screen.getByRole('row', { name: /notify\.send_email/ });
+    expect(within(running).queryByRole('button', { name: 'Huỷ tác vụ' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Huỷ tác vụ' }));
+    await waitFor(() => expect(ifMatch(find(calls, 'POST', '/jobs/j2:cancel'))).toBe('"v9"'));
+    expect(ifMatch(find(calls, 'POST', '/jobs/j1:retry'))).toBe('"v5"');
+    expect(calls.some((c) => c.method === 'GET' && c.path.startsWith('/jobs/'))).toBe(false);
+  });
+
   it('chi tiết job: GET /jobs/{id}', async () => {
     const { calls } = setup({
       entry: '/admin/system?tab=jobs',

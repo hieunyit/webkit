@@ -242,11 +242,27 @@ func RunPartitions(ctx context.Context, db *pgxpool.Pool, retentionMonths int, d
 
 func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListResult, error) {
 	now := s.now()
+	var cursor *cursorPayload
+	if f.PageToken != "" {
+		var err error
+		cursor, err = s.decodeCursor(f.PageToken)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if f.OccurredBefore.IsZero() {
-		f.OccurredBefore = now.Add(time.Second)
+		if cursor != nil && cursor.B != 0 {
+			f.OccurredBefore = time.Unix(0, cursor.B).UTC()
+		} else {
+			f.OccurredBefore = now.Add(time.Second)
+		}
 	}
 	if f.OccurredAfter.IsZero() {
-		f.OccurredAfter = f.OccurredBefore.AddDate(0, 0, -DefaultDays)
+		if cursor != nil && cursor.A != 0 {
+			f.OccurredAfter = time.Unix(0, cursor.A).UTC()
+		} else {
+			f.OccurredAfter = f.OccurredBefore.AddDate(0, 0, -DefaultDays)
+		}
 	}
 	if f.OccurredBefore.Before(f.OccurredAfter) {
 		return nil, apierr.InvalidRequest("occurred_before must be after occurred_after")
@@ -395,7 +411,10 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 	if more {
 		items = items[:f.PageSize]
 		last := items[len(items)-1]
-		nextTok = s.signCursor(cursorPayload{T: last.OccurredAt.UTC().UnixMicro(), I: last.ID.String(), F: fhash})
+		nextTok = s.signCursor(cursorPayload{
+			T: last.OccurredAt.UTC().UnixMicro(), I: last.ID.String(), F: fhash,
+			A: f.OccurredAfter.UTC().UnixNano(), B: f.OccurredBefore.UTC().UnixNano(),
+		})
 	}
 	var totalPtr *int64
 	if f.IncludeTotal {

@@ -18,7 +18,7 @@ interface TopbarProps {
   onHome: () => void;
   onOpenSearch: () => void;
   onOpenMenu: () => void;
-  onOpenInbox: () => void;
+  onOpenInbox?: () => void;
 }
 
 export function Topbar({
@@ -100,23 +100,25 @@ export function Topbar({
         </Button>
 
         <div className="flex items-center gap-1">{actionsSlot}</div>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={unreadCount > 0 ? unreadLabel : inboxLabel}
-          onClick={onOpenInbox}
-          className="relative"
-        >
-          <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
-          {unreadCount > 0 && (
-            <span
-              data-testid="wk-unread-badge"
-              className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--wk-primary)] ring-2 ring-[var(--wk-surface)]"
-            >
-              <span className="sr-only">{unreadCount}</span>
-            </span>
-          )}
-        </Button>
+        {onOpenInbox && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={unreadCount > 0 ? unreadLabel : inboxLabel}
+            onClick={onOpenInbox}
+            className="relative"
+          >
+            <Bell className="h-[18px] w-[18px]" aria-hidden="true" />
+            {unreadCount > 0 && (
+              <span
+                data-testid="wk-unread-badge"
+                className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[var(--wk-primary)] ring-2 ring-[var(--wk-surface)]"
+              >
+                <span className="sr-only">{unreadCount}</span>
+              </span>
+            )}
+          </Button>
+        )}
         {userMenu}
       </div>
     </header>

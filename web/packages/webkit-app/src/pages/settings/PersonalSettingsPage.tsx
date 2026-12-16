@@ -6,17 +6,18 @@ import { KeyRound, Lock, LogOut, Monitor, Plus, Smartphone } from 'lucide-react'
 import { z } from 'zod';
 import {
   Slot,
+  browserTimeZone,
   useAuth,
   usePermissions,
   useSlot,
   useTheme,
   type MfaFactor,
-  type UserPreferences,
   usePreferenceActions,
   useUserTimeZone,
   ChangeMyPasswordBodySchema,
   CreateMyApiTokenBodySchema,
   UpdateMeBodySchema,
+  collectPages,
   errorText,
 } from '@hieunyit/webkit-core';
 import {
@@ -50,6 +51,7 @@ import {
   useConflict412,
   useToast,
   useWebkitForm,
+  versionIfMatch,
   type HubTab,
 } from '@hieunyit/webkit-ui';
 import { createAttestation } from '../../lib/webauthn';
@@ -636,9 +638,9 @@ function AppearanceTab() {
         <FormField label={t('settings.timezone')} description={t('settings.timezoneHint', { tz: effectiveTz })}>
           <Select
             value={preferences?.timezone ?? ''}
-            onChange={(e) => persist(actions.setTimezone(e.target.value || effectiveTz))}
+            onChange={(e) => persist(actions.setTimezone(e.target.value))}
           >
-            <option value="">{t('settings.timezoneAuto', { tz: effectiveTz })}</option>
+            <option value="">{t('settings.timezoneAuto', { tz: browserTimeZone() })}</option>
             {zones.map((z) => (
               <option key={z} value={z}>
                 {z}
@@ -663,58 +665,56 @@ function AppearanceTab() {
 function NotificationsTab() {
   const { t } = useTranslation('core');
   const { preferences, updatePreferences } = useAuth();
-  const notif = preferences?.notifications ?? {
-    in_app: true,
-    email: true,
-    security_alerts: true as const,
-    job_finished: true,
-  };
-
-  const toggle = (field: 'in_app' | 'email' | 'job_finished', val: boolean) => {
-    const next: Partial<UserPreferences> = {
-      notifications: { ...notif, [field]: val, security_alerts: true },
-    };
-    void updatePreferences(next);
-  };
+  const save = useMutation({ mutationFn: updatePreferences });
+  const channels = [
+    ['in_app', t('settings.inAppNotifications')],
+    ['email', t('settings.emailNotifications')],
+    ['job_finished', t('settings.jobFinishedNotifications')],
+  ] as const;
 
   return (
     <div className="space-y-4">
-    <Card>
-      <CardHeader bordered>
-        <CardTitle>{t('settings.notifications')}</CardTitle>
-      </CardHeader>
-      <CardContent className="divide-y divide-[var(--wk-border)] p-0">
-        <div className="flex items-center justify-between px-5 py-4">
-          <span>{t('settings.inAppNotifications')}</span>
-          <Switch checked={Boolean(notif.in_app)} onCheckedChange={(v) => toggle('in_app', v)} />
-        </div>
-        <div className="flex items-center justify-between px-5 py-4">
-          <span>{t('settings.emailNotifications')}</span>
-          <Switch checked={Boolean(notif.email)} onCheckedChange={(v) => toggle('email', v)} />
-        </div>
-        <div className="flex items-center justify-between px-5 py-4">
-          <span>{t('settings.jobFinishedNotifications')}</span>
-          <Switch checked={Boolean(notif.job_finished)} onCheckedChange={(v) => toggle('job_finished', v)} />
-        </div>
-        <div className="flex items-center justify-between px-5 py-4 opacity-75">
-          <span>{t('settings.securityAlertsLocked')}</span>
-          <Switch checked={true} disabled onCheckedChange={() => undefined} />
-        </div>
-      </CardContent>
-    </Card>
-    <NotificationPreferencesCard />
+      <Card>
+        <CardHeader bordered>
+          <CardTitle>{t('settings.notifications')}</CardTitle>
+        </CardHeader>
+        <CardContent className="divide-y divide-[var(--wk-border)] p-0">
+          {channels.map(([field, label]) => {
+            const preference = preferences?.notifications?.[field];
+            return (
+              <div key={field} className="flex items-center justify-between px-5 py-4">
+                <span>{label}</span>
+                <Switch
+                  aria-label={label}
+                  checked={preference !== false && preference !== 'off'}
+                  disabled={save.isPending}
+                  onCheckedChange={(checked) => save.mutate({ notifications: { [field]: checked } })}
+                />
+              </div>
+            );
+          })}
+          <div className="flex items-center justify-between px-5 py-4 opacity-75">
+            <span>{t('settings.securityAlertsLocked')}</span>
+            <Switch aria-label={t('settings.securityAlertsLocked')} checked disabled onCheckedChange={() => undefined} />
+          </div>
+        </CardContent>
+      </Card>
+      <NotificationPreferencesCard />
     </div>
   );
 }
 
 function SavedFiltersTab() {
   const { t } = useTranslation('core');
-  const { api } = useAuth();
+  const { api, user } = useAuth();
   const qc = useQueryClient();
 
   const query = useQuery({
     queryKey: ['me', 'saved-filters'],
-    queryFn: () => api.GET('/me/saved-filters'),
+    queryFn: async () => collectPages(
+      (page_token) => api.GET('/me/saved-filters', { query: { page_token, page_size: 200 } }),
+      Infinity,
+    ),
   });
   const confirmAction = useConfirmAction();
 
@@ -727,10 +727,10 @@ function SavedFiltersTab() {
         <DataRegion
           isLoading={query.isLoading}
           error={query.error}
-          isEmpty={(query.data?.items.length ?? 0) === 0}
+          isEmpty={(query.data?.rows.length ?? 0) === 0}
         >
           <ul className="divide-y divide-[var(--wk-border)]">
-            {(query.data?.items ?? []).map((f) => (
+            {(query.data?.rows ?? []).map((f) => (
               <li key={f.id} className="flex items-center justify-between px-5 py-3.5">
                 <div>
                   <div className="font-medium text-[var(--wk-fg)]">{f.name}</div>
@@ -738,27 +738,32 @@ function SavedFiltersTab() {
                     {f.target}: {f.query}
                   </div>
                 </div>
-                <span className="flex items-center gap-2">
-                <RenameFilterButton filter={f} />
-                <Button
-                  size="sm"
-                  variant="danger"
-                  onClick={() =>
-                    confirmAction.ask({
-                      title: t('settings.deleteFilterTitle', { name: f.name }),
-                      description: t('settings.deleteFilterDesc'),
-                      confirmLabel: t('app.delete'),
-                      successMessage: t('settings.filterDeleted'),
-                      run: async () => {
-                        await api.DELETE('/me/saved-filters/{saved_filter_id}', { path: { saved_filter_id: f.id } });
-                        await qc.invalidateQueries({ queryKey: ['me', 'saved-filters'] });
-                      },
-                    })
-                  }
-                >
-                  {t('app.delete')}
-                </Button>
-                </span>
+                {user?.id === f.owner_user_id && (
+                  <span className="flex items-center gap-2">
+                    <RenameFilterButton filter={f} />
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      onClick={() =>
+                        confirmAction.ask({
+                          title: t('settings.deleteFilterTitle', { name: f.name }),
+                          description: t('settings.deleteFilterDesc'),
+                          confirmLabel: t('app.delete'),
+                          successMessage: t('settings.filterDeleted'),
+                          run: async () => {
+                            await api.DELETE('/me/saved-filters/{saved_filter_id}', {
+                              path: { saved_filter_id: f.id },
+                              ifMatch: versionIfMatch(f.version),
+                            });
+                            await qc.invalidateQueries({ queryKey: ['me', 'saved-filters'] });
+                          },
+                        })
+                      }
+                    >
+                      {t('app.delete')}
+                    </Button>
+                  </span>
+                )}
               </li>
             ))}
           </ul>

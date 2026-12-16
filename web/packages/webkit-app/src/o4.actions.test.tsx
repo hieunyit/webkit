@@ -11,7 +11,7 @@ import { createApp } from './index';
 // O4 (EXTERNAL-5 phần 2 C1–C3): xác nhận + báo lỗi cho thao tác phá huỷ ở Cài đặt cá nhân, thư thử,
 // banner "Đã lưu thay đổi", hộp re-auth MFA là <form>, cỡ trang của danh sách.
 
-type Call = { method: string; path: string; search: URLSearchParams; body: any };
+type Call = { method: string; path: string; search: URLSearchParams; headers: Headers; body: any };
 type Handler = (c: Call) => Response | Promise<Response>;
 
 const json = (body: unknown, status = 200) =>
@@ -27,7 +27,7 @@ function setup(entry: string, extra: Record<string, Handler> = {}, permissions: 
     const url = new URL(String(input), 'http://t.local');
     const method = (init?.method ?? 'GET').toUpperCase();
     const path = url.pathname.replace(/^\/api\/v1/, '');
-    const call: Call = { method, path, search: url.searchParams, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined };
+    const call: Call = { method, path, search: url.searchParams, headers: new Headers(init?.headers), body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined };
     calls.push(call);
     const hit = extra[`${method} ${path}`];
     if (hit) return hit(call);
@@ -80,11 +80,17 @@ describe('O4 C3: thao tác phá huỷ ở Cài đặt cá nhân', () => {
 
   it('TestO_C3_deleteFilter: xoá bộ lọc đã lưu phải xác nhận', async () => {
     const { calls } = setup('/settings/filters', {
-      'GET /me/saved-filters': () => json({ items: [{ id: 'f1', name: 'Bị khoá', target: 'users', query: 'status=locked' }] }),
-      'DELETE /me/saved-filters/f1': () => new Response(null, { status: 204 }),
+      'GET /me/saved-filters': () => json({ items: [
+        { id: 'f1', owner_user_id: 'u1', is_mine: true, version: 7, name: 'Bị khoá', target: 'users', query: 'status=locked' },
+        { id: 'f2', owner_user_id: 'u2', is_mine: false, is_shared: true, version: 5, name: 'Chia sẻ', target: 'users', query: '' },
+      ] }),
+      'DELETE /me/saved-filters/f1': ({ headers }) => headers.get('If-Match') === '"v7"'
+        ? new Response(null, { status: 204 })
+        : problem(428, 'if_match_required'),
     });
     const u = userEvent.setup();
     await screen.findByText('Bị khoá');
+    expect(within(screen.getByText('Chia sẻ').closest('li')!).queryAllByRole('button')).toHaveLength(0);
     await u.click(screen.getByRole('button', { name: 'Xoá' }));
     const dialog = await screen.findByRole('dialog', { name: /Xoá bộ lọc "Bị khoá"/ });
     expect(count(calls, 'DELETE', '/me/saved-filters/f1')).toBe(0);

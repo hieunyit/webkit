@@ -860,7 +860,8 @@ export default function AdminIamPage() {
   const activeTab = urlState.tab || (canUsers ? 'users' : canGroups ? 'groups' : canMembers ? 'service-accounts' : 'users');
   const [dialog, setDialog] = useState<IamDialog>(null);
   const usersCount = useTabCount('/users', 'users', canUsers);
-  const groupsCount = useTabCount('/groups', 'groups', canGroups);
+  // GET /groups is available to every authenticated IAM operator, so its tab count is useful regardless of manage permission.
+  const groupsCount = useTabCount('/groups', 'groups', canUsers || canGroups || canMembers);
   const saCount = useTabCount('/service-accounts', 'service-accounts', canMembers);
   const denied = (allowed: boolean, permission: string) =>
     allowed ? undefined : t('admin.requiresPermission', { permission });

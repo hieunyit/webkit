@@ -534,14 +534,20 @@ func (s *Service) handlePatchGroupMember(w http.ResponseWriter, r *http.Request)
 		if mem.Source != "manual" {
 			return apierr.New("idp_managed")
 		}
-		if err := q.UpdateGroupMemberExpiry(r.Context(), store.UpdateGroupMemberExpiryParams{GroupID: groupID, UserID: userID, ExpiresAt: in.ExpiresAt.Value}); err != nil {
-			return err
+		if in.ExpiresAt.Set {
+			if err := q.UpdateGroupMemberExpiry(r.Context(), store.UpdateGroupMemberExpiryParams{GroupID: groupID, UserID: userID, ExpiresAt: in.ExpiresAt.Value}); err != nil {
+				return err
+			}
+		}
+		changes := map[string]any{"user_id": userID}
+		if in.ExpiresAt.Set {
+			changes["expires_at"] = in.ExpiresAt.Value
 		}
 		return s.auditInTx(r.Context(), tx, module.AuditEntry{
 			Action:     "group.member_updated",
 			TargetType: "group",
 			TargetID:   groupID,
-			Changes:    map[string]any{"user_id": userID, "expires_at": in.ExpiresAt.Value},
+			Changes:    changes,
 		})
 	})
 	if err != nil {

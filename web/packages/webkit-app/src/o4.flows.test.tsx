@@ -1,6 +1,6 @@
 import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { axe } from 'vitest-axe';
@@ -48,7 +48,7 @@ function setup(entry: string, extra: Record<string, Handler> = {}, opts: { permi
     if (method === 'GET') return json({ items: [] });
     return json({}, 201);
   };
-  const { App } = createApp({
+  const { App, i18n } = createApp({
     modules: [],
     brand: { name: 'T', ...(opts.brand ?? {}) } as never,
     apiClient: createApiClient({ fetchImpl: fetchImpl as typeof fetch }),
@@ -63,7 +63,7 @@ function setup(entry: string, extra: Record<string, Handler> = {}, opts: { permi
         },
   });
   const { container } = render(<App />);
-  return { calls, container };
+  return { calls, container, i18n };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -162,6 +162,25 @@ describe('O4: Ctrl+K', () => {
 });
 
 describe('O4: Inbox cập nhật chấm chưa đọc ngay', () => {
+  it('tải lại nội dung thông báo khi đổi ngôn ngữ', async () => {
+    const { i18n } = setup('/inbox', {
+      'GET /me/notifications': ({ headers }) => {
+        const english = headers['Accept-Language'] === 'en';
+        return json({ items: [{
+          id: 'n1', type: 'security.password_changed', is_read: false, created_at: '2026-01-01T00:00:00Z',
+          title: english ? 'Password changed' : 'Đã đổi mật khẩu',
+          body: english ? 'Your password changed.' : 'Mật khẩu của bạn vừa thay đổi.',
+        }] });
+      },
+    });
+    expect(await screen.findByText('Đã đổi mật khẩu', { exact: true })).toBeInTheDocument();
+
+    await act(async () => { await i18n.changeLanguage('en'); });
+
+    expect(await screen.findByText('Your password changed.')).toBeInTheDocument();
+    expect(screen.queryByText('Mật khẩu của bạn vừa thay đổi.')).toBeNull();
+  });
+
   it('đánh dấu đã đọc → refetch số chưa đọc ngay, chấm tắt (không chờ poll 60s)', async () => {
     let unread = 1;
     const note = { id: 'n1', type: 'system', title: 'Hello', is_read: false, created_at: '2026-01-01T00:00:00Z' };

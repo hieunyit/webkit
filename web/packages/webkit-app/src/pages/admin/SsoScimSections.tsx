@@ -2,9 +2,12 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { datePlus } from '../../lib/formDates';
+import { SubjectPicker } from '../../lib/SubjectPicker';
+import { useLocalPagination } from '../../lib/urlState';
 import { z } from 'zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import {
+  collectPages,
   useAuth,
   usePermission,
   type IdpGroupMapping,
@@ -60,17 +63,22 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
   const [deleteTarget, setDeleteTarget] = useState<IdpGroupMapping | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const idem = useIdempotencyKey(openCreate);
+  const [mappingToken, setMappingToken] = useState('');
 
   const providersQuery = useQuery({
     queryKey: ['admin', 'sso-providers'],
-    queryFn: () => api.GET('/sso-providers'),
+    queryFn: async () => (await collectPages(
+      (page_token) => api.GET('/sso-providers', { query: { page_token, page_size: 200 } }),
+      Infinity,
+    )).rows,
     enabled: canSystem.allowed,
   });
   const mappingsQuery = useQuery({
-    queryKey: ['admin', 'sso-group-mappings'],
-    queryFn: () => api.GET('/sso-group-mappings'),
+    queryKey: ['admin', 'sso-group-mappings', mappingToken],
+    queryFn: () => api.GET('/sso-group-mappings', { query: { page_token: mappingToken || undefined } }),
     enabled: canGroup.allowed,
   });
+  const mappingPager = useLocalPagination(mappingToken, setMappingToken, mappingsQuery.data?.next_page_token);
   const groupsQuery = useQuery({
     queryKey: ['admin', 'groups', 'options'],
     queryFn: () => api.GET('/groups', { query: { page_size: 100 } }),
@@ -103,6 +111,7 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
       }),
     onSuccess: () => {
       setDeleteTarget(null);
+      setMappingToken('');
       toast({ title: t('admin.mappingDeleted'), tone: 'success' });
       void qc.invalidateQueries({ queryKey: ['admin', 'sso-group-mappings'] });
     },
@@ -113,6 +122,7 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
     try {
       await api.POST('/sso-group-mappings', { body: values, idempotencyKey: idem.key });
       setOpenCreate(false);
+      setMappingToken('');
       form.reset();
       toast({ title: t('admin.mappingCreated'), tone: 'success' });
       await qc.invalidateQueries({ queryKey: ['admin', 'sso-group-mappings'] });
@@ -167,7 +177,7 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
     [t, testMutation.isPending],
   );
 
-  const providerName = (id: string) => providersQuery.data?.items.find((p) => p.id === id)?.name ?? id;
+  const providerName = (id: string) => providersQuery.data?.find((p) => p.id === id)?.name ?? id;
 
   const mappingCols = useMemo<ColumnDef<IdpGroupMapping, any>[]>(
     () => [
@@ -214,7 +224,8 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
             title={t('admin.ssoProvidersTitle')}
             tableProps={{
               tableId: 'admin.sso-providers',
-              data: providersQuery.data?.items ?? [],
+              data: providersQuery.data ?? [],
+              clientSide: true,
               columns: providerCols,
               isLoading: providersQuery.isLoading,
               error: providersQuery.error,
@@ -236,6 +247,7 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
           onRetry: () => void mappingsQuery.refetch(),
           onCreate: canGroup.allowed ? () => setOpenCreate(true) : undefined,
           createLabel: t('admin.addMapping'),
+          ...mappingPager,
         }}
       />
 
@@ -252,7 +264,7 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
           {canSystem.allowed ? (
             <Select {...form.register('provider_id')}>
               <option value="">{t('admin.chooseOption')}</option>
-              {(providersQuery.data?.items ?? []).map((p) => (
+              {(providersQuery.data ?? []).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
@@ -266,14 +278,11 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
           <Input {...form.register('idp_group')} />
         </FormField>
         <FormField label={t('admin.colLocalGroup')} error={form.formState.errors.group_id?.message} required>
-          <Select {...form.register('group_id')}>
-            <option value="">{t('admin.chooseOption')}</option>
-            {(groupsQuery.data?.items ?? []).map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </Select>
+          <SubjectPicker
+            kind="group"
+            value={form.watch('group_id')}
+            onChange={(id) => form.setValue('group_id', id, { shouldDirty: true, shouldValidate: true })}
+          />
         </FormField>
       </FormDialog>
 
@@ -304,12 +313,14 @@ export function ScimSection({ createOpen, onCreateOpenChange }: HubCreateProps) 
   const [errors, setErrors] = useState<string[]>([]);
   const idem = useIdempotencyKey(openCreate);
   const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'system:manage' });
+  const [token, setToken] = useState('');
 
   const query = useQuery({
-    queryKey: ['admin', 'scim-tokens'],
-    queryFn: () => api.GET('/scim-tokens'),
+    queryKey: ['admin', 'scim-tokens', token],
+    queryFn: () => api.GET('/scim-tokens', { query: { page_token: token || undefined } }),
     enabled: canManage.allowed,
   });
+  const pager = useLocalPagination(token, setToken, query.data?.next_page_token);
 
   const form = useWebkitForm(scimSchema, { defaultValues: { name: '', expires_on: datePlus(90) } });
 
@@ -317,6 +328,7 @@ export function ScimSection({ createOpen, onCreateOpenChange }: HubCreateProps) 
     mutationFn: (tok: ScimToken) => api.DELETE('/scim-tokens/{token_id}', { path: { token_id: tok.id } }),
     onSuccess: () => {
       setRevokeTarget(null);
+      setToken('');
       toast({ title: t('admin.tokenRevoked'), tone: 'success' });
       void qc.invalidateQueries({ queryKey: ['admin', 'scim-tokens'] });
     },
@@ -339,6 +351,7 @@ export function ScimSection({ createOpen, onCreateOpenChange }: HubCreateProps) 
       setOpenCreate(false);
       form.reset({ name: '', expires_on: datePlus(90) });
       setCreated(res);
+      setToken('');
       await qc.invalidateQueries({ queryKey: ['admin', 'scim-tokens'] });
     } catch (err) {
       setErrors(applyProblemErrorsToForm(err, form.setError, ['name', 'expires_at']));
@@ -382,6 +395,7 @@ export function ScimSection({ createOpen, onCreateOpenChange }: HubCreateProps) 
           onRetry: () => void query.refetch(),
           onCreate: canManage.allowed ? () => setOpenCreate(true) : undefined,
           createLabel: t('admin.createScimToken'),
+          ...pager,
         }}
       />
 

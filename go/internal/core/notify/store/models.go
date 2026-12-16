@@ -482,6 +482,7 @@ type CoreNotification struct {
 	ReadAt       *time.Time
 	DigestSentAt *time.Time
 	CreatedAt    time.Time
+	InApp        bool
 }
 
 type CoreNotificationPreference struct {

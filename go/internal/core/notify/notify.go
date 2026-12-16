@@ -36,6 +36,7 @@ const (
 	JobSendEmail    = "notify.send_email"
 	JobWeeklyDigest = "notify.weekly_digest"
 	JobRetention    = "notify.retention"
+	jobFinishedType = "core.job_finished"
 )
 
 // EmailMessage is the payload for the notify.send_email job.
@@ -137,19 +138,6 @@ func SMTPFromURL(raw, from string) (SMTPConfig, error) {
 // IsSecurityType reports whether a notification type is a mandatory security alert (NTF-02).
 func IsSecurityType(code string) bool {
 	return strings.HasPrefix(code, "security.")
-}
-
-type NotificationRecord struct {
-	ID        uuid.UUID      `json:"id"`
-	UserID    uuid.UUID      `json:"user_id"`
-	Type      string         `json:"type"`
-	Title     module.I18n    `json:"title"`
-	Body      module.I18n    `json:"body"`
-	Link      string         `json:"link,omitempty"`
-	Data      map[string]any `json:"data,omitempty"`
-	IsRead    bool           `json:"is_read"`
-	ReadAt    *time.Time     `json:"read_at,omitempty"`
-	CreatedAt time.Time      `json:"created_at"`
 }
 
 type Preference struct {
@@ -285,10 +273,23 @@ func (s *Service) Send(ctx context.Context, tx pgx.Tx, n module.Notification) er
 	if tx != nil {
 		q = tx
 	}
-	inApp, email, _ := s.effectivePrefs(ctx, q, n.UserID, n.Type)
+	inApp, email, digest := s.effectivePrefs(ctx, q, n.UserID, n.Type)
+	if !IsSecurityType(n.Type) {
+		global, err := store.New(q).GetGlobalNotificationPrefs(ctx, n.UserID)
+		if err != nil {
+			return err
+		}
+		if n.Type == jobFinishedType && !global.JobFinished {
+			return nil
+		}
+		inApp = inApp && global.InApp
+		email = email && global.Email
+		digest = digest && global.Email
+	}
+	inApp = inApp && s.InboxEnabled
 
 	now := s.now()
-	if inApp && s.InboxEnabled {
+	if inApp || digest {
 		id, err := uuid.NewV7()
 		if err != nil {
 			id = uuid.New()
@@ -306,7 +307,7 @@ func (s *Service) Send(ctx context.Context, tx pgx.Tx, n module.Notification) er
 			dataB = []byte("{}")
 		}
 		if err := store.New(q).InsertNotification(ctx, store.InsertNotificationParams{
-			ID: id, UserID: n.UserID, Type: n.Type, Title: titleB, Body: bodyB, Link: n.Link, Data: dataB, CreatedAt: now,
+			ID: id, UserID: n.UserID, Type: n.Type, Title: titleB, Body: bodyB, Link: n.Link, Data: dataB, InApp: inApp, CreatedAt: now,
 		}); err != nil {
 			return err
 		}
@@ -520,8 +521,13 @@ func (s *Service) sendDigest(ctx context.Context, uid uuid.UUID, now time.Time) 
 		return false, nil
 	}
 	err = s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
-		rows, err := store.New(tx).TakeDigestItems(ctx, store.TakeDigestItemsParams{
-			SentAt: now, UserID: uid, Since: now.AddDate(0, 0, -7), MaxRows: digestMaxLines})
+		q := store.New(tx)
+		global, err := q.GetGlobalNotificationPrefs(ctx, uid)
+		if err != nil || !global.Email {
+			return err
+		}
+		rows, err := q.TakeDigestItems(ctx, store.TakeDigestItemsParams{
+			SentAt: now, UserID: uid, Since: now.AddDate(0, 0, -7), MaxRows: digestMaxLines, IncludeJobFinished: global.JobFinished})
 		if err != nil || len(rows) == 0 {
 			return err
 		}
@@ -616,7 +622,7 @@ func (m *Module) Extensions() module.Extensions {
 			{Code: "security.email_changed", Label: module.I18n{"vi": "Đổi email", "en": "Email changed"}, DefaultChannels: []string{"in_app", "email"}},
 			{Code: "security.api_token_created", Label: module.I18n{"vi": "Tạo API token mới", "en": "API token created"}, DefaultChannels: []string{"in_app", "email"}},
 			{Code: "security.api_token_revoked", Label: module.I18n{"vi": "Thu hồi API token", "en": "API token revoked"}, DefaultChannels: []string{"in_app", "email"}},
-			{Code: "core.job_finished", Label: module.I18n{"vi": "Tác vụ nền hoàn tất", "en": "Background job finished"}, DefaultChannels: []string{"in_app"}},
+			{Code: jobFinishedType, Label: module.I18n{"vi": "Tác vụ nền hoàn tất", "en": "Background job finished"}, DefaultChannels: []string{"in_app"}},
 			{Code: "core.system_announcement", Label: module.I18n{"vi": "Thông báo hệ thống", "en": "System announcement"}, DefaultChannels: []string{"in_app", "email"}},
 		},
 	}

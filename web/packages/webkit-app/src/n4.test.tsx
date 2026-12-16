@@ -56,6 +56,25 @@ function setup(opts: {
 
 const group = { id: 'g1', name: 'Vận hành', description: 'Nhóm ops', member_count: 0, version: 7, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-02T00:00:00Z' };
 
+it('chuyển từ múi giờ đã lưu sang múi giờ trình duyệt', async () => {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const saved = tz === 'Europe/Paris' ? 'Asia/Tokyo' : 'Europe/Paris';
+  const { calls } = setup({
+    entry: '/settings/appearance',
+    permissions: [],
+    preferences: { timezone: saved },
+    extra: { 'PATCH /me/preferences': ({ body }) => json(body) },
+  });
+  const select = await screen.findByRole('combobox', { name: 'Múi giờ' });
+  expect(select).toHaveValue(saved);
+  const auto = within(select).getByRole('option', { name: `Theo trình duyệt (${tz})` });
+  await userEvent.setup().selectOptions(select, auto);
+  await waitFor(() => expect(select).toHaveValue(''));
+  expect(calls.find((c) => c.method === 'PATCH' && c.path === '/me/preferences')?.body).toEqual({ timezone: '' });
+  expect(localStorage.getItem('wk.timezone')).toBeNull();
+  expect(screen.getByText(`Đang hiển thị giờ theo ${tz}`)).toBeInTheDocument();
+});
+
 describe('N4 UI-07: 412 trong form sửa của module lõi', () => {
   it('TestN_10_GroupEdit412_ShowsCompareDialogAndRetriesWithLatestVersion', async () => {
     let gets = 0;

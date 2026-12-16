@@ -144,4 +144,16 @@ describe('I2c: tuỳ chọn người dùng lưu trên server', () => {
     window.localStorage.setItem('wk.locale', 'en');
     expect(createWebkitI18n('vi').language).toBe('en');
   });
+
+  it('xoá múi giờ cũ trong cache khi tài khoản đã chọn theo trình duyệt ở thiết bị khác', async () => {
+    window.localStorage.setItem('wk.timezone', 'Asia/Tokyo');
+    mount(async (input) => {
+      const path = new URL(String(input), 'http://t.local').pathname.replace('/api/v1', '');
+      if (path === '/auth/sessions/current') return json({ id: 's', status: 'active', csrf_token: 'c' });
+      if (path === '/me') return json(me);
+      if (path === '/me/preferences') return json({ ...serverPrefs, timezone: '' });
+      return json({ items: [] });
+    });
+    await waitFor(() => expect(window.localStorage.getItem('wk.timezone')).toBeNull());
+  });
 });

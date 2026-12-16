@@ -3,6 +3,7 @@ package privacy_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -63,6 +64,15 @@ func TestEXT_M7_AnonymizeDropsCredentials(t *testing.T) {
 	app.Handler().ServeHTTP(w, r)
 	if w.Code != 200 {
 		t.Fatalf("anonymize: %d %s", w.Code, w.Body.String())
+	}
+	var response struct {
+		IsMFAEnrolled *bool `json:"is_mfa_enrolled"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.IsMFAEnrolled == nil || *response.IsMFAEnrolled {
+		t.Fatalf("anonymize response should report is_mfa_enrolled=false: %s", w.Body.String())
 	}
 	var creds, factors, codes, resets, live int
 	_ = pool.QueryRow(ctx, `SELECT
