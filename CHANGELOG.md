@@ -8,6 +8,10 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Dashboard: bấm vào cột, lát biểu đồ tròn, mục danh sách hoặc dòng bảng mở đúng danh sách bản ghi gốc (giữ bộ lọc của
+  thẻ, của dashboard và khoảng thời gian). Dataset khai `drill_down` (API: `Dataset.drill_down`); dataset lõi trỏ tới
+  danh sách người dùng, nhật ký audit, job và plugin. Dòng chỉ bấm được khi trang đích lọc được đúng như dòng đó. Trang
+  audit nhận thêm bộ lọc `module` trên URL. Dataset `core.plugins` tách trạng thái lỗi khởi động khỏi bật/tắt.
 - Dashboard: thẻ có dữ liệu theo thời gian bật được "So sánh với kỳ trước" (API: `has_previous_period`, kết quả có
   `previous`, `start_at`, `end_at`); thẻ KPI và biểu đồ hiện mức tăng/giảm so với khoảng liền trước. Thanh bộ lọc chung
   của dashboard (API: tham số `filter` của `GET /reports/{id}/results`, `filters` của `POST /reports:preview`) áp cho

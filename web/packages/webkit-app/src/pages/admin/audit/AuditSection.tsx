@@ -167,6 +167,8 @@ export function AuditSection() {
   const loc = useLocalized();
   const [url, setUrl] = useUrlState({
     action: { default: '' },
+    // module: set by a dashboard drill-down (audit events of one module); shown as a removable chip.
+    module: { default: '' },
     result: { default: '', oneOf: ['', 'success', 'failed', 'denied'] },
     event: { default: '' },
     actor: { default: '' },
@@ -183,6 +185,7 @@ export function AuditSection() {
   // Một bộ lọc cho cả bảng lẫn file xuất. Không chọn ngày thì server lấy 7 ngày gần nhất.
   const filter = {
     action: url.action || undefined,
+    module: url.module || undefined,
     result: (url.result || undefined) as AuditEvent['result'] | undefined,
     actor_id: url.actor || undefined,
     occurred_after: toIso(url.from && `${url.from}T00:00`),
@@ -347,11 +350,12 @@ export function AuditSection() {
               },
             ]
           : []),
+        ...(url.module ? [{ key: 'module', label: t('admin.audit.module'), value: url.module, onRemove: () => setUrl({ module: '', page_token: '' }) }] : []),
         ...(url.from || url.to
           ? [{ key: 'time', label: t('admin.colTime'), value: `${url.from || '…'} – ${url.to || '…'}`, onRemove: () => setUrl({ from: '', to: '' }) }]
           : []),
       ]}
-      onClearAllFilters={() => setUrl({ action: '', result: '', actor: '', from: '', to: '' })}
+      onClearAllFilters={() => setUrl({ action: '', module: '', result: '', actor: '', from: '', to: '' })}
       filters={[
         {
           key: 'action',

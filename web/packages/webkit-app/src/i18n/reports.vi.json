@@ -157,7 +157,8 @@
     "view_list": "Danh sách",
     "vsPrevious": "{{pct}}% so với kỳ trước ({{value}})",
     "previousValue": "Kỳ trước: {{value}}",
-    "total": "Tổng {{metric}}:"
+    "total": "Tổng {{metric}}:",
+    "openRecords": "Xem các bản ghi của {{label}}"
   },
   "error": {
     "permission_denied": "Bạn không có quyền xem nguồn này ({{permission}}).",

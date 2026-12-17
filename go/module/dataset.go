@@ -125,6 +125,26 @@ type DatasetSpec struct {
 	Timeout time.Duration `json:"-"`
 	// NoCache opts the dataset out of the registry's short per-actor result cache (e.g. near-real-time data).
 	NoCache bool `json:"-"`
+	// DrillDown, when set, lets a chart open the source records behind a bar, slice or row (a page of the app).
+	DrillDown *DatasetDrillDown `json:"drill_down,omitempty"`
+}
+
+// DatasetDrillDown is the app page listing the records behind one result row. The UI opens Path with Query, each
+// Params[i].Param set to the row's value of Params[i].Dimension and, for time-ranged datasets, FromParam/ToParam set
+// to the query window (YYYY-MM-DD, UTC; a row's date dimension mapped to them narrows it to that day). A row is only
+// drillable when every dimension and filter of its query is mapped (otherwise the page would show more than the row).
+type DatasetDrillDown struct {
+	Path      string              `json:"path"`
+	Query     map[string]string   `json:"query,omitempty"`
+	Params    []DatasetDrillParam `json:"params"`
+	FromParam string              `json:"from_param,omitempty"`
+	ToParam   string              `json:"to_param,omitempty"`
+}
+
+// DatasetDrillParam maps a dimension (or the filter of the same name) to a query parameter of the drill-down page.
+type DatasetDrillParam struct {
+	Param     string `json:"param"`
+	Dimension string `json:"dimension"`
 }
 
 // DatasetFilterValue is one filter of a query: Field must be a DatasetFilter of the spec and Op one of its Ops.
@@ -199,6 +219,9 @@ func (e *DatasetQueryError) Error() string { return "dataset query " + e.Pointer
 var (
 	datasetIDRe   = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}\.[a-z][a-z0-9_]{0,62}$`)
 	datasetNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+	// An in-app path only: no scheme, host, query or "//", so a drill-down link cannot leave the app.
+	drillPathRe  = regexp.MustCompile(`^(/[a-z0-9][a-z0-9_-]*)+$`)
+	drillParamRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,40}$`)
 )
 
 // Validate checks a spec (called by the registry at startup: an invalid spec is a startup error for a core module and
@@ -271,6 +294,35 @@ func (s DatasetSpec) Validate() error {
 	}
 	if s.RowLevelPermission != "" && slices.Contains(s.Permissions, s.RowLevelPermission) {
 		bad("row_level_permission must be stronger than (not one of) permissions")
+	}
+	if d := s.DrillDown; d != nil {
+		if !drillPathRe.MatchString(d.Path) {
+			bad("drill_down.path %q must be an app path like /admin/iam", d.Path)
+		}
+		for k := range d.Query {
+			if !drillParamRe.MatchString(k) {
+				bad("drill_down.query: invalid parameter %q", k)
+			}
+		}
+		if len(d.Params) == 0 {
+			bad("drill_down.params: at least one is required")
+		}
+		for _, p := range d.Params {
+			if !drillParamRe.MatchString(p.Param) {
+				bad("drill_down.params: invalid parameter %q", p.Param)
+			}
+			if _, ok := s.Dimension(p.Dimension); !ok {
+				bad("drill_down.params: %q is not a dimension", p.Dimension)
+			}
+		}
+		for _, p := range []string{d.FromParam, d.ToParam} {
+			if p != "" && !drillParamRe.MatchString(p) {
+				bad("drill_down: invalid parameter %q", p)
+			}
+		}
+		if (d.FromParam != "" || d.ToParam != "") && s.TimeDimension == "" {
+			bad("drill_down.from_param/to_param need a time_dimension")
+		}
 	}
 	return errors.Join(errs...)
 }
