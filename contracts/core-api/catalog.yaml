@@ -227,10 +227,12 @@ objects:
     introduced_in: 202612231100_reporting_stats.sql
     defined_in: 202612231203_reporting_stats_guard.sql
 
-  # ---- functions: SECURITY DEFINER, search_path pg_catalog, pg_temp, EXECUTE revoked from PUBLIC. Today EXECUTE is
-  # ---- granted to EVERY plugin role whatever its manifest says (grant: all_plugins, pluginiso.Provision); the function
-  # ---- itself checks the caller (core.plugin_caller: session_user -> core.plugin_grants, narrowed by the approval)
-  # ---- against the manifest capability named in `capability`. Order = the historical order of the GRANT EXECUTE.
+  # ---- functions: SECURITY DEFINER, search_path pg_catalog, pg_temp, EXECUTE revoked from PUBLIC. EXECUTE is granted
+  # ---- only to a plugin role whose approved manifest gives the capability named in `capability` a non-empty value
+  # ---- (grant: capability; pluginiso.Provision, core.plugin_core_api_apply, core.core_api_function_capability in
+  # ---- 202612261000_core_api_grants.sql). The function still checks the caller itself (core.plugin_caller:
+  # ---- session_user -> core.plugin_grants, narrowed by the approval) against that capability. Order = the historical
+  # ---- order of the GRANT EXECUTE.
   - id: publish_event
     kind: function
     version: 1
@@ -242,7 +244,7 @@ objects:
         - {name: p_data, type: jsonb}
       returns: uuid
     capability: events_publish
-    grant: all_plugins
+    grant: capability
     guard: core.plugin_caller
     risk: L1
     personal_data: []
@@ -265,7 +267,7 @@ objects:
         - {name: p_created_by, type: uuid}
       returns: uuid
     capability: jobs
-    grant: all_plugins
+    grant: capability
     guard: core.plugin_caller
     risk: L1
     personal_data: []
@@ -305,7 +307,7 @@ objects:
         - {name: p_entry_mac, type: bytea}
       returns: void
     capability: audit_actions
-    grant: all_plugins
+    grant: capability
     guard: core.plugin_caller
     risk: L1
     personal_data: []
@@ -328,7 +330,7 @@ objects:
         - {name: p_data, type: jsonb}
       returns: uuid
     capability: notify
-    grant: all_plugins
+    grant: capability
     guard: core.plugin_caller
     risk: L2
     personal_data: []

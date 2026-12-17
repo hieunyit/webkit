@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, Inbox, List, Search, ShieldAlert, Table2 } from 'lucide-react';
 import {
@@ -14,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from '@hieunyit/webkit-ui';
+import type { DrillTarget } from './drill';
 import type { ChartType, SourceResult } from './types';
 
 type Cell = string | number | boolean | null;
@@ -127,6 +129,7 @@ export function ReportChart({
   editableWidths = false,
   onColumnWidthsChange,
   toolbarTarget,
+  drill,
 }: {
   source: SourceResult;
   chart: ChartType;
@@ -139,8 +142,17 @@ export function ReportChart({
   onColumnWidthsChange?: (next: Record<string, number>) => void;
   /** Where to render the view switch (a widget's header); without it the switch sits above the chart. */
   toolbarTarget?: HTMLElement | null;
+  /** The records behind a row (see drillTargets): bars, slices, list items and table rows open them. */
+  drill?: (rowIndex: number) => DrillTarget | undefined;
 }) {
   const { t, i18n } = useTranslation('reports');
+  const navigate = useNavigate();
+  const canOpen = (i: number) => Boolean(drill?.(i));
+  const open = (i: number) => {
+    const target = drill?.(i);
+    if (target) void navigate({ to: target.to as any, search: target.search as any });
+  };
+  const openLabel = (label: string) => t('chart.openRecords', { label });
   const [view, setView] = useState<'chart' | 'table' | 'list'>(chart === 'table' ? 'table' : 'chart');
   const [prevChart, setPrevChart] = useState(chart);
   if (prevChart !== chart) {
@@ -196,6 +208,9 @@ export function ReportChart({
         show={show}
         fmt={fmt}
         delta={periodDelta(source, metrics[0]?.name)}
+        canOpen={canOpen}
+        onOpen={open}
+        openLabel={openLabel}
       />
     );
   }
@@ -264,7 +279,13 @@ export function ReportChart({
         <ul className="divide-y divide-[var(--wk-border)] overflow-auto text-[length:var(--wk-text-sm)]" data-testid="report-list-view">
           {rows.map((row, rowIndex) => (
             <li key={rowIndex} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5">
-              <span className="font-medium text-[var(--wk-fg)]">{show(row[0] ?? null)}</span>
+              {canOpen(rowIndex) ? (
+                <button type="button" onClick={() => open(rowIndex)} aria-label={openLabel(show(row[0] ?? null))} className={DRILL_TEXT}>
+                  {show(row[0] ?? null)}
+                </button>
+              ) : (
+                <span className="font-medium text-[var(--wk-fg)]">{show(row[0] ?? null)}</span>
+              )}
               <span className="flex flex-wrap gap-x-3 gap-y-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
                 {columns.slice(1).map((column, index) => (
                   <span key={column.name}>{columnLabels[column.name] || column.name}: {show(row[index + 1] ?? null)}</span>
@@ -280,6 +301,9 @@ export function ReportChart({
             labels={rows.map((r) => show(r[0] ?? null))}
             values={rows.map((r) => Math.max(0, safeNum(r[metricIndex])))}
             show={(v) => fmt.format(v)}
+            canOpen={canOpen}
+            onOpen={open}
+            openLabel={openLabel}
           />
         ) : (
           <Plot
@@ -289,6 +313,9 @@ export function ReportChart({
             values={rows.map((r) => safeNum(r[metricIndex]))}
             show={(v) => fmt.format(v)}
             showAxis={(v) => fmtAxis.format(v)}
+            canOpen={canOpen}
+            onOpen={open}
+            openLabel={openLabel}
           />
         )
       ) : (
@@ -300,6 +327,9 @@ export function ReportChart({
           editableWidths={editableWidths}
           onColumnWidthsChange={onColumnWidthsChange}
           show={show}
+          canOpen={canOpen}
+          onOpen={open}
+          openLabel={openLabel}
         />
       )}
 
@@ -322,6 +352,9 @@ function KpiTile({
   show,
   fmt,
   delta,
+  canOpen,
+  onOpen,
+  openLabel,
 }: {
   columns: NonNullable<SourceResult['columns']>;
   rows: Cell[][];
@@ -331,7 +364,7 @@ function KpiTile({
   show: (v: Cell) => string;
   fmt: Intl.NumberFormat;
   delta: Delta | null;
-}) {
+} & DrillProps) {
   const firstMetric = metrics[0];
   const metricIdx = firstMetric ? columns.findIndex((c) => c.name === firstMetric.name) : -1;
 
@@ -343,10 +376,11 @@ function KpiTile({
 
   const breakdown =
     dims.length === 1 && metricIdx >= 0
-      ? [...rows]
-          .sort((a, b) => safeNum(b[metricIdx]) - safeNum(a[metricIdx]))
+      ? rows
+          .map((r, index) => ({ r, index }))
+          .sort((a, b) => safeNum(b.r[metricIdx]) - safeNum(a.r[metricIdx]))
           .slice(0, 3)
-          .map((r) => ({ label: show(r[0] ?? null), val: show(r[metricIdx] ?? 0) }))
+          .map(({ r, index }) => ({ index, label: show(r[0] ?? null), val: show(r[metricIdx] ?? 0) }))
       : [];
 
   return (
@@ -384,11 +418,26 @@ function KpiTile({
 
       {breakdown.length > 0 && (
         <div className="flex min-h-[52px] flex-wrap content-start items-start gap-1.5 border-t border-[var(--wk-border)] pt-2">
-          {breakdown.map((b) => (
-            <Badge key={b.label} variant="default" className="font-mono font-normal">
-              <span className="text-[var(--wk-muted-fg)]">{b.label}:</span> {b.val}
-            </Badge>
-          ))}
+          {breakdown.map((b) => {
+            const badge = (
+              <Badge variant="default" className="font-mono font-normal">
+                <span className="text-[var(--wk-muted-fg)]">{b.label}:</span> {b.val}
+              </Badge>
+            );
+            return canOpen(b.index) ? (
+              <button
+                key={b.label}
+                type="button"
+                onClick={() => onOpen(b.index)}
+                aria-label={openLabel(`${b.label}: ${b.val}`)}
+                className="rounded-full hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-ring)]"
+              >
+                {badge}
+              </button>
+            ) : (
+              <span key={b.label}>{badge}</span>
+            );
+          })}
         </div>
       )}
     </div>
@@ -403,6 +452,9 @@ function ResizableReportTable({
   editableWidths,
   onColumnWidthsChange,
   show,
+  canOpen,
+  onOpen,
+  openLabel,
 }: {
   columns: NonNullable<SourceResult['columns']>;
   rows: Cell[][];
@@ -411,7 +463,7 @@ function ResizableReportTable({
   editableWidths: boolean;
   onColumnWidthsChange?: (next: Record<string, number>) => void;
   show: (v: Cell) => string;
-}) {
+} & DrillProps) {
   const { t } = useTranslation('reports');
   const [filter, setFilter] = useState('');
   const [sortCol, setSortCol] = useState<number | null>(null);
@@ -420,9 +472,11 @@ function ResizableReportTable({
 
   const visibleRows = useMemo(() => {
     const q = filter.trim().toLowerCase();
+    // Each row keeps its index in the result (sorting and filtering reorder them; drill-down needs the original row).
+    const indexed = rows.map((r, index) => Object.assign([...r], { index }));
     const base = !q
-      ? rows
-      : rows.filter((r) => r.some((cell) => String(cell ?? '').toLowerCase().includes(q)));
+      ? indexed
+      : indexed.filter((r) => r.some((cell) => String(cell ?? '').toLowerCase().includes(q)));
 
     if (sortCol === null) return base;
     return [...base].sort((a, b) => {
@@ -540,6 +594,7 @@ function ResizableReportTable({
               <TableRow key={i}>
                 {r.map((v, j) => {
                   const text = show(v);
+                  const drillable = j === columns.findIndex((c) => c.role === 'dimension') && canOpen(r.index);
                   const hasWidth = Boolean(columnWidths[columns[j]?.name ?? '']);
                   return (
                     <TableCell
@@ -550,7 +605,13 @@ function ResizableReportTable({
                         (hasWidth ? ' truncate' : '')
                       }
                     >
-                      {text}
+                      {drillable ? (
+                        <button type="button" onClick={() => onOpen(r.index)} aria-label={openLabel(text)} className={DRILL_TEXT}>
+                          {text}
+                        </button>
+                      ) : (
+                        text
+                      )}
                     </TableCell>
                   );
                 })}
@@ -568,12 +629,15 @@ function DonutPlot({
   labels,
   values,
   show,
+  canOpen,
+  onOpen,
+  openLabel,
 }: {
   title: string;
   labels: string[];
   values: number[];
   show: (v: number) => string;
-}) {
+} & DrillProps) {
   const id = useId();
   const [hover, setHover] = useState<number | null>(null);
   const total = values.reduce((a, b) => a + b, 0);
@@ -618,8 +682,7 @@ function DonutPlot({
                 transform={`rotate(-90 ${cx} ${cy})`}
                 opacity={active ? 1 : 0.45}
                 tabIndex={0}
-                role="graphics-symbol"
-                aria-label={`${labels[i]}: ${show(v)}`}
+                {...drillMark(i, `${labels[i]}: ${show(v)}`, { canOpen, onOpen, openLabel })}
                 onMouseEnter={() => setHover(i)}
                 onMouseLeave={() => setHover(null)}
                 onFocus={() => setHover(i)}
@@ -653,7 +716,13 @@ function DonutPlot({
                   style={{ backgroundColor: SERIES_COLORS[i % SERIES_COLORS.length] }}
                   aria-hidden="true"
                 />
-                <span className="truncate font-medium text-[var(--wk-fg)]">{lbl}</span>
+                {canOpen(i) ? (
+                  <button type="button" onClick={() => onOpen(i)} aria-label={openLabel(lbl)} className={cn('truncate', DRILL_TEXT)}>
+                    {lbl}
+                  </button>
+                ) : (
+                  <span className="truncate font-medium text-[var(--wk-fg)]">{lbl}</span>
+                )}
               </span>
               <span className="shrink-0 font-mono tabular-nums text-[var(--wk-muted-fg)]">
                 {show(val)} ({pct}%)
@@ -673,6 +742,9 @@ function Plot({
   values,
   show,
   showAxis,
+  canOpen,
+  onOpen,
+  openLabel,
 }: {
   chart: 'bar' | 'line' | 'area';
   title: string;
@@ -680,7 +752,7 @@ function Plot({
   values: number[];
   show: (v: number) => string;
   showAxis: (v: number) => string;
-}) {
+} & DrillProps) {
   const id = useId();
   const [hover, setHover] = useState<number | null>(null);
   const [box, measured] = useWidth<HTMLDivElement>();
@@ -758,8 +830,7 @@ function Plot({
           const label = `${labels[i]}: ${show(v)}`;
           const common = {
             tabIndex: 0,
-            role: 'graphics-symbol',
-            'aria-label': label,
+            ...drillMark(i, label, { canOpen, onOpen, openLabel }),
             onMouseEnter: () => setHover(i),
             onMouseLeave: () => setHover(null),
             onFocus: () => setHover(i),
@@ -837,6 +908,29 @@ function Plot({
       )}
     </div>
   );
+}
+
+type DrillProps = { canOpen: (i: number) => boolean; onOpen: (i: number) => void; openLabel: (label: string) => string };
+
+/** A dimension value that opens its records: reads as a link. */
+const DRILL_TEXT =
+  'font-medium text-[var(--wk-primary)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-ring)] rounded-sm text-left';
+
+/** Role, name and handlers of a chart mark (bar, point, slice): a link to its records when drillable, else a symbol. */
+function drillMark(i: number, label: string, { canOpen, onOpen, openLabel }: DrillProps) {
+  if (!canOpen(i)) return { role: 'graphics-symbol', 'aria-label': label };
+  return {
+    role: 'link',
+    'aria-label': openLabel(label),
+    style: { cursor: 'pointer' },
+    onClick: () => onOpen(i),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        onOpen(i);
+      }
+    },
+  };
 }
 
 /** Centered note for a widget without data (empty result, no permission): reads as a state, not as a stray line. */

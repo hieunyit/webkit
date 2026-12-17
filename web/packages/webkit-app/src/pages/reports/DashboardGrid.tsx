@@ -22,6 +22,8 @@ import {
   Select,
   cn,
 } from '@hieunyit/webkit-ui';
+import type { DashboardFilter } from './DashboardFilters';
+import { drillTargets } from './drill';
 import { datasetValueLabels, type ChartType, type Dataset, type ReportSource, type SourceResult, type WidgetLayout } from './types';
 import { ReportChart } from './ReportChart';
 import { clampLayout, findNextSlot, moveWidget, packLayouts, resizeWidget, resolveLayouts } from './layoutUtils';
@@ -64,6 +66,7 @@ export function DashboardGrid({
   onSelect,
   onChangeSources,
   onEditSource,
+  filters = [],
 }: {
   reportId: string;
   sources: ReportSource[];
@@ -76,6 +79,8 @@ export function DashboardGrid({
   onSelect: (index: number | null) => void;
   onChangeSources: (next: ReportSource[]) => void;
   onEditSource?: (index: number) => void;
+  /** The dashboard filters applied to the run (a drill-down keeps them). */
+  filters?: DashboardFilter[];
 }) {
   const { t } = useTranslation('reports');
   const gridRef = useRef<HTMLDivElement>(null);
@@ -511,6 +516,7 @@ export function DashboardGrid({
                   editableWidths={editMode}
                   onColumnWidthsChange={(nextWidths) => updateWidget(i, { column_widths: nextWidths })}
                   toolbarTarget={toolbarEls[i]}
+                  drill={editMode ? undefined : drillTargets(dataset, src, result, filters)}
                 />
               </CardContent>
 

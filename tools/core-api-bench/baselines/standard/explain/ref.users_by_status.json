@@ -1,0 +1,79 @@
+[
+  {
+    "Execution Time": 28.813,
+    "Plan": {
+      "Actual Loops": 1,
+      "Actual Rows": 5,
+      "Actual Startup Time": 25.397,
+      "Actual Total Time": 28.77,
+      "Async Capable": false,
+      "Group Key": [
+        "status"
+      ],
+      "Local Dirtied Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Written Blocks": 0,
+      "Node Type": "Aggregate",
+      "Parallel Aware": false,
+      "Partial Mode": "Simple",
+      "Plan Rows": 5,
+      "Plan Width": 15,
+      "Plans": [
+        {
+          "Actual Loops": 1,
+          "Actual Rows": 50000,
+          "Actual Startup Time": 0.023,
+          "Actual Total Time": 13.888,
+          "Alias": "users",
+          "Async Capable": false,
+          "Heap Fetches": 0,
+          "Index Name": "users_status_idx",
+          "Local Dirtied Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Written Blocks": 0,
+          "Node Type": "Index Only Scan",
+          "Parallel Aware": false,
+          "Parent Relationship": "Outer",
+          "Plan Rows": 50000,
+          "Plan Width": 7,
+          "Relation Name": "users",
+          "Scan Direction": "Forward",
+          "Shared Dirtied Blocks": 0,
+          "Shared Hit Blocks": 44,
+          "Shared Read Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Startup Cost": 0.29,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0,
+          "Total Cost": 926.29
+        }
+      ],
+      "Shared Dirtied Blocks": 0,
+      "Shared Hit Blocks": 44,
+      "Shared Read Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Startup Cost": 0.29,
+      "Strategy": "Sorted",
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Total Cost": 1176.34
+    },
+    "Planning": {
+      "Local Dirtied Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Written Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Hit Blocks": 2,
+      "Shared Read Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.218,
+    "Settings": {},
+    "Triggers": []
+  }
+]

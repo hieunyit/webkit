@@ -273,10 +273,18 @@ func provision(ctx context.Context, tx pgx.Tx, g Grants, verifier string) error 
 		append([]string{g.ID}, g.Resources...), g.Notify, notifyRate(g.NotifyPerMinute), auditMaxPending(g.AuditMaxPending)); err != nil {
 		return fmt.Errorf("pluginiso: provision %s: plugin_grants: %w", g.ID, err)
 	}
+	// PR-04: the core_api privileges of the role follow the approval too (both modes, idempotent), then both modes
+	// check the same rule: exactly what core.plugin_core_api_allowed gives, nothing for PUBLIC.
+	if err := ApplyCoreAPI(ctx, tx, g.ID); err != nil {
+		return fmt.Errorf("pluginiso: provision %s: %w", g.ID, err)
+	}
 	if g.External {
 		if err := verifyExternal(ctx, tx, g, dbname); err != nil {
 			return err
 		}
+	}
+	if err := verifyCoreAPI(ctx, tx, g); err != nil {
+		return err
 	}
 	if err := verifyCoreDeletes(ctx, tx, g.ID); err != nil { // R-H2
 		return err
@@ -297,12 +305,16 @@ func (g Grants) roleStatements(dbname string) []string {
 		"REVOKE ALL ON ALL TABLES IN SCHEMA core FROM "+ident(role),
 		"REVOKE ALL ON ALL SEQUENCES IN SCHEMA core FROM "+ident(role),
 		"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA core FROM "+ident(role),
-		// core_api: usage + the declared views + the functions
+		// core_api (PR-04): usage, then nothing but the declared views and the functions whose capability the
+		// manifest gives (core.plugin_core_api_apply narrows both to the approval afterwards); nothing for PUBLIC
 		"GRANT USAGE ON SCHEMA core_api TO "+ident(role),
-		"REVOKE ALL ON ALL TABLES IN SCHEMA core_api FROM "+ident(role),
-		// P7: core_api.audit_append queues (no chain-head lock); core_api.audit_chain_head no longer exists.
-		"GRANT EXECUTE ON FUNCTION "+strings.Join(coreAPIFuncs, ", ")+" TO "+ident(role),
+		"REVOKE ALL ON ALL TABLES IN SCHEMA core_api FROM PUBLIC, "+ident(role),
+		"REVOKE ALL ON ALL FUNCTIONS IN SCHEMA core_api FROM PUBLIC, "+ident(role),
 	)
+	if fs := g.coreAPIFunctions(); len(fs) > 0 {
+		// P7: core_api.audit_append queues (no chain-head lock); core_api.audit_chain_head no longer exists.
+		stmts = append(stmts, "GRANT EXECUTE ON FUNCTION "+strings.Join(fs, ", ")+" TO "+ident(role))
+	}
 	for _, v := range g.CoreRead {
 		stmts = append(stmts, "GRANT SELECT ON core_api."+ident(v)+" TO "+ident(role))
 	}
@@ -314,9 +326,34 @@ func (g Grants) roleStatements(dbname string) []string {
 	return stmts
 }
 
-// coreAPIFuncs are the core_api functions every plugin role may execute (grant: all_plugins in
+// HasCapability reports whether the manifest gives capability c (a corecatalog.FunctionCapabilities entry) a
+// non-empty value: the condition of EXECUTE on a core_api function with grant: capability. An unknown capability is
+// never given (a new kind of function is closed until it is mapped here and in core.core_api_function_capability).
+func (g Grants) HasCapability(c string) bool {
+	switch c {
+	case "audit_actions":
+		return len(g.AuditActions) > 0
+	case "events_publish":
+		return len(g.EventsPublish) > 0
+	case "jobs":
+		return len(g.Jobs) > 0
+	case "notify":
+		return g.Notify
+	}
+	return false
+}
+
+// coreAPIFunctions are the core_api functions the manifest gives the role EXECUTE on (grant: capability in
 // contracts/core-api/catalog.yaml), as "core_api.<name>(<types>)" in catalog order.
-var coreAPIFuncs = corecatalog.FunctionSignatures()
+func (g Grants) coreAPIFunctions() []string {
+	var out []string
+	for _, o := range corecatalog.Default().Functions() {
+		if o.Grant == corecatalog.GrantCapability && g.HasCapability(o.Capability) {
+			out = append(out, o.SQLSignature())
+		}
+	}
+	return out
+}
 
 // schemaStatements create the plugin's schemas (owned by the migrate role) and grant the plugin role USAGE on them
 // (never CREATE: no DDL from a pod, SEC-14). <id>_api holds the objects other plugins may read (R1, plugin_read).

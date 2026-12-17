@@ -2070,7 +2070,10 @@ type Dataset struct {
 		ValueLabels *map[string]I18n `json:"value_labels,omitempty"`
 		Values      *[]string        `json:"values,omitempty"`
 	} `json:"dimensions"`
-	Filters []struct {
+
+	// DrillDown Trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả. Giao diện mở path với query, đặt từng params[].param bằng giá trị của chiều params[].dimension ở dòng đó; dataset có khoảng thời gian thì from_param / to_param nhận khoảng truy vấn (YYYY-MM-DD, UTC). Dòng chỉ bấm được khi mọi chiều và bộ lọc của truy vấn đều có trong params.
+	DrillDown *DatasetDrillDown `json:"drill_down,omitempty"`
+	Filters   []struct {
 		Label I18n   `json:"label"`
 		Name  string `json:"name"`
 
@@ -2113,6 +2116,22 @@ type DatasetMetricsAggregation string
 
 // DatasetMetricsType defines model for Dataset.Metrics.Type.
 type DatasetMetricsType string
+
+// DatasetDrillDown Trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả. Giao diện mở path với query, đặt từng params[].param bằng giá trị của chiều params[].dimension ở dòng đó; dataset có khoảng thời gian thì from_param / to_param nhận khoảng truy vấn (YYYY-MM-DD, UTC). Dòng chỉ bấm được khi mọi chiều và bộ lọc của truy vấn đều có trong params.
+type DatasetDrillDown struct {
+	FromParam *string `json:"from_param,omitempty"`
+	Params    []struct {
+		Dimension string `json:"dimension"`
+		Param     string `json:"param"`
+	} `json:"params"`
+
+	// Path Đường dẫn trong ứng dụng, ví dụ /admin/iam
+	Path string `json:"path"`
+
+	// Query Tham số cố định, ví dụ tab
+	Query   *map[string]string `json:"query,omitempty"`
+	ToParam *string            `json:"to_param,omitempty"`
+}
 
 // DatasetFieldType defines model for DatasetFieldType.
 type DatasetFieldType string

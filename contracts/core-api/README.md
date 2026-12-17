@@ -16,9 +16,9 @@ hand-written and reviewed.
 
 Derived from the catalog:
 
-- Go: `pluginiso.CoreViews` (provisioning check of `core_read`, external-mode verification), the `GRANT EXECUTE` list
-  of `pluginiso.Provision` (functions with `grant: all_plugins`), `module.PluginManifest.Validate` (an unknown
-  `core_read` name is refused when the manifest is parsed).
+- Go: `pluginiso.CoreViews` (provisioning check of `core_read`, external-mode verification), the `GRANT EXECUTE` of
+  `pluginiso.Provision` (functions with `grant: capability`, granted per manifest capability; PR-04),
+  `module.PluginManifest.Validate` (an unknown `core_read` name is refused when the manifest is parsed).
 - Generated (`make core-api-gen`): `compatibility.yaml`, `$defs.coreApiView` in
   `tools/webkit-plugin/plugin.schema.json` (enum of `capabilities.core_read`, so `webkit-plugin check` and IDEs know
   the views), the table between the `core-api-catalog` markers in `docs/guides/plugin-isolation.md`.
@@ -48,6 +48,11 @@ Derived from the catalog:
    (`lifecycle: {status: deprecated, replacement: users_public_v2}`). There is no `revoked` status: withdrawing a
    capability from a plugin is an approval matter, not a catalog state.
 
-Field notes: `grant: all_plugins` records today's behaviour (every plugin role gets `EXECUTE` on the four functions
-and each function checks the caller's manifest itself); it is not a recommendation. `personal_data` lists what a row
-reveals about people; `users_contact` (e-mail) is the only L3 object.
+Field notes: `grant: capability` (PR-04): `EXECUTE` only for a plugin role whose manifest and approval give the
+function's `capability` a non-empty value (`audit_actions`, `events_publish`, `jobs`, `notify`, the list
+`corecatalog.FunctionCapabilities`); the migration `202612261000_core_api_grants.sql` maps the same names in
+`core.core_api_function_capability`, and `TestCoreAPICatalogGrantsMatchSQL` checks both agree. A function the SQL does
+not map is never granted. `grant: all_plugins` (PR-03 snapshot: every plugin role) is no longer accepted; moving from
+it to `capability` is recorded as a compatible tightening, moving back is refused by `Compatible`. Views keep
+`grant: core_read`: `SELECT` per the manifest, rows per the approval and state (`core.plugin_may_read`).
+`personal_data` lists what a row reveals about people; `users_contact` (e-mail) is the only L3 object.

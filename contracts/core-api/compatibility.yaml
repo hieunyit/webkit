@@ -119,7 +119,7 @@ objects:
     kind: function
     version: 1
     status: stable
-    grant: all_plugins
+    grant: capability
     risk: L1
     shape:
       - "p_id uuid"
@@ -130,7 +130,7 @@ objects:
     kind: function
     version: 1
     status: stable
-    grant: all_plugins
+    grant: capability
     risk: L1
     shape:
       - "p_id uuid"
@@ -144,7 +144,7 @@ objects:
     kind: function
     version: 1
     status: stable
-    grant: all_plugins
+    grant: capability
     risk: L1
     shape:
       - "p_id uuid"
@@ -175,7 +175,7 @@ objects:
     kind: function
     version: 1
     status: stable
-    grant: all_plugins
+    grant: capability
     risk: L2
     shape:
       - "p_user_id uuid"

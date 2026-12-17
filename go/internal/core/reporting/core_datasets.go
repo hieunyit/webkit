@@ -23,7 +23,7 @@ var (
 	resultVals  = []string{"success", "failure", "denied"}
 	userStatus  = []string{"invited", "active", "locked", "disabled", "anonymized"}
 	jobStates   = []string{"queued", "running", "succeeded", "failed", "cancelled"}
-	plugStates  = []string{"enabled", "disabled", "tripped", "pending_approval", "missing"}
+	plugStates  = []string{"enabled", "disabled", "failed", "tripped", "pending_approval", "missing"}
 
 	// Display labels of the closed value sets (DatasetDimension.ValueLabels).
 	resultLabels = map[string]module.I18n{
@@ -40,6 +40,7 @@ var (
 	plugStateLabels = map[string]module.I18n{
 		"enabled": i18n("Đang bật", "Enabled"), "disabled": i18n("Đang tắt", "Disabled"), "tripped": i18n("Bị ngắt", "Tripped"),
 		"pending_approval": i18n("Chờ duyệt", "Pending approval"), "missing": i18n("Không có trong bản build", "Missing"),
+		"failed": i18n("Lỗi khởi động", "Failed to start"),
 	}
 )
 
@@ -75,6 +76,8 @@ func coreDatasets(svc *Service) []module.DatasetProvider {
 		Dimensions:  []module.DatasetDimension{{Name: "status", Label: i18n("Trạng thái", "Status"), Type: module.DatasetString, Values: userStatus, ValueLabels: userStatusLabels}},
 		Filters:     []module.DatasetFilter{{Name: "status", Label: i18n("Trạng thái", "Status"), Type: module.DatasetString, Values: userStatus}},
 		Permissions: []string{"user:manage"}, MaxRows: 10,
+		DrillDown: &module.DatasetDrillDown{Path: "/admin/iam", Query: map[string]string{"tab": "users"},
+			Params: []module.DatasetDrillParam{{Param: "status", Dimension: "status"}}},
 	}, src: static(dataset.Source{
 		From: "core.users u", Columns: map[string]string{"status": "u.status"}, Metrics: map[string]string{"count": "count(*)"},
 	})}
@@ -113,6 +116,10 @@ func coreDatasets(svc *Service) []module.DatasetProvider {
 			{Name: "result", Label: i18n("Kết quả", "Result"), Type: module.DatasetString, Values: resultVals}},
 		Permissions: []string{"audit:read"}, Scoped: true,
 		TimeDimension: "day", DefaultDays: 30, MaxDays: 366, MaxRows: 2000,
+		DrillDown: &module.DatasetDrillDown{Path: "/admin/security", Query: map[string]string{"tab": "audit"},
+			Params: []module.DatasetDrillParam{{Param: "module", Dimension: "module"}, {Param: "action", Dimension: "action"},
+				{Param: "result", Dimension: "result"}, {Param: "from", Dimension: "day"}, {Param: "to", Dimension: "day"}},
+			FromParam: "from", ToParam: "to"},
 	}
 	audit := sqlDataset{svc: svc, spec: auditSpec, src: svc.auditSource}
 
@@ -126,6 +133,8 @@ func coreDatasets(svc *Service) []module.DatasetProvider {
 			{Name: "state", Label: i18n("Trạng thái", "State"), Type: module.DatasetString, Values: jobStates},
 			{Name: "kind", Label: i18n("Loại", "Kind"), Type: module.DatasetString}},
 		Permissions: []string{"system:manage"}, MaxRows: 500,
+		DrillDown: &module.DatasetDrillDown{Path: "/admin/system", Query: map[string]string{"tab": "jobs"},
+			Params: []module.DatasetDrillParam{{Param: "jstatus", Dimension: "state"}, {Param: "jkind", Dimension: "kind"}}},
 	}, src: static(dataset.Source{
 		From: "core.jobs j", Columns: map[string]string{"state": "j.status", "kind": "j.name"}, Metrics: map[string]string{"count": "count(*)"},
 	})}
@@ -136,9 +145,11 @@ func coreDatasets(svc *Service) []module.DatasetProvider {
 		Dimensions:  []module.DatasetDimension{{Name: "state", Label: i18n("Trạng thái", "State"), Type: module.DatasetString, Values: plugStates, ValueLabels: plugStateLabels}},
 		Filters:     []module.DatasetFilter{{Name: "state", Label: i18n("Trạng thái", "State"), Type: module.DatasetString, Values: plugStates}},
 		Permissions: []string{"system:manage"}, MaxRows: 10,
+		DrillDown: &module.DatasetDrillDown{Path: "/admin/system", Query: map[string]string{"tab": "plugins"},
+			Params: []module.DatasetDrillParam{{Param: "pstate", Dimension: "state"}}},
 	}, src: static(dataset.Source{
 		From: "core.plugins p",
-		Columns: map[string]string{"state": "CASE WHEN p.state IN ('tripped', 'pending_approval', 'missing') THEN p.state " +
+		Columns: map[string]string{"state": "CASE WHEN p.state IN ('failed', 'tripped', 'pending_approval', 'missing') THEN p.state " +
 			"WHEN p.enabled THEN 'enabled' ELSE 'disabled' END"},
 		Metrics: map[string]string{"count": "count(*)"},
 	})}

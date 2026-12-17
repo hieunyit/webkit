@@ -96,7 +96,8 @@ func (s Snapshot) Render() []byte {
 }
 
 // Compatible lists the breaking changes from snapshot old to snapshot cur (nil when compatible). Additions are
-// compatible; grant and risk changes are recorded in the snapshot (reviewed in the diff) but not breaking.
+// compatible; risk changes and a tightened grant (all_plugins -> capability, PR-04) are recorded in the snapshot
+// (reviewed in the diff) but not breaking. Widening a grant back to every plugin role (-> all_plugins) is refused.
 func Compatible(old, cur Snapshot) []string {
 	var out []string
 	byID := map[string]SnapshotObject{}
@@ -117,6 +118,9 @@ func Compatible(old, cur Snapshot) []string {
 		case strings.Join(n.Shape, "\n") != strings.Join(o.Shape, "\n"):
 			out = append(out, fmt.Sprintf("%s.%s changes shape %v -> %v: never change or widen an existing object, add %s_v%d",
 				old.Schema, o.ID, o.Shape, n.Shape, o.ID, o.Version+1))
+		case n.Grant == GrantAllPlugins && o.Grant != GrantAllPlugins:
+			out = append(out, fmt.Sprintf("%s.%s widens its grant %s -> %s: nothing in core_api is granted to every plugin role",
+				old.Schema, o.ID, o.Grant, n.Grant))
 		case o.Status == StatusStable && n.Status == StatusExperimental:
 			out = append(out, fmt.Sprintf("%s.%s goes back from stable to experimental", old.Schema, o.ID))
 		}
@@ -187,8 +191,8 @@ func (c *Catalog) docsTable() string {
 		}
 		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n", o.ID, strings.Join(cols, ", "), o.Risk, personal(o), state, o.Lifecycle.Status)
 	}
-	b.WriteString("\n**Functions** (`SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, revoked from PUBLIC; today `EXECUTE` is\n")
-	b.WriteString("granted to every plugin role and the function checks the caller's manifest capability):\n\n")
+	b.WriteString("\n**Functions** (`SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, revoked from PUBLIC; `EXECUTE` granted\n")
+	b.WriteString("only when the approved manifest gives the capability in *Checks* a non-empty value, and the function checks it again):\n\n")
 	b.WriteString("| Function | Returns | Checks | Risk | Disabled, tripped or pending plugin | Status |\n|---|---|---|---|---|---|\n")
 	for _, o := range funcs {
 		state := "allowed (within the approval)"

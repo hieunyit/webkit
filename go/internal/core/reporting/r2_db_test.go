@@ -165,6 +165,12 @@ func TestR_2_CoreDatasetsHTTP(t *testing.T) {
 	if got := ids(admin); got != "core.audit_daily,core.jobs,core.logins_daily,core.plugins,core.users_by_status" {
 		t.Fatalf("admin catalog: %s", got)
 	}
+	// drill-down targets of the core datasets (the catalog response is checked against the spec by the contract middleware)
+	if code, body := do(admin, http.MethodGet, "/datasets", nil); code != 200 ||
+		!strings.Contains(body, `"drill_down":{"path":"/admin/iam","query":{"tab":"users"},"params":[{"param":"status","dimension":"status"}]}`) ||
+		!strings.Contains(body, `"from_param":"from","to_param":"to"`) {
+		t.Fatalf("catalog drill-down: %d %s", code, body)
+	}
 	if got := ids(scoped); got != "core.audit_daily" {
 		t.Fatalf("scoped catalog: %s", got)
 	}

@@ -4,6 +4,14 @@ Nguồn: `origin/master` 849c15f. Phase 0, chỉ đọc mã. Nhãn: **[XÁC NH�
 **[GIẢ THUYẾT]** suy luận hoặc dựa trên phép đo trước, chưa chạy lại. "Agent" là người sở hữu trong plan v2 §12.
 Mức: Cao = chặn thiết kế plan v2 hoặc mở quyền ngoài ý định; Trung bình = sai lệch/rủi ro vận hành; Thấp = tài liệu, dọn dẹp.
 
+**Trạng thái sau PR-04/PR-05 (nhánh `feat/core-api-grants`, migration `202612261000_core_api_grants.sql`):**
+G1 đóng (EXECUTE theo capability của manifest và duyệt, catalog `grant: capability`); G2 và G12 đóng (managed và external
+cùng chạy `core.plugin_core_api_apply` rồi `verifyCoreAPI` trên mọi đối tượng core_api, kể cả PUBLIC); G3 đóng (role
+`webkit_plugin_*` thiếu dòng `plugin_grants` đọc 0 dòng, mất mọi quyền core_api; "thiếu dòng `core.plugins`" giữ nguyên
+có chủ ý, có test); G14 có test (`TestPR05_LifecycleMatrix`); G16: EXECUTE gỡ ngay khi duyệt thu hẹp, SELECT view gỡ khi
+manifest thu hẹp (duyệt view vẫn là cổng theo dòng); G17: duyệt trên UI cấp lại EXECUTE ngay (trong giới hạn
+`plugin_grants`). Chi tiết: `plugin-access-matrix.md`, `docs/guides/plugin-isolation.md`.
+
 ## Cao
 
 ### G1. Không có cơ chế cấp hàm theo capability; mọi hàm trong `coreAPIFuncs` cấp cho mọi plugin role [XÁC NHẬN]

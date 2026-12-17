@@ -1,6 +1,23 @@
 # Ma trận truy cập plugin: đối tượng x quyền x cơ chế cấp x trạng thái x plugin dùng
 
 Nguồn: `origin/master` 849c15f, đọc mã (không chạy). Chi tiết và dẫn chiếu gốc ở `core-api-current-state.md`.
+
+**Cập nhật PR-04/PR-05 (nhánh `feat/core-api-grants`, migration `202612261000_core_api_grants.sql`).** Mô hình cấp quyền
+mới thay cho các dòng "GRANT EXECUTE cho **mọi** plugin" và "thiếu dòng `plugin_grants` = OK, không giới hạn" bên dưới:
+
+| Đối tượng | Trước | Sau |
+|---|---|---|
+| view `<v>` | SELECT theo manifest, chỉ gỡ ở lần migrate sau | Không đổi về quyền: SELECT theo `core_read` của manifest (gỡ khi manifest thu hẹp, ở migrate job); phần duyệt vẫn là cổng theo dòng (0 dòng), để plugin chờ duyệt không fail `Init`/nghĩa vụ dữ liệu vì 42501 |
+| `publish_event` ... `notify_send` (chung) | | Quyền EXECUTE theo manifest **và** duyệt; gỡ/cấp lại ngay khi duyệt thay đổi (`core.plugin_core_api_apply`) |
+| `publish_event` / `enqueue_job` / `audit_append` | EXECUTE cho mọi plugin role | EXECUTE chỉ khi `events_publish` / `jobs` / `audit_actions` đã duyệt khác rỗng |
+| `notify_send` | EXECUTE cho mọi plugin role | EXECUTE chỉ khi `notify: true` được khai và duyệt |
+| hàm/bảng core_api khác (thêm sau) | cấp nếu thêm vào danh sách Go | không bao giờ, tới khi catalog (`grant: capability`) và `core.core_api_function_capability` ánh xạ |
+| PUBLIC trên core_api | managed không kiểm | thu hồi và kiểm ở cả hai chế độ |
+| role `webkit_plugin_*` không có dòng `plugin_grants` | `plugin_may_read` = true (mọi view được GRANT) | `plugin_may_read` = false, mọi quyền core_api bị thu hồi |
+
+Trạng thái plugin (disabled, tripped...) không đổi quyền; vẫn chặn theo dòng như mục 2 (nghĩa vụ dữ liệu giữ nguyên).
+Kiểm chứng: `TestPR05_LifecycleMatrix` (sinh từ catalog), `TestPR05_G3_OrphanRole`, `TestPR05_RevocationOnOpenConnection`,
+`TestPR04_InventoryKeepsItsGrants`, `TestCoreAPICatalogGrantsMatchSQL`, `TestR_1_ExternalProvisioning`.
 Ký hiệu: OK = cho phép, CHẶN = bị chặn, NV = nhóm "nghĩa vụ dữ liệu" (xem mục 2). "Đã duyệt" = nằm trong `core.plugins.approved_capabilities`.
 
 ## 1. Đối tượng core_api
@@ -18,10 +35,10 @@ Ký hiệu: OK = cho phép, CHẶN = bị chặn, NV = nhóm "nghĩa vụ dữ l
 | stats_audit_daily | view | `core_read: stats_audit_daily` | như trên | như trên (đã bỏ cột scope: 231101) | active-only | không |
 | stats_jobs | view | `core_read: stats_jobs` | như trên | như trên | active-only | không |
 | stats_plugins | view | `core_read: stats_plugins` | như trên | như trên | active-only | không |
-| audit_append | hàm | `audit_actions` (+ `AuditAction.Fields`) | GRANT EXECUTE cho **mọi** plugin (`provision.go:303`); allowlist trong `core.plugin_grants` | trung bình (ghi audit) | tiền tố + allowlist đã duyệt; không kiểm active | inventory (+ fixture `_evil`) |
+| audit_append | hàm | `audit_actions` (+ `AuditAction.Fields`) | ~~GRANT EXECUTE cho **mọi** plugin~~ PR-04: chỉ khi `audit_actions` đã duyệt khác rỗng; allowlist trong `core.plugin_grants` | trung bình (ghi audit) | tiền tố + allowlist đã duyệt; không kiểm active | inventory (+ fixture `_evil`) |
 | publish_event | hàm | `events_publish` | như trên | trung bình | như trên | inventory |
 | enqueue_job | hàm | `jobs` | như trên | trung bình | như trên | inventory |
-| notify_send | hàm | `notify: true` | như trên (EXECUTE cấp cho mọi plugin, hàm tự kiểm `g.notify`) | trung bình (gửi thông báo cho user) | cần enabled và active và đã duyệt | inventory (+ `_evil`) |
+| notify_send | hàm | `notify: true` | PR-04: EXECUTE chỉ khi `notify: true` đã duyệt; hàm vẫn tự kiểm `g.notify` | trung bình (gửi thông báo cho user) | cần enabled và active và đã duyệt | inventory (+ `_evil`) |
 
 Đối tượng cấp bằng cơ chế khác (không qua `core_api`, ghi để đủ ma trận):
 
@@ -46,11 +63,16 @@ NV = {users_public, users_contact, users_directory, groups_public, group_members
 | failed | OK | CHẶN | OK | CHẶN |
 | missing | OK | CHẶN | OK | CHẶN |
 | chưa có dòng `core.plugins` | theo `plugin_grants` | theo `plugin_grants` | theo `plugin_grants` | theo `plugin_grants.notify` |
-| thiếu dòng `plugin_grants` | **OK, không giới hạn** (`231005:62`) | **OK, không giới hạn** | 42501 | 42501 |
-| quyền bị thu hồi (bỏ khỏi manifest, đã duyệt lại) | CHẶN mục đã thu hồi | CHẶN | CHẶN mục đã thu hồi | CHẶN |
+| thiếu dòng `plugin_grants` | ~~OK, không giới hạn~~ PR-04: CHẶN (42501 sau apply; 0 dòng nếu còn GRANT cũ) | CHẶN | 42501 | 42501 |
+| quyền bị thu hồi (bỏ khỏi manifest, đã duyệt lại) | CHẶN mục đã thu hồi (42501 sau migrate, PR-04) | CHẶN | CHẶN mục đã thu hồi (42501) | CHẶN |
+| duyệt bị thu hẹp (manifest không đổi) | CHẶN: 0 dòng (quyền SELECT giữ) | CHẶN: 0 dòng | 42501 (quyền EXECUTE gỡ, PR-04) | 42501 |
 
 Ghi chú:
-- "Chặn" ở view nghĩa là view trả 0 dòng (điều kiện `WHERE` sai), không phải lỗi; quyền SELECT ở mức bảng vẫn còn đến lần migrate sau.
+- "Chặn" ở view nghĩa là view trả 0 dòng (điều kiện `WHERE` sai), không phải lỗi. Từ PR-04: hàm không được duyệt mất quyền
+  EXECUTE ngay khi core chạy `core.plugin_core_api_apply()` (khởi động, enable/disable, duyệt, breaker trip); view bỏ khỏi
+  manifest mất SELECT ở migrate job. Câu lệnh kế tiếp ngoài transaction trả 42501; trong transaction READ COMMITTED đang mở,
+  PostgreSQL có thể vẫn cho qua kiểm quyền (đo trên PG16: chạy, 0 dòng), 42501 ở transaction sau. Trạng thái (disabled...)
+  vẫn chỉ chặn theo dòng.
 - Plan v2 §9.2 liệt kê hàng "Revoked" như một trạng thái; trong mã không có trạng thái đó (`202612201000_plugins.sql:11-12`), chỉ có hiệu ứng thu hồi ở dòng cuối.
 - Ở phía Go, `Capabilities(id)` trả giao của manifest và bản đã duyệt (`internal/plugins/caps.go:17-62`), nên `Deps.Users`, `Deps.Notify`,
   egress, secrets đều theo bản đã duyệt mỗi lần gọi (`pluginiso/builder.go:113-122`).
@@ -71,9 +93,9 @@ Kết luận: chỉ `inventory` thực sự dùng core_api; 9 trong 11 view khô
 |---|---|---|
 | CREATE/ALTER ROLE, search_path, guard timeout | migrate job | DBA (`ProvisionSQL`) |
 | GRANT SELECT view khai báo | migrate job | DBA, job kiểm |
-| Phát hiện SELECT view thừa | REVOKE ALL tất cả bảng core_api trước, rồi GRANT lại (`provision.go:301`) | `verifyExternal`, **chỉ duyệt `CoreViews`** (`external.go:180-192`) |
-| EXECUTE 4 hàm | GRANT | kiểm |
-| EXECUTE hàm core_api ngoài danh sách | **không kiểm** | kiểm (`external.go:166-179`) |
+| Phát hiện SELECT view thừa | REVOKE ALL tất cả bảng core_api trước, rồi GRANT lại; PR-04: thêm `core.plugin_core_api_apply` + `verifyCoreAPI` | PR-04: `core.plugin_core_api_apply` + `verifyCoreAPI` trên **mọi** quan hệ core_api (không chỉ `CoreViews`) |
+| EXECUTE hàm | PR-04: GRANT theo capability của manifest, rồi thu hẹp theo duyệt | PR-04: DBA script GRANT theo capability; job apply + kiểm |
+| EXECUTE hàm core_api ngoài danh sách, PUBLIC | PR-04: REVOKE + kiểm (trước: **không kiểm**) | REVOKE + kiểm (trước: chỉ kiểm) |
 | `core.plugin_grants`, `plugin_read_grants` | migrate job ghi (`provision.go:264-274`) | migrate job ghi (như nhau) |
 | Kiểm cuối | `verifyIsolation` (`provision.go:403-429`) | `verifyExternal` rồi `verifyIsolation` |
 

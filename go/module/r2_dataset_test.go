@@ -35,6 +35,34 @@ func TestR_2_DatasetSpecValidate(t *testing.T) {
 	if err := weak.Validate(); err == nil || !strings.Contains(err.Error(), "row_level_permission") {
 		t.Errorf("row-level permission must be stronger: %v", err)
 	}
+
+	drill := r2Spec()
+	drill.DrillDown = &DatasetDrillDown{Path: "/p/inv/resources", Query: map[string]string{"tab": "list"},
+		Params: []DatasetDrillParam{{Param: "kind", Dimension: "kind"}, {Param: "from", Dimension: "day"}}, FromParam: "from", ToParam: "to"}
+	if err := drill.Validate(); err != nil {
+		t.Fatalf("valid drill-down: %v", err)
+	}
+	for path, want := range map[string]string{"https://evil.example/x": "drill_down.path", "//evil.example": "drill_down.path",
+		"/admin?tab=x": "drill_down.path", "admin": "drill_down.path"} {
+		d := r2Spec()
+		d.DrillDown = &DatasetDrillDown{Path: path, Params: []DatasetDrillParam{{Param: "kind", Dimension: "kind"}}}
+		if err := d.Validate(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("path %q: want %q in %v", path, want, err)
+		}
+	}
+	d := r2Spec()
+	d.TimeDimension = ""
+	d.DrillDown = &DatasetDrillDown{Path: "/x", Params: []DatasetDrillParam{{Param: "Bad", Dimension: "nope"}}, FromParam: "from"}
+	err = d.Validate()
+	for _, want := range []string{`invalid parameter "Bad"`, `"nope" is not a dimension`, "need a time_dimension"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q in %v", want, err)
+		}
+	}
+	d.DrillDown = &DatasetDrillDown{Path: "/x"}
+	if err := d.Validate(); err == nil || !strings.Contains(err.Error(), "at least one is required") {
+		t.Errorf("drill-down without params: %v", err)
+	}
 }
 
 func TestR_2_DatasetNormalize(t *testing.T) {
