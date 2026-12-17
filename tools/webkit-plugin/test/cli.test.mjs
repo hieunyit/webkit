@@ -105,12 +105,18 @@ test('TestP_P3_new_crud: CRUD profile includes audited REST operations, migratio
     assert.match(files['backend/handlers.go'], /help_desk\.delete/);
     assert.ok(Object.keys(files).some((f) => /^backend\/migrations\/\d{12}_crud\.sql$/.test(f)));
     assert.match(files['frontend/pages/ListPage.tsx'], /usePermission\('help_desk:write'\)/);
-    assert.ok(files['frontend/pages/DetailPage.tsx']);
-    assert.match(files['frontend/pages/ListPage.tsx'], /isSubmitting=\{submitting\}/);
-    assert.match(files['frontend/pages/DetailPage.tsx'], /If-Match/);
-    assert.match(files['frontend/index.ts'], /\/help-desk\/:item_id/);
-    assert.equal(JSON.parse(files['frontend/i18n/vi.json']).actions.create, 'Tạo mới');
-    assert.equal(JSON.parse(files['frontend/i18n/en.json']).fields.archived, 'Archived');
+    assert.match(files['frontend/pages/ListPage.tsx'], /useUrlState/);
+    assert.match(files['frontend/pages/ItemDialogs.tsx'], /useConflict412/);
+    assert.match(files['frontend/pages/ItemDialogs.tsx'], /ifMatch: conflict\.ifMatch/);
+    assert.match(files['frontend/index.ts'], /path: '\/help-desk', title: 'title'/);
+    assert.doesNotMatch(files['frontend/index.ts'], /:item_id|\$item_id/); // the record opens as ?item=<id>
+    assert.equal(files['backend/queries/help_desk.sql'], undefined);
+    assert.match(files['backend/handlers.go'], /pagination\.ServeList/);
+    assert.match(files['backend/crud_test.go'], /testkit\.NewWithDBContract/);
+    const crud = Object.entries(files).find(([f]) => f.endsWith('_crud.sql'))[1];
+    assert.match(crud, /DROP INDEX IF EXISTS help_desk\.help_desk_created_idx;/);
+    assert.equal(JSON.parse(files['frontend/i18n/vi.json']).actions.create, 'Thêm mới');
+    assert.equal(JSON.parse(files['frontend/i18n/en.json']).status.archived, 'Archived');
     assert.equal(JSON.parse(files['frontend/i18n/en.json']).actions.create, 'Create');
   } finally {
     rm(root);
@@ -241,7 +247,7 @@ test('TestP_P3_cli_crud: new --crud writes and syncs the end-to-end example', ()
   try {
     const result = run(root, 'new', 'crud_demo', '--crud');
     assert.equal(result.status, 0, result.stderr || result.stdout);
-    assert.ok(fs.existsSync(path.join(root, 'plugins/crud_demo/frontend/pages/DetailPage.tsx')));
+    assert.ok(fs.existsSync(path.join(root, 'plugins/crud_demo/frontend/pages/ItemDialogs.tsx')));
     assert.match(read(root, 'plugins/crud_demo/api/crud_demo.openapi.yaml'), /deleteCrudDemo/);
     assert.match(result.stdout, /webkit-plugin sync: 1 plugin/);
   } finally {
@@ -395,6 +401,31 @@ test('TestP_P3_check_driver: a failing generated step stops the dependent steps'
     const results = check(root, { log: quiet, skip: ['audit', 'go', 'analyzer'] });
     assert.equal(results[0].ok, false);
     assert.ok(results.filter((r) => !['go', 'analyzer', 'audit'].includes(r.name)).slice(1).every((r) => !r.ok && /not run/.test(r.note)));
+  } finally {
+    rm(root);
+  }
+});
+
+test('TestP_P3_new_crud_fields: --fields gives typed checks, translated choices and attrs filters; booleans need is_/has_', () => {
+  const root = makeRepo();
+  try {
+    const fields = [
+      { name: 'priority', type: 'enum', required: true, values: [{ value: 'high', label: { vi: 'Cao', en: 'High' } }, 'low'], label: { vi: 'Mức', en: 'Priority' } },
+      { name: 'is_paid', type: 'boolean', label: { vi: 'Đã trả', en: 'Paid' } },
+      { name: 'seats', type: 'integer', label: { vi: 'Số chỗ', en: 'Seats' } },
+    ];
+    const files = pluginFiles(root, 'desk', { crud: true, fields });
+    const vi = JSON.parse(files['frontend/i18n/vi.json']);
+    assert.deepEqual(vi.values.priority, { high: 'Cao', low: 'Low' });
+    assert.equal(vi.boolean.true, 'Có');
+    assert.match(files['backend/fields.go'], /var filterableAttributes = map\[string\]bool\{"priority": true, "is_paid": true\}/);
+    assert.match(files['backend/handlers.go'], /AttrsFilterable: filterableAttributes/);
+    const api = yamlLib().parse(files['api/desk.openapi.yaml']);
+    assert.deepEqual(api.components.schemas.DeskAttributes.required, ['priority']);
+    assert.equal(api.components.schemas.DeskAttributesPatch.properties.is_paid.type, 'boolean'); // never nullable
+    assert.deepEqual(api.components.schemas.DeskAttributesPatch.properties.seats.type, ['integer', 'null']);
+    assert.ok(api.paths['/desk'].get.parameters.some((p) => p.name === 'attrs.priority'));
+    assert.throws(() => pluginFiles(root, 'desk2', { crud: true, fields: [{ name: 'paid', type: 'boolean', label: { vi: 'a', en: 'a' } }] }), /is_ or has_/);
   } finally {
     rm(root);
   }

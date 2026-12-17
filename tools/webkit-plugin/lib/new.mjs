@@ -280,7 +280,11 @@ ${display}. Created with \`webkit-plugin new ${id}\`; see docs/guides/plugins.md
 After editing the manifest or the spec: \`make plugin-sync\`, then \`make plugin-check\` before opening a PR.
 `,
   };
-  return opts.crud ? { ...files, ...crudProfile({ id, resource, P, display, gomod, migrationName: crudMigrationName, fields }) } : files;
+  if (!opts.crud) return files;
+  // The CRUD sample replaces the list page and the handlers; its list query is built at run time (platform/query),
+  // so the static sqlc file of the minimal scaffold does not apply.
+  delete files[`backend/queries/${id}.sql`];
+  return { ...files, ...crudProfile({ id, resource, P, display, gomod, migrationName: crudMigrationName, fields }) };
 }
 
 export const ISOLATIONS = ['isolated', 'trusted'];

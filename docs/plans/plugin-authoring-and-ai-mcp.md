@@ -6,7 +6,7 @@ capability, API-contract, permission, audit, or isolation guarantees.
 ## Delivery status (2026-12-16)
 
 - **Implemented:** `webkit-plugin new <id> --crud` generates a typed CRUD resource, migration, audited and ETag-checked
-  handlers, localized list/detail pages, guarded dialogs, and is validated by CLI tests, plugin ESLint, and workspace
+  handlers, a localized list page with guarded dialogs, and is validated by CLI tests, plugin ESLint, and workspace
   typecheck. `make plugin-preflight` remains the fast local gate.
 - **Implemented:** `--fields <json-file>` adds up to 20 validated string, integer, number, boolean, or enum attributes;
   the generator keeps the field allowlist in OpenAPI, validates values in Go, stores them in plugin-owned JSONB, and
@@ -15,8 +15,10 @@ capability, API-contract, permission, audit, or isolation guarantees.
   hub with a form, and a large dialog with a table.
 - **Implemented:** the core MCP endpoint is deployment-configured, disabled by default, stateless, OAuth resource
   audience-bound, permission-checked and audited. See [the operator guide](../guides/mcp.md).
-- **Next:** contextual server filters and URL state in generated CRUD resources. The current profile keeps its bounded
-  default list API; field metadata does not invent query or tenant-scope rules.
+- **Implemented (2026-12-17):** the generated CRUD resource uses the platform list contract (keyset pages, `order_by`,
+  `q`, status/date and `attrs.<field>` filters) with URL state on the web side, opens a record as `?item=<id>` in an
+  edit dialog, and passes gofmt, Spectral, the migration guard and its own contract-checked DB tests as generated
+  (CI job `plugin-scaffold`). Field metadata still does not invent tenant-scope rules.
 
 ## Plugin creation: progressive paths
 
@@ -29,7 +31,7 @@ webkit-plugin new help_desk --crud
 
 The CRUD profile should create one working example resource (`name`, `status`) end to end: OpenAPI list/create/read/
 update/delete operations, Postgres migration, Go handlers using `module.Write`, audit actions, If-Match/ETag on edits,
-permission declarations, frontend ListPage/FormDialog/DetailPage, vi/en labels, and focused tests. It is a sample to
+permission declarations, frontend ListPage/FormDialog, vi/en labels, and focused tests. It is a sample to
 edit, not a generic runtime form engine. Keep `webkit-plugin sync` as the only way to update generated registries,
 API types, workspace membership, capability hash, and lock metadata.
 

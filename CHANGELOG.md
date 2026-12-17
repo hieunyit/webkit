@@ -80,6 +80,19 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   đặt `db.allow_overcommit: true`.
 
 ### Sửa
+- `webkit-plugin new --crud` sinh plugin chạy và qua CI được ngay. Trước đây plugin sinh ra không khởi động được: migration
+  `DROP INDEX` không kèm schema nên bị guard từ chối. Ngoài ra:
+  - route chi tiết `:item_id` trả 404;
+  - Go chưa gofmt, spec lỗi 7 luật Spectral;
+  - test chỉ kiểm manifest;
+  - danh sách hiện giá trị thô (`true`, `high`), cố định 50 dòng, không tìm kiếm hay phân trang.
+
+  Bản mới dùng `pagination.ServeList` và bộ lọc `attrs.<trường>`, lưu trạng thái trên URL, mở bản ghi bằng `?item=<id>`
+  trong hộp sửa có xử lý 412, và hiển thị giá trị đã dịch. Test DB đầy đủ được đối chiếu với spec của plugin. Job CI
+  `plugin-scaffold` sinh một plugin mẫu rồi chạy các cổng kiểm tra trên nó.
+  - `--fields`: giá trị enum nhận nhãn `{value, label: {vi, en}}`; trường boolean phải đặt tên `is_*`/`has_*`.
+  - `testkit`: thêm `NewWithDBContract` (kiểm phản hồi theo spec của module) và `CheckPluginMigrations` (chạy guard
+    migration không cần DB).
 - T2 (EXTERNAL-7 mục 4): hai lượt migrate chồng nhau nay chờ nhau thay vì lỗi. `migrate` và `partitions` không còn chịu `db.statement_timeout`; DDL chờ khoá tối đa
   `db.migrate_lock_timeout` (mới, 5 s). DETACH partition audit giữ khoá ngắn hơn khoảng 10 lần. Job làm chết tiến trình dừng ở
   `max_attempts`; worker mất lease không ghi đè kết quả; job đã huỷ không còn báo thành công; delivery được đánh dấu cả
