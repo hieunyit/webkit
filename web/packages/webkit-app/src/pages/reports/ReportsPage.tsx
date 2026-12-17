@@ -26,6 +26,7 @@ import { reportText, useReportsApi, type Report, type ReportSource } from './typ
 import { DashboardGrid } from './DashboardGrid';
 import { ReportBuilder, errorText } from './ReportBuilder';
 import { WidgetEditorDialog } from './WidgetEditorDialog';
+import { DashboardFilters, dashboardFilterOptions, type DashboardFilter } from './DashboardFilters';
 import { findNextSlot, resolveLayouts } from './layoutUtils';
 
 // Reports & Dashboards studio (R2): lists saved/built-in dashboards and renders an interactive 12-column grid
@@ -47,6 +48,7 @@ export default function ReportsPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [rangeDays, setRangeDays] = useState<number>(0);
+  const [dashFilters, setDashFilters] = useState<DashboardFilter[]>([]);
   const [editLayout, setEditLayout] = useState(false);
   const [selectedWidget, setSelectedWidget] = useState<number | null>(null);
   const [draftSources, setDraftSources] = useState<ReportSource[] | null>(null);
@@ -91,9 +93,13 @@ export default function ReportsPage() {
   );
   const hasTimeDimension = activeSources.some((source) => datasetByID.get(source.dataset_id)?.time_dimension);
   const effectiveRangeDays = hasTimeDimension ? rangeDays : 0;
+  const filterOptions = useMemo(() => dashboardFilterOptions(activeSources, datasetByID, lang), [activeSources, datasetByID, lang]);
+  // Only fields some widget can still take (a widget removed while editing may take its field with it).
+  const appliedFilters = dashFilters.filter((f) => filterOptions.some((o) => o.name === f.field));
+  const filterParam = appliedFilters.flatMap((f) => f.values.map((v) => `${f.field}:${v}`));
 
   const run = useQuery({
-    queryKey: ['reports', 'run', current?.id, current?.version, effectiveRangeDays],
+    queryKey: ['reports', 'run', current?.id, current?.version, effectiveRangeDays, filterParam],
     enabled: Boolean(current) && editing === null,
     // Auto-refresh only while the dashboard is just being watched (not while its layout is edited), and only when the
     // tab is visible: React Query pauses the interval in background tabs.
@@ -103,7 +109,10 @@ export default function ReportsPage() {
     queryFn: () =>
       api.GET('/reports/{report_id}/results', {
         path: { report_id: current!.id },
-        query: effectiveRangeDays > 0 ? { range_days: effectiveRangeDays } : undefined,
+        query: {
+          ...(effectiveRangeDays > 0 ? { range_days: effectiveRangeDays } : {}),
+          ...(filterParam.length ? { filter: filterParam } : {}),
+        },
       }),
   });
 
@@ -129,7 +138,7 @@ export default function ReportsPage() {
   );
 
   const previewRun = useQuery({
-    queryKey: ['reports', 'preview-draft', current?.id, current?.version, effectiveRangeDays, draftQueryKey],
+    queryKey: ['reports', 'preview-draft', current?.id, current?.version, effectiveRangeDays, draftQueryKey, filterParam],
     enabled: needsPreview,
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === current?.id ? prev : undefined),
     queryFn: () =>
@@ -140,6 +149,7 @@ export default function ReportsPage() {
             ...(effectiveRangeDays > 0 ? { range_days: effectiveRangeDays } : {}),
             sources: draftSources!,
           },
+          ...(appliedFilters.length ? { filters: appliedFilters } : {}),
         },
       }),
   });
@@ -158,6 +168,7 @@ export default function ReportsPage() {
   const switchDashboard = (id: string) => {
     setSelected(id);
     setRangeDays(0);
+    setDashFilters([]);
     setEditLayout(false);
     setSelectedWidget(null);
     setDraftSources(null);
@@ -553,6 +564,8 @@ export default function ReportsPage() {
                     )}
                   </div>
                 </div>
+
+                <DashboardFilters options={filterOptions} value={appliedFilters} onChange={setDashFilters} />
 
                 {editLayout && !current.is_mine && <Alert variant="info">{t('dashboard.saveAsCopyHint')}</Alert>}
                 {layoutError && <Alert variant="danger">{layoutError}</Alert>}

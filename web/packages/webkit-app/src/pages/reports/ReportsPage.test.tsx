@@ -470,6 +470,84 @@ describe('core reports (R2)', () => {
     expect(patchBody.definition.sources).toHaveLength(2);
     expect(patchBody.definition.sources[1]?.title).toBe('Updated Panel Title');
   });
+  describe('previous period and dashboard filters', () => {
+    const audit = {
+      id: 'core.audit_daily',
+      module: 'core',
+      title: { vi: 'Sự kiện audit theo ngày', en: 'Audit events per day' },
+      metrics: [{ name: 'count', label: { vi: 'Số lượng', en: 'Count' }, type: 'integer', aggregation: 'count' }],
+      dimensions: [{ name: 'module', label: { vi: 'Module', en: 'Module' }, type: 'string' }],
+      filters: [{ name: 'module', label: { vi: 'Module', en: 'Module' }, type: 'string' }],
+      permissions: ['audit:read'],
+      is_scoped: true,
+      max_rows: 500,
+      timeout_ms: 5000,
+      time_dimension: 'day',
+    };
+    const report = {
+      ...overview,
+      id: '01900000-0000-7000-8000-00000000b001',
+      is_builtin: false,
+      is_mine: true,
+      owner_user_id: '01900000-0000-7000-8000-000000000001',
+      definition: {
+        chart: 'bar',
+        sources: [
+          { dataset_id: 'core.audit_daily', chart: 'kpi', has_previous_period: true, query: { metrics: ['count'] } },
+          { dataset_id: 'inventory.resources', query: { group_by: ['kind'] } },
+        ],
+      },
+    };
+    const results = (filtered: boolean) => ({
+      report_id: report.id,
+      chart: 'bar',
+      sources: [
+        {
+          dataset_id: 'core.audit_daily',
+          columns: [{ name: 'count', type: 'integer', role: 'metric' }],
+          rows: [[filtered ? 6 : 15]],
+          is_truncated: false,
+          start_at: '2026-11-17T00:00:00Z',
+          end_at: '2026-12-17T00:00:00Z',
+          previous: {
+            start_at: '2026-10-18T00:00:00Z',
+            end_at: '2026-11-17T00:00:00Z',
+            columns: [{ name: 'count', type: 'integer', role: 'metric' }],
+            rows: [[10]],
+            is_truncated: false,
+          },
+          ...(filtered ? { ignored_filters: ['kind'] } : {}),
+        },
+        { ...run.sources[1], ...(filtered ? { rows: [['database', 3]] } : {}) },
+      ],
+    });
+
+    it('a KPI compared with the previous period shows the change; a dashboard filter reruns with it and flags widgets it skips', async () => {
+      const r = renderModule(reports, {
+        path: '/test-reports',
+        permissions: ['reports:read'],
+        api: {
+          'GET /reports': { items: [report] },
+          'GET /reports/datasets': { items: [...datasets.items, audit] },
+          [`GET /reports/${report.id}/results`]: (req: { url: URL }) => results(req.url.searchParams.has('filter')),
+        },
+      });
+      const widget = await screen.findByTestId('dashboard-widget-0');
+      expect(await within(widget).findByTestId('report-delta')).toHaveTextContent(/\+50\s?% (so với kỳ trước|vs previous period) \(10\)/);
+
+      const bar = await screen.findByTestId('dashboard-filters');
+      fireEvent.change(within(bar).getByLabelText(/^(add filter|thêm bộ lọc)$/i), { target: { value: 'kind' } });
+      fireEvent.change(within(bar).getByLabelText(/(choose|chọn) (kind|loại)/i), { target: { value: 'database' } });
+      await waitFor(() => expect(r.api.calls.some((c) => c.path === `/reports/${report.id}/results` && c.query.includes('filter=kind%3Adatabase'))).toBe(true));
+      expect(within(bar).getByText('database')).toBeInTheDocument();
+      expect(await within(widget).findByTestId('filter-ignored')).toHaveAccessibleName(/(loại|kind)/i);
+      expect(within(screen.getByTestId('dashboard-widget-1')).queryByTestId('filter-ignored')).not.toBeInTheDocument();
+      // drop it: back to the unfiltered run
+      fireEvent.click(within(bar).getByRole('button', { name: /(remove filter|bỏ bộ lọc) (kind|loại)/i }));
+      await waitFor(() => expect(within(widget).queryByTestId('filter-ignored')).not.toBeInTheDocument());
+    });
+  });
+
   describe('watching a dashboard', () => {
     afterEach(() => {
       vi.useRealTimers();

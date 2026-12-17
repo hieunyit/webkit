@@ -991,6 +991,24 @@ func (e ReportSourceResultErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for ReportSourceResultPreviousColumnsRole.
+const (
+	ReportSourceResultPreviousColumnsRoleDimension ReportSourceResultPreviousColumnsRole = "dimension"
+	ReportSourceResultPreviousColumnsRoleMetric    ReportSourceResultPreviousColumnsRole = "metric"
+)
+
+// Valid indicates whether the value is a known member of the ReportSourceResultPreviousColumnsRole enum.
+func (e ReportSourceResultPreviousColumnsRole) Valid() bool {
+	switch e {
+	case ReportSourceResultPreviousColumnsRoleDimension:
+		return true
+	case ReportSourceResultPreviousColumnsRoleMetric:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RoleBindingSubjectType.
 const (
 	RoleBindingSubjectTypeGroup          RoleBindingSubjectType = "group"
@@ -2033,6 +2051,12 @@ type Brand struct {
 // ChartType defines model for ChartType.
 type ChartType string
 
+// DashboardFilter Bộ lọc chung của dashboard. Áp cho mọi nguồn có dataset khai filter cùng tên (eq khi một giá trị, in khi nhiều); nguồn khác chạy như cũ và ghi field vào ignored_filters.
+type DashboardFilter struct {
+	Field  string   `json:"field"`
+	Values []string `json:"values"`
+}
+
 // Dataset defines model for Dataset.
 type Dataset struct {
 	DefaultDays *int  `json:"default_days,omitempty"`
@@ -2861,9 +2885,12 @@ type ReportSource struct {
 	Chart        *ChartType      `json:"chart,omitempty"`
 	ColumnWidths *map[string]int `json:"column_widths,omitempty"`
 	DatasetId    string          `json:"dataset_id"`
-	Layout       *WidgetLayout   `json:"layout,omitempty"`
-	Query        DatasetQuery    `json:"query"`
-	Title        *string         `json:"title,omitempty"`
+
+	// HasPreviousPeriod Chạy thêm truy vấn trên khoảng thời gian liền trước, cùng độ dài, để so sánh (chỉ dataset có time_dimension; dataset khác trả 422)
+	HasPreviousPeriod *bool         `json:"has_previous_period,omitempty"`
+	Layout            *WidgetLayout `json:"layout,omitempty"`
+	Query             DatasetQuery  `json:"query"`
+	Title             *string       `json:"title,omitempty"`
 }
 
 // ReportSourceResult defines model for ReportSourceResult.
@@ -2874,14 +2901,36 @@ type ReportSourceResult struct {
 		Type DatasetFieldType              `json:"type"`
 	} `json:"columns,omitempty"`
 	DatasetId string `json:"dataset_id"`
-	Error     *struct {
+
+	// EndAt Cuối khoảng thời gian (không bao gồm)
+	EndAt *time.Time `json:"end_at,omitempty"`
+	Error *struct {
 		Code               ReportSourceResultErrorCode `json:"code"`
 		Detail             *string                     `json:"detail,omitempty"`
 		RequiredPermission *string                     `json:"required_permission,omitempty"`
 	} `json:"error,omitempty"`
-	IsTruncated *bool     `json:"is_truncated,omitempty"`
-	Rows        *[][]*any `json:"rows,omitempty"`
-	Title       *I18n     `json:"title,omitempty"`
+
+	// IgnoredFilters Các bộ lọc chung của dashboard mà dataset của nguồn này không hỗ trợ (không áp dụng)
+	IgnoredFilters *[]string `json:"ignored_filters,omitempty"`
+	IsTruncated    *bool     `json:"is_truncated,omitempty"`
+
+	// Previous Cùng truy vấn trên khoảng liền trước (khi nguồn bật has_previous_period); vắng khi truy vấn đó lỗi
+	Previous *struct {
+		Columns []struct {
+			Name string                                `json:"name"`
+			Role ReportSourceResultPreviousColumnsRole `json:"role"`
+			Type DatasetFieldType                      `json:"type"`
+		} `json:"columns"`
+		EndAt       time.Time `json:"end_at"`
+		IsTruncated bool      `json:"is_truncated"`
+		Rows        [][]*any  `json:"rows"`
+		StartAt     time.Time `json:"start_at"`
+	} `json:"previous,omitempty"`
+	Rows *[][]*any `json:"rows,omitempty"`
+
+	// StartAt Đầu khoảng thời gian của kết quả (dataset có time_dimension)
+	StartAt *time.Time `json:"start_at,omitempty"`
+	Title   *I18n      `json:"title,omitempty"`
 }
 
 // ReportSourceResultColumnsRole defines model for ReportSourceResult.Columns.Role.
@@ -2889,6 +2938,9 @@ type ReportSourceResultColumnsRole string
 
 // ReportSourceResultErrorCode defines model for ReportSourceResult.Error.Code.
 type ReportSourceResultErrorCode string
+
+// ReportSourceResultPreviousColumnsRole defines model for ReportSourceResult.Previous.Columns.Role.
+type ReportSourceResultPreviousColumnsRole string
 
 // Role defines model for Role.
 type Role struct {
@@ -4563,11 +4615,17 @@ type UpdateReportParams struct {
 type GetReportResultsParams struct {
 	// RangeDays Tạm ghi đè khoảng thời gian (N ngày gần nhất UTC) khi chạy dashboard
 	RangeDays *int `form:"range_days,omitempty" json:"range_days,omitempty"`
+
+	// Filter Bộ lọc chung của dashboard, dạng <field>:<value>, lặp lại được; nhiều giá trị cùng field thành in. Áp cho nguồn có dataset khai filter đó, nguồn khác ghi vào ignored_filters. Field không nguồn nào hỗ trợ: 422.
+	Filter *[]string `form:"filter,omitempty" json:"filter,omitempty"`
 }
 
 // PreviewReportJSONBody defines body for PreviewReport for application/json ContentType.
 type PreviewReportJSONBody struct {
 	Definition ReportDefinition `json:"definition"`
+
+	// Filters Bộ lọc chung của dashboard, như tham số filter của GET /reports/{report_id}/results
+	Filters *[]DashboardFilter `json:"filters,omitempty"`
 }
 
 // ListRoleBindingsParams defines parameters for ListRoleBindings.

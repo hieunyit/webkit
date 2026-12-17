@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowUp,
   Copy,
+  FilterX,
   GripVertical,
   Maximize2,
   SlidersHorizontal,
@@ -39,6 +40,15 @@ const HEIGHT_PRESETS = [
   { labelKey: 'layout.heightM', h: 2 },
   { labelKey: 'layout.heightL', h: 3 },
 ];
+
+/** Label of a filter field as some dataset of the catalog declares it (the field name when none does). */
+function filterLabel(datasetByID: Map<string, Dataset>, field: string, lang: 'vi' | 'en'): string {
+  for (const d of datasetByID.values()) {
+    const f = d.filters.find((x) => x.name === field);
+    if (f?.label?.[lang]) return f.label[lang];
+  }
+  return field;
+}
 
 const CHART_OPTIONS: ChartType[] = ['kpi', 'bar', 'line', 'area', 'donut', 'table'];
 
@@ -353,7 +363,7 @@ export function DashboardGrid({
                 size="sm"
                 variant="danger"
                 onClick={() => removeWidget(selectedIdx)}
-                title={t('builder.removeSource')}
+                title={t('builder.removeSource', { n: (selectedIdx ?? 0) + 1 })}
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </Button>
@@ -395,6 +405,10 @@ export function DashboardGrid({
               field.label?.[lang] || field.name,
             ]),
           );
+          // Dashboard filters this widget's dataset does not have: say so, the figures are not narrowed.
+          const ignored = (result.ignored_filters ?? [])
+            .map((f) => filterLabel(datasetByID, f, lang))
+            .join(', ');
           const isSelected = editMode && selectedIdx === i;
           const isDraggingThis = dragPreview?.index === i;
 
@@ -437,6 +451,17 @@ export function DashboardGrid({
                   <CardTitle className="min-w-0 truncate text-[length:var(--wk-text-sm)]" title={widgetTitle}>
                     {widgetTitle}
                   </CardTitle>
+                  {ignored && (
+                    <span
+                      role="img"
+                      data-testid="filter-ignored"
+                      aria-label={t('dashboard.filterIgnored', { fields: ignored })}
+                      title={t('dashboard.filterIgnored', { fields: ignored })}
+                      className="shrink-0 text-[var(--wk-muted-fg)]"
+                    >
+                      <FilterX className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                  )}
                 </div>
                 <div ref={toolbarRef(i)} className="flex shrink-0 items-center empty:hidden" onClick={(e) => e.stopPropagation()} />
 
@@ -464,8 +489,8 @@ export function DashboardGrid({
                         size="icon"
                         variant="ghost"
                         className="h-7 w-7 text-[var(--wk-danger)] hover:bg-[var(--wk-danger-soft)]"
-                        aria-label={t('builder.removeSource')}
-                        title={t('builder.removeSource')}
+                        aria-label={t('builder.removeSource', { n: i + 1 })}
+                        title={t('builder.removeSource', { n: i + 1 })}
                         onClick={() => removeWidget(i)}
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
