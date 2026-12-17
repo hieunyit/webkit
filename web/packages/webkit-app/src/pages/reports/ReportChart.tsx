@@ -208,6 +208,9 @@ export function ReportChart({
         show={show}
         fmt={fmt}
         delta={periodDelta(source, metrics[0]?.name)}
+        canOpen={canOpen}
+        onOpen={open}
+        openLabel={openLabel}
       />
     );
   }
@@ -349,6 +352,9 @@ function KpiTile({
   show,
   fmt,
   delta,
+  canOpen,
+  onOpen,
+  openLabel,
 }: {
   columns: NonNullable<SourceResult['columns']>;
   rows: Cell[][];
@@ -358,7 +364,7 @@ function KpiTile({
   show: (v: Cell) => string;
   fmt: Intl.NumberFormat;
   delta: Delta | null;
-}) {
+} & DrillProps) {
   const firstMetric = metrics[0];
   const metricIdx = firstMetric ? columns.findIndex((c) => c.name === firstMetric.name) : -1;
 
@@ -370,10 +376,11 @@ function KpiTile({
 
   const breakdown =
     dims.length === 1 && metricIdx >= 0
-      ? [...rows]
-          .sort((a, b) => safeNum(b[metricIdx]) - safeNum(a[metricIdx]))
+      ? rows
+          .map((r, index) => ({ r, index }))
+          .sort((a, b) => safeNum(b.r[metricIdx]) - safeNum(a.r[metricIdx]))
           .slice(0, 3)
-          .map((r) => ({ label: show(r[0] ?? null), val: show(r[metricIdx] ?? 0) }))
+          .map(({ r, index }) => ({ index, label: show(r[0] ?? null), val: show(r[metricIdx] ?? 0) }))
       : [];
 
   return (
@@ -411,11 +418,26 @@ function KpiTile({
 
       {breakdown.length > 0 && (
         <div className="flex min-h-[52px] flex-wrap content-start items-start gap-1.5 border-t border-[var(--wk-border)] pt-2">
-          {breakdown.map((b) => (
-            <Badge key={b.label} variant="default" className="font-mono font-normal">
-              <span className="text-[var(--wk-muted-fg)]">{b.label}:</span> {b.val}
-            </Badge>
-          ))}
+          {breakdown.map((b) => {
+            const badge = (
+              <Badge variant="default" className="font-mono font-normal">
+                <span className="text-[var(--wk-muted-fg)]">{b.label}:</span> {b.val}
+              </Badge>
+            );
+            return canOpen(b.index) ? (
+              <button
+                key={b.label}
+                type="button"
+                onClick={() => onOpen(b.index)}
+                aria-label={openLabel(`${b.label}: ${b.val}`)}
+                className="rounded-full hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-ring)]"
+              >
+                {badge}
+              </button>
+            ) : (
+              <span key={b.label}>{badge}</span>
+            );
+          })}
         </div>
       )}
     </div>
