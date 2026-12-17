@@ -96,10 +96,10 @@ function AuditDatePicker({
   }, [open, onOpenChange]);
   return (
     <div ref={root} onKeyDown={(event) => { if (event.key === 'Escape') onOpenChange(false); }} className="relative min-w-0 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-      <button id={id} type="button" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-calendar`} onClick={() => { const activeDate = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date(); setMonth(new Date(activeDate.getFullYear(), activeDate.getMonth(), 1)); onOpenChange(!open); }} className="inline-flex h-8 w-40 max-w-full min-w-0 items-center justify-start gap-1.5 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]">
+      <button id={id} type="button" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-calendar`} onClick={() => { const activeDate = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date(); setMonth(new Date(activeDate.getFullYear(), activeDate.getMonth(), 1)); onOpenChange(!open); }} className="inline-flex h-8 w-auto min-w-40 max-w-full items-center justify-start gap-1.5 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]">
         <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span id={`${id}-label`} className="shrink-0 text-[var(--wk-muted-fg)]">{label}</span>
-        <span id={`${id}-value`} className="truncate">{selected ? value : chooseDate}</span>
+        <span id={`${id}-value`} className="truncate tabular-nums">{selected ? value : chooseDate}</span>
       </button>
       {open && (
         <div id={`${id}-calendar`} role="dialog" aria-label={label} className="absolute left-0 top-full z-30 mt-1 w-72 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 text-[var(--wk-fg)] shadow-[var(--wk-shadow-md)]">
