@@ -187,6 +187,28 @@ describe('TestEXT_F6: xuất CSV và thư thử', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('Audit: khoảng thời gian là một danh sách như ở dashboard; chọn tay thì hiện "Khoảng tuỳ chọn"', async () => {
+    const { history } = setup({ entry: '/admin/security?tab=audit', permissions: ['audit:read'] });
+    const u = userEvent.setup();
+    const range = (await screen.findByRole('combobox', { name: 'Khoảng thời gian nhanh' })) as HTMLSelectElement;
+    expect([...range.options].map((o) => o.text)).toEqual(['Tất cả thời gian', '7 ngày qua', '30 ngày qua', '90 ngày qua']);
+    expect(range.value).toBe('');
+    await u.selectOptions(range, '30');
+    const day = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const from = new Date();
+    from.setDate(from.getDate() - 29);
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get('from')).toBe(day(from)));
+    expect(new URLSearchParams(history.location.search).get('to')).toBe(day(new Date()));
+    expect(range.value).toBe('30');
+    // "All time" clears both dates.
+    await u.selectOptions(range, '');
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get('from') ?? '').toBe(''));
+    // Dates picked by hand that match no preset show as a custom range.
+    await history.push('/admin/security?tab=audit&from=2026-01-05&to=2026-01-09');
+    await waitFor(() => expect(range.value).toBe('custom'));
+    expect(range.selectedOptions[0]!.text).toBe('Khoảng tuỳ chọn');
+  });
+
   it('Audit: Export CSV mở hộp thoại xuất và tạo job core.audit_events', async () => {
     const { calls } = setup({
       entry: '/admin/security?tab=audit',

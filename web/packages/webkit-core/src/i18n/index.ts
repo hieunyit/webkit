@@ -1,7 +1,6 @@
 import i18next, { type i18n as I18nInstance } from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import viCore from './vi.json';
-import enCore from './en.json';
 import type { WebkitModule } from '../modules/types';
 import { setErrorTranslator } from '../api/errorText';
 
@@ -10,6 +9,27 @@ export const SUPPORTED_LOCALES = ['vi', 'en'] as const;
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
 
 let sharedI18n: I18nInstance | null = null;
+
+/**
+ * Core strings other than Vietnamese load on demand: Vietnamese is the default and the fallback, so it ships in the
+ * initial JS; English (about 6 KB gzip) is fetched only when it is the active language. i18next waits for it before
+ * `changeLanguage` resolves, and `useTranslation().ready` stays false until it is in (createApp shows the loading state).
+ * Other namespaces are added by addResourceBundle (modules, lazy bundles): the backend returns nothing for them.
+ */
+const coreLocaleBackend = {
+  type: 'backend' as const,
+  init() {},
+  read(lng: string, ns: string, callback: (err: unknown, data?: Record<string, unknown> | boolean) => void) {
+    if (ns === CORE_NAMESPACE && lng === 'en') {
+      import('./en.json').then(
+        (m) => callback(null, (m.default ?? m) as Record<string, unknown>),
+        (err: unknown) => callback(err, false),
+      );
+    } else {
+      callback(null, {});
+    }
+  },
+};
 
 export function createWebkitI18n(defaultLocale: SupportedLocale = 'vi'): I18nInstance {
   const instance = i18next.createInstance();
@@ -21,7 +41,7 @@ export function createWebkitI18n(defaultLocale: SupportedLocale = 'vi'): I18nIns
     cached = null;
   }
   const initial = (SUPPORTED_LOCALES as readonly string[]).includes(cached ?? '') ? (cached as SupportedLocale) : defaultLocale;
-  void instance.use(initReactI18next).init({
+  void instance.use(coreLocaleBackend).use(initReactI18next).init({
     lng: initial,
     fallbackLng: 'vi',
     supportedLngs: [...SUPPORTED_LOCALES],
@@ -29,8 +49,10 @@ export function createWebkitI18n(defaultLocale: SupportedLocale = 'vi'): I18nIns
     ns: [CORE_NAMESPACE],
     resources: {
       vi: { [CORE_NAMESPACE]: viCore },
-      en: { [CORE_NAMESPACE]: enCore },
     },
+    // Bundled Vietnamese plus the backend above for the rest; init runs at once (Vietnamese needs no fetch).
+    partialBundledLanguages: true,
+    initAsync: false,
     interpolation: {
       escapeValue: false,
     },

@@ -8,6 +8,12 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Đổi ngôn ngữ (menu người dùng hoặc Cài đặt) áp ngay và giữ khi chuyển trang. Trước đây hồ sơ trong app vẫn mang ngôn
+  ngữ cũ nên giao diện bị đổi ngược lại cho tới khi tải lại trang.
+- Gói JS ban đầu nhẹ hơn khoảng 5 KB gzip (152,00 xuống 146,8 KB): bộ chữ lõi tiếng Anh chỉ tải khi người dùng dùng tiếng
+  Anh; tiếng Việt (mặc định, dự phòng) vẫn nạp sẵn.
+- Nhật ký kiểm toán: chọn nhanh khoảng ngày là một danh sách (Tất cả thời gian, 7/30/90 ngày qua) giống bộ chọn thời
+  gian của dashboard; ngày chọn tay hiện "Khoảng tuỳ chọn".
 - Giao diện: dashboard có sẵn hiện tên và mô tả theo ngôn ngữ người dùng (không còn tiêu đề tiếng Anh). Giá trị trong
   biểu đồ dùng nhãn của dataset (`value_labels`, ví dụ "Hoạt động" thay cho `active`). Nút chuyển kiểu hiển thị là một
   nhóm nút rõ ràng (Biểu đồ / Bảng / Danh sách). Trục biểu đồ co theo bề rộng thẻ nên chữ không còn bé trên điện thoại.

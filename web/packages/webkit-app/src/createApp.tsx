@@ -878,9 +878,17 @@ export function createApp(options: CreateAppOptions) {
     return <ThemeProvider brand={effectiveBrand}>{children}</ThemeProvider>;
   }
 
+  // Core strings of a language other than Vietnamese load on demand (webkit-core i18n): show the loading state
+  // until they are in, so a user who chose English never sees a Vietnamese flash.
+  function CoreLocaleGate({ children }: { children: React.ReactNode }) {
+    const { ready } = useTranslation('core');
+    return ready ? <>{children}</> : <AppLoadingFallback />;
+  }
+
   function App() {
     return (
       <I18nextProvider i18n={i18n}>
+       <CoreLocaleGate>
         <QueryClientProvider client={queryClient}>
           <AuthProvider
             api={api}
@@ -919,6 +927,7 @@ export function createApp(options: CreateAppOptions) {
             </RuntimeThemeProvider>
           </AuthProvider>
         </QueryClientProvider>
+       </CoreLocaleGate>
       </I18nextProvider>
     );
   }
