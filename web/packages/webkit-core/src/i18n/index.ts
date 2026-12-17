@@ -36,6 +36,9 @@ export function createWebkitI18n(defaultLocale: SupportedLocale = 'vi'): I18nIns
     },
     react: {
       useSuspense: false,
+      // Re-render translated pages immediately on language changes and when lazy namespaces are added.
+      bindI18n: 'languageChanged loaded',
+      bindI18nStore: 'added removed',
     },
   });
   // O2: hàm hiển thị lỗi không có sẵn `t` (applyProblemErrorsToForm...) dịch theo instance mới nhất.
