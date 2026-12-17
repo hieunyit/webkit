@@ -23,8 +23,6 @@ var releasedProfiles = map[string]map[string]Bundle{
 		"iam.groups":     {CoreRead: []string{"groups_public"}},
 		"iam.membership": {CoreRead: []string{"group_members_public", "group_member_counts"}},
 		"notify.send":    {Notify: true},
-		"reporting.system_stats": {CoreRead: []string{"stats_users_by_status", "stats_logins_daily", "stats_audit_daily",
-			"stats_jobs", "stats_plugins"}},
 	},
 }
 

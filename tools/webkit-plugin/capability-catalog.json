@@ -94,7 +94,7 @@
   },
   "profiles": {
     "internal@1": {
-      "summary": "Internal business module. standard@1 plus group membership and system-wide aggregates.",
+      "summary": "Internal business module. standard@1 plus group membership.",
       "max_risk": "L2",
       "bundles": {
         "iam.directory": {
@@ -116,15 +116,6 @@
         },
         "notify.send": {
           "notify": true
-        },
-        "reporting.system_stats": {
-          "core_read": [
-            "stats_users_by_status",
-            "stats_logins_daily",
-            "stats_audit_daily",
-            "stats_jobs",
-            "stats_plugins"
-          ]
         }
       }
     },
@@ -156,6 +147,7 @@
     "jobs.background": "jobs are named per plugin: declare capabilities.jobs: [<id>.<job>]",
     "reporting.publish": "datasets are named per plugin: declare capabilities.datasets: [<id>.<name>]",
     "reporting.read": "core datasets have no catalog entry yet: declare capabilities.datasets_read with the dataset ids",
+    "reporting.system_stats": "the stats_* views scan the whole audit history and are being replaced (plan v2 §4.4): query core datasets through capabilities.datasets_read, or declare capabilities.core_read with the stats_* views explicitly",
     "storage.files": "storage needs a quota: declare capabilities.storage: {quota_mb: ..., max_object_mb: ...}"
   },
   "bundles": {
@@ -173,10 +165,6 @@
     },
     "notify.send": {
       "summary": "Send in-app/e-mail notifications to users (types <id>.*).",
-      "risk": "L2"
-    },
-    "reporting.system_stats": {
-      "summary": "System-wide aggregates (users by status, logins, audit entries, jobs, plugins per day or state).",
       "risk": "L2"
     }
   }

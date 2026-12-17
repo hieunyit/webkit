@@ -176,13 +176,13 @@ test('TestPR06_sync_and_check: sync prints the diff; check reports permission vs
     assert.equal(read(root, 'plugins.capabilities.json'), first);
     assert.match(lines.join('\n'), /up to date|updated plugins\/assets\/manifest\.go|plugins\.lock/);
     assert.doesNotMatch(lines.join('\n'), /re-approval/);
-    // a new bundle: sync names the added views with their risk
-    plugin(fs.readFileSync(path.join(FIX, 'assets_use.yaml'), 'utf8').replace('    - notify.send', '    - notify.send\n    - reporting.system_stats'));
+    // a bundle dropped: sync names the removed views with their risk
+    plugin(fs.readFileSync(path.join(FIX, 'assets_use.yaml'), 'utf8').replace('    - iam.membership\n', ''));
     lines.length = 0;
     sync(root, { genApi: false, log });
     const out = lines.join('\n');
     assert.match(out, /assets: permission change, re-approval needed/);
-    assert.match(out, /\+ core_read: stats_jobs {2}\[L2\]/);
+    assert.match(out, /- core_read: group_member_counts {2}\[L2\]/);
     // check --base: markdown report from git
     const git = (...a) => {
       const r = spawn('git', a, root);
@@ -195,7 +195,7 @@ test('TestPR06_sync_and_check: sync prints the diff; check reports permission vs
     sync(root, { genApi: false, log: quiet });
     const { markdown, changes } = capabilityReport(root, 'HEAD');
     assert.equal(changes[0].change, 'permission');
-    assert.match(markdown, /`\+ core_read: stats_audit_daily {2}\[L2\]`/);
+    assert.match(markdown, /`- core_read: group_member_counts {2}\[L2\]`/);
   } finally {
     rm(root);
   }

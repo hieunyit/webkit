@@ -40,7 +40,7 @@ profiles:
 
   - id: internal
     version: 1
-    summary: Internal business module. standard@1 plus group membership and system-wide aggregates.
+    summary: Internal business module. standard@1 plus group membership.
     max_risk: L2
     bundles:
       - id: iam.directory
@@ -55,9 +55,6 @@ profiles:
       - id: notify.send
         summary: Send in-app/e-mail notifications to users (types <id>.*).
         notify: true
-      - id: reporting.system_stats
-        summary: System-wide aggregates (users by status, logins, audit entries, jobs, plugins per day or state).
-        core_read: [stats_users_by_status, stats_logins_daily, stats_audit_daily, stats_jobs, stats_plugins]
 
 # Names that look like bundles (plan v2 §2.2 example) but have no backing a bundle could expand to: `use` refuses them
 # with this hint instead of ignoring them.
@@ -69,3 +66,4 @@ unsupported:
   reporting.read: "core datasets have no catalog entry yet: declare capabilities.datasets_read with the dataset ids"
   events.publish: "events are named per plugin: declare capabilities.events_publish: [<id>.<event>]"
   audit.write: "audit actions are named per plugin: declare capabilities.audit_actions: [<id>.<action>]"
+  reporting.system_stats: "the stats_* views scan the whole audit history and are being replaced (plan v2 §4.4): query core datasets through capabilities.datasets_read, or declare capabilities.core_read with the stats_* views explicitly"

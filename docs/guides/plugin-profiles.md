@@ -37,7 +37,6 @@ Profile tự nó không cấp quyền gì: nó là "bộ từ vựng" của `use
 | `iam.groups` | `core_read: [groups_public]` | L1 | có | có |
 | `notify.send` | `notify: true` | L2 | có | có |
 | `iam.membership` | `core_read: [group_members_public, group_member_counts]` | L2 | không | có |
-| `reporting.system_stats` | `core_read: [stats_users_by_status, stats_logins_daily, stats_audit_daily, stats_jobs, stats_plugins]` | L2 | không | có |
 
 Những tên sau **bị từ chối** (có thông báo hướng dẫn), vì chưa có thứ gì cụ thể để mở rộng thành:
 
@@ -49,6 +48,7 @@ Những tên sau **bị từ chối** (có thông báo hướng dẫn), vì chư
 | `reporting.publish` | `datasets: [<id>.<name>]` |
 | `reporting.read` | `datasets_read: [...]` (dataset lõi chưa có trong catalog) |
 | `events.publish`, `audit.write` | `events_publish`, `audit_actions` với tên của plugin |
+| `reporting.system_stats` | `datasets_read` với dataset lõi; hoặc khai rõ `core_read` các view `stats_*` (các view này quét toàn bộ lịch sử audit và sẽ được thay, kế hoạch v2 §4.4) |
 
 ## Quy tắc
 
