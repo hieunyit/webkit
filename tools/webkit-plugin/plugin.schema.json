@@ -277,8 +277,7 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*$"
+            "$ref": "#/$defs/coreApiView"
           }
         },
         "egress": {
@@ -473,6 +472,23 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9_]*([.:][a-z0-9_*]+)*([.:]\\*)?$"
       }
+    },
+    "coreApiView": {
+      "description": "A core_api view (capabilities.core_read). Generated from contracts/core-api/catalog.yaml by `make core-api-gen`; do not edit.",
+      "type": "string",
+      "enum": [
+        "users_public",
+        "users_contact",
+        "groups_public",
+        "group_members_public",
+        "users_directory",
+        "group_member_counts",
+        "stats_users_by_status",
+        "stats_logins_daily",
+        "stats_audit_daily",
+        "stats_jobs",
+        "stats_plugins"
+      ]
     }
   }
 }

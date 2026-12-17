@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strings"
 
+	corecatalog "github.com/hieunyit/webkit/contracts/core-api"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -38,13 +39,10 @@ func PasswordEnv(id string) string { return EnvPrefix(id) + "DB_PASSWORD" }
 // URLEnv optionally holds a complete DSN for plugin id (it must log in as RoleName(id)); it wins over PasswordEnv.
 func URLEnv(id string) string { return EnvPrefix(id) + "DB_URL" }
 
-// CoreViews are the core_api views a plugin may declare in capabilities.core_read.
-// users_contact (P5) adds e-mail to users_public, for plugins whose API returns a UserRef.
-// R1: users_directory (id, name, status, created_at; no e-mail) and group_member_counts (group_id, n).
-// R2: the aggregate-only stats_* views (migration 202612231100, no PII; see docs/guides/reporting.md).
-var CoreViews = []string{"users_public", "users_contact", "groups_public", "group_members_public",
-	"users_directory", "group_member_counts",
-	"stats_users_by_status", "stats_logins_daily", "stats_audit_daily", "stats_jobs", "stats_plugins"}
+// CoreViews are the core_api views a plugin may declare in capabilities.core_read, in catalog order: derived from
+// contracts/core-api/catalog.yaml (package corecatalog), the single list of the core_api contract. Columns, risk
+// level and gating of each view are documented there; the DB contract test checks it against the migrated schema.
+var CoreViews = corecatalog.ViewNames()
 
 // ValidID reports whether id can name a plugin role and schema.
 func ValidID(id string) error {

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	corecatalog "github.com/hieunyit/webkit/contracts/core-api"
 )
 
 // Plugin is a Module shipped as a drop-in plugin (plugins/<id>, PLATFORM-EXT-PLAN §1). Manifest returns the raw
@@ -336,6 +338,12 @@ func (m *PluginManifest) Validate() error {
 			bad("capabilities.resources: invalid resource %q", r)
 		} else if IsReservedPluginName(r) {
 			bad("capabilities.resources: %q is reserved by the core", r)
+		}
+	}
+	for _, v := range c.CoreRead { // G11: a typo used to pass every check until the migrate job
+		if !corecatalog.IsView(v) {
+			bad("capabilities.core_read: %q is not a core_api view (known: %s; see contracts/core-api/catalog.yaml)",
+				v, strings.Join(corecatalog.ViewNames(), ", "))
 		}
 	}
 	for _, e := range c.EventsSubscribe {

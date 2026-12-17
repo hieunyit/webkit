@@ -18,6 +18,15 @@ db: ; docker compose up -d db
 gen-api: ; $(DOCKER_GO) sh -c 'cd go/api/coreapi && go generate ./... && cd ../../internal/coreserver && go generate ./...'
 check-gen-api: ; $(DOCKER_GO) sh -c 'set -e; (cd go/api/coreapi && sh gen.sh /tmp/models.check.go && (diff -q models.gen.go /tmp/models.check.go || { echo "go/api/coreapi/models.gen.go is stale: run make gen-api" >&2; exit 1; })) && (cd go/internal/coreserver && sh gen.sh /tmp/server.check.go && (diff -q server.gen.go /tmp/server.check.go || { echo "go/internal/coreserver/server.gen.go is stale: run make gen-api" >&2; exit 1; }))'
 
+# core_api contract (contracts/core-api/catalog.yaml, plan v2 §3.2). core-api-gen regenerates compatibility.yaml, the
+# core_read enum of tools/webkit-plugin/plugin.schema.json and the table in docs/guides/plugin-isolation.md (refuses a
+# breaking change unless WEBKIT_CORE_API_ALLOW_BREAKING=1); core-api-check is the drift check (also run by go test ./...);
+# core-api-compat BASE=<git ref> checks the catalog against the compatibility snapshot of BASE.
+.PHONY: core-api-gen core-api-check core-api-compat
+core-api-gen: ; $(DOCKER_GO) sh -c 'WEBKIT_CORE_API_UPDATE=1 WEBKIT_CORE_API_ALLOW_BREAKING=$(WEBKIT_CORE_API_ALLOW_BREAKING) go test -count=1 -run TestCoreAPIGeneratedFiles ./contracts/core-api'
+core-api-check: ; $(DOCKER_GO) go test -count=1 ./contracts/core-api
+core-api-compat: ; git show $(BASE):contracts/core-api/compatibility.yaml > .core-api-base.yaml && $(DOCKER_GO) sh -c 'WEBKIT_CORE_API_BASE_SNAPSHOT=/src/.core-api-base.yaml go test -count=1 -run TestCoreAPICompatibleWithBase -v ./contracts/core-api'; s=$$?; rm -f .core-api-base.yaml; exit $$s
+
 # PrometheusRule: render the chart, promtool check rules + unit tests (deploy/helm/webkit/tests/prometheusrule.test.yaml).
 # helm runs from the pinned alpine/helm image unless HELM is set (e.g. HELM=helm); promtool from PATH or prom/prometheus (pinned in the script).
 HELM_IMG ?= alpine/helm:3.16.3@sha256:ed9dfc49d43d034df3f9880eb777caf0183e5156508672478b80412c63f3db4f

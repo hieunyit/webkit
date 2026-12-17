@@ -1,7 +1,8 @@
 // TestP_5_evil_check: `webkit-plugin check` on a copy of plugins/_evil (the anti-exploit fixture, PLATFORM-EXT-PLAN
 // §1.9.7) must flag its forbidden SQL, Go imports and calls, and frontend code. The copy is a minimal repo in a temp
-// dir: go.mod/go.sum and go/ of this checkout (the analyzer type-checks the plugin against the real public API), the
-// analyzer module, and the fixture renamed plugins/evil (a leading "_" hides it from every step, on purpose).
+// dir: go.mod/go.sum, go/ and contracts/ (go/module embeds contracts/core-api) of this checkout (the analyzer
+// type-checks the plugin against the real public API), the analyzer module, and the fixture renamed plugins/evil (a
+// leading "_" hides it from every step, on purpose).
 // The analyzer step runs in docker golang (like `make plugin-check`); set WEBKIT_PLUGIN_TEST_DOCKER=0 to skip it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,7 +21,7 @@ const docker = () => process.env.WEBKIT_PLUGIN_TEST_DOCKER !== '0' && spawnSync(
 function evilCopy() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'webkit-evil-'));
   const cp = (from, to = from) => fs.cpSync(path.join(REPO, from), path.join(root, to), { recursive: true, filter: (s) => !s.includes(`${path.sep}node_modules`) });
-  for (const f of ['go.mod', 'go.sum', 'go', 'api']) cp(f);
+  for (const f of ['go.mod', 'go.sum', 'go', 'api', 'contracts']) cp(f);
   cp('tools/webkit-plugin/analyzer');
   cp('plugins/_evil', 'plugins/evil');
   // the copy is "plugins/evil": fix the paths the fixture names for its own location

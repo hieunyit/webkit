@@ -51,7 +51,7 @@ Directories starting with `_` are fixtures (`plugins/_evil`, `plugins/_e2edep`):
    capability that changes needs a new approval (super admin). Never reuse a name of the core or of another plugin.
 2. **Own schema, core through `core_api` only.** Tables live in schema `<id>`; SQL never names `core.*` (no foreign
    key either: inventory checks owners through `core_api.users_public`). Reads of the core go through the declared
-   `core_read` views (`users_public`, `users_contact`, `groups_public`, `group_members_public`), writes through
+   `core_read` views (the list: `contracts/core-api/catalog.yaml`, docs/guides/plugin-isolation.md § `core_api`), writes through
    `Deps.Audit/Events/Jobs/Notify` (SECURITY DEFINER functions that re-check every name).
 3. **No ambient authority.** `Deps.DB` (own pool), `Deps.HTTP` (egress allowlist), `Deps.Secrets`
    (`WEBKIT_PLUGIN_<ID>_*`), `Deps.Go` (goroutines). No `os.Getenv`, `net.Dial`, `http.DefaultClient`, `os/exec`,
