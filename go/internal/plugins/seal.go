@@ -42,6 +42,10 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 	if d.Users != nil {
 		out.Users = usersFuncs{get: d.Users.Get, many: d.Users.GetMany}
 	}
+	out.Directory = SealDirectory(d.Directory)
+	if d.CoreStats != nil {
+		out.CoreStats = coreStatsFuncs{audit: d.CoreStats.AuditRange, logins: d.CoreStats.LoginsRange}
+	}
 	if d.Jobs != nil {
 		out.Jobs = jobsFunc(d.Jobs.Enqueue)
 	}
@@ -363,4 +367,88 @@ func (f datasetsFuncs) Catalog(ctx context.Context) ([]module.DatasetSpec, error
 }
 func (f datasetsFuncs) Query(ctx context.Context, id string, q module.DatasetQuery) (*module.DatasetResult, error) {
 	return f.query(ctx, id, q)
+}
+
+// SealDirectory wraps each reader of a module.Directory in a closure-only adapter (PR-10, same rule as the other
+// sealed Deps fields); nil readers stay nil.
+func SealDirectory(d module.Directory) module.Directory {
+	var out module.Directory
+	if u := d.Users; u != nil {
+		out.Users = dirUsersFuncs{get: u.Get, many: u.GetMany, search: u.Search, page: u.Page}
+	}
+	if g := d.Groups; g != nil {
+		out.Groups = dirGroupsFuncs{get: g.Get, many: g.GetMany, search: g.Search, page: g.Page}
+	}
+	if m := d.Memberships; m != nil {
+		out.Memberships = dirMembershipsFuncs{members: m.MembersPage, groups: m.UserGroupsPage, has: m.HasMember}
+	}
+	return out
+}
+
+type dirUsersFuncs struct {
+	get    func(context.Context, uuid.UUID) (module.DirectoryUser, error)
+	many   func(context.Context, []uuid.UUID) (map[uuid.UUID]module.DirectoryUser, error)
+	search func(context.Context, string, module.PageRequest) (module.Page[module.DirectoryUser], error)
+	page   func(context.Context, module.PageRequest) (module.Page[module.DirectoryUser], error)
+}
+
+func (f dirUsersFuncs) Get(ctx context.Context, id uuid.UUID) (module.DirectoryUser, error) {
+	return f.get(ctx, id)
+}
+func (f dirUsersFuncs) GetMany(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]module.DirectoryUser, error) {
+	return f.many(ctx, ids)
+}
+func (f dirUsersFuncs) Search(ctx context.Context, q string, p module.PageRequest) (module.Page[module.DirectoryUser], error) {
+	return f.search(ctx, q, p)
+}
+func (f dirUsersFuncs) Page(ctx context.Context, p module.PageRequest) (module.Page[module.DirectoryUser], error) {
+	return f.page(ctx, p)
+}
+
+type dirGroupsFuncs struct {
+	get    func(context.Context, uuid.UUID) (module.DirectoryGroup, error)
+	many   func(context.Context, []uuid.UUID) (map[uuid.UUID]module.DirectoryGroup, error)
+	search func(context.Context, string, module.PageRequest) (module.Page[module.DirectoryGroup], error)
+	page   func(context.Context, module.PageRequest) (module.Page[module.DirectoryGroup], error)
+}
+
+func (f dirGroupsFuncs) Get(ctx context.Context, id uuid.UUID) (module.DirectoryGroup, error) {
+	return f.get(ctx, id)
+}
+func (f dirGroupsFuncs) GetMany(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]module.DirectoryGroup, error) {
+	return f.many(ctx, ids)
+}
+func (f dirGroupsFuncs) Search(ctx context.Context, q string, p module.PageRequest) (module.Page[module.DirectoryGroup], error) {
+	return f.search(ctx, q, p)
+}
+func (f dirGroupsFuncs) Page(ctx context.Context, p module.PageRequest) (module.Page[module.DirectoryGroup], error) {
+	return f.page(ctx, p)
+}
+
+type dirMembershipsFuncs struct {
+	members func(context.Context, uuid.UUID, module.PageRequest) (module.Page[module.GroupMembership], error)
+	groups  func(context.Context, uuid.UUID, module.PageRequest) (module.Page[module.GroupMembership], error)
+	has     func(context.Context, uuid.UUID, uuid.UUID) (bool, error)
+}
+
+func (f dirMembershipsFuncs) MembersPage(ctx context.Context, g uuid.UUID, p module.PageRequest) (module.Page[module.GroupMembership], error) {
+	return f.members(ctx, g, p)
+}
+func (f dirMembershipsFuncs) UserGroupsPage(ctx context.Context, u uuid.UUID, p module.PageRequest) (module.Page[module.GroupMembership], error) {
+	return f.groups(ctx, u, p)
+}
+func (f dirMembershipsFuncs) HasMember(ctx context.Context, g, u uuid.UUID) (bool, error) {
+	return f.has(ctx, g, u)
+}
+
+type coreStatsFuncs struct {
+	audit  func(context.Context, module.StatsRange) ([]module.AuditDayCount, error)
+	logins func(context.Context, module.StatsRange) ([]module.LoginDayCount, error)
+}
+
+func (f coreStatsFuncs) AuditRange(ctx context.Context, r module.StatsRange) ([]module.AuditDayCount, error) {
+	return f.audit(ctx, r)
+}
+func (f coreStatsFuncs) LoginsRange(ctx context.Context, r module.StatsRange) ([]module.LoginDayCount, error) {
+	return f.logins(ctx, r)
 }

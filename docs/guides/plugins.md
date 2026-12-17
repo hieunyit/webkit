@@ -179,6 +179,10 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
   single subscription (recover, `job_workers`, breaker, `panics_total{kind="event"}`) and runs on the plugin's pool.
 - Owners and other users: `Deps.Users` (needs `core_read: [users_public]`; add `users_contact` when the API returns
   a `UserRef` with e-mail).
+- Pickers, directories, groups and memberships (isolated plugins): `Deps.Directory` (`Users`, `Groups`,
+  `Memberships`: search, keyset pages, batch `GetMany`, `module.LoadUsers` / `module.UserNames` for the names of a page
+  of your rows) and `Deps.CoreStats` (audit / login statistics, 30 days by default); fakes for unit tests:
+  `testkit.NewDirectory`, `testkit.CoreStats`. Guide: [core-api/directory.md § Go SDK](core-api/directory.md#go-sdk-depsdirectory-pr-10).
 - Frontend: `frontend/index.ts` exports `defineModule({ id: '<id>', ... })`. `plugins_gen.ts` lists every plugin as a
   lazy chunk (`() => import('@webkit-plugin/<id>')`); the app entry calls `loadPlugins(plugins)` (webkit-core) before
   `createApp`, so adding a plugin does not grow the initial bundle. Still lazy-load pages, slots and heavy renderers.
