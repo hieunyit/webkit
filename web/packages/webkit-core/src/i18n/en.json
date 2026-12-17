@@ -542,5 +542,9 @@
       "security_api_token_created": "API token created",
       "security_api_token_revoked": "API token revoked"
     }
+  },
+  "home": {
+    "greeting": "Hello, {{name}}",
+    "noDashboards": "You do not have access to dashboards yet. Ask an administrator for reports:read if you need it."
   }
 }

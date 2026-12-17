@@ -31,7 +31,7 @@ import { findNextSlot, resolveLayouts } from './layoutUtils';
 
 // Reports & Dashboards studio (R2): lists saved/built-in dashboards and renders an interactive 12-column grid
 // where authorized users can add/configure panels from any plugin dataset, drag-and-drop or resize cards, and save.
-export default function ReportsPage({ embedded = false }: { embedded?: boolean } = {}) {
+export default function ReportsPage() {
   const { t, i18n } = useTranslation('reports');
   const api = useReportsApi();
   const { preferences, updatePreferences } = useAuth();
@@ -299,7 +299,6 @@ export default function ReportsPage({ embedded = false }: { embedded?: boolean }
       <section className="space-y-5" aria-label={t('dashboard.homeTitle')}>
       <UnsavedChangesGuard when={layoutDirty && !savingLayout} />
       <PageHeader
-        headingLevel={embedded ? 2 : 1}
         title={t('dashboard.homeTitle')}
         description={t('subtitle')}
         actions={
