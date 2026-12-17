@@ -1,6 +1,7 @@
 // `webkit-plugin check`: the CI gate for plugins. Steps (each can be skipped with --skip <name>[,<name>]):
 //   generated     manifests valid, generated files + plugins.lock + plugin API types in sync (no writes)
-//   sql           static SQL check of backend/queries + backend/migrations
+//   sql           static SQL check of every plugin .sql file (lintSql: forbidden constructs, core_api objects against
+//                 contracts/core-api/catalog.yaml and the manifest, performance hints as warnings; PR-13)
 //   analyzer      go/analysis forbidden imports/calls and bare go statements (tools/webkit-plugin/analyzer), via docker golang
 //   go            go vet + gosec + govulncheck on plugin packages, via docker golang
 //   eslint        plugin frontend rules (tools/webkit-plugin/eslint)
@@ -18,7 +19,7 @@ import { generatedFiles, CAPS_FILE, nodeModulesLinkState, NODE_MODULES_LINK } fr
 import { expectedLock, renderLock, LOCK_FILE } from './lock.mjs';
 import { genApi } from './sync.mjs';
 import { slotProblems } from './frontend.mjs';
-import { rel, TOOL_DIR, CliError } from './util.mjs';
+import { rel, TOOL_DIR, CliError, yaml } from './util.mjs';
 import { explainChanges, formatChanges } from './capabilities.mjs';
 
 export const STEPS = ['generated', 'sql', 'analyzer', 'go', 'eslint', 'audit', 'licenses', 'capabilities', 'sbom'];
@@ -141,7 +142,10 @@ const SQL_RULES = [
   [/\b(query_to_xml\w*|cursor_to_xml\w*|ts_stat|ts_rewrite)"?\s*\(/gi, 'runs SQL given as a string (dynamic SQL)'],
   [/\bsecurity\s+definer\b/gi, 'SECURITY DEFINER functions belong to the core'],
   [/\bcopy\b[^;]*\bprogram\b/gi, 'COPY ... PROGRAM'],
-  [/\b(dblink\w*|lo_\w+|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_execute_server_program|pg_terminate_backend|pg_cancel_backend|pg_advisory\w*|pg_try_advisory\w*|pg_notify)\b/gi, 'server-side file/connection/lock/notify functions'],
+  [/\b(dblink\w*|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|pg_execute_server_program|pg_terminate_backend|pg_cancel_backend|pg_advisory\w*|pg_try_advisory\w*|pg_notify)\b/gi, 'server-side file/connection/lock/notify functions'],
+  // PR-13: large-object functions only when called (`lo_import(`, `"lo_export" (`), like the migrate guard
+  // (guard_plugin.go: name followed by "("); a column such as lo_limit / lo_price is not a function call.
+  [/(?<![\w$])"?lo_\w+"?\s*\(/gi, 'server-side file/connection/lock/notify functions'],
   [/\balter\s+system\b/gi, 'ALTER SYSTEM'],
   [/\bcreate\s+(extension|role|user|schema|event\s+trigger|language)\b/gi, 'CREATE EXTENSION/ROLE/USER/SCHEMA/EVENT TRIGGER/LANGUAGE (the core migration job owns these)'],
   [/\b(grant|revoke)\b/gi, 'GRANT/REVOKE (the core migration job owns privileges)'],
@@ -357,8 +361,9 @@ function columnDef(t, at) {
   return t.slice(a, b);
 }
 
-/** Problems in one SQL source: [{line, why}]. ownSchema: sqlc prelude may declare the plugin's own schemas (<id>, <id>_api). */
-export function scanSql(text, { ownSchema = '' } = {}) {
+/** Problems in one SQL source: [{line, why}]. ownSchema: sqlc prelude may declare the plugin's own schemas (<id>, <id>_api);
+ * sqlcPrelude: it may also declare schema core_api (PR-13). */
+export function scanSql(text, { ownSchema = '', sqlcPrelude = false } = {}) {
   const lexed = lexSql(text);
   let t = lexed.text;
   // R1 (plugin-contract §R.4): exactly REFERENCES core.users(id) / core.groups(id) ... ON DELETE CASCADE | SET NULL is
@@ -376,6 +381,10 @@ export function scanSql(text, { ownSchema = '' } = {}) {
     const re = new RegExp(`\\bcreate\\s+schema\\s+(if\\s+not\\s+exists\\s+)?"?${ownSchema}(?:_api)?"?\\s*(;|$)`, 'gi');
     t = t.replace(re, (m) => m.replace(/[^\n]/g, ' '));
   }
+  // PR-13: a sqlc prelude (never run) may declare schema core_api, so it can declare the core_api views/functions a
+  // query reads for sqlc's type checking. Only with sqlcPrelude (lintSql kind "prelude": backend/sqlc/); a migration
+  // still may not, and the migrate guard refuses it if the prelude were ever embedded as a migration.
+  if (sqlcPrelude) t = t.replace(/\bcreate\s+schema\s+(if\s+not\s+exists\s+)?"?core_api"?\s*(;|$)/gi, (m) => m.replace(/[^\n]/g, ' '));
   const out = lexed.dollar.map((line) => ({ line, why: 'dollar-quoted text ($$ / $tag$) is not allowed in plugins: use a \'...\' function body' }));
   text.split('\n').forEach((l, i) => {
     if (badGooseAnnotation(l)) out.push({ line: i + 1, why: 'goose annotation other than Up, Down, StatementBegin, StatementEnd and NO TRANSACTION (ENVSUB expands ${NAME} from the environment of the migrate job)' });
@@ -391,24 +400,232 @@ export function scanSql(text, { ownSchema = '' } = {}) {
   return out.sort((a, b) => a.line - b.line);
 }
 
-/** Effective isolation of a loaded plugin (plugin-contract §R.2; default isolated). */
-export const isolationOf = (p) => p.manifest?.isolation || 'isolated';
+// ---------------------------------------------------------------- SQL policy (PR-13, plan v2 §6.1)
+//
+// lintSql adds to scanSql (the forbidden constructs, always errors) the rules that need to know which file it is and
+// what the plugin declared, plus performance hints. Every rule has an id and a severity:
+//   error   data protection: never suppressible (a trusted plugin still only gets warnings, R1);
+//   warning performance/style hints: reported, never fail the step, suppressible per line with a reason.
+// The core_api object names come from contracts/core-api/catalog.yaml (never a hand list).
 
-export function checkSql(root, plugins, { log = console } = {}) {
-  const problems = [];
-  for (const p of plugins) {
-    // R1: a trusted plugin's migrations run as the migrate role like a core module's: the rules only warn.
-    const sink = isolationOf(p) === 'trusted' ? { push: (m) => log.warn(`warning: ${m}`) } : problems;
-    // T4: every .sql file of the plugin, wherever Module.Migrations embeds it from.
-    for (const f of pluginFiles(p.dir).filter((n) => n.toLowerCase().endsWith('.sql'))) {
-      const abs = path.join(p.dir, f);
-      // backend/sqlc holds sqlc-only preludes (never run): declaring the plugin's own schema there is allowed.
-      for (const { line, why } of scanSql(fs.readFileSync(abs, 'utf8'), { ownSchema: f.startsWith('backend/sqlc/') ? p.id : '' })) {
-        sink.push(`${rel(root, abs)}:${line}: ${why}`);
+/** Rule ids of lintSql with their severity. Only `warning` rules accept a `-- webkit:allow <rule> <reason>`. */
+export const SQL_POLICY = {
+  'sql/forbidden': 'error', // scanSql: core.*, SET ROLE, GRANT, dynamic SQL, SECURITY DEFINER, ...
+  'core-api/in-migration': 'error',
+  'core-api/unknown-object': 'error',
+  'core-api/not-declared': 'error',
+  'policy/suppression': 'error',
+  'perf/users-name-scan': 'warning',
+  'perf/offset-pagination': 'warning',
+  'policy/unused-suppression': 'warning',
+};
+
+/** The core_api catalog as Map<id, {id, kind, capability}>: the project's contracts/core-api/catalog.yaml, else the one of
+ * the webkit checkout this tool lives in; null when neither exists (the core_api rules are then skipped). */
+export function coreApiCatalog(root) {
+  const files = [root && path.join(root, 'contracts', 'core-api', 'catalog.yaml'), path.join(TOOL_DIR, '..', '..', 'contracts', 'core-api', 'catalog.yaml')];
+  const f = files.find((x) => x && fs.existsSync(x));
+  if (!f) return null;
+  const doc = yaml(root).parse(fs.readFileSync(f, 'utf8'));
+  return new Map((doc?.objects || []).map((o) => [String(o.id).toLowerCase(), { id: o.id, kind: o.kind, capability: o.capability }]));
+}
+
+/** Whether a plugin's capabilities give the catalog capability of obj ("core_read:<view>" or a capability key with a
+ * non-empty value), the same rule as pluginiso.Provision / core.core_api_function_capability. */
+export function grantsCoreApi(capabilities, obj) {
+  const [key, sub] = String(obj?.capability || '').split(':');
+  const v = capabilities?.[key];
+  if (sub !== undefined) return Array.isArray(v) && v.includes(sub);
+  if (Array.isArray(v)) return v.length > 0;
+  if (v && typeof v === 'object') return Object.keys(v).length > 0;
+  return v === true || (typeof v === 'string' && v !== '');
+}
+
+/** Directories (relative to the plugin, '/'-terminated) whose .sql files are sqlc queries: backend/queries/ and the
+ * `queries:` paths of backend/sqlc.yaml. */
+export function sqlQueryDirs(pluginDir) {
+  const dirs = new Set(['backend/queries/']);
+  const cfg = ['sqlc.yaml', 'sqlc.yml', 'sqlc.json'].map((n) => path.join(pluginDir, 'backend', n)).find((x) => fs.existsSync(x));
+  if (cfg) {
+    try {
+      const doc = yaml().parse(fs.readFileSync(cfg, 'utf8'));
+      const norm = (q) => path.posix.normalize(`backend/${String(q).replace(/\\/g, '/')}`).replace(/\/$/, '');
+      for (const s of doc?.sql || []) {
+        const schema = new Set([].concat(s?.schema || []).map(norm)); // a migrations dir named as queries stays a migration
+        for (const q of [].concat(s?.queries || [])) {
+          const r = norm(q);
+          if (!r.startsWith('backend/') || r.includes('..') || schema.has(r)) continue;
+          dirs.add(r.endsWith('.sql') ? r : `${r.replace(/\/$/, '')}/`);
+        }
+      }
+    } catch {
+      /* an unreadable sqlc config: the default directory only */
+    }
+  }
+  return [...dirs];
+}
+
+/** The kind of a plugin .sql file (path relative to the plugin): prelude (backend/sqlc/, read by sqlc only), query, or
+ * migration (everything else: Module.Migrations may embed it from any directory, T4). */
+export function sqlFileKind(file, queryDirs = ['backend/queries/']) {
+  if (file.startsWith('backend/sqlc/')) return 'prelude';
+  if (queryDirs.some((d) => (d.endsWith('/') ? file.startsWith(d) : file === d))) return 'query';
+  return 'migration';
+}
+
+const CORE_API_REF = /(?<![\w$])"?core_api"?\s*\.\s*"?([A-Za-z_][\w$]*)"?/gi;
+// Views a name search / name sort should not scan: users_search / users_page serve them from the name index (PR-07).
+const USER_NAME_VIEWS = /(?<![\w$])"?core_api"?\s*\.\s*"?(users_public|users_directory)"?(?:\s+(?:as\s+)?"?([A-Za-z_]\w*)"?)?/gi;
+const NOT_ALIAS = new Set(['where', 'join', 'inner', 'left', 'right', 'full', 'cross', 'natural', 'on', 'using', 'order', 'group', 'having', 'limit', 'offset', 'fetch', 'for', 'union', 'except', 'intersect', 'window', 'returning', 'tablesample', 'lateral', 'as']);
+const ALLOW_RE = /--\s*webkit:allow\s+([^\s]+)(?:\s+(.*?))?\s*$/i;
+
+/** `-- webkit:allow <rule>[,<rule>] <reason>` comments of a source: [{line, rules, reason}]. */
+export function parseAllows(text) {
+  const out = [];
+  text.split('\n').forEach((l, i) => {
+    const m = ALLOW_RE.exec(l);
+    if (m) out.push({ line: i + 1, rules: m[1].split(',').filter(Boolean), reason: (m[2] || '').trim() });
+  });
+  return out;
+}
+
+/** Applies per-line suppressions (same line or the line above) to warnings. Returns {errors, warnings, suppressed}:
+ * an allow naming an error rule, an unknown rule or no reason is itself an error; an unused one is a warning. */
+export function applyAllows(allows, { errors, warnings }, policy = SQL_POLICY) {
+  const kept = [];
+  const suppressed = [];
+  const used = new Set();
+  const bad = [];
+  for (const a of allows) {
+    for (const r of a.rules) {
+      if (!(r in policy)) bad.push({ line: a.line, rule: 'policy/suppression', why: `webkit:allow ${r}: unknown rule (rules: ${Object.keys(policy).join(', ')})` });
+      else if (policy[r] !== 'warning') bad.push({ line: a.line, rule: 'policy/suppression', why: `webkit:allow ${r}: an error rule cannot be suppressed (data-protection controls have no per-line exception; only warning rules do)` });
+    }
+    if (!a.reason) bad.push({ line: a.line, rule: 'policy/suppression', why: 'webkit:allow needs a reason after the rule id (`-- webkit:allow <rule> <why this is fine>`)' });
+  }
+  for (const w of warnings) {
+    const a = allows.find((x) => x.reason && x.rules.includes(w.rule) && policy[w.rule] === 'warning' && (x.line === w.line || x.line === w.line - 1));
+    if (a) {
+      used.add(a);
+      suppressed.push({ ...w, reason: a.reason });
+    } else kept.push(w);
+  }
+  for (const a of allows) {
+    if (!used.has(a) && a.reason && a.rules.every((r) => policy[r] === 'warning')) kept.push({ line: a.line, rule: 'policy/unused-suppression', why: `webkit:allow ${a.rules.join(',')} suppresses nothing on this line or the next: remove it` });
+  }
+  return { errors: [...errors, ...bad].sort((a, b) => a.line - b.line), warnings: kept.sort((a, b) => a.line - b.line), suppressed };
+}
+
+/** Statements of lexed SQL text with their start offset. */
+function statements(t) {
+  const out = [];
+  let start = 0;
+  for (let i = 0; i <= t.length; i++) {
+    if (i === t.length || t[i] === ';') {
+      out.push({ at: start, s: t.slice(start, i) });
+      start = i + 1;
+    }
+  }
+  return out;
+}
+
+/** Performance hints of one query statement: [{at (offset in s), rule, why}]. */
+function queryHints(s) {
+  const out = [];
+  const quals = new Set();
+  let reads = false;
+  for (const m of s.matchAll(USER_NAME_VIEWS)) {
+    reads = true;
+    quals.add(m[1].toLowerCase());
+    if (m[2] && !NOT_ALIAS.has(m[2].toLowerCase())) quals.add(m[2].toLowerCase());
+  }
+  if (reads) {
+    const joins = /\bjoin\b/i.test(s);
+    for (const m of s.matchAll(/(?<![\w$])"?name"?(?![\w$])(?!\s*\()/gi)) {
+      const before = s.slice(Math.max(0, m.index - 80), m.index);
+      const q = /"?([A-Za-z_]\w*)"?\s*\.\s*$/.exec(before);
+      if (q ? !quals.has(q[1].toLowerCase()) : joins) continue;
+      const after = s.slice(m.index + m[0].length);
+      const search = /^\s*\)?\s*(?:not\s+)?(?:i?like\b|similar\s+to\b|!?~~\*?|!?~\*?)/i.test(after);
+      const ob = [...s.slice(0, m.index).matchAll(/\border\s+by\b/gi)].pop();
+      const sort = ob && !/\b(limit|offset|fetch|union|except|intersect|from|where|select)\b/i.test(s.slice(ob.index, m.index));
+      if (search) out.push({ at: m.index, rule: 'perf/users-name-scan', why: 'LIKE/ILIKE/regex on the name of core_api.users_public/users_directory scans every user (through the security-barrier view the name index cannot serve it): call core_api.users_search(query, after_name, after_id, limit) or Deps.Directory.Users.Search' });
+      else if (sort) out.push({ at: m.index, rule: 'perf/users-name-scan', why: 'ORDER BY name over core_api.users_public/users_directory sorts every user: page with core_api.users_page(after_name, after_id, limit) or Deps.Directory.Users.Page (keyset)' });
+    }
+  }
+  for (const m of s.matchAll(/\boffset\s+(\$\d+|@\w+|sqlc\.n?arg\s*\(|:\w+|\d+)/gi)) {
+    if (/^\d+$/.test(m[1]) && Number(m[1]) < 1000) continue;
+    out.push({ at: m.index, rule: 'perf/offset-pagination', why: 'OFFSET pagination reads and discards every skipped row (cost grows with the page number): use keyset pagination (WHERE (sort, id) > ($after_sort, $after_id) ORDER BY sort, id LIMIT n; core_api: users_page, groups_page, group_members_page, user_groups_page)' });
+  }
+  return out;
+}
+
+/**
+ * Policy findings of one plugin SQL source: {errors, warnings, suppressed}, each [{line, rule, why}] (+ reason).
+ * kind: 'migration' | 'query' | 'prelude' (sqlFileKind); capabilities: the plugin's manifest capabilities (null: the
+ * not-declared rule is skipped); catalog: coreApiCatalog() (null: the core_api object rules are skipped).
+ */
+export function lintSql(text, { kind = 'migration', ownSchema = '', capabilities = null, catalog = null } = {}) {
+  const errors = scanSql(text, { ownSchema, sqlcPrelude: kind === 'prelude' }).map((f) => ({ ...f, rule: 'sql/forbidden' }));
+  const warnings = [];
+  const t = lexSql(text).text;
+  const lineAt = (i) => t.slice(0, i).split('\n').length;
+  if (kind !== 'prelude') {
+    for (const m of t.matchAll(CORE_API_REF)) {
+      const name = m[1].toLowerCase();
+      const line = lineAt(m.index);
+      if (kind === 'migration') {
+        errors.push({ line, rule: 'core-api/in-migration', why: `core_api.${name} in a migration: a plugin migration may only touch the plugin's own schema (server migrate refuses it); read the core from backend/queries or Deps` });
+        continue;
+      }
+      if (!catalog) continue;
+      const obj = catalog.get(name);
+      if (!obj) errors.push({ line, rule: 'core-api/unknown-object', why: `core_api.${name} is not in the core_api catalog (contracts/core-api/catalog.yaml)` });
+      else if (capabilities && !grantsCoreApi(capabilities, obj)) {
+        errors.push({ line, rule: 'core-api/not-declared', why: `core_api.${obj.id} needs capability ${obj.capability.replace(':', ': [')}${obj.capability.includes(':') ? ']' : ''} in plugin.yaml (the role has no privilege on it otherwise)` });
       }
     }
   }
+  if (kind === 'query') {
+    for (const { at, s } of statements(t)) for (const h of queryHints(s)) warnings.push({ line: lineAt(at + h.at), rule: h.rule, why: h.why });
+  }
+  const seen = new Set();
+  const uniq = warnings.filter((w) => !seen.has(`${w.line}|${w.rule}`) && seen.add(`${w.line}|${w.rule}`));
+  return applyAllows(parseAllows(text), { errors: errors.sort((a, b) => a.line - b.line), warnings: uniq });
+}
+
+/** Effective isolation of a loaded plugin (plugin-contract §R.2; default isolated). */
+export const isolationOf = (p) => p.manifest?.isolation || 'isolated';
+
+/**
+ * The sql step: lintSql over every .sql file of each plugin. Errors fail the step (warnings for a trusted plugin, R1);
+ * warnings and suppressions are printed; returns the step note ("" or "N warnings, M suppressed").
+ */
+export function checkSql(root, plugins, { log = console } = {}) {
+  const problems = [];
+  const catalog = coreApiCatalog(root);
+  let warned = 0;
+  let quiet = 0;
+  for (const p of plugins) {
+    // R1: a trusted plugin's migrations run as the migrate role like a core module's: the rules only warn.
+    const sink = isolationOf(p) === 'trusted' ? { push: (m) => log.warn(`warning: ${m}`) } : problems;
+    const queryDirs = sqlQueryDirs(p.dir);
+    // T4: every .sql file of the plugin, wherever Module.Migrations embeds it from.
+    for (const f of pluginFiles(p.dir).filter((n) => n.toLowerCase().endsWith('.sql'))) {
+      const abs = path.join(p.dir, f);
+      const kind = sqlFileKind(f, queryDirs);
+      // backend/sqlc holds sqlc-only preludes (never run): declaring the plugin's own schema (and core_api) there is allowed.
+      const r = lintSql(fs.readFileSync(abs, 'utf8'), { kind, ownSchema: kind === 'prelude' ? p.id : '', capabilities: p.manifest?.capabilities || {}, catalog });
+      for (const { line, why, rule } of r.errors) sink.push(`${rel(root, abs)}:${line}: ${why}${rule === 'sql/forbidden' ? '' : ` [${rule}]`}`);
+      for (const { line, why, rule } of r.warnings) log.warn(`warning: ${rel(root, abs)}:${line}: ${why} [${rule}]`);
+      for (const { line, rule, reason } of r.suppressed) log.warn(`suppressed: ${rel(root, abs)}:${line}: [${rule}] ${reason}`);
+      warned += r.warnings.length;
+      quiet += r.suppressed.length;
+    }
+  }
   if (problems.length) throw new CliError(problems.join('\n'));
+  const note = [catalog ? '' : 'core_api catalog not found: core_api object rules skipped', warned ? `${warned} warning(s)` : '', quiet ? `${quiet} suppressed` : ''].filter(Boolean);
+  return note.join(', ');
 }
 
 // ---------------------------------------------------------------- Go (docker golang)
@@ -457,11 +674,13 @@ export function runGo(root, script, { goMode = 'docker' } = {}) {
 
 const goPkgs = (plugins) => plugins.map((p) => `./plugins/${p.id}/...`).join(' ');
 
-/** Parses `webkit-plugin-lint -json` output into { errors, warnings }. The severity is the diagnostic's category
- * (R1: "warning" for every finding of a trusted plugin and for the non-dangerous rules of an isolated one). */
+/** Parses `webkit-plugin-lint -json` output into { errors, warnings, suppressed }. The severity is the diagnostic's
+ * category (R1: "warning" for every finding of a trusted plugin and for the non-dangerous rules of an isolated one;
+ * PR-13: "suppressed" for a warning hint silenced by a `//webkit:allow <rule> <reason>` comment, still reported). */
 export function parseAnalyzerJSON(out) {
   const errors = [];
   const warnings = [];
+  const suppressed = [];
   let data;
   try {
     data = JSON.parse(out.slice(out.indexOf('{')));
@@ -474,11 +693,14 @@ export function parseAnalyzerJSON(out) {
         errors.push(`${pkg}: ${name}: ${diags?.error || JSON.stringify(diags)}`);
         continue;
       }
-      for (const d of diags) (d.category === 'warning' || d.message.startsWith('[warning]') ? warnings : errors).push(`${d.posn.replace(/^\/src\//, '')}: ${d.message}`);
+      for (const d of diags) {
+        const sink = d.category === 'suppressed' ? suppressed : d.category === 'warning' || d.message.startsWith('[warning]') ? warnings : errors;
+        sink.push(`${d.posn.replace(/^\/src\//, '')}: ${d.message}`);
+      }
     }
   }
   // A package with tests is analyzed twice (plain + test variant): drop the duplicates.
-  return { errors: [...new Set(errors)], warnings: [...new Set(warnings)] };
+  return { errors: [...new Set(errors)], warnings: [...new Set(warnings)], suppressed: [...new Set(suppressed)] };
 }
 
 /** The Go environment of the production build (deploy/Dockerfile): files outside it are never compiled into the server. */
@@ -509,9 +731,11 @@ export function checkAnalyzer(root, plugins, { goMode, log = console } = {}) {
     { goMode },
   );
   if (!r.stdout.includes('{')) throw new CliError(`analyzer failed:\n${r.stderr}${r.stdout}`);
-  const { errors, warnings } = parseAnalyzerJSON(r.stdout);
+  const { errors, warnings, suppressed } = parseAnalyzerJSON(r.stdout);
   for (const w of warnings) log.warn(`warning: ${w}`);
+  for (const w of suppressed) log.warn(`suppressed: ${w}`);
   if (errors.length) throw new CliError(errors.join('\n'));
+  return [warnings.length ? `${warnings.length} warning(s)` : '', suppressed.length ? `${suppressed.length} suppressed` : ''].filter(Boolean).join(', ');
 }
 
 export function checkGoTools(root, plugins, { goMode } = {}) {
