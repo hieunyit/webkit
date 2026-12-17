@@ -542,9 +542,5 @@
       "security_api_token_created": "Tạo token API",
       "security_api_token_revoked": "Thu hồi token API"
     }
-  },
-  "home": {
-    "greeting": "Xin chào, {{name}}",
-    "noDashboards": "Bạn chưa có quyền xem bảng báo cáo. Hãy nhờ quản trị viên cấp quyền reports:read nếu cần."
   }
 }
