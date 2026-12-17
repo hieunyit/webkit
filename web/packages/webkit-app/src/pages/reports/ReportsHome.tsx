@@ -8,7 +8,7 @@ export default function ReportsHome() {
   if (!canRead) return null;
   return (
     <RequireBundle name="reports">
-      <ReportsPage embedded />
+      <ReportsPage />
     </RequireBundle>
   );
 }
