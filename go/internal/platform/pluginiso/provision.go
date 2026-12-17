@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	corecatalog "github.com/hieunyit/webkit/contracts/core-api"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -313,12 +314,9 @@ func (g Grants) roleStatements(dbname string) []string {
 	return stmts
 }
 
-// coreAPIFuncs are the core_api functions every plugin role may execute.
-var coreAPIFuncs = []string{"core_api.publish_event(uuid, text, jsonb)",
-	"core_api.enqueue_job(uuid, text, jsonb, timestamptz, text, uuid)",
-	"core_api.audit_append(uuid, timestamptz, text, uuid, bytea, text, text, uuid, text, text, uuid, text, jsonb, text, " +
-		"uuid, text, bytea, text, text, text, text, boolean, bytea)",
-	"core_api.notify_send(uuid, text, jsonb, jsonb, text, jsonb)"}
+// coreAPIFuncs are the core_api functions every plugin role may execute (grant: all_plugins in
+// contracts/core-api/catalog.yaml), as "core_api.<name>(<types>)" in catalog order.
+var coreAPIFuncs = corecatalog.FunctionSignatures()
 
 // schemaStatements create the plugin's schemas (owned by the migrate role) and grant the plugin role USAGE on them
 // (never CREATE: no DDL from a pod, SEC-14). <id>_api holds the objects other plugins may read (R1, plugin_read).

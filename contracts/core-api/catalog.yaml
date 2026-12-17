@@ -1,0 +1,338 @@
+# core_api contract: the one list of every object a plugin role can reach in schema core_api (plan v2 §3.2, PR-03).
+#
+# Source of truth for:
+#   - Go: package corecatalog (go:embed of this file): pluginiso.CoreViews, the EXECUTE list of pluginiso.Provision,
+#     module.PluginManifest.Validate (capabilities.core_read must name a view below);
+#   - generated, checked for drift by `go test ./contracts/core-api` (regenerate: `make core-api-gen`):
+#     compatibility.yaml, the coreApiView enum of tools/webkit-plugin/plugin.schema.json and the table in
+#     docs/guides/plugin-isolation.md;
+#   - the DB contract test (go/internal/platform/pluginiso, catalog_contract_test.go): after all migrations, schema
+#     core_api must hold exactly these objects with these columns / signatures, security_barrier views revoked from
+#     PUBLIC that gate rows with core.plugin_may_read('<id>'), and core.plugin_may_read must keep the views flagged
+#     obligation: true readable for a disabled plugin and nothing else.
+#
+# The migrations stay hand-written and reviewed; this file never generates or runs SQL. Describe what the migrations
+# do, never what they should do: a mismatch fails the tests above. Field reference: README.md, catalog.schema.json.
+catalog_version: 1
+schema: core_api
+objects:
+  # ---- views: SELECT granted per plugin from capabilities.core_read (pluginiso.Provision), rows gated in the view by
+  # ---- core.plugin_may_read('<id>'). Order = the historical order of pluginiso.CoreViews (error messages, DBA script).
+  - id: users_public
+    kind: view
+    version: 1
+    summary: Users without contact data, for showing a user by id (Deps.Users without users_contact).
+    columns:
+      - {name: id, type: uuid}
+      - {name: name, type: text}
+      - {name: status, type: text}
+    capability: core_read:users_public
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L1
+    personal_data: [name]
+    obligation: true
+    requires_active: false
+    lifecycle: {status: stable}
+    introduced_in: 202612201100_core_api.sql
+    defined_in: 202612221000_p7_plugin_hardening.sql
+
+  - id: users_contact
+    kind: view
+    version: 1
+    summary: users_public plus the e-mail, for plugins whose API returns a UserRef. The only core_api view with an e-mail.
+    columns:
+      - {name: id, type: uuid}
+      - {name: name, type: text}
+      - {name: email, type: citext}
+      - {name: status, type: text}
+    capability: core_read:users_contact
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L3
+    personal_data: [name, email]
+    obligation: true
+    requires_active: false
+    lifecycle: {status: stable}
+    introduced_in: 202612201200_core_api_users_contact.sql
+    defined_in: 202612221000_p7_plugin_hardening.sql
+
+  - id: groups_public
+    kind: view
+    version: 1
+    summary: Groups (id, name, source).
+    columns:
+      - {name: id, type: uuid}
+      - {name: name, type: text}
+      - {name: source, type: text}
+    capability: core_read:groups_public
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L1
+    personal_data: []
+    obligation: true
+    requires_active: false
+    lifecycle: {status: stable}
+    introduced_in: 202612201100_core_api.sql
+    defined_in: 202612221000_p7_plugin_hardening.sql
+
+  - id: group_members_public
+    kind: view
+    version: 1
+    summary: Non-expired group memberships (who belongs to which group).
+    columns:
+      - {name: group_id, type: uuid}
+      - {name: user_id, type: uuid}
+    capability: core_read:group_members_public
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: [membership]
+    obligation: true
+    requires_active: false
+    lifecycle: {status: stable}
+    introduced_in: 202612201100_core_api.sql
+    defined_in: 202612221000_p7_plugin_hardening.sql
+
+  - id: users_directory
+    kind: view
+    version: 1
+    summary: User directory without contact data (pickers, "created by").
+    columns:
+      - {name: id, type: uuid}
+      - {name: name, type: text}
+      - {name: status, type: text}
+      - {name: created_at, type: timestamptz}
+    capability: core_read:users_directory
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L1
+    personal_data: [name]
+    obligation: true
+    requires_active: false
+    lifecycle: {status: stable}
+    introduced_in: 202612231000_r1_isolation.sql
+    defined_in: 202612231000_r1_isolation.sql
+
+  - id: group_member_counts
+    kind: view
+    version: 1
+    summary: Member count per group (non-expired memberships), no member identities.
+    columns:
+      - {name: group_id, type: uuid}
+      - {name: n, type: bigint}
+    capability: core_read:group_member_counts
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: []
+    obligation: false
+    requires_active: true
+    lifecycle: {status: stable}
+    introduced_in: 202612231000_r1_isolation.sql
+    defined_in: 202612231000_r1_isolation.sql
+
+  - id: stats_users_by_status
+    kind: view
+    version: 1
+    summary: Number of users per status (aggregate, system-wide).
+    columns:
+      - {name: status, type: text}
+      - {name: n, type: bigint}
+    capability: core_read:stats_users_by_status
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: []
+    obligation: false
+    requires_active: true
+    lifecycle: {status: stable}
+    introduced_in: 202612231100_reporting_stats.sql
+    defined_in: 202612231203_reporting_stats_guard.sql
+
+  - id: stats_logins_daily
+    kind: view
+    version: 1
+    summary: Logins per UTC day and result (aggregate over the whole audit log; no time-range pushdown).
+    columns:
+      - {name: day, type: date}
+      - {name: result, type: text}
+      - {name: n, type: bigint}
+    capability: core_read:stats_logins_daily
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: []
+    obligation: false
+    requires_active: true
+    lifecycle: {status: stable}
+    introduced_in: 202612231100_reporting_stats.sql
+    defined_in: 202612231203_reporting_stats_guard.sql
+
+  - id: stats_audit_daily
+    kind: view
+    version: 1
+    summary: Audit entries per UTC day, module, action and result (aggregate over the whole audit log, every module).
+    columns:
+      - {name: day, type: date}
+      - {name: module, type: text}
+      - {name: action, type: text}
+      - {name: result, type: text}
+      - {name: n, type: bigint}
+    capability: core_read:stats_audit_daily
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: []
+    obligation: false
+    requires_active: true
+    lifecycle: {status: stable}
+    introduced_in: 202612231100_reporting_stats.sql
+    defined_in: 202612231203_reporting_stats_guard.sql
+
+  - id: stats_jobs
+    kind: view
+    version: 1
+    summary: Jobs per state and kind (aggregate, every module).
+    columns:
+      - {name: state, type: text}
+      - {name: kind, type: text}
+      - {name: n, type: bigint}
+    capability: core_read:stats_jobs
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: []
+    obligation: false
+    requires_active: true
+    lifecycle: {status: stable}
+    introduced_in: 202612231100_reporting_stats.sql
+    defined_in: 202612231203_reporting_stats_guard.sql
+
+  - id: stats_plugins
+    kind: view
+    version: 1
+    summary: Plugins per state (aggregate).
+    columns:
+      - {name: state, type: text}
+      - {name: n, type: bigint}
+    capability: core_read:stats_plugins
+    grant: core_read
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: []
+    obligation: false
+    requires_active: true
+    lifecycle: {status: stable}
+    introduced_in: 202612231100_reporting_stats.sql
+    defined_in: 202612231203_reporting_stats_guard.sql
+
+  # ---- functions: SECURITY DEFINER, search_path pg_catalog, pg_temp, EXECUTE revoked from PUBLIC. Today EXECUTE is
+  # ---- granted to EVERY plugin role whatever its manifest says (grant: all_plugins, pluginiso.Provision); the function
+  # ---- itself checks the caller (core.plugin_caller: session_user -> core.plugin_grants, narrowed by the approval)
+  # ---- against the manifest capability named in `capability`. Order = the historical order of the GRANT EXECUTE.
+  - id: publish_event
+    kind: function
+    version: 1
+    summary: Publishes a plugin event (<id>. or declared resource prefix, events_publish allowlist) to the subscriptions the core registered.
+    signature:
+      arguments:
+        - {name: p_id, type: uuid}
+        - {name: p_type, type: text}
+        - {name: p_data, type: jsonb}
+      returns: uuid
+    capability: events_publish
+    grant: all_plugins
+    guard: core.plugin_caller
+    risk: L1
+    personal_data: []
+    requires_active: false
+    lifecycle: {status: stable}
+    introduced_in: 202612201100_core_api.sql
+    defined_in: 202612201100_core_api.sql
+
+  - id: enqueue_job
+    kind: function
+    version: 1
+    summary: Enqueues a job of the plugin (jobs allowlist; module forced to the plugin id).
+    signature:
+      arguments:
+        - {name: p_id, type: uuid}
+        - {name: p_name, type: text}
+        - {name: p_payload, type: jsonb}
+        - {name: p_run_at, type: timestamptz}
+        - {name: p_dedupe_key, type: text}
+        - {name: p_created_by, type: uuid}
+      returns: uuid
+    capability: jobs
+    grant: all_plugins
+    guard: core.plugin_caller
+    risk: L1
+    personal_data: []
+    requires_active: false
+    lifecycle: {status: stable}
+    introduced_in: 202612201100_core_api.sql
+    defined_in: 202612201100_core_api.sql
+
+  - id: audit_append
+    kind: function
+    version: 1
+    summary: Queues one audit entry of the plugin (audit_actions allowlist, own scope, AUD-04 changes, entry MAC); the core chains it.
+    signature:
+      arguments:
+        - {name: p_id, type: uuid}
+        - {name: p_occurred_at, type: timestamptz}
+        - {name: p_actor_type, type: text}
+        - {name: p_actor_id, type: uuid}
+        - {name: p_session_id_hash, type: bytea}
+        - {name: p_action, type: text}
+        - {name: p_target_type, type: text}
+        - {name: p_target_id, type: uuid}
+        - {name: p_scope_module, type: text}
+        - {name: p_scope_kind, type: text}
+        - {name: p_scope_id, type: uuid}
+        - {name: p_result, type: text}
+        - {name: p_changes, type: jsonb}
+        - {name: p_reason, type: text}
+        - {name: p_batch_id, type: uuid}
+        - {name: p_request_id, type: text}
+        - {name: p_pii_digest, type: bytea}
+        - {name: p_ip, type: text}
+        - {name: p_user_agent, type: text}
+        - {name: p_actor_name, type: text}
+        - {name: p_actor_email, type: text}
+        - {name: p_forward, type: boolean}
+        - {name: p_entry_mac, type: bytea}
+      returns: void
+    capability: audit_actions
+    grant: all_plugins
+    guard: core.plugin_caller
+    risk: L1
+    personal_data: []
+    requires_active: false
+    lifecycle: {status: stable}
+    introduced_in: 202612201100_core_api.sql
+    defined_in: 202612221001_p7_audit_queue.sql
+
+  - id: notify_send
+    kind: function
+    version: 1
+    summary: Sends an in-app/e-mail notification of the plugin to one active user (capabilities.notify, type prefix, relative link, rate limit).
+    signature:
+      arguments:
+        - {name: p_user_id, type: uuid}
+        - {name: p_type, type: text}
+        - {name: p_title, type: jsonb}
+        - {name: p_body, type: jsonb}
+        - {name: p_link, type: text}
+        - {name: p_data, type: jsonb}
+      returns: uuid
+    capability: notify
+    grant: all_plugins
+    guard: core.plugin_caller
+    risk: L2
+    personal_data: []
+    requires_active: true
+    lifecycle: {status: stable}
+    introduced_in: 202612201100_core_api.sql
+    defined_in: 202612201100_core_api.sql

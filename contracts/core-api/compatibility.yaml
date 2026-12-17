@@ -1,0 +1,187 @@
+# Code generated from contracts/core-api/catalog.yaml by `make core-api-gen`; DO NOT EDIT.
+# Compatibility snapshot of the core_api contract (plan v2 §10). `make core-api-gen` refuses to record a
+# breaking change (removal without deprecation, changed or widened view, changed signature, new version of an
+# existing id) unless WEBKIT_CORE_API_ALLOW_BREAKING=1; `make core-api-compat BASE=<ref>` checks the catalog
+# against the snapshot of another revision.
+schema: core_api
+objects:
+  - id: users_public
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L1
+    shape:
+      - "id uuid"
+      - "name text"
+      - "status text"
+  - id: users_contact
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L3
+    shape:
+      - "id uuid"
+      - "name text"
+      - "email citext"
+      - "status text"
+  - id: groups_public
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L1
+    shape:
+      - "id uuid"
+      - "name text"
+      - "source text"
+  - id: group_members_public
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L2
+    shape:
+      - "group_id uuid"
+      - "user_id uuid"
+  - id: users_directory
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L1
+    shape:
+      - "id uuid"
+      - "name text"
+      - "status text"
+      - "created_at timestamptz"
+  - id: group_member_counts
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L2
+    shape:
+      - "group_id uuid"
+      - "n bigint"
+  - id: stats_users_by_status
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L2
+    shape:
+      - "status text"
+      - "n bigint"
+  - id: stats_logins_daily
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L2
+    shape:
+      - "day date"
+      - "result text"
+      - "n bigint"
+  - id: stats_audit_daily
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L2
+    shape:
+      - "day date"
+      - "module text"
+      - "action text"
+      - "result text"
+      - "n bigint"
+  - id: stats_jobs
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L2
+    shape:
+      - "state text"
+      - "kind text"
+      - "n bigint"
+  - id: stats_plugins
+    kind: view
+    version: 1
+    status: stable
+    grant: core_read
+    risk: L2
+    shape:
+      - "state text"
+      - "n bigint"
+  - id: publish_event
+    kind: function
+    version: 1
+    status: stable
+    grant: all_plugins
+    risk: L1
+    shape:
+      - "p_id uuid"
+      - "p_type text"
+      - "p_data jsonb"
+      - "returns uuid"
+  - id: enqueue_job
+    kind: function
+    version: 1
+    status: stable
+    grant: all_plugins
+    risk: L1
+    shape:
+      - "p_id uuid"
+      - "p_name text"
+      - "p_payload jsonb"
+      - "p_run_at timestamptz"
+      - "p_dedupe_key text"
+      - "p_created_by uuid"
+      - "returns uuid"
+  - id: audit_append
+    kind: function
+    version: 1
+    status: stable
+    grant: all_plugins
+    risk: L1
+    shape:
+      - "p_id uuid"
+      - "p_occurred_at timestamptz"
+      - "p_actor_type text"
+      - "p_actor_id uuid"
+      - "p_session_id_hash bytea"
+      - "p_action text"
+      - "p_target_type text"
+      - "p_target_id uuid"
+      - "p_scope_module text"
+      - "p_scope_kind text"
+      - "p_scope_id uuid"
+      - "p_result text"
+      - "p_changes jsonb"
+      - "p_reason text"
+      - "p_batch_id uuid"
+      - "p_request_id text"
+      - "p_pii_digest bytea"
+      - "p_ip text"
+      - "p_user_agent text"
+      - "p_actor_name text"
+      - "p_actor_email text"
+      - "p_forward boolean"
+      - "p_entry_mac bytea"
+      - "returns void"
+  - id: notify_send
+    kind: function
+    version: 1
+    status: stable
+    grant: all_plugins
+    risk: L2
+    shape:
+      - "p_user_id uuid"
+      - "p_type text"
+      - "p_title jsonb"
+      - "p_body jsonb"
+      - "p_link text"
+      - "p_data jsonb"
+      - "returns uuid"

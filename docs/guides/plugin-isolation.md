@@ -1,6 +1,6 @@
 # Plugin isolation: database, egress, secrets (P2)
 
-Design: PLATFORM-EXT-PLAN §1.9.2 and §1.9.4. Contract: docs/plans/plugin-contract.md §4 and §8. Code: `go/internal/platform/pluginiso`. Migrations: `202612201100_core_api.sql`, `202612221000_p7_plugin_hardening.sql` (P7). Operations: docs/runbook.md §2.1b.
+Design: PLATFORM-EXT-PLAN §1.9.2 and §1.9.4. Contract: docs/plans/plugin-contract.md §4 and §8. Code: `go/internal/platform/pluginiso`. Migrations: `202612201100_core_api.sql`, `202612221000_p7_plugin_hardening.sql` (P7). Operations: docs/runbook.md §2.1b. The `core_api` objects (views, functions, columns, gating, risk): `contracts/core-api/catalog.yaml`, table under "`core_api`" below.
 
 ## Trust model (read this first, P7)
 
@@ -211,7 +211,8 @@ The migrate job then provisions the role (`pluginiso.Provision`, called by `App.
 Privileges:
 - `CONNECT` on the database, `USAGE` on schema `<id>` (no `CREATE`), and `USAGE` on `core_api`;
 - `SELECT` on the declared `core_api` views only;
-- `EXECUTE` on the five `core_api` functions.
+- `EXECUTE` on the four `core_api` functions (listed under `core_api` below; today granted to every plugin role, each
+  function checks the caller's capabilities itself).
 
 Every object in schema `<id>` except `goose_db_version` is handed to the plugin role: tables, views, sequences, functions and types.
 
@@ -224,13 +225,70 @@ Other effects:
 
 ## `core_api`
 
-**Views** (`security_barrier`):
-- `users_public(id, name, status)`;
-- `users_contact(id, name, email, status)` (P5, migration `202612201200`): a separate, explicit capability for plugins whose API returns a `UserRef` (inventory's `owner_user`);
-- `groups_public(id, name, source)`;
-- `group_members_public(group_id, user_id)` (non-expired memberships).
+The list below is generated from `contracts/core-api/catalog.yaml`, the single source of the `core_api` contract
+(views, functions, columns, signatures, gating, risk level, lifecycle). `go test ./contracts/core-api` fails when this
+table, `tools/webkit-plugin/plugin.schema.json` or `contracts/core-api/compatibility.yaml` is stale, and the DB
+contract test (`TestCoreAPICatalogMatchesDatabase`) fails when the migrated schema differs from the catalog. A
+`core_read` entry that is not a view of the catalog is refused by `webkit-plugin check` and by
+`module.PluginManifest.Validate`.
 
-Add new views; never widen an existing one silently.
+<!-- core-api-catalog:begin (generated from contracts/core-api/catalog.yaml by `make core-api-gen`; do not edit) -->
+
+11 views and 4 functions (source: `contracts/core-api/catalog.yaml`; risk levels: plan v2 §3.3).
+
+**Views** (all `security_barrier`, revoked from PUBLIC, `SELECT` granted only when listed in `core_read`, rows
+gated by `core.plugin_may_read('<view>')`):
+
+| View | Columns | Risk | Personal data | Disabled, tripped or pending plugin | Status |
+|---|---|---|---|---|---|
+| `users_public` | id uuid, name text, status text | L1 | name | rows (data obligations) | stable |
+| `users_contact` | id uuid, name text, email citext, status text | L3 | name, email | rows (data obligations) | stable |
+| `groups_public` | id uuid, name text, source text | L1 | none | rows (data obligations) | stable |
+| `group_members_public` | group_id uuid, user_id uuid | L2 | membership | rows (data obligations) | stable |
+| `users_directory` | id uuid, name text, status text, created_at timestamptz | L1 | name | rows (data obligations) | stable |
+| `group_member_counts` | group_id uuid, n bigint | L2 | none | no rows (needs enabled + active) | stable |
+| `stats_users_by_status` | status text, n bigint | L2 | none | no rows (needs enabled + active) | stable |
+| `stats_logins_daily` | day date, result text, n bigint | L2 | none | no rows (needs enabled + active) | stable |
+| `stats_audit_daily` | day date, module text, action text, result text, n bigint | L2 | none | no rows (needs enabled + active) | stable |
+| `stats_jobs` | state text, kind text, n bigint | L2 | none | no rows (needs enabled + active) | stable |
+| `stats_plugins` | state text, n bigint | L2 | none | no rows (needs enabled + active) | stable |
+
+**Functions** (`SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, revoked from PUBLIC; today `EXECUTE` is
+granted to every plugin role and the function checks the caller's manifest capability):
+
+| Function | Returns | Checks | Risk | Disabled, tripped or pending plugin | Status |
+|---|---|---|---|---|---|
+| `core_api.publish_event(uuid, text, jsonb)` | uuid | `capabilities.events_publish` | L1 | allowed (within the approval) | stable |
+| `core_api.enqueue_job(uuid, text, jsonb, timestamptz, text, uuid)` | uuid | `capabilities.jobs` | L1 | allowed (within the approval) | stable |
+| `core_api.audit_append(uuid, timestamptz, text, uuid, bytea, text, text, uuid, text, text, uuid, text, jsonb, text, uuid, text, bytea, text, text, text, text, boolean, bytea)` | void | `capabilities.audit_actions` | L1 | allowed (within the approval) | stable |
+| `core_api.notify_send(uuid, text, jsonb, jsonb, text, jsonb)` | uuid | `capabilities.notify` | L2 | refused (needs enabled + active) | stable |
+
+<!-- core-api-catalog:end -->
+
+Add new views; never widen an existing one silently (a new column, a changed type or a removal without deprecation
+fails the compatibility check against `contracts/core-api/compatibility.yaml`; add `<view>_v2` instead).
+
+### Reading `core_api` from plugin queries: performance rules
+
+Measured with `tools/core-api-bench` (Standard dataset: 50,000 users, 500,000 inventory records, PostgreSQL 16, under
+the real plugin roles). The views are `security_barrier`, so PostgreSQL does not push a plugin's join or filter
+condition through them, and the plan falls back to a sequential scan of `core.users`:
+
+- **Enrich a page in two steps, never JOIN a `core_api` view.** Fetch the page of your own table first (ids and the
+  user ids it references), then read the users with one batch query on the primary key:
+  `SELECT id, name, status FROM core_api.users_public WHERE id = ANY($1)` (or `Deps.Users.GetMany`). The same page of
+  50 inventory records took **3.6 ms** (p50) in two steps and **227 ms** as `JOIN core_api.users_public`
+  (seq scan of `core.users`, ~60x slower, worse under concurrency). Use the same pattern with the other
+  views (they share the barrier; only `users_public` was measured for this case).
+- **Do not filter or sort by name through the views** (`WHERE name ILIKE …`, `ORDER BY name`, keyset pagination on
+  `users_directory`, filtering your records by owner name): each is a seq scan of `core.users` (30-105 ms p50 at 50,000
+  users against 0.7-4 ms on the base table; filtering inventory records by owner name: 184 ms) because the trigram
+  and sort indexes cannot be used below the barrier.
+  Search and paginate on your own columns, or wait for the `core_api` search functions of a later release (plan v2
+  §4.2); do not copy names into your tables to work around it.
+- Lookups by id and batches by `id = ANY($1)` use `users_pkey` and are cheap (1.7 ms and 3.6 ms p50).
+- `stats_audit_daily` and `stats_logins_daily` aggregate the whole audit log on every call, whatever `day` filter you
+  add (0.46-0.65 s p50 for 30 days at 1M audit events, every partition scanned): do not call them per request.
 
 ### `users_contact`: e-mail is personal data (P6)
 

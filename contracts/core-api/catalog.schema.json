@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hieunyit/webkit/contracts/core-api/catalog.schema.json",
+  "title": "core_api contract catalog (contracts/core-api/catalog.yaml)",
+  "description": "Mirrors corecatalog.Catalog (contracts/core-api/catalog.go), whose Parse is strict and adds the kind-specific rules (view: columns, capability core_read:<id>, grant core_read, guard core.plugin_may_read, requires_active = !obligation; function: signature, grant all_plugins, guard core.plugin_caller).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "catalog_version",
+    "schema",
+    "objects"
+  ],
+  "properties": {
+    "catalog_version": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "schema": {
+      "type": "string",
+      "enum": [
+        "core_api"
+      ]
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/object"
+      }
+    }
+  },
+  "$defs": {
+    "ident": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/ident"
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_ ]*$"
+        }
+      }
+    },
+    "object": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "summary",
+        "capability",
+        "grant",
+        "guard",
+        "risk",
+        "personal_data",
+        "requires_active",
+        "lifecycle",
+        "introduced_in",
+        "defined_in"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/ident"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "view",
+            "function"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/column"
+          },
+          "description": "Views: the columns in order, types as the migrations spell them."
+        },
+        "signature": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "arguments",
+            "returns"
+          ],
+          "properties": {
+            "arguments": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/column"
+              }
+            },
+            "returns": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_ ]*$"
+            }
+          },
+          "description": "Functions: arguments in order and return type."
+        },
+        "capability": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$",
+          "description": "View: core_read:<id>. Function: the manifest capability the function checks (events_publish, jobs, audit_actions, notify)."
+        },
+        "grant": {
+          "type": "string",
+          "enum": [
+            "core_read",
+            "all_plugins"
+          ],
+          "description": "core_read: SELECT only when declared. all_plugins: EXECUTE granted to every plugin role (pluginiso.Provision)."
+        },
+        "guard": {
+          "type": "string",
+          "enum": [
+            "core.plugin_may_read",
+            "core.plugin_caller"
+          ]
+        },
+        "risk": {
+          "type": "string",
+          "enum": [
+            "L0",
+            "L1",
+            "L2",
+            "L3",
+            "L4"
+          ],
+          "description": "Plan v2 §3.3."
+        },
+        "personal_data": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "name",
+              "email",
+              "membership"
+            ]
+          }
+        },
+        "obligation": {
+          "type": "boolean",
+          "description": "Views: listed in the data-obligation list of core.plugin_may_read (readable by a disabled, tripped, failed, pending or missing plugin within its approval)."
+        },
+        "requires_active": {
+          "type": "boolean",
+          "description": "Rows / calls only while the plugin is enabled and active."
+        },
+        "lifecycle": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "experimental",
+                "stable",
+                "deprecated"
+              ]
+            },
+            "replacement": {
+              "type": "string"
+            }
+          }
+        },
+        "introduced_in": {
+          "type": "string",
+          "pattern": "^[0-9]{12}_[a-z0-9_]+\\.sql$",
+          "description": "File name in go/internal/migrations/core."
+        },
+        "defined_in": {
+          "type": "string",
+          "pattern": "^[0-9]{12}_[a-z0-9_]+\\.sql$",
+          "description": "File name in go/internal/migrations/core."
+        }
+      }
+    }
+  }
+}
