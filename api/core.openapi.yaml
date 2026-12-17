@@ -8,6 +8,7 @@ info:
     - version: 1.0.0
       date: '2026-12-23'
       changes:
+        - 'AuditEvent.result và tham số result của GET /audit-events dùng failure (đúng giá trị server lưu và trả về) thay cho failed; failed vẫn được nhận ở tham số lọc và hiểu là failure. Trước đây lọc failed không ra sự kiện nào, lọc failure bị 422.'
         - 'Dataset: mỗi chiều (dimensions[]) có thêm value_labels (tuỳ chọn), nhãn vi/en của từng giá trị trong values, để biểu đồ hiện "Hoạt động" thay vì active. Danh sách audit (GET /audit-events, GET /audit-events/{audit_event_id} và lịch sử của đối tượng): target.name là tên hiện tại của người dùng, nhóm, vai trò, service account, API token hoặc dashboard; đối tượng đã xoá hoặc loại khác vẫn là id.'
         - 'Problem của lỗi 503 có thêm is_maintenance (true) khi yêu cầu bị chặn vì chế độ bảo trì, để phân biệt với quá tải tạm thời. POST /datasets/{dataset_id}:query chỉ đọc nên không còn bị chặn lúc bảo trì.'
         - 'ServiceAccount có thêm owner_name (chỉ đọc): tên hiển thị của chủ sở hữu.'
@@ -4737,9 +4738,10 @@ paths:
         - $ref: '#/components/parameters/ScopeQuery'
         - name: result
           in: query
+          description: "failure = thất bại (giá trị lưu trong DB); failed là tên cũ, vẫn nhận và hiểu là failure."
           schema:
             type: string
-            enum: [success, denied, failed]
+            enum: [success, denied, failure, failed]
         - name: batch_id
           in: query
           schema:
@@ -9130,7 +9132,7 @@ components:
           readOnly: true
         result:
           type: string
-          enum: [success, denied, failed]
+          enum: [success, denied, failure]
           readOnly: true
         changes:
           type: array

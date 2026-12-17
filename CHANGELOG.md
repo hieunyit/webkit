@@ -8,6 +8,9 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Lọc nhật ký kiểm toán theo kết quả "Thất bại" không ra sự kiện nào: giao diện và spec dùng `failed` trong khi server lưu
+  và trả `failure` (lọc `failure` còn bị 422). Nay `AuditEvent.result` và tham số `result` dùng `failure`; `failed` vẫn
+  được nhận và hiểu là `failure`, link cũ `?result=failed` vẫn mở đúng.
 - Trình tạo dashboard dễ dùng hơn: chia khối "Thông tin chung" và "Nguồn dữ liệu"; mỗi nguồn là một thẻ đánh số, xoá
   bằng nút biểu tượng; chỉ số chọn dạng chip, bộ lọc gọn một dòng có nút bỏ; chia sẻ dùng công tắc. Bản xem trước tự
   cập nhật sau mỗi lần chỉnh (giữ kết quả cũ mờ đi khi đang tải), nằm cố định ở cột phải trên màn hình rộng.

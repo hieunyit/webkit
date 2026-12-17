@@ -364,6 +364,22 @@ func TestAUD06_QueryFilterScopeAndPagination(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 for audit-actions, got %d", w.Code)
 	}
+
+	// result: the stored value is failure; failed (the old spec name) is read as failure.
+	currentAuthz = fakeAuthz{global: map[string]bool{"audit:read": true}}
+	if err := svc.RecordOutcome(baseCtx, audit.ResultFailure, module.AuditEntry{Action: "auth.login_failed", TargetType: "user", TargetID: uid}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"failure", "failed"} {
+		w = reqWithActor("/api/v1/audit-events?result=" + q)
+		if w.Code != http.StatusOK {
+			t.Fatalf("result=%s: %d %s", q, w.Code, w.Body.String())
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &lr)
+		if len(lr.Items) != 1 || lr.Items[0].Result != audit.ResultFailure || lr.Items[0].Action != "auth.login_failed" {
+			t.Fatalf("result=%s: one failure event, got %+v", q, lr.Items)
+		}
+	}
 }
 
 type dynamicAuthz struct{ get func() module.Authz }

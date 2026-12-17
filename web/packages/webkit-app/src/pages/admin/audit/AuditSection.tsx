@@ -167,7 +167,8 @@ export function AuditSection() {
   const loc = useLocalized();
   const [url, setUrl] = useUrlState({
     action: { default: '' },
-    result: { default: '', oneOf: ['', 'success', 'failed', 'denied'] },
+    // failed: old links (the filter used that name before the API settled on failure).
+    result: { default: '', oneOf: ['', 'success', 'failure', 'denied', 'failed'] },
     event: { default: '' },
     actor: { default: '' },
     from: { default: '' },
@@ -183,7 +184,7 @@ export function AuditSection() {
   // Một bộ lọc cho cả bảng lẫn file xuất. Không chọn ngày thì server lấy 7 ngày gần nhất.
   const filter = {
     action: url.action || undefined,
-    result: (url.result || undefined) as AuditEvent['result'] | undefined,
+    result: ((url.result === 'failed' ? 'failure' : url.result) || undefined) as AuditEvent['result'] | undefined,
     actor_id: url.actor || undefined,
     occurred_after: toIso(url.from && `${url.from}T00:00`),
     occurred_before: toIso(url.to, true),
@@ -366,10 +367,10 @@ export function AuditSection() {
         {
           key: 'result',
           label: t('admin.colResult'),
-          value: url.result,
+          value: url.result === 'failed' ? 'failure' : url.result,
           options: [
             { value: 'success', label: t('admin.resultSuccess') },
-            { value: 'failed', label: t('admin.resultFailure') },
+            { value: 'failure', label: t('admin.resultFailure') },
             { value: 'denied', label: t('admin.resultDenied') },
           ],
           onChange: (v) => setUrl({ result: v }),
