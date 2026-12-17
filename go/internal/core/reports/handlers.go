@@ -30,6 +30,10 @@ const (
 	maxSources  = 12
 	maxRangeDay = 366
 	listLimit   = 500
+
+	maxDashboardFilters      = 10  // fields of a dashboard-wide filter
+	maxDashboardFilterValues = 20  // values per field (the dataset limit of an "in" filter)
+	maxDashboardFilterValue  = 200 // characters of one value
 )
 
 var charts = []string{"table", "bar", "line", "area", "donut", "kpi"}
@@ -50,6 +54,16 @@ type Source struct {
 	Chart        string              `json:"chart,omitempty"`
 	Layout       *WidgetLayout       `json:"layout,omitempty"`
 	ColumnWidths map[string]int      `json:"column_widths,omitempty"`
+	// HasPreviousPeriod also runs the query on the window of the same length just before the current one (time-ranged
+	// datasets only), so the widget can show the change against the previous period.
+	HasPreviousPeriod bool `json:"has_previous_period,omitempty"`
+}
+
+// DashboardFilter narrows every source whose dataset declares a filter of that name (eq for one value, in for more).
+// Sources without such a filter are run unchanged and list the field in ignored_filters.
+type DashboardFilter struct {
+	Field  string   `json:"field"`
+	Values []string `json:"values"`
 }
 
 // Definition is what a report shows: default chart plus 1-12 dashboard widgets/sources. RangeDays, when set,
@@ -80,7 +94,19 @@ type SourceResult struct {
 	DatasetID string      `json:"dataset_id"`
 	Title     module.I18n `json:"title,omitempty"`
 	*module.DatasetResult
-	Error *SourceError `json:"error,omitempty"`
+	// StartAt/EndAt is the time window the result covers (time-ranged datasets).
+	StartAt        *time.Time      `json:"start_at,omitempty"`
+	EndAt          *time.Time      `json:"end_at,omitempty"`
+	Previous       *PreviousResult `json:"previous,omitempty"`
+	IgnoredFilters []string        `json:"ignored_filters,omitempty"`
+	Error          *SourceError    `json:"error,omitempty"`
+}
+
+// PreviousResult is the same query on the window just before the current one (has_previous_period).
+type PreviousResult struct {
+	StartAt time.Time `json:"start_at"`
+	EndAt   time.Time `json:"end_at"`
+	*module.DatasetResult
 }
 
 // SourceError is a source the viewer cannot see or the provider could not answer.
@@ -196,6 +222,9 @@ func (m *Module) validateDefinition(ctx context.Context, d Definition, ptr strin
 			errs = append(errs, apierr.Field(sp+"/dataset_id", "not_found_reference", "Unknown dataset or not visible to you"))
 			continue
 		}
+		if s.HasPreviousPeriod && spec.TimeDimension == "" {
+			errs = append(errs, apierr.Field(sp+"/has_previous_period", apierr.FieldNotAllowedType, "Only a dataset with a time range can be compared with the previous period"))
+		}
 		if _, err := spec.Normalize(m.withRange(d, s.Query, spec), m.now()); err != nil {
 			var qe *module.DatasetQueryError
 			if errors.As(err, &qe) {
@@ -246,7 +275,8 @@ func (m *Module) withRange(d Definition, q module.DatasetQuery, spec module.Data
 // ---- run ----
 
 // run queries every source through the registry as the viewer. A source error never fails the whole report.
-func (m *Module) run(ctx context.Context, d Definition) ([]SourceResult, error) {
+// filters (already checked by validateFilters) narrow the sources whose dataset declares them.
+func (m *Module) run(ctx context.Context, d Definition, filters []DashboardFilter) ([]SourceResult, error) {
 	by, _, err := m.catalog(ctx)
 	if err != nil {
 		return nil, err
@@ -256,17 +286,151 @@ func (m *Module) run(ctx context.Context, d Definition) ([]SourceResult, error) 
 		sr := SourceResult{DatasetID: s.DatasetID}
 		spec, visible := by[s.DatasetID]
 		q := s.Query
+		var from, to *time.Time
 		if visible {
 			sr.Title = spec.Title
 			q = m.withRange(d, q, spec)
+			q, sr.IgnoredFilters = applyFilters(q, spec, filters)
+			if spec.TimeDimension != "" {
+				// The window the registry will use: the explicit range, or the dataset default ending today.
+				if nq, err := spec.Normalize(q, m.now()); err == nil {
+					from, to = nq.From, nq.To
+					sr.StartAt, sr.EndAt = from, to
+				}
+			}
 		}
 		res, err := m.deps.Datasets.Query(ctx, s.DatasetID, q)
 		if err != nil {
 			sr.Error = m.sourceError(ctx, s.DatasetID, err)
-		} else {
-			sr.DatasetResult = res
+			out = append(out, sr)
+			continue
+		}
+		sr.DatasetResult = res
+		if s.HasPreviousPeriod && from != nil && to != nil {
+			sr.Previous = m.previous(ctx, s.DatasetID, q, *from, *to)
 		}
 		out = append(out, sr)
+	}
+	return out, nil
+}
+
+// previous runs q on [from - (to - from), from). A failure only drops the comparison, never the source.
+func (m *Module) previous(ctx context.Context, datasetID string, q module.DatasetQuery, from, to time.Time) *PreviousResult {
+	start, end := from.Add(-to.Sub(from)), from
+	q.From, q.To = &start, &end
+	res, err := m.deps.Datasets.Query(ctx, datasetID, q)
+	if err != nil {
+		m.log.WarnContext(ctx, "report previous period failed", "dataset", datasetID, "err", err.Error())
+		return nil
+	}
+	return &PreviousResult{StartAt: start, EndAt: end, DatasetResult: res}
+}
+
+// applyFilters adds the dashboard filters the dataset declares (with an allowed operator) to a copy of q, and
+// returns the fields it could not apply.
+func applyFilters(q module.DatasetQuery, spec module.DatasetSpec, filters []DashboardFilter) (module.DatasetQuery, []string) {
+	if len(filters) == 0 {
+		return q, nil
+	}
+	var ignored []string
+	q.Filters = slices.Clone(q.Filters)
+	for _, f := range filters {
+		op, ok := filterOp(spec, f)
+		if !ok {
+			ignored = append(ignored, f.Field)
+			continue
+		}
+		q.Filters = append(q.Filters, module.DatasetFilterValue{Field: f.Field, Op: op, Values: slices.Clone(f.Values)})
+	}
+	return q, ignored
+}
+
+// filterOp is the operator a dashboard filter takes on a dataset: eq for one value (in when eq is not allowed), in
+// for several; false when the dataset has no such filter or allows neither.
+func filterOp(spec module.DatasetSpec, f DashboardFilter) (string, bool) {
+	fs, ok := spec.Filter(f.Field)
+	if !ok {
+		return "", false
+	}
+	ops := fs.Ops
+	if len(ops) == 0 {
+		ops = []string{module.FilterEq, module.FilterNe, module.FilterIn}
+	}
+	if len(f.Values) == 1 && slices.Contains(ops, module.FilterEq) {
+		return module.FilterEq, true
+	}
+	if slices.Contains(ops, module.FilterIn) {
+		return module.FilterIn, true
+	}
+	return "", false
+}
+
+// validateFilters checks the shape of dashboard filters and that at least one visible source can apply each one;
+// a value the dataset refuses shows up as that source's validation_failed error.
+func (m *Module) validateFilters(ctx context.Context, d Definition, filters []DashboardFilter, param string) error {
+	if len(filters) == 0 {
+		return nil
+	}
+	if len(filters) > maxDashboardFilters {
+		return apierr.Validation(filterErr(param, apierr.FieldOutOfRange, fmt.Sprintf("At most %d dashboard filters", maxDashboardFilters)))
+	}
+	by, _, err := m.catalog(ctx)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, f := range filters {
+		if f.Field == "" || seen[f.Field] {
+			return apierr.Validation(filterErr(param, apierr.FieldDuplicate, "Each filter field must be given once"))
+		}
+		seen[f.Field] = true
+		if len(f.Values) == 0 || len(f.Values) > maxDashboardFilterValues {
+			return apierr.Validation(filterErr(param, apierr.FieldOutOfRange, fmt.Sprintf("A filter has 1 to %d values", maxDashboardFilterValues)))
+		}
+		for _, v := range f.Values {
+			if v == "" || len([]rune(v)) > maxDashboardFilterValue {
+				return apierr.Validation(filterErr(param, apierr.FieldInvalidFormat, fmt.Sprintf("A filter value has 1 to %d characters", maxDashboardFilterValue)))
+			}
+		}
+		usable := false
+		for _, s := range d.Sources {
+			if spec, ok := by[s.DatasetID]; ok {
+				if _, ok := filterOp(spec, f); ok {
+					usable = true
+					break
+				}
+			}
+		}
+		if !usable {
+			return apierr.Validation(filterErr(param, apierr.FieldNotFoundReference, fmt.Sprintf("No source of this dashboard can be filtered by %q", f.Field)))
+		}
+	}
+	return nil
+}
+
+// filterErr points a dashboard filter error at the body (JSON pointer, preview) or the query parameter (run).
+func filterErr(where, code, msg string) apierr.FieldError {
+	if strings.HasPrefix(where, "/") {
+		return apierr.Field(where, code, msg)
+	}
+	return apierr.Param(where, code, msg)
+}
+
+// parseFilterParams reads repeated filter=<field>:<value> query parameters; values of one field are merged.
+func parseFilterParams(raw []string) ([]DashboardFilter, error) {
+	var out []DashboardFilter
+	idx := map[string]int{}
+	for _, p := range raw {
+		field, value, ok := strings.Cut(p, ":")
+		if !ok || field == "" || value == "" {
+			return nil, apierr.Validation(apierr.Param("filter", apierr.FieldInvalidFormat, "filter must be <field>:<value>"))
+		}
+		if i, ok := idx[field]; ok {
+			out[i].Values = append(out[i].Values, value)
+			continue
+		}
+		idx[field] = len(out)
+		out = append(out, DashboardFilter{Field: field, Values: []string{value}})
 	}
 	return out, nil
 }
@@ -291,7 +455,8 @@ func (m *Module) sourceError(ctx context.Context, id string, err error) *SourceE
 
 func (m *Module) handlePreview(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Definition Definition `json:"definition"`
+		Definition Definition        `json:"definition"`
+		Filters    []DashboardFilter `json:"filters"`
 	}
 	if err := validate.Decode(r, &body); err != nil {
 		httpx.Fail(w, r, err)
@@ -301,7 +466,11 @@ func (m *Module) handlePreview(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	srcs, err := m.run(r.Context(), body.Definition)
+	if err := m.validateFilters(r.Context(), body.Definition, body.Filters, "/filters"); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	srcs, err := m.run(r.Context(), body.Definition, body.Filters)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -325,7 +494,15 @@ func (m *Module) handleRun(w http.ResponseWriter, r *http.Request) {
 		}
 		def.RangeDays = days
 	}
-	srcs, err := m.run(r.Context(), def)
+	filters, err := parseFilterParams(r.URL.Query()["filter"])
+	if err == nil {
+		err = m.validateFilters(r.Context(), def, filters, "filter")
+	}
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
+	srcs, err := m.run(r.Context(), def, filters)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return

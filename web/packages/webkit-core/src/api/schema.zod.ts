@@ -1292,6 +1292,13 @@ export const ReportSourceSchema = /* @__PURE__ */ (() =>
     chart: ChartTypeSchema.optional(),
     layout: WidgetLayoutSchema.optional(),
     column_widths: z.record(z.string(), z.int().min(60).max(900)).optional(),
+    has_previous_period: z.boolean().optional(),
+  }))();
+
+export const DashboardFilterSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    field: z.string().max(63).regex(new RegExp('^[a-z][a-z0-9_]*$')),
+    values: z.array(z.string().min(1).max(200)).min(1).max(20),
   }))();
 
 export const ReportDefinitionSchema = /* @__PURE__ */ (() =>
@@ -1347,6 +1354,20 @@ export const ReportSourceResultSchema = /* @__PURE__ */ (() =>
     })).optional(),
     rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean()]).nullable())).optional(),
     is_truncated: z.boolean().optional(),
+    start_at: z.iso.datetime({ offset: true }).optional(),
+    end_at: z.iso.datetime({ offset: true }).optional(),
+    previous: z.strictObject({
+      start_at: z.iso.datetime({ offset: true }),
+      end_at: z.iso.datetime({ offset: true }),
+      columns: z.array(z.strictObject({
+        name: z.string(),
+        type: DatasetFieldTypeSchema,
+        role: z.enum(['dimension', 'metric']),
+      })),
+      rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean()]).nullable())),
+      is_truncated: z.boolean(),
+    }).optional(),
+    ignored_filters: z.array(z.string()).optional(),
     error: z.strictObject({
       code: z.enum(['permission_denied', 'not_found', 'validation_failed', 'unavailable']),
       required_permission: z.string().optional(),
@@ -1746,6 +1767,7 @@ export const ReportClientErrorBodySchema = /* @__PURE__ */ (() =>
 export const PreviewReportBodySchema = /* @__PURE__ */ (() =>
   z.strictObject({
     definition: ReportDefinitionSchema,
+    filters: z.array(DashboardFilterSchema).max(10).optional(),
   }))();
 
 /** Body của PATCH /reports/{report_id}. */
