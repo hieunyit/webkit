@@ -52,6 +52,9 @@ manifest thu hẹp (duyệt view vẫn là cổng theo dòng); G17: duyệt trê
   thành điều kiện partition. Dataset lõi làm đúng (lọc thô `a.occurred_at >= .. AND < ..`: `platform/dataset/dataset.go:104`, `core_datasets.go:13-16`).
 - Không có consumer nào của 5 view stats trong repo ngoài test (`grep stats_` chỉ ra `r1_security_test.go:410`, `r2_db_test.go`), nên có thể thay bằng dataset/hàm theo khoảng thời gian
   hoặc loại bỏ (PR-16). Agent 02 đo, Agent 06 quyết định.
+- PR-09 (Agent 06): `core_api.stats_audit_range` / `stats_logins_range` (migration `202612271100`) lọc `occurred_at` thô trước khi
+  nhóm, nên chỉ đọc partition của khoảng; hai view giữ nguyên cho giai đoạn chuyển đổi, kế hoạch deprecate ở
+  `docs/guides/reporting.md` §3. Số đo trước/sau: `tools/core-api-bench/baselines/standard-pr09/summary.md`.
 
 ### G7. JOIN/ILIKE/keyset qua view `security_barrier` có thể seq-scan `core.users` [GIẢ THUYẾT]
 - Index có sẵn (`users_name_trgm` gin, `users_name_sort_idx (lower(name), id)`: `202612211000:53-54`, `202612111350:5`) nhưng toán tử không leakproof không
@@ -97,6 +100,8 @@ manifest thu hẹp (duyệt view vẫn là cổng theo dòng); G17: duyệt trê
 
 ### G15. `stats_*` và `group_member_counts` không có consumer; thiết kế lại hay loại bỏ chưa được quyết [XÁC NHẬN không có consumer]
 - Xem G6. Giữ chúng tốn bảo trì (11 nơi liệt kê) mà không có lợi ích đo được. Agent 06 (PR-09, PR-16).
+- PR-09: quyết định cho từng view (giữ `stats_users_by_status`, `stats_jobs`, `stats_plugins`: view = bảng gốc; thay hai view
+  audit bằng hàm theo khoảng) ở `docs/guides/reporting.md` §3 và `plugin-access-matrix.md`.
 
 ### G16. Thu hồi quyền không gỡ SELECT ngay [XÁC NHẬN cơ chế; tác động nhỏ]
 - Bỏ view khỏi manifest + duyệt lại: SQL trả 0 dòng ngay (`plugin_approved_list`), nhưng `GRANT SELECT` chỉ bị gỡ ở lần `Provision` sau (`provision.go:301`). Defense in depth vẫn đúng.

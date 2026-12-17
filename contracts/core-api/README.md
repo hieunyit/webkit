@@ -1,7 +1,7 @@
 # core_api contract catalog
 
 `catalog.yaml` is the single list of what a plugin database role can reach in schema `core_api`: 11 views and
-11 functions today (plan v2 §3, PR-03). It describes the migrations; it never generates or runs SQL. Migrations stay
+13 functions today (plan v2 §3, PR-03). It describes the migrations; it never generates or runs SQL. Migrations stay
 hand-written and reviewed.
 
 | File | What | Edited by |
@@ -51,8 +51,9 @@ Derived from the catalog:
 Field notes: `grant: capability` (PR-04): `EXECUTE` only for a plugin role whose manifest and approval give the
 function's `capability` a non-empty value (`audit_actions`, `events_publish`, `jobs`, `notify`, the list
 `corecatalog.FunctionCapabilities`), or `core_read:<view>` for a read function (PR-07: `EXECUTE` with the approved
-view, `guard: core.plugin_may_read`, `returns: table` with `signature.columns` = the view's columns); the migrations
-`202612261000_core_api_grants.sql` and `202612271000_core_api_directory.sql` map the same names in
+view, `guard: core.plugin_may_read`, `returns: table` with `signature.columns` = the view's columns; PR-09: `stats_audit_range` / `stats_logins_range`, granted with the view they
+replace); the migrations `202612261000_core_api_grants.sql`, `202612271000_core_api_directory.sql` and
+`202612271100_core_api_reporting_range.sql` map the same names in
 `core.core_api_function_capability`, and `TestCoreAPICatalogGrantsMatchSQL` checks both agree. A function the SQL does
 not map is never granted. `grant: all_plugins` (PR-03 snapshot: every plugin role) is no longer accepted; moving from
 it to `capability` is recorded as a compatible tightening, moving back is refused by `Compatible`. Views keep

@@ -153,6 +153,98 @@ The same counts exist as `core_api.stats_*` views (migrations 202612231100, 2026
 whoever the viewer is. `stats_audit_daily` is `(day, module, action, result, n)`: it has no scope columns, so a plugin
 cannot follow one customer's activity through it. Prefer `datasets_read` + `Deps.Datasets` for anything shown to people.
 
+### Global or actor-scoped (PR-09, plan v2 §4.4)
+
+Every `core_api.stats_*` view is a **global** statistic: it has no actor, no scope column and counts every module.
+Approving one is a system-level decision about the plugin's code, like a system-wide permission. Numbers that depend
+on who is looking (**actor-scoped**: permission, scope, small-bucket suppression) exist only as datasets.
+
+| View | Global equivalent for plugin code | Actor-scoped equivalent (people) | Decision |
+|---|---|---|---|
+| `stats_users_by_status` | the view | `core.users_by_status` (`user:manage`) | keep: a full aggregate, the view costs what the base table costs (same Index Only Scan, 58 vs 44 buffers; 19 vs 15 ms p50) |
+| `stats_logins_daily` | `stats_logins_range(p_from, p_to)` | `core.logins_daily` (`audit:read`, system-wide) | superseded: no partition pruning through the view (17/17 partitions, 789 ms p50; the function 56 ms); deprecation PR-16 |
+| `stats_audit_daily` | `stats_audit_range(p_from, p_to)` | `core.audit_daily` (`audit:read`, scoped, buckets < 5 dropped for scoped holders) | superseded: no partition pruning through the view (17/17 partitions, 646 ms p50; the function 96 ms); deprecation PR-16 |
+| `stats_jobs` | the view | `core.jobs` (`system:manage`) | keep: full aggregate of a write-hot table, view = base table (same Seq Scan + HashAggregate, 1154 vs 1140 buffers; 51 vs 42 ms p50, 35 vs 38 in the PR-02 baseline); a range would need an index on `core.jobs` that every state change pays for |
+| `stats_plugins` | the view | `core.plugins` (`system:manage`) | keep: a dozen rows; the only cost is the `core.plugin_may_read` gate (2.0 vs 0.6 ms p50) |
+
+Benchmark: `tools/core-api-bench` Standard (50k users, 1M audit events over 12 monthly partitions, 50k jobs),
+`baselines/standard/summary.md` (before) and `baselines/standard-pr09/summary.md` (after).
+
+### Range functions (migration 202612271100)
+
+Benchmark, Standard, 30 days, same run (`baselines/standard-pr09`, p50 / p95 ms, audit partitions read):
+
+| Query | Before: view | After: function | Base table (`ref.*`) |
+|---|---|---|---|
+| audit, 30 days | `stats_audit_daily` 646 / 997, 17/17 | `stats_audit_range` 96 / 182, 2/17 | 118 / 145, 2/17 |
+| logins, 30 days | `stats_logins_daily` 789 / 923, 17/17 | `stats_logins_range` 56 / 82, 2/17 | 49 / 62 |
+| audit, 366 days (the maximum) | - | 1562 / 2115, 13/17 | 876 / 1066, 13/17 |
+
+The runner's EXPLAIN of a function call is a Function Scan; the inner plans (`baselines/standard-pr09/inner/`,
+`auto_explain.log_nested_statements` as the plugin role) read `audit_events_2026_11` and `audit_events_2026_12` only:
+pruned at plan time with a custom plan, and at executor start-up with a generic plan (`plan_cache_mode =
+force_generic_plan`: Append "Subplans Removed": 15). Shared buffers 2979 (function) vs 2945 (base table) vs 22936
+(view). The function's inner query runs without parallel workers (the base table uses a Gather), which is why the
+366-day maximum costs 1.8x the base table; it stays bounded by the range cap.
+
+```sql
+SELECT day, module, action, result, n FROM core_api.stats_audit_range(DATE '2026-11-18', DATE '2026-12-18');
+SELECT day, result, n                FROM core_api.stats_logins_range(DATE '2026-11-18', DATE '2026-12-18');
+```
+
+- **Capability**: the view each one replaces. `EXECUTE` is granted only when the provisioned `core_read` lists
+  `stats_audit_daily` / `stats_logins_daily` and the approval covers it (`grant: capability`,
+  `capability: core_read:<view>` in `contracts/core-api/catalog.yaml`); a plugin that holds the view needs no new
+  approval and its approval hash does not change. Inside, `core.plugin_caller()` and `core.plugin_may_read('<view>')`
+  (approved, plugin enabled and active), else 42501. A core role is refused: the core uses the datasets.
+- **Range**: UTC days, `[p_from, p_to)`, both required, `p_from < p_to`, at most 366 days (22023 otherwise). The raw
+  `occurred_at` is filtered before grouping, so only the partitions of the range are read; there is no way to ask for
+  the whole history. The default range (30 days) belongs to the SDK (plan v2 Agent 07), not to SQL.
+- **Columns**: exactly the view's. No scope, actor or target column.
+- **Privacy**: `stats_audit_range` drops buckets of fewer than 5 events (`reporting.AuditMinCount`): a plugin role is
+  not an actor, and whoever sees the plugin's output may hold less than system-wide `audit:read`, the only case in
+  which `core.audit_daily` shows small buckets. This is stricter than `stats_audit_daily`, which keeps every bucket
+  and stays unchanged during the transition. A bucket is `(day, module, action, result)` whatever the range, so
+  overlapping ranges return the same values for the same bucket and cannot be subtracted to reveal a suppressed one.
+  Module and action names of every module stay visible, as in the view (no widening). `stats_logins_range` keeps every
+  bucket, like `core.logins_daily` (day and success/failure only).
+- **Bucket cap**: `stats_audit_range` refuses more than 50000 buckets (54000, "query a shorter range") instead of
+  returning a truncated result; 50000 is about 136 (module, action, result) combinations a day over 366 days (the
+  Standard benchmark has 27). `stats_logins_range` has at most 732 buckets.
+- **Lifecycle**: `experimental` until the SDK wrapper has used them; then `stable` (allowed by the compatibility rules).
+
+### Plugins that need system statistics without an actor
+
+No plugin in the repository reads a `stats_*` view today (only tests). When one does:
+
+1. Numbers shown to a person: `capabilities.datasets_read` + `Deps.Datasets` with the request's actor
+   (`core.audit_daily`, `core.logins_daily`, ...). Permission, scope and small-bucket rules apply per viewer.
+2. Code with no viewer (a job, a computation stored in the plugin's own tables): the range functions above, with the
+   `core_read` capability of the view, or the three views that stay (`stats_users_by_status`, `stats_jobs`,
+   `stats_plugins`).
+3. The plugin's own numbers: SQL on its own schema.
+
+No new SDK in PR-09; the Go wrapper (default 30 days, typed rows) is plan v2 Agent 07.
+
+### Deprecation plan of stats_audit_daily and stats_logins_daily (PR-16)
+
+- **Consumers**: none in the repository (`grep stats_`: tests only). Outside it, a consumer is any manifest whose
+  `capabilities.core_read` lists the view: `core.plugin_grants.core_read` of an installation shows them.
+- **Migration path** (no new approval): `SELECT ... FROM core_api.stats_audit_daily WHERE day >= $1` becomes
+  `SELECT ... FROM core_api.stats_audit_range($1, $2)` (an upper bound is now required, at most 366 days;
+  buckets of fewer than 5 events are no longer returned). `stats_logins_daily` -> `stats_logins_range`, same rows.
+- **Timeline** (plan v2 §10, at least two minor versions):
+  1. this release (PR-09): functions `experimental`, views `stable`, catalog summaries say "superseded by";
+  2. PR-16, next minor: functions `stable`; views `lifecycle: {status: deprecated, replacement: stats_*_range}`;
+     `webkit-plugin check` warns on these two `core_read` entries;
+  3. removal not before two minor versions after step 2, and only when no approved manifest still declares them.
+- **Open point for PR-16**: the functions are granted through the view's `core_read` name. Removing the view also
+  removes that name from the catalog (and `module.PluginManifest.Validate` would refuse it), so the removal must
+  either keep the name as a capability without a view or move the functions to their own capability with an approval
+  migration. Keeping the two views deprecated (they cost nothing unless queried) is the cheaper option.
+- **Rollback**: the down migration drops the two functions and restores the grant mapping; the views were never
+  changed, so a plugin that still reads them is unaffected.
+
 Performance (EXPLAIN on 50k users / 224k audit events in one month / 50k jobs; `tools/perf/explain_reporting.sql`,
 run `PERF_SQL=tools/perf/explain_reporting.sql tools/perf/explain.sh <label>`):
 

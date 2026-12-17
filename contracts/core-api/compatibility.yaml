@@ -263,3 +263,23 @@ objects:
       - "p_group uuid"
       - "p_user uuid"
       - "returns boolean"
+  - id: stats_audit_range
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L2
+    shape:
+      - "p_from date"
+      - "p_to date"
+      - "returns TABLE(day date, module text, action text, result text, n bigint)"
+  - id: stats_logins_range
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L2
+    shape:
+      - "p_from date"
+      - "p_to date"
+      - "returns TABLE(day date, result text, n bigint)"
