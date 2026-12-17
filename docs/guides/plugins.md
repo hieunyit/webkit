@@ -238,7 +238,7 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs <command>   # or: make plugin-syn
 
 | Command | What it does |
 |---|---|
-| `new <id> [--name "<display>"] [--crud [--fields <json-file>]]` | Creates `plugins/<id>/` (layout below), then runs `sync`. `--crud` adds a typed OpenAPI resource API, migration, transactional audit and ETag-protected Go handlers, localized list/detail pages, and create/edit/delete dialogs. `--fields` adds up to 20 validated string/integer/number/boolean/enum fields to the spec, JSONB storage, API validation and localized forms. Review scopes, tenant isolation and domain rules before production. `<id>` matches `^[a-z][a-z0-9_]{1,30}$`. |
+| `new <id> [--name "<display>"] [--crud [--fields <json-file>]]` | Creates `plugins/<id>/` (layout below), then runs `sync`. `--crud` adds a typed OpenAPI resource API, migration, transactional audit and ETag-protected Go handlers, a localized list page with create/edit/delete dialogs. `--fields` adds up to 20 validated string/integer/number/boolean/enum fields to the spec, JSONB storage, API validation and localized forms. Review scopes, tenant isolation and domain rules before production. `<id>` matches `^[a-z][a-z0-9_]{1,30}$`. |
 | `sync [--no-gen-api]` | Validates, checks and regenerates everything derived from the manifests. Run it after every manifest or spec change and commit the result. |
 | `add <git-url>@<tag\|commit> [--path <subdir>] [--force]` | Fetches a **pinned** plugin into `plugins/<id>/`, records it in `plugins.lock`, runs `sync`. Sources: `https://`, `ssh://`, `git@host:path` only (`file://`, `ext::`, `git://`, `http://`, local paths refused); `--path` must stay inside the checkout after resolving symlinks. `plugins.lock` is CODEOWNERS-owned. |
 | `check [--skip s,…] [--only s,…] [--go docker\|local] [--base <ref>] [--sbom <file>]` | The CI gate. Exits non-zero when any step fails. |
@@ -255,7 +255,9 @@ For a metadata-driven CRUD example, create a JSON file such as:
 ```json
 {
   "fields": [
-    { "name": "priority", "type": "enum", "required": true, "values": ["normal", "urgent"], "label": { "vi": "Mức ưu tiên", "en": "Priority" } },
+    { "name": "priority", "type": "enum", "required": true,
+      "values": [{ "value": "normal", "label": { "vi": "Bình thường", "en": "Normal" } }, "urgent"],
+      "label": { "vi": "Mức ưu tiên", "en": "Priority" } },
     { "name": "notes", "type": "string", "label": { "vi": "Ghi chú", "en": "Notes" } },
     { "name": "is_billable", "type": "boolean", "label": { "vi": "Tính phí", "en": "Billable" } }
   ]
@@ -263,8 +265,24 @@ For a metadata-driven CRUD example, create a JSON file such as:
 ```
 
 Then run `node tools/webkit-plugin/bin/webkit-plugin.mjs new help_desk --crud --fields ./fields.json`. Names and enum values
-are validated identifiers; field data is stored in the plugin-owned table's `attributes` JSONB column. The generator
-does not infer permissions, tenant rules, or SQL from field metadata.
+are validated identifiers; an enum value is a bare identifier or `{ "value", "label": { "vi", "en" } }` (the list and the
+form show the label). A boolean field is named `is_*` or `has_*` (API naming rule). Field data is stored in the
+plugin-owned table's `attributes` JSONB column. The generator does not infer permissions, tenant rules, or SQL from
+field metadata.
+
+What `--crud` generates, and what it passes as is (CI job `plugin-scaffold` runs
+`tools/webkit-plugin/test/generated-e2e.sh` on a generated plugin):
+
+- **API**: list with `page_size`/`page_token`/`include_total`, `order_by`, `q`, `status`, `created_at_*`, and
+  `attrs.<field>` for enum and boolean fields; create (201 + `Location` + `ETag`, `Idempotency-Key`); get (`ETag`,
+  `If-None-Match`); JSON Merge Patch and delete with a required `If-Match`. Spectral-clean against `api/.spectral.yaml`.
+- **Go**: `pagination.ServeList` + a `query.Schema` allowlist for the list, `module.Write` (one transaction with the
+  audit record) for every write, field checks in `backend/fields.go`. gofmt- and golangci-clean.
+- **Tests**: `backend/crud_test.go` runs the whole lifecycle on `WEBKIT_TEST_DB` with `testkit.NewWithDBContract`, so
+  every response is checked against the plugin spec; `backend/plugin_test.go` checks the manifest and runs the
+  migration guard (`testkit.CheckPluginMigrations`) without a database.
+- **Web**: one route; search, filters, sort and page live in the URL, a row opens the record as `?item=<id>` in an edit
+  dialog (412 compare dialog, delete with confirmation); choices and yes/no values are shown translated.
 
 ```
 plugins/<id>/

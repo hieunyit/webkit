@@ -282,6 +282,50 @@ jobs:
           path: dist/plugins.sbom.cdx.json
           if-no-files-found: ignore
 
+  # The CRUD sample of `webkit-plugin new --crud --fields` must pass the gates of a real plugin as generated (gofmt,
+  # Spectral, its own tests on Postgres with contract checks, webkit-plugin check, web typecheck).
+  plugin-scaffold:
+    name: Plugins (generated CRUD sample)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+        env:
+          POSTGRES_USER: webkit
+          POSTGRES_PASSWORD: webkit
+          POSTGRES_DB: webkit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web workspace
+        working-directory: web
+        run: npm ci
+
+      - name: Generate a CRUD plugin and run the gates on it
+        env:
+          WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
+        run: tools/webkit-plugin/test/generated-e2e.sh
+
   test-web:
     name: Frontend Tests & Bundle Budget
     runs-on: ubuntu-latest

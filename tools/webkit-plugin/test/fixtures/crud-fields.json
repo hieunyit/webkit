@@ -1,0 +1,7 @@
+{"fields":[
+ {"name":"title","type":"string","required":true,"label":{"vi":"Tiêu đề","en":"Title"}},
+ {"name":"priority","type":"enum","required":true,"values":[{"value":"low","label":{"vi":"Thấp","en":"Low"}},{"value":"medium","label":{"vi":"Trung bình","en":"Medium"}},{"value":"high","label":{"vi":"Cao","en":"High"}}],"label":{"vi":"Mức ưu tiên","en":"Priority"}},
+ {"name":"estimate_hours","type":"number","label":{"vi":"Số giờ ước tính","en":"Estimate (hours)"}},
+ {"name":"seats","type":"integer","label":{"vi":"Số chỗ","en":"Seats"}},
+ {"name":"is_billable","type":"boolean","label":{"vi":"Tính phí","en":"Billable"}}
+]}

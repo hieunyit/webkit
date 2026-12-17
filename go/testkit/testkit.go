@@ -165,6 +165,32 @@ func ReportingCore() module.Module { return reporting.New() }
 // Actor taken from the X-Actor header, Idempotency-Key middleware, and the fake permissions.
 func NewWithDB(t *testing.T, authz Authz, mods ...module.Module) *Env {
 	t.Helper()
+	return newWithDB(t, authz, nil, mods)
+}
+
+// NewWithDBContract is NewWithDB that also checks every exchange of the module's routes against its own OpenAPI
+// document (path relative to the test's package, e.g. "../api/<id>.openapi.yaml"): a handler answering what the spec
+// does not declare fails the test.
+func NewWithDBContract(t *testing.T, authz Authz, spec string, mods ...module.Module) *Env {
+	t.Helper()
+	return newWithDB(t, authz, []string{spec}, mods)
+}
+
+// CheckPluginMigrations runs, without a database, the guard the server applies to a plugin's migrations before
+// running them (own schema only, no DO/EXECUTE, SECURITY DEFINER, GRANT, SET ROLE, core.*): a migration it refuses
+// would stop `migrate` and so the server.
+func CheckPluginMigrations(t *testing.T, p module.Module) {
+	t.Helper()
+	if p.Migrations() == nil {
+		return
+	}
+	if err := migrations.CheckPluginSchema(p.Name(), p.Migrations()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newWithDB(t *testing.T, authz Authz, specs []string, mods []module.Module) *Env {
+	t.Helper()
 	t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "testkit-audit-hmac-key-0123456789abcdef")
 	pool := ConnectDB(t)
 	for _, m := range mods {
@@ -174,7 +200,7 @@ func NewWithDB(t *testing.T, authz Authz, mods ...module.Module) *Env {
 	e.Actor = NewUser(t, pool)
 	app := webkit.New(&config.Config{}).UseCore(audit.New(), webkit.StorageComponent()).Use(mods...). // R3: Deps.Storage
 														Middleware(
-			contract.Middleware(t), // every exchange of a core route is validated against api/core.openapi.yaml
+			contract.Middleware(t, specs...), // every exchange is validated against api/core.openapi.yaml (+ specs)
 			func(next http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if id, err := uuid.Parse(r.Header.Get("X-Actor")); err == nil {
