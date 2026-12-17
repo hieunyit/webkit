@@ -23,7 +23,7 @@ import {
   cn,
   useToast,
 } from '@hieunyit/webkit-ui';
-import { useReportsApi, type Report, type ReportSource } from '../api/client';
+import { useReportsApi, type Report, type ReportSource } from './types';
 import { DashboardGrid } from './DashboardGrid';
 import { ReportBuilder, errorText } from './ReportBuilder';
 import { WidgetEditorDialog } from './WidgetEditorDialog';
@@ -31,7 +31,7 @@ import { findNextSlot, resolveLayouts } from './layoutUtils';
 
 // Reports & Dashboards studio (R2): lists saved/built-in dashboards and renders an interactive 12-column grid
 // where authorized users can add/configure panels from any plugin dataset, drag-and-drop or resize cards, and save.
-export default function ReportsPage() {
+export default function ReportsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { t, i18n } = useTranslation('reports');
   const api = useReportsApi();
   const { preferences, updatePreferences } = useAuth();
@@ -261,7 +261,7 @@ export default function ReportsPage() {
           name: `${current.name}${t('dashboard.copySuffix')}`.slice(0, 120),
           description: current.description,
           is_shared: false,
-          definition: current.definition,
+          definition: { ...current.definition, sources: activeSources },
         },
       });
       await qc.invalidateQueries({ queryKey: ['reports'] });
@@ -295,10 +295,12 @@ export default function ReportsPage() {
   };
 
   return (
-    <PageContainer className="space-y-5">
+    <PageContainer className="col-span-full min-w-0">
+      <section className="space-y-5" aria-label={t('dashboard.homeTitle')}>
       <UnsavedChangesGuard when={layoutDirty && !savingLayout} />
       <PageHeader
-        title={t('title')}
+        headingLevel={embedded ? 2 : 1}
+        title={t('dashboard.homeTitle')}
         description={t('subtitle')}
         actions={
           canWrite && editing === null ? (
@@ -431,7 +433,7 @@ export default function ReportsPage() {
 
                     {canWrite && (
                       <>
-                        {layoutDirty && (
+                        {editLayout && layoutDirty && (
                           <>
                             <Button
                               variant="outline"
@@ -459,15 +461,17 @@ export default function ReportsPage() {
                           </>
                         )}
 
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={activeSources.length >= 12}
-                          onClick={openAddPanel}
-                        >
-                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                          {t('dashboard.addPanel')}
-                        </Button>
+                        {editLayout && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={activeSources.length >= 12}
+                            onClick={openAddPanel}
+                          >
+                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                            {t('dashboard.addPanel')}
+                          </Button>
+                        )}
 
                         <Button
                           variant={editLayout ? 'primary' : 'secondary'}
@@ -478,7 +482,7 @@ export default function ReportsPage() {
                           {editLayout ? t('dashboard.doneLayout') : t('dashboard.editLayout')}
                         </Button>
 
-                        {!current.is_mine && !editLayout && !layoutDirty && (
+                        {!current.is_mine && editLayout && (
                           <Button
                             variant="secondary"
                             size="sm"
@@ -492,7 +496,7 @@ export default function ReportsPage() {
                       </>
                     )}
 
-                    {current.is_mine && canWrite && (
+                    {current.is_mine && canWrite && editLayout && (
                       <>
                         <Button
                           variant="secondary"
@@ -510,7 +514,7 @@ export default function ReportsPage() {
                         </Button>
                       </>
                     )}
-                    {current.is_builtin && canWrite && canManageBuiltins && (
+                    {current.is_builtin && canWrite && canManageBuiltins && editLayout && (
                       <Button variant="danger" size="sm" onClick={() => setDeleting(current)}>
                         {t('delete')}
                       </Button>
@@ -591,6 +595,7 @@ export default function ReportsPage() {
         danger
         error={deleteError}
       />
+      </section>
     </PageContainer>
   );
 }

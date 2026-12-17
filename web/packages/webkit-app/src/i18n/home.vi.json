@@ -9,8 +9,15 @@
     "usersInvited": "{{count}} chờ nhận lời mời",
     "signInsFailed": "Đăng nhập thất bại · 7 ngày",
     "signInsSuccess": "{{count}} lượt đăng nhập thành công trong 7 ngày",
-    "jobsFailed": "Tác vụ thất bại",
-    "jobsWaiting": "{{count}} đang chờ hoặc đang chạy",
+    "jobQueue": "Hàng đợi tác vụ",
+    "jobStates": {
+      "failed": "Thất bại",
+      "queued": "Đang chờ",
+      "running": "Đang chạy",
+      "succeeded": "Hoàn tất",
+      "cancelled": "Đã huỷ",
+      "expired": "Hết hạn"
+    },
     "unread": "Thông báo chưa đọc",
     "openInbox": "Mở hộp thông báo",
     "recent": "Hoạt động gần đây",

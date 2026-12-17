@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { datePlus } from '../../lib/formDates';
+import { DateInput } from '../../lib/DateInput';
 import { SubjectPicker } from '../../lib/SubjectPicker';
 import { useLocalPagination } from '../../lib/urlState';
 import { z } from 'zod';
@@ -417,7 +418,7 @@ export function ScimSection({ createOpen, onCreateOpenChange }: HubCreateProps) 
           error={form.formState.errors.expires_on?.message}
           required
         >
-          <Input type="date" min={datePlus(1)} max={datePlus(365)} {...form.register('expires_on')} />
+          <DateInput type="date" chooseDate={t('admin.audit.chooseDate')} min={datePlus(1)} max={datePlus(365)} {...form.register('expires_on')} />
         </FormField>
       </FormDialog>
 

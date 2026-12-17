@@ -2,8 +2,16 @@ import '@testing-library/jest-dom/vitest';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { axe } from 'vitest-axe';
+import { defineModule } from '@hieunyit/webkit-core';
 import { checkRoutePermissions, renderModule } from '@hieunyit/webkit-testkit';
-import reports from '@webkit-plugin/reports';
+import { RequireBundle } from '../../i18n/lazyBundles';
+import ReportsPage from './ReportsPage';
+
+const ReportPageForTest = () => <RequireBundle name="reports"><ReportsPage /></RequireBundle>;
+const reports = defineModule({
+  id: 'reports-test',
+  routes: [{ path: '/test-reports', page: async () => ({ default: ReportPageForTest }), permission: 'reports:read' }],
+});
 
 // R2: the reports plugin page. Each source of a report is rendered from GET /reports/{id}/results; a source the viewer
 // may not see shows its own permission message, the others still render (bar chart with a table view).
@@ -65,10 +73,10 @@ const datasets = {
   ],
 };
 
-describe('reports plugin (R2)', () => {
-  it('the /reports route needs reports:read', async () => {
+describe('core reports (R2)', () => {
+	it('the reports surface needs reports:read', async () => {
     const res = await checkRoutePermissions(reports, { api: { 'GET /reports': { items: [] } } });
-    const r = res.find((x) => x.path === '/reports');
+		const r = res.find((x) => x.path === '/test-reports');
     expect(r?.permission).toBe('reports:read');
     expect(r?.deniedWithout).toBe(true);
     expect(r?.allowedWith).toBe(true);
@@ -76,7 +84,7 @@ describe('reports plugin (R2)', () => {
 
   it('renders each source for the viewer: a refused source explains why, the other is a chart with a table view', async () => {
     renderModule(reports, {
-      path: '/reports',
+      path: '/test-reports',
       permissions: ['reports:read'],
       api: { [`GET /reports/${overview.id}/results`]: run, 'GET /reports': { items: [overview] } },
     });
@@ -94,7 +102,7 @@ describe('reports plugin (R2)', () => {
 
   it('the builder previews an unsaved definition with only allowlisted fields', async () => {
     const r = renderModule(reports, {
-      path: '/reports',
+      path: '/test-reports',
       permissions: ['reports:read', 'reports:write'],
       api: {
         'GET /reports/datasets': datasets,
@@ -103,7 +111,7 @@ describe('reports plugin (R2)', () => {
         'GET /reports': { items: [overview] },
       },
     });
-    fireEvent.click(await screen.findByRole('button', { name: /new report|báo cáo mới/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /new (report|dashboard)|báo cáo mới|dashboard mới/i }));
     const builder = await screen.findByTestId('report-builder');
     await waitFor(() => expect(within(builder).getAllByRole('option', { name: /Resources|Tài nguyên/ }).length).toBeGreaterThan(0));
     fireEvent.change(within(builder).getByLabelText(/^dataset$/i), { target: { value: 'inventory.resources' } });
@@ -121,7 +129,7 @@ describe('reports plugin (R2)', () => {
   const openEditor = async (definition: unknown) => {
     const report = own(definition);
     const r = renderModule(reports, {
-      path: '/reports',
+      path: '/test-reports',
       permissions: ['reports:read', 'reports:write'],
       api: {
         'GET /reports/datasets': datasets,
@@ -131,6 +139,7 @@ describe('reports plugin (R2)', () => {
         'GET /reports': { items: [report] },
       },
     });
+    fireEvent.click(await screen.findByRole('button', { name: /customize layout|sắp xếp bố cục/i }));
     fireEvent.click(await screen.findByRole('button', { name: /^(edit|sửa)$/i }));
     const builder = await screen.findByTestId('report-builder');
     await within(builder).findAllByRole('group', { name: /metrics|chỉ số/i });
@@ -189,7 +198,7 @@ describe('reports plugin (R2)', () => {
   it.each(['bar', 'line'])('a %s chart draws negative values below the zero line and is accessible', async (chart) => {
     const source = { ...run.sources[1], rows: [['loss', -5], ['gain', 10], ['none', 0]] };
     renderModule(reports, {
-      path: '/reports',
+      path: '/test-reports',
       permissions: ['reports:read'],
       api: { [`GET /reports/${overview.id}/results`]: { ...run, chart, sources: [source] }, 'GET /reports': { items: [overview] } },
     });
@@ -223,7 +232,7 @@ describe('reports plugin (R2)', () => {
     };
     const report = own({ chart: 'bar', sources: [{ dataset_id: 'inventory.resources', query: { metrics: ['count'], group_by: ['kind'] } }] });
     const r = renderModule(reports, {
-      path: '/reports',
+      path: '/test-reports',
       permissions: ['reports:read', 'reports:write'],
       api: {
         'GET /reports/datasets': twoDims,
@@ -235,6 +244,7 @@ describe('reports plugin (R2)', () => {
         'GET /reports': { items: [report] },
       },
     });
+    fireEvent.click(await screen.findByRole('button', { name: /customize layout|sắp xếp bố cục/i }));
     fireEvent.click(await screen.findByRole('button', { name: /^(edit|sửa)$/i }));
     const builder = await screen.findByTestId('report-builder');
     await within(builder).findAllByRole('group', { name: /metrics|chỉ số/i });
@@ -255,7 +265,7 @@ describe('reports plugin (R2)', () => {
   it('axis labels of small values stay distinct', async () => {
     const source = { ...run.sources[1], rows: [['a', 0.15]] };
     renderModule(reports, {
-      path: '/reports',
+      path: '/test-reports',
       permissions: ['reports:read'],
       api: { [`GET /reports/${overview.id}/results`]: { ...run, sources: [source] }, 'GET /reports': { items: [overview] } },
     });
@@ -279,7 +289,7 @@ describe('reports plugin (R2)', () => {
       },
     };
     const r = renderModule(reports, {
-      path: '/reports',
+      path: '/test-reports',
       permissions: ['reports:read'],
       api: {
         'GET /reports/datasets': { items: [{ ...datasets.items[0], time_dimension: 'created_at' }] },
@@ -311,7 +321,7 @@ describe('reports plugin (R2)', () => {
       ],
     });
     const r = renderModule(reports, {
-      path: '/reports',
+      path: '/test-reports',
       permissions: ['reports:read', 'reports:write'],
       api: {
         'GET /reports/datasets': datasets,
@@ -363,7 +373,7 @@ describe('reports plugin (R2)', () => {
       is_mine: true,
     };
     const r = renderModule(reports, {
-      path: '/reports',
+      path: '/test-reports',
       permissions: ['reports:read', 'reports:write'],
       api: {
         'GET /reports': { items: [overview] },
@@ -390,6 +400,7 @@ describe('reports plugin (R2)', () => {
       },
     });
 
+    fireEvent.click(await screen.findByRole('button', { name: /customize layout|sắp xếp bố cục/i }));
     fireEvent.click(await screen.findByRole('button', { name: /add panel|thêm panel/i }));
     const dialog = await screen.findByTestId('widget-editor-dialog');
     // Filter dataset list to another plugin ('billing')
@@ -423,7 +434,7 @@ describe('reports plugin (R2)', () => {
       ],
     });
     const r = renderModule(reports, {
-      path: '/reports',
+      path: '/test-reports',
       permissions: ['reports:read', 'reports:write'],
       api: {
         'GET /reports': { items: [mine] },

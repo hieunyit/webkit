@@ -138,8 +138,8 @@ partitions:
 # The password of each role is WEBKIT_PLUGIN_<ID>_DB_PASSWORD, read by BOTH the migrate Job and the app pods.
 pluginDB:
   # Plugin ids compiled into the image (plugins.lock / `webkit-plugin sync`). The reference image (cmd/server) ships
-  # plugins/inventory and plugins/reports (R2). Empty = no plugin.
-  ids: [inventory, reports]
+  # plugins/inventory. Reports are managed by core and no longer need an isolated plugin database.
+  ids: [inventory]
   # Secret holding WEBKIT_PLUGIN_<ID>_DB_PASSWORD for every id. Empty = "<release>-plugin-db", created by the chart.
   existingSecret: ""
   # When existingSecret is empty: generate a random 32-char password per id once; later upgrades never touch it.

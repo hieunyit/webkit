@@ -13,7 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@hieunyit/webkit-ui';
-import type { ChartType, SourceResult } from '../api/client';
+import type { ChartType, SourceResult } from './types';
 
 type Cell = string | number | boolean | null;
 
@@ -70,10 +70,12 @@ export function ReportChart({
 }) {
   const { t, i18n } = useTranslation('reports');
   const [asTable, setAsTable] = useState(chart === 'table');
+  const [asList, setAsList] = useState(false);
   const [prevChart, setPrevChart] = useState(chart);
   if (prevChart !== chart) {
     setPrevChart(chart);
     setAsTable(chart === 'table');
+    setAsList(false);
   }
 
   const fmt = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
@@ -110,8 +112,6 @@ export function ReportChart({
   if (chart === 'kpi' || dims.length === 0) {
     return (
       <KpiTile
-        source={source}
-        title={title}
         columns={columns}
         rows={rows}
         dims={dims}
@@ -127,10 +127,10 @@ export function ReportChart({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-2">
-      {chartable && (
+      {(chartable || chart === 'table' || asList) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            {metrics.length > 1 && (
+            {chartable && metrics.length > 1 && (
               <Select aria-label={t('chart.metric')} value={metric?.name} onChange={(e) => setSelectedMetric(e.target.value)}>
                 {metrics.map((m) => (
                   <option key={m.name} value={m.name}>
@@ -139,14 +139,28 @@ export function ReportChart({
                 ))}
               </Select>
             )}
-            <Button variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)}>
-              {asTable ? t('chart.showChart') : t('chart.showTable')}
+            {chartable && <Button variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)}>{asTable ? t('chart.showChart') : t('chart.showTable')}</Button>}
+            <Button variant="ghost" size="sm" aria-pressed={asList} onClick={() => setAsList((v) => !v)}>
+              {asList ? t('chart.showTable') : t('chart.showList')}
             </Button>
           </div>
         </div>
       )}
 
-      {chartable && !asTable ? (
+      {asList ? (
+        <ul className="divide-y divide-[var(--wk-border)] overflow-auto text-[length:var(--wk-text-sm)]" data-testid="report-list-view">
+          {rows.map((row, rowIndex) => (
+            <li key={rowIndex} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5">
+              <span className="font-medium text-[var(--wk-fg)]">{show(row[0] ?? null)}</span>
+              <span className="flex flex-wrap gap-x-3 gap-y-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+                {columns.slice(1).map((column, index) => (
+                  <span key={column.name}>{columnLabels[column.name] || column.name}: {show(row[index + 1] ?? null)}</span>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : chartable && !asTable ? (
         chart === 'donut' ? (
           <DonutPlot
             title={`${title} · ${metricLabel}`}
@@ -187,8 +201,6 @@ export function ReportChart({
 }
 
 function KpiTile({
-  source,
-  title,
   columns,
   rows,
   dims,
@@ -197,8 +209,6 @@ function KpiTile({
   show,
   fmt,
 }: {
-  source: SourceResult;
-  title: string;
   columns: NonNullable<SourceResult['columns']>;
   rows: Cell[][];
   dims: NonNullable<SourceResult['columns']>;
@@ -207,7 +217,6 @@ function KpiTile({
   show: (v: Cell) => string;
   fmt: Intl.NumberFormat;
 }) {
-  const { t } = useTranslation('reports');
   const firstMetric = metrics[0];
   const metricIdx = firstMetric ? columns.findIndex((c) => c.name === firstMetric.name) : -1;
 

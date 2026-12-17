@@ -28,7 +28,7 @@ Xây dựng plugin **`webhooks`** (`plugins/webhooks/`) cung cấp hạ tầng t
 4. **Nhật ký, Lưu vết & Bảo mật**:
    - Lưu đầy đủ lịch sử `deliveries` & `delivery_attempts` (HTTP status, latency ms, request headers đã ẩn secret, response body cắt gọn tối đa 4 KB), retention tự động 30 ngày.
    - Secret của mọi endpoint (outbound & inbound) lưu mã hóa **AES-256-GCM** bằng master key `WEBKIT_PLUGIN_WEBHOOKS_MASTER_KEY`.
-   - RBAC chi tiết + Audit đầy đủ (`Deps.Audit`) + `DatasetProvider` cho `plugins/reports`.
+   - RBAC chi tiết + Audit đầy đủ (`Deps.Audit`) + `DatasetProvider` để dashboard lõi truy vấn.
 
 ---
 

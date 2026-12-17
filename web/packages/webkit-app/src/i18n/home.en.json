@@ -9,8 +9,15 @@
     "usersInvited": "{{count}} invited",
     "signInsFailed": "Failed sign-ins · 7 days",
     "signInsSuccess": "{{count}} successful sign-ins in 7 days",
-    "jobsFailed": "Failed jobs",
-    "jobsWaiting": "{{count}} queued or running",
+    "jobQueue": "Job queue",
+    "jobStates": {
+      "failed": "Failed",
+      "queued": "Queued",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "cancelled": "Cancelled",
+      "expired": "Expired"
+    },
     "unread": "Unread notifications",
     "openInbox": "Open inbox",
     "recent": "Recent activity",

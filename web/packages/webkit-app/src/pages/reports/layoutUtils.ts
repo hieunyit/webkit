@@ -1,9 +1,9 @@
-import type { ReportSource, WidgetLayout } from '../api/client';
+import type { ReportSource, WidgetLayout } from './types';
 
-export const GRID_COLS = 12;
-export const MIN_W = 2;
-export const MIN_H = 1;
-export const MAX_H = 8;
+const GRID_COLS = 12;
+const MIN_W = 2;
+const MIN_H = 1;
+const MAX_H = 8;
 
 export function clampLayout(raw: WidgetLayout): WidgetLayout {
   const w = Math.max(MIN_W, Math.min(GRID_COLS, Math.round(raw.w)));
@@ -119,17 +119,6 @@ export function moveWidget(
   if (!item) return layouts;
   next[fromIndex] = clampLayout({ ...item, col: target.col, row: target.row });
   return packLayouts(next, fromIndex);
-}
-
-/** Swaps two widgets cleanly (preserves sizes while exchanging top-left slots). */
-export function swapWidgets(layouts: WidgetLayout[], a: number, b: number): WidgetLayout[] {
-  if (a === b || !layouts[a] || !layouts[b]) return layouts;
-  const next = layouts.map((l) => ({ ...l }));
-  const la = next[a]!;
-  const lb = next[b]!;
-  next[a] = clampLayout({ ...la, col: lb.col, row: lb.row });
-  next[b] = clampLayout({ ...lb, col: la.col, row: la.row });
-  return packLayouts(next, a);
 }
 
 export function resizeWidget(

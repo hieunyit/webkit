@@ -1,5 +1,6 @@
 {
   "settings": {
+    "chooseDate": "Chọn ngày",
     "profile": {
       "loginHistoryTitle": "Lịch sử đăng nhập (30 ngày)",
       "loginWhen": "Thời điểm",

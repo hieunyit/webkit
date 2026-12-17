@@ -2,11 +2,11 @@
   "nav": {
     "reports": "Reports"
   },
-  "title": "Reports & Dashboards",
+  "title": "Dashboard",
   "subtitle": "Interactive dashboards built from datasets. Every number is computed with your current permissions.",
-  "new": "New report",
-  "empty": "No reports yet",
-  "listLabel": "Reports",
+  "new": "New dashboard",
+  "empty": "No dashboards yet",
+  "listLabel": "Dashboards",
   "builtin": "Built-in",
   "shared": "Shared",
   "private": "Private",
@@ -20,6 +20,7 @@
   "deleteBody": "The report \"{{name}}\" will be deleted. This cannot be undone.",
   "deleteBuiltinBody": "The built-in report or dashboard \"{{name}}\" will be permanently removed for every user. This cannot be undone.",
   "dashboard": {
+    "homeTitle": "My dashboards",
     "rangeDefault": "Report default",
     "rangeDaysOption": "Last {{days}} days",
     "editLayout": "Customize layout",
@@ -77,8 +78,8 @@
     "resizeColumn": "Resize {{column}} column"
   },
   "builder": {
-    "newTitle": "New report",
-    "editTitle": "Edit report",
+    "newTitle": "New dashboard",
+    "editTitle": "Edit dashboard",
     "name": "Name",
     "description": "Description",
     "chart": "Chart",
@@ -120,6 +121,7 @@
     "kpi": "KPI tile",
     "empty": "No data for this source.",
     "showTable": "Show table",
+    "showList": "Show as list",
     "showChart": "Show chart",
     "oneDimension": "Charts need exactly one group-by dimension; showing a table.",
     "truncated": "Only the first rows are shown (row limit of the dataset)."

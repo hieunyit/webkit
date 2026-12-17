@@ -1,4 +1,4 @@
-package backend
+package reports
 
 import (
 	"context"
@@ -15,12 +15,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/crud"
 	"github.com/hieunyit/webkit/go/platform/db"
-	apierr "github.com/hieunyit/webkit/go/platform/errors"
 	"github.com/hieunyit/webkit/go/platform/etag"
-	"github.com/hieunyit/webkit/go/platform/httpx"
 	"github.com/hieunyit/webkit/go/platform/pagination"
 	"github.com/hieunyit/webkit/go/platform/validate"
 )
@@ -374,7 +374,7 @@ func (m *Module) visible(r *http.Request) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	rep, err := scanReport(m.deps.DB.QueryRow(r.Context(), `SELECT `+reportCols+` FROM reports.reports
+	rep, err := scanReport(m.deps.DB.QueryRow(r.Context(), `SELECT `+reportCols+` FROM core.reports
 		WHERE id = $1 AND (owner_user_id = $2 OR owner_user_id IS NULL OR is_shared)`, id, me), me)
 	return rep, db.NotFound(err)
 }
@@ -386,9 +386,9 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := m.deps.DB.Query(r.Context(), `SELECT `+reportCols+` FROM (
-			(SELECT * FROM reports.reports WHERE owner_user_id = $1 ORDER BY updated_at DESC, id LIMIT $2)
+			(SELECT * FROM core.reports WHERE owner_user_id = $1 ORDER BY updated_at DESC, id LIMIT $2)
 			UNION
-			(SELECT * FROM reports.reports WHERE (is_shared OR owner_user_id IS NULL) ORDER BY updated_at DESC, id LIMIT $2)
+			(SELECT * FROM core.reports WHERE (is_shared OR owner_user_id IS NULL) ORDER BY updated_at DESC, id LIMIT $2)
 		) r ORDER BY (owner_user_id = $1) DESC NULLS LAST, updated_at DESC, id LIMIT $2`, me, listLimit)
 	if err != nil {
 		httpx.Fail(w, r, err)
@@ -444,7 +444,7 @@ func (m *Module) handleCreate(w http.ResponseWriter, r *http.Request) {
 	def, _ := json.Marshal(body.Definition)
 	now := m.now()
 	rep, err := module.Write(r.Context(), m.deps, func(tx pgx.Tx) (Report, *module.Change, error) {
-		rep, err := scanReport(tx.QueryRow(r.Context(), `INSERT INTO reports.reports (id, name, description, owner_user_id, is_shared, definition, created_at, updated_at)
+		rep, err := scanReport(tx.QueryRow(r.Context(), `INSERT INTO core.reports (id, name, description, owner_user_id, is_shared, definition, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING `+reportCols, db.NewID(), body.Name, body.Description, me, body.IsShared, def, now), me)
 		return rep, change("create", rep, map[string]any{"name": rep.Name, "description": rep.Description, "is_shared": rep.IsShared, "chart": rep.Definition.Chart}), err
 	})
@@ -459,7 +459,7 @@ func (m *Module) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 // editable is a report the caller owns; a built-in or someone else's shared report is 403, an invisible one 404.
 func (m *Module) editable(ctx context.Context, tx pgx.Tx, id, me uuid.UUID) (Report, error) {
-	rep, err := scanReport(tx.QueryRow(ctx, `SELECT `+reportCols+` FROM reports.reports
+	rep, err := scanReport(tx.QueryRow(ctx, `SELECT `+reportCols+` FROM core.reports
 		WHERE id = $1 AND (owner_user_id = $2 OR owner_user_id IS NULL OR is_shared) FOR UPDATE`, id, me), me)
 	if err != nil {
 		return rep, db.NotFound(err)
@@ -509,7 +509,7 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
 		Lock:    func(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Report, error) { return m.editable(ctx, tx, id, me) },
 		Store: func(ctx context.Context, tx pgx.Tx, next Report) (Report, error) {
 			def, _ := json.Marshal(next.Definition)
-			rep, err := scanReport(tx.QueryRow(ctx, `UPDATE reports.reports SET name = $3, description = $4, is_shared = $5,
+			rep, err := scanReport(tx.QueryRow(ctx, `UPDATE core.reports SET name = $3, description = $4, is_shared = $5,
 				definition = $6, updated_at = $7, version = version + 1 WHERE id = $1 AND version = $2 RETURNING `+reportCols,
 				next.ID, next.Version, next.Name, next.Description, next.IsShared, def, m.now()), me)
 			if db.IsNoRows(err) {
@@ -555,7 +555,7 @@ func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err = module.Write(r.Context(), m.deps, func(tx pgx.Tx) (Report, *module.Change, error) {
-		rep, err := scanReport(tx.QueryRow(r.Context(), `SELECT `+reportCols+` FROM reports.reports
+		rep, err := scanReport(tx.QueryRow(r.Context(), `SELECT `+reportCols+` FROM core.reports
 			WHERE id = $1 AND (owner_user_id = $2 OR owner_user_id IS NULL OR is_shared) FOR UPDATE`, id, me), me)
 		if err != nil {
 			return rep, nil, db.NotFound(err)
@@ -570,7 +570,7 @@ func (m *Module) handleDelete(w http.ResponseWriter, r *http.Request) {
 		if err := etag.CheckIfMatch(r, rep.Version); err != nil {
 			return rep, nil, err
 		}
-		if _, err := tx.Exec(r.Context(), `DELETE FROM reports.reports WHERE id = $1`, id); err != nil {
+		if _, err := tx.Exec(r.Context(), `DELETE FROM core.reports WHERE id = $1`, id); err != nil {
 			return rep, nil, err
 		}
 		return rep, change("delete", rep, map[string]any{"name": rep.Name, "is_shared": rep.IsShared}), nil

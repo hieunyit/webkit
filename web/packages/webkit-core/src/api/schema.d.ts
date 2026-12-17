@@ -2483,6 +2483,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Báo cáo của tôi, báo cáo chia sẻ và báo cáo có sẵn */
+        get: operations["listReports"];
+        put?: never;
+        /** Lưu báo cáo mới (mọi dataset phải là dataset người gọi được xem) */
+        post: operations["createReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/datasets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dataset dùng được trong dashboard theo quyền của người gọi */
+        get: operations["listReportDatasets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports:preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Chạy thử một định nghĩa chưa lưu (trình dựng báo cáo) */
+        post: operations["previewReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** Xem báo cáo (của tôi, chia sẻ hoặc có sẵn) */
+        get: operations["getReport"];
+        put?: never;
+        post?: never;
+        /**
+         * Xoá báo cáo của tôi hoặc báo cáo dựng sẵn nếu có quyền quản lý
+         * @description Xoá báo cáo dựng sẵn sẽ gỡ khỏi danh sách của tất cả người dùng. Yêu cầu reports:manage ngoài reports:write.
+         */
+        delete: operations["deleteReport"];
+        options?: never;
+        head?: never;
+        /** Sửa báo cáo của tôi (JSON Merge Patch, If-Match) */
+        patch: operations["updateReport"];
+        trace?: never;
+    };
+    "/reports/{report_id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Chạy báo cáo với quyền của người gọi (không lưu kết quả)
+         * @description Mỗi nguồn chạy qua registry dataset của lõi với người gọi làm actor: quyền của dataset được kiểm, dữ liệu thu hẹp theo phạm vi người gọi. Nguồn không được phép hoặc không có trả error riêng; các nguồn khác vẫn có kết quả.
+         */
+        get: operations["getReportResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3672,6 +3770,73 @@ export interface components {
             readonly version: number;
             content: string;
             readonly published_at: components["schemas"]["Timestamp"];
+        };
+        /** @enum {string} */
+        ChartType: "table" | "bar" | "line" | "area" | "donut" | "kpi";
+        WidgetLayout: {
+            col: number;
+            row: number;
+            w: number;
+            h: number;
+        };
+        ReportSource: {
+            dataset_id: string;
+            query: components["schemas"]["DatasetQuery"];
+            title?: string;
+            chart?: components["schemas"]["ChartType"];
+            layout?: components["schemas"]["WidgetLayout"];
+            column_widths?: {
+                [key: string]: number;
+            };
+        };
+        ReportDefinition: {
+            chart: components["schemas"]["ChartType"];
+            /** @description Nếu có, thay khoảng thời gian của mọi nguồn có time_dimension bằng range_days ngày gần nhất (UTC) lúc chạy */
+            range_days?: number;
+            sources: components["schemas"]["ReportSource"][];
+        };
+        ReportCreate: {
+            name: string;
+            description?: string;
+            is_shared?: boolean;
+            definition: components["schemas"]["ReportDefinition"];
+        };
+        Report: {
+            readonly id: components["schemas"]["Id"];
+            name: string;
+            description: string;
+            /** Format: uuid */
+            readonly owner_user_id: string | null;
+            is_shared: boolean;
+            readonly is_builtin: boolean;
+            readonly is_mine: boolean;
+            definition: components["schemas"]["ReportDefinition"];
+            readonly version: number;
+            readonly created_at: components["schemas"]["Timestamp"];
+            readonly updated_at: components["schemas"]["Timestamp"];
+        };
+        ReportSourceResult: {
+            dataset_id: string;
+            title?: components["schemas"]["I18n"];
+            columns?: {
+                name: string;
+                type: components["schemas"]["DatasetFieldType"];
+                /** @enum {string} */
+                role: "dimension" | "metric";
+            }[];
+            rows?: (string | number | boolean | null)[][];
+            is_truncated?: boolean;
+            error?: {
+                /** @enum {string} */
+                code: "permission_denied" | "not_found" | "validation_failed" | "unavailable";
+                required_permission?: string;
+                detail?: string;
+            };
+        };
+        ReportRun: {
+            report_id?: components["schemas"]["Id"];
+            chart: components["schemas"]["ChartType"];
+            sources: components["schemas"]["ReportSourceResult"][];
         };
     };
     responses: {
@@ -9776,6 +9941,286 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listReports: {
+        parameters: {
+            query?: {
+                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trang báo cáo (của tôi trước, rồi theo updated_at giảm dần) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Report"][];
+                        next_page_token?: string;
+                        total_size?: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    createReport: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportCreate"];
+            };
+        };
+        responses: {
+            /** @description Báo cáo đã lưu */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            /** @description Registry dataset tạm thời không khả dụng (kèm Retry-After) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listReportDatasets: {
+        parameters: {
+            query?: {
+                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh mục dataset */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Dataset"][];
+                        next_page_token?: string;
+                        total_size?: number;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    previewReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    definition: components["schemas"]["ReportDefinition"];
+                };
+            };
+        };
+        responses: {
+            /** @description Kết quả từng nguồn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportRun"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Báo cáo */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    deleteReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                report_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Đã xoá */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            412: components["responses"]["PreconditionFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    updateReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                "If-Match": components["parameters"]["IfMatch"];
+            };
+            path: {
+                report_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": {
+                    name?: string;
+                    description?: string;
+                    is_shared?: boolean;
+                    definition?: components["schemas"]["ReportDefinition"];
+                };
+            };
+        };
+        responses: {
+            /** @description Báo cáo sau khi sửa */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            412: components["responses"]["PreconditionFailed"];
+            /** @description Định dạng Content-Type không được hỗ trợ (yêu cầu application/merge-patch+json) */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+            428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    getReportResults: {
+        parameters: {
+            query?: {
+                /** @description Tạm ghi đè khoảng thời gian (N ngày gần nhất UTC) khi chạy dashboard */
+                range_days?: number;
+            };
+            header?: never;
+            path: {
+                report_id: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Kết quả từng nguồn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportRun"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             429: components["responses"]["RateLimited"];
         };
     };

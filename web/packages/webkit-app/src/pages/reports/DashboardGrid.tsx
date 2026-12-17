@@ -22,7 +22,7 @@ import {
   Select,
   cn,
 } from '@hieunyit/webkit-ui';
-import type { ChartType, Dataset, ReportSource, SourceResult, WidgetLayout } from '../api/client';
+import type { ChartType, Dataset, ReportSource, SourceResult, WidgetLayout } from './types';
 import { ReportChart } from './ReportChart';
 import { clampLayout, findNextSlot, moveWidget, packLayouts, resizeWidget, resolveLayouts } from './layoutUtils';
 import './dashboard.css';

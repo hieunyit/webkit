@@ -22,6 +22,7 @@ import {
 } from '@hieunyit/webkit-ui';
 import { useBulkTable } from '../../../bulk/useBulkTable';
 import { freshGroupIfMatch } from '../../../lib/concurrency';
+import { DateInput } from '../../../lib/DateInput';
 import { toIso, toLocalInput } from '../../../lib/formDates';
 import { enumLabel } from '../../../lib/enumLabel';
 
@@ -179,7 +180,7 @@ function AddMemberDialog({
             </ul>
         )}
         <FormField label={t('admin.groups.member.expiresAt')} description={t('admin.groups.member.expiresHelp')}>
-          <Input type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} />
+          <DateInput type="datetime-local" chooseDate={t('admin.audit.chooseDateTime')} value={expires} onChange={(e) => setExpires(e.target.value)} />
         </FormField>
       </div>
     </FormDialog>
@@ -235,7 +236,7 @@ function EditExpiryDialog({ groupId, member, onClose }: { groupId: string; membe
       <div className="space-y-4">
         {error && <Alert variant="danger" role="alert">{error}</Alert>}
         <FormField label={t('admin.groups.member.expiresAt')} description={t('admin.groups.member.expiresHelpClear')}>
-          <Input type="datetime-local" value={value} onChange={(e) => setValue(e.target.value)} />
+          <DateInput type="datetime-local" chooseDate={t('admin.audit.chooseDateTime')} value={value} onChange={(e) => setValue(e.target.value)} />
         </FormField>
       </div>
     </FormDialog>

@@ -39,6 +39,7 @@ import {
   useWebkitForm,
 } from '@hieunyit/webkit-ui';
 import { datePlus, toIso } from '../../../lib/formDates';
+import { DateInput } from '../../../lib/DateInput';
 import { PermissionPicker } from '../rbac/PermissionPicker';
 
 
@@ -176,7 +177,7 @@ export function ServiceAccountTokensTab({ account }: { account: ServiceAccount }
             <Input {...form.register('name')} />
           </FormField>
           <FormField label={t('admin.tokenExpires')} description={t('admin.serviceAccounts.expiresHelp')} error={form.formState.errors.expires_on?.message} required>
-            <Input type="date" min={datePlus(1)} max={datePlus(364)} {...form.register('expires_on')} />
+            <DateInput type="date" chooseDate={t('admin.audit.chooseDate')} min={datePlus(1)} max={datePlus(364)} {...form.register('expires_on')} />
           </FormField>
         </div>
         <div className="space-y-2">

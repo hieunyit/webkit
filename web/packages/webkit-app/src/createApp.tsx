@@ -585,6 +585,15 @@ export function createApp(options: CreateAppOptions) {
     ),
   });
 
+  // Keep old bookmarks working while dashboards live on Home.
+  const reportsRoute = createRoute({
+    getParentRoute: () => shellLayoutRoute,
+    path: '/reports',
+    beforeLoad: () => {
+      throw redirect({ to: '/' });
+    },
+  });
+
   const inboxRoute = createRoute({
     getParentRoute: () => shellLayoutRoute,
     validateSearch: sanitizeSearch,
@@ -719,6 +728,7 @@ export function createApp(options: CreateAppOptions) {
     sessionExpiredRoute,
     shellLayoutRoute.addChildren([
       homeRoute,
+      reportsRoute,
       inboxRoute,
       settingsIndexRoute,
       ...settingsRoutes,

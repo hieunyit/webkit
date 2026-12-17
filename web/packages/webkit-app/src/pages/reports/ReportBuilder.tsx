@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { collectPages } from '@hieunyit/webkit-core';
 import { Button, Checkbox, DataRegion, FormPage, Input, Label, Select, Textarea } from '@hieunyit/webkit-ui';
-import { useReportsApi, type Dataset, type DatasetQuery, type Report, type ReportDefinition, type ReportRun } from '../api/client';
+import { useReportsApi, type Dataset, type DatasetQuery, type Report, type ReportDefinition, type ReportRun } from './types';
 import { ReportChart } from './ReportChart';
 
 // Report builder: name + chart type + 1-4 sources. Each source: pick a dataset (GET /reports/datasets, already
@@ -11,7 +11,7 @@ import { ReportChart } from './ReportChart';
 // runs the unsaved definition (POST /reports:preview); Save creates or updates (PATCH with If-Match). PATCH replaces
 // the whole definition, so a draft keeps every query field it does not edit (time range, limit, order, row level).
 
-import type { ChartType, ReportSource } from '../api/client';
+import type { ChartType, ReportSource } from './types';
 
 type Filter = NonNullable<DatasetQuery['filters']>[number];
 type FilterSpec = Dataset['filters'][number];

@@ -62,6 +62,7 @@ import { RecoveryCodesList } from '../auth/RecoveryCodesList';
 import { useActiveModules } from '../../shell/plugins';
 import { ADMIN_ACCESS } from '../../shell/adminAccess';
 import { datePlus } from '../../lib/formDates';
+import { DateInput } from '../../lib/DateInput';
 import { parseScope } from '../../lib/scope';
 import { PermissionPicker } from '../admin/rbac/PermissionPicker';
 import { ChangeEmailButton, LoginHistoryCard, NotificationPreferencesCard, RenameFilterButton } from './ProfileExtras';
@@ -994,7 +995,7 @@ function ApiTokensTab({
             <Input {...form.register('name')} />
           </FormField>
           <FormField label={t('settings.tokenExpiresAt')} description={t('settings.tokenMaxExpiry')} error={form.formState.errors.expires_at?.message} required>
-            <Input type="date" min={datePlus(1)} max={datePlus(90)} {...form.register('expires_at')} />
+            <DateInput type="date" chooseDate={t('settings.chooseDate')} min={datePlus(1)} max={datePlus(90)} {...form.register('expires_at')} />
           </FormField>
         </div>
         <FormField label={t('settings.tokenScope')} description={t('settings.tokenScopeHint')} error={form.formState.errors.scope?.message}>

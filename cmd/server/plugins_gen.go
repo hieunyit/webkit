@@ -7,14 +7,12 @@ import (
 	"github.com/hieunyit/webkit/go/webkit"
 
 	inventorybackend "github.com/hieunyit/webkit/plugins/inventory/backend"
-	reportsbackend "github.com/hieunyit/webkit/plugins/reports/backend"
 )
 
 // registerPlugins registers every plugin under plugins/ (sorted by id; the core orders them by requires).
 func registerPlugins(app *webkit.App) {
 	app.UsePlugin(inventorybackend.New())
 	app.PluginFrontendSlots("inventory", "context.switcher", "home.widgets", "list.bulkActions", "search.result")
-	app.UsePlugin(reportsbackend.New())
 	app.PluginGitApprovals(pluginCapabilities) // approval_mode git: the CODEOWNERS-reviewed snapshot
 }
 
@@ -104,37 +102,6 @@ const pluginCapabilities = `{
       "requires": [],
       "tier": "standard",
       "version": "1.0.0",
-      "webkit_compat": ">=1.0.0 <2.0.0"
-    },
-    "reports": {
-      "can_disable": true,
-      "capabilities": {
-        "audit_actions": [
-          "reports.*"
-        ],
-        "datasets_read": [
-          "*"
-        ],
-        "permissions": [
-          "reports:*"
-        ],
-        "routes": [
-          "/reports"
-        ]
-      },
-      "default_enabled": true,
-      "dependencies": [
-        "github.com/go-chi/chi/v5",
-        "github.com/google/uuid",
-        "github.com/jackc/pgx/v5"
-      ],
-      "isolation": "isolated",
-      "limits": {
-        "timeout": "30s"
-      },
-      "requires": [],
-      "tier": "light",
-      "version": "0.1.0",
       "webkit_compat": ">=1.0.0 <2.0.0"
     }
   }

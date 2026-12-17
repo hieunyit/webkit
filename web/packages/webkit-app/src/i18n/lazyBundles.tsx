@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 type I18nInstance = ReturnType<typeof useTranslation>['i18n'];
 
 /** Bundle i18n nạp lười theo vùng (admin, home, settings...): chỉ tải khi vào route tương ứng. */
-export type LazyBundleName = 'admin' | 'home' | 'settings' | 'bulk' | 'plugins';
+export type LazyBundleName = 'admin' | 'home' | 'settings' | 'bulk' | 'plugins' | 'reports';
 
 const loaders: Record<LazyBundleName, () => Promise<[unknown, unknown]>> = {
   admin: () => Promise.all([import('./admin.vi.json'), import('./admin.en.json')]),
@@ -12,6 +12,7 @@ const loaders: Record<LazyBundleName, () => Promise<[unknown, unknown]>> = {
   settings: () => Promise.all([import('./settings.vi.json'), import('./settings.en.json')]),
   bulk: () => Promise.all([import('./bulk.vi.json'), import('./bulk.en.json')]),
   plugins: () => Promise.all([import('./plugins.vi.json'), import('./plugins.en.json')]),
+  reports: () => Promise.all([import('./reports.vi.json'), import('./reports.en.json')]),
 };
 
 // Khoá theo i18n.store (react-i18next trả về wrapper mới ở mỗi lần render nên không dùng chính instance).
@@ -28,10 +29,11 @@ function load(i18n: I18nInstance, name: LazyBundleName) {
   let entry = byName.get(name);
   if (!entry) {
     const e: Entry = { done: false, promise: Promise.resolve() };
+    const namespace = name === 'reports' ? 'reports' : 'core';
     e.promise = loaders[name]()
       .then(([vi, en]) => {
-        i18n.addResourceBundle('vi', 'core', (vi as { default: object }).default, true, true);
-        i18n.addResourceBundle('en', 'core', (en as { default: object }).default, true, true);
+        i18n.addResourceBundle('vi', namespace, (vi as { default: object }).default, true, true);
+        i18n.addResourceBundle('en', namespace, (en as { default: object }).default, true, true);
         e.done = true;
       })
       .catch((err: unknown) => {

@@ -6,8 +6,7 @@
   "workspaces": [
     "packages/*",
     "apps/*",
-    "../plugins/inventory/frontend",
-    "../plugins/reports/frontend"
+    "../plugins/inventory/frontend"
   ],
   "scripts": {
     "build:libs": "npm run build -w @hieunyit/webkit-core && npm run build -w @hieunyit/webkit-ui && npm run build -w @hieunyit/webkit-app && npm run build -w @hieunyit/webkit-testkit",

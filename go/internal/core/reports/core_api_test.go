@@ -1,4 +1,4 @@
-package backend_test
+package reports_test
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	reports "github.com/hieunyit/webkit/go/internal/core/reports"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -17,7 +18,6 @@ import (
 	"github.com/hieunyit/webkit/go/testkit/contract"
 	"github.com/hieunyit/webkit/go/webkit"
 	inventory "github.com/hieunyit/webkit/plugins/inventory/backend"
-	reports "github.com/hieunyit/webkit/plugins/reports/backend"
 )
 
 const overview = "01900000-0000-7000-8000-00000000a001" // built-in report of migration 202612231150
@@ -98,17 +98,23 @@ func TestR_2_ReportsAuthzPerActor(t *testing.T) {
 	pool := testkit.ConnectDB(t)
 	ctx := context.Background()
 	testkit.ResetModuleSchema(t, pool, inventory.Module())
-	testkit.ResetModuleSchema(t, pool, reports.Plain())
 	custA, custB := uuid.New(), uuid.New()
 	admin, scoped, reader, outsider := testkit.NewUser(t, pool), testkit.NewUser(t, pool), testkit.NewUser(t, pool), testkit.NewUser(t, pool)
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM core.reports WHERE owner_user_id = ANY($1::uuid[])`, []uuid.UUID{admin, scoped, reader, outsider})
+		_, _ = pool.Exec(context.Background(), `INSERT INTO core.reports (id, name, description, owner_user_id, is_shared, definition)
+			VALUES ($1, 'Overview: users and resources', 'Users by status (core) next to resources by kind (inventory).', NULL, true,
+			'{"chart":"bar","sources":[{"dataset_id":"core.users_by_status","query":{"metrics":["count"],"group_by":["status"]}},{"dataset_id":"inventory.resources","query":{"metrics":["count"],"group_by":["kind"]}}]}'::jsonb)
+			ON CONFLICT (id) DO NOTHING`, uuid.MustParse(overview))
+	})
 	az := perActor{
 		admin:    testkit.Allow("reports:read", "reports:write", "reports:manage", "user:manage", "resource:read", "audit:read"),
 		scoped:   {Global: map[string]bool{"reports:read": true, "reports:write": true}, Scopes: map[uuid.UUID]bool{custA: true}},
 		reader:   testkit.Allow("reports:read", "reports:write"),
 		outsider: testkit.Allow(),
 	}
-	app := webkit.New(&config.Config{}).UseCore(testkit.AuditCore(), testkit.ReportingCore()).Use(inventory.Module(), reports.Plain()).
-		Middleware(contract.Middleware(t, "../api/reports.openapi.yaml"), func(next http.Handler) http.Handler {
+	app := webkit.New(&config.Config{}).UseCore(testkit.AuditCore(), testkit.ReportingCore(), reports.Component()).Use(inventory.Module()).
+		Middleware(contract.Middleware(t), func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if id, err := uuid.Parse(r.Header.Get("X-Actor")); err == nil {
 					r = r.WithContext(module.WithActor(r.Context(), module.Actor{SubjectType: "user", ID: id}))
@@ -128,12 +134,19 @@ func TestR_2_ReportsAuthzPerActor(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO core.users (id, email, name, status) VALUES ($1, $2, 'Reports Secret', 'active')`, secretID, secretEmail); err != nil {
 		t.Fatal(err)
 	}
+	resourceIDs := make([]uuid.UUID, 0, 4)
 	for i, sc := range []*uuid.UUID{&custA, &custA, &custB, nil} {
+		resourceID := uuid.New()
+		resourceIDs = append(resourceIDs, resourceID)
 		if _, err := pool.Exec(ctx, `INSERT INTO inventory.resources (id, name, kind, owner_user_id, scope_id) VALUES ($1, $2, 'server', $3, $4)`,
-			uuid.New(), "secret-res-"+string(rune('a'+i)), secretID, sc); err != nil {
+			resourceID, "secret-res-"+string(rune('a'+i)), secretID, sc); err != nil {
 			t.Fatal(err)
 		}
 	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM inventory.resources WHERE id = ANY($1::uuid[])`, resourceIDs)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM core.users WHERE id = $1`, secretID)
+	})
 	noPII := func(body string) {
 		t.Helper()
 		for _, s := range []string{secretEmail, "Reports Secret", secretID.String(), "secret-res-", custA.String()} {

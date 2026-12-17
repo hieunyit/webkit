@@ -84,37 +84,6 @@
       "tier": "standard",
       "version": "1.0.0",
       "webkit_compat": ">=1.0.0 <2.0.0"
-    },
-    "reports": {
-      "can_disable": true,
-      "capabilities": {
-        "audit_actions": [
-          "reports.*"
-        ],
-        "datasets_read": [
-          "*"
-        ],
-        "permissions": [
-          "reports:*"
-        ],
-        "routes": [
-          "/reports"
-        ]
-      },
-      "default_enabled": true,
-      "dependencies": [
-        "github.com/go-chi/chi/v5",
-        "github.com/google/uuid",
-        "github.com/jackc/pgx/v5"
-      ],
-      "isolation": "isolated",
-      "limits": {
-        "timeout": "30s"
-      },
-      "requires": [],
-      "tier": "light",
-      "version": "0.1.0",
-      "webkit_compat": ">=1.0.0 <2.0.0"
     }
   }
 }

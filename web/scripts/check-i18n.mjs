@@ -20,6 +20,7 @@ const corePairs = [
   ['packages/webkit-app/src/i18n/settings.vi.json', 'packages/webkit-app/src/i18n/settings.en.json'],
   ['packages/webkit-app/src/i18n/bulk.vi.json', 'packages/webkit-app/src/i18n/bulk.en.json'],
   ['packages/webkit-app/src/i18n/plugins.vi.json', 'packages/webkit-app/src/i18n/plugins.en.json'],
+  ['packages/webkit-app/src/i18n/reports.vi.json', 'packages/webkit-app/src/i18n/reports.en.json'],
   ['packages/webkit-core/src/i18n/vi.json', 'packages/webkit-core/src/i18n/en.json'],
 ];
 
@@ -65,6 +66,7 @@ console.log('i18n key completeness check passed.');
 // Key động (template literal) không kiểm được ở đây; dùng helper có fallback (enumLabel, describeError...).
 const coreBundles = corePairs.map(([vi]) => vi);
 const nsBundles = { core: coreBundles };
+nsBundles.reports = ['packages/webkit-app/src/i18n/reports.vi.json'];
 for (const dir of fs.existsSync('apps/demo/src/modules') ? fs.readdirSync('apps/demo/src/modules') : []) {
   const vi = `apps/demo/src/modules/${dir}/i18n/vi.json`;
   if (fs.existsSync(vi)) nsBundles[dir] = [vi];

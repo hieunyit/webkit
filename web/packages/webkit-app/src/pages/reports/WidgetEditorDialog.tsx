@@ -20,7 +20,7 @@ import {
   type ReportSource,
   type SourceResult,
   type WidgetLayout,
-} from '../api/client';
+} from './types';
 import { errorText } from './ReportBuilder';
 import { ReportChart } from './ReportChart';
 

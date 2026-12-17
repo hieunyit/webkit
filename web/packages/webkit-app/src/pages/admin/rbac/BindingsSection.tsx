@@ -20,6 +20,7 @@ import {
   versionIfMatch,
 } from '@hieunyit/webkit-ui';
 import { formatScope, parseScope } from '../../../lib/scope';
+import { DateInput } from '../../../lib/DateInput';
 import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { errorText } from './RolesSection';
 import { toLocalInput } from '../../../lib/formDates';
@@ -416,7 +417,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
           <Input value={cScope} onChange={(e) => setCScope(e.target.value)} />
         </FormField>
         <FormField label={t('admin.rbac.binding.expiresAt')}>
-          <Input type="datetime-local" value={cExpires} onChange={(e) => setCExpires(e.target.value)} />
+          <DateInput type="datetime-local" chooseDate={t('admin.audit.chooseDateTime')} value={cExpires} onChange={(e) => setCExpires(e.target.value)} />
         </FormField>
       </FormDialog>
       <FormDialog
@@ -434,7 +435,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
       >
         {error && <Alert variant="danger">{error}</Alert>}
         <FormField label={t('admin.rbac.binding.expiresAt')} description={t('admin.rbac.binding.expiresHint')}>
-          <Input type="datetime-local" value={expires} onChange={(e) => setExpires(e.target.value)} />
+          <DateInput type="datetime-local" chooseDate={t('admin.audit.chooseDateTime')} value={expires} onChange={(e) => setExpires(e.target.value)} />
         </FormField>
       </FormDialog>
       <ConfirmDialog

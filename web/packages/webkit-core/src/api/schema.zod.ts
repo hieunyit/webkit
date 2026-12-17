@@ -1272,6 +1272,94 @@ export const PrivacyNoticeInputSchema = /* @__PURE__ */ (() =>
     published_at: true,
   }))();
 
+export const ChartTypeSchema = /* @__PURE__ */ (() =>
+  z.enum(['table', 'bar', 'line', 'area', 'donut', 'kpi']))();
+
+export const WidgetLayoutSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    col: z.int().min(1).max(12),
+    row: z.int().min(1).max(100),
+    w: z.int().min(2).max(12),
+    h: z.int().min(1).max(8),
+  }))();
+
+export const ReportSourceSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    dataset_id: z.string().max(94),
+    query: DatasetQuerySchema,
+    title: z.string().max(120).optional(),
+    chart: ChartTypeSchema.optional(),
+    layout: WidgetLayoutSchema.optional(),
+    column_widths: z.record(z.string(), z.int().min(60).max(900)).optional(),
+  }))();
+
+export const ReportDefinitionSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    chart: ChartTypeSchema,
+    range_days: z.int().min(0).max(366).optional(),
+    sources: z.array(ReportSourceSchema).min(1).max(12),
+  }))();
+
+export const ReportCreateSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    name: z.string().min(1).max(120),
+    description: z.string().max(500).optional(),
+    is_shared: z.boolean().optional(),
+    definition: ReportDefinitionSchema,
+  }))();
+
+export const ReportSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    id: IdSchema,
+    name: z.string(),
+    description: z.string(),
+    owner_user_id: z.uuid().nullable(),
+    is_shared: z.boolean(),
+    is_builtin: z.boolean(),
+    is_mine: z.boolean(),
+    definition: ReportDefinitionSchema,
+    version: z.int(),
+    created_at: TimestampSchema,
+    updated_at: TimestampSchema,
+  }))();
+
+/** Report phía request (bỏ trường readOnly). */
+export const ReportInputSchema = /* @__PURE__ */ (() =>
+  ReportSchema.omit({
+    id: true,
+    owner_user_id: true,
+    is_builtin: true,
+    is_mine: true,
+    version: true,
+    created_at: true,
+    updated_at: true,
+  }))();
+
+export const ReportSourceResultSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    dataset_id: z.string(),
+    title: I18nSchema.optional(),
+    columns: z.array(z.strictObject({
+      name: z.string(),
+      type: DatasetFieldTypeSchema,
+      role: z.enum(['dimension', 'metric']),
+    })).optional(),
+    rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean()]).nullable())).optional(),
+    is_truncated: z.boolean().optional(),
+    error: z.strictObject({
+      code: z.enum(['permission_denied', 'not_found', 'validation_failed', 'unavailable']),
+      required_permission: z.string().optional(),
+      detail: z.string().optional(),
+    }).optional(),
+  }))();
+
+export const ReportRunSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    report_id: IdSchema.optional(),
+    chart: ChartTypeSchema,
+    sources: z.array(ReportSourceResultSchema),
+  }))();
+
 /** Body của POST /auth/sessions. */
 export const CreateSessionBodySchema = /* @__PURE__ */ (() =>
   z.strictObject({
@@ -1651,4 +1739,19 @@ export const ReportClientErrorBodySchema = /* @__PURE__ */ (() =>
     stack: z.string().max(10000).optional(),
     url_path: z.string().max(1024),
     app_version: z.string().max(64),
+  }))();
+
+/** Body của POST /reports:preview. */
+export const PreviewReportBodySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    definition: ReportDefinitionSchema,
+  }))();
+
+/** Body của PATCH /reports/{report_id}. */
+export const UpdateReportBodySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    name: z.string().min(1).max(120).optional(),
+    description: z.string().max(500).optional(),
+    is_shared: z.boolean().optional(),
+    definition: ReportDefinitionSchema.optional(),
   }))();

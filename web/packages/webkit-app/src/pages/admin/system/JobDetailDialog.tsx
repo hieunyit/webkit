@@ -1,19 +1,39 @@
-import React from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { translateErrorCode, useAuth } from '@hieunyit/webkit-core';
 import { enumLabel } from '../../../lib/enumLabel';
-import { Badge, Button, CopyableValue, DataRegion, Dialog, RelativeTime } from '@hieunyit/webkit-ui';
+import { Badge, Button, ConfirmDialog, CopyableValue, DataRegion, Dialog, RelativeTime, useToast, versionIfMatch } from '@hieunyit/webkit-ui';
 
 /** Chi tiết một job nền: GET /jobs/{job_id} (tiến độ, kết quả, lỗi). Tự làm mới khi job còn chạy. */
 export function JobDetailDialog({ jobId, onClose }: { jobId: string | null; onClose: () => void }) {
   const { t } = useTranslation('core');
   const { api } = useAuth();
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const query = useQuery({
     queryKey: ['admin', 'jobs', jobId],
     enabled: jobId !== null,
     queryFn: () => api.GET('/jobs/{job_id}', { path: { job_id: jobId! } }),
     refetchInterval: (q) => (q.state.data && ['queued', 'running'].includes(q.state.data.status) ? 3000 : false),
+  });
+  const retry = useMutation({
+    mutationFn: () => api.POST('/jobs/{job_id}:retry', { path: { job_id: job!.id }, ifMatch: versionIfMatch(job!.version), body: {} }),
+    onSuccess: async () => {
+      toast({ title: t('admin.system.jobRetryQueued'), tone: 'success' });
+      await qc.invalidateQueries({ queryKey: ['admin', 'jobs'] });
+      await query.refetch();
+    },
+  });
+  const cancel = useMutation({
+    mutationFn: () => api.POST('/jobs/{job_id}:cancel', { path: { job_id: job!.id }, ifMatch: versionIfMatch(job!.version), body: {} }),
+    onSuccess: async () => {
+      setConfirmCancel(false);
+      toast({ title: t('admin.system.jobCancelled'), tone: 'success' });
+      await qc.invalidateQueries({ queryKey: ['admin', 'jobs'] });
+      await query.refetch();
+    },
   });
   const job = query.data;
   const pct = job && job.progress.total > 0 ? Math.round((job.progress.processed / job.progress.total) * 100) : 0;
@@ -23,7 +43,13 @@ export function JobDetailDialog({ jobId, onClose }: { jobId: string | null; onCl
       onClose={onClose}
       title={t('admin.system.jobDetailTitle')}
       maxWidthClass="max-w-2xl"
-      footer={<Button onClick={onClose}>{t('app.close')}</Button>}
+      footer={<div className="flex w-full flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {job?.status === 'failed' && <Button variant="secondary" disabled={retry.isPending} onClick={() => retry.mutate()}>{t('admin.retryJob')}</Button>}
+          {job?.is_cancellable && <Button variant="danger" disabled={cancel.isPending} onClick={() => setConfirmCancel(true)}>{t('admin.cancelJob')}</Button>}
+        </div>
+        <Button onClick={onClose}>{t('app.close')}</Button>
+      </div>}
     >
       <DataRegion isLoading={query.isLoading} error={query.error} isEmpty={false} onRetry={() => void query.refetch()}>
         {job && (
@@ -46,11 +72,17 @@ export function JobDetailDialog({ jobId, onClose }: { jobId: string | null; onCl
             <dd>
               {job.progress.processed}/{job.progress.total} ({pct}%)
               <progress className="ml-2 align-middle" max={100} value={pct} aria-label={t('admin.system.jobProgress')} />
+              {job.progress_message && <span className="mt-1 block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{job.progress_message}</span>}
             </dd>
+            {job.created_by && <><dt className="text-[var(--wk-muted-fg)]">{t('admin.system.jobCreatedBy')}</dt><dd><CopyableValue value={job.created_by} /></dd></>}
             <dt className="text-[var(--wk-muted-fg)]">{t('admin.colCreated')}</dt>
             <dd>
               <RelativeTime value={job.created_at} />
             </dd>
+            {job.started_at && <><dt className="text-[var(--wk-muted-fg)]">{t('admin.system.jobStarted')}</dt><dd><RelativeTime value={job.started_at} /></dd></>}
+            {job.run_at && <><dt className="text-[var(--wk-muted-fg)]">{t('admin.system.jobRunAt')}</dt><dd><RelativeTime value={job.run_at} /></dd></>}
+            {job.updated_at && <><dt className="text-[var(--wk-muted-fg)]">{t('admin.system.updatedAt')}</dt><dd><RelativeTime value={job.updated_at} /></dd></>}
+            {job.attempt !== undefined && <><dt className="text-[var(--wk-muted-fg)]">{t('admin.system.jobAttempts')}</dt><dd>{job.attempt}{job.max_attempts !== undefined ? ` / ${job.max_attempts}` : ''}</dd></>}
             {job.finished_at && (
               <>
                 <dt className="text-[var(--wk-muted-fg)]">{t('admin.system.jobFinished')}</dt>
@@ -82,9 +114,23 @@ export function JobDetailDialog({ jobId, onClose }: { jobId: string | null; onCl
                 </dd>
               </>
             )}
+            {job.payload !== undefined && job.payload !== null && (
+              <>
+                <dt className="text-[var(--wk-muted-fg)]">{t('admin.system.jobPayload')}</dt>
+                <dd><pre className="max-h-48 overflow-auto rounded bg-[var(--wk-subtle)] p-2 font-mono text-[length:var(--wk-text-xs)]">{JSON.stringify(job.payload, null, 2)}</pre></dd>
+              </>
+            )}
           </dl>
         )}
       </DataRegion>
+      <ConfirmDialog
+        open={confirmCancel}
+        onClose={() => setConfirmCancel(false)}
+        onConfirm={async () => { await cancel.mutateAsync(); }}
+        title={t('admin.system.jobCancelTitle')}
+        description={t('admin.system.jobCancelDesc')}
+        loading={cancel.isPending}
+      />
     </Dialog>
   );
 }

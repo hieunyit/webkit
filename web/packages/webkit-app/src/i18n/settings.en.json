@@ -1,5 +1,6 @@
 {
   "settings": {
+    "chooseDate": "Choose date",
     "profile": {
       "loginHistoryTitle": "Login history (30 days)",
       "loginWhen": "When",

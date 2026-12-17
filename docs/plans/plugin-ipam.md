@@ -31,7 +31,7 @@ Xây dựng plugin **`ipam`** (`plugins/ipam/`) — hệ thống **IP Address Ma
    - Export Go service `ipam.allocator` + DB view `ipam_api.ip_summary`, `ipam_api.subnet_utilization` để:
      - `plugins/inventory` hiển thị ngay danh sách IP của server qua slot UI.
      - `plugins/ansible` lấy `ansible_host` hoặc gọi cấp phát IP mới cho VM.
-     - `plugins/reports` vẽ dashboard sử dụng IP theo Site/VLAN/Khách hàng.
+     - Dashboard lõi sử dụng dataset IP theo Site/VLAN/Khách hàng.
      - `plugins/ai_mcp` trả lời câu hỏi *"Tìm IP trống trong VLAN Prod DB"* hoặc *"IP 10.10.1.45 đang gắn cho server nào?"*.
 5. **Tùy chọn quét phát hiện mạng (Optional Discovery Sidecar `tools/ipam-scanner`)**:
    - Giống `tools/ansible-ssh-executor`, để giữ `plugins/ipam` chạy `isolation: isolated` trên Distroless (không cần quyền `CAP_NET_RAW` hay binary `fping`/`nmap` trong container `webkit`):
@@ -80,7 +80,7 @@ Xây dựng plugin **`ipam`** (`plugins/ipam/`) — hệ thống **IP Address Ma
    • plugins/inventory ◄── Slot UI (Tab IP trên Resource Detail + nút Cấp phát IP nhanh)
    • plugins/ansible   ◄── Service ipam.allocator / ipam_api.ip_summary
    • plugins/webhooks  ◄── Events: ipam.ip.allocated, ipam.subnet.threshold_exceeded, ipam.rogue_ip.detected
-   • plugins/reports   ◄── DatasetProvider: ipam.subnets, ipam.addresses
+   • core reports      ◄── DatasetProvider: ipam.subnets, ipam.addresses
    • plugins/ai_mcp    ◄── Tools: ipam_find_ip, ipam_list_subnets, ipam_allocate_ip (2-step confirm)
 ```
 

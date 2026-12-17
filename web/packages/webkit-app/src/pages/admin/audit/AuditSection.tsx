@@ -97,9 +97,9 @@ function AuditDatePicker({
   return (
     <div ref={root} onKeyDown={(event) => { if (event.key === 'Escape') onOpenChange(false); }} className="relative grid gap-1 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
       <span id={`${id}-label`}>{label}</span>
-      <button id={id} type="button" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-calendar`} onClick={() => { const activeDate = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date(); setMonth(new Date(activeDate.getFullYear(), activeDate.getMonth(), 1)); onOpenChange(!open); }} className="inline-flex h-9 min-w-[10.5rem] items-center justify-start gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]">
+      <button id={id} type="button" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-calendar`} onClick={() => { const activeDate = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date(); setMonth(new Date(activeDate.getFullYear(), activeDate.getMonth(), 1)); onOpenChange(!open); }} className="inline-flex h-9 w-full min-w-0 items-center justify-start gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]">
         <CalendarDays className="h-4 w-4" aria-hidden="true" />
-        <span id={`${id}-value`}>{selected ? dateFormat.format(selected) : chooseDate}</span>
+        <span id={`${id}-value`} className="truncate">{selected ? value : chooseDate}</span>
       </button>
       {open && (
         <div id={`${id}-calendar`} role="dialog" aria-label={label} className="absolute left-0 top-full z-30 mt-1 w-72 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 text-[var(--wk-fg)] shadow-[var(--wk-shadow-md)]">
@@ -291,27 +291,30 @@ export function AuditSection() {
     <ListPage
       filterControls={
         <>
-          <fieldset className="min-w-0 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-subtle)]/40 p-3">
+          <fieldset className="w-full min-w-0 max-w-[32rem] rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-subtle)]/40 p-3">
             <legend className="px-1 text-[length:var(--wk-text-xs)] font-medium text-[var(--wk-muted-fg)]">
               <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />{t('admin.audit.dateRange')}</span>
             </legend>
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 items-end gap-2">
+              <div className="col-span-2 grid min-w-0 grid-cols-2 gap-2">
                 <AuditDatePicker id="audit-from-date" label={t('admin.audit.from')} value={url.from} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} max={url.to || undefined} open={openDatePicker === 'from'} onOpenChange={(open) => setOpenDatePicker(open ? 'from' : null)} onChange={(from) => setUrl({ from, page_token: '' })} />
                 <AuditDatePicker id="audit-to-date" label={t('admin.audit.to')} value={url.to} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} min={url.from || undefined} open={openDatePicker === 'to'} onOpenChange={(open) => setOpenDatePicker(open ? 'to' : null)} onChange={(to) => setUrl({ to, page_token: '' })} />
               </div>
-              <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t('admin.audit.quickRanges')}>
-                {[7, 30, 90].map((days) => (
-                  <Button key={days} type="button" size="sm" variant={activeDatePreset === String(days) ? 'secondary' : 'ghost'} aria-pressed={activeDatePreset === String(days)} onClick={() => setDatePreset(days)}>
-                    {t(`admin.audit.last${days}Days`)}
-                  </Button>
-                ))}
-              </div>
-              {(url.from || url.to) && (
-                <Button type="button" size="sm" variant="ghost" className="gap-1" onClick={() => setUrl({ from: '', to: '', page_token: '' })}>
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />{t('admin.audit.clearDates')}
-                </Button>
-              )}
+              <details className="col-span-2 min-w-0 text-[length:var(--wk-text-xs)]">
+                <summary className="w-fit cursor-pointer rounded px-1 py-0.5 text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]">{t('admin.audit.quickRanges')}</summary>
+                <div className="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label={t('admin.audit.quickRanges')}>
+                  {[7, 30, 90].map((days) => (
+                    <Button key={days} type="button" size="sm" variant={activeDatePreset === String(days) ? 'secondary' : 'ghost'} aria-pressed={activeDatePreset === String(days)} onClick={() => setDatePreset(days)}>
+                      {t(`admin.audit.last${days}Days`)}
+                    </Button>
+                  ))}
+                  {(url.from || url.to) && (
+                    <Button type="button" size="sm" variant="ghost" className="gap-1" onClick={() => setUrl({ from: '', to: '', page_token: '' })}>
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />{t('admin.audit.clearDates')}
+                    </Button>
+                  )}
+                </div>
+              </details>
             </div>
           </fieldset>
           {!url.actor && (

@@ -34,7 +34,7 @@
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "tsc -p tsconfig.build.json",
-    "postbuild": "node ../../scripts/prune-dist.mjs",
+    "postbuild": "node ../../scripts/copy-css-assets.mjs src dist && node ../../scripts/prune-dist.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {

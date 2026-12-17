@@ -2,11 +2,11 @@
   "nav": {
     "reports": "Báo cáo"
   },
-  "title": "Báo cáo & Dashboard",
+  "title": "Dashboard",
   "subtitle": "Dashboard tương tác dựng từ dataset. Mọi con số đều tính theo quyền hiện tại của bạn.",
-  "new": "Báo cáo mới",
-  "empty": "Chưa có báo cáo nào",
-  "listLabel": "Danh sách báo cáo",
+  "new": "Dashboard mới",
+  "empty": "Chưa có dashboard nào",
+  "listLabel": "Danh sách dashboard",
   "builtin": "Có sẵn",
   "shared": "Chia sẻ",
   "private": "Riêng tư",
@@ -20,6 +20,7 @@
   "deleteBody": "Báo cáo \"{{name}}\" sẽ bị xoá và không khôi phục được.",
   "deleteBuiltinBody": "Báo cáo hoặc dashboard có sẵn \"{{name}}\" sẽ bị xoá vĩnh viễn khỏi danh sách của tất cả người dùng. Không thể hoàn tác.",
   "dashboard": {
+    "homeTitle": "Dashboard của tôi",
     "rangeDefault": "Theo mặc định báo cáo",
     "rangeDaysOption": "{{days}} ngày qua",
     "editLayout": "Sắp xếp bố cục",
@@ -77,8 +78,8 @@
     "resizeColumn": "Kéo chỉnh độ rộng cột {{column}}"
   },
   "builder": {
-    "newTitle": "Báo cáo mới",
-    "editTitle": "Sửa báo cáo",
+    "newTitle": "Dashboard mới",
+    "editTitle": "Sửa dashboard",
     "name": "Tên",
     "description": "Mô tả",
     "chart": "Biểu đồ",
@@ -120,6 +121,7 @@
     "kpi": "Thẻ KPI",
     "empty": "Nguồn này không có dữ liệu.",
     "showTable": "Xem dạng bảng",
+    "showList": "Xem dạng danh sách",
     "showChart": "Xem biểu đồ",
     "oneDimension": "Biểu đồ cần đúng một chiều nhóm; đang hiển thị dạng bảng.",
     "truncated": "Chỉ hiển thị các dòng đầu (giới hạn số dòng của dataset)."

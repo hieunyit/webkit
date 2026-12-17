@@ -8,6 +8,7 @@ import { RequireBundle } from '../i18n/lazyBundles';
 import { NOTIFICATION_COUNT_KEY } from '../shell/notificationKeys';
 
 type Row = (string | number | boolean | null)[];
+const ReportsHome = React.lazy(() => import('./reports/ReportsHome'));
 
 /** Tổng của cột cuối (chỉ số count) trên các dòng có giá trị chiều đầu tiên nằm trong `keys` (bỏ trống = mọi dòng). */
 function sum(rows: Row[], ...keys: string[]): number {
@@ -70,6 +71,38 @@ function Stat({ label, to, search, query, value, detail, attention = false }: St
         </>
       </DataRegion>
       </div>
+    </Card>
+  );
+}
+
+function JobQueuePanel({ query }: { query: StatProps['query'] }) {
+  const { t } = useTranslation('core');
+  const states = ['failed', 'queued', 'running', 'succeeded', 'cancelled', 'expired'];
+  return (
+    <Card>
+      <CardHeader bordered>
+        <CardTitle>{t('home.jobQueue')}</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <DataRegion compact isLoading={query.isLoading && !query.data} error={query.data ? undefined : query.error} isEmpty={false} onRetry={() => void query.refetch()}>
+          <ul className="divide-y divide-[var(--wk-border)]">
+            {states.map((state) => (
+              <li key={state}>
+                <Link
+                  to={'/admin/system' as never}
+                  search={{ tab: 'jobs', jstatus: state } as never}
+                  className="flex items-center justify-between gap-3 py-2 text-[length:var(--wk-text-sm)] hover:text-[var(--wk-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
+                >
+                  <span>{t(`home.jobStates.${state}`)}</span>
+                  <span className={`font-semibold tabular-nums ${state === 'failed' && sum(query.data ?? [], state) > 0 ? 'text-[var(--wk-danger)]' : 'text-[var(--wk-fg)]'}`}>
+                    {sum(query.data ?? [], state).toLocaleString()}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </DataRegion>
+      </CardContent>
     </Card>
   );
 }
@@ -183,22 +216,23 @@ function Home() {
             detail={(r) => t('home.signInsSuccess', { count: sum(r, 'success') })}
           />
         )}
-        {system && (
-          <Stat
-            label={t('home.jobsFailed')}
-            to="/admin/system"
-            search={{ tab: 'jobs', jstatus: 'failed' }}
-            query={jobs}
-            value={(r) => sum(r, 'failed')}
-            attention
-            detail={(r) => t('home.jobsWaiting', { count: sum(r, 'queued', 'running') })}
-          />
-        )}
         {inboxEnabled && <Stat label={t('home.unread')} to="/inbox" query={unread} value={(r) => sum(r)} detail={() => t('home.openInbox')} />}
         </div>
       </section>
 
+      {system && (
+        <section aria-label={t('home.jobQueue')} className="space-y-3">
+          <h2 className="text-[length:var(--wk-text-lg)] font-semibold">{t('home.jobQueue')}</h2>
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <JobQueuePanel query={jobs} />
+          </div>
+        </section>
+      )}
+
       {audit && <RecentActivity />}
+      <React.Suspense fallback={null}>
+        <ReportsHome />
+      </React.Suspense>
       <Slot name="home.widgets" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3" />
     </PageContainer>
   );

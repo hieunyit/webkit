@@ -109,8 +109,8 @@ The caps in rule 8 are **per pod**, like the DB pools; nothing coordinates them 
 Two more facts bound the load. Each query ends at its dataset timeout (5 s by default, 15 s at most). Core datasets run
 on the core pool, so at most `min(8, db.max_conns)` per pod reach Postgres, inside the connection budget checked at
 start; with the default `db.max_conns: 10` that can be 8 of the pod's 10 connections. A plugin's datasets are bounded
-by the plugin's own pool. The 60/min limit covers the core routes only: a report run by `plugins/reports` (up to 4
-sources) is bounded by the concurrency caps, not by that limit.
+by the plugin's own pool. The 60/min limit also covers saved dashboard execution and preview (up to 12 sources), so
+dashboard queries share the per-actor rate limit and dataset concurrency caps.
 
 When 8 x R aggregate queries are too many for the primary, the options are, cheapest first (none is built in yet):
 
@@ -196,14 +196,16 @@ base table with a job when its definition changes.
   which the 15 s cache already assumes.
 - Long-range or heavy reports belong in event-built tables (§5) or on the replica, never in a longer dataset timeout.
 
-## 7. Sample plugin `plugins/reports`
+## 7. Core dashboards
 
-`isolation: isolated`, `datasets_read: [core.*, inventory.*]`, no `core_read`: saved definitions (1-4 sources of
-dataset + query, chart `table|bar|line`, optional `range_days`) in schema `reports`, executed only through
-`Deps.Datasets` as the viewer; results are never stored. The built-in report *Overview: users and resources* combines
+Saved definitions (up to 12 sources of dataset + query, chart `table|bar|line|area|donut|kpi`, optional `range_days`)
+live in `core.reports`, executed only through `Deps.Datasets` as the viewer; results are never stored. The built-in
+dashboard *Overview: users and resources* combines
 `core.users_by_status` and `inventory.resources`: an admin sees both; a user with `resource:read` on one customer sees
 that customer's resources and a `permission_denied` (`user:manage`) for the users source. The page is a lazy chunk
 with a small SVG chart (no chart library, single hue, hover/focus values), a table view for every chart, vi/en strings.
+Existing installations migrate saved definitions from `reports.reports` to `core.reports`; the legacy plugin role is
+disabled after the copy. The `/reports` API paths remain stable.
 
 ## 8. Make a business module reportable
 
@@ -221,7 +223,7 @@ This keeps the module responsible for its data and the dataset provider responsi
 4. **Test the boundary.** Cover a permitted viewer, a viewer missing the permission, two viewers with different
    scopes, an empty result, the maximum row count, and a timeout. Include a test proving that no identifying columns
    leave the provider. Run `make plugin-sync` and the API, capability, i18n, and budget checks before merging.
-5. **Use the built-in report experience.** The Reports builder discovers all paginated datasets and presents their
+5. **Use the core dashboard experience.** The dashboard builder discovers all paginated datasets and presents their
    localized fields. A saved report stores only the query definition; each source runs as the current viewer. Multiple
    metrics can be selected in the chart, the table remains available, and CSV exports only the rows returned to that
    viewer. A truncated-result notice means the dataset row limit was reached; CSV does not bypass that limit.

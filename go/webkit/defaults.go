@@ -19,6 +19,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/privacy"
 	"github.com/hieunyit/webkit/go/internal/core/rbac"
 	"github.com/hieunyit/webkit/go/internal/core/reporting"
+	"github.com/hieunyit/webkit/go/internal/core/reports"
 	"github.com/hieunyit/webkit/go/internal/core/search"
 	"github.com/hieunyit/webkit/go/internal/core/settings"
 	"github.com/hieunyit/webkit/go/internal/core/sso"
@@ -127,7 +128,7 @@ func (a *App) installCore() {
 	mods := []module.Module{
 		c.settings, c.jobs, audit.Component(), c.notify, c.mcp,
 		c.rbac, c.auth, sso.Component(ssoCfg, c.auth), me.Component(c.auth), c.iam,
-		c.dataio, c.storage, search.Component(), reporting.Component(), c.privacy, c.system, c.plugins, coreExports{pool: a.Pool},
+		c.dataio, c.storage, search.Component(), reporting.Component(), reports.Component(), c.privacy, c.system, c.plugins, coreExports{pool: a.Pool},
 	}
 	pre := make([]component, 0, len(mods)+len(a.comps))
 	for _, m := range mods {
