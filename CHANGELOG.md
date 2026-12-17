@@ -8,6 +8,12 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Duyệt năng lực plugin: mỗi view `core_read` và `notify` hiện mức rủi ro (L2 vàng, L3 đỏ) và loại dữ liệu cá nhân lấy
+  từ catalog `contracts/core-api/catalog.yaml` (sinh bằng `make core-api-gen`), thay cho nhãn gõ tay chỉ có
+  `users_contact`; `group_members_public` và các view thống kê giờ cũng được gắn nhãn. Manifest plugin có thể khai
+  `profile: standard@1 | internal@1` và `capabilities.use` (gói quyền có phiên bản, xem `docs/guides/plugin-profiles.md`);
+  `webkit-plugin sync`/`check` in khác biệt quyền theo rủi ro và tách thay đổi quyền (cần duyệt lại) khỏi thay đổi chỉ
+  metadata. Hash duyệt của plugin hiện có không đổi.
 - Lọc nhật ký kiểm toán theo kết quả "Thất bại" không ra sự kiện nào: giao diện và spec dùng `failed` trong khi server lưu
   và trả `failure` (lọc `failure` còn bị 422). Nay `AuditEvent.result` và tham số `result` dùng `failure`; `failed` vẫn
   được nhận và hiểu là `failure`, link cũ `?result=failed` vẫn mở đúng.

@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@hieunyit/webkit-ui';
 import type { PluginCapabilities } from './api';
+import { CAPABILITY_FUNCTION_CATALOG, CORE_READ_CATALOG, type CoreApiObjectInfo } from './coreApiCatalog.gen';
 
 /** Thứ tự hiển thị năng lực (giống danh sách quyền của app Android: nhạy cảm trước). */
 const CAPABILITY_KINDS = [
@@ -66,18 +67,38 @@ export function useFormatStorage(): StorageFormatter {
 }
 
 /**
- * Giá trị năng lực chạm dữ liệu cá nhân (PII): hiện nhãn riêng trong danh sách và phần khác biệt. `users_contact` là
- * view core_api có e-mail người dùng; plugin chỉ có khi khai riêng (users_public không có e-mail).
+ * Mức rủi ro (L0–L4, plan v2 §3.3) và dữ liệu cá nhân của một giá trị năng lực, lấy từ catalog core_api
+ * (coreApiCatalog.gen.ts sinh từ contracts/core-api/catalog.yaml, không gõ tay): mỗi view của core_read, và năng lực
+ * được một hàm core_api kiểm tra (notify -> notify_send).
  */
-const PII_VALUES: Partial<Record<CapabilityKind, ReadonlySet<string>>> = { core_read: new Set(['users_contact']) };
-const isPii = (kind: CapabilityKind, v: string) => PII_VALUES[kind]?.has(v) ?? false;
+function valueInfo(kind: CapabilityKind, v: string): CoreApiObjectInfo | undefined {
+  if (kind === 'core_read') return CORE_READ_CATALOG[v];
+  if (v === '✓') return CAPABILITY_FUNCTION_CATALOG[kind];
+  return undefined;
+}
 
-function PiiBadge() {
+/** L1 trở xuống là mức profile đã duyệt: không gắn nhãn, tránh nhiễu. */
+const showsRisk = (info: CoreApiObjectInfo | undefined): info is CoreApiObjectInfo => !!info && info.risk >= 'L2';
+
+/** Nhãn rủi ro (L2 vàng, L3+ đỏ) và nhãn dữ liệu cá nhân cho một giá trị, theo catalog. */
+function ValueBadges({ kind, value }: { kind: CapabilityKind; value: string }) {
   const { t } = useTranslation('core');
+  const info = valueInfo(kind, value);
+  if (!showsRisk(info)) return null;
+  const variant = info.risk >= 'L3' ? 'danger' : 'warning';
   return (
-    <Badge variant="danger" className="ml-1.5" data-testid="wk-capability-pii">
-      {t('plugins.cap.pii')}
-    </Badge>
+    <>
+      <Badge variant={variant} className="ml-1.5" data-testid="wk-capability-risk" data-risk={info.risk}>
+        {t('plugins.cap.riskLevel', { level: info.risk })}
+      </Badge>
+      {info.personalData.length > 0 && (
+        <Badge variant={variant} className="ml-1.5" data-testid="wk-capability-pii">
+          {t('plugins.cap.pii', {
+            fields: info.personalData.map((f) => t(`plugins.cap.personalField.${f}`, { defaultValue: f })).join(', '),
+          })}
+        </Badge>
+      )}
+    </>
   );
 }
 
@@ -168,7 +189,7 @@ export function CapabilityList({ caps }: { caps: PluginCapabilities }) {
                       <code className="rounded-[var(--wk-r-1)] bg-[var(--wk-subtle)] px-1.5 py-0.5 text-[length:var(--wk-text-xs)]">
                         {v === '✓' ? t('plugins.cap.yes') : v}
                       </code>
-                      {isPii(kind, v) && <PiiBadge />}
+                      <ValueBadges kind={kind} value={v} />
                     </li>
                   ))}
                 </ul>
@@ -204,7 +225,7 @@ export function CapabilityDiffView({ diff }: { diff: CapabilityDiff[] }) {
               <div key={`+${v}`} className="text-[var(--wk-success)]">
                 <span aria-hidden="true">+</span>
                 <span className="sr-only">{t('plugins.cap.added')}:</span> {v}
-                {isPii(d.kind, v) && <PiiBadge />}
+                <ValueBadges kind={d.kind} value={v} />
               </div>
             ))}
             {d.removed.map((v) => (

@@ -1,0 +1,183 @@
+{
+  "_comment": "Code generated from contracts/core-api/catalog.yaml and profiles.yaml by `make core-api-gen`; DO NOT EDIT.",
+  "core_read": {
+    "group_member_counts": {
+      "risk": "L2",
+      "personal_data": [],
+      "status": "stable"
+    },
+    "group_members_public": {
+      "risk": "L2",
+      "personal_data": [
+        "membership"
+      ],
+      "status": "stable"
+    },
+    "groups_public": {
+      "risk": "L1",
+      "personal_data": [],
+      "status": "stable"
+    },
+    "stats_audit_daily": {
+      "risk": "L2",
+      "personal_data": [],
+      "status": "stable"
+    },
+    "stats_jobs": {
+      "risk": "L2",
+      "personal_data": [],
+      "status": "stable"
+    },
+    "stats_logins_daily": {
+      "risk": "L2",
+      "personal_data": [],
+      "status": "stable"
+    },
+    "stats_plugins": {
+      "risk": "L2",
+      "personal_data": [],
+      "status": "stable"
+    },
+    "stats_users_by_status": {
+      "risk": "L2",
+      "personal_data": [],
+      "status": "stable"
+    },
+    "users_contact": {
+      "risk": "L3",
+      "personal_data": [
+        "name",
+        "email"
+      ],
+      "status": "stable"
+    },
+    "users_directory": {
+      "risk": "L1",
+      "personal_data": [
+        "name"
+      ],
+      "status": "stable"
+    },
+    "users_public": {
+      "risk": "L1",
+      "personal_data": [
+        "name"
+      ],
+      "status": "stable"
+    }
+  },
+  "capabilities": {
+    "audit_actions": {
+      "risk": "L1",
+      "personal_data": [],
+      "object": "audit_append",
+      "status": "stable"
+    },
+    "events_publish": {
+      "risk": "L1",
+      "personal_data": [],
+      "object": "publish_event",
+      "status": "stable"
+    },
+    "jobs": {
+      "risk": "L1",
+      "personal_data": [],
+      "object": "enqueue_job",
+      "status": "stable"
+    },
+    "notify": {
+      "risk": "L2",
+      "personal_data": [],
+      "object": "notify_send",
+      "status": "stable"
+    }
+  },
+  "profiles": {
+    "internal@1": {
+      "summary": "Internal business module. standard@1 plus group membership and system-wide aggregates.",
+      "max_risk": "L2",
+      "bundles": {
+        "iam.directory": {
+          "core_read": [
+            "users_public",
+            "users_directory"
+          ]
+        },
+        "iam.groups": {
+          "core_read": [
+            "groups_public"
+          ]
+        },
+        "iam.membership": {
+          "core_read": [
+            "group_members_public",
+            "group_member_counts"
+          ]
+        },
+        "notify.send": {
+          "notify": true
+        },
+        "reporting.system_stats": {
+          "core_read": [
+            "stats_users_by_status",
+            "stats_logins_daily",
+            "stats_audit_daily",
+            "stats_jobs",
+            "stats_plugins"
+          ]
+        }
+      }
+    },
+    "standard@1": {
+      "summary": "Ordinary plugin. User and group directory without contact data, notifications.",
+      "max_risk": "L2",
+      "bundles": {
+        "iam.directory": {
+          "core_read": [
+            "users_public",
+            "users_directory"
+          ]
+        },
+        "iam.groups": {
+          "core_read": [
+            "groups_public"
+          ]
+        },
+        "notify.send": {
+          "notify": true
+        }
+      }
+    }
+  },
+  "unsupported": {
+    "audit.write": "audit actions are named per plugin: declare capabilities.audit_actions: [<id>.<action>]",
+    "events.publish": "events are named per plugin: declare capabilities.events_publish: [<id>.<event>]",
+    "iam.contact": "e-mail is L3 personal data and never part of a bundle: declare capabilities.core_read: [users_contact]",
+    "jobs.background": "jobs are named per plugin: declare capabilities.jobs: [<id>.<job>]",
+    "reporting.publish": "datasets are named per plugin: declare capabilities.datasets: [<id>.<name>]",
+    "reporting.read": "core datasets have no catalog entry yet: declare capabilities.datasets_read with the dataset ids",
+    "storage.files": "storage needs a quota: declare capabilities.storage: {quota_mb: ..., max_object_mb: ...}"
+  },
+  "bundles": {
+    "iam.directory": {
+      "summary": "Show and pick users by id (name, status), without e-mail.",
+      "risk": "L1"
+    },
+    "iam.groups": {
+      "summary": "Show and pick groups (id, name, source).",
+      "risk": "L1"
+    },
+    "iam.membership": {
+      "summary": "Who belongs to which group, and member counts per group.",
+      "risk": "L2"
+    },
+    "notify.send": {
+      "summary": "Send in-app/e-mail notifications to users (types <id>.*).",
+      "risk": "L2"
+    },
+    "reporting.system_stats": {
+      "summary": "System-wide aggregates (users by status, logins, audit entries, jobs, plugins per day or state).",
+      "risk": "L2"
+    }
+  }
+}

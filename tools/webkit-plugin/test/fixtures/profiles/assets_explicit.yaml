@@ -1,0 +1,13 @@
+# The same effective set as assets_use.yaml, written with explicit fields only: same snapshot, same approval hash.
+id: assets
+name: {vi: Tài sản, en: Asset Management}
+version: 1.0.0
+isolation: isolated
+capabilities:
+  routes: [/assets]
+  core_read: [users_public, users_directory, groups_public, group_members_public, group_member_counts, users_contact]
+  notify: true
+  jobs: [assets.reindex]
+  egress:
+    - host: api.company.com
+      ports: [443]

@@ -10,6 +10,9 @@ hand-written and reviewed.
 | `catalog.schema.json` | JSON Schema of `catalog.yaml` (IDE, `node --test tools/webkit-plugin/test`) | hand |
 | `catalog.go` | package `corecatalog`: `go:embed` of `catalog.yaml`, strict typed loader | hand |
 | `compatibility.yaml` | snapshot of the shape of every object, for breaking-change detection | `make core-api-gen` |
+| `profiles.yaml` | capability profiles `standard@1`, `internal@1` (PR-06): versioned bundles of `core_read` views and `notify`, max risk L2; `profiles.go` loads and checks them against the catalog | hand (new versions only) |
+| `tools/webkit-plugin/capability-catalog.json` | expansion of every profile version (also the freeze record) and the risk of every `core_read` view, for the CLI | `make core-api-gen` |
+| `web/packages/webkit-app/src/pages/admin/plugins/coreApiCatalog.gen.ts` | risk and personal data per `core_read` view and per function-checked capability, for the approval UI | `make core-api-gen` |
 
 Derived from the catalog:
 

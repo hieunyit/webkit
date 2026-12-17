@@ -1,0 +1,196 @@
+package corecatalog
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// Files generated from catalog.yaml + profiles.yaml (PR-06), next to those of generate.go: `make core-api-gen` writes
+// them, `go test ./contracts/core-api` fails when one is stale.
+const (
+	// CLICatalogFile is what `webkit-plugin` knows of the contract without the Go module: the expansion of every
+	// profile version (also the record that freezes released versions) and the risk of every core_read view.
+	CLICatalogFile = "tools/webkit-plugin/capability-catalog.json"
+	// WebCatalogFile gives the admin approval UI the risk and personal data of every core_read value (G13).
+	WebCatalogFile = "web/packages/webkit-app/src/pages/admin/plugins/coreApiCatalog.gen.ts"
+)
+
+// cliCatalog is the content of CLICatalogFile.
+type cliCatalog struct {
+	Comment      string                 `json:"_comment"`
+	CoreRead     map[string]cliObject   `json:"core_read"`
+	Capabilities map[string]cliObject   `json:"capabilities"`
+	Profiles     map[string]cliProfile  `json:"profiles"`
+	Unsupported  map[string]string      `json:"unsupported"`
+	Bundles      map[string]cliBundleID `json:"bundles"`
+}
+
+type cliObject struct {
+	Risk         string   `json:"risk"`
+	PersonalData []string `json:"personal_data"`
+	Object       string   `json:"object,omitempty"` // capabilities: the core_api function that checks it
+	Status       string   `json:"status"`
+}
+
+type cliProfile struct {
+	Summary string               `json:"summary"`
+	MaxRisk string               `json:"max_risk"`
+	Bundles map[string]cliGrants `json:"bundles"`
+}
+
+// cliGrants is the expansion of one bundle, in the field names of plugin.yaml.
+type cliGrants struct {
+	CoreRead []string `json:"core_read,omitempty"`
+	Notify   bool     `json:"notify,omitempty"`
+}
+
+type cliBundleID struct {
+	Summary string `json:"summary"`
+	Risk    string `json:"risk"`
+}
+
+func (s *ProfileSet) cliCatalog(c *Catalog) cliCatalog {
+	out := cliCatalog{
+		Comment:      "Code generated from contracts/core-api/catalog.yaml and profiles.yaml by `make core-api-gen`; DO NOT EDIT.",
+		CoreRead:     map[string]cliObject{},
+		Capabilities: map[string]cliObject{},
+		Profiles:     map[string]cliProfile{},
+		Unsupported:  map[string]string{},
+		Bundles:      map[string]cliBundleID{},
+	}
+	for _, o := range c.Views() {
+		out.CoreRead[o.ID] = cliObject{Risk: o.Risk, PersonalData: nonNilStrings(o.PersonalData), Status: o.Lifecycle.Status}
+	}
+	for _, o := range c.Functions() {
+		out.Capabilities[o.Capability] = cliObject{Risk: o.Risk, PersonalData: nonNilStrings(o.PersonalData), Object: o.ID, Status: o.Lifecycle.Status}
+	}
+	for _, p := range s.Profiles {
+		cp := cliProfile{Summary: p.Summary, MaxRisk: p.MaxRisk, Bundles: map[string]cliGrants{}}
+		for _, b := range p.Bundles {
+			cp.Bundles[b.ID] = cliGrants{CoreRead: b.CoreRead, Notify: b.Notify}
+			out.Bundles[b.ID] = cliBundleID{Summary: b.Summary, Risk: b.Risk(c)}
+		}
+		out.Profiles[p.Ref()] = cp
+	}
+	for k, v := range s.Unsupported {
+		out.Unsupported[k] = v
+	}
+	return out
+}
+
+func nonNilStrings(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
+}
+
+// CLICatalog is the content of CLICatalogFile (deterministic: struct field order, sorted map keys, 2-space indent).
+func (s *ProfileSet) CLICatalog(c *Catalog) []byte {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(s.cliCatalog(c)) // maps of plain values: cannot fail
+	return buf.Bytes()
+}
+
+// ProfilesFrozen lists the released profile versions of the committed CLICatalogFile (old) whose expansion s changes
+// or drops (nil when none): a profile version never gains or loses rights (plan v2 §2.2, §10).
+func (s *ProfileSet) ProfilesFrozen(c *Catalog, old []byte) ([]string, error) {
+	if len(old) == 0 {
+		return nil, nil
+	}
+	var prev struct {
+		Profiles map[string]cliProfile `json:"profiles"`
+	}
+	if err := json.Unmarshal(old, &prev); err != nil {
+		return nil, fmt.Errorf("%s: %w", CLICatalogFile, err)
+	}
+	cur := s.cliCatalog(c).Profiles
+	var out []string
+	for ref, p := range prev.Profiles {
+		n, ok := cur[ref]
+		switch {
+		case !ok:
+			out = append(out, fmt.Sprintf("profile %s removed: manifests that name it would stop parsing", ref))
+		case !reflect.DeepEqual(normGrants(p.Bundles), normGrants(n.Bundles)):
+			out = append(out, fmt.Sprintf("profile %s changes its bundles: a released profile version never changes, add a new version", ref))
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func normGrants(m map[string]cliGrants) map[string]string {
+	out := map[string]string{}
+	for k, g := range m {
+		out[k] = Bundle{CoreRead: g.CoreRead, Notify: g.Notify}.grantKey()
+	}
+	return out
+}
+
+// WebCatalog is the content of WebCatalogFile.
+func (c *Catalog) WebCatalog() []byte {
+	var b strings.Builder
+	b.WriteString("// Code generated from contracts/core-api/catalog.yaml by `make core-api-gen`; DO NOT EDIT.\n")
+	b.WriteString("// Risk (plan v2 §3.3) and personal data of the core_api objects behind plugin capabilities, for the approval UI.\n\n")
+	b.WriteString("export type CoreApiRisk = 'L0' | 'L1' | 'L2' | 'L3' | 'L4';\n\n")
+	b.WriteString("export interface CoreApiObjectInfo {\n  risk: CoreApiRisk;\n  personalData: readonly string[];\n}\n\n")
+	b.WriteString("/** capabilities.core_read: one entry per core_api view. */\n")
+	b.WriteString("export const CORE_READ_CATALOG: Readonly<Record<string, CoreApiObjectInfo>> = {\n")
+	for _, o := range c.Views() {
+		fmt.Fprintf(&b, "  %s: { risk: '%s', personalData: [%s] },\n", o.ID, o.Risk, tsStrings(o.PersonalData))
+	}
+	b.WriteString("};\n\n")
+	b.WriteString("/** Capabilities checked by a core_api function (capabilities.<key>), with the risk of that function. */\n")
+	b.WriteString("export const CAPABILITY_FUNCTION_CATALOG: Readonly<Record<string, CoreApiObjectInfo>> = {\n")
+	for _, o := range c.Functions() {
+		fmt.Fprintf(&b, "  %s: { risk: '%s', personalData: [%s] },\n", o.Capability, o.Risk, tsStrings(o.PersonalData))
+	}
+	b.WriteString("};\n")
+	return []byte(b.String())
+}
+
+func tsStrings(v []string) string {
+	q := make([]string, len(v))
+	for i, s := range v {
+		q[i] = "'" + s + "'"
+	}
+	return strings.Join(q, ", ")
+}
+
+var profileSchemaBlockRe = regexp.MustCompile(`(?s)\n    "capabilityProfile": \{\n.*?\n    \}`)
+
+// PluginSchemaProfiles returns schema with $defs.capabilityProfile (the enum of plugin.yaml `profile`) regenerated
+// from s. capabilities.use is a pattern, not an enum: an unknown or unsupported bundle is explained by the expansion
+// (profiles.mjs, module.ParseManifest), which knows what to write instead.
+func (s *ProfileSet) PluginSchemaProfiles(schema []byte) ([]byte, error) {
+	def := struct {
+		Description string   `json:"description"`
+		Type        string   `json:"type"`
+		Enum        []string `json:"enum"`
+	}{"A capability profile <id>@<version> (contracts/core-api/profiles.yaml). Generated by `make core-api-gen`; do not edit.", "string", s.Refs()}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("    ", "  ")
+	if err := enc.Encode(def); err != nil {
+		return nil, err
+	}
+	block := "\n    \"capabilityProfile\": " + strings.TrimRight(buf.String(), "\n")
+	loc := profileSchemaBlockRe.FindIndex(schema)
+	if loc == nil {
+		return nil, fmt.Errorf("%s: no $defs.capabilityProfile block to regenerate", PluginSchemaFile)
+	}
+	out := append(append(append([]byte{}, schema[:loc[0]]...), block...), schema[loc[1]:]...)
+	if !json.Valid(out) {
+		return nil, fmt.Errorf("%s: regenerated file is not valid JSON", PluginSchemaFile)
+	}
+	return out, nil
+}
