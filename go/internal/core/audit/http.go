@@ -408,6 +408,9 @@ func parseFilter(q interface{ Get(string) string }) (Filter, error) {
 	f.Module = q.Get("module")
 	f.TargetType = q.Get("target_type")
 	f.Result = q.Get("result")
+	if f.Result == "failed" { // the name the spec used before; the stored value is failure
+		f.Result = ResultFailure
+	}
 	f.RequestID = q.Get("request_id")
 	f.PageToken = q.Get("page_token")
 	if v := q.Get("page_size"); v != "" {

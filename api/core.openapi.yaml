@@ -9,6 +9,7 @@ info:
       date: '2026-12-23'
       changes:
         - 'Dataset có thêm drill_down (DatasetDrillDown, tuỳ chọn): trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả, để biểu đồ dashboard bấm vào cột/lát/dòng mở đúng danh sách. Dataset lõi core.plugins tách trạng thái failed khỏi enabled/disabled.'
+        - 'AuditEvent.result và tham số result của GET /audit-events dùng failure (đúng giá trị server lưu và trả về) thay cho failed; failed vẫn được nhận ở tham số lọc và hiểu là failure. Trước đây lọc failed không ra sự kiện nào, lọc failure bị 422.'
         - 'Dashboard: ReportSource có thêm has_previous_period (chỉ dataset có time_dimension) để chạy thêm khoảng liền trước; ReportSourceResult có thêm start_at, end_at, previous và ignored_filters. GET /reports/{report_id}/results nhận tham số filter (<field>:<value>, lặp lại được) và POST /reports:preview nhận filters (DashboardFilter) làm bộ lọc chung của dashboard; field không nguồn nào hỗ trợ trả 422.'
         - 'Dataset: mỗi chiều (dimensions[]) có thêm value_labels (tuỳ chọn), nhãn vi/en của từng giá trị trong values, để biểu đồ hiện "Hoạt động" thay vì active. Danh sách audit (GET /audit-events, GET /audit-events/{audit_event_id} và lịch sử của đối tượng): target.name là tên hiện tại của người dùng, nhóm, vai trò, service account, API token hoặc dashboard; đối tượng đã xoá hoặc loại khác vẫn là id.'
         - 'Problem của lỗi 503 có thêm is_maintenance (true) khi yêu cầu bị chặn vì chế độ bảo trì, để phân biệt với quá tải tạm thời. POST /datasets/{dataset_id}:query chỉ đọc nên không còn bị chặn lúc bảo trì.'
@@ -4739,9 +4740,10 @@ paths:
         - $ref: '#/components/parameters/ScopeQuery'
         - name: result
           in: query
+          description: "failure = thất bại (giá trị lưu trong DB); failed là tên cũ, vẫn nhận và hiểu là failure."
           schema:
             type: string
-            enum: [success, denied, failed]
+            enum: [success, denied, failure, failed]
         - name: batch_id
           in: query
           schema:
@@ -9153,7 +9155,7 @@ components:
           readOnly: true
         result:
           type: string
-          enum: [success, denied, failed]
+          enum: [success, denied, failure]
           readOnly: true
         changes:
           type: array

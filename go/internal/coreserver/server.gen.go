@@ -43,7 +43,7 @@ func (e AuditActorType) Valid() bool {
 // Defines values for AuditEventResult.
 const (
 	AuditEventResultDenied  AuditEventResult = "denied"
-	AuditEventResultFailed  AuditEventResult = "failed"
+	AuditEventResultFailure AuditEventResult = "failure"
 	AuditEventResultSuccess AuditEventResult = "success"
 )
 
@@ -52,7 +52,7 @@ func (e AuditEventResult) Valid() bool {
 	switch e {
 	case AuditEventResultDenied:
 		return true
-	case AuditEventResultFailed:
+	case AuditEventResultFailure:
 		return true
 	case AuditEventResultSuccess:
 		return true
@@ -1448,6 +1448,7 @@ func (e BackgroundRequest) Valid() bool {
 const (
 	ListAuditEventsParamsResultDenied  ListAuditEventsParamsResult = "denied"
 	ListAuditEventsParamsResultFailed  ListAuditEventsParamsResult = "failed"
+	ListAuditEventsParamsResultFailure ListAuditEventsParamsResult = "failure"
 	ListAuditEventsParamsResultSuccess ListAuditEventsParamsResult = "success"
 )
 
@@ -1457,6 +1458,8 @@ func (e ListAuditEventsParamsResult) Valid() bool {
 	case ListAuditEventsParamsResultDenied:
 		return true
 	case ListAuditEventsParamsResultFailed:
+		return true
+	case ListAuditEventsParamsResultFailure:
 		return true
 	case ListAuditEventsParamsResultSuccess:
 		return true
@@ -3864,7 +3867,9 @@ type ListAuditEventsParams struct {
 	TargetId       *Id        `form:"target_id,omitempty" json:"target_id,omitempty"`
 
 	// Scope Phạm vi dạng <module>.<type>:<id> hoặc global
-	Scope     *ScopeQuery                  `form:"scope,omitempty" json:"scope,omitempty"`
+	Scope *ScopeQuery `form:"scope,omitempty" json:"scope,omitempty"`
+
+	// Result failure = thất bại (giá trị lưu trong DB); failed là tên cũ, vẫn nhận và hiểu là failure.
 	Result    *ListAuditEventsParamsResult `form:"result,omitempty" json:"result,omitempty"`
 	BatchId   *Id                          `form:"batch_id,omitempty" json:"batch_id,omitempty"`
 	RequestId *string                      `form:"request_id,omitempty" json:"request_id,omitempty"`

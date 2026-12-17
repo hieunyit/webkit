@@ -650,7 +650,7 @@ export const AuditEventSchema = /* @__PURE__ */ (() =>
     module: z.string(),
     target: AuditTargetSchema.optional(),
     scope: ScopeRefSchema.optional(),
-    result: z.enum(['success', 'denied', 'failed']),
+    result: z.enum(['success', 'denied', 'failure']),
     changes: z.array(AuditChangeSchema).optional(),
     reason: z.string().optional(),
     batch_id: IdSchema.optional(),
