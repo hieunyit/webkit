@@ -46,7 +46,9 @@ func runDBAScript(t *testing.T, pool *pgxpool.Pool, script, role, password strin
 
 // TestR_1_ExternalProvisioning (plugins.provisioning: external, plugin-contract §R.6): the migrate job creates no role
 // and grants nothing at role level; it fails with the statements to run until the DBA script (ProvisionSQL) ran, then
-// verifies; a drift (a guard reset, an extra core_api grant) fails it again.
+// verifies; a drift (a guard reset) fails it again. PR-04: the core_api object privileges follow the same rule in
+// both modes: core.plugin_core_api_apply (owner of core_api, no CREATEROLE needed) reconciles them with the approved
+// manifest, and a privilege it cannot revoke (another grantor) fails the verification.
 func TestR_1_ExternalProvisioning(t *testing.T) {
 	pool := connectDB(t)
 	ctx := context.Background()
@@ -90,11 +92,14 @@ func TestR_1_ExternalProvisioning(t *testing.T) {
 		t.Fatal("a role without grants passed the external verification")
 	}
 	for _, want := range []string{"CONNECTION LIMIT", "search_path", "statement_timeout", "lock_timeout",
-		"no USAGE on core_api", "no EXECUTE on core_api.audit_append", "no SELECT on core_api.users_public", "no REFERENCES on core.users(id)",
-		"server migrate --plugin-sql"} {
+		"no USAGE on core_api", "no REFERENCES on core.users(id)", "server migrate --plugin-sql"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("missing %q in %v", want, err)
 		}
+	}
+	// PR-04: no audit_actions, events_publish, jobs or notify in g: no function is granted, in the script either.
+	if strings.Contains(err.Error(), "EXECUTE") {
+		t.Errorf("a function was expected for a manifest without its capability: %v", err)
 	}
 	// The DBA script fixes it.
 	script, err := pluginiso.ProvisionSQL([]pluginiso.Grants{g}, dbname, me, "")
@@ -109,6 +114,9 @@ func TestR_1_ExternalProvisioning(t *testing.T) {
 			t.Errorf("DBA script lacks %q:\n%s", want, script)
 		}
 	}
+	if strings.Contains(script, "GRANT EXECUTE ON FUNCTION core_api") {
+		t.Errorf("DBA script grants EXECUTE on a core_api function the manifest does not need:\n%s", script)
+	}
 	if strings.Contains(script, pw) {
 		t.Fatal("the script must not contain a password")
 	}
@@ -120,43 +128,83 @@ func TestR_1_ExternalProvisioning(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT rolconnlimit FROM pg_roles WHERE rolname = $1`, role).Scan(&limit); err != nil || limit != 8 {
 		t.Fatalf("connection limit %d %v", limit, err)
 	}
-	// Drift: the migrate job does not repair it in external mode, it fails.
+	// Drift at role level: the migrate job does not repair it in external mode, it fails.
 	if _, err := pool.Exec(ctx, `ALTER ROLE `+role+` RESET statement_timeout`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `GRANT SELECT ON core_api.users_contact TO `+role); err != nil {
-		t.Fatal(err)
-	}
 	err = pluginiso.Provision(ctx, pool, g, pw)
-	if err == nil || !strings.Contains(err.Error(), "statement_timeout") || !strings.Contains(err.Error(), "undeclared core_api.users_contact") {
+	if err == nil || !strings.Contains(err.Error(), "statement_timeout") {
 		t.Fatalf("drift: %v", err)
 	}
-	// Review of wave R: EXECUTE on a core_api function outside coreAPIFuncs is a drift too, also when PUBLIC holds it.
+	if _, err := pool.Exec(ctx, `ALTER ROLE `+role+` SET statement_timeout = 5000`); err != nil {
+		t.Fatal(err)
+	}
+	// core_api drift (an undeclared view, a function outside the catalog, for the role or for PUBLIC): revoked by the
+	// same reconciliation as managed mode, then verified.
 	if _, err := pool.Exec(ctx, `CREATE OR REPLACE FUNCTION core_api.r1_extra(int) RETURNS int LANGUAGE sql AS 'SELECT $1'`); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DROP FUNCTION IF EXISTS core_api.r1_extra(int)`) })
 	for _, who := range []string{"PUBLIC", role} {
-		if _, err := pool.Exec(ctx, `REVOKE ALL ON FUNCTION core_api.r1_extra(int) FROM PUBLIC, `+role+`; GRANT EXECUTE ON FUNCTION core_api.r1_extra(int) TO `+who); err != nil {
+		if _, err := pool.Exec(ctx, `GRANT SELECT ON core_api.users_contact TO `+who+`; GRANT EXECUTE ON FUNCTION core_api.r1_extra(int) TO `+who); err != nil {
 			t.Fatal(err)
 		}
-		if err = pluginiso.Provision(ctx, pool, g, pw); err == nil || !strings.Contains(err.Error(), "EXECUTE on undeclared core_api.r1_extra(integer)") {
-			t.Fatalf("extra EXECUTE for %s: %v", who, err)
+		if err = pluginiso.Provision(ctx, pool, g, pw); err != nil {
+			t.Fatalf("core_api drift for %s: %v", who, err)
 		}
+		var view, fn, pubView, pubFn bool
+		if err := pool.QueryRow(ctx, `SELECT has_table_privilege($1, 'core_api.users_contact', 'SELECT'),
+			has_function_privilege($1, 'core_api.r1_extra(int)', 'EXECUTE'),
+			has_table_privilege('public', 'core_api.users_contact', 'SELECT'),
+			has_function_privilege('public', 'core_api.r1_extra(int)', 'EXECUTE')`, role).Scan(&view, &fn, &pubView, &pubFn); err != nil {
+			t.Fatal(err)
+		}
+		if view || fn || pubView || pubFn {
+			t.Fatalf("drift for %s not revoked: view %v fn %v public %v %v", who, view, fn, pubView, pubFn)
+		}
+	}
+	// A privilege the reconciliation cannot revoke (granted by another grantor) fails the verification with its fix.
+	const helper = "webkit_r1ext_grantor"
+	_, _ = pool.Exec(ctx, `DROP OWNED BY `+helper)
+	_, _ = pool.Exec(ctx, `DROP ROLE IF EXISTS `+helper)
+	if _, err := pool.Exec(ctx, `CREATE ROLE `+helper+` NOLOGIN`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `REVOKE ALL ON FUNCTION core_api.r1_extra(int) FROM `+helper+` CASCADE`)
+		_, _ = pool.Exec(context.Background(), `DROP OWNED BY `+helper)
+		_, _ = pool.Exec(context.Background(), `DROP ROLE IF EXISTS `+helper)
+	})
+	if _, err := pool.Exec(ctx, `GRANT USAGE ON SCHEMA core_api TO `+helper+`; GRANT EXECUTE ON FUNCTION core_api.r1_extra(int) TO `+helper+` WITH GRANT OPTION`); err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SET LOCAL ROLE `+helper); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `GRANT EXECUTE ON FUNCTION core_api.r1_extra(int) TO `+role)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	err = pluginiso.Provision(ctx, pool, g, pw)
+	if err == nil || !strings.Contains(err.Error(), "extra function core_api.r1_extra(integer)") ||
+		!strings.Contains(err.Error(), "REVOKE ALL ON FUNCTION core_api.r1_extra(integer) FROM") {
+		t.Fatalf("grant by another grantor: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `REVOKE ALL ON FUNCTION core_api.r1_extra(int) FROM `+helper+` CASCADE`); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `DROP FUNCTION core_api.r1_extra(int)`); err != nil {
 		t.Fatal(err)
 	}
-	// Managed mode repairs what it owns (then external passes again).
+	// Managed mode passes too, then external again (same rule set).
 	g.External = false
 	if err := pluginiso.Provision(ctx, pool, g, pw); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `REVOKE ALL ON core_api.users_contact FROM `+role); err != nil {
-		t.Fatal(err)
-	}
 	g.External = true
 	if err := pluginiso.Provision(ctx, pool, g, pw); err != nil {
-		t.Fatalf("after managed repair: %v", err)
+		t.Fatalf("after managed: %v", err)
 	}
 }

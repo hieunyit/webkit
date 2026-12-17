@@ -266,3 +266,48 @@ func TestCoreAPICatalogDrivesProvisioning(t *testing.T) {
 		t.Fatalf("CoreViews %v, catalog %v", pluginiso.CoreViews, corecatalog.ViewNames())
 	}
 }
+
+// TestCoreAPICatalogGrantsMatchSQL (PR-04): the capability of each catalog function (grant: capability) is the one
+// core.core_api_function_capability maps it to, so pluginiso.Provision and core.plugin_core_api_apply grant EXECUTE
+// on the same functions; a core_api function the migrations add without mapping it is never granted, whatever the
+// manifest declares (plan v2 rule: a new read function is not granted by default).
+func TestCoreAPICatalogGrantsMatchSQL(t *testing.T) {
+	pool := connectDB(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, o := range corecatalog.Default().Functions() {
+		var c *string
+		if err := tx.QueryRow(ctx, `SELECT core.core_api_function_capability($1)`, o.ID).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		if o.Grant != corecatalog.GrantCapability || c == nil || *c != o.Capability {
+			t.Errorf("core_api.%s: catalog grant %s capability %s, SQL capability %v", o.ID, o.Grant, o.Capability, c)
+		}
+		if !(pluginiso.Grants{AuditActions: []string{"x.y"}, EventsPublish: []string{"x.y"}, Jobs: []string{"x.y"}, Notify: true}).HasCapability(o.Capability) {
+			t.Errorf("core_api.%s: capability %s unknown to pluginiso.Grants.HasCapability", o.ID, o.Capability)
+		}
+	}
+	if _, err := tx.Exec(ctx, `CREATE FUNCTION core_api.zz_users_search(text) RETURNS SETOF uuid LANGUAGE sql AS 'SELECT NULL::uuid'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO core.plugin_grants (plugin_id, role_name, core_read, audit_actions, events_publish, jobs, notify, prefixes)
+		VALUES ('zzgrant', 'zzgrant_role', $1, '{zzgrant.a}', '{zzgrant.e}', '{zzgrant.j}', true, '{zzgrant}')`, corecatalog.ViewNames()); err != nil {
+		t.Fatal(err)
+	}
+	var allowed []string
+	if err := tx.QueryRow(ctx, `SELECT core.plugin_core_api_allowed('zzgrant')`).Scan(&allowed); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, o := range corecatalog.Default().Objects {
+		want = append(want, o.ID)
+	}
+	slices.Sort(want)
+	if !slices.Equal(allowed, want) {
+		t.Fatalf("every capability declared, first start: allowed %v, want the whole catalog %v (and never zz_users_search)", allowed, want)
+	}
+}

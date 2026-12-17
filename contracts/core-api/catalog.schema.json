@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/hieunyit/webkit/contracts/core-api/catalog.schema.json",
   "title": "core_api contract catalog (contracts/core-api/catalog.yaml)",
-  "description": "Mirrors corecatalog.Catalog (contracts/core-api/catalog.go), whose Parse is strict and adds the kind-specific rules (view: columns, capability core_read:<id>, grant core_read, guard core.plugin_may_read, requires_active = !obligation; function: signature, grant all_plugins, guard core.plugin_caller).",
+  "description": "Mirrors corecatalog.Catalog (contracts/core-api/catalog.go), whose Parse is strict and adds the kind-specific rules (view: columns, capability core_read:<id>, grant core_read, guard core.plugin_may_read, requires_active = !obligation; function: signature, grant capability, guard core.plugin_caller).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -126,9 +126,9 @@
           "type": "string",
           "enum": [
             "core_read",
-            "all_plugins"
+            "capability"
           ],
-          "description": "core_read: SELECT only when declared. all_plugins: EXECUTE granted to every plugin role (pluginiso.Provision)."
+          "description": "core_read: SELECT only when the manifest lists the view (rows only when approved). capability: EXECUTE only when the approved manifest gives the function's capability a non-empty value (pluginiso.Provision, core.plugin_core_api_apply). Nothing is granted to every plugin role."
         },
         "guard": {
           "type": "string",

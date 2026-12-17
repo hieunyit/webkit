@@ -1,6 +1,6 @@
 # Plugin isolation: database, egress, secrets (P2)
 
-Design: PLATFORM-EXT-PLAN §1.9.2 and §1.9.4. Contract: docs/plans/plugin-contract.md §4 and §8. Code: `go/internal/platform/pluginiso`. Migrations: `202612201100_core_api.sql`, `202612221000_p7_plugin_hardening.sql` (P7). Operations: docs/runbook.md §2.1b. The `core_api` objects (views, functions, columns, gating, risk): `contracts/core-api/catalog.yaml`, table under "`core_api`" below.
+Design: PLATFORM-EXT-PLAN §1.9.2 and §1.9.4. Contract: docs/plans/plugin-contract.md §4 and §8. Code: `go/internal/platform/pluginiso`. Migrations: `202612201100_core_api.sql`, `202612221000_p7_plugin_hardening.sql` (P7), `202612261000_core_api_grants.sql` (PR-04: privileges per capability). Operations: docs/runbook.md §2.1b. The `core_api` objects (views, functions, columns, gating, risk): `contracts/core-api/catalog.yaml`, table under "`core_api`" below.
 
 ## Trust model (read this first, P7)
 
@@ -134,17 +134,61 @@ narrowing in Go and in the database):
   `audit_append`, `publish_event` and `enqueue_job` stay open to a disabled, tripped, failed or pending plugin, within
   its approval, because its personal data export, anonymization and retention jobs still run. Tests:
   `TestR_1_InactivePluginKeepsObligationsOnly`, `TestR_1_EmptyApprovalWithholdsEverything`.
+- **`core_api` privileges per capability (PR-04, migration `202612261000_core_api_grants.sql`).** A plugin role holds
+  in `core_api` exactly what its provisioned grants (`core.plugin_grants`, from the manifest) and its approval give it,
+  and nothing is granted to every plugin role or to PUBLIC:
+
+  | Object | Privilege held when | Gate inside (unchanged) |
+  |---|---|---|
+  | view `<v>` | `SELECT` while `<v>` is in the manifest's `core_read` | `core.plugin_may_read('<v>')`: rows only when approved, per state (above) |
+  | `publish_event` | `EXECUTE` while the approved `events_publish` is not empty | name and allowlist |
+  | `enqueue_job` | `EXECUTE` while the approved `jobs` is not empty | name and allowlist |
+  | `audit_append` | `EXECUTE` while the approved `audit_actions` is not empty | name, allowlist, AUD-04, MAC |
+  | `notify_send` | `EXECUTE` while `notify: true` is declared and approved | enabled + `active`, type prefix, link, rate |
+  | anything else in `core_api` (a function added later, a table) | never, until the catalog and `core.core_api_function_capability` map it | |
+
+  The plugin state (disabled, tripped...) does not change privileges; it stays enforced row by row, so the data
+  obligations of a disabled plugin keep working. The approval of a *view* is a row gate, not a privilege, on purpose: a
+  plugin waiting for the approval of a new view (`pending_approval`, or a trusted plugin without approval) reads zero
+  rows instead of failing its `Init` or a data obligation on `42501` (`TestR_1_UnapprovedTrustedInitHasNoCapability`);
+  a view removed from the manifest loses its `SELECT` at the next migrate job. For a function both answers are `42501`,
+  so its approval is a privilege. `core.plugin_core_api_apply()` (SECURITY DEFINER, owned by the
+  migrate role, EXECUTE for `webkit_app`) reconciles the privileges: it revokes what the rule does not give (also from
+  PUBLIC and from a `webkit_plugin_*` role whose `core.plugin_grants` row is gone) and grants back what an approval
+  gives, never more than `core.plugin_grants`. It is idempotent (it runs a statement only for a difference). The
+  migrate job runs it after provisioning each plugin (both provisioning modes) and for every role at the end; the core
+  runs it with `core.plugin_read_apply()` at startup (`plugins.Sync`), after `:enable`, `:disable`,
+  `:approveCapabilities` and when the breaker trips. So a narrowed approval removes the `EXECUTE` at once and reads no
+  row of the view at the next statement; a narrowed manifest removes the `SELECT` at the migrate job (G15/G16); an
+  approval in the admin UI gives the `EXECUTE` of the approved capabilities without a new migrate job (G17). Effect on
+  an open plugin connection (`TestPR05_RevocationOnOpenConnection`): the next statement outside a transaction is
+  refused (`42501`) once the privilege is gone, also for a prepared statement; inside an open `READ COMMITTED`
+  transaction PostgreSQL may still pass the privilege check until the transaction takes a new lock (observed on
+  PostgreSQL 16: the statement ran and read no row), the `42501` comes with the next transaction.
+- **A plugin role without `core.plugin_grants` reads nothing (G3).** `core.plugin_may_read` treated "no
+  `core.plugin_grants` row" as a core role and returned `true`. A `webkit_plugin_*` role without its row (a half-removed
+  plugin, docs/runbook.md) now reads no row, and `core.plugin_core_api_apply()` revokes its privileges; core roles
+  (`webkit_app`, the migrate role, trusted plugins on the core role) are unchanged. "No `core.plugins` row" is
+  unchanged on purpose: it is a plugin's first start (its `Init` runs before `plugins.Sync` approves the deploy), so
+  the provisioned grants apply, as in `core.plugin_caller`; a plugin that needs an approval first (trusted, not in the
+  committed snapshot) gets its row from the migrate job before it can connect. Tests: `TestPR05_LifecycleMatrix`,
+  `TestPR05_G3_OrphanRole`.
 - **Dependencies.** `dependencies:` is no longer required: an undeclared third-party module is an analyzer warning;
   `go.mod`/`go.sum` stay CODEOWNERS-reviewed and `check` still lists new modules (dependency diff, govulncheck).
 
 ## Managed Postgres (`plugins.provisioning`)
 
 `managed` (default): the migrate role creates and updates the plugin roles (needs `CREATEROLE`, see "The database
-role"). `external`: the migrate job never runs `CREATE/ALTER ROLE` or grants on `core`/`core_api`; it runs the plugin
+role"). `external`: the migrate job never runs `CREATE/ALTER ROLE` or grants on `core`; it runs the plugin
 migrations (as the plugin role), creates the schemas, hands objects over, writes `core.plugin_grants`, and verifies the
 role (`CONNECTION LIMIT ≥ pool × plugins.max_pods + 2`, `search_path`, the three guards, `CONNECT`, `core_api` usage,
-exactly the four plugin functions (an extra `EXECUTE`, also through PUBLIC, is refused), exactly the declared views,
-`REFERENCES`); any gap fails the job with the statement that fixes it.
+`REFERENCES`); any gap fails the job with the statement that fixes it. The privileges on `core_api` objects follow the
+same rule in both modes (PR-04): the migrate job runs `core.plugin_core_api_apply('<id>')` (it owns `core_api`, no
+`CREATEROLE` needed; the core runs the same function at startup and after approvals in every mode), then checks that
+the role holds exactly the declared views and the functions of its approved capabilities, and that PUBLIC holds
+nothing in `core_api`. A privilege the function cannot revoke (granted by another grantor) fails the job with the
+`REVOKE` to run. The DBA script grants the manifest's views and functions (`GRANT EXECUTE` only for the capabilities
+the manifest declares) and revokes everything else in `core_api` from the role and from PUBLIC.
 The DBA script: `server migrate --plugin-sql plugins.sql` (or `webkit-plugin sync --dba-sql plugins.sql`), then
 `psql -v webkit_plugin_<id>_password='…' -f plugins.sql` (passwords are psql variables, never in the file). It is
 idempotent; rerun it after a manifest change (new `core_read`, tier, limits).
@@ -210,9 +254,10 @@ The migrate job then provisions the role (`pluginiso.Provision`, called by `App.
 
 Privileges:
 - `CONNECT` on the database, `USAGE` on schema `<id>` (no `CREATE`), and `USAGE` on `core_api`;
-- `SELECT` on the declared `core_api` views only;
-- `EXECUTE` on the four `core_api` functions (listed under `core_api` below; today granted to every plugin role, each
-  function checks the caller's capabilities itself).
+- `SELECT` on the declared `core_api` views only (rows only when approved);
+- `EXECUTE` on a `core_api` function only when the declared and approved capability it checks is not empty
+  (`events_publish`, `jobs`, `audit_actions`, `notify`; PR-04, see "`core_api` privileges per capability" above). The
+  function still checks the caller's capabilities itself.
 
 Every object in schema `<id>` except `goose_db_version` is handed to the plugin role: tables, views, sequences, functions and types.
 
@@ -220,7 +265,7 @@ Every object in schema `<id>` except `goose_db_version` is handed to the plugin 
 
 Other effects:
 - `REVOKE ALL … FROM PUBLIC` on the plugin's schema and its objects, so another plugin cannot read them.
-- After every provisioning the role is checked: no privileged attributes, no membership, no usage on `core`, no privilege on any `core` relation. Any failure makes the migrate job fail.
+- After every provisioning the role is checked: no privileged attributes, no membership, no usage on `core`, no privilege on any `core` relation, exactly the `core_api` privileges of its approved manifest and none for PUBLIC there. Any failure makes the migrate job fail.
 - The pool checks the same things when it opens. A DSN that points at another role fails the plugin (`deps_failed`); the core keeps running.
 
 ## `core_api`
@@ -253,8 +298,8 @@ gated by `core.plugin_may_read('<view>')`):
 | `stats_jobs` | state text, kind text, n bigint | L2 | none | no rows (needs enabled + active) | stable |
 | `stats_plugins` | state text, n bigint | L2 | none | no rows (needs enabled + active) | stable |
 
-**Functions** (`SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, revoked from PUBLIC; today `EXECUTE` is
-granted to every plugin role and the function checks the caller's manifest capability):
+**Functions** (`SECURITY DEFINER`, `search_path = pg_catalog, pg_temp`, revoked from PUBLIC; `EXECUTE` granted
+only when the approved manifest gives the capability in *Checks* a non-empty value, and the function checks it again):
 
 | Function | Returns | Checks | Risk | Disabled, tripped or pending plugin | Status |
 |---|---|---|---|---|---|
@@ -452,3 +497,6 @@ Other cross-pool paths (P5):
 | `TestP_7_ApprovedCapabilitiesBindTheDatabase`, `TestP_7_PrefixesBelongToOnePlugin`, `TestP_7_PluginCannotForgeActor` | H3 at the database, H4 prefix ownership, actor taken from the core context. |
 | `TestP_6_UsersContactNeedsItsOwnCapability` | `users_contact` is refused without its own `core_read` entry, granted with it, revoked when the entry is removed. |
 | `TestP_5_EvilPluginBlocked` | The anti-exploit suite of PLATFORM-EXT-PLAN §1.9.7 (docs/guides/plugins.md › Testing). |
+| `TestPR05_LifecycleMatrix` | Generated from the catalog: every `core_api` view and function × plugin states active, disabled, tripped, pending_approval (older, narrower approval), failed, missing, no `core.plugins` row, no `core.plugin_grants` row, narrowed manifest, narrowed and revoked approval: `42501` from the missing privilege, `42501` from the function, rows or zero rows, as the catalog flags say; `core.plugin_core_api_allowed` agrees; a second apply changes nothing; plugin B cannot use what only A holds, nor A's names. |
+| `TestPR05_G3_OrphanRole`, `TestPR05_RevocationOnOpenConnection` | G3 (orphan plugin role: no row, `42501` from `plugin_caller`); revocation seen by an open connection (see above). |
+| `TestPR04_InventoryKeepsItsGrants`, `TestCoreAPICatalogGrantsMatchSQL`, `TestR_1_ExternalProvisioning` | Inventory is still granted its four functions and two views; catalog capability = SQL mapping, an unmapped core_api function is never granted; external mode reconciles and verifies the same rule, and reports a grant by another grantor. |
