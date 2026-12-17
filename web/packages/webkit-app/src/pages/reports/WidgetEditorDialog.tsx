@@ -87,7 +87,7 @@ export function WidgetEditorDialog({
   const [groupBy, setGroupBy] = useState<string[]>(initialSource?.query.group_by ?? []);
   const [filters, setFilters] = useState<Filter[]>(initialSource?.query.filters ?? []);
   const [limit, setLimit] = useState<number>(initialSource?.query.limit ?? 50);
-  const [comparePrevious, setComparePrevious] = useState<boolean>(initialSource?.compare_previous ?? false);
+  const [comparePrevious, setComparePrevious] = useState<boolean>(initialSource?.has_previous_period ?? false);
 
   const [previewResult, setPreviewResult] = useState<SourceResult | null>(null);
   const [previewErr, setPreviewErr] = useState<string | null>(null);
@@ -107,7 +107,7 @@ export function WidgetEditorDialog({
     setGroupBy(initialSource?.query.group_by ?? firstDs?.dimensions.slice(0, 1).map((d) => d.name) ?? []);
     setFilters(initialSource?.query.filters ?? []);
     setLimit(initialSource?.query.limit ?? 50);
-    setComparePrevious(initialSource?.compare_previous ?? false);
+    setComparePrevious(initialSource?.has_previous_period ?? false);
     setPreviewResult(null);
     setPreviewErr(null);
   }, [open, initialSource, defaultLayout.w, defaultLayout.h, datasets]);
@@ -167,7 +167,7 @@ export function WidgetEditorDialog({
       layout: { ...baseLayout, col: clampedCol, w: clampedW, h: heightRows },
       ...(initialSource?.column_widths ? { column_widths: initialSource.column_widths } : {}),
       // Only a time-ranged dataset has a previous period; the server refuses the flag on others.
-      ...(comparePrevious && selectedDataset?.time_dimension ? { compare_previous: true } : {}),
+      ...(comparePrevious && selectedDataset?.time_dimension ? { has_previous_period: true } : {}),
     };
   }
 

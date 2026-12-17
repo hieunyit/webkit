@@ -1292,7 +1292,7 @@ export const ReportSourceSchema = /* @__PURE__ */ (() =>
     chart: ChartTypeSchema.optional(),
     layout: WidgetLayoutSchema.optional(),
     column_widths: z.record(z.string(), z.int().min(60).max(900)).optional(),
-    compare_previous: z.boolean().optional(),
+    has_previous_period: z.boolean().optional(),
   }))();
 
 export const DashboardFilterSchema = /* @__PURE__ */ (() =>

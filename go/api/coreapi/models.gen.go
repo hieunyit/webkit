@@ -2881,13 +2881,13 @@ type ReportRun struct {
 type ReportSource struct {
 	Chart        *ChartType      `json:"chart,omitempty"`
 	ColumnWidths *map[string]int `json:"column_widths,omitempty"`
+	DatasetId    string          `json:"dataset_id"`
 
-	// ComparePrevious Chạy thêm truy vấn trên khoảng thời gian liền trước, cùng độ dài, để so sánh (chỉ dataset có time_dimension; dataset khác trả 422)
-	ComparePrevious *bool         `json:"compare_previous,omitempty"`
-	DatasetId       string        `json:"dataset_id"`
-	Layout          *WidgetLayout `json:"layout,omitempty"`
-	Query           DatasetQuery  `json:"query"`
-	Title           *string       `json:"title,omitempty"`
+	// HasPreviousPeriod Chạy thêm truy vấn trên khoảng thời gian liền trước, cùng độ dài, để so sánh (chỉ dataset có time_dimension; dataset khác trả 422)
+	HasPreviousPeriod *bool         `json:"has_previous_period,omitempty"`
+	Layout            *WidgetLayout `json:"layout,omitempty"`
+	Query             DatasetQuery  `json:"query"`
+	Title             *string       `json:"title,omitempty"`
 }
 
 // ReportSourceResult defines model for ReportSourceResult.
@@ -2911,7 +2911,7 @@ type ReportSourceResult struct {
 	IgnoredFilters *[]string `json:"ignored_filters,omitempty"`
 	IsTruncated    *bool     `json:"is_truncated,omitempty"`
 
-	// Previous Cùng truy vấn trên khoảng liền trước (khi nguồn bật compare_previous); vắng khi truy vấn đó lỗi
+	// Previous Cùng truy vấn trên khoảng liền trước (khi nguồn bật has_previous_period); vắng khi truy vấn đó lỗi
 	Previous *struct {
 		Columns []struct {
 			Name string                                `json:"name"`

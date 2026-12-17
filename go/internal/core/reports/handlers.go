@@ -54,9 +54,9 @@ type Source struct {
 	Chart        string              `json:"chart,omitempty"`
 	Layout       *WidgetLayout       `json:"layout,omitempty"`
 	ColumnWidths map[string]int      `json:"column_widths,omitempty"`
-	// ComparePrevious also runs the query on the window of the same length just before the current one (time-ranged
+	// HasPreviousPeriod also runs the query on the window of the same length just before the current one (time-ranged
 	// datasets only), so the widget can show the change against the previous period.
-	ComparePrevious bool `json:"compare_previous,omitempty"`
+	HasPreviousPeriod bool `json:"has_previous_period,omitempty"`
 }
 
 // DashboardFilter narrows every source whose dataset declares a filter of that name (eq for one value, in for more).
@@ -102,7 +102,7 @@ type SourceResult struct {
 	Error          *SourceError    `json:"error,omitempty"`
 }
 
-// PreviousResult is the same query on the window just before the current one (compare_previous).
+// PreviousResult is the same query on the window just before the current one (has_previous_period).
 type PreviousResult struct {
 	StartAt time.Time `json:"start_at"`
 	EndAt   time.Time `json:"end_at"`
@@ -222,8 +222,8 @@ func (m *Module) validateDefinition(ctx context.Context, d Definition, ptr strin
 			errs = append(errs, apierr.Field(sp+"/dataset_id", "not_found_reference", "Unknown dataset or not visible to you"))
 			continue
 		}
-		if s.ComparePrevious && spec.TimeDimension == "" {
-			errs = append(errs, apierr.Field(sp+"/compare_previous", apierr.FieldNotAllowedType, "Only a dataset with a time range can be compared with the previous period"))
+		if s.HasPreviousPeriod && spec.TimeDimension == "" {
+			errs = append(errs, apierr.Field(sp+"/has_previous_period", apierr.FieldNotAllowedType, "Only a dataset with a time range can be compared with the previous period"))
 		}
 		if _, err := spec.Normalize(m.withRange(d, s.Query, spec), m.now()); err != nil {
 			var qe *module.DatasetQueryError
@@ -306,7 +306,7 @@ func (m *Module) run(ctx context.Context, d Definition, filters []DashboardFilte
 			continue
 		}
 		sr.DatasetResult = res
-		if s.ComparePrevious && from != nil && to != nil {
+		if s.HasPreviousPeriod && from != nil && to != nil {
 			sr.Previous = m.previous(ctx, s.DatasetID, q, *from, *to)
 		}
 		out = append(out, sr)

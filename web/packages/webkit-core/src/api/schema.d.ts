@@ -3793,7 +3793,7 @@ export interface components {
                 [key: string]: number;
             };
             /** @description Chạy thêm truy vấn trên khoảng thời gian liền trước, cùng độ dài, để so sánh (chỉ dataset có time_dimension; dataset khác trả 422) */
-            compare_previous?: boolean;
+            has_previous_period?: boolean;
         };
         /** @description Bộ lọc chung của dashboard. Áp cho mọi nguồn có dataset khai filter cùng tên (eq khi một giá trị, in khi nhiều); nguồn khác chạy như cũ và ghi field vào ignored_filters. */
         DashboardFilter: {
@@ -3847,7 +3847,7 @@ export interface components {
              * @description Cuối khoảng thời gian (không bao gồm)
              */
             end_at?: string;
-            /** @description Cùng truy vấn trên khoảng liền trước (khi nguồn bật compare_previous); vắng khi truy vấn đó lỗi */
+            /** @description Cùng truy vấn trên khoảng liền trước (khi nguồn bật has_previous_period); vắng khi truy vấn đó lỗi */
             previous?: {
                 /** Format: date-time */
                 start_at: string;

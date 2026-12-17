@@ -493,7 +493,7 @@ describe('core reports (R2)', () => {
       definition: {
         chart: 'bar',
         sources: [
-          { dataset_id: 'core.audit_daily', chart: 'kpi', compare_previous: true, query: { metrics: ['count'] } },
+          { dataset_id: 'core.audit_daily', chart: 'kpi', has_previous_period: true, query: { metrics: ['count'] } },
           { dataset_id: 'inventory.resources', query: { group_by: ['kind'] } },
         ],
       },

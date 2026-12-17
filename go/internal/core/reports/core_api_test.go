@@ -249,7 +249,7 @@ func TestR_2_ReportsAuthzPerActor(t *testing.T) {
 	}
 }
 
-// Dashboard-wide filters narrow only the sources whose dataset declares the field; compare_previous runs a time-ranged
+// Dashboard-wide filters narrow only the sources whose dataset declares the field; has_previous_period runs a time-ranged
 // source again on the window just before the current one.
 func TestReportsDashboardFiltersAndPreviousPeriod(t *testing.T) {
 	t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "testkit-audit-hmac-key-0123456789abcdef")
@@ -287,13 +287,13 @@ func TestReportsDashboardFiltersAndPreviousPeriod(t *testing.T) {
 	})
 
 	res := map[string]any{"dataset_id": "inventory.resources", "query": map[string]any{"metrics": []string{"count"}, "group_by": []string{"kind"}}}
-	audit := map[string]any{"dataset_id": "core.audit_daily", "chart": "kpi", "compare_previous": true, "query": map[string]any{"metrics": []string{"count"}}}
+	audit := map[string]any{"dataset_id": "core.audit_daily", "chart": "kpi", "has_previous_period": true, "query": map[string]any{"metrics": []string{"count"}}}
 	def := map[string]any{"chart": "bar", "sources": []any{res, audit}}
 
-	// compare_previous needs a time range
-	noTime := map[string]any{"chart": "kpi", "sources": []any{map[string]any{"dataset_id": "inventory.resources", "compare_previous": true, "query": map[string]any{}}}}
-	if code, body, _ := e.do(admin, http.MethodPost, "/reports:preview", map[string]any{"definition": noTime}); code != 422 || !strings.Contains(body, "/definition/sources/0/compare_previous") {
-		t.Fatalf("compare_previous without a time range: %d %s", code, body)
+	// has_previous_period needs a time range
+	noTime := map[string]any{"chart": "kpi", "sources": []any{map[string]any{"dataset_id": "inventory.resources", "has_previous_period": true, "query": map[string]any{}}}}
+	if code, body, _ := e.do(admin, http.MethodPost, "/reports:preview", map[string]any{"definition": noTime}); code != 422 || !strings.Contains(body, "/definition/sources/0/has_previous_period") {
+		t.Fatalf("has_previous_period without a time range: %d %s", code, body)
 	}
 	code, body, _ := e.do(admin, http.MethodPost, "/reports", map[string]any{"name": "Filters", "definition": def}) // also an audit event of module reports
 	if code != 201 {

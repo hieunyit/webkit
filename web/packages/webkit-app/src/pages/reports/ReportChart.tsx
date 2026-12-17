@@ -81,7 +81,7 @@ function metricTotal(columns: NonNullable<SourceResult['columns']>, rows: Cell[]
   return (rows ?? []).reduce((acc, r) => acc + safeNum(r[idx]), 0);
 }
 
-/** Change of a metric against the previous period (compare_previous), or null without a comparison. */
+/** Change of a metric against the previous period (has_previous_period), or null without a comparison. */
 function periodDelta(source: SourceResult, metric: string | undefined): Delta | null {
   const prev = source.previous;
   if (!prev || !metric) return null;

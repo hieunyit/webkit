@@ -8,7 +8,7 @@ info:
     - version: 1.0.0
       date: '2026-12-23'
       changes:
-        - 'Dashboard: ReportSource có thêm compare_previous (chỉ dataset có time_dimension) để chạy thêm khoảng liền trước; ReportSourceResult có thêm start_at, end_at, previous và ignored_filters. GET /reports/{report_id}/results nhận tham số filter (<field>:<value>, lặp lại được) và POST /reports:preview nhận filters (DashboardFilter) làm bộ lọc chung của dashboard; field không nguồn nào hỗ trợ trả 422.'
+        - 'Dashboard: ReportSource có thêm has_previous_period (chỉ dataset có time_dimension) để chạy thêm khoảng liền trước; ReportSourceResult có thêm start_at, end_at, previous và ignored_filters. GET /reports/{report_id}/results nhận tham số filter (<field>:<value>, lặp lại được) và POST /reports:preview nhận filters (DashboardFilter) làm bộ lọc chung của dashboard; field không nguồn nào hỗ trợ trả 422.'
         - 'Dataset: mỗi chiều (dimensions[]) có thêm value_labels (tuỳ chọn), nhãn vi/en của từng giá trị trong values, để biểu đồ hiện "Hoạt động" thay vì active. Danh sách audit (GET /audit-events, GET /audit-events/{audit_event_id} và lịch sử của đối tượng): target.name là tên hiện tại của người dùng, nhóm, vai trò, service account, API token hoặc dashboard; đối tượng đã xoá hoặc loại khác vẫn là id.'
         - 'Problem của lỗi 503 có thêm is_maintenance (true) khi yêu cầu bị chặn vì chế độ bảo trì, để phân biệt với quá tải tạm thời. POST /datasets/{dataset_id}:query chỉ đọc nên không còn bị chặn lúc bảo trì.'
         - 'ServiceAccount có thêm owner_name (chỉ đọc): tên hiển thị của chủ sở hữu.'
@@ -10675,7 +10675,7 @@ components:
             type: integer
             minimum: 60
             maximum: 900
-        compare_previous:
+        has_previous_period:
           type: boolean
           description: Chạy thêm truy vấn trên khoảng thời gian liền trước, cùng độ dài, để so sánh (chỉ dataset có time_dimension; dataset khác trả 422)
     DashboardFilter:
@@ -10836,7 +10836,7 @@ components:
           description: Cuối khoảng thời gian (không bao gồm)
         previous:
           type: object
-          description: Cùng truy vấn trên khoảng liền trước (khi nguồn bật compare_previous); vắng khi truy vấn đó lỗi
+          description: Cùng truy vấn trên khoảng liền trước (khi nguồn bật has_previous_period); vắng khi truy vấn đó lỗi
           required:
             - start_at
             - end_at

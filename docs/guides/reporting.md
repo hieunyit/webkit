@@ -207,10 +207,10 @@ with a small SVG chart (no chart library, single hue, hover/focus values), a tab
 Existing installations migrate saved definitions from `reports.reports` to `core.reports`; the legacy plugin role is
 disabled after the copy. The `/reports` API paths remain stable.
 
-**Previous period.** A source of a time-ranged dataset may set `compare_previous`: the run also queries the window of
+**Previous period.** A source of a time-ranged dataset may set `has_previous_period`: the run also queries the window of
 the same length just before the current one and returns it as `previous` (`start_at`, `end_at`, `columns`, `rows`),
 next to the current `start_at`/`end_at`. It is a second dataset query, under the same per-actor limits; a failure only
-drops `previous`. `compare_previous` on a dataset without `time_dimension` is 422.
+drops `previous`. `has_previous_period` on a dataset without `time_dimension` is 422.
 
 **Dashboard filters.** `GET /reports/{id}/results?filter=<field>:<value>` (repeatable; several values of one field
 become `in`) and `filters` in the `POST /reports:preview` body narrow every source whose dataset declares a filter of
