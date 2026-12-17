@@ -3250,6 +3250,10 @@ export interface components {
                 label: components["schemas"]["I18n"];
                 type: components["schemas"]["DatasetFieldType"];
                 values?: string[];
+                /** @description Nhãn hiển thị (vi/en) của từng giá trị trong values; giá trị không có nhãn thì hiện nguyên văn */
+                value_labels?: {
+                    [key: string]: components["schemas"]["I18n"];
+                };
             }[];
             filters: {
                 name: string;

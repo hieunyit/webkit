@@ -376,10 +376,6 @@ export function createApp(options: CreateAppOptions) {
       );
     },
     errorComponent: RouteError,
-    notFoundComponent: () => {
-      const navigate = useNavigate();
-      return <NotFoundPage onGoHome={() => void navigate({ to: '/' })} />;
-    },
   });
 
   // Public auth routes (outside AppShell)
@@ -585,6 +581,22 @@ export function createApp(options: CreateAppOptions) {
     ),
   });
 
+  // Any other path, once signed in: the 404 page inside the shell (menu and top bar stay, so the user is not lost).
+  // Signed out, the guard sends to the login page first, as for every shell route. This catch-all takes every
+  // unknown path, so the root route needs no notFoundComponent (nothing throws notFound()).
+  const notFoundRoute = createRoute({
+    getParentRoute: () => shellLayoutRoute,
+    path: '$',
+    component: function ShellNotFound() {
+      const navigate = useNavigate();
+      return (
+        <ProtectedRouteGuard unauthTarget={unauthTarget}>
+          <NotFoundPage onGoHome={() => void navigate({ to: '/' })} />
+        </ProtectedRouteGuard>
+      );
+    },
+  });
+
   // Keep old bookmarks working while dashboards live on Home.
   const reportsRoute = createRoute({
     getParentRoute: () => shellLayoutRoute,
@@ -737,6 +749,7 @@ export function createApp(options: CreateAppOptions) {
       adminSecurityRoute,
       adminSystemRoute,
       ...moduleRoutes,
+      notFoundRoute,
     ]),
   ]);
 

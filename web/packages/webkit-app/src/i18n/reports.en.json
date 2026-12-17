@@ -120,11 +120,12 @@
     "donut": "Donut chart",
     "kpi": "KPI tile",
     "empty": "No data for this source.",
-    "showTable": "Show table",
-    "showList": "Show as list",
-    "showChart": "Show chart",
     "oneDimension": "Charts need exactly one group-by dimension; showing a table.",
-    "truncated": "Only the first rows are shown (row limit of the dataset)."
+    "truncated": "Only the first rows are shown (row limit of the dataset).",
+    "view": "View",
+    "view_chart": "Chart",
+    "view_table": "Table",
+    "view_list": "List"
   },
   "error": {
     "permission_denied": "You do not have permission to see this source ({{permission}}).",
@@ -139,5 +140,15 @@
   "home": {
     "greeting": "Hello, {{name}}",
     "noDashboards": "You do not have access to dashboards yet. Ask an administrator for reports:read if you need it."
+  },
+  "builtinReports": {
+    "01900000-0000-7000-8000-00000000a001": {
+      "name": "Overview: users and resources",
+      "description": "Users by status next to resources by kind."
+    },
+    "01900000-0000-7000-8000-00000000a002": {
+      "name": "System operations",
+      "description": "Key figures, sign-in trends, resource breakdown and recent audit activity."
+    }
   }
 }

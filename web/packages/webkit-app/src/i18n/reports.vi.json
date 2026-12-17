@@ -120,11 +120,12 @@
     "donut": "Biểu đồ tròn",
     "kpi": "Thẻ KPI",
     "empty": "Nguồn này không có dữ liệu.",
-    "showTable": "Xem dạng bảng",
-    "showList": "Xem dạng danh sách",
-    "showChart": "Xem biểu đồ",
     "oneDimension": "Biểu đồ cần đúng một chiều nhóm; đang hiển thị dạng bảng.",
-    "truncated": "Chỉ hiển thị các dòng đầu (giới hạn số dòng của dataset)."
+    "truncated": "Chỉ hiển thị các dòng đầu (giới hạn số dòng của dataset).",
+    "view": "Kiểu hiển thị",
+    "view_chart": "Biểu đồ",
+    "view_table": "Bảng",
+    "view_list": "Danh sách"
   },
   "error": {
     "permission_denied": "Bạn không có quyền xem nguồn này ({{permission}}).",
@@ -139,5 +140,15 @@
   "home": {
     "greeting": "Xin chào, {{name}}",
     "noDashboards": "Bạn chưa có quyền xem bảng báo cáo. Hãy nhờ quản trị viên cấp quyền reports:read nếu cần."
+  },
+  "builtinReports": {
+    "01900000-0000-7000-8000-00000000a001": {
+      "name": "Tổng quan người dùng và tài nguyên",
+      "description": "Người dùng theo trạng thái cạnh tài nguyên theo loại."
+    },
+    "01900000-0000-7000-8000-00000000a002": {
+      "name": "Vận hành hệ thống",
+      "description": "Chỉ số chính, xu hướng đăng nhập, phân bổ tài nguyên và hoạt động kiểm toán gần đây."
+    }
   }
 }

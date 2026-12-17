@@ -257,6 +257,7 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
+	m.svc.resolveTargetNames(r.Context(), res.Items)
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, http.StatusOK, res)
 }
@@ -284,8 +285,10 @@ func (m *Module) handleGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	one := []Event{ev}
+	m.svc.resolveTargetNames(r.Context(), one)
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.JSON(w, http.StatusOK, ev)
+	httpx.JSON(w, http.StatusOK, one[0])
 }
 
 func (m *Module) handleActions(w http.ResponseWriter, r *http.Request) {
@@ -347,6 +350,7 @@ func handleHistory(s *Service, targetType, idParam, perm string, w http.Response
 			maskPII(&res.Items[i])
 		}
 	}
+	s.resolveTargetNames(r.Context(), res.Items)
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, http.StatusOK, res)
 }

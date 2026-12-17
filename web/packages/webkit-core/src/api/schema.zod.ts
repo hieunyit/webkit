@@ -769,6 +769,7 @@ export const DatasetSchema = /* @__PURE__ */ (() =>
       label: I18nSchema,
       type: DatasetFieldTypeSchema,
       values: z.array(z.string()).optional(),
+      value_labels: z.record(z.string(), I18nSchema).optional(),
     })),
     filters: z.array(z.strictObject({
       name: z.string(),

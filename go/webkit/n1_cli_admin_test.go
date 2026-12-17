@@ -80,4 +80,13 @@ func TestCLIAdminRejectsInvalidEmail(t *testing.T) {
 	if err := app.RunCommand(context.Background(), "create-admin", []string{"admin@example.com", "   "}); err == nil || !strings.Contains(err.Error(), "name") {
 		t.Errorf("create-admin blank name: got %v, want name error", err)
 	}
+	// A flag is never taken as part of the name: --name alone has no name, an unknown flag is refused.
+	for _, args := range [][]string{{"admin@example.com", "--name"}, {"admin@example.com", "--name="}} {
+		if err := app.RunCommand(context.Background(), "create-admin", args); err == nil || !strings.Contains(err.Error(), "name must be") {
+			t.Errorf("create-admin %q: got %v, want name error", args, err)
+		}
+	}
+	if err := app.RunCommand(context.Background(), "create-admin", []string{"admin@example.com", "--full-name", "A"}); err == nil || !strings.Contains(err.Error(), "unknown flag") {
+		t.Errorf("create-admin unknown flag: got %v, want unknown flag error", err)
+	}
 }

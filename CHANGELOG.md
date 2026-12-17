@@ -8,6 +8,14 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Giao diện: dashboard có sẵn hiện tên và mô tả theo ngôn ngữ người dùng (không còn tiêu đề tiếng Anh). Giá trị trong
+  biểu đồ dùng nhãn của dataset (`value_labels`, ví dụ "Hoạt động" thay cho `active`). Nút chuyển kiểu hiển thị là một
+  nhóm nút rõ ràng (Biểu đồ / Bảng / Danh sách). Trục biểu đồ co theo bề rộng thẻ nên chữ không còn bé trên điện thoại.
+  Đường dẫn không tồn tại hiện trang 404 bên trong khung app (còn menu và thanh trên). Nhật ký kiểm toán hiện tên đối
+  tượng (`target.name`) thay cho id với người dùng, nhóm, vai trò, tài khoản dịch vụ, token và báo cáo.
+- Plugin inventory: ô chọn khách hàng trên thanh trên chỉ liệt kê các khách hàng người dùng có vai trò (lấy từ
+  `GET /me/permissions`), và ẩn khi không có. Trước đây nó cố định hai khách hàng mẫu mà API không nhận.
+- `create-admin EMAIL --name TÊN` không còn lấy chữ `--name` làm một phần tên; cờ lạ bị từ chối.
 - Hàng đợi qua Redis: worker đọc stream với `BLOCK 0` (chờ vô hạn) nên mỗi lần hàng đợi trống bị coi là Redis sập, làm cả
   client Redis tạm ngưng (rate limit và cache phiên chuyển về PostgreSQL). Lỗi trả lời của Redis như `NOPERM` không còn bị
   coi là sập. Bộ điều phối không còn quay vòng liên tục khi Redis sập, và không ghi log mỗi lần poll trong lúc sập.

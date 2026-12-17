@@ -98,7 +98,18 @@ func (a *App) cliAdmin(ctx context.Context, cmd string, args []string) error {
 		name = string([]rune(name)[:120])
 	}
 	if cmd == "create-admin" && len(args) > 1 {
-		name = strings.TrimSpace(strings.Join(args[1:], " "))
+		rest := args[1:]
+		// The name is positional (create-admin EMAIL [NAME]); --name NAME / --name=NAME are accepted too. Any other
+		// flag is an error, not part of the name.
+		switch {
+		case rest[0] == "--name":
+			rest = rest[1:]
+		case strings.HasPrefix(rest[0], "--name="):
+			rest = append([]string{strings.TrimPrefix(rest[0], "--name=")}, rest[1:]...)
+		case strings.HasPrefix(rest[0], "-"):
+			return fmt.Errorf("unknown flag %q: usage create-admin EMAIL [NAME]", rest[0])
+		}
+		name = strings.TrimSpace(strings.Join(rest, " "))
 		if name == "" || utf8.RuneCountInString(name) > 120 {
 			return errors.New("name must be 1-120 characters")
 		}
