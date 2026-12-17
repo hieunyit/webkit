@@ -121,6 +121,36 @@ func (e BatchResultMode) Valid() bool {
 	}
 }
 
+// Defines values for ChartType.
+const (
+	Area  ChartType = "area"
+	Bar   ChartType = "bar"
+	Donut ChartType = "donut"
+	Kpi   ChartType = "kpi"
+	Line  ChartType = "line"
+	Table ChartType = "table"
+)
+
+// Valid indicates whether the value is a known member of the ChartType enum.
+func (e ChartType) Valid() bool {
+	switch e {
+	case Area:
+		return true
+	case Bar:
+		return true
+	case Donut:
+		return true
+	case Kpi:
+		return true
+	case Line:
+		return true
+	case Table:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DatasetFiltersOps.
 const (
 	DatasetFiltersOpsEq  DatasetFiltersOps = "eq"
@@ -255,16 +285,16 @@ func (e DatasetQueryFiltersOp) Valid() bool {
 
 // Defines values for DatasetResultColumnsRole.
 const (
-	Dimension DatasetResultColumnsRole = "dimension"
-	Metric    DatasetResultColumnsRole = "metric"
+	DatasetResultColumnsRoleDimension DatasetResultColumnsRole = "dimension"
+	DatasetResultColumnsRoleMetric    DatasetResultColumnsRole = "metric"
 )
 
 // Valid indicates whether the value is a known member of the DatasetResultColumnsRole enum.
 func (e DatasetResultColumnsRole) Valid() bool {
 	switch e {
-	case Dimension:
+	case DatasetResultColumnsRoleDimension:
 		return true
-	case Metric:
+	case DatasetResultColumnsRoleMetric:
 		return true
 	default:
 		return false
@@ -913,6 +943,48 @@ func (e PluginCapabilitiesCoreReferences) Valid() bool {
 	case Groups:
 		return true
 	case Users:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReportSourceResultColumnsRole.
+const (
+	ReportSourceResultColumnsRoleDimension ReportSourceResultColumnsRole = "dimension"
+	ReportSourceResultColumnsRoleMetric    ReportSourceResultColumnsRole = "metric"
+)
+
+// Valid indicates whether the value is a known member of the ReportSourceResultColumnsRole enum.
+func (e ReportSourceResultColumnsRole) Valid() bool {
+	switch e {
+	case ReportSourceResultColumnsRoleDimension:
+		return true
+	case ReportSourceResultColumnsRoleMetric:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReportSourceResultErrorCode.
+const (
+	ReportSourceResultErrorCodeNotFound         ReportSourceResultErrorCode = "not_found"
+	ReportSourceResultErrorCodePermissionDenied ReportSourceResultErrorCode = "permission_denied"
+	ReportSourceResultErrorCodeUnavailable      ReportSourceResultErrorCode = "unavailable"
+	ReportSourceResultErrorCodeValidationFailed ReportSourceResultErrorCode = "validation_failed"
+)
+
+// Valid indicates whether the value is a known member of the ReportSourceResultErrorCode enum.
+func (e ReportSourceResultErrorCode) Valid() bool {
+	switch e {
+	case ReportSourceResultErrorCodeNotFound:
+		return true
+	case ReportSourceResultErrorCodePermissionDenied:
+		return true
+	case ReportSourceResultErrorCodeUnavailable:
+		return true
+	case ReportSourceResultErrorCodeValidationFailed:
 		return true
 	default:
 		return false
@@ -1955,6 +2027,9 @@ type Brand struct {
 	Primary *string `json:"primary,omitempty"`
 }
 
+// ChartType defines model for ChartType.
+type ChartType string
+
 // Dataset defines model for Dataset.
 type Dataset struct {
 	DefaultDays *int  `json:"default_days,omitempty"`
@@ -2729,6 +2804,86 @@ type PublicKeyCredentialCreationOptions map[string]any
 // PublicKeyCredentialRequestOptions defines model for PublicKeyCredentialRequestOptions.
 type PublicKeyCredentialRequestOptions map[string]any
 
+// Report defines model for Report.
+type Report struct {
+	// CreatedAt RFC 3339 UTC có hậu tố Z
+	CreatedAt   Timestamp        `json:"created_at"`
+	Definition  ReportDefinition `json:"definition"`
+	Description string           `json:"description"`
+
+	// Id Chuỗi UUIDv7
+	Id          Id                  `json:"id"`
+	IsBuiltin   bool                `json:"is_builtin"`
+	IsMine      bool                `json:"is_mine"`
+	IsShared    bool                `json:"is_shared"`
+	Name        string              `json:"name"`
+	OwnerUserId *openapi_types.UUID `json:"owner_user_id"`
+
+	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	UpdatedAt Timestamp `json:"updated_at"`
+	Version   int       `json:"version"`
+}
+
+// ReportCreate defines model for ReportCreate.
+type ReportCreate struct {
+	Definition  ReportDefinition `json:"definition"`
+	Description *string          `json:"description,omitempty"`
+	IsShared    *bool            `json:"is_shared,omitempty"`
+	Name        string           `json:"name"`
+}
+
+// ReportDefinition defines model for ReportDefinition.
+type ReportDefinition struct {
+	Chart ChartType `json:"chart"`
+
+	// RangeDays Nếu có, thay khoảng thời gian của mọi nguồn có time_dimension bằng range_days ngày gần nhất (UTC) lúc chạy
+	RangeDays *int           `json:"range_days,omitempty"`
+	Sources   []ReportSource `json:"sources"`
+}
+
+// ReportRun defines model for ReportRun.
+type ReportRun struct {
+	Chart ChartType `json:"chart"`
+
+	// ReportId Chuỗi UUIDv7
+	ReportId *Id                  `json:"report_id,omitempty"`
+	Sources  []ReportSourceResult `json:"sources"`
+}
+
+// ReportSource defines model for ReportSource.
+type ReportSource struct {
+	Chart        *ChartType      `json:"chart,omitempty"`
+	ColumnWidths *map[string]int `json:"column_widths,omitempty"`
+	DatasetId    string          `json:"dataset_id"`
+	Layout       *WidgetLayout   `json:"layout,omitempty"`
+	Query        DatasetQuery    `json:"query"`
+	Title        *string         `json:"title,omitempty"`
+}
+
+// ReportSourceResult defines model for ReportSourceResult.
+type ReportSourceResult struct {
+	Columns *[]struct {
+		Name string                        `json:"name"`
+		Role ReportSourceResultColumnsRole `json:"role"`
+		Type DatasetFieldType              `json:"type"`
+	} `json:"columns,omitempty"`
+	DatasetId string `json:"dataset_id"`
+	Error     *struct {
+		Code               ReportSourceResultErrorCode `json:"code"`
+		Detail             *string                     `json:"detail,omitempty"`
+		RequiredPermission *string                     `json:"required_permission,omitempty"`
+	} `json:"error,omitempty"`
+	IsTruncated *bool     `json:"is_truncated,omitempty"`
+	Rows        *[][]*any `json:"rows,omitempty"`
+	Title       *I18n     `json:"title,omitempty"`
+}
+
+// ReportSourceResultColumnsRole defines model for ReportSourceResult.Columns.Role.
+type ReportSourceResultColumnsRole string
+
+// ReportSourceResultErrorCode defines model for ReportSourceResult.Error.Code.
+type ReportSourceResultErrorCode string
+
 // Role defines model for Role.
 type Role struct {
 	// Code Mã ổn định của vai trò hệ thống (rỗng với vai trò tuỳ chỉnh)
@@ -3496,6 +3651,14 @@ type UserRef struct {
 	// Id Chuỗi UUIDv7
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
+}
+
+// WidgetLayout defines model for WidgetLayout.
+type WidgetLayout struct {
+	Col int `json:"col"`
+	H   int `json:"h"`
+	Row int `json:"row"`
+	W   int `json:"w"`
 }
 
 // BackgroundRequest defines model for BackgroundRequest.
@@ -4344,6 +4507,61 @@ type PublishPrivacyNoticeParams struct {
 // GetReadyz200JSONResponseBodyStatus defines model for GetReadyz200JSONResponseBody.Status.
 type GetReadyz200JSONResponseBodyStatus string
 
+// ListReportsParams defines parameters for ListReports.
+type ListReportsParams struct {
+	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// CreateReportParams defines parameters for CreateReport.
+type CreateReportParams struct {
+	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// ListReportDatasetsParams defines parameters for ListReportDatasets.
+type ListReportDatasetsParams struct {
+	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// DeleteReportParams defines parameters for DeleteReport.
+type DeleteReportParams struct {
+	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// UpdateReportApplicationMergePatchPlusJSONBody defines body for UpdateReport for application/merge-patch+json ContentType.
+type UpdateReportApplicationMergePatchPlusJSONBody struct {
+	Definition  *ReportDefinition `json:"definition,omitempty"`
+	Description *string           `json:"description,omitempty"`
+	IsShared    *bool             `json:"is_shared,omitempty"`
+	Name        *string           `json:"name,omitempty"`
+}
+
+// UpdateReportParams defines parameters for UpdateReport.
+type UpdateReportParams struct {
+	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	IfMatch IfMatch `json:"If-Match"`
+}
+
+// GetReportResultsParams defines parameters for GetReportResults.
+type GetReportResultsParams struct {
+	// RangeDays Tạm ghi đè khoảng thời gian (N ngày gần nhất UTC) khi chạy dashboard
+	RangeDays *int `form:"range_days,omitempty" json:"range_days,omitempty"`
+}
+
+// PreviewReportJSONBody defines body for PreviewReport for application/json ContentType.
+type PreviewReportJSONBody struct {
+	Definition ReportDefinition `json:"definition"`
+}
+
 // ListRoleBindingsParams defines parameters for ListRoleBindings.
 type ListRoleBindingsParams struct {
 	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
@@ -5134,6 +5352,15 @@ type ApprovePluginCapabilitiesJSONRequestBody ApprovePluginCapabilitiesJSONBody
 
 // PublishPrivacyNoticeJSONRequestBody defines body for PublishPrivacyNotice for application/json ContentType.
 type PublishPrivacyNoticeJSONRequestBody PublishPrivacyNoticeJSONBody
+
+// CreateReportJSONRequestBody defines body for CreateReport for application/json ContentType.
+type CreateReportJSONRequestBody = ReportCreate
+
+// UpdateReportApplicationMergePatchPlusJSONRequestBody defines body for UpdateReport for application/merge-patch+json ContentType.
+type UpdateReportApplicationMergePatchPlusJSONRequestBody UpdateReportApplicationMergePatchPlusJSONBody
+
+// PreviewReportJSONRequestBody defines body for PreviewReport for application/json ContentType.
+type PreviewReportJSONRequestBody PreviewReportJSONBody
 
 // CreateRoleBindingJSONRequestBody defines body for CreateRoleBinding for application/json ContentType.
 type CreateRoleBindingJSONRequestBody CreateRoleBindingJSONBody
