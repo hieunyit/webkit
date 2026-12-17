@@ -338,3 +338,175 @@ objects:
     lifecycle: {status: stable}
     introduced_in: 202612201100_core_api.sql
     defined_in: 202612201100_core_api.sql
+
+  # ---- directory read functions (PR-07, PR-08; plan v2 §4.2): capability core_read:<view>. EXECUTE only for a plugin
+  # ---- role whose provisioned core_read lists the view and whose approval covers it (core.core_api_function_capability,
+  # ---- core.plugin_core_api_allowed in 202612271000_core_api_directory.sql); the body gates the caller with
+  # ---- core.plugin_may_read('<view>') like the view (same data obligations) and returns exactly the view's columns.
+  # ---- Keyset pagination with id tie-breaker, hard limits in SQL, no e-mail. experimental until the Go SDK (Agent 07)
+  # ---- has used them for one release. Guide: docs/guides/core-api/directory.md.
+
+  - id: users_search
+    kind: function
+    version: 1
+    summary: Users whose folded name (case, diacritics and Unicode form ignored) or one of its words starts with p_query, or the user whose id it is; keyset on (folded name, id), limit 1..100.
+    signature:
+      arguments:
+        - {name: p_query, type: text}
+        - {name: p_after_name, type: text}
+        - {name: p_after_id, type: uuid}
+        - {name: p_limit, type: integer}
+      returns: table
+      columns:
+        - {name: id, type: uuid}
+        - {name: name, type: text}
+        - {name: status, type: text}
+        - {name: created_at, type: timestamptz}
+    capability: core_read:users_directory
+    grant: capability
+    guard: core.plugin_may_read
+    risk: L1
+    personal_data: [name]
+    requires_active: false
+    lifecycle: {status: experimental}
+    introduced_in: 202612271000_core_api_directory.sql
+    defined_in: 202612271000_core_api_directory.sql
+
+  - id: users_page
+    kind: function
+    version: 1
+    summary: The user directory in (folded name, id) order, keyset, limit 1..100.
+    signature:
+      arguments:
+        - {name: p_after_name, type: text}
+        - {name: p_after_id, type: uuid}
+        - {name: p_limit, type: integer}
+      returns: table
+      columns:
+        - {name: id, type: uuid}
+        - {name: name, type: text}
+        - {name: status, type: text}
+        - {name: created_at, type: timestamptz}
+    capability: core_read:users_directory
+    grant: capability
+    guard: core.plugin_may_read
+    risk: L1
+    personal_data: [name]
+    requires_active: false
+    lifecycle: {status: experimental}
+    introduced_in: 202612271000_core_api_directory.sql
+    defined_in: 202612271000_core_api_directory.sql
+
+  - id: groups_search
+    kind: function
+    version: 1
+    summary: Groups whose folded name or one of its words starts with p_query, or the group whose id it is; keyset on (folded name, id), limit 1..100.
+    signature:
+      arguments:
+        - {name: p_query, type: text}
+        - {name: p_after_name, type: text}
+        - {name: p_after_id, type: uuid}
+        - {name: p_limit, type: integer}
+      returns: table
+      columns:
+        - {name: id, type: uuid}
+        - {name: name, type: text}
+        - {name: source, type: text}
+    capability: core_read:groups_public
+    grant: capability
+    guard: core.plugin_may_read
+    risk: L1
+    personal_data: []
+    requires_active: false
+    lifecycle: {status: experimental}
+    introduced_in: 202612271000_core_api_directory.sql
+    defined_in: 202612271000_core_api_directory.sql
+
+  - id: groups_page
+    kind: function
+    version: 1
+    summary: Every group in (folded name, id) order, keyset, limit 1..100.
+    signature:
+      arguments:
+        - {name: p_after_name, type: text}
+        - {name: p_after_id, type: uuid}
+        - {name: p_limit, type: integer}
+      returns: table
+      columns:
+        - {name: id, type: uuid}
+        - {name: name, type: text}
+        - {name: source, type: text}
+    capability: core_read:groups_public
+    grant: capability
+    guard: core.plugin_may_read
+    risk: L1
+    personal_data: []
+    requires_active: false
+    lifecycle: {status: experimental}
+    introduced_in: 202612271000_core_api_directory.sql
+    defined_in: 202612271000_core_api_directory.sql
+
+  - id: group_members_page
+    kind: function
+    version: 1
+    summary: Non-expired members of a group in user_id order, keyset on user_id, limit 1..200.
+    signature:
+      arguments:
+        - {name: p_group, type: uuid}
+        - {name: p_after, type: uuid}
+        - {name: p_limit, type: integer}
+      returns: table
+      columns:
+        - {name: group_id, type: uuid}
+        - {name: user_id, type: uuid}
+    capability: core_read:group_members_public
+    grant: capability
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: [membership]
+    requires_active: false
+    lifecycle: {status: experimental}
+    introduced_in: 202612271000_core_api_directory.sql
+    defined_in: 202612271000_core_api_directory.sql
+
+  - id: user_groups_page
+    kind: function
+    version: 1
+    summary: Non-expired groups of a user in group_id order, keyset on group_id, limit 1..200.
+    signature:
+      arguments:
+        - {name: p_user, type: uuid}
+        - {name: p_after, type: uuid}
+        - {name: p_limit, type: integer}
+      returns: table
+      columns:
+        - {name: group_id, type: uuid}
+        - {name: user_id, type: uuid}
+    capability: core_read:group_members_public
+    grant: capability
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: [membership]
+    requires_active: false
+    lifecycle: {status: experimental}
+    introduced_in: 202612271000_core_api_directory.sql
+    defined_in: 202612271000_core_api_directory.sql
+
+  - id: group_has_member
+    kind: function
+    version: 1
+    summary: Whether a user is a non-expired member of a group.
+    signature:
+      arguments:
+        - {name: p_group, type: uuid}
+        - {name: p_user, type: uuid}
+      returns: boolean
+    capability: core_read:group_members_public
+    grant: capability
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: [membership]
+    requires_active: false
+    lifecycle: {status: experimental}
+    introduced_in: 202612271000_core_api_directory.sql
+    defined_in: 202612271000_core_api_directory.sql

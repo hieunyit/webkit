@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/hieunyit/webkit/contracts/core-api/catalog.schema.json",
   "title": "core_api contract catalog (contracts/core-api/catalog.yaml)",
-  "description": "Mirrors corecatalog.Catalog (contracts/core-api/catalog.go), whose Parse is strict and adds the kind-specific rules (view: columns, capability core_read:<id>, grant core_read, guard core.plugin_may_read, requires_active = !obligation; function: signature, grant capability, guard core.plugin_caller).",
+  "description": "Mirrors corecatalog.Catalog (contracts/core-api/catalog.go), whose Parse is strict and adds the kind-specific rules (view: columns, capability core_read:<id>, grant core_read, guard core.plugin_may_read, requires_active = !obligation; function: signature, grant capability, guard core.plugin_caller, or core.plugin_may_read with capability core_read:<view>).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -112,7 +112,15 @@
             },
             "returns": {
               "type": "string",
-              "pattern": "^[a-z][a-z0-9_ ]*$"
+              "pattern": "^[a-z][a-z0-9_ ]*$",
+              "description": "The return type; table = RETURNS TABLE with columns."
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/column"
+              },
+              "description": "RETURNS TABLE columns in order (returns: table only)."
             }
           },
           "description": "Functions: arguments in order and return type."
@@ -120,7 +128,7 @@
         "capability": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$",
-          "description": "View: core_read:<id>. Function: the manifest capability the function checks (events_publish, jobs, audit_actions, notify)."
+          "description": "View: core_read:<id>. Function: the manifest capability the function checks (events_publish, jobs, audit_actions, notify), or core_read:<view> for a read function that returns the rows of that view (guard core.plugin_may_read)."
         },
         "grant": {
           "type": "string",

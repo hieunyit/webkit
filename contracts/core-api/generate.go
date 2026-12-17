@@ -34,7 +34,7 @@ type Snapshot struct {
 }
 
 // SnapshotObject is one object of a Snapshot. Shape is "<column> <type>" per column of a view, or "<arg> <type>" per
-// argument of a function followed by "returns <type>".
+// argument of a function followed by "returns <type>" ("returns TABLE(<column> <type>, ...)" for RETURNS TABLE).
 type SnapshotObject struct {
 	ID      string   `yaml:"id"`
 	Kind    string   `yaml:"kind"`
@@ -58,7 +58,7 @@ func (c *Catalog) Snapshot() Snapshot {
 			for _, a := range o.Signature.Arguments {
 				so.Shape = append(so.Shape, a.Name+" "+a.Type)
 			}
-			so.Shape = append(so.Shape, "returns "+o.Signature.Returns)
+			so.Shape = append(so.Shape, "returns "+o.ReturnsSQL())
 		}
 		s.Objects = append(s.Objects, so)
 	}
@@ -199,7 +199,14 @@ func (c *Catalog) docsTable() string {
 		if o.RequiresActive {
 			state = "refused (needs enabled + active)"
 		}
-		fmt.Fprintf(&b, "| `%s` | %s | `capabilities.%s` | %s | %s | %s |\n", o.SQLSignature(), o.Signature.Returns, o.Capability, o.Risk, state, o.Lifecycle.Status)
+		checks := "`capabilities." + o.Capability + "`"
+		if view, ok := o.ReadView(); ok {
+			checks = "`capabilities.core_read` has `" + view + "` (`core.plugin_may_read`)"
+			if !o.RequiresActive {
+				state = "allowed (data obligation of the view)"
+			}
+		}
+		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n", o.SQLSignature(), o.ReturnsSQL(), checks, o.Risk, state, o.Lifecycle.Status)
 	}
 	b.WriteString("\n")
 	return b.String()

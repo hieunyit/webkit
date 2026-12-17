@@ -14,7 +14,10 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
 )
 
-var mayReadRe = regexp.MustCompile(`plugin_may_read\('([^']*)'::text\)`)
+var (
+	mayReadRe    = regexp.MustCompile(`plugin_may_read\('([^']*)'::text\)`)
+	mayReadSrcRe = regexp.MustCompile(`core\.plugin_may_read\('([^']*)'\)`)
+)
 
 // catalogProblems compares schema core_api of the connected database with the catalog: the same objects (nothing
 // more, nothing less), the same columns / signatures, security_barrier views that gate rows with
@@ -104,7 +107,7 @@ func catalogProblems(ctx context.Context, q pgx.Tx, cat *corecatalog.Catalog) ([
 	}
 
 	rows, err = q.Query(ctx, `SELECT p.proname, p.prokind::text, p.prosecdef, coalesce(p.proconfig, '{}'),
-		  pg_get_function_identity_arguments(p.oid), format_type(p.prorettype, NULL), p.prosrc,
+		  pg_get_function_identity_arguments(p.oid), pg_get_function_result(p.oid), p.prosrc,
 		  has_function_privilege('public', p.oid, 'EXECUTE')
 		FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'core_api' ORDER BY 1, 5`)
 	if err != nil {
@@ -151,9 +154,21 @@ func catalogProblems(ctx context.Context, q pgx.Tx, cat *corecatalog.Catalog) ([
 			}
 			args = append(args, a.Name+" "+t)
 		}
-		ret, err := norm(o.Signature.Returns)
-		if err != nil {
-			return nil, err
+		var ret string
+		if o.Signature.Returns != corecatalog.ReturnsTable {
+			if ret, err = norm(o.Signature.Returns); err != nil {
+				return nil, err
+			}
+		} else {
+			var cols []string
+			for _, c := range o.Signature.Columns {
+				t, err := norm(c.Type)
+				if err != nil {
+					return nil, err
+				}
+				cols = append(cols, c.Name+" "+t)
+			}
+			ret = "TABLE(" + strings.Join(cols, ", ") + ")"
 		}
 		if f.args != strings.Join(args, ", ") || f.ret != ret || f.kind != "f" {
 			bad("core_api.%s: database (%s) %s, catalog (%s) %s", o.ID, f.args, f.ret, strings.Join(args, ", "), ret)
@@ -164,7 +179,19 @@ func catalogProblems(ctx context.Context, q pgx.Tx, cat *corecatalog.Catalog) ([
 		if f.public {
 			bad("core_api.%s: PUBLIC has EXECUTE", o.ID)
 		}
-		if !strings.Contains(f.src, "core.plugin_caller()") {
+		if view, ok := o.ReadView(); ok {
+			// a read function gates its caller exactly like its view, and never touches the e-mail
+			var guards []string
+			for _, m := range mayReadSrcRe.FindAllStringSubmatch(f.src, -1) {
+				guards = append(guards, m[1])
+			}
+			if len(guards) == 0 || slices.ContainsFunc(guards, func(g string) bool { return g != view }) {
+				bad("core_api.%s must gate its caller with core.plugin_may_read('%s') only, found %v", o.ID, view, guards)
+			}
+			if strings.Contains(strings.ToLower(f.src), "email") {
+				bad("core_api.%s reads an e-mail", o.ID)
+			}
+		} else if !strings.Contains(f.src, "core.plugin_caller()") {
 			bad("core_api.%s does not resolve its caller through core.plugin_caller()", o.ID)
 		}
 	}
@@ -287,7 +314,8 @@ func TestCoreAPICatalogGrantsMatchSQL(t *testing.T) {
 		if o.Grant != corecatalog.GrantCapability || c == nil || *c != o.Capability {
 			t.Errorf("core_api.%s: catalog grant %s capability %s, SQL capability %v", o.ID, o.Grant, o.Capability, c)
 		}
-		if !(pluginiso.Grants{AuditActions: []string{"x.y"}, EventsPublish: []string{"x.y"}, Jobs: []string{"x.y"}, Notify: true}).HasCapability(o.Capability) {
+		if !(pluginiso.Grants{AuditActions: []string{"x.y"}, EventsPublish: []string{"x.y"}, Jobs: []string{"x.y"}, Notify: true,
+			CoreRead: corecatalog.ViewNames()}).HasCapability(o.Capability) {
 			t.Errorf("core_api.%s: capability %s unknown to pluginiso.Grants.HasCapability", o.ID, o.Capability)
 		}
 	}

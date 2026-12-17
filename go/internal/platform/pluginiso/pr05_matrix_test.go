@@ -109,6 +109,7 @@ func prEffective(sc prScenario) (views, approvedViews []string, caps map[string]
 		views = append(views, v)
 		if sc.noPlugins || slices.Contains(al, v) {
 			approvedViews = append(approvedViews, v)
+			caps[corecatalog.ReadCapabilityPrefix+v] = true // read functions (PR-07): EXECUTE with the approved view
 		}
 	}
 	return views, approvedViews, caps, sc.noPlugins || (sc.enabled && sc.state == "active")
@@ -191,6 +192,20 @@ func (e *prEnv) call(conn *pgx.Conn, fn, owner string) error {
 		args = []any{owner + ".x"}
 	case "notify_send":
 		q, args = `SELECT core_api.notify_send($1, $2, '{"en":"t"}'::jsonb, '{"en":"b"}'::jsonb, '', '{}'::jsonb)`, []any{e.user, owner + ".x"}
+	case "users_search":
+		q = `SELECT count(*) FROM core_api.users_search('t', NULL, NULL, 10)`
+	case "users_page":
+		q = `SELECT count(*) FROM core_api.users_page(NULL, NULL, 10)`
+	case "groups_search":
+		q = `SELECT count(*) FROM core_api.groups_search('pr05', NULL, NULL, 10)`
+	case "groups_page":
+		q = `SELECT count(*) FROM core_api.groups_page(NULL, NULL, 10)`
+	case "group_members_page":
+		q = `SELECT count(*) FROM core_api.group_members_page(gen_random_uuid(), NULL, 10)`
+	case "user_groups_page":
+		q, args = `SELECT count(*) FROM core_api.user_groups_page($1, NULL, 10)`, []any{e.user}
+	case "group_has_member":
+		q, args = `SELECT core_api.group_has_member(gen_random_uuid(), $1)`, []any{e.user}
 	default:
 		e.t.Fatalf("no probe for core_api.%s: add one (every catalog function is in the matrix)", fn)
 	}
@@ -428,6 +443,11 @@ func TestPR05_G3_OrphanRole(t *testing.T) {
 	if got := prClassify(err, corecatalog.KindFunction, 0); got != outBody || !strings.Contains(err.Error(), "is not a plugin role") {
 		t.Errorf("orphan role with a stale EXECUTE: %v", err)
 	}
+	// a read function gates like its view: the orphan role is refused, not answered (PR-07)
+	e.exec(`GRANT EXECUTE ON FUNCTION core_api.users_search(text, text, uuid, integer) TO ` + role)
+	if err := e.call(e.conns[pa], "users_search", pa); prClassify(err, corecatalog.KindFunction, 0) != outBody {
+		t.Errorf("orphan role with a stale EXECUTE on users_search: %v", err)
+	}
 	var n int
 	if err := e.core.QueryRow(ctx, `SELECT count(*)::int FROM core_api.users_contact`).Scan(&n); err != nil || n == 0 {
 		t.Errorf("core role: users_contact %d rows (%v)", n, err)
@@ -523,7 +543,13 @@ func TestPR04_InventoryKeepsItsGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	role := `"` + pluginiso.RoleName(m.ID) + `"`
-	want := []string{"GRANT EXECUTE ON FUNCTION " + strings.Join(corecatalog.FunctionSignatures(), ", ") + " TO " + role,
+	var fns []string // the four write functions; inventory declares no directory view, so no read function (PR-07)
+	for _, o := range corecatalog.Default().Functions() {
+		if _, read := o.ReadView(); !read {
+			fns = append(fns, o.SQLSignature())
+		}
+	}
+	want := []string{"GRANT EXECUTE ON FUNCTION " + strings.Join(fns, ", ") + " TO " + role,
 		`GRANT SELECT ON core_api."users_public" TO ` + role, `GRANT SELECT ON core_api."users_contact" TO ` + role}
 	for _, w := range want {
 		if !strings.Contains(script, w) {
@@ -536,5 +562,13 @@ func TestPR04_InventoryKeepsItsGrants(t *testing.T) {
 	}
 	if strings.Contains(bare, "GRANT EXECUTE ON FUNCTION core_api.") {
 		t.Errorf("a plugin without function capabilities is granted a core_api function:\n%s", bare)
+	}
+	// a read function follows its view: core_read users_directory gives users_search and users_page, nothing else
+	dir, err := pluginiso.ProvisionSQL([]pluginiso.Grants{{ID: "zzdir", CoreRead: []string{"users_directory"}}}, "webkit", "webkit_migrate", "webkit_app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := `GRANT EXECUTE ON FUNCTION core_api.users_search(text, text, uuid, integer), core_api.users_page(text, uuid, integer) TO "webkit_plugin_zzdir"`; !strings.Contains(dir, w) {
+		t.Errorf("users_directory plugin: script lacks %q:\n%s", w, dir)
 	}
 }

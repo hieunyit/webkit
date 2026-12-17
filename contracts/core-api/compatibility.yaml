@@ -185,3 +185,81 @@ objects:
       - "p_link text"
       - "p_data jsonb"
       - "returns uuid"
+  - id: users_search
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L1
+    shape:
+      - "p_query text"
+      - "p_after_name text"
+      - "p_after_id uuid"
+      - "p_limit integer"
+      - "returns TABLE(id uuid, name text, status text, created_at timestamptz)"
+  - id: users_page
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L1
+    shape:
+      - "p_after_name text"
+      - "p_after_id uuid"
+      - "p_limit integer"
+      - "returns TABLE(id uuid, name text, status text, created_at timestamptz)"
+  - id: groups_search
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L1
+    shape:
+      - "p_query text"
+      - "p_after_name text"
+      - "p_after_id uuid"
+      - "p_limit integer"
+      - "returns TABLE(id uuid, name text, source text)"
+  - id: groups_page
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L1
+    shape:
+      - "p_after_name text"
+      - "p_after_id uuid"
+      - "p_limit integer"
+      - "returns TABLE(id uuid, name text, source text)"
+  - id: group_members_page
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L2
+    shape:
+      - "p_group uuid"
+      - "p_after uuid"
+      - "p_limit integer"
+      - "returns TABLE(group_id uuid, user_id uuid)"
+  - id: user_groups_page
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L2
+    shape:
+      - "p_user uuid"
+      - "p_after uuid"
+      - "p_limit integer"
+      - "returns TABLE(group_id uuid, user_id uuid)"
+  - id: group_has_member
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L2
+    shape:
+      - "p_group uuid"
+      - "p_user uuid"
+      - "returns boolean"
