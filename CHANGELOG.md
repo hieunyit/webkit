@@ -8,6 +8,9 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Trình tạo dashboard dễ dùng hơn: chia khối "Thông tin chung" và "Nguồn dữ liệu"; mỗi nguồn là một thẻ đánh số, xoá
+  bằng nút biểu tượng; chỉ số chọn dạng chip, bộ lọc gọn một dòng có nút bỏ; chia sẻ dùng công tắc. Bản xem trước tự
+  cập nhật sau mỗi lần chỉnh (giữ kết quả cũ mờ đi khi đang tải), nằm cố định ở cột phải trên màn hình rộng.
 - Dashboard gọn và mượt hơn: tab gạch chân thay cho thẻ lồng thẻ; một thanh công cụ (làm mới, sắp xếp bố cục, menu
   "Thao tác khác" gồm sửa, nhân bản, ẩn, xoá) và giờ cập nhật dữ liệu. Widget bỏ dòng "n dòng · n chiều · n chỉ số", nút
   chuyển biểu đồ/bảng/danh sách thành biểu tượng trên tiêu đề, trạng thái không có dữ liệu có biểu tượng. Đổi khoảng

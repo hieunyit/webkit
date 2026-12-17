@@ -106,7 +106,7 @@ describe('core reports (R2)', () => {
     expect(within(region).queryByRole('button', { name: /export csv|xuất csv/i })).not.toBeInTheDocument();
   });
 
-  it('the builder previews an unsaved definition with only allowlisted fields', async () => {
+  it('the builder previews an unsaved definition live, with only allowlisted fields', async () => {
     const r = renderModule(reports, {
       path: '/test-reports',
       permissions: ['reports:read', 'reports:write'],
@@ -121,8 +121,8 @@ describe('core reports (R2)', () => {
     const builder = await screen.findByTestId('report-builder');
     await waitFor(() => expect(within(builder).getAllByRole('option', { name: /Resources|Tài nguyên/ }).length).toBeGreaterThan(0));
     fireEvent.change(within(builder).getByLabelText(/^dataset$/i), { target: { value: 'inventory.resources' } });
-    fireEvent.click(within(builder).getByRole('button', { name: /preview|xem trước/i }));
-    expect(await within(builder).findByTestId('report-preview')).toBeInTheDocument();
+    // No click: the preview runs by itself shortly after the edit.
+    expect(await within(builder).findByTestId('report-preview', {}, { timeout: 3000 })).toBeInTheDocument();
     const call = r.api.calls.find((c) => c.path === '/reports:preview');
     expect(call?.body).toEqual({
       definition: { chart: 'bar', sources: [{ dataset_id: 'inventory.resources', query: { metrics: ['count'], group_by: ['kind'] } }] },
@@ -180,9 +180,9 @@ describe('core reports (R2)', () => {
     fireEvent.change(value(2)[0] as HTMLElement, { target: { value: 'server' } });
     fireEvent.change(within(builder).getByLabelText(/^(filter|bộ lọc) 3$/i, { selector: 'select' }), { target: { value: '' } }); // remove
     fireEvent.click(within(builder).getByRole('button', { name: /add filter|thêm bộ lọc/i })); // left without a value: not sent
-    fireEvent.click(within(builder).getByRole('button', { name: /preview|xem trước/i }));
+    fireEvent.click(within(builder).getByRole('button', { name: /refresh preview|làm mới xem trước/i }));
     await within(builder).findByTestId('report-preview');
-    const body = calls.find((c) => c.path === '/reports:preview')?.body as { definition: typeof definition };
+    const body = calls.filter((c) => c.path === '/reports:preview').at(-1)?.body as { definition: typeof definition };
     expect(body.definition.sources[0]?.query.filters).toEqual([query.filters[0], { field: 'kind', op: 'ne', values: ['server'] }]);
   });
 
@@ -190,7 +190,7 @@ describe('core reports (R2)', () => {
     const { builder } = await openEditor({ ...definition, chart: 'table' });
     const preview = async (chart: string) => {
       fireEvent.change(within(builder).getByLabelText(/^(chart|biểu đồ)$/i), { target: { value: chart } });
-      fireEvent.click(within(builder).getByRole('button', { name: /^(preview|xem trước)$/i }));
+      fireEvent.click(within(builder).getByRole('button', { name: /^(refresh preview|làm mới xem trước)$/i }));
       return within(builder).findByTestId('report-preview');
     };
     charts.next = 'table';
@@ -257,9 +257,9 @@ describe('core reports (R2)', () => {
     const kindOpt = Array.from(gb2.options).find((o) => o.value === 'kind');
     expect(kindOpt?.disabled).toBe(true);
     fireEvent.change(gb2, { target: { value: 'kind' } });
-    fireEvent.click(within(builder).getByRole('button', { name: /preview|xem trước/i }));
+    fireEvent.click(within(builder).getByRole('button', { name: /refresh preview|làm mới xem trước/i }));
     const previewEl = await within(builder).findByTestId('report-preview');
-    const previewCall = r.api.calls.find((c) => c.path === '/reports:preview');
+    const previewCall = r.api.calls.filter((c) => c.path === '/reports:preview').at(-1);
     expect((previewCall?.body as { definition: { sources: Array<{ query: { group_by: string[] } }> } }).definition.sources[0]?.query.group_by).toEqual(['kind']);
     // No NaN in SVG paths/coordinates and compact axis formatting renders without overflow
     const svg = within(previewEl).getByTestId('report-bar');
