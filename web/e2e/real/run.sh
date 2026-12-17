@@ -67,4 +67,5 @@ if [ "${E2E_DOCKER:-}" = 1 ]; then
 else
   npx playwright test -c e2e/playwright.real.config.ts "$@"
 fi
-if grep -E '42501|permission denied for' "$WORK/server.log"; then echo "the app role lacks a database privilege (see above)"; exit 1; fi
+# SQLSTATE 42501 = insufficient_privilege (pgx: "... (SQLSTATE 42501)"). A bare 42501 also matches timestamps and ids.
+if grep -E 'SQLSTATE 42501|permission denied for' "$WORK/server.log"; then echo "the app role lacks a database privilege (see above)"; exit 1; fi
