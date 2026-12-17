@@ -16,7 +16,6 @@ import {
   Button,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   Select,
@@ -70,6 +69,18 @@ export function DashboardGrid({
 }) {
   const { t } = useTranslation('reports');
   const gridRef = useRef<HTMLDivElement>(null);
+  // Each widget's header holds its view switch (rendered there by ReportChart). One stable ref callback per widget,
+  // so React does not detach and re-attach it on every render.
+  const [toolbarEls, setToolbarEls] = useState<Record<number, HTMLElement | null>>({});
+  const toolbarRefs = useRef(new Map<number, (el: HTMLElement | null) => void>());
+  const toolbarRef = (i: number) => {
+    let ref = toolbarRefs.current.get(i);
+    if (!ref) {
+      ref = (el) => setToolbarEls((prev) => (prev[i] === el ? prev : { ...prev, [i]: el }));
+      toolbarRefs.current.set(i, ref);
+    }
+    return ref;
+  };
   const [dragPreview, setDragPreview] = useState<{ index: number; target: WidgetLayout } | null>(null);
   const [resizingInfo, setResizingInfo] = useState<{ index: number; w: number; h: number } | null>(null);
 
@@ -384,8 +395,6 @@ export function DashboardGrid({
               field.label?.[lang] || field.name,
             ]),
           );
-          const dimensions = result.columns?.filter((c) => c.role === 'dimension').length ?? 0;
-          const metrics = result.columns?.filter((c) => c.role === 'metric').length ?? 0;
           const isSelected = editMode && selectedIdx === i;
           const isDraggingThis = dragPreview?.index === i;
 
@@ -413,7 +422,7 @@ export function DashboardGrid({
             >
               <CardHeader
                 bordered
-                className="flex flex-row items-center justify-between gap-2 px-4 py-3"
+                className="flex min-h-[52px] flex-row items-center justify-between gap-2 px-4 py-2.5"
               >
                 <div
                   onPointerDown={editMode ? (e) => startPointerDrag(e, i) : undefined}
@@ -425,15 +434,11 @@ export function DashboardGrid({
                   {editMode && (
                     <GripVertical className="h-4 w-4 shrink-0 text-[var(--wk-primary)]" aria-hidden="true" />
                   )}
-                  <div className="min-w-0">
-                    <CardTitle className="truncate text-[length:var(--wk-text-sm)]">{widgetTitle}</CardTitle>
-                    {result.rows && widgetChart !== 'kpi' && (
-                      <CardDescription className="truncate text-[length:var(--wk-text-xs)]">
-                        {t('sourceSummary', { rows: result.rows.length, dimensions, metrics })}
-                      </CardDescription>
-                    )}
-                  </div>
+                  <CardTitle className="min-w-0 truncate text-[length:var(--wk-text-sm)]" title={widgetTitle}>
+                    {widgetTitle}
+                  </CardTitle>
                 </div>
+                <div ref={toolbarRef(i)} className="flex shrink-0 items-center empty:hidden" onClick={(e) => e.stopPropagation()} />
 
                 {editMode && (
                   <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
@@ -480,6 +485,7 @@ export function DashboardGrid({
                   columnWidths={src.column_widths}
                   editableWidths={editMode}
                   onColumnWidthsChange={(nextWidths) => updateWidget(i, { column_widths: nextWidths })}
+                  toolbarTarget={toolbarEls[i]}
                 />
               </CardContent>
 

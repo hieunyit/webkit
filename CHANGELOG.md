@@ -8,6 +8,10 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Dashboard gọn và mượt hơn: tab gạch chân thay cho thẻ lồng thẻ; một thanh công cụ (làm mới, sắp xếp bố cục, menu
+  "Thao tác khác" gồm sửa, nhân bản, ẩn, xoá) và giờ cập nhật dữ liệu. Widget bỏ dòng "n dòng · n chiều · n chỉ số", nút
+  chuyển biểu đồ/bảng/danh sách thành biểu tượng trên tiêu đề, trạng thái không có dữ liệu có biểu tượng. Đổi khoảng
+  thời gian hoặc làm mới giữ số liệu cũ (mờ đi) tới khi có số mới thay vì trang trắng; lần tải đầu hiện khung xương.
 - Nhật ký kiểm toán: ô "Đến ngày" không còn bị cắt chữ ("2026-12..."); hai ô ngày rộng theo nội dung.
 - Đổi ngôn ngữ (menu người dùng hoặc Cài đặt) áp ngay và giữ khi chuyển trang. Trước đây hồ sơ trong app vẫn mang ngôn
   ngữ cũ nên giao diện bị đổi ngược lại cho tới khi tải lại trang.
