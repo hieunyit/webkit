@@ -30,11 +30,20 @@ const (
 	KindFunction = "function"
 )
 
-// Grant modes: how pluginiso.Provision grants the SQL privilege of an object to a plugin role.
+// Grant modes: how pluginiso.Provision and core.plugin_core_api_apply grant the SQL privilege of an object to a
+// plugin role. Every mode is per plugin; nothing in core_api is granted to every plugin role.
 const (
-	GrantCoreRead   = "core_read"   // SELECT only when the manifest lists the view in capabilities.core_read
-	GrantAllPlugins = "all_plugins" // EXECUTE to every plugin role; the function checks the caller itself
+	GrantCoreRead   = "core_read"  // SELECT only when the manifest lists the view in core_read; rows only when approved
+	GrantCapability = "capability" // EXECUTE only when the manifest and the approval give the function's capability
+	// GrantAllPlugins (EXECUTE to every plugin role whatever its manifest) was the mode of the four functions up to
+	// catalog PR-04. It is no longer a valid catalog value; Compatible reports a move back to it as breaking.
+	GrantAllPlugins = "all_plugins"
 )
+
+// FunctionCapabilities are the manifest capabilities a function entry may name (grant: capability). Each maps to a
+// field of the manifest (module.Capabilities) and to core.core_api_function_capability in the migrations; a new kind of
+// function needs a new entry here, in pluginiso (Grants.HasCapability) and in that SQL function, never a default grant.
+var FunctionCapabilities = []string{"audit_actions", "events_publish", "jobs", "notify"}
 
 // Lifecycle statuses (plan v2 §10). A removed object is no longer in the catalog; compatibility.yaml keeps the
 // history that makes a removal visible.
@@ -180,11 +189,11 @@ func (c *Catalog) validate() error {
 			if !typeRe.MatchString(o.Signature.Returns) {
 				bad("%s: invalid return type %q", at, o.Signature.Returns)
 			}
-			if !identRe.MatchString(o.Capability) {
-				bad("%s: capability %q must name the manifest capability the function checks", at, o.Capability)
+			if !slices.Contains(FunctionCapabilities, o.Capability) {
+				bad("%s: capability %q must name the manifest capability the function checks (%v)", at, o.Capability, FunctionCapabilities)
 			}
-			if !slices.Contains([]string{GrantAllPlugins, GrantCoreRead}, o.Grant) || o.Guard != "core.plugin_caller" {
-				bad("%s: a function has grant all_plugins (today) and guard core.plugin_caller", at)
+			if o.Grant != GrantCapability || o.Guard != "core.plugin_caller" {
+				bad("%s: a function has grant capability and guard core.plugin_caller (never all_plugins)", at)
 			}
 			if o.Obligation {
 				bad("%s: obligation applies to views only", at)
@@ -266,14 +275,12 @@ func IsView(name string) bool {
 	return ok && o.Kind == KindView
 }
 
-// FunctionSignatures are "core_api.<id>(<type>, ...)" of the functions granted with grant: all_plugins, in catalog
-// order: the list pluginiso.Provision grants EXECUTE on to every plugin role.
+// FunctionSignatures are "core_api.<id>(<type>, ...)" of every catalog function, in catalog order. pluginiso.Provision
+// grants EXECUTE on one of them only to a plugin role whose manifest gives its capability (grant: capability).
 func FunctionSignatures() []string {
 	var out []string
 	for _, o := range defaultCatalog.Functions() {
-		if o.Grant == GrantAllPlugins {
-			out = append(out, o.SQLSignature())
-		}
+		out = append(out, o.SQLSignature())
 	}
 	return out
 }

@@ -82,11 +82,16 @@ func (m *Manager) gitApprove(ctx context.Context, tx pgx.Tx, p *Plugin, prev str
 
 // applyPluginRead re-applies the plugin_read grants (core.plugin_read_apply) in tx after a state or approval change.
 // Always, also when no compiled plugin declares plugin_read: a reader that left the build still has its recorded
-// pairs, and its grants must go (external review #7, 1.2).
+// pairs, and its grants must go (external review #7, 1.2). PR-04: the core_api privileges of every plugin role follow
+// the approval too (core.plugin_core_api_apply: a narrowed approval revokes, an approval gives back what the migrate
+// job provisioned, a plugin role without core.plugin_grants loses everything).
 func (m *Manager) applyPluginRead(ctx context.Context, tx pgx.Tx) error {
 	var n int
 	if err := tx.QueryRow(ctx, `SELECT core.plugin_read_apply()`).Scan(&n); err != nil {
 		return fmt.Errorf("plugins: plugin_read apply: %w", err)
+	}
+	if err := tx.QueryRow(ctx, `SELECT core.plugin_core_api_apply()`).Scan(&n); err != nil {
+		return fmt.Errorf("plugins: core_api apply: %w", err)
 	}
 	return nil
 }

@@ -53,6 +53,16 @@ func TestCoreAPICatalogRejectsBadEntries(t *testing.T) {
 			return strings.Replace(s, "core_read:users_contact", "core_read:users_public", 1)
 		},
 		"obligation+active": func(s string) string { return strings.Replace(s, "requires_active: false", "requires_active: true", 1) },
+		// PR-04: a function is never granted to every plugin role, and names a capability pluginiso knows
+		"function all_plugins": func(s string) string {
+			return strings.Replace(s, "    grant: capability\n", "    grant: all_plugins\n", 1)
+		},
+		"function core_read": func(s string) string {
+			return strings.Replace(s, "    grant: capability\n", "    grant: core_read\n", 1)
+		},
+		"unknown capability": func(s string) string {
+			return strings.Replace(s, "capability: events_publish", "capability: users_search", 1)
+		},
 	} {
 		if _, err := Parse([]byte(edit(string(rawCatalog)))); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -150,13 +160,28 @@ func TestCoreAPICompatibleRules(t *testing.T) {
 	if br := Compatible(base, added); br != nil {
 		t.Fatalf("an addition is compatible: %v", br)
 	}
+	// PR-04: all_plugins -> capability is a compatible tightening (the snapshot of PR-03 recorded all_plugins)
+	loose := clone()
+	for i := range loose.Objects {
+		if loose.Objects[i].Kind == KindFunction {
+			if base.Objects[i].Grant != GrantCapability {
+				t.Fatalf("%s: grant %s", base.Objects[i].ID, base.Objects[i].Grant)
+			}
+			loose.Objects[i].Grant = GrantAllPlugins
+		}
+	}
+	if br := Compatible(loose, base); br != nil {
+		t.Fatalf("all_plugins -> capability must be compatible: %v", br)
+	}
 	cases := map[string]func(*Snapshot){
-		"removed":  func(s *Snapshot) { s.Objects = s.Objects[1:] },
-		"widened":  func(s *Snapshot) { s.Objects[0].Shape = append(s.Objects[0].Shape, "email citext") },
-		"retyped":  func(s *Snapshot) { s.Objects[0].Shape[0] = "id text" },
-		"version":  func(s *Snapshot) { s.Objects[0].Version = 2 },
-		"kind":     func(s *Snapshot) { s.Objects[0].Kind = KindFunction },
-		"unstable": func(s *Snapshot) { s.Objects[0].Status = StatusExperimental },
+		"grant widened": func(s *Snapshot) { s.Objects[len(s.Objects)-1].Grant = GrantAllPlugins },
+		"view widened":  func(s *Snapshot) { s.Objects[0].Grant = GrantAllPlugins },
+		"removed":       func(s *Snapshot) { s.Objects = s.Objects[1:] },
+		"widened":       func(s *Snapshot) { s.Objects[0].Shape = append(s.Objects[0].Shape, "email citext") },
+		"retyped":       func(s *Snapshot) { s.Objects[0].Shape[0] = "id text" },
+		"version":       func(s *Snapshot) { s.Objects[0].Version = 2 },
+		"kind":          func(s *Snapshot) { s.Objects[0].Kind = KindFunction },
+		"unstable":      func(s *Snapshot) { s.Objects[0].Status = StatusExperimental },
 		"signature": func(s *Snapshot) {
 			last := len(s.Objects) - 1
 			s.Objects[last].Shape[len(s.Objects[last].Shape)-1] = "returns void"
@@ -179,8 +204,9 @@ func TestCoreAPICompatibleRules(t *testing.T) {
 	}
 }
 
-// TestCoreAPIFunctionSignaturesPinned: the EXECUTE list derived from the catalog is byte-for-byte the list
-// pluginiso.Provision granted before the catalog existed (same GRANT statement, same DBA script).
+// TestCoreAPIFunctionSignaturesPinned: the function signatures derived from the catalog are byte-for-byte the ones
+// pluginiso.Provision granted before the catalog existed (same GRANT EXECUTE spelling in the DBA script); since PR-04
+// each is granted only to the plugin roles whose manifest gives its capability.
 func TestCoreAPIFunctionSignaturesPinned(t *testing.T) {
 	want := []string{"core_api.publish_event(uuid, text, jsonb)",
 		"core_api.enqueue_job(uuid, text, jsonb, timestamptz, text, uuid)",

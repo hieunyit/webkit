@@ -189,7 +189,8 @@ func (a *App) provisionPlugins(ctx context.Context) error {
 	if _, err := pluginiso.ApplyPluginRead(ctx, a.pool); err != nil {
 		return err
 	}
-	return nil
+	// PR-04: core_api privileges of every plugin role, including roles of plugins no longer in this build.
+	return pluginiso.ApplyCoreAPI(ctx, a.pool, "")
 }
 
 // recordUnapprovedTrusted writes the core.plugins row of a plugin that declares isolation: trusted without an approval and

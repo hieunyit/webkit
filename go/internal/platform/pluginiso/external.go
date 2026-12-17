@@ -157,39 +157,7 @@ func verifyExternal(ctx context.Context, tx pgx.Tx, g Grants, dbname string) err
 		"GRANT USAGE ON SCHEMA core_api TO "+ident(role)); err != nil {
 		return err
 	}
-	for _, f := range coreAPIFuncs {
-		if err := check(`SELECT has_function_privilege($1, $2, 'EXECUTE')`, []any{role, f}, "no EXECUTE on "+f,
-			"GRANT EXECUTE ON FUNCTION "+f+" TO "+ident(role)); err != nil {
-			return err
-		}
-	}
-	// Review of wave R: an EXECUTE on any other core_api function (granted to the role or to PUBLIC) is a drift too.
-	rows, err := tx.Query(ctx, `SELECT p.oid::regprocedure::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-		WHERE n.nspname = 'core_api' AND has_function_privilege($1, p.oid, 'EXECUTE')
-		  AND p.oid <> ALL (SELECT to_regprocedure(f) FROM unnest($2::text[]) f WHERE to_regprocedure(f) IS NOT NULL) ORDER BY 1`, role, coreAPIFuncs)
-	if err != nil {
-		return err
-	}
-	extra, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return err
-	}
-	for _, f := range extra {
-		add("EXECUTE on undeclared "+f, "REVOKE EXECUTE ON FUNCTION "+f+" FROM "+ident(role)+", PUBLIC")
-	}
-	for _, v := range CoreViews {
-		var has bool
-		if err := tx.QueryRow(ctx, `SELECT to_regclass('core_api.' || quote_ident($2)) IS NOT NULL
-			AND has_table_privilege($1, ('core_api.' || quote_ident($2))::regclass, 'SELECT')`, role, v).Scan(&has); err != nil {
-			return err
-		}
-		declared := slices.Contains(g.CoreRead, v)
-		if declared && !has {
-			add("no SELECT on core_api."+v, "GRANT SELECT ON core_api."+ident(v)+" TO "+ident(role))
-		} else if !declared && has {
-			add("SELECT on undeclared core_api."+v, "REVOKE ALL ON core_api."+ident(v)+" FROM "+ident(role))
-		}
-	}
+	// core_api objects (views, functions, PUBLIC): verifyCoreAPI, the same rule as managed mode (PR-04, G2/G12).
 	for _, t := range g.CoreReferences {
 		if err := check(`SELECT has_column_privilege($1, ('core.' || quote_ident($2))::regclass, 'id', 'REFERENCES')`, []any{role, t},
 			"no REFERENCES on core."+t+"(id)", "GRANT REFERENCES (id) ON core."+ident(t)+" TO "+ident(role)); err != nil {
