@@ -60,7 +60,14 @@ export async function mockApi(ctx: BrowserContext, opts: { perms?: string[]; pre
     if (st.authed !== 'active') return route.fulfill(json(problem(401, 'unauthenticated', 'Unauthorized'), 401));
     if (p === '/me') return route.fulfill(json(me));
     if (p === '/me/preferences') return route.fulfill(json({ theme: st.theme, density: 'comfortable', locale: 'vi' }));
-    if (p === '/me/permissions') return route.fulfill(json({ permissions: st.perms }));
+    // One customer-scoped role, so the inventory customer switcher has something to offer.
+    if (p === '/me/permissions')
+      return route.fulfill(
+        json({
+          permissions: st.perms,
+          sources: [{ permissions: ['resource:read'], scope: { module: 'inventory', type: 'customer', id: '01900000-0000-7000-8000-0000000c0001', name: 'ACME Corp' } }],
+        }),
+      );
     if (p === '/me/notifications:count') return route.fulfill(json({ unread_count: 0 }));
     if (p === '/search' && m === 'GET') {
       // O4: Ctrl+K. q = "loi" → 500 để kiểm trạng thái lỗi.

@@ -22,7 +22,7 @@ import {
   Select,
   cn,
 } from '@hieunyit/webkit-ui';
-import type { ChartType, Dataset, ReportSource, SourceResult, WidgetLayout } from './types';
+import { datasetValueLabels, type ChartType, type Dataset, type ReportSource, type SourceResult, type WidgetLayout } from './types';
 import { ReportChart } from './ReportChart';
 import { clampLayout, findNextSlot, moveWidget, packLayouts, resizeWidget, resolveLayouts } from './layoutUtils';
 import './dashboard.css';
@@ -476,6 +476,7 @@ export function DashboardGrid({
                   chart={widgetChart}
                   title={widgetTitle}
                   columnLabels={columnLabels}
+                  valueLabels={datasetValueLabels(dataset, lang)}
                   columnWidths={src.column_widths}
                   editableWidths={editMode}
                   onColumnWidthsChange={(nextWidths) => updateWidget(i, { column_widths: nextWidths })}

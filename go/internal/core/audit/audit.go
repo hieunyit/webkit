@@ -344,6 +344,7 @@ type Event struct {
 	Module       string         `json:"module,omitempty"`
 	TargetType   string         `json:"target_type,omitempty"`
 	TargetID     *uuid.UUID     `json:"target_id,omitempty"`
+	TargetName   string         `json:"-"` // display only: filled at read time by resolveTargetNames, never stored
 	ScopeModule  string         `json:"scope_module,omitempty"`
 	ScopeKind    string         `json:"scope_kind,omitempty"`
 	ScopeID      *uuid.UUID     `json:"scope_id,omitempty"`
@@ -1135,7 +1136,11 @@ func (e Event) MarshalJSON() ([]byte, error) {
 		a.Reason = &e.Reason
 	}
 	if e.TargetID != nil {
-		a.Target = &coreapi.AuditTarget{Type: e.TargetType, Id: *e.TargetID, Name: e.TargetID.String()}
+		name := e.TargetName
+		if name == "" {
+			name = e.TargetID.String()
+		}
+		a.Target = &coreapi.AuditTarget{Type: e.TargetType, Id: *e.TargetID, Name: name}
 	}
 	if e.ScopeID != nil {
 		a.Scope = &coreapi.ScopeRef{Module: e.ScopeModule, Type: e.ScopeKind, Id: e.ScopeID.String(), Name: e.ScopeID.String()}

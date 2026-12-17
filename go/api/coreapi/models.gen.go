@@ -2035,10 +2035,13 @@ type Dataset struct {
 	DefaultDays *int  `json:"default_days,omitempty"`
 	Description *I18n `json:"description,omitempty"`
 	Dimensions  []struct {
-		Label  I18n             `json:"label"`
-		Name   string           `json:"name"`
-		Type   DatasetFieldType `json:"type"`
-		Values *[]string        `json:"values,omitempty"`
+		Label I18n             `json:"label"`
+		Name  string           `json:"name"`
+		Type  DatasetFieldType `json:"type"`
+
+		// ValueLabels Nhãn hiển thị (vi/en) của từng giá trị trong values; giá trị không có nhãn thì hiện nguyên văn
+		ValueLabels *map[string]I18n `json:"value_labels,omitempty"`
+		Values      *[]string        `json:"values,omitempty"`
 	} `json:"dimensions"`
 	Filters []struct {
 		Label I18n   `json:"label"`

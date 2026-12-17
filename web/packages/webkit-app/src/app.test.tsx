@@ -208,6 +208,8 @@ describe('webkit-app shell, routes, auth 2-step + MFA, permissions, slots, short
     render(<App />);
     expect(await screen.findByTestId('wk-page-404')).toBeInTheDocument();
     expect(screen.getByText('Không tìm thấy trang')).toBeInTheDocument();
+    // Inside the shell: the main navigation stays, so the user can go elsewhere without the back button.
+    expect(screen.getAllByRole('navigation').length).toBeGreaterThan(0);
   });
 
   it('ghi đè brand.name, brand.logo, brand.primary và document.title từ /meta và /auth/sso/providers', async () => {

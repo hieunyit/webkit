@@ -24,6 +24,23 @@ var (
 	userStatus  = []string{"invited", "active", "locked", "disabled", "anonymized"}
 	jobStates   = []string{"queued", "running", "succeeded", "failed", "cancelled"}
 	plugStates  = []string{"enabled", "disabled", "tripped", "pending_approval", "missing"}
+
+	// Display labels of the closed value sets (DatasetDimension.ValueLabels).
+	resultLabels = map[string]module.I18n{
+		"success": i18n("Thành công", "Success"), "failure": i18n("Thất bại", "Failure"), "denied": i18n("Từ chối", "Denied"),
+	}
+	userStatusLabels = map[string]module.I18n{
+		"invited": i18n("Đã mời", "Invited"), "active": i18n("Hoạt động", "Active"), "locked": i18n("Bị khoá", "Locked"),
+		"disabled": i18n("Vô hiệu hoá", "Disabled"), "anonymized": i18n("Đã ẩn danh", "Anonymized"),
+	}
+	jobStateLabels = map[string]module.I18n{
+		"queued": i18n("Đang chờ", "Queued"), "running": i18n("Đang chạy", "Running"), "succeeded": i18n("Thành công", "Succeeded"),
+		"failed": i18n("Thất bại", "Failed"), "cancelled": i18n("Đã huỷ", "Cancelled"),
+	}
+	plugStateLabels = map[string]module.I18n{
+		"enabled": i18n("Đang bật", "Enabled"), "disabled": i18n("Đang tắt", "Disabled"), "tripped": i18n("Bị ngắt", "Tripped"),
+		"pending_approval": i18n("Chờ duyệt", "Pending approval"), "missing": i18n("Không có trong bản build", "Missing"),
+	}
 )
 
 // sqlDataset is a core dataset over the core pool.
@@ -55,7 +72,7 @@ func coreDatasets(svc *Service) []module.DatasetProvider {
 		ID: "core.users_by_status", Title: i18n("Người dùng theo trạng thái", "Users by status"),
 		Description: i18n("Số tài khoản theo trạng thái (không có dữ liệu cá nhân).", "Number of accounts per status (no personal data)."),
 		Metrics:     []module.DatasetMetric{countMetric},
-		Dimensions:  []module.DatasetDimension{{Name: "status", Label: i18n("Trạng thái", "Status"), Type: module.DatasetString, Values: userStatus}},
+		Dimensions:  []module.DatasetDimension{{Name: "status", Label: i18n("Trạng thái", "Status"), Type: module.DatasetString, Values: userStatus, ValueLabels: userStatusLabels}},
 		Filters:     []module.DatasetFilter{{Name: "status", Label: i18n("Trạng thái", "Status"), Type: module.DatasetString, Values: userStatus}},
 		Permissions: []string{"user:manage"}, MaxRows: 10,
 	}, src: static(dataset.Source{
@@ -67,7 +84,7 @@ func coreDatasets(svc *Service) []module.DatasetProvider {
 		Description: i18n("Số lần đăng nhập thành công và thất bại mỗi ngày (UTC).", "Successful and failed sign-ins per UTC day."),
 		Metrics:     []module.DatasetMetric{countMetric},
 		Dimensions: []module.DatasetDimension{dayDim,
-			{Name: "result", Label: i18n("Kết quả", "Result"), Type: module.DatasetString, Values: []string{"success", "failure"}}},
+			{Name: "result", Label: i18n("Kết quả", "Result"), Type: module.DatasetString, Values: []string{"success", "failure"}, ValueLabels: resultLabels}},
 		Filters:       []module.DatasetFilter{{Name: "result", Label: i18n("Kết quả", "Result"), Type: module.DatasetString, Values: []string{"success", "failure"}}},
 		Permissions:   []string{"audit:read"},
 		TimeDimension: "day", DefaultDays: 30, MaxDays: 366, MaxRows: 1000,
@@ -89,7 +106,7 @@ func coreDatasets(svc *Service) []module.DatasetProvider {
 		Dimensions: []module.DatasetDimension{dayDim,
 			{Name: "module", Label: i18n("Module", "Module"), Type: module.DatasetString},
 			{Name: "action", Label: i18n("Hành động", "Action"), Type: module.DatasetString},
-			{Name: "result", Label: i18n("Kết quả", "Result"), Type: module.DatasetString, Values: resultVals}},
+			{Name: "result", Label: i18n("Kết quả", "Result"), Type: module.DatasetString, Values: resultVals, ValueLabels: resultLabels}},
 		Filters: []module.DatasetFilter{
 			{Name: "module", Label: i18n("Module", "Module"), Type: module.DatasetString},
 			{Name: "action", Label: i18n("Hành động", "Action"), Type: module.DatasetString},
@@ -103,7 +120,7 @@ func coreDatasets(svc *Service) []module.DatasetProvider {
 		ID: "core.jobs", Title: i18n("Job theo trạng thái và loại", "Jobs by state and kind"),
 		Metrics: []module.DatasetMetric{countMetric},
 		Dimensions: []module.DatasetDimension{
-			{Name: "state", Label: i18n("Trạng thái", "State"), Type: module.DatasetString, Values: jobStates},
+			{Name: "state", Label: i18n("Trạng thái", "State"), Type: module.DatasetString, Values: jobStates, ValueLabels: jobStateLabels},
 			{Name: "kind", Label: i18n("Loại", "Kind"), Type: module.DatasetString}},
 		Filters: []module.DatasetFilter{
 			{Name: "state", Label: i18n("Trạng thái", "State"), Type: module.DatasetString, Values: jobStates},
@@ -116,7 +133,7 @@ func coreDatasets(svc *Service) []module.DatasetProvider {
 	plugins := sqlDataset{svc: svc, spec: module.DatasetSpec{
 		ID: "core.plugins", Title: i18n("Plugin theo trạng thái", "Plugins by state"),
 		Metrics:     []module.DatasetMetric{countMetric},
-		Dimensions:  []module.DatasetDimension{{Name: "state", Label: i18n("Trạng thái", "State"), Type: module.DatasetString, Values: plugStates}},
+		Dimensions:  []module.DatasetDimension{{Name: "state", Label: i18n("Trạng thái", "State"), Type: module.DatasetString, Values: plugStates, ValueLabels: plugStateLabels}},
 		Filters:     []module.DatasetFilter{{Name: "state", Label: i18n("Trạng thái", "State"), Type: module.DatasetString, Values: plugStates}},
 		Permissions: []string{"system:manage"}, MaxRows: 10,
 	}, src: static(dataset.Source{

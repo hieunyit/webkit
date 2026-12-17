@@ -1,9 +1,9 @@
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
 import {
   Badge,
-  Button,
+  cn,
   Input,
   Select,
   Table,
@@ -17,8 +17,28 @@ import type { ChartType, SourceResult } from './types';
 
 type Cell = string | number | boolean | null;
 
-const W = 600;
+const DEFAULT_W = 600; // drawing width before the chart is measured (and in tests, without layout)
 const H = 240;
+
+/**
+ * Rendered width of an element (ResizeObserver). The plot draws in real pixels so its 12px labels stay 12px on a
+ * phone instead of being scaled down with a fixed viewBox.
+ */
+function useWidth<T extends Element>(): [React.RefObject<T>, number | undefined] {
+  const ref = useRef<T>(null);
+  const [width, setWidth] = useState<number>();
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry?.contentRect.width ?? 0);
+      if (w > 0) setWidth(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, width];
+}
 const PAD = { top: 12, right: 12, bottom: 40, left: 48 };
 const SERIES_COLORS = [
   'var(--wk-primary)',
@@ -56,6 +76,7 @@ export function ReportChart({
   chart,
   title,
   columnLabels = {},
+  valueLabels = {},
   columnWidths = {},
   editableWidths = false,
   onColumnWidthsChange,
@@ -64,18 +85,18 @@ export function ReportChart({
   chart: ChartType;
   title: string;
   columnLabels?: Record<string, string>;
+  /** Display labels of dimension values, by column name then value (see datasetValueLabels). */
+  valueLabels?: Record<string, Record<string, string>>;
   columnWidths?: Record<string, number>;
   editableWidths?: boolean;
   onColumnWidthsChange?: (next: Record<string, number>) => void;
 }) {
   const { t, i18n } = useTranslation('reports');
-  const [asTable, setAsTable] = useState(chart === 'table');
-  const [asList, setAsList] = useState(false);
+  const [view, setView] = useState<'chart' | 'table' | 'list'>(chart === 'table' ? 'table' : 'chart');
   const [prevChart, setPrevChart] = useState(chart);
   if (prevChart !== chart) {
     setPrevChart(chart);
-    setAsTable(chart === 'table');
-    setAsList(false);
+    setView(chart === 'table' ? 'table' : 'chart');
   }
 
   const fmt = useMemo(() => new Intl.NumberFormat(i18n.language), [i18n.language]);
@@ -85,7 +106,13 @@ export function ReportChart({
   );
 
   const columns = source.columns ?? [];
-  const rows = (source.rows ?? []) as Cell[][];
+  // Dimension values are shown with their label ("Hoạt động", not active) in every view: chart, list, table, KPI.
+  const rows = ((source.rows ?? []) as Cell[][]).map((r) =>
+    r.map((v, i) => {
+      const col = columns[i];
+      return col?.role === 'dimension' && typeof v === 'string' ? (valueLabels[col.name]?.[v] ?? v) : v;
+    }),
+  );
   const dims = columns.filter((c) => c.role === 'dimension');
   const metrics = columns.filter((c) => c.role === 'metric');
   const [selectedMetric, setSelectedMetric] = useState('');
@@ -127,7 +154,7 @@ export function ReportChart({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-2">
-      {(chartable || chart === 'table' || asList) && (
+      {(chartable || chart === 'table' || view === 'list') && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {chartable && metrics.length > 1 && (
@@ -139,15 +166,30 @@ export function ReportChart({
                 ))}
               </Select>
             )}
-            {chartable && <Button variant="ghost" size="sm" onClick={() => setAsTable((v) => !v)}>{asTable ? t('chart.showChart') : t('chart.showTable')}</Button>}
-            <Button variant="ghost" size="sm" aria-pressed={asList} onClick={() => setAsList((v) => !v)}>
-              {asList ? t('chart.showTable') : t('chart.showList')}
-            </Button>
+            {/* One view at a time: a segmented control shows which one is on. */}
+            <div role="group" aria-label={t('chart.view')} className="inline-flex rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-0.5">
+              {(chartable ? (['chart', 'table', 'list'] as const) : (['table', 'list'] as const)).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  aria-pressed={view === v || (!chartable && v === 'table' && view === 'chart')}
+                  onClick={() => setView(v)}
+                  className={cn(
+                    'h-7 rounded-[calc(var(--wk-r-2)-2px)] px-2.5 text-[length:var(--wk-text-xs)] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-ring)]',
+                    view === v || (!chartable && v === 'table' && view === 'chart')
+                      ? 'bg-[var(--wk-surface)] text-[var(--wk-fg)] shadow-sm'
+                      : 'text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]',
+                  )}
+                >
+                  {t(`chart.view_${v}`)}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       )}
 
-      {asList ? (
+      {view === 'list' ? (
         <ul className="divide-y divide-[var(--wk-border)] overflow-auto text-[length:var(--wk-text-sm)]" data-testid="report-list-view">
           {rows.map((row, rowIndex) => (
             <li key={rowIndex} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5">
@@ -160,7 +202,7 @@ export function ReportChart({
             </li>
           ))}
         </ul>
-      ) : chartable && !asTable ? (
+      ) : chartable && view === 'chart' ? (
         chart === 'donut' ? (
           <DonutPlot
             title={`${title} · ${metricLabel}`}
@@ -567,6 +609,8 @@ function Plot({
 }) {
   const id = useId();
   const [hover, setHover] = useState<number | null>(null);
+  const [box, measured] = useWidth<HTMLDivElement>();
+  const W = Math.max(280, measured ?? DEFAULT_W);
   const iw = W - PAD.left - PAD.right;
   const ih = H - PAD.top - PAD.bottom;
   const step = iw / Math.max(1, labels.length);
@@ -576,7 +620,10 @@ function Plot({
   const span = hi - lo || 1;
   const y = (v: number) => PAD.top + ((hi - v) / span) * ih;
   const x = (i: number) => PAD.left + step * i + step / 2;
-  const every = Math.max(1, Math.ceil(labels.length / 10));
+  // At most one x label per ~48px (and 10 in all), so labels do not overlap on a narrow screen; each is cut to the
+  // room it has (about 7px a character at 12px), the full text stays in its tooltip and in the bar's label.
+  const every = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.min(10, Math.floor(iw / 48)))));
+  const maxChars = Math.max(4, Math.min(16, Math.floor((step * every) / 7)));
   const barW = Math.max(2, Math.min(48, step - 2));
   const r = Math.min(4, barW / 2);
 
@@ -588,7 +635,7 @@ function Plot({
     values.length > 0 ? `M${firstX},${baselineY} L${linePts.replace(/ /g, ' L')} L${lastX},${baselineY} Z` : '';
 
   return (
-    <div className="relative flex min-h-[160px] flex-1 items-center justify-center">
+    <div ref={box} className="relative flex min-h-[160px] flex-1 items-center justify-center">
       <svg
         viewBox={`0 0 ${W} ${H}`}
         preserveAspectRatio="xMidYMid meet"
@@ -617,7 +664,7 @@ function Plot({
           i % every === 0 ? (
             <text key={i} x={x(i)} y={H - PAD.bottom + 16} textAnchor="middle" fontSize={12} fill="var(--wk-muted-fg)">
               <title>{l}</title>
-              {l.length > 12 ? `${l.slice(0, 11)}…` : l}
+              {l.length > maxChars ? `${l.slice(0, maxChars - 1)}…` : l}
             </text>
           ) : null,
         )}
@@ -672,7 +719,7 @@ function Plot({
             <g key={i} {...common}>
               <rect x={x(i) - step / 2} y={PAD.top} width={step} height={ih} fill="transparent" />
               {d && <path d={d} fill="var(--wk-primary)" opacity={hover === null || hover === i ? 1 : 0.6} />}
-              {labels.length <= 12 && (
+              {labels.length <= 12 && step >= 28 && (
                 <text
                   x={x(i)}
                   y={v >= 0 ? Math.max(PAD.top + 12, end - 8) : Math.min(PAD.top + ih - 2, end + 16)}

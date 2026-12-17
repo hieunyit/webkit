@@ -228,8 +228,10 @@ func (resourcesDataset) Dataset() module.DatasetSpec {
 		Description: l("Số tài nguyên trong các khách hàng bạn được xem.", "Number of resources in the customers you may read."),
 		Metrics:     []module.DatasetMetric{{Name: "count", Label: l("Số lượng", "Count"), Type: module.DatasetInteger, Aggregation: module.AggCount}},
 		Dimensions: []module.DatasetDimension{
-			{Name: "kind", Label: l("Loại", "Kind"), Type: module.DatasetString, Values: resourceKinds},
-			{Name: "status", Label: l("Trạng thái", "Status"), Type: module.DatasetString, Values: resourceStatuses},
+			{Name: "kind", Label: l("Loại", "Kind"), Type: module.DatasetString, Values: resourceKinds, ValueLabels: map[string]module.I18n{
+				"server": l("Máy chủ", "Server"), "database": l("Cơ sở dữ liệu", "Database"), "cluster": l("Cụm", "Cluster")}},
+			{Name: "status", Label: l("Trạng thái", "Status"), Type: module.DatasetString, Values: resourceStatuses, ValueLabels: map[string]module.I18n{
+				"active": l("Đang dùng", "Active"), "archived": l("Đã lưu trữ", "Archived")}},
 			{Name: "env", Label: l("Môi trường", "Environment"), Type: module.DatasetString},
 		},
 		Filters: []module.DatasetFilter{

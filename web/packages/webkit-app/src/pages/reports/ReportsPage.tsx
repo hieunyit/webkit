@@ -23,7 +23,7 @@ import {
   cn,
   useToast,
 } from '@hieunyit/webkit-ui';
-import { useReportsApi, type Report, type ReportSource } from './types';
+import { reportText, useReportsApi, type Report, type ReportSource } from './types';
 import { DashboardGrid } from './DashboardGrid';
 import { ReportBuilder, errorText } from './ReportBuilder';
 import { WidgetEditorDialog } from './WidgetEditorDialog';
@@ -33,6 +33,7 @@ import { findNextSlot, resolveLayouts } from './layoutUtils';
 // where authorized users can add/configure panels from any plugin dataset, drag-and-drop or resize cards, and save.
 export default function ReportsPage() {
   const { t, i18n } = useTranslation('reports');
+  const textOf = (r: Report) => reportText(r, t, (k) => i18n.exists(k, { ns: 'reports' }));
   const api = useReportsApi();
   const { preferences, updatePreferences } = useAuth();
   const { toast } = useToast();
@@ -215,8 +216,8 @@ export default function ReportsPage() {
       } else {
         const created = await api.POST('/reports', {
           body: {
-            name: `${current.name}${t('dashboard.copySuffix')}`.slice(0, 120),
-            description: current.description,
+            name: `${textOf(current).name}${t('dashboard.copySuffix')}`.slice(0, 120),
+            description: textOf(current).description,
             is_shared: false,
             definition: {
               ...current.definition,
@@ -258,8 +259,8 @@ export default function ReportsPage() {
     try {
       const cloned = await api.POST('/reports', {
         body: {
-          name: `${current.name}${t('dashboard.copySuffix')}`.slice(0, 120),
-          description: current.description,
+          name: `${textOf(current).name}${t('dashboard.copySuffix')}`.slice(0, 120),
+          description: textOf(current).description,
           is_shared: false,
           definition: { ...current.definition, sources: activeSources },
         },
@@ -351,7 +352,7 @@ export default function ReportsPage() {
                         )}
                       >
                         <span className="max-w-xs truncate text-[length:var(--wk-text-sm)] font-semibold">
-                          {r.name}
+                          {textOf(r).name}
                         </span>
                         <Badge variant={r.is_builtin ? 'primary' : 'default'}>
                           {r.is_builtin ? t('builtin') : r.is_shared ? t('shared') : t('private')}
@@ -364,7 +365,7 @@ export default function ReportsPage() {
                   <details className="border-t border-[var(--wk-border)] px-3 py-2">
                     <summary className="cursor-pointer text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('dashboard.hiddenCount', { count: hiddenReports.length })}</summary>
                     <ul className="mt-2 flex flex-wrap gap-2">
-                      {hiddenReports.map((report) => <li key={report.id} className="flex items-center gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] px-2 py-1 text-sm"><span>{report.name}</span><Button size="sm" variant="ghost" onClick={() => void setDashboardHidden(report, false)}><Eye className="mr-1 h-3.5 w-3.5" aria-hidden="true" />{t('dashboard.restore')}</Button></li>)}
+                      {hiddenReports.map((report) => <li key={report.id} className="flex items-center gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] px-2 py-1 text-sm"><span>{textOf(report).name}</span><Button size="sm" variant="ghost" onClick={() => void setDashboardHidden(report, false)}><Eye className="mr-1 h-3.5 w-3.5" aria-hidden="true" />{t('dashboard.restore')}</Button></li>)}
                     </ul>
                   </details>
                 )}
@@ -380,7 +381,7 @@ export default function ReportsPage() {
                 >
                   <div className="min-w-[260px] flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <CardTitle className="text-xl">{current.name}</CardTitle>
+                      <CardTitle className="text-xl">{textOf(current).name}</CardTitle>
                       {current.is_builtin ? (
                         <Badge variant="primary">{t('builtin')}</Badge>
                       ) : current.is_shared ? (
@@ -389,7 +390,7 @@ export default function ReportsPage() {
                         <Badge>{t('private')}</Badge>
                       )}
                     </div>
-                    {current.description && <CardDescription>{current.description}</CardDescription>}
+                    {textOf(current).description && <CardDescription>{textOf(current).description}</CardDescription>}
                     <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
                       {editLayout ? t('dashboard.readonlyHint') : t('liveResults')}
                     </p>

@@ -81,12 +81,14 @@ type DatasetMetric struct {
 	Aggregation DatasetAggregation `json:"aggregation"`
 }
 
-// DatasetDimension is a group-by column. Values, when set, is the closed set of values (UI hints, filter enum).
+// DatasetDimension is a group-by column. Values, when set, is the closed set of values (UI hints, filter enum);
+// ValueLabels gives the display label of some or all of them (charts, tables), keyed by value.
 type DatasetDimension struct {
-	Name   string           `json:"name"`
-	Label  I18n             `json:"label"`
-	Type   DatasetFieldType `json:"type"`
-	Values []string         `json:"values,omitempty"`
+	Name        string           `json:"name"`
+	Label       I18n             `json:"label"`
+	Type        DatasetFieldType `json:"type"`
+	Values      []string         `json:"values,omitempty"`
+	ValueLabels map[string]I18n  `json:"value_labels,omitempty"`
 }
 
 // DatasetFilter is an allowlisted filter. Ops defaults to eq, ne and in; Values, when set, is the closed enum every

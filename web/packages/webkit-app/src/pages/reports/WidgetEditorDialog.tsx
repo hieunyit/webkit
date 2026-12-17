@@ -13,6 +13,7 @@ import {
   cn,
 } from '@hieunyit/webkit-ui';
 import {
+  datasetValueLabels,
   useReportsApi,
   type ChartType,
   type Dataset,
@@ -528,6 +529,7 @@ export function WidgetEditorDialog({
                 chart={chart}
                 title={previewTitle}
                 columnLabels={columnLabels}
+                valueLabels={datasetValueLabels(selectedDataset, lang)}
               />
             </div>
           ) : (
