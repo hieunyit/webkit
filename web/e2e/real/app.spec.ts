@@ -324,6 +324,32 @@ test('tệp đính kèm: tải lên ảnh rồi tải xuống qua URL ký sẵn;
 
 // Đổi ngôn ngữ ở menu người dùng áp ngay và giữ khi chuyển trang trong app, không cần tải lại. Trước đây hồ sơ trong
 // app vẫn mang locale cũ (refreshSession không nạp lại /me) nên PreferencesSync đổi ngược lại tới khi tải lại trang.
+test('trình tạo dashboard: xem trước tự chạy theo chỉnh sửa, lưu rồi mở lại để sửa', async () => {
+  const name = `E2E dashboard ${Date.now().toString(36)}`;
+  await page.goto('/reports');
+  await page.getByRole('button', { name: 'Dashboard mới' }).click();
+  const builder = page.getByTestId('report-builder');
+  await builder.getByLabel('Tên', { exact: true }).fill(name);
+  await builder.getByLabel('Dataset', { exact: true }).selectOption({ label: 'Sự kiện audit theo ngày' });
+  // No preview click: the panel runs POST /reports:preview on its own after the edit.
+  const preview = builder.getByTestId('report-preview');
+  await expect(preview).toBeVisible();
+  await expect(preview.getByRole('heading', { name: 'Sự kiện audit theo ngày' })).toBeVisible();
+  // A new widget title shows up in the preview without any click.
+  await builder.getByLabel('Tiêu đề thẻ (tùy chọn)').fill('Audit mỗi ngày');
+  await expect(preview.getByRole('heading', { name: 'Audit mỗi ngày' })).toBeVisible();
+  await builder.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await expect(builder).toBeHidden();
+  await expect(page.getByRole('navigation', { name: /dashboard/i }).getByRole('button', { name })).toHaveAttribute('aria-current', /page|true/);
+  await expect(page.getByRole('heading', { name: 'Audit mỗi ngày' })).toBeVisible();
+  await page.getByRole('button', { name: 'Thao tác khác' }).click();
+  await page.getByRole('menuitem', { name: 'Sửa' }).click();
+  await expect(builder.getByLabel('Tên', { exact: true })).toHaveValue(name);
+  await expect(builder.getByTestId('report-preview').getByRole('heading', { name: 'Audit mỗi ngày' })).toBeVisible();
+  await builder.getByRole('button', { name: 'Huỷ', exact: true }).click();
+  await expect(builder).toBeHidden();
+});
+
 test('đổi ngôn ngữ từ menu người dùng áp ngay và giữ khi chuyển trang', async () => {
   const nav = page.getByRole('navigation').first();
   await page.goto('/');
