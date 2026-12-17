@@ -67,6 +67,9 @@ func (s *ProfileSet) cliCatalog(c *Catalog) cliCatalog {
 		out.CoreRead[o.ID] = cliObject{Risk: o.Risk, PersonalData: nonNilStrings(o.PersonalData), Status: o.Lifecycle.Status}
 	}
 	for _, o := range c.Functions() {
+		if _, read := o.ReadView(); read {
+			continue // a read function goes with its view: its risk is the one of capabilities.core_read
+		}
 		out.Capabilities[o.Capability] = cliObject{Risk: o.Risk, PersonalData: nonNilStrings(o.PersonalData), Object: o.ID, Status: o.Lifecycle.Status}
 	}
 	for _, p := range s.Profiles {
@@ -151,6 +154,9 @@ func (c *Catalog) WebCatalog() []byte {
 	b.WriteString("/** Capabilities checked by a core_api function (capabilities.<key>), with the risk of that function. */\n")
 	b.WriteString("export const CAPABILITY_FUNCTION_CATALOG: Readonly<Record<string, CoreApiObjectInfo>> = {\n")
 	for _, o := range c.Functions() {
+		if _, read := o.ReadView(); read {
+			continue // keyed by core_read view in CORE_READ_CATALOG
+		}
 		fmt.Fprintf(&b, "  %s: { risk: '%s', personalData: [%s] },\n", o.Capability, o.Risk, tsStrings(o.PersonalData))
 	}
 	b.WriteString("};\n")

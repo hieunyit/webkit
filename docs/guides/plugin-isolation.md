@@ -279,7 +279,7 @@ contract test (`TestCoreAPICatalogMatchesDatabase`) fails when the migrated sche
 
 <!-- core-api-catalog:begin (generated from contracts/core-api/catalog.yaml by `make core-api-gen`; do not edit) -->
 
-11 views and 4 functions (source: `contracts/core-api/catalog.yaml`; risk levels: plan v2 §3.3).
+11 views and 11 functions (source: `contracts/core-api/catalog.yaml`; risk levels: plan v2 §3.3).
 
 **Views** (all `security_barrier`, revoked from PUBLIC, `SELECT` granted only when listed in `core_read`, rows
 gated by `core.plugin_may_read('<view>')`):
@@ -307,6 +307,13 @@ only when the approved manifest gives the capability in *Checks* a non-empty val
 | `core_api.enqueue_job(uuid, text, jsonb, timestamptz, text, uuid)` | uuid | `capabilities.jobs` | L1 | allowed (within the approval) | stable |
 | `core_api.audit_append(uuid, timestamptz, text, uuid, bytea, text, text, uuid, text, text, uuid, text, jsonb, text, uuid, text, bytea, text, text, text, text, boolean, bytea)` | void | `capabilities.audit_actions` | L1 | allowed (within the approval) | stable |
 | `core_api.notify_send(uuid, text, jsonb, jsonb, text, jsonb)` | uuid | `capabilities.notify` | L2 | refused (needs enabled + active) | stable |
+| `core_api.users_search(text, text, uuid, integer)` | TABLE(id uuid, name text, status text, created_at timestamptz) | `capabilities.core_read` has `users_directory` (`core.plugin_may_read`) | L1 | allowed (data obligation of the view) | experimental |
+| `core_api.users_page(text, uuid, integer)` | TABLE(id uuid, name text, status text, created_at timestamptz) | `capabilities.core_read` has `users_directory` (`core.plugin_may_read`) | L1 | allowed (data obligation of the view) | experimental |
+| `core_api.groups_search(text, text, uuid, integer)` | TABLE(id uuid, name text, source text) | `capabilities.core_read` has `groups_public` (`core.plugin_may_read`) | L1 | allowed (data obligation of the view) | experimental |
+| `core_api.groups_page(text, uuid, integer)` | TABLE(id uuid, name text, source text) | `capabilities.core_read` has `groups_public` (`core.plugin_may_read`) | L1 | allowed (data obligation of the view) | experimental |
+| `core_api.group_members_page(uuid, uuid, integer)` | TABLE(group_id uuid, user_id uuid) | `capabilities.core_read` has `group_members_public` (`core.plugin_may_read`) | L2 | allowed (data obligation of the view) | experimental |
+| `core_api.user_groups_page(uuid, uuid, integer)` | TABLE(group_id uuid, user_id uuid) | `capabilities.core_read` has `group_members_public` (`core.plugin_may_read`) | L2 | allowed (data obligation of the view) | experimental |
+| `core_api.group_has_member(uuid, uuid)` | boolean | `capabilities.core_read` has `group_members_public` (`core.plugin_may_read`) | L2 | allowed (data obligation of the view) | experimental |
 
 <!-- core-api-catalog:end -->
 
@@ -329,8 +336,9 @@ condition through them, and the plan falls back to a sequential scan of `core.us
   `users_directory`, filtering your records by owner name): each is a seq scan of `core.users` (30-105 ms p50 at 50,000
   users against 0.7-4 ms on the base table; filtering inventory records by owner name: 184 ms) because the trigram
   and sort indexes cannot be used below the barrier.
-  Search and paginate on your own columns, or wait for the `core_api` search functions of a later release (plan v2
-  §4.2); do not copy names into your tables to work around it.
+  Search and paginate users and groups with the `core_api` directory functions (`users_search`, `users_page`,
+  `groups_search`, `groups_page`, `group_members_page`, `user_groups_page`, `group_has_member`; index-only, 2-7 ms p50
+  at 50,000 users: [core-api/directory.md](core-api/directory.md)); do not copy names into your tables to work around it.
 - Lookups by id and batches by `id = ANY($1)` use `users_pkey` and are cheap (1.7 ms and 3.6 ms p50).
 - `stats_audit_daily` and `stats_logins_daily` aggregate the whole audit log on every call, whatever `day` filter you
   add (0.46-0.65 s p50 for 30 days at 1M audit events, every partition scanned): do not call them per request.

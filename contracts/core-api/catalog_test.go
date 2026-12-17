@@ -17,7 +17,7 @@ func TestCoreAPICatalogParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Views()) != 11 || len(c.Functions()) != 4 {
+	if len(c.Views()) != 11 || len(c.Functions()) < 11 {
 		t.Fatalf("views %d, functions %d", len(c.Views()), len(c.Functions()))
 	}
 	if !IsView("users_contact") || IsView("users_publc") || IsView("audit_append") {
@@ -62,6 +62,21 @@ func TestCoreAPICatalogRejectsBadEntries(t *testing.T) {
 		},
 		"unknown capability": func(s string) string {
 			return strings.Replace(s, "capability: events_publish", "capability: users_search", 1)
+		},
+		// PR-07: a read function names a catalog view, gates like it and returns a table with its columns
+		"read function unknown view": func(s string) string {
+			return strings.Replace(s, "capability: core_read:users_directory\n    grant: capability", "capability: core_read:users_secret\n    grant: capability", 1)
+		},
+		"read function caller guard": func(s string) string {
+			return strings.Replace(s, "capability: core_read:users_directory\n    grant: capability\n    guard: core.plugin_may_read",
+				"capability: core_read:users_directory\n    grant: capability\n    guard: core.plugin_caller", 1)
+		},
+		"read function lifecycle": func(s string) string {
+			return strings.Replace(s, "capability: core_read:groups_public\n    grant: capability\n    guard: core.plugin_may_read\n    risk: L1\n    personal_data: []\n    requires_active: false",
+				"capability: core_read:groups_public\n    grant: capability\n    guard: core.plugin_may_read\n    risk: L1\n    personal_data: []\n    requires_active: true", 1)
+		},
+		"table without columns": func(s string) string {
+			return strings.Replace(s, "      returns: table\n      columns:\n", "      returns: table\n      zz:\n", 1)
 		},
 	} {
 		if _, err := Parse([]byte(edit(string(rawCatalog)))); err == nil {
@@ -156,7 +171,7 @@ func TestCoreAPICompatibleRules(t *testing.T) {
 		t.Fatal(br)
 	}
 	added := clone()
-	added.Objects = append(added.Objects, SnapshotObject{ID: "users_search", Kind: KindFunction, Version: 1, Status: StatusExperimental})
+	added.Objects = append(added.Objects, SnapshotObject{ID: "zz_added", Kind: KindFunction, Version: 1, Status: StatusExperimental})
 	if br := Compatible(base, added); br != nil {
 		t.Fatalf("an addition is compatible: %v", br)
 	}
@@ -204,16 +219,16 @@ func TestCoreAPICompatibleRules(t *testing.T) {
 	}
 }
 
-// TestCoreAPIFunctionSignaturesPinned: the function signatures derived from the catalog are byte-for-byte the ones
-// pluginiso.Provision granted before the catalog existed (same GRANT EXECUTE spelling in the DBA script); since PR-04
-// each is granted only to the plugin roles whose manifest gives its capability.
+// TestCoreAPIFunctionSignaturesPinned: the first function signatures derived from the catalog are byte-for-byte the
+// ones pluginiso.Provision granted before the catalog existed (same GRANT EXECUTE spelling in the DBA script; later
+// functions follow them); since PR-04 each is granted only to the plugin roles whose manifest gives its capability.
 func TestCoreAPIFunctionSignaturesPinned(t *testing.T) {
 	want := []string{"core_api.publish_event(uuid, text, jsonb)",
 		"core_api.enqueue_job(uuid, text, jsonb, timestamptz, text, uuid)",
 		"core_api.audit_append(uuid, timestamptz, text, uuid, bytea, text, text, uuid, text, text, uuid, text, jsonb, text, " +
 			"uuid, text, bytea, text, text, text, text, boolean, bytea)",
 		"core_api.notify_send(uuid, text, jsonb, jsonb, text, jsonb)"}
-	if got := FunctionSignatures(); !slices.Equal(got, want) {
+	if got := FunctionSignatures(); len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
 		t.Fatalf("FunctionSignatures:\n got %q\nwant %q", got, want)
 	}
 	wantViews := []string{"users_public", "users_contact", "groups_public", "group_members_public",

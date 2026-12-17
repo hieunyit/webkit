@@ -1,0 +1,167 @@
+# core_api directory functions: search and pagination (PR-07, PR-08)
+
+Plan v2 §4.2. Seven read functions in schema `core_api` for user pickers, directories and group membership, added by
+`go/internal/migrations/core/202612271000_core_api_directory.sql` (functions) and `202612271001_directory_indexes.sql`
+(indexes). They are in `contracts/core-api/catalog.yaml` (lifecycle `experimental`: no Go SDK uses them yet; the
+signatures may still change once, with a catalog entry, before they become `stable`).
+
+Every SQL block of this page runs in `TestCoreAPIDirectoryGuideSQL` (`go/internal/platform/pluginiso`) against the
+migrated schema.
+
+## What a plugin needs
+
+No new manifest field. Each function returns the rows of one `core_read` view and is granted with it:
+
+| Function | Returns (the view's columns) | Needs `capabilities.core_read` | Limit |
+|---|---|---|---:|
+| `users_search(p_query text, p_after_name text, p_after_id uuid, p_limit integer)` | `id, name, status, created_at` | `users_directory` | 1..100 |
+| `users_page(p_after_name text, p_after_id uuid, p_limit integer)` | `id, name, status, created_at` | `users_directory` | 1..100 |
+| `groups_search(p_query text, p_after_name text, p_after_id uuid, p_limit integer)` | `id, name, source` | `groups_public` | 1..100 |
+| `groups_page(p_after_name text, p_after_id uuid, p_limit integer)` | `id, name, source` | `groups_public` | 1..100 |
+| `group_members_page(p_group uuid, p_after uuid, p_limit integer)` | `group_id, user_id` | `group_members_public` | 1..200 |
+| `user_groups_page(p_user uuid, p_after uuid, p_limit integer)` | `group_id, user_id` | `group_members_public` | 1..200 |
+| `group_has_member(p_group uuid, p_user uuid)` | `boolean` | `group_members_public` | 1 |
+
+- **Grant**: `EXECUTE` only for a plugin role whose provisioned `core_read` lists the view **and** whose approval covers
+  it (`core.core_api_function_capability` maps each function to `core_read:<view>`; `pluginiso.Provision` and
+  `core.plugin_core_api_apply` grant it, PR-04 rules). A plugin with `users_public` only gets neither users function:
+  enumerating or searching the directory is `users_directory`.
+- **Gate**: the function checks its caller with `core.plugin_may_read('<view>')`, exactly like the view, and raises
+  `42501` instead of answering. The four views are data obligations, so a disabled or tripped plugin keeps these
+  functions within its approval (the PR-05 lifecycle matrix covers every function).
+- **Data**: never an e-mail (`users_contact` stays the only source; a search never looks at e-mails), never an expired
+  membership (`expires_at <= now()`), nothing but the view's columns. The caller passes values only: no SQL
+  expression, no order, no user id to act as.
+- **Errors**: `22023` for a limit outside the range (NULL = 50), an empty or longer than 100 characters `p_query`, or a
+  cursor with only one of its two parts.
+
+## Matching (`users_search`, `groups_search`)
+
+Names and the query are folded by `core.name_fold`: Unicode NFD (NFC and decomposed input are the same), combining
+marks U+0300-U+036F removed (Vietnamese tones and vowel marks, Latin accents), `Đ/đ` -> `d`, lower case, blanks
+trimmed (the query's inner blank runs become one space). `Nguyễn`, `nguyen`, `NGUYỄN` and an NFD `Nguyễn` are the same
+key. Letters that do not decompose (`ø`, `æ`, `ß`) are kept.
+
+- `users_search`: the folded name **starts with** the query (`nguyen van` finds every `Nguyễn Văn …` and `Nguyen Van …`),
+  or, for a one-word query, its **last word** does (`an` finds `Nguyễn Văn An`, `mul` finds `Anna Müller`). A word in
+  the middle (`van an`) or a substring (`uyen`) does not match. A query that is a uuid returns that user.
+- `groups_search`: the folded name or **any of its words** starts with the query (`ha noi` finds `Phòng Hà Nội 012`).
+  Groups are thousands, not tens of thousands of rows: the function walks the group index in order.
+- `%` and `_` are literal.
+
+## Pagination
+
+Keyset, never `OFFSET`, never a total count. Users and groups are ordered by `(core.name_fold(name) COLLATE "C", id)`:
+the id breaks ties between equal names, so a page never repeats or skips a row. The next page takes the `name` and `id`
+of the last row of the previous one (the function folds the name again). Memberships are ordered by the other id:
+`p_after` is the last `user_id` (`group_members_page`) or `group_id` (`user_groups_page`).
+
+```sql
+-- a picker: the first 20 users whose name (or last word) starts with what was typed
+SELECT id, name, status FROM core_api.users_search('nguyen van', NULL, NULL, 20);
+```
+
+```sql
+-- the next page: name and id of the last row of the previous page
+SELECT id, name, status
+  FROM core_api.users_search('nguyen van', 'Nguyễn Văn An', 'f4f0f9a2-6a50-4ad2-9a51-6fcb59a6b8f1', 20);
+```
+
+```sql
+-- the directory, 100 at a time, then from a cursor
+SELECT id, name, status, created_at FROM core_api.users_page(NULL, NULL, 100);
+SELECT id, name, status, created_at FROM core_api.users_page('Trần Thị Bình', 'f4f0f9a2-6a50-4ad2-9a51-6fcb59a6b8f1', 100);
+```
+
+```sql
+-- groups
+SELECT id, name, source FROM core_api.groups_search('hà nội', NULL, NULL, 20);
+SELECT id, name, source FROM core_api.groups_page(NULL, NULL, 100);
+```
+
+```sql
+-- membership: one page of members, the groups of a user, one check
+SELECT group_id, user_id FROM core_api.group_members_page('9b2f6c3e-0d5a-4f7e-8c1b-2a3d4e5f6a7b', NULL, 200);
+SELECT group_id, user_id FROM core_api.user_groups_page('f4f0f9a2-6a50-4ad2-9a51-6fcb59a6b8f1', NULL, 200);
+SELECT core_api.group_has_member('9b2f6c3e-0d5a-4f7e-8c1b-2a3d4e5f6a7b', 'f4f0f9a2-6a50-4ad2-9a51-6fcb59a6b8f1');
+```
+
+Member names: one page of ids, then **one** batch read of `users_directory` (or `users_public`) by primary key. Never a
+JOIN with the view, never a query per member (N+1):
+
+```sql
+WITH page AS (
+  SELECT user_id FROM core_api.group_members_page('9b2f6c3e-0d5a-4f7e-8c1b-2a3d4e5f6a7b', NULL, 200)
+)
+SELECT u.id, u.name, u.status
+  FROM core_api.users_directory u
+ WHERE u.id = ANY (ARRAY(SELECT user_id FROM page));
+```
+
+(In Go: run the page, collect the ids, then `WHERE id = ANY($1)`; the benchmark's two-step query does exactly that.)
+`group_has_member` answers one pair; to filter many of your rows by membership, read the group's members page by
+page (or `group_members_public` with `= ANY` of your ids), not one call per row.
+
+Members sorted by **name** are not offered: that needs every member joined to `core.users` before the limit (plan
+§4.1); page by id and sort the page in the UI, or use `users_search` for a picker.
+
+## When to use what
+
+| Need | Use |
+|---|---|
+| one user / group by id | `users_public` / `groups_public` `WHERE id = $1` |
+| names for a page of your rows (≤ 500 ids) | `users_public` `WHERE id = ANY($1)` (batch; no `users_by_ids` function: the view with `= ANY` uses the primary key, 3.9 ms p50 / 5.3 ms p95 for 100 ids) |
+| a picker, a "find user" box | `users_search` / `groups_search` |
+| a directory or a group list | `users_page` / `groups_page` |
+| members of a group, groups of a user | `group_members_page` / `user_groups_page` |
+| is X in group G | `group_has_member` |
+
+Do not search or sort by name through the views (`ILIKE`, `ORDER BY name` on `users_public` / `users_directory`): the
+`security_barrier` keeps PostgreSQL from using an index there (sequential scan of `core.users`, see
+`docs/guides/plugin-isolation.md`).
+
+## Indexes and plans
+
+- `users_name_fold_idx` on `core.users ((core.name_fold(name) COLLATE "C"), id) INCLUDE (name, status, created_at)`:
+  directory order, keyset, prefix range. `COLLATE "C"` lets `LIKE 'x%'` become a range and keeps the order stable
+  across glibc/ICU upgrades; the INCLUDE makes every scan index-only, so the folded key is read from the index instead
+  of recomputed (~7 µs a row).
+- `users_name_last_idx` on `core.users ((core.name_fold_last(name) COLLATE "C"), (core.name_fold(name) COLLATE "C"), id)
+  INCLUDE (name, status, created_at)`: the last-word range of a one-word search.
+- `groups_name_fold_idx` on `core.groups ((core.name_fold(name) COLLATE "C"), id) INCLUDE (name, source)`.
+- Memberships use the existing `group_members_pkey (group_id, user_id)` and `group_members_user_idx (user_id)`.
+
+Not used: the existing `users_name_sort_idx (lower(name), id)` (database collation: no prefix range, no diacritics
+folding) and the trigram indexes (a word search through them rechecks each candidate by recomputing the folded name
+from the heap: 28 ms for the 3,147 candidates of `nguyen van` at 50,000 users). The search functions run with
+`enable_seqscan` and `enable_bitmapscan` off (function-level `SET`): both would recompute the key per row, which the
+planner does not cost. The inner plans were captured with `auto_explain.log_nested_statements` (a Function Scan
+alone says nothing).
+
+## Benchmark (Standard: 50,000 users, 5,000 groups, 200,000 memberships)
+
+`tools/core-api-bench` (query files `16*`-`19*`, each with a `ref.*` twin on the base tables that returned the same
+rows; outputs in `tools/core-api-bench/baselines/standard-directory/`), PostgreSQL 16.15, plugin role `webkit_plugin_corebench`, client wall time in ms, warm. "Before" is the same
+need through the views on the base branch (same host, same day). Budgets: plan v2 §8.1 (p95).
+
+| Need | Before (view) p50 / p95 | After (function) p50 / p95 / p99 | Budget p95 |
+|---|---:|---:|---:|
+| user search, selective (`Trương Gia`) | 70.4 / 121.8 | 3.13 / 4.19 / 5.73 | 15 |
+| user search, low selectivity (`Nguyễn`) | 96.9 / 163.8 | 3.84 / 5.50 / 6.04 | 15 |
+| user search, no match | 62.4 / 110.2 | 3.53 / 5.03 / 5.37 | 15 |
+| user search, unaccented (`Nguyen Van`) | 66.9 / 122.6 | 2.95 / 4.23 / 5.55 | 15 |
+| user search, one word matching last words (`Hương`) | 76.2 / 131.4 (contains) | 6.78 / 8.97 / 13.26 | 15 |
+| directory first page (50) | 69.0 / 123.4 | 2.59 / 3.57 / 4.46 | 15 |
+| directory page after a mid cursor (50) | 99.8 / 179.0 | 2.72 / 3.80 / 4.36 | 15 |
+| group search (`Phòng Hà`) | 14.7 / 19.3 | 4.63 / 5.63 / 6.78 | 15 |
+| group list first page (100) | - | 2.41 / 3.06 / 3.49 | 15 |
+| members of the biggest group, page of 200 after a cursor | 11.7 / 14.5 | 2.67 / 3.49 / 4.12 | 20 |
+| members page + names (two-step `= ANY`) | 60.7 / 95.7 (JOIN by name) | 8.50 / 11.04 / 14.54 | 20 |
+| groups of a user | 5.1 / 7.7 (JOIN) | 2.24 / 2.77 / 3.25 | 20 |
+| membership check | - | 2.27 / 3.12 / 3.55 | 5 |
+
+Not measured: Large (500,000 users; the plans are index range scans bounded by the limit, except `groups_search`,
+which walks the group index: ~0.4 µs a group), API end-to-end latency.
+
+Concurrency (one plugin pool of 4, 10 s): `users_search` selective 1,249 q/s (4 workers, p95 4.52 ms; the view query:
+49 q/s), `users_page` 1,466 q/s, `group_members_page` 1,182 q/s, no errors.

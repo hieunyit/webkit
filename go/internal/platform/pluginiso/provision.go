@@ -327,9 +327,13 @@ func (g Grants) roleStatements(dbname string) []string {
 }
 
 // HasCapability reports whether the manifest gives capability c (a corecatalog.FunctionCapabilities entry) a
-// non-empty value: the condition of EXECUTE on a core_api function with grant: capability. An unknown capability is
-// never given (a new kind of function is closed until it is mapped here and in core.core_api_function_capability).
+// non-empty value: the condition of EXECUTE on a core_api function with grant: capability. "core_read:<view>" (a read
+// function, PR-07) is given when core_read lists the view. An unknown capability is never given (a new kind of function
+// is closed until it is mapped here and in core.core_api_function_capability).
 func (g Grants) HasCapability(c string) bool {
+	if v, ok := strings.CutPrefix(c, corecatalog.ReadCapabilityPrefix); ok {
+		return slices.Contains(g.CoreRead, v)
+	}
 	switch c {
 	case "audit_actions":
 		return len(g.AuditActions) > 0

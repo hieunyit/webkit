@@ -43,7 +43,16 @@ const (
 // FunctionCapabilities are the manifest capabilities a function entry may name (grant: capability). Each maps to a
 // field of the manifest (module.Capabilities) and to core.core_api_function_capability in the migrations; a new kind of
 // function needs a new entry here, in pluginiso (Grants.HasCapability) and in that SQL function, never a default grant.
+// A read function may also name "core_read:<view>" (ReadCapabilityPrefix): it returns the rows of that catalog view,
+// EXECUTE follows the approved capabilities.core_read entry of the view (no manifest field of its own), and it gates
+// its caller with core.plugin_may_read('<view>') like the view.
 var FunctionCapabilities = []string{"audit_actions", "events_publish", "jobs", "notify"}
+
+// ReadCapabilityPrefix is the capability prefix of a read function ("core_read:<view>").
+const ReadCapabilityPrefix = "core_read:"
+
+// ReturnsTable is Signature.Returns of a set-returning function (RETURNS TABLE); Signature.Columns lists its columns.
+const ReturnsTable = "table"
 
 // Lifecycle statuses (plan v2 §10). A removed object is no longer in the catalog; compatibility.yaml keeps the
 // history that makes a removal visible.
@@ -86,10 +95,12 @@ type Column struct {
 	Type string `yaml:"type"`
 }
 
-// Signature is the argument list and return type of a function.
+// Signature is the argument list and return type of a function. Returns "table" (ReturnsTable) is RETURNS TABLE with
+// Columns, in order.
 type Signature struct {
 	Arguments []Column `yaml:"arguments"`
 	Returns   string   `yaml:"returns"`
+	Columns   []Column `yaml:"columns,omitempty"`
 }
 
 // Lifecycle is the status of an object (plan v2 §10).
@@ -189,11 +200,24 @@ func (c *Catalog) validate() error {
 			if !typeRe.MatchString(o.Signature.Returns) {
 				bad("%s: invalid return type %q", at, o.Signature.Returns)
 			}
-			if !slices.Contains(FunctionCapabilities, o.Capability) {
-				bad("%s: capability %q must name the manifest capability the function checks (%v)", at, o.Capability, FunctionCapabilities)
+			if (o.Signature.Returns == ReturnsTable) != (len(o.Signature.Columns) > 0) {
+				bad("%s: returns table needs signature.columns, and only it", at)
 			}
-			if o.Grant != GrantCapability || o.Guard != "core.plugin_caller" {
-				bad("%s: a function has grant capability and guard core.plugin_caller (never all_plugins)", at)
+			checkCols(bad, at+" result columns", o.Signature.Columns)
+			guard := "core.plugin_caller"
+			if view, ok := o.ReadView(); ok {
+				guard = "core.plugin_may_read"
+				if v, found := c.Lookup(view); !found || v.Kind != KindView {
+					bad("%s: capability %q must name a catalog view", at, o.Capability)
+				} else if o.RequiresActive == v.Obligation {
+					// the function gates with core.plugin_may_read('<view>'): the view's lifecycle
+					bad("%s: requires_active must be the opposite of the obligation of view %s", at, view)
+				}
+			} else if !slices.Contains(FunctionCapabilities, o.Capability) {
+				bad("%s: capability %q must name the manifest capability the function checks (%v or %s<view>)", at, o.Capability, FunctionCapabilities, ReadCapabilityPrefix)
+			}
+			if o.Grant != GrantCapability || o.Guard != guard {
+				bad("%s: a function has grant capability and guard %s (never all_plugins)", at, guard)
 			}
 			if o.Obligation {
 				bad("%s: obligation applies to views only", at)
@@ -273,6 +297,30 @@ func ViewNames() []string {
 func IsView(name string) bool {
 	o, ok := defaultCatalog.Lookup(name)
 	return ok && o.Kind == KindView
+}
+
+// ReadView is the view of a read function's capability "core_read:<view>".
+func (o Object) ReadView() (string, bool) {
+	if o.Kind != KindFunction {
+		return "", false
+	}
+	return strings.CutPrefix(o.Capability, ReadCapabilityPrefix)
+}
+
+// ReturnsSQL is the return type as PostgreSQL's pg_get_function_result spells it for a RETURNS TABLE function
+// ("TABLE(id uuid, ...)", catalog type names), otherwise Signature.Returns.
+func (o Object) ReturnsSQL() string {
+	if o.Signature == nil {
+		return ""
+	}
+	if o.Signature.Returns != ReturnsTable {
+		return o.Signature.Returns
+	}
+	cols := make([]string, len(o.Signature.Columns))
+	for i, c := range o.Signature.Columns {
+		cols[i] = c.Name + " " + c.Type
+	}
+	return "TABLE(" + strings.Join(cols, ", ") + ")"
 }
 
 // FunctionSignatures are "core_api.<id>(<type>, ...)" of every catalog function, in catalog order. pluginiso.Provision
