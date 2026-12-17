@@ -49,7 +49,12 @@
     "applyFilter": "Áp dụng",
     "cancelFilter": "Huỷ thêm bộ lọc",
     "clearFilters": "Xoá tất cả",
-    "filterIgnored": "Thẻ này không lọc được theo: {{fields}}"
+    "filterIgnored": "Thẻ này không lọc được theo: {{fields}}",
+    "autoRefresh": "Tự làm mới",
+    "autoRefreshOff": "Không tự làm mới",
+    "autoRefreshEvery": "Mỗi {{minutes}} phút",
+    "wallboard": "Màn hình lớn (toàn màn hình)",
+    "exitWallboard": "Thoát toàn màn hình"
   },
   "layout": {
     "selectedWidget": "Thẻ #{{n}}",

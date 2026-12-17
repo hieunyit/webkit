@@ -49,7 +49,12 @@
     "applyFilter": "Apply",
     "cancelFilter": "Cancel adding a filter",
     "clearFilters": "Clear all",
-    "filterIgnored": "This widget cannot be filtered by: {{fields}}"
+    "filterIgnored": "This widget cannot be filtered by: {{fields}}",
+    "autoRefresh": "Auto-refresh",
+    "autoRefreshOff": "No auto-refresh",
+    "autoRefreshEvery": "Every {{minutes}} min",
+    "wallboard": "Wallboard (full screen)",
+    "exitWallboard": "Exit full screen"
   },
   "layout": {
     "selectedWidget": "Widget #{{n}}",
