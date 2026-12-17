@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Copy, Eye, EyeOff, LayoutGrid, MoreHorizontal, Pencil, Plus, RefreshCw, Save, Trash2, Undo2 } from 'lucide-react';
+import { Copy, Eye, EyeOff, LayoutGrid, Maximize2, Minimize2, MoreHorizontal, Pencil, Plus, RefreshCw, Save, Trash2, Undo2 } from 'lucide-react';
 import { collectPages, useAuth, usePermission } from '@hieunyit/webkit-core';
 import {
   Alert,
@@ -54,6 +54,8 @@ export default function ReportsPage() {
   const [layoutError, setLayoutError] = useState<string | null>(null);
   const [savingLayout, setSavingLayout] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useAutoRefresh();
+  const wallboard = useWallboard();
 
   const list = useQuery({
     queryKey: ['reports', 'list'],
@@ -93,6 +95,9 @@ export default function ReportsPage() {
   const run = useQuery({
     queryKey: ['reports', 'run', current?.id, current?.version, effectiveRangeDays],
     enabled: Boolean(current) && editing === null,
+    // Auto-refresh only while the dashboard is just being watched (not while its layout is edited), and only when the
+    // tab is visible: React Query pauses the interval in background tabs.
+    refetchInterval: autoRefresh > 0 && !editLayout ? autoRefresh * 1000 : false,
     // Another range or version of the same dashboard: keep the figures on screen until the new ones arrive.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === current?.id ? prev : undefined),
     queryFn: () =>
@@ -388,7 +393,13 @@ export default function ReportsPage() {
             )}
 
             {current && (
-              <section aria-label={textOf(current).name} className="min-w-0 space-y-4">
+              <section
+                ref={wallboard.ref}
+                aria-label={textOf(current).name}
+                data-wallboard={wallboard.active || undefined}
+                className="min-w-0 space-y-4 data-[wallboard]:overflow-auto data-[wallboard]:bg-[var(--wk-bg)] data-[wallboard]:p-6"
+              >
+                {wallboard.active && <h2 className="text-[length:var(--wk-text-xl)] font-semibold">{textOf(current).name}</h2>}
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                   <div className="min-w-0 space-y-0.5">
                     {textOf(current).description && (
@@ -408,7 +419,7 @@ export default function ReportsPage() {
                         aria-label={t('builder.rangeDays')}
                         value={String(rangeDays)}
                         onChange={(e) => setRangeDays(Number(e.target.value) || 0)}
-                        className="h-8 w-36 text-[length:var(--wk-text-xs)]"
+                        className="h-8 w-auto text-[length:var(--wk-text-xs)]"
                       >
                         <option value="0">{t('dashboard.rangeDefault')}</option>
                         {[7, 30, 90, 365].map((days) => (
@@ -418,6 +429,22 @@ export default function ReportsPage() {
                         ))}
                       </Select>
                     )}
+
+                    <Select
+                      aria-label={t('dashboard.autoRefresh')}
+                      title={t('dashboard.autoRefresh')}
+                      value={String(autoRefresh)}
+                      disabled={editLayout}
+                      onChange={(e) => setAutoRefresh(Number(e.target.value) || 0)}
+                      className="h-8 w-auto text-[length:var(--wk-text-xs)]"
+                    >
+                      <option value="0">{t('dashboard.autoRefreshOff')}</option>
+                      {AUTO_REFRESH_SECONDS.map((sec) => (
+                        <option key={sec} value={String(sec)}>
+                          {t('dashboard.autoRefreshEvery', { minutes: sec / 60 })}
+                        </option>
+                      ))}
+                    </Select>
 
                     <Button
                       variant="outline"
@@ -430,6 +457,20 @@ export default function ReportsPage() {
                     >
                       <RefreshCw className={cn('h-3.5 w-3.5', activeRun.isFetching && 'animate-spin')} aria-hidden="true" />
                     </Button>
+
+                    {wallboard.supported && !editLayout && (
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="h-8 w-8"
+                        aria-label={wallboard.active ? t('dashboard.exitWallboard') : t('dashboard.wallboard')}
+                        title={wallboard.active ? t('dashboard.exitWallboard') : t('dashboard.wallboard')}
+                        aria-pressed={wallboard.active}
+                        onClick={() => void wallboard.toggle()}
+                      >
+                        {wallboard.active ? <Minimize2 className="h-3.5 w-3.5" aria-hidden="true" /> : <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                      </Button>
+                    )}
 
                     {canWrite && editLayout && layoutDirty && (
                       <>
@@ -462,14 +503,14 @@ export default function ReportsPage() {
                       </Button>
                     )}
 
-                    {canWrite && (
+                    {canWrite && !wallboard.active && (
                       <Button variant={editLayout ? 'primary' : 'outline'} size="sm" onClick={toggleEditLayout}>
                         <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
                         {editLayout ? t('dashboard.doneLayout') : t('dashboard.editLayout')}
                       </Button>
                     )}
 
-                    {(current.is_builtin || canWrite) && (
+                    {(current.is_builtin || canWrite) && !wallboard.active && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="outline" size="icon" className="h-8 w-8" aria-label={t('dashboard.more')} title={t('dashboard.more')}>
@@ -591,6 +632,53 @@ export default function ReportsPage() {
       </section>
     </PageContainer>
   );
+}
+
+const AUTO_REFRESH_SECONDS = [60, 300, 900] as const;
+const AUTO_REFRESH_KEY = 'wk.reports.autoRefresh';
+
+/** The auto-refresh interval in seconds (0 = off), kept in this browser across visits. */
+function useAutoRefresh(): [number, (sec: number) => void] {
+  const [sec, setSec] = useState(() => {
+    try {
+      const v = Number(window.localStorage.getItem(AUTO_REFRESH_KEY));
+      return (AUTO_REFRESH_SECONDS as readonly number[]).includes(v) ? v : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const set = (next: number) => {
+    setSec(next);
+    try {
+      if (next > 0) window.localStorage.setItem(AUTO_REFRESH_KEY, String(next));
+      else window.localStorage.removeItem(AUTO_REFRESH_KEY);
+    } catch {
+      // Storage disabled (private mode): the choice lasts for this visit only.
+    }
+  };
+  return [sec, set];
+}
+
+/** Wallboard mode: the dashboard section alone in browser full screen (Esc leaves). */
+function useWallboard() {
+  const ref = useRef<HTMLElement>(null);
+  const [active, setActive] = useState(false);
+  const supported = typeof document !== 'undefined' && Boolean(document.fullscreenEnabled);
+  useEffect(() => {
+    if (!supported) return;
+    const sync = () => setActive(document.fullscreenElement !== null && document.fullscreenElement === ref.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, [supported]);
+  const toggle = async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await ref.current?.requestFullscreen();
+    } catch {
+      // Refused by the browser (no user gesture, iframe policy): stay as is.
+    }
+  };
+  return { ref, active, supported, toggle };
 }
 
 /** First load of a dashboard: card placeholders in the grid's shape instead of a spinner. */

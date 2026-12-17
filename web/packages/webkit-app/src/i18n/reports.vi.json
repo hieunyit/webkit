@@ -41,7 +41,12 @@
     "restored": "Đã khôi phục dashboard.",
     "restore": "Khôi phục",
     "hiddenCount": "Dashboard đã ẩn ({{count}})",
-    "allHidden": "Tất cả dashboard đang bị ẩn. Hãy khôi phục một dashboard ở trên để hiển thị lại."
+    "allHidden": "Tất cả dashboard đang bị ẩn. Hãy khôi phục một dashboard ở trên để hiển thị lại.",
+    "autoRefresh": "Tự làm mới",
+    "autoRefreshOff": "Không tự làm mới",
+    "autoRefreshEvery": "Mỗi {{minutes}} phút",
+    "wallboard": "Màn hình lớn (toàn màn hình)",
+    "exitWallboard": "Thoát toàn màn hình"
   },
   "layout": {
     "selectedWidget": "Thẻ #{{n}}",

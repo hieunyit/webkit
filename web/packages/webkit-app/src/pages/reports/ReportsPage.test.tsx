@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { axe } from 'vitest-axe';
 import { defineModule } from '@hieunyit/webkit-core';
@@ -469,5 +469,65 @@ describe('core reports (R2)', () => {
     };
     expect(patchBody.definition.sources).toHaveLength(2);
     expect(patchBody.definition.sources[1]?.title).toBe('Updated Panel Title');
+  });
+  describe('watching a dashboard', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      window.localStorage.clear();
+      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: undefined });
+    });
+    const runCalls = (calls: Array<{ path: string }>) => calls.filter((c) => c.path === `/reports/${overview.id}/results`).length;
+
+    it('auto-refresh reruns the dashboard on its interval and is remembered in this browser', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const r = renderModule(reports, {
+        path: '/test-reports',
+        permissions: ['reports:read'],
+        api: { [`GET /reports/${overview.id}/results`]: run, 'GET /reports': { items: [overview] } },
+      });
+      await screen.findByTestId('report-sources');
+      const before = runCalls(r.api.calls);
+      await vi.advanceTimersByTimeAsync(65_000);
+      expect(runCalls(r.api.calls)).toBe(before); // off by default
+      fireEvent.change(screen.getByLabelText(/^(auto-refresh|tự làm mới)$/i), { target: { value: '60' } });
+      expect(window.localStorage.getItem('wk.reports.autoRefresh')).toBe('60');
+      await vi.advanceTimersByTimeAsync(61_000);
+      await waitFor(() => expect(runCalls(r.api.calls)).toBe(before + 1));
+      fireEvent.change(screen.getByLabelText(/^(auto-refresh|tự làm mới)$/i), { target: { value: '0' } });
+      expect(window.localStorage.getItem('wk.reports.autoRefresh')).toBeNull();
+    });
+
+    it('wallboard puts the dashboard section in full screen and hides the editing actions', async () => {
+      Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+      let fullscreen: Element | null = null;
+      const setFullscreen = (el: Element | null) => {
+        fullscreen = el;
+        document.dispatchEvent(new Event('fullscreenchange'));
+        return Promise.resolve();
+      };
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fullscreen });
+      const requestFullscreen = vi.fn(function (this: Element) {
+        return setFullscreen(this);
+      });
+      Element.prototype.requestFullscreen = requestFullscreen;
+      document.exitFullscreen = vi.fn(() => setFullscreen(null));
+      renderModule(reports, {
+        path: '/test-reports',
+        permissions: ['reports:read', 'reports:write'],
+        api: { [`GET /reports/${overview.id}/results`]: run, 'GET /reports': { items: [overview] } },
+      });
+      await screen.findByTestId('report-sources');
+      expect(screen.getByRole('button', { name: /sắp xếp bố cục|edit layout/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /^(wallboard|màn hình lớn)/i }));
+      await waitFor(() => expect(requestFullscreen).toHaveBeenCalledTimes(1));
+      const section = requestFullscreen.mock.contexts[0] as HTMLElement;
+      expect(section.tagName).toBe('SECTION');
+      expect(within(section).getByTestId('report-sources')).toBeInTheDocument();
+      expect(section).toHaveAttribute('data-wallboard');
+      expect(screen.queryByRole('button', { name: /sắp xếp bố cục|edit layout/i })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /exit full screen|thoát toàn màn hình/i }));
+      await waitFor(() => expect(section).not.toHaveAttribute('data-wallboard'));
+      expect(screen.getByRole('button', { name: /sắp xếp bố cục|edit layout/i })).toBeInTheDocument();
+    });
   });
 });

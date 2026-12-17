@@ -41,7 +41,12 @@
     "restored": "Dashboard restored.",
     "restore": "Restore",
     "hiddenCount": "Hidden dashboards ({{count}})",
-    "allHidden": "All dashboards are hidden. Restore a dashboard above to show it again."
+    "allHidden": "All dashboards are hidden. Restore a dashboard above to show it again.",
+    "autoRefresh": "Auto-refresh",
+    "autoRefreshOff": "No auto-refresh",
+    "autoRefreshEvery": "Every {{minutes}} min",
+    "wallboard": "Wallboard (full screen)",
+    "exitWallboard": "Exit full screen"
   },
   "layout": {
     "selectedWidget": "Widget #{{n}}",
