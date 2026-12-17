@@ -21,7 +21,7 @@ type Provider struct {
 	Scopes        []string
 	GroupsClaim   string
 	ClientAuth    string   // client_secret_post (default), client_secret_basic or private_key_jwt
-	AllowInsecure bool     // set only for deploy_env=dev; loopback endpoints are also allowed for local development
+	AllowInsecure bool     // deploy_env=dev only: http IdP endpoints are accepted (any other env requires https, loopback included)
 	AcceptAMR     []string // amr values this IdP is trusted to assert for MFA (both lists empty = Config.AMRValues)
 	AcceptACR     []string // acr values, same rule
 	IPRanges      []string // optional CIDRs the IdP calls back-channel logout from (spec 7); empty = any

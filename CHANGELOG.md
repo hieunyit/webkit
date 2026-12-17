@@ -7,10 +7,17 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 
 ## [Unreleased]
 
+### Sửa lỗi
+- Hàng đợi qua Redis: worker đọc stream với `BLOCK 0` (chờ vô hạn) nên mỗi lần hàng đợi trống bị coi là Redis sập, làm cả
+  client Redis tạm ngưng (rate limit và cache phiên chuyển về PostgreSQL). Lỗi trả lời của Redis như `NOPERM` không còn bị
+  coi là sập. Bộ điều phối không còn quay vòng liên tục khi Redis sập, và không ghi log mỗi lần poll trong lúc sập.
+- Migration chuyển Báo cáo vào lõi không còn dừng nâng cấp khi role migrate thiếu ADMIN OPTION trên `webkit_plugin_reports`.
+
 ### Phá vỡ
 - Redis là thành phần bắt buộc: `serve` không khởi động khi thiếu `WEBKIT_REDIS_URL`, và `limits.rate_limit_store` mặc định là
   `redis`. Trước khi nâng cấp: thêm khoá này vào Secret của app và sửa `networkPolicy.egress.redis`. Tài khoản Redis cần thêm
-  quyền `+pttl +incrby`. Xem docs/guides/redis.md.
+  quyền `+pttl +incrby`, và cho hàng đợi việc nền `+xgroup|create +xadd +xreadgroup +xautoclaim +xack +xdel`. Xem
+  docs/guides/redis.md.
 - T2 (Helm): với Argo CD và mọi công cụ dùng `helm template`, phải đặt `pluginDB.existingSecret`; chart từ chối render thay vì
   sinh mật khẩu plugin mới ở mỗi lần sync. Pod app và CronJob mount ConfigMap `<fullname>-app-config`; `<fullname>-config`
   chỉ còn cho Job migrate. Cách chuyển: docs/runbook.md 2.1b.

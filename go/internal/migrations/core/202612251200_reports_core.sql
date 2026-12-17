@@ -49,8 +49,14 @@ DELETE FROM core.plugins WHERE id = 'reports';
 -- +goose StatementBegin
 DO $$
 BEGIN
+    -- ALTER ROLE needs ADMIN OPTION on the role. A role created by a DBA (plugins.provisioning: external) may not give
+    -- it to the migrate role: the upgrade must not fail on that, the DBA disables the login (docs/runbook.md).
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'webkit_plugin_reports') THEN
-        EXECUTE 'ALTER ROLE webkit_plugin_reports NOLOGIN';
+        IF pg_has_role(current_user, 'webkit_plugin_reports', 'MEMBER WITH ADMIN OPTION') THEN
+            EXECUTE 'ALTER ROLE webkit_plugin_reports NOLOGIN';
+        ELSE
+            RAISE WARNING 'webkit: cannot disable the login of the retired role webkit_plugin_reports (no ADMIN OPTION); run as a superuser: ALTER ROLE webkit_plugin_reports NOLOGIN';
+        END IF;
     END IF;
 END $$;
 -- +goose StatementEnd
