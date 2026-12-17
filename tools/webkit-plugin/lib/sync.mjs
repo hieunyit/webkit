@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { loadValid } from './manifest.mjs';
-import { generatedFiles, webApps, ensureNodeModulesLink } from './gen.mjs';
+import { generatedFiles, webApps, ensureNodeModulesLink, CAPS_FILE } from './gen.mjs';
 import { expectedLock, renderLock, LOCK_FILE } from './lock.mjs';
 import { writeIfChanged, rel, CliError } from './util.mjs';
+import { explainChanges, formatChanges } from './capabilities.mjs';
 
 /** Runs web/scripts/gen-api.mjs --plugins-only (TS types + zod for each plugin spec). */
 export function genApi(root, { check = false, log = console } = {}) {
@@ -28,8 +29,15 @@ export function sync(root, { genApi: runGenApi = true, log = console } = {}) {
   const plugins = loadValid(root);
   if (runGenApi && plugins.some((p) => p.manifest.openapi && fs.existsSync(path.join(p.dir, 'frontend')))) genApi(root, { log });
   const files = generatedFiles(root, plugins);
+  const capsFile = path.join(root, CAPS_FILE);
+  const before = fs.existsSync(capsFile) ? JSON.parse(fs.readFileSync(capsFile, 'utf8')) : { plugins: {} };
   const changed = [];
   for (const [file, content] of files) if (writeIfChanged(file, content)) changed.push(rel(root, file));
+  if (changed.includes(CAPS_FILE)) {
+    // PR-06: what changed for the approver, flagged by catalog risk; metadata-only changes need no re-approval
+    const lines = formatChanges(explainChanges(before, JSON.parse(files.get(capsFile))));
+    if (lines.length) log.log(`${CAPS_FILE}:\n  ${lines.join('\n  ')}`);
+  }
   if (ensureNodeModulesLink(root, plugins)) changed.push('plugins/node_modules (symlink)');
   // Hash after manifest.go / generated API types are written: they are part of the committed tree.
   const { lock, errors } = expectedLock(root, plugins);

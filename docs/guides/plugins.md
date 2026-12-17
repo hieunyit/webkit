@@ -4,7 +4,9 @@ Plugins are drop-in modules under `plugins/<id>/` with a `plugin.yaml` manifest.
 contract: docs/plans/plugin-contract.md.
 
 Related guides: [plugin-isolation.md](plugin-isolation.md) (database role, core_api, egress, secrets),
-[module-authoring.md](module-authoring.md) (the module API a plugin uses), runbook §2.1b (operations).
+[module-authoring.md](module-authoring.md) (the module API a plugin uses), [plugin-profiles.md](plugin-profiles.md)
+(capability profiles `standard@1` / `internal@1`, `capabilities.use`, permission vs metadata changes), runbook §2.1b
+(operations).
 For deployment-managed AI tool access, see [mcp.md](mcp.md).
 The reference plugin is `plugins/inventory` (CRUD, scopes, CSV import/export, search, bulk actions, DSAR, ownership
 transfer); `examples/hello` stays the smallest plain module.

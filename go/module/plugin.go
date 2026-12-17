@@ -56,8 +56,12 @@ type PluginManifest struct {
 	// committed plugins.capabilities.json is approved at startup by the deploy.
 	ApprovalMode string `yaml:"approval_mode" json:"approval_mode"`
 	// Tier is light | standard | heavy ("" = standard), §R.7: the default limits (pool, concurrency, rate limit).
-	Tier         string       `yaml:"tier" json:"tier"`
-	Limits       PluginLimits `yaml:"limits" json:"limits"`
+	Tier   string       `yaml:"tier" json:"tier"`
+	Limits PluginLimits `yaml:"limits" json:"limits"`
+	// Profile is "<id>@<version>" (contracts/core-api/profiles.yaml, PR-06): the vocabulary of capabilities.use.
+	// It grants nothing by itself and is not part of ApprovalHash: ParseManifest expands capabilities.use into the
+	// explicit capabilities, and those are hashed. isolation: isolated only.
+	Profile      string       `yaml:"profile" json:"profile,omitempty"`
 	Capabilities Capabilities `yaml:"capabilities" json:"capabilities"`
 }
 
@@ -97,6 +101,10 @@ type PluginLimits struct {
 // be a subset, or the plugin is marked failed at startup. A change of Hash() since the last approval puts the
 // plugin in pending_approval.
 type Capabilities struct {
+	// Use are bundles of the manifest's profile (PR-06), as written; ParseManifest has already added what they stand
+	// for to the explicit fields below. Never serialized: the canonical form, the approved set and the approval hash
+	// only see the expansion, so a manifest written with use and one written with the same explicit fields are equal.
+	Use             []string      `yaml:"use" json:"-"`
 	Routes          []string      `yaml:"routes" json:"routes"`
 	PublicRoutes    []PublicRoute `yaml:"public_routes" json:"public_routes"`
 	Permissions     []string      `yaml:"permissions" json:"permissions"`
@@ -250,6 +258,7 @@ func ParseManifest(raw []byte) (*PluginManifest, error) {
 	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("plugin.yaml: %w", err)
 	}
+	expandErr := m.ExpandProfile() // before anything reads the capabilities
 	if len(m.Capabilities.Routes) == 0 && m.ID != "" {
 		m.Capabilities.Routes = []string{"/" + m.ID}
 	}
@@ -259,10 +268,47 @@ func ParseManifest(raw []byte) (*PluginManifest, error) {
 	if m.Frontend.Entry == "" {
 		m.Frontend.Entry = "frontend/index.ts"
 	}
-	if err := m.Validate(); err != nil {
+	if err := errors.Join(expandErr, m.Validate()); err != nil {
 		return nil, err
 	}
 	return &m, nil
+}
+
+// ExpandProfile adds what the bundles of capabilities.use stand for in profile m.Profile to the explicit capabilities
+// (PR-06, contracts/core-api/profiles.yaml; tools/webkit-plugin/lib/profiles.mjs does the same for the CLI). The
+// result is the effective set: everything downstream (database grants, plugins.capabilities.json, the approval hash)
+// reads the explicit fields only. An unknown, unsupported or other-profile bundle is an error, never ignored. It is
+// idempotent; ParseManifest calls it.
+func (m *PluginManifest) ExpandProfile() error {
+	c := &m.Capabilities
+	set := corecatalog.Profiles()
+	if m.Profile == "" {
+		if len(c.Use) > 0 {
+			return fmt.Errorf("capabilities.use needs profile: <profile>@<version> (known: %s)", strings.Join(set.Refs(), ", "))
+		}
+		return nil
+	}
+	p, err := set.Lookup(m.Profile)
+	if err != nil {
+		return fmt.Errorf("profile: %w", err)
+	}
+	var errs []error
+	for _, id := range c.Use {
+		if e := set.UseError(p, id); e != "" {
+			errs = append(errs, fmt.Errorf("capabilities.use: %s", e))
+			continue
+		}
+		b, _ := p.Bundle(id)
+		for _, v := range b.CoreRead {
+			if !slices.Contains(c.CoreRead, v) {
+				c.CoreRead = append(c.CoreRead, v)
+			}
+		}
+		if b.Notify {
+			c.Notify = true
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Validate checks the static rules of plugin.yaml (contract §2). It does not compare against the plugin's actual
@@ -389,6 +435,9 @@ func (m *PluginManifest) validateIsolation(bad func(string, ...any)) {
 	if !slices.Contains([]string{IsolationTrusted, IsolationIsolated, IsolationRemote}, iso) {
 		bad("isolation %q must be trusted, isolated or remote", m.Isolation)
 	}
+	if m.Profile != "" && iso != IsolationIsolated { // PR-06: a profile never changes the trust level
+		bad("profile %s is for isolation: isolated plugins (isolation is %s)", m.Profile, iso)
+	}
 	if mode := m.EffectiveApprovalMode(); mode != ApprovalGit && mode != ApprovalUI {
 		bad("approval_mode %q must be git or ui", m.ApprovalMode)
 	} else if iso == IsolationTrusted && mode != ApprovalGit {
@@ -456,7 +505,9 @@ func pathUnder(p, prefix string) bool {
 	return p == prefix || strings.HasPrefix(p, strings.TrimSuffix(prefix, "/")+"/")
 }
 
-// Canonical returns a copy with every list sorted and deduplicated (the form hashed and stored as approved).
+// Canonical returns a copy with every list sorted and deduplicated (the form hashed and stored as approved). Use is
+// dropped (its expansion is already in the explicit fields). tools/webkit-plugin/lib/capabilities.mjs builds the same
+// JSON (canonicalCapabilities); the fixtures of tools/webkit-plugin/test/fixtures/profiles pin both.
 func (c Capabilities) Canonical() Capabilities {
 	s := func(v []string) []string {
 		out := slices.Clone(v)
@@ -468,6 +519,7 @@ func (c Capabilities) Canonical() Capabilities {
 		return out
 	}
 	o := c
+	o.Use = nil
 	o.Routes, o.Permissions, o.Resources, o.AuditActions = s(c.Routes), s(c.Permissions), s(c.Resources), s(c.AuditActions)
 	o.EventsPublish, o.EventsSubscribe, o.Jobs, o.CoreRead = s(c.EventsPublish), s(c.EventsSubscribe), s(c.Jobs), s(c.CoreRead)
 	o.Secrets, o.CSVExports, o.SavedFilters, o.Slots, o.Settings = s(c.Secrets), s(c.CSVExports), s(c.SavedFilters), s(c.Slots), s(c.Settings)
@@ -480,12 +532,20 @@ func (c Capabilities) Canonical() Capabilities {
 	}
 	o.PluginRead, o.Exports, o.CoreReferences = opt(c.PluginRead), opt(c.Exports), opt(c.CoreReferences)
 	o.Datasets, o.DatasetsRead = opt(c.Datasets), opt(c.DatasetsRead)
+	// PR-06 (gap G8): sorted like every other list. Omitted when empty as before, so only a set with mcp_tools
+	// declared out of order hashes differently, and that set could never match the sorted git snapshot anyway.
+	o.MCPTools = opt(c.MCPTools)
 	if c.Storage != nil { // R3: a copy, so the canonical form never aliases the manifest
 		st := *c.Storage
 		o.Storage = &st
 	}
 	o.PublicRoutes = slices.Clone(c.PublicRoutes)
-	slices.SortFunc(o.PublicRoutes, func(a, b PublicRoute) int { return strings.Compare(a.Method+" "+a.Path, b.Method+" "+b.Path) })
+	slices.SortFunc(o.PublicRoutes, func(a, b PublicRoute) int {
+		if c := strings.Compare(a.Method+" "+a.Path, b.Method+" "+b.Path); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Reason, b.Reason) // PR-06: declaration order never matters
+	})
 	if o.PublicRoutes == nil {
 		o.PublicRoutes = []PublicRoute{}
 	}
@@ -498,7 +558,13 @@ func (c Capabilities) Canonical() Capabilities {
 		slices.Sort(ports)
 		o.Egress = append(o.Egress, EgressRule{Host: strings.ToLower(e.Host), Ports: slices.Compact(ports)})
 	}
-	slices.SortFunc(o.Egress, func(a, b EgressRule) int { return strings.Compare(a.Host, b.Host) })
+	// Host, then ports: two rules for one host hash the same whatever their declaration order (PR-06).
+	slices.SortFunc(o.Egress, func(a, b EgressRule) int {
+		if c := strings.Compare(a.Host, b.Host); c != 0 {
+			return c
+		}
+		return slices.Compare(a.Ports, b.Ports)
+	})
 	return o
 }
 

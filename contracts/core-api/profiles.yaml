@@ -1,0 +1,69 @@
+# Capability profiles (plan v2 §2.1-2.2, PR-06): versioned bundles a plugin manifest can name instead of the explicit
+# capabilities they stand for.
+#
+#   profile: internal@1
+#   capabilities:
+#     use: [iam.directory, iam.groups]
+#
+# module.ParseManifest (Go) and `webkit-plugin` (tools/webkit-plugin/lib/profiles.mjs) expand `use` into the explicit
+# fields below before anything else sees the manifest: plugins.capabilities.json, the approval hash, the database
+# grants and the admin UI only ever see the expanded set. A manifest written with `use` and one written with the same
+# explicit fields have the same snapshot and the same approval hash.
+#
+# Rules (checked by package corecatalog, ProfilesFrom):
+#   - a bundle only grants what exists: a core_api view of catalog.yaml (core_read) or capabilities.notify (the
+#     core_api.notify_send function); nothing else is expandable today (`unsupported` below says what to write instead);
+#   - a bundle never grants an object of risk L3 or more (users_contact): those are declared explicitly;
+#   - every grant is within the profile's max_risk;
+#   - a released profile version never changes (no silent gain or loss of rights): the expansion of every version is
+#     recorded in tools/webkit-plugin/capability-catalog.json and `make core-api-gen` refuses to change it unless
+#     WEBKIT_CORE_API_ALLOW_BREAKING=1. Add <id>@<version+1> instead.
+#   - a bundle id means the same grants in every profile that offers it.
+#
+# A profile grants nothing by itself: it is the vocabulary of `use`. It applies to isolation: isolated plugins only.
+profiles_version: 1
+profiles:
+  - id: standard
+    version: 1
+    summary: Ordinary plugin. User and group directory without contact data, notifications.
+    max_risk: L2
+    bundles:
+      - id: iam.directory
+        summary: Show and pick users by id (name, status), without e-mail.
+        core_read: [users_public, users_directory]
+      - id: iam.groups
+        summary: Show and pick groups (id, name, source).
+        core_read: [groups_public]
+      - id: notify.send
+        summary: Send in-app/e-mail notifications to users (types <id>.*).
+        notify: true
+
+  - id: internal
+    version: 1
+    summary: Internal business module. standard@1 plus group membership.
+    max_risk: L2
+    bundles:
+      - id: iam.directory
+        summary: Show and pick users by id (name, status), without e-mail.
+        core_read: [users_public, users_directory]
+      - id: iam.groups
+        summary: Show and pick groups (id, name, source).
+        core_read: [groups_public]
+      - id: iam.membership
+        summary: Who belongs to which group, and member counts per group.
+        core_read: [group_members_public, group_member_counts]
+      - id: notify.send
+        summary: Send in-app/e-mail notifications to users (types <id>.*).
+        notify: true
+
+# Names that look like bundles (plan v2 §2.2 example) but have no backing a bundle could expand to: `use` refuses them
+# with this hint instead of ignoring them.
+unsupported:
+  iam.contact: "e-mail is L3 personal data and never part of a bundle: declare capabilities.core_read: [users_contact]"
+  storage.files: "storage needs a quota: declare capabilities.storage: {quota_mb: ..., max_object_mb: ...}"
+  jobs.background: "jobs are named per plugin: declare capabilities.jobs: [<id>.<job>]"
+  reporting.publish: "datasets are named per plugin: declare capabilities.datasets: [<id>.<name>]"
+  reporting.read: "core datasets have no catalog entry yet: declare capabilities.datasets_read with the dataset ids"
+  events.publish: "events are named per plugin: declare capabilities.events_publish: [<id>.<event>]"
+  audit.write: "audit actions are named per plugin: declare capabilities.audit_actions: [<id>.<action>]"
+  reporting.system_stats: "the stats_* views scan the whole audit history and are being replaced (plan v2 §4.4): query core datasets through capabilities.datasets_read, or declare capabilities.core_read with the stats_* views explicitly"

@@ -26,8 +26,10 @@ describe('TestP_6_UsersContactCapabilityShown', () => {
     expect(within(row).getByText('users_public')).toBeInTheDocument();
     const pii = within(row).getAllByTestId('wk-capability-pii');
     expect(pii).toHaveLength(1);
-    expect(pii[0]!.previousSibling?.textContent).toBe('users_contact');
-    expect(pii[0]!).toHaveTextContent(enPlugins.plugins.cap.pii);
+    // PR-06 (G13): the labels come from the core_api catalog (risk L3, personal data name + e-mail)
+    expect(pii[0]!.closest('li')).toHaveTextContent('users_contact');
+    expect(pii[0]!).toHaveTextContent('personal data: name, e-mail');
+    expect(within(row).getByTestId('wk-capability-risk')).toHaveAttribute('data-risk', 'L3');
   });
 
   it('approval diff shows an added users_contact with the PII label', () => {
@@ -41,5 +43,35 @@ describe('TestP_6_UsersContactCapabilityShown', () => {
     const view = screen.getByTestId('wk-capability-diff');
     expect(view).toHaveTextContent('users_contact');
     expect(within(view).getByTestId('wk-capability-pii')).toBeInTheDocument();
+  });
+});
+
+// PR-06 (gap G13): risk and personal data come from contracts/core-api/catalog.yaml, not from a hard-coded list.
+describe('TestPR06_CatalogRiskLabels', () => {
+  it('labels every L2+ core_read view and notify with the catalog risk, L1 views stay unlabeled', () => {
+    render(
+      <I18nextProvider i18n={i18n()}>
+        <CapabilityList caps={{ core_read: ['users_public', 'group_members_public', 'stats_jobs'], notify: true } as never} />
+      </I18nextProvider>,
+    );
+    const row = document.querySelector('[data-kind="core_read"]') as HTMLElement;
+    const risks = within(row).getAllByTestId('wk-capability-risk');
+    expect(risks.map((b) => [b.closest('li')?.querySelector('code')?.textContent, b.getAttribute('data-risk')])).toEqual([
+      ['group_members_public', 'L2'],
+      ['stats_jobs', 'L2'],
+    ]);
+    expect(within(row).getByTestId('wk-capability-pii')).toHaveTextContent('personal data: group membership');
+    const notify = document.querySelector('[data-kind="notify"]') as HTMLElement;
+    expect(within(notify).getByTestId('wk-capability-risk')).toHaveAttribute('data-risk', 'L2');
+  });
+
+  it('the approval diff flags an added L2 view', () => {
+    const diff = diffCapabilities({ core_read: [] } as never, { core_read: ['stats_audit_daily'] } as never);
+    render(
+      <I18nextProvider i18n={i18n()}>
+        <CapabilityDiffView diff={diff} />
+      </I18nextProvider>,
+    );
+    expect(within(screen.getByTestId('wk-capability-diff')).getByTestId('wk-capability-risk')).toHaveTextContent('Risk L2');
   });
 });

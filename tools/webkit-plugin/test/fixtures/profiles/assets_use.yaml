@@ -1,0 +1,19 @@
+# Profile form (plan v2 §2.2): bundles of internal@1 plus the one L3 view declared explicitly.
+id: assets
+name: {vi: Tài sản, en: Asset Management}
+version: 1.0.0
+isolation: isolated
+profile: internal@1
+capabilities:
+  use:
+    - iam.directory
+    - iam.groups
+    - iam.membership
+    - notify.send
+  core_read:
+    - users_contact
+  routes: [/assets]
+  jobs: [assets.reindex]
+  egress:
+    - host: api.company.com
+      ports: [443]

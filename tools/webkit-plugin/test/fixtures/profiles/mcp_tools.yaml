@@ -1,0 +1,37 @@
+# Canonical form corners: mcp_tools out of order (gap G8), egress host case / port order / two rules for one host,
+# public routes, storage, every limit, a fractional rate limit, and HTML-escaped characters in webkit_compat.
+id: crm
+name: {vi: Khách hàng, en: CRM}
+version: 2.1.0
+webkit_compat: ">=1.0.0 <2.0.0"
+critical: false
+can_disable: false
+requires_services: [inventory.resources]
+dependencies: [github.com/google/uuid, github.com/go-chi/chi/v5]
+tier: heavy
+limits:
+  concurrency: 8
+  timeout: 1m30s
+  db_pool: 3
+  job_workers: 2
+  rate_limit: 12.5
+  burst: 20
+  statement_timeout: 1.5s
+  lock_timeout: 500ms
+  idle_in_transaction_timeout: 1h
+backend:
+  csv_lists: [/contacts, /accounts]
+capabilities:
+  routes: [/contacts, /accounts]
+  mcp_tools: [crm.search_contacts, crm.get_account]
+  public_routes:
+    - {method: POST, path: /contacts/webhook, reason: inbound webhook of the mail gateway}
+    - {method: GET, path: "/accounts/{id}/logo", reason: logos in e-mails}
+  egress:
+    - {host: Mail.Example.com, ports: [8443, 443]}
+    - {host: api.example.com}
+    - {host: mail.example.com, ports: [25]}
+  storage: {quota_mb: 512, max_object_mb: 5}
+  csv_exports: [/contacts, /accounts]
+  secrets: [WEBKIT_PLUGIN_CRM_TOKEN]
+  personal_data: true

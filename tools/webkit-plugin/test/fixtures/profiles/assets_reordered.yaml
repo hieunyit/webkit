@@ -1,0 +1,25 @@
+# assets_explicit.yaml reordered, restyled and re-described, with defaults spelled out: a metadata-only change.
+capabilities:
+  egress:
+    - ports: [443]
+      host: API.Company.com # case and key order do not matter
+  jobs:
+    - assets.reindex
+  search: false
+  notify: true
+  core_read:
+    - users_contact
+    - group_member_counts
+    - group_members_public
+    - groups_public
+    - users_directory
+    - users_public
+  routes:
+    - /assets
+version: 1.0.0
+isolation: isolated
+description: {en: Assets of the company, vi: Tài sản của công ty}
+name:
+  en: Assets
+  vi: Tài sản
+id: assets

@@ -1,0 +1,8 @@
+# standard@1: directory and notifications only.
+id: helpdesk
+name: {vi: Hỗ trợ, en: Helpdesk}
+version: 0.3.0
+profile: standard@1
+capabilities:
+  use: [notify.send, iam.directory]
+  routes: [/tickets]

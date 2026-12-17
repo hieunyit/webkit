@@ -62,9 +62,10 @@ func TestT_3_CapabilitiesMatchSpec(t *testing.T) {
 	for k := range doc.Properties.Capabilities.Properties {
 		cli = append(cli, k)
 	}
+	// the CLI schema describes plugin.yaml: compare the yaml names (capabilities.use is yaml-only, json:"-", PR-06)
 	typ := reflect.TypeFor[module.Capabilities]()
 	for i := range typ.NumField() {
-		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("yaml"), ",")
 		top = append(top, name)
 	}
 	slices.Sort(cli)

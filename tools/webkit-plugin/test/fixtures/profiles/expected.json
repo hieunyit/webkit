@@ -1,0 +1,364 @@
+{
+  "fixtures": {
+    "inventory": {
+      "file": "plugins/inventory/plugin.yaml",
+      "id": "inventory",
+      "canonical": "{\"routes\":[\"/resources\"],\"public_routes\":[],\"permissions\":[\"resource:*\"],\"resources\":[\"resource\"],\"audit_actions\":[\"inventory.file_deleted\",\"inventory.file_uploaded\",\"resource.*\"],\"events_publish\":[\"inventory.attachment.deleted\",\"inventory.resource.*\"],\"events_subscribe\":[\"inventory.attachment.deleted\"],\"jobs\":[\"inventory.attachments_reconcile\"],\"core_read\":[\"users_contact\",\"users_public\"],\"egress\":[],\"secrets\":[],\"personal_data\":true,\"csv_exports\":[\"/resources\",\"resources\"],\"search\":true,\"saved_filters\":[\"resources\"],\"slots\":[\"context.switcher\",\"home.widgets\",\"list.bulkActions\",\"search.result\"],\"settings\":[\"inventory.*\"],\"notify\":true,\"storage\":{\"quota_mb\":1024,\"max_object_mb\":10,\"max_objects\":20000},\"exports\":[\"resources_summary\"],\"datasets\":[\"inventory.resources\"]}",
+      "capabilities_hash": "sha256:0f592fa21fb4c950093b6f80a254c3721da774af967e17b80d074780cb96419c",
+      "approval_hash": "sha256v2:1422d4a9d295ae9f04b1b31aa4563099ed1e7ad9e910f27e8009b9d83996cba4",
+      "snapshot": {
+        "backend": {
+          "csv_lists": [
+            "/resources"
+          ]
+        },
+        "can_disable": true,
+        "capabilities": {
+          "audit_actions": [
+            "inventory.file_deleted",
+            "inventory.file_uploaded",
+            "resource.*"
+          ],
+          "core_read": [
+            "users_contact",
+            "users_public"
+          ],
+          "csv_exports": [
+            "/resources",
+            "resources"
+          ],
+          "datasets": [
+            "inventory.resources"
+          ],
+          "events_publish": [
+            "inventory.attachment.deleted",
+            "inventory.resource.*"
+          ],
+          "events_subscribe": [
+            "inventory.attachment.deleted"
+          ],
+          "exports": [
+            "resources_summary"
+          ],
+          "jobs": [
+            "inventory.attachments_reconcile"
+          ],
+          "notify": true,
+          "permissions": [
+            "resource:*"
+          ],
+          "personal_data": true,
+          "resources": [
+            "resource"
+          ],
+          "routes": [
+            "/resources"
+          ],
+          "saved_filters": [
+            "resources"
+          ],
+          "search": true,
+          "settings": [
+            "inventory.*"
+          ],
+          "slots": [
+            "context.switcher",
+            "home.widgets",
+            "list.bulkActions",
+            "search.result"
+          ],
+          "storage": {
+            "max_object_mb": 10,
+            "max_objects": 20000,
+            "quota_mb": 1024
+          }
+        },
+        "default_enabled": true,
+        "dependencies": [
+          "github.com/go-chi/chi/v5",
+          "github.com/google/uuid",
+          "github.com/jackc/pgx/v5"
+        ],
+        "isolation": "isolated",
+        "limits": {
+          "timeout": "30s"
+        },
+        "provides_services": [
+          "inventory.resources"
+        ],
+        "requires": [],
+        "tier": "standard",
+        "version": "1.0.0",
+        "webkit_compat": ">=1.0.0 <2.0.0"
+      }
+    },
+    "assets_use": {
+      "file": "tools/webkit-plugin/test/fixtures/profiles/assets_use.yaml",
+      "id": "assets",
+      "canonical": "{\"routes\":[\"/assets\"],\"public_routes\":[],\"permissions\":[],\"resources\":[],\"audit_actions\":[],\"events_publish\":[],\"events_subscribe\":[],\"jobs\":[\"assets.reindex\"],\"core_read\":[\"group_member_counts\",\"group_members_public\",\"groups_public\",\"users_contact\",\"users_directory\",\"users_public\"],\"egress\":[{\"host\":\"api.company.com\",\"ports\":[443]}],\"secrets\":[],\"personal_data\":false,\"csv_exports\":[],\"search\":false,\"saved_filters\":[],\"slots\":[],\"settings\":[],\"notify\":true}",
+      "capabilities_hash": "sha256:297997c7c0be3077a4745a331b4485b910c7a5ca98069df0d317f7a5007b310c",
+      "approval_hash": "sha256v2:018c2ee6c09769dc53ec992d66d47deb1831f114e4008441ebf93e3eb861258a",
+      "snapshot": {
+        "capabilities": {
+          "core_read": [
+            "group_member_counts",
+            "group_members_public",
+            "groups_public",
+            "users_contact",
+            "users_directory",
+            "users_public"
+          ],
+          "egress": [
+            {
+              "host": "api.company.com",
+              "ports": [
+                443
+              ]
+            }
+          ],
+          "jobs": [
+            "assets.reindex"
+          ],
+          "notify": true,
+          "routes": [
+            "/assets"
+          ]
+        },
+        "isolation": "isolated",
+        "requires": [],
+        "version": "1.0.0"
+      }
+    },
+    "assets_explicit": {
+      "file": "tools/webkit-plugin/test/fixtures/profiles/assets_explicit.yaml",
+      "id": "assets",
+      "canonical": "{\"routes\":[\"/assets\"],\"public_routes\":[],\"permissions\":[],\"resources\":[],\"audit_actions\":[],\"events_publish\":[],\"events_subscribe\":[],\"jobs\":[\"assets.reindex\"],\"core_read\":[\"group_member_counts\",\"group_members_public\",\"groups_public\",\"users_contact\",\"users_directory\",\"users_public\"],\"egress\":[{\"host\":\"api.company.com\",\"ports\":[443]}],\"secrets\":[],\"personal_data\":false,\"csv_exports\":[],\"search\":false,\"saved_filters\":[],\"slots\":[],\"settings\":[],\"notify\":true}",
+      "capabilities_hash": "sha256:297997c7c0be3077a4745a331b4485b910c7a5ca98069df0d317f7a5007b310c",
+      "approval_hash": "sha256v2:018c2ee6c09769dc53ec992d66d47deb1831f114e4008441ebf93e3eb861258a",
+      "snapshot": {
+        "capabilities": {
+          "core_read": [
+            "group_member_counts",
+            "group_members_public",
+            "groups_public",
+            "users_contact",
+            "users_directory",
+            "users_public"
+          ],
+          "egress": [
+            {
+              "host": "api.company.com",
+              "ports": [
+                443
+              ]
+            }
+          ],
+          "jobs": [
+            "assets.reindex"
+          ],
+          "notify": true,
+          "routes": [
+            "/assets"
+          ]
+        },
+        "isolation": "isolated",
+        "requires": [],
+        "version": "1.0.0"
+      }
+    },
+    "assets_reordered": {
+      "file": "tools/webkit-plugin/test/fixtures/profiles/assets_reordered.yaml",
+      "id": "assets",
+      "canonical": "{\"routes\":[\"/assets\"],\"public_routes\":[],\"permissions\":[],\"resources\":[],\"audit_actions\":[],\"events_publish\":[],\"events_subscribe\":[],\"jobs\":[\"assets.reindex\"],\"core_read\":[\"group_member_counts\",\"group_members_public\",\"groups_public\",\"users_contact\",\"users_directory\",\"users_public\"],\"egress\":[{\"host\":\"api.company.com\",\"ports\":[443]}],\"secrets\":[],\"personal_data\":false,\"csv_exports\":[],\"search\":false,\"saved_filters\":[],\"slots\":[],\"settings\":[],\"notify\":true}",
+      "capabilities_hash": "sha256:297997c7c0be3077a4745a331b4485b910c7a5ca98069df0d317f7a5007b310c",
+      "approval_hash": "sha256v2:018c2ee6c09769dc53ec992d66d47deb1831f114e4008441ebf93e3eb861258a",
+      "snapshot": {
+        "capabilities": {
+          "core_read": [
+            "group_member_counts",
+            "group_members_public",
+            "groups_public",
+            "users_contact",
+            "users_directory",
+            "users_public"
+          ],
+          "egress": [
+            {
+              "host": "api.company.com",
+              "ports": [
+                443
+              ]
+            }
+          ],
+          "jobs": [
+            "assets.reindex"
+          ],
+          "notify": true,
+          "routes": [
+            "/assets"
+          ]
+        },
+        "isolation": "isolated",
+        "requires": [],
+        "version": "1.0.0"
+      }
+    },
+    "standard_use": {
+      "file": "tools/webkit-plugin/test/fixtures/profiles/standard_use.yaml",
+      "id": "helpdesk",
+      "canonical": "{\"routes\":[\"/tickets\"],\"public_routes\":[],\"permissions\":[],\"resources\":[],\"audit_actions\":[],\"events_publish\":[],\"events_subscribe\":[],\"jobs\":[],\"core_read\":[\"users_directory\",\"users_public\"],\"egress\":[],\"secrets\":[],\"personal_data\":false,\"csv_exports\":[],\"search\":false,\"saved_filters\":[],\"slots\":[],\"settings\":[],\"notify\":true}",
+      "capabilities_hash": "sha256:b0750e713f0b0ef825257f4736c2fc6f9e86e183f84bb28633e43bc6fe98ffbe",
+      "approval_hash": "sha256v2:cdcc74ddb73bd03a84db81a914c116a5a4660847d248a0af02338cf70046ff54",
+      "snapshot": {
+        "capabilities": {
+          "core_read": [
+            "users_directory",
+            "users_public"
+          ],
+          "notify": true,
+          "routes": [
+            "/tickets"
+          ]
+        },
+        "requires": [],
+        "version": "0.3.0"
+      }
+    },
+    "mcp_tools": {
+      "file": "tools/webkit-plugin/test/fixtures/profiles/mcp_tools.yaml",
+      "id": "crm",
+      "canonical": "{\"routes\":[\"/accounts\",\"/contacts\"],\"public_routes\":[{\"method\":\"GET\",\"path\":\"/accounts/{id}/logo\",\"reason\":\"logos in e-mails\"},{\"method\":\"POST\",\"path\":\"/contacts/webhook\",\"reason\":\"inbound webhook of the mail gateway\"}],\"permissions\":[],\"resources\":[],\"audit_actions\":[],\"events_publish\":[],\"events_subscribe\":[],\"jobs\":[],\"core_read\":[],\"egress\":[{\"host\":\"api.example.com\",\"ports\":[443]},{\"host\":\"mail.example.com\",\"ports\":[25]},{\"host\":\"mail.example.com\",\"ports\":[443,8443]}],\"secrets\":[\"WEBKIT_PLUGIN_CRM_TOKEN\"],\"personal_data\":true,\"csv_exports\":[\"/accounts\",\"/contacts\"],\"search\":false,\"saved_filters\":[],\"slots\":[],\"settings\":[],\"notify\":false,\"storage\":{\"quota_mb\":512,\"max_object_mb\":5,\"max_objects\":0},\"mcp_tools\":[\"crm.get_account\",\"crm.search_contacts\"]}",
+      "capabilities_hash": "sha256:35eea5fc83fb17b2ac4e797ccdb99c64b0f07682d6cfaeacaba6d1a1f8e8eae8",
+      "approval_hash": "sha256v2:3984a73d086e0428e028587675a67aff2d3a0f72b8cd140b83c4e3acb73c1dba",
+      "snapshot": {
+        "backend": {
+          "csv_lists": [
+            "/accounts",
+            "/contacts"
+          ]
+        },
+        "can_disable": false,
+        "capabilities": {
+          "csv_exports": [
+            "/accounts",
+            "/contacts"
+          ],
+          "egress": [
+            {
+              "host": "api.example.com",
+              "ports": [
+                443
+              ]
+            },
+            {
+              "host": "mail.example.com",
+              "ports": [
+                25
+              ]
+            },
+            {
+              "host": "mail.example.com",
+              "ports": [
+                443,
+                8443
+              ]
+            }
+          ],
+          "mcp_tools": [
+            "crm.get_account",
+            "crm.search_contacts"
+          ],
+          "personal_data": true,
+          "public_routes": [
+            {
+              "method": "GET",
+              "path": "/accounts/{id}/logo",
+              "reason": "logos in e-mails"
+            },
+            {
+              "method": "POST",
+              "path": "/contacts/webhook",
+              "reason": "inbound webhook of the mail gateway"
+            }
+          ],
+          "routes": [
+            "/accounts",
+            "/contacts"
+          ],
+          "secrets": [
+            "WEBKIT_PLUGIN_CRM_TOKEN"
+          ],
+          "storage": {
+            "max_object_mb": 5,
+            "max_objects": 0,
+            "quota_mb": 512
+          }
+        },
+        "critical": false,
+        "dependencies": [
+          "github.com/go-chi/chi/v5",
+          "github.com/google/uuid"
+        ],
+        "limits": {
+          "burst": 20,
+          "concurrency": 8,
+          "db_pool": 3,
+          "idle_in_transaction_timeout": "1h",
+          "job_workers": 2,
+          "lock_timeout": "500ms",
+          "rate_limit": 12.5,
+          "statement_timeout": "1.5s",
+          "timeout": "1m30s"
+        },
+        "requires": [],
+        "requires_services": [
+          "inventory.resources"
+        ],
+        "tier": "heavy",
+        "version": "2.1.0",
+        "webkit_compat": ">=1.0.0 <2.0.0"
+      }
+    }
+  },
+  "equal": [
+    [
+      "assets_use",
+      "assets_explicit",
+      "assets_reordered"
+    ]
+  ],
+  "rejected": {
+    "use_without_profile": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\ncapabilities: {use: [iam.directory]}\n",
+      "error": "capabilities.use needs profile"
+    },
+    "bare_profile": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: internal\ncapabilities: {use: [iam.directory]}\n",
+      "error": "internal"
+    },
+    "unknown_version": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: internal@7\n",
+      "error": "internal@7"
+    },
+    "other_profile_bundle": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: standard@1\ncapabilities: {use: [iam.membership]}\n",
+      "error": "it is in internal@1"
+    },
+    "unsupported_bundle": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: internal@1\ncapabilities: {use: [jobs.background]}\n",
+      "error": "declare capabilities.jobs"
+    },
+    "email_never_bundled": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: internal@1\ncapabilities: {use: [iam.contact]}\n",
+      "error": "never part of a bundle"
+    },
+    "unknown_bundle": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: internal@1\ncapabilities: {use: [iam.everything]}\n",
+      "error": "not a bundle of profile internal@1"
+    },
+    "trusted_profile": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nisolation: trusted\nprofile: internal@1\ncapabilities: {use: [iam.directory]}\n",
+      "error": "isolation: isolated"
+    }
+  }
+}

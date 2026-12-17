@@ -6,7 +6,8 @@
 //   eslint        plugin frontend rules (tools/webkit-plugin/eslint)
 //   audit         npm audit of plugin workspaces (high+ fails)
 //   licenses      npm + Go dependency licenses against license-allowlist.json
-//   capabilities  capability diff against the base ref (report; plugins.capabilities.json is CODEOWNERS-owned),
+//   capabilities  capability diff against the base ref (report: permission change vs metadata only, each value
+//                 flagged by its core_api catalog risk; plugins.capabilities.json is CODEOWNERS-owned),
 //                 plus the third-party Go modules each plugin gained (P7; `--skip deps` leaves that part out)
 //   sbom          CycloneDX SBOM of plugins and their dependencies (--sbom <file>)
 import fs from 'node:fs';
@@ -18,6 +19,7 @@ import { expectedLock, renderLock, LOCK_FILE } from './lock.mjs';
 import { genApi } from './sync.mjs';
 import { slotProblems } from './frontend.mjs';
 import { rel, TOOL_DIR, CliError } from './util.mjs';
+import { explainChanges, formatChanges } from './capabilities.mjs';
 
 export const STEPS = ['generated', 'sql', 'analyzer', 'go', 'eslint', 'audit', 'licenses', 'capabilities', 'sbom'];
 
@@ -743,15 +745,15 @@ export function capabilityReport(root, baseRef) {
   const r = spawnSync('git', ['show', `${baseRef}:${CAPS_FILE}`], { cwd: root, encoding: 'utf8' });
   const base = r.status === 0 ? JSON.parse(r.stdout) : { plugins: {} };
   const diff = diffCapabilities(base, head);
+  // PR-06: per plugin, permission change (new approval hash) or metadata only, each value flagged by catalog risk
+  const changes = explainChanges(base, head);
   const lines = [`### Plugin capability changes vs ${baseRef}`, ''];
-  if (!diff.length) lines.push('No capability changes.');
-  for (const d of diff) {
-    lines.push(`- **${d.id}** (${d.change})`);
-    for (const a of d.added) lines.push(`  - \`+ ${a}\``);
-    for (const x of d.removed) lines.push(`  - \`- ${x}\``);
+  if (!changes.length) lines.push('No capability changes.');
+  lines.push(...formatChanges(changes, { markdown: true }));
+  if (changes.some((c) => c.change !== 'metadata' && c.change !== 'removed')) {
+    lines.push('', `\`${CAPS_FILE}\` changed: CODEOWNERS review required; admins re-approve in the Plugins page after deploy.`);
   }
-  if (diff.length) lines.push('', `\`${CAPS_FILE}\` changed: CODEOWNERS review required; admins re-approve in the Plugins page after deploy.`);
-  return { diff, markdown: lines.join('\n') + '\n' };
+  return { diff, changes, markdown: lines.join('\n') + '\n' };
 }
 
 // ---------------------------------------------------------------- third-party Go dependencies (P7, review M5)

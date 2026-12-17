@@ -112,7 +112,13 @@
       "approved": "Đã duyệt năng lực",
       "added": "Thêm",
       "removed": "Bỏ",
-      "pii": "dữ liệu cá nhân: e-mail người dùng",
+      "pii": "dữ liệu cá nhân: {{fields}}",
+      "riskLevel": "Rủi ro {{level}}",
+      "personalField": {
+        "name": "tên",
+        "email": "e-mail",
+        "membership": "thành viên nhóm"
+      },
       "otherDiff": "Danh sách năng lực không đổi, nhưng phần khác của manifest đã đổi (mức cách ly, hạng tài nguyên, giới hạn, phụ thuộc hoặc cờ thiết yếu/bảo mật). Xem thẻ Tổng quan và plugin.yaml trong Git trước khi duyệt.",
       "none": "Không khai báo",
       "yes": "Có",

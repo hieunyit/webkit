@@ -112,7 +112,13 @@
       "approved": "Capabilities approved",
       "added": "Added",
       "removed": "Removed",
-      "pii": "personal data: user e-mail",
+      "pii": "personal data: {{fields}}",
+      "riskLevel": "Risk {{level}}",
+      "personalField": {
+        "name": "name",
+        "email": "e-mail",
+        "membership": "group membership"
+      },
       "otherDiff": "The capability list is unchanged, but another part of the manifest changed (isolation, tier, limits, dependencies, or the critical/security flags). Check the Overview tab and plugin.yaml in Git before approving.",
       "none": "None declared",
       "yes": "Yes",

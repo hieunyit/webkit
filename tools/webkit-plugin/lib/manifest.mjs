@@ -4,6 +4,7 @@ import path from 'node:path';
 import { yaml, goModulePath, coreVersion, CliError } from './util.mjs';
 import { loadSchema, validate } from './schema.mjs';
 import { satisfies, parseRange } from './semver.mjs';
+import { expandProfile } from './profiles.mjs';
 
 /**
  * Plugin directories under <root>/plugins, sorted. Directories starting with "_" or "." are skipped (test-only
@@ -20,8 +21,8 @@ export function pluginDirs(root) {
 }
 
 /**
- * Loads every plugin: { id, dir, manifest (with defaults), raw, errors[] }. Never throws for a bad plugin; the
- * caller collects errors from all plugins at once.
+ * Loads every plugin: { id, dir, manifest (with defaults, profile bundles expanded), declared ({profile, use} as
+ * written), raw, errors[] }. Never throws for a bad plugin; the caller collects errors from all plugins at once.
  */
 export function loadPlugins(root) {
   const schema = loadSchema();
@@ -47,7 +48,12 @@ export function loadPlugins(root) {
     }
     for (const e of validate(schema, doc ?? {})) p.errors.push(`plugins/${name}/plugin.yaml ${e}`);
     if (p.errors.length) return p;
-    p.manifest = withDefaults(doc, gomod);
+    // PR-06: capabilities.use -> explicit capabilities, as module.ParseManifest does before anything reads them
+    const expanded = expandProfile(doc);
+    for (const e of expanded.errors) p.errors.push(`plugins/${name}/plugin.yaml: ${e}`);
+    if (p.errors.length) return p;
+    p.declared = { profile: doc.profile ?? '', use: doc.capabilities?.use ?? [] };
+    p.manifest = withDefaults(expanded.manifest, gomod);
     if (!fs.existsSync(path.join(dir, p.manifest.openapi))) {
       if (doc.openapi) p.errors.push(`plugins/${name}/plugin.yaml: openapi ${doc.openapi} does not exist`);
       p.manifest.openapi = '';
@@ -95,6 +101,10 @@ function semanticErrors(root, p) {
     }
   }
   if (m.requires.includes(m.id)) errs.push(`${at}: requires itself`);
+  // yaml.v3 refuses a number for a time.Duration: the server would not start with it
+  for (const k of ['timeout', 'statement_timeout', 'lock_timeout', 'idle_in_transaction_timeout']) {
+    if (typeof m.limits?.[k] === 'number') errs.push(`${at}: limits.${k}: write a duration string such as "30s" (the Go loader refuses numbers)`);
+  }
   const own = (field, sep, vals = []) => {
     const res = m.capabilities.resources || [];
     for (const v of vals) {
