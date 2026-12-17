@@ -7,6 +7,12 @@ import { checkRoutePermissions, renderModule } from '@hieunyit/webkit-testkit';
 import { RequireBundle } from '../../i18n/lazyBundles';
 import ReportsPage from './ReportsPage';
 
+/** Edit, duplicate, hide and delete live in the dashboard's "More actions" menu. */
+async function openEditFromMenu() {
+  fireEvent.keyDown(await screen.findByRole('button', { name: /more actions|thao tác khác/i }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^(edit|sửa)$/i }));
+}
+
 const ReportPageForTest = () => <RequireBundle name="reports"><ReportsPage /></RequireBundle>;
 const reports = defineModule({
   id: 'reports-test',
@@ -139,8 +145,7 @@ describe('core reports (R2)', () => {
         'GET /reports': { items: [report] },
       },
     });
-    fireEvent.click(await screen.findByRole('button', { name: /customize layout|sắp xếp bố cục/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /^(edit|sửa)$/i }));
+    await openEditFromMenu();
     const builder = await screen.findByTestId('report-builder');
     await within(builder).findAllByRole('group', { name: /metrics|chỉ số/i });
     return { builder, calls: r.api.calls };
@@ -244,8 +249,7 @@ describe('core reports (R2)', () => {
         'GET /reports': { items: [report] },
       },
     });
-    fireEvent.click(await screen.findByRole('button', { name: /customize layout|sắp xếp bố cục/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /^(edit|sửa)$/i }));
+    await openEditFromMenu();
     const builder = await screen.findByTestId('report-builder');
     await within(builder).findAllByRole('group', { name: /metrics|chỉ số/i });
     // Slot 2 disables 'kind' (already chosen in slot 1) and ignores programmatic duplicate

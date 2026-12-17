@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, ArrowUpDown, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, Inbox, List, Search, ShieldAlert, Table2 } from 'lucide-react';
 import {
   Badge,
   cn,
@@ -80,6 +81,7 @@ export function ReportChart({
   columnWidths = {},
   editableWidths = false,
   onColumnWidthsChange,
+  toolbarTarget,
 }: {
   source: SourceResult;
   chart: ChartType;
@@ -90,6 +92,8 @@ export function ReportChart({
   columnWidths?: Record<string, number>;
   editableWidths?: boolean;
   onColumnWidthsChange?: (next: Record<string, number>) => void;
+  /** Where to render the view switch (a widget's header); without it the switch sits above the chart. */
+  toolbarTarget?: HTMLElement | null;
 }) {
   const { t, i18n } = useTranslation('reports');
   const [view, setView] = useState<'chart' | 'table' | 'list'>(chart === 'table' ? 'table' : 'chart');
@@ -126,13 +130,13 @@ export function ReportChart({
   if (source.error) {
     const key = `error.${source.error.code}`;
     return (
-      <p role="status" className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]" data-testid="source-error">
+      <EmptyNote icon={<ShieldAlert className="h-5 w-5" aria-hidden="true" />} testId="source-error">
         {t(key, { permission: source.error.required_permission ?? '' })}
-      </p>
+      </EmptyNote>
     );
   }
   if (rows.length === 0) {
-    return <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('chart.empty')}</p>;
+    return <EmptyNote icon={<Inbox className="h-5 w-5" aria-hidden="true" />}>{t('chart.empty')}</EmptyNote>;
   }
 
   // KPI Card Mode: either explicit `chart === 'kpi'` or zero dimensions (scalar metrics)
@@ -152,40 +156,49 @@ export function ReportChart({
 
   const chartable = chart !== 'table' && dims.length === 1 && metrics.length > 0 && metricIndex >= 0;
 
+  const viewIcons = { chart: BarChart3, table: Table2, list: List } as const;
+  // One view at a time: an icon switch (named for screen readers) shows which one is on.
+  const viewSwitch = (
+    <div role="group" aria-label={t('chart.view')} className="inline-flex shrink-0 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-0.5">
+      {(chartable ? (['chart', 'table', 'list'] as const) : (['table', 'list'] as const)).map((v) => {
+        const Icon = viewIcons[v];
+        const on = view === v || (!chartable && v === 'table' && view === 'chart');
+        return (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={on}
+            aria-label={t(`chart.view_${v}`)}
+            title={t(`chart.view_${v}`)}
+            onClick={() => setView(v)}
+            className={cn(
+              'inline-flex h-6 w-7 items-center justify-center rounded-[calc(var(--wk-r-2)-2px)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-ring)]',
+              on ? 'bg-[var(--wk-surface)] text-[var(--wk-fg)] shadow-sm' : 'text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]',
+            )}
+          >
+            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        );
+      })}
+    </div>
+  );
+  const metricPicker = chartable && metrics.length > 1 && (
+    <Select aria-label={t('chart.metric')} value={metric?.name} onChange={(e) => setSelectedMetric(e.target.value)} className="h-8 w-auto text-[length:var(--wk-text-xs)]">
+      {metrics.map((m) => (
+        <option key={m.name} value={m.name}>
+          {columnLabels[m.name] || m.name}
+        </option>
+      ))}
+    </Select>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col space-y-2">
-      {(chartable || chart === 'table' || view === 'list') && (
+      {toolbarTarget && createPortal(viewSwitch, toolbarTarget)}
+      {(metricPicker || !toolbarTarget) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            {chartable && metrics.length > 1 && (
-              <Select aria-label={t('chart.metric')} value={metric?.name} onChange={(e) => setSelectedMetric(e.target.value)}>
-                {metrics.map((m) => (
-                  <option key={m.name} value={m.name}>
-                    {columnLabels[m.name] || m.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-            {/* One view at a time: a segmented control shows which one is on. */}
-            <div role="group" aria-label={t('chart.view')} className="inline-flex rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-subtle)] p-0.5">
-              {(chartable ? (['chart', 'table', 'list'] as const) : (['table', 'list'] as const)).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  aria-pressed={view === v || (!chartable && v === 'table' && view === 'chart')}
-                  onClick={() => setView(v)}
-                  className={cn(
-                    'h-7 rounded-[calc(var(--wk-r-2)-2px)] px-2.5 text-[length:var(--wk-text-xs)] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-ring)]',
-                    view === v || (!chartable && v === 'table' && view === 'chart')
-                      ? 'bg-[var(--wk-surface)] text-[var(--wk-fg)] shadow-sm'
-                      : 'text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]',
-                  )}
-                >
-                  {t(`chart.view_${v}`)}
-                </button>
-              ))}
-            </div>
-          </div>
+          {metricPicker || <span />}
+          {!toolbarTarget && viewSwitch}
         </div>
       )}
 
@@ -761,6 +774,16 @@ function Plot({
           <span className="font-mono font-semibold">{show(values[hover] ?? 0)}</span>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Centered note for a widget without data (empty result, no permission): reads as a state, not as a stray line. */
+function EmptyNote({ icon, children, testId }: { icon: React.ReactNode; children: React.ReactNode; testId?: string }) {
+  return (
+    <div role="status" data-testid={testId} className="flex min-h-[120px] flex-1 flex-col items-center justify-center gap-2 px-4 py-6 text-center text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">
+      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--wk-subtle)]">{icon}</span>
+      <span className="max-w-[260px]">{children}</span>
     </div>
   );
 }

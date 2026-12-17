@@ -1,21 +1,20 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Copy, Eye, EyeOff, LayoutGrid, Plus, RefreshCw, Save, Undo2 } from 'lucide-react';
+import { Copy, Eye, EyeOff, LayoutGrid, MoreHorizontal, Pencil, Plus, RefreshCw, Save, Trash2, Undo2 } from 'lucide-react';
 import { collectPages, useAuth, usePermission } from '@hieunyit/webkit-core';
 import {
   Alert,
-  Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   ConfirmDialog,
   DataRegion,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   ErrorState,
-  LoadingState,
   PageContainer,
   PageHeader,
   Select,
@@ -94,6 +93,8 @@ export default function ReportsPage() {
   const run = useQuery({
     queryKey: ['reports', 'run', current?.id, current?.version, effectiveRangeDays],
     enabled: Boolean(current) && editing === null,
+    // Another range or version of the same dashboard: keep the figures on screen until the new ones arrive.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === current?.id ? prev : undefined),
     queryFn: () =>
       api.GET('/reports/{report_id}/results', {
         path: { report_id: current!.id },
@@ -125,6 +126,7 @@ export default function ReportsPage() {
   const previewRun = useQuery({
     queryKey: ['reports', 'preview-draft', current?.id, current?.version, effectiveRangeDays, draftQueryKey],
     enabled: needsPreview,
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[2] === current?.id ? prev : undefined),
     queryFn: () =>
       api.POST('/reports:preview', {
         body: {
@@ -136,6 +138,8 @@ export default function ReportsPage() {
         },
       }),
   });
+  const activeRun = needsPreview ? previewRun : run;
+  const timeFmt = useMemo(() => new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }), [lang]);
 
   const nextSlotDefault = useMemo(
     () => findNextSlot(resolveLayouts(activeSources), 6, 2),
@@ -328,80 +332,77 @@ export default function ReportsPage() {
           emptyTitle={t('empty')}
           onRetry={() => void list.refetch()}
         >
-          <div className="space-y-5">
-            <Card className="overflow-hidden">
-              <CardContent className="p-2">
-                <nav
-                  aria-label={t('listLabel')}
-                  className="flex items-center gap-2 overflow-x-auto [scrollbar-width:thin]"
-                >
-                  {visibleReports.map((r) => {
-                    const active = current?.id === r.id;
-                    return (
-                      <button
-                        key={r.id}
-                        type="button"
-                        disabled={layoutDirty && !active}
-                        aria-current={active ? 'true' : undefined}
-                        onClick={() => switchDashboard(r.id)}
-                        className={cn(
-                          'flex shrink-0 items-center gap-2 rounded-[var(--wk-r-2)] border px-3 py-2 text-left transition-colors disabled:pointer-events-none disabled:opacity-45',
-                          active
-                            ? 'border-[var(--wk-primary)]/40 bg-[var(--wk-primary-soft)] text-[var(--wk-primary)]'
-                            : 'border-transparent text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)]',
-                        )}
-                      >
-                        <span className="max-w-xs truncate text-[length:var(--wk-text-sm)] font-semibold">
-                          {textOf(r).name}
+          <div className="space-y-4">
+            {/* Dashboard switcher: underline tabs, like the rest of the app. Built-ins carry no badge; a user's own
+                dashboards say whether they are shared. */}
+            <div className="flex items-end gap-2 [box-shadow:inset_0_-1px_0_var(--wk-border)]">
+              <nav aria-label={t('listLabel')} className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:thin]">
+                {visibleReports.map((r) => {
+                  const active = current?.id === r.id;
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      disabled={layoutDirty && !active}
+                      aria-current={active ? 'true' : undefined}
+                      onClick={() => switchDashboard(r.id)}
+                      className={cn(
+                        'inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-[length:var(--wk-text-sm)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--wk-focus)] disabled:pointer-events-none disabled:opacity-45',
+                        active
+                          ? 'border-[var(--wk-primary)] font-semibold text-[var(--wk-fg)]'
+                          : 'border-transparent text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]',
+                      )}
+                    >
+                      <span className="max-w-xs truncate">{textOf(r).name}</span>
+                      {!r.is_builtin && (
+                        <span className="text-[length:var(--wk-text-xs)] font-normal text-[var(--wk-muted-fg)]">
+                          {r.is_shared ? t('shared') : t('private')}
                         </span>
-                        <Badge variant={r.is_builtin ? 'primary' : 'default'}>
-                          {r.is_builtin ? t('builtin') : r.is_shared ? t('shared') : t('private')}
-                        </Badge>
-                      </button>
-                    );
-                  })}
-                </nav>
-                {hiddenReports.length > 0 && (
-                  <details className="border-t border-[var(--wk-border)] px-3 py-2">
-                    <summary className="cursor-pointer text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('dashboard.hiddenCount', { count: hiddenReports.length })}</summary>
-                    <ul className="mt-2 flex flex-wrap gap-2">
-                      {hiddenReports.map((report) => <li key={report.id} className="flex items-center gap-2 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] px-2 py-1 text-sm"><span>{textOf(report).name}</span><Button size="sm" variant="ghost" onClick={() => void setDashboardHidden(report, false)}><Eye className="mr-1 h-3.5 w-3.5" aria-hidden="true" />{t('dashboard.restore')}</Button></li>)}
-                    </ul>
-                  </details>
-                )}
-                {!visibleReports.length && hiddenReports.length > 0 && <p className="px-4 py-5 text-sm text-[var(--wk-muted-fg)]">{t('dashboard.allHidden')}</p>}
-              </CardContent>
-            </Card>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+              {hiddenReports.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm" className="mb-1 shrink-0 text-[var(--wk-muted-fg)]">
+                      <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      {t('dashboard.hiddenCount', { count: hiddenReports.length })}
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuLabel>{t('dashboard.restore')}</DropdownMenuLabel>
+                    {hiddenReports.map((report) => (
+                      <DropdownMenuItem key={report.id} onSelect={() => void setDashboardHidden(report, false)}>
+                        <Eye className="h-4 w-4 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+                        <span className="truncate">{textOf(report).name}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+            {!visibleReports.length && hiddenReports.length > 0 && (
+              <p className="py-5 text-[length:var(--wk-text-sm)] text-[var(--wk-muted-fg)]">{t('dashboard.allHidden')}</p>
+            )}
 
             {current && (
-              <Card className="min-w-0 overflow-hidden">
-                <CardHeader
-                  bordered
-                  className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between"
-                >
-                  <div className="min-w-[260px] flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CardTitle className="text-xl">{textOf(current).name}</CardTitle>
-                      {current.is_builtin ? (
-                        <Badge variant="primary">{t('builtin')}</Badge>
-                      ) : current.is_shared ? (
-                        <Badge>{t('shared')}</Badge>
-                      ) : (
-                        <Badge>{t('private')}</Badge>
-                      )}
-                    </div>
-                    {textOf(current).description && <CardDescription>{textOf(current).description}</CardDescription>}
+              <section aria-label={textOf(current).name} className="min-w-0 space-y-4">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0 space-y-0.5">
+                    {textOf(current).description && (
+                      <p className="text-[length:var(--wk-text-sm)] text-[var(--wk-fg)]">{textOf(current).description}</p>
+                    )}
                     <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
                       {editLayout ? t('dashboard.readonlyHint') : t('liveResults')}
+                      {!editLayout && activeRun.dataUpdatedAt > 0 && (
+                        <> · {t('dashboard.updatedAt', { time: timeFmt.format(activeRun.dataUpdatedAt) })}</>
+                      )}
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 lg:max-w-[60%] lg:justify-end">
-                    {current.is_builtin && (
-                      <Button variant="outline" size="sm" onClick={() => void setDashboardHidden(current, true)}>
-                        <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />{t('dashboard.hide')}
-                      </Button>
-                    )}
+                  <div className="flex flex-wrap items-center gap-2">
                     {hasTimeDimension && (
                       <Select
                         aria-label={t('builder.rangeDays')}
@@ -419,120 +420,112 @@ export default function ReportsPage() {
                     )}
 
                     <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void (needsPreview ? previewRun.refetch() : run.refetch())}
-                      disabled={needsPreview ? previewRun.isFetching : run.isFetching}
+                      variant="outline"
+                      size="icon"
+                      className="h-8 w-8"
+                      aria-label={activeRun.isFetching ? t('refreshing') : t('refresh')}
+                      title={t('refresh')}
+                      onClick={() => void activeRun.refetch()}
+                      disabled={activeRun.isFetching}
                     >
-                      <RefreshCw
-                        className={cn('h-3.5 w-3.5', (needsPreview ? previewRun.isFetching : run.isFetching) && 'animate-spin')}
-                        aria-hidden="true"
-                      />
-                      {(needsPreview ? previewRun.isFetching : run.isFetching) ? t('refreshing') : t('refresh')}
+                      <RefreshCw className={cn('h-3.5 w-3.5', activeRun.isFetching && 'animate-spin')} aria-hidden="true" />
                     </Button>
 
-                    {canWrite && (
+                    {canWrite && editLayout && layoutDirty && (
                       <>
-                        {editLayout && layoutDirty && (
-                          <>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setDraftSources(current.definition.sources.map((s) => ({ ...s })));
-                                setLayoutError(null);
-                              }}
-                            >
-                              <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              {t('dashboard.discardLayout')}
-                            </Button>
-                            <Button
-                              size="sm"
-                              disabled={savingLayout}
-                              onClick={() => void saveLayout()}
-                            >
-                              <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                              {savingLayout
-                                ? t('dashboard.savingLayout')
-                                : current.is_mine
-                                  ? t('dashboard.saveLayout')
-                                  : t('dashboard.saveAsCopy')}
-                            </Button>
-                          </>
-                        )}
-
-                        {editLayout && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={activeSources.length >= 12}
-                            onClick={openAddPanel}
-                          >
-                            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                            {t('dashboard.addPanel')}
-                          </Button>
-                        )}
-
                         <Button
-                          variant={editLayout ? 'primary' : 'secondary'}
+                          variant="outline"
                           size="sm"
-                          onClick={toggleEditLayout}
+                          onClick={() => {
+                            setDraftSources(current.definition.sources.map((s) => ({ ...s })));
+                            setLayoutError(null);
+                          }}
                         >
-                          <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
-                          {editLayout ? t('dashboard.doneLayout') : t('dashboard.editLayout')}
+                          <Undo2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          {t('dashboard.discardLayout')}
                         </Button>
-
-                        {!current.is_mine && editLayout && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={duplicating}
-                            onClick={() => void duplicateDashboard()}
-                          >
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            {t('dashboard.duplicate')}
-                          </Button>
-                        )}
+                        <Button size="sm" disabled={savingLayout} onClick={() => void saveLayout()}>
+                          <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                          {savingLayout
+                            ? t('dashboard.savingLayout')
+                            : current.is_mine
+                              ? t('dashboard.saveLayout')
+                              : t('dashboard.saveAsCopy')}
+                        </Button>
                       </>
                     )}
 
-                    {current.is_mine && canWrite && editLayout && (
-                      <>
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => setEditing(current)}
-                        >
-                          {t('edit')}
-                        </Button>
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          onClick={() => setDeleting(current)}
-                        >
-                          {t('delete')}
-                        </Button>
-                      </>
-                    )}
-                    {current.is_builtin && canWrite && canManageBuiltins && editLayout && (
-                      <Button variant="danger" size="sm" onClick={() => setDeleting(current)}>
-                        {t('delete')}
+                    {canWrite && editLayout && (
+                      <Button variant="secondary" size="sm" disabled={activeSources.length >= 12} onClick={openAddPanel}>
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        {t('dashboard.addPanel')}
                       </Button>
                     )}
+
+                    {canWrite && (
+                      <Button variant={editLayout ? 'primary' : 'outline'} size="sm" onClick={toggleEditLayout}>
+                        <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+                        {editLayout ? t('dashboard.doneLayout') : t('dashboard.editLayout')}
+                      </Button>
+                    )}
+
+                    {(current.is_builtin || canWrite) && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="outline" size="icon" className="h-8 w-8" aria-label={t('dashboard.more')} title={t('dashboard.more')}>
+                            <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-60">
+                          {current.is_mine && canWrite && (
+                            <DropdownMenuItem onSelect={() => setEditing(current)}>
+                              <Pencil className="h-4 w-4 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+                              {t('edit')}
+                            </DropdownMenuItem>
+                          )}
+                          {!current.is_mine && canWrite && (
+                            <DropdownMenuItem disabled={duplicating} onSelect={() => void duplicateDashboard()}>
+                              <Copy className="h-4 w-4 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+                              {t('dashboard.duplicate')}
+                            </DropdownMenuItem>
+                          )}
+                          {current.is_builtin && (
+                            <DropdownMenuItem onSelect={() => void setDashboardHidden(current, true)}>
+                              <EyeOff className="h-4 w-4 text-[var(--wk-muted-fg)]" aria-hidden="true" />
+                              {t('dashboard.hide')}
+                            </DropdownMenuItem>
+                          )}
+                          {canWrite && (current.is_mine || (current.is_builtin && canManageBuiltins)) && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                className="text-[var(--wk-danger)] data-[highlighted]:bg-[var(--wk-danger-soft)]"
+                                onSelect={() => setDeleting(current)}
+                              >
+                                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                {t('delete')}
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
                   </div>
-                </CardHeader>
+                </div>
 
-                <CardContent className="space-y-4 p-4 sm:p-5">
-                  {editLayout && !current.is_mine && (
-                    <Alert variant="info">{t('dashboard.saveAsCopyHint')}</Alert>
-                  )}
-                  {layoutError && <Alert variant="danger">{layoutError}</Alert>}
+                {editLayout && !current.is_mine && <Alert variant="info">{t('dashboard.saveAsCopyHint')}</Alert>}
+                {layoutError && <Alert variant="danger">{layoutError}</Alert>}
 
-                  {run.isLoading ? (
-                    <LoadingState rows={3} />
-                  ) : run.error ? (
-                    <ErrorState error={run.error} onRetry={() => run.refetch()} />
-                  ) : (
+                {run.isLoading ? (
+                  <DashboardSkeleton count={activeSources.length} label={t('refreshing')} />
+                ) : run.error ? (
+                  <ErrorState error={run.error} onRetry={() => run.refetch()} />
+                ) : (
+                  // While another range or a refresh loads, the previous figures stay (dimmed) instead of a blank page.
+                  <div
+                    aria-busy={activeRun.isPlaceholderData || undefined}
+                    className={cn('transition-opacity duration-200', activeRun.isPlaceholderData && 'opacity-60')}
+                  >
                     <DashboardGrid
                       reportId={current.id}
                       sources={activeSources}
@@ -555,9 +548,9 @@ export default function ReportsPage() {
                         setPanelDialog({ mode: 'edit', index: idx });
                       }}
                     />
-                  )}
-                </CardContent>
-              </Card>
+                  </div>
+                )}
+              </section>
             )}
           </div>
         </DataRegion>
@@ -597,5 +590,23 @@ export default function ReportsPage() {
       />
       </section>
     </PageContainer>
+  );
+}
+
+/** First load of a dashboard: card placeholders in the grid's shape instead of a spinner. */
+function DashboardSkeleton({ count, label }: { count: number; label: string }) {
+  return (
+    <div role="status" aria-label={label} aria-busy="true" className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      {Array.from({ length: Math.max(1, Math.min(count, 4)) }, (_, i) => (
+        <div key={i} className="h-64 animate-pulse rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-4">
+          <div className="h-3.5 w-1/3 rounded bg-[var(--wk-subtle)]" />
+          <div className="mt-6 flex h-40 items-end gap-3">
+            {[60, 85, 40, 70, 30].map((h) => (
+              <div key={h} className="flex-1 rounded-t bg-[var(--wk-subtle)]" style={{ height: `${h}%` }} />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
