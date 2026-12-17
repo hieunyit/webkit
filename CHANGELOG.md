@@ -8,6 +8,9 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Lọc nhật ký kiểm toán theo kết quả "Thất bại" không ra sự kiện nào: giao diện và spec dùng `failed` trong khi server lưu
+  và trả `failure` (lọc `failure` còn bị 422). Nay `AuditEvent.result` và tham số `result` dùng `failure`; `failed` vẫn
+  được nhận và hiểu là `failure`, link cũ `?result=failed` vẫn mở đúng.
 - Dashboard: thẻ có dữ liệu theo thời gian bật được "So sánh với kỳ trước" (API: `has_previous_period`, kết quả có
   `previous`, `start_at`, `end_at`); thẻ KPI và biểu đồ hiện mức tăng/giảm so với khoảng liền trước. Thanh bộ lọc chung
   của dashboard (API: tham số `filter` của `GET /reports/{id}/results`, `filters` của `POST /reports:preview`) áp cho

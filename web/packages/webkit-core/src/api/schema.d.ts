@@ -3132,7 +3132,7 @@ export interface components {
             readonly target?: components["schemas"]["AuditTarget"];
             readonly scope?: components["schemas"]["ScopeRef"];
             /** @enum {string} */
-            readonly result: "success" | "denied" | "failed";
+            readonly result: "success" | "denied" | "failure";
             readonly changes?: components["schemas"]["AuditChange"][];
             readonly reason?: string;
             readonly batch_id?: components["schemas"]["Id"];
@@ -7856,7 +7856,8 @@ export interface operations {
                 target_id?: components["schemas"]["Id"];
                 /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
                 scope?: components["parameters"]["ScopeQuery"];
-                result?: "success" | "denied" | "failed";
+                /** @description failure = thất bại (giá trị lưu trong DB); failed là tên cũ, vẫn nhận và hiểu là failure. */
+                result?: "success" | "denied" | "failure" | "failed";
                 batch_id?: components["schemas"]["Id"];
                 request_id?: string;
                 order_by?: string;
