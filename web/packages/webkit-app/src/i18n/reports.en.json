@@ -41,7 +41,15 @@
     "restored": "Dashboard restored.",
     "restore": "Restore",
     "hiddenCount": "Hidden dashboards ({{count}})",
-    "allHidden": "All dashboards are hidden. Restore a dashboard above to show it again."
+    "allHidden": "All dashboards are hidden. Restore a dashboard above to show it again.",
+    "filters": "Filters",
+    "addFilter": "Add filter",
+    "removeFilter": "Remove filter {{field}}",
+    "filterValue": "Choose {{field}}",
+    "applyFilter": "Apply",
+    "cancelFilter": "Cancel adding a filter",
+    "clearFilters": "Clear all",
+    "filterIgnored": "This widget cannot be filtered by: {{fields}}"
   },
   "layout": {
     "selectedWidget": "Widget #{{n}}",
@@ -117,7 +125,9 @@
     "previewIdle": "Choose a dataset to preview.",
     "previewEmpty": "Choose a dataset for at least one source and the preview shows up here.",
     "previewUpdating": "Updating…",
-    "previewLive": "Updates as you edit."
+    "previewLive": "Updates as you edit.",
+    "comparePrevious": "Compare with the previous period",
+    "comparePreviousHint": "Shows the change against the window of the same length just before."
   },
   "op": {
     "ne": "is not",
@@ -139,7 +149,10 @@
     "view": "View",
     "view_chart": "Chart",
     "view_table": "Table",
-    "view_list": "List"
+    "view_list": "List",
+    "vsPrevious": "{{pct}}% vs previous period ({{value}})",
+    "previousValue": "Previous period: {{value}}",
+    "total": "Total {{metric}}:"
   },
   "error": {
     "permission_denied": "You do not have permission to see this source ({{permission}}).",

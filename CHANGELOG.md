@@ -8,6 +8,11 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Dashboard: thẻ có dữ liệu theo thời gian bật được "So sánh với kỳ trước" (API: `compare_previous`, kết quả có
+  `previous`, `start_at`, `end_at`); thẻ KPI và biểu đồ hiện mức tăng/giảm so với khoảng liền trước. Thanh bộ lọc chung
+  của dashboard (API: tham số `filter` của `GET /reports/{id}/results`, `filters` của `POST /reports:preview`) áp cho
+  các thẻ có dataset hỗ trợ trường đó; thẻ không hỗ trợ có biểu tượng báo (`ignored_filters`).
+- Sửa nhãn nút xoá thẻ ở chế độ sắp xếp bố cục hiện nguyên "Bỏ nguồn {{n}}", và lựa chọn bỏ bộ lọc trong hộp cấu hình thẻ.
 - Trình tạo dashboard dễ dùng hơn: chia khối "Thông tin chung" và "Nguồn dữ liệu"; mỗi nguồn là một thẻ đánh số, xoá
   bằng nút biểu tượng; chỉ số chọn dạng chip, bộ lọc gọn một dòng có nút bỏ; chia sẻ dùng công tắc. Bản xem trước tự
   cập nhật sau mỗi lần chỉnh (giữ kết quả cũ mờ đi khi đang tải), nằm cố định ở cột phải trên màn hình rộng.

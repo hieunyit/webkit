@@ -72,6 +72,51 @@ function axis(values: number[]): number[] {
   return Array.from({ length: to - from + 1 }, (_, i) => Number(((from + i) * step).toPrecision(12)) + 0);
 }
 
+type Delta = { previous: number; pct: number | null };
+
+/** Total of one metric in a result: the single row without dimensions, the sum of the buckets otherwise. */
+function metricTotal(columns: NonNullable<SourceResult['columns']>, rows: Cell[][] | undefined, metric: string): number {
+  const idx = columns.findIndex((c) => c.name === metric);
+  if (idx < 0) return 0;
+  return (rows ?? []).reduce((acc, r) => acc + safeNum(r[idx]), 0);
+}
+
+/** Change of a metric against the previous period (compare_previous), or null without a comparison. */
+function periodDelta(source: SourceResult, metric: string | undefined): Delta | null {
+  const prev = source.previous;
+  if (!prev || !metric) return null;
+  const current = metricTotal(source.columns ?? [], source.rows as Cell[][] | undefined, metric);
+  const previous = metricTotal(prev.columns, prev.rows as Cell[][], metric);
+  return { previous, pct: previous === 0 ? null : ((current - previous) / Math.abs(previous)) * 100 };
+}
+
+/** "▲ 12% vs previous period (38)": green up, red down, muted when flat or nothing to compare with. */
+function DeltaNote({ delta, fmt }: { delta: Delta; fmt: Intl.NumberFormat }) {
+  const { t, i18n } = useTranslation('reports');
+  const pctFmt = useMemo(() => new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1, signDisplay: 'exceptZero' }), [i18n.language]);
+  const up = delta.pct !== null && delta.pct > 0;
+  const down = delta.pct !== null && delta.pct < 0;
+  const Icon = up ? ArrowUp : down ? ArrowDown : null;
+  return (
+    <div
+      data-testid="report-delta"
+      className={cn(
+        'inline-flex flex-wrap items-center gap-1 text-[length:var(--wk-text-xs)]',
+        up ? 'text-[var(--wk-success)]' : down ? 'text-[var(--wk-danger)]' : 'text-[var(--wk-muted-fg)]',
+      )}
+    >
+      {Icon && <Icon className="h-3 w-3" aria-hidden="true" />}
+      {delta.pct === null ? (
+        <span>{t('chart.previousValue', { value: fmt.format(delta.previous) })}</span>
+      ) : (
+        <span>
+          {t('chart.vsPrevious', { pct: pctFmt.format(delta.pct), value: fmt.format(delta.previous) })}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function ReportChart({
   source,
   chart,
@@ -150,9 +195,11 @@ export function ReportChart({
         columnLabels={columnLabels}
         show={show}
         fmt={fmt}
+        delta={periodDelta(source, metrics[0]?.name)}
       />
     );
   }
+  const delta = periodDelta(source, metric?.name);
 
   const chartable = chart !== 'table' && dims.length === 1 && metrics.length > 0 && metricIndex >= 0;
 
@@ -199,6 +246,17 @@ export function ReportChart({
         <div className="flex flex-wrap items-center justify-between gap-2">
           {metricPicker || <span />}
           {!toolbarTarget && viewSwitch}
+        </div>
+      )}
+      {delta && metric && (
+        <div className="flex flex-wrap items-baseline gap-x-2 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+          <span>
+            {t('chart.total', { metric: metricLabel })}{' '}
+            <span className="font-semibold tabular-nums text-[var(--wk-fg)]">
+              {fmt.format(metricTotal(columns, source.rows as Cell[][] | undefined, metric.name))}
+            </span>
+          </span>
+          <DeltaNote delta={delta} fmt={fmt} />
         </div>
       )}
 
@@ -263,6 +321,7 @@ function KpiTile({
   columnLabels,
   show,
   fmt,
+  delta,
 }: {
   columns: NonNullable<SourceResult['columns']>;
   rows: Cell[][];
@@ -271,6 +330,7 @@ function KpiTile({
   columnLabels: Record<string, string>;
   show: (v: Cell) => string;
   fmt: Intl.NumberFormat;
+  delta: Delta | null;
 }) {
   const firstMetric = metrics[0];
   const metricIdx = firstMetric ? columns.findIndex((c) => c.name === firstMetric.name) : -1;
@@ -316,6 +376,7 @@ function KpiTile({
                   {columnLabels[firstMetric.name] || firstMetric.name}
                 </div>
               )}
+              {delta && <DeltaNote delta={delta} fmt={fmt} />}
             </>
           )}
         </div>

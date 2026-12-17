@@ -3792,6 +3792,13 @@ export interface components {
             column_widths?: {
                 [key: string]: number;
             };
+            /** @description Chạy thêm truy vấn trên khoảng thời gian liền trước, cùng độ dài, để so sánh (chỉ dataset có time_dimension; dataset khác trả 422) */
+            compare_previous?: boolean;
+        };
+        /** @description Bộ lọc chung của dashboard. Áp cho mọi nguồn có dataset khai filter cùng tên (eq khi một giá trị, in khi nhiều); nguồn khác chạy như cũ và ghi field vào ignored_filters. */
+        DashboardFilter: {
+            field: string;
+            values: string[];
         };
         ReportDefinition: {
             chart: components["schemas"]["ChartType"];
@@ -3830,6 +3837,33 @@ export interface components {
             }[];
             rows?: (string | number | boolean | null)[][];
             is_truncated?: boolean;
+            /**
+             * Format: date-time
+             * @description Đầu khoảng thời gian của kết quả (dataset có time_dimension)
+             */
+            start_at?: string;
+            /**
+             * Format: date-time
+             * @description Cuối khoảng thời gian (không bao gồm)
+             */
+            end_at?: string;
+            /** @description Cùng truy vấn trên khoảng liền trước (khi nguồn bật compare_previous); vắng khi truy vấn đó lỗi */
+            previous?: {
+                /** Format: date-time */
+                start_at: string;
+                /** Format: date-time */
+                end_at: string;
+                columns: {
+                    name: string;
+                    type: components["schemas"]["DatasetFieldType"];
+                    /** @enum {string} */
+                    role: "dimension" | "metric";
+                }[];
+                rows: (string | number | boolean | null)[][];
+                is_truncated: boolean;
+            };
+            /** @description Các bộ lọc chung của dashboard mà dataset của nguồn này không hỗ trợ (không áp dụng) */
+            ignored_filters?: string[];
             error?: {
                 /** @enum {string} */
                 code: "permission_denied" | "not_found" | "validation_failed" | "unavailable";
@@ -10071,6 +10105,8 @@ export interface operations {
             content: {
                 "application/json": {
                     definition: components["schemas"]["ReportDefinition"];
+                    /** @description Bộ lọc chung của dashboard, như tham số filter của GET /reports/{report_id}/results */
+                    filters?: components["schemas"]["DashboardFilter"][];
                 };
             };
         };
@@ -10204,6 +10240,8 @@ export interface operations {
             query?: {
                 /** @description Tạm ghi đè khoảng thời gian (N ngày gần nhất UTC) khi chạy dashboard */
                 range_days?: number;
+                /** @description Bộ lọc chung của dashboard, dạng <field>:<value>, lặp lại được; nhiều giá trị cùng field thành in. Áp cho nguồn có dataset khai filter đó, nguồn khác ghi vào ignored_filters. Field không nguồn nào hỗ trợ: 422. */
+                filter?: string[];
             };
             header?: never;
             path: {
@@ -10225,6 +10263,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };

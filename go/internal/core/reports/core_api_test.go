@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -244,5 +246,143 @@ func TestR_2_ReportsAuthzPerActor(t *testing.T) {
 	}
 	if code, body, _ = e.do(scoped, http.MethodGet, "/reports", nil); code != 200 || strings.Contains(body, overview) {
 		t.Fatalf("deleted built-in is removed for every user: %d %s", code, body)
+	}
+}
+
+// Dashboard-wide filters narrow only the sources whose dataset declares the field; compare_previous runs a time-ranged
+// source again on the window just before the current one.
+func TestReportsDashboardFiltersAndPreviousPeriod(t *testing.T) {
+	t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "testkit-audit-hmac-key-0123456789abcdef")
+	pool := testkit.ConnectDB(t)
+	ctx := context.Background()
+	testkit.ResetModuleSchema(t, pool, inventory.Module())
+	admin := testkit.NewUser(t, pool)
+	az := perActor{admin: testkit.Allow("reports:read", "reports:write", "resource:read", "audit:read")}
+	app := webkit.New(&config.Config{}).UseCore(testkit.AuditCore(), testkit.ReportingCore(), reports.Component()).Use(inventory.Module()).
+		Middleware(contract.Middleware(t), func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if id, err := uuid.Parse(r.Header.Get("X-Actor")); err == nil {
+					r = r.WithContext(module.WithActor(r.Context(), module.Actor{SubjectType: "user", ID: id}))
+				}
+				next.ServeHTTP(w, r)
+			})
+		}).
+		SetDeps(func(d *module.Deps) { d.DB, d.Tx, d.Authz = pool, db.Tx{Pool: pool}, az })
+	if err := app.Build(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e := env{t: t, app: app}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM core.reports WHERE owner_user_id = $1`, admin)
+	})
+
+	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
+	for i, kind := range []string{"server", "server", "database"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO inventory.resources (id, name, kind, owner_user_id) VALUES ($1, $2, $3, $4)`, ids[i], "r2f-"+uuid.NewString()[:6], kind, admin); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM inventory.resources WHERE id = ANY($1::uuid[])`, ids)
+	})
+
+	res := map[string]any{"dataset_id": "inventory.resources", "query": map[string]any{"metrics": []string{"count"}, "group_by": []string{"kind"}}}
+	audit := map[string]any{"dataset_id": "core.audit_daily", "chart": "kpi", "compare_previous": true, "query": map[string]any{"metrics": []string{"count"}}}
+	def := map[string]any{"chart": "bar", "sources": []any{res, audit}}
+
+	// compare_previous needs a time range
+	noTime := map[string]any{"chart": "kpi", "sources": []any{map[string]any{"dataset_id": "inventory.resources", "compare_previous": true, "query": map[string]any{}}}}
+	if code, body, _ := e.do(admin, http.MethodPost, "/reports:preview", map[string]any{"definition": noTime}); code != 422 || !strings.Contains(body, "/definition/sources/0/compare_previous") {
+		t.Fatalf("compare_previous without a time range: %d %s", code, body)
+	}
+	code, body, _ := e.do(admin, http.MethodPost, "/reports", map[string]any{"name": "Filters", "definition": def}) // also an audit event of module reports
+	if code != 201 {
+		t.Fatalf("create: %d %s", code, body)
+	}
+	var rep struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal([]byte(body), &rep)
+
+	type result struct {
+		Sources []struct {
+			Rows           [][]any    `json:"rows"`
+			StartAt        *time.Time `json:"start_at"`
+			EndAt          *time.Time `json:"end_at"`
+			IgnoredFilters []string   `json:"ignored_filters"`
+			Previous       *struct {
+				StartAt time.Time `json:"start_at"`
+				EndAt   time.Time `json:"end_at"`
+				Rows    [][]any   `json:"rows"`
+			} `json:"previous"`
+			Error *struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		} `json:"sources"`
+	}
+	get := func(query string) result {
+		t.Helper()
+		code, body, _ := e.do(admin, http.MethodGet, "/reports/"+rep.ID+"/results"+query, nil)
+		if code != 200 {
+			t.Fatalf("run %s: %d %s", query, code, body)
+		}
+		var out result
+		if err := json.Unmarshal([]byte(body), &out); err != nil || len(out.Sources) != 2 {
+			t.Fatalf("run %s: %s", query, body)
+		}
+		return out
+	}
+
+	r := get("")
+	if total(r.Sources[0].Rows) != 3 || r.Sources[0].StartAt != nil || r.Sources[0].Previous != nil {
+		t.Fatalf("resources: 3 rows, no window, no comparison: %+v", r.Sources[0])
+	}
+	a := r.Sources[1]
+	if a.Error != nil || a.StartAt == nil || a.EndAt == nil || a.Previous == nil || total(a.Rows) < 1 {
+		t.Fatalf("audit source with its window and previous period: %+v", a)
+	}
+	if !a.Previous.EndAt.Equal(*a.StartAt) || !a.Previous.StartAt.Equal(a.StartAt.Add(-a.EndAt.Sub(*a.StartAt))) || a.EndAt.Sub(*a.StartAt) != 30*24*time.Hour {
+		t.Fatalf("previous window is the 30 days just before: %v-%v / %v-%v", a.Previous.StartAt, a.Previous.EndAt, a.StartAt, a.EndAt)
+	}
+	if total(a.Previous.Rows) != 0 {
+		t.Fatalf("nothing happened in the previous window: %+v", a.Previous.Rows)
+	}
+
+	// kind narrows resources only; module narrows audit only; each reports what it ignored
+	r = get("?filter=kind:database&filter=module:reports")
+	if total(r.Sources[0].Rows) != 1 || !slices.Equal(r.Sources[0].IgnoredFilters, []string{"module"}) {
+		t.Fatalf("resources filtered by kind: %+v", r.Sources[0])
+	}
+	if total(r.Sources[1].Rows) < 1 || !slices.Equal(r.Sources[1].IgnoredFilters, []string{"kind"}) {
+		t.Fatalf("audit filtered by module: %+v", r.Sources[1])
+	}
+	if r = get("?filter=module:no-such-module"); total(r.Sources[1].Rows) != 0 || total(r.Sources[0].Rows) != 3 {
+		t.Fatalf("a module with no events: %+v", r)
+	}
+	// two values of one field: in
+	if r = get("?filter=kind:database&filter=kind:server"); total(r.Sources[0].Rows) != 3 {
+		t.Fatalf("kind in (database, server): %+v", r.Sources[0])
+	}
+	// a value outside the dataset's enum is that source's validation error, the other source still runs
+	if r = get("?filter=kind:nope"); r.Sources[0].Error == nil || r.Sources[0].Error.Code != "validation_failed" || r.Sources[1].Error != nil {
+		t.Fatalf("bad enum value: %+v", r)
+	}
+	for _, q := range []string{"?filter=owner_user_id:x", "?filter=kind", "?filter=:x"} {
+		if code, body, _ := e.do(admin, http.MethodGet, "/reports/"+rep.ID+"/results"+q, nil); code != 422 || !strings.Contains(body, `"filter"`) {
+			t.Fatalf("%s: %d %s", q, code, body)
+		}
+	}
+	// preview takes the same filters in the body
+	code, body, _ = e.do(admin, http.MethodPost, "/reports:preview", map[string]any{"definition": def, "filters": []any{map[string]any{"field": "kind", "values": []string{"database"}}}})
+	if code != 200 {
+		t.Fatalf("preview with filters: %d %s", code, body)
+	}
+	var pr result
+	_ = json.Unmarshal([]byte(body), &pr)
+	if total(pr.Sources[0].Rows) != 1 {
+		t.Fatalf("preview filtered: %s", body)
+	}
+	if code, body, _ = e.do(admin, http.MethodPost, "/reports:preview", map[string]any{"definition": def, "filters": []any{map[string]any{"field": "nope", "values": []string{"x"}}}}); code != 422 || !strings.Contains(body, "/filters") {
+		t.Fatalf("preview with an unknown filter: %d %s", code, body)
 	}
 }

@@ -24,6 +24,7 @@ type Draft = {
   chart?: ChartType;
   layout?: ReportSource['layout'];
   column_widths?: ReportSource['column_widths'];
+  compare_previous?: boolean;
   metrics: string[];
   group_by: string[];
   filters: FilterDraft[];
@@ -44,6 +45,7 @@ function toDraft(s: ReportDefinition['sources'][number]): Draft {
     ...(s.chart ? { chart: s.chart } : {}),
     ...(s.layout ? { layout: s.layout } : {}),
     ...(s.column_widths ? { column_widths: s.column_widths } : {}),
+    ...(s.compare_previous ? { compare_previous: true } : {}),
     metrics,
     group_by,
     filters,
@@ -64,6 +66,7 @@ function toSource(d: Draft): ReportDefinition['sources'][number] {
     ...(d.chart ? { chart: d.chart } : {}),
     ...(d.layout ? { layout: d.layout } : {}),
     ...(d.column_widths && Object.keys(d.column_widths).length > 0 ? { column_widths: d.column_widths } : {}),
+    ...(d.compare_previous ? { compare_previous: true } : {}),
   };
 }
 
@@ -211,7 +214,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
   const update = (i: number, patch: Partial<Draft>) => setDrafts((all) => all.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const pickDataset = (i: number, id: string) => {
     const ds = byID.get(id);
-    update(i, { dataset_id: id, metrics: ds?.metrics.slice(0, 1).map((m) => m.name) ?? [], group_by: ds?.dimensions.slice(0, 1).map((d) => d.name) ?? [], filters: [], rest: {} });
+    update(i, { dataset_id: id, compare_previous: undefined, metrics: ds?.metrics.slice(0, 1).map((m) => m.name) ?? [], group_by: ds?.dimensions.slice(0, 1).map((d) => d.name) ?? [], filters: [], rest: {} });
   };
 
   // Live preview: the unsaved definition runs (POST /reports:preview) a moment after the last edit; the previous
@@ -475,6 +478,19 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
                                 ))}
                               </Select>
                             </div>
+                            {ds.time_dimension && (
+                              <label className="flex items-start gap-2 text-[length:var(--wk-text-sm)] md:col-span-2">
+                                <Checkbox
+                                  className="mt-0.5"
+                                  checked={Boolean(d.compare_previous)}
+                                  onChange={(e) => update(i, { compare_previous: e.target.checked || undefined })}
+                                />
+                                <span>
+                                  {t('builder.comparePrevious')}
+                                  <span className="block text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('builder.comparePreviousHint')}</span>
+                                </span>
+                              </label>
+                            )}
                           </>
                         )}
                       </div>

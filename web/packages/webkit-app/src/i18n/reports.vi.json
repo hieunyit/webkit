@@ -41,7 +41,15 @@
     "restored": "Đã khôi phục dashboard.",
     "restore": "Khôi phục",
     "hiddenCount": "Dashboard đã ẩn ({{count}})",
-    "allHidden": "Tất cả dashboard đang bị ẩn. Hãy khôi phục một dashboard ở trên để hiển thị lại."
+    "allHidden": "Tất cả dashboard đang bị ẩn. Hãy khôi phục một dashboard ở trên để hiển thị lại.",
+    "filters": "Bộ lọc",
+    "addFilter": "Thêm bộ lọc",
+    "removeFilter": "Bỏ bộ lọc {{field}}",
+    "filterValue": "Chọn {{field}}",
+    "applyFilter": "Áp dụng",
+    "cancelFilter": "Huỷ thêm bộ lọc",
+    "clearFilters": "Xoá tất cả",
+    "filterIgnored": "Thẻ này không lọc được theo: {{fields}}"
   },
   "layout": {
     "selectedWidget": "Thẻ #{{n}}",
@@ -117,7 +125,9 @@
     "previewIdle": "Chọn dataset để xem trước.",
     "previewEmpty": "Chọn dataset cho ít nhất một nguồn, bản xem trước sẽ hiện ở đây.",
     "previewUpdating": "Đang cập nhật…",
-    "previewLive": "Tự cập nhật khi bạn chỉnh sửa."
+    "previewLive": "Tự cập nhật khi bạn chỉnh sửa.",
+    "comparePrevious": "So sánh với kỳ trước",
+    "comparePreviousHint": "Hiện mức tăng/giảm so với khoảng thời gian liền trước, cùng độ dài."
   },
   "op": {
     "ne": "khác",
@@ -139,7 +149,10 @@
     "view": "Kiểu hiển thị",
     "view_chart": "Biểu đồ",
     "view_table": "Bảng",
-    "view_list": "Danh sách"
+    "view_list": "Danh sách",
+    "vsPrevious": "{{pct}}% so với kỳ trước ({{value}})",
+    "previousValue": "Kỳ trước: {{value}}",
+    "total": "Tổng {{metric}}:"
   },
   "error": {
     "permission_denied": "Bạn không có quyền xem nguồn này ({{permission}}).",
