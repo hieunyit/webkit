@@ -8,6 +8,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Nhật ký kiểm toán: ô "Đến ngày" không còn bị cắt chữ ("2026-12..."); hai ô ngày rộng theo nội dung.
 - Đổi ngôn ngữ (menu người dùng hoặc Cài đặt) áp ngay và giữ khi chuyển trang. Trước đây hồ sơ trong app vẫn mang ngôn
   ngữ cũ nên giao diện bị đổi ngược lại cho tới khi tải lại trang.
 - Gói JS ban đầu nhẹ hơn khoảng 5 KB gzip (152,00 xuống 146,8 KB): bộ chữ lõi tiếng Anh chỉ tải khi người dùng dùng tiếng
