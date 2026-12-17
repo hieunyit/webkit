@@ -591,6 +591,7 @@ export default function ReportsPage() {
                       }
                       datasetByID={datasetByID}
                       lang={lang}
+                      filters={appliedFilters}
                       editMode={editLayout}
                       selectedIdx={selectedWidget}
                       onSelect={setSelectedWidget}

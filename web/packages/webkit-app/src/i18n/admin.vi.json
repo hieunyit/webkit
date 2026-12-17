@@ -188,7 +188,8 @@
       "chooseDate": "Chọn ngày",
       "chooseDateTime": "Chọn ngày và giờ",
       "actorPlaceholder": "Lọc theo người thực hiện",
-      "rangeTooLong": "Mỗi lần chỉ xem được tối đa 92 ngày. Hãy chọn khoảng ngày ngắn hơn (chọn cả \"Đến ngày\" nếu muốn xem dữ liệu cũ)."
+      "rangeTooLong": "Mỗi lần chỉ xem được tối đa 92 ngày. Hãy chọn khoảng ngày ngắn hơn (chọn cả \"Đến ngày\" nếu muốn xem dữ liệu cũ).",
+      "module": "Module"
     },
     "users": {
       "actionEnable": "Bật lại tài khoản",

@@ -106,6 +106,32 @@ describe('core reports (R2)', () => {
     expect(within(region).queryByRole('button', { name: /export csv|xuất csv/i })).not.toBeInTheDocument();
   });
 
+  it('a bar opens the records behind it (dataset drill-down), keeping the row value', async () => {
+    const drillable = {
+      items: [
+        {
+          ...datasets.items[0],
+          drill_down: { path: '/inventory', query: { tab: 'list' }, params: [{ param: 'kind', dimension: 'kind' }] },
+        },
+      ],
+    };
+    const r = renderModule(reports, {
+      path: '/test-reports',
+      permissions: ['reports:read'],
+      api: {
+        'GET /reports/datasets': drillable,
+        [`GET /reports/${overview.id}/results`]: run,
+        'GET /reports': { items: [overview] },
+      },
+    });
+    const svg = await within(await screen.findByTestId('report-sources')).findByTestId('report-bar');
+    const bar = await within(svg).findByRole('link', { name: /server: 7/ });
+    fireEvent.click(bar);
+    await waitFor(() => expect(r.history.location.pathname).toBe('/inventory'));
+    expect(new URLSearchParams(r.history.location.search).get('kind')).toBe('server');
+    expect(new URLSearchParams(r.history.location.search).get('tab')).toBe('list');
+  });
+
   it('the builder previews an unsaved definition live, with only allowlisted fields', async () => {
     const r = renderModule(reports, {
       path: '/test-reports',

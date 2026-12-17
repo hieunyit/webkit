@@ -1,0 +1,73 @@
+[
+  {
+    "Execution Time": 0.085,
+    "Plan": {
+      "Actual Loops": 1,
+      "Actual Rows": 50,
+      "Actual Startup Time": 0.024,
+      "Actual Total Time": 0.069,
+      "Async Capable": false,
+      "Local Dirtied Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Written Blocks": 0,
+      "Node Type": "Limit",
+      "Parallel Aware": false,
+      "Plan Rows": 50,
+      "Plan Width": 49,
+      "Plans": [
+        {
+          "Actual Loops": 1,
+          "Actual Rows": 50,
+          "Actual Startup Time": 0.023,
+          "Actual Total Time": 0.063,
+          "Alias": "users",
+          "Async Capable": false,
+          "Index Name": "users_created_idx",
+          "Local Dirtied Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Written Blocks": 0,
+          "Node Type": "Index Scan",
+          "Parallel Aware": false,
+          "Parent Relationship": "Outer",
+          "Plan Rows": 50000,
+          "Plan Width": 49,
+          "Relation Name": "users",
+          "Scan Direction": "Forward",
+          "Shared Dirtied Blocks": 0,
+          "Shared Hit Blocks": 5,
+          "Shared Read Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Startup Cost": 0.41,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0,
+          "Total Cost": 4757.79
+        }
+      ],
+      "Shared Dirtied Blocks": 0,
+      "Shared Hit Blocks": 5,
+      "Shared Read Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Startup Cost": 0.41,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Total Cost": 5.17
+    },
+    "Planning": {
+      "Local Dirtied Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Written Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Hit Blocks": 2,
+      "Shared Read Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.145,
+    "Settings": {},
+    "Triggers": []
+  }
+]
