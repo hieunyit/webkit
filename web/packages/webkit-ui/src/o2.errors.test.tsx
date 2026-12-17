@@ -26,14 +26,15 @@ describe('O2: ErrorState hiển thị theo code', () => {
     expect(detail).toHaveAttribute('lang', 'en');
   });
 
-  it('TestO_D_ErrorState_networkError', () => {
+  it('TestO_D_ErrorState_networkError', async () => {
     const net = new ApiError({
       status: 0,
       isNetworkError: true,
       problem: { type: 'about:blank', title: 'Network error', status: 0, code: 'network_error', detail: 'Failed to fetch' },
     });
     withI18n(<ErrorState error={net} />, 'en');
-    expect(screen.getByText('Cannot reach the server. Check your connection and try again.')).toBeInTheDocument();
+    // English core strings load on demand (webkit-core i18n).
+    expect(await screen.findByText('Cannot reach the server. Check your connection and try again.')).toBeInTheDocument();
     expect(screen.queryByText('Network error')).not.toBeInTheDocument();
   });
 });

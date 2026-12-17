@@ -141,7 +141,8 @@ describe('CSV-01: ExportDialog', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     mount(<ExportDialog open onClose={() => {}} kind="inventory.resources" filter={{ env: 'prod' }} title="Export" />, fetchMock as never);
-    fireEvent.click(screen.getByRole('button', { name: 'Start export' }));
+    // English core strings load on demand (webkit-core i18n): wait for them.
+    fireEvent.click(await screen.findByRole('button', { name: 'Start export' }));
     expect(await screen.findByText('Running', {}, { timeout: 3000 })).toBeInTheDocument();
     expect(await screen.findByText('Export complete', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText('7 rows')).toBeInTheDocument();

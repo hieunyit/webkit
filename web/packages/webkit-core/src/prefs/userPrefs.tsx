@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useAuth, useOptionalAuth } from '../auth/AuthContext';
 import { SUPPORTED_LOCALES, type SupportedLocale } from '../i18n/index';
@@ -34,8 +34,13 @@ export function PreferencesSync(): null {
   useEffect(() => {
     if (timezone !== undefined) writePrefCache('timezone', timezone);
   }, [timezone]);
+  // Apply the server's locale when it changes (sign-in, a newer profile), not on every render: the language switch
+  // changes i18n first and the profile in this context may still hold the old locale (refreshSession does not reload
+  // /me), so comparing with i18n.language on each render switched the language straight back until a page reload.
+  const appliedLocale = useRef<string | null>(null);
   useEffect(() => {
-    if (!isSupportedLocale(locale)) return;
+    if (!isSupportedLocale(locale) || appliedLocale.current === locale) return;
+    appliedLocale.current = locale;
     writePrefCache('locale', locale);
     if (i18n.language !== locale) void i18n.changeLanguage(locale);
   }, [locale, i18n]);

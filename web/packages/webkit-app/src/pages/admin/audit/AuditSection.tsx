@@ -3,9 +3,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
-import { CalendarDays, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAuth, usePermission, type AuditEvent } from '@hieunyit/webkit-core';
-import { Alert, Badge, Button, CopyableValue, ListPage, RelativeTime } from '@hieunyit/webkit-ui';
+import { Alert, Badge, Button, CopyableValue, ListPage, RelativeTime, Select } from '@hieunyit/webkit-ui';
 import { ExportDialog } from '../../../dataio/ExportDialog';
 import { PAGE_SIZE_FIELD, PAGE_TOKEN_FIELD, pageSizeProps, pagerProps, useUrlPagination, useUrlState } from '../../../lib/urlState';
 import { SubjectPicker } from '../../../lib/SubjectPicker';
@@ -222,7 +222,9 @@ export function AuditSection() {
         ? '30'
         : url.from === daysAgo(89) && url.to === localDateValue(new Date())
           ? '90'
-          : '';
+          : url.from || url.to
+            ? 'custom'
+            : '';
 
   const setDatePreset = (days: number) => {
     const end = new Date();
@@ -294,21 +296,29 @@ export function AuditSection() {
           <div role="group" aria-label={t('admin.audit.dateRange')} className="inline-flex w-fit max-w-full min-w-0 flex-wrap items-center gap-1.5">
             <AuditDatePicker id="audit-from-date" label={t('admin.audit.from')} value={url.from} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} max={url.to || undefined} open={openDatePicker === 'from'} onOpenChange={(open) => setOpenDatePicker(open ? 'from' : null)} onChange={(from) => setUrl({ from, page_token: '' })} />
             <AuditDatePicker id="audit-to-date" label={t('admin.audit.to')} value={url.to} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} min={url.from || undefined} open={openDatePicker === 'to'} onOpenChange={(open) => setOpenDatePicker(open ? 'to' : null)} onChange={(to) => setUrl({ to, page_token: '' })} />
-            <details className="relative min-w-0 text-[length:var(--wk-text-xs)]">
-              <summary className="inline-flex h-8 w-fit cursor-pointer items-center rounded-[var(--wk-r-2)] border border-dashed border-[var(--wk-border)] px-2 text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-fg)]">{t('admin.audit.quickRanges')}</summary>
-              <div className="mt-1 flex flex-wrap items-center gap-1" role="group" aria-label={t('admin.audit.quickRanges')}>
-                {[7, 30, 90].map((days) => (
-                  <Button key={days} type="button" size="sm" variant={activeDatePreset === String(days) ? 'secondary' : 'ghost'} aria-pressed={activeDatePreset === String(days)} onClick={() => setDatePreset(days)}>
-                    {t(`admin.audit.last${days}Days`)}
-                  </Button>
-                ))}
-                {(url.from || url.to) && (
-                  <Button type="button" size="sm" variant="ghost" className="gap-1" onClick={() => setUrl({ from: '', to: '', page_token: '' })}>
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />{t('admin.audit.clearDates')}
-                  </Button>
-                )}
-              </div>
-            </details>
+            {/* Same control as the dashboard time range (reports): one list, the first entry is "all time". */}
+            <Select
+              aria-label={t('admin.audit.quickRanges')}
+              value={activeDatePreset}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === '') setUrl({ from: '', to: '', page_token: '' });
+                else if (value !== 'custom') setDatePreset(Number(value));
+              }}
+              className="h-8 w-36 text-[length:var(--wk-text-xs)]"
+            >
+              <option value="">{t('admin.audit.allTime')}</option>
+              {[7, 30, 90].map((days) => (
+                <option key={days} value={String(days)}>
+                  {t('admin.audit.rangeDaysOption', { days })}
+                </option>
+              ))}
+              {activeDatePreset === 'custom' && (
+                <option value="custom" disabled>
+                  {t('admin.audit.customRange')}
+                </option>
+              )}
+            </Select>
           </div>
           {!url.actor && (
             <div className="w-60">

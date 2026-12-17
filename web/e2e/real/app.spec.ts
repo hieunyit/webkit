@@ -321,3 +321,24 @@ test('tệp đính kèm: tải lên ảnh rồi tải xuống qua URL ký sẵn;
   await expect(dlg.getByRole('alert')).toHaveText('Loại file này không được phép.');
   await page.keyboard.press('Escape');
 });
+
+// Đổi ngôn ngữ ở menu người dùng áp ngay và giữ khi chuyển trang trong app, không cần tải lại. Trước đây hồ sơ trong
+// app vẫn mang locale cũ (refreshSession không nạp lại /me) nên PreferencesSync đổi ngược lại tới khi tải lại trang.
+test('đổi ngôn ngữ từ menu người dùng áp ngay và giữ khi chuyển trang', async () => {
+  const nav = page.getByRole('navigation').first();
+  await page.goto('/');
+  await expect(nav.getByText('Người dùng và nhóm', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: /Menu người dùng/ }).click();
+  await page.getByRole('menuitem', { name: /Ngôn ngữ/ }).click();
+  await expect(nav.getByText('Users & Groups', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1000);
+  await nav.getByText('Security', { exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/security/);
+  await expect(nav.getByText('Users & Groups', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Security');
+  // Back to Vietnamese for whatever runs after.
+  await page.getByRole('button', { name: /User menu/ }).click();
+  await page.getByRole('menuitem', { name: /Language/ }).click();
+  await expect(nav.getByText('Người dùng và nhóm', { exact: true })).toBeVisible();
+});
