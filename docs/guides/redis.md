@@ -26,8 +26,10 @@ Redis là thành phần chuẩn của mọi bản triển khai: `serve` từ ch�
 - `maxmemory-policy volatile-ttl`. Không cần lưu xuống đĩa: mất dữ liệu chỉ làm chậm vài giây.
 - User riêng, chỉ có quyền cần thiết:
   ```
-  ACL SETUSER webkit on >MẬT_KHẨU resetkeys ~wk:webkit:production:* resetchannels -@all +ping +hello +client|setinfo +select +get +mget +set +del +sadd +smembers +pexpire +pttl +incrby +eval +evalsha
+  ACL SETUSER webkit on >MẬT_KHẨU resetkeys ~wk:webkit:production:* resetchannels -@all +ping +hello +client|setinfo +select +get +mget +set +del +sadd +smembers +pexpire +pttl +incrby +eval +evalsha +xgroup|create +xadd +xreadgroup +xautoclaim +xack +xdel
   ```
+  Các lệnh `x*` là của hàng đợi việc nền (Redis Stream chỉ mang mã job; trạng thái và dữ liệu job vẫn ở PostgreSQL).
+  Test `TestRedis_DocumentedACL*` kiểm rằng dòng ACL này đủ cho mọi lệnh app dùng: thêm lệnh mới thì sửa cả dòng này.
 
 ## Độ trễ của quyền
 Khoá tài khoản, đăng xuất, đổi vai trò hay nhóm có hiệu lực ngay ở request kế tiếp, vì cache bị xoá khi giao dịch commit. Request ghi và `/auth/*` luôn đọc PostgreSQL.

@@ -87,8 +87,8 @@ lost on crash; one DDL, no new technology). Only if the thresholds still hold, a
 - Managed Redis/Valkey or Sentinel/Cluster with automatic failover; a single unreplicated node is not acceptable for
   production (but see fallback: losing it must not take the app down).
 - TLS (`rediss://`) mandatory when `app.deploy_env=production`, with CA verification, same rule as `db.url` (SEC-18).
-- ACL user per deployment with only the commands used (`+get +set +incrby +pexpire +del +eval +evalsha +ping` on
-  key pattern `wk:<release>:*`); password from the Secret (`WEBKIT_REDIS_URL`, env only, never in webkit.yaml).
+- ACL user per deployment with only the commands used, on key pattern `wk:<release>:*`. The exact list lives in
+  docs/guides/redis.md and `TestRedis_DocumentedACL*` keeps it complete (the job stream added the `x*` commands); password from the Secret (`WEBKIT_REDIS_URL`, env only, never in webkit.yaml).
 - `maxmemory-policy volatile-ttl` (every key has a TTL); persistence not required for counters, AOF `everysec`
   recommended when idempotency keys move (a lost key re-executes a retried write within 24 h).
 - NetworkPolicy egress rule to the Redis endpoint only; metrics `webkit_redis_*` (latency, errors, fallbacks) and

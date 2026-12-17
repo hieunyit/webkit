@@ -130,7 +130,9 @@ func (c *Client) ReadJob(ctx context.Context, consumer string) (*JobMessage, err
 	var message *JobMessage
 	err := c.do(ctx, "job_stream_read", func(ctx context.Context) error {
 		streams, err := c.rdb.XReadGroup(ctx, &redis.XReadGroupArgs{
-			Group: c.jobGroup(), Consumer: consumer, Streams: []string{c.jobStreamKey(), ">"}, Count: 1,
+			// Block -1 sends no BLOCK argument: go-redis turns the zero value into BLOCK 0, which waits forever on an
+			// empty stream and makes every idle poll time out (and count as an outage).
+			Group: c.jobGroup(), Consumer: consumer, Streams: []string{c.jobStreamKey(), ">"}, Count: 1, Block: -1,
 		}).Result()
 		if errors.Is(err, redis.Nil) {
 			return nil
@@ -274,7 +276,28 @@ func (c *Client) try(ctx context.Context, op string, fn func(context.Context) er
 	if errors.Is(err, redis.ErrPoolTimeout) { // this pod is busy, Redis is not down: no cooldown for the other calls
 		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
+	if isErrorReply(err) { // Redis answered (NOPERM, WRONGTYPE, NOGROUP...): a bug or a misconfiguration, not an outage
+		return err
+	}
 	c.failures.Add(1)
 	c.downUntil.Store(time.Now().Add(c.cooldown).UnixNano())
 	return fmt.Errorf("%w: %w", ErrUnavailable, err)
+}
+
+// unavailableReplies are error replies of a server that cannot serve now (loading, a replica after failover, busy):
+// those are outages. Every other error reply is an answer and must not cut the other operations off with a cooldown.
+var unavailableReplies = []string{"LOADING", "READONLY", "MASTERDOWN", "BUSY ", "TRYAGAIN", "CLUSTERDOWN"}
+
+func isErrorReply(err error) bool {
+	var reply redis.Error
+	if !errors.As(err, &reply) {
+		return false
+	}
+	msg := reply.Error()
+	for _, p := range unavailableReplies {
+		if strings.HasPrefix(msg, p) {
+			return false
+		}
+	}
+	return true
 }

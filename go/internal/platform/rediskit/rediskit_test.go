@@ -3,8 +3,12 @@ package rediskit
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net"
+	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -186,5 +190,179 @@ func TestRedis_OutageFailsFast(t *testing.T) {
 	}
 	if d := time.Since(start); d > 50*time.Millisecond || c.Failures() != 1 {
 		t.Fatalf("cooldown: %v, failures %d", d, c.Failures())
+	}
+}
+
+// An empty stream answers at once: XREADGROUP without BLOCK. With BLOCK 0 (the go-redis zero value) every idle poll
+// waited until the operation timeout and tripped the cooldown of the whole client (rate limits, principal cache).
+func TestRedis_ReadJobOnEmptyStreamReturnsAtOnce(t *testing.T) {
+	c := testClient(t, "wktest:jobs:"+uuid.NewString()+":")
+	ctx := context.Background()
+	if err := c.EnsureJobGroup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	message, err := c.ReadJob(ctx, "worker-a")
+	if err != nil || message != nil || time.Since(start) > 500*time.Millisecond || c.Failures() != 0 {
+		t.Fatalf("empty stream: message %+v, err %v after %v, failures %d", message, err, time.Since(start), c.Failures())
+	}
+}
+
+type replyErr string
+
+func (e replyErr) Error() string { return string(e) }
+func (replyErr) RedisError()     {}
+
+// An error reply is an answer: no cooldown for the other operations. A server that cannot serve now is an outage.
+func TestRedis_ErrorReplyIsNotAnOutage(t *testing.T) {
+	c := &Client{timeout: time.Second, cooldown: time.Minute}
+	err := c.do(context.Background(), "test", func(context.Context) error {
+		return replyErr("NOPERM User webkit has no permissions to run the 'xadd' command")
+	})
+	if err == nil || errors.Is(err, ErrUnavailable) || c.Failures() != 0 {
+		t.Fatalf("NOPERM: %v, failures %d", err, c.Failures())
+	}
+	if err := c.do(context.Background(), "test", func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("cooldown after an error reply: %v", err)
+	}
+	err = c.do(context.Background(), "test", func(context.Context) error { return replyErr("LOADING Redis is loading the dataset in memory") })
+	if !errors.Is(err, ErrUnavailable) || c.Failures() != 1 {
+		t.Fatalf("LOADING: %v, failures %d", err, c.Failures())
+	}
+}
+
+const redisGuide = "../../../../docs/guides/redis.md"
+
+// documentedACL returns the ACL SETUSER line of docs/guides/redis.md.
+func documentedACL(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(redisGuide)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if line = strings.TrimSpace(line); strings.HasPrefix(line, "ACL SETUSER ") {
+			return line
+		}
+	}
+	t.Fatal("no ACL SETUSER line in " + redisGuide)
+	return ""
+}
+
+// clientCommands maps the go-redis methods rediskit calls to the commands they send.
+var clientCommands = map[string][]string{
+	"XGroupCreateMkStream": {"xgroup|create"}, "XAdd": {"xadd"}, "XReadGroup": {"xreadgroup"}, "XAutoClaim": {"xautoclaim"},
+	"MGet": {"mget"}, "Ping": {"ping"}, "Close": nil,
+}
+
+// Every command the app sends (go-redis calls of this package and redis.call of every Lua script) is in the documented
+// ACL. A new command without a doc change fails here, not in production with NOPERM.
+func TestRedis_DocumentedACLCoversEveryCommand(t *testing.T) {
+	allowed := map[string]bool{}
+	for _, f := range strings.Fields(documentedACL(t)) {
+		if strings.HasPrefix(f, "+") {
+			allowed[strings.ToLower(f[1:])] = true
+		}
+	}
+	need := map[string]string{"evalsha": "Script.Run", "eval": "Script.Run (NOSCRIPT fallback)", "hello": "connection", "select": "connection (db in the URL)"}
+	src, err := os.ReadFile("rediskit.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range regexp.MustCompile(`c\.rdb\.([A-Z][A-Za-z]+)\(`).FindAllStringSubmatch(string(src), -1) {
+		cmds, ok := clientCommands[m[1]]
+		if !ok {
+			t.Errorf("rediskit calls rdb.%s: add its command to clientCommands and to the ACL of %s", m[1], redisGuide)
+		}
+		for _, c := range cmds {
+			need[c] = "rdb." + m[1]
+		}
+	}
+	call := regexp.MustCompile(`redis\.call\('([A-Za-z]+)'`)
+	err = filepath.WalkDir("../../..", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		for _, m := range call.FindAllStringSubmatch(string(b), -1) {
+			need[strings.ToLower(m[1])] = p
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(need) < 15 {
+		t.Fatalf("found only %d commands: the scan is broken", len(need))
+	}
+	for cmd, where := range need {
+		if !allowed[cmd] {
+			t.Errorf("command %s (%s) is missing from the ACL of %s", cmd, where, redisGuide)
+		}
+	}
+}
+
+// The documented ACL works end to end: a Redis user created from the guide's line runs the job stream and the limiter.
+func TestRedis_DocumentedACLWorks(t *testing.T) {
+	admin := testClient(t, "wktest:acladmin:")
+	u, _ := url.Parse(os.Getenv("WEBKIT_TEST_REDIS"))
+	name, pass, prefix := "wktest-acl-"+uuid.NewString()[:8], uuid.NewString(), "wktest:acl:"+uuid.NewString()+":"
+	args := []any{}
+	for _, f := range strings.Fields(documentedACL(t))[2:] { // after ACL SETUSER
+		switch {
+		case f == "webkit":
+			f = name
+		case strings.HasPrefix(f, ">"):
+			f = ">" + pass
+		case strings.HasPrefix(f, "~"):
+			f = "~" + prefix + "*"
+		}
+		args = append(args, f)
+	}
+	ctx := context.Background()
+	if err := admin.rdb.Do(ctx, append([]any{"ACL", "SETUSER", name}, args[1:]...)...).Err(); err != nil {
+		t.Skipf("cannot create an ACL user on the test Redis: %v", err)
+	}
+	t.Cleanup(func() { _ = admin.rdb.Do(context.Background(), "ACL", "DELUSER", name).Err() })
+	u.User = url.UserPassword(name, pass)
+	c, err := New(Options{URL: u.String(), Prefix: prefix, KeySecret: testSecret, Timeout: 2 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if err := c.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.EnsureJobGroup(ctx); err != nil {
+		t.Fatal("xgroup:", err)
+	}
+	if err := c.PublishJob(ctx, uuid.NewString()); err != nil {
+		t.Fatal("xadd:", err)
+	}
+	if _, _, err := c.ClaimPendingJob(ctx, "w", "0-0", time.Minute); err != nil {
+		t.Fatal("xautoclaim:", err)
+	}
+	m, err := c.ReadJob(ctx, "w")
+	if err != nil || m == nil {
+		t.Fatal("xreadgroup:", m, err)
+	}
+	if err := c.AckJob(ctx, m.ID); err != nil {
+		t.Fatal("xack/xdel:", err)
+	}
+	l := NewLimiter(c)
+	if _, err := l.Allow(ctx, "s", "k", 5, time.Minute); err != nil {
+		t.Fatal("limiter:", err)
+	}
+	if _, err := l.AddBatch(ctx, "s", []string{"a", "b"}, []int{1, 2}, time.Minute); err != nil {
+		t.Fatal("limiter batch:", err)
+	}
+	if _, err := c.MGet(ctx, c.Plain("x")); err != nil {
+		t.Fatal("mget:", err)
+	}
+	if c.Failures() != 0 {
+		t.Fatalf("failures %d", c.Failures())
 	}
 }

@@ -58,6 +58,11 @@ Mỗi plugin biên dịch vào image đăng nhập Postgres bằng role riêng `
 8. **Migration của plugin chạy bằng role plugin** (P7): Job migrate tạo role và schema, cấp tạm `CREATE` trên schema `<id>` và quyền ghi bảng `goose_db_version`, rồi **đăng nhập bằng `webkit_plugin_<id>`** (mật khẩu ở mục 2) để chạy migration; xong thì thu hồi. pg_hba phải cho role plugin đăng nhập từ Job migrate (giống pod app). Migration plugin bị từ chối nếu có `DO`, `EXECUTE`, `$$`, `SECURITY DEFINER`, `GRANT/REVOKE`, `SET/RESET ROLE`, tham chiếu `core.*`.
 9. **Bí mật của plugin** (`Deps.Secrets`): thêm `WEBKIT_PLUGIN_<ID>_<TÊN>` qua `extraEnv` hoặc `secrets.appKeys`, và khai tên trong `capabilities.secrets`. Plugin không đọc được `_DB_PASSWORD`/`_DB_URL` của chính nó.
 
+### 2.1d Nâng cấp lên bản có Báo cáo trong lõi
+Migration `202612251200_reports_core` chép dashboard từ `reports.reports` sang `core.reports`, xoá plugin `reports` khỏi danh sách và tắt đăng nhập của role `webkit_plugin_reports`. Schema `reports` được giữ lại để rollback.
+- Nếu role migrate không có ADMIN OPTION trên `webkit_plugin_reports` (role do DBA tạo), migration vẫn chạy xong và ghi cảnh báo `cannot disable the login of the retired role`. Khi đó DBA chạy bằng superuser: `ALTER ROLE webkit_plugin_reports NOLOGIN;`
+- Xoá hẳn schema và role sau khi chắc không rollback: `DROP SCHEMA reports CASCADE; DROP ROLE webkit_plugin_reports;`
+
 ### 2.1c Plugin: quyền PUBLIC mặc định và watchdog (P7)
 - Role migrate là **superuser**: provision tự thu hồi khỏi PUBLIC quyền `TEMPORARY` trên database, các hàm advisory lock (`pg_advisory_*`, `pg_try_advisory_*`) và tạo large object (`lo_create`, `lo_creat`, `lo_from_bytea`), rồi cấp lại cho `webkit_app`, `webkit_privacy` và role migrate. Role đăng nhập khác cần các quyền này thì cấp thêm bằng tay.
 - Role migrate **không phải superuser** nhưng là owner database: chỉ thu hồi được `TEMPORARY`. Muốn thu hồi nốt phần hàm, DBA chạy một lần bằng superuser: `REVOKE EXECUTE ON FUNCTION pg_advisory_lock(bigint), pg_try_advisory_lock(bigint), lo_create(oid), lo_from_bytea(oid, bytea) /* ... danh sách trong pluginiso.publicFuncs */ FROM PUBLIC;` rồi `GRANT EXECUTE ... TO webkit_app, <role migrate>;`. Không làm thì watchdog vẫn ngắt phiên plugin giữ advisory lock quá `plugins.watchdog.advisory_hold` (mặc định 30s).

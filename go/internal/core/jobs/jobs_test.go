@@ -337,9 +337,18 @@ func TestJobs_RedisUnavailableFallsBackToPostgres(t *testing.T) {
 	if err != nil || id == uuid.Nil {
 		t.Fatalf("enqueue: id=%s err=%v", id, err)
 	}
+	// The dispatcher waits for the next poll (worked=false, no hot loop) and releases its publish claim; an outage is
+	// not an error of the step (the Redis metrics and alert report it, not one log line per poll).
+	if dispatched, err := svc.DispatchRedisOnce(ctx); err != nil || dispatched {
+		t.Fatalf("dispatch during an outage: dispatched=%v err=%v", dispatched, err)
+	}
+	var published *time.Time
+	if err := pool.QueryRow(ctx, `SELECT redis_published_at FROM core.jobs WHERE id=$1`, id).Scan(&published); err != nil || published != nil {
+		t.Fatalf("publish claim not released: %v %v", published, err)
+	}
 	worked, err := svc.ProcessRedisOnce(ctx, "fallback-consumer")
-	if err == nil || !worked {
-		t.Fatalf("Redis outage should report the transport error and processed DB fallback: worked=%v err=%v", worked, err)
+	if err != nil || !worked {
+		t.Fatalf("Redis outage should silently run the job from PostgreSQL: worked=%v err=%v", worked, err)
 	}
 	rec, err := svc.Get(ctx, id)
 	if err != nil || rec.Status != jobs.StatusSucceeded || calls.Load() != 1 {

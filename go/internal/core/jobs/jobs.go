@@ -478,7 +478,12 @@ func (s *Service) DispatchRedisOnce(ctx context.Context) (bool, error) {
 		resetCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
 		_, _ = store.New(s.DB).ResetJobRedisDispatch(resetCtx, store.ResetJobRedisDispatchParams{ID: id, AttemptAt: now})
-		return true, err
+		// worked=false: the loop waits for the next poll instead of claiming and resetting the same job in a hot loop.
+		// An outage is reported by the Redis metrics and alert; the workers keep running the job from PostgreSQL.
+		if errors.Is(err, rediskit.ErrUnavailable) {
+			return false, nil
+		}
+		return false, err
 	}
 	if w := s.wake.Load(); w != nil {
 		w.jobs.Broadcast()
@@ -495,7 +500,7 @@ func (s *Service) ProcessRedisOnce(ctx context.Context, consumer string) (bool, 
 	if !s.redisGroupReady.Load() {
 		if err := s.Redis.EnsureJobGroup(ctx); err != nil {
 			worked, dbErr := s.ProcessOnce(ctx)
-			return worked, errors.Join(err, dbErr)
+			return worked, errors.Join(redisStepErr(err), dbErr)
 		}
 		s.redisGroupReady.Store(true)
 	}
@@ -525,7 +530,7 @@ func (s *Service) ProcessRedisOnce(ctx context.Context, consumer string) (bool, 
 	}
 	if err != nil {
 		worked, dbErr := s.ProcessOnce(ctx)
-		return worked, errors.Join(err, dbErr)
+		return worked, errors.Join(redisStepErr(err), dbErr)
 	}
 	if message == nil {
 		return false, nil
@@ -538,9 +543,19 @@ func (s *Service) ProcessRedisOnce(ctx context.Context, consumer string) (bool, 
 		}
 	}
 	if err := s.Redis.AckJob(ctx, message.ID); err != nil {
-		return true, err
+		return true, redisStepErr(err)
 	}
 	return true, nil
+}
+
+// redisStepErr drops an outage from the step error: the step fell back to PostgreSQL, and logging the outage on every
+// poll of every worker would flood the log (webkit_redis_errors_total and WebkitRedisFailing report it). Other errors
+// (an ACL without the stream commands) stay visible.
+func redisStepErr(err error) error {
+	if errors.Is(err, rediskit.ErrUnavailable) {
+		return nil
+	}
+	return err
 }
 
 const reclaimEvery = 15 * time.Second
