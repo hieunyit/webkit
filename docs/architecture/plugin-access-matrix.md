@@ -18,6 +18,23 @@ mới thay cho các dòng "GRANT EXECUTE cho **mọi** plugin" và "thiếu dòn
 Trạng thái plugin (disabled, tripped...) không đổi quyền; vẫn chặn theo dòng như mục 2 (nghĩa vụ dữ liệu giữ nguyên).
 Kiểm chứng: `TestPR05_LifecycleMatrix` (sinh từ catalog), `TestPR05_G3_OrphanRole`, `TestPR05_RevocationOnOpenConnection`,
 `TestPR04_InventoryKeepsItsGrants`, `TestCoreAPICatalogGrantsMatchSQL`, `TestR_1_ExternalProvisioning`.
+**Cập nhật PR-09 (nhánh `feat/core-api-reporting-range`, migration `202612271100_core_api_reporting_range.sql`).** Hai hàm
+theo khoảng thời gian thay cho hai view audit; năm view `stats_*` được phân loại là thống kê **toàn hệ thống** (không actor,
+không scope), bản theo actor là dataset (`docs/guides/reporting.md` §3):
+
+| View | Phân loại | Bản cho người dùng (actor) | Quyết định |
+|---|---|---|---|
+| `stats_users_by_status` | toàn hệ thống | `core.users_by_status` | giữ (view = bảng gốc, chi phí là aggregate) |
+| `stats_logins_daily` | toàn hệ thống | `core.logins_daily` | thay bằng `stats_logins_range`; deprecate ở PR-16 |
+| `stats_audit_daily` | toàn hệ thống, mọi module | `core.audit_daily` (scope, ẩn nhóm < 5) | thay bằng `stats_audit_range`; deprecate ở PR-16 |
+| `stats_jobs` | toàn hệ thống, mọi module | `core.jobs` | giữ (view = bảng gốc) |
+| `stats_plugins` | toàn hệ thống | `core.plugins` | giữ (chỉ tốn cổng `plugin_may_read`) |
+
+Hai hàm mới không mở thêm quyền: EXECUTE chỉ khi `core_read` đã cấp **và** đã duyệt có đúng view mà hàm thay thế
+(`capability: core_read:<view>`); trong hàm kiểm `core.plugin_caller()` và `core.plugin_may_read('<view>')` (active-only như
+view). Plugin không khai view đó không có gì mới (`TestPR04_InventoryKeepsItsGrants`, `TestPR05_LifecycleMatrix`,
+`TestPR09_StatsRangeFunctions`).
+
 Ký hiệu: OK = cho phép, CHẶN = bị chặn, NV = nhóm "nghĩa vụ dữ liệu" (xem mục 2). "Đã duyệt" = nằm trong `core.plugins.approved_capabilities`.
 
 ## 1. Đối tượng core_api
@@ -35,6 +52,8 @@ Ký hiệu: OK = cho phép, CHẶN = bị chặn, NV = nhóm "nghĩa vụ dữ l
 | stats_audit_daily | view | `core_read: stats_audit_daily` | như trên | như trên (đã bỏ cột scope: 231101) | active-only | không |
 | stats_jobs | view | `core_read: stats_jobs` | như trên | như trên | active-only | không |
 | stats_plugins | view | `core_read: stats_plugins` | như trên | như trên | active-only | không |
+| stats_audit_range(p_from date, p_to date) | hàm (PR-09) | `core_read: stats_audit_daily` | EXECUTE khi view đó có trong `core_read` đã cấp và đã duyệt (`core.plugin_core_api_apply`) | như view, ẩn nhóm < 5, tối đa 366 ngày, tối đa 50000 nhóm | active-only (42501) | không |
+| stats_logins_range(p_from date, p_to date) | hàm (PR-09) | `core_read: stats_logins_daily` | như trên | như view, tối đa 366 ngày | active-only (42501) | không |
 | audit_append | hàm | `audit_actions` (+ `AuditAction.Fields`) | ~~GRANT EXECUTE cho **mọi** plugin~~ PR-04: chỉ khi `audit_actions` đã duyệt khác rỗng; allowlist trong `core.plugin_grants` | trung bình (ghi audit) | tiền tố + allowlist đã duyệt; không kiểm active | inventory (+ fixture `_evil`) |
 | publish_event | hàm | `events_publish` | như trên | trung bình | như trên | inventory |
 | enqueue_job | hàm | `jobs` | như trên | trung bình | như trên | inventory |

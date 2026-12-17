@@ -206,6 +206,8 @@ func (e *prEnv) call(conn *pgx.Conn, fn, owner string) error {
 		q, args = `SELECT count(*) FROM core_api.user_groups_page($1, NULL, 10)`, []any{e.user}
 	case "group_has_member":
 		q, args = `SELECT core_api.group_has_member(gen_random_uuid(), $1)`, []any{e.user}
+	case "stats_audit_range", "stats_logins_range": // PR-09
+		q = `SELECT count(*) FROM core_api.` + fn + `((now() AT TIME ZONE 'UTC')::date - 30, (now() AT TIME ZONE 'UTC')::date + 1)`
 	default:
 		e.t.Fatalf("no probe for core_api.%s: add one (every catalog function is in the matrix)", fn)
 	}
@@ -448,6 +450,11 @@ func TestPR05_G3_OrphanRole(t *testing.T) {
 	if err := e.call(e.conns[pa], "users_search", pa); prClassify(err, corecatalog.KindFunction, 0) != outBody {
 		t.Errorf("orphan role with a stale EXECUTE on users_search: %v", err)
 	}
+	// a read function gates like its view: the orphan role is refused, not answered (PR-09)
+	e.exec(`GRANT EXECUTE ON FUNCTION core_api.stats_audit_range(date, date) TO ` + role)
+	if err := e.call(e.conns[pa], "stats_audit_range", pa); prClassify(err, corecatalog.KindFunction, 0) != outBody {
+		t.Errorf("orphan role with a stale EXECUTE on stats_audit_range: %v", err)
+	}
 	var n int
 	if err := e.core.QueryRow(ctx, `SELECT count(*)::int FROM core_api.users_contact`).Scan(&n); err != nil || n == 0 {
 		t.Errorf("core role: users_contact %d rows (%v)", n, err)
@@ -571,4 +578,14 @@ func TestPR04_InventoryKeepsItsGrants(t *testing.T) {
 	if w := `GRANT EXECUTE ON FUNCTION core_api.users_search(text, text, uuid, integer), core_api.users_page(text, uuid, integer) TO "webkit_plugin_zzdir"`; !strings.Contains(dir, w) {
 		t.Errorf("users_directory plugin: script lacks %q:\n%s", w, dir)
 	}
+
+	// a read function follows its view: core_read stats_audit_daily gives stats_audit_range, nothing else (PR-09)
+	stats, err := pluginiso.ProvisionSQL([]pluginiso.Grants{{ID: "zzstats", CoreRead: []string{"stats_audit_daily"}}}, "webkit", "webkit_migrate", "webkit_app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := `GRANT EXECUTE ON FUNCTION core_api.stats_audit_range(date, date) TO "webkit_plugin_zzstats"`; !strings.Contains(stats, w) || strings.Contains(stats, "stats_logins_range") {
+		t.Errorf("stats_audit_daily plugin: script must grant exactly stats_audit_range:\n%s", stats)
+	}
+
 }

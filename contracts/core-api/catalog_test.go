@@ -17,7 +17,7 @@ func TestCoreAPICatalogParses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Views()) != 11 || len(c.Functions()) < 11 {
+	if len(c.Views()) != 11 || len(c.Functions()) < 13 {
 		t.Fatalf("views %d, functions %d", len(c.Views()), len(c.Functions()))
 	}
 	if !IsView("users_contact") || IsView("users_publc") || IsView("audit_append") {
@@ -74,6 +74,18 @@ func TestCoreAPICatalogRejectsBadEntries(t *testing.T) {
 		"read function lifecycle": func(s string) string {
 			return strings.Replace(s, "capability: core_read:groups_public\n    grant: capability\n    guard: core.plugin_may_read\n    risk: L1\n    personal_data: []\n    requires_active: false",
 				"capability: core_read:groups_public\n    grant: capability\n    guard: core.plugin_may_read\n    risk: L1\n    personal_data: []\n    requires_active: true", 1)
+		},
+		// PR-07/PR-09: a read function names a catalog view, gates like it and returns a table with its columns
+		"stats read function unknown view": func(s string) string {
+			return strings.Replace(s, "capability: core_read:stats_audit_daily\n    grant: capability", "capability: core_read:stats_audit\n    grant: capability", 1)
+		},
+		"stats read function caller guard": func(s string) string {
+			return strings.Replace(s, "capability: core_read:stats_audit_daily\n    grant: capability\n    guard: core.plugin_may_read",
+				"capability: core_read:stats_audit_daily\n    grant: capability\n    guard: core.plugin_caller", 1)
+		},
+		"stats read function lifecycle": func(s string) string {
+			return strings.Replace(s, "capability: core_read:stats_logins_daily\n    grant: capability\n    guard: core.plugin_may_read\n    risk: L2\n    personal_data: []\n    requires_active: true",
+				"capability: core_read:stats_logins_daily\n    grant: capability\n    guard: core.plugin_may_read\n    risk: L2\n    personal_data: []\n    requires_active: false", 1)
 		},
 		"table without columns": func(s string) string {
 			return strings.Replace(s, "      returns: table\n      columns:\n", "      returns: table\n      zz:\n", 1)

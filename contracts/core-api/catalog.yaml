@@ -153,7 +153,7 @@ objects:
   - id: stats_logins_daily
     kind: view
     version: 1
-    summary: Logins per UTC day and result (aggregate over the whole audit log; no time-range pushdown).
+    summary: Logins per UTC day and result (aggregate over the whole audit log; no time-range pushdown). Superseded by stats_logins_range (deprecation planned, PR-16; docs/guides/reporting.md).
     columns:
       - {name: day, type: date}
       - {name: result, type: text}
@@ -172,7 +172,7 @@ objects:
   - id: stats_audit_daily
     kind: view
     version: 1
-    summary: Audit entries per UTC day, module, action and result (aggregate over the whole audit log, every module).
+    summary: Audit entries per UTC day, module, action and result (aggregate over the whole audit log, every module). Superseded by stats_audit_range (deprecation planned, PR-16; docs/guides/reporting.md).
     columns:
       - {name: day, type: date}
       - {name: module, type: text}
@@ -510,3 +510,57 @@ objects:
     lifecycle: {status: experimental}
     introduced_in: 202612271000_core_api_directory.sql
     defined_in: 202612271000_core_api_directory.sql
+
+  # ---- PR-09 (plan v2 §4.4): range-bound replacements of stats_audit_daily / stats_logins_daily. Granted with the view
+  # ---- they replace (capability core_read:<view>: EXECUTE only while the provisioned core_read lists the view and the
+  # ---- approval covers it); inside, core.plugin_may_read('<view>') (guard: the view's gate, approved, enabled and
+  # ---- active) after core.plugin_caller() (plugin roles only). UTC [p_from, p_to), at most 366 days, filtered on
+  # ---- the raw occurred_at (partition pruning). Experimental until the SDK wrapper (plan v2 Agent 07) has used them;
+  # ---- the views stay for the transition (PR-16).
+  - id: stats_audit_range
+    kind: function
+    version: 1
+    summary: Audit entries per UTC day, module, action and result in [p_from, p_to) (at most 366 days); buckets of fewer than 5 entries dropped, at most 50000 buckets (54000 above).
+    signature:
+      arguments:
+        - {name: p_from, type: date}
+        - {name: p_to, type: date}
+      returns: table
+      columns:
+        - {name: day, type: date}
+        - {name: module, type: text}
+        - {name: action, type: text}
+        - {name: result, type: text}
+        - {name: n, type: bigint}
+    capability: core_read:stats_audit_daily
+    grant: capability
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: []
+    requires_active: true
+    lifecycle: {status: experimental}
+    introduced_in: 202612271100_core_api_reporting_range.sql
+    defined_in: 202612271100_core_api_reporting_range.sql
+
+  - id: stats_logins_range
+    kind: function
+    version: 1
+    summary: Logins per UTC day and result (success/failure) in [p_from, p_to) (at most 366 days).
+    signature:
+      arguments:
+        - {name: p_from, type: date}
+        - {name: p_to, type: date}
+      returns: table
+      columns:
+        - {name: day, type: date}
+        - {name: result, type: text}
+        - {name: n, type: bigint}
+    capability: core_read:stats_logins_daily
+    grant: capability
+    guard: core.plugin_may_read
+    risk: L2
+    personal_data: []
+    requires_active: true
+    lifecycle: {status: experimental}
+    introduced_in: 202612271100_core_api_reporting_range.sql
+    defined_in: 202612271100_core_api_reporting_range.sql

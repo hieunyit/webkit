@@ -1,0 +1,775 @@
+{
+  "started_at": "2026-12-17T22:38:57.581323417Z",
+  "finished_at": "2026-12-17T22:43:45.553774024Z",
+  "database": "wk_bench_rep_standard",
+  "pg_version": "PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "settings": {
+    "default_statistics_target": "100",
+    "effective_cache_size": "524288 8kB",
+    "effective_io_concurrency": "1",
+    "enable_partition_pruning": "on",
+    "huge_pages": "try",
+    "jit": "on",
+    "max_connections": "100",
+    "max_parallel_workers_per_gather": "2",
+    "plan_cache_mode": "auto",
+    "random_page_cost": "4",
+    "seq_page_cost": "1",
+    "server_version": "16.15 (Debian 16.15-1.pgdg13+2)",
+    "shared_buffers": "16384 8kB",
+    "work_mem": "4096 kB"
+  },
+  "dataset": {
+    "anchor_day": "2026-12-17",
+    "audit_months": "12",
+    "audit_rows": "1000000",
+    "groups": "5000",
+    "jobs": "50000",
+    "memberships": "200000",
+    "resources": "500000",
+    "users": "50000"
+  },
+  "table_rows": {
+    "core.audit_events": 1000000,
+    "core.group_members": 200000,
+    "core.groups": 5000,
+    "core.jobs": 50000,
+    "core.plugins": 14,
+    "core.users": 50000,
+    "inventory.resources": 500000
+  },
+  "table_size_mb": {
+    "core.audit_events": 549,
+    "core.group_members": 32,
+    "core.groups": 3,
+    "core.jobs": 26,
+    "core.plugins": 0,
+    "core.users": 39,
+    "inventory.resources": 266
+  },
+  "roles": {
+    "webkit_plugin_corebench": "connlimit=42 search_path=corebench, core_api statement_timeout=10000 lock_timeout=5000 idle_in_transaction_session_timeout=30000",
+    "webkit_plugin_inventory": "connlimit=42 search_path=inventory, core_api statement_timeout=10000 lock_timeout=5000 idle_in_transaction_session_timeout=30000"
+  },
+  "client": "go1.26.12 linux/amd64, 16 CPUs visible",
+  "method": {
+    "budget_per_query": "20s",
+    "cold": "first execution on a new connection (new backend: empty catalog/plan caches, statement not prepared); shared buffers and OS cache are NOT dropped",
+    "concurrency_seconds": "10s",
+    "explain": "one EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON) per step after the warm loop, same role and parameters",
+    "percentile": "nearest rank",
+    "pool_quota": 4,
+    "timing": "client wall time of one query (all steps, rows drained) over localhost, pgx default exec mode (cache_statement, as the platform)",
+    "warm_iterations_max": 200,
+    "warm_iterations_min": 30,
+    "warmup": 10
+  },
+  "queries": [
+    {
+      "file": "09a_stats_audit_daily_30d.sql",
+      "name": "stats_audit_daily.30d_by_module",
+      "class": "stats_audit_daily 30 days",
+      "role": "corebench",
+      "same_as": "ref.audit.30d_by_module",
+      "compare": "ordered",
+      "note": "the last 30 UTC days (+ today) per day and module, filtered on the view's day column.",
+      "steps": [
+        {
+          "sql": "SELECT day, module, sum(n)::bigint AS n FROM core_api.stats_audit_daily\n WHERE day \u003e= (now() AT TIME ZONE 'UTC')::date - 30\n GROUP BY day, module\n ORDER BY day, module"
+        }
+      ],
+      "cold_ms": 1075.126,
+      "warm": {
+        "n": 30,
+        "min_ms": 517.737,
+        "p50_ms": 646.039,
+        "p95_ms": 996.556,
+        "p99_ms": 1189.149,
+        "max_ms": 1189.149,
+        "mean_ms": 689.611
+      },
+      "rows": 217,
+      "result_hash": "2eb237fec1fc02a5",
+      "equivalent": true,
+      "equivalence_note": "217 rows 2eb237fec1fc02a5 vs ref.audit.30d_by_module 217 rows 2eb237fec1fc02a5",
+      "plans": [
+        {
+          "execution_ms": 564.092,
+          "planning_ms": 2.645,
+          "shared_hit": 12,
+          "shared_read": 22924,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 915295,
+          "shape": "Sort \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_* x17"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 17,
+          "audit_partitions_total": 17
+        }
+      ]
+    },
+    {
+      "file": "09b_stats_audit_daily_30d_ref.sql",
+      "name": "ref.audit.30d_by_module",
+      "class": "stats_audit_daily 30 days",
+      "role": "admin",
+      "compare": "ordered",
+      "note": "same days, filtered on occurred_at (partition key) before grouping.",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 30)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2\n ORDER BY 1, 2"
+        }
+      ],
+      "cold_ms": 177.187,
+      "warm": {
+        "n": 200,
+        "min_ms": 62.623,
+        "p50_ms": 96.815,
+        "p95_ms": 113.7,
+        "p99_ms": 123.439,
+        "max_ms": 139.824,
+        "mean_ms": 96.94
+      },
+      "rows": 217,
+      "result_hash": "2eb237fec1fc02a5",
+      "plans": [
+        {
+          "execution_ms": 101.252,
+          "planning_ms": 8.799,
+          "shared_hit": 2945,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 14601,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_* x6"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 6,
+          "audit_partitions_total": 17,
+          "subplans_removed": 11
+        }
+      ]
+    },
+    {
+      "file": "10a_stats_logins_daily_30d.sql",
+      "name": "stats_logins_daily.30d",
+      "class": "stats_logins_daily 30 days",
+      "role": "corebench",
+      "same_as": "ref.logins.30d",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT day, result, n FROM core_api.stats_logins_daily\n WHERE day \u003e= (now() AT TIME ZONE 'UTC')::date - 30\n ORDER BY day, result"
+        }
+      ],
+      "cold_ms": 1062.893,
+      "warm": {
+        "n": 30,
+        "min_ms": 475.515,
+        "p50_ms": 788.697,
+        "p95_ms": 922.526,
+        "p99_ms": 1119.211,
+        "max_ms": 1119.211,
+        "mean_ms": 756.378
+      },
+      "rows": 62,
+      "result_hash": "29a2f25043faef2f",
+      "equivalent": true,
+      "equivalence_note": "62 rows 29a2f25043faef2f vs ref.logins.30d 62 rows 29a2f25043faef2f",
+      "plans": [
+        {
+          "execution_ms": 777.498,
+          "planning_ms": 13.1,
+          "shared_hit": 59,
+          "shared_read": 25937,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 302525,
+          "shape": "Sort \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Bitmap Heap Scan audit_events_* x13",
+            "Bitmap Index Scan (audit_events_2025_12_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_01_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_02_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_03_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_04_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_05_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_06_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_07_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_08_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_09_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_10_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_11_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_12_action_occurred_at_idx)",
+            "Seq Scan audit_events_* x4"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 17,
+          "audit_partitions_total": 17
+        }
+      ]
+    },
+    {
+      "file": "10b_stats_logins_daily_30d_ref.sql",
+      "name": "ref.logins.30d",
+      "class": "stats_logins_daily 30 days",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day,\n       CASE WHEN a.result = 'success' AND a.action \u003c\u003e 'auth.login_failed' THEN 'success' ELSE 'failure' END AS result,\n       count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.action IN ('auth.login', 'sso.login', 'auth.login_failed')\n   AND a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 30)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2\n ORDER BY 1, 2"
+        }
+      ],
+      "cold_ms": 83.173,
+      "warm": {
+        "n": 200,
+        "min_ms": 29.741,
+        "p50_ms": 49.016,
+        "p95_ms": 62.109,
+        "p99_ms": 86.165,
+        "max_ms": 99.679,
+        "mean_ms": 45.346
+      },
+      "rows": 62,
+      "result_hash": "29a2f25043faef2f",
+      "plans": [
+        {
+          "execution_ms": 61.956,
+          "planning_ms": 10.216,
+          "shared_hit": 2204,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Bitmap Heap Scan audit_events_* x2",
+            "Bitmap Index Scan (audit_events_2026_11_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_12_action_occurred_at_idx)",
+            "Seq Scan audit_events_* x4"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 6,
+          "audit_partitions_total": 17,
+          "subplans_removed": 11
+        }
+      ]
+    },
+    {
+      "file": "11a_stats_users_by_status.sql",
+      "name": "stats_users_by_status",
+      "class": "stats_users_by_status",
+      "role": "corebench",
+      "same_as": "ref.users_by_status",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT status, n FROM core_api.stats_users_by_status ORDER BY status"
+        }
+      ],
+      "cold_ms": 50.177,
+      "warm": {
+        "n": 200,
+        "min_ms": 10.383,
+        "p50_ms": 19.048,
+        "p95_ms": 28.641,
+        "p99_ms": 43.449,
+        "max_ms": 50.28,
+        "mean_ms": 19.573
+      },
+      "rows": 5,
+      "result_hash": "53ee80535573eec3",
+      "equivalent": true,
+      "equivalence_note": "5 rows 53ee80535573eec3 vs ref.users_by_status 5 rows 53ee80535573eec3",
+      "plans": [
+        {
+          "execution_ms": 22.597,
+          "planning_ms": 0.169,
+          "shared_hit": 58,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "SortedAggregate",
+          "scans": [
+            "Index Only Scan users (users_status_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "11b_stats_users_by_status_ref.sql",
+      "name": "ref.users_by_status",
+      "class": "stats_users_by_status",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT status, count(*)::bigint AS n FROM core.users GROUP BY status ORDER BY status"
+        }
+      ],
+      "cold_ms": 35.739,
+      "warm": {
+        "n": 200,
+        "min_ms": 9.058,
+        "p50_ms": 15.312,
+        "p95_ms": 18.766,
+        "p99_ms": 26.026,
+        "max_ms": 30.74,
+        "mean_ms": 14.811
+      },
+      "rows": 5,
+      "result_hash": "53ee80535573eec3",
+      "plans": [
+        {
+          "execution_ms": 28.464,
+          "planning_ms": 0.282,
+          "shared_hit": 44,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "SortedAggregate",
+          "scans": [
+            "Index Only Scan users (users_status_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "12a_stats_jobs.sql",
+      "name": "stats_jobs",
+      "class": "stats_jobs",
+      "role": "corebench",
+      "same_as": "ref.jobs",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT state, kind, n FROM core_api.stats_jobs ORDER BY state, kind"
+        }
+      ],
+      "cold_ms": 123.77,
+      "warm": {
+        "n": 200,
+        "min_ms": 27.254,
+        "p50_ms": 50.678,
+        "p95_ms": 60.082,
+        "p99_ms": 66.316,
+        "max_ms": 70.262,
+        "mean_ms": 47.059
+      },
+      "rows": 60,
+      "result_hash": "5bad099a6852cbd4",
+      "equivalent": true,
+      "equivalence_note": "60 rows 5bad099a6852cbd4 vs ref.jobs 60 rows 5bad099a6852cbd4",
+      "plans": [
+        {
+          "execution_ms": 42.551,
+          "planning_ms": 0.246,
+          "shared_hit": 1154,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": [
+            "Seq Scan jobs"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "12b_stats_jobs_ref.sql",
+      "name": "ref.jobs",
+      "class": "stats_jobs",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT status AS state, name AS kind, count(*)::bigint AS n FROM core.jobs GROUP BY 1, 2 ORDER BY 1, 2"
+        }
+      ],
+      "cold_ms": 67.058,
+      "warm": {
+        "n": 200,
+        "min_ms": 25.458,
+        "p50_ms": 41.706,
+        "p95_ms": 55.281,
+        "p99_ms": 66.848,
+        "max_ms": 75.222,
+        "mean_ms": 40.12
+      },
+      "rows": 60,
+      "result_hash": "5bad099a6852cbd4",
+      "plans": [
+        {
+          "execution_ms": 31.644,
+          "planning_ms": 0.176,
+          "shared_hit": 1140,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": [
+            "Seq Scan jobs"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13a_stats_plugins.sql",
+      "name": "stats_plugins",
+      "class": "stats_plugins",
+      "role": "corebench",
+      "same_as": "ref.plugins",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT state, n FROM core_api.stats_plugins ORDER BY state"
+        }
+      ],
+      "cold_ms": 8.716,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.286,
+        "p50_ms": 1.957,
+        "p95_ms": 2.717,
+        "p99_ms": 3.026,
+        "max_ms": 4.396,
+        "mean_ms": 2.026
+      },
+      "rows": 5,
+      "result_hash": "f0043922a07e13df",
+      "equivalent": true,
+      "equivalence_note": "5 rows f0043922a07e13df vs ref.plugins 5 rows f0043922a07e13df",
+      "plans": [
+        {
+          "execution_ms": 1.419,
+          "planning_ms": 0.248,
+          "shared_hit": 15,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": [
+            "Seq Scan plugins"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13b_stats_plugins_ref.sql",
+      "name": "ref.plugins",
+      "class": "stats_plugins",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT CASE WHEN state IN ('tripped', 'pending_approval', 'missing') THEN state WHEN enabled THEN 'enabled' ELSE 'disabled' END AS state,\n       count(*)::bigint AS n\n  FROM core.plugins GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "cold_ms": 4.051,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.387,
+        "p50_ms": 0.556,
+        "p95_ms": 0.836,
+        "p99_ms": 1.215,
+        "max_ms": 3.537,
+        "mean_ms": 0.601
+      },
+      "rows": 5,
+      "result_hash": "f0043922a07e13df",
+      "plans": [
+        {
+          "execution_ms": 0.079,
+          "planning_ms": 0.089,
+          "shared_hit": 1,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": [
+            "Seq Scan plugins"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16a_stats_audit_range_30d.sql",
+      "name": "stats_audit_range.30d",
+      "class": "stats_audit_range 30 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.audit_range.30d",
+      "compare": "ordered",
+      "note": "the window of stats_audit_daily.30d_by_module ([today - 30, today + 1) UTC) through the range function: every (day, module, action, result) bucket of at least 5 events. Inner plan: auto_explain (see README, PR-09).",
+      "steps": [
+        {
+          "sql": "SELECT day, module, action, result, n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 30, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, module, action, result"
+        }
+      ],
+      "cold_ms": 196.354,
+      "warm": {
+        "n": 175,
+        "min_ms": 83.912,
+        "p50_ms": 96.09,
+        "p95_ms": 181.546,
+        "p99_ms": 196.949,
+        "max_ms": 222.478,
+        "mean_ms": 114.458
+      },
+      "rows": 481,
+      "result_hash": "db27a8912610f4fe",
+      "equivalent": true,
+      "equivalence_note": "481 rows db27a8912610f4fe vs ref.audit_range.30d 481 rows db27a8912610f4fe",
+      "plans": [
+        {
+          "execution_ms": 162.22,
+          "planning_ms": 0.086,
+          "shared_hit": 2979,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16b_stats_audit_range_30d_ref.sql",
+      "name": "ref.audit_range.30d",
+      "class": "stats_audit_range 30 days (PR-09)",
+      "role": "admin",
+      "compare": "ordered",
+      "note": "same days on the base table, filtered on occurred_at (partition key) before grouping, same 5-event threshold.",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, a.action, a.result, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 30)::timestamp AT TIME ZONE 'UTC')\n   AND a.occurred_at \u003c (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2, 3, 4\nHAVING count(*) \u003e= 5\n ORDER BY 1, 2, 3, 4"
+        }
+      ],
+      "cold_ms": 178.986,
+      "warm": {
+        "n": 175,
+        "min_ms": 73.743,
+        "p50_ms": 117.892,
+        "p95_ms": 144.892,
+        "p99_ms": 161.459,
+        "max_ms": 162.947,
+        "mean_ms": 114.723
+      },
+      "rows": 481,
+      "result_hash": "db27a8912610f4fe",
+      "plans": [
+        {
+          "execution_ms": 110.834,
+          "planning_ms": 6.422,
+          "shared_hit": 2945,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 14852,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_* x2"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 2,
+          "audit_partitions_total": 17,
+          "subplans_removed": 15
+        }
+      ]
+    },
+    {
+      "file": "16c_stats_audit_range_30d_by_module.sql",
+      "name": "stats_audit_range.30d_by_module",
+      "class": "stats_audit_range 30 days (PR-09)",
+      "role": "corebench",
+      "compare": "ordered",
+      "note": "the shape of stats_audit_daily.30d_by_module (day, module) summed over the function's buckets, for the latency comparison with the view. Not the same rows by design: the function drops (day, module, action, result) buckets of fewer than 5 events (Standard, 30 days: 249 buckets, 496 of 84281 events, mostly result denied), so no same-as.",
+      "steps": [
+        {
+          "sql": "SELECT day, module, sum(n)::bigint AS n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 30, (now() AT TIME ZONE 'UTC')::date + 1)\n GROUP BY day, module\n ORDER BY day, module"
+        }
+      ],
+      "cold_ms": 214.328,
+      "warm": {
+        "n": 176,
+        "min_ms": 68.474,
+        "p50_ms": 97.099,
+        "p95_ms": 176.099,
+        "p99_ms": 208.802,
+        "max_ms": 216.363,
+        "mean_ms": 114.613
+      },
+      "rows": 217,
+      "result_hash": "d35b5ff001255881",
+      "plans": [
+        {
+          "execution_ms": 156.818,
+          "planning_ms": 0.227,
+          "shared_hit": 2979,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16d_stats_audit_range_366d.sql",
+      "name": "stats_audit_range.366d",
+      "class": "stats_audit_range 366 days (PR-09, the maximum range)",
+      "role": "corebench",
+      "same_as": "ref.audit_range.366d",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT day, module, action, result, n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 365, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, module, action, result"
+        }
+      ],
+      "cold_ms": 915.037,
+      "warm": {
+        "n": 30,
+        "min_ms": 599.522,
+        "p50_ms": 1561.796,
+        "p95_ms": 2115.184,
+        "p99_ms": 2273.447,
+        "max_ms": 2273.447,
+        "mean_ms": 1471.581
+      },
+      "rows": 5699,
+      "result_hash": "27946739fbe6201f",
+      "equivalent": true,
+      "equivalence_note": "5699 rows 27946739fbe6201f vs ref.audit_range.366d 5699 rows 27946739fbe6201f",
+      "plans": [
+        {
+          "execution_ms": 1678.186,
+          "planning_ms": 0.078,
+          "shared_hit": 3408,
+          "shared_read": 31803,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16e_stats_audit_range_366d_ref.sql",
+      "name": "ref.audit_range.366d",
+      "class": "stats_audit_range 366 days (PR-09, the maximum range)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, a.action, a.result, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 365)::timestamp AT TIME ZONE 'UTC')\n   AND a.occurred_at \u003c (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2, 3, 4\nHAVING count(*) \u003e= 5\n ORDER BY 1, 2, 3, 4"
+        }
+      ],
+      "cold_ms": 1057.383,
+      "warm": {
+        "n": 30,
+        "min_ms": 704.041,
+        "p50_ms": 875.971,
+        "p95_ms": 1066.384,
+        "p99_ms": 1112.915,
+        "max_ms": 1112.915,
+        "mean_ms": 892.918
+      },
+      "rows": 5699,
+      "result_hash": "27946739fbe6201f",
+      "plans": [
+        {
+          "execution_ms": 763.114,
+          "planning_ms": 4.932,
+          "shared_hit": 0,
+          "shared_read": 22922,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 2960,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_* x13"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 13,
+          "audit_partitions_total": 17,
+          "subplans_removed": 4
+        }
+      ]
+    },
+    {
+      "file": "17a_stats_logins_range_30d.sql",
+      "name": "stats_logins_range.30d",
+      "class": "stats_logins_range 30 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.logins.30d",
+      "compare": "ordered",
+      "note": "the window of stats_logins_daily.30d ([today - 30, today + 1) UTC) through the range function (no threshold: the same rows as the view and as the base table). Inner plan: auto_explain (see README, PR-09).",
+      "steps": [
+        {
+          "sql": "SELECT day, result, n\n  FROM core_api.stats_logins_range((now() AT TIME ZONE 'UTC')::date - 30, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, result"
+        }
+      ],
+      "cold_ms": 135.931,
+      "warm": {
+        "n": 200,
+        "min_ms": 37.898,
+        "p50_ms": 56.098,
+        "p95_ms": 82.401,
+        "p99_ms": 111.475,
+        "max_ms": 127.184,
+        "mean_ms": 59.165
+      },
+      "rows": 62,
+      "result_hash": "29a2f25043faef2f",
+      "equivalent": true,
+      "equivalence_note": "62 rows 29a2f25043faef2f vs ref.logins.30d 62 rows 29a2f25043faef2f",
+      "plans": [
+        {
+          "execution_ms": 72.079,
+          "planning_ms": 0.092,
+          "shared_hit": 2221,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    }
+  ],
+  "concurrency": null
+}
