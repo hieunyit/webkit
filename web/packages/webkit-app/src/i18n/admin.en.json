@@ -188,7 +188,8 @@
       "chooseDate": "Choose date",
       "chooseDateTime": "Choose date and time",
       "actorPlaceholder": "Filter by actor",
-      "rangeTooLong": "At most 92 days can be shown at a time. Choose a shorter range (set the \"To date\" too for older data)."
+      "rangeTooLong": "At most 92 days can be shown at a time. Choose a shorter range (set the \"To date\" too for older data).",
+      "module": "Module"
     },
     "users": {
       "actionEnable": "Re-enable account",

@@ -1,0 +1,66 @@
+import type { DashboardFilter } from './DashboardFilters';
+import type { Dataset, ReportSource, SourceResult } from './types';
+
+/** Where a result row drills down to: an app path and its search parameters. */
+export type DrillTarget = { to: string; search: Record<string, string> };
+
+type Cell = string | number | boolean | null;
+
+/** YYYY-MM-DD of an instant, in UTC (datasets bucket days in UTC). */
+const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/**
+ * Builds, for one result, the drill-down of each row (Dataset.drill_down): the page listing the records the row counts.
+ * A row is drillable only when the page can show exactly those records: every dimension of the row and every filter of
+ * the query (the source's own and the dashboard's) must map to a page parameter, with a single value. Otherwise the
+ * function returns undefined for that row rather than a link to a wider list.
+ */
+export function drillTargets(
+  dataset: Dataset | undefined,
+  source: Pick<ReportSource, 'query'> | undefined,
+  result: SourceResult,
+  dashboardFilters: DashboardFilter[] = [],
+): ((rowIndex: number) => DrillTarget | undefined) | undefined {
+  const d = dataset?.drill_down;
+  if (!d || result.error) return undefined;
+  const paramsOf = (dimension: string) => d.params.filter((p) => p.dimension === dimension).map((p) => p.param);
+
+  const base: Record<string, string> = { ...(d.query ?? {}) };
+  if (result.start_at && d.from_param) base[d.from_param] = utcDay(Date.parse(result.start_at));
+  // end_at is exclusive: the last day of the window is the day before it.
+  if (result.end_at && d.to_param) base[d.to_param] = utcDay(Date.parse(result.end_at) - 1);
+
+  const ignored = new Set(result.ignored_filters ?? []);
+  const filters = [
+    ...(source?.query?.filters ?? []).map((f) => ({ field: f.field, op: f.op, values: f.values })),
+    ...dashboardFilters.filter((f) => !ignored.has(f.field)).map((f) => ({ field: f.field, op: 'eq', values: f.values })),
+  ];
+  const filtered: Record<string, string> = {};
+  for (const f of filters) {
+    const params = paramsOf(f.field);
+    const single = f.values.length === 1 && (f.op === 'eq' || f.op === 'in');
+    if (params.length === 0 || !single) return undefined;
+    const v = String(f.values[0]);
+    // Two filters on one field with different values match nothing: no page lists that.
+    if (f.field in filtered && filtered[f.field] !== v) return undefined;
+    filtered[f.field] = v;
+    for (const p of params) base[p] = v;
+  }
+
+  const columns = result.columns ?? [];
+  const dims = columns.map((c, i) => ({ c, i })).filter(({ c }) => c.role === 'dimension');
+  if (dims.some(({ c }) => paramsOf(c.name).length === 0)) return undefined;
+  const rows = (result.rows ?? []) as Cell[][];
+
+  return (rowIndex) => {
+    const row = rows[rowIndex];
+    if (!row) return undefined;
+    const search = { ...base };
+    for (const { c, i } of dims) {
+      const v = row[i];
+      if (v === null || v === undefined || v === '') return undefined;
+      for (const p of paramsOf(c.name)) search[p] = String(v);
+    }
+    return { to: d.path, search };
+  };
+}

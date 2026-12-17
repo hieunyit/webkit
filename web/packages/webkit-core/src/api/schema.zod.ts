@@ -752,6 +752,18 @@ export const SearchResultSchema = /* @__PURE__ */ (() =>
 export const DatasetFieldTypeSchema = /* @__PURE__ */ (() =>
   z.enum(['string', 'integer', 'number', 'boolean', 'date', 'uuid']))();
 
+export const DatasetDrillDownSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    path: z.string().regex(new RegExp('^(/[a-z0-9][a-z0-9_-]*)+$')),
+    query: z.record(z.string(), z.string()).optional(),
+    params: z.array(z.strictObject({
+      param: z.string(),
+      dimension: z.string(),
+    })).min(1),
+    from_param: z.string().optional(),
+    to_param: z.string().optional(),
+  }))();
+
 export const DatasetSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     id: z.string(),
@@ -786,6 +798,7 @@ export const DatasetSchema = /* @__PURE__ */ (() =>
     max_rows: z.int().min(1),
     row_level_permission: z.string().optional(),
     timeout_ms: z.int().min(1),
+    drill_down: DatasetDrillDownSchema.optional(),
   }))();
 
 /** Dataset phía request (bỏ trường readOnly). */

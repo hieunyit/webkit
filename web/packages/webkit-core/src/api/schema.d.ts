@@ -3273,6 +3273,22 @@ export interface components {
             max_rows: number;
             row_level_permission?: string;
             timeout_ms: number;
+            drill_down?: components["schemas"]["DatasetDrillDown"];
+        };
+        /** @description Trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả. Giao diện mở path với query, đặt từng params[].param bằng giá trị của chiều params[].dimension ở dòng đó; dataset có khoảng thời gian thì from_param / to_param nhận khoảng truy vấn (YYYY-MM-DD, UTC). Dòng chỉ bấm được khi mọi chiều và bộ lọc của truy vấn đều có trong params. */
+        DatasetDrillDown: {
+            /** @description Đường dẫn trong ứng dụng, ví dụ /admin/iam */
+            path: string;
+            /** @description Tham số cố định, ví dụ tab */
+            query?: {
+                [key: string]: string;
+            };
+            params: {
+                param: string;
+                dimension: string;
+            }[];
+            from_param?: string;
+            to_param?: string;
         };
         /** @enum {string} */
         DatasetFieldType: "string" | "integer" | "number" | "boolean" | "date" | "uuid";

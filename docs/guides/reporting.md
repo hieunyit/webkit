@@ -54,6 +54,16 @@ func (d resourcesDataset) Query(ctx context.Context, q module.DatasetQuery) (*mo
   days, at most `MaxDays`, ceiling 731). `Source.Time` is the **raw** timestamp column the range applies to, so
   partitions are pruned and indexes used; the dimension itself is `(<col> AT TIME ZONE 'UTC')::date`.
 - **MaxRows** caps buckets (default 1000, ceiling 10000); **Timeout** default 5 s, ceiling 15 s.
+- **DrillDown** (optional) names the app page listing the records behind one result row, so a dashboard bar, slice,
+  list item or table row opens it: `Path` (an in-app path such as `/admin/iam` or the plugin's own page; no scheme,
+  host or query), fixed `Query` (e.g. `tab`), `Params` mapping each dimension to a page parameter (a dimension may map to
+  two, e.g. `day` to `from` and `to`), and for time-ranged datasets `FromParam`/`ToParam`, which receive the query
+  window (`YYYY-MM-DD`, UTC, `to` inclusive). The UI links a row only when every dimension of the row and every filter of
+  the query (the widget's and the dashboard's, single value, `eq`) maps to a parameter: a link never opens a wider list
+  than the row counts. The target page must read those parameters from its URL. Core datasets: users by status →
+  `/admin/iam?tab=users&status=`, audit per day → `/admin/security?tab=audit&module&action&result&from&to`, jobs →
+  `/admin/system?tab=jobs&jstatus&jkind`, plugins → `/admin/system?tab=plugins&pstate` (logins per day has none: the
+  audit list cannot filter the three login actions at once).
 - `go/platform/dataset` builds one `SELECT ... GROUP BY` from trusted expressions: names come only from the spec,
   every user value is a bind parameter. It groups on the raw expressions in a subquery and formats dates/uuids
   outside, so the planner can hash-aggregate.

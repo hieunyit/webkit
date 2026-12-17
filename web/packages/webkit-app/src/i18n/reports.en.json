@@ -157,7 +157,8 @@
     "view_list": "List",
     "vsPrevious": "{{pct}}% vs previous period ({{value}})",
     "previousValue": "Previous period: {{value}}",
-    "total": "Total {{metric}}:"
+    "total": "Total {{metric}}:",
+    "openRecords": "Open the records of {{label}}"
   },
   "error": {
     "permission_denied": "You do not have permission to see this source ({{permission}}).",
