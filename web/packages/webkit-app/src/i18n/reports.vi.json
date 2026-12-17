@@ -135,5 +135,9 @@
     "conflict": "Người khác vừa sửa báo cáo này. Hãy tải lại rồi thử lại.",
     "forbidden": "Bạn không được phép thực hiện thao tác này.",
     "generic": "Đã có lỗi. Hãy thử lại."
+  },
+  "home": {
+    "greeting": "Xin chào, {{name}}",
+    "noDashboards": "Bạn chưa có quyền xem bảng báo cáo. Hãy nhờ quản trị viên cấp quyền reports:read nếu cần."
   }
 }

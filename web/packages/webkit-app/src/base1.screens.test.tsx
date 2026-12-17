@@ -180,31 +180,18 @@ describe('Cài đặt hệ thống', () => {
 });
 
 describe('Trang chủ', () => {
-  const rows = (id: string, r: unknown[][]) => () => json({ dataset_id: id, columns: [], rows: r, is_truncated: false });
-  it('quản trị viên thấy số liệu thật của lõi', async () => {
-    start('/', ['user:manage', 'audit:read', 'system:manage'], {
-      'POST /datasets/core.users_by_status:query': rows('core.users_by_status', [['active', 40], ['locked', 2]]),
-      'POST /datasets/core.logins_daily:query': rows('core.logins_daily', [['success', 120], ['failure', 7]]),
-      'POST /datasets/core.jobs:query': rows('core.jobs', [['failed', 5], ['queued', 1]]),
-    });
-    expect(await screen.findByText('2')).toBeInTheDocument();
-    expect(screen.getByText(/40 đang hoạt động · 2 bị khoá/)).toBeInTheDocument();
-    expect(await screen.findByText('7')).toBeInTheDocument();
-    expect(screen.getByText('120 lượt đăng nhập thành công trong 7 ngày')).toBeInTheDocument();
-    expect(screen.getByText('5')).toBeInTheDocument();
+  it('có reports:read: trang chủ là bảng báo cáo của lõi', async () => {
+    const { calls } = start('/', ['reports:read'], { 'GET /reports': () => json({ items: [] }) });
+    expect(await screen.findByRole('heading', { level: 1 }, { timeout: 5000 })).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((c) => c.method === 'GET' && c.path === '/reports')).toBe(true));
   });
 
-  it('người không có quyền: không gọi số liệu quản trị, chỉ thấy thông báo', async () => {
+  it('không có reports:read: lời chào và hướng dẫn, không gọi API báo cáo', async () => {
     const { calls } = start('/', []);
-    expect(await screen.findByText('Thông báo chưa đọc')).toBeInTheDocument();
-    expect(screen.queryByText('Tài khoản cần xử lý')).toBeNull();
-    expect(calls.filter((c) => c.path.startsWith('/datasets') || c.path.startsWith('/audit'))).toEqual([]);
+    expect(await screen.findByRole('heading', { level: 1, name: /Xin chào/ })).toBeInTheDocument();
+    expect(screen.getByText(/chưa có quyền xem bảng báo cáo/)).toBeInTheDocument();
+    expect(calls.filter((c) => c.path.startsWith('/reports'))).toEqual([]);
   });
-
-  it('truy vấn lỗi hiện "—", không hiện số 0', async () => {
-    start('/', ['user:manage'], { 'POST /datasets/core.users_by_status:query': () => problem(503, 'unavailable') });
-    expect(await screen.findByText('—', undefined, { timeout: 8000 })).toBeInTheDocument();
-  }, 12000);
 });
 
 describe('Đăng nhập', () => {
