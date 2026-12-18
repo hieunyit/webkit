@@ -273,8 +273,10 @@
         },
         "personal_data": {
           "type": "array",
+          "uniqueItems": true,
           "items": {
-            "type": "string"
+            "type": "string",
+            "enum": ["name", "email", "membership"]
           }
         },
         "lifecycle": {
