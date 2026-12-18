@@ -94,7 +94,12 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
   bảng gốc (1,56 s). Có giới hạn khoảng ngày, không nằm trong mục tiêu.
 - **Thu hồi quyền trong transaction đang mở (PR-05):** theo cache của PostgreSQL; chỉ ghi log trong test, không assert.
   Câu lệnh đầu tiên sau transaction nhận 42501.
-- **Drill-down audit:** trang audit lọc theo ngày giờ địa phương, dataset gom theo ngày UTC.
+- **Drill-down audit (B5, đã sửa ở PR-15D):** drill-down truyền đúng khoảng UTC `[from, to)` của bucket dưới dạng
+  timestamp RFC 3339 (`from=2026-12-17T00:00:00.000Z`, `to=2026-12-17T23:59:59.999999Z`; cận trên của API là bao gồm nên
+  `to` là micro giây cuối), trang audit nhận timestamp này và vẫn nhận `from`/`to` dạng ngày cũ (giờ địa phương, ý nghĩa
+  không đổi). API `occurred_after/before` vốn đã nhận RFC 3339 nên spec không đổi. Thẻ dashboard có cột ngày hiện nhãn
+  "UTC". Dataset UTC đã phát hành không đổi nghĩa. Bằng chứng: `drill.test.ts`, `base1.screens.test.tsx`. Chưa làm:
+  aggregation theo múi giờ người dùng (theo quyết định, làm sau và tương thích ngược).
 
 ## C. Việc còn tồn
 

@@ -456,6 +456,11 @@ export function DashboardGrid({
                   <CardTitle className="min-w-0 truncate text-[length:var(--wk-text-sm)]" title={widgetTitle}>
                     {widgetTitle}
                   </CardTitle>
+                  {dataset?.dimensions?.some((d) => d.type === 'date' && result.columns?.some((c) => c.name === d.name)) && (
+                    <Badge variant="default" className="shrink-0 text-[10px]" title={t('dashboard.utcDay')} aria-label={t('dashboard.utcDay')}>
+                      UTC
+                    </Badge>
+                  )}
                   {ignored && (
                     <span
                       role="img"

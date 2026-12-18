@@ -8,6 +8,10 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Dashboard → nhật ký audit: dataset gom theo ngày UTC nhưng drill-down truyền ngày rồi trang audit lọc theo ngày địa phương
+  nên số sự kiện có thể lệch (vd Asia/Ho_Chi_Minh, ngày 18 UTC+7 là 17/12 17:00 UTC đến 18/12 17:00 UTC). Nay drill-down
+  truyền đúng khoảng UTC `[from, to)` của bucket dưới dạng timestamp RFC 3339; trang audit nhận timestamp này (link cũ
+  dạng ngày vẫn nghĩa như trước) và thẻ dashboard có cột ngày hiện nhãn "UTC". Ý nghĩa dataset không đổi.
 - Duyệt năng lực plugin: mỗi view `core_read` và `notify` hiện mức rủi ro (L2 vàng, L3 đỏ) và loại dữ liệu cá nhân lấy
   từ catalog `contracts/core-api/catalog.yaml` (sinh bằng `make core-api-gen`), thay cho nhãn gõ tay chỉ có
   `users_contact`; `group_members_public` và các view thống kê giờ cũng được gắn nhãn. Manifest plugin có thể khai
