@@ -1,5 +1,7 @@
 # Tra cứu trực tiếp, không cần đọc cả repo
 
+Có thể dùng [Context CLI hoặc Developer MCP](DEVELOPER-MCP.md) để tra cứu tự động. Các lệnh dưới đây là cách tra thủ công.
+
 Chạy **một** nhóm lệnh liên quan từ gốc repo với Node và ripgrep. Thay tên mẫu bằng symbol đang dùng. Các kết quả lấy từ checkout hiện tại để tránh duy trì thêm bản sao SDK, component, capability và lệnh trong tài liệu.
 
 ## Capability

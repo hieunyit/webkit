@@ -1,5 +1,7 @@
 # Webkit cho coding agent
 
+Nếu đã cài dependency cho [Context CLI và Developer MCP](docs/ai/DEVELOPER-MCP.md), dùng `node tools/webkit-plugin/bin/webkit-plugin.mjs context list` hoặc gọi `webkit_context`. Chỉ lấy chủ đề liên quan.
+
 Bắt đầu từ [bảng tra theo nhiệm vụ](docs/ai/INDEX.md). Chọn một hàng và mở đúng tệp nguồn liên quan. Với thay đổi nhỏ, đọc test gần nhất trước khi mở thêm tài liệu. Các lệnh trong bộ hướng dẫn chạy từ gốc repo trừ khi ghi rõ thư mục khác.
 
 ## Chọn phạm vi
