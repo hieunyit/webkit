@@ -44,6 +44,7 @@ type a2Obs struct {
 // a2Plugin records a2Obs in Init. core is filled by the setup of p5DBAppWith (the app's core pool).
 func a2Plugin(t *testing.T, id, manifest string, obs *a2Obs, core **pgxpool.Pool, app **App) *r1Plugin {
 	return &r1Plugin{id: id, manifest: manifest, onInit: func(ctx context.Context, d module.Deps) error {
+		a2User(t, *core) // after the migrations (a fresh database has no core.users before Start)
 		*obs = a2Observe(ctx, t, *core, d.DB, id)
 		obs.goJobs = (*app).pm().Capabilities(id).Jobs
 		return nil
@@ -87,17 +88,16 @@ func a2Start(t *testing.T, id, manifest string, snap, reset bool) (*p5Env, a2Obs
 		if snap {
 			a.PluginGitApprovals(r1Snapshot(t, p))
 		}
-		a2User(t, a)
 	}, ids, p)
 	return e, obs, e.app.pm().Get(id)
 }
 
 // a2User makes sure users_public has a row for the plugin to read.
-func a2User(t *testing.T, a *App) {
+func a2User(t *testing.T, core *pgxpool.Pool) {
 	t.Helper()
-	if _, err := a.Pool().Exec(context.Background(), `INSERT INTO core.users(email,name,status,locale)
+	if _, err := core.Exec(context.Background(), `INSERT INTO core.users(email,name,status,locale)
 		VALUES ('a2-' || gen_random_uuid() || '@example.com', 'A2', 'active', 'en')`); err != nil {
-		t.Fatal(err)
+		t.Errorf("insert user: %v", err) // called from plugin Init (another goroutine): no t.Fatal
 	}
 }
 
