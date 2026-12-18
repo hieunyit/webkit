@@ -1,0 +1,80 @@
+[
+  {
+    "Execution Time": 302.826,
+    "Plan": {
+      "Actual Loops": 1,
+      "Actual Rows": 182,
+      "Actual Startup Time": 302.78,
+      "Actual Total Time": 302.792,
+      "Async Capable": false,
+      "Local Dirtied Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Written Blocks": 0,
+      "Node Type": "Sort",
+      "Parallel Aware": false,
+      "Plan Rows": 1000,
+      "Plan Width": 44,
+      "Plans": [
+        {
+          "Actual Loops": 1,
+          "Actual Rows": 182,
+          "Actual Startup Time": 302.69,
+          "Actual Total Time": 302.71,
+          "Alias": "stats_logins_range",
+          "Async Capable": false,
+          "Function Name": "stats_logins_range",
+          "Local Dirtied Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Written Blocks": 0,
+          "Node Type": "Function Scan",
+          "Parallel Aware": false,
+          "Parent Relationship": "Outer",
+          "Plan Rows": 1000,
+          "Plan Width": 44,
+          "Shared Dirtied Blocks": 0,
+          "Shared Hit Blocks": 15933,
+          "Shared Read Blocks": 13010,
+          "Shared Written Blocks": 0,
+          "Startup Cost": 0.27,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0,
+          "Total Cost": 10.27
+        }
+      ],
+      "Shared Dirtied Blocks": 0,
+      "Shared Hit Blocks": 15933,
+      "Shared Read Blocks": 13010,
+      "Shared Written Blocks": 0,
+      "Sort Key": [
+        "day",
+        "result"
+      ],
+      "Sort Method": "quicksort",
+      "Sort Space Type": "Memory",
+      "Sort Space Used": 33,
+      "Startup Cost": 60.1,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Total Cost": 62.6
+    },
+    "Planning": {
+      "Local Dirtied Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Written Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Hit Blocks": 0,
+      "Shared Read Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.053,
+    "Settings": {
+      "search_path": "corebench, core_api"
+    },
+    "Triggers": []
+  }
+]

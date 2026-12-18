@@ -1,0 +1,77 @@
+[
+  {
+    "Execution Time": 0.162,
+    "Plan": {
+      "Actual Loops": 1,
+      "Actual Rows": 50,
+      "Actual Startup Time": 0.029,
+      "Actual Total Time": 0.118,
+      "Async Capable": false,
+      "Local Dirtied Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Written Blocks": 0,
+      "Node Type": "Limit",
+      "Parallel Aware": false,
+      "Plan Rows": 50,
+      "Plan Width": 53,
+      "Plans": [
+        {
+          "Actual Loops": 1,
+          "Actual Rows": 50,
+          "Actual Startup Time": 0.027,
+          "Actual Total Time": 0.097,
+          "Alias": "r",
+          "Async Capable": false,
+          "Filter": "(status = 'active'::text)",
+          "Index Name": "resources_created_idx",
+          "Local Dirtied Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Written Blocks": 0,
+          "Node Type": "Index Scan",
+          "Parallel Aware": false,
+          "Parent Relationship": "Outer",
+          "Plan Rows": 4594625,
+          "Plan Width": 53,
+          "Relation Name": "resources",
+          "Rows Removed by Filter": 4,
+          "Scan Direction": "Forward",
+          "Shared Dirtied Blocks": 0,
+          "Shared Hit Blocks": 5,
+          "Shared Read Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Startup Cost": 0.43,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0,
+          "Total Cost": 493363.33
+        }
+      ],
+      "Shared Dirtied Blocks": 0,
+      "Shared Hit Blocks": 5,
+      "Shared Read Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Startup Cost": 0.43,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Total Cost": 5.8
+    },
+    "Planning": {
+      "Local Dirtied Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Written Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Hit Blocks": 0,
+      "Shared Read Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.233,
+    "Settings": {
+      "search_path": "inventory, core_api"
+    },
+    "Triggers": []
+  }
+]
