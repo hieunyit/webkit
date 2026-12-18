@@ -111,6 +111,7 @@ func TestP_P2_NotifySend(t *testing.T) {
 	if err := pluginiso.Provision(ctx, e.core, g, pw); err != nil {
 		t.Fatal(err)
 	}
+	prepared(t, e.core, pid) // A2: the new manifest approved, as by the deploy
 	_, _ = e.core.Exec(ctx, `DELETE FROM core.plugin_notify_rate WHERE plugin_id = $1`, pid)
 	n := pluginiso.Notify{ID: pid, Pool: e.deps.DB, Enabled: true}
 	if err := n.Send(ctx, nil, module.Notification{UserID: uid, Type: "security.alert"}); !errors.Is(err, module.ErrPermissionDenied) {

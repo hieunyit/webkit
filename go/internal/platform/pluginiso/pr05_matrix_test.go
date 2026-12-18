@@ -47,7 +47,7 @@ type prScenario struct {
 	name      string
 	enabled   bool
 	state     string
-	noPlugins bool                 // no core.plugins row (first start, before plugins.Sync)
+	noPlugins bool                 // no core.plugins row (A2: nothing approved, not active)
 	noGrants  bool                 // no core.plugin_grants row (orphan role)
 	approval  map[string]any       // approved_capabilities (nil with noPlugins)
 	manifest  *module.Capabilities // provisioned manifest of A (nil: full)
@@ -73,7 +73,8 @@ func nonNilS(s []string) []string {
 }
 
 // prEffective is what the scenario gives A: the views of the provisioned manifest (privilege) and those of them the
-// approval covers (rows; first start: all), the function capabilities of the manifest narrowed by the approval.
+// approval covers (rows), the function capabilities of the manifest narrowed by the approval. A2: no core.plugins row
+// is an empty approval of a plugin that is not active (before A2 it was "first start": everything provisioned).
 func prEffective(sc prScenario) (views, approvedViews []string, caps map[string]bool, active bool) {
 	m := prFullCaps()
 	if sc.manifest != nil {
@@ -87,10 +88,6 @@ func prEffective(sc prScenario) (views, approvedViews []string, caps map[string]
 		if len(list) == 0 {
 			return
 		}
-		if sc.noPlugins {
-			caps[c] = true
-			return
-		}
 		al, _ := approved.([]string)
 		for _, e := range list {
 			if slices.Contains(al, e) {
@@ -101,18 +98,18 @@ func prEffective(sc prScenario) (views, approvedViews []string, caps map[string]
 	give("audit_actions", m.AuditActions, sc.approval["audit_actions"])
 	give("events_publish", m.EventsPublish, sc.approval["events_publish"])
 	give("jobs", m.Jobs, sc.approval["jobs"])
-	if m.Notify && (sc.noPlugins || sc.approval["notify"] == true) {
+	if m.Notify && sc.approval["notify"] == true {
 		caps["notify"] = true
 	}
 	al, _ := sc.approval["core_read"].([]string)
 	for _, v := range m.CoreRead {
 		views = append(views, v)
-		if sc.noPlugins || slices.Contains(al, v) {
+		if slices.Contains(al, v) {
 			approvedViews = append(approvedViews, v)
 			caps[corecatalog.ReadCapabilityPrefix+v] = true // read functions (PR-07): EXECUTE with the approved view
 		}
 	}
-	return views, approvedViews, caps, sc.noPlugins || (sc.enabled && sc.state == "active")
+	return views, approvedViews, caps, !sc.noPlugins && sc.enabled && sc.state == "active"
 }
 
 func prExpect(o corecatalog.Object, sc prScenario) string {
@@ -338,7 +335,7 @@ func TestPR05_LifecycleMatrix(t *testing.T) {
 		{name: "pending_approval", enabled: true, state: "pending_approval", approval: narrowApproval},
 		{name: "failed", enabled: true, state: "failed", approval: full},
 		{name: "missing", enabled: true, state: "missing", approval: full},
-		{name: "no core.plugins row (first start)", noPlugins: true},
+		{name: "no core.plugins row (A2: nothing)", noPlugins: true},
 		{name: "narrowed approval (re-approved, active)", enabled: true, state: "active", approval: narrowApproval},
 		{name: "revoked approval (empty, active)", enabled: true, state: "active", approval: map[string]any{}},
 		{name: "narrowed manifest (provisioned again)", enabled: true, state: "active", approval: full, manifest: &narrowManifest},

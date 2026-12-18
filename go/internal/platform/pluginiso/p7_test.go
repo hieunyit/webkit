@@ -324,11 +324,14 @@ func TestP_7_ApprovedCapabilitiesBindTheDatabase(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	newUser(t, e.core)
-	_, _ = e.core.Exec(ctx, `DELETE FROM core.plugins WHERE id = $1`, pid)
 	t.Cleanup(func() { _, _ = e.core.Exec(context.Background(), `DELETE FROM core.plugins WHERE id = $1`, pid) })
 	var before int
 	if err := e.deps.DB.QueryRow(ctx, `SELECT count(*) FROM core_api.users_public`).Scan(&before); err != nil || before == 0 {
-		t.Fatalf("users_public before: %d %v", before, err)
+		t.Fatalf("users_public before (approved by the deploy): %d %v", before, err)
+	}
+	_, _ = e.core.Exec(ctx, `DELETE FROM core.plugins WHERE id = $1`, pid)
+	if err := e.deps.DB.QueryRow(ctx, `SELECT count(*) FROM core_api.users_public`).Scan(&before); err != nil || before != 0 {
+		t.Fatalf("A2: users_public without a core.plugins row: %d rows (%v), want none", before, err)
 	}
 	if _, err := e.core.Exec(ctx, `INSERT INTO core.plugins (id, enabled, state, version_installed, approved_capabilities_hash,
 		approved_capabilities) VALUES ($1, true, 'pending_approval', '1.0.0', 'sha256v2:old',

@@ -101,8 +101,9 @@ func newGroup(t *testing.T, tx pgx.Tx) uuid.UUID {
 }
 
 // TestR_1_EmptyApprovalWithholdsEverything (external review #7, 1.1): approved_capabilities = '{}', or an approval that
-// omits a list, approves nothing of it in core_api and its views; only a plugin without a core.plugins row (first start)
-// gets its provisioned lists.
+// omits a list, approves nothing of it in core_api and its views. A2 (expectation changed on purpose): a plugin without
+// a core.plugins row no longer gets its provisioned lists either; only the row the core prepares before Init (the
+// deploy's approval of the first install) gives them.
 func TestR_1_EmptyApprovalWithholdsEverything(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
@@ -118,8 +119,15 @@ func TestR_1_EmptyApprovalWithholdsEverything(t *testing.T) {
 		_, job = e.deps.DB.Exec(ctx, `SELECT core_api.enqueue_job(gen_random_uuid(), $1, '{}', now(), NULL, NULL)`, pid+".sync")
 		return
 	}
+	users, event, job := state()
+	if users != 0 {
+		t.Fatalf("A2: no core.plugins row: users_public returned %d rows", users)
+	}
+	mustDenied(t, "A2: event without a core.plugins row", event)
+	mustDenied(t, "A2: job without a core.plugins row", job)
+	prepared(t, e.core, pid)
 	if users, event, job := state(); users == 0 || event != nil || job != nil {
-		t.Fatalf("no row (first start): %d users, event %v, job %v", users, event, job)
+		t.Fatalf("prepared first install: %d users, event %v, job %v", users, event, job)
 	}
 	for _, approved := range []string{`{}`, `{"routes": ["/x"]}`, `{"core_read": null, "events_publish": null, "jobs": null}`, `null`} {
 		if _, err := e.core.Exec(ctx, `INSERT INTO core.plugins (id, enabled, state, version_installed, approved_capabilities_hash, approved_capabilities)

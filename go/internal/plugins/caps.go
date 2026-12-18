@@ -12,8 +12,10 @@ import (
 // set an administrator approved (core.plugins.approved_capabilities). A plugin whose manifest grew since the last
 // approval (pending_approval) keeps only what was approved: its Deps (core_read, egress, secrets, notify, audit,
 // events, jobs) are checked against this set on every call, so an update cannot use a new capability before the
-// approval, and an approval takes effect on the next cache refresh (NOTIFY) without a restart. A plugin without a
-// core.plugins row yet (first start: Sync approves the shipped set) gets its manifest.
+// approval, and an approval takes effect on the next cache refresh (NOTIFY) without a restart. A2: with a database, a
+// plugin without a core.plugins row gets nothing (Prepare writes the row of every compiled plugin before Init, so a
+// missing row is a removed one); without a database (memory-only harness, nothing to persist) the manifest applies
+// unless it is an unapproved trusted plugin.
 func (m *Manager) Capabilities(id string) module.Capabilities {
 	p := m.plugins[id]
 	if p == nil {
@@ -21,7 +23,7 @@ func (m *Manager) Capabilities(id string) module.Capabilities {
 	}
 	c := p.Manifest.Capabilities
 	r, ok := m.row(id)
-	if !ok && m.unapprovedTrusted(p) {
+	if !ok && (m.db != nil || m.unapprovedTrusted(p)) {
 		return module.Capabilities{}
 	}
 	if !ok || r.ApprovedHash == p.Hash {
@@ -115,13 +117,16 @@ func (m *Manager) Pending(id string) bool {
 	}
 	r, ok := m.row(id)
 	if !ok {
+		// Before Prepare (setupPlugins: limits, criticality) the decision Prepare will persist; afterwards every
+		// compiled plugin has a row.
 		return m.unapprovedTrusted(p)
 	}
 	return r.ApprovedHash != p.Hash && !legacyApproved(p, r)
 }
 
-// unapprovedTrusted: p asks for isolation trusted and the committed snapshot does not approve it. Without a
-// core.plugins row such a plugin is pending, unlike an isolated one (its first install is approved by the deploy).
+// unapprovedTrusted: p asks for isolation trusted and the committed snapshot does not approve it. Its first install
+// (Prepare) is pending_approval with nothing approved, unlike an isolated one (its first install is approved by the
+// deploy).
 func (m *Manager) unapprovedTrusted(p *Plugin) bool {
 	return p.Manifest.EffectiveIsolation() == module.IsolationTrusted && !m.GitApproved(p.ID)
 }

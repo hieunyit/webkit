@@ -127,8 +127,8 @@ narrowing in Go and in the database):
   `users_contact` stays the only view with an e-mail. A plugin that did not declare a view gets `42501`
   (`TestR_1_IsolationLevels` checks `users_directory`).
 - **`core_api` follows the approval, and for most of it the plugin's state.** An entry missing from
-  `core.plugins.approved_capabilities` approves nothing (`{}` withholds everything). Only a plugin without a
-  `core.plugins` row (its first start, approved by the deploy) uses its provisioned lists. The statistics views,
+  `core.plugins.approved_capabilities` approves nothing (`{}` withholds everything), and so does a missing
+  `core.plugins` row (plan v2 A2, migration `202612281000`; see "Startup order" below). The statistics views,
   `group_member_counts`, `notify_send` and any view added later need the plugin enabled and `active`. The views about
   people and groups (`users_public`, `users_contact`, `users_directory`, `groups_public`, `group_members_public`),
   `audit_append`, `publish_event` and `enqueue_job` stay open to a disabled, tripped, failed or pending plugin, within
@@ -157,7 +157,8 @@ narrowing in Go and in the database):
   PUBLIC and from a `webkit_plugin_*` role whose `core.plugin_grants` row is gone) and grants back what an approval
   gives, never more than `core.plugin_grants`. It is idempotent (it runs a statement only for a difference). The
   migrate job runs it after provisioning each plugin (both provisioning modes) and for every role at the end; the core
-  runs it with `core.plugin_read_apply()` at startup (`plugins.Sync`), after `:enable`, `:disable`,
+  runs it with `core.plugin_read_apply()` at startup (`plugins.Manager.Prepare` before the first plugin `Init`, and
+  `plugins.Sync` after the last), after `:enable`, `:disable`,
   `:approveCapabilities` and when the breaker trips. So a narrowed approval removes the `EXECUTE` at once and reads no
   row of the view at the next statement; a narrowed manifest removes the `SELECT` at the migrate job (G15/G16); an
   approval in the admin UI gives the `EXECUTE` of the approved capabilities without a new migrate job (G17). Effect on
@@ -168,11 +169,21 @@ narrowing in Go and in the database):
 - **A plugin role without `core.plugin_grants` reads nothing (G3).** `core.plugin_may_read` treated "no
   `core.plugin_grants` row" as a core role and returned `true`. A `webkit_plugin_*` role without its row (a half-removed
   plugin, docs/runbook.md) now reads no row, and `core.plugin_core_api_apply()` revokes its privileges; core roles
-  (`webkit_app`, the migrate role, trusted plugins on the core role) are unchanged. "No `core.plugins` row" is
-  unchanged on purpose: it is a plugin's first start (its `Init` runs before `plugins.Sync` approves the deploy), so
-  the provisioned grants apply, as in `core.plugin_caller`; a plugin that needs an approval first (trusted, not in the
-  committed snapshot) gets its row from the migrate job before it can connect. Tests: `TestPR05_LifecycleMatrix`,
+  (`webkit_app`, the migrate role, trusted plugins on the core role) are unchanged. Tests: `TestPR05_LifecycleMatrix`,
   `TestPR05_G3_OrphanRole`.
+- **Startup order (plan v2 A2).** No plugin code runs on an approval the database does not hold. Before the first
+  plugin `Init` (after the core components' `Init`, so the audit of a deploy approval is wired, and before any plugin
+  pool exists), `plugins.Manager.Prepare` runs in one transaction under the `core.locks` row `plugins.sync` (replicas
+  starting together prepare one after the other): it inserts the `core.plugins` row of a new plugin with the deploy's
+  approval (its manifest; a trusted plugin without its committed entry: `pending_approval`, nothing approved), applies
+  a matching committed snapshot (`approval_mode: git`) to an upgraded plugin with its `plugin.capabilities_approved`
+  audit, puts a plugin whose approval hash differs in `pending_approval` (effective capabilities: the intersection of
+  the manifest and the last approval), reconciles `plugin_read` and `core_api` privileges and reloads the cache. A
+  failure stops the start. `plugins.Sync` (finalize) runs after every `Init` and records `Init` failures, versions and
+  `missing`. A missing `core.plugins` row now approves nothing, in SQL (`core.plugin_caller`,
+  `core.plugin_may_read`, `core.plugin_core_api_allowed`) and in Go (`Manager.Capabilities` with a database). Tests:
+  `TestA2_BootstrapLifecycle` (first install, restart, upgrade with and without the snapshot, rollback),
+  `TestA2_ConcurrentPrepare`, `TestA2_UnapprovedTrustedPendingBeforeInit`, `TestA2_GitApprovedFirstInstallAndMissingRow`.
 - **Dependencies.** `dependencies:` is no longer required: an undeclared third-party module is an analyzer warning;
   `go.mod`/`go.sum` stay CODEOWNERS-reviewed and `check` still lists new modules (dependency diff, govulncheck).
 
