@@ -43,6 +43,8 @@ type Kit struct {
 	Capabilities *Capabilities
 	Datasets     *Datasets
 	Workspace    *Workspace
+	Integrations *Integrations
+	Config       *Config
 	Clock        *Clock
 	Stats        *CoreStats
 
@@ -57,7 +59,7 @@ func New(t testing.TB) *Kit {
 	t.Helper()
 	clock := NewClock(time.Time{})
 	caps := NewCapabilities(module.CapUsersDirectory, module.CapUsersPublic, module.CapGroupsPublic, module.CapGroupMembers)
-	k := &Kit{Directory: NewDirectory(), Capabilities: caps, Datasets: NewDatasets(caps), Clock: clock,
+	k := &Kit{Directory: NewDirectory(), Capabilities: caps, Datasets: NewDatasets(caps), Integrations: NewIntegrations(), Config: NewConfig(nil), Clock: clock,
 		Workspace: NewWorkspace(t, WorkspaceOptions{Now: clock.Now}), Stats: &CoreStats{Now: clock.Now}}
 	k.Directory.SetClock(clock.Now)
 	k.Directory.SetCapabilities(caps.Has)
@@ -76,20 +78,14 @@ func (k *Kit) Deps() module.Deps {
 		Capabilities: k.Capabilities.Set(),
 		Datasets:     k.Datasets,
 		Workspace:    k.Workspace,
+		Integrations: k.Integrations,
 		CoreStats:    k.Stats,
 		Clock:        k.Clock,
 		Log:          slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Config:       emptyConfig{},
+		Config:       k.Config,
 		Go: func(_ string, fn func(context.Context)) {
 			k.wg.Add(1)
 			go func() { defer k.wg.Done(); fn(k.ctx) }()
 		},
 	}
 }
-
-type emptyConfig struct{}
-
-func (emptyConfig) Decode(any) error             { return nil }
-func (emptyConfig) String(_, def string) string  { return def }
-func (emptyConfig) Bool(_ string, def bool) bool { return def }
-func (emptyConfig) Int(_ string, def int) int    { return def }

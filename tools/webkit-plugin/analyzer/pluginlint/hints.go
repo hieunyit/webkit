@@ -26,8 +26,9 @@ const SeveritySuppressed = "suppressed"
 
 // HintRules are the rule ids of the hints.
 var HintRules = map[string]string{
-	"perf/n-plus-one":           "a Directory / Deps.Users lookup by id inside a loop (one query per iteration)",
-	"policy/unused-suppression": "a webkit:allow comment that silences nothing",
+	"perf/n-plus-one":                 "a Directory / Deps.Users lookup by id inside a loop (one query per iteration)",
+	"policy/unused-suppression":       "a webkit:allow comment that silences nothing",
+	"workspace/prefer-deps-workspace": "os.MkdirTemp / os.CreateTemp called directly (Deps.Workspace has the quota, TTL and cleanup)",
 }
 
 // loopLookups are the single-row lookups that become N+1 inside a loop, with the batch call to use instead.
@@ -121,6 +122,13 @@ func checkHints(pass *analysis.Pass, f *ast.File) {
 		}
 		fn, _ := typeutil.Callee(pass.TypesInfo, call).(*types.Func)
 		if fn == nil {
+			return true
+		}
+		if name := fn.FullName(); name == "os.MkdirTemp" || name == "os.CreateTemp" {
+			// A5 (plan v2 PR-16C): still allowed, not an error. New plugins should use Deps.Workspace; a plugin that
+			// needs the OS temp dir (for example a library that insists on a path) says why with webkit:allow.
+			hint(pass, allows, call.Pos(), "workspace/prefer-deps-workspace",
+				"%s writes to the shared OS temp dir, which has no quota, TTL or cleanup after a crash; use Deps.Workspace (module.Workspace)", name)
 			return true
 		}
 		fix, ok := loopLookups[fn.FullName()]

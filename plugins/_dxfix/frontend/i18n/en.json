@@ -1,0 +1,50 @@
+{
+  "nav": {
+    "dxfix": "DX fixture"
+  },
+  "title": "DX fixture",
+  "description": "DX fixture records. Click a row to view and edit.",
+  "searchPlaceholder": "Search by name",
+  "requiresWrite": "Requires dxfix:write",
+  "fields": {
+    "name": "Name",
+    "status": "Status",
+    "updated_at": "Updated",
+    "owner": "Owner"
+  },
+  "status": {
+    "active": "Active",
+    "archived": "Archived"
+  },
+  "boolean": {
+    "true": "Yes",
+    "false": "No"
+  },
+  "values": {},
+  "form": {
+    "choose": "Choose…",
+    "none": "(None)"
+  },
+  "actions": {
+    "create": "Create",
+    "edit": "Edit",
+    "save": "Save",
+    "delete": "Delete",
+    "deleteConfirm": "Delete \"{{name}}\"? This cannot be undone."
+  },
+  "validation": {
+    "required": "Required",
+    "nameLength": "At most 120 characters",
+    "tooLong": "At most 4000 characters",
+    "integer": "Enter a whole number",
+    "number": "Enter a number",
+    "choice": "Choose a value from the list"
+  },
+  "states": {
+    "loading": "Loading…",
+    "loadError": "Could not load the record. It may have been deleted.",
+    "empty": "No DX fixture yet",
+    "emptyHint": "Click \"Create\" to add the first record.",
+    "deleteError": "Could not delete. Someone may have just changed it; reopen it and try again."
+  }
+}

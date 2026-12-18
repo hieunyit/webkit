@@ -8,6 +8,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Thêm
+- PR-16C (DX): fixture test-only `plugins/_dxfix` (profile `internal@2`, Directory, Capabilities, Datasets, Integrations, Workspace, test bằng `moduletest`), bài `dx-verification.test.mjs` chạy sync/doctor/check trên bản sao, hướng dẫn `docs/guides/plugin-dx-verification.md` (bảng điểm vướng). `moduletest.Integrations` và `moduletest.Config` (Kit có `Integrations`, `Config`); `webkit-plugin add capability integrations:<id>`; analyzer gợi ý `workspace/prefer-deps-workspace` (cảnh báo, tắt bằng `//webkit:allow` kèm lý do).
 - `Deps.Workspace` (`module.Workspace`): thư mục tạm riêng cho plugin, mode 0700, quota 256 MB (đếm mọi đường ghi), TTL 1 giờ, dọn mỗi 10 phút, từ chối `..` và symlink thoát khỏi thư mục, xoá khi plugin bị disable/uninstall. Cấu hình `plugins.workspace.{dir,quota_mb,max_file_mb,ttl,cleanup_interval}`. `os.MkdirTemp` vẫn dùng được.
 - `go/module/moduletest`: fake nhẹ để unit test plugin không cần DB (`New(t)`, `NewDirectory`, `NewCapabilities`, `NewDatasets`, `NewWorkspace`, `NewClock`, `CoreStats`). `testkit.NewDirectory`, `testkit.CoreStats`, `testkit.FoldName` còn là wrapper; `webkit-plugin new --crud` sinh test dùng moduletest.
 - Plugin trusted có `Deps.Directory` (người dùng, nhóm, thành viên) cùng interface, phân trang, tìm kiếm và lỗi với plugin isolated, đọc `core.*` trên role core bằng đúng các câu truy vấn của hàm `core_api`; không thêm quyền SQL nào cho role ứng dụng. `Deps.CoreStats` vẫn chỉ cho plugin isolated.

@@ -31,19 +31,19 @@ func (m *Module) Fetch(ctx context.Context) (*http.Response, error) {
 func ParseIP(s string) net.IP { return net.ParseIP(s) }
 
 func Export(data []byte) (string, error) {
-	dir, err := os.MkdirTemp("", "export-")
-	if err != nil {
+	dir := filepath.Join(os.TempDir(), "export")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
 	p := filepath.Join(dir, "out.csv")
 	if err := os.WriteFile(p, data, 0o600); err != nil {
 		return "", err
 	}
-	f, err := os.CreateTemp("", "x-*.csv")
+	f, err := os.Create(filepath.Join(os.TempDir(), "x.csv"))
 	if err != nil {
 		return "", err
 	}
-	defer os.Remove(f.Name())
+	defer os.Remove(filepath.Join(os.TempDir(), "x.csv"))
 	defer f.Close()
 	_ = os.WriteFile(filepath.Join(os.TempDir(), "a.txt"), data, 0o600)
 	return p, os.RemoveAll(dir)
@@ -55,10 +55,7 @@ var static embed.FS
 // Dynamic names go through os.Root (confines "..", absolute paths and symlinks to the temp dir); static files are
 // embedded; links and renames stay inside the temp dir; Deps.HTTP is held by pointer.
 func Safe(mux *http.ServeMux, name string, data []byte) error {
-	dir, err := os.MkdirTemp("", "x")
-	if err != nil {
-		return err
-	}
+	dir := os.TempDir()
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err

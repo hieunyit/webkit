@@ -62,7 +62,7 @@ func hostFirst() {
 
 // The temp dir may be empty: the constant part alone must not be a host path.
 func emptyDir() {
-	dir, _ := os.MkdirTemp("", "a/b")                   // fails: dir is ""
+	dir, _ := os.MkdirTemp("", "a/b")                   // fails: dir is "" // want `\[workspace/prefer-deps-workspace\]`
 	_, _ = os.ReadFile(dir + environ)                   // want `os.ReadFile outside the temp dir is forbidden`
 	_, _ = os.ReadFile(filepath.Join(dir, environ))     // want `os.ReadFile outside the temp dir is forbidden`
 	_, _ = os.ReadFile(dir + "/pr" + "oc/self/environ") // want `os.ReadFile outside the temp dir is forbidden`

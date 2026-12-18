@@ -160,7 +160,7 @@ try {
       const files = newPlugin(root, arg, { name: o.name, isolation: o.isolation, tier: o.tier, crud: o.crud, fields, profile: o.profile });
       console.log(`created plugins/${arg}:\n  ${files.join('\n  ')}`);
       sync(root, { genApi: !o.noGenApi });
-      console.log(`next: webkit-plugin doctor ${arg}; webkit-plugin add capability <bundle> --plugin ${arg}; webkit-plugin preflight ${arg}`);
+      console.log(`next: (cd web && npm install --no-audit --no-fund) to add the plugin to web/package-lock.json, or doctor reports WEBKIT-GEN-001; webkit-plugin doctor ${arg}; webkit-plugin add capability <bundle> --plugin ${arg}; webkit-plugin preflight ${arg}`);
       break;
     }
     case 'capabilities': {

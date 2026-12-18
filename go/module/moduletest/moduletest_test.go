@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -135,5 +137,55 @@ func TestA6_KitGoRunsAndStopsWithTest(t *testing.T) {
 	})
 	if !stopped && started {
 		t.Fatal("Go goroutine outlived the test")
+	}
+}
+
+func TestA6_IntegrationsDeclaredApprovedUnavailable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") }))
+	t.Cleanup(srv.Close)
+	in := moduletest.New(t).Deps().Integrations
+	if _, err := in.Client("erp"); !errors.Is(err, module.ErrIntegrationNotDeclared) {
+		t.Fatalf("undeclared: %v", err)
+	}
+	k := moduletest.New(t)
+	k.Integrations.Declare("erp")
+	c, err := k.Deps().Integrations.Client("erp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Get(srv.URL); !errors.Is(err, module.ErrIntegrationUnavailable) {
+		t.Fatalf("declared, not approved: %v", err)
+	}
+	k.Integrations.Approve("erp", nil)
+	c, _ = k.Deps().Integrations.Client("erp")
+	resp, err := c.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+}
+
+func TestA6_ConfigMap(t *testing.T) {
+	k := moduletest.New(t)
+	k.Config.Set("url", "http://x")
+	k.Config.Set("n", 3)
+	k.Config.Set("on", true)
+	c := k.Deps().Config
+	if c.String("url", "d") != "http://x" || c.String("missing", "d") != "d" || c.Int("n", 0) != 3 || !c.Bool("on", false) || c.Int("url", 9) != 9 {
+		t.Fatal("typed getters")
+	}
+	var into struct {
+		URL string `json:"url"`
+		N   int    `json:"n"`
+		On  bool   `json:"on"`
+	}
+	if err := c.Decode(&into); err != nil || into.URL != "http://x" || into.N != 3 || !into.On {
+		t.Fatalf("decode: %+v %v", into, err)
+	}
+	var strict struct {
+		URL string `json:"url"`
+	}
+	if err := c.Decode(&strict); err == nil {
+		t.Fatal("an unknown field must fail the strict decode")
 	}
 }

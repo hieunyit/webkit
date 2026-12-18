@@ -24,7 +24,7 @@ Mọi gói khác nằm trong `go/internal/...`; quy tắc `internal` của Go ch
 | `go/platform/idempotency` | Middleware `Idempotency-Key` (dùng trong test/app tự lắp) |
 | `go/platform/upload` | R3: nhận file từ multipart/form-data theo luồng (stream): `Store`, `Receive`, `Options` (giới hạn dung lượng, allowlist MIME đoán từ magic bytes, `Scan`), `Sniff`, `SanitizeFilename`, `Problem`, `Images`, `Documents` |
 | `go/platform/twophase` | R3: thao tác hai pha pending → committed có idempotency key: `Runner` (`Run`, `Abort`, `Reconcile`, `Job`), `Handler`, `Op`, `Schema` (DDL của bảng trong schema riêng của module) |
-| `go/module/moduletest` | A6: bộ giả lập nhẹ để unit test plugin không cần DB: `New(t)` (Kit: `Directory`, `Capabilities`, `Datasets`, `Workspace`, `Clock`, `Stats`; `Deps()`), `NewDirectory`, `NewCapabilities`, `NewDatasets`, `NewWorkspace`, `NewClock`, `CoreStats`, `FoldName` |
+| `go/module/moduletest` | A6: bộ giả lập nhẹ để unit test plugin không cần DB: `New(t)` (Kit: `Directory`, `Capabilities`, `Datasets`, `Workspace`, `Integrations`, `Config`, `Clock`, `Stats`; `Deps()`), `NewDirectory`, `NewCapabilities`, `NewDatasets`, `NewWorkspace`, `NewIntegrations`, `NewConfig`, `NewClock`, `CoreStats`, `FoldName` |
 | `go/testkit`, `go/testkit/contract` | Test module: `testkit.New/NewWithDB`, `AuditCore`, kiểm tra hợp đồng OpenAPI; integration test với DB thật và vòng đời ứng dụng (`NewDirectory`, `CoreStats`, `FoldName` còn là wrapper của `moduletest`) |
 | `go/api/coreapi` | Model Go sinh từ `api/core.openapi.yaml` |
 
