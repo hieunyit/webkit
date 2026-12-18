@@ -429,7 +429,8 @@ var ErrNoHMACKey = errors.New("audit: HMAC key missing (set env WEBKIT_KEYS_AUDI
 func (s *Service) hmacKey() []byte { return s.HMACKey }
 
 // ResolveHMACKey picks the audit HMAC key: env WEBKIT_KEYS_AUDIT_HMAC first, then the legacy config value.
-// A missing key is an error in production (deployEnv "production"/"prod"/empty) when tamper evidence is on;
+// A missing key is an error in production (config.IsProductionEnv: "production", "prod", empty or an unknown value,
+// any case) when tamper evidence is on;
 // elsewhere an ephemeral random key is generated (chain verification only valid within that process).
 func ResolveHMACKey(envVal, cfgVal, deployEnv string, tamperEvidence bool) ([]byte, error) {
 	k := envVal
@@ -445,8 +446,7 @@ func ResolveHMACKey(envVal, cfgVal, deployEnv string, tamperEvidence bool) ([]by
 		}
 		return []byte(k), nil
 	}
-	env := strings.ToLower(strings.TrimSpace(deployEnv))
-	if tamperEvidence && (env == "" || env == "production" || env == "prod") {
+	if tamperEvidence && config.IsProductionEnv(deployEnv) {
 		return nil, ErrNoHMACKey
 	}
 	buf := make([]byte, 32)
@@ -1064,7 +1064,12 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	if d.DB != nil {
 		metrics.SetAuditOutboxSource(m.svc.forwardStats)
 	}
-	deployEnv := os.Getenv("WEBKIT_APP_DEPLOY_ENV")
+	// B1: production is decided by the loaded config (app.deploy_env, normalized), not by reading the env var here.
+	// Without a config (bare test app) deployEnv stays "" and counts as production (fail closed).
+	var deployEnv string
+	if root := config.RootOf(d.Config); root != nil {
+		deployEnv = root.App.DeployEnv
+	}
 	key, err := ResolveHMACKey(os.Getenv("WEBKIT_KEYS_AUDIT_HMAC"), cfgKey, deployEnv, m.svc.TamperEvidence)
 	if err != nil {
 		return err

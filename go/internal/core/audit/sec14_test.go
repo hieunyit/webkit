@@ -185,6 +185,11 @@ func TestAUD07_MissingHMACKeyRefusesStartup(t *testing.T) {
 	if _, err := audit.ResolveHMACKey("", "", "", true); err == nil {
 		t.Fatal("unset deploy env is production and must fail")
 	}
+	for _, env := range []string{"prod", "Production", " PROD ", "prd"} { // B1: alias, any case, unknown -> production
+		if _, err := audit.ResolveHMACKey("", "", env, true); err == nil {
+			t.Fatalf("deploy env %q must count as production", env)
+		}
+	}
 	if k, err := audit.ResolveHMACKey("", "", "staging", true); err != nil || len(k) == 0 {
 		t.Fatalf("staging may use ephemeral key: %v", err)
 	}
@@ -198,7 +203,7 @@ func TestAUD07_MissingHMACKeyRefusesStartup(t *testing.T) {
 	// Module Init fails in production when env key absent.
 	pool := testPool(t)
 	t.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "")
-	t.Setenv("WEBKIT_APP_DEPLOY_ENV", "production")
+	// Bare config: the unset deploy_env counts as production for the audit key (B1: read from config, not the env var).
 	app := webkit.New(&config.Config{}).Middleware(contract.Middleware(t)).UseCore(audit.New()).SetDeps(func(d *module.Deps) {
 		d.DB = pool
 		d.Tx = db.Tx{Pool: pool}

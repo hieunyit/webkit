@@ -14,6 +14,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/privacy"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/platform/validate"
 )
@@ -156,17 +157,8 @@ func (a *App) cliAdmin(ctx context.Context, cmd string, args []string) error {
 	return nil
 }
 
-// isProduction reports the production deploy_env (default "production"; "prod" accepted as an alias).
-func isProduction(env string) bool {
-	switch strings.ToLower(strings.TrimSpace(env)) {
-	case "production", "prod":
-		return true
-	}
-	return false
-}
-
 func (a *App) cliAnonymize(ctx context.Context) error {
-	if isProduction(a.cfg.App.DeployEnv) {
+	if config.IsProductionEnv(a.cfg.App.DeployEnv) { // fail closed: an unset or unknown value counts as production
 		return errors.New("anonymize-copy refuses to run with app.deploy_env=production (PRIV-06)")
 	}
 	if err := a.Connect(ctx); err != nil {

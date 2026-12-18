@@ -51,13 +51,19 @@ func TestSEC02_SEC21_SPAHeaders(t *testing.T) {
 }
 
 func TestPRIV06_AnonymizeCopyRefusesProduction(t *testing.T) {
-	for _, env := range []string{"production", "prod", "PRODUCTION"} {
-		if !isProduction(env) {
+	// B1: the gate uses config.IsProductionEnv, which fails closed (unset and unknown values are production).
+	for _, env := range []string{"production", "prod", "PRODUCTION", " Prod ", "", "prd"} {
+		if !config.IsProductionEnv(env) {
 			t.Errorf("%q must be treated as production", env)
 		}
+		app := New(&config.Config{})
+		app.cfg.App.DeployEnv = env
+		if err := app.cliAnonymize(t.Context()); err == nil || !strings.Contains(err.Error(), "PRIV-06") {
+			t.Errorf("anonymize-copy with deploy_env %q: got %v", env, err)
+		}
 	}
-	for _, env := range []string{"staging", "dev", ""} {
-		if isProduction(env) {
+	for _, env := range []string{"staging", "dev", "Test"} {
+		if config.IsProductionEnv(env) {
 			t.Errorf("%q is not production", env)
 		}
 	}
