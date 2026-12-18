@@ -249,7 +249,7 @@ func (m *Module) callRecovered(ctx context.Context, name, owner string, next mcp
 			if r, ok := m.gate.(plugingate.PanicReporter); ok && owner != "" && m.gate.IsPlugin(owner) {
 				r.RecordPanic(owner, "mcp", v)
 			} else {
-				logx.FromContext(ctx).Error("MCP tool panicked", "tool", name, "module", owner, "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+				logx.FromContext(ctx).Error("MCP tool panicked", "name", name, "module", owner, "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
 			}
 			result, err = &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Tool execution failed"}}, IsError: true}, nil
 		}
