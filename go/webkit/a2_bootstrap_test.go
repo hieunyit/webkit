@@ -10,7 +10,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/hieunyit/webkit/go/internal/migrations"
 	"github.com/hieunyit/webkit/go/internal/plugins"
 	"github.com/hieunyit/webkit/go/module"
 )
@@ -95,6 +97,13 @@ func a2Start(t *testing.T, id, manifest string, snap, reset bool) (*p5Env, a2Obs
 // a2User makes sure users_public has a row for the plugin to read.
 func a2User(t *testing.T, a *App) {
 	t.Helper()
+	// core.users must exist before Start (which migrates): on a fresh database this test runs first in the package.
+	// Only the core schema is migrated here; plugin migrations and provisioning stay in Start, as the test observes them.
+	sdb := stdlib.OpenDBFromPool(a.Pool())
+	defer func() { _ = sdb.Close() }()
+	if err := up(context.Background(), sdb, "core", migrations.Core()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := a.Pool().Exec(context.Background(), `INSERT INTO core.users(email,name,status,locale)
 		VALUES ('a2-' || gen_random_uuid() || '@example.com', 'A2', 'active', 'en')`); err != nil {
 		t.Fatal(err)

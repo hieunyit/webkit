@@ -21,6 +21,11 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 - Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
 
 ### Sửa lỗi
+- Plugin workspace (R-01): dọn dẹp không còn xoá file/thư mục lạ trong `plugins.workspace.dir`. Dữ liệu nằm ở
+  `<dir>/webkit-workspaces/<deployment>/<plugin>` (`plugins.workspace.deployment`, mặc định suy từ `app.name`) với file
+  đánh dấu `.webkit-workspace`; chỉ thư mục plugin thật (không theo symlink) trong thư mục có đánh dấu mới bị xoá; app
+  từ chối khởi động khi `dir` chứa dữ liệu không do webkit tạo. Quota đếm đúng khi nhiều writer cùng file (truncate,
+  append đồng thời, sweep giữa lúc ghi); `Close` đóng mọi thư mục plugin đang mở.
 - Drill-down từ báo cáo sang nhật ký audit lấy giao của bucket ngày UTC với khoảng lọc của chính báo cáo (báo cáo lọc 12:00-15:00 không còn mở cả ngày). Khoảng nửa mở `[from, to)` đi suốt UI, API và SQL: `GET /audit-events` (và xuất audit) nhận thêm `occurred_until` (cận trên loại trừ, không dùng chung với `occurred_before`); ngày chọn ở trang audit gửi 00:00 ngày kế thay cho 23:59:59 nên không mất sự kiện ở giây cuối. `occurred_before` và link cũ giữ nguyên nghĩa.
 - Tìm kiếm danh bạ với tên chứa nhiều khoảng trắng/tab/xuống dòng (review D3): `core.name_fold` giờ gộp mọi chuỗi ` \t\n\r\f\v` thành một dấu cách cho cả tên lưu trữ và câu truy vấn, nên `Nguyễn  Văn` tìm được bằng `van`/`nguyen van`; adapter trusted, SDK isolated và `moduletest` (`FoldName`) cho cùng kết quả. Migration `202612290300` dựng lại `users_name_fold_idx`, `groups_name_fold_idx` và hai bảng `*_name_words` (khoá bảng trong lúc dựng).
 - `webkit-plugin` kiểm tra core_api bị thiếu đối tượng (review G1): view hoặc hàm `core_api` mà grants của plugin cần nhưng đã bị DROP làm `verifyCoreAPI` (migrate job, provision ngoài) thất bại với `dropped view ...` / `dropped function ...` thay vì im lặng bỏ qua.
