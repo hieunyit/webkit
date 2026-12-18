@@ -498,7 +498,7 @@ Isolation is read from the plugin's manifest (`check` passes it; the analyzer fl
   `stats_users_by_status(status,n)`, `stats_logins_daily(day,result,n)`,
   `stats_audit_daily(day,module,action,result,n)` (no scope columns since 202612231101), `stats_jobs(state,kind,n)`,
   `stats_plugins(state,n)`. R1 adds (migration 20261223100x): `group_member_counts(group_id,n)` and
-  `users_directory(id,name,status,created_at)` (no e-mail). `pluginiso.CoreViews` is the single list.
+  `users_directory(id,name,status,created_at)` (no e-mail). The single list is `contracts/core-api/catalog.yaml` (`pluginiso.CoreViews` is derived from it).
 - Everything else of PLUGIN-SECURITY-REVIEW stays: no `core` table privilege beyond the above, migrations logged in as
   the plugin role, `DO`/`EXECUTE`/`$$`/`SECURITY DEFINER`/GRANT/SET ROLE refused, sealed Deps, approved-capability
   narrowing in Go and DB, watchdog, egress blocks.

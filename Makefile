@@ -23,7 +23,7 @@ check-gen-api: ; $(DOCKER_GO) sh -c 'set -e; (cd go/api/coreapi && sh gen.sh /tm
 # breaking change unless WEBKIT_CORE_API_ALLOW_BREAKING=1); core-api-check is the drift check (also run by go test ./...);
 # core-api-compat BASE=<git ref> checks the catalog against the compatibility snapshot of BASE.
 .PHONY: core-api-gen core-api-check core-api-compat
-core-api-gen: ; $(DOCKER_GO) sh -c 'WEBKIT_CORE_API_UPDATE=1 WEBKIT_CORE_API_ALLOW_BREAKING=$(WEBKIT_CORE_API_ALLOW_BREAKING) go test -count=1 -run TestCoreAPIGeneratedFiles ./contracts/core-api'
+core-api-gen: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e GOCACHE=/tmp/gocache -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e WEBKIT_TEST_DB -e WEBKIT_TEST_REDIS $(GO_IMG) sh -c 'WEBKIT_CORE_API_UPDATE=1 WEBKIT_CORE_API_ALLOW_BREAKING=$(WEBKIT_CORE_API_ALLOW_BREAKING) go test -count=1 -run TestCoreAPIGeneratedFiles ./contracts/core-api'
 core-api-check: ; $(DOCKER_GO) go test -count=1 ./contracts/core-api
 core-api-compat: ; git show $(BASE):contracts/core-api/compatibility.yaml > .core-api-base.yaml && $(DOCKER_GO) sh -c 'WEBKIT_CORE_API_BASE_SNAPSHOT=/src/.core-api-base.yaml go test -count=1 -run TestCoreAPICompatibleWithBase -v ./contracts/core-api'; s=$$?; rm -f .core-api-base.yaml; exit $$s
 
