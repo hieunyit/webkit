@@ -29,11 +29,15 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
   Thiếu dòng `core.plugins` không còn được gì (migration `202612281000`). Bằng chứng: `TestA2_BootstrapLifecycle`,
   `TestA2_ConcurrentPrepare`, `TestA2_UnapprovedTrustedPendingBeforeInit`, `TestA2_GitApprovedFirstInstallAndMissingRow`,
   `TestPR05_LifecycleMatrix` (hàng "no core.plugins row"), `TestR_1_EmptyApprovalWithholdsEverything`.
-- **Còn mở (A2.1, ranh giới tin cậy, chưa đổi):** lần cài đầu của plugin `isolated` vẫn được coi là đã duyệt bởi lần
-  deploy (DECISIONS 2026-12-20 P1), kể cả khi `plugins.capabilities.json` không có mục khớp hoặc plugin khai
-  `approval_mode: ui`. Nay bản duyệt đó được ghi trước `Init` thay vì sau. Nếu muốn chỉ snapshot Git (hoặc UI) mới duyệt
-  được lần cài đầu thì plugin không có mục khớp sẽ vào `pending_approval`; cần chủ dự án quyết vì nó đổi hành vi của mọi
-  bản build không chạy `webkit-plugin sync` (harness, ứng dụng tự đăng ký plugin).
+- **A2.1 — đã quyết (2026-12-18, chủ dự án), đã làm (R-04, `docs/DECISIONS.md` "R-04"):** lần cài đầu chỉ được duyệt
+  bởi mục khớp trong `plugins.capabilities.json` (`approval_mode: git`). Plugin `isolated` không có mục khớp (hoặc
+  `approval_mode: ui`) vào `pending_approval`, không có quyền nào, cho tới khi super admin duyệt trong UI; plugin
+  `trusted` luôn cần snapshot (UI vẫn từ chối, như R1). Công tắc `plugins.approval.dev_auto_approve` (mặc định false,
+  production từ chối khởi động) trả lại việc deploy duyệt lần cài đầu của plugin `isolated` cho dev/harness. Bản duyệt
+  đã có giữ nguyên qua nâng cấp (không đổi hash thì không duyệt lại; mở rộng thì chờ duyệt như trước); không migration.
+  Bằng chứng: `TestR04_FirstInstallApproval` (không snapshot ⇒ pending, rồi duyệt UI ⇒ active, khởi động lại giữ bản
+  duyệt; snapshot khớp ⇒ active; dev switch ⇒ active; trusted với dev switch vẫn pending; production + switch ⇒ Build
+  lỗi).
 
 ### A3. Directory SDK cho plugin trusted (PR-10)
 

@@ -42,6 +42,7 @@ func p1DBApp(t *testing.T) *p1Env {
 		t.Setenv("WEBKIT_KEYS_"+k, ring)
 	}
 	t.Setenv("WEBKIT_DB_URL", dsn)
+	r04DevApprove(t) // test harness: first installs approved from the manifest (R-04 dev switch)
 	cfg, err := config.Load("../../webkit.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -64,6 +65,15 @@ func p1DBApp(t *testing.T) *p1Env {
 		t.Fatal(err)
 	}
 	t.Cleanup(app.Close)
+	for _, f := range []*p1Fake{e.fake, e.dep} { // tests use the Deps the plugin got in Init: fail clearly if it never ran
+		f.mu.Lock()
+		ran := f.deps.Jobs != nil
+		f.mu.Unlock()
+		if !ran {
+			r, v := app.pm().Get(f.id).Failed()
+			t.Fatalf("%s not initialised: state %s, failed %q %v", f.id, app.pm().State(f.id), r, v)
+		}
+	}
 	app.deps.Authz = allow{} // the router guard reads it per request
 	app.core.plugins.ElevatedCheck = func(context.Context) bool { return true }
 	if err := app.Pool().QueryRow(ctx, `SELECT now()`).Scan(&e.start); err != nil {

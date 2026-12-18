@@ -8,6 +8,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Thay đổi
+- **Thay đổi hành vi (R-04, A2.1):** lần cài đầu của plugin chỉ được duyệt bởi mục khớp trong `plugins.capabilities.json` (`approval_mode: git`). Plugin `isolated` không có mục khớp (hoặc `approval_mode: ui`) khởi động ở `pending_approval`, không có quyền nào, tới khi super admin duyệt trong System › Plugin; trước đây lần deploy tự duyệt nó. Plugin `trusted` không đổi (chỉ snapshot). Bản duyệt đã có giữ nguyên, không migration. Dev/harness bật `plugins.approval.dev_auto_approve: true` (hoặc `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE=true`, mặc định false) để deploy duyệt lần cài đầu của plugin `isolated` như cũ; production từ chối khởi động với công tắc này. `web/e2e/real/run.sh` bật công tắc cho plugin fixture `_e2edep`.
 - Tìm kiếm danh bạ (`users_search`, `groups_search`, SDK `Directory.Users.Search` / `Groups.Search`) tìm được theo từ giữa tên: `van`, `van an` tìm `Nguyễn Văn An` (trước đó chỉ tiền tố tên và từ cuối). Thứ tự, phân trang, gấp dấu và giới hạn không đổi. Migration `202612281300` thêm bảng `core.user_name_words` / `core.group_name_words` (trigger giữ đồng bộ, backfill khi migrate) và bỏ `users_name_last_idx`; tạo/đổi tên người dùng chậm thêm khoảng 0,25 ms mỗi lần.
 - Thống kê audit theo khoảng (`stats_audit_range`) đạt ngân sách 7/30/90 ngày ở 10 triệu sự kiện (p95 89 / 278 / 560 ms): migration `202612281310` thêm index phủ `audit_events_range_idx` (547 MB ở 10 triệu sự kiện). `CREATE INDEX` giữ SHARE lock các partition audit khoảng 20 giây; công thức dựng trước không khoá có trong header migration.
 ### Thêm
@@ -21,6 +22,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 - Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
 
 ### Sửa lỗi
+- Plugin (R-02/R-03, review L1–L3): plugin không còn nhận các hook chỉ dành cho core (`Provide` của `module.ServiceProvider` với Deps dùng chung của core, `SetRegistry`, `SetPluginGate`); plugin cài một hook đó bị đánh `failed` (`capability_violation`, kind `core_hook`), plugin `critical` dừng Build. Khi có DB, plugin mất dòng `core.plugins` sau khi khởi động là `disabled` ở mọi nơi (gate HTTP, job, service, `enabled_plugins`, capabilities rỗng) thay vì `enabled` không có quyền nào. Deploy bỏ hết plugin (1 → 0) vẫn đồng bộ `core.plugins`: dòng của plugin vắng mặt chuyển `missing` (không xoá, giữ bản duyệt), deploy lại (0 → 1) chạy lại trên bản duyệt cũ.
 - Plugin workspace (R-01): dọn dẹp không còn xoá file/thư mục lạ trong `plugins.workspace.dir`. Dữ liệu nằm ở
   `<dir>/webkit-workspaces/<deployment>/<plugin>` (`plugins.workspace.deployment`, mặc định suy từ `app.name`) với file
   đánh dấu `.webkit-workspace`; chỉ thư mục plugin thật (không theo symlink) trong thư mục có đánh dấu mới bị xoá; app

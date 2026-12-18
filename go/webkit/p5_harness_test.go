@@ -87,6 +87,7 @@ func p5DBAppWith(t *testing.T, setup func(*App), ids []string, ps ...module.Plug
 }
 
 func p5Keys(t *testing.T) {
+	r04DevApprove(t) // test harness: first installs approved from the manifest (R-04 dev switch)
 	ring := "1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 	for _, k := range []string{"TOTP", "CSRF", "SSO_COOKIE", "PAGE_TOKEN"} {
 		t.Setenv("WEBKIT_KEYS_"+k, ring)
