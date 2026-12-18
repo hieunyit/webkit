@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -281,37 +282,65 @@ func (m *Module) run(ctx context.Context, d Definition, filters []DashboardFilte
 	if err != nil {
 		return nil, err
 	}
-	out := make([]SourceResult, 0, len(d.Sources))
-	for _, s := range d.Sources {
-		sr := SourceResult{DatasetID: s.DatasetID}
-		spec, visible := by[s.DatasetID]
-		q := s.Query
-		var from, to *time.Time
-		if visible {
-			sr.Title = spec.Title
-			q = m.withRange(d, q, spec)
-			q, sr.IgnoredFilters = applyFilters(q, spec, filters)
-			if spec.TimeDimension != "" {
-				// The window the registry will use: the explicit range, or the dataset default ending today.
-				if nq, err := spec.Normalize(q, m.now()); err == nil {
-					from, to = nq.From, nq.To
-					sr.StartAt, sr.EndAt = from, to
+	out := make([]SourceResult, len(d.Sources))
+	// Match the registry's two slots per actor. A worker owns its result index and
+	// runs that source's comparison only after the primary query succeeds.
+	jobs := make(chan int, len(d.Sources))
+	for i := range d.Sources {
+		jobs <- i
+	}
+	close(jobs)
+	var wg sync.WaitGroup
+	for range min(2, len(d.Sources)) {
+		wg.Go(func() {
+			for i := range jobs {
+				if ctx.Err() != nil {
+					return
 				}
+				s := d.Sources[i]
+				spec, visible := by[s.DatasetID]
+				out[i] = m.runSource(ctx, d, s, spec, visible, filters)
+			}
+		})
+	}
+	wg.Wait()
+	return out, ctx.Err()
+}
+
+func (m *Module) runSource(ctx context.Context, d Definition, s Source, spec module.DatasetSpec, visible bool, filters []DashboardFilter) (sr SourceResult) {
+	// HTTP recovery cannot catch a panic in a worker. The registry already
+	// isolates provider panics, but a failing adapter must also stay local.
+	defer func() {
+		if v := recover(); v != nil {
+			m.log.ErrorContext(ctx, "report source panicked", "dataset", s.DatasetID, "panic", v)
+			sr = SourceResult{DatasetID: s.DatasetID, Error: &SourceError{Code: "unavailable"}}
+		}
+	}()
+	sr.DatasetID = s.DatasetID
+	q := s.Query
+	var from, to *time.Time
+	if visible {
+		sr.Title = spec.Title
+		q = m.withRange(d, q, spec)
+		q, sr.IgnoredFilters = applyFilters(q, spec, filters)
+		if spec.TimeDimension != "" {
+			// The window the registry will use: the explicit range, or the dataset default ending today.
+			if nq, err := spec.Normalize(q, m.now()); err == nil {
+				from, to = nq.From, nq.To
+				sr.StartAt, sr.EndAt = from, to
 			}
 		}
-		res, err := m.deps.Datasets.Query(ctx, s.DatasetID, q)
-		if err != nil {
-			sr.Error = m.sourceError(ctx, s.DatasetID, err)
-			out = append(out, sr)
-			continue
-		}
-		sr.DatasetResult = res
-		if s.HasPreviousPeriod && from != nil && to != nil {
-			sr.Previous = m.previous(ctx, s.DatasetID, q, *from, *to)
-		}
-		out = append(out, sr)
 	}
-	return out, nil
+	res, err := m.deps.Datasets.Query(ctx, s.DatasetID, q)
+	if err != nil {
+		sr.Error = m.sourceError(ctx, s.DatasetID, err)
+		return sr
+	}
+	sr.DatasetResult = res
+	if s.HasPreviousPeriod && from != nil && to != nil {
+		sr.Previous = m.previous(ctx, s.DatasetID, q, *from, *to)
+	}
+	return sr
 }
 
 // previous runs q on [from - (to - from), from). A failure only drops the comparison, never the source.
