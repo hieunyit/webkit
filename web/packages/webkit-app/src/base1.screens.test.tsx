@@ -105,6 +105,19 @@ describe('Audit', () => {
   });
 });
 
+describe('Audit: drill-down từ dashboard', () => {
+  it('from/to dạng timestamp UTC được gửi nguyên văn, không đổi sang ngày địa phương', async () => {
+    const { last } = start('/admin/security?from=2026-12-17T00:00:00.000Z&to=2026-12-17T23:59:59.999999Z&module=auth', ['audit:read'], {
+      'GET /audit-events': () => json({ items: [] }),
+    });
+    await waitFor(() => expect(last('/audit-events')).toBeTruthy());
+    const q = last('/audit-events')!.query;
+    expect(q.get('occurred_after')).toBe('2026-12-17T00:00:00.000Z');
+    expect(q.get('occurred_before')).toBe('2026-12-17T23:59:59.999999Z');
+    expect(q.get('module')).toBe('auth');
+  });
+});
+
 describe('Audit: khoảng ngày quá dài', () => {
   it('quá 92 ngày: báo rõ và không gửi yêu cầu chắc chắn lỗi; đủ ngắn thì gửi', async () => {
     const { calls } = start('/admin/security?from=2020-01-01', ['audit:read']);

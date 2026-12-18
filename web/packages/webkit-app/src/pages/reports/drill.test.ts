@@ -28,17 +28,17 @@ const result = (dims: string[], rows: (string | number | null)[][]): SourceResul
   }) as unknown as SourceResult;
 
 describe('drill-down targets', () => {
-  it('maps the row and keeps the query window (end exclusive, UTC days)', () => {
+  it('maps the row and passes the exact UTC window [from, to)', () => {
     const at = drillTargets(audit, { query: {} }, result(['module', 'result'], [['auth', 'failure', 4]]));
     expect(at?.(0)).toEqual({
       to: '/admin/security',
-      search: { tab: 'audit', from: '2026-11-18', to: '2026-12-17', module: 'auth', result: 'failure' },
+      search: { tab: 'audit', from: '2026-11-18T00:00:00.000Z', to: '2026-12-17T23:59:59.999999Z', module: 'auth', result: 'failure' },
     });
   });
 
-  it('a day row narrows the window to that day', () => {
+  it('a day row narrows the window to the exact UTC day (not local dates)', () => {
     const at = drillTargets(audit, { query: {} }, result(['day'], [['2026-12-01', 9]]));
-    expect(at?.(0)?.search).toMatchObject({ from: '2026-12-01', to: '2026-12-01' });
+    expect(at?.(0)?.search).toMatchObject({ from: '2026-12-01T00:00:00.000Z', to: '2026-12-01T23:59:59.999999Z' });
   });
 
   it('keeps single-value filters of the source and of the dashboard, skipping the ones the source ignored', () => {

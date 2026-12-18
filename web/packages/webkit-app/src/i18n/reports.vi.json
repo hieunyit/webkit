@@ -50,6 +50,7 @@
     "cancelFilter": "Huỷ thêm bộ lọc",
     "clearFilters": "Xoá tất cả",
     "filterIgnored": "Thẻ này không lọc được theo: {{fields}}",
+    "utcDay": "Ngày tính theo UTC (00:00–24:00 UTC), không phải giờ địa phương",
     "autoRefresh": "Tự làm mới",
     "autoRefreshOff": "Không tự làm mới",
     "autoRefreshEvery": "Mỗi {{minutes}} phút",
