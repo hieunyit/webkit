@@ -204,6 +204,76 @@ func (m *Module) handleGetPrefs(w http.ResponseWriter, r *http.Request) {
 	pagination.WriteSlice(w, r, "notify", items)
 }
 
+// prefPatch is one item of PATCH /me/notification-preferences; nil fields keep the current value.
+type prefPatch struct {
+	Type   string `json:"type"`
+	InApp  *bool  `json:"is_in_app_enabled"`
+	Email  *bool  `json:"is_email_enabled"`
+	Digest *bool  `json:"is_digest_enabled"`
+}
+
+// savePrefs applies the whole PATCH in one transaction: one read of the current rows of the touched types, the
+// merge in memory (a type listed twice merges in order, like sequential upserts), one write. A failure anywhere
+// saves nothing (A3).
+func (m *Module) savePrefs(ctx context.Context, userID uuid.UUID, items []prefPatch) error {
+	if len(items) == 0 {
+		return nil
+	}
+	run := func(tx pgx.Tx) error {
+		q := store.New(tx)
+		types := make([]string, 0, len(items))
+		seen := map[string]bool{}
+		for _, p := range items {
+			if !seen[p.Type] {
+				seen[p.Type] = true
+				types = append(types, p.Type)
+			}
+		}
+		rows, err := q.ListNotificationPrefsByTypes(ctx, store.ListNotificationPrefsByTypesParams{UserID: userID, Types: types})
+		if err != nil {
+			return err
+		}
+		type chans struct{ inApp, email, digest bool }
+		cur := make(map[string]chans, len(types))
+		for _, t := range types {
+			if IsSecurityType(t) {
+				cur[t] = chans{true, true, false}
+				continue
+			}
+			a, e, d := m.svc.defaultPrefs(t)
+			cur[t] = chans{a, e, d}
+		}
+		for _, r := range rows {
+			if !IsSecurityType(r.NotificationType) {
+				cur[r.NotificationType] = chans{r.InApp, r.Email, r.Digest}
+			}
+		}
+		for _, p := range items {
+			c := cur[p.Type]
+			if p.InApp != nil {
+				c.inApp = *p.InApp
+			}
+			if p.Email != nil {
+				c.email = *p.Email
+			}
+			if p.Digest != nil {
+				c.digest = *p.Digest
+			}
+			cur[p.Type] = c
+		}
+		in := store.UpsertNotificationPrefsBatchParams{UserID: userID, Types: types, UpdatedAt: m.svc.now()}
+		for _, t := range types {
+			c := cur[t]
+			in.InApp, in.Email, in.Digest = append(in.InApp, c.inApp), append(in.Email, c.email), append(in.Digest, c.digest)
+		}
+		return q.UpsertNotificationPrefsBatch(ctx, in)
+	}
+	if m.svc.Tx != nil {
+		return m.svc.Tx.WithTx(ctx, run)
+	}
+	return db.WithTx(ctx, m.svc.DB, run)
+}
+
 func (m *Module) handlePatchPrefs(w http.ResponseWriter, r *http.Request) {
 	a, err := httpx.RequireActor(r)
 	if err != nil {
@@ -216,12 +286,7 @@ func (m *Module) handlePatchPrefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Preferences []struct {
-			Type   string `json:"type"`
-			InApp  *bool  `json:"is_in_app_enabled"`
-			Email  *bool  `json:"is_email_enabled"`
-			Digest *bool  `json:"is_digest_enabled"`
-		} `json:"preferences"`
+		Preferences []prefPatch `json:"preferences"`
 	}
 	if err := httpx.DecodeMergePatch(r, &body); err != nil {
 		httpx.Fail(w, r, err)
@@ -242,24 +307,9 @@ func (m *Module) handlePatchPrefs(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.Validation(ferrs...))
 		return
 	}
-	now := m.svc.now()
-	for _, p := range body.Preferences {
-		curInApp, curEmail, curDigest := m.svc.effectivePrefs(r.Context(), m.svc.DB, a.ID, p.Type)
-		if p.InApp != nil {
-			curInApp = *p.InApp
-		}
-		if p.Email != nil {
-			curEmail = *p.Email
-		}
-		if p.Digest != nil {
-			curDigest = *p.Digest
-		}
-		if err := store.New(m.svc.DB).UpsertNotificationPrefs(r.Context(), store.UpsertNotificationPrefsParams{
-			UserID: a.ID, NotificationType: p.Type, InApp: curInApp, Email: curEmail, Digest: curDigest, UpdatedAt: now,
-		}); err != nil {
-			httpx.Fail(w, r, err)
-			return
-		}
+	if err := m.savePrefs(r.Context(), a.ID, body.Preferences); err != nil {
+		httpx.Fail(w, r, err)
+		return
 	}
 	m.handleGetPrefs(w, r)
 }

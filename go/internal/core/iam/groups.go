@@ -16,6 +16,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/rbac"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	"github.com/hieunyit/webkit/go/internal/platform/notifyutil"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/platform/pagination"
@@ -424,7 +425,7 @@ func (s *Service) notifyGroupMembersAdded(ctx context.Context, tx pgx.Tx, actor 
 		bodyEN = fmt.Sprintf("%d new members were added to group %s.", n, groupName)
 	}
 	for _, mid := range managers {
-		_ = s.Notify.Send(ctx, tx, module.Notification{
+		notifyutil.SendBestEffort(ctx, s.Log, s.Notify, tx, module.Notification{
 			UserID: mid,
 			Type:   "core.group_member_added",
 			Title:  module.I18n{"vi": "Nhóm có quyền vừa thêm thành viên", "en": "Member added to privileged group"},
