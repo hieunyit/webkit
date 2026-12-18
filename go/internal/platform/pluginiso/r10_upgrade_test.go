@@ -72,7 +72,6 @@ func TestR10_UpgradeFromFirstRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = admin.Close(ctx) }()
 	ids := []string{"zzr10_all", "zzr10_part", "zzr10_wait"}
 	var roles []string
 	for _, id := range ids {
@@ -95,6 +94,7 @@ func TestR10_UpgradeFromFirstRelease(t *testing.T) {
 		for _, r := range roles {
 			_, _ = admin.Exec(c, `DROP ROLE IF EXISTS `+pgx.Identifier{r}.Sanitize())
 		}
+		_ = admin.Close(c)
 	})
 	u.Path = "/" + dbName
 	pool, err := db.Connect(ctx, u.String(), 3)
