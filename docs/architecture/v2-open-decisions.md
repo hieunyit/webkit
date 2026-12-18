@@ -50,7 +50,7 @@ Bằng chứng (PR-16A):
 - Cấu hình: `webkit.yaml plugins.integrations.<id>` decode chặt (`go/platform/config`), kiểm ở
   `plugins.PolicyFromConfig`: host DNS chính xác, `allow_private` bắt buộc kèm `allowed_cidrs` (không rộng hơn /8, IPv6
   /32), `secret_ref` là tên biến môi trường ngoài `WEBKIT_*` (trừ `WEBKIT_INTEGRATION_*`), giới hạn timeout/phản hồi.
-- Duyệt riêng: bảng `core.plugin_integrations` (migration `202612281000`), `GET /integration-policies`,
+- Duyệt riêng: bảng `core.plugin_integrations` (migration `202612281100`), `GET /integration-policies`,
   `POST /integration-policies/{id}:approve` (super admin, phiên nâng cấp, `policy_hash` khớp, audit
   `plugin.integration_policy_approved`), NOTIFY `webkit_plugins`. Plugin dùng `EffectivePolicy` = giao của chính sách
   đã duyệt và cấu hình hiện tại (`TestA4_ChangeMatrix` phủ từng dòng ma trận A4.1; `TestA4_DBIntegrationPolicyApproval`).
