@@ -43,6 +43,7 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 		out.Users = usersFuncs{get: d.Users.Get, many: d.Users.GetMany}
 	}
 	out.Directory = SealDirectory(d.Directory)
+	out.Capabilities = module.NewCapabilitySet(func(c string) bool { return m.Capabilities(id).Has(c) })
 	if d.CoreStats != nil {
 		out.CoreStats = coreStatsFuncs{audit: d.CoreStats.AuditRange, logins: d.CoreStats.LoginsRange}
 	}

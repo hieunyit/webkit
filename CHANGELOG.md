@@ -7,6 +7,13 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 
 ## [Unreleased]
 
+### Thêm
+- Plugin trusted có `Deps.Directory` (người dùng, nhóm, thành viên) cùng interface, phân trang, tìm kiếm và lỗi với plugin isolated, đọc `core.*` trên role core bằng đúng các câu truy vấn của hàm `core_api`; không thêm quyền SQL nào cho role ứng dụng. `Deps.CoreStats` vẫn chỉ cho plugin isolated.
+- `Deps.Capabilities.Has(cap)` / `Require(cap) error` (`module.CapabilitySet`): hỏi quyền đã được duyệt (`core_read:users_directory`, ...) trước khi đồng bộ dữ liệu; thiếu quyền là `*module.PermissionError` (`errors.Is(err, module.ErrPermissionDenied)`), không bao giờ là danh sách rỗng. Không đổi manifest hay hash duyệt.
+
+### Thay đổi
+- Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
+
 ### Sửa lỗi
 - Dashboard → nhật ký audit: dataset gom theo ngày UTC nhưng drill-down truyền ngày rồi trang audit lọc theo ngày địa phương
   nên số sự kiện có thể lệch (vd Asia/Ho_Chi_Minh, ngày 18 UTC+7 là 17/12 17:00 UTC đến 18/12 17:00 UTC). Nay drill-down

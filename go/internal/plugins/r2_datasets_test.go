@@ -45,3 +45,37 @@ capabilities:
 		t.Fatalf("declared dataset: %v %v", err, stub.queried)
 	}
 }
+
+// TestA1_SealedCapabilities: Deps.Capabilities of a plugin answers from the approved (effective) capabilities and
+// follows an approval or a narrowing on the next call.
+func TestA1_SealedCapabilities(t *testing.T) {
+	m := New(Config{}, nil)
+	p, err := m.Register(&fakeMod{name: "capp", manifest: `
+id: capp
+name: {vi: x, en: x}
+version: 1.0.0
+capabilities:
+  core_read: [users_directory, groups_public]
+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := m.Seal(context.Background(), p.ID, module.Deps{}, nil)
+	if !d.Capabilities.Has(module.CapUsersDirectory) || d.Capabilities.Has(module.CapGroupMembers) {
+		t.Fatal("manifest capabilities (no approval row, no database): wrong answer")
+	}
+	// approval narrowed to groups_public: the manifest's users_directory is no longer held
+	m.mu.Lock()
+	m.rows = map[string]Row{p.ID: {ID: p.ID, ApprovedHash: "other", Approved: []byte(`{"core_read":["groups_public"]}`)}}
+	m.mu.Unlock()
+	if d.Capabilities.Has(module.CapUsersDirectory) || d.Capabilities.Require(module.CapUsersDirectory) == nil {
+		t.Fatal("narrowed approval still holds users_directory")
+	}
+	if err := d.Capabilities.Require(module.CapGroupsPublic); err != nil {
+		t.Fatalf("approved view refused: %v", err)
+	}
+	// a plugin the manager does not know holds nothing
+	if m.Seal(context.Background(), "ghost", module.Deps{}, nil).Capabilities.Has(module.CapGroupsPublic) {
+		t.Fatal("unknown plugin holds a capability")
+	}
+}

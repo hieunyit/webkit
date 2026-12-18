@@ -368,17 +368,3 @@ func TestPR10_DirectorySDKAsPluginRole(t *testing.T) {
 		t.Errorf("A approved again: %v", err)
 	}
 }
-
-// TestPR10_TrustedHasNoDirectory: BuildTrusted (core role) gives no Directory / CoreStats.
-func TestPR10_TrustedHasNoDirectory(t *testing.T) {
-	e := sdkSetup(t)
-	m := &module.PluginManifest{ID: sdkB}
-	d, err := e.b.BuildTrusted(context.Background(), sdkB+"t", m, 1, module.Deps{DB: e.core,
-		Directory: pluginiso.NewDirectorySDK(nil, nil).Directory(), CoreStats: pluginiso.NewDirectorySDK(nil, nil).Stats()}, func() module.Capabilities { return module.Capabilities{CoreRead: sdkAllViews} })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if d.Directory.Available() || d.Directory.Users != nil || d.CoreStats != nil {
-		t.Fatal("trusted plugin got the Directory SDK")
-	}
-}

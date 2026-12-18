@@ -13,7 +13,7 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A1. Quyền SELECT trên view core_api theo manifest hay theo bản duyệt (PR-04)
 
-**Đã quyết (2026-12-18):** giữ SELECT theo manifest đã provision và cổng dòng `core.plugin_may_read`; SDK phân biệt permission denied với kết quả rỗng. Đang làm: PR-15A (lỗi permission_denied của SDK, `Capabilities.Has`/`Require`).
+**Đã quyết (2026-12-18):** giữ SELECT theo manifest đã provision và cổng dòng `core.plugin_may_read`; SDK phân biệt permission denied với kết quả rỗng. Đã làm (PR-15A): SDK trả `*module.PermissionError` (không bao giờ trang rỗng) khi thiếu quyền hiệu lực; thêm `Deps.Capabilities.Has`/`Require`. Bằng chứng: `TestPR10_PreCheckSendsNothing`, `TestPR10_DirectorySDKAsPluginRole` (`checkAll`), `TestA3_TrustedDirectoryParity` (nhánh "none"/"users_public"), `TestA1_SealedCapabilities`, `TestA1_CapabilitiesHas`, `TestPR03_InventoryApprovalHashUnchanged`.
 
 - **Hiện tại:** SELECT theo manifest đã provision. Bản duyệt chỉ là cổng theo dòng (`core.plugin_may_read`): plugin chưa
   duyệt đọc view nhận 0 dòng. EXECUTE trên hàm thì đã theo bản duyệt.
@@ -37,13 +37,13 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A3. Directory SDK cho plugin trusted (PR-10)
 
-**Đã quyết (2026-12-18):** Directory SDK cho trusted qua adapter dùng core repository và quyền hiện có, không mở thêm quyền role ứng dụng. Đang làm: PR-15A.
+**Đã quyết (2026-12-18):** Directory SDK cho trusted qua adapter dùng core repository và quyền hiện có, không mở thêm quyền role ứng dụng. Đã làm (PR-15A): `Builder.BuildTrusted` nối `DirectorySDK{Direct: true}` đọc `core.users/groups/group_members` trên role core, cùng câu truy vấn, giới hạn và lỗi với hàm `core_api`; không migration, không GRANT (`noCoreAPI` trong `TestA3_TrustedDirectoryParity` không cho câu lệnh nào chứa `core_api`). Hợp đồng chạy trên cả hai adapter: `TestA3_TrustedDirectoryParity` (cùng kết quả, cùng lỗi, cùng con trỏ), `TestA3_BuildTrustedWiresDirectory`. `CoreStats` cho trusted: chưa làm (hàm thống kê từ chối role core). Kèm B2: phân trang đọc trước một dòng, `TestB2_PaginationEdges` (0, 1, 49, 50, 51, 99, 100, 101 dòng) và `TestB2_PagedLookAhead`.
 
-- **Hiện tại:** không có. `Deps.Directory` rỗng (`Available()` = false), `Deps.CoreStats` = nil; plugin trusted đọc
-  `core.*` bằng SQL như module core.
+- **Trước PR-15A:** không có. `Deps.Directory` rỗng (`Available()` = false), `Deps.CoreStats` = nil; plugin trusted đọc
+  `core.*` bằng SQL như module core. Nay `Available()` = true cho plugin trusted, `CoreStats` vẫn nil.
 - **Lý do:** các hàm core_api thuộc role migrate, role app không có quyền trên schema core_api khi tách role; các hàm
   thống kê từ chối role core.
-- **Cần quyết:** nếu muốn có, phải có migration cấp EXECUTE cho role app (thay đổi quyền).
+- **Đã giải:** không cần EXECUTE cho role app, vì adapter đọc `core.*` trực tiếp thay vì gọi hàm `core_api`.
 
 ### A4. Integration profile (PR-13, thiết kế trong `docs/guides/plugin-security-rules.md`)
 

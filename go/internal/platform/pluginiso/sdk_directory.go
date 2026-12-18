@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -38,11 +39,22 @@ type DirectorySDK struct {
 	Timeout time.Duration
 	// Now is the clock of the default statistics range (default time.Now).
 	Now func() time.Time
+	// Direct reads core.users / core.groups / core.group_members with the same statements the core_api functions run
+	// (same matching, order, keyset, limits, errors) instead of calling the functions: for a trusted plugin, whose pool
+	// is the core role. The role has no EXECUTE on core_api and gets none (plan v2 A3); the approved core_read in Caps
+	// is the only row gate, the Go counterpart of core.plugin_may_read. No Stats (the functions refuse a core role).
+	Direct bool
 }
 
 // NewDirectorySDK returns the SDK on pool with the effective core_read of caps.
 func NewDirectorySDK(pool *pgxpool.Pool, caps func() []string) DirectorySDK {
 	return DirectorySDK{Pool: pool, Caps: caps}
+}
+
+// NewTrustedDirectorySDK returns the SDK of a trusted (in-process) plugin on pool, which must be on the core role:
+// the same readers as NewDirectorySDK, answering from core.* directly (DirectorySDK.Direct).
+func NewTrustedDirectorySDK(pool dirQuerier, caps func() []string) DirectorySDK {
+	return DirectorySDK{Pool: pool, Caps: caps, Direct: true}
 }
 
 // Directory returns the three readers.
@@ -194,15 +206,120 @@ func query[T any](ctx context.Context, s DirectorySDK, perm string, scan func(pg
 	return out, nil
 }
 
-func page[T any](items []T, limit int, next func(T) module.Cursor) module.Page[T] {
-	p := module.Page[T]{Items: items}
+// paged builds one page with a look-ahead row (no COUNT, plan v2 B2): it asks for n+1 rows, returns n and sets Next
+// only when the extra row exists, so the last page never has a Next and a following empty page cannot happen. When
+// n is already the largest LIMIT one query may carry (hardMax: the SQL ceiling of a core_api function), a full page is
+// followed by one probe query of one row after its last row. fetch(limit, nil) reads from the caller's cursor,
+// fetch(1, &last) from after last.
+func paged[T any](n, hardMax int, fetch func(limit int, after *T) ([]T, error), next func(T) module.Cursor) (module.Page[T], error) {
+	rows, err := fetch(min(n+1, hardMax), nil)
+	if err != nil {
+		return module.Page[T]{Items: []T{}}, err
+	}
+	more := len(rows) > n
+	if more {
+		rows = rows[:n]
+	} else if len(rows) == n && n >= hardMax && n > 0 {
+		probe, err := fetch(1, &rows[n-1])
+		if err != nil {
+			return module.Page[T]{Items: []T{}}, err
+		}
+		more = len(probe) > 0
+	}
+	p := module.Page[T]{Items: rows}
 	if p.Items == nil {
 		p.Items = []T{}
 	}
-	if len(items) == limit && limit > 0 {
-		p.Next = next(items[len(items)-1])
+	if more && len(rows) > 0 {
+		p.Next = next(rows[len(rows)-1])
 	}
-	return p
+	return p, nil
+}
+
+// fetchMax is the largest LIMIT of one query for a call whose page size is capped at ceiling: the function ceiling for
+// the isolated SDK, one more for the direct queries (they have no ceiling, so the look-ahead row always fits).
+func (s DirectorySDK) fetchMax(ceiling int) int {
+	if s.Direct {
+		return ceiling + 1
+	}
+	return ceiling
+}
+
+// sqlArgs numbers the parameters of a generated statement (an unreferenced parameter has no type).
+type sqlArgs []any
+
+func (a *sqlArgs) add(v any) string {
+	*a = append(*a, v)
+	return fmt.Sprintf("$%d", len(*a))
+}
+
+var uuidText = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// searchSpec is a search text prepared for the direct queries, with the checks core.core_api_search_term and the
+// uuid branch of the core_api functions make (the isolated SDK sends the raw text, the function checks it).
+type searchSpec struct {
+	raw  string
+	id   uuid.UUID // a query that is a uuid finds that row (first page only)
+	isID bool
+	term string // folded, LIKE-escaped; empty for the isolated SDK
+}
+
+func (s DirectorySDK) prepSearch(ctx context.Context, q string) (searchSpec, error) {
+	if err := searchText(q); err != nil {
+		return searchSpec{}, err
+	}
+	sp := searchSpec{raw: q}
+	if !s.Direct {
+		return sp, nil
+	}
+	if t := strings.Trim(q, " "); uuidText.MatchString(t) {
+		sp.id, sp.isID = uuid.MustParse(t), true
+		return sp, nil
+	}
+	var folded string
+	cctx, cancel := s.ctx(ctx)
+	defer cancel()
+	if err := s.Pool.QueryRow(cctx, `SELECT core.name_fold(btrim(regexp_replace($1::text, '\s+', ' ', 'g')))`, q).Scan(&folded); err != nil {
+		return sp, mapDirErr(ctx, "", err)
+	}
+	if n := utf8.RuneCountInString(folded); n == 0 || n > 100 {
+		return sp, fmt.Errorf("directory: search text must have 1 to 100 characters: %w", module.ErrInvalidArgument)
+	}
+	sp.term = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(folded)
+	return sp, nil
+}
+
+// queryNoScan is query for the direct search statements: inside a transaction with sequential and bitmap scans off
+// (what the core_api search functions set on themselves) and with an unnamed statement, so the planner sees the
+// values and a LIKE prefix stays an index range. Without a transaction source (unit tests) it is plain query.
+func queryNoScan[T any](ctx context.Context, s DirectorySDK, perm string, scan func(pgx.CollectableRow) (T, error), sql string, args []any) ([]T, error) {
+	b, ok := s.Pool.(interface {
+		Begin(context.Context) (pgx.Tx, error)
+	})
+	if !ok {
+		return query(ctx, s, perm, scan, sql, args...)
+	}
+	cctx, cancel := s.ctx(ctx)
+	defer cancel()
+	tx, err := b.Begin(cctx)
+	if err != nil {
+		return nil, mapDirErr(ctx, perm, err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for _, set := range []string{`SET LOCAL enable_seqscan = off`, `SET LOCAL enable_bitmapscan = off`} {
+		if _, err := tx.Exec(cctx, set); err != nil {
+			return nil, mapDirErr(ctx, perm, err)
+		}
+	}
+	rows, err := tx.Query(cctx, sql, append([]any{pgx.QueryExecModeExec}, args...)...)
+	if err != nil {
+		return nil, mapDirErr(ctx, perm, err)
+	}
+	out, err := pgx.CollectRows(rows, scan)
+	if err != nil {
+		return nil, mapDirErr(ctx, perm, err)
+	}
+	return out, nil
 }
 
 // ---- users ----
@@ -223,11 +340,17 @@ func scanDirUser(r pgx.CollectableRow) (module.DirectoryUser, error) {
 
 // byID picks users_directory (with created_at) or users_public, else the PermissionError of users_public.
 func (u dirUsers) byID() (string, string, error) {
+	rel := func(view, cols string) string {
+		if u.s.Direct {
+			return `SELECT id, name, status, ` + cols + ` FROM core.users WHERE id = ANY($1)`
+		}
+		return `SELECT id, name, status, ` + cols + ` FROM core_api.` + view + ` WHERE id = ANY($1)`
+	}
 	switch {
 	case u.s.has("users_directory"):
-		return `SELECT id, name, status, created_at FROM core_api.users_directory WHERE id = ANY($1)`, "core_read:users_directory", nil
+		return rel("users_directory", "created_at"), "core_read:users_directory", nil
 	case u.s.has("users_public"):
-		return `SELECT id, name, status, NULL::timestamptz FROM core_api.users_public WHERE id = ANY($1)`, "core_read:users_public", nil
+		return rel("users_public", "NULL::timestamptz"), "core_read:users_public", nil
 	}
 	return "", "", &module.PermissionError{Permission: "core_read:users_public"}
 }
@@ -266,43 +389,87 @@ func (u dirUsers) GetMany(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]m
 
 func userNext(x module.DirectoryUser) module.Cursor { return encodeCursor(curUsers, x.ID, x.Name) }
 
-func (u dirUsers) Search(ctx context.Context, q string, p module.PageRequest) (module.Page[module.DirectoryUser], error) {
-	const perm = "core_read:users_directory"
-	if err := u.s.need("users_directory"); err != nil {
-		return module.Page[module.DirectoryUser]{}, err
+const permUsersDir = "core_read:users_directory"
+
+// usersSearchSQL is core_api.users_search over core.users (same matching, order and keyset): the folded name starts
+// with the term, or for a one-word term its last word does.
+func usersSearchSQL(term string, name, id any, limit int) (string, []any) {
+	var a sqlArgs
+	like := a.add(term + "%")
+	keyset := ""
+	if name != nil {
+		keyset = fmt.Sprintf(` AND (core.name_fold(u.name) COLLATE "C", u.id) > (core.name_fold(%s::text) COLLATE "C", %s::uuid)`, a.add(name), a.add(id))
 	}
-	if err := searchText(q); err != nil {
-		return module.Page[module.DirectoryUser]{}, err
+	lim := a.add(limit)
+	sql := `SELECT s.id, s.name, s.status, s.created_at FROM ((SELECT u.id, u.name, u.status, u.created_at, core.name_fold(u.name) COLLATE "C" AS k
+	FROM core.users u WHERE core.name_fold(u.name) COLLATE "C" LIKE ` + like + `::text` + keyset + ` ORDER BY 5, 1 LIMIT ` + lim + `::int)`
+	if !strings.Contains(term, " ") {
+		sql += ` UNION ALL (SELECT u.id, u.name, u.status, u.created_at, core.name_fold(u.name) COLLATE "C" AS k
+	FROM core.users u WHERE core.name_fold_last(u.name) COLLATE "C" LIKE ` + like + `::text AND core.name_fold(u.name) COLLATE "C" NOT LIKE ` + like + `::text` +
+			keyset + ` ORDER BY 5, 1 LIMIT ` + lim + `::int)`
+	}
+	return sql + `) s ORDER BY s.k, s.id LIMIT ` + lim + `::int`, a
+}
+
+func (u dirUsers) Search(ctx context.Context, q string, p module.PageRequest) (module.Page[module.DirectoryUser], error) {
+	empty := module.Page[module.DirectoryUser]{Items: []module.DirectoryUser{}}
+	if err := u.s.need("users_directory"); err != nil {
+		return empty, err
+	}
+	sp, err := u.s.prepSearch(ctx, q)
+	if err != nil {
+		return empty, err
 	}
 	name, id, err := keyset(p, curUsers)
 	if err != nil {
-		return module.Page[module.DirectoryUser]{}, err
+		return empty, err
 	}
 	n := module.ClampLimit(p.Limit, module.DirectoryMaxLimit)
-	rows, err := query(ctx, u.s, perm, scanDirUser,
-		`SELECT id, name, status, created_at FROM core_api.users_search($1, $2, $3, $4)`, q, name, id, n)
-	if err != nil {
-		return module.Page[module.DirectoryUser]{}, err
-	}
-	return page(rows, n, userNext), nil
+	return paged(n, u.s.fetchMax(module.DirectoryMaxLimit), func(limit int, after *module.DirectoryUser) ([]module.DirectoryUser, error) {
+		nm, idv := name, id
+		if after != nil {
+			nm, idv = after.Name, after.ID
+		}
+		switch {
+		case !u.s.Direct:
+			return query(ctx, u.s, permUsersDir, scanDirUser, `SELECT id, name, status, created_at FROM core_api.users_search($1, $2, $3, $4)`, q, nm, idv, limit)
+		case sp.isID:
+			if nm != nil {
+				return nil, nil
+			}
+			return query(ctx, u.s, permUsersDir, scanDirUser, `SELECT id, name, status, created_at FROM core.users WHERE id = $1`, sp.id)
+		}
+		sql, args := usersSearchSQL(sp.term, nm, idv, limit)
+		return queryNoScan(ctx, u.s, permUsersDir, scanDirUser, sql, args)
+	}, userNext)
 }
 
 func (u dirUsers) Page(ctx context.Context, p module.PageRequest) (module.Page[module.DirectoryUser], error) {
-	const perm = "core_read:users_directory"
+	empty := module.Page[module.DirectoryUser]{Items: []module.DirectoryUser{}}
 	if err := u.s.need("users_directory"); err != nil {
-		return module.Page[module.DirectoryUser]{}, err
+		return empty, err
 	}
 	name, id, err := keyset(p, curUsers)
 	if err != nil {
-		return module.Page[module.DirectoryUser]{}, err
+		return empty, err
 	}
 	n := module.ClampLimit(p.Limit, module.DirectoryMaxLimit)
-	rows, err := query(ctx, u.s, perm, scanDirUser,
-		`SELECT id, name, status, created_at FROM core_api.users_page($1, $2, $3)`, name, id, n)
-	if err != nil {
-		return module.Page[module.DirectoryUser]{}, err
-	}
-	return page(rows, n, userNext), nil
+	return paged(n, u.s.fetchMax(module.DirectoryMaxLimit), func(limit int, after *module.DirectoryUser) ([]module.DirectoryUser, error) {
+		nm, idv := name, id
+		if after != nil {
+			nm, idv = after.Name, after.ID
+		}
+		if !u.s.Direct {
+			return query(ctx, u.s, permUsersDir, scanDirUser, `SELECT id, name, status, created_at FROM core_api.users_page($1, $2, $3)`, nm, idv, limit)
+		}
+		if nm == nil {
+			return query(ctx, u.s, permUsersDir, scanDirUser, `SELECT id, name, status, created_at FROM core.users u
+ ORDER BY core.name_fold(u.name) COLLATE "C", u.id LIMIT $1::int`, limit)
+		}
+		return query(ctx, u.s, permUsersDir, scanDirUser, `SELECT id, name, status, created_at FROM core.users u
+ WHERE (core.name_fold(u.name) COLLATE "C", u.id) > (core.name_fold($1::text) COLLATE "C", $2::uuid)
+ ORDER BY core.name_fold(u.name) COLLATE "C", u.id LIMIT $3::int`, nm, idv, limit)
+	}, userNext)
 }
 
 // ---- groups ----
@@ -338,7 +505,11 @@ func (g dirGroups) GetMany(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]
 	if err != nil || len(ids) == 0 {
 		return map[uuid.UUID]module.DirectoryGroup{}, err
 	}
-	rows, err := query(ctx, g.s, permGroups, scanDirGroup, `SELECT id, name, source FROM core_api.groups_public WHERE id = ANY($1)`, ids)
+	sql := `SELECT id, name, source FROM core_api.groups_public WHERE id = ANY($1)`
+	if g.s.Direct {
+		sql = `SELECT id, name, source FROM core.groups WHERE id = ANY($1)`
+	}
+	rows, err := query(ctx, g.s, permGroups, scanDirGroup, sql, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -349,39 +520,78 @@ func (g dirGroups) GetMany(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]
 	return out, nil
 }
 
-func (g dirGroups) Search(ctx context.Context, q string, p module.PageRequest) (module.Page[module.DirectoryGroup], error) {
-	if err := g.s.need("groups_public"); err != nil {
-		return module.Page[module.DirectoryGroup]{}, err
+// groupsSearchSQL is core_api.groups_search over core.groups: the folded name or any of its words starts with the term.
+func groupsSearchSQL(term string, name, id any, limit int) (string, []any) {
+	var a sqlArgs
+	p1, p2 := a.add(term+"%"), a.add("% "+term+"%")
+	keyset := ""
+	if name != nil {
+		keyset = fmt.Sprintf(` AND (core.name_fold(g.name) COLLATE "C", g.id) > (core.name_fold(%s::text) COLLATE "C", %s::uuid)`, a.add(name), a.add(id))
 	}
-	if err := searchText(q); err != nil {
-		return module.Page[module.DirectoryGroup]{}, err
+	sql := `SELECT g.id, g.name, g.source FROM core.groups g WHERE (core.name_fold(g.name) COLLATE "C" LIKE ` + p1 + `::text OR core.name_fold(g.name) COLLATE "C" LIKE ` + p2 + `::text)` +
+		keyset + ` ORDER BY core.name_fold(g.name) COLLATE "C", g.id LIMIT ` + a.add(limit) + `::int`
+	return sql, a
+}
+
+func (g dirGroups) Search(ctx context.Context, q string, p module.PageRequest) (module.Page[module.DirectoryGroup], error) {
+	empty := module.Page[module.DirectoryGroup]{Items: []module.DirectoryGroup{}}
+	if err := g.s.need("groups_public"); err != nil {
+		return empty, err
+	}
+	sp, err := g.s.prepSearch(ctx, q)
+	if err != nil {
+		return empty, err
 	}
 	name, id, err := keyset(p, curGroups)
 	if err != nil {
-		return module.Page[module.DirectoryGroup]{}, err
+		return empty, err
 	}
 	n := module.ClampLimit(p.Limit, module.DirectoryMaxLimit)
-	rows, err := query(ctx, g.s, permGroups, scanDirGroup, `SELECT id, name, source FROM core_api.groups_search($1, $2, $3, $4)`, q, name, id, n)
-	if err != nil {
-		return module.Page[module.DirectoryGroup]{}, err
-	}
-	return page(rows, n, groupNext), nil
+	return paged(n, g.s.fetchMax(module.DirectoryMaxLimit), func(limit int, after *module.DirectoryGroup) ([]module.DirectoryGroup, error) {
+		nm, idv := name, id
+		if after != nil {
+			nm, idv = after.Name, after.ID
+		}
+		switch {
+		case !g.s.Direct:
+			return query(ctx, g.s, permGroups, scanDirGroup, `SELECT id, name, source FROM core_api.groups_search($1, $2, $3, $4)`, q, nm, idv, limit)
+		case sp.isID:
+			if nm != nil {
+				return nil, nil
+			}
+			return query(ctx, g.s, permGroups, scanDirGroup, `SELECT id, name, source FROM core.groups WHERE id = $1`, sp.id)
+		}
+		sql, args := groupsSearchSQL(sp.term, nm, idv, limit)
+		return queryNoScan(ctx, g.s, permGroups, scanDirGroup, sql, args)
+	}, groupNext)
 }
 
 func (g dirGroups) Page(ctx context.Context, p module.PageRequest) (module.Page[module.DirectoryGroup], error) {
+	empty := module.Page[module.DirectoryGroup]{Items: []module.DirectoryGroup{}}
 	if err := g.s.need("groups_public"); err != nil {
-		return module.Page[module.DirectoryGroup]{}, err
+		return empty, err
 	}
 	name, id, err := keyset(p, curGroups)
 	if err != nil {
-		return module.Page[module.DirectoryGroup]{}, err
+		return empty, err
 	}
 	n := module.ClampLimit(p.Limit, module.DirectoryMaxLimit)
-	rows, err := query(ctx, g.s, permGroups, scanDirGroup, `SELECT id, name, source FROM core_api.groups_page($1, $2, $3)`, name, id, n)
-	if err != nil {
-		return module.Page[module.DirectoryGroup]{}, err
-	}
-	return page(rows, n, groupNext), nil
+	return paged(n, g.s.fetchMax(module.DirectoryMaxLimit), func(limit int, after *module.DirectoryGroup) ([]module.DirectoryGroup, error) {
+		nm, idv := name, id
+		if after != nil {
+			nm, idv = after.Name, after.ID
+		}
+		if !g.s.Direct {
+			return query(ctx, g.s, permGroups, scanDirGroup, `SELECT id, name, source FROM core_api.groups_page($1, $2, $3)`, nm, idv, limit)
+		}
+		if nm == nil {
+			return query(ctx, g.s, permGroups, scanDirGroup, `SELECT id, name, source FROM core.groups g
+ ORDER BY core.name_fold(g.name) COLLATE "C", g.id LIMIT $1::int`, limit)
+		}
+		return query(ctx, g.s, permGroups, scanDirGroup, `SELECT id, name, source FROM core.groups g
+ WHERE (core.name_fold(g.name) COLLATE "C", g.id) > (core.name_fold($1::text) COLLATE "C", $2::uuid)
+ ORDER BY core.name_fold(g.name) COLLATE "C", g.id LIMIT $3::int`, nm, idv, limit)
+	}, groupNext)
 }
 
 // ---- memberships ----
@@ -395,33 +605,47 @@ func scanMembership(r pgx.CollectableRow) (module.GroupMembership, error) {
 	return m, r.Scan(&m.GroupID, &m.UserID)
 }
 
-func (d dirMemberships) membershipPage(ctx context.Context, fn string, kind byte, of uuid.UUID, p module.PageRequest,
+// membershipPage: fn is the core_api function, col the key column of core.group_members ("user_id" for the members of
+// a group, "group_id" for the groups of a user) and by the filtered one.
+func (d dirMemberships) membershipPage(ctx context.Context, fn, by, col string, kind byte, of uuid.UUID, p module.PageRequest,
 	next func(module.GroupMembership) uuid.UUID) (module.Page[module.GroupMembership], error) {
+	empty := module.Page[module.GroupMembership]{Items: []module.GroupMembership{}}
 	if err := d.s.need("group_members_public"); err != nil {
-		return module.Page[module.GroupMembership]{}, err
+		return empty, err
 	}
 	var after any
 	if p.After != "" {
 		id, _, err := decodeCursor(p.After, kind, false)
 		if err != nil {
-			return module.Page[module.GroupMembership]{}, err
+			return empty, err
 		}
 		after = id
 	}
 	n := module.ClampLimit(p.Limit, module.DirectoryMaxMembershipLimit)
-	rows, err := query(ctx, d.s, permMembers, scanMembership, `SELECT group_id, user_id FROM core_api.`+fn+`($1, $2, $3)`, of, after, n)
-	if err != nil {
-		return module.Page[module.GroupMembership]{}, err
-	}
-	return page(rows, n, func(m module.GroupMembership) module.Cursor { return encodeCursor(kind, next(m), "") }), nil
+	return paged(n, d.s.fetchMax(module.DirectoryMaxMembershipLimit), func(limit int, last *module.GroupMembership) ([]module.GroupMembership, error) {
+		a := after
+		if last != nil {
+			a = next(*last)
+		}
+		if !d.s.Direct {
+			return query(ctx, d.s, permMembers, scanMembership, `SELECT group_id, user_id FROM core_api.`+fn+`($1, $2, $3)`, of, a, limit)
+		}
+		const live = ` AND (m.expires_at IS NULL OR m.expires_at > now())`
+		if a == nil {
+			return query(ctx, d.s, permMembers, scanMembership, `SELECT group_id, user_id FROM core.group_members m
+ WHERE m.`+by+` = $1`+live+` ORDER BY m.`+col+` LIMIT $2::int`, of, limit)
+		}
+		return query(ctx, d.s, permMembers, scanMembership, `SELECT group_id, user_id FROM core.group_members m
+ WHERE m.`+by+` = $1 AND m.`+col+` > $2::uuid`+live+` ORDER BY m.`+col+` LIMIT $3::int`, of, a, limit)
+	}, func(m module.GroupMembership) module.Cursor { return encodeCursor(kind, next(m), "") })
 }
 
 func (d dirMemberships) MembersPage(ctx context.Context, groupID uuid.UUID, p module.PageRequest) (module.Page[module.GroupMembership], error) {
-	return d.membershipPage(ctx, "group_members_page", curMembers, groupID, p, func(m module.GroupMembership) uuid.UUID { return m.UserID })
+	return d.membershipPage(ctx, "group_members_page", "group_id", "user_id", curMembers, groupID, p, func(m module.GroupMembership) uuid.UUID { return m.UserID })
 }
 
 func (d dirMemberships) UserGroupsPage(ctx context.Context, userID uuid.UUID, p module.PageRequest) (module.Page[module.GroupMembership], error) {
-	return d.membershipPage(ctx, "user_groups_page", curUserGroups, userID, p, func(m module.GroupMembership) uuid.UUID { return m.GroupID })
+	return d.membershipPage(ctx, "user_groups_page", "user_id", "group_id", curUserGroups, userID, p, func(m module.GroupMembership) uuid.UUID { return m.GroupID })
 }
 
 func (d dirMemberships) HasMember(ctx context.Context, groupID, userID uuid.UUID) (bool, error) {
@@ -430,8 +654,12 @@ func (d dirMemberships) HasMember(ctx context.Context, groupID, userID uuid.UUID
 	}
 	cctx, cancel := d.s.ctx(ctx)
 	defer cancel()
+	sql := `SELECT core_api.group_has_member($1, $2)`
+	if d.s.Direct {
+		sql = `SELECT EXISTS (SELECT 1 FROM core.group_members m WHERE m.group_id = $1 AND m.user_id = $2 AND (m.expires_at IS NULL OR m.expires_at > now()))`
+	}
 	var ok bool
-	if err := d.s.Pool.QueryRow(cctx, `SELECT core_api.group_has_member($1, $2)`, groupID, userID).Scan(&ok); err != nil {
+	if err := d.s.Pool.QueryRow(cctx, sql, groupID, userID).Scan(&ok); err != nil {
 		return false, mapDirErr(ctx, permMembers, err)
 	}
 	return ok, nil
