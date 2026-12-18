@@ -47,7 +47,7 @@ func (p pluginMod) Manifest() []byte { return []byte(p.manifest) }
 // core.logins_daily and does not see them in the catalog; a dataset outside the plugin's datasets_read is not found
 // even for an actor who holds the permission.
 func TestPluginDatasetsReadNeverExceedsActor(t *testing.T) {
-	m := plugins.New(plugins.Config{}, nil)
+	m := plugins.New(plugins.Config{DevAutoApprove: true}, nil) // R-04: no snapshot here, so the first install must be dev-approved
 	p, err := m.Register(pluginMod{manifest: `
 id: rep
 name: {vi: x, en: x}

@@ -34,6 +34,9 @@ export WEBKIT_KEYS_PAGE_TOKEN="$(k a)" WEBKIT_KEYS_TOTP="$(k b)" WEBKIT_KEYS_CSR
 export WEBKIT_KEYS_AUDIT_HMAC=0123456789abcdef0123456789abcdef
 export WEBKIT_APP_BASE_URL="https://localhost:$PORT" WEBKIT_HTTP_ADDR=":$API_PORT" WEBKIT_SERVER_OPS_ADDR=":$OPS_PORT"
 export WEBKIT_SERVER_TRUSTED_PROXIES=127.0.0.0/8 WEBKIT_LIMITS_API_PER_MINUTE=100000
+# R-04: plugins/_e2edep has no plugins.capabilities.json entry; the e2e build (deploy_env dev) approves its first install
+# from the manifest. Never in production (the server refuses to start with it).
+export WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE=true
 export WEBKIT_REDIS_URL=${WEBKIT_REDIS_URL:-redis://localhost:6379/0} WEBKIT_REDIS_PREFIX="wke2e:$$:" # docker compose up -d redis
 export WEBKIT_SMTP_URL=${WEBKIT_SMTP_URL:-smtp://localhost:1025?tls=none}
 # Plugin (runbook §2.1b): mỗi plugin một login role webkit_plugin_<id>. Như production, mật khẩu đặt qua env (Helm Secret

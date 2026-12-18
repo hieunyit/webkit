@@ -165,7 +165,7 @@ func TestA4_ChangeMatrix(t *testing.T) {
 // TestA4_ManagerIntegration: a plugin gets an integration only when its approved capabilities list the id and the
 // integration has an approved policy; the effective policy is the intersection.
 func TestA4_ManagerIntegration(t *testing.T) {
-	m := New(Config{}, nil)
+	m := New(Config{DevAutoApprove: true}, nil) // R-04: memory-only harness, first install approved from the manifest
 	mod := &fakeMod{name: "erpsync", manifest: "id: erpsync\nname: {vi: E, en: E}\nversion: 1.0.0\n" +
 		"capabilities:\n  integrations: [company_erp]\n"}
 	if _, err := m.Register(mod); err != nil {
