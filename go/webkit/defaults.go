@@ -83,6 +83,9 @@ func (a *App) installCore() {
 		}),
 	}
 	c.mcp.SetPrivacyGate(c.privacy.Service().RequireNoticeMiddleware())
+	searchComp := search.New()
+	c.mcp.SetSearch(searchComp.Service().Search)     // webkit_search takes the GET /search path (scoped providers, plugin gate)
+	c.mcp.SetTokenScope(c.rbac.Service().TokenScope) // scope-locked tokens connect and search at their own scope
 	ssoCfg := sso.LoadConfig(cfg)
 	c.iam.SetFeatureChecker(cfg.Feature).SetBreakGlassUsers(cfg.SSO.BreakGlassUsers)
 	c.rbac.SetFeatureChecker(cfg.Feature)
@@ -128,7 +131,7 @@ func (a *App) installCore() {
 	mods := []module.Module{
 		c.settings, c.jobs, audit.Component(), c.notify, c.mcp,
 		c.rbac, c.auth, sso.Component(ssoCfg, c.auth), me.Component(c.auth), c.iam,
-		c.dataio, c.storage, search.Component(), reporting.Component(), reports.Component(), c.privacy, c.system, c.plugins, coreExports{pool: a.Pool},
+		c.dataio, c.storage, searchComp, reporting.Component(), reports.Component(), c.privacy, c.system, c.plugins, coreExports{pool: a.Pool},
 	}
 	pre := make([]component, 0, len(mods)+len(a.comps))
 	for _, m := range mods {
