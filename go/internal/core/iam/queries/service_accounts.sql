@@ -34,3 +34,8 @@ WHERE rb.subject_type = 'service_account' AND rb.subject_id = @subject_id
 
 -- name: GetServiceAccountStatus :one
 SELECT status FROM core.service_accounts WHERE id = @id;
+
+-- name: InsertServiceAccountController :exec
+-- review2 B3: the user created the service account or minted one of its tokens (EXT3 R2-S2 control relation).
+INSERT INTO core.service_account_controllers(service_account_id, user_id, relation) VALUES (@service_account_id, @user_id, @relation)
+ON CONFLICT DO NOTHING;

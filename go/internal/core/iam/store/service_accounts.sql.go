@@ -101,6 +101,23 @@ func (q *Queries) InsertServiceAccount(ctx context.Context, arg InsertServiceAcc
 	return err
 }
 
+const insertServiceAccountController = `-- name: InsertServiceAccountController :exec
+INSERT INTO core.service_account_controllers(service_account_id, user_id, relation) VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING
+`
+
+type InsertServiceAccountControllerParams struct {
+	ServiceAccountID uuid.UUID
+	UserID           uuid.UUID
+	Relation         string
+}
+
+// review2 B3: the user created the service account or minted one of its tokens (EXT3 R2-S2 control relation).
+func (q *Queries) InsertServiceAccountController(ctx context.Context, arg InsertServiceAccountControllerParams) error {
+	_, err := q.db.Exec(ctx, insertServiceAccountController, arg.ServiceAccountID, arg.UserID, arg.Relation)
+	return err
+}
+
 const listServiceAccountBindingScopes = `-- name: ListServiceAccountBindingScopes :many
 SELECT DISTINCT scope_module, scope_kind, scope_id FROM core.role_bindings
 WHERE subject_type = 'service_account' AND (expires_at IS NULL OR expires_at > $1::timestamptz)
