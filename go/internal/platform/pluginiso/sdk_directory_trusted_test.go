@@ -99,7 +99,8 @@ func TestA3_TrustedDirectoryParity(t *testing.T) {
 	for range 8 {
 		tok += string(rune('a' + rand.IntN(26)))
 	}
-	names := []string{tok + " Nguyễn Văn An", tok + " Nguyen Van Binh", tok + " ĐẶNG THỊ ÁNH", "Trần Thị " + tok + "bình", tok + "_50% off"}
+	names := []string{tok + " Nguyễn Văn An", tok + " Nguyen Van Binh", tok + " ĐẶNG THỊ ÁNH", "Trần Thị " + tok + "bình", tok + "_50% off",
+		tok + "  Dup   Space  Name", tok + "\tTab\tName", tok + "\u00a0Nbsp\u00a0Name", "  " + tok + " Lead Blank "}
 	for range 5 {
 		names = append(names, tok+" Lê Duy")
 	}
@@ -163,11 +164,21 @@ func TestA3_TrustedDirectoryParity(t *testing.T) {
 	if err != nil || !first.HasMore() {
 		t.Fatalf("first page: %+v %v", first, err)
 	}
+	// D3: whitespace in a stored name is folded like the query's (runs of blanks, tabs and newlines are one space), on
+	// every path: isolated, trusted, and the fake that moduletest gives to plugin tests
+	for _, c := range []struct{ q, want string }{{"dup space name", "Dup"}, {"space name", "Dup"}, {tok + " dup   space", "Dup"}, {"tab name", "Tab"}, {"lead blank", "Lead"}} {
+		for who, d := range map[string]module.Directory{"isolated": iso, "trusted": tru} {
+			pg, err := d.Users.Search(ctx, c.q, module.PageRequest{})
+			if err != nil || len(pg.Items) != 1 || !strings.Contains(pg.Items[0].Name, c.want) {
+				t.Errorf("D3 %s Users.Search(%q): %+v %v", who, c.q, pg.Items, err)
+			}
+		}
+	}
 	missing := uuid.New()
 	var ops []dirOp
 	add := func(name string, f func(d module.Directory) (any, error)) { ops = append(ops, dirOp{name, f}) }
 	for _, q := range []string{tok + " nguyen van", "van an", "VĂN AN KHANG", "hoa", "long " + tok + "x", tok + "x thanh", "an", "common", "common 1", "filler " + tok + " common", "van", "ha noi", "noi " + tok, strings.ToUpper(tok) + " NGUYỄN VĂN AN", tok + " dang thi anh", tok + "binh", tok + " le duy",
-		tok + "_50%", tok + " 50%", "  " + tok + "   le   duy ", tok, tok + "zzz", "", "   ", strings.Repeat("a", 101), strings.Repeat("a", 100),
+		tok + "_50%", tok + " 50%", "dup space", "space name", "dup   space  name", "tab name", "tab\tname", "nbsp name", "nbsp\u00a0name", "lead blank", tok + " lead", "  " + tok + "   le   duy ", tok, tok + "zzz", "", "   ", strings.Repeat("a", 101), strings.Repeat("a", 100),
 		ids[0].String(), strings.ToUpper(ids[1].String()), " " + ids[2].String() + " ", missing.String()} {
 		for _, limit := range []int{0, 1, 3, 100, 101} {
 			q, limit := q, limit

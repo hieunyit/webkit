@@ -39,7 +39,7 @@ No new manifest field. Each function returns the rows of one `core_read` view an
 
 Names and the query are folded by `core.name_fold`: Unicode NFD (NFC and decomposed input are the same), combining
 marks U+0300-U+036F removed (Vietnamese tones and vowel marks, Latin accents), `Đ/đ` -> `d`, lower case, blanks
-trimmed (the query's inner blank runs become one space). `Nguyễn`, `nguyen`, `NGUYỄN` and an NFD `Nguyễn` are the same
+trimmed, and every run of blanks, tabs and line breaks (`[ \t\n\r\f\v]+`) one space, in the stored name as well as the query (other Unicode spaces such as U+00A0 are kept). `Nguyễn`, `nguyen`, `NGUYỄN` and an NFD `Nguyễn` are the same
 key. Letters that do not decompose (`ø`, `æ`, `ß`) are kept.
 
 - `users_search`: the folded name **starts with** the query, or **any of its words** does (`nguyen van` finds every

@@ -194,3 +194,25 @@ func Example_picker() {
 	// Nguyễn Văn An
 	// Nguyen Van Binh
 }
+
+// D3: stored names and queries fold whitespace the same way core.name_fold does (runs of blanks, tabs, newlines are one
+// space; outer blanks go), so a name typed with extra blanks is found by the plain query and the reverse.
+func TestD3_FakeDirectoryWhitespace(t *testing.T) {
+	ctx := context.Background()
+	f := moduletest.NewDirectory()
+	f.AddUser("  Nguyễn  Văn \t An ")
+	f.AddUser("Tab\tName")
+	f.AddGroup("Phòng   Hà\nNội")
+	d := f.Directory()
+	for q, want := range map[string]int{"van an": 1, "nguyen   van": 1, "văn\tan": 1, "an": 1, "tab name": 1, "name": 1} {
+		if p, err := d.Users.Search(ctx, q, module.PageRequest{}); err != nil || len(p.Items) != want {
+			t.Errorf("Users.Search %q: %d %v, want %d", q, len(p.Items), err, want)
+		}
+	}
+	if p, err := d.Groups.Search(ctx, "ha noi", module.PageRequest{}); err != nil || len(p.Items) != 1 {
+		t.Errorf("Groups.Search: %v %v", p.Items, err)
+	}
+	if got := moduletest.FoldName(" A \t\n B C "); got != "a b c" {
+		t.Errorf("FoldName = %q", got)
+	}
+}

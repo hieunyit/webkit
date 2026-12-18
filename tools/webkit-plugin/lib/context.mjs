@@ -18,7 +18,7 @@ export const tools = {
   context: ['webkit_context', 'Task guides. Comma-separated IDs, e.g. crud,directory,audit,notify,dataset.'],
   sdk: ['webkit_sdk_lookup', 'Public go/module type or function, e.g. DirectoryUsers or Write.'],
   ui: ['webkit_component_lookup', 'Exported webkit-ui component and props, e.g. ListPage or FormDialog.'],
-  capabilities: ['webkit_capability_lookup', 'Core SQL object, profile or bundle, e.g. users_search, internal@1, iam.directory.'],
+  capabilities: ['webkit_capability_lookup', 'Core SQL object, dataset, logical capability, profile or bundle, e.g. users_search, core.jobs, reporting.audit.aggregate, internal@1, iam.directory.'],
   example: ['webkit_plugin_example', 'Plugin recipe, e.g. simple-crud, user-assignment, approval, reporting.'],
   api: ['webkit_api_lookup', 'OpenAPI operationId or route, e.g. getCurrentSession or GET /resources.'],
   architecture: ['webkit_architecture_lookup', 'Architecture overview or decision heading keyword, e.g. overview or SCIM.'],
@@ -102,8 +102,13 @@ async function components(src) {
 
 function capabilities(src, parser) {
   const base = 'contracts/core-api/';
-  const entries = parser.parse(src.read(base + 'catalog.yaml')).objects.map(obj =>
-    ({ name: obj.id, source: base + 'catalog.yaml', text: JSON.stringify(obj) }));
+  const catalog = parser.parse(src.read(base + 'catalog.yaml'));
+  const entries = catalog.objects.map(obj => ({ name: obj.id, source: base + 'catalog.yaml', text: JSON.stringify(obj) }));
+  // DX2: the datasets (capabilities.datasets_read) and the logical capabilities of the catalog, not only the SQL objects
+  for (const d of catalog.datasets ?? [])
+    entries.push({ name: d.id, source: base + 'catalog.yaml', text: 'dataset ' + JSON.stringify(d) });
+  for (const l of catalog.logical_capabilities ?? [])
+    entries.push({ name: l.id, source: base + 'catalog.yaml', text: 'logical capability ' + JSON.stringify(l) });
   const source = base + 'profiles.yaml';
   const { profiles, unsupported } = parser.parse(src.read(source));
   const bundles = new Map();
