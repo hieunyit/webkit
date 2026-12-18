@@ -42,8 +42,9 @@ func TestEXT3_R2S2_NoSelfGrantViaGroupOrSA(t *testing.T) {
 		t.Fatalf("owned SA: %d %s", code, body)
 	}
 	created := e.createSA(t, other, "x3-created")
-	if _, err := e.pool.Exec(ctx, `INSERT INTO core.audit_events(id, actor_type, actor_id, action, target_type, target_id)
-		VALUES ($1, 'user', $2, 'service_account.created', 'service_account', $3)`, uuid.New(), u, created); err != nil {
+	// review2 B3: the creator relation is business data written by POST /service-accounts (iam), not an audit row.
+	if _, err := e.pool.Exec(ctx, `INSERT INTO core.service_account_controllers(service_account_id, user_id, relation)
+		VALUES ($1, $2, 'creator')`, created, u); err != nil {
 		t.Fatal(err)
 	}
 	if code, body := post("service_account", created, nil); code != 409 || !strings.Contains(body, "self_action_forbidden") {

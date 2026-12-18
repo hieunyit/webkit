@@ -206,6 +206,9 @@ func (s *Service) handleCreateServiceAccount(w http.ResponseWriter, r *http.Requ
 			}
 			return err
 		}
+		if err := recordSAController(r.Context(), q, id, "creator"); err != nil {
+			return err
+		}
 		return s.auditInTx(r.Context(), tx, module.AuditEntry{
 			Action:     "service_account.created",
 			TargetType: "service_account",
@@ -578,6 +581,9 @@ func (s *Service) handleCreateServiceAccountToken(w http.ResponseWriter, r *http
 		if e != nil {
 			return e
 		}
+		if e := recordSAController(r.Context(), store.New(tx), sa.ID, "token_minter"); e != nil {
+			return e
+		}
 		return s.auditInTx(r.Context(), tx, module.AuditEntry{
 			Action:     "service_account.token_created",
 			TargetType: "api_token",
@@ -638,4 +644,17 @@ func (s *Service) handleRevokeServiceAccountToken(w http.ResponseWriter, r *http
 		return
 	}
 	httpx.NoContent(w)
+}
+
+// recordSAController stores that the calling user created service account saID or minted one of its tokens (review2
+// B3): the EXT3 R2-S2 control relation that rbac's self-grant check reads. It used to be derived from the audit rows
+// written next to it, which retention removes. The actor test is the one audit used for actor_type 'user' with an
+// actor_id, so the stored relation is exactly the one the audit-based check saw: other actors (service accounts,
+// system) never gain control.
+func recordSAController(ctx context.Context, q *store.Queries, saID uuid.UUID, relation string) error {
+	a, ok := module.ActorFrom(ctx)
+	if !ok || a.ID == uuid.Nil || (a.SubjectType != "" && a.SubjectType != "user") {
+		return nil
+	}
+	return q.InsertServiceAccountController(ctx, store.InsertServiceAccountControllerParams{ServiceAccountID: saID, UserID: a.ID, Relation: relation})
 }

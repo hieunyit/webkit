@@ -327,6 +327,13 @@ type CoreGroupMember struct {
 	AddedAt   time.Time
 }
 
+type CoreGroupNameWord struct {
+	GroupID uuid.UUID
+	Pos     int32
+	Suffix  string
+	Key     string
+}
+
 type CoreIdempotencyKey struct {
 	CallerKey       string
 	Key             string
@@ -406,28 +413,29 @@ type CoreInvitation struct {
 }
 
 type CoreJob struct {
-	ID              uuid.UUID
-	Name            string
-	Module          string
-	Payload         []byte
-	DedupeKey       *string
-	Status          string
-	Attempt         int32
-	MaxAttempts     int32
-	RunAt           time.Time
-	StartedAt       *time.Time
-	FinishedAt      *time.Time
-	Progress        int32
-	ProgressMessage string
-	Result          []byte
-	LastError       []byte
-	Cancellable     bool
-	CreatedBy       *uuid.UUID
-	WorkerID        string
-	LeaseUntil      *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	Version         int64
+	ID               uuid.UUID
+	Name             string
+	Module           string
+	Payload          []byte
+	DedupeKey        *string
+	Status           string
+	Attempt          int32
+	MaxAttempts      int32
+	RunAt            time.Time
+	StartedAt        *time.Time
+	FinishedAt       *time.Time
+	Progress         int32
+	ProgressMessage  string
+	Result           []byte
+	LastError        []byte
+	Cancellable      bool
+	CreatedBy        *uuid.UUID
+	WorkerID         string
+	LeaseUntil       *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Version          int64
+	RedisPublishedAt *time.Time
 }
 
 type CoreJobSchedule struct {
@@ -482,6 +490,7 @@ type CoreNotification struct {
 	ReadAt       *time.Time
 	DigestSentAt *time.Time
 	CreatedAt    time.Time
+	InApp        bool
 }
 
 type CoreNotificationPreference struct {
@@ -551,6 +560,15 @@ type CorePluginGrant struct {
 	AuditMaxPending int32
 }
 
+type CorePluginIntegration struct {
+	ID                 string
+	ApprovedPolicyHash string
+	ApprovedPolicy     []byte
+	ApprovedBy         *uuid.UUID
+	ApprovedAt         time.Time
+	Version            int64
+}
+
 type CorePluginMigrating struct {
 	Pid          int32
 	PluginID     string
@@ -597,6 +615,18 @@ type CoreRecoveryCode struct {
 	UserID   uuid.UUID
 	CodeHash []byte
 	UsedAt   *time.Time
+}
+
+type CoreReport struct {
+	ID          uuid.UUID
+	Name        string
+	Description string
+	OwnerUserID *uuid.UUID
+	IsShared    bool
+	Definition  []byte
+	Version     int64
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 type CoreRole struct {
@@ -663,6 +693,13 @@ type CoreServiceAccount struct {
 	Version       int64
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+}
+
+type CoreServiceAccountController struct {
+	ServiceAccountID uuid.UUID
+	UserID           uuid.UUID
+	Relation         string
+	CreatedAt        time.Time
 }
 
 type CoreSession struct {
@@ -745,6 +782,14 @@ type CoreUser struct {
 	ScimManaged      bool
 	InactiveWarnedAt *time.Time
 	AnonymizedAt     *time.Time
+	ReactivatedAt    *time.Time
+}
+
+type CoreUserNameWord struct {
+	UserID uuid.UUID
+	Pos    int32
+	Suffix string
+	Key    string
 }
 
 type CoreUserPreference struct {

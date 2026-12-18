@@ -673,10 +673,8 @@ func (q *Queries) ScopeMembersWithPerm(ctx context.Context, arg ScopeMembersWith
 
 const serviceAccountControlledBy = `-- name: ServiceAccountControlledBy :one
 SELECT (EXISTS(SELECT 1 FROM core.service_accounts sa WHERE sa.id = $1::uuid AND sa.owner_user_id = $2::uuid)
-    OR EXISTS(SELECT 1 FROM core.audit_events ae
-              WHERE ae.actor_type = 'user' AND ae.actor_id = $2::uuid
-                AND ((ae.action = 'service_account.created' AND ae.target_type = 'service_account' AND ae.target_id = $1::uuid)
-                  OR (ae.action = 'service_account.token_created' AND ae.changes->>'service_account_id' = ($1::uuid)::text))))::boolean AS controlled
+    OR EXISTS(SELECT 1 FROM core.service_account_controllers c
+              WHERE c.service_account_id = $1::uuid AND c.user_id = $2::uuid))::boolean AS controlled
 `
 
 type ServiceAccountControlledByParams struct {
@@ -685,6 +683,7 @@ type ServiceAccountControlledByParams struct {
 }
 
 // EXT3 R2-S2: the user owns the service account, created it, or minted one of its tokens (it can act as the SA).
+// review2 B3: creator / minter come from core.service_account_controllers (business data), never from audit.
 func (q *Queries) ServiceAccountControlledBy(ctx context.Context, arg ServiceAccountControlledByParams) (bool, error) {
 	row := q.db.QueryRow(ctx, serviceAccountControlledBy, arg.SaID, arg.UserID)
 	var controlled bool
