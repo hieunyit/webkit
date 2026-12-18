@@ -8,6 +8,8 @@ import { manifestGo } from './gen.mjs';
 import { parseSemver } from './semver.mjs';
 import { crudProfile } from './crud-template.mjs';
 import { validateFields } from './fields.mjs';
+import { loadCapabilityCatalog, lookupProfile, profileRefs } from './profiles.mjs';
+import { problem } from './problems.mjs';
 
 export const ID_RE = /^[a-z][a-z0-9_]{1,30}$/;
 
@@ -43,6 +45,9 @@ export function pluginFiles(root, id, opts = {}) {
     .replace(/^  title: .*$/m, `  title: ${display} plugin API`)
     .replace(/Bản đầu tiên của module/, 'Bản đầu tiên của plugin');
 
+  const profile = opts.profile ? resolveProfile(opts.profile, opts.isolation) : '';
+  // new --crud --profile: the CRUD sample shows the owner's name through the Directory SDK (iam.directory)
+  const use = profile && opts.crud ? ['iam.directory'] : [];
   const files = {
     'plugin.yaml': `# Plugin manifest (docs/plans/plugin-contract.md §2; schema: tools/webkit-plugin/plugin.schema.json).
 # Everything the plugin registers must be declared under capabilities; a capability change needs CODEOWNERS
@@ -71,10 +76,15 @@ openapi: api/${id}.openapi.yaml
 # (light: pool 2, 200 req/s; standard: pool 4, 500 req/s; heavy: up to the core ceilings).
 isolation: ${opts.isolation || 'isolated'}
 tier: ${opts.tier || 'standard'}
-limits:
+${profile ? `# Capability profile (docs/guides/plugin-profiles.md): capabilities.use names its bundles, expanded into explicit
+# capabilities before anything else reads the manifest. A profile grants nothing by itself and never auto-approves.
+# Add a bundle: webkit-plugin add capability <bundle>; see them: webkit-plugin capabilities list.
+profile: ${profile}
+` : ''}limits:
   timeout: 10s
 capabilities:
-  routes: [/${resource}]
+${profile ? `  use: [${use.join(', ')}]${use.length ? ' # owner names in the CRUD sample (backend/directory.go)' : ''}
+` : ''}  routes: [/${resource}]
   permissions: ["${id}:*"]
   audit_actions: ["${id}.*"]
 `,
@@ -284,7 +294,28 @@ After editing the manifest or the spec: \`make plugin-sync\`, then \`make plugin
   // The CRUD sample replaces the list page and the handlers; its list query is built at run time (platform/query),
   // so the static sqlc file of the minimal scaffold does not apply.
   delete files[`backend/queries/${id}.sql`];
-  return { ...files, ...crudProfile({ id, resource, P, display, gomod, migrationName: crudMigrationName, fields }) };
+  return { ...files, ...crudProfile({ id, resource, P, display, gomod, migrationName: crudMigrationName, fields, directory: use.includes('iam.directory') }) };
+}
+
+/**
+ * `--profile standard|internal|<id>@<version>` -> the pinned ref (a bare id takes its latest version: the manifest
+ * always records the version). Profiles are for isolation: isolated plugins only.
+ */
+export function resolveProfile(value, isolation = 'isolated') {
+  const cat = loadCapabilityCatalog();
+  const latest = profileRefs(cat)
+    .filter((r) => r.startsWith(`${value}@`))
+    .sort((a, b) => Number(a.split('@')[1]) - Number(b.split('@')[1]))
+    .pop();
+  const ref = value.includes('@') ? value : latest || value;
+  const { error } = lookupProfile(ref, cat);
+  if (error) throw problem('WEBKIT-CLI-003', `--profile: ${error}`, { hint: `one of ${[...new Set(profileRefs(cat).map((r) => r.split('@')[0]))].join(', ')} (webkit-plugin capabilities list)` });
+  if ((isolation || 'isolated') !== 'isolated') {
+    throw problem('WEBKIT-CAP-005', `--profile ${ref} is for isolation: isolated plugins (got --isolation ${isolation})`, {
+      hint: 'drop --profile and declare the capabilities explicitly, or use --isolation isolated',
+    });
+  }
+  return ref;
 }
 
 export const ISOLATIONS = ['isolated', 'trusted'];
@@ -311,6 +342,7 @@ export function newPlugin(root, id, opts = {}) {
   if (opts.isolation && !ISOLATIONS.includes(opts.isolation)) throw new CliError(`--isolation must be ${ISOLATIONS.join(' or ')}`);
   if (opts.tier && !TIERS.includes(opts.tier)) throw new CliError(`--tier must be ${TIERS.join(', ')}`);
   if (opts.fields?.length && !opts.crud) throw new CliError('--fields requires --crud');
+  if (opts.profile) resolveProfile(opts.profile, opts.isolation); // before anything is written
   const files = pluginFiles(root, id, opts);
   const owners = opts.isolation === 'trusted' ? addCodeowners(root, id) : ''; // before writing: fails without CODEOWNERS
   for (const [f, content] of Object.entries(files)) {

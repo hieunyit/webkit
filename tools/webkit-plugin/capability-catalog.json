@@ -4,44 +4,105 @@
     "group_member_counts": {
       "risk": "L2",
       "personal_data": [],
-      "status": "stable"
+      "status": "stable",
+      "summary": "Member count per group (non-expired memberships), no member identities.",
+      "columns": [
+        "group_id",
+        "n"
+      ]
     },
     "group_members_public": {
       "risk": "L2",
       "personal_data": [
         "membership"
       ],
-      "status": "stable"
+      "status": "stable",
+      "summary": "Non-expired group memberships (who belongs to which group).",
+      "columns": [
+        "group_id",
+        "user_id"
+      ],
+      "functions": [
+        "group_members_page",
+        "user_groups_page",
+        "group_has_member"
+      ]
     },
     "groups_public": {
       "risk": "L1",
       "personal_data": [],
-      "status": "stable"
+      "status": "stable",
+      "summary": "Groups (id, name, source).",
+      "columns": [
+        "id",
+        "name",
+        "source"
+      ],
+      "functions": [
+        "groups_search",
+        "groups_page"
+      ]
     },
     "stats_audit_daily": {
       "risk": "L2",
       "personal_data": [],
-      "status": "stable"
+      "status": "stable",
+      "summary": "Audit entries per UTC day, module, action and result (aggregate over the whole audit log, every module). Superseded by stats_audit_range (deprecation planned, PR-16; docs/guides/reporting.md).",
+      "columns": [
+        "day",
+        "module",
+        "action",
+        "result",
+        "n"
+      ],
+      "functions": [
+        "stats_audit_range"
+      ]
     },
     "stats_jobs": {
       "risk": "L2",
       "personal_data": [],
-      "status": "stable"
+      "status": "stable",
+      "summary": "Jobs per state and kind (aggregate, every module).",
+      "columns": [
+        "state",
+        "kind",
+        "n"
+      ]
     },
     "stats_logins_daily": {
       "risk": "L2",
       "personal_data": [],
-      "status": "stable"
+      "status": "stable",
+      "summary": "Logins per UTC day and result (aggregate over the whole audit log; no time-range pushdown). Superseded by stats_logins_range (deprecation planned, PR-16; docs/guides/reporting.md).",
+      "columns": [
+        "day",
+        "result",
+        "n"
+      ],
+      "functions": [
+        "stats_logins_range"
+      ]
     },
     "stats_plugins": {
       "risk": "L2",
       "personal_data": [],
-      "status": "stable"
+      "status": "stable",
+      "summary": "Plugins per state (aggregate).",
+      "columns": [
+        "state",
+        "n"
+      ]
     },
     "stats_users_by_status": {
       "risk": "L2",
       "personal_data": [],
-      "status": "stable"
+      "status": "stable",
+      "summary": "Number of users per status (aggregate, system-wide).",
+      "columns": [
+        "status",
+        "n"
+      ]
     },
     "users_contact": {
       "risk": "L3",
@@ -49,21 +110,45 @@
         "name",
         "email"
       ],
-      "status": "stable"
+      "status": "stable",
+      "summary": "users_public plus the e-mail, for plugins whose API returns a UserRef. The only core_api view with an e-mail.",
+      "columns": [
+        "id",
+        "name",
+        "email",
+        "status"
+      ]
     },
     "users_directory": {
       "risk": "L1",
       "personal_data": [
         "name"
       ],
-      "status": "stable"
+      "status": "stable",
+      "summary": "User directory without contact data (pickers, \"created by\").",
+      "columns": [
+        "id",
+        "name",
+        "status",
+        "created_at"
+      ],
+      "functions": [
+        "users_search",
+        "users_page"
+      ]
     },
     "users_public": {
       "risk": "L1",
       "personal_data": [
         "name"
       ],
-      "status": "stable"
+      "status": "stable",
+      "summary": "Users without contact data, for showing a user by id (Deps.Users without users_contact).",
+      "columns": [
+        "id",
+        "name",
+        "status"
+      ]
     }
   },
   "capabilities": {
@@ -71,25 +156,29 @@
       "risk": "L1",
       "personal_data": [],
       "object": "audit_append",
-      "status": "stable"
+      "status": "stable",
+      "summary": "Queues one audit entry of the plugin (audit_actions allowlist, own scope, AUD-04 changes, entry MAC); the core chains it."
     },
     "events_publish": {
       "risk": "L1",
       "personal_data": [],
       "object": "publish_event",
-      "status": "stable"
+      "status": "stable",
+      "summary": "Publishes a plugin event (<id>. or declared resource prefix, events_publish allowlist) to the subscriptions the core registered."
     },
     "jobs": {
       "risk": "L1",
       "personal_data": [],
       "object": "enqueue_job",
-      "status": "stable"
+      "status": "stable",
+      "summary": "Enqueues a job of the plugin (jobs allowlist; module forced to the plugin id)."
     },
     "notify": {
       "risk": "L2",
       "personal_data": [],
       "object": "notify_send",
-      "status": "stable"
+      "status": "stable",
+      "summary": "Sends an in-app/e-mail notification of the plugin to one active user (capabilities.notify, type prefix, relative link, rate limit)."
     }
   },
   "profiles": {
@@ -166,6 +255,109 @@
     "notify.send": {
       "summary": "Send in-app/e-mail notifications to users (types <id>.*).",
       "risk": "L2"
+    }
+  },
+  "functions": {
+    "audit_append": {
+      "capability": "audit_actions",
+      "risk": "L1",
+      "personal_data": [],
+      "status": "stable",
+      "summary": "Queues one audit entry of the plugin (audit_actions allowlist, own scope, AUD-04 changes, entry MAC); the core chains it."
+    },
+    "enqueue_job": {
+      "capability": "jobs",
+      "risk": "L1",
+      "personal_data": [],
+      "status": "stable",
+      "summary": "Enqueues a job of the plugin (jobs allowlist; module forced to the plugin id)."
+    },
+    "group_has_member": {
+      "capability": "core_read:group_members_public",
+      "risk": "L2",
+      "personal_data": [
+        "membership"
+      ],
+      "status": "experimental",
+      "summary": "Whether a user is a non-expired member of a group."
+    },
+    "group_members_page": {
+      "capability": "core_read:group_members_public",
+      "risk": "L2",
+      "personal_data": [
+        "membership"
+      ],
+      "status": "experimental",
+      "summary": "Non-expired members of a group in user_id order, keyset on user_id, limit 1..200."
+    },
+    "groups_page": {
+      "capability": "core_read:groups_public",
+      "risk": "L1",
+      "personal_data": [],
+      "status": "experimental",
+      "summary": "Every group in (folded name, id) order, keyset, limit 1..100."
+    },
+    "groups_search": {
+      "capability": "core_read:groups_public",
+      "risk": "L1",
+      "personal_data": [],
+      "status": "experimental",
+      "summary": "Groups whose folded name or one of its words starts with p_query, or the group whose id it is; keyset on (folded name, id), limit 1..100."
+    },
+    "notify_send": {
+      "capability": "notify",
+      "risk": "L2",
+      "personal_data": [],
+      "status": "stable",
+      "summary": "Sends an in-app/e-mail notification of the plugin to one active user (capabilities.notify, type prefix, relative link, rate limit)."
+    },
+    "publish_event": {
+      "capability": "events_publish",
+      "risk": "L1",
+      "personal_data": [],
+      "status": "stable",
+      "summary": "Publishes a plugin event (<id>. or declared resource prefix, events_publish allowlist) to the subscriptions the core registered."
+    },
+    "stats_audit_range": {
+      "capability": "core_read:stats_audit_daily",
+      "risk": "L2",
+      "personal_data": [],
+      "status": "experimental",
+      "summary": "Audit entries per UTC day, module, action and result in [p_from, p_to) (at most 366 days); buckets of fewer than 5 entries dropped, at most 50000 buckets (54000 above)."
+    },
+    "stats_logins_range": {
+      "capability": "core_read:stats_logins_daily",
+      "risk": "L2",
+      "personal_data": [],
+      "status": "experimental",
+      "summary": "Logins per UTC day and result (success/failure) in [p_from, p_to) (at most 366 days)."
+    },
+    "user_groups_page": {
+      "capability": "core_read:group_members_public",
+      "risk": "L2",
+      "personal_data": [
+        "membership"
+      ],
+      "status": "experimental",
+      "summary": "Non-expired groups of a user in group_id order, keyset on group_id, limit 1..200."
+    },
+    "users_page": {
+      "capability": "core_read:users_directory",
+      "risk": "L1",
+      "personal_data": [
+        "name"
+      ],
+      "status": "experimental",
+      "summary": "The user directory in (folded name, id) order, keyset, limit 1..100."
+    },
+    "users_search": {
+      "capability": "core_read:users_directory",
+      "risk": "L1",
+      "personal_data": [
+        "name"
+      ],
+      "status": "experimental",
+      "summary": "Users whose folded name (case, diacritics and Unicode form ignored) or one of its words starts with p_query, or the user whose id it is; keyset on (folded name, id), limit 1..100."
     }
   }
 }

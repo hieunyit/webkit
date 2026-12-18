@@ -1,4 +1,29 @@
 
+## 2026-12-18: Plan v2, quyết định A1–A8
+Nguồn: `docs/architecture/v2-open-decisions.md` mục A. Chi tiết xem mục đó.
+- **A1.** Giữ SELECT theo manifest đã provision, giữ cổng dòng `core.plugin_may_read`. SDK phân biệt permission denied với kết quả rỗng.
+- **A2.** Resolve và lưu approval trước `Plugin.Init`, tách prepare/finalize khi cần. Không cấp quyền nghiệp vụ chỉ vì chưa có `core.plugins`; deployment đã duyệt vẫn tự khởi động.
+- **A3.** Directory SDK cho plugin trusted qua adapter dùng core repository và quyền hiện có; không mở thêm quyền role ứng dụng. `CoreStats` cho trusted chưa bắt buộc.
+- **A4.** Hỗ trợ integration profile. Đổi đích egress, port, private access hoặc tăng quyền xác thực thì duyệt lại; cho `allow_private` theo integration (hostname, port, CIDR, kiểm tra transport). Rotation secret không cần duyệt lại.
+- **A5.** Giữ tương thích `os.MkdirTemp`; khuyến nghị `Deps.Workspace` cho plugin mới, có quota, TTL và cleanup.
+- **A6.** Tạo `go/module/moduletest`; giữ `go/testkit` cho integration test và wrapper tương thích cho API test hiện tại.
+- **A7.** Chưa DROP hai view `stats_*`. Tách logical capability khỏi tên SQL object, giữ alias; chỉ loại bỏ sau thời gian deprecation và kiểm tra consumer.
+- **A8.** Bổ sung năm core datasets vào catalog, chia bundle `reporting.iam`, `reporting.security`, `reporting.operations`; giữ actor RBAC và scope, không âm thầm đổi quyền profile đã phát hành.
+
+Lộ trình (PR tiếp theo, có thể song song khi không cùng sửa contract):
+- PR-14A: compatibility gate, CI security, catalog validation
+- PR-14B: bootstrap approval trước Init (A2)
+- PR-14C: sửa flaky test `TestP_5_EvilPluginBlocked`
+- PR-14D: benchmark Large và performance regression
+- PR-15A: Directory trusted adapter và pagination (A3)
+- PR-15B: tìm kiếm theo từ giữa tên, tối ưu directory
+- PR-15C: dataset catalog và capability profiles (A8)
+- PR-15D: audit timezone và drill-down
+- PR-15E: function signature và logical capability (A7)
+- PR-16A: integration policy và approval (A4)
+- PR-16B: workspace quota và moduletest (A5, A6)
+- PR-16C: deprecation, migration guide và DX verification
+
 ## 2026-12-11 — audit.tamper_evidence = object_lock: hoãn
 - Đặc tả (dòng 1001, AUD-07 tuỳ chọn) cho phép none | hash_chain | object_lock. Hiện chỉ triển khai none và hash_chain; object_lock được chấp nhận trong config nhưng log cảnh báo "unsupported, ignored" và dùng hash_chain.
 - Quyết định của chủ dự án: giữ nguyên, làm sau khi có nhu cầu tuân thủ WORM. Hướng làm: forward audit ra S3/MinIO Object Lock qua interface FileStore (go/internal/core/dataio).

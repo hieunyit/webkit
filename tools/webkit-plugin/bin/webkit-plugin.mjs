@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// webkit-plugin: new | sync | add | check | capabilities | explain | doctor | preflight | dev (docs/guides/plugins.md, section CLI).
 // Plugin management and local developer lookups (docs/ai/DEVELOPER-MCP.md).
 import { findRoot, CliError } from '../lib/util.mjs';
 import { newPlugin } from '../lib/new.mjs';
@@ -7,6 +8,15 @@ import { add } from '../lib/add.mjs';
 import { check, STEPS } from '../lib/check.mjs';
 import { lookup, markdown, tools } from '../lib/context.mjs';
 import { loadFields } from '../lib/fields.mjs';
+import { listLines, describeLines } from '../lib/discover.mjs';
+import { loadCapabilityCatalog } from '../lib/profiles.mjs';
+import { addCapability } from '../lib/add-capability.mjs';
+import { explainLines } from '../lib/explain.mjs';
+import { doctor } from '../lib/doctor.mjs';
+import { preflight, formatPreflight } from '../lib/preflight.mjs';
+import { dev } from '../lib/dev.mjs';
+import { resolvePluginId } from '../lib/target.mjs';
+import { formatProblem } from '../lib/problems.mjs';
 
 const USAGE = `Usage: webkit-plugin <command> [options]
 
@@ -16,9 +26,12 @@ const USAGE = `Usage: webkit-plugin <command> [options]
                                          --max-chars 256..16000 (default 6000), --offset N
   developer-mcp                          serve the same lookups over local MCP stdio
   new <id> [--name <display name>] [--crud [--fields <json-file>]] [--isolation isolated|trusted] [--tier light|standard|heavy]
+      [--profile standard|internal|<id>@<version>]
                                          create plugins/<id> (Go, OpenAPI, migration, frontend, i18n, test, README), then sync;
                                          trusted adds a CODEOWNERS rule for plugins/<id>/
                                          --fields: add up to 20 typed, localized fields to the CRUD example
+                                         --profile: pinned capability profile (isolated only); with --crud the sample
+                                         shows record owners through the Directory SDK (use: [iam.directory])
   sync [--no-gen-api] [--dba-sql <file>] validate manifests, check webkit_compat + requires, regenerate
                                          cmd/server/plugins_gen.go, web/apps/*/src/plugins_gen.ts, workspaces,
                                          Tailwind globs, plugin API types, plugins.lock, plugins.capabilities.json;
@@ -29,6 +42,27 @@ const USAGE = `Usage: webkit-plugin <command> [options]
   check [--skip <step,...>] [--only <step,...>] [--go docker|local] [--base <git-ref>] [--sbom <file>]
                                          CI gate; steps: ${STEPS.join(', ')} (--skip deps: capability report without the Go module diff)
                                          plugin SQL: no DO/EXECUTE/$$, functions only LANGUAGE sql/plpgsql SECURITY INVOKER with a '...' body
+
+  capabilities list [--json]             profiles, bundles, core_read views, core_api functions: risk, personal data, status
+  capabilities describe <name>           a bundle, view, function, capability or profile: what it expands to, risk,
+                                         personal data, the SQL objects and SDK calls behind it, how to add it
+  add capability <name>... [--plugin <id>] [--profile <ref>]
+                                         declare a bundle (capabilities.use), core_read view, notify, or <field>:<value>
+                                         (jobs:<id>.<job>, audit_actions:..., ...) in plugin.yaml (comments kept), validate,
+                                         sync, print the capability diff and whether it needs re-approval (never approves)
+  explain [<plugin>] [--base <git-ref>]  effective capabilities, approval hash, re-approval needed vs the reviewed
+                                         snapshot at --base (default HEAD)
+  doctor [<plugin>] [--base <git-ref>]   environment, manifest, generated files, lock, approval, SQL, capabilities the
+                                         code uses but does not declare; coded problems with hints; exit 1 on errors
+  preflight [<plugin>] [--go docker|local] [--base <git-ref>]
+                                         local CI-equivalent gate for one plugin: doctor, API types, analyzer, go vet/test/
+                                         build, gosec/govulncheck, ESLint, npm audit, licenses, capability diff; steps
+                                         without their tool are reported as skipped (WEBKIT_TEST_DB: DB tests on Postgres)
+  dev [<plugin>] [--once]                sync + doctor, then re-run both on every change of the plugin's sources
+                                         (never approves capabilities, never skips a check)
+
+<plugin> defaults to the plugin directory the command runs in (plugins/<id>/...); --plugin <id> for add capability.
+Errors with a code (WEBKIT-<AREA>-<NNN>) print a hint and the guide that explains them.
 
 Global: --root <dir> (default: nearest dir with go.mod + web/package.json)`;
 
@@ -60,6 +94,10 @@ function parse(argv) {
     else if (a === '--go') o.go = val();
     else if (a === '--base') o.base = val();
     else if (a === '--sbom') o.sbom = val();
+    else if (a === '--profile') o.profile = val();
+    else if (a === '--plugin') o.plugin = val();
+    else if (a === '--once') o.once = true;
+    else if (a === '--json') o.json = true;
     else if (a.startsWith('-')) throw new CliError(`unknown option ${a}`);
     else o._.push(a);
   }
@@ -80,6 +118,20 @@ try {
   const root = o.root && developer ? o.root : findRoot(o.root);
   if (!Object.hasOwn(tools, cmd) && [o.features, o.format, o.maxChars, o.offset].some(v => v !== undefined))
     throw new CliError('Lookup options require a context or lookup command');
+  async function runLookup() {
+    if (o.features !== undefined && (cmd !== 'context' || o._.length > 1 || !o.features.trim()))
+      throw new CliError('Use context --features <ids> without a positional topic');
+    if (o._.length > (arg === 'describe' ? 3 : 2) || (arg === 'describe' && !o._[2]))
+      throw new CliError('Expected a single query or describe <name>');
+    if (!['markdown', 'json'].includes(o.format ?? 'markdown')) throw new CliError('Expected --format markdown or json');
+    const query = o.features ?? (arg === 'describe' ? o._[2] : arg);
+    const result = await lookup(root, cmd, query, o.maxChars, o.offset).catch(err => {
+      if (err.code === 'ENOENT') throw new CliError('Missing source in Webkit root: ' + err.path);
+      throw err;
+    });
+    console.log(o.format === 'json' ? JSON.stringify(result) : markdown(result));
+  }
+
   switch (cmd) {
     case 'developer-mcp': {
       if (o._.length !== 1) throw new CliError('developer-mcp takes no positional arguments');
@@ -90,30 +142,57 @@ try {
     case 'context':
     case 'sdk':
     case 'ui':
-    case 'capabilities':
     case 'api':
     case 'example':
     case 'architecture': {
-      if (o.features !== undefined && (cmd !== 'context' || o._.length > 1 || !o.features.trim()))
-        throw new CliError('Use context --features <ids> without a positional topic');
-      if (o._.length > (arg === 'describe' ? 3 : 2) || (arg === 'describe' && !o._[2]))
-        throw new CliError('Expected a single query or describe <name>');
-      if (!['markdown', 'json'].includes(o.format ?? 'markdown')) throw new CliError('Expected --format markdown or json');
-      const query = o.features ?? (arg === 'describe' ? o._[2] : arg);
-      const result = await lookup(root, cmd, query, o.maxChars, o.offset).catch(err => {
-        if (err.code === 'ENOENT') throw new CliError('Missing source in Webkit root: ' + err.path);
-        throw err;
-      });
-      console.log(o.format === 'json' ? JSON.stringify(result) : markdown(result));
+      await runLookup();
       break;
     }
     case 'new': {
       if (!arg) throw new CliError('usage: webkit-plugin new <id>');
       if (o.fieldsFile && !o.crud) throw new CliError('--fields requires --crud');
       const fields = o.fieldsFile ? loadFields(o.fieldsFile) : [];
-      const files = newPlugin(root, arg, { name: o.name, isolation: o.isolation, tier: o.tier, crud: o.crud, fields });
+      const files = newPlugin(root, arg, { name: o.name, isolation: o.isolation, tier: o.tier, crud: o.crud, fields, profile: o.profile });
       console.log(`created plugins/${arg}:\n  ${files.join('\n  ')}`);
       sync(root, { genApi: !o.noGenApi });
+      console.log(`next: webkit-plugin doctor ${arg}; webkit-plugin add capability <bundle> --plugin ${arg}; webkit-plugin preflight ${arg}`);
+      break;
+    }
+    case 'capabilities': {
+      // list / describe: the capability catalog (PR-11); a free query or lookup options: the local context lookup.
+      if ([o.format, o.maxChars, o.offset].some((v) => v !== undefined) || (arg && arg !== 'list' && arg !== 'describe')) {
+        await runLookup();
+        break;
+      }
+      const cat = loadCapabilityCatalog();
+      if (arg === 'list' || !arg) {
+        console.log(o.json ? JSON.stringify(cat, null, 2) : listLines(cat).join('\n'));
+      } else if (arg === 'describe') {
+        if (!o._[2]) throw new CliError('usage: webkit-plugin capabilities describe <bundle|view|function|capability|profile>');
+        console.log(describeLines(o._[2], cat).join('\n'));
+      } else throw new CliError(`usage: webkit-plugin capabilities list | describe <name> (got "${arg}")`);
+      break;
+    }
+    case 'explain':
+      console.log(explainLines(root, resolvePluginId(root, arg), { base: o.base || 'HEAD' }).join('\n'));
+      break;
+    case 'doctor': {
+      const id = resolvePluginId(root, arg);
+      const r = doctor(root, id, { base: o.base || 'HEAD' });
+      console.log([`webkit-plugin doctor ${id}`, ...r.lines(), '', `doctor: ${r.count('error')} error(s), ${r.count('warning')} warning(s)`].join('\n'));
+      process.exit(r.failed ? 1 : 0);
+      break;
+    }
+    case 'preflight': {
+      const t = Date.now();
+      const r = preflight(root, arg, { go: o.go || '', base: o.base || 'HEAD' });
+      console.log(formatPreflight(r, Date.now() - t).join('\n'));
+      process.exit(r.results.some((x) => x.status === 'fail') ? 1 : 0);
+      break;
+    }
+    case 'dev': {
+      const ok = dev(root, arg, { once: !!o.once, genApi: !o.noGenApi });
+      if (o.once) process.exit(ok ? 0 : 1);
       break;
     }
     case 'sync':
@@ -121,6 +200,12 @@ try {
       if (o.dbaSql) dbaSql(root, o.dbaSql, { goMode: o.go || 'docker' });
       break;
     case 'add':
+      if (arg === 'capability') {
+        const names = o._.slice(2);
+        if (!names.length) throw new CliError('usage: webkit-plugin add capability <bundle|view|notify|field:value>... [--plugin <id>] [--profile <ref>]');
+        addCapability(root, names, { plugin: o.plugin, profile: o.profile, genApi: !o.noGenApi, base: o.base || 'HEAD' });
+        break;
+      }
       if (!arg) throw new CliError('usage: webkit-plugin add <git-url>@<tag|commit>');
       add(root, arg, { subdir: o.path || '', force: !!o.force, genApi: !o.noGenApi });
       break;
@@ -139,7 +224,7 @@ try {
     process.exit(1);
   }
   if (e instanceof CliError) {
-    console.error(`webkit-plugin: ${e.message}`);
+    console.error(e.code ? `webkit-plugin: ${formatProblem(e).join('\n')}` : `webkit-plugin: ${e.message}`);
     process.exit(1);
   }
   throw e;

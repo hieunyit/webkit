@@ -28,6 +28,8 @@ type cliCatalog struct {
 	Profiles     map[string]cliProfile  `json:"profiles"`
 	Unsupported  map[string]string      `json:"unsupported"`
 	Bundles      map[string]cliBundleID `json:"bundles"`
+	// Functions describes every core_api function (`webkit-plugin capabilities describe <function>`).
+	Functions map[string]cliFunction `json:"functions"`
 }
 
 type cliObject struct {
@@ -35,6 +37,18 @@ type cliObject struct {
 	PersonalData []string `json:"personal_data"`
 	Object       string   `json:"object,omitempty"` // capabilities: the core_api function that checks it
 	Status       string   `json:"status"`
+	Summary      string   `json:"summary,omitempty"`
+	Columns      []string `json:"columns,omitempty"`   // core_read: the view's columns
+	Functions    []string `json:"functions,omitempty"` // core_read: the read functions granted with the view
+}
+
+// cliFunction is one core_api function as `webkit-plugin capabilities describe` shows it.
+type cliFunction struct {
+	Capability   string   `json:"capability"`
+	Risk         string   `json:"risk"`
+	PersonalData []string `json:"personal_data"`
+	Status       string   `json:"status"`
+	Summary      string   `json:"summary"`
 }
 
 type cliProfile struct {
@@ -62,15 +76,30 @@ func (s *ProfileSet) cliCatalog(c *Catalog) cliCatalog {
 		Profiles:     map[string]cliProfile{},
 		Unsupported:  map[string]string{},
 		Bundles:      map[string]cliBundleID{},
+		Functions:    map[string]cliFunction{},
+	}
+	readFns := map[string][]string{}
+	for _, o := range c.Functions() {
+		out.Functions[o.ID] = cliFunction{Capability: o.Capability, Risk: o.Risk, PersonalData: nonNilStrings(o.PersonalData),
+			Status: o.Lifecycle.Status, Summary: o.Summary}
+		if view, read := o.ReadView(); read {
+			readFns[view] = append(readFns[view], o.ID)
+		}
 	}
 	for _, o := range c.Views() {
-		out.CoreRead[o.ID] = cliObject{Risk: o.Risk, PersonalData: nonNilStrings(o.PersonalData), Status: o.Lifecycle.Status}
+		cols := make([]string, len(o.Columns))
+		for i, col := range o.Columns {
+			cols[i] = col.Name
+		}
+		out.CoreRead[o.ID] = cliObject{Risk: o.Risk, PersonalData: nonNilStrings(o.PersonalData), Status: o.Lifecycle.Status,
+			Summary: o.Summary, Columns: cols, Functions: readFns[o.ID]}
 	}
 	for _, o := range c.Functions() {
 		if _, read := o.ReadView(); read {
 			continue // a read function goes with its view: its risk is the one of capabilities.core_read
 		}
-		out.Capabilities[o.Capability] = cliObject{Risk: o.Risk, PersonalData: nonNilStrings(o.PersonalData), Object: o.ID, Status: o.Lifecycle.Status}
+		out.Capabilities[o.Capability] = cliObject{Risk: o.Risk, PersonalData: nonNilStrings(o.PersonalData), Object: o.ID, Status: o.Lifecycle.Status,
+			Summary: o.Summary}
 	}
 	for _, p := range s.Profiles {
 		cp := cliProfile{Summary: p.Summary, MaxRisk: p.MaxRisk, Bundles: map[string]cliGrants{}}

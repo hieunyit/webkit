@@ -13,6 +13,8 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A1. Quyền SELECT trên view core_api theo manifest hay theo bản duyệt (PR-04)
 
+**Đã quyết (2026-12-18):** giữ SELECT theo manifest đã provision và cổng dòng `core.plugin_may_read`; SDK phân biệt permission denied với kết quả rỗng. Đang làm: PR-15A (lỗi permission_denied của SDK, `Capabilities.Has`/`Require`).
+
 - **Hiện tại:** SELECT theo manifest đã provision. Bản duyệt chỉ là cổng theo dòng (`core.plugin_may_read`): plugin chưa
   duyệt đọc view nhận 0 dòng. EXECUTE trên hàm thì đã theo bản duyệt.
 - **Phương án khác:** SELECT theo bản duyệt (một dòng trong `core.plugin_core_api_allowed`). Hệ quả: plugin trusted
@@ -35,6 +37,8 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A3. Directory SDK cho plugin trusted (PR-10)
 
+**Đã quyết (2026-12-18):** Directory SDK cho trusted qua adapter dùng core repository và quyền hiện có, không mở thêm quyền role ứng dụng. Đang làm: PR-15A.
+
 - **Hiện tại:** không có. `Deps.Directory` rỗng (`Available()` = false), `Deps.CoreStats` = nil; plugin trusted đọc
   `core.*` bằng SQL như module core.
 - **Lý do:** các hàm core_api thuộc role migrate, role app không có quyền trên schema core_api khi tách role; các hàm
@@ -42,6 +46,8 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 - **Cần quyết:** nếu muốn có, phải có migration cấp EXECUTE cho role app (thay đổi quyền).
 
 ### A4. Integration profile (PR-13, thiết kế trong `docs/guides/plugin-security-rules.md`)
+
+**Đã quyết (2026-12-18):** hỗ trợ integration profile; đổi đích, port, private access hoặc tăng quyền xác thực thì duyệt lại; cho `allow_private` theo integration; rotation secret không cần duyệt lại. Đang làm: PR-16A.
 
 `capabilities.integrations`, operator ánh xạ id sang host và secret trong `webkit.yaml`, dùng chung transport egress.
 
@@ -51,12 +57,16 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A5. Workspace riêng có quota cho plugin (PR-13, thiết kế trong cùng guide)
 
+**Đã quyết (2026-12-18):** giữ tương thích `os.MkdirTemp`; khuyến nghị `Deps.Workspace` (quota, TTL, cleanup) cho plugin mới. Đang làm: PR-16B.
+
 `capabilities.workspace` (quota, TTL), `Deps.Workspace` dựa trên `os.Root`, có tiến trình dọn.
 
 - **Cần quyết:** khi có workspace, có giữ quyền dùng thư mục tạm hiện nay (`os.MkdirTemp`) không. Bỏ thì plugin đang
   dùng sẽ hỏng.
 
 ### A6. Vị trí bộ giả lập cho test plugin (PR-10)
+
+**Đã quyết (2026-12-18):** tạo `go/module/moduletest`; giữ `go/testkit` cho integration test và wrapper tương thích cho API test hiện tại. Đang làm: PR-16B.
 
 - **Hiện tại:** `go/testkit` (`testkit.NewDirectory()`, `testkit.CoreStats`). `testkit` kéo theo core, nặng nhưng chỉ
   dùng trong test.
@@ -65,12 +75,16 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A7. Khi xoá `stats_audit_daily` / `stats_logins_daily` (PR-16)
 
+**Đã quyết (2026-12-18):** chưa DROP hai view `stats_*`; tách logical capability khỏi tên SQL object, giữ alias; chỉ loại bỏ sau thời gian deprecation và kiểm tra consumer. Đang làm: PR-15E.
+
 - Hai hàm `stats_*_range` được cấp theo tên `core_read` của view chúng thay thế. Xoá view thì tên đó rời catalog và
   manifest còn khai nó sẽ không hợp lệ.
 - **Cần quyết trong PR-16:** giữ tên làm capability không có view, hoặc cho hai hàm capability riêng kèm migration duyệt
   lại. Giữ hai view ở trạng thái deprecated thì không tốn gì.
 
 ### A8. Dataset lõi (`core.*`) chưa có trong catalog
+
+**Đã quyết (2026-12-18):** bổ sung năm core datasets vào catalog, chia bundle `reporting.iam`, `reporting.security`, `reporting.operations`; giữ actor RBAC và scope, không âm thầm đổi quyền profile đã phát hành. Đang làm: PR-15C.
 
 - `datasets_read` của dataset lõi chưa có mức rủi ro, nên bundle `reporting.read` bị từ chối trong profile.
 - **Cần làm:** thêm mục catalog (mức rủi ro, dữ liệu cá nhân) trước khi đưa vào profile.
