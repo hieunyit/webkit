@@ -1639,7 +1639,7 @@ export default defineModule({
             react: '^18.3.1',
             'react-hook-form': '^7.0.0',
             'react-i18next': '^16.6.6',
-            zod: '^3.0.0',
+            zod: '^4.6.7',
           },
         },
         null,

@@ -15,5 +15,5 @@ Chạy từ gốc repo. Xem [README](../../README.md) để dựng môi trườn
 ## Đọc đúng kết quả
 
 - `plugin-preflight` kiểm tra generated files, API web và i18n. Budget phụ thuộc bản build demo sẵn có. Nếu thấy SKIP hoặc dist cũ, build lại trước khi kết luận.
-- Lệnh lint web quét `packages apps tests`. Kiểm tra thêm plugin qua gate của plugin. Dùng `npm --prefix web run verify` cho bộ kiểm tra web rộng hơn.
+- Lint web quét `packages apps tests` và chạy quy tắc ESLint của plugin cho frontend đã đăng ký trong workspaces. Vitest cũng chạy `*.test.ts` và `*.test.tsx` trong các frontend này. Kiểm tra cả manifest và backend bằng `make plugin-check`. Dùng `npm --prefix web run verify` cho bộ kiểm tra web rộng hơn.
 - Dùng `go test -v` để thấy test skip khi thiếu DB. Khi lỗi generated, sửa nguồn và chạy lại generator. Khi lỗi quyền, so manifest với snapshot và trạng thái duyệt trước khi đổi quyền.
