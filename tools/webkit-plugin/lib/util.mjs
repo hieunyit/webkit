@@ -7,7 +7,18 @@ import { fileURLToPath } from 'node:url';
 
 export const TOOL_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-export class CliError extends Error {}
+/**
+ * An error the CLI reports without a stack trace. code (WEBKIT-<AREA>-<NNN>, lib/problems.mjs), hint (what to run or
+ * change) and docs (a guide path) are optional: errors without them print as before (`webkit-plugin: <message>`).
+ */
+export class CliError extends Error {
+  constructor(message, { code = '', hint = '', docs = '' } = {}) {
+    super(message);
+    this.code = code;
+    this.hint = hint;
+    this.docs = docs;
+  }
+}
 
 /** Repo root: --root, $WEBKIT_ROOT, or the nearest ancestor of cwd with go.mod + web/package.json. */
 export function findRoot(start = process.cwd()) {

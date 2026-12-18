@@ -248,11 +248,104 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs <command>   # or: make plugin-syn
 | `sync [--no-gen-api]` | Validates, checks and regenerates everything derived from the manifests. Run it after every manifest or spec change and commit the result. |
 | `add <git-url>@<tag\|commit> [--path <subdir>] [--force]` | Fetches a **pinned** plugin into `plugins/<id>/`, records it in `plugins.lock`, runs `sync`. Sources: `https://`, `ssh://`, `git@host:path` only (`file://`, `ext::`, `git://`, `http://`, local paths refused); `--path` must stay inside the checkout after resolving symlinks. `plugins.lock` is CODEOWNERS-owned. |
 | `check [--skip s,…] [--only s,…] [--go docker\|local] [--base <ref>] [--sbom <file>]` | The CI gate. Exits non-zero when any step fails. |
+| `new <id> --profile standard\|internal[@<n>]` | Ghi `profile: <id>@<phiên bản>` (luôn ghim phiên bản) và `capabilities.use`. Chỉ cho plugin `isolated`. Với `--crud`: `use: [iam.directory]` và bản mẫu lưu người tạo, hiển thị tên qua Directory SDK. Xem [Phát triển plugin với CLI](#phát-triển-plugin-với-cli-pr-11-pr-12). |
+| `capabilities list \| describe <tên>` | Tra cứu profile, bundle, view `core_read`, hàm `core_api`: rủi ro, dữ liệu cá nhân, mở rộng thành gì, SQL/SDK nào dùng. |
+| `add capability <tên>… [--plugin <id>] [--profile <ref>]` | Khai báo quyền trong `plugin.yaml` (giữ comment), chạy `sync`, in diff quyền và có cần duyệt lại không. |
+| `explain [<id>] [--base <ref>]` | Tập quyền hiệu lực, hash duyệt, so với snapshot đã review trong git. |
+| `doctor [<id>] [--base <ref>]` | Môi trường, manifest, file sinh, lock, SQL, quyền mà code dùng nhưng chưa khai báo. Lỗi có mã. |
+| `preflight [<id>] [--go docker\|local]` | Cổng kiểm tra local tương đương CI cho một plugin (kèm `go vet/test/build`). |
+| `dev [<id>] [--once]` | `sync` + `doctor`, rồi chạy lại mỗi khi nguồn plugin đổi. |
 
 `make plugin-preflight` is the short author loop: generated files/capability lock, OpenAPI generation, i18n, and (when a
 demo build already exists) the bundle budget. The budget step is reported as skipped on a clean checkout because it
 needs a production build; use `npm run build` before preflight when you need a fresh measurement. This target does not
 replace `make plugin-check` or CI.
+
+### Phát triển plugin với CLI (PR-11, PR-12)
+
+Quy trình chuẩn cho một plugin nghiệp vụ mới (plan v2 §7):
+
+```sh
+webkit-plugin new assets --crud --profile internal   # plugins/assets, profile internal@1, use: [iam.directory]
+(cd web && npm install)                              # thêm workspace của plugin vào web/package-lock.json
+cd plugins/assets
+webkit-plugin add capability iam.groups              # thêm bundle, sync, in diff quyền
+webkit-plugin doctor assets                          # kiểm tra cấu hình, có mã lỗi và gợi ý
+webkit-plugin preflight assets                       # cổng local trước khi commit
+```
+
+`<id>` của plugin có thể bỏ khi chạy lệnh bên trong `plugins/<id>/`; `add capability` nhận `--plugin <id>`.
+
+**`new --profile`.** `--profile internal` được ghi thành `profile: internal@1` (bản mới nhất lúc tạo; profile đã phát
+hành không bao giờ đổi). Profile chỉ dành cho `isolation: isolated`: `--profile` cùng `--isolation trusted` bị từ chối
+(`WEBKIT-CAP-005`) trước khi ghi file nào. Với `--crud`, plugin khai `use: [iam.directory]` và bản mẫu:
+
+- cột `owner_id` (người tạo, lấy từ actor của request) trong migration CRUD; API trả `owner_id`, `owner_name`;
+- `backend/directory.go`: `withOwnerNames` đọc tên người tạo của cả trang bằng **một** lệnh `module.UserNames`
+  (batch, không N+1), kiểm `Deps.Directory.Available()` (Directory là zero với plugin trusted và trong
+  `testkit.NewWithDB`: khi đó `owner_name` là `null`);
+- `backend/directory_test.go`: test không cần DB với `testkit.NewDirectory()` (tên, batch một lần gọi, quyền bị từ chối);
+- trang danh sách có cột "Người tạo".
+
+Không có `--profile` thì bản mẫu CRUD giữ nguyên như trước (không đọc dữ liệu core).
+
+**`capabilities list | describe`.** Đọc `tools/webkit-plugin/capability-catalog.json` (sinh từ
+`contracts/core-api/*.yaml` bằng `make core-api-gen`, có thêm summary, cột, hàm của từng view) và bảng SDK
+`lib/sdk-map.mjs`. `describe` nhận bundle (`iam.directory`), view (`users_contact`, `core_read:users_contact`), hàm
+(`users_search`), capability (`notify`) hoặc profile (`internal`, `standard@1`); tên không có thì gợi ý tên gần đúng.
+
+**`add capability`.** Nhận một hoặc nhiều tên: bundle (vào `capabilities.use`, cần `profile`; plugin chưa có profile
+thì thêm `--profile <ref>` hoặc khai view trực tiếp như gợi ý), view `core_read`, hàm đọc (quy về view của nó),
+`notify`, hoặc `<trường>:<giá trị>` (`jobs:assets.reindex`, `audit_actions:…`, `events_publish:…`, `permissions:…`,
+…). Lệnh sửa đúng chỗ trong file (giữ comment, thứ tự, kiểu viết), đọc lại và so với kết quả mong đợi: sửa không an
+toàn được thì từ chối (`WEBKIT-MANIFEST-002`) và không ghi gì. Manifest sau khi sửa không hợp lệ (ví dụ job không có
+tiền tố `<id>.`) thì khôi phục file cũ. Sau đó chạy `sync` và in diff quyền hiệu lực (kèm rủi ro, `!` cho L3/nhạy
+cảm) và so với `HEAD`: "re-approval needed" hay "no re-approval". **Lệnh không bao giờ phê duyệt**: tập quyền mới vẫn
+qua review CODEOWNERS của `plugins.capabilities.json` và admin duyệt lại sau deploy.
+
+**`explain`.** In plugin, isolation, profile và các bundle; từng view Directory/Reporting ✓/✗ (qua bundle nào, rủi ro,
+dữ liệu cá nhân, lệnh để thêm); hàm core; mạng (`egress`); hash duyệt; `plugins.capabilities.json` có cập nhật không;
+và so với snapshot ở `--base` (mặc định `HEAD`): đã duyệt, chỉ đổi metadata, hay cần duyệt lại (kèm diff).
+
+**`doctor`.** Chỉ đọc, không ghi file. Các nhóm: môi trường (Node ≥ 20, `web/node_modules`, docker hoặc go, git);
+manifest (schema, profile/bundle, `requires`); file sinh và `plugins.lock` (gợi ý `webkit-plugin sync`, không bao giờ
+sửa tay); workspace trong `web/package-lock.json`; trạng thái duyệt; quét SQL như `check`; code dùng quyền chưa khai
+báo: lệnh SDK (`Directory.Users.Search` cần `users_directory`…, `WEBKIT-PERM-002`), `core_api.<object>` trong `.go`/
+`.sql` (`WEBKIT-PERM-001`), Directory SDK trong plugin trusted (`WEBKIT-SDK-001`) hoặc dùng mà không kiểm
+`Available()` (`WEBKIT-SDK-002`, cảnh báo). Gợi ý hiệu năng (N+1, quét tên…) là việc của analyzer trong `check`,
+doctor không lặp lại. Thoát 1 khi có lỗi.
+
+**`preflight`.** Các bước: `doctor`, kiểu API của frontend, analyzer, `go vet` + `go test` của plugin + `go build
+./cmd/server`, `go` (vet, gosec, govulncheck), ESLint, `npm audit`, giấy phép, diff quyền. Go chạy trong `docker
+golang:1.26` (hoặc `--go local`); đặt `WEBKIT_TEST_DB` để test DB của plugin chạy trên Postgres. Bước thiếu công cụ
+được báo `skip` kèm lý do, không bao giờ báo `ok`; `doctor` lỗi thì các bước sau không chạy. Preflight không thay
+`check`/CI. (`make plugin-preflight` là bước kiểm tra nhanh API/i18n/budget của cả repo, khác lệnh này.)
+
+**`dev`.** Chạy `sync` + `doctor`, in lệnh chạy backend/frontend, rồi theo dõi `plugins/<id>/` (manifest, spec, Go,
+SQL, frontend) và chạy lại cả hai sau mỗi lần lưu, bỏ qua các file sinh (`manifest.go`, `frontend/api/`).
+`--once`: một lượt rồi thoát. `dev` không tự phê duyệt quyền và không bỏ qua kiểm tra nào.
+
+**Mã lỗi.** Lỗi có mã in theo dạng:
+
+```
+webkit-plugin: error WEBKIT-CAP-004: "iam.membership" is not in profile standard@1 (it is in internal@1; ...)
+  hint: profiles offering it: internal@1, or without a profile: webkit-plugin add capability group_members_public group_member_counts
+  docs: docs/guides/plugin-profiles.md
+```
+
+| Mã | Ý nghĩa |
+|---|---|
+| `WEBKIT-CLI-001/002/003` | plugin không có / không xác định được plugin / giá trị option sai |
+| `WEBKIT-ENV-001…004` | Node quá cũ / chưa `npm ci` trong `web/` / không có docker hay go / không phải git work tree |
+| `WEBKIT-MANIFEST-001/002` | manifest không hợp lệ / không sửa tự động an toàn được |
+| `WEBKIT-GEN-001`, `WEBKIT-LOCK-001` | file sinh, workspace lockfile hoặc `plugins.lock` chưa cập nhật: `webkit-plugin sync` |
+| `WEBKIT-CAP-001…005` | tên quyền không có / không phải bundle / bundle cần profile / bundle không thuộc profile / profile cho plugin không isolated |
+| `WEBKIT-PERM-001/002` | code dùng đối tượng `core_api` / lệnh SDK mà manifest chưa khai báo quyền |
+| `WEBKIT-SDK-001/002` | Directory SDK trong plugin trusted / dùng mà không kiểm `Available()` |
+| `WEBKIT-SQL-001` | SQL của plugin bị từ chối (như bước `sql` của `check`) |
+| `WEBKIT-APPROVAL-001` | tập quyền khác snapshot đã review: cần duyệt lại (thông tin) |
+
+Lỗi cũ không có mã vẫn in như trước (`webkit-plugin: <thông báo>`).
 
 ### `new`
 
