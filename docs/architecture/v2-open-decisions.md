@@ -110,7 +110,7 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 | Mục | Nguồn | Việc cần làm | Ai |
 |---|---|---|---|
-| Chưa đo cỡ dữ liệu Large | PR-07, PR-09 | Chạy `tools/core-api-bench/run.sh large` cho các hàm mới | Agent 11 / 12 |
+| Đã đo cỡ dữ liệu Large (2026-12-18, PR-14D): 500k user, 2M membership, 10M audit, 5M plugin record; xem `tools/core-api-bench/baselines/large/report.md` | PR-07, PR-09, PR-14D | Đạt ngân sách §8.1 cho tìm user theo tiền tố, directory, membership, tra cứu; **không đạt**: tìm group (p95 30,5 ms so với 15), tìm user theo từ cuối (15,1 so với 15), thống kê audit 7/30/90 ngày (235/316/980 ms so với 150/300/800; 366 ngày đạt: 2330 so với 2500); partition tháng chỉ có index `(action, occurred_at)` nên quét tuần tự cả partition. Chuyển PR-15B | Agent 11 / PR-15B |
 | Hàm directory và stats vẫn `experimental` | PR-10 | Chuyển `stable` sau khi SDK đã dùng một bản phát hành | chủ catalog |
 | `make core-api-compat BASE=<merge-base>` chưa chạy trong CI | PR-03 | Thêm vào CI | Agent 11 | **Xong (PR-14A): job `core-api-compat` trong `.github/workflows/ci.yml`; bằng chứng: `make core-api-compat BASE=origin/master` pass, catalog hỏng thì make exit 1**
 | Lint chưa có "ghi dữ liệu mà không audit" | PR-13 | Cần thiết kế cùng bên audit; tĩnh sẽ báo nhầm nhiều | — |

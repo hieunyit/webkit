@@ -1,0 +1,50 @@
+== stats_audit_range 7d inner (same SQL as the function)
+QUERY PLAN
+Limit (actual rows=174 loops=1)
+  Buffers: shared hit=6 read=5414
+  ->  Sort (actual rows=174 loops=1)
+        Sort Key: (((a.occurred_at AT TIME ZONE 'UTC'::text))::date), a.module, a.action, a.result
+        Sort Method: quicksort  Memory: 37kB
+        Buffers: shared hit=6 read=5414
+        ->  Finalize HashAggregate (actual rows=174 loops=1)
+              Group Key: (((a.occurred_at AT TIME ZONE 'UTC'::text))::date), a.module, a.action, a.result
+              Filter: (count(*) >= 5)
+              Batches: 1  Memory Usage: 433kB
+              Rows Removed by Filter: 37
+              Buffers: shared read=5414
+              ->  Gather (actual rows=570 loops=1)
+                    Workers Planned: 2
+                    Workers Launched: 2
+                    Buffers: shared read=5414
+                    ->  Partial HashAggregate (actual rows=190 loops=3)
+                          Group Key: (((a.occurred_at AT TIME ZONE 'UTC'::text))::date), a.module, a.action, a.result
+                          Batches: 1  Memory Usage: 433kB
+                          Buffers: shared read=5414
+                          Worker 0:  Batches: 1  Memory Usage: 433kB
+                          Worker 1:  Batches: 1  Memory Usage: 433kB
+                          ->  Parallel Append (actual rows=32857 loops=3)
+                                Buffers: shared read=5414
+                                Subplans Removed: 28
+                                ->  Parallel Seq Scan on audit_events_2026_12 a_1 (actual rows=32857 loops=3)
+                                      Filter: ((occurred_at >= (((now())::date - 7))::timestamp with time zone) AND (occurred_at < (((now())::date + 1))::timestamp with time zone))
+                                      Rows Removed by Filter: 45627
+                                      Buffers: shared read=5414
+Planning:
+  Buffers: shared hit=5439 read=547
+Planning Time: 71.198 ms
+Execution Time: 213.531 ms
+(33 rows)
+== groups_search inner, forced planner (as the function)
+QUERY PLAN
+Limit (actual rows=20 loops=1)
+  Buffers: shared read=5
+  ->  Index Only Scan using groups_name_fold_idx on groups u (actual rows=20 loops=1)
+        Index Cond: (((btrim(lower(translate(regexp_replace("normalize"(name, 'NFD'::text), '[\u0300-\u036f]'::text, ''::text, 'g'::text), 'Đđ'::text, 'Dd'::text)))) >= 'phong ha'::text) AND ((btrim(lower(tra
+        Filter: (((btrim(lower(translate(regexp_replace("normalize"(name, 'NFD'::text), '[\u0300-\u036f]'::text, ''::text, 'g'::text), 'Đđ'::text, 'Dd'::text)))))::text ~~ 'phong ha%'::text)
+        Heap Fetches: 0
+        Buffers: shared read=5
+Planning:
+  Buffers: shared hit=117 read=12
+Planning Time: 1.722 ms
+Execution Time: 0.705 ms
+(11 rows)

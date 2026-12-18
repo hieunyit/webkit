@@ -19,12 +19,14 @@ import (
 	"flag"
 	"fmt"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -600,6 +602,7 @@ func runCmd(args []string) error {
 	budget := fs.Duration("budget", 20*time.Second, "time budget of the warm loop of one query")
 	conc := fs.Duration("conc", 10*time.Second, "duration of each concurrency run (0: skip)")
 	pool := fs.Int("pool", 4, "plugin pool quota for the concurrency check (tier standard: 4)")
+	stmtTimeout := fs.Duration("stmt-timeout", 0, "session statement_timeout of the plugin roles (0: the role's own 10 s guard); Large needs more for the 366-day range")
 	only := fs.String("only", "", "regexp: run only the query names matching it")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -655,6 +658,16 @@ func runCmd(args []string) error {
 		u, err := pluginiso.URL(id, *dsn, deployEnv, os.Getenv)
 		if err != nil {
 			return err
+		}
+		if *stmtTimeout > 0 {
+			pu, err := url.Parse(u)
+			if err != nil {
+				return err
+			}
+			q := pu.Query()
+			q.Set("statement_timeout", strconv.FormatInt(stmtTimeout.Milliseconds(), 10))
+			pu.RawQuery = q.Encode()
+			u = pu.String()
 		}
 		dsns[id] = u
 	}
@@ -725,7 +738,7 @@ func runCmd(args []string) error {
 			if !q.Concurrency {
 				continue
 			}
-			for _, workers := range []int{o.pool, 2 * o.pool} {
+			for _, workers := range []int{o.pool, 2 * o.pool, 4 * o.pool} {
 				cr, err := concurrency(ctx, q, dsns[q.Role], params, o.pool, workers, o.concDur)
 				if err != nil {
 					return err
