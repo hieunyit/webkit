@@ -175,7 +175,8 @@ narrowing in Go and in the database):
   plugin `Init` (after the core components' `Init`, so the audit of a deploy approval is wired, and before any plugin
   pool exists), `plugins.Manager.Prepare` runs in one transaction under the `core.locks` row `plugins.sync` (replicas
   starting together prepare one after the other): it inserts the `core.plugins` row of a new plugin with the deploy's
-  approval (its manifest; a trusted plugin without its committed entry: `pending_approval`, nothing approved), applies
+  approval (R-04: only a matching committed entry approves a first install, or `plugins.approval.dev_auto_approve` for
+  an isolated plugin outside production; otherwise `pending_approval`, nothing approved), applies
   a matching committed snapshot (`approval_mode: git`) to an upgraded plugin with its `plugin.capabilities_approved`
   audit, puts a plugin whose approval hash differs in `pending_approval` (effective capabilities: the intersection of
   the manifest and the last approval), reconciles `plugin_read` and `core_api` privileges and reloads the cache. A

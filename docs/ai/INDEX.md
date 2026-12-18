@@ -14,6 +14,7 @@ Chọn hướng dẫn ngắn ở cột giữa. Mở ví dụ hoặc nguồn ở 
 | Xử lý nền, tích hợp | [Jobs](backend/jobs.md) | [Events](backend/events.md) |
 | Thông báo, inbox | [Notify](backend/notifications.md) | [Toast](../../web/packages/webkit-ui/src/components/Toast.tsx) |
 | Đính kèm tài liệu | [Storage](backend/storage.md) | [UploadField](../../web/packages/webkit-ui/src/components/UploadField.tsx) |
+| Duyệt capability, plugin `missing`, workspace | [Vòng đời plugin](backend/plugin-lifecycle.md) | [Hướng dẫn plugin](../guides/plugins.md) |
 | Dashboard, chỉ số | [Datasets](backend/datasets.md) | [Báo cáo](examples/reporting.md) |
 | Bảng, bộ lọc | [Trang danh sách](frontend/list-page.md) | [Trang chi tiết](frontend/detail-page.md) |
 | Tạo, sửa, xác thực | [Form và dialog](frontend/form-dialog.md) | [vi/en](frontend/i18n.md) |

@@ -131,10 +131,12 @@ func (m *Manager) listenOnce(ctx context.Context) (bool, error) {
 			return false, err
 		}
 	}
-	m.listening.Store(true)
 	if err := m.Refresh(ctx); err != nil { // changes missed while disconnected
 		m.log.Warn("plugin state refresh failed", "err", err)
 	}
+	// Listening means caught up: a missing row reads as disabled (R-02 L2), so a reader must not act on the cache
+	// before this first refresh. NOTIFYs sent meanwhile are queued on conn and handled below.
+	m.listening.Store(true)
 	ttl := m.cfg.CacheTTL
 	if ttl <= 0 {
 		ttl = 30 * time.Second

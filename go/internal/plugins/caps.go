@@ -15,7 +15,7 @@ import (
 // approval, and an approval takes effect on the next cache refresh (NOTIFY) without a restart. A2: with a database, a
 // plugin without a core.plugins row gets nothing (Prepare writes the row of every compiled plugin before Init, so a
 // missing row is a removed one); without a database (memory-only harness, nothing to persist) the manifest applies
-// unless it is an unapproved trusted plugin.
+// only when its first install would be approved (firstInstallUnapproved, R-04).
 func (m *Manager) Capabilities(id string) module.Capabilities {
 	p := m.plugins[id]
 	if p == nil {
@@ -23,7 +23,7 @@ func (m *Manager) Capabilities(id string) module.Capabilities {
 	}
 	c := p.Manifest.Capabilities
 	r, ok := m.row(id)
-	if !ok && (m.db != nil || m.unapprovedTrusted(p)) {
+	if !ok && (m.db != nil || m.firstInstallUnapproved(p)) {
 		return module.Capabilities{}
 	}
 	if !ok || r.ApprovedHash == p.Hash {
@@ -120,16 +120,21 @@ func (m *Manager) Pending(id string) bool {
 	if !ok {
 		// Before Prepare (setupPlugins: limits, criticality) the decision Prepare will persist; afterwards every
 		// compiled plugin has a row.
-		return m.unapprovedTrusted(p)
+		return m.firstInstallUnapproved(p)
 	}
 	return r.ApprovedHash != p.Hash && !legacyApproved(p, r)
 }
 
-// unapprovedTrusted: p asks for isolation trusted and the committed snapshot does not approve it. Its first install
-// (Prepare) is pending_approval with nothing approved, unlike an isolated one (its first install is approved by the
-// deploy).
-func (m *Manager) unapprovedTrusted(p *Plugin) bool {
-	return p.Manifest.EffectiveIsolation() == module.IsolationTrusted && !m.GitApproved(p.ID)
+// firstInstallUnapproved (R-04, docs/DECISIONS.md, superseding v2 A2.1): the first install of p is not approved by
+// this deploy, so Prepare writes it pending_approval with nothing approved. Only a committed snapshot entry that
+// matches the compiled manifest (approval_mode git, CODEOWNERS) approves a first install; an isolated plugin is also
+// approved by the deploy when plugins.approval.dev_auto_approve is on (never in production). A trusted plugin always
+// needs the snapshot. Upgrades of an approved plugin are unaffected: the approval hash decides (reconcile).
+func (m *Manager) firstInstallUnapproved(p *Plugin) bool {
+	if m.GitApproved(p.ID) {
+		return false
+	}
+	return !m.cfg.DevAutoApprove || p.Manifest.EffectiveIsolation() == module.IsolationTrusted
 }
 
 // legacyApproved: row r holds an approval from before the approval hash covered the other security fields (P7: the
