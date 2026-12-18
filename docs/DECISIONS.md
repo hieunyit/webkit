@@ -3,6 +3,22 @@
 - `go/module/moduletest`: fake nhẹ (Directory, Capabilities, Datasets, Workspace, Clock, CoreStats, `New(t)` Kit và `Deps()`), không DB, không kéo core. `go/testkit` giữ cho integration test; `testkit.NewDirectory/CoreStats/FoldName` là alias tương thích. Generator `new --crud` dùng moduletest. Đã thêm vào allow-list X8 và `docs/guides/public-api.md`.
 
 
+## 2026-12-18: Integration profile và duyệt chính sách tích hợp (A4, PR-16A)
+- Hai lớp duyệt: plugin được duyệt quyền dùng id (`capabilities.integrations`, trong approval hash); operator sở hữu
+  profile `plugins.integrations.<id>` và chính sách của nó được duyệt riêng (`core.plugin_integrations`, super admin,
+  phiên nâng cấp, `policy_hash` khớp, audit `plugin.integration_policy_approved`). Chưa duyệt lần nào thì không dùng được.
+- Hiệu lực = giao của chính sách đã duyệt và cấu hình hiện tại, tính ở mỗi request: thêm host/port, đổi hostname, bật
+  `allow_private`, mở rộng CIDR, `allow_http`, đổi `auth` (type/secret_ref/header/username) → chờ duyệt, plugin giữ
+  phần đã duyệt; bớt host/port, thu hẹp CIDR, tắt private, bỏ auth, giảm timeout/max_response_mb → áp dụng ngay. Xoay
+  secret sau cùng `secret_ref` không cần duyệt. Thêm (ngoài ma trận, theo hướng không mở rộng mặc định): tăng timeout
+  hoặc max_response_mb cũng chờ duyệt. Khi auth đang chờ duyệt, transport không gửi credential nào.
+- `allow_private` chỉ khi có `allowed_cidrs`; `allowed_cidrs` chỉ giới hạn địa chỉ không công khai. Metadata
+  (169.254.0.0/16, fd00:ec2::/64, ...) và dải đặc biệt vẫn chặn kể cả khi CIDR phủ.
+- `secret_ref` là tên biến môi trường; cấm `WEBKIT_*` (secret lõi, secret plugin khác) trừ `WEBKIT_INTEGRATION_*`.
+  Plugin không đọc được secret: transport thêm header, `resp.Request` là request gốc của plugin.
+- Profile chỉ có host DNS chính xác (không wildcard, không IP); cấu hình không override bằng env. Thu hẹp rồi mở lại tới
+  mức đã duyệt trước đó không cần duyệt lại (chính sách đã duyệt không tự co lại).
+
 ## 2026-12-18: Plan v2, quyết định A1–A8
 Nguồn: `docs/architecture/v2-open-decisions.md` mục A. Chi tiết xem mục đó.
 - **A1.** Giữ SELECT theo manifest đã provision, giữ cổng dòng `core.plugin_may_read`. SDK phân biệt permission denied với kết quả rỗng.

@@ -1,0 +1,9 @@
+# A4: capabilities.integrations (operator-configured integration profile ids) out of order: canonical
+# form sorted after mcp_tools, part of the approval hash.
+id: erpsync
+name: {vi: Đồng bộ ERP, en: ERP sync}
+version: 1.0.0
+capabilities:
+  routes: [/erpsync]
+  integrations: [internal_ticketing, company_erp]
+  secrets: [WEBKIT_PLUGIN_ERPSYNC_WEBHOOK]

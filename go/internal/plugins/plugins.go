@@ -242,6 +242,10 @@ type Manager struct {
 	fetched    time.Time
 	refreshing atomic.Bool
 	listening  atomic.Bool
+	// A4: the validated plugins.integrations profiles and the approvals of core.plugin_integrations (refreshed with
+	// rows; the same NOTIFY channel).
+	integrations    map[string]IntegrationPolicy
+	integrationRows map[string]IntegrationRow
 
 	// P7: plugin audit entries are chained by the core (audit.Service.DrainPlugin), see SetAuditDrain.
 	auditMu    sync.RWMutex
@@ -437,6 +441,15 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	m.mu.RLock()
+	hasIntegrations := len(m.integrations) > 0
+	m.mu.RUnlock()
+	var irows map[string]IntegrationRow
+	if hasIntegrations { // A4: only read when profiles are configured (no query, no dependency otherwise)
+		if irows, err = loadIntegrationRows(ctx, m.db); err != nil {
+			return err
+		}
+	}
 	m.mu.Lock()
 	prev := m.rows
 	for id, cur := range prev { // a snapshot read before a local write (Trip, setRow) must not roll that write back
@@ -444,7 +457,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 			rows[id] = cur
 		}
 	}
-	m.rows, m.fetched = rows, m.now()
+	m.rows, m.integrationRows, m.fetched = rows, irows, m.now()
 	m.publishStateMetricsLocked() // with the rows, so a reader that sees the new state also sees its metric
 	// rows is now m.rows: setRow may write it as soon as the lock is released, so pick the breakers to reset here.
 	var reset []*Plugin

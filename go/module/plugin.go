@@ -144,6 +144,11 @@ type Capabilities struct {
 	DatasetsRead []string `yaml:"datasets_read" json:"datasets_read,omitempty"`
 	// MCPTools are explicit module.tool names approved for the core MCP gateway; unapproved plugin tools are rejected.
 	MCPTools []string `yaml:"mcp_tools" json:"mcp_tools,omitempty"`
+	// Integrations are ids of operator-configured integration profiles (webkit.yaml plugins.integrations.<id>, A4):
+	// Deps.Integrations.Client(id) reaches only the hosts, ports and networks of that profile's approved policy, with
+	// the credential injected by the transport. Omitted when empty, so the approval hash of a plugin without them is
+	// unchanged.
+	Integrations []string `yaml:"integrations" json:"integrations,omitempty"`
 }
 
 // Isolation levels of a plugin (PluginManifest.Isolation, plugin-contract §R.2).
@@ -227,13 +232,15 @@ var (
 	routePathRe = regexp.MustCompile(`^(/[A-Za-z0-9_.{}:-]+)+$`)
 	// objectNameRe: a table or view name of a plugin's <id>_api schema (plugin_read, exports).
 	objectNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+	// IntegrationIDRe is the form of an integration profile id (capabilities.integrations, plugins.integrations.<id>).
+	IntegrationIDRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 )
 
 // corePrefixes are the /api/v1 path prefixes owned by the core; plugin route prefixes must not overlap them.
 var corePrefixes = []string{"/auth", "/me", "/users", "/groups", "/service-accounts", "/roles", "/role-bindings",
 	"/permissions", "/audit-events", "/settings", "/jobs", "/imports", "/exports", "/search", "/saved-filters",
-	"/notifications", "/meta", "/plugins", "/sso-providers", "/sso-group-mappings", "/scim", "/privacy-notice",
-	"/client-errors", "/api-tokens", "/unused-api-tokens", "/sessions", "/invitations", "/scopes", "/dashboard",
+	"/notifications", "/meta", "/plugins", "/integration-policies", "/sso-providers", "/sso-group-mappings", "/scim",
+	"/privacy-notice", "/client-errors", "/api-tokens", "/unused-api-tokens", "/sessions", "/invitations", "/scopes", "/dashboard",
 	"/nav", "/health", "/system", "/api", "/files", "/datasets"}
 
 // reservedPluginNames are the core's permission/audit/event/job prefixes and names: no plugin id or
@@ -412,6 +419,11 @@ func (m *PluginManifest) Validate() error {
 			}
 		}
 	}
+	for _, id := range c.Integrations {
+		if !IntegrationIDRe.MatchString(id) {
+			bad("capabilities.integrations: %q must match %s", id, IntegrationIDRe)
+		}
+	}
 	prefix := "WEBKIT_PLUGIN_" + strings.ToUpper(m.ID) + "_"
 	for _, s := range c.Secrets {
 		if !strings.HasPrefix(s, prefix) || len(s) == len(prefix) {
@@ -540,6 +552,8 @@ func (c Capabilities) Canonical() Capabilities {
 	// PR-06 (gap G8): sorted like every other list. Omitted when empty as before, so only a set with mcp_tools
 	// declared out of order hashes differently, and that set could never match the sorted git snapshot anyway.
 	o.MCPTools = opt(c.MCPTools)
+	// A4: omitted when empty, like the R1 lists.
+	o.Integrations = opt(c.Integrations)
 	if c.Storage != nil { // R3: a copy, so the canonical form never aliases the manifest
 		st := *c.Storage
 		o.Storage = &st

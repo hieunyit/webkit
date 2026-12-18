@@ -148,6 +148,13 @@ type Config struct {
 		AuditHMAC string // secret: env only (WEBKIT_KEYS_AUDIT_HMAC), pii_digest / hash chain key (AUD-07)
 	}
 	Features map[string]bool
+	// Plugins holds the structured part of plugins.* (the scalar keys are read with Int/Duration/String).
+	Plugins struct {
+		// Integrations are the integration profiles plugins may use (A4, plugins.integrations.<id>): operator-owned,
+		// validated and approved by the plugin runtime (internal/plugins.PolicyFromConfig). Decoded strictly: an
+		// unknown key is a load error.
+		Integrations map[string]IntegrationConfig
+	}
 
 	loaded bool
 	flat   map[string]any // dotted key -> scalar/list from yaml
@@ -190,6 +197,13 @@ func Load(path string) (*Config, error) {
 		}
 		if err := yaml.Unmarshal(b, &ssoWrap); err == nil {
 			c.SSO.Providers = ssoWrap.SSO.Providers
+		}
+		if len(rootNode.Content) > 0 {
+			ints, err := decodeIntegrations(rootNode.Content[0])
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+			c.Plugins.Integrations = ints
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
@@ -892,6 +906,65 @@ func flattenNode(prefix string, n *yaml.Node, out map[string]any, lines map[stri
 			lines[key] = kn.Line
 		}
 	}
+}
+
+// IntegrationConfig is one plugins.integrations.<id> profile as written in webkit.yaml (A4). Secrets are never
+// here: auth.secret_ref names the environment variable that holds the credential.
+type IntegrationConfig struct {
+	Hosts         []IntegrationHost `yaml:"hosts"`
+	AllowPrivate  bool              `yaml:"allow_private"` // default false; needs allowed_cidrs
+	AllowedCIDRs  []string          `yaml:"allowed_cidrs"` // private ranges reachable with allow_private
+	AllowHTTP     bool              `yaml:"allow_http"`    // default false: HTTPS only
+	Auth          *IntegrationAuth  `yaml:"auth"`
+	Timeout       time.Duration     `yaml:"timeout"`
+	MaxResponseMB int               `yaml:"max_response_mb"`
+}
+
+// IntegrationHost is one exact DNS name with its ports (default 443).
+type IntegrationHost struct {
+	Host  string `yaml:"host"`
+	Ports []int  `yaml:"ports"`
+}
+
+// IntegrationAuth is the credential the transport adds to requests inside the policy: type bearer | basic | header,
+// SecretRef the environment variable holding the token or password, Header the header name (type header), Username
+// the user of type basic.
+type IntegrationAuth struct {
+	Type      string `yaml:"type"`
+	SecretRef string `yaml:"secret_ref"`
+	Header    string `yaml:"header"`
+	Username  string `yaml:"username"`
+}
+
+// decodeIntegrations decodes plugins.integrations of root strictly (nil when absent).
+func decodeIntegrations(root *yaml.Node) (map[string]IntegrationConfig, error) {
+	n := mappingChild(mappingChild(root, "plugins"), "integrations")
+	if n == nil {
+		return nil, nil
+	}
+	raw, err := yaml.Marshal(n)
+	if err != nil {
+		return nil, err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	dec.KnownFields(true)
+	var out map[string]IntegrationConfig
+	if err := dec.Decode(&out); err != nil {
+		return nil, fmt.Errorf("plugins.integrations: %w", err)
+	}
+	return out, nil
+}
+
+func mappingChild(n *yaml.Node, key string) *yaml.Node {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return n.Content[i+1]
+		}
+	}
+	return nil
 }
 
 func isSecretKey(k string) bool {
