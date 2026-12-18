@@ -8,6 +8,8 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Thêm
+- `Deps.Workspace` (`module.Workspace`): thư mục tạm riêng cho plugin, mode 0700, quota 256 MB (đếm mọi đường ghi), TTL 1 giờ, dọn mỗi 10 phút, từ chối `..` và symlink thoát khỏi thư mục, xoá khi plugin bị disable/uninstall. Cấu hình `plugins.workspace.{dir,quota_mb,max_file_mb,ttl,cleanup_interval}`. `os.MkdirTemp` vẫn dùng được.
+- `go/module/moduletest`: fake nhẹ để unit test plugin không cần DB (`New(t)`, `NewDirectory`, `NewCapabilities`, `NewDatasets`, `NewWorkspace`, `NewClock`, `CoreStats`). `testkit.NewDirectory`, `testkit.CoreStats`, `testkit.FoldName` còn là wrapper; `webkit-plugin new --crud` sinh test dùng moduletest.
 - Plugin trusted có `Deps.Directory` (người dùng, nhóm, thành viên) cùng interface, phân trang, tìm kiếm và lỗi với plugin isolated, đọc `core.*` trên role core bằng đúng các câu truy vấn của hàm `core_api`; không thêm quyền SQL nào cho role ứng dụng. `Deps.CoreStats` vẫn chỉ cho plugin isolated.
 - `Deps.Capabilities.Has(cap)` / `Require(cap) error` (`module.CapabilitySet`): hỏi quyền đã được duyệt (`core_read:users_directory`, ...) trước khi đồng bộ dữ liệu; thiếu quyền là `*module.PermissionError` (`errors.Is(err, module.ErrPermissionDenied)`), không bao giờ là danh sách rỗng. Không đổi manifest hay hash duyệt.
 

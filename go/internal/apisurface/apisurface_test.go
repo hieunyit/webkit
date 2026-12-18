@@ -16,6 +16,7 @@ import (
 var public = []string{
 	"api/coreapi",
 	"module",
+	"module/moduletest", // plan v2 A6: light fakes for plugin unit tests
 	"platform/batch",
 	"platform/config",
 	"platform/crud",

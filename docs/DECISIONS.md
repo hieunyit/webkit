@@ -1,3 +1,7 @@
+## 2026-12-18: PR-16B Workspace và moduletest (A5, A6)
+- `Deps.Workspace` (`module.Workspace`): thư mục tạm riêng theo plugin, mode 0700, quota 256 MB đếm trên mọi đường ghi (`Create`, `Append`, truncate, file mở đồng thời), TTL 1 giờ, quét mỗi 10 phút, đường dẫn dựa trên `os.Root` (từ chối `..` và symlink thoát), xoá khi plugin disable/uninstall/trip/fail. Không thêm capability vào manifest nên không đổi hash duyệt. `os.MkdirTemp` giữ nguyên; lint cảnh báo plugin mới dùng trực tiếp chưa làm (cần sửa fixture analyzer, để PR-16C). Quota chỉ cưỡng chế qua API Workspace; giới hạn đĩa cứng cho mọi code plugin cần hệ điều hành/container.
+- `go/module/moduletest`: fake nhẹ (Directory, Capabilities, Datasets, Workspace, Clock, CoreStats, `New(t)` Kit và `Deps()`), không DB, không kéo core. `go/testkit` giữ cho integration test; `testkit.NewDirectory/CoreStats/FoldName` là alias tương thích. Generator `new --crud` dùng moduletest. Đã thêm vào allow-list X8 và `docs/guides/public-api.md`.
+
 
 ## 2026-12-18: Integration profile và duyệt chính sách tích hợp (A4, PR-16A)
 - Hai lớp duyệt: plugin được duyệt quyền dùng id (`capabilities.integrations`, trong approval hash); operator sở hữu

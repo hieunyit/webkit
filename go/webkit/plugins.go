@@ -12,6 +12,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/csvlist"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/platform/workspace"
 	"github.com/hieunyit/webkit/go/internal/plugins"
 	"github.com/hieunyit/webkit/go/module"
 )
@@ -334,6 +335,32 @@ func (a *App) wirePluginAudit() {
 		Disabled:     !a.cfg.Bool("plugins.watchdog.enabled", true)})
 }
 
+// wirePluginWorkspace gives every plugin its Deps.Workspace (plan v2 A5) and starts the sweep (plugins.workspace.dir,
+// quota_mb 256, max_file_mb, ttl 1h, cleanup_interval 10m). A directory is removed when its plugin is not active (disabled,
+// tripped, failed, missing) and when no compiled plugin owns it (uninstalled).
+func (a *App) wirePluginWorkspace() {
+	if !a.hasPlugins() || a.workspaces != nil {
+		return
+	}
+	m := a.pm()
+	c := workspace.Config{Active: m.IsActivePlugin, Known: m.IsPlugin, Log: a.log}
+	if a.cfg != nil {
+		c.Dir = a.cfg.String("plugins.workspace.dir", "")
+		c.Quota = int64(a.cfg.Int("plugins.workspace.quota_mb", 256)) << 20
+		c.MaxFileBytes = int64(a.cfg.Int("plugins.workspace.max_file_mb", 0)) << 20
+		c.TTL = a.cfg.Duration("plugins.workspace.ttl", workspace.DefaultTTL)
+		c.Interval = a.cfg.Duration("plugins.workspace.cleanup_interval", workspace.DefaultInterval)
+	}
+	a.workspaces = workspace.New(c)
+	m.SetWorkspaces(a.workspaces)
+	ctx := a.lifetime()
+	a.goWG.Add(1)
+	go func() {
+		defer a.goWG.Done()
+		a.workspaces.Run(ctx)
+	}()
+}
+
 // syncPlugins records the startup result in core.plugins (after every Init): the finalize step of preparePlugins
 // (A2).
 func (a *App) syncPlugins(ctx context.Context) error {
@@ -377,6 +404,9 @@ func (a *App) pluginRunnable(name string) bool {
 
 // closePlugins releases the plugin pools after the Runners stopped.
 func (a *App) closePlugins(ctx context.Context) {
+	if a.workspaces != nil {
+		_ = a.workspaces.Close()
+	}
 	if a.pluginDeps != nil {
 		if err := a.pluginDeps.Close(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			a.log.Warn("plugin deps close failed", "err", err)
