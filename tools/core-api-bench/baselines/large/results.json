@@ -1,0 +1,4950 @@
+{
+  "started_at": "2026-12-18T05:34:11.773911495Z",
+  "finished_at": "2026-12-18T06:16:20.096218271Z",
+  "database": "wk_bench_large",
+  "pg_version": "PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "settings": {
+    "default_statistics_target": "100",
+    "effective_cache_size": "524288 8kB",
+    "effective_io_concurrency": "1",
+    "enable_partition_pruning": "on",
+    "huge_pages": "try",
+    "jit": "on",
+    "max_connections": "100",
+    "max_parallel_workers_per_gather": "2",
+    "plan_cache_mode": "auto",
+    "random_page_cost": "4",
+    "seq_page_cost": "1",
+    "server_version": "16.15 (Debian 16.15-1.pgdg13+2)",
+    "shared_buffers": "16384 8kB",
+    "work_mem": "4096 kB"
+  },
+  "dataset": {
+    "anchor_day": "2026-12-18",
+    "audit_months": "24",
+    "audit_rows": "10000000",
+    "groups": "50000",
+    "jobs": "500000",
+    "memberships": "2000000",
+    "resources": "5000000",
+    "users": "500000"
+  },
+  "table_rows": {
+    "core.audit_events": 10000000,
+    "core.group_members": 2000000,
+    "core.groups": 50000,
+    "core.jobs": 500000,
+    "core.plugins": 14,
+    "core.users": 500000,
+    "inventory.resources": 5000000
+  },
+  "table_size_mb": {
+    "core.audit_events": 5398,
+    "core.group_members": 311,
+    "core.groups": 24,
+    "core.jobs": 259,
+    "core.plugins": 0,
+    "core.users": 510,
+    "inventory.resources": 2563
+  },
+  "roles": {
+    "webkit_plugin_corebench": "connlimit=42 search_path=corebench, core_api statement_timeout=10000 lock_timeout=5000 idle_in_transaction_session_timeout=30000",
+    "webkit_plugin_inventory": "connlimit=42 search_path=inventory, core_api statement_timeout=10000 lock_timeout=5000 idle_in_transaction_session_timeout=30000"
+  },
+  "client": "go1.26.12 linux/amd64, 16 CPUs visible",
+  "method": {
+    "budget_per_query": "20s",
+    "cold": "first execution on a new connection (new backend: empty catalog/plan caches, statement not prepared); shared buffers and OS cache are NOT dropped",
+    "concurrency_seconds": "10s",
+    "explain": "one EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON) per step after the warm loop, same role and parameters",
+    "percentile": "nearest rank",
+    "pool_quota": 4,
+    "timing": "client wall time of one query (all steps, rows drained) over localhost, pgx default exec mode (cache_statement, as the platform)",
+    "warm_iterations_max": 200,
+    "warm_iterations_min": 30,
+    "warmup": 10
+  },
+  "queries": [
+    {
+      "file": "01a_users_lookup_by_id.sql",
+      "name": "users_public.lookup_by_id",
+      "class": "lookup by id",
+      "role": "inventory",
+      "same_as": "ref.users.lookup_by_id",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "Deps.Users.Get (pluginiso.Users) shape, through the security-barrier view.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core_api.users_public WHERE id = $1",
+          "params": [
+            "user_one"
+          ]
+        }
+      ],
+      "cold_ms": 20.454,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.338,
+        "p50_ms": 2.014,
+        "p95_ms": 2.843,
+        "p99_ms": 3.593,
+        "max_ms": 4.162,
+        "mean_ms": 2.102
+      },
+      "rows": 1,
+      "result_hash": "7b2a5c6365114951",
+      "equivalent": true,
+      "equivalence_note": "1 rows 7b2a5c6365114951 vs ref.users.lookup_by_id 1 rows 7b2a5c6365114951",
+      "plans": [
+        {
+          "execution_ms": 2.344,
+          "planning_ms": 0.319,
+          "shared_hit": 18,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Result",
+          "scans": [
+            "Index Scan users (users_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "01b_users_lookup_by_id_ref.sql",
+      "name": "ref.users.lookup_by_id",
+      "class": "lookup by id",
+      "role": "admin",
+      "compare": "ordered",
+      "note": "reference on the base table (migrate role, no view).",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core.users WHERE id = $1",
+          "params": [
+            "user_one"
+          ]
+        }
+      ],
+      "cold_ms": 12.358,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.535,
+        "p50_ms": 0.762,
+        "p95_ms": 1.171,
+        "p99_ms": 1.906,
+        "max_ms": 3.2,
+        "mean_ms": 0.806
+      },
+      "rows": 1,
+      "result_hash": "7b2a5c6365114951",
+      "plans": [
+        {
+          "execution_ms": 0.111,
+          "planning_ms": 0.495,
+          "shared_hit": 4,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Index Scan",
+          "scans": [
+            "Index Scan users (users_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "01c_users_lookup_missing.sql",
+      "name": "users_public.lookup_missing",
+      "class": "lookup by id (empty result)",
+      "role": "inventory",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core_api.users_public WHERE id = $1",
+          "params": [
+            "user_missing"
+          ]
+        }
+      ],
+      "cold_ms": 16.463,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.811,
+        "p50_ms": 2.185,
+        "p95_ms": 2.938,
+        "p99_ms": 3.351,
+        "max_ms": 3.812,
+        "mean_ms": 2.3
+      },
+      "rows": 0,
+      "result_hash": "e3b0c44298fc1c14",
+      "plans": [
+        {
+          "execution_ms": 1.183,
+          "planning_ms": 0.314,
+          "shared_hit": 17,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Result",
+          "scans": [
+            "Index Scan users (users_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "02a_users_batch_any_100.sql",
+      "name": "users_public.batch_any_100",
+      "class": "batch 100 ANY",
+      "role": "inventory",
+      "same_as": "ref.users.batch_any_100",
+      "compare": "set",
+      "concurrency": true,
+      "note": "Deps.Users.GetMany shape (id = ANY($1)).",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core_api.users_public WHERE id = ANY($1)",
+          "params": [
+            "user_ids_100"
+          ]
+        }
+      ],
+      "cold_ms": 34.253,
+      "warm": {
+        "n": 200,
+        "min_ms": 3.07,
+        "p50_ms": 4.036,
+        "p95_ms": 5.679,
+        "p99_ms": 6.978,
+        "max_ms": 7.607,
+        "mean_ms": 4.235
+      },
+      "rows": 100,
+      "result_hash": "3d9d547c9a48b42c",
+      "equivalent": true,
+      "equivalence_note": "100 rows 3d9d547c9a48b42c vs ref.users.batch_any_100 100 rows 3d9d547c9a48b42c",
+      "plans": [
+        {
+          "execution_ms": 2.896,
+          "planning_ms": 0.689,
+          "shared_hit": 414,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Result",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "02b_users_batch_any_100_ref.sql",
+      "name": "ref.users.batch_any_100",
+      "class": "batch 100 ANY",
+      "role": "admin",
+      "compare": "set",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core.users WHERE id = ANY($1)",
+          "params": [
+            "user_ids_100"
+          ]
+        }
+      ],
+      "cold_ms": 18.961,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.065,
+        "p50_ms": 2.601,
+        "p95_ms": 3.987,
+        "p99_ms": 5.441,
+        "max_ms": 6.334,
+        "mean_ms": 2.802
+      },
+      "rows": 100,
+      "result_hash": "3d9d547c9a48b42c",
+      "plans": [
+        {
+          "execution_ms": 0.929,
+          "planning_ms": 0.487,
+          "shared_hit": 400,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Bitmap Heap Scan",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "03a_users_search_prefix_selective.sql",
+      "name": "users_public.search_prefix_selective",
+      "class": "name search prefix",
+      "role": "inventory",
+      "same_as": "ref.users.search_prefix_selective",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "what a plugin writes today for a picker: case-insensitive prefix, stable order, LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core_api.users_public\n WHERE name ILIKE $1 || '%'\n ORDER BY lower(name), id\n LIMIT 20",
+          "params": [
+            "search_selective"
+          ]
+        }
+      ],
+      "cold_ms": 1033.886,
+      "warm": {
+        "n": 35,
+        "min_ms": 518.633,
+        "p50_ms": 540.74,
+        "p95_ms": 851.794,
+        "p99_ms": 1024.808,
+        "max_ms": 1024.808,
+        "mean_ms": 581.682
+      },
+      "rows": 20,
+      "result_hash": "126aa532c1acd79e",
+      "equivalent": true,
+      "equivalence_note": "20 rows 126aa532c1acd79e vs ref.users.search_prefix_selective 20 rows 126aa532c1acd79e",
+      "plans": [
+        {
+          "execution_ms": 625.708,
+          "planning_ms": 0.193,
+          "shared_hit": 1587,
+          "shared_read": 8052,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 499790,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Seq Scan users"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "03b_users_search_prefix_selective_ref.sql",
+      "name": "ref.users.search_prefix_selective",
+      "class": "name search prefix",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core.users\n WHERE name ILIKE $1 || '%'\n ORDER BY lower(name), id\n LIMIT 20",
+          "params": [
+            "search_selective"
+          ]
+        }
+      ],
+      "cold_ms": 51.559,
+      "warm": {
+        "n": 200,
+        "min_ms": 9.65,
+        "p50_ms": 17.017,
+        "p95_ms": 21.785,
+        "p99_ms": 26.382,
+        "max_ms": 30.878,
+        "mean_ms": 17.153
+      },
+      "rows": 20,
+      "result_hash": "126aa532c1acd79e",
+      "plans": [
+        {
+          "execution_ms": 12.746,
+          "planning_ms": 0.591,
+          "shared_hit": 1044,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_name_trgm_gist)"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "03c_users_search_prefix_low.sql",
+      "name": "users_public.search_prefix_low",
+      "class": "name search prefix (low selectivity)",
+      "role": "inventory",
+      "same_as": "ref.users.search_prefix_low",
+      "compare": "ordered",
+      "note": "what a plugin writes today for a picker: case-insensitive prefix, stable order, LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core_api.users_public\n WHERE name ILIKE $1 || '%'\n ORDER BY lower(name), id\n LIMIT 20",
+          "params": [
+            "search_low"
+          ]
+        }
+      ],
+      "cold_ms": 1685.579,
+      "warm": {
+        "n": 30,
+        "min_ms": 705.39,
+        "p50_ms": 809.993,
+        "p95_ms": 1303.974,
+        "p99_ms": 1504.535,
+        "max_ms": 1504.535,
+        "mean_ms": 922.192
+      },
+      "rows": 20,
+      "result_hash": "1949d58c0e9e417b",
+      "equivalent": true,
+      "equivalence_note": "20 rows 1949d58c0e9e417b vs ref.users.search_prefix_low 20 rows 1949d58c0e9e417b",
+      "plans": [
+        {
+          "execution_ms": 802.5,
+          "planning_ms": 0.198,
+          "shared_hit": 3184,
+          "shared_read": 6455,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 341105,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Seq Scan users"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "03d_users_search_prefix_low_ref.sql",
+      "name": "ref.users.search_prefix_low",
+      "class": "name search prefix",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core.users\n WHERE name ILIKE $1 || '%'\n ORDER BY lower(name), id\n LIMIT 20",
+          "params": [
+            "search_low"
+          ]
+        }
+      ],
+      "cold_ms": 800.734,
+      "warm": {
+        "n": 60,
+        "min_ms": 251.696,
+        "p50_ms": 319.997,
+        "p95_ms": 511.77,
+        "p99_ms": 537.166,
+        "max_ms": 537.166,
+        "mean_ms": 338.854
+      },
+      "rows": 20,
+      "result_hash": "1949d58c0e9e417b",
+      "plans": [
+        {
+          "execution_ms": 295.697,
+          "planning_ms": 0.388,
+          "shared_hit": 182296,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 180689,
+          "shape": "Limit",
+          "scans": [
+            "Index Scan users (users_name_sort_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "03e_users_search_prefix_empty.sql",
+      "name": "users_public.search_prefix_empty",
+      "class": "name search prefix (empty result)",
+      "role": "inventory",
+      "compare": "ordered",
+      "note": "what a plugin writes today for a picker: case-insensitive prefix, stable order, LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core_api.users_public\n WHERE name ILIKE $1 || '%'\n ORDER BY lower(name), id\n LIMIT 20",
+          "params": [
+            "search_empty"
+          ]
+        }
+      ],
+      "cold_ms": 834.511,
+      "warm": {
+        "n": 32,
+        "min_ms": 460.579,
+        "p50_ms": 578.787,
+        "p95_ms": 1029.691,
+        "p99_ms": 1063.526,
+        "max_ms": 1063.526,
+        "mean_ms": 630.44
+      },
+      "rows": 0,
+      "result_hash": "e3b0c44298fc1c14",
+      "plans": [
+        {
+          "execution_ms": 570.28,
+          "planning_ms": 0.211,
+          "shared_hit": 9639,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 500000,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Seq Scan users"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "03f_users_search_prefix_unaccented.sql",
+      "name": "users_public.search_prefix_unaccented",
+      "class": "name search prefix (unaccented input)",
+      "role": "inventory",
+      "compare": "ordered",
+      "note": "what a plugin writes today for a picker: case-insensitive prefix, stable order, LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core_api.users_public\n WHERE name ILIKE $1 || '%'\n ORDER BY lower(name), id\n LIMIT 20",
+          "params": [
+            "search_unaccented"
+          ]
+        }
+      ],
+      "cold_ms": 1043.889,
+      "warm": {
+        "n": 35,
+        "min_ms": 499.133,
+        "p50_ms": 517.527,
+        "p95_ms": 958.343,
+        "p99_ms": 997.416,
+        "max_ms": 997.416,
+        "mean_ms": 571.627
+      },
+      "rows": 20,
+      "result_hash": "41d03b7063647ee3",
+      "plans": [
+        {
+          "execution_ms": 613.036,
+          "planning_ms": 0.228,
+          "shared_hit": 9639,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 497676,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Seq Scan users"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "03g_users_search_contains.sql",
+      "name": "users_public.search_contains",
+      "class": "name search contains",
+      "role": "inventory",
+      "same_as": "ref.users.search_contains",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core_api.users_public\n WHERE name ILIKE '%' || $1 || '%'\n ORDER BY lower(name), id\n LIMIT 20",
+          "params": [
+            "search_contains"
+          ]
+        }
+      ],
+      "cold_ms": 952.648,
+      "warm": {
+        "n": 31,
+        "min_ms": 545.817,
+        "p50_ms": 600.11,
+        "p95_ms": 1035.758,
+        "p99_ms": 1117.093,
+        "max_ms": 1117.093,
+        "mean_ms": 679.467
+      },
+      "rows": 20,
+      "result_hash": "f93e2e29933eba83",
+      "equivalent": true,
+      "equivalence_note": "20 rows f93e2e29933eba83 vs ref.users.search_contains 20 rows f93e2e29933eba83",
+      "plans": [
+        {
+          "execution_ms": 978.063,
+          "planning_ms": 0.357,
+          "shared_hit": 9639,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 479158,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Seq Scan users"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "03h_users_search_contains_ref.sql",
+      "name": "ref.users.search_contains",
+      "class": "name search contains",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status FROM core.users\n WHERE name ILIKE '%' || $1 || '%'\n ORDER BY lower(name), id\n LIMIT 20",
+          "params": [
+            "search_contains"
+          ]
+        }
+      ],
+      "cold_ms": 40.11,
+      "warm": {
+        "n": 200,
+        "min_ms": 8.372,
+        "p50_ms": 13.076,
+        "p95_ms": 22.207,
+        "p99_ms": 26.851,
+        "max_ms": 30.49,
+        "mean_ms": 14.184
+      },
+      "rows": 20,
+      "result_hash": "f93e2e29933eba83",
+      "plans": [
+        {
+          "execution_ms": 7.558,
+          "planning_ms": 0.465,
+          "shared_hit": 3965,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 3912,
+          "shape": "Limit",
+          "scans": [
+            "Index Scan users (users_name_sort_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04a_directory_first_page.sql",
+      "name": "users_directory.first_page",
+      "class": "directory keyset pagination",
+      "role": "corebench",
+      "same_as": "ref.directory.first_page",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_directory\n ORDER BY lower(name), id\n LIMIT 50"
+        }
+      ],
+      "cold_ms": 733.659,
+      "warm": {
+        "n": 37,
+        "min_ms": 493.406,
+        "p50_ms": 519.455,
+        "p95_ms": 809.922,
+        "p99_ms": 905.839,
+        "max_ms": 905.839,
+        "mean_ms": 556.13
+      },
+      "rows": 50,
+      "result_hash": "bc19b74a87c22d7c",
+      "equivalent": true,
+      "equivalence_note": "50 rows bc19b74a87c22d7c vs ref.directory.first_page 50 rows bc19b74a87c22d7c",
+      "plans": [
+        {
+          "execution_ms": 855.071,
+          "planning_ms": 0.218,
+          "shared_hit": 9639,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Seq Scan users"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04b_directory_first_page_ref.sql",
+      "name": "ref.directory.first_page",
+      "class": "directory keyset pagination",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n ORDER BY lower(name), id\n LIMIT 50"
+        }
+      ],
+      "cold_ms": 10.43,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.472,
+        "p50_ms": 0.752,
+        "p95_ms": 1.162,
+        "p99_ms": 1.53,
+        "max_ms": 2.198,
+        "mean_ms": 0.803
+      },
+      "rows": 50,
+      "result_hash": "bc19b74a87c22d7c",
+      "plans": [
+        {
+          "execution_ms": 0.129,
+          "planning_ms": 0.218,
+          "shared_hit": 53,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit",
+          "scans": [
+            "Index Scan users (users_name_sort_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04c_directory_keyset_mid.sql",
+      "name": "users_directory.keyset_mid",
+      "class": "directory keyset pagination",
+      "role": "corebench",
+      "same_as": "ref.directory.keyset_mid",
+      "compare": "ordered",
+      "note": "the page after a cursor in the middle of the directory (keyset on (lower(name), id)).",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_directory\n WHERE (lower(name), id) \u003e ($1, $2)\n ORDER BY lower(name), id\n LIMIT 50",
+          "params": [
+            "dir_cursor_name",
+            "dir_cursor_id"
+          ]
+        }
+      ],
+      "cold_ms": 1367.021,
+      "warm": {
+        "n": 30,
+        "min_ms": 730.915,
+        "p50_ms": 831.565,
+        "p95_ms": 1315.231,
+        "p99_ms": 1321.173,
+        "max_ms": 1321.173,
+        "mean_ms": 910.788
+      },
+      "rows": 50,
+      "result_hash": "3c7eae82b3d3ca35",
+      "equivalent": true,
+      "equivalence_note": "50 rows 3c7eae82b3d3ca35 vs ref.directory.keyset_mid 50 rows 3c7eae82b3d3ca35",
+      "plans": [
+        {
+          "execution_ms": 1042.401,
+          "planning_ms": 0.229,
+          "shared_hit": 9639,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 250001,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Seq Scan users"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "04d_directory_keyset_mid_ref.sql",
+      "name": "ref.directory.keyset_mid",
+      "class": "directory keyset pagination",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE (lower(name), id) \u003e ($1, $2)\n ORDER BY lower(name), id\n LIMIT 50",
+          "params": [
+            "dir_cursor_name",
+            "dir_cursor_id"
+          ]
+        }
+      ],
+      "cold_ms": 13.369,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.642,
+        "p50_ms": 0.96,
+        "p95_ms": 1.558,
+        "p99_ms": 2.678,
+        "max_ms": 4.285,
+        "mean_ms": 1.054
+      },
+      "rows": 50,
+      "result_hash": "3c7eae82b3d3ca35",
+      "plans": [
+        {
+          "execution_ms": 0.302,
+          "planning_ms": 0.564,
+          "shared_hit": 54,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit",
+          "scans": [
+            "Index Scan users (users_name_sort_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "05a_directory_newest_first.sql",
+      "name": "users_directory.newest_first",
+      "class": "newest-first page",
+      "role": "corebench",
+      "same_as": "ref.directory.newest_first",
+      "compare": "ordered",
+      "note": "order of the core index users_created_idx (created_at DESC, id).",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_directory\n ORDER BY created_at DESC, id\n LIMIT 50"
+        }
+      ],
+      "cold_ms": 597.647,
+      "warm": {
+        "n": 59,
+        "min_ms": 240.353,
+        "p50_ms": 312.49,
+        "p95_ms": 553.015,
+        "p99_ms": 564.997,
+        "max_ms": 564.997,
+        "mean_ms": 343.887
+      },
+      "rows": 50,
+      "result_hash": "a846d024b2f72c92",
+      "equivalent": true,
+      "equivalence_note": "50 rows a846d024b2f72c92 vs ref.directory.newest_first 50 rows a846d024b2f72c92",
+      "plans": [
+        {
+          "execution_ms": 461.998,
+          "planning_ms": 0.226,
+          "shared_hit": 9639,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Seq Scan users"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "05b_directory_newest_first_ref.sql",
+      "name": "ref.directory.newest_first",
+      "class": "newest-first page",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n ORDER BY created_at DESC, id\n LIMIT 50"
+        }
+      ],
+      "cold_ms": 19.768,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.611,
+        "p50_ms": 1.013,
+        "p95_ms": 2.346,
+        "p99_ms": 3.558,
+        "max_ms": 5.158,
+        "mean_ms": 1.196
+      },
+      "rows": 50,
+      "result_hash": "a846d024b2f72c92",
+      "plans": [
+        {
+          "execution_ms": 0.081,
+          "planning_ms": 0.453,
+          "shared_hit": 5,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit",
+          "scans": [
+            "Index Scan users (users_created_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "06a_group_members_huge_page.sql",
+      "name": "group_members_public.huge_group_page",
+      "class": "group members page",
+      "role": "corebench",
+      "same_as": "ref.group_members.huge_group_page",
+      "compare": "ordered",
+      "note": "keyset page of 200 in the middle of the biggest group (10% of all memberships).",
+      "steps": [
+        {
+          "sql": "SELECT group_id, user_id FROM core_api.group_members_public\n WHERE group_id = $1 AND user_id \u003e $2\n ORDER BY user_id\n LIMIT 200",
+          "params": [
+            "group_huge",
+            "members_cursor"
+          ]
+        }
+      ],
+      "cold_ms": 183.6,
+      "warm": {
+        "n": 200,
+        "min_ms": 49.03,
+        "p50_ms": 77.058,
+        "p95_ms": 106.13,
+        "p99_ms": 143.094,
+        "max_ms": 160.417,
+        "mean_ms": 76.673
+      },
+      "rows": 200,
+      "result_hash": "9d7e339f1a09ca1e",
+      "equivalent": true,
+      "equivalence_note": "200 rows 9d7e339f1a09ca1e vs ref.group_members.huge_group_page 200 rows 9d7e339f1a09ca1e",
+      "plans": [
+        {
+          "execution_ms": 77.705,
+          "planning_ms": 0.198,
+          "shared_hit": 2790,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 8376,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Bitmap Heap Scan group_members",
+            "Bitmap Index Scan (group_members_pkey)"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "06b_group_members_huge_page_ref.sql",
+      "name": "ref.group_members.huge_group_page",
+      "class": "group members page",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT group_id, user_id FROM core.group_members\n WHERE group_id = $1 AND user_id \u003e $2 AND (expires_at IS NULL OR expires_at \u003e now())\n ORDER BY user_id\n LIMIT 200",
+          "params": [
+            "group_huge",
+            "members_cursor"
+          ]
+        }
+      ],
+      "cold_ms": 7.034,
+      "warm": {
+        "n": 200,
+        "min_ms": 40.72,
+        "p50_ms": 56.354,
+        "p95_ms": 80.77,
+        "p99_ms": 92.199,
+        "max_ms": 96.318,
+        "mean_ms": 58.306
+      },
+      "rows": 200,
+      "result_hash": "9d7e339f1a09ca1e",
+      "plans": [
+        {
+          "execution_ms": 0.342,
+          "planning_ms": 0.166,
+          "shared_hit": 227,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 22,
+          "shape": "Limit",
+          "scans": [
+            "Index Scan group_members (group_members_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "06c_group_members_small_page.sql",
+      "name": "group_members_public.small_group_page",
+      "class": "group members page",
+      "role": "corebench",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT group_id, user_id FROM core_api.group_members_public\n WHERE group_id = $1\n ORDER BY user_id\n LIMIT 200",
+          "params": [
+            "group_small"
+          ]
+        }
+      ],
+      "cold_ms": 13.503,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.975,
+        "p50_ms": 1.384,
+        "p95_ms": 2.767,
+        "p99_ms": 4.943,
+        "max_ms": 6.08,
+        "mean_ms": 1.579
+      },
+      "rows": 4,
+      "result_hash": "298ae645995f8388",
+      "plans": [
+        {
+          "execution_ms": 0.931,
+          "planning_ms": 0.171,
+          "shared_hit": 18,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 1,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Bitmap Heap Scan group_members",
+            "Bitmap Index Scan (group_members_pkey)"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "06d_group_members_huge_by_name.sql",
+      "name": "group_members_public.huge_group_by_name",
+      "class": "group members page (sorted by member name)",
+      "role": "corebench",
+      "same_as": "ref.group_members.huge_group_by_name",
+      "compare": "ordered",
+      "note": "first page of the biggest group ordered by member name: needs every member joined before LIMIT.",
+      "steps": [
+        {
+          "sql": "SELECT u.id, u.name, u.status FROM core_api.group_members_public m\n  JOIN core_api.users_public u ON u.id = m.user_id\n WHERE m.group_id = $1\n ORDER BY lower(u.name), u.id\n LIMIT 50",
+          "params": [
+            "group_huge"
+          ]
+        }
+      ],
+      "cold_ms": 1367.831,
+      "warm": {
+        "n": 30,
+        "min_ms": 622.463,
+        "p50_ms": 1086.537,
+        "p95_ms": 1270.072,
+        "p99_ms": 1402.093,
+        "max_ms": 1402.093,
+        "mean_ms": 1024.604
+      },
+      "rows": 50,
+      "result_hash": "6181b4a2cb590421",
+      "equivalent": true,
+      "equivalence_note": "50 rows 6181b4a2cb590421 vs ref.group_members.huge_group_by_name 50 rows 6181b4a2cb590421",
+      "plans": [
+        {
+          "execution_ms": 2054.196,
+          "planning_ms": 0.789,
+          "shared_hit": 10504,
+          "shared_read": 2713,
+          "temp_blocks": 7241,
+          "rows_removed_by_filter": 16852,
+          "shape": "Limit \u003e Sort \u003e Merge Join \u003e Sort \u003e Materialize \u003e Sort",
+          "scans": [
+            "Bitmap Heap Scan group_members",
+            "Bitmap Index Scan (group_members_pkey)",
+            "Seq Scan users"
+          ],
+          "sorts": [
+            "top-N heapsort Memory",
+            "external merge Disk",
+            "external merge Disk"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "06e_group_members_huge_by_name_ref.sql",
+      "name": "ref.group_members.huge_group_by_name",
+      "class": "group members page (sorted by member name)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT u.id, u.name, u.status FROM core.group_members m\n  JOIN core.users u ON u.id = m.user_id\n WHERE m.group_id = $1 AND (m.expires_at IS NULL OR m.expires_at \u003e now())\n ORDER BY lower(u.name), u.id\n LIMIT 50",
+          "params": [
+            "group_huge"
+          ]
+        }
+      ],
+      "cold_ms": 33.931,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.405,
+        "p50_ms": 2.58,
+        "p95_ms": 4.202,
+        "p99_ms": 4.629,
+        "max_ms": 5.461,
+        "mean_ms": 2.685
+      },
+      "rows": 50,
+      "result_hash": "6181b4a2cb590421",
+      "plans": [
+        {
+          "execution_ms": 1.249,
+          "planning_ms": 1.11,
+          "shared_hit": 540,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Nested Loop",
+          "scans": [
+            "Index Scan group_members (group_members_pkey)",
+            "Index Scan users (users_name_sort_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "07a_groups_of_user.sql",
+      "name": "group_members_public.groups_of_user",
+      "class": "groups of a user",
+      "role": "corebench",
+      "same_as": "ref.groups_of_user",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT g.id, g.name FROM core_api.group_members_public m\n  JOIN core_api.groups_public g ON g.id = m.group_id\n WHERE m.user_id = $1\n ORDER BY lower(g.name), g.id\n LIMIT 200",
+          "params": [
+            "user_many_groups"
+          ]
+        }
+      ],
+      "cold_ms": 189.14,
+      "warm": {
+        "n": 200,
+        "min_ms": 15.813,
+        "p50_ms": 23.943,
+        "p95_ms": 31.825,
+        "p99_ms": 44.551,
+        "max_ms": 45.559,
+        "mean_ms": 24.539
+      },
+      "rows": 15,
+      "result_hash": "e0ffa0a97fcf62d6",
+      "equivalent": true,
+      "equivalence_note": "15 rows e0ffa0a97fcf62d6 vs ref.groups_of_user 15 rows e0ffa0a97fcf62d6",
+      "plans": [
+        {
+          "execution_ms": 43.429,
+          "planning_ms": 0.557,
+          "shared_hit": 690,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 1,
+          "shape": "Limit \u003e Sort \u003e Hash Join \u003e Hash",
+          "scans": [
+            "Bitmap Heap Scan group_members",
+            "Bitmap Index Scan (group_members_user_idx)",
+            "Seq Scan groups"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "07b_groups_of_user_ref.sql",
+      "name": "ref.groups_of_user",
+      "class": "groups of a user",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT g.id, g.name FROM core.group_members m\n  JOIN core.groups g ON g.id = m.group_id\n WHERE m.user_id = $1 AND (m.expires_at IS NULL OR m.expires_at \u003e now())\n ORDER BY lower(g.name), g.id\n LIMIT 200",
+          "params": [
+            "user_many_groups"
+          ]
+        }
+      ],
+      "cold_ms": 33.789,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.525,
+        "p50_ms": 1.007,
+        "p95_ms": 1.715,
+        "p99_ms": 2.831,
+        "max_ms": 5.861,
+        "mean_ms": 1.095
+      },
+      "rows": 15,
+      "result_hash": "e0ffa0a97fcf62d6",
+      "plans": [
+        {
+          "execution_ms": 0.3,
+          "planning_ms": 0.883,
+          "shared_hit": 64,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 1,
+          "shape": "Limit \u003e Sort \u003e Nested Loop",
+          "scans": [
+            "Index Scan group_members (group_members_user_idx)",
+            "Index Scan groups (groups_pkey)"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "08a_plugin_join_users_public.sql",
+      "name": "inventory.join_users_public_50",
+      "class": "plugin table JOIN users_public LIMIT 50",
+      "role": "inventory",
+      "same_as": "ref.inventory.join_users_50",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "plan v2 §4.1 example: newest 50 plugin rows with the owner's name, one SQL JOIN on the view.",
+      "steps": [
+        {
+          "sql": "SELECT r.id, r.name, r.owner_user_id, u.name AS owner_name, u.status AS owner_status\n  FROM inventory.resources r\n  LEFT JOIN core_api.users_public u ON u.id = r.owner_user_id\n WHERE r.status = 'active'\n ORDER BY r.created_at DESC, r.id\n LIMIT 50"
+        }
+      ],
+      "cold_ms": 5118.184,
+      "warm": {
+        "n": 30,
+        "min_ms": 3687.687,
+        "p50_ms": 4507.387,
+        "p95_ms": 5220.556,
+        "p99_ms": 5764.404,
+        "max_ms": 5764.404,
+        "mean_ms": 4523.782
+      },
+      "rows": 50,
+      "result_hash": "724f20425c345ebc",
+      "equivalent": true,
+      "equivalence_note": "50 rows 724f20425c345ebc vs ref.inventory.join_users_50 50 rows 724f20425c345ebc",
+      "plans": [
+        {
+          "execution_ms": 8300.253,
+          "planning_ms": 0.521,
+          "shared_hit": 4195,
+          "shared_read": 5449,
+          "temp_blocks": 154865,
+          "rows_removed_by_filter": 4,
+          "shape": "Limit \u003e Nested Loop \u003e Materialize",
+          "scans": [
+            "Index Scan resources (resources_created_idx)",
+            "Seq Scan users"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "08b_plugin_two_step_any.sql",
+      "name": "inventory.two_step_ids_then_any_50",
+      "class": "plugin table page then users_public ANY (two-step)",
+      "role": "inventory",
+      "same_as": "inventory.join_users_public_50",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "batch enrichment (Deps.Users.GetMany): page the plugin table, then one id = ANY over the distinct owners.",
+      "steps": [
+        {
+          "sql": "SELECT r.id, r.name, r.owner_user_id\n  FROM inventory.resources r\n WHERE r.status = 'active'\n ORDER BY r.created_at DESC, r.id\n LIMIT 50"
+        },
+        {
+          "sql": "SELECT id, name AS owner_name, status AS owner_status FROM core_api.users_public WHERE id = ANY($1)",
+          "params": [
+            "@prev.owner_user_id"
+          ],
+          "enrich": "owner_user_id=id"
+        }
+      ],
+      "cold_ms": 27.575,
+      "warm": {
+        "n": 200,
+        "min_ms": 3.082,
+        "p50_ms": 4.674,
+        "p95_ms": 7.444,
+        "p99_ms": 8.88,
+        "max_ms": 14.193,
+        "mean_ms": 4.94
+      },
+      "rows": 50,
+      "result_hash": "724f20425c345ebc",
+      "equivalent": true,
+      "equivalence_note": "50 rows 724f20425c345ebc vs inventory.join_users_public_50 50 rows 724f20425c345ebc",
+      "plans": [
+        {
+          "execution_ms": 0.162,
+          "planning_ms": 0.233,
+          "shared_hit": 5,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 4,
+          "shape": "Limit",
+          "scans": [
+            "Index Scan resources (resources_created_idx)"
+          ]
+        },
+        {
+          "execution_ms": 1.682,
+          "planning_ms": 0.607,
+          "shared_hit": 212,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Result",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "08c_plugin_join_ref.sql",
+      "name": "ref.inventory.join_users_50",
+      "class": "plugin table JOIN users_public LIMIT 50",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT r.id, r.name, r.owner_user_id, u.name AS owner_name, u.status AS owner_status\n  FROM inventory.resources r\n  LEFT JOIN core.users u ON u.id = r.owner_user_id\n WHERE r.status = 'active'\n ORDER BY r.created_at DESC, r.id\n LIMIT 50"
+        }
+      ],
+      "cold_ms": 24.529,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.227,
+        "p50_ms": 1.433,
+        "p95_ms": 2.118,
+        "p99_ms": 4.313,
+        "max_ms": 4.759,
+        "mean_ms": 1.561
+      },
+      "rows": 50,
+      "result_hash": "724f20425c345ebc",
+      "plans": [
+        {
+          "execution_ms": 1.1,
+          "planning_ms": 0.877,
+          "shared_hit": 205,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 4,
+          "shape": "Limit \u003e Nested Loop \u003e Memoize",
+          "scans": [
+            "Index Scan resources (resources_created_idx)",
+            "Index Scan users (users_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "08d_plugin_join_filter_owner_name.sql",
+      "name": "inventory.join_filter_owner_name_50",
+      "class": "plugin table JOIN users_public, filter on owner name before LIMIT",
+      "role": "inventory",
+      "same_as": "ref.inventory.join_filter_owner_name_50",
+      "compare": "ordered",
+      "note": "plan v2 §4.1 \"filter by user name before paging\": the JOIN is required (no two-step equivalent).",
+      "steps": [
+        {
+          "sql": "SELECT r.id, r.name, u.name AS owner_name\n  FROM inventory.resources r\n  JOIN core_api.users_public u ON u.id = r.owner_user_id\n WHERE r.status = 'active' AND u.name ILIKE $1 || '%'\n ORDER BY r.created_at DESC, r.id\n LIMIT 50",
+          "params": [
+            "owner_name_prefix"
+          ]
+        }
+      ],
+      "cold_ms": 3389.974,
+      "warm": {
+        "n": 30,
+        "min_ms": 1825.351,
+        "p50_ms": 1963.154,
+        "p95_ms": 3157.934,
+        "p99_ms": 3398.897,
+        "max_ms": 3398.897,
+        "mean_ms": 2224.211
+      },
+      "rows": 50,
+      "result_hash": "b69eba59a51beb57",
+      "equivalent": true,
+      "equivalence_note": "50 rows b69eba59a51beb57 vs ref.inventory.join_filter_owner_name_50 50 rows b69eba59a51beb57",
+      "plans": [
+        {
+          "execution_ms": 3855.646,
+          "planning_ms": 0.416,
+          "shared_hit": 5582,
+          "shared_read": 4076,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 454211,
+          "shape": "Limit \u003e Nested Loop \u003e Materialize",
+          "scans": [
+            "Index Scan resources (resources_created_idx)",
+            "Seq Scan users"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "08e_plugin_join_filter_owner_name_ref.sql",
+      "name": "ref.inventory.join_filter_owner_name_50",
+      "class": "plugin table JOIN users_public, filter on owner name before LIMIT",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT r.id, r.name, u.name AS owner_name\n  FROM inventory.resources r\n  JOIN core.users u ON u.id = r.owner_user_id\n WHERE r.status = 'active' AND u.name ILIKE $1 || '%'\n ORDER BY r.created_at DESC, r.id\n LIMIT 50",
+          "params": [
+            "owner_name_prefix"
+          ]
+        }
+      ],
+      "cold_ms": 71.709,
+      "warm": {
+        "n": 200,
+        "min_ms": 5.077,
+        "p50_ms": 7.265,
+        "p95_ms": 11.236,
+        "p99_ms": 13.226,
+        "max_ms": 14.499,
+        "mean_ms": 7.512
+      },
+      "rows": 50,
+      "result_hash": "b69eba59a51beb57",
+      "plans": [
+        {
+          "execution_ms": 5.336,
+          "planning_ms": 0.856,
+          "shared_hit": 2043,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 42,
+          "shape": "Limit \u003e Nested Loop \u003e Memoize",
+          "scans": [
+            "Index Scan resources (resources_created_idx)",
+            "Index Scan users (users_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "09a_stats_audit_daily_30d.sql",
+      "name": "stats_audit_daily.30d_by_module",
+      "class": "stats_audit_daily 30 days",
+      "role": "corebench",
+      "same_as": "ref.audit.30d_by_module",
+      "compare": "ordered",
+      "note": "the last 30 UTC days (+ today) per day and module, filtered on the view's day column.",
+      "steps": [
+        {
+          "sql": "SELECT day, module, sum(n)::bigint AS n FROM core_api.stats_audit_daily\n WHERE day \u003e= (now() AT TIME ZONE 'UTC')::date - 30\n GROUP BY day, module\n ORDER BY day, module"
+        }
+      ],
+      "cold_ms": 10384.833,
+      "warm": {
+        "n": 30,
+        "min_ms": 6379.044,
+        "p50_ms": 7189.713,
+        "p95_ms": 9038.195,
+        "p99_ms": 9505.593,
+        "max_ms": 9505.593,
+        "mean_ms": 7438.403
+      },
+      "rows": 217,
+      "result_hash": "d4b6e242a59df4da",
+      "equivalent": true,
+      "equivalence_note": "217 rows d4b6e242a59df4da vs ref.audit.30d_by_module 217 rows d4b6e242a59df4da",
+      "plans": [
+        {
+          "execution_ms": 7950.763,
+          "planning_ms": 8.383,
+          "shared_hit": 11068,
+          "shared_read": 218814,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 9586602,
+          "shape": "SortedAggregate \u003e Sort \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_* x29"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 29,
+          "audit_partitions_total": 29
+        }
+      ]
+    },
+    {
+      "file": "09b_stats_audit_daily_30d_ref.sql",
+      "name": "ref.audit.30d_by_module",
+      "class": "stats_audit_daily 30 days",
+      "role": "admin",
+      "compare": "ordered",
+      "note": "same days, filtered on occurred_at (partition key) before grouping.",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 30)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2\n ORDER BY 1, 2"
+        }
+      ],
+      "cold_ms": 325.85,
+      "warm": {
+        "n": 86,
+        "min_ms": 170.268,
+        "p50_ms": 231.631,
+        "p95_ms": 278.692,
+        "p99_ms": 289.788,
+        "max_ms": 289.788,
+        "mean_ms": 235.118
+      },
+      "rows": 217,
+      "result_hash": "d4b6e242a59df4da",
+      "plans": [
+        {
+          "execution_ms": 266.365,
+          "planning_ms": 5.471,
+          "shared_hit": 11950,
+          "shared_read": 2938,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 77566,
+          "shape": "SortedAggregate \u003e Gather Merge \u003e Sort \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_* x6"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 6,
+          "audit_partitions_total": 29,
+          "subplans_removed": 23
+        }
+      ]
+    },
+    {
+      "file": "10a_stats_logins_daily_30d.sql",
+      "name": "stats_logins_daily.30d",
+      "class": "stats_logins_daily 30 days",
+      "role": "corebench",
+      "same_as": "ref.logins.30d",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT day, result, n FROM core_api.stats_logins_daily\n WHERE day \u003e= (now() AT TIME ZONE 'UTC')::date - 30\n ORDER BY day, result"
+        }
+      ],
+      "cold_ms": 14611.906,
+      "warm": {
+        "n": 30,
+        "min_ms": 3737.304,
+        "p50_ms": 4468.723,
+        "p95_ms": 5372.421,
+        "p99_ms": 5593.413,
+        "max_ms": 5593.413,
+        "mean_ms": 4463.123
+      },
+      "rows": 62,
+      "result_hash": "afb4cb508e34dabb",
+      "equivalent": true,
+      "equivalence_note": "62 rows afb4cb508e34dabb vs ref.logins.30d 62 rows afb4cb508e34dabb",
+      "plans": [
+        {
+          "execution_ms": 4473.509,
+          "planning_ms": 4.798,
+          "shared_hit": 74,
+          "shared_read": 259743,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 3164610,
+          "shape": "Sort \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Bitmap Heap Scan audit_events_* x25",
+            "Bitmap Index Scan (audit_events_2024_12_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_01_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_02_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_03_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_04_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_05_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_06_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_07_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_08_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_09_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_10_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_11_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2025_12_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_01_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_02_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_03_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_04_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_05_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_06_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_07_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_08_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_09_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_10_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_11_action_occurred_at_idx)",
+            "Bitmap Index Scan (audit_events_2026_12_action_occurred_at_idx)",
+            "Seq Scan audit_events_* x4"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 29,
+          "audit_partitions_total": 29
+        }
+      ]
+    },
+    {
+      "file": "10b_stats_logins_daily_30d_ref.sql",
+      "name": "ref.logins.30d",
+      "class": "stats_logins_daily 30 days",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day,\n       CASE WHEN a.result = 'success' AND a.action \u003c\u003e 'auth.login_failed' THEN 'success' ELSE 'failure' END AS result,\n       count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.action IN ('auth.login', 'sso.login', 'auth.login_failed')\n   AND a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 30)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2\n ORDER BY 1, 2"
+        }
+      ],
+      "cold_ms": 236.656,
+      "warm": {
+        "n": 124,
+        "min_ms": 117.32,
+        "p50_ms": 164.649,
+        "p95_ms": 187.173,
+        "p99_ms": 210.02,
+        "max_ms": 237.18,
+        "mean_ms": 161.791
+      },
+      "rows": 62,
+      "result_hash": "afb4cb508e34dabb",
+      "plans": [
+        {
+          "execution_ms": 186.294,
+          "planning_ms": 9.418,
+          "shared_hit": 10043,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 79030,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Bitmap Heap Scan audit_events_*",
+            "Bitmap Index Scan (audit_events_2026_11_action_occurred_at_idx)",
+            "Seq Scan audit_events_* x5"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 6,
+          "audit_partitions_total": 29,
+          "subplans_removed": 23
+        }
+      ]
+    },
+    {
+      "file": "11a_stats_users_by_status.sql",
+      "name": "stats_users_by_status",
+      "class": "stats_users_by_status",
+      "role": "corebench",
+      "same_as": "ref.users_by_status",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT status, n FROM core_api.stats_users_by_status ORDER BY status"
+        }
+      ],
+      "cold_ms": 215.298,
+      "warm": {
+        "n": 200,
+        "min_ms": 69.013,
+        "p50_ms": 72.55,
+        "p95_ms": 100.162,
+        "p99_ms": 149.62,
+        "max_ms": 171.982,
+        "mean_ms": 78.204
+      },
+      "rows": 5,
+      "result_hash": "e64c8f546c1a309b",
+      "equivalent": true,
+      "equivalence_note": "5 rows e64c8f546c1a309b vs ref.users_by_status 5 rows e64c8f546c1a309b",
+      "plans": [
+        {
+          "execution_ms": 144.07,
+          "planning_ms": 0.22,
+          "shared_hit": 410,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "SortedAggregate",
+          "scans": [
+            "Index Only Scan users (users_status_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "11b_stats_users_by_status_ref.sql",
+      "name": "ref.users_by_status",
+      "class": "stats_users_by_status",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT status, count(*)::bigint AS n FROM core.users GROUP BY status ORDER BY status"
+        }
+      ],
+      "cold_ms": 82.511,
+      "warm": {
+        "n": 200,
+        "min_ms": 40.685,
+        "p50_ms": 67.065,
+        "p95_ms": 91.338,
+        "p99_ms": 95.926,
+        "max_ms": 110.309,
+        "mean_ms": 67.223
+      },
+      "rows": 5,
+      "result_hash": "e64c8f546c1a309b",
+      "plans": [
+        {
+          "execution_ms": 82.107,
+          "planning_ms": 0.267,
+          "shared_hit": 398,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "SortedAggregate \u003e Gather Merge \u003e SortedAggregate",
+          "scans": [
+            "Index Only Scan users (users_status_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "12a_stats_jobs.sql",
+      "name": "stats_jobs",
+      "class": "stats_jobs",
+      "role": "corebench",
+      "same_as": "ref.jobs",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT state, kind, n FROM core_api.stats_jobs ORDER BY state, kind"
+        }
+      ],
+      "cold_ms": 634.874,
+      "warm": {
+        "n": 67,
+        "min_ms": 244.407,
+        "p50_ms": 259.693,
+        "p95_ms": 471.823,
+        "p99_ms": 739.068,
+        "max_ms": 739.068,
+        "mean_ms": 302.815
+      },
+      "rows": 60,
+      "result_hash": "8143f9d47c8837d5",
+      "equivalent": true,
+      "equivalence_note": "60 rows 8143f9d47c8837d5 vs ref.jobs 60 rows 8143f9d47c8837d5",
+      "plans": [
+        {
+          "execution_ms": 653.842,
+          "planning_ms": 0.373,
+          "shared_hit": 2510,
+          "shared_read": 8895,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": [
+            "Seq Scan jobs"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "12b_stats_jobs_ref.sql",
+      "name": "ref.jobs",
+      "class": "stats_jobs",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT status AS state, name AS kind, count(*)::bigint AS n FROM core.jobs GROUP BY 1, 2 ORDER BY 1, 2"
+        }
+      ],
+      "cold_ms": 229.072,
+      "warm": {
+        "n": 109,
+        "min_ms": 139.219,
+        "p50_ms": 187.808,
+        "p95_ms": 215.22,
+        "p99_ms": 237.024,
+        "max_ms": 239.947,
+        "mean_ms": 184.45
+      },
+      "rows": 60,
+      "result_hash": "8143f9d47c8837d5",
+      "plans": [
+        {
+          "execution_ms": 194.976,
+          "planning_ms": 0.388,
+          "shared_hit": 11407,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "SortedAggregate \u003e Gather Merge \u003e Sort \u003e HashedAggregate",
+          "scans": [
+            "Seq Scan jobs"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13a_stats_plugins.sql",
+      "name": "stats_plugins",
+      "class": "stats_plugins",
+      "role": "corebench",
+      "same_as": "ref.plugins",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT state, n FROM core_api.stats_plugins ORDER BY state"
+        }
+      ],
+      "cold_ms": 14.003,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.825,
+        "p50_ms": 2.007,
+        "p95_ms": 2.26,
+        "p99_ms": 2.591,
+        "max_ms": 3.619,
+        "mean_ms": 2.042
+      },
+      "rows": 5,
+      "result_hash": "f0043922a07e13df",
+      "equivalent": true,
+      "equivalence_note": "5 rows f0043922a07e13df vs ref.plugins 5 rows f0043922a07e13df",
+      "plans": [
+        {
+          "execution_ms": 1.32,
+          "planning_ms": 0.243,
+          "shared_hit": 15,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": [
+            "Seq Scan plugins"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13b_stats_plugins_ref.sql",
+      "name": "ref.plugins",
+      "class": "stats_plugins",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT CASE WHEN state IN ('tripped', 'pending_approval', 'missing') THEN state WHEN enabled THEN 'enabled' ELSE 'disabled' END AS state,\n       count(*)::bigint AS n\n  FROM core.plugins GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "cold_ms": 5.421,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.499,
+        "p50_ms": 0.655,
+        "p95_ms": 0.943,
+        "p99_ms": 1.229,
+        "max_ms": 2.576,
+        "mean_ms": 0.703
+      },
+      "rows": 5,
+      "result_hash": "f0043922a07e13df",
+      "plans": [
+        {
+          "execution_ms": 0.092,
+          "planning_ms": 0.149,
+          "shared_hit": 1,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": [
+            "Seq Scan plugins"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "14a_group_member_counts_10.sql",
+      "name": "group_member_counts.10_groups",
+      "class": "group member counts (10 biggest groups)",
+      "role": "corebench",
+      "same_as": "ref.group_member_counts.10_groups",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT group_id, n FROM core_api.group_member_counts WHERE group_id = ANY($1) ORDER BY group_id",
+          "params": [
+            "groups_10"
+          ]
+        }
+      ],
+      "cold_ms": 822.979,
+      "warm": {
+        "n": 58,
+        "min_ms": 242.81,
+        "p50_ms": 325.327,
+        "p95_ms": 554.451,
+        "p99_ms": 598.631,
+        "max_ms": 598.631,
+        "mean_ms": 346.695
+      },
+      "rows": 10,
+      "result_hash": "8404fed9dadd0d4d",
+      "equivalent": true,
+      "equivalence_note": "10 rows 8404fed9dadd0d4d vs ref.group_member_counts.10_groups 10 rows 8404fed9dadd0d4d",
+      "plans": [
+        {
+          "execution_ms": 668.922,
+          "planning_ms": 0.233,
+          "shared_hit": 7113,
+          "shared_read": 11821,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 1309791,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": [
+            "Seq Scan group_members"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "14b_group_member_counts_10_ref.sql",
+      "name": "ref.group_member_counts.10_groups",
+      "class": "group member counts (10 biggest groups)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT group_id, count(*)::bigint AS n FROM core.group_members\n WHERE group_id = ANY($1) AND (expires_at IS NULL OR expires_at \u003e now())\n GROUP BY group_id ORDER BY group_id",
+          "params": [
+            "groups_10"
+          ]
+        }
+      ],
+      "cold_ms": 222.532,
+      "warm": {
+        "n": 77,
+        "min_ms": 229.798,
+        "p50_ms": 247.085,
+        "p95_ms": 349.85,
+        "p99_ms": 528.745,
+        "max_ms": 528.745,
+        "mean_ms": 260.185
+      },
+      "rows": 10,
+      "result_hash": "8404fed9dadd0d4d",
+      "plans": [
+        {
+          "execution_ms": 282.245,
+          "planning_ms": 0.186,
+          "shared_hit": 7099,
+          "shared_read": 11821,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 436597,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate",
+          "scans": [
+            "Seq Scan group_members"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "15a_groups_search_prefix.sql",
+      "name": "groups_public.search_prefix",
+      "class": "group search prefix",
+      "role": "corebench",
+      "same_as": "ref.groups.search_prefix",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core_api.groups_public\n WHERE name ILIKE $1 || '%'\n ORDER BY lower(name), id\n LIMIT 20",
+          "params": [
+            "group_search"
+          ]
+        }
+      ],
+      "cold_ms": 132.186,
+      "warm": {
+        "n": 200,
+        "min_ms": 50.821,
+        "p50_ms": 76.779,
+        "p95_ms": 127.553,
+        "p99_ms": 139.94,
+        "max_ms": 201.991,
+        "mean_ms": 86.909
+      },
+      "rows": 20,
+      "result_hash": "b5927d0067464482",
+      "equivalent": true,
+      "equivalence_note": "20 rows b5927d0067464482 vs ref.groups.search_prefix 20 rows b5927d0067464482",
+      "plans": [
+        {
+          "execution_ms": 161.84,
+          "planning_ms": 0.234,
+          "shared_hit": 657,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 49108,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Seq Scan groups"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "15b_groups_search_prefix_ref.sql",
+      "name": "ref.groups.search_prefix",
+      "class": "group search prefix",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core.groups\n WHERE name ILIKE $1 || '%'\n ORDER BY lower(name), id\n LIMIT 20",
+          "params": [
+            "group_search"
+          ]
+        }
+      ],
+      "cold_ms": 230.088,
+      "warm": {
+        "n": 200,
+        "min_ms": 46.368,
+        "p50_ms": 60.072,
+        "p95_ms": 82.918,
+        "p99_ms": 112,
+        "max_ms": 121.34,
+        "mean_ms": 61.227
+      },
+      "rows": 20,
+      "result_hash": "b5927d0067464482",
+      "plans": [
+        {
+          "execution_ms": 48.102,
+          "planning_ms": 0.324,
+          "shared_hit": 28055,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 38396,
+          "shape": "Limit \u003e Incremental Sort",
+          "scans": [
+            "Index Scan groups (groups_name_lower_uidx)"
+          ],
+          "sorts": [
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16a_stats_audit_range_30d.sql",
+      "name": "stats_audit_range.30d",
+      "class": "stats_audit_range 30 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.audit_range.30d",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "the window of stats_audit_daily.30d_by_module ([today - 30, today + 1) UTC) through the range function: every (day, module, action, result) bucket of at least 5 events. Inner plan: auto_explain (see README, PR-09).",
+      "steps": [
+        {
+          "sql": "SELECT day, module, action, result, n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 30, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, module, action, result"
+        }
+      ],
+      "cold_ms": 262.953,
+      "warm": {
+        "n": 81,
+        "min_ms": 190.502,
+        "p50_ms": 238.492,
+        "p95_ms": 315.908,
+        "p99_ms": 353.685,
+        "max_ms": 353.685,
+        "mean_ms": 246.898
+      },
+      "rows": 715,
+      "result_hash": "3637d997efee5779",
+      "equivalent": true,
+      "equivalence_note": "715 rows 3637d997efee5779 vs ref.audit_range.30d 715 rows 3637d997efee5779",
+      "plans": [
+        {
+          "execution_ms": 363.718,
+          "planning_ms": 0.085,
+          "shared_hit": 10104,
+          "shared_read": 4786,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16a_users_search_selective.sql",
+      "name": "users_search.selective",
+      "class": "name search prefix",
+      "role": "corebench",
+      "same_as": "ref.users_search.selective",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "core_api.users_search (PR-07): folded prefix of the name or (one word) of its last word, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "search_selective"
+          ]
+        }
+      ],
+      "cold_ms": 29.709,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.866,
+        "p50_ms": 3.186,
+        "p95_ms": 3.761,
+        "p99_ms": 4.608,
+        "max_ms": 5.653,
+        "mean_ms": 3.262
+      },
+      "rows": 20,
+      "result_hash": "720028c2b1cf1c36",
+      "equivalent": true,
+      "equivalence_note": "20 rows 720028c2b1cf1c36 vs ref.users_search.selective 20 rows 720028c2b1cf1c36",
+      "plans": [
+        {
+          "execution_ms": 3.749,
+          "planning_ms": 0.052,
+          "shared_hit": 22,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "16ar_users_search_selective_ref.sql",
+      "name": "ref.users_search.selective",
+      "class": "name search prefix",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR (position(' ' IN core.name_fold($1)) = 0 AND core.name_fold_last(name) LIKE core.name_fold($1) || '%')\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "search_selective"
+          ]
+        }
+      ],
+      "cold_ms": 13.916,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.443,
+        "p50_ms": 1.684,
+        "p95_ms": 2.127,
+        "p99_ms": 2.696,
+        "max_ms": 4.275,
+        "mean_ms": 1.748
+      },
+      "rows": 20,
+      "result_hash": "720028c2b1cf1c36",
+      "plans": [
+        {
+          "execution_ms": 0.082,
+          "planning_ms": 0.83,
+          "shared_hit": 4,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16b_stats_audit_range_30d_ref.sql",
+      "name": "ref.audit_range.30d",
+      "class": "stats_audit_range 30 days (PR-09)",
+      "role": "admin",
+      "compare": "ordered",
+      "note": "same days on the base table, filtered on occurred_at (partition key) before grouping, same 5-event threshold.",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, a.action, a.result, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 30)::timestamp AT TIME ZONE 'UTC')\n   AND a.occurred_at \u003c (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2, 3, 4\nHAVING count(*) \u003e= 5\n ORDER BY 1, 2, 3, 4"
+        }
+      ],
+      "cold_ms": 559.232,
+      "warm": {
+        "n": 60,
+        "min_ms": 253.639,
+        "p50_ms": 321.618,
+        "p95_ms": 444.204,
+        "p99_ms": 517.383,
+        "max_ms": 517.383,
+        "mean_ms": 336.015
+      },
+      "rows": 715,
+      "result_hash": "3637d997efee5779",
+      "plans": [
+        {
+          "execution_ms": 312.518,
+          "planning_ms": 7.411,
+          "shared_hit": 12694,
+          "shared_read": 2162,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 77676,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_* x2"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 2,
+          "audit_partitions_total": 29,
+          "subplans_removed": 27
+        }
+      ]
+    },
+    {
+      "file": "16b_users_search_low.sql",
+      "name": "users_search.low",
+      "class": "name search prefix (low selectivity)",
+      "role": "corebench",
+      "same_as": "ref.users_search.low",
+      "compare": "ordered",
+      "note": "core_api.users_search (PR-07): folded prefix of the name or (one word) of its last word, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "search_low"
+          ]
+        }
+      ],
+      "cold_ms": 22.546,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.957,
+        "p50_ms": 2.302,
+        "p95_ms": 4.714,
+        "p99_ms": 6.038,
+        "max_ms": 7.052,
+        "mean_ms": 2.616
+      },
+      "rows": 20,
+      "result_hash": "c08a30ea79a19700",
+      "equivalent": true,
+      "equivalence_note": "20 rows c08a30ea79a19700 vs ref.users_search.low 20 rows c08a30ea79a19700",
+      "plans": [
+        {
+          "execution_ms": 1.727,
+          "planning_ms": 0.022,
+          "shared_hit": 28,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "16br_users_search_low_ref.sql",
+      "name": "ref.users_search.low",
+      "class": "name search prefix (low selectivity)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR (position(' ' IN core.name_fold($1)) = 0 AND core.name_fold_last(name) LIKE core.name_fold($1) || '%')\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "search_low"
+          ]
+        }
+      ],
+      "cold_ms": 379.676,
+      "warm": {
+        "n": 87,
+        "min_ms": 191.832,
+        "p50_ms": 212.659,
+        "p95_ms": 314.908,
+        "p99_ms": 450.233,
+        "max_ms": 450.233,
+        "mean_ms": 232.269
+      },
+      "rows": 20,
+      "result_hash": "c08a30ea79a19700",
+      "plans": [
+        {
+          "execution_ms": 251.815,
+          "planning_ms": 0.738,
+          "shared_hit": 2478,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 180672,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16c_stats_audit_range_30d_by_module.sql",
+      "name": "stats_audit_range.30d_by_module",
+      "class": "stats_audit_range 30 days (PR-09)",
+      "role": "corebench",
+      "compare": "ordered",
+      "note": "the shape of stats_audit_daily.30d_by_module (day, module) summed over the function's buckets, for the latency comparison with the view. Not the same rows by design: the function drops (day, module, action, result) buckets of fewer than 5 events (Standard, 30 days: 249 buckets, 496 of 84281 events, mostly result denied), so no same-as.",
+      "steps": [
+        {
+          "sql": "SELECT day, module, sum(n)::bigint AS n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 30, (now() AT TIME ZONE 'UTC')::date + 1)\n GROUP BY day, module\n ORDER BY day, module"
+        }
+      ],
+      "cold_ms": 352.09,
+      "warm": {
+        "n": 78,
+        "min_ms": 180.25,
+        "p50_ms": 240.055,
+        "p95_ms": 365.232,
+        "p99_ms": 376.486,
+        "max_ms": 376.486,
+        "mean_ms": 257.761
+      },
+      "rows": 217,
+      "result_hash": "8c5edfc38f34f214",
+      "plans": [
+        {
+          "execution_ms": 263.325,
+          "planning_ms": 0.14,
+          "shared_hit": 13650,
+          "shared_read": 1240,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16c_users_search_empty.sql",
+      "name": "users_search.empty",
+      "class": "name search prefix (empty result)",
+      "role": "corebench",
+      "same_as": "ref.users_search.empty",
+      "compare": "ordered",
+      "note": "core_api.users_search (PR-07): folded prefix of the name or (one word) of its last word, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "search_empty"
+          ]
+        }
+      ],
+      "cold_ms": 30.588,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.864,
+        "p50_ms": 2.114,
+        "p95_ms": 5.833,
+        "p99_ms": 7.04,
+        "max_ms": 7.97,
+        "mean_ms": 2.71
+      },
+      "rows": 0,
+      "result_hash": "e3b0c44298fc1c14",
+      "equivalent": true,
+      "equivalence_note": "0 rows e3b0c44298fc1c14 vs ref.users_search.empty 0 rows e3b0c44298fc1c14",
+      "plans": [
+        {
+          "execution_ms": 1.565,
+          "planning_ms": 0.054,
+          "shared_hit": 42,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "16cr_users_search_empty_ref.sql",
+      "name": "ref.users_search.empty",
+      "class": "name search prefix (empty result)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR (position(' ' IN core.name_fold($1)) = 0 AND core.name_fold_last(name) LIKE core.name_fold($1) || '%')\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "search_empty"
+          ]
+        }
+      ],
+      "cold_ms": 8.494,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.837,
+        "p50_ms": 1.026,
+        "p95_ms": 2.633,
+        "p99_ms": 4.156,
+        "max_ms": 4.962,
+        "mean_ms": 1.264
+      },
+      "rows": 0,
+      "result_hash": "e3b0c44298fc1c14",
+      "plans": [
+        {
+          "execution_ms": 0.078,
+          "planning_ms": 0.916,
+          "shared_hit": 6,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Sort \u003e BitmapOr",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_name_fold_idx)",
+            "Bitmap Index Scan (users_name_last_idx)"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16d_stats_audit_range_366d.sql",
+      "name": "stats_audit_range.366d",
+      "class": "stats_audit_range 366 days (PR-09, the maximum range)",
+      "role": "corebench",
+      "same_as": "ref.audit_range.366d",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT day, module, action, result, n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 365, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, module, action, result"
+        }
+      ],
+      "cold_ms": 2100.52,
+      "warm": {
+        "n": 30,
+        "min_ms": 1754.922,
+        "p50_ms": 1982.944,
+        "p95_ms": 2329.768,
+        "p99_ms": 2717.19,
+        "max_ms": 2717.19,
+        "mean_ms": 2008.489
+      },
+      "rows": 8461,
+      "result_hash": "ce8ee907db785cb0",
+      "equivalent": true,
+      "equivalence_note": "8461 rows ce8ee907db785cb0 vs ref.audit_range.366d 8461 rows ce8ee907db785cb0",
+      "plans": [
+        {
+          "execution_ms": 1778.133,
+          "planning_ms": 0.087,
+          "shared_hit": 15110,
+          "shared_read": 105305,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16d_users_search_unaccented.sql",
+      "name": "users_search.unaccented",
+      "class": "name search prefix (unaccented input)",
+      "role": "corebench",
+      "same_as": "ref.users_search.unaccented",
+      "compare": "ordered",
+      "note": "core_api.users_search (PR-07): folded prefix of the name or (one word) of its last word, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "search_unaccented"
+          ]
+        }
+      ],
+      "cold_ms": 27.274,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.586,
+        "p50_ms": 1.922,
+        "p95_ms": 4.072,
+        "p99_ms": 5.024,
+        "max_ms": 8.108,
+        "mean_ms": 2.261
+      },
+      "rows": 20,
+      "result_hash": "3ccb06e0b33c7720",
+      "equivalent": true,
+      "equivalence_note": "20 rows 3ccb06e0b33c7720 vs ref.users_search.unaccented 20 rows 3ccb06e0b33c7720",
+      "plans": [
+        {
+          "execution_ms": 1.24,
+          "planning_ms": 0.021,
+          "shared_hit": 22,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "16dr_users_search_unaccented_ref.sql",
+      "name": "ref.users_search.unaccented",
+      "class": "name search prefix (unaccented input)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR (position(' ' IN core.name_fold($1)) = 0 AND core.name_fold_last(name) LIKE core.name_fold($1) || '%')\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "search_unaccented"
+          ]
+        }
+      ],
+      "cold_ms": 8.208,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.797,
+        "p50_ms": 1.363,
+        "p95_ms": 2.599,
+        "p99_ms": 3.538,
+        "max_ms": 4.264,
+        "mean_ms": 1.508
+      },
+      "rows": 20,
+      "result_hash": "3ccb06e0b33c7720",
+      "plans": [
+        {
+          "execution_ms": 0.074,
+          "planning_ms": 0.62,
+          "shared_hit": 4,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16e_stats_audit_range_366d_ref.sql",
+      "name": "ref.audit_range.366d",
+      "class": "stats_audit_range 366 days (PR-09, the maximum range)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, a.action, a.result, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 365)::timestamp AT TIME ZONE 'UTC')\n   AND a.occurred_at \u003c (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2, 3, 4\nHAVING count(*) \u003e= 5\n ORDER BY 1, 2, 3, 4"
+        }
+      ],
+      "cold_ms": 2778.903,
+      "warm": {
+        "n": 30,
+        "min_ms": 2637.551,
+        "p50_ms": 3475.497,
+        "p95_ms": 4314.269,
+        "p99_ms": 4541.93,
+        "max_ms": 4541.93,
+        "mean_ms": 3479.354
+      },
+      "rows": 8461,
+      "result_hash": "ce8ee907db785cb0",
+      "plans": [
+        {
+          "execution_ms": 3815.002,
+          "planning_ms": 12.302,
+          "shared_hit": 9462,
+          "shared_read": 110852,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 78912,
+          "shape": "SortedAggregate \u003e Gather Merge \u003e Sort \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_* x13"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 13,
+          "audit_partitions_total": 29,
+          "subplans_removed": 16
+        }
+      ]
+    },
+    {
+      "file": "16e_users_search_word.sql",
+      "name": "users_search.word",
+      "class": "name search last-word prefix",
+      "role": "corebench",
+      "same_as": "ref.users_search.word",
+      "compare": "ordered",
+      "note": "core_api.users_search (PR-07): folded prefix of the name or (one word) of its last word, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "search_contains"
+          ]
+        }
+      ],
+      "cold_ms": 25.129,
+      "warm": {
+        "n": 200,
+        "min_ms": 7.277,
+        "p50_ms": 9.51,
+        "p95_ms": 15.145,
+        "p99_ms": 16.658,
+        "max_ms": 23.73,
+        "mean_ms": 10.755
+      },
+      "rows": 20,
+      "result_hash": "2322d46a083da977",
+      "equivalent": true,
+      "equivalence_note": "20 rows 2322d46a083da977 vs ref.users_search.word 20 rows 2322d46a083da977",
+      "plans": [
+        {
+          "execution_ms": 12.65,
+          "planning_ms": 0.038,
+          "shared_hit": 73,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "16er_users_search_word_ref.sql",
+      "name": "ref.users_search.word",
+      "class": "name search last-word prefix",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR (position(' ' IN core.name_fold($1)) = 0 AND core.name_fold_last(name) LIKE core.name_fold($1) || '%')\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "search_contains"
+          ]
+        }
+      ],
+      "cold_ms": 24.709,
+      "warm": {
+        "n": 200,
+        "min_ms": 6.193,
+        "p50_ms": 9.804,
+        "p95_ms": 22.764,
+        "p99_ms": 30.021,
+        "max_ms": 32.52,
+        "mean_ms": 11.192
+      },
+      "rows": 20,
+      "result_hash": "2322d46a083da977",
+      "plans": [
+        {
+          "execution_ms": 5.202,
+          "planning_ms": 0.586,
+          "shared_hit": 50,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 3917,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16f_stats_audit_range_7d.sql",
+      "name": "stats_audit_range.7d",
+      "class": "stats_audit_range 7 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.audit_range.7d",
+      "compare": "ordered",
+      "concurrency": true,
+      "steps": [
+        {
+          "sql": "SELECT day, module, action, result, n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 7, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, module, action, result"
+        }
+      ],
+      "cold_ms": 157.867,
+      "warm": {
+        "n": 133,
+        "min_ms": 94.802,
+        "p50_ms": 131.359,
+        "p95_ms": 235.112,
+        "p99_ms": 295.155,
+        "max_ms": 356.262,
+        "mean_ms": 150.868
+      },
+      "rows": 174,
+      "result_hash": "17f08e533eae18ea",
+      "equivalent": true,
+      "equivalence_note": "174 rows 17f08e533eae18ea vs ref.audit_range.7d 174 rows 17f08e533eae18ea",
+      "plans": [
+        {
+          "execution_ms": 183.813,
+          "planning_ms": 0.087,
+          "shared_hit": 5162,
+          "shared_read": 277,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16f_stats_audit_range_90d.sql",
+      "name": "stats_audit_range.90d",
+      "class": "stats_audit_range 90 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.audit_range.90d",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT day, module, action, result, n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 90, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, module, action, result"
+        }
+      ],
+      "cold_ms": 702.87,
+      "warm": {
+        "n": 30,
+        "min_ms": 571.27,
+        "p50_ms": 750.144,
+        "p95_ms": 979.771,
+        "p99_ms": 1015.25,
+        "max_ms": 1015.25,
+        "mean_ms": 759.24
+      },
+      "rows": 2095,
+      "result_hash": "9bd0ff133e92bd54",
+      "equivalent": true,
+      "equivalence_note": "2095 rows 9bd0ff133e92bd54 vs ref.audit_range.90d 2095 rows 9bd0ff133e92bd54",
+      "plans": [
+        {
+          "execution_ms": 724.507,
+          "planning_ms": 0.117,
+          "shared_hit": 12954,
+          "shared_read": 21160,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16g_stats_audit_range_7d_ref.sql",
+      "name": "ref.audit_range.7d",
+      "class": "stats_audit_range 7 days (PR-09)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, a.action, a.result, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 7)::timestamp AT TIME ZONE 'UTC')\n   AND a.occurred_at \u003c (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2, 3, 4\nHAVING count(*) \u003e= 5\n ORDER BY 1, 2, 3, 4"
+        }
+      ],
+      "cold_ms": 257.377,
+      "warm": {
+        "n": 101,
+        "min_ms": 141.533,
+        "p50_ms": 200.918,
+        "p95_ms": 231.925,
+        "p99_ms": 246.198,
+        "max_ms": 267.91,
+        "mean_ms": 199.636
+      },
+      "rows": 174,
+      "result_hash": "17f08e533eae18ea",
+      "plans": [
+        {
+          "execution_ms": 218.866,
+          "planning_ms": 10.42,
+          "shared_hit": 5414,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 45664,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_*"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 1,
+          "audit_partitions_total": 29,
+          "subplans_removed": 28
+        }
+      ]
+    },
+    {
+      "file": "16g_stats_audit_range_90d_ref.sql",
+      "name": "ref.audit_range.90d",
+      "class": "stats_audit_range 90 days (PR-09)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, a.action, a.result, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 90)::timestamp AT TIME ZONE 'UTC')\n   AND a.occurred_at \u003c (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2, 3, 4\nHAVING count(*) \u003e= 5\n ORDER BY 1, 2, 3, 4"
+        }
+      ],
+      "cold_ms": 1258.539,
+      "warm": {
+        "n": 30,
+        "min_ms": 774.411,
+        "p50_ms": 1008.204,
+        "p95_ms": 1221.608,
+        "p99_ms": 1227.865,
+        "max_ms": 1227.865,
+        "mean_ms": 1020.435
+      },
+      "rows": 2095,
+      "result_hash": "9bd0ff133e92bd54",
+      "plans": [
+        {
+          "execution_ms": 946.86,
+          "planning_ms": 12.642,
+          "shared_hit": 15497,
+          "shared_read": 18565,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 246722,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_* x4"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 4,
+          "audit_partitions_total": 29,
+          "subplans_removed": 25
+        }
+      ]
+    },
+    {
+      "file": "17a_stats_logins_range_30d.sql",
+      "name": "stats_logins_range.30d",
+      "class": "stats_logins_range 30 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.logins.30d",
+      "compare": "ordered",
+      "note": "the window of stats_logins_daily.30d ([today - 30, today + 1) UTC) through the range function (no threshold: the same rows as the view and as the base table). Inner plan: auto_explain (see README, PR-09).",
+      "steps": [
+        {
+          "sql": "SELECT day, result, n\n  FROM core_api.stats_logins_range((now() AT TIME ZONE 'UTC')::date - 30, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, result"
+        }
+      ],
+      "cold_ms": 261.032,
+      "warm": {
+        "n": 84,
+        "min_ms": 169.298,
+        "p50_ms": 242.954,
+        "p95_ms": 285.487,
+        "p99_ms": 315.959,
+        "max_ms": 315.959,
+        "mean_ms": 240.44
+      },
+      "rows": 62,
+      "result_hash": "afb4cb508e34dabb",
+      "equivalent": true,
+      "equivalence_note": "62 rows afb4cb508e34dabb vs ref.logins.30d 62 rows afb4cb508e34dabb",
+      "plans": [
+        {
+          "execution_ms": 276.348,
+          "planning_ms": 0.081,
+          "shared_hit": 13612,
+          "shared_read": 1275,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "17a_users_page_first.sql",
+      "name": "users_page.first_page",
+      "class": "directory keyset pagination",
+      "role": "corebench",
+      "same_as": "ref.users_page.first_page",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "core_api.users_page (PR-07): the first page of the directory in (folded name, id) order.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_page(NULL, NULL, 50)"
+        }
+      ],
+      "cold_ms": 28.789,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.176,
+        "p50_ms": 2.936,
+        "p95_ms": 4.671,
+        "p99_ms": 6.256,
+        "max_ms": 6.844,
+        "mean_ms": 3.11
+      },
+      "rows": 50,
+      "result_hash": "bc19b74a87c22d7c",
+      "equivalent": true,
+      "equivalence_note": "50 rows bc19b74a87c22d7c vs ref.users_page.first_page 50 rows bc19b74a87c22d7c",
+      "plans": [
+        {
+          "execution_ms": 1.577,
+          "planning_ms": 0.033,
+          "shared_hit": 20,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "17b_users_page_first_ref.sql",
+      "name": "ref.users_page.first_page",
+      "class": "directory keyset pagination",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 50"
+        }
+      ],
+      "cold_ms": 16.748,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.542,
+        "p50_ms": 0.868,
+        "p95_ms": 2.269,
+        "p99_ms": 4.508,
+        "max_ms": 4.73,
+        "mean_ms": 1.056
+      },
+      "rows": 50,
+      "result_hash": "bc19b74a87c22d7c",
+      "plans": [
+        {
+          "execution_ms": 0.107,
+          "planning_ms": 0.345,
+          "shared_hit": 4,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "17c_users_page_mid.sql",
+      "name": "users_page.keyset_mid",
+      "class": "directory keyset pagination",
+      "role": "corebench",
+      "same_as": "ref.users_page.keyset_mid",
+      "compare": "ordered",
+      "note": "the page after a cursor in the middle of the directory; cursor = (name, id) of the last row, folded by the function.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_page($1, $2, 50)",
+          "params": [
+            "dir_cursor_name",
+            "dir_cursor_id"
+          ]
+        }
+      ],
+      "cold_ms": 22.382,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.391,
+        "p50_ms": 3.042,
+        "p95_ms": 5.312,
+        "p99_ms": 6.745,
+        "max_ms": 8.689,
+        "mean_ms": 3.35
+      },
+      "rows": 50,
+      "result_hash": "e8427f43d3981bb8",
+      "equivalent": true,
+      "equivalence_note": "50 rows e8427f43d3981bb8 vs ref.users_page.keyset_mid 50 rows e8427f43d3981bb8",
+      "plans": [
+        {
+          "execution_ms": 1.892,
+          "planning_ms": 0.034,
+          "shared_hit": 21,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "17d_users_page_mid_ref.sql",
+      "name": "ref.users_page.keyset_mid",
+      "class": "directory keyset pagination",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE (core.name_fold(name) COLLATE \"C\", id) \u003e (core.name_fold($1) COLLATE \"C\", $2::uuid)\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 50",
+          "params": [
+            "dir_cursor_name",
+            "dir_cursor_id"
+          ]
+        }
+      ],
+      "cold_ms": 12.006,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.76,
+        "p50_ms": 1.065,
+        "p95_ms": 2.015,
+        "p99_ms": 3.554,
+        "max_ms": 4.954,
+        "mean_ms": 1.189
+      },
+      "rows": 50,
+      "result_hash": "e8427f43d3981bb8",
+      "plans": [
+        {
+          "execution_ms": 0.19,
+          "planning_ms": 1.018,
+          "shared_hit": 5,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "17e_stats_logins_range_7d.sql",
+      "name": "stats_logins_range.7d",
+      "class": "stats_logins_range 7 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.logins.7d",
+      "compare": "ordered",
+      "note": "the window of stats_logins_daily.7d ([today - 7, today + 1) UTC) through the range function (no threshold: the same rows as the view and as the base table). Inner plan: auto_explain (see README, PR-09).",
+      "steps": [
+        {
+          "sql": "SELECT day, result, n\n  FROM core_api.stats_logins_range((now() AT TIME ZONE 'UTC')::date - 7, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, result"
+        }
+      ],
+      "cold_ms": 123.898,
+      "warm": {
+        "n": 200,
+        "min_ms": 36.557,
+        "p50_ms": 47.473,
+        "p95_ms": 71.207,
+        "p99_ms": 95.37,
+        "max_ms": 115.296,
+        "mean_ms": 52.435
+      },
+      "rows": 16,
+      "result_hash": "50f02275e040e908",
+      "equivalent": true,
+      "equivalence_note": "16 rows 50f02275e040e908 vs ref.logins.7d 16 rows 50f02275e040e908",
+      "plans": [
+        {
+          "execution_ms": 67.13,
+          "planning_ms": 0.079,
+          "shared_hit": 2589,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "17e_stats_logins_range_90d.sql",
+      "name": "stats_logins_range.90d",
+      "class": "stats_logins_range 90 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.logins.90d",
+      "compare": "ordered",
+      "note": "the window of stats_logins_daily.90d ([today - 90, today + 1) UTC) through the range function (no threshold: the same rows as the view and as the base table). Inner plan: auto_explain (see README, PR-09).",
+      "steps": [
+        {
+          "sql": "SELECT day, result, n\n  FROM core_api.stats_logins_range((now() AT TIME ZONE 'UTC')::date - 90, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, result"
+        }
+      ],
+      "cold_ms": 483.048,
+      "warm": {
+        "n": 49,
+        "min_ms": 278.76,
+        "p50_ms": 407.39,
+        "p95_ms": 565.302,
+        "p99_ms": 603.857,
+        "max_ms": 603.857,
+        "mean_ms": 414.842
+      },
+      "rows": 182,
+      "result_hash": "0bc88f8d3ed48a11",
+      "equivalent": true,
+      "equivalence_note": "182 rows 0bc88f8d3ed48a11 vs ref.logins.90d 182 rows 0bc88f8d3ed48a11",
+      "plans": [
+        {
+          "execution_ms": 302.826,
+          "planning_ms": 0.053,
+          "shared_hit": 15933,
+          "shared_read": 13010,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "17f_logins_7d_ref.sql",
+      "name": "ref.logins.7d",
+      "class": "stats_logins_daily 7 days",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day,\n       CASE WHEN a.result = 'success' AND a.action \u003c\u003e 'auth.login_failed' THEN 'success' ELSE 'failure' END AS result,\n       count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.action IN ('auth.login', 'sso.login', 'auth.login_failed')\n   AND a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 7)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2\n ORDER BY 1, 2"
+        }
+      ],
+      "cold_ms": 92.292,
+      "warm": {
+        "n": 200,
+        "min_ms": 29.638,
+        "p50_ms": 39.164,
+        "p95_ms": 65.923,
+        "p99_ms": 74.285,
+        "max_ms": 88.591,
+        "mean_ms": 43.138
+      },
+      "rows": 16,
+      "result_hash": "50f02275e040e908",
+      "plans": [
+        {
+          "execution_ms": 81.507,
+          "planning_ms": 10.814,
+          "shared_hit": 2567,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Bitmap Heap Scan audit_events_*",
+            "Bitmap Index Scan (audit_events_2026_12_action_occurred_at_idx)",
+            "Seq Scan audit_events_* x4"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 5,
+          "audit_partitions_total": 29,
+          "subplans_removed": 24
+        }
+      ]
+    },
+    {
+      "file": "17f_logins_90d_ref.sql",
+      "name": "ref.logins.90d",
+      "class": "stats_logins_daily 90 days",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day,\n       CASE WHEN a.result = 'success' AND a.action \u003c\u003e 'auth.login_failed' THEN 'success' ELSE 'failure' END AS result,\n       count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.action IN ('auth.login', 'sso.login', 'auth.login_failed')\n   AND a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 90)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2\n ORDER BY 1, 2"
+        }
+      ],
+      "cold_ms": 398.27,
+      "warm": {
+        "n": 41,
+        "min_ms": 367.518,
+        "p50_ms": 497.445,
+        "p95_ms": 578.807,
+        "p99_ms": 590.749,
+        "max_ms": 590.749,
+        "mean_ms": 496.872
+      },
+      "rows": 182,
+      "result_hash": "0bc88f8d3ed48a11",
+      "plans": [
+        {
+          "execution_ms": 506.336,
+          "planning_ms": 12.822,
+          "shared_hit": 15722,
+          "shared_read": 13175,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 390585,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Bitmap Heap Scan audit_events_*",
+            "Bitmap Index Scan (audit_events_2026_09_action_occurred_at_idx)",
+            "Seq Scan audit_events_* x7"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 8,
+          "audit_partitions_total": 29,
+          "subplans_removed": 21
+        }
+      ]
+    },
+    {
+      "file": "18a_groups_search.sql",
+      "name": "groups_search.prefix",
+      "class": "group search prefix",
+      "role": "corebench",
+      "same_as": "ref.groups_search.prefix",
+      "compare": "ordered",
+      "note": "core_api.groups_search (PR-08): folded word-prefix match, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core_api.groups_search($1, NULL, NULL, 20)",
+          "params": [
+            "group_search"
+          ]
+        }
+      ],
+      "cold_ms": 278.557,
+      "warm": {
+        "n": 200,
+        "min_ms": 13.439,
+        "p50_ms": 24.034,
+        "p95_ms": 30.46,
+        "p99_ms": 45.944,
+        "max_ms": 47.913,
+        "mean_ms": 22.343
+      },
+      "rows": 20,
+      "result_hash": "b5927d0067464482",
+      "equivalent": true,
+      "equivalence_note": "20 rows b5927d0067464482 vs ref.groups_search.prefix 20 rows b5927d0067464482",
+      "plans": [
+        {
+          "execution_ms": 12.591,
+          "planning_ms": 0.029,
+          "shared_hit": 763,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "18b_groups_search_ref.sql",
+      "name": "ref.groups_search.prefix",
+      "class": "group search prefix",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core.groups\n WHERE (core.name_fold(name) LIKE core.name_fold($1) || '%' OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%')\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "group_search"
+          ]
+        }
+      ],
+      "cold_ms": 33.394,
+      "warm": {
+        "n": 200,
+        "min_ms": 12.832,
+        "p50_ms": 24.943,
+        "p95_ms": 31.203,
+        "p99_ms": 46.287,
+        "max_ms": 49.922,
+        "mean_ms": 23.91
+      },
+      "rows": 20,
+      "result_hash": "b5927d0067464482",
+      "plans": [
+        {
+          "execution_ms": 24.408,
+          "planning_ms": 0.871,
+          "shared_hit": 747,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 37503,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan groups (groups_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "18c_groups_page_first.sql",
+      "name": "groups_page.first_page",
+      "class": "group pagination",
+      "role": "corebench",
+      "same_as": "ref.groups_page.first_page",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core_api.groups_page(NULL, NULL, 100)"
+        }
+      ],
+      "cold_ms": 16.962,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.513,
+        "p50_ms": 3.166,
+        "p95_ms": 4.218,
+        "p99_ms": 5.38,
+        "max_ms": 5.773,
+        "mean_ms": 3.303
+      },
+      "rows": 100,
+      "result_hash": "337fe3687e765413",
+      "equivalent": true,
+      "equivalence_note": "100 rows 337fe3687e765413 vs ref.groups_page.first_page 100 rows 337fe3687e765413",
+      "plans": [
+        {
+          "execution_ms": 1.964,
+          "planning_ms": 0.038,
+          "shared_hit": 19,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "18d_groups_page_first_ref.sql",
+      "name": "ref.groups_page.first_page",
+      "class": "group pagination",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core.groups\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 100"
+        }
+      ],
+      "cold_ms": 8.391,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.769,
+        "p50_ms": 1.019,
+        "p95_ms": 1.547,
+        "p99_ms": 2.255,
+        "max_ms": 2.494,
+        "mean_ms": 1.073
+      },
+      "rows": 100,
+      "result_hash": "337fe3687e765413",
+      "plans": [
+        {
+          "execution_ms": 0.117,
+          "planning_ms": 0.299,
+          "shared_hit": 5,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan groups (groups_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "19a_group_members_page_huge.sql",
+      "name": "group_members_page.huge_group",
+      "class": "group members page",
+      "role": "corebench",
+      "same_as": "ref.group_members.huge_group_page",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "core_api.group_members_page (PR-08): keyset page of 200 in the middle of the biggest group.",
+      "steps": [
+        {
+          "sql": "SELECT group_id, user_id FROM core_api.group_members_page($1, $2, 200)",
+          "params": [
+            "group_huge",
+            "members_cursor"
+          ]
+        }
+      ],
+      "cold_ms": 29.752,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.725,
+        "p50_ms": 3.194,
+        "p95_ms": 4.125,
+        "p99_ms": 4.542,
+        "max_ms": 4.624,
+        "mean_ms": 3.309
+      },
+      "rows": 200,
+      "result_hash": "9d7e339f1a09ca1e",
+      "equivalent": true,
+      "equivalence_note": "200 rows 9d7e339f1a09ca1e vs ref.group_members.huge_group_page 200 rows 9d7e339f1a09ca1e",
+      "plans": [
+        {
+          "execution_ms": 2.111,
+          "planning_ms": 0.069,
+          "shared_hit": 241,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "19b_group_members_page_small.sql",
+      "name": "group_members_page.small_group",
+      "class": "group members page",
+      "role": "corebench",
+      "same_as": "ref.group_members.small_group_page",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT group_id, user_id FROM core_api.group_members_page($1, NULL, 200)",
+          "params": [
+            "group_small"
+          ]
+        }
+      ],
+      "cold_ms": 20.565,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.981,
+        "p50_ms": 2.252,
+        "p95_ms": 3.075,
+        "p99_ms": 3.726,
+        "max_ms": 4.16,
+        "mean_ms": 2.357
+      },
+      "rows": 4,
+      "result_hash": "298ae645995f8388",
+      "equivalent": true,
+      "equivalence_note": "4 rows 298ae645995f8388 vs ref.group_members.small_group_page 4 rows 298ae645995f8388",
+      "plans": [
+        {
+          "execution_ms": 1.45,
+          "planning_ms": 0.038,
+          "shared_hit": 18,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "19c_group_members_small_page_ref.sql",
+      "name": "ref.group_members.small_group_page",
+      "class": "group members page",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT group_id, user_id FROM core.group_members\n WHERE group_id = $1 AND (expires_at IS NULL OR expires_at \u003e now())\n ORDER BY user_id\n LIMIT 200",
+          "params": [
+            "group_small"
+          ]
+        }
+      ],
+      "cold_ms": 7.867,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.708,
+        "p50_ms": 0.941,
+        "p95_ms": 1.286,
+        "p99_ms": 1.559,
+        "max_ms": 1.863,
+        "mean_ms": 0.964
+      },
+      "rows": 4,
+      "result_hash": "298ae645995f8388",
+      "plans": [
+        {
+          "execution_ms": 0.366,
+          "planning_ms": 0.219,
+          "shared_hit": 4,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 1,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Bitmap Heap Scan group_members",
+            "Bitmap Index Scan (group_members_pkey)"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "19d_group_members_page_names.sql",
+      "name": "group_members_page.huge_group_with_names",
+      "class": "group members page (with names, two-step)",
+      "role": "corebench",
+      "compare": "ordered",
+      "note": "the recommended pattern for a member list with names: one page of ids, then one = ANY on users_directory.",
+      "steps": [
+        {
+          "sql": "SELECT group_id, user_id FROM core_api.group_members_page($1, $2, 200)",
+          "params": [
+            "group_huge",
+            "members_cursor"
+          ]
+        },
+        {
+          "sql": "SELECT id, name, status FROM core_api.users_directory WHERE id = ANY($1)",
+          "params": [
+            "@prev.user_id"
+          ],
+          "enrich": "user_id=id"
+        }
+      ],
+      "cold_ms": 38.208,
+      "warm": {
+        "n": 200,
+        "min_ms": 8.295,
+        "p50_ms": 10.308,
+        "p95_ms": 13.48,
+        "p99_ms": 14.618,
+        "max_ms": 17.086,
+        "mean_ms": 10.584
+      },
+      "rows": 200,
+      "result_hash": "33a82471a9b1ba67",
+      "plans": [
+        {
+          "execution_ms": 1.846,
+          "planning_ms": 0.036,
+          "shared_hit": 241,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        },
+        {
+          "execution_ms": 2.925,
+          "planning_ms": 0.516,
+          "shared_hit": 811,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Subquery Scan",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "19e_user_groups_page.sql",
+      "name": "user_groups_page.many_groups",
+      "class": "groups of a user",
+      "role": "corebench",
+      "same_as": "ref.user_groups_page.many_groups",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT group_id, user_id FROM core_api.user_groups_page($1, NULL, 200)",
+          "params": [
+            "user_many_groups"
+          ]
+        }
+      ],
+      "cold_ms": 17.794,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.171,
+        "p50_ms": 2.763,
+        "p95_ms": 3.697,
+        "p99_ms": 4.651,
+        "max_ms": 5.797,
+        "mean_ms": 2.911
+      },
+      "rows": 15,
+      "result_hash": "91d7c6597395e25a",
+      "equivalent": true,
+      "equivalence_note": "15 rows 91d7c6597395e25a vs ref.user_groups_page.many_groups 15 rows 91d7c6597395e25a",
+      "plans": [
+        {
+          "execution_ms": 1.944,
+          "planning_ms": 0.037,
+          "shared_hit": 33,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "19f_user_groups_page_ref.sql",
+      "name": "ref.user_groups_page.many_groups",
+      "class": "groups of a user",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT group_id, user_id FROM core.group_members\n WHERE user_id = $1 AND (expires_at IS NULL OR expires_at \u003e now())\n ORDER BY group_id\n LIMIT 200",
+          "params": [
+            "user_many_groups"
+          ]
+        }
+      ],
+      "cold_ms": 7.639,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.636,
+        "p50_ms": 0.937,
+        "p95_ms": 1.953,
+        "p99_ms": 2.585,
+        "max_ms": 3.127,
+        "mean_ms": 1.049
+      },
+      "rows": 15,
+      "result_hash": "91d7c6597395e25a",
+      "plans": [
+        {
+          "execution_ms": 0.14,
+          "planning_ms": 0.3,
+          "shared_hit": 19,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 1,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Bitmap Heap Scan group_members",
+            "Bitmap Index Scan (group_members_user_idx)"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "19g_group_has_member.sql",
+      "name": "group_has_member.huge_group",
+      "class": "membership check",
+      "role": "corebench",
+      "same_as": "ref.group_has_member.huge_group",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT core_api.group_has_member($1, $2) AS member",
+          "params": [
+            "group_huge",
+            "members_cursor"
+          ]
+        }
+      ],
+      "cold_ms": 16.555,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.691,
+        "p50_ms": 2.435,
+        "p95_ms": 3.596,
+        "p99_ms": 4.273,
+        "max_ms": 4.364,
+        "mean_ms": 2.541
+      },
+      "rows": 1,
+      "result_hash": "b5bea41b6c623f7c",
+      "equivalent": true,
+      "equivalence_note": "1 rows b5bea41b6c623f7c vs ref.group_has_member.huge_group 1 rows b5bea41b6c623f7c",
+      "plans": [
+        {
+          "execution_ms": 1.338,
+          "planning_ms": 0.022,
+          "shared_hit": 18,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Result",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "19h_group_has_member_ref.sql",
+      "name": "ref.group_has_member.huge_group",
+      "class": "membership check",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT EXISTS (SELECT 1 FROM core.group_members\n                WHERE group_id = $1 AND user_id = $2 AND (expires_at IS NULL OR expires_at \u003e now())) AS member",
+          "params": [
+            "group_huge",
+            "members_cursor"
+          ]
+        }
+      ],
+      "cold_ms": 7.163,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.482,
+        "p50_ms": 0.69,
+        "p95_ms": 0.9,
+        "p99_ms": 1.248,
+        "max_ms": 1.575,
+        "mean_ms": 0.713
+      },
+      "rows": 1,
+      "result_hash": "b5bea41b6c623f7c",
+      "plans": [
+        {
+          "execution_ms": 0.072,
+          "planning_ms": 0.369,
+          "shared_hit": 4,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Result",
+          "scans": [
+            "Index Scan group_members (group_members_pkey)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "20a_users_search_selective_default_planner.sql",
+      "name": "users_search.selective.default_planner",
+      "class": "name search prefix (default planner)",
+      "role": "corebench",
+      "same_as": "ref.users_search.selective",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "bench copy of core_api.users_search WITHOUT enable_seqscan/enable_bitmapscan off (fixtures/planner_variants.sql); compare with users_search.selective",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.bench_users_search_default_planner($1, NULL, NULL, 20)",
+          "params": [
+            "search_selective"
+          ]
+        }
+      ],
+      "cold_ms": 23.972,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.406,
+        "p50_ms": 3.217,
+        "p95_ms": 4.534,
+        "p99_ms": 5.058,
+        "max_ms": 6.109,
+        "mean_ms": 3.415
+      },
+      "rows": 20,
+      "result_hash": "720028c2b1cf1c36",
+      "equivalent": true,
+      "equivalence_note": "20 rows 720028c2b1cf1c36 vs ref.users_search.selective 20 rows 720028c2b1cf1c36",
+      "plans": [
+        {
+          "execution_ms": 2.247,
+          "planning_ms": 0.036,
+          "shared_hit": 20,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "20b_users_search_low_default_planner.sql",
+      "name": "users_search.low.default_planner",
+      "class": "name search prefix low selectivity (default planner)",
+      "role": "corebench",
+      "same_as": "ref.users_search.low",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "bench copy of core_api.users_search WITHOUT enable_seqscan/enable_bitmapscan off (fixtures/planner_variants.sql); compare with users_search.low",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.bench_users_search_default_planner($1, NULL, NULL, 20)",
+          "params": [
+            "search_low"
+          ]
+        }
+      ],
+      "cold_ms": 26.631,
+      "warm": {
+        "n": 200,
+        "min_ms": 3.431,
+        "p50_ms": 3.937,
+        "p95_ms": 5.522,
+        "p99_ms": 5.835,
+        "max_ms": 6.174,
+        "mean_ms": 4.123
+      },
+      "rows": 20,
+      "result_hash": "c08a30ea79a19700",
+      "equivalent": true,
+      "equivalence_note": "20 rows c08a30ea79a19700 vs ref.users_search.low 20 rows c08a30ea79a19700",
+      "plans": [
+        {
+          "execution_ms": 3.306,
+          "planning_ms": 0.035,
+          "shared_hit": 26,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "20c_users_search_empty_default_planner.sql",
+      "name": "users_search.empty.default_planner",
+      "class": "name search prefix empty (default planner)",
+      "role": "corebench",
+      "same_as": "ref.users_search.empty",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "bench copy of core_api.users_search WITHOUT enable_seqscan/enable_bitmapscan off (fixtures/planner_variants.sql); compare with users_search.empty",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.bench_users_search_default_planner($1, NULL, NULL, 20)",
+          "params": [
+            "search_empty"
+          ]
+        }
+      ],
+      "cold_ms": 21.905,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.009,
+        "p50_ms": 3.723,
+        "p95_ms": 5.225,
+        "p99_ms": 6.182,
+        "max_ms": 7.722,
+        "mean_ms": 3.867
+      },
+      "rows": 0,
+      "result_hash": "e3b0c44298fc1c14",
+      "equivalent": true,
+      "equivalence_note": "0 rows e3b0c44298fc1c14 vs ref.users_search.empty 0 rows e3b0c44298fc1c14",
+      "plans": [
+        {
+          "execution_ms": 2.912,
+          "planning_ms": 0.035,
+          "shared_hit": 40,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "20d_users_search_unaccented_default_planner.sql",
+      "name": "users_search.unaccented.default_planner",
+      "class": "name search unaccented (default planner)",
+      "role": "corebench",
+      "same_as": "ref.users_search.unaccented",
+      "compare": "ordered",
+      "note": "bench copy of core_api.users_search WITHOUT enable_seqscan/enable_bitmapscan off (fixtures/planner_variants.sql); compare with users_search.unaccented",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.bench_users_search_default_planner($1, NULL, NULL, 20)",
+          "params": [
+            "search_unaccented"
+          ]
+        }
+      ],
+      "cold_ms": 18.704,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.925,
+        "p50_ms": 3.207,
+        "p95_ms": 4.086,
+        "p99_ms": 5.324,
+        "max_ms": 6,
+        "mean_ms": 3.292
+      },
+      "rows": 20,
+      "result_hash": "3ccb06e0b33c7720",
+      "equivalent": true,
+      "equivalence_note": "20 rows 3ccb06e0b33c7720 vs ref.users_search.unaccented 20 rows 3ccb06e0b33c7720",
+      "plans": [
+        {
+          "execution_ms": 2.28,
+          "planning_ms": 0.035,
+          "shared_hit": 20,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "20e_users_search_word_default_planner.sql",
+      "name": "users_search.word.default_planner",
+      "class": "name search last word (default planner)",
+      "role": "corebench",
+      "same_as": "ref.users_search.word",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "bench copy of core_api.users_search WITHOUT enable_seqscan/enable_bitmapscan off (fixtures/planner_variants.sql); compare with users_search.word",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.bench_users_search_default_planner($1, NULL, NULL, 20)",
+          "params": [
+            "search_contains"
+          ]
+        }
+      ],
+      "cold_ms": 36.919,
+      "warm": {
+        "n": 200,
+        "min_ms": 8.707,
+        "p50_ms": 14.291,
+        "p95_ms": 24.881,
+        "p99_ms": 25.999,
+        "max_ms": 26.882,
+        "mean_ms": 15.483
+      },
+      "rows": 20,
+      "result_hash": "2322d46a083da977",
+      "equivalent": true,
+      "equivalence_note": "20 rows 2322d46a083da977 vs ref.users_search.word 20 rows 2322d46a083da977",
+      "plans": [
+        {
+          "execution_ms": 14.752,
+          "planning_ms": 0.08,
+          "shared_hit": 71,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "20f_groups_search_default_planner.sql",
+      "name": "groups_search.prefix.default_planner",
+      "class": "group search prefix (default planner)",
+      "role": "corebench",
+      "same_as": "ref.groups_search.prefix",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "bench copy of core_api.groups_search WITHOUT the planner settings; compare with groups_search.prefix",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core_api.bench_groups_search_default_planner($1, NULL, NULL, 20)",
+          "params": [
+            "group_search"
+          ]
+        }
+      ],
+      "cold_ms": 65.963,
+      "warm": {
+        "n": 200,
+        "min_ms": 12.781,
+        "p50_ms": 20.494,
+        "p95_ms": 27.361,
+        "p99_ms": 37.427,
+        "max_ms": 41.554,
+        "mean_ms": 20.654
+      },
+      "rows": 20,
+      "result_hash": "b5927d0067464482",
+      "equivalent": true,
+      "equivalence_note": "20 rows b5927d0067464482 vs ref.groups_search.prefix 20 rows b5927d0067464482",
+      "plans": [
+        {
+          "execution_ms": 23.95,
+          "planning_ms": 0.107,
+          "shared_hit": 761,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    }
+  ],
+  "concurrency": [
+    {
+      "name": "users_public.lookup_by_id",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10,
+      "ops": 18898,
+      "qps": 1889.2,
+      "errors": 0,
+      "latency": {
+        "n": 18898,
+        "min_ms": 0.924,
+        "p50_ms": 2.01,
+        "p95_ms": 3.004,
+        "p99_ms": 3.887,
+        "max_ms": 49.543,
+        "mean_ms": 2.116
+      }
+    },
+    {
+      "name": "users_public.lookup_by_id",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.01,
+      "ops": 17844,
+      "qps": 1783.5,
+      "errors": 0,
+      "latency": {
+        "n": 17844,
+        "min_ms": 2.18,
+        "p50_ms": 4.329,
+        "p95_ms": 5.915,
+        "p99_ms": 7.159,
+        "max_ms": 55.707,
+        "mean_ms": 4.483
+      }
+    },
+    {
+      "name": "users_public.lookup_by_id",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.01,
+      "ops": 18741,
+      "qps": 1872.4,
+      "errors": 0,
+      "latency": {
+        "n": 18741,
+        "min_ms": 4.016,
+        "p50_ms": 8.37,
+        "p95_ms": 10.602,
+        "p99_ms": 12.025,
+        "max_ms": 46.897,
+        "mean_ms": 8.539
+      }
+    },
+    {
+      "name": "users_public.batch_any_100",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10,
+      "ops": 8380,
+      "qps": 837.6,
+      "errors": 0,
+      "latency": {
+        "n": 8380,
+        "min_ms": 1.85,
+        "p50_ms": 4.562,
+        "p95_ms": 7.177,
+        "p99_ms": 8.914,
+        "max_ms": 54.851,
+        "mean_ms": 4.773
+      }
+    },
+    {
+      "name": "users_public.batch_any_100",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.01,
+      "ops": 8259,
+      "qps": 825.1,
+      "errors": 0,
+      "latency": {
+        "n": 8259,
+        "min_ms": 4.277,
+        "p50_ms": 9.417,
+        "p95_ms": 12.762,
+        "p99_ms": 15.066,
+        "max_ms": 57.844,
+        "mean_ms": 9.69
+      }
+    },
+    {
+      "name": "users_public.batch_any_100",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.02,
+      "ops": 8701,
+      "qps": 868,
+      "errors": 0,
+      "latency": {
+        "n": 8701,
+        "min_ms": 5.193,
+        "p50_ms": 18.14,
+        "p95_ms": 22.5,
+        "p99_ms": 25.401,
+        "max_ms": 66.467,
+        "mean_ms": 18.402
+      }
+    },
+    {
+      "name": "users_public.search_prefix_selective",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10.44,
+      "ops": 61,
+      "qps": 5.8,
+      "errors": 0,
+      "latency": {
+        "n": 61,
+        "min_ms": 512.958,
+        "p50_ms": 574.73,
+        "p95_ms": 1197.27,
+        "p99_ms": 1420.131,
+        "max_ms": 1420.131,
+        "mean_ms": 681.094
+      }
+    },
+    {
+      "name": "users_public.search_prefix_selective",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 11.33,
+      "ops": 64,
+      "qps": 5.6,
+      "errors": 0,
+      "latency": {
+        "n": 64,
+        "min_ms": 536.545,
+        "p50_ms": 1313.41,
+        "p95_ms": 1748.498,
+        "p99_ms": 2146.499,
+        "max_ms": 2146.499,
+        "mean_ms": 1348.735
+      }
+    },
+    {
+      "name": "users_public.search_prefix_selective",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 12.34,
+      "ops": 71,
+      "qps": 5.8,
+      "errors": 0,
+      "latency": {
+        "n": 71,
+        "min_ms": 525.515,
+        "p50_ms": 2667.122,
+        "p95_ms": 3187.04,
+        "p99_ms": 3308.225,
+        "max_ms": 3308.225,
+        "mean_ms": 2543.715
+      }
+    },
+    {
+      "name": "inventory.join_users_public_50",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 13.96,
+      "ops": 10,
+      "qps": 0.7,
+      "errors": 0,
+      "latency": {
+        "n": 10,
+        "min_ms": 3681.701,
+        "p50_ms": 3905.977,
+        "p95_ms": 6279.581,
+        "p99_ms": 6279.581,
+        "max_ms": 6279.581,
+        "mean_ms": 4543.452
+      }
+    },
+    {
+      "name": "inventory.join_users_public_50",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 18.44,
+      "ops": 15,
+      "qps": 0.8,
+      "errors": 0,
+      "latency": {
+        "n": 15,
+        "min_ms": 3735.843,
+        "p50_ms": 8195.904,
+        "p95_ms": 10125.438,
+        "p99_ms": 10125.438,
+        "max_ms": 10125.438,
+        "mean_ms": 7718.268
+      }
+    },
+    {
+      "name": "inventory.join_users_public_50",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 28.78,
+      "ops": 23,
+      "qps": 0.8,
+      "errors": 0,
+      "latency": {
+        "n": 23,
+        "min_ms": 3719.467,
+        "p50_ms": 15417.355,
+        "p95_ms": 20473.174,
+        "p99_ms": 20667.455,
+        "max_ms": 20667.455,
+        "mean_ms": 14098.901
+      }
+    },
+    {
+      "name": "inventory.two_step_ids_then_any_50",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10,
+      "ops": 7296,
+      "qps": 729.3,
+      "errors": 0,
+      "latency": {
+        "n": 7296,
+        "min_ms": 2.65,
+        "p50_ms": 5.188,
+        "p95_ms": 7.764,
+        "p99_ms": 10.172,
+        "max_ms": 49.796,
+        "mean_ms": 5.482
+      }
+    },
+    {
+      "name": "inventory.two_step_ids_then_any_50",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.01,
+      "ops": 8605,
+      "qps": 859.9,
+      "errors": 0,
+      "latency": {
+        "n": 8605,
+        "min_ms": 4.315,
+        "p50_ms": 8.885,
+        "p95_ms": 13.458,
+        "p99_ms": 17.783,
+        "max_ms": 59.909,
+        "mean_ms": 9.299
+      }
+    },
+    {
+      "name": "inventory.two_step_ids_then_any_50",
+      "role": "inventory",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.02,
+      "ops": 7695,
+      "qps": 768.2,
+      "errors": 0,
+      "latency": {
+        "n": 7695,
+        "min_ms": 10.821,
+        "p50_ms": 20.427,
+        "p95_ms": 28.466,
+        "p99_ms": 34.319,
+        "max_ms": 62.815,
+        "mean_ms": 20.81
+      }
+    },
+    {
+      "name": "stats_audit_range.30d",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10.14,
+      "ops": 155,
+      "qps": 15.3,
+      "errors": 0,
+      "latency": {
+        "n": 155,
+        "min_ms": 177.055,
+        "p50_ms": 246.042,
+        "p95_ms": 385.777,
+        "p99_ms": 443.882,
+        "max_ms": 652.278,
+        "mean_ms": 260.712
+      }
+    },
+    {
+      "name": "stats_audit_range.30d",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.63,
+      "ops": 166,
+      "qps": 15.6,
+      "errors": 0,
+      "latency": {
+        "n": 166,
+        "min_ms": 304.51,
+        "p50_ms": 471.747,
+        "p95_ms": 671.36,
+        "p99_ms": 807.58,
+        "max_ms": 956.145,
+        "mean_ms": 497.932
+      }
+    },
+    {
+      "name": "stats_audit_range.30d",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 11.02,
+      "ops": 164,
+      "qps": 14.9,
+      "errors": 0,
+      "latency": {
+        "n": 164,
+        "min_ms": 379.435,
+        "p50_ms": 1039.163,
+        "p95_ms": 1299.72,
+        "p99_ms": 1467.253,
+        "max_ms": 1562.648,
+        "mean_ms": 1029.949
+      }
+    },
+    {
+      "name": "users_search.selective",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10,
+      "ops": 12186,
+      "qps": 1218.3,
+      "errors": 0,
+      "latency": {
+        "n": 12186,
+        "min_ms": 1.418,
+        "p50_ms": 3.127,
+        "p95_ms": 4.536,
+        "p99_ms": 5.554,
+        "max_ms": 45.63,
+        "mean_ms": 3.282
+      }
+    },
+    {
+      "name": "users_search.selective",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.01,
+      "ops": 12608,
+      "qps": 1259.8,
+      "errors": 0,
+      "latency": {
+        "n": 12608,
+        "min_ms": 2.725,
+        "p50_ms": 6.213,
+        "p95_ms": 8.671,
+        "p99_ms": 10.246,
+        "max_ms": 51.133,
+        "mean_ms": 6.346
+      }
+    },
+    {
+      "name": "users_search.selective",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.01,
+      "ops": 11362,
+      "qps": 1134.7,
+      "errors": 0,
+      "latency": {
+        "n": 11362,
+        "min_ms": 3.779,
+        "p50_ms": 13.842,
+        "p95_ms": 17.297,
+        "p99_ms": 19.44,
+        "max_ms": 63.036,
+        "mean_ms": 14.089
+      }
+    },
+    {
+      "name": "stats_audit_range.7d",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10.13,
+      "ops": 263,
+      "qps": 26,
+      "errors": 0,
+      "latency": {
+        "n": 263,
+        "min_ms": 84.151,
+        "p50_ms": 138.69,
+        "p95_ms": 229.682,
+        "p99_ms": 290.959,
+        "max_ms": 326.296,
+        "mean_ms": 153.471
+      }
+    },
+    {
+      "name": "stats_audit_range.7d",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.2,
+      "ops": 300,
+      "qps": 29.4,
+      "errors": 0,
+      "latency": {
+        "n": 300,
+        "min_ms": 140.677,
+        "p50_ms": 259.845,
+        "p95_ms": 379.175,
+        "p99_ms": 459.908,
+        "max_ms": 492.906,
+        "mean_ms": 269.467
+      }
+    },
+    {
+      "name": "stats_audit_range.7d",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.48,
+      "ops": 306,
+      "qps": 29.2,
+      "errors": 0,
+      "latency": {
+        "n": 306,
+        "min_ms": 139.027,
+        "p50_ms": 537.17,
+        "p95_ms": 706.899,
+        "p99_ms": 783.357,
+        "max_ms": 849.526,
+        "mean_ms": 537.73
+      }
+    },
+    {
+      "name": "users_page.first_page",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10,
+      "ops": 14332,
+      "qps": 1432.9,
+      "errors": 0,
+      "latency": {
+        "n": 14332,
+        "min_ms": 1.297,
+        "p50_ms": 2.64,
+        "p95_ms": 3.987,
+        "p99_ms": 5.053,
+        "max_ms": 37.942,
+        "mean_ms": 2.79
+      }
+    },
+    {
+      "name": "users_page.first_page",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.01,
+      "ops": 13356,
+      "qps": 1334.8,
+      "errors": 0,
+      "latency": {
+        "n": 13356,
+        "min_ms": 2.579,
+        "p50_ms": 5.879,
+        "p95_ms": 8.139,
+        "p99_ms": 9.514,
+        "max_ms": 70.357,
+        "mean_ms": 5.99
+      }
+    },
+    {
+      "name": "users_page.first_page",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.01,
+      "ops": 13415,
+      "qps": 1339.6,
+      "errors": 0,
+      "latency": {
+        "n": 13415,
+        "min_ms": 2.651,
+        "p50_ms": 11.665,
+        "p95_ms": 15.158,
+        "p99_ms": 18.736,
+        "max_ms": 48.388,
+        "mean_ms": 11.934
+      }
+    },
+    {
+      "name": "group_members_page.huge_group",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10,
+      "ops": 12064,
+      "qps": 1205.9,
+      "errors": 0,
+      "latency": {
+        "n": 12064,
+        "min_ms": 1.22,
+        "p50_ms": 3.185,
+        "p95_ms": 4.78,
+        "p99_ms": 5.892,
+        "max_ms": 51.379,
+        "mean_ms": 3.315
+      }
+    },
+    {
+      "name": "group_members_page.huge_group",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.01,
+      "ops": 11321,
+      "qps": 1131.4,
+      "errors": 0,
+      "latency": {
+        "n": 11321,
+        "min_ms": 2.911,
+        "p50_ms": 6.865,
+        "p95_ms": 9.272,
+        "p99_ms": 10.931,
+        "max_ms": 51.842,
+        "mean_ms": 7.067
+      }
+    },
+    {
+      "name": "group_members_page.huge_group",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.01,
+      "ops": 11360,
+      "qps": 1134.3,
+      "errors": 0,
+      "latency": {
+        "n": 11360,
+        "min_ms": 3.273,
+        "p50_ms": 13.884,
+        "p95_ms": 17.458,
+        "p99_ms": 20.15,
+        "max_ms": 49.019,
+        "mean_ms": 14.092
+      }
+    },
+    {
+      "name": "users_search.selective.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10,
+      "ops": 12269,
+      "qps": 1226.4,
+      "errors": 0,
+      "latency": {
+        "n": 12269,
+        "min_ms": 1.535,
+        "p50_ms": 3.099,
+        "p95_ms": 4.422,
+        "p99_ms": 5.481,
+        "max_ms": 55.569,
+        "mean_ms": 3.26
+      }
+    },
+    {
+      "name": "users_search.selective.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.01,
+      "ops": 11624,
+      "qps": 1161.6,
+      "errors": 0,
+      "latency": {
+        "n": 11624,
+        "min_ms": 2.727,
+        "p50_ms": 6.664,
+        "p95_ms": 9.175,
+        "p99_ms": 11.01,
+        "max_ms": 60.839,
+        "mean_ms": 6.883
+      }
+    },
+    {
+      "name": "users_search.selective.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.01,
+      "ops": 11686,
+      "qps": 1167,
+      "errors": 0,
+      "latency": {
+        "n": 11686,
+        "min_ms": 4.469,
+        "p50_ms": 13.449,
+        "p95_ms": 16.728,
+        "p99_ms": 18.742,
+        "max_ms": 62.896,
+        "mean_ms": 13.699
+      }
+    },
+    {
+      "name": "users_search.low.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10,
+      "ops": 10283,
+      "qps": 1027.9,
+      "errors": 0,
+      "latency": {
+        "n": 10283,
+        "min_ms": 1.777,
+        "p50_ms": 3.743,
+        "p95_ms": 5.398,
+        "p99_ms": 6.385,
+        "max_ms": 52.026,
+        "mean_ms": 3.89
+      }
+    },
+    {
+      "name": "users_search.low.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.01,
+      "ops": 9414,
+      "qps": 940.8,
+      "errors": 0,
+      "latency": {
+        "n": 9414,
+        "min_ms": 3.871,
+        "p50_ms": 8.276,
+        "p95_ms": 11.009,
+        "p99_ms": 12.561,
+        "max_ms": 60.713,
+        "mean_ms": 8.499
+      }
+    },
+    {
+      "name": "users_search.low.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.01,
+      "ops": 9383,
+      "qps": 937.1,
+      "errors": 0,
+      "latency": {
+        "n": 9383,
+        "min_ms": 4.584,
+        "p50_ms": 16.875,
+        "p95_ms": 20.75,
+        "p99_ms": 24.297,
+        "max_ms": 64.12,
+        "mean_ms": 17.061
+      }
+    },
+    {
+      "name": "users_search.empty.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10,
+      "ops": 10634,
+      "qps": 1063,
+      "errors": 0,
+      "latency": {
+        "n": 10634,
+        "min_ms": 1.744,
+        "p50_ms": 3.618,
+        "p95_ms": 5.199,
+        "p99_ms": 6.174,
+        "max_ms": 44.059,
+        "mean_ms": 3.761
+      }
+    },
+    {
+      "name": "users_search.empty.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.01,
+      "ops": 9765,
+      "qps": 975.9,
+      "errors": 0,
+      "latency": {
+        "n": 9765,
+        "min_ms": 3.998,
+        "p50_ms": 7.934,
+        "p95_ms": 11.034,
+        "p99_ms": 13.487,
+        "max_ms": 58.75,
+        "mean_ms": 8.193
+      }
+    },
+    {
+      "name": "users_search.empty.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.02,
+      "ops": 9963,
+      "qps": 994.5,
+      "errors": 0,
+      "latency": {
+        "n": 9963,
+        "min_ms": 4.07,
+        "p50_ms": 15.807,
+        "p95_ms": 19.881,
+        "p99_ms": 22.461,
+        "max_ms": 57.761,
+        "mean_ms": 16.073
+      }
+    },
+    {
+      "name": "users_search.word.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10.01,
+      "ops": 3071,
+      "qps": 306.7,
+      "errors": 0,
+      "latency": {
+        "n": 3071,
+        "min_ms": 6.909,
+        "p50_ms": 13.096,
+        "p95_ms": 19.249,
+        "p99_ms": 24.306,
+        "max_ms": 76.538,
+        "mean_ms": 13.033
+      }
+    },
+    {
+      "name": "users_search.word.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.03,
+      "ops": 3174,
+      "qps": 316.5,
+      "errors": 0,
+      "latency": {
+        "n": 3174,
+        "min_ms": 14.037,
+        "p50_ms": 26.025,
+        "p95_ms": 32.76,
+        "p99_ms": 39.854,
+        "max_ms": 66.5,
+        "mean_ms": 25.242
+      }
+    },
+    {
+      "name": "users_search.word.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.04,
+      "ops": 2962,
+      "qps": 294.9,
+      "errors": 0,
+      "latency": {
+        "n": 2962,
+        "min_ms": 18.952,
+        "p50_ms": 54.779,
+        "p95_ms": 65.897,
+        "p99_ms": 74.874,
+        "max_ms": 114.888,
+        "mean_ms": 54.128
+      }
+    },
+    {
+      "name": "groups_search.prefix.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 4,
+      "seconds": 10.03,
+      "ops": 1895,
+      "qps": 189,
+      "errors": 0,
+      "latency": {
+        "n": 1895,
+        "min_ms": 10.124,
+        "p50_ms": 22.345,
+        "p95_ms": 29.419,
+        "p99_ms": 42.518,
+        "max_ms": 98.835,
+        "mean_ms": 21.135
+      }
+    },
+    {
+      "name": "groups_search.prefix.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 8,
+      "seconds": 10.03,
+      "ops": 1882,
+      "qps": 187.6,
+      "errors": 0,
+      "latency": {
+        "n": 1882,
+        "min_ms": 18.894,
+        "p50_ms": 43.066,
+        "p95_ms": 55.905,
+        "p99_ms": 69.987,
+        "max_ms": 108.321,
+        "mean_ms": 42.569
+      }
+    },
+    {
+      "name": "groups_search.prefix.default_planner",
+      "role": "corebench",
+      "pool": 4,
+      "workers": 16,
+      "seconds": 10.07,
+      "ops": 1772,
+      "qps": 175.9,
+      "errors": 0,
+      "latency": {
+        "n": 1772,
+        "min_ms": 27.516,
+        "p50_ms": 91.173,
+        "p95_ms": 108.929,
+        "p99_ms": 124.076,
+        "max_ms": 170.836,
+        "mean_ms": 90.624
+      }
+    }
+  ]
+}

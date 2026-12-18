@@ -23,7 +23,7 @@ No new manifest field. Each function returns the rows of one `core_read` view an
 | `group_has_member(p_group uuid, p_user uuid)` | `boolean` | `group_members_public` | 1 |
 
 - **Grant**: `EXECUTE` only for a plugin role whose provisioned `core_read` lists the view **and** whose approval covers
-  it (`core.core_api_function_capability` maps each function to `core_read:<view>`; `pluginiso.Provision` and
+  it (`core.core_api_function_grants` maps each function to `core_read:<view>`; `pluginiso.Provision` and
   `core.plugin_core_api_apply` grant it, PR-04 rules). A plugin with `users_public` only gets neither users function:
   enumerating or searching the directory is `users_directory`.
 - **Gate**: the function checks its caller with `core.plugin_may_read('<view>')`, exactly like the view, and raises
