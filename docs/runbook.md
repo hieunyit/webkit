@@ -72,6 +72,7 @@ Migration `202612251200_reports_core` chép dashboard từ `reports.reports` san
 - Watchdog còn ngắt transaction plugin mở quá `plugins.watchdog.max_transaction_age` (5m), và tính thời gian giữ advisory lock/chặn lõi theo **role** plugin (không lách được bằng hai kết nối thay nhau giữ).
 - Migration lõi và module khoá bằng hàng `core.locks` (`migrate.<schema>`), không dùng advisory lock của goose, nên plugin không chặn được migration kể cả khi role migrate không phải superuser.
 - `plugins.init_timeout` (mặc định 30s): Init của plugin quá hạn thì plugin `failed` (`init_failed`), lõi vẫn khởi động.
+- `plugins.approval.dev_auto_approve` (mặc định false, R-04): chỉ cho dev/test; bật thì lần cài đầu của plugin `isolated` không có mục trong `plugins.capabilities.json` được duyệt từ manifest. Production từ chối khởi động khi bật. Không bật thì plugin mới không có mục khớp ở `pending_approval` tới khi super admin duyệt (System › Plugin).
 
 ### 2.2 Xoay khoá (OPS-06)
 Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên bản cao nhất dùng để mã hoá/ký, phiên bản cũ vẫn giải mã/xác minh được. Áp dụng cho `WEBKIT_KEYS_TOTP` (secret TOTP trong `core.mfa_factors`, và khoá dẫn xuất cho payload job nếu không đặt `WEBKIT_KEYS_JOB_SEAL`) và `WEBKIT_KEYS_JOB_SEAL` (payload job email đã seal trong `core.jobs`).

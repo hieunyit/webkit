@@ -148,6 +148,16 @@ Until then a plugin whose `plugin.yaml` says `trusted` runs isolated: own role, 
 the pull request review, so branch protection must require the `plugins` CI job and code-owner review
 (docs/guides/plugin-isolation.md, "Who decides that a plugin is trusted").
 
+**First install (R-04).** A plugin installed for the first time is approved only by a matching committed entry in
+`plugins.capabilities.json` (`approval_mode: git`). Without one (no entry, a different manifest, or `approval_mode:
+ui`) it starts in `pending_approval` with nothing approved (no routes, jobs, events or `core_api`), whatever its
+isolation, until a super admin approves an isolated plugin in System › Plugins or a deploy brings the matching entry
+(trusted plugins: deploy only). For local development and test harnesses, `plugins.approval.dev_auto_approve: true`
+(or `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE=true`, default false) approves the first install of an isolated plugin
+from its manifest, as before; trusted plugins still need the entry. The server refuses to start with it in production
+(`app.deploy_env: production`). An approved plugin keeps its approval across upgrades and restarts: an unchanged
+approval hash needs nothing, a changed one waits in `pending_approval` as before.
+
 **Tiers** set the default limits; any `limits.*` overrides them, always within the core ceilings:
 
 | tier | db_pool | concurrency | job_workers | rate_limit req/s | burst |

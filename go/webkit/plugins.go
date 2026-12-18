@@ -57,9 +57,15 @@ func (a *App) pluginConfig() plugins.Config {
 		c.BreakerThreshold = a.cfg.Int("plugins.breaker.threshold", 20)
 		c.BreakerWindow = a.cfg.Duration("plugins.breaker.window", time.Minute)
 		c.CacheTTL = a.cfg.Duration("plugins.cache_ttl", 30*time.Second)
+		c.DevAutoApprove = a.cfg.Bool(devAutoApproveKey, false) && !a.cfg.IsProduction()
 	}
 	return c
 }
+
+// devAutoApproveKey (R-04): outside production, the first install of an isolated plugin is approved by the deploy
+// (local development, test harnesses). Refused in production: there only the committed snapshot or a super admin
+// approves a first install.
+const devAutoApproveKey = "plugins.approval.dev_auto_approve"
 
 // setupPlugins runs after collect, before Provide: it parses the manifests, checks webkit_compat, requires and the
 // capabilities against the actual registrations, opts the declared CSV lists in and hands the gate to the core
@@ -70,6 +76,9 @@ func (a *App) setupPlugins() error {
 	a.preparedApproval = false // A2: every Build prepares again before its first plugin Init
 	if a.gitApprovalsErr != nil {
 		return a.gitApprovalsErr
+	}
+	if a.cfg.IsProduction() && a.cfg.Bool(devAutoApproveKey, false) {
+		return fmt.Errorf("%s is not allowed in production (app.deploy_env); approve plugins with plugins.capabilities.json or in System > Plugins", devAutoApproveKey)
 	}
 	if !a.pluginsReady {
 		m.Configure(a.pluginConfig())

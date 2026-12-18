@@ -42,6 +42,7 @@ func p1DBApp(t *testing.T) *p1Env {
 		t.Setenv("WEBKIT_KEYS_"+k, ring)
 	}
 	t.Setenv("WEBKIT_DB_URL", dsn)
+	r04DevApprove(t) // test harness: first installs approved from the manifest (R-04 dev switch)
 	cfg, err := config.Load("../../webkit.yaml")
 	if err != nil {
 		t.Fatal(err)
