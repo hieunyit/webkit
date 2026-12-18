@@ -137,7 +137,8 @@ DB column `core.plugins.state` + `enabled` → API `state`:
 
 Only `enabled` is **active**. Everything else is gated exactly like `disabled` (§5). First install: the deploy (CI +
 CODEOWNERS review of the manifest) is the first approval, so `approved_capabilities_hash = Hash()` and
-`enabled = default_enabled`.
+`enabled = default_enabled`. The row is written before the plugin's `Init` (plan v2 A2, `Manager.Prepare`); a plugin
+without a row gets nothing.
 
 Table (migration `202612201000_plugins.sql`, P1):
 

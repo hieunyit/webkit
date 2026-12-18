@@ -22,13 +22,18 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
   (`TestR_1_UnapprovedTrustedInitHasNoCapability`).
 - **Cần quyết:** giữ như hiện tại, hay đổi và sửa lại vòng đời khởi động.
 
-### A2. Plugin chưa có dòng `core.plugins` (lần khởi động đầu) vẫn được phép như trước (PR-04, G3)
+### A2. Plugin chưa có dòng `core.plugins` (lần khởi động đầu) — đã quyết, đã làm phần chính (PR-14B)
 
-**Đã quyết (2026-12-18):** resolve và lưu approval trước `Plugin.Init`; không cấp quyền nghiệp vụ chỉ vì chưa có `core.plugins`. Đang làm: PR-14B.
-
-- **Hiện tại:** `Init` chạy trước `plugins.Sync`, nên lúc đó chưa có dòng `core.plugins`; khi đó quyền đã provision áp
-  dụng đầy đủ, kể cả `notify` và các view chỉ cho plugin active. Có test.
-- **Cần quyết:** có siết không. Siết thì phải đổi thứ tự `Init` / `Sync`.
+- **Đã làm:** chủ dự án chọn siết (`docs/DECISIONS.md`, mục "v2 A2"). Lõi resolve, ghi và đối chiếu quyền DB cho bản
+  duyệt của mọi plugin trước `Init` đầu tiên (`plugins.Manager.Prepare`), `plugins.Sync` thành bước finalize sau `Init`.
+  Thiếu dòng `core.plugins` không còn được gì (migration `202612281000`). Bằng chứng: `TestA2_BootstrapLifecycle`,
+  `TestA2_ConcurrentPrepare`, `TestA2_UnapprovedTrustedPendingBeforeInit`, `TestA2_GitApprovedFirstInstallAndMissingRow`,
+  `TestPR05_LifecycleMatrix` (hàng "no core.plugins row"), `TestR_1_EmptyApprovalWithholdsEverything`.
+- **Còn mở (A2.1, ranh giới tin cậy, chưa đổi):** lần cài đầu của plugin `isolated` vẫn được coi là đã duyệt bởi lần
+  deploy (DECISIONS 2026-12-20 P1), kể cả khi `plugins.capabilities.json` không có mục khớp hoặc plugin khai
+  `approval_mode: ui`. Nay bản duyệt đó được ghi trước `Init` thay vì sau. Nếu muốn chỉ snapshot Git (hoặc UI) mới duyệt
+  được lần cài đầu thì plugin không có mục khớp sẽ vào `pending_approval`; cần chủ dự án quyết vì nó đổi hành vi của mọi
+  bản build không chạy `webkit-plugin sync` (harness, ứng dụng tự đăng ký plugin).
 
 ### A3. Directory SDK cho plugin trusted (PR-10)
 
