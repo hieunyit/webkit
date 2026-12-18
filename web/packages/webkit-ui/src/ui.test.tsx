@@ -20,6 +20,7 @@ import {
   FormPage,
   Input,
   SafeExternalLink,
+  Switch,
   Wizard,
   applyProblemErrorsToForm,
   useWebkitForm,
@@ -31,6 +32,18 @@ function withI18n(ui: React.ReactElement) {
 }
 
 describe('UI-04 Four data states & UI-05 primitives', () => {
+  it('links a switch to its field description and allows keyboard focus', async () => {
+    withI18n(
+      <FormField label="Notifications" description="Daily digest">
+        <Switch checked onCheckedChange={vi.fn()} />
+      </FormField>,
+    );
+    await userEvent.setup().tab();
+    const toggle = screen.getByRole('switch', { name: 'Notifications' });
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAccessibleDescription('Daily digest');
+  });
+
   it('renders loading, empty (initial & filtered), error with request_id, and forbidden states', () => {
     const onCreate = vi.fn();
     const onClear = vi.fn();
@@ -139,6 +152,25 @@ describe('UI-04 Four data states & UI-05 primitives', () => {
 });
 
 describe('UI-06 DataTable & UI-07 Form 422/412 & UI-03 Templates', () => {
+  it('keeps selection first when moving a data column to the left edge', () => {
+    withI18n(
+      <DataTable
+        tableId="test.reorder"
+        enableSelection
+        data={[{ id: '1', name: 'Alpha' }]}
+        columns={[{ id: 'name', accessorKey: 'name', header: 'Name' }, { id: 'id', accessorKey: 'id', header: 'ID' }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cột' }));
+    const move = screen.getByRole('button', { name: 'Chuyển id sang trái' });
+    fireEvent.click(move);
+    fireEvent.click(move);
+    const cells = screen.getAllByRole('columnheader');
+    expect(cells[0]?.querySelector('input[type=checkbox]')).toBeInTheDocument();
+    expect(cells[1]).toHaveTextContent('ID');
+    expect(cells[2]).toHaveTextContent('Name');
+  });
+
   it('UI-06: DataTable supports sorting, selection, bulk actions, CSV export and persists column prefs', () => {
     const onOrderBy = vi.fn();
     const onBulk = vi.fn();

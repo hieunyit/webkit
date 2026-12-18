@@ -636,10 +636,7 @@ export function DataTable<T extends { id: string }>({
   };
 
   const moveColumn = (colId: string, dir: -1 | 1) => {
-    const current =
-      columnOrder.length > 0
-        ? [...columnOrder]
-        : table.getAllLeafColumns().map((c) => c.id);
+    const current = table.getAllLeafColumns().map((c) => c.id).filter((id) => id !== SELECT_COL);
     const idx = current.indexOf(colId);
     if (idx < 0) return;
     const target = idx + dir;
@@ -647,7 +644,7 @@ export function DataTable<T extends { id: string }>({
     const copy = [...current];
     const [removed] = copy.splice(idx, 1);
     copy.splice(target, 0, removed!);
-    setColumnOrder(copy);
+    setColumnOrder(enableSelection ? [SELECT_COL, ...copy] : copy);
   };
 
   // Enter and the blur it triggers (or a second Enter) must not save twice; a failed save keeps the editor open.

@@ -545,7 +545,7 @@ function UsersSection({ dialog, setDialog }: IamSectionProps) {
               : []),
             ...extraUserTabs.map((slot) => ({
               id: slot.id,
-              label: slot.title ?? slot.id,
+              label: slot.title ? t(slot.title, { ns: slot.moduleId, defaultValue: slot.title }) : slot.id,
               content: <Slot name="user.detail.tabs" onlyId={slot.id} slotProps={{ user: selectedUser, tabId: slot.id }} />,
             })),
           ]}

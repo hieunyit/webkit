@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryHistory } from '@tanstack/react-router';
@@ -18,7 +18,7 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 
 const baseUser = { id: 'u2', email: 'bob@x.io', name: 'Bob', status: 'disabled', locale: 'vi', created_at: '2026-01-01T00:00:00Z' };
 
-function setup(opts: { entry: string; permissions: string[]; user?: Record<string, unknown>; extra?: Record<string, (c: Call) => Response> }) {
+function setup(opts: { baseUrl?: string; entry: string; permissions: string[]; user?: Record<string, unknown>; extra?: Record<string, (c: Call) => Response> }) {
   const calls: Call[] = [];
   const user = { ...baseUser, ...(opts.user ?? {}) };
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -43,7 +43,7 @@ function setup(opts: { entry: string; permissions: string[]; user?: Record<strin
   const { App } = createApp({
     modules: [],
     brand: { name: 'T' },
-    apiClient: createApiClient({ fetchImpl: fetchImpl as typeof fetch }),
+    apiClient: createApiClient({ baseUrl: opts.baseUrl, fetchImpl: fetchImpl as typeof fetch }),
     history: createMemoryHistory({ initialEntries: [opts.entry] }),
     initialAuth: {
       skipInitialFetch: true,
@@ -216,6 +216,17 @@ describe('I2c: hồ sơ cá nhân', () => {
     expect(calls.filter((c) => c.path === '/auth/email-change-confirmations')).toHaveLength(1);
     expect(find(calls, 'POST', '/auth/email-change-confirmations')?.body).toEqual({ token: 'tok-0123456789abcdef' });
     expect(find(calls, 'POST', '/auth/email-change-confirmations')?.headers['Idempotency-Key']).toBeUndefined();
+  });
+
+  it('tải dữ liệu cá nhân theo đường dẫn API của ứng dụng', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    try {
+      setup({ entry: '/settings/profile', permissions: [], baseUrl: '/company/api/v1/' });
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Tải dữ liệu cá nhân' }));
+      expect(open).toHaveBeenCalledWith('/company/api/v1/me/personal-data', '_blank', 'noopener,noreferrer');
+    } finally {
+      open.mockRestore();
+    }
   });
 
   it('đổi email: POST /me/email-changes', async () => {

@@ -177,7 +177,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
 );
 Checkbox.displayName = 'Checkbox';
 
-export interface SwitchProps {
+export interface SwitchProps extends Pick<React.AriaAttributes, 'aria-describedby' | 'aria-invalid'> {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -185,12 +185,13 @@ export interface SwitchProps {
   'aria-label'?: string;
 }
 
-export function Switch({ checked, onCheckedChange, disabled, id, 'aria-label': ariaLabel }: SwitchProps) {
+export function Switch({ checked, onCheckedChange, disabled, id, 'aria-label': ariaLabel, ...aria }: SwitchProps) {
   return (
     <button
       id={id}
       type="button"
       role="switch"
+      {...aria}
       aria-checked={checked}
       aria-label={ariaLabel}
       disabled={disabled}

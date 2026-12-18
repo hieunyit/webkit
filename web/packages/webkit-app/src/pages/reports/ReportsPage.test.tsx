@@ -2,10 +2,20 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { axe } from 'vitest-axe';
-import { defineModule } from '@hieunyit/webkit-core';
+import { ApiError, createWebkitI18n, defineModule } from '@hieunyit/webkit-core';
 import { checkRoutePermissions, renderModule } from '@hieunyit/webkit-testkit';
 import { RequireBundle } from '../../i18n/lazyBundles';
 import ReportsPage from './ReportsPage';
+import { errorText } from './ReportBuilder';
+
+it('uses the core translation for API errors outside the report-specific messages', () => {
+  const i18n = createWebkitI18n('vi');
+  const err = new ApiError({
+    status: 429,
+    problem: { type: 'about:blank', status: 429, title: 'Too many requests', code: 'rate_limited' },
+  });
+  expect(errorText(err, i18n.getFixedT('vi', 'reports'))).toBe(i18n.t('core:errors.rate_limited'));
+});
 
 /** Edit, duplicate, hide and delete live in the dashboard's "More actions" menu. */
 async function openEditFromMenu() {
@@ -158,13 +168,13 @@ describe('core reports (R2)', () => {
   // External review #7, 5.4: PATCH replaces the whole definition, so editing must not drop what the builder does not show.
   const charts = { next: 'bar' };
   const own = (definition: unknown) => ({ ...overview, name: 'Mine', is_builtin: false, is_mine: true, definition });
-  const openEditor = async (definition: unknown) => {
+  const openEditor = async (definition: unknown, catalog = datasets) => {
     const report = own(definition);
     const r = renderModule(reports, {
       path: '/test-reports',
       permissions: ['reports:read', 'reports:write'],
       api: {
-        'GET /reports/datasets': datasets,
+        'GET /reports/datasets': catalog,
         'POST /reports:preview': () => ({ chart: charts.next, sources: [run.sources[1]] }),
         [`PATCH /reports/${overview.id}`]: report,
         [`GET /reports/${overview.id}/results`]: run,
@@ -199,10 +209,29 @@ describe('core reports (R2)', () => {
     expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ name: 'Renamed', definition });
   });
 
+  it('preserves surviving source and filter controls after removing earlier rows', async () => {
+    const { builder } = await openEditor({ ...definition, sources: [...definition.sources, ...definition.sources] });
+    const second = within(builder).getByTestId('source-1');
+    const filter = (n: number) => within(second).getByLabelText(new RegExp(`^(filter|bộ lọc) ${n}$`, 'i'), { selector: 'select' });
+    const surviving = filter(2);
+    fireEvent.change(filter(1), { target: { value: '' } });
+    expect(filter(1)).toBe(surviving);
+    fireEvent.click(within(builder).getByRole('button', { name: /remove source 1|bỏ nguồn 1/i }));
+    expect(within(builder).getByTestId('source-0')).toBe(second);
+  });
+
   it('filters are edited, added and removed one by one', async () => {
-    const { builder, calls } = await openEditor(definition);
+    const catalog = {
+      items: datasets.items.map((ds) => ({
+        ...ds,
+        dimensions: ds.dimensions.map((dim) => ({ ...dim, value_labels: { server: { vi: 'Máy chủ', en: 'Server node' } } })),
+      })),
+    };
+    const { builder, calls } = await openEditor(definition, catalog);
     const value = (n: number) => within(builder).getAllByLabelText(new RegExp(`(value of filter|giá trị của bộ lọc) ${n}`, 'i'));
     expect(value(1)).toHaveLength(2);
+    expect(within(value(1)[0]!).getByRole('option', { name: /máy chủ|server node/i })).toHaveValue('server');
+    expect(within(value(1)[0]!).getByRole('option', { name: 'database' })).toHaveValue('database');
     fireEvent.change(value(2)[0] as HTMLElement, { target: { value: 'server' } });
     fireEvent.change(within(builder).getByLabelText(/^(filter|bộ lọc) 3$/i, { selector: 'select' }), { target: { value: '' } }); // remove
     fireEvent.click(within(builder).getByRole('button', { name: /add filter|thêm bộ lọc/i })); // left without a value: not sent

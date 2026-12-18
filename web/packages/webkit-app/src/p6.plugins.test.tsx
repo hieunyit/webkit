@@ -62,7 +62,11 @@ const hello = defineModule({
       );
     },
   },
+  i18n: { vi: async () => ({ default: { preferences: 'Tùy chọn Hello' } }) },
   slots: {
+    'settings.personal.tabs': [
+      { id: 'hello-tab', title: 'preferences', component: async () => ({ default: () => <div>Hello preferences</div> }) },
+    ],
     'home.widgets': [
       {
         id: 'hello-widget',
@@ -133,7 +137,7 @@ function setup(
     return json({}, 201);
   };
   const meta = opts.enabled === null ? META : { ...META, enabled_plugins: opts.enabled ?? ['hello'] };
-  const { App } = createApp({
+  const { App, router } = createApp({
     modules: [],
     plugins: [hello],
     brand: { name: 'T' },
@@ -148,7 +152,7 @@ function setup(
     },
   });
   const r = render(<App />);
-  return { calls, container: r.container };
+  return { calls, router, container: r.container };
 }
 
 const helloLinks = () => screen.queryAllByRole('button', { name: 'Hello' });
@@ -196,6 +200,20 @@ describe('P6: refreshMeta sau khi duyệt năng lực', () => {
   });
 });
 
+it('restores translated plugin settings tabs from the URL and browser history', async () => {
+  const user = userEvent.setup();
+  const { router } = setup('/settings/profile?tab=hello-tab');
+  await screen.findByText('Hello preferences');
+  const tab = await screen.findByRole('tab', { name: 'Tùy chọn Hello' });
+  expect(tab).toHaveAttribute('aria-selected', 'true');
+  await user.click(screen.getAllByRole('tab')[0]!);
+  await waitFor(() => expect(router.state.location.href).toBe('/settings/profile'));
+  await user.click(screen.getByRole('tab', { name: 'Tùy chọn Hello' }));
+  await waitFor(() => expect(router.state.location.href).toBe('/settings/profile?tab=hello-tab'));
+  router.history.back();
+  await waitFor(() => expect(screen.queryByText('Hello preferences')).toBeNull());
+});
+
 describe('P6: kết quả tìm kiếm của plugin nằm trong PluginErrorBoundary', () => {
   const searchHandlers = {
     'GET /search': () => json({ items: [{ module: 'hello', id: 'h1', title: 'Hello item', subtitle: 'sub', link_path: '/hello' }] }),
@@ -208,6 +226,9 @@ describe('P6: kết quả tìm kiếm của plugin nằm trong PluginErrorBounda
     await user.keyboard('{Control>}k{/Control}');
     await user.type(await screen.findByRole('combobox'), 'he');
     expect(await screen.findByTestId('hello-search-result')).toHaveTextContent('Hello item');
+    await expectNoA11yViolations(screen.getByRole('listbox'));
+    await user.keyboard('{Enter}');
+    expect(await screen.findByTestId('hello-page')).toBeInTheDocument();
   });
 
   it('TestP_6_GlobalSearchPluginRendererCrashIsContained', async () => {

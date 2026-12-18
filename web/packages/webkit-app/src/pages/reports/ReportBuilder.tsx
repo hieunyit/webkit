@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { collectPages } from '@hieunyit/webkit-core';
+import { collectPages, errorText as coreErrorText, isApiError } from '@hieunyit/webkit-core';
 import { Button, Checkbox, DataRegion, FormPage, Input, Label, Select, Switch, Textarea, cn } from '@hieunyit/webkit-ui';
 import { datasetValueLabels, useReportsApi, type Dataset, type DatasetQuery, type Report, type ReportDefinition, type ReportRun } from './types';
 import { ReportChart } from './ReportChart';
@@ -17,8 +17,11 @@ import type { ChartType, ReportSource } from './types';
 type Filter = NonNullable<DatasetQuery['filters']>[number];
 type FilterSpec = Dataset['filters'][number];
 // edited: the user changed the values, so blank ones are unfilled inputs; a blank value loaded from the server is a real one.
-type FilterDraft = Filter & { edited?: boolean };
+// UI identity must survive row removal and stay out of JSON (dirty checks and API payloads).
+const rowKey = Symbol('rowKey');
+type FilterDraft = Filter & { [rowKey]: number; edited?: boolean };
 type Draft = {
+  [rowKey]: number;
   dataset_id: string;
   title?: string;
   chart?: ChartType;
@@ -34,12 +37,13 @@ type Draft = {
 const MAX_SOURCES = 12;
 const MAX_FILTERS = 20; // the server's limit per query
 const PREVIEW_DELAY_MS = 600; // live preview waits this long after the last edit
-const emptyDraft = (): Draft => ({ dataset_id: '', metrics: [], group_by: [], filters: [], rest: {} });
-const newFilter = (f: FilterSpec): FilterDraft => ({ field: f.name, op: f.ops?.[0] ?? 'eq', values: [''], edited: true });
+const emptyDraft = (key: number): Draft => ({ [rowKey]: key, dataset_id: '', metrics: [], group_by: [], filters: [], rest: {} });
+const newFilter = (f: FilterSpec, key: number): FilterDraft => ({ [rowKey]: key, field: f.name, op: f.ops?.[0] ?? 'eq', values: [''], edited: true });
 
-function toDraft(s: ReportDefinition['sources'][number]): Draft {
+function toDraft(s: ReportDefinition['sources'][number], key: number): Draft {
   const { metrics = [], group_by = [], filters = [], ...rest } = s.query;
   return {
+    [rowKey]: key,
     dataset_id: s.dataset_id,
     ...(s.title ? { title: s.title } : {}),
     ...(s.chart ? { chart: s.chart } : {}),
@@ -48,14 +52,14 @@ function toDraft(s: ReportDefinition['sources'][number]): Draft {
     ...(s.has_previous_period ? { has_previous_period: true } : {}),
     metrics,
     group_by,
-    filters,
+    filters: filters.map((f, i) => ({ ...f, [rowKey]: i })),
     rest,
   };
 }
 
 function toSource(d: Draft): ReportDefinition['sources'][number] {
   const query: DatasetQuery = { ...d.rest, metrics: d.metrics, group_by: d.group_by };
-  const filters = d.filters.map(({ edited, ...f }) => (edited ? { ...f, values: f.values.filter((v) => v !== '') } : f)).filter((f) => f.values.length > 0);
+  const filters = d.filters.map(({ field, op, values, edited }) => ({ field, op, values: edited ? values.filter((v) => v !== '') : values })).filter((f) => f.values.length > 0);
   if (filters.length) query.filters = filters;
   // Sorting by a metric the user just removed would be refused (removed dimensions: see group_by); no metrics = all.
   if (d.rest.order_by && d.metrics.length) query.order_by = d.rest.order_by.filter((o) => d.metrics.includes(o.field) || d.group_by.includes(o.field));
@@ -77,6 +81,7 @@ export function errorText(err: unknown, t: (k: string, o?: Record<string, unknow
   if (e?.code === 'validation_failed' && field) return t('error.invalidField', { field });
   if (e?.code === 'etag_mismatch') return t('error.conflict');
   if (e?.code === 'permission_denied') return t('error.forbidden');
+  if (isApiError(err)) return coreErrorText(err, (key, opts) => t(key, { ns: 'core', ...opts }));
   return t('error.generic');
 }
 
@@ -87,6 +92,7 @@ function FilterRow({
   id,
   n,
   specs,
+  valueLabels,
   filter,
   label,
   onChange,
@@ -94,6 +100,7 @@ function FilterRow({
   id: string;
   n: number;
   specs: FilterSpec[];
+  valueLabels?: Record<string, string>;
   filter: FilterDraft;
   label: (x?: { vi: string; en: string }) => string;
   onChange: (next: FilterDraft | null) => void;
@@ -110,7 +117,7 @@ function FilterRow({
         value={filter.field}
         onChange={(e) => {
           const next = specs.find((f) => f.name === e.target.value);
-          onChange(next ? newFilter(next) : null);
+          onChange(next ? newFilter(next, filter[rowKey]) : null);
         }}
       >
         <option value="">{t('builder.none')}</option>
@@ -128,7 +135,7 @@ function FilterRow({
               <option value="">{t('builder.pickValue')}</option>
               {spec.values.map((x) => (
                 <option key={x} value={x}>
-                  {x}
+                  {valueLabels && Object.hasOwn(valueLabels, x) ? valueLabels[x] : x}
                 </option>
               ))}
             </Select>
@@ -182,14 +189,14 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
   const [description, setDescription] = useState(report?.description ?? '');
   const [shared, setShared] = useState(report?.is_shared ?? false);
   const [chart, setChart] = useState<ReportDefinition['chart']>(report?.definition.chart ?? 'bar');
-  const initialDrafts = report ? report.definition.sources.map(toDraft) : [emptyDraft()];
-  const [drafts, setDrafts] = useState<Draft[]>(initialDrafts);
+  const nextKey = useRef(-1); // Existing rows start at zero. New rows count down.
+  const [drafts, setDrafts] = useState<Draft[]>(() => report ? report.definition.sources.map(toDraft) : [emptyDraft(0)]);
   const initialValues = useRef({
     name: report?.name ?? '',
     description: report?.description ?? '',
     shared: report?.is_shared ?? false,
     chart: report?.definition.chart ?? 'bar',
-    drafts: initialDrafts,
+    drafts,
   });
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -384,10 +391,10 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
                   <Textarea id="rep-desc" value={description} maxLength={500} rows={2} onChange={(e) => setDescription(e.target.value)} />
                 </div>
                 <div className="flex items-start gap-3 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] p-3 md:col-span-2">
-                  <Switch id="rep-shared" checked={shared} onCheckedChange={setShared} aria-label={t('builder.shared')} />
+                  <Switch id="rep-shared" aria-describedby="rep-shared-hint" checked={shared} onCheckedChange={setShared} aria-label={t('builder.shared')} />
                   <div className="min-w-0">
                     <Label htmlFor="rep-shared">{t('builder.shared')}</Label>
-                    <p className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('builder.sharedHint')}</p>
+                    <p id="rep-shared-hint" className="text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">{t('builder.sharedHint')}</p>
                   </div>
                 </div>
               </div>
@@ -407,10 +414,11 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
               </div>
               {drafts.map((d, i) => {
                 const ds = byID.get(d.dataset_id);
+                const valueLabels = datasetValueLabels(ds, lang);
                 const heading = t('builder.source', { n: i + 1 });
                 return (
                   <div
-                    key={i}
+                    key={d[rowKey]}
                     role="group"
                     aria-label={heading}
                     data-testid={`source-${i}`}
@@ -549,17 +557,18 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
                               <div className={SUB_TITLE}>{t('builder.filters')}</div>
                               {d.filters.map((f, k) => (
                                 <FilterRow
-                                  key={k}
+                                  key={f[rowKey]}
                                   id={`ff-${i}-${k}`}
                                   n={k + 1}
                                   specs={ds.filters}
+                                  valueLabels={valueLabels[f.field]}
                                   filter={f}
                                   label={label}
                                   onChange={(next) => update(i, { filters: next ? d.filters.map((x, m) => (m === k ? next : x)) : d.filters.filter((_, m) => m !== k) })}
                                 />
                               ))}
                               {d.filters.length < MAX_FILTERS && (
-                                <Button variant="ghost" size="sm" onClick={() => update(i, { filters: [...d.filters, newFilter(ds.filters[0] as FilterSpec)] })}>
+                                <Button variant="ghost" size="sm" onClick={() => update(i, { filters: [...d.filters, newFilter(ds.filters[0] as FilterSpec, nextKey.current--)] })}>
                                   <Plus className="h-4 w-4" aria-hidden />
                                   {t('builder.addFilter')}
                                 </Button>
@@ -575,7 +584,10 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
               {drafts.length < MAX_SOURCES && (
                 <button
                   type="button"
-                  onClick={() => setDrafts((all) => [...all, emptyDraft()])}
+                  onClick={() => {
+                    const draft = emptyDraft(nextKey.current--);
+                    setDrafts((all) => [...all, draft]);
+                  }}
                   className="flex w-full items-center justify-center gap-2 rounded-[var(--wk-r-3)] border border-dashed border-[var(--wk-border)] px-3 py-3 text-[length:var(--wk-text-sm)] font-medium text-[var(--wk-muted-fg)] transition-colors hover:border-[var(--wk-primary)] hover:text-[var(--wk-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
                 >
                   <Plus className="h-4 w-4" aria-hidden />
