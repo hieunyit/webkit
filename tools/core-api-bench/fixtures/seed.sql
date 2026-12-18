@@ -232,6 +232,24 @@ SELECT 'members_cursor', user_id::text FROM core.group_members WHERE group_id = 
 INSERT INTO bench.params (k, v)
 SELECT 'user_many_groups', user_id::text FROM core.group_members GROUP BY user_id ORDER BY count(*) DESC, user_id LIMIT 1;
 
+-- PR-15B (decision B1): the synthetic names above use ~64 distinct words, all frequent. A middle-word search has to be
+-- measured on a rare word too: these words sit after the first word of a user (a group) name, at fixed frequencies
+-- (users 40 / 400 / 1,500 / 4,000 of the rows, groups 30 / 600), so the cost curve of a search by word frequency is known.
+UPDATE core.users u SET name = split_part(u.name, ' ', 1) || ' ' || v.w || substr(u.name, length(split_part(u.name, ' ', 1)) + 1)
+  FROM (VALUES ('Aurelian', 40, 1000), ('Bellamy', 400, 2000), ('Corvina', 1500, 5000), ('Dorrance', 4000, 10000)) v(w, n, base),
+       LATERAL generate_series(1, v.n) g
+ WHERE u.id = bench.uid('user', LEAST(v.base + g, :users)) AND :users >= 20000;
+UPDATE core.groups gr SET name = split_part(gr.name, ' ', 1) || ' ' || v.w || substr(gr.name, length(split_part(gr.name, ' ', 1)) + 1)
+  FROM (VALUES ('Aurelian', 30, 100), ('Bellamy', 600, 1000)) v(w, n, base),
+       LATERAL generate_series(1, v.n) g
+ WHERE gr.id = bench.uid('group', LEAST(v.base + g, :groups)) AND :groups >= 5000;
+INSERT INTO bench.params (k, v) VALUES
+  ('word_f40', 'Aurelian'), ('word_f400', 'Bellamy'), ('word_f1500', 'Corvina'), ('word_f4000', 'Dorrance'),
+  ('group_word_f30', 'Aurelian'), ('group_word_f600', 'Bellamy'), ('group_word_common', 'Nha'),
+  ('word_common', 'Văn'), ('words_common', 'Văn An'), ('word_one_char', 'a'), ('words_rare_pair', 'Aurelian An');
+ANALYZE core.users;
+ANALYZE core.groups;
+
 SELECT 'seeded' AS status, (SELECT count(*) FROM core.users) AS users, (SELECT count(*) FROM core.groups) AS groups,
   (SELECT count(*) FROM core.group_members) AS memberships, (SELECT count(*) FROM inventory.resources) AS resources,
   (SELECT count(*) FROM core.audit_events) AS audit_events, (SELECT count(*) FROM core.jobs) AS jobs;

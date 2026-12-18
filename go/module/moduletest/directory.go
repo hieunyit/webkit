@@ -347,8 +347,8 @@ func (f fakeUsers) Search(ctx context.Context, q string, p module.PageRequest) (
 	var items []module.DirectoryUser
 	for _, u := range f.d.users {
 		fn := FoldName(u.Name)
-		last := fn[strings.LastIndexAny(fn, " \t\n")+1:]
-		if strings.HasPrefix(fn, t) || (!strings.Contains(t, " ") && strings.HasPrefix(last, t)) {
+		// the name starts with the query, or one of its words does (B1; consecutive words for a multi-word query)
+		if strings.HasPrefix(fn, t) || strings.Contains(fn, " "+t) {
 			items = append(items, u)
 		}
 	}

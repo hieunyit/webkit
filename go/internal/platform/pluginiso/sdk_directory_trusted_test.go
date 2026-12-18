@@ -111,6 +111,29 @@ func TestA3_TrustedDirectoryParity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// B1: middle words, a repeated word, and fillers that saturate the in-order walk (users 20,000 / groups 10,000 entries are
+	// too many to insert here; the probe threshold of 1,500 / 600 is what the fillers cross: the walk and the word index
+	// give the same rows, which is what is compared)
+	mid := []string{"Lê " + tok + " Hoa", "Phạm Văn " + tok + " Long " + tok + "x Thành", tok + " Văn An Khang"}
+	for i, n := range mid {
+		id := uuid.New()
+		ids = append(ids, id)
+		if _, err := e.core.Exec(ctx, `INSERT INTO core.users (id, email, name) VALUES ($1, $2, $3)`, id, fmt.Sprintf("m%d.%s@example.com", i, tok), n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.core.Exec(ctx, `INSERT INTO core.users (id, email, name)
+		SELECT gen_random_uuid(), 'f' || g || '.' || $1 || '@example.com', 'Filler ' || $1 || ' common' || ' ' || g FROM generate_series(1, 1600) g`, tok); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.core.Exec(ctx, `INSERT INTO core.groups (id, name)
+		SELECT gen_random_uuid(), 'Filler ' || $1 || ' common ' || g FROM generate_series(1, 700) g`, tok); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = e.core.Exec(context.Background(), `DELETE FROM core.users WHERE email LIKE '%.' || $1 || '@example.com' AND name LIKE 'Filler %'`, tok)
+		_, _ = e.core.Exec(context.Background(), `DELETE FROM core.groups WHERE name LIKE 'Filler ' || $1 || ' %'`, tok)
+	})
 	group, other := uuid.New(), uuid.New()
 	for _, g := range []uuid.UUID{group, other} {
 		if _, err := e.core.Exec(ctx, `INSERT INTO core.groups (id, name) VALUES ($1, $2)`, g, "Phòng Hà Nội "+tok+" "+g.String()[:4]); err != nil {
@@ -143,7 +166,7 @@ func TestA3_TrustedDirectoryParity(t *testing.T) {
 	missing := uuid.New()
 	var ops []dirOp
 	add := func(name string, f func(d module.Directory) (any, error)) { ops = append(ops, dirOp{name, f}) }
-	for _, q := range []string{tok + " nguyen van", strings.ToUpper(tok) + " NGUYỄN VĂN AN", tok + " dang thi anh", tok + "binh", tok + " le duy",
+	for _, q := range []string{tok + " nguyen van", "van an", "VĂN AN KHANG", "hoa", "long " + tok + "x", tok + "x thanh", "an", "common", "common 1", "filler " + tok + " common", "van", "ha noi", "noi " + tok, strings.ToUpper(tok) + " NGUYỄN VĂN AN", tok + " dang thi anh", tok + "binh", tok + " le duy",
 		tok + "_50%", tok + " 50%", "  " + tok + "   le   duy ", tok, tok + "zzz", "", "   ", strings.Repeat("a", 101), strings.Repeat("a", 100),
 		ids[0].String(), strings.ToUpper(ids[1].String()), " " + ids[2].String() + " ", missing.String()} {
 		for _, limit := range []int{0, 1, 3, 100, 101} {

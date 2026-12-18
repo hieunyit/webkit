@@ -1,7 +1,7 @@
 -- name: users_search.word
--- class: name search last-word prefix
+-- class: name search word prefix
 -- role: corebench
 -- params: search_contains
 -- same-as: ref.users_search.word
--- note: core_api.users_search (PR-07): folded prefix of the name or (one word) of its last word, keyset on (folded name, id), LIMIT 20.
+-- note: core_api.users_search (PR-07, B1): folded prefix of the name or of any of its words, keyset on (folded name, id), LIMIT 20.
 SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20);

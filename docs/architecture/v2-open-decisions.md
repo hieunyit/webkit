@@ -107,12 +107,23 @@ Không có DROP VIEW.
 
 ## B. Hạn chế đã biết (có chủ ý, đã ghi tài liệu)
 
-- **Tìm kiếm danh bạ (PR-07):** chưa tìm theo từ ở giữa tên ("Văn An"); thành viên nhóm không sắp theo tên (lấy theo id
-  rồi lấy tên bằng `= ANY`); bỏ dấu không đổi ø, æ, ß. Hai hàm search đặt `enable_seqscan = off` và
-  `enable_bitmapscan = off` ở mức hàm.
+- **Tìm kiếm danh bạ (PR-07; B1 đã sửa ở PR-15B):** hàm search nay tìm theo tiền tố của tên hoặc của bất kỳ từ nào
+  (`202612281300`, bảng hậu tố từ). Còn lại: thành viên nhóm không sắp theo tên (lấy theo id rồi lấy tên bằng `= ANY`);
+  bỏ dấu không đổi ø, æ, ß; hai hàm vẫn đặt `enable_seqscan = off` và `enable_bitmapscan = off` ở mức hàm (khoản nợ:
+  trên Large, planner mặc định cho cùng độ trễ với ba loại tìm kiếm tiền tố, chỉ chậm hơn ở tìm theo từ; kiểm lại khi
+  lên PostgreSQL major mới). Bằng chứng (`baselines/search-audit-pr15b/report.md`, 500.000 người dùng, 50.000 nhóm):
+  FTS 120-160 ms và pg_trgm 123 ms cho từ có vài nghìn ứng viên (recheck 7-27 µs/dòng), bảng hậu tố từ 5-13 ms; nhóm
+  26,0 -> 7,3 ms p95, người dùng theo từ cuối 15,2 -> 10,2. Giá: +182 MB (bỏ `users_name_last_idx` -60 MB), tạo/đổi
+  tên người dùng +230-240 µs. Chưa đạt: hai từ phổ biến liền nhau (`Văn An`) 16,4 ms p95 (ngân sách 15); từ phổ biến mà
+  khớp dồn về cuối thứ tự tên có thể vượt ngưỡng đi bộ và lùi về bảng hậu tố (đúng, chậm hơn: 25-45 ms cho 13.000 khớp).
 - **Phân trang SDK (PR-10):** trang đầy luôn trả `Next`, nên có thể có một trang rỗng cuối.
-- **Thống kê 366 ngày (PR-09):** hàm không dùng được worker song song trong plpgsql, chậm khoảng 1,8 lần so với truy vấn
-  bảng gốc (1,56 s). Có giới hạn khoảng ngày, không nằm trong mục tiêu.
+- **Thống kê audit theo khoảng (PR-09; B3 đã xử lý ở PR-15B):** ngân sách riêng 7 / 30 / 90 / 366 ngày = 150 / 300 / 800 /
+  2.500 ms (p95, Large). Trước: 209 / 390 / 813 / 2.531 ms (partition chỉ có index không chứa đủ cột, đọc heap 640 byte/dòng).
+  Sau `202612281310` (index phủ `(occurred_at) INCLUDE (module, action, result)` + chi phí song song ở mức hàm): 89 / 278 /
+  560 / 2.437 ms. 366 ngày sát ngưỡng (máy tải 47); nếu vượt, làm bảng tổng hợp theo ngày (`audit_daily_summary`) như
+  quyết định B3, chưa làm vì chưa cần. Index tốn 547 MB ở 10 triệu sự kiện, ghi audit không đổi đo được, build 20 giây
+  dưới SHARE lock (công thức không khoá trong header migration). Planning 70 ms ở phiên mới (29 partition), 5-8 ms ở
+  phiên đã ấm; không đổi.
 - **Thu hồi quyền trong transaction đang mở (PR-05):** theo cache của PostgreSQL; chỉ ghi log trong test, không assert.
   Câu lệnh đầu tiên sau transaction nhận 42501.
 - **Drill-down audit (B5, đã sửa ở PR-15D):** drill-down truyền đúng khoảng UTC `[from, to)` của bucket dưới dạng

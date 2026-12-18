@@ -391,24 +391,53 @@ func userNext(x module.DirectoryUser) module.Cursor { return encodeCursor(curUse
 
 const permUsersDir = "core_read:users_directory"
 
-// usersSearchSQL is core_api.users_search over core.users (same matching, order and keyset): the folded name starts
-// with the term, or for a one-word term its last word does.
-func usersSearchSQL(term string, name, id any, limit int) (string, []any) {
+// likeEscape matches the backslash escapes of searchSpec.term; the walk compares the unescaped text.
+var likeEscape = regexp.MustCompile(`\\(.)`)
+
+// wordSearch is the statement of core_api.users_search / groups_search (202612281300_directory_word_search.sql) over the
+// core tables, for the trusted adapter that must not EXECUTE core_api functions (decision A3): the same matching, order and
+// keyset, and the same choice of path (prefix range; word-suffix index when the term has fewer than probe entries; else
+// an in-order walk of the name index bounded at walk entries, and the word-suffix index when the walk finds fewer than
+// limit). It is a mirror: TestA3_TrustedDirectoryParity compares it with the functions.
+type wordSearch struct {
+	tbl, words, idCol string // users / user_name_words / user_id
+	cols, outCols     string
+	probe, walk       int
+}
+
+func (w wordSearch) sql(term string, name, id any, limit int) (string, []any) {
 	var a sqlArgs
-	like := a.add(term + "%")
-	keyset := ""
+	like := a.add(term+"%") + "::text"
+	raw := a.add(" "+likeEscape.ReplaceAllString(term, "$1")) + "::text"
+	lim := a.add(limit) + "::int"
+	keyP, keyW, keyT := "", "", ""
 	if name != nil {
-		keyset = fmt.Sprintf(` AND (core.name_fold(u.name) COLLATE "C", u.id) > (core.name_fold(%s::text) COLLATE "C", %s::uuid)`, a.add(name), a.add(id))
+		n, i := a.add(name), a.add(id)
+		cur := fmt.Sprintf(`(core.name_fold(t.name) COLLATE "C", t.id) > (core.name_fold(%s::text) COLLATE "C", %s::uuid)`, n, i)
+		keyP, keyW = " AND "+cur, " WHERE "+cur
+		keyT = fmt.Sprintf(` AND (w.key, w.%s) > (core.name_fold(%s::text) COLLATE "C", %s::uuid)`, w.idCol, n, i)
 	}
-	lim := a.add(limit)
-	sql := `SELECT s.id, s.name, s.status, s.created_at FROM ((SELECT u.id, u.name, u.status, u.created_at, core.name_fold(u.name) COLLATE "C" AS k
-	FROM core.users u WHERE core.name_fold(u.name) COLLATE "C" LIKE ` + like + `::text` + keyset + ` ORDER BY 5, 1 LIMIT ` + lim + `::int)`
-	if !strings.Contains(term, " ") {
-		sql += ` UNION ALL (SELECT u.id, u.name, u.status, u.created_at, core.name_fold(u.name) COLLATE "C" AS k
-	FROM core.users u WHERE core.name_fold_last(u.name) COLLATE "C" LIKE ` + like + `::text AND core.name_fold(u.name) COLLATE "C" NOT LIKE ` + like + `::text` +
-			keyset + ` ORDER BY 5, 1 LIMIT ` + lim + `::int)`
-	}
-	return sql + `) s ORDER BY s.k, s.id LIMIT ` + lim + `::int`, a
+	fold := `core.name_fold(t.name) COLLATE "C"`
+	ncols := strings.Count(w.cols, ",") + 3 // the position of k in the select list: t.id, the columns, then k
+	return fmt.Sprintf(`WITH probe AS (SELECT count(*) AS c FROM (SELECT 1 FROM core.%[1]s w WHERE w.suffix LIKE %[2]s AND w.key NOT LIKE %[2]s%[3]s LIMIT %[4]d) p),
+hits AS (SELECT x.id FROM (SELECT t.id, %[5]s AS k FROM core.%[6]s t%[7]s ORDER BY 2, 1 LIMIT %[8]d) x
+          WHERE (SELECT c FROM probe) >= %[4]d AND strpos(x.k, %[9]s) > 0 AND x.k NOT LIKE %[2]s LIMIT %[10]s),
+mode AS (SELECT NOT ((SELECT c FROM probe) >= %[4]d AND (SELECT count(*) FROM hits) >= %[10]s) AS words)
+SELECT s.id, %[11]s FROM (
+ (SELECT t.id, %[12]s, %[5]s AS k FROM core.%[6]s t WHERE %[5]s LIKE %[2]s%[13]s ORDER BY %[14]d, 1 LIMIT %[10]s)
+ UNION ALL (SELECT t.id, %[12]s, %[5]s FROM core.%[6]s t WHERE t.id IN (SELECT id FROM hits) AND NOT (SELECT words FROM mode))
+ UNION ALL (SELECT t.id, %[12]s, x.key FROM (SELECT DISTINCT w.key, w.%[15]s FROM core.%[1]s w
+             WHERE (SELECT words FROM mode) AND w.suffix LIKE %[2]s AND w.key NOT LIKE %[2]s%[3]s ORDER BY 1, 2 LIMIT %[10]s) x
+            JOIN core.%[6]s t ON t.id = x.%[15]s)
+) s ORDER BY s.k, s.id LIMIT %[10]s`,
+		w.words, like, keyT, w.probe, fold, w.tbl, keyW, w.walk, raw, lim, w.outCols, w.cols, keyP, ncols, w.idCol), a
+}
+
+var usersWord = wordSearch{tbl: "users", words: "user_name_words", idCol: "user_id", cols: "t.name, t.status, t.created_at",
+	outCols: "s.name, s.status, s.created_at", probe: 1500, walk: 20000}
+
+func usersSearchSQL(term string, name, id any, limit int) (string, []any) {
+	return usersWord.sql(term, name, id, limit)
 }
 
 func (u dirUsers) Search(ctx context.Context, q string, p module.PageRequest) (module.Page[module.DirectoryUser], error) {
@@ -520,17 +549,11 @@ func (g dirGroups) GetMany(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]
 	return out, nil
 }
 
-// groupsSearchSQL is core_api.groups_search over core.groups: the folded name or any of its words starts with the term.
+var groupsWord = wordSearch{tbl: "groups", words: "group_name_words", idCol: "group_id", cols: "t.name, t.source",
+	outCols: "s.name, s.source", probe: 600, walk: 10000}
+
 func groupsSearchSQL(term string, name, id any, limit int) (string, []any) {
-	var a sqlArgs
-	p1, p2 := a.add(term+"%"), a.add("% "+term+"%")
-	keyset := ""
-	if name != nil {
-		keyset = fmt.Sprintf(` AND (core.name_fold(g.name) COLLATE "C", g.id) > (core.name_fold(%s::text) COLLATE "C", %s::uuid)`, a.add(name), a.add(id))
-	}
-	sql := `SELECT g.id, g.name, g.source FROM core.groups g WHERE (core.name_fold(g.name) COLLATE "C" LIKE ` + p1 + `::text OR core.name_fold(g.name) COLLATE "C" LIKE ` + p2 + `::text)` +
-		keyset + ` ORDER BY core.name_fold(g.name) COLLATE "C", g.id LIMIT ` + a.add(limit) + `::int`
-	return sql, a
+	return groupsWord.sql(term, name, id, limit)
 }
 
 func (g dirGroups) Search(ctx context.Context, q string, p module.PageRequest) (module.Page[module.DirectoryGroup], error) {

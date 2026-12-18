@@ -1,0 +1,21 @@
+round 1:
+NOTICE:  baseline : insert 20000 rows 9346 ms (467 us/row) | rename 20000 rows 15477 ms (774 us/row)
+NOTICE:  trgm : insert 20000 rows 6951 ms (348 us/row) | rename 20000 rows 7560 ms (378 us/row)
+NOTICE:  fts : insert 20000 rows 4825 ms (241 us/row) | rename 20000 rows 5934 ms (297 us/row)
+round 2:
+NOTICE:  baseline : insert 20000 rows 4992 ms (250 us/row) | rename 20000 rows 10095 ms (505 us/row)
+NOTICE:  trgm : insert 20000 rows 4184 ms (209 us/row) | rename 20000 rows 8404 ms (420 us/row)
+NOTICE:  fts : insert 20000 rows 6226 ms (311 us/row) | rename 20000 rows 6799 ms (340 us/row)
+round 3:
+NOTICE:  baseline : insert 20000 rows 6533 ms (327 us/row) | rename 20000 rows 9944 ms (497 us/row)
+NOTICE:  trgm : insert 20000 rows 4399 ms (220 us/row) | rename 20000 rows 6002 ms (300 us/row)
+NOTICE:  fts : insert 20000 rows 5176 ms (259 us/row) | rename 20000 rows 10883 ms (544 us/row)
+round 1:
+NOTICE:  words : insert 20000 rows 8854 ms (443 us/row) | rename 20000 rows 17351 ms (868 us/row)
+NOTICE:  nowords : insert 20000 rows 4798 ms (240 us/row) | rename 20000 rows 7270 ms (364 us/row)
+round 2:
+NOTICE:  words : insert 20000 rows 9801 ms (490 us/row) | rename 20000 rows 12521 ms (626 us/row)
+NOTICE:  nowords : insert 20000 rows 5524 ms (276 us/row) | rename 20000 rows 7510 ms (375 us/row)
+round 3:
+NOTICE:  words : insert 20000 rows 10587 ms (529 us/row) | rename 20000 rows 11856 ms (593 us/row)
+NOTICE:  nowords : insert 20000 rows 5208 ms (260 us/row) | rename 20000 rows 8277 ms (414 us/row)
