@@ -85,6 +85,8 @@ func TestCoreAPIDirectoryFunctions(t *testing.T) {
 	if nfd == names[0] {
 		t.Fatal("test data: NFD form equals NFC")
 	}
+	// B1: the token is a middle word, and twice in one name (one row, not two)
+	names = append(names, "Lê "+tok+" Hoa", "Phạm Văn "+tok+" Long "+tok+"x Thành")
 	for range 7 { // same name: pagination must stay stable on the id tie-breaker
 		names = append(names, tok+" Lê Duy")
 	}
@@ -124,13 +126,37 @@ func TestCoreAPIDirectoryFunctions(t *testing.T) {
 			t.Errorf("search %q: %q, want only %q", q, dirNames(got), want)
 		}
 	}
-	// a prefix of the name or of its last word, never a substring or a middle word
-	for _, q := range []string{tok[2:], "nguyen van an", tok + " van", "thi " + tok + "binh"} {
+	// B1: a prefix of the name or of any of its words (consecutive words for a multi-word query), never a substring;
+	// only the rows of this test (their names carry the token) are counted, other rows of the database may match too
+	mine := func(q string) []dirRow {
+		var out []dirRow
 		for _, r := range search(q, 100) {
-			if strings.Contains(r.Name, tok) {
-				t.Errorf("search %q matched %q", q, r.Name)
+			if strings.Contains(strings.ToLower(r.Name), tok) {
+				out = append(out, r)
 			}
 		}
+		return out
+	}
+	for q, want := range map[string]int{
+		"van an": 3, "VĂN AN": 3, "van a": 3, "van": 4, "nguyen van an": 3, "nguyen an": 0, "uyen": 0, "van " + tok: 1, "an": 5,
+		"thi": 2, "thi anh": 1, "thi " + tok + "binh": 1, "binh": 0, "hoa": 1, tok + " hoa": 1, "long " + tok + "x": 1,
+		"long " + tok + "x thanh": 1, "long thanh": 0, "duy": 7, tok[2:]: 0, tok + "x": 1, tok: len(names),
+	} {
+		if got := mine(q); len(got) != want {
+			t.Errorf("search %q: %q, want %d rows of this test", q, dirNames(got), want)
+		}
+	}
+	// the order is (folded name, id), a name with the word twice is one row
+	inOrder := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, NULL, NULL, 100) ORDER BY core.name_fold(name) COLLATE "C", id`, tok)
+	if !slices.Equal(inOrder, search(tok, 100)) {
+		t.Errorf("search %q is not in (folded name, id) order", tok)
+	}
+	if got := mine(tok + "x"); len(got) != 1 || got[0].Name != "Phạm Văn "+tok+" Long "+tok+"x Thành" {
+		t.Errorf("search %qx: %q", tok, dirNames(got))
+	}
+	// the last word of the name: still found (it was a separate branch before B1)
+	if got := mine(tok + "mul"); len(got) != 1 {
+		t.Errorf("last word: %q", dirNames(got))
 	}
 	// LIKE wildcards are literal
 	for _, r := range search("%", 100) {
@@ -311,3 +337,99 @@ func TestCoreAPIDirectoryGuideSQL(t *testing.T) {
 }
 
 var sqlBlockRe = regexp.MustCompile("(?s)```sql\n(.*?)```")
+
+// TestCoreAPIDirectoryWordSearchFallback (B1): users_search / groups_search walk the covering name index for a bounded
+// number of entries (users 8,000, groups 3,000) and fall back to the word-suffix tables for a term that is rarer than
+// that. The fillers sort before the test rows and saturate the walk, so the rare token is only found by the fallback;
+// the filler word is found by the walk. Both paths must give the same contract: order, keyset, no duplicates, renames
+// and deletes followed by the triggers.
+func TestCoreAPIDirectoryWordSearchFallback(t *testing.T) {
+	pool := connectDB(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tok := "zq"
+	for range 8 {
+		tok += string(rune('a' + rand.IntN(26)))
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO core.users (id, email, name)
+		SELECT gen_random_uuid(), 'f' || g || '.' || $1 || '@example.com', '0' || $1 || ' filler ' || g FROM generate_series(1, 8100) g`, tok); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO core.groups (id, name)
+		SELECT gen_random_uuid(), '0' || $1 || ' filler ' || g FROM generate_series(1, 3100) g`, tok); err != nil {
+		t.Fatal(err)
+	}
+	// rare word in the middle, after every filler in name order, twice in one name, and in a second name
+	u1, u2, g1 := uuid.New(), uuid.New(), uuid.New()
+	for i, n := range []string{"Zeta " + tok + "rare Văn Rare" + tok, "Zeta Văn " + tok + "rare"} {
+		id := []uuid.UUID{u1, u2}[i]
+		if _, err := tx.Exec(ctx, `INSERT INTO core.users (id, email, name) VALUES ($1, $2, $3)`, id, fmt.Sprintf("r%d.%s@example.com", i, tok), n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO core.groups (id, name) VALUES ($1, $2)`, g1, "Zeta Phòng "+tok+"rare Hà Nội"); err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string][]uuid.UUID{tok + "rare": {u1, u2}, "van " + tok + "rare": {u2}, "rare" + tok: {u1}, "van rare" + tok: {u1}} {
+		got := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, NULL, NULL, 50)`, q)
+		if len(got) != len(want) {
+			t.Errorf("users_search %q: %q, want %d rows", q, dirNames(got), len(want))
+			continue
+		}
+		for i, r := range got {
+			if !slices.Contains(want, r.ID) {
+				t.Errorf("users_search %q: unexpected %q (%d)", q, r.Name, i)
+			}
+		}
+	}
+	// keyset through the fallback: pages of 1 give the same two rows in order
+	p1 := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, NULL, NULL, 1)`, tok+"rare")
+	if len(p1) != 1 {
+		t.Fatalf("page 1: %v", p1)
+	}
+	p2 := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, $2, $3, 1)`, tok+"rare", p1[0].Name, p1[0].ID)
+	p3 := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, $2, $3, 1)`, tok+"rare", p2[0].Name, p2[0].ID)
+	if len(p2) != 1 || p2[0].ID == p1[0].ID || len(p3) != 0 {
+		t.Errorf("keyset pages through the fallback: %v %v %v", p1, p2, p3)
+	}
+	// the filler word: the walk finds a full page, in order
+	fill := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, NULL, NULL, 20)`, "filler")
+	if len(fill) != 20 {
+		t.Errorf("filler search: %d rows", len(fill))
+	}
+	for _, r := range fill {
+		if !strings.Contains(r.Name, "filler") {
+			t.Errorf("filler search: %q", r.Name)
+		}
+	}
+	if !slices.IsSortedFunc(fill, func(a, b dirRow) int { return strings.Compare(a.Name, b.Name) }) {
+		t.Errorf("filler search not in name order: %q", dirNames(fill))
+	}
+	if got := dirQuery(t, tx, `SELECT id, name FROM core_api.groups_search($1, NULL, NULL, 50)`, "ha noi"); !slices.ContainsFunc(got, func(r dirRow) bool { return r.ID == g1 }) {
+		t.Errorf("groups_search ha noi through the fallback: %q", dirNames(got))
+	}
+	if got := dirQuery(t, tx, `SELECT id, name FROM core_api.groups_search($1, NULL, NULL, 50)`, tok+"rare"); len(got) != 1 || got[0].ID != g1 {
+		t.Errorf("groups_search %qrare: %v", tok, got)
+	}
+	// a rename moves the words, a delete drops them
+	if _, err := tx.Exec(ctx, `UPDATE core.users SET name = 'Zeta Văn Moved' || $2::text WHERE id = $1`, u2, tok); err != nil {
+		t.Fatal(err)
+	}
+	if got := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, NULL, NULL, 50)`, tok+"rare"); len(got) != 1 || got[0].ID != u1 {
+		t.Errorf("after rename: %v", got)
+	}
+	if got := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, NULL, NULL, 50)`, "moved"+tok); len(got) != 1 || got[0].ID != u2 {
+		t.Errorf("renamed user by its new word: %v", got)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM core.users WHERE id = $1`, u1); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := tx.QueryRow(ctx, `SELECT count(*)::int FROM core.user_name_words WHERE user_id = $1`, u1).Scan(&n); err != nil || n != 0 {
+		t.Errorf("word rows of a deleted user: %d (%v)", n, err)
+	}
+}

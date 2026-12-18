@@ -1,0 +1,1923 @@
+{
+  "started_at": "2026-12-18T10:31:32.743308714Z",
+  "finished_at": "2026-12-18T10:39:34.36663768Z",
+  "database": "wk_bench_15b",
+  "pg_version": "PostgreSQL 16.15 (Debian 16.15-1.pgdg13+2) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "settings": {
+    "default_statistics_target": "100",
+    "effective_cache_size": "524288 8kB",
+    "effective_io_concurrency": "1",
+    "enable_partition_pruning": "on",
+    "huge_pages": "try",
+    "jit": "on",
+    "max_connections": "100",
+    "max_parallel_workers_per_gather": "2",
+    "plan_cache_mode": "auto",
+    "random_page_cost": "4",
+    "seq_page_cost": "1",
+    "server_version": "16.15 (Debian 16.15-1.pgdg13+2)",
+    "shared_buffers": "16384 8kB",
+    "work_mem": "4096 kB"
+  },
+  "dataset": {
+    "anchor_day": "2026-12-18",
+    "audit_months": "24",
+    "audit_rows": "10000000",
+    "groups": "50000",
+    "jobs": "50000",
+    "memberships": "200000",
+    "resources": "50000",
+    "users": "500000"
+  },
+  "table_rows": {
+    "core.audit_events": 10000000,
+    "core.group_members": 200000,
+    "core.groups": 50000,
+    "core.jobs": 50000,
+    "core.plugins": 14,
+    "core.users": 500000,
+    "inventory.resources": 50000
+  },
+  "table_size_mb": {
+    "core.audit_events": 6206,
+    "core.group_members": 34,
+    "core.groups": 24,
+    "core.jobs": 26,
+    "core.plugins": 0,
+    "core.users": 563,
+    "inventory.resources": 32
+  },
+  "roles": {
+    "webkit_plugin_corebench": "connlimit=42 search_path=corebench, core_api statement_timeout=10000 lock_timeout=5000 idle_in_transaction_session_timeout=30000",
+    "webkit_plugin_inventory": "connlimit=42 search_path=inventory, core_api statement_timeout=10000 lock_timeout=5000 idle_in_transaction_session_timeout=30000"
+  },
+  "client": "go1.26.12 linux/amd64, 16 CPUs visible",
+  "method": {
+    "budget_per_query": "20s",
+    "cold": "first execution on a new connection (new backend: empty catalog/plan caches, statement not prepared); shared buffers and OS cache are NOT dropped",
+    "concurrency_seconds": "0s",
+    "explain": "one EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON) per step after the warm loop, same role and parameters",
+    "percentile": "nearest rank",
+    "pool_quota": 4,
+    "timing": "client wall time of one query (all steps, rows drained) over localhost, pgx default exec mode (cache_statement, as the platform)",
+    "warm_iterations_max": 200,
+    "warm_iterations_min": 30,
+    "warmup": 10
+  },
+  "queries": [
+    {
+      "file": "16a_stats_audit_range_30d.sql",
+      "name": "stats_audit_range.30d",
+      "class": "stats_audit_range 30 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.audit_range.30d",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "the window of stats_audit_daily.30d_by_module ([today - 30, today + 1) UTC) through the range function: every (day, module, action, result) bucket of at least 5 events. Inner plan: auto_explain (see README, PR-09).",
+      "steps": [
+        {
+          "sql": "SELECT day, module, action, result, n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 30, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, module, action, result"
+        }
+      ],
+      "cold_ms": 287.398,
+      "warm": {
+        "n": 81,
+        "min_ms": 173.248,
+        "p50_ms": 251.676,
+        "p95_ms": 277.77,
+        "p99_ms": 306.556,
+        "max_ms": 306.556,
+        "mean_ms": 247.659
+      },
+      "rows": 712,
+      "result_hash": "6201fd625a2230f3",
+      "equivalent": true,
+      "equivalence_note": "712 rows 6201fd625a2230f3 vs ref.audit_range.30d 712 rows 6201fd625a2230f3",
+      "plans": [
+        {
+          "execution_ms": 265.299,
+          "planning_ms": 0.087,
+          "shared_hit": 2928,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16a_users_search_selective.sql",
+      "name": "users_search.selective",
+      "class": "name search prefix",
+      "role": "corebench",
+      "same_as": "ref.users_search.selective",
+      "compare": "ordered",
+      "concurrency": true,
+      "note": "core_api.users_search (PR-07): folded prefix of the name or (one word) of its last word, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "search_selective"
+          ]
+        }
+      ],
+      "cold_ms": 31.056,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.654,
+        "p50_ms": 4.665,
+        "p95_ms": 6.45,
+        "p99_ms": 8.095,
+        "max_ms": 10.74,
+        "mean_ms": 4.92
+      },
+      "rows": 20,
+      "result_hash": "b7539e110b220287",
+      "equivalent": true,
+      "equivalence_note": "20 rows b7539e110b220287 vs ref.users_search.selective 20 rows b7539e110b220287",
+      "plans": [
+        {
+          "execution_ms": 4.3,
+          "planning_ms": 0.049,
+          "shared_hit": 33,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "16ar_users_search_selective_ref.sql",
+      "name": "ref.users_search.selective",
+      "class": "name search prefix",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "search_selective"
+          ]
+        }
+      ],
+      "cold_ms": 56.25,
+      "warm": {
+        "n": 200,
+        "min_ms": 14.368,
+        "p50_ms": 27.918,
+        "p95_ms": 35.651,
+        "p99_ms": 41.956,
+        "max_ms": 48.52,
+        "mean_ms": 27.662
+      },
+      "rows": 20,
+      "result_hash": "b7539e110b220287",
+      "plans": [
+        {
+          "execution_ms": 23.01,
+          "planning_ms": 0.979,
+          "shared_hit": 571,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Sort \u003e BitmapOr",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_fold_trgm_gin)",
+            "Bitmap Index Scan (users_name_fold_idx)"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16b_stats_audit_range_30d_ref.sql",
+      "name": "ref.audit_range.30d",
+      "class": "stats_audit_range 30 days (PR-09)",
+      "role": "admin",
+      "compare": "ordered",
+      "note": "same days on the base table, filtered on occurred_at (partition key) before grouping, same 5-event threshold.",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, a.action, a.result, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 30)::timestamp AT TIME ZONE 'UTC')\n   AND a.occurred_at \u003c (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2, 3, 4\nHAVING count(*) \u003e= 5\n ORDER BY 1, 2, 3, 4"
+        }
+      ],
+      "cold_ms": 488.198,
+      "warm": {
+        "n": 78,
+        "min_ms": 172.999,
+        "p50_ms": 241.466,
+        "p95_ms": 376.115,
+        "p99_ms": 388.837,
+        "max_ms": 388.837,
+        "mean_ms": 257.08
+      },
+      "rows": 712,
+      "result_hash": "6201fd625a2230f3",
+      "plans": [
+        {
+          "execution_ms": 281.14,
+          "planning_ms": 5.56,
+          "shared_hit": 6711,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 116,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Index Only Scan audit_events_* (audit_events_2026_11_occurred_at_module_action_result_idx)",
+            "Seq Scan audit_events_*"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 2,
+          "audit_partitions_total": 29,
+          "subplans_removed": 27
+        }
+      ]
+    },
+    {
+      "file": "16b_users_search_low.sql",
+      "name": "users_search.low",
+      "class": "name search prefix (low selectivity)",
+      "role": "corebench",
+      "same_as": "ref.users_search.low",
+      "compare": "ordered",
+      "note": "core_api.users_search (PR-07): folded prefix of the name or (one word) of its last word, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "search_low"
+          ]
+        }
+      ],
+      "cold_ms": 16.882,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.975,
+        "p50_ms": 2.627,
+        "p95_ms": 6.059,
+        "p99_ms": 7.949,
+        "max_ms": 9.665,
+        "mean_ms": 3.111
+      },
+      "rows": 20,
+      "result_hash": "72929b0705cc97ac",
+      "equivalent": true,
+      "equivalence_note": "20 rows 72929b0705cc97ac vs ref.users_search.low 20 rows 72929b0705cc97ac",
+      "plans": [
+        {
+          "execution_ms": 2.074,
+          "planning_ms": 0.021,
+          "shared_hit": 34,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "16br_users_search_low_ref.sql",
+      "name": "ref.users_search.low",
+      "class": "name search prefix (low selectivity)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "search_low"
+          ]
+        }
+      ],
+      "cold_ms": 97.483,
+      "warm": {
+        "n": 200,
+        "min_ms": 43.533,
+        "p50_ms": 60.089,
+        "p95_ms": 91.814,
+        "p99_ms": 100.776,
+        "max_ms": 123.52,
+        "mean_ms": 63.388
+      },
+      "rows": 20,
+      "result_hash": "72929b0705cc97ac",
+      "plans": [
+        {
+          "execution_ms": 43.908,
+          "planning_ms": 0.684,
+          "shared_hit": 2636,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 180672,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16c_stats_audit_range_30d_by_module.sql",
+      "name": "stats_audit_range.30d_by_module",
+      "class": "stats_audit_range 30 days (PR-09)",
+      "role": "corebench",
+      "compare": "ordered",
+      "note": "the shape of stats_audit_daily.30d_by_module (day, module) summed over the function's buckets, for the latency comparison with the view. Not the same rows by design: the function drops (day, module, action, result) buckets of fewer than 5 events (Standard, 30 days: 249 buckets, 496 of 84281 events, mostly result denied), so no same-as.",
+      "steps": [
+        {
+          "sql": "SELECT day, module, sum(n)::bigint AS n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 30, (now() AT TIME ZONE 'UTC')::date + 1)\n GROUP BY day, module\n ORDER BY day, module"
+        }
+      ],
+      "cold_ms": 210.217,
+      "warm": {
+        "n": 87,
+        "min_ms": 149.833,
+        "p50_ms": 226.908,
+        "p95_ms": 281.348,
+        "p99_ms": 390.284,
+        "max_ms": 390.284,
+        "mean_ms": 231.055
+      },
+      "rows": 217,
+      "result_hash": "ada44e9b6c620bdb",
+      "plans": [
+        {
+          "execution_ms": 233.47,
+          "planning_ms": 0.142,
+          "shared_hit": 2928,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort \u003e HashedAggregate",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16c_users_search_empty.sql",
+      "name": "users_search.empty",
+      "class": "name search prefix (empty result)",
+      "role": "corebench",
+      "same_as": "ref.users_search.empty",
+      "compare": "ordered",
+      "note": "core_api.users_search (PR-07): folded prefix of the name or (one word) of its last word, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "search_empty"
+          ]
+        }
+      ],
+      "cold_ms": 30.293,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.507,
+        "p50_ms": 4.379,
+        "p95_ms": 6.306,
+        "p99_ms": 8.453,
+        "max_ms": 10.024,
+        "mean_ms": 4.478
+      },
+      "rows": 0,
+      "result_hash": "e3b0c44298fc1c14",
+      "equivalent": true,
+      "equivalence_note": "0 rows e3b0c44298fc1c14 vs ref.users_search.empty 0 rows e3b0c44298fc1c14",
+      "plans": [
+        {
+          "execution_ms": 2.593,
+          "planning_ms": 0.025,
+          "shared_hit": 52,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "16cr_users_search_empty_ref.sql",
+      "name": "ref.users_search.empty",
+      "class": "name search prefix (empty result)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "search_empty"
+          ]
+        }
+      ],
+      "cold_ms": 17.216,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.944,
+        "p50_ms": 1.919,
+        "p95_ms": 4.381,
+        "p99_ms": 5.434,
+        "max_ms": 6.913,
+        "mean_ms": 2.133
+      },
+      "rows": 0,
+      "result_hash": "e3b0c44298fc1c14",
+      "plans": [
+        {
+          "execution_ms": 0.151,
+          "planning_ms": 0.883,
+          "shared_hit": 12,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Sort \u003e BitmapOr",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_fold_trgm_gin)",
+            "Bitmap Index Scan (users_name_fold_idx)"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16d_stats_audit_range_366d.sql",
+      "name": "stats_audit_range.366d",
+      "class": "stats_audit_range 366 days (PR-09, the maximum range)",
+      "role": "corebench",
+      "same_as": "ref.audit_range.366d",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT day, module, action, result, n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 365, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, module, action, result"
+        }
+      ],
+      "cold_ms": 1982.976,
+      "warm": {
+        "n": 30,
+        "min_ms": 1406.854,
+        "p50_ms": 1693.126,
+        "p95_ms": 2437.348,
+        "p99_ms": 2508.211,
+        "max_ms": 2508.211,
+        "mean_ms": 1754.532
+      },
+      "rows": 8410,
+      "result_hash": "3f3dde7541141760",
+      "equivalent": true,
+      "equivalence_note": "8410 rows 3f3dde7541141760 vs ref.audit_range.366d 8410 rows 3f3dde7541141760",
+      "plans": [
+        {
+          "execution_ms": 1737.783,
+          "planning_ms": 0.072,
+          "shared_hit": 22,
+          "shared_read": 34900,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16d_users_search_unaccented.sql",
+      "name": "users_search.unaccented",
+      "class": "name search prefix (unaccented input)",
+      "role": "corebench",
+      "same_as": "ref.users_search.unaccented",
+      "compare": "ordered",
+      "note": "core_api.users_search (PR-07): folded prefix of the name or (one word) of its last word, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "search_unaccented"
+          ]
+        }
+      ],
+      "cold_ms": 31.806,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.926,
+        "p50_ms": 2.872,
+        "p95_ms": 5.808,
+        "p99_ms": 7.952,
+        "max_ms": 9.671,
+        "mean_ms": 3.181
+      },
+      "rows": 20,
+      "result_hash": "27efedb75c48e843",
+      "equivalent": true,
+      "equivalence_note": "20 rows 27efedb75c48e843 vs ref.users_search.unaccented 20 rows 27efedb75c48e843",
+      "plans": [
+        {
+          "execution_ms": 2.105,
+          "planning_ms": 0.023,
+          "shared_hit": 33,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "16dr_users_search_unaccented_ref.sql",
+      "name": "ref.users_search.unaccented",
+      "class": "name search prefix (unaccented input)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "search_unaccented"
+          ]
+        }
+      ],
+      "cold_ms": 141.088,
+      "warm": {
+        "n": 200,
+        "min_ms": 75.575,
+        "p50_ms": 81.415,
+        "p95_ms": 179.093,
+        "p99_ms": 185.723,
+        "max_ms": 245.858,
+        "mean_ms": 97.41
+      },
+      "rows": 20,
+      "result_hash": "27efedb75c48e843",
+      "plans": [
+        {
+          "execution_ms": 113.53,
+          "planning_ms": 0.741,
+          "shared_hit": 4792,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 314722,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16e_stats_audit_range_366d_ref.sql",
+      "name": "ref.audit_range.366d",
+      "class": "stats_audit_range 366 days (PR-09, the maximum range)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, a.action, a.result, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 365)::timestamp AT TIME ZONE 'UTC')\n   AND a.occurred_at \u003c (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2, 3, 4\nHAVING count(*) \u003e= 5\n ORDER BY 1, 2, 3, 4"
+        }
+      ],
+      "cold_ms": 2796.44,
+      "warm": {
+        "n": 30,
+        "min_ms": 2485.035,
+        "p50_ms": 3066.108,
+        "p95_ms": 3592.792,
+        "p99_ms": 3624.774,
+        "max_ms": 3624.774,
+        "mean_ms": 3069.892
+      },
+      "rows": 8410,
+      "result_hash": "3f3dde7541141760",
+      "plans": [
+        {
+          "execution_ms": 2900.531,
+          "planning_ms": 7.173,
+          "shared_hit": 6835,
+          "shared_read": 105116,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 1410,
+          "shape": "SortedAggregate \u003e Gather Merge \u003e Sort \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Index Only Scan audit_events_* (audit_events_2025_12_occurred_at_module_action_result_idx)",
+            "Seq Scan audit_events_* x12"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 13,
+          "audit_partitions_total": 29,
+          "subplans_removed": 16
+        }
+      ]
+    },
+    {
+      "file": "16e_users_search_word.sql",
+      "name": "users_search.word",
+      "class": "name search word prefix",
+      "role": "corebench",
+      "same_as": "ref.users_search.word",
+      "compare": "ordered",
+      "note": "core_api.users_search (PR-07, B1): folded prefix of the name or of any of its words, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "search_contains"
+          ]
+        }
+      ],
+      "cold_ms": 25.605,
+      "warm": {
+        "n": 200,
+        "min_ms": 4.084,
+        "p50_ms": 6.354,
+        "p95_ms": 10.218,
+        "p99_ms": 12.412,
+        "max_ms": 25.313,
+        "mean_ms": 6.946
+      },
+      "rows": 20,
+      "result_hash": "9957fe5a96f033c0",
+      "equivalent": true,
+      "equivalence_note": "20 rows 9957fe5a96f033c0 vs ref.users_search.word 20 rows 9957fe5a96f033c0",
+      "plans": [
+        {
+          "execution_ms": 7.306,
+          "planning_ms": 0.035,
+          "shared_hit": 175,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "16er_users_search_word_ref.sql",
+      "name": "ref.users_search.word",
+      "class": "name search word prefix",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "search_contains"
+          ]
+        }
+      ],
+      "cold_ms": 19.785,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.895,
+        "p50_ms": 3.241,
+        "p95_ms": 6.56,
+        "p99_ms": 7.416,
+        "max_ms": 10.759,
+        "mean_ms": 3.61
+      },
+      "rows": 20,
+      "result_hash": "9957fe5a96f033c0",
+      "plans": [
+        {
+          "execution_ms": 1.1,
+          "planning_ms": 0.547,
+          "shared_hit": 52,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 3912,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16f_stats_audit_range_7d.sql",
+      "name": "stats_audit_range.7d",
+      "class": "stats_audit_range 7 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.audit_range.7d",
+      "compare": "ordered",
+      "concurrency": true,
+      "steps": [
+        {
+          "sql": "SELECT day, module, action, result, n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 7, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, module, action, result"
+        }
+      ],
+      "cold_ms": 131.89,
+      "warm": {
+        "n": 200,
+        "min_ms": 49.913,
+        "p50_ms": 67.295,
+        "p95_ms": 89.027,
+        "p99_ms": 101.879,
+        "max_ms": 115.156,
+        "mean_ms": 69.078
+      },
+      "rows": 169,
+      "result_hash": "807d121f8cd6dc81",
+      "equivalent": true,
+      "equivalence_note": "169 rows 807d121f8cd6dc81 vs ref.audit_range.7d 169 rows 807d121f8cd6dc81",
+      "plans": [
+        {
+          "execution_ms": 65.419,
+          "planning_ms": 0.055,
+          "shared_hit": 729,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16f_stats_audit_range_90d.sql",
+      "name": "stats_audit_range.90d",
+      "class": "stats_audit_range 90 days (PR-09)",
+      "role": "corebench",
+      "same_as": "ref.audit_range.90d",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT day, module, action, result, n\n  FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 90, (now() AT TIME ZONE 'UTC')::date + 1)\n ORDER BY day, module, action, result"
+        }
+      ],
+      "cold_ms": 568.283,
+      "warm": {
+        "n": 40,
+        "min_ms": 416.15,
+        "p50_ms": 503.783,
+        "p95_ms": 560.335,
+        "p99_ms": 612.001,
+        "max_ms": 612.001,
+        "mean_ms": 503.806
+      },
+      "rows": 2086,
+      "result_hash": "cafe7abfbc388218",
+      "equivalent": true,
+      "equivalence_note": "2086 rows cafe7abfbc388218 vs ref.audit_range.90d 2086 rows cafe7abfbc388218",
+      "plans": [
+        {
+          "execution_ms": 489.417,
+          "planning_ms": 0.093,
+          "shared_hit": 8659,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Sort",
+          "scans": null,
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "16g_stats_audit_range_7d_ref.sql",
+      "name": "ref.audit_range.7d",
+      "class": "stats_audit_range 7 days (PR-09)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, a.action, a.result, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 7)::timestamp AT TIME ZONE 'UTC')\n   AND a.occurred_at \u003c (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2, 3, 4\nHAVING count(*) \u003e= 5\n ORDER BY 1, 2, 3, 4"
+        }
+      ],
+      "cold_ms": 186.59,
+      "warm": {
+        "n": 129,
+        "min_ms": 114.057,
+        "p50_ms": 152.58,
+        "p95_ms": 194.061,
+        "p99_ms": 227.635,
+        "max_ms": 240.939,
+        "mean_ms": 156.05
+      },
+      "rows": 169,
+      "result_hash": "807d121f8cd6dc81",
+      "plans": [
+        {
+          "execution_ms": 155.016,
+          "planning_ms": 11.154,
+          "shared_hit": 5466,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 45671,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Seq Scan audit_events_*"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 1,
+          "audit_partitions_total": 29,
+          "subplans_removed": 28
+        }
+      ]
+    },
+    {
+      "file": "16g_stats_audit_range_90d_ref.sql",
+      "name": "ref.audit_range.90d",
+      "class": "stats_audit_range 90 days (PR-09)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT (a.occurred_at AT TIME ZONE 'UTC')::date AS day, a.module, a.action, a.result, count(*)::bigint AS n\n  FROM core.audit_events a\n WHERE a.occurred_at \u003e= (((now() AT TIME ZONE 'UTC')::date - 90)::timestamp AT TIME ZONE 'UTC')\n   AND a.occurred_at \u003c (((now() AT TIME ZONE 'UTC')::date + 1)::timestamp AT TIME ZONE 'UTC')\n GROUP BY 1, 2, 3, 4\nHAVING count(*) \u003e= 5\n ORDER BY 1, 2, 3, 4"
+        }
+      ],
+      "cold_ms": 750.104,
+      "warm": {
+        "n": 30,
+        "min_ms": 644.598,
+        "p50_ms": 775.199,
+        "p95_ms": 1013.89,
+        "p99_ms": 1016.397,
+        "max_ms": 1016.397,
+        "mean_ms": 813.116
+      },
+      "rows": 2086,
+      "result_hash": "cafe7abfbc388218",
+      "plans": [
+        {
+          "execution_ms": 949.913,
+          "planning_ms": 6.995,
+          "shared_hit": 12725,
+          "shared_read": 13094,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 350,
+          "shape": "Sort \u003e HashedAggregate \u003e Gather \u003e HashedAggregate \u003e Append",
+          "scans": [
+            "Index Only Scan audit_events_* (audit_events_2026_09_occurred_at_module_action_result_idx)",
+            "Seq Scan audit_events_* x3"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ],
+          "audit_partitions_scanned": 4,
+          "audit_partitions_total": 29,
+          "subplans_removed": 25
+        }
+      ]
+    },
+    {
+      "file": "18a_groups_search.sql",
+      "name": "groups_search.prefix",
+      "class": "group search prefix",
+      "role": "corebench",
+      "same_as": "ref.groups_search.prefix",
+      "compare": "ordered",
+      "note": "core_api.groups_search (PR-08): folded word-prefix match, keyset on (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core_api.groups_search($1, NULL, NULL, 20)",
+          "params": [
+            "group_search"
+          ]
+        }
+      ],
+      "cold_ms": 39.158,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.327,
+        "p50_ms": 2.92,
+        "p95_ms": 7.343,
+        "p99_ms": 12.922,
+        "max_ms": 22.245,
+        "mean_ms": 3.607
+      },
+      "rows": 20,
+      "result_hash": "2c10f062f3da75b4",
+      "equivalent": true,
+      "equivalence_note": "20 rows 2c10f062f3da75b4 vs ref.groups_search.prefix 20 rows 2c10f062f3da75b4",
+      "plans": [
+        {
+          "execution_ms": 2.52,
+          "planning_ms": 0.033,
+          "shared_hit": 29,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "18b_groups_search_ref.sql",
+      "name": "ref.groups_search.prefix",
+      "class": "group search prefix",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core.groups\n WHERE (core.name_fold(name) LIKE core.name_fold($1) || '%' OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%')\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "group_search"
+          ]
+        }
+      ],
+      "cold_ms": 80.313,
+      "warm": {
+        "n": 200,
+        "min_ms": 11.892,
+        "p50_ms": 18.228,
+        "p95_ms": 30.554,
+        "p99_ms": 39.684,
+        "max_ms": 47.966,
+        "mean_ms": 20.152
+      },
+      "rows": 20,
+      "result_hash": "2c10f062f3da75b4",
+      "plans": [
+        {
+          "execution_ms": 12.657,
+          "planning_ms": 0.737,
+          "shared_hit": 831,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 37570,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan groups (groups_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "21a_users_search_mid_f40.sql",
+      "name": "users_search.mid_f40",
+      "class": "name search middle word (rare word in 40 names (the word-suffix index))",
+      "role": "corebench",
+      "same_as": "ref.users_search.mid_f40",
+      "compare": "ordered",
+      "note": "core_api.users_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "word_f40"
+          ]
+        }
+      ],
+      "cold_ms": 29.631,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.282,
+        "p50_ms": 2.807,
+        "p95_ms": 5.302,
+        "p99_ms": 7.992,
+        "max_ms": 8.052,
+        "mean_ms": 3.165
+      },
+      "rows": 20,
+      "result_hash": "550a064b883ba2b2",
+      "equivalent": true,
+      "equivalence_note": "20 rows 550a064b883ba2b2 vs ref.users_search.mid_f40 20 rows 550a064b883ba2b2",
+      "plans": [
+        {
+          "execution_ms": 3.014,
+          "planning_ms": 0.02,
+          "shared_hit": 116,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "21ar_users_search_mid_f40_ref.sql",
+      "name": "ref.users_search.mid_f40",
+      "class": "name search middle word (rare word in 40 names (the word-suffix index))",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "word_f40"
+          ]
+        }
+      ],
+      "cold_ms": 12.083,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.008,
+        "p50_ms": 2.59,
+        "p95_ms": 4.211,
+        "p99_ms": 6.468,
+        "max_ms": 9.6,
+        "mean_ms": 2.834
+      },
+      "rows": 20,
+      "result_hash": "550a064b883ba2b2",
+      "plans": [
+        {
+          "execution_ms": 1.595,
+          "planning_ms": 0.501,
+          "shared_hit": 37,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Sort \u003e BitmapOr",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_fold_trgm_gin)",
+            "Bitmap Index Scan (users_name_fold_idx)"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "21b_users_search_mid_f400.sql",
+      "name": "users_search.mid_f400",
+      "class": "name search middle word (rare word in 400 names)",
+      "role": "corebench",
+      "same_as": "ref.users_search.mid_f400",
+      "compare": "ordered",
+      "note": "core_api.users_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "word_f400"
+          ]
+        }
+      ],
+      "cold_ms": 29.616,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.974,
+        "p50_ms": 3.985,
+        "p95_ms": 8.85,
+        "p99_ms": 11.962,
+        "max_ms": 15.659,
+        "mean_ms": 4.775
+      },
+      "rows": 20,
+      "result_hash": "c90e96a2a9f12c1d",
+      "equivalent": true,
+      "equivalence_note": "20 rows c90e96a2a9f12c1d vs ref.users_search.mid_f400 20 rows c90e96a2a9f12c1d",
+      "plans": [
+        {
+          "execution_ms": 4.132,
+          "planning_ms": 0.04,
+          "shared_hit": 124,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "21br_users_search_mid_f400_ref.sql",
+      "name": "ref.users_search.mid_f400",
+      "class": "name search middle word (rare word in 400 names)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "word_f400"
+          ]
+        }
+      ],
+      "cold_ms": 44.529,
+      "warm": {
+        "n": 200,
+        "min_ms": 12.942,
+        "p50_ms": 17.009,
+        "p95_ms": 27.02,
+        "p99_ms": 34.171,
+        "max_ms": 34.549,
+        "mean_ms": 18.422
+      },
+      "rows": 20,
+      "result_hash": "c90e96a2a9f12c1d",
+      "plans": [
+        {
+          "execution_ms": 15.1,
+          "planning_ms": 0.942,
+          "shared_hit": 38,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Sort \u003e BitmapOr",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_fold_trgm_gin)",
+            "Bitmap Index Scan (users_name_fold_idx)"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "21c_users_search_mid_f1500.sql",
+      "name": "users_search.mid_f1500",
+      "class": "name search middle word (word in 1,500 names (0.3%))",
+      "role": "corebench",
+      "same_as": "ref.users_search.mid_f1500",
+      "compare": "ordered",
+      "note": "core_api.users_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "word_f1500"
+          ]
+        }
+      ],
+      "cold_ms": 31.408,
+      "warm": {
+        "n": 200,
+        "min_ms": 4.582,
+        "p50_ms": 6.561,
+        "p95_ms": 8.919,
+        "p99_ms": 10.04,
+        "max_ms": 10.59,
+        "mean_ms": 6.719
+      },
+      "rows": 20,
+      "result_hash": "feab08af0f85aeba",
+      "equivalent": true,
+      "equivalence_note": "20 rows feab08af0f85aeba vs ref.users_search.mid_f1500 20 rows feab08af0f85aeba",
+      "plans": [
+        {
+          "execution_ms": 5.575,
+          "planning_ms": 0.023,
+          "shared_hit": 183,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "21cr_users_search_mid_f1500_ref.sql",
+      "name": "ref.users_search.mid_f1500",
+      "class": "name search middle word (word in 1,500 names (0.3%))",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "word_f1500"
+          ]
+        }
+      ],
+      "cold_ms": 120.347,
+      "warm": {
+        "n": 200,
+        "min_ms": 39.833,
+        "p50_ms": 54.624,
+        "p95_ms": 86.172,
+        "p99_ms": 100.562,
+        "max_ms": 180.519,
+        "mean_ms": 57.634
+      },
+      "rows": 20,
+      "result_hash": "feab08af0f85aeba",
+      "plans": [
+        {
+          "execution_ms": 88.766,
+          "planning_ms": 0.633,
+          "shared_hit": 64,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Sort \u003e BitmapOr",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_fold_trgm_gin)",
+            "Bitmap Index Scan (users_name_fold_idx)"
+          ],
+          "sorts": [
+            "top-N heapsort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "21d_users_search_mid_f4000.sql",
+      "name": "users_search.mid_f4000",
+      "class": "name search middle word (word in 4,000 names (0.8%))",
+      "role": "corebench",
+      "same_as": "ref.users_search.mid_f4000",
+      "compare": "ordered",
+      "note": "core_api.users_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "word_f4000"
+          ]
+        }
+      ],
+      "cold_ms": 20.556,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.692,
+        "p50_ms": 3.638,
+        "p95_ms": 7.514,
+        "p99_ms": 8.887,
+        "max_ms": 10.451,
+        "mean_ms": 4.405
+      },
+      "rows": 20,
+      "result_hash": "1e572ef54bc126e6",
+      "equivalent": true,
+      "equivalence_note": "20 rows 1e572ef54bc126e6 vs ref.users_search.mid_f4000 20 rows 1e572ef54bc126e6",
+      "plans": [
+        {
+          "execution_ms": 3.175,
+          "planning_ms": 0.023,
+          "shared_hit": 131,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "21dr_users_search_mid_f4000_ref.sql",
+      "name": "ref.users_search.mid_f4000",
+      "class": "name search middle word (word in 4,000 names (0.8%))",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "word_f4000"
+          ]
+        }
+      ],
+      "cold_ms": 9.755,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.83,
+        "p50_ms": 0.921,
+        "p95_ms": 1.524,
+        "p99_ms": 2.612,
+        "max_ms": 4.326,
+        "mean_ms": 1.043
+      },
+      "rows": 20,
+      "result_hash": "1e572ef54bc126e6",
+      "plans": [
+        {
+          "execution_ms": 0.051,
+          "planning_ms": 0.525,
+          "shared_hit": 4,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 15,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "21e_users_search_mid_common.sql",
+      "name": "users_search.mid_common",
+      "class": "name search middle word (common middle word (about 17% of the names))",
+      "role": "corebench",
+      "same_as": "ref.users_search.mid_common",
+      "compare": "ordered",
+      "note": "core_api.users_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "word_common"
+          ]
+        }
+      ],
+      "cold_ms": 24.898,
+      "warm": {
+        "n": 200,
+        "min_ms": 3.842,
+        "p50_ms": 6.204,
+        "p95_ms": 12.524,
+        "p99_ms": 13.766,
+        "max_ms": 18.495,
+        "mean_ms": 7.275
+      },
+      "rows": 20,
+      "result_hash": "9200af3d3c6cc332",
+      "equivalent": true,
+      "equivalence_note": "20 rows 9200af3d3c6cc332 vs ref.users_search.mid_common 20 rows 9200af3d3c6cc332",
+      "plans": [
+        {
+          "execution_ms": 4.527,
+          "planning_ms": 0.021,
+          "shared_hit": 178,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "21er_users_search_mid_common_ref.sql",
+      "name": "ref.users_search.mid_common",
+      "class": "name search middle word (common middle word (about 17% of the names))",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "word_common"
+          ]
+        }
+      ],
+      "cold_ms": 8.726,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.943,
+        "p50_ms": 2.982,
+        "p95_ms": 6.455,
+        "p99_ms": 8.661,
+        "max_ms": 9.796,
+        "mean_ms": 3.409
+      },
+      "rows": 20,
+      "result_hash": "9200af3d3c6cc332",
+      "plans": [
+        {
+          "execution_ms": 1.588,
+          "planning_ms": 0.715,
+          "shared_hit": 57,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 4293,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "21f_users_search_mid_phrase.sql",
+      "name": "users_search.mid_phrase",
+      "class": "name search middle word (two consecutive common words)",
+      "role": "corebench",
+      "same_as": "ref.users_search.mid_phrase",
+      "compare": "ordered",
+      "note": "core_api.users_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "words_common"
+          ]
+        }
+      ],
+      "cold_ms": 26.55,
+      "warm": {
+        "n": 200,
+        "min_ms": 6.245,
+        "p50_ms": 10.852,
+        "p95_ms": 16.368,
+        "p99_ms": 20.601,
+        "max_ms": 22.909,
+        "mean_ms": 11.082
+      },
+      "rows": 20,
+      "result_hash": "829cf145bc63e02e",
+      "equivalent": true,
+      "equivalence_note": "20 rows 829cf145bc63e02e vs ref.users_search.mid_phrase 20 rows 829cf145bc63e02e",
+      "plans": [
+        {
+          "execution_ms": 5.681,
+          "planning_ms": 0.02,
+          "shared_hit": 263,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "21fr_users_search_mid_phrase_ref.sql",
+      "name": "ref.users_search.mid_phrase",
+      "class": "name search middle word (two consecutive common words)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "words_common"
+          ]
+        }
+      ],
+      "cold_ms": 14.766,
+      "warm": {
+        "n": 200,
+        "min_ms": 3.767,
+        "p50_ms": 4.487,
+        "p95_ms": 8.991,
+        "p99_ms": 11.467,
+        "max_ms": 15.525,
+        "mean_ms": 5.243
+      },
+      "rows": 20,
+      "result_hash": "829cf145bc63e02e",
+      "plans": [
+        {
+          "execution_ms": 3.055,
+          "planning_ms": 0.634,
+          "shared_hit": 141,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 10443,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "21g_users_search_mid_rare_pair.sql",
+      "name": "users_search.mid_rare_pair",
+      "class": "name search middle word (rare word then a common one)",
+      "role": "corebench",
+      "same_as": "ref.users_search.mid_rare_pair",
+      "compare": "ordered",
+      "note": "core_api.users_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "words_rare_pair"
+          ]
+        }
+      ],
+      "cold_ms": 21.455,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.298,
+        "p50_ms": 3.088,
+        "p95_ms": 5.335,
+        "p99_ms": 6.661,
+        "max_ms": 9.7,
+        "mean_ms": 3.38
+      },
+      "rows": 0,
+      "result_hash": "e3b0c44298fc1c14",
+      "equivalent": true,
+      "equivalence_note": "0 rows e3b0c44298fc1c14 vs ref.users_search.mid_rare_pair 0 rows e3b0c44298fc1c14",
+      "plans": [
+        {
+          "execution_ms": 2.872,
+          "planning_ms": 0.028,
+          "shared_hit": 32,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "21gr_users_search_mid_rare_pair_ref.sql",
+      "name": "ref.users_search.mid_rare_pair",
+      "class": "name search middle word (rare word then a common one)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "words_rare_pair"
+          ]
+        }
+      ],
+      "cold_ms": 9.359,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.235,
+        "p50_ms": 1.744,
+        "p95_ms": 4.113,
+        "p99_ms": 5.57,
+        "max_ms": 9.398,
+        "mean_ms": 2.022
+      },
+      "rows": 0,
+      "result_hash": "e3b0c44298fc1c14",
+      "plans": [
+        {
+          "execution_ms": 0.749,
+          "planning_ms": 0.844,
+          "shared_hit": 45,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit \u003e Sort \u003e BitmapOr",
+          "scans": [
+            "Bitmap Heap Scan users",
+            "Bitmap Index Scan (users_fold_trgm_gin)",
+            "Bitmap Index Scan (users_name_fold_idx)"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "21h_users_search_mid_one_char.sql",
+      "name": "users_search.mid_one_char",
+      "class": "name search middle word (one letter)",
+      "role": "corebench",
+      "same_as": "ref.users_search.mid_one_char",
+      "compare": "ordered",
+      "note": "core_api.users_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core_api.users_search($1, NULL, NULL, 20)",
+          "params": [
+            "word_one_char"
+          ]
+        }
+      ],
+      "cold_ms": 31.95,
+      "warm": {
+        "n": 200,
+        "min_ms": 5.166,
+        "p50_ms": 7.741,
+        "p95_ms": 10.903,
+        "p99_ms": 13.749,
+        "max_ms": 16.786,
+        "mean_ms": 8.085
+      },
+      "rows": 20,
+      "result_hash": "5e677ae480ee1da9",
+      "equivalent": true,
+      "equivalence_note": "20 rows 5e677ae480ee1da9 vs ref.users_search.mid_one_char 20 rows 5e677ae480ee1da9",
+      "plans": [
+        {
+          "execution_ms": 6.473,
+          "planning_ms": 0.035,
+          "shared_hit": 170,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "21hr_users_search_mid_one_char_ref.sql",
+      "name": "ref.users_search.mid_one_char",
+      "class": "name search middle word (one letter)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, status, created_at FROM core.users\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%'\n    OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "word_one_char"
+          ]
+        }
+      ],
+      "cold_ms": 12.652,
+      "warm": {
+        "n": 200,
+        "min_ms": 1.072,
+        "p50_ms": 1.703,
+        "p95_ms": 4.648,
+        "p99_ms": 5.539,
+        "max_ms": 5.869,
+        "mean_ms": 1.99
+      },
+      "rows": 20,
+      "result_hash": "5e677ae480ee1da9",
+      "plans": [
+        {
+          "execution_ms": 0.068,
+          "planning_ms": 0.808,
+          "shared_hit": 4,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan users (users_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "22a_groups_search_mid_f30.sql",
+      "name": "groups_search.mid_f30",
+      "class": "group search middle word (rare word in 30 groups)",
+      "role": "corebench",
+      "same_as": "ref.groups_search.mid_f30",
+      "compare": "ordered",
+      "note": "core_api.groups_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core_api.groups_search($1, NULL, NULL, 20)",
+          "params": [
+            "group_word_f30"
+          ]
+        }
+      ],
+      "cold_ms": 37.15,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.312,
+        "p50_ms": 2.807,
+        "p95_ms": 4.443,
+        "p99_ms": 5.208,
+        "max_ms": 9.499,
+        "mean_ms": 3.058
+      },
+      "rows": 20,
+      "result_hash": "19d3bb0298d1d535",
+      "equivalent": true,
+      "equivalence_note": "20 rows 19d3bb0298d1d535 vs ref.groups_search.mid_f30 20 rows 19d3bb0298d1d535",
+      "plans": [
+        {
+          "execution_ms": 1.835,
+          "planning_ms": 0.028,
+          "shared_hit": 99,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "22ar_groups_search_mid_f30_ref.sql",
+      "name": "ref.groups_search.mid_f30",
+      "class": "group search middle word (rare word in 30 groups)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core.groups\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%' OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "group_word_f30"
+          ]
+        }
+      ],
+      "cold_ms": 1159.313,
+      "warm": {
+        "n": 138,
+        "min_ms": 108.323,
+        "p50_ms": 139.45,
+        "p95_ms": 204.747,
+        "p99_ms": 289.063,
+        "max_ms": 306.403,
+        "mean_ms": 145.673
+      },
+      "rows": 20,
+      "result_hash": "19d3bb0298d1d535",
+      "plans": [
+        {
+          "execution_ms": 786.998,
+          "planning_ms": 0.892,
+          "shared_hit": 652,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 49970,
+          "shape": "Limit \u003e Sort",
+          "scans": [
+            "Seq Scan groups"
+          ],
+          "sorts": [
+            "quicksort Memory"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "22b_groups_search_mid_f600.sql",
+      "name": "groups_search.mid_f600",
+      "class": "group search middle word (word in 600 groups)",
+      "role": "corebench",
+      "same_as": "ref.groups_search.mid_f600",
+      "compare": "ordered",
+      "note": "core_api.groups_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core_api.groups_search($1, NULL, NULL, 20)",
+          "params": [
+            "group_word_f600"
+          ]
+        }
+      ],
+      "cold_ms": 21.161,
+      "warm": {
+        "n": 200,
+        "min_ms": 2.591,
+        "p50_ms": 4.972,
+        "p95_ms": 9.711,
+        "p99_ms": 15.264,
+        "max_ms": 20.21,
+        "mean_ms": 5.557
+      },
+      "rows": 20,
+      "result_hash": "80b0a715a3937567",
+      "equivalent": true,
+      "equivalence_note": "20 rows 80b0a715a3937567 vs ref.groups_search.mid_f600 20 rows 80b0a715a3937567",
+      "plans": [
+        {
+          "execution_ms": 2.35,
+          "planning_ms": 0.02,
+          "shared_hit": 92,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "22br_groups_search_mid_f600_ref.sql",
+      "name": "ref.groups_search.mid_f600",
+      "class": "group search middle word (word in 600 groups)",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core.groups\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%' OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "group_word_f600"
+          ]
+        }
+      ],
+      "cold_ms": 6.955,
+      "warm": {
+        "n": 200,
+        "min_ms": 0.358,
+        "p50_ms": 0.41,
+        "p95_ms": 0.841,
+        "p99_ms": 2.259,
+        "max_ms": 3.116,
+        "mean_ms": 0.491
+      },
+      "rows": 20,
+      "result_hash": "80b0a715a3937567",
+      "plans": [
+        {
+          "execution_ms": 0.052,
+          "planning_ms": 0.403,
+          "shared_hit": 4,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 4,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan groups (groups_name_fold_idx)"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "22c_groups_search_mid_common.sql",
+      "name": "groups_search.mid_common",
+      "class": "group search middle word (common word (about 12% of the groups))",
+      "role": "corebench",
+      "same_as": "ref.groups_search.mid_common",
+      "compare": "ordered",
+      "note": "core_api.groups_search (B1): prefix of the name or of any word, (folded name, id), LIMIT 20.",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core_api.groups_search($1, NULL, NULL, 20)",
+          "params": [
+            "group_word_common"
+          ]
+        }
+      ],
+      "cold_ms": 22.511,
+      "warm": {
+        "n": 200,
+        "min_ms": 3.639,
+        "p50_ms": 4.414,
+        "p95_ms": 9.225,
+        "p99_ms": 13.099,
+        "max_ms": 14.679,
+        "mean_ms": 5.318
+      },
+      "rows": 20,
+      "result_hash": "338c249fe4330f29",
+      "equivalent": true,
+      "equivalence_note": "20 rows 338c249fe4330f29 vs ref.groups_search.mid_common 20 rows 338c249fe4330f29",
+      "plans": [
+        {
+          "execution_ms": 4.607,
+          "planning_ms": 0.018,
+          "shared_hit": 202,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 0,
+          "shape": "Function Scan",
+          "scans": null
+        }
+      ]
+    },
+    {
+      "file": "22cr_groups_search_mid_common_ref.sql",
+      "name": "ref.groups_search.mid_common",
+      "class": "group search middle word (common word (about 12% of the groups))",
+      "role": "admin",
+      "compare": "ordered",
+      "steps": [
+        {
+          "sql": "SELECT id, name, source FROM core.groups\n WHERE core.name_fold(name) LIKE core.name_fold($1) || '%' OR core.name_fold(name) LIKE '% ' || core.name_fold($1) || '%'\n ORDER BY core.name_fold(name) COLLATE \"C\", id\n LIMIT 20",
+          "params": [
+            "group_word_common"
+          ]
+        }
+      ],
+      "cold_ms": 10.004,
+      "warm": {
+        "n": 200,
+        "min_ms": 14.764,
+        "p50_ms": 17.631,
+        "p95_ms": 37.734,
+        "p99_ms": 40.664,
+        "max_ms": 44.942,
+        "mean_ms": 20.131
+      },
+      "rows": 20,
+      "result_hash": "338c249fe4330f29",
+      "plans": [
+        {
+          "execution_ms": 1.535,
+          "planning_ms": 0.427,
+          "shared_hit": 113,
+          "shared_read": 0,
+          "temp_blocks": 0,
+          "rows_removed_by_filter": 5368,
+          "shape": "Limit",
+          "scans": [
+            "Index Only Scan groups (groups_name_fold_idx)"
+          ]
+        }
+      ]
+    }
+  ],
+  "concurrency": null
+}

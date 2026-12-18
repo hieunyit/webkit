@@ -102,6 +102,11 @@ func provisionCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	// A2: EXECUTE on the core_api functions follows the approval; the server re-applies it after writing the rows
+	// (plugins.Manager.Prepare), so the bench does the same (without it every core_api function is 42501).
+	if _, err := conn.Exec(ctx, `SELECT core.plugin_read_apply(), core.plugin_core_api_apply()`); err != nil {
+		return err
+	}
 	fmt.Println("provisioned", pluginiso.RoleName(benchPlugin), "core_read", strings.Join(pluginiso.CoreViews, ","))
 	return nil
 }

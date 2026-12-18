@@ -38,7 +38,7 @@ func TestPR10_FakeDirectory(t *testing.T) {
 	f.AddMember(g.ID, an.ID)
 	d := f.Directory()
 
-	for q, want := range map[string]int{"nguyen van": 2, "NGUYỄN": 2, "anh": 1, "binh": 1, "van an": 0, "le duy": 5, an.ID.String(): 1} {
+	for q, want := range map[string]int{"nguyen van": 2, "NGUYỄN": 2, "anh": 1, "binh": 1, "van an": 1, "van": 2, "thi anh": 1, "uyen": 0, "le duy": 5, an.ID.String(): 1} {
 		p, err := d.Users.Search(ctx, q, module.PageRequest{})
 		if err != nil || len(p.Items) != want {
 			t.Errorf("Search %q: %d %v, want %d", q, len(p.Items), err, want)
