@@ -225,19 +225,7 @@ func (c *Catalog) validate() error {
 		if o.Lifecycle.Status == StatusDeprecated && o.Lifecycle.Replacement == "" {
 			bad("%s: a deprecated object needs lifecycle.replacement", at)
 		}
-		if o.PersonalData == nil {
-			bad("%s: personal_data is required ([] for none)", at)
-		}
-		seenPD := map[string]bool{}
-		for _, pd := range o.PersonalData {
-			if !slices.Contains(PersonalDataKinds, pd) {
-				bad("%s: personal_data %q must be one of %s", at, pd, strings.Join(PersonalDataKinds, ", "))
-			}
-			if seenPD[pd] {
-				bad("%s: personal_data %q is listed twice", at, pd)
-			}
-			seenPD[pd] = true
-		}
+		validatePersonalData(at, o.PersonalData, bad)
 		for _, m := range []string{o.IntroducedIn, o.DefinedIn} {
 			if !migrationRe.MatchString(m) {
 				bad("%s: %q is not a core migration file name", at, m)
@@ -299,6 +287,22 @@ func (c *Catalog) validate() error {
 	return errors.Join(errs...)
 }
 
+func validatePersonalData(at string, kinds []string, bad func(string, ...any)) {
+	if kinds == nil {
+		bad("%s: personal_data is required ([] for none)", at)
+	}
+	seenPD := map[string]bool{}
+	for _, pd := range kinds {
+		if !slices.Contains(PersonalDataKinds, pd) {
+			bad("%s: personal_data %q must be one of %s", at, pd, strings.Join(PersonalDataKinds, ", "))
+		}
+		if seenPD[pd] {
+			bad("%s: personal_data %q is listed twice", at, pd)
+		}
+		seenPD[pd] = true
+	}
+}
+
 func (c *Catalog) validateDatasets(bad func(string, ...any)) {
 	seen := map[string]bool{}
 	for _, d := range c.Datasets {
@@ -319,9 +323,7 @@ func (c *Catalog) validateDatasets(bad func(string, ...any)) {
 		if !riskRe.MatchString(d.Risk) {
 			bad("%s: risk %q must be L0..L4", at, d.Risk)
 		}
-		if d.PersonalData == nil {
-			bad("%s: personal_data is required ([] for none)", at)
-		}
+		validatePersonalData(at, d.PersonalData, bad)
 		if !slices.Contains([]string{StatusExperimental, StatusStable, StatusDeprecated}, d.Lifecycle.Status) ||
 			(d.Lifecycle.Status == StatusDeprecated && d.Lifecycle.Replacement == "") {
 			bad("%s: invalid lifecycle", at)

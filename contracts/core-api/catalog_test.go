@@ -259,6 +259,34 @@ func TestCoreAPIFunctionSignaturesPinned(t *testing.T) {
 	}
 }
 
+func TestDatasetPersonalData(t *testing.T) {
+	c, err := Parse(rawCatalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &c.Datasets[0]
+	for _, tc := range []struct {
+		kinds []string
+		want  string
+	}{
+		{nil, "is required"},
+		{[]string{"phone"}, `"phone" must be one of`},
+		{[]string{"name", "name"}, `"name" is listed twice`},
+		{[]string{"name", "membership"}, ""},
+		{[]string{}, ""},
+	} {
+		d.PersonalData = tc.kinds
+		err := c.validate()
+		if tc.want == "" {
+			if err != nil {
+				t.Errorf("valid personal_data %v: %v", tc.kinds, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), d.ID+": personal_data "+tc.want) {
+			t.Errorf("personal_data %v: got %v, want %q", tc.kinds, err, tc.want)
+		}
+	}
+}
+
 // TestCoreAPIPersonalDataMatchesSchema: the Go set of personal_data values is the enum of catalog.schema.json.
 func TestCoreAPIPersonalDataMatchesSchema(t *testing.T) {
 	raw, err := os.ReadFile("catalog.schema.json")
@@ -268,7 +296,8 @@ func TestCoreAPIPersonalDataMatchesSchema(t *testing.T) {
 	var s struct {
 		Defs map[string]struct {
 			Properties map[string]struct {
-				Items struct {
+				UniqueItems bool `json:"uniqueItems"`
+				Items       struct {
 					Enum []string `json:"enum"`
 				} `json:"items"`
 			} `json:"properties"`
@@ -277,13 +306,10 @@ func TestCoreAPIPersonalDataMatchesSchema(t *testing.T) {
 	if err := json.Unmarshal(raw, &s); err != nil {
 		t.Fatal(err)
 	}
-	var enum []string
-	for _, d := range s.Defs {
-		if p, ok := d.Properties["personal_data"]; ok {
-			enum = p.Items.Enum
+	for _, kind := range []string{"object", "dataset"} {
+		p := s.Defs[kind].Properties["personal_data"]
+		if !p.UniqueItems || !slices.Equal(p.Items.Enum, PersonalDataKinds) {
+			t.Errorf("%s.personal_data: want unique items from %v, got %+v", kind, PersonalDataKinds, p)
 		}
-	}
-	if !slices.Equal(enum, PersonalDataKinds) {
-		t.Fatalf("schema enum %v != PersonalDataKinds %v", enum, PersonalDataKinds)
 	}
 }

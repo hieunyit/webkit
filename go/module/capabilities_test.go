@@ -8,11 +8,13 @@ import (
 // Plan v2 A1: Capabilities.Has names, the CapabilitySet zero value and Require.
 func TestA1_CapabilitiesHas(t *testing.T) {
 	c := Capabilities{CoreRead: []string{"users_directory", "groups_public"}, Notify: true, Jobs: []string{"sync.*"},
-		DatasetsRead: []string{"core.*"}}
+		Datasets: []string{"rep.jobs"}, DatasetsRead: []string{"core.*"}, Integrations: []string{"erp"}}
 	for cap, want := range map[string]bool{
 		CapUsersDirectory: true, CapGroupsPublic: true, CapUsersPublic: false, CapGroupMembers: false,
 		"notify": true, "search": false, "personal_data": false, "storage": false,
 		"jobs:sync.nightly": true, "jobs:other": false, "datasets_read:core.users_by_status": true,
+		"datasets:rep.jobs": true, "datasets:core.jobs": false, "datasets_read:rep.jobs": false,
+		"integrations:erp": true, "integrations:crm": false, "integrations:": false, "datasets:": false,
 		"core_read:": false, "core_read": false, "unknown:x": false, "": false, ":x": false,
 	} {
 		if got := c.Has(cap); got != want {
