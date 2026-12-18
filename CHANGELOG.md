@@ -21,6 +21,14 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 - Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
 
 ### Sửa lỗi
+- Privacy đóng khi lỗi (review B2.1-B2.3): middleware thông báo dữ liệu cá nhân trả 503 `unavailable` (kèm `Retry-After`)
+  khi không đọc được phiên bản thông báo hay xác nhận của người dùng, thay vì cho request đi qua. Job ẩn danh `audit_pii`
+  chạy trong một giao dịch: không có `WEBKIT_DB_PRIVACY_URL` thì dùng pool của app nhưng `SET LOCAL ROLE webkit_privacy`
+  (login app phải là thành viên role này, nếu không job báo lỗi rõ ràng), không bao giờ cập nhật bằng quyền của app; lỗi
+  một dòng rollback cả lô, lỗi đánh dấu hoàn tất được trả về để job thử lại. `POST /users/{id}:anonymize` không còn bỏ qua
+  lỗi khi huỷ khoá, xoá phiên, identity, PII đăng nhập hay ghi yêu cầu: mọi bước rollback cùng nhau và lần thất bại được
+  ghi audit `privacy.anonymize` với `result=failure`. `webkit anonymize-copy` chạy trong một giao dịch và báo lỗi thay vì
+  báo thành công khi còn sót PII.
 - Plugin workspace (R-01): dọn dẹp không còn xoá file/thư mục lạ trong `plugins.workspace.dir`. Dữ liệu nằm ở
   `<dir>/webkit-workspaces/<deployment>/<plugin>` (`plugins.workspace.deployment`, mặc định suy từ `app.name`) với file
   đánh dấu `.webkit-workspace`; chỉ thư mục plugin thật (không theo symlink) trong thư mục có đánh dấu mới bị xoá; app
