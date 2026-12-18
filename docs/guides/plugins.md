@@ -284,8 +284,8 @@ hành không bao giờ đổi). Profile chỉ dành cho `isolation: isolated`: `
 
 - cột `owner_id` (người tạo, lấy từ actor của request) trong migration CRUD; API trả `owner_id`, `owner_name`;
 - `backend/directory.go`: `withOwnerNames` đọc tên người tạo của cả trang bằng **một** lệnh `module.UserNames`
-  (batch, không N+1), kiểm `Deps.Directory.Available()` (Directory là zero với plugin trusted và trong
-  `testkit.NewWithDB`: khi đó `owner_name` là `null`);
+  (batch, không N+1), kiểm `Deps.Directory.Available()` (Directory là zero trong
+  `testkit.NewWithDB` và với module lõi; plugin trusted và isolated đều có: khi đó `owner_name` là `null`);
 - `backend/directory_test.go`: test không cần DB với `testkit.NewDirectory()` (tên, batch một lần gọi, quyền bị từ chối);
 - trang danh sách có cột "Người tạo".
 
@@ -313,7 +313,7 @@ và so với snapshot ở `--base` (mặc định `HEAD`): đã duyệt, chỉ �
 manifest (schema, profile/bundle, `requires`); file sinh và `plugins.lock` (gợi ý `webkit-plugin sync`, không bao giờ
 sửa tay); workspace trong `web/package-lock.json`; trạng thái duyệt; quét SQL như `check`; code dùng quyền chưa khai
 báo: lệnh SDK (`Directory.Users.Search` cần `users_directory`…, `WEBKIT-PERM-002`), `core_api.<object>` trong `.go`/
-`.sql` (`WEBKIT-PERM-001`), Directory SDK trong plugin trusted (`WEBKIT-SDK-001`) hoặc dùng mà không kiểm
+`.sql` (`WEBKIT-PERM-001`) hoặc dùng Directory SDK mà không kiểm
 `Available()` (`WEBKIT-SDK-002`, cảnh báo). Gợi ý hiệu năng (N+1, quét tên…) là việc của analyzer trong `check`,
 doctor không lặp lại. Thoát 1 khi có lỗi.
 
@@ -343,7 +343,7 @@ webkit-plugin: error WEBKIT-CAP-004: "iam.membership" is not in profile standard
 | `WEBKIT-GEN-001`, `WEBKIT-LOCK-001` | file sinh, workspace lockfile hoặc `plugins.lock` chưa cập nhật: `webkit-plugin sync` |
 | `WEBKIT-CAP-001…005` | tên quyền không có / không phải bundle / bundle cần profile / bundle không thuộc profile / profile cho plugin không isolated |
 | `WEBKIT-PERM-001/002` | code dùng đối tượng `core_api` / lệnh SDK mà manifest chưa khai báo quyền |
-| `WEBKIT-SDK-001/002` | Directory SDK trong plugin trusted / dùng mà không kiểm `Available()` |
+| `WEBKIT-SDK-002` | Directory SDK dùng mà không kiểm `Available()` (cảnh báo) |
 | `WEBKIT-SQL-001` | SQL của plugin bị từ chối (như bước `sql` của `check`) |
 | `WEBKIT-APPROVAL-001` | tập quyền khác snapshot đã review: cần duyệt lại (thông tin) |
 

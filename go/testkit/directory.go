@@ -74,6 +74,17 @@ func (d *Directory) Directory() module.Directory {
 	return module.Directory{Users: fakeUsers{d}, Groups: fakeGroups{d}, Memberships: fakeMembers{d}}
 }
 
+// Capabilities returns the set to put in module.Deps.Capabilities: it holds every directory view that is not denied
+// (Deny / Allow change the answer at once).
+func (d *Directory) Capabilities() module.CapabilitySet {
+	return module.NewCapabilitySet(func(c string) bool {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		view, ok := strings.CutPrefix(c, "core_read:")
+		return ok && !d.denied[view]
+	})
+}
+
 // AddUser adds an active user with a new id.
 func (d *Directory) AddUser(name string) module.DirectoryUser {
 	u := module.DirectoryUser{ID: uuid.New(), Name: name, Status: "active", CreatedAt: d.clock().UTC()}
@@ -229,17 +240,19 @@ func keysetPage[T any](items []T, kind string, p module.PageRequest, key func(T)
 	slices.SortFunc(items, func(a, b T) int { return less(k(a), k(b)) })
 	n := module.ClampLimit(p.Limit, module.DirectoryMaxLimit)
 	out := []T{}
+	more := false // look-ahead (plan v2 B2): Next only when a row follows the page
 	for _, x := range items {
 		if afterID != uuid.Nil && less(k(x), keyed{FoldName(afterName), afterID}) <= 0 {
 			continue
 		}
 		if len(out) == n {
+			more = true
 			break
 		}
 		out = append(out, x)
 	}
 	pg := module.Page[T]{Items: out}
-	if len(out) == n {
+	if more {
 		id, name := key(out[n-1])
 		pg.Next = cursor(kind, id, name)
 	}
@@ -437,7 +450,7 @@ func (f fakeMembers) page(ctx context.Context, kind string, p module.PageRequest
 	slices.SortFunc(all, func(a, b module.GroupMembership) int { x, y := key(a), key(b); return bytes.Compare(x[:], y[:]) })
 	n := module.ClampLimit(p.Limit, module.DirectoryMaxMembershipLimit)
 	pg := module.Page[module.GroupMembership]{Items: all[:min(n, len(all))]}
-	if len(pg.Items) == n {
+	if len(all) > n {
 		pg.Next = cursor(kind, key(pg.Items[n-1]), "")
 	}
 	return pg, nil

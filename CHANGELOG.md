@@ -7,6 +7,13 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 
 ## [Unreleased]
 
+### Thêm
+- Plugin trusted có `Deps.Directory` (người dùng, nhóm, thành viên) cùng interface, phân trang, tìm kiếm và lỗi với plugin isolated, đọc `core.*` trên role core bằng đúng các câu truy vấn của hàm `core_api`; không thêm quyền SQL nào cho role ứng dụng. `Deps.CoreStats` vẫn chỉ cho plugin isolated.
+- `Deps.Capabilities.Has(cap)` / `Require(cap) error` (`module.CapabilitySet`): hỏi quyền đã được duyệt (`core_read:users_directory`, ...) trước khi đồng bộ dữ liệu; thiếu quyền là `*module.PermissionError` (`errors.Is(err, module.ErrPermissionDenied)`), không bao giờ là danh sách rỗng. Không đổi manifest hay hash duyệt.
+
+### Thay đổi
+- Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
+
 ### Sửa lỗi
 - Bảo mật plugin (PR-15E): quyền EXECUTE trên hàm `core_api` giờ cấp, thu và kiểm theo chữ ký đầy đủ (schema, tên, kiểu
   tham số) thay vì theo tên. Một overload thêm sau không còn thừa hưởng quyền của hàm trùng tên; overload chưa khai báo làm

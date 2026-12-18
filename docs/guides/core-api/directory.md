@@ -157,8 +157,9 @@ Plan names: `Users.List` = `Users.Page`, `Memberships.ListByGroup` / `ListByUser
 `UserGroupsPage` / `HasMember`.
 
 - **Pages**: `Page[T]{Items, Next}`. `Next` is an opaque `Cursor` (the keyset of the last row: name and id, or the
-  membership id); pass it as `PageRequest.After`; empty on the last page; a full page always has one (the next may be
-  empty). A cursor of another call (users vs groups vs memberships) or a damaged one is `ErrInvalidArgument`. Cursors
+  membership id); pass it as `PageRequest.After`; empty on the last page. The SDK reads one row ahead (limit+1, no
+  `COUNT`), so `Next` is set only when a row follows and the last page is never empty (at the SQL ceiling of 100 or 200
+  rows a full page costs one extra one-row probe query). A cursor of another call (users vs groups vs memberships) or a damaged one is `ErrInvalidArgument`. Cursors
   are not signed: they only position the plugin's own walk, which raw SQL could start anywhere. A limit ≤ 0 is 50, a
   limit above the maximum is the maximum (no error).
 - **Errors**: `*module.PermissionError` (`errors.Is(err, module.ErrPermissionDenied)`, `Permission` =
@@ -175,10 +176,23 @@ Plan names: `Users.List` = `Users.Page`, `Memberships.ListByGroup` / `ListByUser
 (manifest narrowed to the approval, re-read on every call: an approval applies without a restart) and returns the
 `PermissionError` without a query; the database then decides again (EXECUTE of PR-04, `core.plugin_may_read`), so a
 wrong Go-level list could never read more (`TestPR10_DirectorySDKAsPluginRole` runs every call with a list that claims
-every view: functions answer 42501, view reads answer no row). **Trusted plugins, core components and plain modules**:
-`Deps.Directory` is zero (`Available()` false) and `Deps.CoreStats` nil. The functions are owned by the migrate role
-and granted to plugin roles only (a split-role deployment's app role has no `USAGE` on `core_api`), and the stats
-functions refuse a core role; a trusted plugin reads `core.*` with SQL on its pool like a core module.
+every view: functions answer 42501, view reads answer no row). A plugin that is not approved for a view never gets an
+empty result for it: an empty page always means the directory has no such row.
+
+**Trusted plugin** (plan v2 A3): `Builder.BuildTrusted` wires the same interface with `DirectorySDK{Direct: true}` on the
+plugin's pool, which is the core role. It reads `core.users`, `core.groups` and `core.group_members` with the statements
+of the functions (same folding, order, keyset, limits 100 / 200, expired memberships dropped, a uuid finds that row) and
+needs **no** `EXECUTE` on `core_api` (the functions belong to the migrate role and stay that way: no migration, no new
+grant). The row gate is the approved `core_read` checked in Go, the counterpart of `core.plugin_may_read`; without it the
+calls return the same `*PermissionError` as an isolated plugin. `TestA3_TrustedDirectoryParity` runs one contract on both
+adapters (same items, cursors and error classes). `Deps.CoreStats` stays nil for a trusted plugin (the statistics
+functions refuse a core role; use `Deps.Datasets` with an actor). Core components and plain modules keep `Directory`
+zero and read `core.*` with SQL.
+
+**Ask before you sync** (plan v2 A1): `deps.Capabilities.Has(module.CapUsersDirectory)` and
+`deps.Capabilities.Require(module.CapUsersDirectory)` (a `*PermissionError`) answer from the same effective capabilities.
+A job that mirrors the directory must `Require` first, or treat `ErrPermissionDenied` as "stop", and never read an empty
+list as "everyone was deleted".
 
 **Enrichment two-step** (plan §4.3): a page of the plugin's rows, then one `UserNames` / `LoadUsers` for their owner
 ids (deduplicated, `uuid.Nil` skipped, 500 per query). Never a query per row, never a JOIN with the views.

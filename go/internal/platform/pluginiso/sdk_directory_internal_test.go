@@ -83,8 +83,8 @@ func TestPR10_LimitsSentToSQL(t *testing.T) {
 	for _, c := range []struct {
 		limit, want int
 		members     bool
-	}{{0, 50, false}, {-3, 50, false}, {7, 7, false}, {100, 100, false}, {101, 100, false}, {10000, 100, false},
-		{0, 50, true}, {200, 200, true}, {201, 200, true}} {
+	}{{0, 51, false}, {-3, 51, false}, {7, 8, false}, {99, 100, false}, {100, 100, false}, {101, 100, false}, {10000, 100, false},
+		{0, 51, true}, {199, 200, true}, {200, 200, true}, {201, 200, true}} {
 		q := &recQuerier{}
 		d := DirectorySDK{Pool: q, Caps: all}.Directory()
 		if c.members {
@@ -92,6 +92,7 @@ func TestPR10_LimitsSentToSQL(t *testing.T) {
 		} else {
 			_, _ = d.Users.Page(ctx, module.PageRequest{Limit: c.limit})
 		}
+		// B2: one row more than the page (the look-ahead), capped at the SQL ceiling
 		if len(q.args) != 1 || q.args[0][len(q.args[0])-1] != c.want {
 			t.Errorf("limit %d (members %v): sent %v, want %d", c.limit, c.members, q.args, c.want)
 		}
@@ -197,5 +198,89 @@ func TestPR10_ErrorMapping(t *testing.T) {
 	}
 	if mapDirErr(bg, "", nil) != nil {
 		t.Fatal("nil mapped")
+	}
+}
+
+// TestB2_PagedLookAhead: Next only when a row follows the page, for 0, 1, 49, 50, 51, 99, 100, 101 rows at page size 50
+// and at the SQL ceiling of 100 (where the look-ahead is a one-row probe), with no COUNT: every page is walked.
+func TestB2_PagedLookAhead(t *testing.T) {
+	next := func(x int) module.Cursor { return module.Cursor(fmt.Sprint(x)) }
+	for _, c := range []struct{ size, hardMax int }{{50, 100}, {100, 100}, {50, 101}, {100, 101}} {
+		for _, total := range []int{0, 1, 49, 50, 51, 99, 100, 101, 200, 201} {
+			queries := 0
+			fetch := func(limit int, after *int) ([]int, error) {
+				queries++
+				if limit > c.hardMax {
+					t.Fatalf("limit %d above the ceiling %d", limit, c.hardMax)
+				}
+				start := 0
+				if after != nil {
+					start = *after + 1
+				}
+				var out []int
+				for i := start; i < total && len(out) < limit; i++ {
+					out = append(out, i)
+				}
+				return out, nil
+			}
+			cur, seen, pages := (*int)(nil), 0, 0
+			for {
+				pg, err := paged(c.size, c.hardMax, func(limit int, after *int) ([]int, error) {
+					if after == nil {
+						after = cur
+					}
+					return fetch(limit, after)
+				}, next)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if pg.Items == nil {
+					t.Fatalf("size %d max %d total %d: nil Items", c.size, c.hardMax, total)
+				}
+				pages++
+				seen += len(pg.Items)
+				if len(pg.Items) == 0 && pages > 1 {
+					t.Fatalf("size %d max %d total %d: empty last page", c.size, c.hardMax, total)
+				}
+				if pg.HasMore() != (seen < total) {
+					t.Fatalf("size %d max %d total %d page %d: HasMore %v with %d of %d seen", c.size, c.hardMax, total, pages, pg.HasMore(), seen, total)
+				}
+				if !pg.HasMore() {
+					break
+				}
+				last := pg.Items[len(pg.Items)-1]
+				cur = &last
+			}
+			if seen != total {
+				t.Fatalf("size %d max %d total %d: saw %d", c.size, c.hardMax, total, seen)
+			}
+			if want := max(1, (total+c.size-1)/c.size); pages != want {
+				t.Errorf("size %d max %d total %d: %d pages, want %d", c.size, c.hardMax, total, pages, want)
+			}
+		}
+	}
+}
+
+// The look-ahead is one query for a page below the ceiling; at the ceiling a full page costs one probe, a short one none.
+func TestB2_PagedQueryCount(t *testing.T) {
+	count := func(size, hardMax, rows int) int {
+		n := 0
+		_, _ = paged(size, hardMax, func(limit int, after *int) ([]int, error) {
+			n++
+			return make([]int, min(limit, rows)), nil
+		}, func(int) module.Cursor { return "c" })
+		return n
+	}
+	if n := count(50, 100, 80); n != 1 {
+		t.Errorf("below the ceiling: %d queries", n)
+	}
+	if n := count(100, 100, 100); n != 2 {
+		t.Errorf("full page at the ceiling: %d queries, want 2 (probe)", n)
+	}
+	if n := count(100, 100, 40); n != 1 {
+		t.Errorf("short page at the ceiling: %d queries", n)
+	}
+	if n := count(100, 101, 100); n != 1 {
+		t.Errorf("direct reader at 100: %d queries, want 1", n)
 	}
 }
