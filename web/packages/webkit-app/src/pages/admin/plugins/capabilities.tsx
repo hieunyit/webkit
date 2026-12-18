@@ -2,7 +2,12 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@hieunyit/webkit-ui';
 import type { PluginCapabilities } from './api';
-import { CAPABILITY_FUNCTION_CATALOG, CORE_READ_CATALOG, type CoreApiObjectInfo } from './coreApiCatalog.gen';
+import {
+  CAPABILITY_FUNCTION_CATALOG,
+  CORE_READ_CATALOG,
+  DATASETS_READ_CATALOG,
+  type CoreApiObjectInfo,
+} from './coreApiCatalog.gen';
 
 /** Thứ tự hiển thị năng lực (giống danh sách quyền của app Android: nhạy cảm trước). */
 const CAPABILITY_KINDS = [
@@ -70,10 +75,11 @@ export function useFormatStorage(): StorageFormatter {
 /**
  * Mức rủi ro (L0–L4, plan v2 §3.3) và dữ liệu cá nhân của một giá trị năng lực, lấy từ catalog core_api
  * (coreApiCatalog.gen.ts sinh từ contracts/core-api/catalog.yaml, không gõ tay): mỗi view của core_read, và năng lực
- * được một hàm core_api kiểm tra (notify -> notify_send).
+ * được một hàm core_api kiểm tra (notify -> notify_send), và mỗi dataset lõi của datasets_read.
  */
 function valueInfo(kind: CapabilityKind, v: string): CoreApiObjectInfo | undefined {
   if (kind === 'core_read') return CORE_READ_CATALOG[v];
+  if (kind === 'datasets_read') return DATASETS_READ_CATALOG[v];
   if (v === '✓') return CAPABILITY_FUNCTION_CATALOG[kind];
   return undefined;
 }

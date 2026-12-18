@@ -30,6 +30,8 @@ const FIXTURES = {
   assets_explicit: 'tools/webkit-plugin/test/fixtures/profiles/assets_explicit.yaml',
   assets_reordered: 'tools/webkit-plugin/test/fixtures/profiles/assets_reordered.yaml',
   standard_use: 'tools/webkit-plugin/test/fixtures/profiles/standard_use.yaml',
+  reports_use: 'tools/webkit-plugin/test/fixtures/profiles/reports_use.yaml',
+  reports_explicit: 'tools/webkit-plugin/test/fixtures/profiles/reports_explicit.yaml',
   mcp_tools: 'tools/webkit-plugin/test/fixtures/profiles/mcp_tools.yaml',
   integrations: 'tools/webkit-plugin/test/fixtures/profiles/integrations.yaml',
 };
@@ -44,6 +46,9 @@ const REJECTED = {
   email_never_bundled: { yaml: 'profile: internal@1\ncapabilities: {use: [iam.contact]}', error: 'never part of a bundle' },
   unknown_bundle: { yaml: 'profile: internal@1\ncapabilities: {use: [iam.everything]}', error: 'not a bundle of profile internal@1' },
   bad_integration_id: { yaml: 'capabilities: {integrations: [Company-ERP]}', error: 'integrations' },
+  reporting_in_v1: { yaml: 'profile: internal@1\ncapabilities: {use: [reporting.security]}', error: 'it is in internal@2' },
+  reporting_not_standard: { yaml: 'profile: standard@1\ncapabilities: {use: [reporting.iam]}', error: 'it is in internal@2' },
+  reporting_read_all: { yaml: 'profile: internal@2\ncapabilities: {use: [reporting.read]}', error: 'no bundle grants every core dataset' },
   trusted_profile: { yaml: 'isolation: trusted\nprofile: internal@1\ncapabilities: {use: [iam.directory]}', error: 'isolation: isolated' },
 };
 const REJECTED_BASE = 'id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\n';
@@ -57,7 +62,7 @@ function load(text) {
 }
 
 function compute() {
-  const out = { fixtures: {}, equal: [['assets_use', 'assets_explicit', 'assets_reordered']], rejected: {} };
+  const out = { fixtures: {}, equal: [['assets_use', 'assets_explicit', 'assets_reordered'], ['reports_use', 'reports_explicit']], rejected: {} };
   for (const [name, file] of Object.entries(FIXTURES)) {
     const { errors, manifest } = load(fs.readFileSync(path.join(repo, file), 'utf8'));
     assert.deepEqual(errors, [], `${name}: ${errors.join('; ')}`);
@@ -88,6 +93,17 @@ test('TestPR06_inventory_hash_unchanged: the reference plugin keeps its approved
   const committed = JSON.parse(fs.readFileSync(path.join(repo, 'plugins.capabilities.json'), 'utf8')).plugins.inventory;
   assert.deepEqual(f.snapshot, committed, 'the snapshot writer still produces the committed entry byte for byte');
   assert.equal(approvalHash(committed, 'inventory'), f.approval_hash);
+});
+
+test('PR15C: internal@2 reporting bundles expand to datasets_read only; standard@1 and internal@1 are unchanged', () => {
+  const { fixtures } = compute();
+  assert.deepEqual(fixtures.reports_use.snapshot.capabilities.datasets_read, ['core.audit_daily', 'core.jobs', 'core.logins_daily', 'core.plugins']);
+  const cat = loadCapabilityCatalog();
+  assert.deepEqual(Object.keys(cat.profiles['internal@1'].bundles).sort(), ['iam.directory', 'iam.groups', 'iam.membership', 'notify.send']);
+  assert.deepEqual(Object.keys(cat.profiles['standard@1'].bundles).sort(), ['iam.directory', 'iam.groups', 'notify.send']);
+  assert.equal(cat.profiles['standard@2'], undefined);
+  assert.deepEqual(Object.keys(cat.datasets_read).sort(), ['core.audit_daily', 'core.jobs', 'core.logins_daily', 'core.plugins', 'core.users_by_status']);
+  for (const id of Object.keys(cat.datasets_read)) assert.equal(cat.datasets_read[id].permissions.length > 0, true, id);
 });
 
 test('TestPR06_equivalent_manifests: use, explicit and reordered forms give one snapshot and one hash', () => {

@@ -16,6 +16,8 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   chỉ dùng phần giao của chính sách đã duyệt và cấu hình hiện tại: thêm host/port, bật `allow_private`, HTTP, đổi
   credential hay tăng giới hạn chờ duyệt, còn bớt host, xoay secret, giảm timeout áp dụng ngay. Transport kiểm IP thực tế
   lúc kết nối (CIDR, private, metadata), kiểm lại mọi redirect, tự thêm credential chỉ cho đích trong chính sách.
+
+- Duyệt năng lực plugin: giá trị `datasets_read` là dataset lõi giờ hiện mức rủi ro lấy từ catalog core_api.
 - Dashboard → nhật ký audit: dataset gom theo ngày UTC nhưng drill-down truyền ngày rồi trang audit lọc theo ngày địa phương
   nên số sự kiện có thể lệch (vd Asia/Ho_Chi_Minh, ngày 18 UTC+7 là 17/12 17:00 UTC đến 18/12 17:00 UTC). Nay drill-down
   truyền đúng khoảng UTC `[from, to)` của bucket dưới dạng timestamp RFC 3339; trang audit nhận timestamp này (link cũ

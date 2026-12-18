@@ -40,6 +40,11 @@ Lộ trình (PR tiếp theo, có thể song song khi không cùng sửa contract
 - PR-16B: workspace quota và moduletest (A5, A6)
 - PR-16C: deprecation, migration guide và DX verification
 
+## 2026-12-18: PR-15C dataset lõi trong catalog và nền tảng logical capability (A7, A8)
+- Catalog có mục `datasets:` (không phải SQL object nên không vào DB contract, compatibility.yaml hay grant) và `logical_capabilities:`. `internal@2` thêm `reporting.iam/security/operations` (field `datasets_read` của bundle); không có `standard@2`; profile đã phát hành không đổi.
+- `datasets_read` thủ công vẫn như cũ. Ba lớp kiểm tra: datasets_read đã duyệt, quyền người dùng hiện tại, scope provider.
+- Alias logic chỉ ánh xạ tới object hiện tại, không cấp thêm, đóng băng như profile; chưa nối vào manifest, chưa DROP VIEW.
+
 ## 2026-12-11 — audit.tamper_evidence = object_lock: hoãn
 - Đặc tả (dòng 1001, AUD-07 tuỳ chọn) cho phép none | hash_chain | object_lock. Hiện chỉ triển khai none và hash_chain; object_lock được chấp nhận trong config nhưng log cảnh báo "unsupported, ignored" và dùng hash_chain.
 - Quyết định của chủ dự án: giữ nguyên, làm sau khi có nhu cầu tuân thủ WORM. Hướng làm: forward audit ra S3/MinIO Object Lock qua interface FileStore (go/internal/core/dataio).

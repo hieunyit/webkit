@@ -59,6 +59,7 @@ cp "$REPO/webkit.yaml" "$WORK/webkit.yaml"
 t0=$(date +%s)
 "${PSQL[@]}" -d "$DB" -v users="$USERS" -v groups="$NGROUPS" -v memberships="$MEMBERSHIPS" -v resources="$RESOURCES" \
   -v audit_rows="$AUDIT_ROWS" -v audit_months="$AUDIT_MONTHS" -v jobs="$JOBS" < "$BENCH/fixtures/seed.sql"
+"${PSQL[@]}" -d "$DB" < "$BENCH/fixtures/planner_variants.sql" # bench-only copies of the search functions without the planner settings
 "${PSQL[@]}" -d "$DB" -c "VACUUM (ANALYZE)"
 echo "seeded in $(( $(date +%s) - t0 )) s"
 

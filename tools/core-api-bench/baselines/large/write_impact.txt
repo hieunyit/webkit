@@ -1,0 +1,7 @@
+db=wk_bench_large heap=75 MB users_name_fold_idx=56 MB users_name_last_idx=60 MB all_indexes=435 MB
+NOTICE:  round 1 with : insert 20000 rows 7806 ms (390 us/row) | rename 20000 rows 13660 ms (683 us/row, hot 0/20000) | status 20000 rows 9783 ms (489 us/row, hot 0/20000)
+NOTICE:  round 1 without : insert 20000 rows 4208 ms (210 us/row) | rename 20000 rows 6778 ms (339 us/row, hot 0/20000) | status 20000 rows 5826 ms (291 us/row, hot 0/20000)
+NOTICE:  round 2 with : insert 20000 rows 4784 ms (239 us/row) | rename 20000 rows 7090 ms (355 us/row, hot 0/20000) | status 20000 rows 11553 ms (578 us/row, hot 0/20000)
+NOTICE:  round 2 without : insert 20000 rows 4179 ms (209 us/row) | rename 20000 rows 7281 ms (364 us/row, hot 0/20000) | status 20000 rows 5570 ms (278 us/row, hot 0/20000)
+NOTICE:  round 3 with : insert 20000 rows 5838 ms (292 us/row) | rename 20000 rows 6740 ms (337 us/row, hot 0/20000) | status 20000 rows 7422 ms (371 us/row, hot 0/20000)
+NOTICE:  round 3 without : insert 20000 rows 4369 ms (218 us/row) | rename 20000 rows 7720 ms (386 us/row, hot 0/20000) | status 20000 rows 4788 ms (239 us/row, hot 0/20000)

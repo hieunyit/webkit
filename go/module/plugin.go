@@ -311,6 +311,11 @@ func (m *PluginManifest) ExpandProfile() error {
 				c.CoreRead = append(c.CoreRead, v)
 			}
 		}
+		for _, d := range b.DatasetsRead {
+			if !slices.Contains(c.DatasetsRead, d) {
+				c.DatasetsRead = append(c.DatasetsRead, d)
+			}
+		}
 		if b.Notify {
 			c.Notify = true
 		}

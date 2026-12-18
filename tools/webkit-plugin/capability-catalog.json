@@ -181,6 +181,111 @@
       "summary": "Sends an in-app/e-mail notification of the plugin to one active user (capabilities.notify, type prefix, relative link, rate limit)."
     }
   },
+  "datasets_read": {
+    "core.audit_daily": {
+      "risk": "L2",
+      "personal_data": [],
+      "permissions": [
+        "audit:read"
+      ],
+      "scoped": true,
+      "status": "stable",
+      "summary": "Audit events per UTC day, module, action and result; a scoped audit:read holder only sees the scopes held, with buckets under 5 dropped."
+    },
+    "core.jobs": {
+      "risk": "L2",
+      "personal_data": [],
+      "permissions": [
+        "system:manage"
+      ],
+      "scoped": false,
+      "status": "stable",
+      "summary": "Jobs per state and kind (counts only, every module)."
+    },
+    "core.logins_daily": {
+      "risk": "L2",
+      "personal_data": [],
+      "permissions": [
+        "audit:read"
+      ],
+      "scoped": false,
+      "status": "stable",
+      "summary": "Successful and failed sign-ins per UTC day (counts only, up to 366 days)."
+    },
+    "core.plugins": {
+      "risk": "L2",
+      "personal_data": [],
+      "permissions": [
+        "system:manage"
+      ],
+      "scoped": false,
+      "status": "stable",
+      "summary": "Plugins per state (counts only)."
+    },
+    "core.users_by_status": {
+      "risk": "L2",
+      "personal_data": [],
+      "permissions": [
+        "user:manage"
+      ],
+      "scoped": false,
+      "status": "stable",
+      "summary": "Number of accounts per status (counts only, no identities)."
+    }
+  },
+  "logical_capabilities": {
+    "reporting.audit.aggregate": {
+      "summary": "Audit entries per UTC day, module, action and result (aggregate counts).",
+      "scope": "Whole audit log, every module, counts only (no actor, target, IP or payload). Same data as stats_audit_daily and stats_audit_range; not the scoped core.audit_daily dataset.",
+      "risk": "L2",
+      "status": "experimental",
+      "core_read": [
+        "stats_audit_daily"
+      ],
+      "functions": [
+        "stats_audit_range"
+      ]
+    },
+    "reporting.jobs.aggregate": {
+      "summary": "Jobs per state and kind.",
+      "scope": "Every module's jobs, counts only. Same data as stats_jobs.",
+      "risk": "L2",
+      "status": "experimental",
+      "core_read": [
+        "stats_jobs"
+      ]
+    },
+    "reporting.logins.aggregate": {
+      "summary": "Sign-ins per UTC day and result (aggregate counts).",
+      "scope": "Whole audit log, login events only, counts only. Same data as stats_logins_daily and stats_logins_range.",
+      "risk": "L2",
+      "status": "experimental",
+      "core_read": [
+        "stats_logins_daily"
+      ],
+      "functions": [
+        "stats_logins_range"
+      ]
+    },
+    "reporting.plugins.aggregate": {
+      "summary": "Plugins per state.",
+      "scope": "Every plugin, counts per state only. Same data as stats_plugins.",
+      "risk": "L2",
+      "status": "experimental",
+      "core_read": [
+        "stats_plugins"
+      ]
+    },
+    "reporting.users.aggregate": {
+      "summary": "Number of users per status.",
+      "scope": "Every user, counts per status only. Same data as stats_users_by_status.",
+      "risk": "L2",
+      "status": "experimental",
+      "core_read": [
+        "stats_users_by_status"
+      ]
+    }
+  },
   "profiles": {
     "internal@1": {
       "summary": "Internal business module. standard@1 plus group membership.",
@@ -205,6 +310,49 @@
         },
         "notify.send": {
           "notify": true
+        }
+      }
+    },
+    "internal@2": {
+      "summary": "Internal business module. internal@1 plus the core reporting datasets (iam, security, operations).",
+      "max_risk": "L2",
+      "bundles": {
+        "iam.directory": {
+          "core_read": [
+            "users_public",
+            "users_directory"
+          ]
+        },
+        "iam.groups": {
+          "core_read": [
+            "groups_public"
+          ]
+        },
+        "iam.membership": {
+          "core_read": [
+            "group_members_public",
+            "group_member_counts"
+          ]
+        },
+        "notify.send": {
+          "notify": true
+        },
+        "reporting.iam": {
+          "datasets_read": [
+            "core.users_by_status"
+          ]
+        },
+        "reporting.operations": {
+          "datasets_read": [
+            "core.jobs",
+            "core.plugins"
+          ]
+        },
+        "reporting.security": {
+          "datasets_read": [
+            "core.logins_daily",
+            "core.audit_daily"
+          ]
         }
       }
     },
@@ -235,7 +383,7 @@
     "iam.contact": "e-mail is L3 personal data and never part of a bundle: declare capabilities.core_read: [users_contact]",
     "jobs.background": "jobs are named per plugin: declare capabilities.jobs: [<id>.<job>]",
     "reporting.publish": "datasets are named per plugin: declare capabilities.datasets: [<id>.<name>]",
-    "reporting.read": "core datasets have no catalog entry yet: declare capabilities.datasets_read with the dataset ids",
+    "reporting.read": "no bundle grants every core dataset: use reporting.iam, reporting.security, reporting.operations (profile internal@2) or declare capabilities.datasets_read with the dataset ids",
     "reporting.system_stats": "the stats_* views scan the whole audit history and are being replaced (plan v2 §4.4): query core datasets through capabilities.datasets_read, or declare capabilities.core_read with the stats_* views explicitly",
     "storage.files": "storage needs a quota: declare capabilities.storage: {quota_mb: ..., max_object_mb: ...}"
   },
@@ -254,6 +402,18 @@
     },
     "notify.send": {
       "summary": "Send in-app/e-mail notifications to users (types <id>.*).",
+      "risk": "L2"
+    },
+    "reporting.iam": {
+      "summary": "Query the core dataset core.users_by_status (counts per account status), as the current user may.",
+      "risk": "L2"
+    },
+    "reporting.operations": {
+      "summary": "Query the core datasets core.jobs and core.plugins (counts per state), as the current user may.",
+      "risk": "L2"
+    },
+    "reporting.security": {
+      "summary": "Query the core datasets core.logins_daily and core.audit_daily (sign-ins, audit counts), as the current user may.",
       "risk": "L2"
     }
   },

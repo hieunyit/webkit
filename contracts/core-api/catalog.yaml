@@ -564,3 +564,102 @@ objects:
     lifecycle: {status: experimental}
     introduced_in: 202612271100_core_api_reporting_range.sql
     defined_in: 202612271100_core_api_reporting_range.sql
+
+# ---- datasets (plan v2 A8): the core datasets of go/internal/core/reporting/core_datasets.go. Not SQL objects: a plugin
+# ---- queries them through Deps.Datasets with capabilities.datasets_read (exact id, "core.*" or "*"; unchanged for
+# ---- existing manifests). Three checks apply to every query, in this order: the plugin's approved datasets_read
+# ---- (internal/plugins/seal.go), the CURRENT actor's `permissions` (reporting.Service.Query), then the provider's own
+# ---- scope (`scoped`: core.audit_daily narrows rows to the actor's audit:read scopes). A plugin never reads what the
+# ---- user it acts for may not read. `permissions` / `scoped` must equal the provider's spec (test in package reporting).
+datasets:
+  - id: core.users_by_status
+    kind: dataset
+    version: 1
+    summary: Number of accounts per status (counts only, no identities).
+    capability: datasets_read:core.users_by_status
+    permissions: [user:manage]
+    scoped: false
+    risk: L2
+    personal_data: []
+    lifecycle: {status: stable}
+
+  - id: core.logins_daily
+    kind: dataset
+    version: 1
+    summary: Successful and failed sign-ins per UTC day (counts only, up to 366 days).
+    capability: datasets_read:core.logins_daily
+    permissions: [audit:read]
+    scoped: false
+    risk: L2
+    personal_data: []
+    lifecycle: {status: stable}
+
+  - id: core.audit_daily
+    kind: dataset
+    version: 1
+    summary: Audit events per UTC day, module, action and result; a scoped audit:read holder only sees the scopes held, with buckets under 5 dropped.
+    capability: datasets_read:core.audit_daily
+    permissions: [audit:read]
+    scoped: true
+    risk: L2
+    personal_data: []
+    lifecycle: {status: stable}
+
+  - id: core.jobs
+    kind: dataset
+    version: 1
+    summary: Jobs per state and kind (counts only, every module).
+    capability: datasets_read:core.jobs
+    permissions: [system:manage]
+    scoped: false
+    risk: L2
+    personal_data: []
+    lifecycle: {status: stable}
+
+  - id: core.plugins
+    kind: dataset
+    version: 1
+    summary: Plugins per state (counts only).
+    capability: datasets_read:core.plugins
+    permissions: [system:manage]
+    scoped: false
+    risk: L2
+    personal_data: []
+    lifecycle: {status: stable}
+
+# ---- logical capabilities (plan v2 A7): names of a business need, independent of the SQL object behind it, so a
+# ---- manifest does not have to change when stats_*_daily becomes a function or a table. Each maps to CURRENT objects
+# ---- only (maps_to) and grants exactly them: the view, the read functions granted with it, and the datasets listed.
+# ---- Resolution is ResolveLogical; the expansion is recorded in tools/webkit-plugin/capability-catalog.json and frozen
+# ---- like a profile version (changing maps_to needs WEBKIT_CORE_API_ALLOW_BREAKING=1 and means approving again).
+# ---- No view is dropped here: deprecation path in docs/guides/plugin-profiles.md ("Logical capabilities").
+logical_capabilities:
+  - id: reporting.audit.aggregate
+    summary: Audit entries per UTC day, module, action and result (aggregate counts).
+    scope: Whole audit log, every module, counts only (no actor, target, IP or payload). Same data as stats_audit_daily and stats_audit_range; not the scoped core.audit_daily dataset.
+    maps_to: {core_read: [stats_audit_daily]}
+    lifecycle: {status: experimental}
+
+  - id: reporting.logins.aggregate
+    summary: Sign-ins per UTC day and result (aggregate counts).
+    scope: Whole audit log, login events only, counts only. Same data as stats_logins_daily and stats_logins_range.
+    maps_to: {core_read: [stats_logins_daily]}
+    lifecycle: {status: experimental}
+
+  - id: reporting.users.aggregate
+    summary: Number of users per status.
+    scope: Every user, counts per status only. Same data as stats_users_by_status.
+    maps_to: {core_read: [stats_users_by_status]}
+    lifecycle: {status: experimental}
+
+  - id: reporting.jobs.aggregate
+    summary: Jobs per state and kind.
+    scope: Every module's jobs, counts only. Same data as stats_jobs.
+    maps_to: {core_read: [stats_jobs]}
+    lifecycle: {status: experimental}
+
+  - id: reporting.plugins.aggregate
+    summary: Plugins per state.
+    scope: Every plugin, counts per state only. Same data as stats_plugins.
+    maps_to: {core_read: [stats_plugins]}
+    lifecycle: {status: experimental}
