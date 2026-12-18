@@ -26,6 +26,9 @@ type Config struct {
 	StatementTimeout time.Duration       // plugin pool statement_timeout (default db.DefaultStatementTimeout)
 	Getenv           func(string) string // default os.Getenv
 	Egress           EgressOptions       // timeouts, body cap and test seams; Rules come from each manifest
+	// Integrations is the effective integration policy source of Deps.Integrations (A4, plugins.Manager.Integration);
+	// nil = every integration request is refused.
+	Integrations IntegrationSource
 	// Q2: pool shape of every plugin pool (see PoolOptions): exec mode of db.query_exec_mode, idle/lifetime.
 	QueryExecMode   pgx.QueryExecMode
 	MaxConnIdleTime time.Duration // default 2m
@@ -127,6 +130,7 @@ func (b *Builder) BuildWith(ctx context.Context, id string, m *module.PluginMani
 	eo.Allow = func(host string, port int) bool { return egressAllowed(caps().Egress, host, port) }
 	d.HTTP = module.NewHTTPClient(NewHTTPClient(id, eo))
 	d.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv}
+	d.Integrations = b.integrations(id, m)
 	return d, nil
 }
 
@@ -143,10 +147,12 @@ func (b *Builder) BuildTrusted(ctx context.Context, id string, m *module.PluginM
 		return base, err
 	}
 	base.DB, base.Tx = pool, db.Tx{Pool: pool}
-	// PR-10: no Directory SDK / CoreStats for a trusted plugin. The core_api functions are owned by the migrate role and
-	// not granted to the app role (split-role deployments), and the stats functions refuse a core role: a trusted
-	// plugin reads core.* with SQL on this pool, as a core module does (docs/guides/core-api/directory.md).
-	base.Directory, base.CoreStats = module.Directory{}, nil
+	// Plan v2 A3: the Directory SDK of a trusted plugin answers from core.* on this pool (the core role) with the
+	// statements of the core_api functions (DirectorySDK.Direct), after the check of the approved core_read. It needs no
+	// EXECUTE on core_api (the functions belong to the migrate role and stay that way) and no new privilege. CoreStats
+	// stays nil: the statistics functions refuse a core role; trusted code uses Deps.Datasets.
+	sdk := NewTrustedDirectorySDK(pool, func() []string { return caps().CoreRead })
+	base.Directory, base.CoreStats = sdk.Directory(), nil
 	eo := b.cfg.Egress
 	eo.Rules = nil
 	for _, r := range m.Capabilities.Egress {
@@ -155,6 +161,7 @@ func (b *Builder) BuildTrusted(ctx context.Context, id string, m *module.PluginM
 	eo.Allow = func(host string, port int) bool { return egressAllowed(caps().Egress, host, port) }
 	base.HTTP = module.NewHTTPClient(NewHTTPClient(id, eo))
 	base.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv}
+	base.Integrations = b.integrations(id, m)
 	return base, nil
 }
 

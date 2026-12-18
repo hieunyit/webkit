@@ -58,6 +58,9 @@ type Deps struct {
 	HTTP HTTPClient
 	// Secrets returns a plugin's declared WEBKIT_PLUGIN_<ID>_* environment secrets; nil for non-plugins.
 	Secrets SecretReader
+	// Integrations returns the clients of the integration profiles in capabilities.integrations (A4, integration.go):
+	// egress limited to the approved policy, credential injected by the transport. nil for non-plugins.
+	Integrations Integrations
 	// Go runs fn in a goroutine bound to the app lifetime with panic recovery and the module label; ctx is cancelled
 	// at shutdown. Plugins must use it instead of bare `go` statements. Always set by the framework.
 	Go PluginGoFunc
@@ -69,11 +72,16 @@ type Deps struct {
 	// plugin only reaches the ids in capabilities.datasets_read. nil only when the app has no reporting component.
 	Datasets DatasetRegistry
 	// Directory reads users, groups and memberships through the core_api directory functions on the plugin's own
-	// pool, as the plugin role (PR-10, directory.go). Zero (fields nil) for core components, plain modules and trusted
-	// plugins. Deps.Users is unchanged.
+	// pool, as the plugin role (PR-10, directory.go); a trusted plugin gets the same interface answered from core.* with the
+	// same statements, limits and errors (plan v2 A3). Zero (fields nil) for core components and plain modules.
+	// A call without the approved capability is a *PermissionError, never an empty result. Deps.Users is unchanged.
 	Directory Directory
+	// Capabilities answers which capabilities the plugin is approved for now (Has / Require, plan v2 A1): check
+	// Require(module.CapUsersDirectory) before a sync that treats an empty directory as "everyone was deleted". The
+	// zero value (core components, plain modules) holds nothing.
+	Capabilities CapabilitySet
 	// CoreStats reads core_api.stats_audit_range / stats_logins_range with the SDK's default range (PR-10). nil outside
-	// isolated plugins.
+	// isolated plugins (the functions refuse a core role; a trusted plugin uses Deps.Datasets).
 	CoreStats CoreStats
 }
 

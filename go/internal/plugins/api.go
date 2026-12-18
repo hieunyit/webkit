@@ -60,6 +60,8 @@ func (c *Component) AuditActions() []module.AuditAction {
 		module.Action(ActionCapabilitiesApproved, "Duyệt năng lực plugin", "Plugin capabilities approved").
 			WithFields("plugin", "capabilities_hash", "previous_hash", "approved_by", "file_sha256", "commit"),
 		module.Action(ActionTripped, "Plugin bị ngắt (cầu dao)", "Plugin tripped by the circuit breaker").WithFields("plugin", "cause"),
+		module.Action(ActionIntegrationPolicyApproved, "Duyệt chính sách tích hợp", "Integration policy approved").
+			WithFields("integration", "policy_hash", "previous_hash", "widened", "used_by"),
 	}
 }
 
@@ -96,6 +98,9 @@ func (c *Component) Routes(r module.Router) {
 	r.POST("/plugins/{plugin_id}:approveCapabilities", c.handleApprove, p, module.RequireIfMatch())
 	r.GET("/plugins/{plugin_id}/settings", c.handleGetSettings, p)
 	r.PATCH("/plugins/{plugin_id}/settings", c.handlePatchSettings, p, module.MergePatch(), module.RequireIfMatch())
+	// A4: integration policies (webkit.yaml plugins.integrations) and their approval.
+	r.GET("/integration-policies", c.handleListIntegrations, p)
+	r.POST("/integration-policies/{integration_id}:approve", c.handleApproveIntegration, p)
 }
 
 // ---- view ----

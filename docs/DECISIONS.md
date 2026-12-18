@@ -1,4 +1,20 @@
 
+## 2026-12-18: Integration profile và duyệt chính sách tích hợp (A4, PR-16A)
+- Hai lớp duyệt: plugin được duyệt quyền dùng id (`capabilities.integrations`, trong approval hash); operator sở hữu
+  profile `plugins.integrations.<id>` và chính sách của nó được duyệt riêng (`core.plugin_integrations`, super admin,
+  phiên nâng cấp, `policy_hash` khớp, audit `plugin.integration_policy_approved`). Chưa duyệt lần nào thì không dùng được.
+- Hiệu lực = giao của chính sách đã duyệt và cấu hình hiện tại, tính ở mỗi request: thêm host/port, đổi hostname, bật
+  `allow_private`, mở rộng CIDR, `allow_http`, đổi `auth` (type/secret_ref/header/username) → chờ duyệt, plugin giữ
+  phần đã duyệt; bớt host/port, thu hẹp CIDR, tắt private, bỏ auth, giảm timeout/max_response_mb → áp dụng ngay. Xoay
+  secret sau cùng `secret_ref` không cần duyệt. Thêm (ngoài ma trận, theo hướng không mở rộng mặc định): tăng timeout
+  hoặc max_response_mb cũng chờ duyệt. Khi auth đang chờ duyệt, transport không gửi credential nào.
+- `allow_private` chỉ khi có `allowed_cidrs`; `allowed_cidrs` chỉ giới hạn địa chỉ không công khai. Metadata
+  (169.254.0.0/16, fd00:ec2::/64, ...) và dải đặc biệt vẫn chặn kể cả khi CIDR phủ.
+- `secret_ref` là tên biến môi trường; cấm `WEBKIT_*` (secret lõi, secret plugin khác) trừ `WEBKIT_INTEGRATION_*`.
+  Plugin không đọc được secret: transport thêm header, `resp.Request` là request gốc của plugin.
+- Profile chỉ có host DNS chính xác (không wildcard, không IP); cấu hình không override bằng env. Thu hẹp rồi mở lại tới
+  mức đã duyệt trước đó không cần duyệt lại (chính sách đã duyệt không tự co lại).
+
 ## 2026-12-18: Plan v2, quyết định A1–A8
 Nguồn: `docs/architecture/v2-open-decisions.md` mục A. Chi tiết xem mục đó.
 - **A1.** Giữ SELECT theo manifest đã provision, giữ cổng dòng `core.plugin_may_read`. SDK phân biệt permission denied với kết quả rỗng.
@@ -23,6 +39,11 @@ Lộ trình (PR tiếp theo, có thể song song khi không cùng sửa contract
 - PR-16A: integration policy và approval (A4)
 - PR-16B: workspace quota và moduletest (A5, A6)
 - PR-16C: deprecation, migration guide và DX verification
+
+## 2026-12-18: PR-15C dataset lõi trong catalog và nền tảng logical capability (A7, A8)
+- Catalog có mục `datasets:` (không phải SQL object nên không vào DB contract, compatibility.yaml hay grant) và `logical_capabilities:`. `internal@2` thêm `reporting.iam/security/operations` (field `datasets_read` của bundle); không có `standard@2`; profile đã phát hành không đổi.
+- `datasets_read` thủ công vẫn như cũ. Ba lớp kiểm tra: datasets_read đã duyệt, quyền người dùng hiện tại, scope provider.
+- Alias logic chỉ ánh xạ tới object hiện tại, không cấp thêm, đóng băng như profile; chưa nối vào manifest, chưa DROP VIEW.
 
 ## 2026-12-11 — audit.tamper_evidence = object_lock: hoãn
 - Đặc tả (dòng 1001, AUD-07 tuỳ chọn) cho phép none | hash_chain | object_lock. Hiện chỉ triển khai none và hash_chain; object_lock được chấp nhận trong config nhưng log cảnh báo "unsupported, ignored" và dùng hash_chain.
@@ -533,3 +554,17 @@ Chi tiết: plugin-contract.md mục R.
 - **B3, quyết định:** thêm index phủ `audit_events_range_idx ON core.audit_events (occurred_at) INCLUDE (module, action, result)` (547 MB ở 10 triệu sự kiện, 10% bảng và index; ghi audit không khác biệt đo được) và đặt chi phí song song/random_page_cost ở mức hàm cho `stats_audit_range` (migration `202612281310_audit_range_index.sql`). p95: 7 ngày 209 -> 89 ms (150), 30 ngày 390 -> 278 (300), 90 ngày 813 -> 560 (800), 366 ngày 2.531 -> 2.437 (2.500, sát ngưỡng). Chưa cần bảng tổng hợp theo ngày; giữ làm phương án nếu 366 ngày không còn đạt.
 - **Lock khi build:** `CREATE INDEX` trên bảng phân vùng giữ SHARE lock các partition (khoảng 20 giây ở 10 triệu sự kiện): chạy migration trong cửa sổ bảo trì, hoặc dựng trước bằng `ON ONLY` + `CONCURRENTLY` từng partition + `ATTACH` (công thức trong header migration; `IF NOT EXISTS` khiến migration không làm gì thêm).
 - Sửa kèm: `corebench provision` gọi `plugin_read_apply()` / `plugin_core_api_apply()` sau khi ghi `core.plugins` (sau A2, thiếu bước này mọi hàm `core_api` bị 42501 trong benchmark); fake `testkit.NewDirectory()` tìm theo từ như SQL.
+## 2026-12-18 (v2 A1, A3, B2; PR-15A): Directory SDK cho plugin trusted, lỗi permission_denied, phân trang đọc trước một dòng
+- **A1.** SDK Directory vốn đã kiểm quyền hiệu lực (manifest thu hẹp theo bản duyệt) trước khi truy vấn và trả `*module.PermissionError` (`errors.Is(err, module.ErrPermissionDenied)`), không trả trang rỗng; giữ nguyên SELECT theo manifest và `core.plugin_may_read`. Bổ sung `Deps.Capabilities` (`module.CapabilitySet`): `Has(cap)` và `Require(cap) error` (cùng `PermissionError`), đọc quyền hiệu lực ở mỗi lần gọi nên bản duyệt mới hoặc thu hồi có hiệu lực ngay. Tên quyền là `core_read:<view>` (hằng `module.CapUsersDirectory`, `CapGroupsPublic`, `CapGroupMembers`, `CapUsersPublic`), cờ trần (`notify`, `search`, `personal_data`, `storage`) và `<trường>:<giá trị>` cho các danh sách khác. Chỉ báo cáo, không cấp gì; không đổi manifest, dạng chuẩn hay hash duyệt (`TestPR03_InventoryApprovalHashUnchanged` vẫn đạt). Giá trị zero (module lõi, plugin không phải) không giữ quyền nào. Chưa đưa tên `iam.directory` / `iam.membership` trong ví dụ của quyết định vì chúng không phải tên capability thật; dùng tên `core_read:*`.
+- **A3.** Plugin trusted có `Deps.Directory` cùng interface, kiểu, phân trang, quy tắc tìm kiếm và hợp đồng lỗi. Adapter (`pluginiso.DirectorySDK{Direct: true}`, nối trong `Builder.BuildTrusted`) chạy trên pool của plugin trusted (role core) và đọc `core.users`, `core.groups`, `core.group_members` bằng đúng câu truy vấn của các hàm `core_api` (cùng `core.name_fold`, thứ tự, keyset, giới hạn 100/200, bỏ thành viên hết hạn, uuid tìm đúng một dòng). Cổng dòng là quyền `core_read` đã duyệt kiểm ở Go (đối ứng của `core.plugin_may_read`); chưa duyệt thì `permission_denied`. **Không migration, không GRANT mới cho role ứng dụng, không EXECUTE trên `core_api`** (test `noCoreAPI` bắt mọi câu lệnh có chữ `core_api`). Hai thay thế đã loại: cấp EXECUTE cho role app (đổi quyền, bị cấm), gọi qua role plugin (trusted không có role). Giữ nguyên: không trả e-mail (`users_contact` vẫn là `Deps.Users`).
+  - Tìm kiếm trực tiếp chạy trong giao dịch với `SET LOCAL enable_seqscan/enable_bitmapscan = off` và câu lệnh không đặt tên, tái hiện cài đặt cấp hàm của `users_search`/`groups_search` (kế hoạch quét chỉ mục theo khoảng). Thêm một truy vấn nhỏ tính khoá tìm đã fold (`core.name_fold`) để kiểm 1..100 ký tự như `core.core_api_search_term`, vì hàm đó bị thu hồi quyền khỏi PUBLIC.
+  - **`CoreStats` cho trusted: không làm.** Các hàm thống kê từ chối role core và quyết định cho phép chưa bắt buộc; báo cáo theo actor dùng `Deps.Datasets`.
+- **B2.** Mọi trang Directory đọc thêm một dòng (limit+1, không COUNT): `Next` chỉ có khi còn dòng sau trang, không còn trang cuối rỗng. Khi cỡ trang bằng trần SQL (100 người dùng/nhóm, 200 thành viên) chưa thể hỏi n+1 qua hàm `core_api`, nên trang đầy được kèm một truy vấn dò 1 dòng sau dòng cuối (không đổi hàm SQL, không migration). Hợp đồng đổi: trước đây trang đầy luôn có `Next` ("trang kế có thể rỗng"); nay chỉ khi còn dữ liệu. Fake `testkit.Directory` theo cùng quy tắc.
+
+## 2026-12-18 (v2 PR-15E, review §5.1, A7): Quyền hàm `core_api` theo chữ ký đầy đủ
+- **Vấn đề:** `core.core_api_function_capability` ánh xạ **tên** hàm sang capability; `plugin_core_api_allowed`/`plugin_core_api_apply` so `pg_proc.proname`. Một overload thêm sau trong `core_api` (khác danh sách tham số, có thể khác ngữ nghĩa dữ liệu) sẽ tự thừa hưởng EXECUTE của tên trùng mà không qua catalog hay duyệt. Đường provisioning (`GRANT ... ON FUNCTION <SQLSignature>`) vốn đã theo chữ ký; lỗ nằm ở đường apply/verify chạy sau mỗi lần duyệt và khởi động.
+- **Quyết định:** mọi GRANT/REVOKE EXECUTE và mọi kiểm catalog ↔ DB nhận diện hàm bằng chữ ký đầy đủ (schema, tên, kiểu tham số), giải thành oid bằng `to_regprocedure` với `search_path = pg_catalog`. Migration mới `202612281400_core_api_function_signatures.sql`: `core.core_api_function_grants()` (chữ ký theo cách viết `SQLSignature` của catalog → oid → capability), `core.core_api_unexpected_functions()`; `plugin_core_api_allowed` trả view theo tên và hàm theo chữ ký; `plugin_core_api_apply` cấp đúng oid đó, thu EXECUTE của role plugin và PUBLIC trên mọi hàm `core_api` khác; bỏ `core_api_function_capability(text)` (Down khôi phục). Không sửa migration đã phát hành.
+- **Overload không khai báo:** không bao giờ được cấp, mất quyền PUBLIC/role ở lần apply kế; `pluginiso.verifyCoreAPI` báo `undeclared overload` nên migrate job fail; apply chỉ `RAISE WARNING` (nếu raise lỗi thì các lệnh REVOKE ở trên bị rollback và overload giữ EXECUTE mặc định của PUBLIC). Test catalog fail. Hàm cùng tên ở schema khác không bao giờ được xét.
+- **Không đổi quyền hiện có:** ánh xạ giống hệt 202612271100 (mỗi tên một hàm), nên mọi role plugin giữ đúng quyền: không mất bản duyệt, không rộng thêm. Bằng chứng `TestPR15E_UpgradeKeepsPrivileges`: DB migrate tới bản trước, 5 role ở các tình huống duyệt khác nhau, dump ACL + quyền hiệu lực trên `core`/`core_api` trước và sau migration (và sau một lần apply nữa, 0 lệnh) giống hệt.
+- **A7, phía DB:** capability của hàm là mục `core_read` đã duyệt (nguồn của alias `reporting.*.aggregate`, PR-15C), không phải sự tồn tại của view; đổi/bỏ view sau này không đổi ai được gọi `stats_*_range`. Không DROP VIEW. `TestPR15E_LogicalCapabilityGrantsExactly`: mỗi alias cấp đúng view + chữ ký hàm đọc của nó, không rộng hơn.
+- **Đổi kỳ vọng test có chủ đích:** `TestCoreAPICatalogGrantsMatchSQL` và `TestPR05_LifecycleMatrix` so `plugin_core_api_allowed` với view theo tên + hàm theo `SQLSignature`.

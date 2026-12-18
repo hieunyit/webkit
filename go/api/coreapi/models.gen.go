@@ -643,6 +643,102 @@ func (e ImportRowStatus) Valid() bool {
 	}
 }
 
+// Defines values for IntegrationPolicyAuthType.
+const (
+	Basic  IntegrationPolicyAuthType = "basic"
+	Bearer IntegrationPolicyAuthType = "bearer"
+	Header IntegrationPolicyAuthType = "header"
+)
+
+// Valid indicates whether the value is a known member of the IntegrationPolicyAuthType enum.
+func (e IntegrationPolicyAuthType) Valid() bool {
+	switch e {
+	case Basic:
+		return true
+	case Bearer:
+		return true
+	case Header:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IntegrationPolicyChangeField.
+const (
+	AllowHttp     IntegrationPolicyChangeField = "allow_http"
+	AllowPrivate  IntegrationPolicyChangeField = "allow_private"
+	AllowedCidrs  IntegrationPolicyChangeField = "allowed_cidrs"
+	Auth          IntegrationPolicyChangeField = "auth"
+	Hosts         IntegrationPolicyChangeField = "hosts"
+	MaxResponseMb IntegrationPolicyChangeField = "max_response_mb"
+	Ports         IntegrationPolicyChangeField = "ports"
+	TimeoutMs     IntegrationPolicyChangeField = "timeout_ms"
+)
+
+// Valid indicates whether the value is a known member of the IntegrationPolicyChangeField enum.
+func (e IntegrationPolicyChangeField) Valid() bool {
+	switch e {
+	case AllowHttp:
+		return true
+	case AllowPrivate:
+		return true
+	case AllowedCidrs:
+		return true
+	case Auth:
+		return true
+	case Hosts:
+		return true
+	case MaxResponseMb:
+		return true
+	case Ports:
+		return true
+	case TimeoutMs:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IntegrationPolicyChangeKind.
+const (
+	Narrow IntegrationPolicyChangeKind = "narrow"
+	Widen  IntegrationPolicyChangeKind = "widen"
+)
+
+// Valid indicates whether the value is a known member of the IntegrationPolicyChangeKind enum.
+func (e IntegrationPolicyChangeKind) Valid() bool {
+	switch e {
+	case Narrow:
+		return true
+	case Widen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IntegrationPolicyStatusStatus.
+const (
+	Approved   IntegrationPolicyStatusStatus = "approved"
+	Pending    IntegrationPolicyStatusStatus = "pending"
+	Unapproved IntegrationPolicyStatusStatus = "unapproved"
+)
+
+// Valid indicates whether the value is a known member of the IntegrationPolicyStatusStatus enum.
+func (e IntegrationPolicyStatusStatus) Valid() bool {
+	switch e {
+	case Approved:
+		return true
+	case Pending:
+		return true
+	case Unapproved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for JobStatus.
 const (
 	JobStatusCancelled JobStatus = "cancelled"
@@ -2373,6 +2469,66 @@ type ImportRow struct {
 // ImportRowStatus defines model for ImportRow.Status.
 type ImportRowStatus string
 
+// IntegrationPolicy Chính sách của một integration profile (A4), dạng chuẩn hoá: host chính xác và port, allow_private chỉ trong allowed_cidrs, allow_http (mặc định chỉ HTTPS), credential do transport tự thêm (secret_ref là tên biến môi trường, không bao giờ là giá trị), timeout_ms, max_response_mb.
+type IntegrationPolicy struct {
+	AllowHttp    bool     `json:"allow_http"`
+	AllowPrivate bool     `json:"allow_private"`
+	AllowedCidrs []string `json:"allowed_cidrs"`
+	Auth         *struct {
+		Header    *string                   `json:"header,omitempty"`
+		SecretRef string                    `json:"secret_ref"`
+		Type      IntegrationPolicyAuthType `json:"type"`
+		Username  *string                   `json:"username,omitempty"`
+	} `json:"auth"`
+	Hosts []struct {
+		Host  string `json:"host"`
+		Ports []int  `json:"ports"`
+	} `json:"hosts"`
+	MaxResponseMb int   `json:"max_response_mb"`
+	TimeoutMs     int64 `json:"timeout_ms"`
+}
+
+// IntegrationPolicyAuthType defines model for IntegrationPolicy.Auth.Type.
+type IntegrationPolicyAuthType string
+
+// IntegrationPolicyChange Một khác biệt giữa chính sách đã duyệt và cấu hình hiện tại; widen chờ duyệt, narrow áp dụng ngay
+type IntegrationPolicyChange struct {
+	Field IntegrationPolicyChangeField `json:"field"`
+	Kind  IntegrationPolicyChangeKind  `json:"kind"`
+	Value string                       `json:"value"`
+}
+
+// IntegrationPolicyChangeField defines model for IntegrationPolicyChange.Field.
+type IntegrationPolicyChangeField string
+
+// IntegrationPolicyChangeKind defines model for IntegrationPolicyChange.Kind.
+type IntegrationPolicyChangeKind string
+
+// IntegrationPolicyStatus Trạng thái duyệt của một integration profile (GET /integration-policies)
+type IntegrationPolicyStatus struct {
+	ApprovedAt         *time.Time                `json:"approved_at"`
+	ApprovedBy         *openapi_types.UUID       `json:"approved_by"`
+	ApprovedPolicy     *IntegrationPolicy        `json:"approved_policy"`
+	ApprovedPolicyHash string                    `json:"approved_policy_hash"`
+	Changes            []IntegrationPolicyChange `json:"changes"`
+
+	// EffectivePolicy Chính sách plugin đang dùng (giao của đã duyệt và hiện tại); null khi chưa dùng được
+	EffectivePolicy *IntegrationPolicy `json:"effective_policy"`
+	Id              string             `json:"id"`
+	IsConfigured    bool               `json:"is_configured"`
+
+	// Policy Cấu hình hiện tại (null khi profile không còn trong webkit.yaml)
+	Policy     *IntegrationPolicy            `json:"policy"`
+	PolicyHash string                        `json:"policy_hash"`
+	Status     IntegrationPolicyStatusStatus `json:"status"`
+
+	// UsedBy Plugin biên dịch trong bản build khai integration này
+	UsedBy []string `json:"used_by"`
+}
+
+// IntegrationPolicyStatusStatus defines model for IntegrationPolicyStatus.Status.
+type IntegrationPolicyStatusStatus string
+
 // Job defines model for Job.
 type Job struct {
 	Attempt *int `json:"attempt,omitempty"`
@@ -2750,7 +2906,10 @@ type PluginCapabilities struct {
 
 	// Exports R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai
 	Exports *[]string `json:"exports,omitempty"`
-	Jobs    []string  `json:"jobs"`
+
+	// Integrations A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai
+	Integrations *[]string `json:"integrations,omitempty"`
+	Jobs         []string  `json:"jobs"`
 
 	// McpTools MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai
 	McpTools     *[]string `json:"mcp_tools,omitempty"`
@@ -3768,6 +3927,9 @@ type IncludeHiddenCount = bool
 // IncludeTotal defines model for IncludeTotal.
 type IncludeTotal = bool
 
+// IntegrationId defines model for IntegrationId.
+type IntegrationId = string
+
 // JobId Chuỗi UUIDv7
 type JobId = Id
 
@@ -4244,6 +4406,20 @@ type CommitImportParams struct {
 
 	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// ListIntegrationPoliciesParams defines parameters for ListIntegrationPolicies.
+type ListIntegrationPoliciesParams struct {
+	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// ApproveIntegrationPolicyJSONBody defines body for ApproveIntegrationPolicy for application/json ContentType.
+type ApproveIntegrationPolicyJSONBody struct {
+	PolicyHash string `json:"policy_hash"`
 }
 
 // ListJobsParams defines parameters for ListJobs.
@@ -5374,6 +5550,9 @@ type CancelImportJSONRequestBody = CancelImportJSONBody
 
 // CommitImportJSONRequestBody defines body for CommitImport for application/json ContentType.
 type CommitImportJSONRequestBody CommitImportJSONBody
+
+// ApproveIntegrationPolicyJSONRequestBody defines body for ApproveIntegrationPolicy for application/json ContentType.
+type ApproveIntegrationPolicyJSONRequestBody ApproveIntegrationPolicyJSONBody
 
 // CancelJobJSONRequestBody defines body for CancelJob for application/json ContentType.
 type CancelJobJSONRequestBody = CancelJobJSONBody

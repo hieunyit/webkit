@@ -43,6 +43,7 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 		out.Users = usersFuncs{get: d.Users.Get, many: d.Users.GetMany}
 	}
 	out.Directory = SealDirectory(d.Directory)
+	out.Capabilities = module.NewCapabilitySet(func(c string) bool { return m.Capabilities(id).Has(c) })
 	if d.CoreStats != nil {
 		out.CoreStats = coreStatsFuncs{audit: d.CoreStats.AuditRange, logins: d.CoreStats.LoginsRange}
 	}
@@ -88,6 +89,9 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 	}
 	if d.Secrets != nil {
 		out.Secrets = secretsFunc(d.Secrets.Get)
+	}
+	if d.Integrations != nil { // A4: a closure; the policy source and the credentials stay in the core transport
+		out.Integrations = integrationsFunc(d.Integrations.Client)
 	}
 	if d.Storage != nil { // R3: closures only, the namespace and quota stay in the core implementation
 		out.Storage = SealStorage(d.Storage)
@@ -297,6 +301,10 @@ func (f servicesFunc) Lookup(name string) (any, error) { return f(name) }
 type secretsFunc func(name string) (string, error)
 
 func (f secretsFunc) Get(name string) (string, error) { return f(name) }
+
+type integrationsFunc func(id string) (module.HTTPClient, error)
+
+func (f integrationsFunc) Client(id string) (module.HTTPClient, error) { return f(id) }
 
 // SealStorage wraps a module.Storage in a closure-only adapter (R3, same rule as the other sealed Deps fields).
 func SealStorage(s module.Storage) module.Storage {

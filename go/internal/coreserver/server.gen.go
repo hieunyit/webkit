@@ -649,6 +649,102 @@ func (e ImportRowStatus) Valid() bool {
 	}
 }
 
+// Defines values for IntegrationPolicyAuthType.
+const (
+	Basic  IntegrationPolicyAuthType = "basic"
+	Bearer IntegrationPolicyAuthType = "bearer"
+	Header IntegrationPolicyAuthType = "header"
+)
+
+// Valid indicates whether the value is a known member of the IntegrationPolicyAuthType enum.
+func (e IntegrationPolicyAuthType) Valid() bool {
+	switch e {
+	case Basic:
+		return true
+	case Bearer:
+		return true
+	case Header:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IntegrationPolicyChangeField.
+const (
+	AllowHttp     IntegrationPolicyChangeField = "allow_http"
+	AllowPrivate  IntegrationPolicyChangeField = "allow_private"
+	AllowedCidrs  IntegrationPolicyChangeField = "allowed_cidrs"
+	Auth          IntegrationPolicyChangeField = "auth"
+	Hosts         IntegrationPolicyChangeField = "hosts"
+	MaxResponseMb IntegrationPolicyChangeField = "max_response_mb"
+	Ports         IntegrationPolicyChangeField = "ports"
+	TimeoutMs     IntegrationPolicyChangeField = "timeout_ms"
+)
+
+// Valid indicates whether the value is a known member of the IntegrationPolicyChangeField enum.
+func (e IntegrationPolicyChangeField) Valid() bool {
+	switch e {
+	case AllowHttp:
+		return true
+	case AllowPrivate:
+		return true
+	case AllowedCidrs:
+		return true
+	case Auth:
+		return true
+	case Hosts:
+		return true
+	case MaxResponseMb:
+		return true
+	case Ports:
+		return true
+	case TimeoutMs:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IntegrationPolicyChangeKind.
+const (
+	Narrow IntegrationPolicyChangeKind = "narrow"
+	Widen  IntegrationPolicyChangeKind = "widen"
+)
+
+// Valid indicates whether the value is a known member of the IntegrationPolicyChangeKind enum.
+func (e IntegrationPolicyChangeKind) Valid() bool {
+	switch e {
+	case Narrow:
+		return true
+	case Widen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IntegrationPolicyStatusStatus.
+const (
+	Approved   IntegrationPolicyStatusStatus = "approved"
+	Pending    IntegrationPolicyStatusStatus = "pending"
+	Unapproved IntegrationPolicyStatusStatus = "unapproved"
+)
+
+// Valid indicates whether the value is a known member of the IntegrationPolicyStatusStatus enum.
+func (e IntegrationPolicyStatusStatus) Valid() bool {
+	switch e {
+	case Approved:
+		return true
+	case Pending:
+		return true
+	case Unapproved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for JobStatus.
 const (
 	JobStatusCancelled JobStatus = "cancelled"
@@ -2379,6 +2475,66 @@ type ImportRow struct {
 // ImportRowStatus defines model for ImportRow.Status.
 type ImportRowStatus string
 
+// IntegrationPolicy Chính sách của một integration profile (A4), dạng chuẩn hoá: host chính xác và port, allow_private chỉ trong allowed_cidrs, allow_http (mặc định chỉ HTTPS), credential do transport tự thêm (secret_ref là tên biến môi trường, không bao giờ là giá trị), timeout_ms, max_response_mb.
+type IntegrationPolicy struct {
+	AllowHttp    bool     `json:"allow_http"`
+	AllowPrivate bool     `json:"allow_private"`
+	AllowedCidrs []string `json:"allowed_cidrs"`
+	Auth         *struct {
+		Header    *string                   `json:"header,omitempty"`
+		SecretRef string                    `json:"secret_ref"`
+		Type      IntegrationPolicyAuthType `json:"type"`
+		Username  *string                   `json:"username,omitempty"`
+	} `json:"auth"`
+	Hosts []struct {
+		Host  string `json:"host"`
+		Ports []int  `json:"ports"`
+	} `json:"hosts"`
+	MaxResponseMb int   `json:"max_response_mb"`
+	TimeoutMs     int64 `json:"timeout_ms"`
+}
+
+// IntegrationPolicyAuthType defines model for IntegrationPolicy.Auth.Type.
+type IntegrationPolicyAuthType string
+
+// IntegrationPolicyChange Một khác biệt giữa chính sách đã duyệt và cấu hình hiện tại; widen chờ duyệt, narrow áp dụng ngay
+type IntegrationPolicyChange struct {
+	Field IntegrationPolicyChangeField `json:"field"`
+	Kind  IntegrationPolicyChangeKind  `json:"kind"`
+	Value string                       `json:"value"`
+}
+
+// IntegrationPolicyChangeField defines model for IntegrationPolicyChange.Field.
+type IntegrationPolicyChangeField string
+
+// IntegrationPolicyChangeKind defines model for IntegrationPolicyChange.Kind.
+type IntegrationPolicyChangeKind string
+
+// IntegrationPolicyStatus Trạng thái duyệt của một integration profile (GET /integration-policies)
+type IntegrationPolicyStatus struct {
+	ApprovedAt         *time.Time                `json:"approved_at"`
+	ApprovedBy         *openapi_types.UUID       `json:"approved_by"`
+	ApprovedPolicy     *IntegrationPolicy        `json:"approved_policy"`
+	ApprovedPolicyHash string                    `json:"approved_policy_hash"`
+	Changes            []IntegrationPolicyChange `json:"changes"`
+
+	// EffectivePolicy Chính sách plugin đang dùng (giao của đã duyệt và hiện tại); null khi chưa dùng được
+	EffectivePolicy *IntegrationPolicy `json:"effective_policy"`
+	Id              string             `json:"id"`
+	IsConfigured    bool               `json:"is_configured"`
+
+	// Policy Cấu hình hiện tại (null khi profile không còn trong webkit.yaml)
+	Policy     *IntegrationPolicy            `json:"policy"`
+	PolicyHash string                        `json:"policy_hash"`
+	Status     IntegrationPolicyStatusStatus `json:"status"`
+
+	// UsedBy Plugin biên dịch trong bản build khai integration này
+	UsedBy []string `json:"used_by"`
+}
+
+// IntegrationPolicyStatusStatus defines model for IntegrationPolicyStatus.Status.
+type IntegrationPolicyStatusStatus string
+
 // Job defines model for Job.
 type Job struct {
 	Attempt *int `json:"attempt,omitempty"`
@@ -2756,7 +2912,10 @@ type PluginCapabilities struct {
 
 	// Exports R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai
 	Exports *[]string `json:"exports,omitempty"`
-	Jobs    []string  `json:"jobs"`
+
+	// Integrations A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai
+	Integrations *[]string `json:"integrations,omitempty"`
+	Jobs         []string  `json:"jobs"`
 
 	// McpTools MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai
 	McpTools     *[]string `json:"mcp_tools,omitempty"`
@@ -3774,6 +3933,9 @@ type IncludeHiddenCount = bool
 // IncludeTotal defines model for IncludeTotal.
 type IncludeTotal = bool
 
+// IntegrationId defines model for IntegrationId.
+type IntegrationId = string
+
 // JobId Chuỗi UUIDv7
 type JobId = Id
 
@@ -4250,6 +4412,20 @@ type CommitImportParams struct {
 
 	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// ListIntegrationPoliciesParams defines parameters for ListIntegrationPolicies.
+type ListIntegrationPoliciesParams struct {
+	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
+
+	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+}
+
+// ApproveIntegrationPolicyJSONBody defines body for ApproveIntegrationPolicy for application/json ContentType.
+type ApproveIntegrationPolicyJSONBody struct {
+	PolicyHash string `json:"policy_hash"`
 }
 
 // ListJobsParams defines parameters for ListJobs.
@@ -5380,6 +5556,9 @@ type CancelImportJSONRequestBody = CancelImportJSONBody
 
 // CommitImportJSONRequestBody defines body for CommitImport for application/json ContentType.
 type CommitImportJSONRequestBody CommitImportJSONBody
+
+// ApproveIntegrationPolicyJSONRequestBody defines body for ApproveIntegrationPolicy for application/json ContentType.
+type ApproveIntegrationPolicyJSONRequestBody ApproveIntegrationPolicyJSONBody
 
 // CancelJobJSONRequestBody defines body for CancelJob for application/json ContentType.
 type CancelJobJSONRequestBody = CancelJobJSONBody
@@ -7036,6 +7215,12 @@ type ServerInterface interface {
 	// CommitImport Thực thi ghi dữ liệu phiên nhập trong một transaction
 	// (POST /imports/{import_id}:commit)
 	CommitImport(w http.ResponseWriter, r *http.Request, importId ImportId, params CommitImportParams)
+	// ListIntegrationPolicies Danh sách chính sách tích hợp (cấu hình hiện tại, đã duyệt, hiệu lực, thay đổi chờ duyệt)
+	// (GET /integration-policies)
+	ListIntegrationPolicies(w http.ResponseWriter, r *http.Request, params ListIntegrationPoliciesParams)
+	// ApproveIntegrationPolicy Duyệt chính sách hiện tại của một integration (cần phiên nâng cấp)
+	// (POST /integration-policies/{integration_id}:approve)
+	ApproveIntegrationPolicy(w http.ResponseWriter, r *http.Request, integrationId IntegrationId)
 	// ListJobs Danh sách hàng đợi job nền
 	// (GET /jobs)
 	ListJobs(w http.ResponseWriter, r *http.Request, params ListJobsParams)
@@ -7749,6 +7934,18 @@ func (_ Unimplemented) CancelImport(w http.ResponseWriter, r *http.Request, impo
 // CommitImport Thực thi ghi dữ liệu phiên nhập trong một transaction
 // (POST /imports/{import_id}:commit)
 func (_ Unimplemented) CommitImport(w http.ResponseWriter, r *http.Request, importId ImportId, params CommitImportParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListIntegrationPolicies Danh sách chính sách tích hợp (cấu hình hiện tại, đã duyệt, hiệu lực, thay đổi chờ duyệt)
+// (GET /integration-policies)
+func (_ Unimplemented) ListIntegrationPolicies(w http.ResponseWriter, r *http.Request, params ListIntegrationPoliciesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ApproveIntegrationPolicy Duyệt chính sách hiện tại của một integration (cần phiên nâng cấp)
+// (POST /integration-policies/{integration_id}:approve)
+func (_ Unimplemented) ApproveIntegrationPolicy(w http.ResponseWriter, r *http.Request, integrationId IntegrationId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -10697,6 +10894,78 @@ func (siw *ServerInterfaceWrapper) CommitImport(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CommitImport(w, r, importId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListIntegrationPolicies operation middleware
+func (siw *ServerInterfaceWrapper) ListIntegrationPolicies(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListIntegrationPoliciesParams
+
+	// ------------- Optional query parameter "page_size" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_size", r.URL.Query(), &params.PageSize, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_size"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_size", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page_token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page_token", r.URL.Query(), &params.PageToken, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page_token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page_token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIntegrationPolicies(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ApproveIntegrationPolicy operation middleware
+func (siw *ServerInterfaceWrapper) ApproveIntegrationPolicy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "integration_id" -------------
+	var integrationId IntegrationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "integration_id", chi.URLParam(r, "integration_id"), &integrationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "integration_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApproveIntegrationPolicy(w, r, integrationId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16978,6 +17247,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/plugins/{plugin_id}:approveCapabilities", wrapper.ApprovePluginCapabilities)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/integration-policies", wrapper.ListIntegrationPolicies)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/integration-policies/{integration_id}:approve", wrapper.ApproveIntegrationPolicy)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/plugins/{plugin_id}/settings", wrapper.GetPluginSettings)
@@ -24584,6 +24859,307 @@ type CommitImport429ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response CommitImport429ApplicationProblemPlusJSONResponse) VisitCommitImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIntegrationPoliciesRequestObject struct {
+	Params ListIntegrationPoliciesParams
+}
+
+type ListIntegrationPoliciesResponseObject interface {
+	VisitListIntegrationPoliciesResponse(w http.ResponseWriter) error
+}
+
+type ListIntegrationPolicies200JSONResponse struct {
+	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	HiddenCount   *int                      `json:"hidden_count,omitempty"`
+	Items         []IntegrationPolicyStatus `json:"items"`
+	NextPageToken *string                   `json:"next_page_token,omitempty"`
+	TotalSize     *int                      `json:"total_size,omitempty"`
+}
+
+func (response ListIntegrationPolicies200JSONResponse) VisitListIntegrationPoliciesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIntegrationPolicies400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ListIntegrationPolicies400ApplicationProblemPlusJSONResponse) VisitListIntegrationPoliciesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIntegrationPolicies400TextResponse BadRequestTextResponse
+
+func (response ListIntegrationPolicies400TextResponse) VisitListIntegrationPoliciesResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type ListIntegrationPolicies401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ListIntegrationPolicies401ApplicationProblemPlusJSONResponse) VisitListIntegrationPoliciesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIntegrationPolicies403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ListIntegrationPolicies403ApplicationProblemPlusJSONResponse) VisitListIntegrationPoliciesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIntegrationPolicies422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response ListIntegrationPolicies422ApplicationProblemPlusJSONResponse) VisitListIntegrationPoliciesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIntegrationPolicies429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response ListIntegrationPolicies429ApplicationProblemPlusJSONResponse) VisitListIntegrationPoliciesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveIntegrationPolicyRequestObject struct {
+	IntegrationId IntegrationId `json:"integration_id"`
+	Body          *ApproveIntegrationPolicyJSONRequestBody
+}
+
+type ApproveIntegrationPolicyResponseObject interface {
+	VisitApproveIntegrationPolicyResponse(w http.ResponseWriter) error
+}
+
+type ApproveIntegrationPolicy200JSONResponse IntegrationPolicyStatus
+
+func (response ApproveIntegrationPolicy200JSONResponse) VisitApproveIntegrationPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveIntegrationPolicy400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response ApproveIntegrationPolicy400ApplicationProblemPlusJSONResponse) VisitApproveIntegrationPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveIntegrationPolicy400TextResponse BadRequestTextResponse
+
+func (response ApproveIntegrationPolicy400TextResponse) VisitApproveIntegrationPolicyResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(400)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type ApproveIntegrationPolicy401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response ApproveIntegrationPolicy401ApplicationProblemPlusJSONResponse) VisitApproveIntegrationPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveIntegrationPolicy403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response ApproveIntegrationPolicy403ApplicationProblemPlusJSONResponse) VisitApproveIntegrationPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveIntegrationPolicy404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response ApproveIntegrationPolicy404ApplicationProblemPlusJSONResponse) VisitApproveIntegrationPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveIntegrationPolicy409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response ApproveIntegrationPolicy409ApplicationProblemPlusJSONResponse) VisitApproveIntegrationPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveIntegrationPolicy422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response ApproveIntegrationPolicy422ApplicationProblemPlusJSONResponse) VisitApproveIntegrationPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApproveIntegrationPolicy429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response ApproveIntegrationPolicy429ApplicationProblemPlusJSONResponse) VisitApproveIntegrationPolicyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -43578,6 +44154,12 @@ type StrictServerInterface interface {
 	// CommitImport Thực thi ghi dữ liệu phiên nhập trong một transaction
 	// (POST /imports/{import_id}:commit)
 	CommitImport(ctx context.Context, request CommitImportRequestObject) (CommitImportResponseObject, error)
+	// ListIntegrationPolicies Danh sách chính sách tích hợp (cấu hình hiện tại, đã duyệt, hiệu lực, thay đổi chờ duyệt)
+	// (GET /integration-policies)
+	ListIntegrationPolicies(ctx context.Context, request ListIntegrationPoliciesRequestObject) (ListIntegrationPoliciesResponseObject, error)
+	// ApproveIntegrationPolicy Duyệt chính sách hiện tại của một integration (cần phiên nâng cấp)
+	// (POST /integration-policies/{integration_id}:approve)
+	ApproveIntegrationPolicy(ctx context.Context, request ApproveIntegrationPolicyRequestObject) (ApproveIntegrationPolicyResponseObject, error)
 	// ListJobs Danh sách hàng đợi job nền
 	// (GET /jobs)
 	ListJobs(ctx context.Context, request ListJobsRequestObject) (ListJobsResponseObject, error)
@@ -45541,6 +46123,65 @@ func (sh *strictHandler) CommitImport(w http.ResponseWriter, r *http.Request, im
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CommitImportResponseObject); ok {
 		if err := validResponse.VisitCommitImportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListIntegrationPolicies operation middleware
+func (sh *strictHandler) ListIntegrationPolicies(w http.ResponseWriter, r *http.Request, params ListIntegrationPoliciesParams) {
+	var request ListIntegrationPoliciesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListIntegrationPolicies(ctx, request.(ListIntegrationPoliciesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListIntegrationPolicies")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListIntegrationPoliciesResponseObject); ok {
+		if err := validResponse.VisitListIntegrationPoliciesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ApproveIntegrationPolicy operation middleware
+func (sh *strictHandler) ApproveIntegrationPolicy(w http.ResponseWriter, r *http.Request, integrationId IntegrationId) {
+	var request ApproveIntegrationPolicyRequestObject
+
+	request.IntegrationId = integrationId
+
+	var body ApproveIntegrationPolicyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ApproveIntegrationPolicy(ctx, request.(ApproveIntegrationPolicyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ApproveIntegrationPolicy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ApproveIntegrationPolicyResponseObject); ok {
+		if err := validResponse.VisitApproveIntegrationPolicyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

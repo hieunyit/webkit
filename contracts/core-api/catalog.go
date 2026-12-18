@@ -41,7 +41,7 @@ const (
 )
 
 // FunctionCapabilities are the manifest capabilities a function entry may name (grant: capability). Each maps to a
-// field of the manifest (module.Capabilities) and to core.core_api_function_capability in the migrations; a new kind of
+// field of the manifest (module.Capabilities) and to core.core_api_function_grants in the migrations; a new kind of
 // function needs a new entry here, in pluginiso (Grants.HasCapability) and in that SQL function, never a default grant.
 // A read function may also name "core_read:<view>" (ReadCapabilityPrefix): it returns the rows of that catalog view,
 // EXECUTE follows the approved capabilities.core_read entry of the view (no manifest field of its own), and it gates
@@ -67,6 +67,58 @@ type Catalog struct {
 	CatalogVersion int      `yaml:"catalog_version"`
 	Schema         string   `yaml:"schema"`
 	Objects        []Object `yaml:"objects"`
+	// Datasets are the core datasets a plugin may query through Deps.Datasets (capabilities.datasets_read, plan v2 A8).
+	// They are not SQL objects of schema core_api: the DB contract, compatibility.yaml and the grants never see them.
+	Datasets []Dataset `yaml:"datasets"`
+	// LogicalCapabilities name a business need independently of the SQL object behind it (plan v2 A7).
+	LogicalCapabilities []Logical `yaml:"logical_capabilities"`
+}
+
+// KindDataset is Dataset.Kind.
+const KindDataset = "dataset"
+
+// DatasetsReadPrefix is the capability prefix of a dataset entry ("datasets_read:<id>").
+const DatasetsReadPrefix = "datasets_read:"
+
+// Dataset is one core dataset (go/internal/core/reporting/core_datasets.go). Permissions and Scoped mirror the
+// provider's DatasetSpec (a test in package reporting keeps them equal); the registry enforces them for the current
+// actor on every query, whatever the plugin's datasets_read says.
+type Dataset struct {
+	ID           string    `yaml:"id"`
+	Kind         string    `yaml:"kind"`
+	Version      int       `yaml:"version"`
+	Summary      string    `yaml:"summary"`
+	Capability   string    `yaml:"capability"`  // datasets_read:<id>
+	Permissions  []string  `yaml:"permissions"` // the current actor needs all of them (module.DatasetSpec.Permissions)
+	Scoped       bool      `yaml:"scoped"`      // the provider narrows rows to the actor's scopes (core.audit_daily)
+	Risk         string    `yaml:"risk"`
+	PersonalData []string  `yaml:"personal_data"`
+	Lifecycle    Lifecycle `yaml:"lifecycle"`
+}
+
+// Logical is a logical capability (plan v2 A7): an alias that maps to current catalog objects. It never grants more
+// than the objects it maps to (see ResolveLogical); a change of MapsTo changes the effective set, so manifests that
+// use it need approval again.
+type Logical struct {
+	ID        string    `yaml:"id"`
+	Summary   string    `yaml:"summary"`
+	Scope     string    `yaml:"scope"` // what data it covers and what it does not, in words, for the approver
+	MapsTo    MapsTo    `yaml:"maps_to"`
+	Lifecycle Lifecycle `yaml:"lifecycle"`
+}
+
+// MapsTo is the implementation of a logical capability: core_api views (capabilities.core_read; the read functions
+// granted with a view come along, nothing else) and core datasets (capabilities.datasets_read).
+type MapsTo struct {
+	CoreRead     []string `yaml:"core_read"`
+	DatasetsRead []string `yaml:"datasets_read"`
+}
+
+// Effective is the explicit capability set a logical capability stands for.
+type Effective struct {
+	CoreRead      []string // views
+	ReadFunctions []string // read functions granted with those views (informational: they follow the views)
+	DatasetsRead  []string
 }
 
 // Object is one view or function of schema core_api.
@@ -110,6 +162,8 @@ type Lifecycle struct {
 }
 
 var (
+	datasetIDRe = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
+	logicalIDRe = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){2,}$`)
 	identRe     = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	typeRe      = regexp.MustCompile(`^[a-z][a-z0-9_ ]*$`)
 	riskRe      = regexp.MustCompile(`^L[0-4]$`)
@@ -240,7 +294,142 @@ func (c *Catalog) validate() error {
 			bad("%s: kind %q must be view or function", at, o.Kind)
 		}
 	}
+	c.validateDatasets(bad)
+	c.validateLogical(bad)
 	return errors.Join(errs...)
+}
+
+func (c *Catalog) validateDatasets(bad func(string, ...any)) {
+	seen := map[string]bool{}
+	for _, d := range c.Datasets {
+		at := d.ID
+		if !datasetIDRe.MatchString(d.ID) || seen[d.ID] {
+			bad("dataset %q: invalid or duplicate id", at)
+		}
+		seen[d.ID] = true
+		if d.Kind != KindDataset || d.Version < 1 || strings.TrimSpace(d.Summary) == "" {
+			bad("%s: kind dataset, version >= 1 and a summary are required", at)
+		}
+		if d.Capability != DatasetsReadPrefix+d.ID {
+			bad("%s: capability %q must be %s%s", at, d.Capability, DatasetsReadPrefix, d.ID)
+		}
+		if len(d.Permissions) == 0 {
+			bad("%s: permissions is required: a dataset without a required actor permission would be readable by anyone", at)
+		}
+		if !riskRe.MatchString(d.Risk) {
+			bad("%s: risk %q must be L0..L4", at, d.Risk)
+		}
+		if d.PersonalData == nil {
+			bad("%s: personal_data is required ([] for none)", at)
+		}
+		if !slices.Contains([]string{StatusExperimental, StatusStable, StatusDeprecated}, d.Lifecycle.Status) ||
+			(d.Lifecycle.Status == StatusDeprecated && d.Lifecycle.Replacement == "") {
+			bad("%s: invalid lifecycle", at)
+		}
+	}
+}
+
+func (c *Catalog) validateLogical(bad func(string, ...any)) {
+	seen := map[string]bool{}
+	for _, l := range c.LogicalCapabilities {
+		at := l.ID
+		if !logicalIDRe.MatchString(l.ID) || seen[l.ID] {
+			bad("logical capability %q: invalid or duplicate id (<area>.<topic>.<verb>)", at)
+		}
+		seen[l.ID] = true
+		if _, isObject := c.Lookup(l.ID); isObject {
+			bad("%s: a logical capability never shares a name with a core_api object", at)
+		}
+		if strings.TrimSpace(l.Summary) == "" || strings.TrimSpace(l.Scope) == "" {
+			bad("%s: summary and scope are required (the approver reads the scope)", at)
+		}
+		if len(l.MapsTo.CoreRead)+len(l.MapsTo.DatasetsRead) == 0 {
+			bad("%s: maps_to grants nothing", at)
+		}
+		if l.Lifecycle.Status == StatusDeprecated && l.Lifecycle.Replacement == "" {
+			bad("%s: a deprecated logical capability needs lifecycle.replacement", at)
+		}
+		for _, v := range l.MapsTo.CoreRead {
+			if o, ok := c.Lookup(v); !ok || o.Kind != KindView {
+				bad("%s: maps_to.core_read %q is not a core_api view of the catalog", at, v)
+			} else if o.Risk > MaxBundleRisk {
+				bad("%s: maps_to.core_read %q is risk %s: L3+ is never behind a logical capability", at, v, o.Risk)
+			}
+		}
+		for _, d := range l.MapsTo.DatasetsRead {
+			if _, ok := c.LookupDataset(d); !ok {
+				bad("%s: maps_to.datasets_read %q is not a dataset of the catalog", at, d)
+			}
+		}
+	}
+}
+
+// LookupDataset returns the dataset id.
+func (c *Catalog) LookupDataset(id string) (Dataset, bool) {
+	for _, d := range c.Datasets {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return Dataset{}, false
+}
+
+// LookupLogical returns the logical capability id.
+func (c *Catalog) LookupLogical(id string) (Logical, bool) {
+	for _, l := range c.LogicalCapabilities {
+		if l.ID == id {
+			return l, true
+		}
+	}
+	return Logical{}, false
+}
+
+// ResolveLogical is the explicit capability set of logical capability id: exactly its maps_to (views, with the read
+// functions the catalog grants with them, and datasets), sorted. It adds nothing else: an alias never grants more
+// than the objects it maps to, and the datasets still need the current actor's permissions on every query. The
+// approval hash is computed over this expansion (as for profiles), so a mapping that widens the data changes it.
+func (c *Catalog) ResolveLogical(id string) (Effective, error) {
+	l, ok := c.LookupLogical(id)
+	if !ok {
+		return Effective{}, fmt.Errorf("unknown logical capability %q", id)
+	}
+	e := Effective{CoreRead: slices.Clone(l.MapsTo.CoreRead), DatasetsRead: slices.Clone(l.MapsTo.DatasetsRead)}
+	for _, v := range e.CoreRead {
+		for _, f := range c.Functions() {
+			if view, read := f.ReadView(); read && view == v {
+				e.ReadFunctions = append(e.ReadFunctions, f.ID)
+			}
+		}
+	}
+	slices.Sort(e.CoreRead)
+	slices.Sort(e.ReadFunctions)
+	slices.Sort(e.DatasetsRead)
+	return e, nil
+}
+
+// LogicalRisk is the highest risk of what l maps to (views, their read functions, datasets).
+func (c *Catalog) LogicalRisk(l Logical) string {
+	risk := "L0"
+	for _, v := range l.MapsTo.CoreRead {
+		if o, ok := c.Lookup(v); ok && o.Risk > risk {
+			risk = o.Risk
+		}
+	}
+	for _, d := range l.MapsTo.DatasetsRead {
+		if o, ok := c.LookupDataset(d); ok && o.Risk > risk {
+			risk = o.Risk
+		}
+	}
+	return risk
+}
+
+// DatasetIDs are the ids of the catalog datasets, in catalog order.
+func DatasetIDs() []string {
+	var out []string
+	for _, d := range defaultCatalog.Datasets {
+		out = append(out, d.ID)
+	}
+	return out
 }
 
 func checkCols(bad func(string, ...any), at string, cols []Column) {

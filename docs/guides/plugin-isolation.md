@@ -145,7 +145,7 @@ narrowing in Go and in the database):
   | `enqueue_job` | `EXECUTE` while the approved `jobs` is not empty | name and allowlist |
   | `audit_append` | `EXECUTE` while the approved `audit_actions` is not empty | name, allowlist, AUD-04, MAC |
   | `notify_send` | `EXECUTE` while `notify: true` is declared and approved | enabled + `active`, type prefix, link, rate |
-  | anything else in `core_api` (a function added later, a table) | never, until the catalog and `core.core_api_function_capability` map it | |
+  | anything else in `core_api` (a function added later, a table) | never, until the catalog and `core.core_api_function_grants` map it | |
 
   The plugin state (disabled, tripped...) does not change privileges; it stays enforced row by row, so the data
   obligations of a disabled plugin keep working. The approval of a *view* is a row gate, not a privilege, on purpose: a

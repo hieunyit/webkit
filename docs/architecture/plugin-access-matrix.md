@@ -11,7 +11,7 @@ mới thay cho các dòng "GRANT EXECUTE cho **mọi** plugin" và "thiếu dòn
 | `publish_event` ... `notify_send` (chung) | | Quyền EXECUTE theo manifest **và** duyệt; gỡ/cấp lại ngay khi duyệt thay đổi (`core.plugin_core_api_apply`) |
 | `publish_event` / `enqueue_job` / `audit_append` | EXECUTE cho mọi plugin role | EXECUTE chỉ khi `events_publish` / `jobs` / `audit_actions` đã duyệt khác rỗng |
 | `notify_send` | EXECUTE cho mọi plugin role | EXECUTE chỉ khi `notify: true` được khai và duyệt |
-| hàm/bảng core_api khác (thêm sau) | cấp nếu thêm vào danh sách Go | không bao giờ, tới khi catalog (`grant: capability`) và `core.core_api_function_capability` ánh xạ |
+| hàm/bảng core_api khác (thêm sau) | cấp nếu thêm vào danh sách Go | không bao giờ, tới khi catalog (`grant: capability`) và `core.core_api_function_grants` ánh xạ |
 | PUBLIC trên core_api | managed không kiểm | thu hồi và kiểm ở cả hai chế độ |
 | role `webkit_plugin_*` không có dòng `plugin_grants` | `plugin_may_read` = true (mọi view được GRANT) | `plugin_may_read` = false, mọi quyền core_api bị thu hồi |
 

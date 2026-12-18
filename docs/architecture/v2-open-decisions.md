@@ -13,7 +13,7 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A1. Quyền SELECT trên view core_api theo manifest hay theo bản duyệt (PR-04)
 
-**Đã quyết (2026-12-18):** giữ SELECT theo manifest đã provision và cổng dòng `core.plugin_may_read`; SDK phân biệt permission denied với kết quả rỗng. Đang làm: PR-15A (lỗi permission_denied của SDK, `Capabilities.Has`/`Require`).
+**Đã quyết (2026-12-18):** giữ SELECT theo manifest đã provision và cổng dòng `core.plugin_may_read`; SDK phân biệt permission denied với kết quả rỗng. Đã làm (PR-15A): SDK trả `*module.PermissionError` (không bao giờ trang rỗng) khi thiếu quyền hiệu lực; thêm `Deps.Capabilities.Has`/`Require`. Bằng chứng: `TestPR10_PreCheckSendsNothing`, `TestPR10_DirectorySDKAsPluginRole` (`checkAll`), `TestA3_TrustedDirectoryParity` (nhánh "none"/"users_public"), `TestA1_SealedCapabilities`, `TestA1_CapabilitiesHas`, `TestPR03_InventoryApprovalHashUnchanged`.
 
 - **Hiện tại:** SELECT theo manifest đã provision. Bản duyệt chỉ là cổng theo dòng (`core.plugin_may_read`): plugin chưa
   duyệt đọc view nhận 0 dòng. EXECUTE trên hàm thì đã theo bản duyệt.
@@ -37,17 +37,31 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A3. Directory SDK cho plugin trusted (PR-10)
 
-**Đã quyết (2026-12-18):** Directory SDK cho trusted qua adapter dùng core repository và quyền hiện có, không mở thêm quyền role ứng dụng. Đang làm: PR-15A.
+**Đã quyết (2026-12-18):** Directory SDK cho trusted qua adapter dùng core repository và quyền hiện có, không mở thêm quyền role ứng dụng. Đã làm (PR-15A): `Builder.BuildTrusted` nối `DirectorySDK{Direct: true}` đọc `core.users/groups/group_members` trên role core, cùng câu truy vấn, giới hạn và lỗi với hàm `core_api`; không migration, không GRANT (`noCoreAPI` trong `TestA3_TrustedDirectoryParity` không cho câu lệnh nào chứa `core_api`). Hợp đồng chạy trên cả hai adapter: `TestA3_TrustedDirectoryParity` (cùng kết quả, cùng lỗi, cùng con trỏ), `TestA3_BuildTrustedWiresDirectory`. `CoreStats` cho trusted: chưa làm (hàm thống kê từ chối role core). Kèm B2: phân trang đọc trước một dòng, `TestB2_PaginationEdges` (0, 1, 49, 50, 51, 99, 100, 101 dòng) và `TestB2_PagedLookAhead`.
 
-- **Hiện tại:** không có. `Deps.Directory` rỗng (`Available()` = false), `Deps.CoreStats` = nil; plugin trusted đọc
-  `core.*` bằng SQL như module core.
+- **Trước PR-15A:** không có. `Deps.Directory` rỗng (`Available()` = false), `Deps.CoreStats` = nil; plugin trusted đọc
+  `core.*` bằng SQL như module core. Nay `Available()` = true cho plugin trusted, `CoreStats` vẫn nil.
 - **Lý do:** các hàm core_api thuộc role migrate, role app không có quyền trên schema core_api khi tách role; các hàm
   thống kê từ chối role core.
-- **Cần quyết:** nếu muốn có, phải có migration cấp EXECUTE cho role app (thay đổi quyền).
+- **Đã giải:** không cần EXECUTE cho role app, vì adapter đọc `core.*` trực tiếp thay vì gọi hàm `core_api`.
 
 ### A4. Integration profile (PR-13, thiết kế trong `docs/guides/plugin-security-rules.md`)
 
-**Đã quyết (2026-12-18):** hỗ trợ integration profile; đổi đích, port, private access hoặc tăng quyền xác thực thì duyệt lại; cho `allow_private` theo integration; rotation secret không cần duyệt lại. Đang làm: PR-16A.
+**Đã quyết (2026-12-18):** hỗ trợ integration profile; đổi đích, port, private access hoặc tăng quyền xác thực thì duyệt lại; cho `allow_private` theo integration; rotation secret không cần duyệt lại. **Đã làm: PR-16A** (`feat/integration-policy`).
+
+Bằng chứng (PR-16A):
+- Manifest: `capabilities.integrations` (`go/module/plugin.go`, `tools/webkit-plugin/lib/capabilities.mjs`, schema), trong
+  approval hash, bỏ qua khi rỗng (hash inventory không đổi; fixture `profiles/integrations.yaml` khoá parity Go/CLI).
+- Cấu hình: `webkit.yaml plugins.integrations.<id>` decode chặt (`go/platform/config`), kiểm ở
+  `plugins.PolicyFromConfig`: host DNS chính xác, `allow_private` bắt buộc kèm `allowed_cidrs` (không rộng hơn /8, IPv6
+  /32), `secret_ref` là tên biến môi trường ngoài `WEBKIT_*` (trừ `WEBKIT_INTEGRATION_*`), giới hạn timeout/phản hồi.
+- Duyệt riêng: bảng `core.plugin_integrations` (migration `202612281100`), `GET /integration-policies`,
+  `POST /integration-policies/{id}:approve` (super admin, phiên nâng cấp, `policy_hash` khớp, audit
+  `plugin.integration_policy_approved`), NOTIFY `webkit_plugins`. Plugin dùng `EffectivePolicy` = giao của chính sách
+  đã duyệt và cấu hình hiện tại (`TestA4_ChangeMatrix` phủ từng dòng ma trận A4.1; `TestA4_DBIntegrationPolicyApproval`).
+- Transport (`pluginiso.NewIntegrationClient`, dùng lại egress): IP kiểm lúc dial và ở socket (CIDR, private,
+  metadata, dải đặc biệt), redirect kiểm lại, credential do transport thêm chỉ cho đích trong policy, `resp.Request`
+  không chứa credential, HTTPS mặc định (`TestA4_IntegrationTransport`).
 
 `capabilities.integrations`, operator ánh xạ id sang host và secret trong `webkit.yaml`, dùng chung transport egress.
 
@@ -75,10 +89,16 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A7. Khi xoá `stats_audit_daily` / `stats_logins_daily` (PR-16)
 
-**Đã quyết (2026-12-18):** chưa DROP hai view `stats_*`; tách logical capability khỏi tên SQL object, giữ alias; chỉ loại bỏ sau thời gian deprecation và kiểm tra consumer. Đang làm: PR-15E.
+**Đã quyết (2026-12-18):** chưa DROP hai view `stats_*`; tách logical capability khỏi tên SQL object, giữ alias; chỉ loại bỏ sau thời gian deprecation và kiểm tra consumer. Phía catalog: PR-15C; phía DB: PR-15E (xem dưới). **Nền tảng catalog xong trong PR-15C:** `logical_capabilities` (5 alias `reporting.*.aggregate`, `maps_to` các view `stats_*` hiện tại), `Catalog.ResolveLogical`, đóng băng ánh xạ trong `capability-catalog.json`, test `TestCoreAPILogicalCapabilities`; chưa nối vào `use`/manifest, chưa DROP VIEW. Lộ trình deprecation: `docs/guides/plugin-profiles.md`.
+
+**Phía DB xong trong PR-15E** (migration `202612281400_core_api_function_signatures.sql`): quyền EXECUTE khai theo chữ ký
+đầy đủ (`core.core_api_function_grants`), capability của hàm là mục `core_read` đã duyệt chứ không phải sự tồn tại của
+view. Bằng chứng: `TestPR15E_LogicalCapabilityGrantsExactly` (mỗi alias `reporting.*.aggregate` cấp đúng view + chữ ký
+hàm đọc theo `ResolveLogical`, không rộng hơn; đổi tên view trong transaction thì hàm `stats_*_range` vẫn giữ quyền).
+Không có DROP VIEW.
 
 - Hai hàm `stats_*_range` được cấp theo tên `core_read` của view chúng thay thế. Xoá view thì tên đó rời catalog và
-  manifest còn khai nó sẽ không hợp lệ.
+  manifest còn khai nó sẽ không hợp lệ (phía SQL không còn phụ thuộc vào view, xem trên).
 - **Cần quyết trong PR-16:** giữ tên làm capability không có view, hoặc cho hai hàm capability riêng kèm migration duyệt
   lại. Giữ hai view ở trạng thái deprecated thì không tốn gì.
 
@@ -86,8 +106,7 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 **Đã quyết (2026-12-18):** bổ sung năm core datasets vào catalog, chia bundle `reporting.iam`, `reporting.security`, `reporting.operations`; giữ actor RBAC và scope, không âm thầm đổi quyền profile đã phát hành. Đang làm: PR-15C.
 
-- `datasets_read` của dataset lõi chưa có mức rủi ro, nên bundle `reporting.read` bị từ chối trong profile.
-- **Cần làm:** thêm mục catalog (mức rủi ro, dữ liệu cá nhân) trước khi đưa vào profile.
+- **Xong (PR-15C):** `datasets:` trong catalog (5 dataset, L2, quyền, scope), bundle `reporting.iam/security/operations` trong `internal@2` (`standard@1`/`internal@1` không đổi, freeze test không cần ALLOW_BREAKING), `reporting.read` vẫn bị từ chối. Bằng chứng: `TestCoreDatasetsMatchCatalog`, `TestPluginDatasetsReadNeverExceedsActor`, `TestCoreAPIDatasetBundles`, fixture `reports_use/explicit` (parity Go/CLI), hash inventory không đổi.
 
 ## B. Hạn chế đã biết (có chủ ý, đã ghi tài liệu)
 
@@ -136,3 +155,4 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 | `docs/plans/plugin-contract.md:501` vẫn ghi "`CoreViews` là danh sách duy nhất" | PR-03 | Sửa khi được phép sửa `docs/plans/` | chủ plan |
 | `TestP_5_EvilPluginBlocked` thỉnh thoảng fail (assert metrics ở `p5_evil_test.go:180`) | CI | Tìm nguyên nhân gốc | — |
 | Gitleaks bắt nhầm tên DB có số sau "api-bench results:" | PR-07 | Đặt tên DB benchmark không có hậu tố số | Agent 11 |
+| Quyền hàm `core_api` theo tên (`p.proname`): overload sẽ thừa hưởng EXECUTE | Review §5.1 | Cấp/thu/kiểm theo chữ ký đầy đủ | — | **Xong (PR-15E): `core.core_api_function_grants` (chữ ký → oid qua `to_regprocedure`), overload không khai báo không bao giờ được cấp và làm verify của migrate job fail; bằng chứng: `TestPR15E_OverloadNeverInheritsGrant` (overload trong `core_api` và cùng tên ở schema khác), `TestPR15E_UpgradeKeepsPrivileges` (dump quyền trước/sau migration giống hệt, 21 EXECUTE), `TestCoreAPICatalogGrantsMatchSQL` (catalog ↔ DB theo từng chữ ký)**

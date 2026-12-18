@@ -48,7 +48,8 @@ export function canonicalCapabilities(c = {}) {
   };
   if (c.storage) out.storage = { quota_mb: c.storage.quota_mb ?? 0, max_object_mb: c.storage.max_object_mb ?? 0, max_objects: c.storage.max_objects ?? 0 };
   // omitempty in Go: absent when empty, so sets without them keep their hash
-  for (const k of ['plugin_read', 'exports', 'core_references', 'datasets', 'datasets_read', 'mcp_tools']) {
+  // integrations (A4): operator-configured integration profile ids, after mcp_tools like the Go struct
+  for (const k of ['plugin_read', 'exports', 'core_references', 'datasets', 'datasets_read', 'mcp_tools', 'integrations']) {
     if (!isEmpty(c[k])) out[k] = s(c[k]);
   }
   return out;
@@ -186,13 +187,17 @@ export function snapshotCapabilities(caps) {
 // ---------------------------------------------------------------- readable diff
 
 /** Capability kinds that open attack surface or reach data outside the plugin's schema (admin UI: SENSITIVE). */
-const SENSITIVE = new Set(['public_routes', 'egress', 'secrets', 'personal_data', 'core_read', 'plugin_read', 'core_references', 'datasets_read', 'events_subscribe', 'use']);
+const SENSITIVE = new Set(['public_routes', 'egress', 'integrations', 'secrets', 'personal_data', 'core_read', 'plugin_read', 'core_references', 'datasets_read', 'events_subscribe', 'use']);
 
 /** Risk notes of one capability value: catalog risk and personal data, or "sensitive" for a sensitive kind. */
 export function riskOf(kind, value, cat = loadCapabilityCatalog()) {
   if (kind === 'core_read' && cat.core_read[value]) {
     const o = cat.core_read[value];
     return { risk: o.risk, personal_data: o.personal_data };
+  }
+  if (kind === 'datasets_read' && cat.datasets_read?.[value]) {
+    const o = cat.datasets_read[value];
+    return { risk: o.risk, personal_data: o.personal_data, sensitive: true };
   }
   if (cat.capabilities[kind]) return { risk: cat.capabilities[kind].risk, personal_data: cat.capabilities[kind].personal_data };
   return { sensitive: SENSITIVE.has(kind) };

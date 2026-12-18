@@ -37,13 +37,13 @@ test('capabilities describe: bundle, view, function, capability, profile, unsupp
   const b = describeLines('iam.directory').join('\n');
   assert.match(b, /Expands to\s+core_read: \[users_public, users_directory\]/);
   assert.match(b, /Deps\.Directory\.Users\.Search/);
-  assert.match(b, /needs profile: internal@1 or standard@1/);
+  assert.match(b, /needs profile: internal@1 or internal@2 or standard@1/);
   const v = describeLines('core_read:users_contact').join('\n');
   assert.match(v, /Risk\s+L3 \(never part of a bundle/);
   assert.match(v, /Personal data\s+name, email/);
   assert.match(describeLines('users_search').join('\n'), /EXECUTE follows capabilities\.core_read: \[users_directory\]/);
   assert.match(describeLines('notify').join('\n'), /core_api\.notify_send/);
-  assert.match(describeLines('internal').join('\n'), /^profile internal@1/);
+  assert.match(describeLines('internal').join('\n'), /^profile internal@2/);
   assert.match(describeLines('iam.contact').join('\n'), /not a bundle/);
   assert.throws(() => describeLines('directory'), (e) => e.code === 'WEBKIT-CAP-001' && /iam\.directory/.test(e.hint));
 });
@@ -57,7 +57,7 @@ test('CLI: capabilities describe prints; an unknown name is a coded error with a
   assert.match(bad.stderr, /^webkit-plugin: error WEBKIT-CAP-001: /);
   assert.match(bad.stderr, /\n {2}docs: docs\/guides\/plugin-profiles\.md/);
   const json = run('capabilities', 'list', '--json');
-  assert.deepEqual(Object.keys(JSON.parse(json.stdout).profiles).sort(), ['internal@1', 'standard@1']);
+  assert.deepEqual(Object.keys(JSON.parse(json.stdout).profiles).sort(), ['internal@1', 'internal@2', 'standard@1']);
 });
 
 test('SDK table: keys are catalog objects; every core_api object the SDK reads is in it', () => {

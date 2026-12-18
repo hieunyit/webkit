@@ -224,6 +224,58 @@
         "version": "0.3.0"
       }
     },
+    "reports_use": {
+      "file": "tools/webkit-plugin/test/fixtures/profiles/reports_use.yaml",
+      "id": "opsboard",
+      "canonical": "{\"routes\":[\"/ops\"],\"public_routes\":[],\"permissions\":[],\"resources\":[],\"audit_actions\":[],\"events_publish\":[],\"events_subscribe\":[],\"jobs\":[],\"core_read\":[\"users_directory\",\"users_public\"],\"egress\":[],\"secrets\":[],\"personal_data\":false,\"csv_exports\":[],\"search\":false,\"saved_filters\":[],\"slots\":[],\"settings\":[],\"notify\":false,\"datasets_read\":[\"core.audit_daily\",\"core.jobs\",\"core.logins_daily\",\"core.plugins\"]}",
+      "capabilities_hash": "sha256:ce436cf97835f5547d52d5a688deecf8a000c7530d52f4088044c28b012d14c6",
+      "approval_hash": "sha256v2:a761611dd7e07c0c97a42b3a580cc3da68b6fa02b081cba1582196c8deeaaddd",
+      "snapshot": {
+        "capabilities": {
+          "core_read": [
+            "users_directory",
+            "users_public"
+          ],
+          "datasets_read": [
+            "core.audit_daily",
+            "core.jobs",
+            "core.logins_daily",
+            "core.plugins"
+          ],
+          "routes": [
+            "/ops"
+          ]
+        },
+        "requires": [],
+        "version": "0.1.0"
+      }
+    },
+    "reports_explicit": {
+      "file": "tools/webkit-plugin/test/fixtures/profiles/reports_explicit.yaml",
+      "id": "opsboard",
+      "canonical": "{\"routes\":[\"/ops\"],\"public_routes\":[],\"permissions\":[],\"resources\":[],\"audit_actions\":[],\"events_publish\":[],\"events_subscribe\":[],\"jobs\":[],\"core_read\":[\"users_directory\",\"users_public\"],\"egress\":[],\"secrets\":[],\"personal_data\":false,\"csv_exports\":[],\"search\":false,\"saved_filters\":[],\"slots\":[],\"settings\":[],\"notify\":false,\"datasets_read\":[\"core.audit_daily\",\"core.jobs\",\"core.logins_daily\",\"core.plugins\"]}",
+      "capabilities_hash": "sha256:ce436cf97835f5547d52d5a688deecf8a000c7530d52f4088044c28b012d14c6",
+      "approval_hash": "sha256v2:a761611dd7e07c0c97a42b3a580cc3da68b6fa02b081cba1582196c8deeaaddd",
+      "snapshot": {
+        "capabilities": {
+          "core_read": [
+            "users_directory",
+            "users_public"
+          ],
+          "datasets_read": [
+            "core.audit_daily",
+            "core.jobs",
+            "core.logins_daily",
+            "core.plugins"
+          ],
+          "routes": [
+            "/ops"
+          ]
+        },
+        "requires": [],
+        "version": "0.1.0"
+      }
+    },
     "mcp_tools": {
       "file": "tools/webkit-plugin/test/fixtures/profiles/mcp_tools.yaml",
       "id": "crm",
@@ -318,6 +370,29 @@
         "version": "2.1.0",
         "webkit_compat": ">=1.0.0 <2.0.0"
       }
+    },
+    "integrations": {
+      "file": "tools/webkit-plugin/test/fixtures/profiles/integrations.yaml",
+      "id": "erpsync",
+      "canonical": "{\"routes\":[\"/erpsync\"],\"public_routes\":[],\"permissions\":[],\"resources\":[],\"audit_actions\":[],\"events_publish\":[],\"events_subscribe\":[],\"jobs\":[],\"core_read\":[],\"egress\":[],\"secrets\":[\"WEBKIT_PLUGIN_ERPSYNC_WEBHOOK\"],\"personal_data\":false,\"csv_exports\":[],\"search\":false,\"saved_filters\":[],\"slots\":[],\"settings\":[],\"notify\":false,\"integrations\":[\"company_erp\",\"internal_ticketing\"]}",
+      "capabilities_hash": "sha256:7a58fb8e7562a15439ad938a180eb99fc908500cd56062e88a0e3480b46f7350",
+      "approval_hash": "sha256v2:b01df4fc58319ad66b742ef839cfa8daa4e80a7f629159468fad3e576d54c238",
+      "snapshot": {
+        "capabilities": {
+          "integrations": [
+            "company_erp",
+            "internal_ticketing"
+          ],
+          "routes": [
+            "/erpsync"
+          ],
+          "secrets": [
+            "WEBKIT_PLUGIN_ERPSYNC_WEBHOOK"
+          ]
+        },
+        "requires": [],
+        "version": "1.0.0"
+      }
     }
   },
   "equal": [
@@ -325,6 +400,10 @@
       "assets_use",
       "assets_explicit",
       "assets_reordered"
+    ],
+    [
+      "reports_use",
+      "reports_explicit"
     ]
   ],
   "rejected": {
@@ -355,6 +434,22 @@
     "unknown_bundle": {
       "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: internal@1\ncapabilities: {use: [iam.everything]}\n",
       "error": "not a bundle of profile internal@1"
+    },
+    "bad_integration_id": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\ncapabilities: {integrations: [Company-ERP]}\n",
+      "error": "integrations"
+    },
+    "reporting_in_v1": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: internal@1\ncapabilities: {use: [reporting.security]}\n",
+      "error": "it is in internal@2"
+    },
+    "reporting_not_standard": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: standard@1\ncapabilities: {use: [reporting.iam]}\n",
+      "error": "it is in internal@2"
+    },
+    "reporting_read_all": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: internal@2\ncapabilities: {use: [reporting.read]}\n",
+      "error": "no bundle grants every core dataset"
     },
     "trusted_profile": {
       "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nisolation: trusted\nprofile: internal@1\ncapabilities: {use: [iam.directory]}\n",

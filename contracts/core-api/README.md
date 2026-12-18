@@ -54,9 +54,11 @@ function's `capability` a non-empty value (`audit_actions`, `events_publish`, `j
 `corecatalog.FunctionCapabilities`), or `core_read:<view>` for a read function (PR-07: `EXECUTE` with the approved
 view, `guard: core.plugin_may_read`, `returns: table` with `signature.columns` = the view's columns; PR-09: `stats_audit_range` / `stats_logins_range`, granted with the view they
 replace); the migrations `202612261000_core_api_grants.sql`, `202612271000_core_api_directory.sql` and
-`202612271100_core_api_reporting_range.sql` map the same names in
-`core.core_api_function_capability`, and `TestCoreAPICatalogGrantsMatchSQL` checks both agree. A function the SQL does
-not map is never granted. `grant: all_plugins` (PR-03 snapshot: every plugin role) is no longer accepted; moving from
+`202612271100_core_api_reporting_range.sql` mapped them by name; since PR-15E
+(`202612281400_core_api_function_signatures.sql`) `core.core_api_function_grants` declares each one by its full
+signature (`SQLSignature`: schema, name, argument types) and grants follow the `pg_proc` row it resolves to, and
+`TestCoreAPICatalogGrantsMatchSQL` checks both agree signature by signature. A function the SQL does not declare (a
+new name, or an overload of a declared name) is never granted; an overload also fails the migrate job's verification. `grant: all_plugins` (PR-03 snapshot: every plugin role) is no longer accepted; moving from
 it to `capability` is recorded as a compatible tightening, moving back is refused by `Compatible`. Views keep
 `grant: core_read`: `SELECT` per the manifest, rows per the approval and state (`core.plugin_may_read`).
 `personal_data` lists what a row reveals about people; `users_contact` (e-mail) is the only L3 object.

@@ -8,6 +8,7 @@ info:
     - version: 1.0.0
       date: '2026-12-23'
       changes:
+        - 'Integration profile (A4): PluginCapabilities có thêm integrations (id profile tích hợp do vận hành cấu hình trong webkit.yaml plugins.integrations.<id>; chỉ có khi plugin khai, nằm trong approval hash). Thêm GET /integration-policies (chính sách hiện tại, đã duyệt, hiệu lực = giao của hai bên, danh sách thay đổi widen/narrow, plugin sử dụng) và POST /integration-policies/{integration_id}:approve (super admin, phiên nâng cấp, policy_hash phải khớp: 409 capability_hash_mismatch; audit plugin.integration_policy_approved). Thay đổi mở rộng (thêm host/port, allow_private, HTTP, đổi credential, tăng timeout/max_response_mb) chờ duyệt; thu hẹp áp dụng ngay.'
         - 'Dataset có thêm drill_down (DatasetDrillDown, tuỳ chọn): trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả, để biểu đồ dashboard bấm vào cột/lát/dòng mở đúng danh sách. Dataset lõi core.plugins tách trạng thái failed khỏi enabled/disabled.'
         - 'AuditEvent.result và tham số result của GET /audit-events dùng failure (đúng giá trị server lưu và trả về) thay cho failed; failed vẫn được nhận ở tham số lọc và hiểu là failure. Trước đây lọc failed không ra sự kiện nào, lọc failure bị 422.'
         - 'Dashboard: ReportSource có thêm has_previous_period (chỉ dataset có time_dimension) để chạy thêm khoảng liền trước; ReportSourceResult có thêm start_at, end_at, previous và ignored_filters. GET /reports/{report_id}/results nhận tham số filter (<field>:<value>, lặp lại được) và POST /reports:preview nhận filters (DashboardFilter) làm bộ lọc chung của dashboard; field không nguồn nào hỗ trợ trả 422.'
@@ -6045,6 +6046,94 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
 
+  /integration-policies:
+    get:
+      operationId: listIntegrationPolicies
+      summary: Danh sách chính sách tích hợp (cấu hình hiện tại, đã duyệt, hiệu lực, thay đổi chờ duyệt)
+      x-summary-en: List integration policies (current, approved, effective, pending changes)
+      description: >-
+        Mỗi integration profile của webkit.yaml plugins.integrations (và profile đã duyệt nhưng không còn cấu hình).
+        Plugin chỉ dùng effective_policy: giao của chính sách đã duyệt và cấu hình hiện tại. status approved khi cấu
+        hình hiện tại nằm trọn trong chính sách đã duyệt, pending khi cấu hình mở rộng (changes kind widen), unapproved
+        khi chưa từng duyệt hoặc không còn cấu hình. Tập nhỏ, một trang duy nhất.
+      tags: [plugins]
+      x-permission: system:manage
+      parameters:
+        - $ref: '#/components/parameters/PageSize'
+        - $ref: '#/components/parameters/PageToken'
+      responses:
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '200':
+          description: Danh sách chính sách tích hợp
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/IntegrationPolicyStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /integration-policies/{integration_id}:approve:
+    post:
+      operationId: approveIntegrationPolicy
+      summary: Duyệt chính sách hiện tại của một integration (cần phiên nâng cấp)
+      x-summary-en: Approve the current policy of an integration (requires elevated session)
+      description: >-
+        policy_hash phải bằng hash của cấu hình hiện tại (409 capability_hash_mismatch nếu cấu hình đã đổi kể từ lúc
+        tải). Chỉ super admin (403 permission_denied, required_role super_admin). Ghi audit
+        plugin.integration_policy_approved (các thay đổi mở rộng, plugin sử dụng). Mọi pod áp dụng ngay (NOTIFY).
+      tags: [plugins]
+      x-permission: system:manage
+      x-elevated: true
+      parameters:
+        - $ref: '#/components/parameters/IntegrationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [policy_hash]
+              additionalProperties: false
+              properties:
+                policy_hash:
+                  type: string
+                  pattern: '^sha256:[0-9a-f]{64}$'
+      responses:
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '200':
+          description: Chính sách sau khi duyệt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntegrationPolicyStatus'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
   /plugins/{plugin_id}/settings:
     get:
       operationId: getPluginSettings
@@ -7646,6 +7735,13 @@ components:
       schema:
         type: string
         pattern: '^[a-z][a-z0-9_]{1,30}$'
+    IntegrationId:
+      name: integration_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^[a-z][a-z0-9_]{0,62}$'
     IfMatch:
       name: If-Match
       in: header
@@ -9836,6 +9932,10 @@ components:
           description: 'MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai'
           type: array
           items: {type: string, pattern: '^[a-z][a-z0-9_]{1,30}\\.[a-z][a-z0-9_]{1,50}$'}
+        integrations:
+          description: 'A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai'
+          type: array
+          items: {type: string, pattern: '^[a-z][a-z0-9_]{0,62}$'}
         storage:
           description: 'R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai'
           type: object
@@ -9845,6 +9945,92 @@ components:
             quota_mb: {type: integer, format: int64, minimum: 1}
             max_object_mb: {type: integer, format: int64, minimum: 1}
             max_objects: {type: integer, format: int64, minimum: 0}
+
+    IntegrationPolicy:
+      description: >-
+        Chính sách của một integration profile (A4), dạng chuẩn hoá: host chính xác và port, allow_private chỉ trong
+        allowed_cidrs, allow_http (mặc định chỉ HTTPS), credential do transport tự thêm (secret_ref là tên biến môi
+        trường, không bao giờ là giá trị), timeout_ms, max_response_mb.
+      type: object
+      x-not-resource: true
+      x-config-keys: true
+      required: [hosts, allow_private, allowed_cidrs, allow_http, auth, timeout_ms, max_response_mb]
+      additionalProperties: false
+      properties:
+        hosts:
+          type: array
+          items:
+            type: object
+            required: [host, ports]
+            additionalProperties: false
+            properties:
+              host: {type: string}
+              ports: {type: array, items: {type: integer}}
+        allow_private: {type: boolean}
+        allowed_cidrs: {type: array, items: {type: string}}
+        allow_http: {type: boolean}
+        auth:
+          oneOf:
+            - type: object
+              required: [type, secret_ref]
+              additionalProperties: false
+              properties:
+                type: {type: string, enum: [bearer, basic, header]}
+                secret_ref: {type: string}
+                header: {type: string}
+                username: {type: string}
+            - type: 'null'
+        timeout_ms: {type: integer, format: int64}
+        max_response_mb: {type: integer}
+
+    IntegrationPolicyChange:
+      description: Một khác biệt giữa chính sách đã duyệt và cấu hình hiện tại; widen chờ duyệt, narrow áp dụng ngay
+      type: object
+      x-not-resource: true
+      required: [field, value, kind]
+      additionalProperties: false
+      properties:
+        field: {type: string, enum: [hosts, ports, allow_private, allowed_cidrs, allow_http, auth, timeout_ms, max_response_mb]}
+        value: {type: string}
+        kind: {type: string, enum: [widen, narrow]}
+
+    IntegrationPolicyStatus:
+      description: Trạng thái duyệt của một integration profile (GET /integration-policies)
+      type: object
+      x-not-resource: true
+      required: [id, status, is_configured, policy, policy_hash, approved_policy, approved_policy_hash, effective_policy,
+                 changes, used_by, approved_by, approved_at]
+      additionalProperties: false
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [approved, pending, unapproved]}
+        is_configured: {type: boolean}
+        policy:
+          description: Cấu hình hiện tại (null khi profile không còn trong webkit.yaml)
+          oneOf:
+            - $ref: '#/components/schemas/IntegrationPolicy'
+            - type: 'null'
+        policy_hash: {type: string}
+        approved_policy:
+          oneOf:
+            - $ref: '#/components/schemas/IntegrationPolicy'
+            - type: 'null'
+        approved_policy_hash: {type: string}
+        effective_policy:
+          description: Chính sách plugin đang dùng (giao của đã duyệt và hiện tại); null khi chưa dùng được
+          oneOf:
+            - $ref: '#/components/schemas/IntegrationPolicy'
+            - type: 'null'
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/IntegrationPolicyChange'
+        used_by:
+          description: Plugin biên dịch trong bản build khai integration này
+          type: array
+          items: {type: string}
+        approved_by: {type: ['string', 'null'], format: uuid}
+        approved_at: {type: ['string', 'null'], format: date-time}
 
     Plugin:
       description: >-
