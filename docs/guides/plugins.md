@@ -182,7 +182,7 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
 - Pickers, directories, groups and memberships (isolated plugins): `Deps.Directory` (`Users`, `Groups`,
   `Memberships`: search, keyset pages, batch `GetMany`, `module.LoadUsers` / `module.UserNames` for the names of a page
   of your rows) and `Deps.CoreStats` (audit / login statistics, 30 days by default); fakes for unit tests:
-  `testkit.NewDirectory`, `testkit.CoreStats`. Guide: [core-api/directory.md § Go SDK](core-api/directory.md#go-sdk-depsdirectory-pr-10).
+  `moduletest.NewDirectory`, `moduletest.CoreStats` (`go/module/moduletest`). Guide: [core-api/directory.md § Go SDK](core-api/directory.md#go-sdk-depsdirectory-pr-10).
 - Frontend: `frontend/index.ts` exports `defineModule({ id: '<id>', ... })`. `plugins_gen.ts` lists every plugin as a
   lazy chunk (`() => import('@webkit-plugin/<id>')`); the app entry calls `loadPlugins(plugins)` (webkit-core) before
   `createApp`, so adding a plugin does not grow the initial bundle. Still lazy-load pages, slots and heavy renderers.
@@ -203,6 +203,53 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
   fails (SQLSTATE 55P03) instead of piling up behind a core transaction; a transaction left open is killed by the
   server. Keep transactions short and raise `db_pool` only when `webkit_db_pool_wait_*{plugin="<id>"}` shows waits.
   Load-test template: `tools/perf/plugins-lt.sh` (5 generated plugins, docs/PERF.md "Q — DBA: Q2").
+
+## Scratch files: `Deps.Workspace` (plan v2 A5)
+
+`Deps.Workspace` (`module.Workspace`) is the plugin's private scratch directory on the app host: one directory per plugin
+under `plugins.workspace.dir` (default `<tmp>/webkit-plugin-workspaces`), mode 0700 (files 0600), no manifest capability
+needed. Use it for what lives on disk for a while (an export being built, an import being unpacked); what must survive
+belongs in `Deps.Storage`.
+
+```go
+f, err := deps.Workspace.Create("exports/2026-12.csv") // parents are created; Append opens for appending
+// ... write; Close
+r, err := deps.Workspace.Open("exports/2026-12.csv")    // List, Stat, MkdirAll, Remove, Usage
+```
+
+| Rule | Value (`webkit.yaml` key under `plugins.workspace.`) |
+|---|---|
+| Quota per plugin | 256 MB (`quota_mb`); `max_file_mb` caps one file (default = quota) |
+| TTL | a file whose last write is older than 1 hour is removed (`ttl`) |
+| Sweep | every 10 minutes (`cleanup_interval`) |
+| Paths | relative, slash-separated, no `..`, no empty or `.` segment, no `\`; else `ErrWorkspacePath`. Resolved in an `os.Root`: a symlink that leaves the directory is refused as well |
+| Quota | every byte is counted before it is written, so `Create`, `Append`, truncation (`Create` over a file) and files open at the same time share one counter; a write past the quota writes nothing and returns `ErrWorkspaceQuota` |
+| Lifecycle | disabled, tripped, failed, missing (uninstalled) or unknown plugin: calls return `ErrWorkspaceClosed` and the directory is removed at the next cache refresh or sweep; enabling again starts empty |
+
+`os.MkdirTemp` keeps working (libraries that want a real path need it) and old plugins are not touched; prefer the
+Workspace in new code. Limits of the model: plugin code runs in-process and can still call `os`, so the quota is enforced
+for the Workspace API only; a hard disk limit for all plugin code needs the operating system or the container (a
+dedicated volume or `ephemeral-storage` limit for `plugins.workspace.dir`). Workspace is nil for core components and
+plain modules.
+
+## Unit tests without a database: `go/module/moduletest` (plan v2 A6)
+
+`moduletest` is a light public package (imports only `go/module` and the workspace implementation, not the core) with
+fakes of the SDK in `Deps`. `go/testkit` stays for integration tests (real database, application lifecycle).
+
+```go
+k := moduletest.New(t) // Directory, Capabilities, Datasets, Workspace, Clock, Stats, wired together
+k.Directory.AddUser("Nguyễn Văn An")
+k.Capabilities.Revoke(module.CapUsersDirectory) // approval revoked: Directory and Require now return a *PermissionError
+k.Capabilities.Grant("datasets_read:inv.stock")  // datasets outside datasets_read are hidden (ErrNotFound)
+k.Clock.Advance(2 * time.Hour)
+deps := k.Deps() // module.Deps with those fakes, a discarding logger, empty config, Go bound to the test
+```
+
+`NewDirectory`, `NewCapabilities` / `CapabilitiesFromManifest`, `NewDatasets`, `NewWorkspace` (the real workspace on
+`t.TempDir()`, `Sweep()` with your clock), `NewClock` and `CoreStats` can also be used alone. `testkit.NewDirectory`,
+`testkit.CoreStats` and `testkit.FoldName` remain as wrappers. `webkit-plugin new --crud` generates
+`backend/directory_test.go` on `moduletest`.
 
 ## Testing
 
@@ -286,7 +333,7 @@ hành không bao giờ đổi). Profile chỉ dành cho `isolation: isolated`: `
 - `backend/directory.go`: `withOwnerNames` đọc tên người tạo của cả trang bằng **một** lệnh `module.UserNames`
   (batch, không N+1), kiểm `Deps.Directory.Available()` (Directory là zero trong
   `testkit.NewWithDB` và với module lõi; plugin trusted và isolated đều có: khi đó `owner_name` là `null`);
-- `backend/directory_test.go`: test không cần DB với `testkit.NewDirectory()` (tên, batch một lần gọi, quyền bị từ chối);
+- `backend/directory_test.go`: test không cần DB với `moduletest.NewDirectory()` (tên, batch một lần gọi, quyền bị từ chối);
 - trang danh sách có cột "Người tạo".
 
 Không có `--profile` thì bản mẫu CRUD giữ nguyên như trước (không đọc dữ liệu core).

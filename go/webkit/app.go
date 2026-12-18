@@ -23,6 +23,7 @@ import (
 	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/ratelimit"
 	"github.com/hieunyit/webkit/go/internal/platform/reqvalidate"
+	"github.com/hieunyit/webkit/go/internal/platform/workspace"
 	"github.com/hieunyit/webkit/go/internal/plugins"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
@@ -59,6 +60,7 @@ type App struct {
 	validator         *reqvalidate.Validator // api.validate_requests (PLT-01 schema step), built in Build
 	deprecatedClients clientLabels           // client label set of webkit_deprecated_calls_total
 
+	workspaces       *workspace.Manager             // plan v2 A5: Deps.Workspace of plugins, see wirePluginWorkspace
 	plugins          *plugins.Manager               // plugin registry, gate and isolation (P1), see plugins.go
 	pluginsReady     bool                           // manifests registered (Build may run more than once in tests)
 	preparedApproval bool                           // A2: plugin approvals persisted and reconciled in this Build (preparePlugins)

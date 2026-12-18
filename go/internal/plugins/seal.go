@@ -96,6 +96,9 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 	if d.Datasets != nil { // R2: closures only; ids outside the approved capabilities.datasets_read are hidden/refused
 		out.Datasets = m.sealDatasets(id, d.Datasets)
 	}
+	if m.ws != nil { // plan v2 A5: the plugin's own scratch directory; closures only
+		out.Workspace = sealWorkspace(m.ws.For(id))
+	}
 	if wg != nil {
 		out.Go = m.pluginGo(life, id, wg)
 	} else if d.Go != nil {
@@ -453,3 +456,56 @@ func (f coreStatsFuncs) AuditRange(ctx context.Context, r module.StatsRange) ([]
 func (f coreStatsFuncs) LoginsRange(ctx context.Context, r module.StatsRange) ([]module.LoginDayCount, error) {
 	return f.logins(ctx, r)
 }
+
+// Workspaces hands out the per-plugin scratch directories (go/internal/platform/workspace implements it).
+type Workspaces interface {
+	For(id string) module.Workspace
+	Purge(id string) error
+}
+
+// SetWorkspaces wires Deps.Workspace (plan v2 A5): Seal gives each plugin its own, and a plugin that is disabled,
+// tripped, failed or missing has its directory removed at the next Refresh.
+func (m *Manager) SetWorkspaces(w Workspaces) { m.ws = w }
+
+// IsActivePlugin reports whether id is a compiled plugin that is active now (the predicate of the workspace sweep).
+func (m *Manager) IsActivePlugin(id string) bool { return m.IsPlugin(id) && m.Active(id) }
+
+func (m *Manager) purgeInactiveWorkspaces() {
+	if m.ws == nil {
+		return
+	}
+	for _, id := range m.order {
+		if !m.Active(id) {
+			if err := m.ws.Purge(id); err != nil {
+				m.log.Warn("plugin workspace purge failed", "plugin", id, "err", err)
+			}
+		}
+	}
+}
+
+// sealWorkspace wraps a module.Workspace in a closure-only adapter (same rule as the other sealed Deps fields).
+func sealWorkspace(w module.Workspace) module.Workspace {
+	return workspaceFuncs{create: w.Create, app: w.Append, open: w.Open, stat: w.Stat, list: w.List, mkdir: w.MkdirAll,
+		remove: w.Remove, usage: w.Usage}
+}
+
+type workspaceFuncs struct {
+	create, app func(string) (io.WriteCloser, error)
+	open        func(string) (io.ReadCloser, error)
+	stat        func(string) (module.WorkspaceEntry, error)
+	list        func(string) ([]module.WorkspaceEntry, error)
+	mkdir       func(string) error
+	remove      func(string) error
+	usage       func() module.WorkspaceUsage
+}
+
+func (f workspaceFuncs) Create(n string) (io.WriteCloser, error) { return f.create(n) }
+func (f workspaceFuncs) Append(n string) (io.WriteCloser, error) { return f.app(n) }
+func (f workspaceFuncs) Open(n string) (io.ReadCloser, error)    { return f.open(n) }
+func (f workspaceFuncs) Stat(n string) (module.WorkspaceEntry, error) {
+	return f.stat(n)
+}
+func (f workspaceFuncs) List(n string) ([]module.WorkspaceEntry, error) { return f.list(n) }
+func (f workspaceFuncs) MkdirAll(n string) error                        { return f.mkdir(n) }
+func (f workspaceFuncs) Remove(n string) error                          { return f.remove(n) }
+func (f workspaceFuncs) Usage() module.WorkspaceUsage                   { return f.usage() }

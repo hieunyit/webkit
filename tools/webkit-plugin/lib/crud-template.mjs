@@ -1541,13 +1541,13 @@ import (
     "github.com/google/uuid"
 
     "github.com/hieunyit/webkit/go/module"
-    "github.com/hieunyit/webkit/go/testkit"
+    "github.com/hieunyit/webkit/go/module/moduletest"
 )
 
-// Owner names come from the Directory SDK, here its in-memory fake (testkit.NewDirectory): no database needed.
+// Owner names come from the Directory SDK, here its in-memory fake (moduletest.NewDirectory): no database needed.
 func TestOwnerNames(t *testing.T) {
     ctx := context.Background()
-    dir := testkit.NewDirectory()
+    dir := moduletest.NewDirectory()
     an := dir.AddUser("Nguyễn Văn An")
     gone := uuid.New() // not (or no longer) in the directory
     items := []Item{{OwnerID: &an.ID}, {OwnerID: &an.ID}, {OwnerID: &gone}, {}}
@@ -1574,7 +1574,7 @@ func TestOwnerNamesWithoutDirectory(t *testing.T) {
 }
 
 func TestOwnerNamesPermissionDenied(t *testing.T) {
-    dir := testkit.NewDirectory()
+    dir := moduletest.NewDirectory()
     an := dir.AddUser("An")
     dir.Deny("users_directory", "users_public") // what the plugin role sees without an approved iam.directory
     err := withOwnerNames(context.Background(), dir.Directory(), []Item{{OwnerID: &an.ID}})
@@ -1659,7 +1659,7 @@ and checks every response against \`api/${id}.openapi.yaml\`).
 | \`frontend/pages/ListPage.tsx\` | list with search, filters, sort and pages in the URL; a row opens the record (\`?item=<id>\`) |
 | \`frontend/pages/ItemDialogs.tsx\` | create, edit (412 compare dialog) and delete |
 | \`frontend/fields.ts\` | the custom fields on the web side: form rules and display |
-${directory ? `| \`backend/directory.go\` | owner of each record and its name through the Directory SDK (\`capabilities.use: [iam.directory]\`, \`module.UserNames\`: one batched read per page); tested with \`testkit.NewDirectory\` |
+${directory ? `| \`backend/directory.go\` | owner of each record and its name through the Directory SDK (\`capabilities.use: [iam.directory]\`, \`module.UserNames\`: one batched read per page); tested with \`moduletest.NewDirectory\` |
 ` : ''}
 A custom field is declared in three places that must agree: \`backend/fields.go\`, \`${P}Attributes\` in the spec, and
 \`frontend/fields.ts\` (+ its labels in \`frontend/i18n\`). Review permissions, scopes and business rules before production use.

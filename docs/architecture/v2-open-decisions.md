@@ -57,18 +57,15 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A5. Workspace riêng có quota cho plugin (PR-13, thiết kế trong cùng guide)
 
-**Đã quyết (2026-12-18):** giữ tương thích `os.MkdirTemp`; khuyến nghị `Deps.Workspace` (quota, TTL, cleanup) cho plugin mới. Đang làm: PR-16B.
+**Đã quyết (2026-12-18):** giữ tương thích `os.MkdirTemp`; khuyến nghị `Deps.Workspace` (quota, TTL, cleanup) cho plugin mới. Đã làm (PR-16B): `Deps.Workspace` dựa trên `os.Root` (`go/internal/platform/workspace`), 0700, quota 256 MB đếm khi ghi/append/truncate/file đồng thời, TTL 1 giờ, dọn mỗi 10 phút bằng đồng hồ tiêm được, xoá khi disable/uninstall/trip/fail; không thêm `capabilities.workspace` (không đổi hash duyệt). `os.MkdirTemp` giữ nguyên. Chưa làm: cảnh báo lint khi plugin mới gọi `os.MkdirTemp` trực tiếp (PR-16C). Bằng chứng: `TestA5_*` (`go/internal/platform/workspace`: `ModesRoundTripAndPerPluginDir`, `PathTraversalAndSymlinkEscapeRefused`, `QuotaCountsCreateAppendTruncateAndConcurrentFiles`, `SweepTTLWithInjectedClock`, `RunSweepsOnEveryTick`, `DisableUninstallAndLeftoversRemoved`), `TestA5_SealedWorkspaceFollowsPluginState` (`go/internal/plugins`). Hướng dẫn: `docs/guides/plugins.md` mục Deps.Workspace.
 
-`capabilities.workspace` (quota, TTL), `Deps.Workspace` dựa trên `os.Root`, có tiến trình dọn.
-
-- **Cần quyết:** khi có workspace, có giữ quyền dùng thư mục tạm hiện nay (`os.MkdirTemp`) không. Bỏ thì plugin đang
-  dùng sẽ hỏng.
+`Deps.Workspace` dựa trên `os.Root`, có tiến trình dọn.
 
 ### A6. Vị trí bộ giả lập cho test plugin (PR-10)
 
-**Đã quyết (2026-12-18):** tạo `go/module/moduletest`; giữ `go/testkit` cho integration test và wrapper tương thích cho API test hiện tại. Đang làm: PR-16B.
+**Đã quyết (2026-12-18):** tạo `go/module/moduletest`; giữ `go/testkit` cho integration test và wrapper tương thích cho API test hiện tại. Đã làm (PR-16B): `go/module/moduletest` (Directory, Capabilities, Datasets, Workspace, Clock, CoreStats, Kit `New(t)`); `testkit.NewDirectory/CoreStats/FoldName` là alias; X8 allow-list và `docs/guides/public-api.md` đã cập nhật; generator `new --crud` dùng moduletest. Bằng chứng: `TestA6_*` (`go/module/moduletest`, `go/testkit`), `go/internal/apisurface`, `dx-commands.test.mjs`.
 
-- **Hiện tại:** `go/testkit` (`testkit.NewDirectory()`, `testkit.CoreStats`). `testkit` kéo theo core, nặng nhưng chỉ
+- **Trước đó:** `go/testkit` (`testkit.NewDirectory()`, `testkit.CoreStats`). `testkit` kéo theo core, nặng nhưng chỉ
   dùng trong test.
 - **Phương án khác:** package công khai nhẹ, ví dụ `go/module/moduletest`. Phải cập nhật allow-list X8
   (`go/internal/apisurface`), `docs/guides/public-api.md` và `docs/DECISIONS.md`.
