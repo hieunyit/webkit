@@ -217,6 +217,9 @@ Makefile             build/test/lint/gen-api qua Docker
 
 ## Tài liệu
 
+- [Context CLI và Developer MCP](docs/ai/DEVELOPER-MCP.md) tra cứu cục bộ SDK, component, OpenAPI và capability theo yêu cầu.
+- [Hướng dẫn AI Agent](docs/ai/INDEX.md) giúp chọn tài liệu, mã mẫu và lệnh kiểm tra theo nhiệm vụ.
+
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): bản đồ gói, hợp đồng module, vòng đời, migration, cấu hình
 - [docs/guides/module-authoring.md](docs/guides/module-authoring.md), [docs/guides/bulk-actions.md](docs/guides/bulk-actions.md), [docs/guides/public-api.md](docs/guides/public-api.md)
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md): quy ước code và API

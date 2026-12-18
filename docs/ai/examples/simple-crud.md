@@ -1,0 +1,8 @@
+# Tạo plugin CRUD đơn giản
+
+Ví dụ tạo danh sách phiếu `tickets`. Chốt tên tài nguyên, trường bắt buộc, quyền đọc/ghi và cách xóa. Nếu mỗi khách hàng chỉ thấy phiếu của mình, chốt scope ngay trước khi viết migration.
+
+1. Từ gốc repo chạy `node tools/webkit-plugin/bin/webkit-plugin.mjs new tickets --crud`. Nếu đã biết các trường bổ sung, truyền `--fields ./fields.json` theo [hướng dẫn scaffold](../../guides/plugins.md). Dùng `(cd web && npm install)` để cập nhật lockfile khi workspace thay đổi.
+2. Chỉnh migration trong schema plugin và hợp đồng OpenAPI cho danh sách, chi tiết, tạo, sửa và xóa. Đối chiếu [route và quyền của inventory](../../../plugins/inventory/backend/module.go) và [request/response mẫu](../../../plugins/inventory/api/inventory.openapi.yaml). Với danh sách, whitelist trường lọc/sắp xếp và áp dụng scope trước phân trang. Với sửa/xóa, kiểm tra If-Match trên server và ghi audit cùng transaction. Xem [handler mẫu](../../../plugins/inventory/backend/handlers.go).
+3. Kết nối trang danh sách và dialog với client typed. Dùng ETag mới nhất của bản ghi khi lưu và tải lại chi tiết khi nhận lỗi phiên bản. Xem [trang inventory](../../../plugins/inventory/frontend/pages/ResourceList.tsx). Cập nhật nhãn và lỗi hiển thị ở cả `vi` và `en`. Kiểm tra [namespace trong fields.ts](../frontend/i18n.md) trước preflight.
+4. Chạy `make plugin-sync`, `make plugin-preflight` và `go test -count=1 ./plugins/tickets/backend/...` với `WEBKIT_TEST_DB` dành riêng. Dùng [test inventory](../../../plugins/inventory/backend/module_test.go) để đối chiếu vòng đời CRUD, từ chối thiếu quyền, bản ghi ngoài scope, phiên bản cũ và rollback khi audit lỗi.

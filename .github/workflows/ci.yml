@@ -255,6 +255,7 @@ jobs:
 
       - name: webkit-plugin CLI tests (node --test) and analyzer tests (go/analysis)
         run: |
+          npm ci --prefix tools/webkit-plugin --ignore-scripts
           node --test tools/webkit-plugin/test/*.test.mjs
           cd tools/webkit-plugin/analyzer && go vet ./... && go test -count=1 ./...
 

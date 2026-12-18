@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // webkit-plugin: new | sync | add | check | capabilities | explain | doctor | preflight | dev (docs/guides/plugins.md, section CLI).
+// Plugin management and local developer lookups (docs/ai/DEVELOPER-MCP.md).
 import { findRoot, CliError } from '../lib/util.mjs';
 import { newPlugin } from '../lib/new.mjs';
 import { sync, dbaSql } from '../lib/sync.mjs';
 import { add } from '../lib/add.mjs';
 import { check, STEPS } from '../lib/check.mjs';
+import { lookup, markdown, tools } from '../lib/context.mjs';
 import { loadFields } from '../lib/fields.mjs';
 import { listLines, describeLines } from '../lib/discover.mjs';
 import { loadCapabilityCatalog } from '../lib/profiles.mjs';
@@ -18,6 +20,11 @@ import { formatProblem } from '../lib/problems.mjs';
 
 const USAGE = `Usage: webkit-plugin <command> [options]
 
+  context [topic|list] [--features crud,directory,audit,notify,dataset]
+  sdk|ui|capabilities|api|example|architecture [list|describe <name>|<query>]
+                                         read local source guides and contracts; --format markdown|json,
+                                         --max-chars 256..16000 (default 6000), --offset N
+  developer-mcp                          serve the same lookups over local MCP stdio
   new <id> [--name <display name>] [--crud [--fields <json-file>]] [--isolation isolated|trusted] [--tier light|standard|heavy]
       [--profile standard|internal|<id>@<version>]
                                          create plugins/<id> (Go, OpenAPI, migration, frontend, i18n, test, README), then sync;
@@ -69,6 +76,10 @@ function parse(argv) {
     };
     if (a === '-h' || a === '--help') o.help = true;
     else if (a === '--root') o.root = val();
+    else if (a === '--features') o.features = val();
+    else if (a === '--format') o.format = val();
+    else if (a === '--max-chars') o.maxChars = Number(val());
+    else if (a === '--offset') o.offset = Number(val());
     else if (a === '--name') o.name = val();
     else if (a === '--crud') o.crud = true;
     else if (a === '--fields') o.fieldsFile = val();
@@ -102,8 +113,41 @@ try {
     console.log(USAGE);
     process.exit(cmd || o.help ? 0 : 2);
   }
-  const root = o.root ? findRoot(o.root) : findRoot();
+  // An explicit developer checkout must win over a parent process' WEBKIT_ROOT.
+  const developer = cmd === 'developer-mcp' || Object.hasOwn(tools, cmd);
+  const root = o.root && developer ? o.root : findRoot(o.root);
+  if (!Object.hasOwn(tools, cmd) && [o.features, o.format, o.maxChars, o.offset].some(v => v !== undefined))
+    throw new CliError('Lookup options require a context or lookup command');
+  async function runLookup() {
+    if (o.features !== undefined && (cmd !== 'context' || o._.length > 1 || !o.features.trim()))
+      throw new CliError('Use context --features <ids> without a positional topic');
+    if (o._.length > (arg === 'describe' ? 3 : 2) || (arg === 'describe' && !o._[2]))
+      throw new CliError('Expected a single query or describe <name>');
+    if (!['markdown', 'json'].includes(o.format ?? 'markdown')) throw new CliError('Expected --format markdown or json');
+    const query = o.features ?? (arg === 'describe' ? o._[2] : arg);
+    const result = await lookup(root, cmd, query, o.maxChars, o.offset).catch(err => {
+      if (err.code === 'ENOENT') throw new CliError('Missing source in Webkit root: ' + err.path);
+      throw err;
+    });
+    console.log(o.format === 'json' ? JSON.stringify(result) : markdown(result));
+  }
+
   switch (cmd) {
+    case 'developer-mcp': {
+      if (o._.length !== 1) throw new CliError('developer-mcp takes no positional arguments');
+      const { serve } = await import('../lib/developer-mcp.mjs');
+      await serve(root);
+      break;
+    }
+    case 'context':
+    case 'sdk':
+    case 'ui':
+    case 'api':
+    case 'example':
+    case 'architecture': {
+      await runLookup();
+      break;
+    }
     case 'new': {
       if (!arg) throw new CliError('usage: webkit-plugin new <id>');
       if (o.fieldsFile && !o.crud) throw new CliError('--fields requires --crud');
@@ -115,6 +159,11 @@ try {
       break;
     }
     case 'capabilities': {
+      // list / describe: the capability catalog (PR-11); a free query or lookup options: the local context lookup.
+      if ([o.format, o.maxChars, o.offset].some((v) => v !== undefined) || (arg && arg !== 'list' && arg !== 'describe')) {
+        await runLookup();
+        break;
+      }
       const cat = loadCapabilityCatalog();
       if (arg === 'list' || !arg) {
         console.log(o.json ? JSON.stringify(cat, null, 2) : listLines(cat).join('\n'));
@@ -170,6 +219,10 @@ try {
       throw new CliError(`unknown command "${cmd}"\n\n${USAGE}`);
   }
 } catch (e) {
+  if (e.code === 'ERR_MODULE_NOT_FOUND') {
+    console.error('webkit-plugin: missing dependency. Run npm ci --prefix tools/webkit-plugin from the Webkit repository.');
+    process.exit(1);
+  }
   if (e instanceof CliError) {
     console.error(e.code ? `webkit-plugin: ${formatProblem(e).join('\n')}` : `webkit-plugin: ${e.message}`);
     process.exit(1);

@@ -12,6 +12,8 @@ có chủ ý, có test); G14 có test (`TestPR05_LifecycleMatrix`); G16: EXECUTE
 manifest thu hẹp (duyệt view vẫn là cổng theo dòng); G17: duyệt trên UI cấp lại EXECUTE ngay (trong giới hạn
 `plugin_grants`). Chi tiết: `plugin-access-matrix.md`, `docs/guides/plugin-isolation.md`.
 
+Quyết định còn mở và việc còn tồn sau các PR của plan v2: `v2-open-decisions.md`.
+
 ## Cao
 
 ### G1. Không có cơ chế cấp hàm theo capability; mọi hàm trong `coreAPIFuncs` cấp cho mọi plugin role [XÁC NHẬN]
