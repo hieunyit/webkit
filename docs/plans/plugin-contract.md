@@ -454,7 +454,9 @@ it is approved only by a deploy whose `plugins.capabilities.json` matches (R.5).
 **Effective isolation (review R-H1).** The level used for migrations, `Deps` and the pool is the approved one, not the
 compiled one: `trusted` applies only when the compiled manifest's `ApprovalHash()` equals its committed entry or
 `core.plugins.approved_capabilities_hash`. Otherwise the plugin runs as `isolated` and waits in `pending_approval`; a
-first install of an unapproved trusted plugin is not approved by default.
+first install of an unapproved trusted plugin is not approved by default. R-04: no first install is approved by default;
+only a matching committed entry approves it (or `plugins.approval.dev_auto_approve` for an isolated plugin outside
+production).
 
 ### R.3 pluginlint severities (`tools/webkit-plugin/analyzer/pluginlint`, `webkit-plugin check`)
 

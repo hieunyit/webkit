@@ -122,9 +122,9 @@ type NamedExtensions struct {
 
 // Optional interfaces a component may implement.
 type (
-	// ServiceProvider (core components): fill Deps fields with implementations. Called in registration order, before any Init.
+	// ServiceProvider (core components and plain modules, never plugins): fill Deps fields with implementations. Called in registration order, before any Init.
 	ServiceProvider interface{ Provide(d *Deps) error }
-	// RegistryAware: receive all contributions after validation, before Init (e.g. rbac syncs permissions, jobs gets handlers).
+	// RegistryAware (not plugins): receive all contributions after validation, before Init (e.g. rbac syncs permissions, jobs gets handlers).
 	RegistryAware interface{ SetRegistry(r Registry) error }
 	// Runner: long-running worker started after all Init; must return when ctx is cancelled.
 	Runner interface {

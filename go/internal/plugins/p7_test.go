@@ -45,7 +45,7 @@ func (f *fakeMod) Manifest() []byte { return []byte(f.manifest) }
 // TestP_7_SealedServicesAndSettings (review M2, Low): Services resolves only requires_services; Settings reads only
 // the plugin's own keys.
 func TestP_7_SealedServicesAndSettings(t *testing.T) {
-	m := New(Config{}, nil)
+	m := New(Config{DevAutoApprove: true}, nil) // R-04: memory-only harness, first install approved from the manifest
 	p, err := m.Register(&fakeMod{name: "p7s", manifest: `
 id: p7s
 name: {vi: x, en: x}
