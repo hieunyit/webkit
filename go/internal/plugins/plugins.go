@@ -438,14 +438,24 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	}
 	m.mu.Lock()
 	prev := m.rows
-	m.rows, m.fetched = rows, m.now()
-	m.mu.Unlock()
-	for id, r := range rows {
-		if p := m.plugins[id]; p != nil && r.State != plugingate.Tripped && prev[id].State == plugingate.Tripped {
-			p.rt.resetBreaker()
+	for id, cur := range prev { // a snapshot read before a local write (Trip, setRow) must not roll that write back
+		if r, ok := rows[id]; ok && cur.Version > r.Version {
+			rows[id] = cur
 		}
 	}
-	m.publishStateMetrics()
+	m.rows, m.fetched = rows, m.now()
+	m.publishStateMetricsLocked() // with the rows, so a reader that sees the new state also sees its metric
+	// rows is now m.rows: setRow may write it as soon as the lock is released, so pick the breakers to reset here.
+	var reset []*Plugin
+	for id, r := range rows {
+		if p := m.plugins[id]; p != nil && r.State != plugingate.Tripped && prev[id].State == plugingate.Tripped {
+			reset = append(reset, p)
+		}
+	}
+	m.mu.Unlock()
+	for _, p := range reset {
+		p.rt.resetBreaker()
+	}
 	return nil
 }
 
@@ -453,21 +463,35 @@ func (m *Manager) Refresh(ctx context.Context) error {
 func (m *Manager) setRow(r Row) {
 	m.mu.Lock()
 	m.rows[r.ID] = r
+	m.publishStateMetricsLocked()
 	m.mu.Unlock()
-	m.publishStateMetrics()
 }
 
+// publishStateMetrics publishes the state gauges of every plugin.
 func (m *Manager) publishStateMetrics() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.publishStateMetricsLocked()
+}
+
+// publishStateMetricsLocked is publishStateMetrics with m.mu held for writing. Callers publish in the same critical
+// section that changes m.rows: concurrent publishers cannot interleave their Set calls, and a reader of State never
+// sees a state change whose gauges are not yet published.
+func (m *Manager) publishStateMetricsLocked() {
 	ids := slices.Clone(m.order)
-	m.mu.RLock()
 	for id, r := range m.rows {
 		if _, ok := m.plugins[id]; !ok && r.State == plugingate.Missing {
 			ids = append(ids, id)
 		}
 	}
-	m.mu.RUnlock()
 	for _, id := range ids {
-		st := m.State(id)
+		var st string
+		if p, ok := m.plugins[id]; ok {
+			r, ok := m.rows[id]
+			st = m.stateFromRow(p, r, ok)
+		} else {
+			st = plugingate.Missing
+		}
 		for _, s := range AllStates {
 			v := 0.0
 			if s == st {
