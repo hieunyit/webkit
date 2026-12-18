@@ -60,7 +60,14 @@ const pending = {
   approved_at: "2026-12-01T00:00:00Z",
 };
 
-function setup() {
+type Hooks = {
+  list?: (n: number) => Response | undefined;
+  approve?: (n: number, body: any) => Response | undefined;
+};
+
+function setup(hooks: Hooks = {}) {
+  let listN = 0;
+  let approveN = 0;
   const calls: Call[] = [];
   let approved = false;
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -72,6 +79,10 @@ function setup() {
       path,
       body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
     });
+    if (path === "/integration-policies") {
+      const over = hooks.list?.(listN++);
+      if (over) return over;
+    }
     if (path === "/integration-policies")
       return json({
         items: [
@@ -82,6 +93,8 @@ function setup() {
       method === "POST" &&
       path === "/integration-policies/company_erp:approve"
     ) {
+      const over = hooks.approve?.(approveN++, calls[calls.length - 1]!.body);
+      if (over) return over;
       approved = true;
       return json({ ...pending, status: "approved", changes: [] });
     }
@@ -158,5 +171,44 @@ describe("A4: chính sách tích hợp", () => {
         "approved",
       ),
     );
+  });
+
+  it("shows an error with retry when the policy list fails instead of hiding the section", async () => {
+    setup({ list: (n) => (n === 0 ? json({ title: "boom", status: 500, code: "internal" }, 500) : undefined) });
+    const section = await screen.findByTestId("wk-integration-policies");
+    expect(await within(section).findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("after a 409 the stale target is dropped and a second approval sends the fresh hash", async () => {
+    const user = userEvent.setup();
+    const fresh = "sha256:" + "c".repeat(64);
+    const { calls } = setup({
+      list: (n) => (n >= 1 ? json({ items: [{ ...pending, policy_hash: fresh }] }) : undefined),
+      approve: (n) => (n === 0 ? json({ title: "changed", status: 409, code: "conflict" }, 409) : undefined),
+    });
+    const card = await screen.findByTestId("wk-integration-policy");
+    await user.click(within(card).getByRole("button", { name: "Duyệt chính sách" }));
+    await user.click(within(await screen.findByRole("dialog")).getByTestId("wk-confirm-submit"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(within(await screen.findByTestId("wk-integration-policy")).getByRole("button", { name: "Duyệt chính sách" }));
+    await user.click(within(await screen.findByRole("dialog")).getByTestId("wk-confirm-submit"));
+    await waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(2));
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts[0]!.body).toEqual({ policy_hash: pending.policy_hash });
+    expect(posts[1]!.body).toEqual({ policy_hash: fresh });
+  });
+
+  it("reopening the dialog after a failed approval does not show the previous error", async () => {
+    const user = userEvent.setup();
+    setup({ approve: (n) => (n === 0 ? json({ title: "nope", status: 500, code: "internal" }, 500) : undefined) });
+    const card = await screen.findByTestId("wk-integration-policy");
+    await user.click(within(card).getByRole("button", { name: "Duyệt chính sách" }));
+    const dlg = await screen.findByRole("dialog");
+    await user.click(within(dlg).getByTestId("wk-confirm-submit"));
+    await waitFor(() => expect(within(dlg).getByRole("alert")).toBeInTheDocument());
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(within(screen.getByTestId("wk-integration-policy")).getByRole("button", { name: "Duyệt chính sách" }));
+    expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull();
   });
 });

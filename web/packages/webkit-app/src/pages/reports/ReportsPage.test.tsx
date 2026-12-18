@@ -496,6 +496,34 @@ describe('core reports (R2)', () => {
     expect(patchBody.definition.sources).toHaveLength(2);
     expect(patchBody.definition.sources[1]?.title).toBe('Updated Panel Title');
   });
+  it('shows the draft preview failure instead of the saved dashboard figures', async () => {
+    const mine = own({
+      chart: 'bar',
+      sources: [
+        { dataset_id: 'inventory.resources', title: 'Widget A', chart: 'bar', layout: { col: 1, row: 1, w: 6, h: 2 }, query: { metrics: ['count'], group_by: ['kind'] } },
+      ],
+    });
+    renderModule(reports, {
+      path: '/test-reports',
+      permissions: ['reports:read', 'reports:write'],
+      api: {
+        'GET /reports': { items: [mine] },
+        'GET /reports/datasets': datasets,
+        [`GET /reports/${overview.id}/results`]: { ...run, sources: [run.sources[1]] },
+        'POST /reports:preview': () =>
+          new Response(JSON.stringify({ type: 'about:blank', title: 'Preview exploded', status: 500, code: 'internal' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/problem+json' },
+          }),
+      },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /customize layout|sắp xếp bố cục/i }));
+    const inspector = await screen.findByTestId('widget-inspector-bar');
+    fireEvent.click(within(inspector).getByRole('button', { name: /duplicate widget|nhân bản thẻ/i }));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByTestId('report-sources')).not.toBeInTheDocument();
+  });
+
   describe('previous period and dashboard filters', () => {
     const audit = {
       id: 'core.audit_daily',

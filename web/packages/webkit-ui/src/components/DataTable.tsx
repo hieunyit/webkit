@@ -650,10 +650,20 @@ export function DataTable<T extends { id: string }>({
     setColumnOrder(copy);
   };
 
+  // Enter and the blur it triggers (or a second Enter) must not save twice; a failed save keeps the editor open.
+  const inlineSaving = useRef(false);
+  const cancelledInline = useRef(false);
   const commitInlineEdit = async (row: T) => {
-    if (!editingCell || !onInlineEdit) return;
-    await onInlineEdit(row, editingCell.colId, editingCell.value);
-    setEditingCell(null);
+    if (!editingCell || !onInlineEdit || inlineSaving.current) return;
+    inlineSaving.current = true;
+    try {
+      await onInlineEdit(row, editingCell.colId, editingCell.value);
+      setEditingCell(null);
+    } catch {
+      // The caller reports the error; stay in edit mode so the value is not lost.
+    } finally {
+      inlineSaving.current = false;
+    }
   };
 
   return (
@@ -919,6 +929,7 @@ export function DataTable<T extends { id: string }>({
                           onDoubleClick={(e) => {
                             if (!editable) return;
                             e.stopPropagation();
+                            cancelledInline.current = false;
                             setEditingCell({
                               rowId: row.original.id,
                               colId: cell.column.id,
@@ -946,9 +957,19 @@ export function DataTable<T extends { id: string }>({
                               }
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') void commitInlineEdit(row.original);
-                                if (e.key === 'Escape') setEditingCell(null);
+                                if (e.key === 'Escape') {
+                                  e.stopPropagation();
+                                  cancelledInline.current = true;
+                                  setEditingCell(null);
+                                }
                               }}
-                              onBlur={() => void commitInlineEdit(row.original)}
+                              onBlur={() => {
+                                if (cancelledInline.current) {
+                                  cancelledInline.current = false;
+                                  return;
+                                }
+                                void commitInlineEdit(row.original);
+                              }}
                               className="h-7 text-[length:var(--wk-text-xs)]"
                             />
                           ) : (
