@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // rowLocker serializes migration runs with a row lock on core.locks instead of goose's default session advisory lock
@@ -47,30 +49,61 @@ func (l *rowLocker) Lock(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("migrations: lock table: %w", errors.Join(err, err2))
 		}
 	}
+	// The lock transaction sits idle for as long as the migrations run: neither the server's
+	// idle_in_transaction_session_timeout (the lock would be lost silently in the middle of a long CREATE INDEX) nor the
+	// statement_timeout may apply to it. It holds a row lock on core.locks and no snapshot, so it does not block CREATE
+	// INDEX CONCURRENTLY; its transaction id does hold back vacuum cleanup until the run ends.
+	//
+	// A second migrator must not sit in a blocking INSERT while it waits: that statement holds a snapshot, and the
+	// CREATE INDEX CONCURRENTLY of the migrator that holds the lock waits for every older snapshot to end, so the two
+	// would wait for each other forever (review R-10; Postgres cannot see the cycle, it spans two sessions of one
+	// process). The wait is therefore a series of short attempts: each INSERT gives up after lockAttempt
+	// (lock_timeout, SQLSTATE 55P03) and the next one starts at once, so the waiter is blocked by the lock itself, never
+	// by a timer, and no snapshot older than lockAttempt is ever held.
+	for {
+		if err := ctx.Err(); err != nil {
+			_ = conn.Close()
+			return err
+		}
+		got, err := l.attempt(ctx, conn)
+		if err != nil {
+			_ = conn.Close()
+			return err
+		}
+		if got {
+			l.conn = conn
+			return nil
+		}
+	}
+}
+
+// lockAttempt bounds one INSERT of a waiting migrator (see Lock).
+const lockAttempt = "200ms"
+
+// attempt tries to take the row lock for at most lockAttempt. It reports false when the row is held by another run;
+// on success l.tx holds the lock.
+func (l *rowLocker) attempt(ctx context.Context, conn *sql.Conn) (bool, error) {
 	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
-		_ = conn.Close()
-		return err
+		return false, err
 	}
-	// The lock transaction sits idle for as long as the migrations run, and a second migrator waits here for as long as
-	// the first one needs: neither the server's idle_in_transaction_session_timeout (the lock would be lost silently in
-	// the middle of a long CREATE INDEX) nor the lock_timeout / statement_timeout of the DDL session may apply to it.
-	// It holds a row lock on core.locks and no snapshot, so it does not block CREATE INDEX CONCURRENTLY; its
-	// transaction id does hold back vacuum cleanup until the run ends.
-	for _, p := range []string{"idle_in_transaction_session_timeout", "lock_timeout", "statement_timeout"} {
-		if _, err := tx.ExecContext(ctx, `SET LOCAL `+p+` = 0`); err != nil {
+	for _, q := range []string{"SET LOCAL idle_in_transaction_session_timeout = 0", "SET LOCAL statement_timeout = 0",
+		"SET LOCAL lock_timeout = '" + lockAttempt + "'"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
 			_ = tx.Rollback()
-			_ = conn.Close()
-			return fmt.Errorf("migrations: locker %s: %w", p, err)
+			return false, fmt.Errorf("migrations: locker %s: %w", q, err)
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO core.locks (name) VALUES ($1) ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name`, l.name); err != nil {
 		_ = tx.Rollback()
-		_ = conn.Close()
-		return fmt.Errorf("migrations: lock %s: %w", l.name, err)
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "55P03" { // lock_not_available: still held, try again
+			return false, nil
+		}
+		return false, fmt.Errorf("migrations: lock %s: %w", l.name, err)
 	}
-	l.conn, l.tx = conn, tx
-	return nil
+	l.tx = tx
+	return true, nil
 }
 
 // Unlock implements lock.Locker.

@@ -100,6 +100,10 @@ type Config struct {
 	BreakerWindow    time.Duration // default 60s
 	CacheTTL         time.Duration // gate cache TTL when NOTIFY is lost (default 30s)
 	CoreVersion      string        // webkit version checked against webkit_compat
+	// DevAutoApprove (R-04, plugins.approval.dev_auto_approve, never in production): the first install of an isolated
+	// plugin is approved by the deploy, as before R-04, for local development and test harnesses. Trusted plugins
+	// still need the committed snapshot.
+	DevAutoApprove bool
 }
 
 func (c *Config) defaults() {
@@ -375,6 +379,15 @@ func (m *Manager) stateFromRow(p *Plugin, r Row, ok bool) string {
 		return plugingate.Failed
 	}
 	if !ok {
+		// R-02 L2: the same rule as Capabilities. With a database every compiled plugin has a row once Prepare ran, so a
+		// missing row is a removed approval: not active (HTTP gate, jobs, services, meta), never "enabled with nothing
+		// approved". Without a database an unapproved plugin waits like its first install (Prepare).
+		if m.db != nil {
+			return plugingate.Disabled
+		}
+		if m.firstInstallUnapproved(p) {
+			return plugingate.PendingApproval
+		}
 		if p.Manifest.DefaultEnabled {
 			return plugingate.Enabled
 		}
@@ -525,9 +538,9 @@ func (m *Manager) publishStateMetricsLocked() {
 // ---- startup sync ----
 
 // Prepare resolves and persists the approval state of every compiled plugin before any plugin code runs (plan v2 A2,
-// docs/DECISIONS.md "v2 A2"): it inserts the core.plugins row of a new plugin with the approval the deploy gives it
-// (the committed snapshot of approval_mode git, the first install of an isolated plugin; a trusted plugin without the
-// snapshot is pending_approval with nothing approved), applies a matching committed snapshot to an upgraded plugin,
+// docs/DECISIONS.md "v2 A2", "R-04"): it inserts the core.plugins row of a new plugin with the approval the deploy
+// gives it (only a matching committed snapshot of approval_mode git, or plugins.approval.dev_auto_approve for an
+// isolated plugin outside production; any other first install is pending_approval with nothing approved), applies a matching committed snapshot to an upgraded plugin,
 // puts a plugin whose approval hash differs in pending_approval (its effective capabilities are the intersection of
 // the manifest and the last approval), reconciles the plugin_read and core_api privileges of every plugin role with
 // those rows and reloads the cache. Plugin.Init then runs on persisted, reconciled approvals: the database no longer
@@ -581,9 +594,11 @@ func (m *Manager) reconcile(ctx context.Context, finalize bool) error {
 					state = plugingate.Failed
 				}
 				hash, approvedCaps := p.Hash, caps
-				if m.unapprovedTrusted(p) {
-					// R-H1: a first install is approved by the deploy, except a trusted plugin: only the committed
-					// snapshot (CODEOWNERS) approves running on the core role. It waits, gated, for a matching deploy.
+				if m.firstInstallUnapproved(p) {
+					// R-04: a first install is approved only by a matching committed snapshot (approval_mode git,
+					// CODEOWNERS); otherwise it waits, gated, with nothing approved, for a super admin (isolated, UI) or a
+					// matching deploy (trusted: R-H1). plugins.approval.dev_auto_approve restores the deploy's approval of
+					// an isolated plugin outside production.
 					hash, approvedCaps = "", []byte(`{}`)
 					if state == dbActive {
 						state = plugingate.PendingApproval
