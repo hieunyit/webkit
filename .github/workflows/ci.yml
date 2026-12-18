@@ -230,6 +230,8 @@ jobs:
         run: |
           go test -p 1 -count=1 -race -coverpkg=./... -coverprofile=coverage.out ./...
           python3 tools/go-coverage.py coverage.out 75
+          # the DX fixture lives under plugins/_dxfix, which ./... (and _dxfix/...) skip: name the package
+          go test -p 1 -count=1 -race ./plugins/_dxfix/backend
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:

@@ -104,7 +104,8 @@ LIMIT $1;
 //
 // Rules (enforced by \`webkit-plugin check\`): only public webkit packages; no os.Getenv (use Deps.Secrets), no
 // net.Dial / http.DefaultClient (use Deps.HTTP), no database/sql or own pgx pools (use Deps.DB), no exec/syscall/
-// unsafe, no file writes outside the temp dir, goroutines via Deps.Go.
+// unsafe, no file writes outside the temp dir (Deps.Workspace has the quota, TTL and cleanup), goroutines via
+// Deps.Go.
 package backend
 
 import (

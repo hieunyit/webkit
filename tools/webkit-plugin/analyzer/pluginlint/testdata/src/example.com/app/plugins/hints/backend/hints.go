@@ -53,7 +53,7 @@ func (m *M) Allowed(ctx context.Context, ids []module.ID) {
 
 // A security rule cannot be suppressed: the allow comment is itself an error and the finding stays.
 func (m *M) NotSuppressible() string {
-	//webkit:allow webkitplugin the reviewer said so // want `webkit:allow webkitplugin cannot be used: only the warning hints \(perf/n-plus-one, policy/unused-suppression\) can be suppressed`
+	//webkit:allow webkitplugin the reviewer said so // want `webkit:allow webkitplugin cannot be used: only the warning hints \(perf/n-plus-one, policy/unused-suppression, workspace/prefer-deps-workspace\) can be suppressed`
 	return os.Getenv("HOME") // want `os.Getenv is forbidden in plugins: read secrets with Deps.Secrets.Get`
 }
 

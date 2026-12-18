@@ -16,7 +16,7 @@ import { sync } from './sync.mjs';
 import { CAPS_FILE } from './gen.mjs';
 
 /** Capability fields `add capability <field>:<value>` appends to (lists of names the manifest rules check). */
-export const LIST_FIELDS = ['audit_actions', 'events_publish', 'events_subscribe', 'jobs', 'permissions', 'resources', 'settings', 'datasets', 'datasets_read', 'saved_filters', 'slots', 'csv_exports'];
+export const LIST_FIELDS = ['audit_actions', 'events_publish', 'events_subscribe', 'jobs', 'permissions', 'resources', 'settings', 'datasets', 'datasets_read', 'saved_filters', 'slots', 'csv_exports', 'integrations'];
 
 /** The manifest edits for one name, or a coded error saying what to write instead. */
 export function editsFor(name, p, { profile = '' } = {}, cat = loadCapabilityCatalog()) {

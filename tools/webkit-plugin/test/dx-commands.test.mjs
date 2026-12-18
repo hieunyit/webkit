@@ -82,6 +82,14 @@ test('add capability: edits in place, syncs, reports re-approval; refuses withou
     assert.ok(JSON.parse(read(root, 'plugins.capabilities.json')).plugins.assets.capabilities.core_read.includes('groups_public'));
     assert.match(run(root, ['add', 'capability', 'iam.groups', '--plugin', 'assets', '--no-gen-api']).stdout, /already declared/);
 
+    // PR-16C: an integration profile id is declared like any other list capability (it was refused before)
+    const integ = run(root, ['add', 'capability', 'integrations:erp', '--plugin', 'assets', '--no-gen-api']);
+    assert.equal(integ.status, 0, integ.stderr);
+    assert.match(integ.stdout, /\+ integrations: erp {2}\[sensitive\]/);
+    assert.match(read(root, 'plugins/assets/plugin.yaml'), /integrations: \[erp\]/);
+    fs.writeFileSync(path.join(root, 'plugins/assets/plugin.yaml'), after);
+    run(root, ['sync', '--no-gen-api']);
+
     const bad = run(root, ['add', 'capability', 'jobs:other.cleanup', '--plugin', 'assets', '--no-gen-api']);
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /WEBKIT-MANIFEST-001: the change was refused/);

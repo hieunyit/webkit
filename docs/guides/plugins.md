@@ -206,6 +206,8 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
 
 ## Scratch files: `Deps.Workspace` (plan v2 A5)
 
+New plugins should not call `os.MkdirTemp` / `os.CreateTemp` directly: the analyzer reports `workspace/prefer-deps-workspace` (a warning, never an error; silence it with `//webkit:allow workspace/prefer-deps-workspace <reason>`). A worked example of every v2 SDK surface with its unit tests: [plugin-dx-verification.md](plugin-dx-verification.md).
+
 `Deps.Workspace` (`module.Workspace`) is the plugin's private scratch directory on the app host: one directory per plugin
 under `plugins.workspace.dir` (default `<tmp>/webkit-plugin-workspaces`), mode 0700 (files 0600), no manifest capability
 needed. Use it for what lives on disk for a while (an export being built, an import being unpacked); what must survive

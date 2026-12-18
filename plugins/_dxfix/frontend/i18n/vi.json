@@ -1,0 +1,50 @@
+{
+  "nav": {
+    "dxfix": "DX fixture"
+  },
+  "title": "DX fixture",
+  "description": "Danh sách DX fixture. Bấm một dòng để xem và sửa.",
+  "searchPlaceholder": "Tìm theo tên",
+  "requiresWrite": "Cần quyền dxfix:write",
+  "fields": {
+    "name": "Tên",
+    "status": "Trạng thái",
+    "updated_at": "Cập nhật",
+    "owner": "Người tạo"
+  },
+  "status": {
+    "active": "Đang dùng",
+    "archived": "Đã lưu trữ"
+  },
+  "boolean": {
+    "true": "Có",
+    "false": "Không"
+  },
+  "values": {},
+  "form": {
+    "choose": "Chọn…",
+    "none": "(Trống)"
+  },
+  "actions": {
+    "create": "Thêm mới",
+    "edit": "Sửa",
+    "save": "Lưu",
+    "delete": "Xoá",
+    "deleteConfirm": "Xoá \"{{name}}\"? Không hoàn tác được."
+  },
+  "validation": {
+    "required": "Bắt buộc",
+    "nameLength": "Tối đa 120 ký tự",
+    "tooLong": "Tối đa 4000 ký tự",
+    "integer": "Nhập số nguyên",
+    "number": "Nhập một số",
+    "choice": "Chọn một giá trị trong danh sách"
+  },
+  "states": {
+    "loading": "Đang tải…",
+    "loadError": "Không tải được bản ghi. Có thể nó đã bị xoá.",
+    "empty": "Chưa có DX fixture",
+    "emptyHint": "Bấm \"Thêm mới\" để tạo bản ghi đầu tiên.",
+    "deleteError": "Không xoá được. Có thể ai đó vừa sửa bản ghi này; hãy mở lại và thử lại."
+  }
+}

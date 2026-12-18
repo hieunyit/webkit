@@ -82,6 +82,7 @@ Severity for an isolated plugin is `pluginlint.Severity` (R1). Nothing in this t
 | undeclared third-party module | Warning (+ capability report lists new modules; go.mod/go.sum are CODEOWNERS) | dependency review ("Dependency Go mới thông thường") |
 | other public webkit packages outside the plugin-safe list, import of another isolated plugin, `runtime/debug`/`pprof`/`trace`, `encoding/gob`, `expvar`, `debug/*`, `http.Handle*`, `SetMaxPageSize`, `errors.SetBaseURL` | Warning | conventions (reviewed, no data path) |
 | `perf/n-plus-one`: `Directory.Users.Get`, `Directory.Groups.Get`, `Directory.Memberships.HasMember`, `Deps.Users.Get` inside a `for`/`range` body | **new, Warning** | N+1 → `module.LoadUsers` / `LoadGroups` / `GetMany` / `MembersPage`. `pr13_hints_test.go`, fixture `plugins/hints` |
+| `workspace/prefer-deps-workspace`: a direct `os.MkdirTemp` / `os.CreateTemp` in non-test code | **new (PR-16C, A5), Warning** | still allowed (compatibility), never an error; new plugins use `Deps.Workspace` (quota, TTL, cleanup). Silence with `//webkit:allow workspace/prefer-deps-workspace <reason>`. `TestPR16C_WorkspaceHint`, fixture `plugins/wshint` |
 | `webkit:allow` naming a non-hint rule, without a reason, or unused | **new, Error / Warning** | see Exceptions. `pr13_hints_test.go` (an allow on `os.Getenv` is an error and the `os.Getenv` finding stays) |
 
 ### `go` step

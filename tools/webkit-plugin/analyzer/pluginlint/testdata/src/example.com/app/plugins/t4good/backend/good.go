@@ -46,7 +46,7 @@ func (m *Module) Fetch(ctx context.Context, into *struct{ Name string }) error {
 
 // workDir assigns a named result and a variable declared first.
 func workDir() (dir string, err error) {
-	dir, err = os.MkdirTemp("", "x")
+	dir, err = os.MkdirTemp("", "x") // want `\[workspace/prefer-deps-workspace\]`
 	if err != nil {
 		return "", err
 	}

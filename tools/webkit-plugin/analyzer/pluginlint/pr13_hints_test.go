@@ -1,6 +1,7 @@
 package pluginlint_test
 
 import (
+	"go/token"
 	"testing"
 
 	"golang.org/x/tools/go/analysis/analysistest"
@@ -38,5 +39,25 @@ func TestPR13_HintsNeverErrors(t *testing.T) {
 		if id == "webkitplugin" || id == "webkitplugingo" {
 			t.Fatalf("an analyzer is not a hint: %s", id)
 		}
+	}
+}
+
+// TestPR16C_WorkspaceHint: a direct os.MkdirTemp / os.CreateTemp in plugin code is a warning (never an error, the
+// call stays allowed for compatibility, A5), a webkit:allow with a reason silences it, and _test.go files are not
+// checked (fixture plugins/wshint).
+func TestPR16C_WorkspaceHint(t *testing.T) {
+	res := analysistest.Run(t, analysistest.TestData(), pluginlint.Analyzer, "example.com/app/plugins/wshint/backend")
+	cats := map[string]int{}
+	seen := map[token.Pos]bool{} // the package is analyzed again with its _test.go file: count each finding once
+	for _, r := range res {
+		for _, d := range r.Diagnostics {
+			if !seen[d.Pos] {
+				seen[d.Pos] = true
+				cats[d.Category]++
+			}
+		}
+	}
+	if cats[pluginlint.SeverityWarning] != 2 || cats[pluginlint.SeveritySuppressed] != 1 || cats[pluginlint.SeverityError] != 0 {
+		t.Fatalf("categories: %v", cats)
 	}
 }
