@@ -23,9 +23,12 @@ func newMgr(t *testing.T, cfg workspace.Config) (*workspace.Manager, string, *cl
 	dir := filepath.Join(t.TempDir(), "ws")
 	ck := &clock{t: time.Date(2026, 12, 18, 10, 0, 0, 0, time.UTC)}
 	cfg.Dir, cfg.Now = dir, ck.Now
-	m := workspace.New(cfg)
+	m, err := workspace.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = m.Close() })
-	return m, dir, ck
+	return m, m.Path(""), ck
 }
 
 func write(t *testing.T, w module.Workspace, name, body string) {
@@ -143,7 +146,13 @@ func TestA5_QuotaCountsCreateAppendTruncateAndConcurrentFiles(t *testing.T) {
 		t.Fatalf("after remove usage %+v, want 2", u)
 	}
 	// A restart (new Manager over the same directory) counts what is on disk.
-	if u := workspace.New(workspace.Config{Dir: dir, Quota: 10}).For("alpha").Usage(); u.Bytes != 2 {
+	top := filepath.Dir(filepath.Dir(dir)) // <Dir>/webkit-workspaces/default
+	m2, err := workspace.New(workspace.Config{Dir: top, Quota: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m2.Close() }()
+	if u := m2.For("alpha").Usage(); u.Bytes != 2 {
 		t.Fatalf("recount %+v", u)
 	}
 }

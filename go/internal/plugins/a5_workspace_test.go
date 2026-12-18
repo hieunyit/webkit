@@ -24,7 +24,10 @@ version: 1.0.0
 		t.Fatal(err)
 	}
 	dir := filepath.Join(t.TempDir(), "ws")
-	wm := workspace.New(workspace.Config{Dir: dir, Active: m.IsActivePlugin, Known: m.IsPlugin})
+	wm, err := workspace.New(workspace.Config{Dir: dir, Active: m.IsActivePlugin, Known: m.IsPlugin})
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = wm.Close() })
 	m.SetWorkspaces(wm)
 	m.mu.Lock()
