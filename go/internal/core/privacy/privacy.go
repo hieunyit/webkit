@@ -112,11 +112,32 @@ func (s *Service) now() time.Time {
 	return time.Now().UTC()
 }
 
-func (s *Service) piiDB() *pgxpool.Pool {
-	if s.PrivacyDB != nil {
-		return s.PrivacyDB
+// privacyRole is the least-privileged role allowed to scrub core.audit_pii (SELECT on audit, UPDATE of the PII columns
+// only; migration 202612010009_db_roles.sql).
+const privacyRole = "webkit_privacy"
+
+// withPIITx runs fn in one transaction that holds only the privileges of webkit_privacy (B2.1). With PrivacyDB
+// (WEBKIT_DB_PRIVACY_URL) the transaction runs on that login, which is the privacy role. Without it the fallback is the
+// app pool, but the transaction first drops to webkit_privacy with SET LOCAL ROLE: the app role is never used to update
+// audit_pii (spec 7.3: the app only has INSERT, SELECT on audit tables). The fallback exists for single-login
+// deployments (compose, tests) whose login is a member of webkit_privacy; any other login fails here with a clear error
+// instead of scrubbing with wider privileges.
+func (s *Service) withPIITx(ctx context.Context, fn func(q *store.Queries) error) error {
+	pool, fallback := s.PrivacyDB, false
+	if pool == nil {
+		pool, fallback = s.DB, true
 	}
-	return s.DB
+	if pool == nil {
+		return errors.New("privacy: no database pool for audit_pii scrubbing")
+	}
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if fallback {
+			if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+privacyRole); err != nil {
+				return fmt.Errorf("privacy: audit_pii scrubbing needs WEBKIT_DB_PRIVACY_URL or an app login that is a member of %s: %w", privacyRole, err)
+			}
+		}
+		return fn(store.New(tx))
+	})
 }
 
 func (s *Service) isElevated(ctx context.Context) bool {
@@ -130,56 +151,80 @@ func (s *Service) isElevated(ctx context.Context) bool {
 	return settings.ElevatedSession(ctx, s.DB, a.ID, s.now())
 }
 
-// AnonymizeAuditPII scrubs core.audit_pii for userID (IP -> /24 or /48, clears UA/name/email) without touching core.audit_events (PRIV-04).
+// AnonymizeAuditPII scrubs core.audit_pii for userID (IP -> /24 or /48, clears UA/name/email) without touching
+// core.audit_events (PRIV-04). The scrub is all-or-nothing (one transaction as webkit_privacy, B2.1/B2.3): a failing row
+// rolls back the whole batch and the error is returned so the job retries; the request is completed only after the
+// scrub committed, and a failure to complete it is returned too (the retry finds nothing left to scrub and completes).
 func (s *Service) AnonymizeAuditPII(ctx context.Context, userID uuid.UUID) (int64, error) {
-	q := store.New(s.piiDB())
-	list, err := q.ListUnanonymizedAuditPII(ctx, userID)
-	if err != nil {
-		return 0, err
-	}
 	now := s.now()
 	var updated int64
-	for _, t := range list {
-		n, err := q.AnonymizeAuditPIIRow(ctx, store.AnonymizeAuditPIIRowParams{
-			AuditEventID: t.AuditEventID, OccurredAt: t.OccurredAt, Ip: TruncateIP(t.Ip), Now: now,
-		})
+	err := s.withPIITx(ctx, func(q *store.Queries) error {
+		list, err := q.ListUnanonymizedAuditPII(ctx, userID)
 		if err != nil {
-			return updated, err
+			return err
 		}
-		updated += n
+		for _, t := range list {
+			n, err := q.AnonymizeAuditPIIRow(ctx, store.AnonymizeAuditPIIRowParams{
+				AuditEventID: t.AuditEventID, OccurredAt: t.OccurredAt, Ip: TruncateIP(t.Ip), Now: now,
+			})
+			if err != nil {
+				return err
+			}
+			updated += n
+		}
+		return nil
+	})
+	if err != nil {
+		slog.ErrorContext(ctx, "privacy: audit_pii anonymization failed", "user_id", userID, "err", err)
+		return 0, fmt.Errorf("privacy: anonymize audit_pii: %w", err)
 	}
-	_ = store.New(s.DB).CompleteAnonymizationRequests(ctx, store.CompleteAnonymizationRequestsParams{UserID: userID, Now: now})
+	if err := store.New(s.DB).CompleteAnonymizationRequests(ctx, store.CompleteAnonymizationRequestsParams{UserID: userID, Now: now}); err != nil {
+		slog.ErrorContext(ctx, "privacy: completing anonymization request failed", "user_id", userID, "err", err)
+		return updated, fmt.Errorf("privacy: complete anonymization request: %w", err)
+	}
 	return updated, nil
 }
 
-// AnonymizeCopy anonymizes a non-production database copy for staging migration testing (PRIV-06).
+// AnonymizeCopy anonymizes a non-production database copy for staging migration testing (PRIV-06). Every step runs in
+// one transaction: any failure rolls the whole copy back and is returned, so a copy is never reported as anonymized
+// while PII is left in it (B2.3).
 func AnonymizeCopy(ctx context.Context, pool *pgxpool.Pool) (*AnonymizeCopyStats, error) {
 	stats := &AnonymizeCopyStats{}
 	now := time.Now().UTC()
-	q := store.New(pool)
-
-	n, err := q.AnonymizeAllUsers(ctx, now)
-	if err != nil {
-		return stats, err
-	}
-	stats.UsersAnonymized = n
-
-	// Best effort from here on: a failing step must not abort the remaining scrubbing.
-	if list, err := q.ListAllUnanonymizedAuditPII(ctx); err == nil {
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		q := store.New(tx)
+		n, err := q.AnonymizeAllUsers(ctx, now)
+		if err != nil {
+			return fmt.Errorf("users: %w", err)
+		}
+		stats.UsersAnonymized = n
+		list, err := q.ListAllUnanonymizedAuditPII(ctx)
+		if err != nil {
+			return fmt.Errorf("list audit_pii: %w", err)
+		}
 		for _, it := range list {
 			n, err := q.ScrubAuditPIIRow(ctx, store.ScrubAuditPIIRowParams{
 				AuditEventID: it.AuditEventID, OccurredAt: it.OccurredAt, Ip: TruncateIP(it.Ip), Now: now,
 			})
-			if err == nil {
-				stats.AuditPIIAnonymized += n
+			if err != nil {
+				return fmt.Errorf("audit_pii: %w", err)
 			}
+			stats.AuditPIIAnonymized += n
 		}
+		if stats.SessionsCleared, err = q.DeleteAllSessions(ctx); err != nil {
+			return fmt.Errorf("sessions: %w", err)
+		}
+		if err := q.ClearAllLoginEventPII(ctx); err != nil {
+			return fmt.Errorf("login events: %w", err)
+		}
+		if err := q.DestroyAllPrivacyKeys(ctx, now); err != nil {
+			return fmt.Errorf("privacy keys: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return &AnonymizeCopyStats{}, fmt.Errorf("privacy: anonymize copy (rolled back): %w", err)
 	}
-	if n, err := q.DeleteAllSessions(ctx); err == nil {
-		stats.SessionsCleared = n
-	}
-	_ = q.ClearAllLoginEventPII(ctx)
-	_ = q.DestroyAllPrivacyKeys(ctx, now)
 	return stats, nil
 }
 
@@ -221,13 +266,23 @@ func (s *Service) RequireNoticeMiddleware() func(http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
+			// Fail closed (B2.2): when the notice state cannot be read the request is refused with 503 unavailable,
+			// never let through unchecked.
 			q := store.New(s.DB)
 			latest, err := s.latestNotice(r.Context(), q)
-			if err != nil || latest == 0 {
+			if err != nil {
+				noticeCheckFailed(w, r, err)
+				return
+			}
+			if latest == 0 { // no notice published: nothing to acknowledge
 				next.ServeHTTP(w, r)
 				return
 			}
-			ack, _ := q.HasAcknowledged(r.Context(), store.HasAcknowledgedParams{UserID: a.ID, NoticeVersion: latest})
+			ack, err := q.HasAcknowledged(r.Context(), store.HasAcknowledgedParams{UserID: a.ID, NoticeVersion: latest})
+			if err != nil {
+				noticeCheckFailed(w, r, err)
+				return
+			}
 			if !ack {
 				httpx.Fail(w, r, apierr.New("privacy_notice_required").With("notice_version", latest))
 				return
@@ -235,6 +290,12 @@ func (s *Service) RequireNoticeMiddleware() func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// noticeCheckFailed refuses a request whose privacy notice state could not be read (503 unavailable + Retry-After).
+func noticeCheckFailed(w http.ResponseWriter, r *http.Request, err error) {
+	slog.ErrorContext(r.Context(), "privacy: notice check failed", "err", err)
+	httpx.Fail(w, r, apierr.Unavailable(1).WithDetail("The privacy notice status could not be checked").WithCause(err))
 }
 
 // Module is the core privacy component.
@@ -672,18 +733,26 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 		}
 		out = UserSummary{ID: u.ID, Email: u.Email, Name: u.Name, Status: u.Status, Locale: u.Locale, Version: u.Version, AnonymizedAt: u.AnonymizedAt,
 			IsMFAEnrolled: u.IsMfaEnrolled, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt}
-		// Destroy the user's archive encryption key (AUD-07 / PRIV-04), drop credentials and scrub login PII.
-		// Failures here are tolerated: the user row is already anonymized and the audit job retries the rest.
-		// EXT M7: credentials and MFA factors go in the same tx; failure here aborts the anonymization.
+		// Drop credentials and MFA factors (EXT M7), destroy the user's archive encryption key (AUD-07 / PRIV-04),
+		// sessions, identities and login PII. All in this tx: any failure aborts the whole anonymization (B2.3), so
+		// a 200 always means every step committed.
 		if err := q.DeleteUserAuthSecrets(r.Context(), store.DeleteUserAuthSecretsParams{UserID: targetID, Now: now}); err != nil {
-			return err
+			return fmt.Errorf("delete auth secrets: %w", err)
 		}
 		// The response describes the committed anonymized account, after all authentication factors are removed.
 		out.IsMFAEnrolled = false
-		_ = q.DestroyUserPrivacyKey(r.Context(), store.DestroyUserPrivacyKeyParams{UserID: targetID, Now: now})
-		_ = q.DeleteUserSessions(r.Context(), targetID)
-		_ = q.DeleteUserIdentities(r.Context(), targetID)
-		_ = q.ClearUserLoginEventPII(r.Context(), targetID)
+		if err := q.DestroyUserPrivacyKey(r.Context(), store.DestroyUserPrivacyKeyParams{UserID: targetID, Now: now}); err != nil {
+			return fmt.Errorf("destroy privacy key: %w", err)
+		}
+		if err := q.DeleteUserSessions(r.Context(), targetID); err != nil {
+			return fmt.Errorf("delete sessions: %w", err)
+		}
+		if err := q.DeleteUserIdentities(r.Context(), targetID); err != nil {
+			return fmt.Errorf("delete identities: %w", err)
+		}
+		if err := q.ClearUserLoginEventPII(r.Context(), targetID); err != nil {
+			return fmt.Errorf("clear login event PII: %w", err)
+		}
 		reqID, _ := uuid.NewV7()
 		for _, na := range m.anonymize { // L1: module rows about the user, same tx (an error aborts everything)
 			if m.isPlugin(na.module) { // P2: the plugin's rows are scrubbed on its own pool, via the outbox
@@ -700,7 +769,9 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 				return fmt.Errorf("anonymize %s.%s: %w", na.module, na.p.Kind(), err)
 			}
 		}
-		_ = q.InsertAnonymizationRequest(r.Context(), store.InsertAnonymizationRequestParams{ID: reqID, UserID: targetID, Reason: body.Reason, RequestedBy: &a.ID, CreatedAt: now})
+		if err := q.InsertAnonymizationRequest(r.Context(), store.InsertAnonymizationRequestParams{ID: reqID, UserID: targetID, Reason: body.Reason, RequestedBy: &a.ID, CreatedAt: now}); err != nil {
+			return fmt.Errorf("record anonymization request: %w", err)
+		}
 
 		if m.svc.Audit != nil {
 			if err := m.svc.Audit.InTx(r.Context(), tx, module.AuditEntry{
@@ -721,10 +792,38 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
+		m.auditAnonymizeFailure(r.Context(), targetID, body.Reason, err)
 		httpx.Fail(w, r, err)
 		return
 	}
 	etag.Set(w, out.Version)
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, http.StatusOK, out)
+}
+
+// auditAnonymizeFailure records a failed anonymization (Result failure) in its own transaction, since the anonymize
+// transaction rolled back with its audit entry (B2.3). Refusals the caller can fix (4xx problems: not found, If-Match,
+// wrong state) are not failures of the operation and are not recorded.
+func (m *Module) auditAnonymizeFailure(ctx context.Context, targetID uuid.UUID, reason string, cause error) {
+	var pe *apierr.Error
+	if errors.As(cause, &pe) && pe.Status < 500 {
+		return
+	}
+	slog.ErrorContext(ctx, "privacy: anonymize user failed", "user_id", targetID, "err", cause)
+	if m.svc.Audit == nil || m.svc.Tx == nil {
+		return
+	}
+	// The request context may be the reason the tx failed (cancelled client): still record the failure.
+	actx := context.WithoutCancel(ctx)
+	if err := m.svc.Tx.WithTx(actx, func(tx pgx.Tx) error {
+		return m.svc.Audit.InTx(actx, tx, module.AuditEntry{
+			Action:     "privacy.anonymize",
+			TargetType: "user",
+			TargetID:   targetID,
+			Reason:     reason,
+			Result:     "failure",
+		})
+	}); err != nil {
+		slog.ErrorContext(ctx, "privacy: audit of failed anonymization failed", "user_id", targetID, "err", err)
+	}
 }

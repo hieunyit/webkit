@@ -9,6 +9,14 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 
 ### Sửa lỗi
 - Migrate đồng thời không còn treo (review R-10): migrator chờ khoá `core.locks` giữ một câu lệnh có snapshot, còn `CREATE INDEX CONCURRENTLY` của migrator đang giữ khoá chờ mọi snapshot cũ, nên hai bên chờ nhau tới hạn Job khi có hai migrator (Job và `migrate.on_start`, hay Job chạy lại) trên database mới hoặc bản có migration tạo index CONCURRENTLY. Bên chờ nay thử khoá theo từng lần ngắn (`lock_timeout` 200 ms). Test `TestR10_WaitingMigratorDoesNotBlockConcurrentIndex`.
+- Privacy đóng khi lỗi (review B2.1-B2.3): middleware thông báo dữ liệu cá nhân trả 503 `unavailable` (kèm `Retry-After`)
+  khi không đọc được phiên bản thông báo hay xác nhận của người dùng, thay vì cho request đi qua. Job ẩn danh `audit_pii`
+  chạy trong một giao dịch: không có `WEBKIT_DB_PRIVACY_URL` thì dùng pool của app nhưng `SET LOCAL ROLE webkit_privacy`
+  (login app phải là thành viên role này, nếu không job báo lỗi rõ ràng), không bao giờ cập nhật bằng quyền của app; lỗi
+  một dòng rollback cả lô, lỗi đánh dấu hoàn tất được trả về để job thử lại. `POST /users/{id}:anonymize` không còn bỏ qua
+  lỗi khi huỷ khoá, xoá phiên, identity, PII đăng nhập hay ghi yêu cầu: mọi bước rollback cùng nhau và lần thất bại được
+  ghi audit `privacy.anonymize` với `result=failure`. `webkit anonymize-copy` chạy trong một giao dịch và báo lỗi thay vì
+  báo thành công khi còn sót PII.
 
 ### Thêm
 - Test nâng cấp từ schema 1.0 lên bản hiện tại (dữ liệu, bản duyệt và quyền plugin giữ nguyên), test Job migrate của bản cũ trên schema mới, test hai replica (migrate đồng thời, LISTEN giữa các pod, plugin `missing` trên một pod, workspace dùng chung volume). `docs/runbook.md` mục 2.0b ghi rõ rollback được hỗ trợ (chỉ image, migration mở rộng), không hỗ trợ (`goose down`) và giới hạn volume workspace dùng chung (một volume mỗi pod); `docs/COMPATIBILITY.md` có bảng nâng cấp/rollback.
