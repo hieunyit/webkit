@@ -194,6 +194,10 @@ export function riskOf(kind, value, cat = loadCapabilityCatalog()) {
     const o = cat.core_read[value];
     return { risk: o.risk, personal_data: o.personal_data };
   }
+  if (kind === 'datasets_read' && cat.datasets_read?.[value]) {
+    const o = cat.datasets_read[value];
+    return { risk: o.risk, personal_data: o.personal_data, sensitive: true };
+  }
   if (cat.capabilities[kind]) return { risk: cat.capabilities[kind].risk, personal_data: cat.capabilities[kind].personal_data };
   return { sensitive: SENSITIVE.has(kind) };
 }

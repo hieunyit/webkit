@@ -78,6 +78,10 @@ export function expandProfile(manifest, cat = loadCapabilityCatalog()) {
       caps.core_read ??= [];
       if (!caps.core_read.includes(v)) caps.core_read.push(v);
     }
+    for (const d of b.datasets_read || []) {
+      caps.datasets_read ??= [];
+      if (!caps.datasets_read.includes(d)) caps.datasets_read.push(d);
+    }
     if (b.notify) caps.notify = true;
   }
   return { manifest: m, errors };

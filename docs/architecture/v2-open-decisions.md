@@ -70,7 +70,7 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A7. Khi xoá `stats_audit_daily` / `stats_logins_daily` (PR-16)
 
-**Đã quyết (2026-12-18):** chưa DROP hai view `stats_*`; tách logical capability khỏi tên SQL object, giữ alias; chỉ loại bỏ sau thời gian deprecation và kiểm tra consumer. Đang làm: PR-15E.
+**Đã quyết (2026-12-18):** chưa DROP hai view `stats_*`; tách logical capability khỏi tên SQL object, giữ alias; chỉ loại bỏ sau thời gian deprecation và kiểm tra consumer. Đang làm: PR-15E. **Nền tảng catalog xong trong PR-15C:** `logical_capabilities` (5 alias `reporting.*.aggregate`, `maps_to` các view `stats_*` hiện tại), `Catalog.ResolveLogical`, đóng băng ánh xạ trong `capability-catalog.json`, test `TestCoreAPILogicalCapabilities`; chưa nối vào `use`/manifest, chưa DROP VIEW. Lộ trình deprecation: `docs/guides/plugin-profiles.md`.
 
 - Hai hàm `stats_*_range` được cấp theo tên `core_read` của view chúng thay thế. Xoá view thì tên đó rời catalog và
   manifest còn khai nó sẽ không hợp lệ.
@@ -81,8 +81,7 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 **Đã quyết (2026-12-18):** bổ sung năm core datasets vào catalog, chia bundle `reporting.iam`, `reporting.security`, `reporting.operations`; giữ actor RBAC và scope, không âm thầm đổi quyền profile đã phát hành. Đang làm: PR-15C.
 
-- `datasets_read` của dataset lõi chưa có mức rủi ro, nên bundle `reporting.read` bị từ chối trong profile.
-- **Cần làm:** thêm mục catalog (mức rủi ro, dữ liệu cá nhân) trước khi đưa vào profile.
+- **Xong (PR-15C):** `datasets:` trong catalog (5 dataset, L2, quyền, scope), bundle `reporting.iam/security/operations` trong `internal@2` (`standard@1`/`internal@1` không đổi, freeze test không cần ALLOW_BREAKING), `reporting.read` vẫn bị từ chối. Bằng chứng: `TestCoreDatasetsMatchCatalog`, `TestPluginDatasetsReadNeverExceedsActor`, `TestCoreAPIDatasetBundles`, fixture `reports_use/explicit` (parity Go/CLI), hash inventory không đổi.
 
 ## B. Hạn chế đã biết (có chủ ý, đã ghi tài liệu)
 

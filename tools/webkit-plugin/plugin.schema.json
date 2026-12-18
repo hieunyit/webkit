@@ -491,7 +491,8 @@
       "type": "string",
       "enum": [
         "standard@1",
-        "internal@1"
+        "internal@1",
+        "internal@2"
       ]
     },
     "coreApiView": {
