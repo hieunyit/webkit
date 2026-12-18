@@ -13,7 +13,7 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A1. Quyền SELECT trên view core_api theo manifest hay theo bản duyệt (PR-04)
 
-**Đã quyết (2026-12-18):** giữ SELECT theo manifest đã provision và cổng dòng `core.plugin_may_read`; SDK phân biệt permission denied với kết quả rỗng. Đang làm: chưa có PR trong mục VI (cần xác nhận).
+**Đã quyết (2026-12-18):** giữ SELECT theo manifest đã provision và cổng dòng `core.plugin_may_read`; SDK phân biệt permission denied với kết quả rỗng. Đang làm: PR-15A (lỗi permission_denied của SDK, `Capabilities.Has`/`Require`).
 
 - **Hiện tại:** SELECT theo manifest đã provision. Bản duyệt chỉ là cổng theo dòng (`core.plugin_may_read`): plugin chưa
   duyệt đọc view nhận 0 dòng. EXECUTE trên hàm thì đã theo bản duyệt.
