@@ -21,7 +21,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 - Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
 
 ### Sửa lỗi
-- Luật chống tự cấp quyền cho service account (review2 B3): "người tạo SA" và "người đã mint token cho SA" giờ lưu trong bảng `core.service_account_controllers` (migration `202612290400`, backfill từ audit) thay vì suy ra từ `core.audit_events`, nên retention/tách partition audit không còn cho phép họ tự gán role cho SA đó. Ngữ nghĩa không đổi; chi tiết trong `docs/DECISIONS.md`.
+- Luật chống tự cấp quyền cho service account (review2 B3): "người tạo SA" và "người đã mint token cho SA" giờ lưu trong bảng `core.service_account_controllers` (migration `202612290400`, backfill từ audit) ngoài điều kiện suy ra từ `core.audit_events` (hai nguồn hợp lại), nên retention/tách partition audit không còn cho phép họ tự gán role cho SA đó. Không hẹp hơn trước; chi tiết trong `docs/DECISIONS.md`.
 - Plugin workspace (R-01): dọn dẹp không còn xoá file/thư mục lạ trong `plugins.workspace.dir`. Dữ liệu nằm ở
   `<dir>/webkit-workspaces/<deployment>/<plugin>` (`plugins.workspace.deployment`, mặc định suy từ `app.name`) với file
   đánh dấu `.webkit-workspace`; chỉ thư mục plugin thật (không theo symlink) trong thư mục có đánh dấu mới bị xoá; app

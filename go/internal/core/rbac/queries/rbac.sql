@@ -387,10 +387,17 @@ WHERE s.user_id IN (
 
 -- name: ServiceAccountControlledBy :one
 -- EXT3 R2-S2: the user owns the service account, created it, or minted one of its tokens (it can act as the SA).
--- review2 B3: creator / minter come from core.service_account_controllers (business data), never from audit.
+-- review2 B3: creator / minter are business data in core.service_account_controllers, which audit retention cannot
+-- remove. The old audit-derived condition is kept as a union (never narrower than before) so an SA created or a token
+-- minted by a pod still on the previous release, which wrote audit only, stays controlled. The audit half can be
+-- dropped in a later release once every pod writes the table.
 SELECT (EXISTS(SELECT 1 FROM core.service_accounts sa WHERE sa.id = @sa_id::uuid AND sa.owner_user_id = @user_id::uuid)
     OR EXISTS(SELECT 1 FROM core.service_account_controllers c
-              WHERE c.service_account_id = @sa_id::uuid AND c.user_id = @user_id::uuid))::boolean AS controlled;
+              WHERE c.service_account_id = @sa_id::uuid AND c.user_id = @user_id::uuid)
+    OR EXISTS(SELECT 1 FROM core.audit_events ae
+              WHERE ae.actor_type = 'user' AND ae.actor_id = @user_id::uuid
+                AND ((ae.action = 'service_account.created' AND ae.target_type = 'service_account' AND ae.target_id = @sa_id::uuid)
+                  OR (ae.action = 'service_account.token_created' AND ae.changes->>'service_account_id' = (@sa_id::uuid)::text))))::boolean AS controlled;
 
 -- name: SubjectNames :many
 SELECT id, name FROM core.users WHERE id = ANY(@user_ids::uuid[])

@@ -51,6 +51,29 @@ func TestEXT3_R2S2_NoSelfGrantViaGroupOrSA(t *testing.T) {
 		t.Fatalf("SA created by caller: %d %s", code, body)
 	}
 
+	// review2 B3: a relation present only in audit (SA created by a pod on the previous release, no table row) still
+	// blocks: the check is the union of the table and the audit-derived condition.
+	auditOnly := e.createSA(t, other, "x3-audit-only")
+	if _, err := e.pool.Exec(ctx, `INSERT INTO core.audit_events(id, actor_type, actor_id, action, target_type, target_id)
+		VALUES ($1, 'user', $2, 'service_account.created', 'service_account', $3)`, uuid.New(), u, auditOnly); err != nil {
+		t.Fatal(err)
+	}
+	minterOnly := e.createSA(t, other, "x3-minter-audit-only")
+	if _, err := e.pool.Exec(ctx, `INSERT INTO core.audit_events(id, actor_type, actor_id, action, target_type, target_id, changes)
+		VALUES ($1, 'user', $2, 'service_account.token_created', 'api_token', $1, jsonb_build_object('service_account_id', $3::text))`,
+		uuid.New(), u, minterOnly); err != nil {
+		t.Fatal(err)
+	}
+	for _, sa := range []uuid.UUID{auditOnly, minterOnly} {
+		var n int
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM core.service_account_controllers WHERE service_account_id=$1`, sa).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("expected no table row: %d %v", n, err)
+		}
+		if code, body := post("service_account", sa, nil); code != 409 || !strings.Contains(body, "self_action_forbidden") {
+			t.Fatalf("audit-only relation: %d %s", code, body)
+		}
+	}
+
 	// Cap: a binding for someone else may not outlive the caller's own temporary grant.
 	if code, body := post("user", other, nil); code/100 != 4 || !strings.Contains(body, "expires_at") {
 		t.Fatalf("permanent binding beyond own grant: %d %s", code, body)
