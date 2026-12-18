@@ -26,6 +26,9 @@ type Config struct {
 	StatementTimeout time.Duration       // plugin pool statement_timeout (default db.DefaultStatementTimeout)
 	Getenv           func(string) string // default os.Getenv
 	Egress           EgressOptions       // timeouts, body cap and test seams; Rules come from each manifest
+	// Integrations is the effective integration policy source of Deps.Integrations (A4, plugins.Manager.Integration);
+	// nil = every integration request is refused.
+	Integrations IntegrationSource
 	// Q2: pool shape of every plugin pool (see PoolOptions): exec mode of db.query_exec_mode, idle/lifetime.
 	QueryExecMode   pgx.QueryExecMode
 	MaxConnIdleTime time.Duration // default 2m
@@ -127,6 +130,7 @@ func (b *Builder) BuildWith(ctx context.Context, id string, m *module.PluginMani
 	eo.Allow = func(host string, port int) bool { return egressAllowed(caps().Egress, host, port) }
 	d.HTTP = module.NewHTTPClient(NewHTTPClient(id, eo))
 	d.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv}
+	d.Integrations = b.integrations(id, m)
 	return d, nil
 }
 
@@ -155,6 +159,7 @@ func (b *Builder) BuildTrusted(ctx context.Context, id string, m *module.PluginM
 	eo.Allow = func(host string, port int) bool { return egressAllowed(caps().Egress, host, port) }
 	base.HTTP = module.NewHTTPClient(NewHTTPClient(id, eo))
 	base.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv}
+	base.Integrations = b.integrations(id, m)
 	return base, nil
 }
 

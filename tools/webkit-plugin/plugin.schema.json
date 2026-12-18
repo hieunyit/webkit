@@ -441,6 +441,15 @@
             "pattern": "^[a-z][a-z0-9_]{1,30}\\.[a-z][a-z0-9_]{1,50}$"
           },
           "description": "MCP tools explicitly contributed by the plugin and approved through capabilities."
+        },
+        "integrations": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,62}$"
+          },
+          "description": "A4: ids of operator-configured integration profiles (webkit.yaml plugins.integrations.<id>) reached through Deps.Integrations.Client(id); each profile's policy is approved separately by an administrator."
         }
       }
     }

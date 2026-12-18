@@ -85,6 +85,13 @@ func (a *App) setupPlugins() error {
 		}
 		a.pluginsReady = true
 	}
+	if a.cfg != nil { // A4: integration profiles; a broken profile stops Build (nothing is approved from it)
+		ints, err := plugins.PoliciesFromConfig(a.cfg.Plugins.Integrations)
+		if err != nil {
+			return err
+		}
+		m.SetIntegrations(ints)
+	}
 	m.SetDB(a.pool)
 	m.SetListenURL(a.cfg.DB.ListenURL)
 	if a.pool != nil && a.hasPlugins() { // P7 (M1, H3): approvals decide plugin limits before any plugin code runs

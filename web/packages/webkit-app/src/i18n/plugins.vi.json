@@ -149,7 +149,8 @@
         "settings": "Cài đặt",
         "notify": "Gửi thông báo",
         "storage": "Hạn mức lưu trữ file",
-        "mcp_tools": "Công cụ MCP chỉ đọc"
+        "mcp_tools": "Công cụ MCP chỉ đọc",
+        "integrations": "Hồ sơ tích hợp"
       },
       "risk": {
         "high": "Nhạy cảm",
@@ -198,6 +199,49 @@
       "sunset": "Hết hạn {{date}}",
       "summary": "Mô tả",
       "pluginOff": "plugin đang tắt"
+    },
+    "integrations": {
+      "title": "Chính sách tích hợp",
+      "desc": "Hồ sơ kết nối do vận hành cấu hình trong webkit.yaml (plugins.integrations). Plugin chỉ truy cập được phần giao giữa chính sách đã duyệt và cấu hình hiện tại: thay đổi mở rộng quyền phải chờ duyệt ở đây, thay đổi thu hẹp áp dụng ngay.",
+      "status": {
+        "approved": "Đã duyệt",
+        "pending": "Chờ duyệt",
+        "unapproved": "Chưa duyệt"
+      },
+      "notConfigured": "Không còn trong cấu hình",
+      "usedBy": "Plugin sử dụng",
+      "noUsers": "Không có plugin nào trong bản build",
+      "current": "Cấu hình hiện tại",
+      "effective": "Plugin đang dùng",
+      "nothingEffective": "Chưa có: plugin chưa dùng được integration này.",
+      "hosts": "Máy chủ",
+      "private": "Mạng nội bộ",
+      "privateOff": "Không cho phép",
+      "http": "HTTP thường",
+      "httpOff": "Chỉ HTTPS",
+      "httpOn": "Cho phép",
+      "auth": "Thông tin xác thực",
+      "authNone": "Không có",
+      "timeout": "Thời gian chờ",
+      "maxResponse": "Phản hồi tối đa",
+      "changes": "Thay đổi so với chính sách đã duyệt",
+      "widen": "Cần duyệt",
+      "narrow": "Đã áp dụng",
+      "field": {
+        "hosts": "Máy chủ",
+        "ports": "Cổng",
+        "allow_private": "Mạng nội bộ",
+        "allowed_cidrs": "Dải mạng",
+        "allow_http": "HTTP thường",
+        "auth": "Thông tin xác thực",
+        "timeout_ms": "Thời gian chờ (ms)",
+        "max_response_mb": "Phản hồi tối đa (MB)"
+      },
+      "approve": "Duyệt chính sách",
+      "approveTitle": "Duyệt chính sách của {{id}}?",
+      "approveDesc": "Các plugin dùng integration này sẽ truy cập được mọi máy chủ, cổng và dải mạng trong cấu hình hiện tại, kèm thông tin xác thực của nó. Việc duyệt được ghi audit.",
+      "approved": "Đã duyệt chính sách tích hợp",
+      "hashMismatch": "Cấu hình vừa thay đổi kể từ khi tải trang. Xem lại chính sách mới rồi duyệt lại."
     }
   },
   "errors": {

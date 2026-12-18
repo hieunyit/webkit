@@ -149,7 +149,8 @@
         "settings": "Settings",
         "notify": "Sends notifications",
         "storage": "File storage quota",
-        "mcp_tools": "Read-only MCP tools"
+        "mcp_tools": "Read-only MCP tools",
+        "integrations": "Integration profiles"
       },
       "risk": {
         "high": "Sensitive",
@@ -198,6 +199,49 @@
       "sunset": "Sunset {{date}}",
       "summary": "Summary",
       "pluginOff": "plugin off"
+    },
+    "integrations": {
+      "title": "Integration policies",
+      "desc": "Connection profiles configured by operators in webkit.yaml (plugins.integrations). Plugins only reach the intersection of the approved policy and the current configuration: a change that widens access waits for approval here, a narrowing applies at once.",
+      "status": {
+        "approved": "Approved",
+        "pending": "Pending approval",
+        "unapproved": "Not approved"
+      },
+      "notConfigured": "No longer in the configuration",
+      "usedBy": "Used by",
+      "noUsers": "No plugin in this build",
+      "current": "Current configuration",
+      "effective": "In use by plugins",
+      "nothingEffective": "Nothing: plugins cannot use this integration yet.",
+      "hosts": "Hosts",
+      "private": "Private networks",
+      "privateOff": "Not allowed",
+      "http": "Plain HTTP",
+      "httpOff": "HTTPS only",
+      "httpOn": "Allowed",
+      "auth": "Credential",
+      "authNone": "None",
+      "timeout": "Timeout",
+      "maxResponse": "Max response",
+      "changes": "Changes against the approved policy",
+      "widen": "Needs approval",
+      "narrow": "Applied",
+      "field": {
+        "hosts": "Host",
+        "ports": "Port",
+        "allow_private": "Private networks",
+        "allowed_cidrs": "Network range",
+        "allow_http": "Plain HTTP",
+        "auth": "Credential",
+        "timeout_ms": "Timeout (ms)",
+        "max_response_mb": "Max response (MB)"
+      },
+      "approve": "Approve policy",
+      "approveTitle": "Approve the policy of {{id}}?",
+      "approveDesc": "Plugins using this integration will be able to reach every host, port and network listed in the current configuration, with its credential. The approval is audited.",
+      "approved": "Integration policy approved",
+      "hashMismatch": "The configuration changed since this page was loaded. Review the new policy and approve again."
     }
   },
   "errors": {

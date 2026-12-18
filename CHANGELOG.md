@@ -8,6 +8,14 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Integration profile cho plugin (A4, `docs/guides/plugin-security-rules.md "Integration profiles"`): vận hành khai `plugins.integrations.<id>`
+  trong `webkit.yaml` (host + port, `allow_private` mặc định false kèm `allowed_cidrs`, `allow_http` mặc định false,
+  `auth {type, secret_ref}`, `timeout`, `max_response_mb`); plugin khai `capabilities.integrations` (nằm trong hash duyệt;
+  plugin không khai giữ nguyên hash) và gọi qua `Deps.Integrations.Client(id)`. Chính sách của từng integration được duyệt
+  riêng (System › Plugin, `POST /integration-policies/{id}:approve`, audit `plugin.integration_policy_approved`); plugin
+  chỉ dùng phần giao của chính sách đã duyệt và cấu hình hiện tại: thêm host/port, bật `allow_private`, HTTP, đổi
+  credential hay tăng giới hạn chờ duyệt, còn bớt host, xoay secret, giảm timeout áp dụng ngay. Transport kiểm IP thực tế
+  lúc kết nối (CIDR, private, metadata), kiểm lại mọi redirect, tự thêm credential chỉ cho đích trong chính sách.
 - Duyệt năng lực plugin: mỗi view `core_read` và `notify` hiện mức rủi ro (L2 vàng, L3 đỏ) và loại dữ liệu cá nhân lấy
   từ catalog `contracts/core-api/catalog.yaml` (sinh bằng `make core-api-gen`), thay cho nhãn gõ tay chỉ có
   `users_contact`; `group_members_public` và các view thống kê giờ cũng được gắn nhãn. Manifest plugin có thể khai

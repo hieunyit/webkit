@@ -31,6 +31,7 @@ const FIXTURES = {
   assets_reordered: 'tools/webkit-plugin/test/fixtures/profiles/assets_reordered.yaml',
   standard_use: 'tools/webkit-plugin/test/fixtures/profiles/standard_use.yaml',
   mcp_tools: 'tools/webkit-plugin/test/fixtures/profiles/mcp_tools.yaml',
+  integrations: 'tools/webkit-plugin/test/fixtures/profiles/integrations.yaml',
 };
 
 // Manifests both sides must refuse, with a substring of the error.
@@ -42,6 +43,7 @@ const REJECTED = {
   unsupported_bundle: { yaml: 'profile: internal@1\ncapabilities: {use: [jobs.background]}', error: 'declare capabilities.jobs' },
   email_never_bundled: { yaml: 'profile: internal@1\ncapabilities: {use: [iam.contact]}', error: 'never part of a bundle' },
   unknown_bundle: { yaml: 'profile: internal@1\ncapabilities: {use: [iam.everything]}', error: 'not a bundle of profile internal@1' },
+  bad_integration_id: { yaml: 'capabilities: {integrations: [Company-ERP]}', error: 'integrations' },
   trusted_profile: { yaml: 'isolation: trusted\nprofile: internal@1\ncapabilities: {use: [iam.directory]}', error: 'isolation: isolated' },
 };
 const REJECTED_BASE = 'id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\n';
@@ -100,6 +102,10 @@ test('TestPR06_equivalent_manifests: use, explicit and reordered forms give one 
   assert.deepEqual(fixtures.standard_use.snapshot.capabilities, { core_read: ['users_directory', 'users_public'], notify: true, routes: ['/tickets'] });
   // G8: mcp_tools sorted like every other list
   assert.deepEqual(fixtures.mcp_tools.snapshot.capabilities.mcp_tools, ['crm.get_account', 'crm.search_contacts']);
+  // A4: integrations sorted, after mcp_tools in the canonical JSON, absent from sets without them
+  assert.deepEqual(fixtures.integrations.snapshot.capabilities.integrations, ['company_erp', 'internal_ticketing']);
+  assert.ok(fixtures.integrations.canonical.endsWith('"integrations":["company_erp","internal_ticketing"]}'));
+  assert.ok(!fixtures.inventory.canonical.includes('integrations'));
 });
 
 test('TestPR06_rejected: unknown, unsupported, other-profile and L3 bundles are errors, never ignored', () => {

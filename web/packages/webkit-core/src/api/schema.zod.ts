@@ -921,11 +921,54 @@ export const PluginCapabilitiesSchema = /* @__PURE__ */ (() =>
     datasets: z.array(z.string()).optional(),
     datasets_read: z.array(z.string()).optional(),
     mcp_tools: z.array(z.string().regex(new RegExp('^[a-z][a-z0-9_]{1,30}\\\\.[a-z][a-z0-9_]{1,50}$'))).optional(),
+    integrations: z.array(z.string().regex(new RegExp('^[a-z][a-z0-9_]{0,62}$'))).optional(),
     storage: z.strictObject({
       quota_mb: z.int().min(1),
       max_object_mb: z.int().min(1),
       max_objects: z.int().min(0),
     }).optional(),
+  }))();
+
+export const IntegrationPolicySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    hosts: z.array(z.strictObject({
+      host: z.string(),
+      ports: z.array(z.int()),
+    })),
+    allow_private: z.boolean(),
+    allowed_cidrs: z.array(z.string()),
+    allow_http: z.boolean(),
+    auth: z.strictObject({
+        type: z.enum(['bearer', 'basic', 'header']),
+        secret_ref: z.string(),
+        header: z.string().optional(),
+        username: z.string().optional(),
+      }).nullable(),
+    timeout_ms: z.int(),
+    max_response_mb: z.int(),
+  }))();
+
+export const IntegrationPolicyChangeSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    field: z.enum(['hosts', 'ports', 'allow_private', 'allowed_cidrs', 'allow_http', 'auth', 'timeout_ms', 'max_response_mb']),
+    value: z.string(),
+    kind: z.enum(['widen', 'narrow']),
+  }))();
+
+export const IntegrationPolicyStatusSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    id: z.string(),
+    status: z.enum(['approved', 'pending', 'unapproved']),
+    is_configured: z.boolean(),
+    policy: IntegrationPolicySchema.nullable(),
+    policy_hash: z.string(),
+    approved_policy: IntegrationPolicySchema.nullable(),
+    approved_policy_hash: z.string(),
+    effective_policy: IntegrationPolicySchema.nullable(),
+    changes: z.array(IntegrationPolicyChangeSchema),
+    used_by: z.array(z.string()),
+    approved_by: z.uuid().nullable(),
+    approved_at: z.iso.datetime({ offset: true }).nullable(),
   }))();
 
 export const PluginSchema = /* @__PURE__ */ (() =>
@@ -1734,6 +1777,12 @@ export const BatchRetryJobsBodySchema = /* @__PURE__ */ (() =>
 export const ApprovePluginCapabilitiesBodySchema = /* @__PURE__ */ (() =>
   z.strictObject({
     capabilities_hash: z.string().regex(new RegExp('^sha256(v2)?:[0-9a-f]{64}$')),
+  }))();
+
+/** Body của POST /integration-policies/{integration_id}:approve. */
+export const ApproveIntegrationPolicyBodySchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    policy_hash: z.string().regex(new RegExp('^sha256:[0-9a-f]{64}$')),
   }))();
 
 /** Body của PATCH /plugins/{plugin_id}/settings. */

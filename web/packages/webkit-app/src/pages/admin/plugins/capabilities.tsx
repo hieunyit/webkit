@@ -8,6 +8,7 @@ import { CAPABILITY_FUNCTION_CATALOG, CORE_READ_CATALOG, type CoreApiObjectInfo 
 const CAPABILITY_KINDS = [
   'public_routes',
   'egress',
+  'integrations',
   'secrets',
   'personal_data',
   'core_read',
@@ -106,6 +107,7 @@ function ValueBadges({ kind, value }: { kind: CapabilityKind; value: string }) {
 const SENSITIVE = new Set<CapabilityKind>([
   'public_routes',
   'egress',
+  'integrations',
   'secrets',
   'personal_data',
   'core_read',

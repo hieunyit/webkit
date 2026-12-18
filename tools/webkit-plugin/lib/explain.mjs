@@ -77,7 +77,7 @@ export function explainLines(root, id, { base = 'HEAD' } = {}) {
     const what = `${k}${Array.isArray(v) && v.length ? `: ${v.join(', ')}` : ''}`.padEnd(44);
     out.push(has ? yes(`${what} core_api.${cat.capabilities[k].object} ${cat.capabilities[k].risk}`) : no(`${what} core_api.${cat.capabilities[k].object}`));
   }
-  const other = ['routes', 'permissions', 'resources', 'events_subscribe', 'secrets', 'settings', 'csv_exports', 'saved_filters', 'slots', 'datasets', 'datasets_read', 'plugin_read', 'exports', 'core_references', 'mcp_tools']
+  const other = ['routes', 'permissions', 'resources', 'events_subscribe', 'secrets', 'settings', 'csv_exports', 'saved_filters', 'slots', 'datasets', 'datasets_read', 'plugin_read', 'exports', 'core_references', 'mcp_tools', 'integrations']
     .filter((k) => c[k]?.length)
     .map((k) => `  ${k.padEnd(16)} ${c[k].join(', ')}`);
   for (const k of ['personal_data', 'search']) if (c[k]) other.push(`  ${k.padEnd(16)} true`);

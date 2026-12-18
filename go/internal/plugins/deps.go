@@ -102,7 +102,18 @@ func (SharedDeps) Deps(_ context.Context, s Spec, base module.Deps) (module.Deps
 	}
 	base.Secrets = envSecrets{s: s}
 	base.HTTP = module.NewHTTPClient(&http.Client{Timeout: 10 * time.Second, Transport: denyTransport{id: s.ID}})
+	base.Integrations = denyIntegrations{s: s} // pluginiso replaces it with the policy-enforcing transport
 	return base, nil
+}
+
+// denyIntegrations refuses every integration request until the isolated egress client of pluginiso is wired.
+type denyIntegrations struct{ s Spec }
+
+func (d denyIntegrations) Client(id string) (module.HTTPClient, error) {
+	if d.s.Manifest == nil || !slices.Contains(d.s.Manifest.Capabilities.Integrations, id) {
+		return nil, fmt.Errorf("integration %q: %w", id, module.ErrIntegrationNotDeclared)
+	}
+	return module.NewHTTPClient(&http.Client{Timeout: 10 * time.Second, Transport: denyTransport{id: d.s.ID}}), nil
 }
 
 // Stats implements DepsBuilder (shared pool: no per-plugin stats).

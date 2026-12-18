@@ -42,7 +42,21 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A4. Integration profile (PR-13, thiết kế trong `docs/guides/plugin-security-rules.md`)
 
-**Đã quyết (2026-12-18):** hỗ trợ integration profile; đổi đích, port, private access hoặc tăng quyền xác thực thì duyệt lại; cho `allow_private` theo integration; rotation secret không cần duyệt lại. Đang làm: PR-16A.
+**Đã quyết (2026-12-18):** hỗ trợ integration profile; đổi đích, port, private access hoặc tăng quyền xác thực thì duyệt lại; cho `allow_private` theo integration; rotation secret không cần duyệt lại. **Đã làm: PR-16A** (`feat/integration-policy`).
+
+Bằng chứng (PR-16A):
+- Manifest: `capabilities.integrations` (`go/module/plugin.go`, `tools/webkit-plugin/lib/capabilities.mjs`, schema), trong
+  approval hash, bỏ qua khi rỗng (hash inventory không đổi; fixture `profiles/integrations.yaml` khoá parity Go/CLI).
+- Cấu hình: `webkit.yaml plugins.integrations.<id>` decode chặt (`go/platform/config`), kiểm ở
+  `plugins.PolicyFromConfig`: host DNS chính xác, `allow_private` bắt buộc kèm `allowed_cidrs` (không rộng hơn /8, IPv6
+  /32), `secret_ref` là tên biến môi trường ngoài `WEBKIT_*` (trừ `WEBKIT_INTEGRATION_*`), giới hạn timeout/phản hồi.
+- Duyệt riêng: bảng `core.plugin_integrations` (migration `202612281000`), `GET /integration-policies`,
+  `POST /integration-policies/{id}:approve` (super admin, phiên nâng cấp, `policy_hash` khớp, audit
+  `plugin.integration_policy_approved`), NOTIFY `webkit_plugins`. Plugin dùng `EffectivePolicy` = giao của chính sách
+  đã duyệt và cấu hình hiện tại (`TestA4_ChangeMatrix` phủ từng dòng ma trận A4.1; `TestA4_DBIntegrationPolicyApproval`).
+- Transport (`pluginiso.NewIntegrationClient`, dùng lại egress): IP kiểm lúc dial và ở socket (CIDR, private,
+  metadata, dải đặc biệt), redirect kiểm lại, credential do transport thêm chỉ cho đích trong policy, `resp.Request`
+  không chứa credential, HTTPS mặc định (`TestA4_IntegrationTransport`).
 
 `capabilities.integrations`, operator ánh xạ id sang host và secret trong `webkit.yaml`, dùng chung transport egress.
 
