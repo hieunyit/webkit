@@ -445,11 +445,16 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	}
 	m.rows, m.fetched = rows, m.now()
 	m.publishStateMetricsLocked() // with the rows, so a reader that sees the new state also sees its metric
-	m.mu.Unlock()
+	// rows is now m.rows: setRow may write it as soon as the lock is released, so pick the breakers to reset here.
+	var reset []*Plugin
 	for id, r := range rows {
 		if p := m.plugins[id]; p != nil && r.State != plugingate.Tripped && prev[id].State == plugingate.Tripped {
-			p.rt.resetBreaker()
+			reset = append(reset, p)
 		}
+	}
+	m.mu.Unlock()
+	for _, p := range reset {
+		p.rt.resetBreaker()
 	}
 	return nil
 }
