@@ -158,28 +158,50 @@ Not lint: these hold whatever the lint says, and PR-13 does not change them.
 
 ## Designs that need a decision (not implemented)
 
-Both change a trust boundary (new egress / filesystem capability), so PR-13 stops at the design.
+Both change a trust boundary (new egress / filesystem capability), so PR-13 stopped at the design; integration profiles
+are implemented since PR-16A (A4).
 
-### Integration profiles (plan §6.2)
+### Integration profiles (plan §6.2, implemented in PR-16A, decision A4)
 
 ```yaml
+# plugin.yaml
 capabilities:
-  integrations: [company_erp, internal_ticketing]
+  integrations: [company_erp]
+
+# webkit.yaml (operator)
+plugins:
+  integrations:
+    company_erp:
+      hosts:
+        - host: erp.company.internal   # exact DNS name, no wildcard or IP
+          ports: [443]                 # default [443]
+      allow_private: true              # default false; needs allowed_cidrs
+      allowed_cidrs: [10.20.30.0/24]   # the only private ranges reachable (metadata stays blocked)
+      allow_http: false                # default: HTTPS only
+      auth:
+        type: bearer                   # bearer | basic (+ username) | header (+ header)
+        secret_ref: ERP_API_TOKEN      # env variable name; WEBKIT_* refused except WEBKIT_INTEGRATION_*
+      timeout: 10s                     # default 30s, max 10m
+      max_response_mb: 10              # default 10, max 1024
 ```
 
-- Infrastructure config (`webkit.yaml` `plugins.integrations.<id>`: `hosts` with ports, `allow_private`, `secrets`
-  map, optional `auth: bearer|basic|header`), owned by operators, never by the plugin tree.
-- `pluginiso.Builder` expands each approved integration into `EgressRule`s (same transport: IP check at dial, redirect
-  re-check, timeout, body cap, metadata always blocked) and into the secret names `Deps.Secrets` may return. The plugin
-  sees `Deps.Integrations.Client("company_erp")` (an `HTTPClient` whose base URL and auth header are injected by the
-  transport, so the secret never reaches plugin memory) or keeps using `Deps.HTTP`.
-- Approval: the integration id is in the approval hash; the approval UI shows the resolved hosts. Changing an
-  integration's hosts in infrastructure must re-require approval (hash the resolved hosts, or show a drift banner):
-  **decision needed**, otherwise an operator change silently widens egress of every plugin using the id.
-- `allow_private` per integration replaces the host-suffix rule for on-prem endpoints: **decision needed** (it lets an
-  approved id reach the internal network; plan: "không tự động cấp quyền truy cập toàn mạng nội bộ").
-- Lint: schema enum of known integration ids is impossible (infrastructure-defined); `check` can only warn on an id that
-  is not in the local `webkit.yaml`.
+- The plugin calls `deps.Integrations.Client("company_erp")` and sends full URLs to the profile's hosts. The transport
+  adds the credential only to a request inside the policy; the plugin never reads the secret (`resp.Request` is its own
+  request). `capabilities.integrations` is part of the approval hash (absent when empty: existing hashes unchanged).
+- Two approvals: the plugin approval covers the id; the profile's policy is approved separately by a super admin
+  (System › Plugin › Integration policies, `POST /integration-policies/{id}:approve`, audit
+  `plugin.integration_policy_approved`). A profile never approved is unusable.
+- Effective policy = approved ∩ current configuration, read on every request. Widening (new host, hostname, port,
+  `allow_private`, wider CIDR, `allow_http`, another `auth` type/secret_ref/header/username, longer timeout, larger
+  response cap) is pending until approved, and plugins keep the approved part; narrowing (host or port removed, narrower
+  CIDR, private off, auth removed, shorter timeout) and secret rotation behind the same `secret_ref` apply at once.
+  While an auth change is pending no credential is sent.
+- Transport (the egress transport of `Deps.HTTP`, `pluginiso.NewIntegrationClient`): resolves and checks every IP at
+  dial time and again on the socket (DNS rebinding), private addresses only with `allow_private` inside
+  `allowed_cidrs`, metadata and special ranges always blocked, every redirect re-checked against the policy (a redirect
+  outside it is refused, so the credential never follows), Host-header fronting refused, no proxy, pooled connections
+  dropped when the effective policy changes.
+- The CLI validates the id format only (profiles are infrastructure-defined).
 
 ### Plugin workspace (plan §6.3)
 

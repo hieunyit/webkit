@@ -370,6 +370,29 @@
         "version": "2.1.0",
         "webkit_compat": ">=1.0.0 <2.0.0"
       }
+    },
+    "integrations": {
+      "file": "tools/webkit-plugin/test/fixtures/profiles/integrations.yaml",
+      "id": "erpsync",
+      "canonical": "{\"routes\":[\"/erpsync\"],\"public_routes\":[],\"permissions\":[],\"resources\":[],\"audit_actions\":[],\"events_publish\":[],\"events_subscribe\":[],\"jobs\":[],\"core_read\":[],\"egress\":[],\"secrets\":[\"WEBKIT_PLUGIN_ERPSYNC_WEBHOOK\"],\"personal_data\":false,\"csv_exports\":[],\"search\":false,\"saved_filters\":[],\"slots\":[],\"settings\":[],\"notify\":false,\"integrations\":[\"company_erp\",\"internal_ticketing\"]}",
+      "capabilities_hash": "sha256:7a58fb8e7562a15439ad938a180eb99fc908500cd56062e88a0e3480b46f7350",
+      "approval_hash": "sha256v2:b01df4fc58319ad66b742ef839cfa8daa4e80a7f629159468fad3e576d54c238",
+      "snapshot": {
+        "capabilities": {
+          "integrations": [
+            "company_erp",
+            "internal_ticketing"
+          ],
+          "routes": [
+            "/erpsync"
+          ],
+          "secrets": [
+            "WEBKIT_PLUGIN_ERPSYNC_WEBHOOK"
+          ]
+        },
+        "requires": [],
+        "version": "1.0.0"
+      }
     }
   },
   "equal": [
@@ -411,6 +434,10 @@
     "unknown_bundle": {
       "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: internal@1\ncapabilities: {use: [iam.everything]}\n",
       "error": "not a bundle of profile internal@1"
+    },
+    "bad_integration_id": {
+      "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\ncapabilities: {integrations: [Company-ERP]}\n",
+      "error": "integrations"
     },
     "reporting_in_v1": {
       "yaml": "id: demo\nname: {vi: Demo, en: Demo}\nversion: 1.0.0\nprofile: internal@1\ncapabilities: {use: [reporting.security]}\n",

@@ -48,7 +48,8 @@ export function canonicalCapabilities(c = {}) {
   };
   if (c.storage) out.storage = { quota_mb: c.storage.quota_mb ?? 0, max_object_mb: c.storage.max_object_mb ?? 0, max_objects: c.storage.max_objects ?? 0 };
   // omitempty in Go: absent when empty, so sets without them keep their hash
-  for (const k of ['plugin_read', 'exports', 'core_references', 'datasets', 'datasets_read', 'mcp_tools']) {
+  // integrations (A4): operator-configured integration profile ids, after mcp_tools like the Go struct
+  for (const k of ['plugin_read', 'exports', 'core_references', 'datasets', 'datasets_read', 'mcp_tools', 'integrations']) {
     if (!isEmpty(c[k])) out[k] = s(c[k]);
   }
   return out;
@@ -186,7 +187,7 @@ export function snapshotCapabilities(caps) {
 // ---------------------------------------------------------------- readable diff
 
 /** Capability kinds that open attack surface or reach data outside the plugin's schema (admin UI: SENSITIVE). */
-const SENSITIVE = new Set(['public_routes', 'egress', 'secrets', 'personal_data', 'core_read', 'plugin_read', 'core_references', 'datasets_read', 'events_subscribe', 'use']);
+const SENSITIVE = new Set(['public_routes', 'egress', 'integrations', 'secrets', 'personal_data', 'core_read', 'plugin_read', 'core_references', 'datasets_read', 'events_subscribe', 'use']);
 
 /** Risk notes of one capability value: catalog risk and personal data, or "sensitive" for a sensitive kind. */
 export function riskOf(kind, value, cat = loadCapabilityCatalog()) {

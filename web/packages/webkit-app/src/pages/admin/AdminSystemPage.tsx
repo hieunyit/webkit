@@ -55,6 +55,7 @@ import { RequireBundle } from '../../i18n/lazyBundles';
 
 // P4: Plugin, chi tiết plugin và Danh mục API nạp lười (chunk + bundle i18n `plugins` riêng).
 const PluginsSection = lazy(() => import('./plugins/PluginsSection'));
+const IntegrationPoliciesSection = lazy(() => import('./plugins/IntegrationPoliciesSection'));
 const PluginDetail = lazy(() => import('./plugins/PluginDetail'));
 const ApiCatalogSection = lazy(() => import('./plugins/ApiCatalogSection'));
 
@@ -731,6 +732,7 @@ export default function AdminSystemPage() {
           content: (
             <PluginsLazy>
               <PluginsSection onOpen={(id) => setUrl({ plugin: id })} />
+              <IntegrationPoliciesSection />
             </PluginsLazy>
           ),
         },

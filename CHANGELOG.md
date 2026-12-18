@@ -15,6 +15,14 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 - Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
 
 ### Sửa lỗi
+- Integration profile cho plugin (A4, `docs/guides/plugin-security-rules.md "Integration profiles"`): vận hành khai `plugins.integrations.<id>`
+  trong `webkit.yaml` (host + port, `allow_private` mặc định false kèm `allowed_cidrs`, `allow_http` mặc định false,
+  `auth {type, secret_ref}`, `timeout`, `max_response_mb`); plugin khai `capabilities.integrations` (nằm trong hash duyệt;
+  plugin không khai giữ nguyên hash) và gọi qua `Deps.Integrations.Client(id)`. Chính sách của từng integration được duyệt
+  riêng (System › Plugin, `POST /integration-policies/{id}:approve`, audit `plugin.integration_policy_approved`); plugin
+  chỉ dùng phần giao của chính sách đã duyệt và cấu hình hiện tại: thêm host/port, bật `allow_private`, HTTP, đổi
+  credential hay tăng giới hạn chờ duyệt, còn bớt host, xoay secret, giảm timeout áp dụng ngay. Transport kiểm IP thực tế
+  lúc kết nối (CIDR, private, metadata), kiểm lại mọi redirect, tự thêm credential chỉ cho đích trong chính sách.
 - Bảo mật plugin (PR-15E): quyền EXECUTE trên hàm `core_api` giờ cấp, thu và kiểm theo chữ ký đầy đủ (schema, tên, kiểu
   tham số) thay vì theo tên. Một overload thêm sau không còn thừa hưởng quyền của hàm trùng tên; overload chưa khai báo làm
   migrate job báo lỗi. Quyền của plugin hiện có không đổi (migration `202612281400_core_api_function_signatures.sql`).

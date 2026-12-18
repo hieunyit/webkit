@@ -2,6 +2,7 @@ package pluginiso
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +26,24 @@ type EgressRule struct {
 	// AllowPrivate lets this rule reach loopback/private/link-local addresses (an on-cluster service declared on
 	// purpose). Cloud metadata addresses stay blocked whatever the rule says.
 	AllowPrivate bool
+	// CIDRs, when non-empty (integration profiles with allow_private, A4), restrict AllowPrivate: a non-public address
+	// must lie in one of them. Public addresses are unaffected; nil keeps the plain AllowPrivate behaviour.
+	CIDRs []netip.Prefix
+}
+
+// blocked reports why ip may not be dialled under rule r ("" = allowed).
+func (r EgressRule) blocked(ip netip.Addr) string {
+	why := blockedAddr(ip, r.AllowPrivate)
+	if why != "" || !r.AllowPrivate || len(r.CIDRs) == 0 || blockedAddr(ip, false) == "" {
+		return why
+	}
+	a := ip.Unmap().WithZone("")
+	for _, p := range r.CIDRs {
+		if p.Contains(a) {
+			return ""
+		}
+	}
+	return "cidr"
 }
 
 // EgressOptions configure Deps.HTTP of one plugin.
@@ -39,6 +58,11 @@ type EgressOptions struct {
 		LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error)
 	}
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// TLSClientConfig is a test seam (root CAs of an httptest TLS server); nil = system roots.
+	TLSClientConfig *tls.Config
+	// RulesFn, when set, replaces Rules and is read on every request and dial (integration profiles, A4: the
+	// effective policy follows an approval or a narrowing without a new client).
+	RulesFn func() []EgressRule
 	// Allow, when set, must also accept host:port: the effective (approved) egress capability, read on every request
 	// and dial (P7, review H3). Rules still decide AllowPrivate.
 	Allow func(host string, port int) bool
@@ -156,7 +180,11 @@ func (e *egress) rule(host string, port int) (EgressRule, bool) {
 	if e.o.Allow != nil && !e.o.Allow(host, port) {
 		return EgressRule{}, false
 	}
-	for _, r := range e.o.Rules {
+	rules := e.o.Rules
+	if e.o.RulesFn != nil {
+		rules = e.o.RulesFn()
+	}
+	for _, r := range rules {
 		h := strings.ToLower(r.Host)
 		match := h == host || (strings.HasPrefix(h, "*.") && strings.HasSuffix(host, h[1:]) && len(host) > len(h)-1)
 		if !match {
@@ -208,12 +236,12 @@ func (e *egress) dialContext(ctx context.Context, network, addr string) (net.Con
 	}
 	dial := e.o.Dial
 	if dial == nil {
-		d := &net.Dialer{Timeout: e.o.DialTimeout, Control: e.control(r.AllowPrivate)}
+		d := &net.Dialer{Timeout: e.o.DialTimeout, Control: e.control(r)}
 		dial = d.DialContext
 	}
 	var lastErr error
 	for _, ip := range ips {
-		if why := blockedAddr(ip, r.AllowPrivate); why != "" {
+		if why := r.blocked(ip); why != "" {
 			lastErr = e.deny(why, "%s resolves to %s (%s address)", host, ip, why)
 			continue
 		}
@@ -230,13 +258,13 @@ func (e *egress) dialContext(ctx context.Context, network, addr string) (net.Con
 }
 
 // control re-checks the exact socket address the kernel is about to connect to.
-func (e *egress) control(allowPrivate bool) func(network, address string, c syscall.RawConn) error {
+func (e *egress) control(r EgressRule) func(network, address string, c syscall.RawConn) error {
 	return func(_, address string, _ syscall.RawConn) error {
 		ap, err := netip.ParseAddrPort(address)
 		if err != nil {
 			return e.deny("special", "unparsable address %s", address)
 		}
-		if why := blockedAddr(ap.Addr(), allowPrivate); why != "" {
+		if why := r.blocked(ap.Addr()); why != "" {
 			return e.deny(why, "%s (%s address)", address, why)
 		}
 		return nil
@@ -247,6 +275,12 @@ func (e *egress) control(allowPrivate bool) func(network, address string, c sysc
 // redirect hop is re-checked, private/loopback/link-local addresses are refused unless the rule allows them, cloud
 // metadata never; no proxy from the environment (a proxy would hide the destination); response bodies are capped.
 func NewHTTPClient(plugin string, o EgressOptions) *http.Client {
+	c, _ := newHTTPClient(plugin, o)
+	return c
+}
+
+// newHTTPClient is NewHTTPClient also returning the transport (CloseIdleConnections after a policy change).
+func newHTTPClient(plugin string, o EgressOptions) (*http.Client, *http.Transport) {
 	if o.Timeout <= 0 {
 		o.Timeout = 30 * time.Second
 	}
@@ -268,6 +302,7 @@ func NewHTTPClient(plugin string, o EgressOptions) *http.Client {
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: o.Timeout,
+		TLSClientConfig:       o.TLSClientConfig,
 	}
 	return &http.Client{
 		Timeout:   o.Timeout,
@@ -281,7 +316,7 @@ func NewHTTPClient(plugin string, o EgressOptions) *http.Client {
 			}
 			return nil
 		},
-	}
+	}, tr
 }
 
 func (e *egress) checkURL(req *http.Request) error {

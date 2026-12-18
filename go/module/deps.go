@@ -58,6 +58,9 @@ type Deps struct {
 	HTTP HTTPClient
 	// Secrets returns a plugin's declared WEBKIT_PLUGIN_<ID>_* environment secrets; nil for non-plugins.
 	Secrets SecretReader
+	// Integrations returns the clients of the integration profiles in capabilities.integrations (A4, integration.go):
+	// egress limited to the approved policy, credential injected by the transport. nil for non-plugins.
+	Integrations Integrations
 	// Go runs fn in a goroutine bound to the app lifetime with panic recovery and the module label; ctx is cancelled
 	// at shutdown. Plugins must use it instead of bare `go` statements. Always set by the framework.
 	Go PluginGoFunc

@@ -15,12 +15,12 @@ func (b *Builder) Deps(ctx context.Context, s plugins.Spec, base module.Deps) (m
 	if err != nil {
 		return base, err
 	}
-	httpc, secrets := d.HTTP, d.Secrets
+	httpc, secrets, ints := d.HTTP, d.Secrets, d.Integrations
 	w, err := plugins.SharedDeps{}.Deps(ctx, s, d)
 	if err != nil {
 		return base, err
 	}
-	w.HTTP, w.Secrets = httpc, secrets
+	w.HTTP, w.Secrets, w.Integrations = httpc, secrets, ints
 	return w, nil
 }
 

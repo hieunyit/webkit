@@ -2073,6 +2073,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/integration-policies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Danh sách chính sách tích hợp (cấu hình hiện tại, đã duyệt, hiệu lực, thay đổi chờ duyệt)
+         * @description Mỗi integration profile của webkit.yaml plugins.integrations (và profile đã duyệt nhưng không còn cấu hình). Plugin chỉ dùng effective_policy: giao của chính sách đã duyệt và cấu hình hiện tại. status approved khi cấu hình hiện tại nằm trọn trong chính sách đã duyệt, pending khi cấu hình mở rộng (changes kind widen), unapproved khi chưa từng duyệt hoặc không còn cấu hình. Tập nhỏ, một trang duy nhất.
+         */
+        get: operations["listIntegrationPolicies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integration-policies/{integration_id}:approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Duyệt chính sách hiện tại của một integration (cần phiên nâng cấp)
+         * @description policy_hash phải bằng hash của cấu hình hiện tại (409 capability_hash_mismatch nếu cấu hình đã đổi kể từ lúc tải). Chỉ super admin (403 permission_denied, required_role super_admin). Ghi audit plugin.integration_policy_approved (các thay đổi mở rộng, plugin sử dụng). Mọi pod áp dụng ngay (NOTIFY).
+         */
+        post: operations["approveIntegrationPolicy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/plugins/{plugin_id}/settings": {
         parameters: {
             query?: never;
@@ -3422,6 +3462,8 @@ export interface components {
             datasets_read?: string[];
             /** @description MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai */
             mcp_tools?: string[];
+            /** @description A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai */
+            integrations?: string[];
             /** @description R3: hạn mức Deps.Storage của plugin (MB, kẹp bởi trần của lõi); chỉ có khi khai */
             storage?: {
                 /** Format: int64 */
@@ -3431,6 +3473,55 @@ export interface components {
                 /** Format: int64 */
                 max_objects: number;
             };
+        };
+        /** @description Chính sách của một integration profile (A4), dạng chuẩn hoá: host chính xác và port, allow_private chỉ trong allowed_cidrs, allow_http (mặc định chỉ HTTPS), credential do transport tự thêm (secret_ref là tên biến môi trường, không bao giờ là giá trị), timeout_ms, max_response_mb. */
+        IntegrationPolicy: {
+            hosts: {
+                host: string;
+                ports: number[];
+            }[];
+            allow_private: boolean;
+            allowed_cidrs: string[];
+            allow_http: boolean;
+            auth: {
+                /** @enum {string} */
+                type: "bearer" | "basic" | "header";
+                secret_ref: string;
+                header?: string;
+                username?: string;
+            } | null;
+            /** Format: int64 */
+            timeout_ms: number;
+            max_response_mb: number;
+        };
+        /** @description Một khác biệt giữa chính sách đã duyệt và cấu hình hiện tại; widen chờ duyệt, narrow áp dụng ngay */
+        IntegrationPolicyChange: {
+            /** @enum {string} */
+            field: "hosts" | "ports" | "allow_private" | "allowed_cidrs" | "allow_http" | "auth" | "timeout_ms" | "max_response_mb";
+            value: string;
+            /** @enum {string} */
+            kind: "widen" | "narrow";
+        };
+        /** @description Trạng thái duyệt của một integration profile (GET /integration-policies) */
+        IntegrationPolicyStatus: {
+            id: string;
+            /** @enum {string} */
+            status: "approved" | "pending" | "unapproved";
+            is_configured: boolean;
+            /** @description Cấu hình hiện tại (null khi profile không còn trong webkit.yaml) */
+            policy: components["schemas"]["IntegrationPolicy"] | null;
+            policy_hash: string;
+            approved_policy: components["schemas"]["IntegrationPolicy"] | null;
+            approved_policy_hash: string;
+            /** @description Chính sách plugin đang dùng (giao của đã duyệt và hiện tại); null khi chưa dùng được */
+            effective_policy: components["schemas"]["IntegrationPolicy"] | null;
+            changes: components["schemas"]["IntegrationPolicyChange"][];
+            /** @description Plugin biên dịch trong bản build khai integration này */
+            used_by: string[];
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
         };
         /** @description Plugin biên dịch trong bản build (hoặc còn trong DB, state missing). version là phiên bản dòng (ETag "v<version>", dùng cho If-Match); plugin_version là semver của manifest (docs/plans/plugin-contract.md §6). */
         Plugin: {
@@ -4031,6 +4122,7 @@ export interface components {
         /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
         ScopeQuery: string;
         PluginId: string;
+        IntegrationId: string;
         /** @description ETag phiên bản hiện tại để chống ghi đè */
         IfMatch: string;
         /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */
@@ -8939,6 +9031,73 @@ export interface operations {
             412: components["responses"]["PreconditionFailed"];
             422: components["responses"]["ValidationFailed"];
             428: components["responses"]["PreconditionRequired"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    listIntegrationPolicies: {
+        parameters: {
+            query?: {
+                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                page_size?: components["parameters"]["PageSize"];
+                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                page_token?: components["parameters"]["PageToken"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Danh sách chính sách tích hợp */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page"] & {
+                        items?: components["schemas"]["IntegrationPolicyStatus"][];
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+        };
+    };
+    approveIntegrationPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                integration_id: components["parameters"]["IntegrationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    policy_hash: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Chính sách sau khi duyệt */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationPolicyStatus"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationFailed"];
             429: components["responses"]["RateLimited"];
         };
     };
