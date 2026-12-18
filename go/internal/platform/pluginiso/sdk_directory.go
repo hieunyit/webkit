@@ -279,7 +279,7 @@ func (s DirectorySDK) prepSearch(ctx context.Context, q string) (searchSpec, err
 	var folded string
 	cctx, cancel := s.ctx(ctx)
 	defer cancel()
-	if err := s.Pool.QueryRow(cctx, `SELECT core.name_fold(btrim(regexp_replace($1::text, '\s+', ' ', 'g')))`, q).Scan(&folded); err != nil {
+	if err := s.Pool.QueryRow(cctx, `SELECT core.name_fold($1::text)`, q).Scan(&folded); err != nil {
 		return sp, mapDirErr(ctx, "", err)
 	}
 	if n := utf8.RuneCountInString(folded); n == 0 || n > 100 {

@@ -98,7 +98,8 @@ describe('Audit', () => {
     const q = last('/audit-events')!.query;
     expect(q.get('actor_id')).toBe(ALICE);
     expect(q.get('occurred_after')).toBe(new Date('2026-12-01T00:00').toISOString());
-    expect(q.get('occurred_before')).toBe(new Date('2026-12-03T23:59:59').toISOString());
+    expect(q.get('occurred_until')).toBe(new Date('2026-12-04T00:00').toISOString());
+    expect(q.get('occurred_before')).toBeNull();
     expect(within(table).queryByText(ALICE)).toBeNull();
     expect(within(table).getByText(/Người dùng 11111111…/)).toBeInTheDocument();
     expect(screen.getByTestId('wk-filter-chip-actor')).toHaveTextContent('Alice Nguyen');
@@ -107,14 +108,22 @@ describe('Audit', () => {
 
 describe('Audit: drill-down từ dashboard', () => {
   it('from/to dạng timestamp UTC được gửi nguyên văn, không đổi sang ngày địa phương', async () => {
-    const { last } = start('/admin/security?from=2026-12-17T00:00:00.000Z&to=2026-12-17T23:59:59.999999Z&module=auth', ['audit:read'], {
+    const { last } = start('/admin/security?from=2026-12-17T00:00:00.000Z&to=2026-12-18T00:00:00.000Z&module=auth', ['audit:read'], {
       'GET /audit-events': () => json({ items: [] }),
     });
     await waitFor(() => expect(last('/audit-events')).toBeTruthy());
     const q = last('/audit-events')!.query;
     expect(q.get('occurred_after')).toBe('2026-12-17T00:00:00.000Z');
-    expect(q.get('occurred_before')).toBe('2026-12-17T23:59:59.999999Z');
+    expect(q.get('occurred_until')).toBe('2026-12-18T00:00:00.000Z');
     expect(q.get('module')).toBe('auth');
+  });
+
+  it('old drill-down links (inclusive to=...999999Z) keep their meaning', async () => {
+    const { last } = start('/admin/security?from=2026-12-17T00:00:00.000Z&to=2026-12-17T23:59:59.999999Z', ['audit:read'], {
+      'GET /audit-events': () => json({ items: [] }),
+    });
+    await waitFor(() => expect(last('/audit-events')).toBeTruthy());
+    expect(last('/audit-events')!.query.get('occurred_until')).toBe('2026-12-18T00:00:00.000Z');
   });
 });
 

@@ -7,11 +7,10 @@ export type DrillTarget = { to: string; search: Record<string, string> };
 type Cell = string | number | boolean | null;
 
 /**
- * Timestamp params are the exact UTC bucket [from, to): `from` is the first instant of the bucket and `to` its last
- * microsecond, because the audit filter's upper bound is inclusive (events are stored with microsecond precision).
+ * Timestamp params are the half-open window [from, to) as RFC 3339 instants: `to` is the first instant after the window
+ * (end-exclusive), so no fractional second is lost and the page sends it as occurred_until.
  */
-const startParam = (ms: number) => new Date(ms).toISOString();
-const endParam = (endExclusiveMs: number) => new Date(endExclusiveMs - 1).toISOString().replace('Z', '999Z');
+const iso = (ms: number) => new Date(ms).toISOString();
 const DAY_MS = 86_400_000;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -32,9 +31,9 @@ export function drillTargets(
   const paramsOf = (dimension: string) => d.params.filter((p) => p.dimension === dimension).map((p) => p.param);
 
   const base: Record<string, string> = { ...(d.query ?? {}) };
-  // The window is [start_at, end_at) in UTC: pass its exact instants, not days (the page filters local days).
-  if (result.start_at && d.from_param) base[d.from_param] = startParam(Date.parse(result.start_at));
-  if (result.end_at && d.to_param) base[d.to_param] = endParam(Date.parse(result.end_at));
+  // The report's own window is [start_at, end_at) in UTC; a UTC day row narrows it (intersection), never widens it.
+  const winLo = result.start_at ? Date.parse(result.start_at) : NaN;
+  const winHi = result.end_at ? Date.parse(result.end_at) : NaN;
 
   const ignored = new Set(result.ignored_filters ?? []);
   const filters = [
@@ -62,17 +61,23 @@ export function drillTargets(
     const row = rows[rowIndex];
     if (!row) return undefined;
     const search = { ...base };
+    let lo = winLo;
+    let hi = winHi;
     for (const { c, i } of dims) {
       const v = row[i];
       if (v === null || v === undefined || v === '') return undefined;
       for (const p of paramsOf(c.name)) {
         const day = DAY.test(String(v)) ? Date.parse(`${v}T00:00:00Z`) : NaN;
-        // A UTC day bucket: its exact range, whichever of from/to the page parameter is.
-        if (!Number.isNaN(day) && p === d.from_param) search[p] = startParam(day);
-        else if (!Number.isNaN(day) && p === d.to_param) search[p] = endParam(day + DAY_MS);
-        else search[p] = String(v);
+        if (!Number.isNaN(day) && (p === d.from_param || p === d.to_param)) {
+          // A UTC day bucket [day, day + 1d), intersected with the report's window.
+          lo = Number.isNaN(lo) ? day : Math.max(lo, day);
+          hi = Number.isNaN(hi) ? day + DAY_MS : Math.min(hi, day + DAY_MS);
+        } else search[p] = String(v);
       }
     }
+    if (!Number.isNaN(lo) && !Number.isNaN(hi) && lo >= hi) return undefined; // the bucket lies outside the window
+    if (d.from_param && !Number.isNaN(lo)) search[d.from_param] = iso(lo);
+    if (d.to_param && !Number.isNaN(hi)) search[d.to_param] = iso(hi);
     return { to: d.path, search };
   };
 }

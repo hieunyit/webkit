@@ -378,3 +378,43 @@ func TestPR15E_UpgradeKeepsPrivileges(t *testing.T) {
 		t.Fatalf("privileges changed by apply:\nbefore:\n%s\nafter:\n%s", strings.Join(old, "\n"), strings.Join(got, "\n"))
 	}
 }
+
+// TestG1_VerifyFailsOnDroppedObject (review G1): a core_api view or function the plugin's grants require that was
+// dropped (a failed migration, a hand edit) is not a privilege problem the old checks could see, because
+// core.plugin_core_api_allowed only lists what exists; the verification must fail on it and name it. Rolled back.
+func TestG1_VerifyFailsOnDroppedObject(t *testing.T) {
+	pool := connectDB(t)
+	ctx := context.Background()
+	for _, c := range []struct{ name, drop, want string }{
+		{"view", `DROP VIEW core_api.group_members_public`, "dropped view group_members_public"},
+		{"function", `DROP FUNCTION core_api.group_has_member(uuid, uuid)`, "dropped function core_api.group_has_member(uuid, uuid)"},
+		{"audit function", `DROP FUNCTION core_api.audit_append(uuid, timestamptz, text, uuid, bytea, text, text, uuid, text, text, uuid, text, jsonb, text, uuid, text, bytea, text, text, text, text, boolean, bytea)`, "dropped function core_api.audit_append("},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			const id = "zzg1"
+			role := pluginiso.RoleName(id)
+			if _, err := tx.Exec(ctx, `CREATE ROLE `+role); err != nil {
+				t.Fatal(err)
+			}
+			pr15ePlugin(ctx, t, tx, id, []string{"group_members_public"}, map[string]any{"core_read": []string{"group_members_public"}})
+			if err := pluginiso.ApplyCoreAPI(ctx, tx, id); err != nil {
+				t.Fatal(err)
+			}
+			if err := pluginiso.VerifyCoreAPI(ctx, tx, id); err != nil {
+				t.Fatalf("intact core_api must verify: %v", err)
+			}
+			if _, err := tx.Exec(ctx, c.drop); err != nil {
+				t.Fatal(err)
+			}
+			err = pluginiso.VerifyCoreAPI(ctx, tx, id)
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("verification must fail with %q, got %v", c.want, err)
+			}
+		})
+	}
+}

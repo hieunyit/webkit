@@ -250,6 +250,19 @@ func (s *Service) Query(ctx context.Context, f Filter, acc *scopeAccess) (*ListR
 			return nil, err
 		}
 	}
+	if !f.OccurredUntil.IsZero() {
+		if !f.OccurredBefore.IsZero() {
+			return nil, apierr.InvalidRequest("occurred_before and occurred_until cannot be combined")
+		}
+		// End-exclusive bound -> the equivalent inclusive bound on stored microsecond timestamps: the last
+		// microsecond strictly before it (the bound itself rounded up to a microsecond when it has a finer fraction).
+		u := f.OccurredUntil.UTC().Truncate(time.Microsecond)
+		if u.Before(f.OccurredUntil.UTC()) {
+			u = u.Add(time.Microsecond)
+		}
+		f.OccurredBefore = u.Add(-time.Microsecond)
+		f.OccurredUntil = time.Time{}
+	}
 	if f.OccurredBefore.IsZero() {
 		if cursor != nil && cursor.B != 0 {
 			f.OccurredBefore = time.Unix(0, cursor.B).UTC()

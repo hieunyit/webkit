@@ -219,8 +219,8 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
 New plugins should not call `os.MkdirTemp` / `os.CreateTemp` directly: the analyzer reports `workspace/prefer-deps-workspace` (a warning, never an error; silence it with `//webkit:allow workspace/prefer-deps-workspace <reason>`). A worked example of every v2 SDK surface with its unit tests: [plugin-dx-verification.md](plugin-dx-verification.md).
 
 `Deps.Workspace` (`module.Workspace`) is the plugin's private scratch directory on the app host: one directory per plugin
-under `plugins.workspace.dir` (default `<tmp>/webkit-plugin-workspaces`), mode 0700 (files 0600), no manifest capability
-needed. Use it for what lives on disk for a while (an export being built, an import being unpacked); what must survive
+at `<plugins.workspace.dir>/webkit-workspaces/<deployment>/<plugin id>` (dir default `<tmp>/webkit-plugin-workspaces`),
+mode 0700 (files 0600), no manifest capability needed. Use it for what lives on disk for a while (an export being built, an import being unpacked); what must survive
 belongs in `Deps.Storage`.
 
 ```go
@@ -235,8 +235,10 @@ r, err := deps.Workspace.Open("exports/2026-12.csv")    // List, Stat, MkdirAll,
 | TTL | a file whose last write is older than 1 hour is removed (`ttl`) |
 | Sweep | every 10 minutes (`cleanup_interval`) |
 | Paths | relative, slash-separated, no `..`, no empty or `.` segment, no `\`; else `ErrWorkspacePath`. Resolved in an `os.Root`: a symlink that leaves the directory is refused as well |
-| Quota | every byte is counted before it is written, so `Create`, `Append`, truncation (`Create` over a file) and files open at the same time share one counter; a write past the quota writes nothing and returns `ErrWorkspaceQuota` |
+| Quota | every byte is counted before it is written, so `Create`, `Append`, truncation (`Create` over a file another writer still has open), appenders on one file and files open at the same time share one counter; a write past the quota writes nothing and returns `ErrWorkspaceQuota`. A file removed while open refuses further writes (`ErrWorkspaceClosed`); files open for writing are not expired. The counter is per process |
 | Lifecycle | disabled, tripped, failed, missing (uninstalled) or unknown plugin: calls return `ErrWorkspaceClosed` and the directory is removed at the next cache refresh or sweep; enabling again starts empty |
+| Ownership | `plugins.workspace.dir` must be empty or already hold `webkit-workspaces`: the app refuses to start otherwise, so pointing it at a directory with other data cannot lose that data. The deployment directory carries the marker `.webkit-workspace`; cleanup only removes real directories (never symlinks) named like a plugin id inside it, and nothing when the marker is gone |
+| Deployment | `deployment` (default derived from `app.name`): several deployments may share one `dir`, each cleans only its own directory. Replicas of one deployment on a shared volume share the directory and a plugin tripped on one replica purges it for all: prefer a volume per pod, or a distinct `deployment` per replica |
 
 `os.MkdirTemp` keeps working (libraries that want a real path need it) and old plugins are not touched; prefer the
 Workspace in new code. Limits of the model: plugin code runs in-process and can still call `os`, so the quota is enforced

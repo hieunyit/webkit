@@ -40,7 +40,7 @@ func ApplyCoreAPI(ctx context.Context, q Querier, id string) error {
 
 // verifyCoreAPI fails when role RoleName(g.ID) holds anything in schema core_api beyond what
 // core.plugin_core_api_allowed gives it (SELECT on approved views, EXECUTE on functions of approved capabilities),
-// lacks one of those, when PUBLIC holds a privilege there, or when core_api has an undeclared overload of a declared
+// lacks one of those, when a view or function its grants require no longer exists (G1), when PUBLIC holds a privilege there, or when core_api has an undeclared overload of a declared
 // function (PR-15E). Privileges inherited from another role need a membership,
 // which verifyIsolation refuses.
 func verifyCoreAPI(ctx context.Context, tx pgx.Tx, g Grants) error {
@@ -77,6 +77,19 @@ func verifyCoreAPI(ctx context.Context, tx pgx.Tx, g Grants) error {
 	  SELECT 'public function', fn.oid::regprocedure::text FROM fn WHERE has_function_privilege('public', fn.oid, 'EXECUTE')
 	  UNION ALL
 	  SELECT 'undeclared overload', u.fn::text FROM core.core_api_unexpected_functions() u WHERE u.overload
+	  UNION ALL
+	  -- G1: an object the grants require that no longer exists lists nothing in core.plugin_core_api_allowed, so none of
+	  -- the checks above sees it
+	  SELECT 'dropped view', quote_ident(v) FROM core.plugin_grants pg, unnest(pg.core_read) v
+	   WHERE pg.plugin_id = $1 AND NOT EXISTS (SELECT 1 FROM rel WHERE rel.relkind = 'v' AND rel.name = v)
+	  UNION ALL
+	  SELECT 'dropped function', m.signature FROM core.core_api_function_grants() m, core.plugin_grants pg
+	   WHERE pg.plugin_id = $1 AND m.fn IS NULL AND m.capability = ANY (
+	         ARRAY(SELECT 'core_read:' || v FROM unnest(pg.core_read) v)
+	         || CASE WHEN cardinality(pg.audit_actions) > 0 THEN ARRAY['audit_actions'] ELSE '{}'::text[] END
+	         || CASE WHEN cardinality(pg.events_publish) > 0 THEN ARRAY['events_publish'] ELSE '{}'::text[] END
+	         || CASE WHEN cardinality(pg.jobs) > 0 THEN ARRAY['jobs'] ELSE '{}'::text[] END
+	         || CASE WHEN pg.notify THEN ARRAY['notify'] ELSE '{}'::text[] END)
 	) s ORDER BY 1, 2`, g.ID, role)
 	if err != nil {
 		return err
@@ -104,6 +117,8 @@ func verifyCoreAPI(ctx context.Context, tx pgx.Tx, g Grants) error {
 			fix = "REVOKE ALL ON core_api." + p.obj + " FROM PUBLIC"
 		case "undeclared overload":
 			fix = "DROP FUNCTION " + p.obj + ", or declare its signature in core.core_api_function_grants and contracts/core-api/catalog.yaml"
+		case "dropped view", "dropped function":
+			fix = "restore the core_api object (re-run the core migrations), then re-provision the plugin"
 		case "missing function":
 			fix = "GRANT EXECUTE ON FUNCTION " + p.obj + " TO " + ident(role)
 		case "extra function":

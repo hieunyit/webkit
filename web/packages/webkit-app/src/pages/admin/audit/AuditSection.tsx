@@ -133,10 +133,20 @@ function localDateValue(date: Date): string {
 
 /**
  * from/to are local dates (YYYY-MM-DD, from the pickers and old links) or exact RFC 3339 instants (a dashboard drill-down
- * passes its UTC bucket): an instant is sent to the API as is, with its microseconds, because the filter bound is inclusive.
+ * passes its UTC window [from, to)). The upper bound is always sent end-exclusive (occurred_until): a date is the next
+ * local midnight; an instant `to` is the exclusive bound itself, except old links ending in .999999Z (they were
+ * inclusive) which mean one microsecond later.
  */
 const INSTANT = /^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$/;
 const isInstant = (v: string) => INSTANT.test(v) && !Number.isNaN(Date.parse(v));
+const exclusiveEnd = (v: string): string | undefined => {
+  if (!v) return undefined;
+  if (!isInstant(v)) {
+    const d = dateFromValue(v);
+    return d ? new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).toISOString() : undefined;
+  }
+  return /\.999999Z$/.test(v) ? new Date(Date.parse(v) + 1).toISOString() : v;
+};
 const pickerDate = (v: string) => (isInstant(v) ? localDateValue(new Date(v)) : v);
 const instantLabel = (v: string) => (isInstant(v) ? `${new Date(v).toISOString().slice(0, 16).replace('T', ' ')} UTC` : v);
 
@@ -199,13 +209,13 @@ export function AuditSection() {
     result: ((url.result === 'failed' ? 'failure' : url.result) || undefined) as AuditEvent['result'] | undefined,
     actor_id: url.actor || undefined,
     occurred_after: isInstant(url.from) ? url.from : toIso(url.from && `${url.from}T00:00`),
-    occurred_before: isInstant(url.to) ? url.to : toIso(url.to, true),
+    occurred_until: exclusiveEnd(url.to),
   };
 
   // GET /audit-events chỉ nhận tối đa 92 ngày (thiếu "đến ngày" thì tính tới bây giờ): báo trước, không gửi để nhận lỗi.
   const tooLong =
     filter.occurred_after !== undefined &&
-    (filter.occurred_before ? Date.parse(filter.occurred_before) : Date.now()) - Date.parse(filter.occurred_after) > MAX_RANGE_MS;
+    (filter.occurred_until ? Date.parse(filter.occurred_until) : Date.now()) - Date.parse(filter.occurred_after) > MAX_RANGE_MS;
 
   const query = useQuery({
     enabled: !tooLong,

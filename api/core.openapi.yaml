@@ -8,6 +8,7 @@ info:
     - version: 1.0.0
       date: '2026-12-23'
       changes:
+        - 'GET /audit-events nhận thêm occurred_until (tuỳ chọn): cận trên loại trừ (khoảng nửa mở [occurred_after, occurred_until)), không mất phần giây lẻ; không dùng chung với occurred_before. occurred_before giữ nguyên nghĩa (cận trên bao gồm).'
         - 'Integration profile (A4): PluginCapabilities có thêm integrations (id profile tích hợp do vận hành cấu hình trong webkit.yaml plugins.integrations.<id>; chỉ có khi plugin khai, nằm trong approval hash). Thêm GET /integration-policies (chính sách hiện tại, đã duyệt, hiệu lực = giao của hai bên, danh sách thay đổi widen/narrow, plugin sử dụng) và POST /integration-policies/{integration_id}:approve (super admin, phiên nâng cấp, policy_hash phải khớp: 409 capability_hash_mismatch; audit plugin.integration_policy_approved). Thay đổi mở rộng (thêm host/port, allow_private, HTTP, đổi credential, tăng timeout/max_response_mb) chờ duyệt; thu hẹp áp dụng ngay.'
         - 'Dataset có thêm drill_down (DatasetDrillDown, tuỳ chọn): trang trong ứng dụng liệt kê bản ghi gốc của một dòng kết quả, để biểu đồ dashboard bấm vào cột/lát/dòng mở đúng danh sách. Dataset lõi core.plugins tách trạng thái failed khỏi enabled/disabled.'
         - 'AuditEvent.result và tham số result của GET /audit-events dùng failure (đúng giá trị server lưu và trả về) thay cho failed; failed vẫn được nhận ở tham số lọc và hiểu là failure. Trước đây lọc failed không ra sự kiện nào, lọc failure bị 422.'
@@ -4716,6 +4717,12 @@ paths:
             $ref: '#/components/schemas/Timestamp'
         - name: occurred_before
           in: query
+          description: Inclusive upper bound. Prefer occurred_until.
+          schema:
+            $ref: '#/components/schemas/Timestamp'
+        - name: occurred_until
+          in: query
+          description: End-exclusive upper bound ([occurred_after, occurred_until)). Cannot be combined with occurred_before.
           schema:
             $ref: '#/components/schemas/Timestamp'
         - name: actor_id

@@ -366,22 +366,29 @@ func (a *App) wirePluginAudit() {
 }
 
 // wirePluginWorkspace gives every plugin its Deps.Workspace (plan v2 A5) and starts the sweep (plugins.workspace.dir,
-// quota_mb 256, max_file_mb, ttl 1h, cleanup_interval 10m). A directory is removed when its plugin is not active (disabled,
-// tripped, failed, missing) and when no compiled plugin owns it (uninstalled).
-func (a *App) wirePluginWorkspace() {
+// deployment (default: app.name), quota_mb 256, max_file_mb, ttl 1h, cleanup_interval 10m). The files live in
+// <dir>/webkit-workspaces/<deployment>; the app refuses to start when dir holds data webkit did not create (R-01). A
+// plugin directory is removed when its plugin is not active (disabled, tripped, failed, missing) and when no compiled
+// plugin owns it (uninstalled).
+func (a *App) wirePluginWorkspace() error {
 	if !a.hasPlugins() || a.workspaces != nil {
-		return
+		return nil
 	}
 	m := a.pm()
 	c := workspace.Config{Active: m.IsActivePlugin, Known: m.IsPlugin, Log: a.log}
 	if a.cfg != nil {
 		c.Dir = a.cfg.String("plugins.workspace.dir", "")
+		c.Deployment = a.cfg.String("plugins.workspace.deployment", workspace.DeploymentID(a.cfg.App.Name))
 		c.Quota = int64(a.cfg.Int("plugins.workspace.quota_mb", 256)) << 20
 		c.MaxFileBytes = int64(a.cfg.Int("plugins.workspace.max_file_mb", 0)) << 20
 		c.TTL = a.cfg.Duration("plugins.workspace.ttl", workspace.DefaultTTL)
 		c.Interval = a.cfg.Duration("plugins.workspace.cleanup_interval", workspace.DefaultInterval)
 	}
-	a.workspaces = workspace.New(c)
+	ws, err := workspace.New(c)
+	if err != nil {
+		return fmt.Errorf("plugin workspace: %w", err)
+	}
+	a.workspaces = ws
 	m.SetWorkspaces(a.workspaces)
 	ctx := a.lifetime()
 	a.goWG.Add(1)
@@ -389,6 +396,7 @@ func (a *App) wirePluginWorkspace() {
 		defer a.goWG.Done()
 		a.workspaces.Run(ctx)
 	}()
+	return nil
 }
 
 // syncPlugins records the startup result in core.plugins (after every Init): the finalize step of preparePlugins

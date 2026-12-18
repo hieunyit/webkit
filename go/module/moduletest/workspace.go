@@ -34,9 +34,12 @@ func NewWorkspace(t testing.TB, o WorkspaceOptions) *Workspace {
 		o.Now = time.Now
 	}
 	dir := filepath.Join(t.TempDir(), "workspaces")
-	m := workspace.New(workspace.Config{Dir: dir, Quota: o.Quota, MaxFileBytes: o.MaxFileBytes, TTL: o.TTL, Now: o.Now})
+	m, err := workspace.New(workspace.Config{Dir: dir, Quota: o.Quota, MaxFileBytes: o.MaxFileBytes, TTL: o.TTL, Now: o.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { _ = m.Close() })
-	return &Workspace{Workspace: m.For("plugin"), m: m, now: o.Now, dir: filepath.Join(dir, "plugin")}
+	return &Workspace{Workspace: m.For("plugin"), m: m, now: o.Now, dir: m.Path("plugin")}
 }
 
 // Sweep removes the files whose last write is older than the TTL at the clock's now and returns how many entries it

@@ -54,7 +54,9 @@ func (a *App) Build(ctx context.Context) error {
 		}
 	}
 	a.wirePluginAudit()
-	a.wirePluginWorkspace()
+	if err := a.wirePluginWorkspace(); err != nil {
+		return err
+	}
 	svcs := &serviceRegistry{}
 	if _, own := a.deps.Services.(*serviceRegistry); a.deps.Services == nil || own { // keep a registry injected by SetDeps
 		a.deps.Services = svcs
