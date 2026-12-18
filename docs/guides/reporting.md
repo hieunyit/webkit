@@ -224,7 +224,8 @@ No plugin in the repository reads a `stats_*` view today (only tests). When one 
    `stats_plugins`).
 3. The plugin's own numbers: SQL on its own schema.
 
-No new SDK in PR-09; the Go wrapper (default 30 days, typed rows) is plan v2 Agent 07.
+Go: `Deps.CoreStats` (PR-10, `AuditRange` / `LoginsRange`, default 30 days, typed rows; isolated plugins only):
+docs/guides/core-api/directory.md, section "Go SDK".
 
 ### Deprecation plan of stats_audit_daily and stats_logins_daily (PR-16)
 

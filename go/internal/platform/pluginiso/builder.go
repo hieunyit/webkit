@@ -112,6 +112,13 @@ func (b *Builder) BuildWith(ctx context.Context, id string, m *module.PluginMani
 	d.Jobs = Jobs{ID: id, Pool: pool}
 	d.Notify = Notify{ID: id, Pool: pool, EnabledFn: func() bool { return caps().Notify }}
 	d.Users = Users{Pool: pool, Caps: func() []string { return caps().CoreRead }}
+	// PR-10: the Directory SDK and CoreStats on the plugin's own pool (its role's grants decide), checked first against
+	// the approved core_read.
+	sdk := NewDirectorySDK(pool, func() []string { return caps().CoreRead })
+	if base.Clock != nil {
+		sdk.Now = base.Clock.Now
+	}
+	d.Directory, d.CoreStats = sdk.Directory(), sdk.Stats()
 	eo := b.cfg.Egress
 	eo.Rules = nil
 	for _, r := range m.Capabilities.Egress {
@@ -136,6 +143,10 @@ func (b *Builder) BuildTrusted(ctx context.Context, id string, m *module.PluginM
 		return base, err
 	}
 	base.DB, base.Tx = pool, db.Tx{Pool: pool}
+	// PR-10: no Directory SDK / CoreStats for a trusted plugin. The core_api functions are owned by the migrate role and
+	// not granted to the app role (split-role deployments), and the stats functions refuse a core role: a trusted
+	// plugin reads core.* with SQL on this pool, as a core module does (docs/guides/core-api/directory.md).
+	base.Directory, base.CoreStats = module.Directory{}, nil
 	eo := b.cfg.Egress
 	eo.Rules = nil
 	for _, r := range m.Capabilities.Egress {

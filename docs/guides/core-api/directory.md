@@ -2,8 +2,8 @@
 
 Plan v2 §4.2. Seven read functions in schema `core_api` for user pickers, directories and group membership, added by
 `go/internal/migrations/core/202612271000_core_api_directory.sql` (functions) and `202612271001_directory_indexes.sql`
-(indexes). They are in `contracts/core-api/catalog.yaml` (lifecycle `experimental`: no Go SDK uses them yet; the
-signatures may still change once, with a catalog entry, before they become `stable`).
+(indexes). They are in `contracts/core-api/catalog.yaml` (lifecycle `experimental`: the signatures may still change once, with
+a catalog entry, before they become `stable`). The Go SDK over them is `Deps.Directory` (section "Go SDK" below).
 
 Every SQL block of this page runs in `TestCoreAPIDirectoryGuideSQL` (`go/internal/platform/pluginiso`) against the
 migrated schema.
@@ -119,6 +119,84 @@ Members sorted by **name** are not offered: that needs every member joined to `c
 Do not search or sort by name through the views (`ILIKE`, `ORDER BY name` on `users_public` / `users_directory`): the
 `security_barrier` keeps PostgreSQL from using an index there (sequential scan of `core.users`, see
 `docs/guides/plugin-isolation.md`).
+
+## Go SDK: `Deps.Directory` (PR-10)
+
+Plan v2 §5.2. `go/module/directory.go` (public; no internal import) wraps the functions above for an isolated plugin.
+Raw SQL on `core_api` keeps working: the SDK runs the same statements on the same pool.
+
+```go
+type Directory struct {
+	Users       DirectoryUsers       // Get, GetMany, Search, Page
+	Groups      DirectoryGroups      // Get, GetMany, Search, Page
+	Memberships DirectoryMemberships // MembersPage, UserGroupsPage, HasMember
+}
+
+Users.Get(ctx, id) (DirectoryUser, error)                                   // ErrNotFound
+Users.GetMany(ctx, ids) (map[uuid.UUID]DirectoryUser, error)                 // ≤ 500 distinct ids
+Users.Search(ctx, query, PageRequest{After, Limit}) (Page[DirectoryUser], error)
+Users.Page(ctx, PageRequest) (Page[DirectoryUser], error)
+Memberships.MembersPage(ctx, groupID, PageRequest) (Page[GroupMembership], error)
+Memberships.UserGroupsPage(ctx, userID, PageRequest) (Page[GroupMembership], error)
+Memberships.HasMember(ctx, groupID, userID) (bool, error)
+
+module.BatchLoad(ctx, keys, chunk, fetch)   // dedupe, drop zero keys, one fetch per chunk
+module.LoadUsers / LoadGroups / UserNames   // GetMany in chunks of 500
+```
+
+| Call | SQL | Needs `core_read` (approved) | Limit (`PageRequest.Limit`) |
+|---|---|---|---|
+| `Users.Get`, `Users.GetMany` | `users_directory` (else `users_public`, `CreatedAt` zero) `WHERE id = ANY($1)` | `users_directory` or `users_public` | ≤ 500 ids |
+| `Users.Search`, `Users.Page` | `users_search`, `users_page` | `users_directory` | default 50, max 100 |
+| `Groups.Get`, `Groups.GetMany` | `groups_public WHERE id = ANY($1)` | `groups_public` | ≤ 500 ids |
+| `Groups.Search`, `Groups.Page` | `groups_search`, `groups_page` | `groups_public` | default 50, max 100 |
+| `Memberships.MembersPage`, `UserGroupsPage` | `group_members_page`, `user_groups_page` | `group_members_public` | default 50, max 200 |
+| `Memberships.HasMember` | `group_has_member` | `group_members_public` | 1 |
+
+Plan names: `Users.List` = `Users.Page`, `Memberships.ListByGroup` / `ListByUser` / `Contains` = `MembersPage` /
+`UserGroupsPage` / `HasMember`.
+
+- **Pages**: `Page[T]{Items, Next}`. `Next` is an opaque `Cursor` (the keyset of the last row: name and id, or the
+  membership id); pass it as `PageRequest.After`; empty on the last page; a full page always has one (the next may be
+  empty). A cursor of another call (users vs groups vs memberships) or a damaged one is `ErrInvalidArgument`. Cursors
+  are not signed: they only position the plugin's own walk, which raw SQL could start anywhere. A limit ≤ 0 is 50, a
+  limit above the maximum is the maximum (no error).
+- **Errors**: `*module.PermissionError` (`errors.Is(err, module.ErrPermissionDenied)`, `Permission` =
+  `core_read:<view>`) for a capability not approved or a SQLSTATE 42501; `module.ErrNotFound` (`Get`);
+  `module.ErrInvalidArgument` (empty search text, 22023 / 22021 / 22P02 / 54000, more than 500 ids, a bad cursor or
+  range); `module.ErrUnavailable` (connection, pool, `statement_timeout`, call timeout; a timeout also matches
+  `context.DeadlineExceeded`); a cancelled `ctx` returns `context.Canceled`. One call gets at most
+  `module.DirectoryTimeout` (5 s) when `ctx` has no earlier deadline.
+- **Data**: never an e-mail (`Deps.Users` with `users_contact` stays the only way), never an expired membership,
+  no cache.
+
+**Where it runs.** Isolated plugin: `pluginiso.Builder` wires it on the plugin's own pool, as `webkit_plugin_<id>`;
+`plugins.Manager.Seal` wraps it in closures (P7). Before each query the SDK checks the plugin's effective `core_read`
+(manifest narrowed to the approval, re-read on every call: an approval applies without a restart) and returns the
+`PermissionError` without a query; the database then decides again (EXECUTE of PR-04, `core.plugin_may_read`), so a
+wrong Go-level list could never read more (`TestPR10_DirectorySDKAsPluginRole` runs every call with a list that claims
+every view: functions answer 42501, view reads answer no row). **Trusted plugins, core components and plain modules**:
+`Deps.Directory` is zero (`Available()` false) and `Deps.CoreStats` nil. The functions are owned by the migrate role
+and granted to plugin roles only (a split-role deployment's app role has no `USAGE` on `core_api`), and the stats
+functions refuse a core role; a trusted plugin reads `core.*` with SQL on its pool like a core module.
+
+**Enrichment two-step** (plan §4.3): a page of the plugin's rows, then one `UserNames` / `LoadUsers` for their owner
+ids (deduplicated, `uuid.Nil` skipped, 500 per query). Never a query per row, never a JOIN with the views.
+
+```go
+names, err := module.UserNames(ctx, deps.Directory.Users, ownerIDs)
+```
+
+**Statistics** (`Deps.CoreStats`, `docs/guides/reporting.md` §3): `AuditRange(ctx, StatsRange{From, To})` /
+`LoginsRange(...)` over `stats_audit_range` / `stats_logins_range`. UTC days, `[From, To)`; zero range = the last 30
+days including today; only `From` or only `To` = 30 days from / before it; a `To` with a time of day includes that day;
+more than 366 days, empty or reversed is `ErrInvalidArgument` before any query. Needs the approved `core_read`
+`stats_audit_daily` / `stats_logins_daily` and an active plugin. For numbers shown to a person use `Deps.Datasets`.
+
+**Tests**: `go/testkit` has an in-memory fake, `testkit.NewDirectory()` (`AddUser`, `AddGroup`, `AddMember`,
+`Deny(view...)`, `FailWith(err)`, `Calls()` to assert batch loading; `.Directory()` goes in `module.Deps`), with the
+same folding, order, limits and errors, and `testkit.CoreStats`. `Example_enrichment` and `Example_picker`
+(`go/testkit/directory_test.go`) are compiled and run by `go test ./go/testkit`.
 
 ## Indexes and plans
 

@@ -68,6 +68,13 @@ type Deps struct {
 	// Datasets queries the reporting datasets of every active module for the actor in ctx (R2, dataset.go). A
 	// plugin only reaches the ids in capabilities.datasets_read. nil only when the app has no reporting component.
 	Datasets DatasetRegistry
+	// Directory reads users, groups and memberships through the core_api directory functions on the plugin's own
+	// pool, as the plugin role (PR-10, directory.go). Zero (fields nil) for core components, plain modules and trusted
+	// plugins. Deps.Users is unchanged.
+	Directory Directory
+	// CoreStats reads core_api.stats_audit_range / stats_logins_range with the SDK's default range (PR-10). nil outside
+	// isolated plugins.
+	CoreStats CoreStats
 }
 
 // PageCodec signs opaque keyset page tokens: a token carries the sort-key values (as text) of the last row of a page
