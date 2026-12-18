@@ -1,0 +1,15 @@
+# Kiểm tra trước khi bàn giao
+
+Chỉ dùng các mục liên quan đến thay đổi. Đối chiếu [quy ước dự án](../CONVENTIONS.md) nếu cần chi tiết.
+
+| Thay đổi | Bằng chứng nên có |
+|---|---|
+| Hợp đồng HTTP | Spec nguồn, handler, client và test thống nhất cả status lỗi. Giữ tương thích với client hiện tại. |
+| Quyền | Kiểm route ở server và scope của từng bản ghi, kể cả tìm kiếm, batch, export và báo cáo. Thử ID hợp lệ thuộc scope khác. Ẩn nút chỉ là phần UI. |
+| Ghi dữ liệu | Kiểm xung đột phiên bản khi API dùng ETag. Ghi audit nghiệp vụ trong transaction. Thử rollback và kiểm tra không còn tác dụng phụ ngoài ý muốn. |
+| Dữ liệu cá nhân | Chỉ trả trường cần thiết. Tránh đưa token, bí mật hoặc payload nhạy cảm vào log, audit, fixture và output agent. Kiểm nghĩa vụ export/xóa khi lưu PII. |
+| SQL | Bind giá trị, giới hạn trường sort bằng danh sách cho phép. Dùng migration mới khi đổi schema đã phát hành. Đo truy vấn dưới đúng role. |
+| Capability | Review diff quyền sau sync. Không nâng plugin lên trusted để xử lý lỗi quyền. Phân biệt thiếu grant, chưa duyệt và thiếu quyền người dùng. |
+| UI | Dùng component chung, vi/en, kiểm bàn phím, trạng thái chờ, lỗi, rỗng và biến thể sáng/tối có liên quan. |
+
+Khi sửa tài liệu, kiểm tra liên kết tương đối từ chính tệp Markdown. Đối chiếu tên method, props và cờ CLI với [nguồn đang chạy](LOOKUP.md). Ghi rõ đâu là ví dụ nghiệp vụ giả định.

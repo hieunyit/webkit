@@ -1,0 +1,7 @@
+# CRUD và phân trang
+
+Dùng `Routes(r module.Router)` để khai báo route bên dưới `/api/v1`. Mỗi route chọn một trong `module.Require(...)`, `Authenticated()`, `Public()`. Với tài nguyên có scope, dùng mẫu trong [RBAC](permissions.md). Xem [Inventory routes](../../../plugins/inventory/backend/module.go) và [handlers](../../../plugins/inventory/backend/handlers.go).
+
+- List keyset dùng `pagination.ParseList(r, d.Pages, schema)` để đọc tham số theo `query.Schema`. Truy vấn bằng cột filter/sort khai báo trước, bind giá trị, lấy dư một dòng rồi gọi `pagination.ListPage(l, items, keyOf, total)`. Token phụ thuộc filter hiện tại. Chỉ tính tổng khi client yêu cầu và áp dụng cùng điều kiện scope. Xem [list helper](../../../go/platform/pagination/list.go) và [Inventory store](../../../plugins/inventory/backend/store.go).
+- PATCH dùng `module.MergePatch()` và `module.RequireIfMatch()`. Với `crud.Rows[T]{Lock, Store, Version}`, gọi `rows.Update(r, tx, id, edit, fields...)` trong `module.Write`. `Lock` dùng `FOR UPDATE`, `Store` cập nhật có điều kiện version, `edit` thay map/slice bằng bản mới. Khi diff rỗng, trả `nil` Change để giữ version và audit. Xem [Rows](../../../go/platform/crud/crud.go).
+- Kiểm tra PATCH thiếu If-Match trả 428, ETag cũ trả 412, sai media type trả 415. Kiểm tra ETag sau ghi và chạy `go test ./go/platform/crud ./plugins/inventory/backend`. Xem [test PATCH](../../../plugins/inventory/backend/l4_test.go).
