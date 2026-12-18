@@ -54,7 +54,21 @@ function goCheck(field) {
         }`;
 }
 
-export function crudProfile({ id, resource, P, display, gomod, migrationName, fields = [] }) {
+export function crudProfile({ id, resource, P, display, gomod, migrationName, fields = [], directory = false }) {
+  // directory (new --profile): every record keeps its owner (the user who created it) and the API shows the owner's
+  // name, read through the Directory SDK (capabilities.use: [iam.directory], module.UserNames: one batched read).
+  const ownerProps = directory
+    ? `
+        owner_id:
+          type: [string, 'null']
+          format: uuid
+          description: Người tạo (user id); null khi tạo bởi service account
+          readOnly: true
+        owner_name:
+          type: [string, 'null']
+          description: Tên người tạo, đọc qua Directory SDK (iam.directory); null khi không đọc được
+          readOnly: true`
+    : '';
   const collection = `/${resource}`;
   const today = new Date().toISOString().slice(0, 10);
   const core = '../../../api/core.openapi.yaml#/components';
@@ -276,7 +290,7 @@ components:
   schemas:
     ${P}Item:
       type: object
-      required: [id, name, status, attributes, version, created_at, updated_at]
+      required: [id, name, status, attributes, version, created_at, updated_at${directory ? ', owner_id, owner_name' : ''}]
       additionalProperties: false
       properties:
         id:
@@ -299,7 +313,7 @@ components:
           readOnly: true
         updated_at:
           $ref: '${core}/schemas/Timestamp'
-          readOnly: true
+          readOnly: true${ownerProps}
 ${attrsSchema(`${P}Attributes`, false, true)}
     ${P}Create:
       type: object
@@ -350,17 +364,20 @@ ${[...fieldImports].sort().map((p) => `    "${p}"`).join('\n')}
 // requiredAttributes must be present on every record.
 var requiredAttributes = []string{${required.map((n) => JSON.stringify(n)).join(', ')}}
 
-// filterableAttributes may be filtered with ?attrs.<name>=<value> on the list.
+${filterable.length ? `// filterableAttributes may be filtered with ?attrs.<name>=<value> on the list.
 var filterableAttributes = map[string]bool{${filterable.map((f) => `${JSON.stringify(f.name)}: true`).join(', ')}}
 
-// validateAttribute checks one value. known is false for a name that is not a field.
-func validateAttribute(name string, raw json.RawMessage) (known, valid bool) {
+` : ''}// validateAttribute checks one value. known is false for a name that is not a field.
+${fields.length ? `func validateAttribute(name string, raw json.RawMessage) (known, valid bool) {
     switch name {
-${fields.map(goCheck).join('\n')}${fields.length ? '\n' : ''}    default:
+${fields.map(goCheck).join('\n')}
+    default:
         return false, false
     }
     return true, true
-}
+}` : `func validateAttribute(string, json.RawMessage) (known, valid bool) {
+    return false, false // no custom field yet (webkit-plugin new --crud --fields)
+}`}
 
 // attributeErrors returns the problems of a complete attributes object (sorted, for a stable 422).
 func attributeErrors(attrs map[string]json.RawMessage) []apierr.FieldError {
@@ -424,12 +441,14 @@ type Item struct {
     Attributes map[string]json.RawMessage \`json:"attributes" db:"attributes"\`
     Version    int64                      \`json:"version" db:"version"\`
     CreatedAt  time.Time                  \`json:"created_at" db:"created_at"\`
-    UpdatedAt  time.Time                  \`json:"updated_at" db:"updated_at"\`
+    UpdatedAt  time.Time                  \`json:"updated_at" db:"updated_at"\`${directory ? `
+    OwnerID    *uuid.UUID                 \`json:"owner_id" db:"owner_id"\`
+    OwnerName  *string                    \`json:"owner_name" db:"-"\` // withOwnerNames (directory.go)` : ''}
 }
 
 const (
-    selectItem = \`SELECT t.id, t.name, t.status, t.attributes, t.version, t.created_at, t.updated_at FROM ${id}.${id} t\`
-    returning  = \`RETURNING id, name, status, attributes, version, created_at, updated_at\`
+    selectItem = \`SELECT t.id, t.name, t.status, t.attributes, t.version, t.created_at, t.updated_at${directory ? ', t.owner_id' : ''} FROM ${id}.${id} t\`
+    returning  = \`RETURNING id, name, status, attributes, version, created_at, updated_at${directory ? ', owner_id' : ''}\`
 )
 
 // listSchema is the allowlist of filters and sort keys of GET ${collection} (platform/query): status, created_at
@@ -471,8 +490,13 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
         Fetch: func(ctx context.Context, where string, args []any, orderBy string, limit int) ([]Item, error) {
             // where and orderBy are built by platform/query from the allowlist above, never from raw input.
             rows, _ := m.deps.DB.Query(ctx, fmt.Sprintf("%s WHERE %s ORDER BY %s LIMIT %d", selectItem, where, orderBy, limit), args...)
-            return pgx.CollectRows(rows, pgx.RowToStructByName[Item])
-        },
+${directory ? `            items, err := pgx.CollectRows(rows, pgx.RowToStructByName[Item])
+            if err != nil {
+                return nil, err
+            }
+            return items, withOwnerNames(ctx, m.deps.Directory, items) // one batched read for the page, never per row
+` : `            return pgx.CollectRows(rows, pgx.RowToStructByName[Item])
+`}        },
         Count: func(ctx context.Context, where string, args []any) (n int64, err error) {
             err = m.deps.DB.QueryRow(ctx, "SELECT count(*) FROM ${id}.${id} t WHERE "+where, args...).Scan(&n)
             return n, err
@@ -495,7 +519,11 @@ func (m *Module) handleGet(w http.ResponseWriter, r *http.Request) {
     if etag.CheckIfNoneMatch(w, r, it.Version) {
         return
     }
-    httpx.JSON(w, http.StatusOK, it)
+${directory ? `    if it, err = m.withOwnerName(r.Context(), it); err != nil {
+        httpx.Fail(w, r, err)
+        return
+    }
+` : ''}    httpx.JSON(w, http.StatusOK, it)
 }
 
 type createBody struct {
@@ -523,8 +551,9 @@ func (m *Module) handleCreate(w http.ResponseWriter, r *http.Request) {
         return
     }
     it, err := module.Write(r.Context(), m.deps, func(tx pgx.Tx) (Item, *module.Change, error) {
-        it, err := one(r.Context(), tx, \`INSERT INTO ${id}.${id} (id, name, status, attributes) VALUES ($1, $2, $3, $4) \`+returning,
-            db.NewID(), strings.TrimSpace(body.Name), body.Status, body.Attributes)
+${directory ? `        it, err := one(r.Context(), tx, \`INSERT INTO ${id}.${id} (id, name, status, attributes, owner_id) VALUES ($1, $2, $3, $4, $5) \`+returning,
+            db.NewID(), strings.TrimSpace(body.Name), body.Status, body.Attributes, ownerOf(r.Context()))` : `        it, err := one(r.Context(), tx, \`INSERT INTO ${id}.${id} (id, name, status, attributes) VALUES ($1, $2, $3, $4) \`+returning,
+            db.NewID(), strings.TrimSpace(body.Name), body.Status, body.Attributes)`}
         return it, &module.Change{Audit: module.AuditEntry{Action: "${id}.create", TargetType: "${id}", TargetID: it.ID,
             Changes: map[string]any{"name": it.Name, "status": it.Status, "attributes": it.Attributes}}}, err
     })
@@ -532,7 +561,11 @@ func (m *Module) handleCreate(w http.ResponseWriter, r *http.Request) {
         httpx.Fail(w, r, err)
         return
     }
-    etag.Set(w, it.Version)
+${directory ? `    if it, err = m.withOwnerName(r.Context(), it); err != nil {
+        httpx.Fail(w, r, err)
+        return
+    }
+` : ''}    etag.Set(w, it.Version)
     w.Header().Set("Location", "/api/v1${collection}/"+it.ID.String())
     httpx.JSON(w, http.StatusCreated, it)
 }
@@ -602,7 +635,11 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
         httpx.Fail(w, r, err)
         return
     }
-    etag.Set(w, it.Version)
+${directory ? `    if it, err = m.withOwnerName(r.Context(), it); err != nil {
+        httpx.Fail(w, r, err)
+        return
+    }
+` : ''}    etag.Set(w, it.Version)
     httpx.JSON(w, http.StatusOK, it)
 }
 
@@ -761,7 +798,10 @@ func TestCRUD(t *testing.T) {
     if created.Code != http.StatusCreated || created.Header().Get("Location") == "" || created.JSON()["name"] != "First" {
         t.Fatalf("create: %d %s", created.Code, created.Body)
     }
-    id, _ := created.JSON()["id"].(string)
+    id, _ := created.JSON()["id"].(string)${directory ? `
+    if created.JSON()["owner_id"] != e.Actor.String() {
+        t.Fatalf("owner_id %v, want the actor %s", created.JSON()["owner_id"], e.Actor)
+    }` : ''}
     path := "/api/v1${collection}/" + id
     tag := etagOf(t, created)
 
@@ -1075,7 +1115,15 @@ ${filterable.map((f) => `          'attrs.${f.name}': (url.${f.name} || undefine
         enableSorting: false,
         meta: { hideOnMobile: true }, // shown in the edit dialog
         cell: ({ row }: { row: { original: Item } }) => display(f, (row.original.attributes as Record<string, unknown>)[f.name], t, i18n.language),
-      })),
+      })),${directory ? `
+      {
+        id: 'owner',
+        header: t('fields.owner'),
+        enableSorting: false,
+        meta: { hideOnMobile: true },
+        // owner_name: read by the backend through the Directory SDK (iam.directory); null when it cannot be read
+        cell: ({ row }: { row: { original: Item } }) => row.original.owner_name ?? '—',
+      },` : ''}
       {
         id: 'updated_at',
         accessorKey: 'updated_at',
@@ -1386,6 +1434,7 @@ export function EditDialog({ itemId, canWrite, onClose }: { itemId: string; canW
             name: vi ? 'Tên' : 'Name',
             status: vi ? 'Trạng thái' : 'Status',
             updated_at: vi ? 'Cập nhật' : 'Updated',
+            ...(directory ? { owner: vi ? 'Người tạo' : 'Owner' } : {}),
             ...Object.fromEntries(fields.map((f) => [f.name, f.label[lang]])),
           },
           status: { active: vi ? 'Đang dùng' : 'Active', archived: vi ? 'Đã lưu trữ' : 'Archived' },
@@ -1421,16 +1470,133 @@ export function EditDialog({ itemId, canWrite, onClose }: { itemId: string; canW
     );
   };
 
+  const directoryGo = goSrc(`package backend
+
+// Owner names through the Directory SDK (docs/guides/core-api/directory.md): plugin.yaml declares
+// capabilities.use: [iam.directory] (core_api.users_public + users_directory, no e-mail), so the plugin role may read
+// user names; module.UserNames reads every owner of a page in one batched query (chunks of
+// module.DirectoryMaxBatch ids), never one query per row.
+
+import (
+    "context"
+
+    "github.com/google/uuid"
+
+    "github.com/hieunyit/webkit/go/module"
+)
+
+// ownerOf is the user who makes the request (nil for a service account): the owner of a new record.
+func ownerOf(ctx context.Context) *uuid.UUID {
+    if a, ok := module.ActorFrom(ctx); ok && a.SubjectType == "user" && a.ID != uuid.Nil {
+        return &a.ID
+    }
+    return nil
+}
+
+// withOwnerNames sets OwnerName on every item whose owner the directory knows. The directory exists for an isolated
+// plugin only (Deps.Directory is zero for a trusted plugin and in testkit.NewWithDB): there the names stay null. A
+// directory error (e.g. the approval of iam.directory was withdrawn: module.ErrPermissionDenied) is returned.
+func withOwnerNames(ctx context.Context, dir module.Directory, items []Item) error {
+    if !dir.Available() {
+        return nil
+    }
+    ids := make([]uuid.UUID, 0, len(items))
+    for _, it := range items {
+        if it.OwnerID != nil {
+            ids = append(ids, *it.OwnerID)
+        }
+    }
+    if len(ids) == 0 {
+        return nil
+    }
+    names, err := module.UserNames(ctx, dir.Users, ids)
+    if err != nil {
+        return err
+    }
+    for i := range items {
+        if items[i].OwnerID == nil {
+            continue
+        }
+        if name, ok := names[*items[i].OwnerID]; ok {
+            items[i].OwnerName = &name
+        }
+    }
+    return nil
+}
+
+// withOwnerName is withOwnerNames for one item.
+func (m *Module) withOwnerName(ctx context.Context, it Item) (Item, error) {
+    items := []Item{it}
+    err := withOwnerNames(ctx, m.deps.Directory, items)
+    return items[0], err
+}
+`);
+  const directoryTest = goSrc(`package backend
+
+import (
+    "context"
+    "errors"
+    "testing"
+
+    "github.com/google/uuid"
+
+    "github.com/hieunyit/webkit/go/module"
+    "github.com/hieunyit/webkit/go/testkit"
+)
+
+// Owner names come from the Directory SDK, here its in-memory fake (testkit.NewDirectory): no database needed.
+func TestOwnerNames(t *testing.T) {
+    ctx := context.Background()
+    dir := testkit.NewDirectory()
+    an := dir.AddUser("Nguyễn Văn An")
+    gone := uuid.New() // not (or no longer) in the directory
+    items := []Item{{OwnerID: &an.ID}, {OwnerID: &an.ID}, {OwnerID: &gone}, {}}
+    if err := withOwnerNames(ctx, dir.Directory(), items); err != nil {
+        t.Fatal(err)
+    }
+    if items[0].OwnerName == nil || *items[0].OwnerName != an.Name || items[1].OwnerName == nil {
+        t.Fatalf("owner names not set: %+v", items)
+    }
+    if items[2].OwnerName != nil || items[3].OwnerName != nil {
+        t.Fatalf("unknown or missing owner must stay null: %+v", items[2:])
+    }
+    if dir.Calls() != 1 {
+        t.Fatalf("%d directory calls for one page, want 1 (batched)", dir.Calls())
+    }
+}
+
+func TestOwnerNamesWithoutDirectory(t *testing.T) {
+    items := []Item{{OwnerID: new(uuid.UUID)}}
+    // Deps.Directory is zero outside an isolated plugin: no names, no error.
+    if err := withOwnerNames(context.Background(), module.Directory{}, items); err != nil || items[0].OwnerName != nil {
+        t.Fatalf("got %v, %+v", err, items[0])
+    }
+}
+
+func TestOwnerNamesPermissionDenied(t *testing.T) {
+    dir := testkit.NewDirectory()
+    an := dir.AddUser("An")
+    dir.Deny("users_directory", "users_public") // what the plugin role sees without an approved iam.directory
+    err := withOwnerNames(context.Background(), dir.Directory(), []Item{{OwnerID: &an.ID}})
+    if !errors.Is(err, module.ErrPermissionDenied) {
+        t.Fatalf("got %v, want module.ErrPermissionDenied", err)
+    }
+}
+`);
+
   return {
     [`api/${id}.openapi.yaml`]: spec,
     [`backend/migrations/${migrationName}`]: `-- +goose Up
 -- Custom fields (attributes) and the index of the default sort. Every object is qualified with the schema ${id}:
 -- the server refuses any other migration of a plugin.
-ALTER TABLE ${id}.${id} ADD COLUMN attributes jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE ${id}.${id} ADD COLUMN attributes jsonb NOT NULL DEFAULT '{}'::jsonb;${directory ? `
+-- The user who created the record (core user id; no foreign key: core.* is out of reach of the plugin role).
+ALTER TABLE ${id}.${id} ADD COLUMN owner_id uuid;` : ''}
 CREATE INDEX IF NOT EXISTS ${id}_created_idx ON ${id}.${id} (created_at DESC, id);
 
 -- +goose Down
-DROP INDEX IF EXISTS ${id}.${id}_created_idx;
+DROP INDEX IF EXISTS ${id}.${id}_created_idx;${directory ? `
+ALTER TABLE ${id}.${id} DROP COLUMN owner_id;` : ''}
 ALTER TABLE ${id}.${id} DROP COLUMN attributes;
 `,
     'backend/plugin.go': pluginGo,
@@ -1438,6 +1604,7 @@ ALTER TABLE ${id}.${id} DROP COLUMN attributes;
     'backend/fields.go': fieldsGo,
     'backend/plugin_test.go': manifestTest,
     'backend/crud_test.go': crudTest,
+    ...(directory ? { 'backend/directory.go': directoryGo, 'backend/directory_test.go': directoryTest } : {}),
     'frontend/index.ts': `import { defineModule } from '@hieunyit/webkit-core';
 
 export default defineModule({
@@ -1492,7 +1659,8 @@ and checks every response against \`api/${id}.openapi.yaml\`).
 | \`frontend/pages/ListPage.tsx\` | list with search, filters, sort and pages in the URL; a row opens the record (\`?item=<id>\`) |
 | \`frontend/pages/ItemDialogs.tsx\` | create, edit (412 compare dialog) and delete |
 | \`frontend/fields.ts\` | the custom fields on the web side: form rules and display |
-
+${directory ? `| \`backend/directory.go\` | owner of each record and its name through the Directory SDK (\`capabilities.use: [iam.directory]\`, \`module.UserNames\`: one batched read per page); tested with \`testkit.NewDirectory\` |
+` : ''}
 A custom field is declared in three places that must agree: \`backend/fields.go\`, \`${P}Attributes\` in the spec, and
 \`frontend/fields.ts\` (+ its labels in \`frontend/i18n\`). Review permissions, scopes and business rules before production use.
 Run \`make plugin-sync\` after changing the manifest or the spec.
