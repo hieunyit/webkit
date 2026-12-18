@@ -294,10 +294,12 @@ func TestCoreAPICatalogDrivesProvisioning(t *testing.T) {
 	}
 }
 
-// TestCoreAPICatalogGrantsMatchSQL (PR-04): the capability of each catalog function (grant: capability) is the one
-// core.core_api_function_capability maps it to, so pluginiso.Provision and core.plugin_core_api_apply grant EXECUTE
-// on the same functions; a core_api function the migrations add without mapping it is never granted, whatever the
-// manifest declares (plan v2 rule: a new read function is not granted by default).
+// TestCoreAPICatalogGrantsMatchSQL (PR-04, PR-15E): core.core_api_function_grants declares exactly the catalog
+// functions (grant: capability), each by its full signature (Object.SQLSignature: schema, name, argument types) with
+// the catalog capability, and each signature resolves to the one core_api function of that name. So pluginiso.Provision
+// (GRANT ... ON FUNCTION <SQLSignature>) and core.plugin_core_api_apply grant EXECUTE on the same pg_proc rows; a
+// core_api function the migrations add without declaring its signature (a new name or an overload) is never granted,
+// whatever the manifest declares (plan v2 rule: a new read function is not granted by default).
 func TestCoreAPICatalogGrantsMatchSQL(t *testing.T) {
 	pool := connectDB(t)
 	ctx := context.Background()
@@ -306,18 +308,58 @@ func TestCoreAPICatalogGrantsMatchSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	for _, o := range corecatalog.Default().Functions() {
-		var c *string
-		if err := tx.QueryRow(ctx, `SELECT core.core_api_function_capability($1)`, o.ID).Scan(&c); err != nil {
+	type decl struct {
+		capability string
+		resolved   *string // core_api.<name> of the function the signature resolves to
+	}
+	rows, err := tx.Query(ctx, `SELECT m.signature, m.capability,
+		  (SELECT n.nspname || '.' || p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.oid = m.fn)
+		FROM core.core_api_function_grants() m`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDecl := map[string]decl{}
+	for rows.Next() {
+		var sig string
+		var d decl
+		if err := rows.Scan(&sig, &d.capability, &d.resolved); err != nil {
 			t.Fatal(err)
 		}
-		if o.Grant != corecatalog.GrantCapability || c == nil || *c != o.Capability {
-			t.Errorf("core_api.%s: catalog grant %s capability %s, SQL capability %v", o.ID, o.Grant, o.Capability, c)
+		if _, dup := sqlDecl[sig]; dup {
+			t.Errorf("%s declared twice in core.core_api_function_grants", sig)
+		}
+		sqlDecl[sig] = d
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	catSigs := map[string]bool{}
+	for _, o := range corecatalog.Default().Functions() {
+		sig := o.SQLSignature()
+		catSigs[sig] = true
+		d, ok := sqlDecl[sig]
+		if o.Grant != corecatalog.GrantCapability || !ok || d.capability != o.Capability {
+			t.Errorf("%s: catalog grant %s capability %s, SQL declaration %+v (declared %v)", sig, o.Grant, o.Capability, d, ok)
+		}
+		if ok && (d.resolved == nil || *d.resolved != corecatalog.Schema+"."+o.ID) {
+			t.Errorf("%s: the SQL declaration resolves to %v, want the function %s.%s", sig, d.resolved, corecatalog.Schema, o.ID)
 		}
 		if !(pluginiso.Grants{AuditActions: []string{"x.y"}, EventsPublish: []string{"x.y"}, Jobs: []string{"x.y"}, Notify: true,
 			CoreRead: corecatalog.ViewNames()}).HasCapability(o.Capability) {
 			t.Errorf("core_api.%s: capability %s unknown to pluginiso.Grants.HasCapability", o.ID, o.Capability)
 		}
+	}
+	for sig := range sqlDecl {
+		if !catSigs[sig] {
+			t.Errorf("%s is declared in core.core_api_function_grants but is not a catalog function signature", sig)
+		}
+	}
+	var unexpected []string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(fn::text), '{}') FROM core.core_api_unexpected_functions()`).Scan(&unexpected); err != nil {
+		t.Fatal(err)
+	}
+	if len(unexpected) > 0 {
+		t.Fatalf("core_api functions without a declared signature: %v", unexpected)
 	}
 	if _, err := tx.Exec(ctx, `CREATE FUNCTION core_api.zz_users_search(text) RETURNS SETOF uuid LANGUAGE sql AS 'SELECT NULL::uuid'`); err != nil {
 		t.Fatal(err)
@@ -344,11 +386,16 @@ func TestCoreAPICatalogGrantsMatchSQL(t *testing.T) {
 	if err := tx.QueryRow(ctx, `SELECT core.plugin_core_api_allowed('zzgrant')`).Scan(&allowed); err != nil {
 		t.Fatal(err)
 	}
-	var want []string
+	var want []string // the views by name, the functions by declared signature
 	for _, o := range corecatalog.Default().Objects {
-		want = append(want, o.ID)
+		if o.Kind == corecatalog.KindFunction {
+			want = append(want, o.SQLSignature())
+		} else {
+			want = append(want, o.ID)
+		}
 	}
 	slices.Sort(want)
+	slices.Sort(allowed) // SQL orders with the database collation
 	if !slices.Equal(allowed, want) {
 		t.Fatalf("every capability declared and approved: allowed %v, want the whole catalog %v (and never zz_users_search)", allowed, want)
 	}

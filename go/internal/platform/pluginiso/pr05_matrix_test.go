@@ -373,13 +373,19 @@ func TestPR05_LifecycleMatrix(t *testing.T) {
 			if err := e.core.QueryRow(ctx, `SELECT core.plugin_core_api_allowed($1)`, pa).Scan(&allowed); err != nil {
 				t.Fatal(err)
 			}
-			var want []string
+			var want []string // views by name, functions by declared signature (PR-15E)
 			for _, o := range corecatalog.Default().Objects {
-				if prExpect(o, sc) != outPriv {
+				if prExpect(o, sc) == outPriv {
+					continue
+				}
+				if o.Kind == corecatalog.KindFunction {
+					want = append(want, o.SQLSignature())
+				} else {
 					want = append(want, o.ID)
 				}
 			}
 			slices.Sort(want)
+			slices.Sort(allowed)
 			if !slices.Equal(allowed, want) {
 				t.Errorf("%s: core.plugin_core_api_allowed = %v, want %v", sc.name, allowed, want)
 			}

@@ -21,8 +21,9 @@ import (
 //	Groups.*                   groups_public
 //	Memberships.*              group_members_public
 //
-// A call without the capability returns a *PermissionError (errors.Is ErrPermissionDenied) naming it. No e-mail is
-// ever returned (users_contact stays Deps.Users with core_read users_contact), nothing is cached.
+// A call without the approved capability returns a *PermissionError (errors.Is ErrPermissionDenied) naming it, never an
+// empty result (an empty page means the directory has no such row). Deps.Capabilities.Has / Require answer the same
+// question up front. No e-mail is ever returned (users_contact stays Deps.Users with core_read users_contact), nothing is cached.
 
 // Directory limits: the SQL limits of the core_api functions (core.core_api_limit) and the batch size of the
 // documented "= ANY" read.
@@ -55,8 +56,8 @@ type PageRequest struct {
 	Limit int
 }
 
-// Page is one keyset page. Next is empty on the last page; a full page always has a Next (the following page may be
-// empty). There is never a total count.
+// Page is one keyset page. Next is empty on the last page and set only when at least one more row exists (the SDK
+// reads one row ahead), so a following page is never empty. There is never a total count.
 type Page[T any] struct {
 	Items []T
 	Next  Cursor
@@ -130,15 +131,16 @@ type DirectoryMemberships interface {
 	HasMember(ctx context.Context, groupID, userID uuid.UUID) (bool, error)
 }
 
-// Directory groups the readers. Its fields are nil for core components, plain modules and trusted plugins (they
-// read core.* with SQL; see the guide): check Available before use when the code may run there.
+// Directory groups the readers. Isolated and trusted plugins get them (the trusted ones answered from core.* with the
+// same statements); the fields are nil for core components and plain modules (they read core.* with SQL; see the
+// guide): check Available before use when the code may run there.
 type Directory struct {
 	Users       DirectoryUsers
 	Groups      DirectoryGroups
 	Memberships DirectoryMemberships
 }
 
-// Available reports whether the directory is wired (an isolated plugin).
+// Available reports whether the directory is wired (a plugin).
 func (d Directory) Available() bool { return d.Users != nil && d.Groups != nil && d.Memberships != nil }
 
 // BatchLoad is the "enrichment two-step" loader (plan v2 §4.3): it drops duplicate and zero keys, splits the rest
@@ -204,7 +206,7 @@ func UserNames(ctx context.Context, u DirectoryUsers, ids []uuid.UUID) (map[uuid
 	return out, nil
 }
 
-var errDirectoryUnavailable = fmt.Errorf("directory not available (isolated plugins only): %w", ErrUnavailable)
+var errDirectoryUnavailable = fmt.Errorf("directory not available (plugins only): %w", ErrUnavailable)
 
 // ---- system statistics without an actor (plan v2 §4.4, core_api.stats_audit_range / stats_logins_range) ----
 

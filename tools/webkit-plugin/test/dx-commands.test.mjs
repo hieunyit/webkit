@@ -124,7 +124,7 @@ test('explain: effective set, approval hash and the state against git', () => {
   }
 });
 
-test('doctor: clean plugin passes; missing capability, stale generated file and trusted SDK use are coded', () => {
+test('doctor: clean plugin passes; missing capability, stale generated file are coded; the Directory SDK is allowed in a trusted plugin', () => {
   const root = repoWithAssets();
   try {
     let r = run(root, ['doctor', 'assets']);
@@ -146,7 +146,8 @@ test('doctor: clean plugin passes; missing capability, stale generated file and 
     assert.equal(run(root, ['new', 'core_ext', '--isolation', 'trusted', '--no-gen-api']).status, 0);
     write(root, 'plugins/core_ext/backend/names.go', 'package backend\n\nimport (\n\t"context"\n\n\t"github.com/hieunyit/webkit/go/module"\n)\n\nfunc (m *Module) names(ctx context.Context) { _, _ = module.UserNames(ctx, m.deps.Directory.Users, nil) }\n');
     r = run(root, ['doctor', 'core_ext']);
-    assert.match(r.stdout, /WEBKIT-SDK-001: plugins\/core_ext\/backend\/names\.go:9 uses the Directory SDK, but isolation is trusted/);
+    assert.doesNotMatch(r.stdout, /WEBKIT-SDK-001/); // plan v2 A3: a trusted plugin has the Directory SDK too
+    assert.match(r.stdout, /WEBKIT-SDK-002: plugins\/core_ext\/backend\/names\.go:9 uses the Directory SDK without Directory\.Available\(\)/);
   } finally {
     rm(root);
   }

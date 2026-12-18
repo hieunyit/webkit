@@ -19,6 +19,10 @@ import (
 //     state or approval change (plugins.Manager), so a narrowed approval takes the privilege away at once.
 //   - verification (both modes, verifyCoreAPI): the role holds exactly core.plugin_core_api_allowed(<id>) in core_api
 //     and PUBLIC holds nothing there; otherwise the provisioning fails with the statements that fix it.
+//   - functions by full signature (PR-15E, migration 202612281400_core_api_function_signatures.sql): a function is
+//     granted only when its pg_proc row is the one a signature of core.core_api_function_grants resolves to (schema,
+//     name, argument types), never by name. An overload of a declared name that is not declared itself is never
+//     granted, and the verification fails on it (core.core_api_unexpected_functions).
 
 // ApplyCoreAPI runs core.plugin_core_api_apply for plugin id ("" = every plugin role, including a webkit_plugin_*
 // role whose core.plugin_grants row is gone, which loses everything). Idempotent; safe to re-run.
@@ -36,7 +40,8 @@ func ApplyCoreAPI(ctx context.Context, q Querier, id string) error {
 
 // verifyCoreAPI fails when role RoleName(g.ID) holds anything in schema core_api beyond what
 // core.plugin_core_api_allowed gives it (SELECT on approved views, EXECUTE on functions of approved capabilities),
-// lacks one of those, or when PUBLIC holds a privilege there. Privileges inherited from another role need a membership,
+// lacks one of those, when PUBLIC holds a privilege there, or when core_api has an undeclared overload of a declared
+// function (PR-15E). Privileges inherited from another role need a membership,
 // which verifyIsolation refuses.
 func verifyCoreAPI(ctx context.Context, tx pgx.Tx, g Grants) error {
 	role := RoleName(g.ID)
@@ -44,8 +49,9 @@ func verifyCoreAPI(ctx context.Context, tx pgx.Tx, g Grants) error {
 	WITH want AS (SELECT unnest(core.plugin_core_api_allowed($1)) AS name),
 	     rel AS (SELECT c.oid, c.relname::text AS name, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 	              WHERE n.nspname = 'core_api' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')),
-	     fn AS (SELECT p.oid, p.proname::text AS name FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-	             WHERE n.nspname = 'core_api')
+	     fn AS (SELECT p.oid, p.oid IN (SELECT m.fn::oid FROM core.core_api_function_grants() m
+	                                     WHERE m.fn IS NOT NULL AND m.signature IN (SELECT name FROM want)) AS wanted
+	              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'core_api')
 	SELECT * FROM (
 	  SELECT 'missing view' AS what, quote_ident(rel.name) AS obj FROM rel
 	   WHERE rel.relkind = 'v' AND rel.name IN (SELECT name FROM want) AND NOT has_table_privilege($2, rel.oid, 'SELECT')
@@ -63,12 +69,14 @@ func verifyCoreAPI(ctx context.Context, tx pgx.Tx, g Grants) error {
 	      OR EXISTS (SELECT 1 FROM pg_attribute a, aclexplode(a.attacl) x WHERE a.attrelid = rel.oid AND a.attacl IS NOT NULL AND x.grantee = 0)
 	  UNION ALL
 	  SELECT 'missing function', fn.oid::regprocedure::text FROM fn
-	   WHERE fn.name IN (SELECT name FROM want) AND NOT has_function_privilege($2, fn.oid, 'EXECUTE')
+	   WHERE fn.wanted AND NOT has_function_privilege($2, fn.oid, 'EXECUTE')
 	  UNION ALL
 	  SELECT 'extra function', fn.oid::regprocedure::text FROM fn
-	   WHERE fn.name NOT IN (SELECT name FROM want) AND has_function_privilege($2, fn.oid, 'EXECUTE')
+	   WHERE NOT fn.wanted AND has_function_privilege($2, fn.oid, 'EXECUTE')
 	  UNION ALL
 	  SELECT 'public function', fn.oid::regprocedure::text FROM fn WHERE has_function_privilege('public', fn.oid, 'EXECUTE')
+	  UNION ALL
+	  SELECT 'undeclared overload', u.fn::text FROM core.core_api_unexpected_functions() u WHERE u.overload
 	) s ORDER BY 1, 2`, g.ID, role)
 	if err != nil {
 		return err
@@ -94,6 +102,8 @@ func verifyCoreAPI(ctx context.Context, tx pgx.Tx, g Grants) error {
 			fix = "REVOKE ALL ON core_api." + p.obj + " FROM " + ident(role)
 		case "public relation":
 			fix = "REVOKE ALL ON core_api." + p.obj + " FROM PUBLIC"
+		case "undeclared overload":
+			fix = "DROP FUNCTION " + p.obj + ", or declare its signature in core.core_api_function_grants and contracts/core-api/catalog.yaml"
 		case "missing function":
 			fix = "GRANT EXECUTE ON FUNCTION " + p.obj + " TO " + ident(role)
 		case "extra function":
@@ -104,5 +114,5 @@ func verifyCoreAPI(ctx context.Context, tx pgx.Tx, g Grants) error {
 		msgs = append(msgs, p.what+" "+p.obj+" (fix: "+fix+")")
 	}
 	return fmt.Errorf("pluginiso: plugin %s: role %s does not hold exactly the core_api privileges of its approved manifest "+
-		"(a grant by another grantor, or PUBLIC): %s", g.ID, role, strings.Join(msgs, "; "))
+		"(a grant by another grantor, PUBLIC, or an undeclared overload): %s", g.ID, role, strings.Join(msgs, "; "))
 }

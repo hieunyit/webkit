@@ -229,8 +229,8 @@ objects:
 
   # ---- functions: SECURITY DEFINER, search_path pg_catalog, pg_temp, EXECUTE revoked from PUBLIC. EXECUTE is granted
   # ---- only to a plugin role whose approved manifest gives the capability named in `capability` a non-empty value
-  # ---- (grant: capability; pluginiso.Provision, core.plugin_core_api_apply, core.core_api_function_capability in
-  # ---- 202612261000_core_api_grants.sql). The function still checks the caller itself (core.plugin_caller:
+  # ---- (grant: capability; pluginiso.Provision, core.plugin_core_api_apply, core.core_api_function_grants in
+  # ---- 202612281400_core_api_function_signatures.sql, keyed by the full signature, never by the name alone). The function still checks the caller itself (core.plugin_caller:
   # ---- session_user -> core.plugin_grants, narrowed by the approval) against that capability. Order = the historical
   # ---- order of the GRANT EXECUTE.
   - id: publish_event
@@ -340,8 +340,8 @@ objects:
     defined_in: 202612201100_core_api.sql
 
   # ---- directory read functions (PR-07, PR-08; plan v2 §4.2): capability core_read:<view>. EXECUTE only for a plugin
-  # ---- role whose provisioned core_read lists the view and whose approval covers it (core.core_api_function_capability,
-  # ---- core.plugin_core_api_allowed in 202612271000_core_api_directory.sql); the body gates the caller with
+  # ---- role whose provisioned core_read lists the view and whose approval covers it (core.core_api_function_grants,
+  # ---- core.plugin_core_api_allowed in 202612281400_core_api_function_signatures.sql); the body gates the caller with
   # ---- core.plugin_may_read('<view>') like the view (same data obligations) and returns exactly the view's columns.
   # ---- Keyset pagination with id tie-breaker, hard limits in SQL, no e-mail. experimental until the Go SDK (Agent 07)
   # ---- has used them for one release. Guide: docs/guides/core-api/directory.md.

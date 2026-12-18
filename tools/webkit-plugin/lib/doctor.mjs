@@ -191,12 +191,8 @@ function codeChecks(root, id, p, report) {
   const dirAt = firstMatch(p.dir, goFiles, DIRECTORY_USE_RE);
   if (dirAt) {
     found++;
-    if (isolationOf(p) !== 'isolated') {
-      report.error('WEBKIT-SDK-001', `plugins/${id}/${dirAt} uses the Directory SDK, but isolation is ${isolationOf(p)}: Deps.Directory is zero there (every call fails or panics)`, {
-        hint: 'read core.* with SQL in a trusted plugin, or make the plugin isolated',
-      });
-    } else if (!firstMatch(p.dir, goFiles, /\.Available\(\)/)) {
-      report.warn('WEBKIT-SDK-002', `plugins/${id}/${dirAt} uses the Directory SDK without Directory.Available(): Deps.Directory is zero in testkit.NewWithDB and if the plugin is ever built trusted (a nil reader panics)`, {
+    if (!firstMatch(p.dir, goFiles, /\.Available\(\)/)) {
+      report.warn('WEBKIT-SDK-002', `plugins/${id}/${dirAt} uses the Directory SDK without Directory.Available(): Deps.Directory is zero in testkit.NewWithDB and in core components (a nil reader panics)`, {
         hint: 'if !m.deps.Directory.Available() { ... } before the call (module.LoadUsers / UserNames return an error instead of panicking)',
       });
     }

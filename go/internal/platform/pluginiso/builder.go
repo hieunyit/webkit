@@ -147,10 +147,12 @@ func (b *Builder) BuildTrusted(ctx context.Context, id string, m *module.PluginM
 		return base, err
 	}
 	base.DB, base.Tx = pool, db.Tx{Pool: pool}
-	// PR-10: no Directory SDK / CoreStats for a trusted plugin. The core_api functions are owned by the migrate role and
-	// not granted to the app role (split-role deployments), and the stats functions refuse a core role: a trusted
-	// plugin reads core.* with SQL on this pool, as a core module does (docs/guides/core-api/directory.md).
-	base.Directory, base.CoreStats = module.Directory{}, nil
+	// Plan v2 A3: the Directory SDK of a trusted plugin answers from core.* on this pool (the core role) with the
+	// statements of the core_api functions (DirectorySDK.Direct), after the check of the approved core_read. It needs no
+	// EXECUTE on core_api (the functions belong to the migrate role and stay that way) and no new privilege. CoreStats
+	// stays nil: the statistics functions refuse a core role; trusted code uses Deps.Datasets.
+	sdk := NewTrustedDirectorySDK(pool, func() []string { return caps().CoreRead })
+	base.Directory, base.CoreStats = sdk.Directory(), nil
 	eo := b.cfg.Egress
 	eo.Rules = nil
 	for _, r := range m.Capabilities.Egress {

@@ -28,7 +28,6 @@ export const PROBLEMS = {
   'WEBKIT-CAP-005': { title: 'profile on a non-isolated plugin', docs: PROFILES },
   'WEBKIT-PERM-001': { title: 'core_api object used without its capability', docs: ISOLATION },
   'WEBKIT-PERM-002': { title: 'SDK call without its capability', docs: DIRECTORY },
-  'WEBKIT-SDK-001': { title: 'Directory SDK in a trusted plugin', docs: DIRECTORY },
   'WEBKIT-SDK-002': { title: 'Directory SDK without Available()', docs: DIRECTORY },
   'WEBKIT-SQL-001': { title: 'plugin SQL refused', docs: PLUGINS },
   'WEBKIT-APPROVAL-001': { title: 'capabilities differ from the approved snapshot', docs: PROFILES },
