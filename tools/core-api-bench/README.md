@@ -35,6 +35,16 @@ Output (`$WK_BENCH_WORK/out/<size>/`, or `baselines/<size>/` with `--save`): `su
 `results.json` (everything, including environment and settings), `env.txt` (hardware, kernel, docker, git sha),
 `explain/<query>.json` (the raw plans; a two-step query has one file per step).
 
+### Large (PR-14D)
+
+`run.sh large --keep -- -stmt-timeout 120s`, then `psql -d wk_bench_large -f fixtures/write_impact.sql` (write impact of the
+name-fold indexes: 20,000 inserts / renames / status changes, with and without `users_name_fold_idx` +
+`users_name_last_idx`, three rounds, each rolled back). `-stmt-timeout` lifts the plugin roles' 10 s `statement_timeout`
+so a slow query shows its real time instead of an error (the role guard stays what production runs with). Queries
+`20*` call bench-only copies of `users_search` / `groups_search` without `enable_seqscan` / `enable_bitmapscan` off
+(`fixtures/planner_variants.sql`, built from the installed definitions in the bench database only). Results:
+`baselines/large/summary.md` (the PR-14D comparison tables are in `baselines/large/report.md`).
+
 ### Roles
 
 | role in a query file | login | used for |
@@ -51,7 +61,7 @@ with the dev password derivation it sets the same password every local database 
 
 Sizes of plan §8.2 (`fixtures/sizes.sh`):
 
-| | Small | Standard | Large (defined, not run) |
+| | Small | Standard | Large (baselines/large/) |
 |---|---:|---:|---:|
 | users | 5,000 | 50,000 | 500,000 |
 | groups | 500 | 5,000 | 50,000 |
@@ -127,7 +137,7 @@ owner name, `stats_audit_daily` and `stats_logins_daily` over 30 days, `stats_us
   of the total (pruning). There is no SECURITY DEFINER read function yet; when one is added (plan §4.2) its inner
   plan has to be captured with `auto_explain.log_nested_statements`, a Function Scan alone says nothing.
 - **Concurrency**: each `concurrency: yes` query for `-conc` (10 s) on one pgxpool of the plugin pool quota (`-pool`,
-  4 = tier standard), with 4 workers (pool exactly used) and 8 workers (2x oversubscribed: latency includes waiting
+  4 = tier standard), with 4 workers (pool exactly used), 8 workers (2x) and 16 workers (4x oversubscribed: latency includes waiting
   for a connection). It is one pod's pool, not a multi-pod or HTTP test.
 - **Percentiles**: nearest rank over the timed runs; `n` is in the table (p99 of 30 samples is the maximum but one).
 
