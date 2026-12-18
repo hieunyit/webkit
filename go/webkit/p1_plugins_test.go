@@ -26,6 +26,7 @@ import (
 // p1App builds an app without a database: plugin state comes from the manifests (default_enabled).
 func p1App(t *testing.T, cfg *config.Config, ps ...module.Plugin) (*App, error) {
 	t.Helper()
+	r04DevApprove(t) // test harness: first installs approved from the manifest (R-04 dev switch)
 	if cfg == nil {
 		cfg = &config.Config{}
 	}

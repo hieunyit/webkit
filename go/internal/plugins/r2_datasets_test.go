@@ -21,7 +21,7 @@ func (s *datasetsStub) Query(_ context.Context, id string, _ module.DatasetQuery
 // TestR_2_SealedDatasets: a plugin's Deps.Datasets lists and queries only the ids its approved
 // capabilities.datasets_read covers; any other id is ErrNotFound before the registry runs it.
 func TestR_2_SealedDatasets(t *testing.T) {
-	m := New(Config{}, nil)
+	m := New(Config{DevAutoApprove: true}, nil) // R-04: memory-only harness, first install approved from the manifest
 	p, err := m.Register(&fakeMod{name: "rep", manifest: `
 id: rep
 name: {vi: x, en: x}
@@ -49,7 +49,7 @@ capabilities:
 // TestA1_SealedCapabilities: Deps.Capabilities of a plugin answers from the approved (effective) capabilities and
 // follows an approval or a narrowing on the next call.
 func TestA1_SealedCapabilities(t *testing.T) {
-	m := New(Config{}, nil)
+	m := New(Config{DevAutoApprove: true}, nil) // R-04: memory-only harness, first install approved from the manifest
 	p, err := m.Register(&fakeMod{name: "capp", manifest: `
 id: capp
 name: {vi: x, en: x}
