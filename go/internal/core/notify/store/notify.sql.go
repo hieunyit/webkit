@@ -255,6 +255,48 @@ func (q *Queries) ListEmailTemplates(ctx context.Context) ([]CoreEmailTemplate, 
 	return items, nil
 }
 
+const listNotificationPrefsByTypes = `-- name: ListNotificationPrefsByTypes :many
+SELECT notification_type, in_app, email, digest FROM core.notification_preferences
+WHERE user_id = $1 AND notification_type = ANY($2::text[])
+`
+
+type ListNotificationPrefsByTypesParams struct {
+	UserID uuid.UUID
+	Types  []string
+}
+
+type ListNotificationPrefsByTypesRow struct {
+	NotificationType string
+	InApp            bool
+	Email            bool
+	Digest           bool
+}
+
+func (q *Queries) ListNotificationPrefsByTypes(ctx context.Context, arg ListNotificationPrefsByTypesParams) ([]ListNotificationPrefsByTypesRow, error) {
+	rows, err := q.db.Query(ctx, listNotificationPrefsByTypes, arg.UserID, arg.Types)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNotificationPrefsByTypesRow{}
+	for rows.Next() {
+		var i ListNotificationPrefsByTypesRow
+		if err := rows.Scan(
+			&i.NotificationType,
+			&i.InApp,
+			&i.Email,
+			&i.Digest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNotifications = `-- name: ListNotifications :many
 SELECT id, type, title, body, link, is_read, created_at
 FROM core.notifications
@@ -478,6 +520,36 @@ func (q *Queries) UpsertNotificationPrefs(ctx context.Context, arg UpsertNotific
 	_, err := q.db.Exec(ctx, upsertNotificationPrefs,
 		arg.UserID,
 		arg.NotificationType,
+		arg.InApp,
+		arg.Email,
+		arg.Digest,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const upsertNotificationPrefsBatch = `-- name: UpsertNotificationPrefsBatch :exec
+INSERT INTO core.notification_preferences (user_id, notification_type, in_app, email, digest, updated_at)
+SELECT $1::uuid, ($2::text[])[i], ($3::bool[])[i], ($4::bool[])[i], ($5::bool[])[i], $6::timestamptz
+FROM generate_series(1, cardinality($2::text[])) AS i
+ON CONFLICT (user_id, notification_type)
+DO UPDATE SET in_app = EXCLUDED.in_app, email = EXCLUDED.email, digest = EXCLUDED.digest, updated_at = EXCLUDED.updated_at
+`
+
+type UpsertNotificationPrefsBatchParams struct {
+	UserID    uuid.UUID
+	Types     []string
+	InApp     []bool
+	Email     []bool
+	Digest    []bool
+	UpdatedAt time.Time
+}
+
+// One statement for the whole PATCH; the types in @types must be distinct.
+func (q *Queries) UpsertNotificationPrefsBatch(ctx context.Context, arg UpsertNotificationPrefsBatchParams) error {
+	_, err := q.db.Exec(ctx, upsertNotificationPrefsBatch,
+		arg.UserID,
+		arg.Types,
 		arg.InApp,
 		arg.Email,
 		arg.Digest,

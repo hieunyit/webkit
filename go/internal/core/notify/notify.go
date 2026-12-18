@@ -204,10 +204,9 @@ func (s *Service) mailSender() MailSender {
 	return smtpSender{}
 }
 
-func (s *Service) effectivePrefs(ctx context.Context, q store.DBTX, userID uuid.UUID, ntype string) (inApp, email, digest bool) {
-	if IsSecurityType(ntype) {
-		return true, true, false
-	}
+// defaultPrefs is the channel set of a type before the user's own choice: the DefaultChannels of the registered
+// NotificationType (in_app only for an unknown type). It reads no database.
+func (s *Service) defaultPrefs(ntype string) (inApp, email, digest bool) {
 	// Defaults from registered NotificationType
 	s.mu.RLock()
 	def, ok := s.types[ntype]
@@ -226,6 +225,14 @@ func (s *Service) effectivePrefs(ctx context.Context, q store.DBTX, userID uuid.
 	} else {
 		inApp = true
 	}
+	return inApp, email, digest
+}
+
+func (s *Service) effectivePrefs(ctx context.Context, q store.DBTX, userID uuid.UUID, ntype string) (inApp, email, digest bool) {
+	if IsSecurityType(ntype) {
+		return true, true, false
+	}
+	inApp, email, digest = s.defaultPrefs(ntype)
 	if p, err := store.New(q).GetNotificationPrefs(ctx, store.GetNotificationPrefsParams{UserID: userID, NotificationType: ntype}); err == nil {
 		return p.InApp, p.Email, p.Digest
 	}

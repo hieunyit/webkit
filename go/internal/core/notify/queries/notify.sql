@@ -15,6 +15,18 @@ VALUES (@user_id, @notification_type, @in_app, @email, @digest, @updated_at)
 ON CONFLICT (user_id, notification_type)
 DO UPDATE SET in_app = EXCLUDED.in_app, email = EXCLUDED.email, digest = EXCLUDED.digest, updated_at = EXCLUDED.updated_at;
 
+-- name: ListNotificationPrefsByTypes :many
+SELECT notification_type, in_app, email, digest FROM core.notification_preferences
+WHERE user_id = @user_id AND notification_type = ANY(@types::text[]);
+
+-- name: UpsertNotificationPrefsBatch :exec
+-- One statement for the whole PATCH; the types in @types must be distinct.
+INSERT INTO core.notification_preferences (user_id, notification_type, in_app, email, digest, updated_at)
+SELECT @user_id::uuid, (@types::text[])[i], (@in_app::bool[])[i], (@email::bool[])[i], (@digest::bool[])[i], @updated_at::timestamptz
+FROM generate_series(1, cardinality(@types::text[])) AS i
+ON CONFLICT (user_id, notification_type)
+DO UPDATE SET in_app = EXCLUDED.in_app, email = EXCLUDED.email, digest = EXCLUDED.digest, updated_at = EXCLUDED.updated_at;
+
 -- name: InsertNotification :exec
 INSERT INTO core.notifications (id, user_id, type, title, body, link, data, in_app, is_read, created_at)
 VALUES (@id, @user_id, @type, @title, @body, @link, @data, @in_app, false, @created_at);

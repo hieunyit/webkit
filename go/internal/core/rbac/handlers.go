@@ -15,6 +15,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/rbac/store"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	"github.com/hieunyit/webkit/go/internal/platform/notifyutil"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/platform/pagination"
@@ -342,8 +343,16 @@ func (s *Service) handlePatchRole(w http.ResponseWriter, r *http.Request) {
 
 	if dryRun {
 		qs := store.New(s.DB)
-		bindCnt, _ := qs.CountActiveRoleBindings(r.Context(), store.CountActiveRoleBindingsParams{RoleID: id, Now: s.now()})
-		userCnt, _ := qs.CountRoleUsers(r.Context(), store.CountRoleUsersParams{RoleID: id, Now: s.now()})
+		bindCnt, err := qs.CountActiveRoleBindings(r.Context(), store.CountActiveRoleBindingsParams{RoleID: id, Now: s.now()})
+		if err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		userCnt, err := qs.CountRoleUsers(r.Context(), store.CountRoleUsersParams{RoleID: id, Now: s.now()})
+		if err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
 		added, removed := diffStrings(cur.Permissions, newPerms)
 		preview := *cur
 		preview.Name, preview.Description, preview.Permissions = name, desc, newPerms
@@ -776,7 +785,7 @@ func (s *Service) handleCreateBinding(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if s.Notify != nil && in.SubjectType == "user" {
-			_ = s.Notify.Send(r.Context(), tx, module.Notification{
+			notifyutil.SendBestEffort(r.Context(), s.Log, s.Notify, tx, module.Notification{
 				UserID: in.SubjectID,
 				Type:   "core.access_changed",
 				Title:  module.I18n{"vi": "Quyền truy cập đã thay đổi", "en": "Access permissions updated"},
@@ -1001,8 +1010,13 @@ func (s *Service) prepareDeleteBinding(ctx context.Context, id uuid.UUID, pre fu
 			return nil, err
 		}
 	}
-	role, _ := s.loadRole(ctx, bv.RoleID)
-	isAdminRole := roleCode == RoleSuperAdmin || (role != nil && slices.ContainsFunc(role.Permissions, isAdminPermission))
+	// A2.1: a failed role read must not silently classify an admin role as a normal one (that would skip the
+	// session revocation on delete); fail the request instead.
+	role, err := s.loadRole(ctx, bv.RoleID)
+	if err != nil {
+		return nil, err
+	}
+	isAdminRole := roleCode == RoleSuperAdmin || slices.ContainsFunc(role.Permissions, isAdminPermission)
 	if roleCode == RoleSuperAdmin {
 		// EXT M2 / IAM-09: only a super admin in a step-up session may take super admin away (granting it needs
 		// the same); member:manage alone must not demote the platform owners.
