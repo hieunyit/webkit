@@ -279,6 +279,8 @@ test('TestP_P3_sql: static SQL check refuses core access and role tricks', () =>
       assert.throws(() => checkSql(root, plugins), /bad\.sql:2/, q);
     }
     write(root, 'plugins/crm/backend/queries/bad.sql', "-- core.users in a comment\nSELECT 'core.users' AS s, id FROM crm.crm JOIN core_api.users_public u ON true;\n");
+    // PR-13: a core_api object needs its capability (core-api/not-declared); pr13-policy.test.mjs covers the rule
+    plugins.find((p) => p.id === 'crm').manifest.capabilities.core_read = ['users_public'];
     checkSql(root, plugins);
   } finally {
     rm(root);

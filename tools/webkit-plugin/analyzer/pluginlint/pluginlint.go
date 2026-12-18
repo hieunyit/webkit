@@ -8,6 +8,11 @@
 // database connections, raw network, ServerContextKey, reflect) is an error and the rest (bare `go` statements,
 // the webkit package allowlist, undeclared dependencies…) is a warning. Diagnostic.Category carries the severity.
 // _test.go files are not checked: they are not linked into the server.
+//
+// PR-13 (hints.go): performance hints (perf/n-plus-one: a Directory / Deps.Users lookup by id inside a loop) are always
+// warnings; only they can be silenced, per line, by `//webkit:allow <rule> <reason>`, and a silenced hint is still
+// reported (category "suppressed"). No comment, flag or isolation switches a data-protection finding off for an
+// isolated plugin.
 package pluginlint
 
 import (
@@ -642,6 +647,7 @@ func run(pass *analysis.Pass) (any, error) {
 			return true
 		})
 		checkForbiddenTypeNames(pass, f, done)
+		checkHints(pass, f) // PR-13: warning-level performance hints and webkit:allow comments (hints.go)
 	}
 	return nil, nil
 }
