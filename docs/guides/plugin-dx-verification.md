@@ -58,6 +58,7 @@ drops and recreates the plugin schema) and `node --test tools/webkit-plugin/test
 | 9 | where to put a hidden fixture | `new` refuses ids starting with `_`, so a test-only plugin is generated as `dxfix`, moved to `_dxfix` and its import paths rewritten (and rewritten back in the Node test) | Open: a `new --test-fixture` option would remove it |
 | 10 | linting a fixture | `./...` skips `_` directories: `go vet ./plugins/_dxfix/...` matches nothing and `make lint` does not reach it. Name the package: `go vet ./plugins/_dxfix/backend/` and `golangci-lint run ./plugins/_dxfix/backend/` | Open, documented here |
 | 11 | `preflight` time | about 2 minutes (analyzer 39 s, build-test 58 s, go tools 17 s, mostly Docker); DB tests are skipped unless `WEBKIT_TEST_DB` is set (it says so) | Informational |
+| 12 | `web` `check:i18n` on a `new --crud` plugin | `fields.ts` gets `t` as a parameter (no `useTranslation`), so the checker read its `validation.*` keys as core keys and failed the Lint job for every generated CRUD plugin | Fixed: in a plugin directory such keys may also come from the plugin's own bundle (`web/scripts/check-i18n.mjs`); a key missing from both still fails |
 
 ## SDK notes for authors (learned while writing the fixture)
 

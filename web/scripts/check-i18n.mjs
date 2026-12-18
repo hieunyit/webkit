@@ -97,10 +97,12 @@ function* sourceFiles(dir) {
 }
 const missingUsed = [];
 const callRe = /(?:\bt|i18n\.t)\(\s*(['"])([A-Za-z0-9_.:-]+)\1|i18nKey=(['"])([A-Za-z0-9_.:-]+)\3/g;
-for (const root of ['packages', 'apps', ...pluginDirs.map((p) => p.dir)]) {
+const roots = [{ dir: 'packages' }, { dir: 'apps' }, ...pluginDirs.map((p) => ({ dir: p.dir, id: p.id }))];
+for (const { dir: root, id: pluginNs } of roots) {
   for (const file of sourceFiles(root)) {
     const src = fs.readFileSync(file, 'utf8');
-    const fileNs = /useTranslation\(\s*'([a-z0-9_-]+)'\s*\)/.exec(src)?.[1] ?? 'core';
+    const declaredNs = /useTranslation\(\s*'([a-z0-9_-]+)'\s*\)/.exec(src)?.[1];
+    const fileNs = declaredNs ?? 'core';
     for (const m of src.matchAll(callRe)) {
       let key = m[2] ?? m[4];
       let ns = fileNs;
@@ -110,7 +112,10 @@ for (const root of ['packages', 'apps', ...pluginDirs.map((p) => p.dir)]) {
         key = key.slice(colon + 1);
       }
       if (!key.includes('.') || !nsKeys[ns]) continue; // key không có nhóm hoặc namespace ngoài repo
-      if (!hasKey(nsKeys[ns], key)) {
+      // a plugin helper that gets `t` as a parameter (CRUD template fields.ts) has no useTranslation: its keys may
+      // be the plugin's own as well as core's
+      const alsoPlugin = colon <= 0 && !declaredNs && pluginNs && nsKeys[pluginNs] && hasKey(nsKeys[pluginNs], key);
+      if (!hasKey(nsKeys[ns], key) && !alsoPlugin) {
         const line = src.slice(0, m.index).split('\n').length;
         missingUsed.push(`${file}:${line} ${ns}:${key}`);
       }
