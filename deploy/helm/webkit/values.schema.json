@@ -132,7 +132,8 @@
             },
             "deploy_env": {
               "type": "string",
-              "minLength": 1
+              "description": "Normalized by the app (trim, lower-case); prod is an alias of production. Any other value stops the app.",
+              "enum": ["production", "prod", "staging", "test", "ci", "local", "development", "dev"]
             },
             "token_prefix": {
               "type": "string",

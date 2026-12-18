@@ -63,6 +63,10 @@ for w in "Deployment w-webkit" "Job w-webkit-migrate-1" "CronJob w-webkit-partit
   d="$(doc "$ca" $w)"; has "$d" 'secretName: pg-ca' "$w has no extraVolumes"; has "$d" 'mountPath: /etc/webkit-db-ca' "$w has no extraVolumeMounts"
 done
 
+# app.deploy_env is an enum (B1): the app rejects unknown values, so the chart does too, before anything is rendered.
+for v in production prod staging dev; do t --set "config.app.deploy_env=$v" >/dev/null || die "deploy_env=$v refused"; done
+for v in Production prd uat ""; do refused 'deploy_env' --set pluginDB.existingSecret=p --set "config.app.deploy_env=$v"; done
+
 # /tmp follows the config.
 tmp() { doc "$(t "$@")" Deployment w-webkit | sed -n 's/.*sizeLimit: //p'; }
 eq() { [ "$1" = "$2" ] || die "/tmp is $1, want $2"; }

@@ -218,6 +218,9 @@ func Load(path string) (*Config, error) {
 		}
 	}
 	c.populate()
+	if err := c.normalizeDeployEnv(); err != nil {
+		return nil, err
+	}
 	if c.Audit.TamperEvidence == "object_lock" { // AUD-07: removed option; old files keep starting (hash chain stays on)
 		slog.Warn("config audit.tamper_evidence=object_lock is unsupported, ignored (using hash_chain)")
 		c.Audit.TamperEvidence = "hash_chain"
@@ -434,7 +437,7 @@ func (c *Config) Validate() error {
 			u, err := url.Parse(p.Issuer)
 			if err != nil || u == nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 				addErr(pfx+".issuer", "must be an http/https issuer URL without userinfo, query or fragment")
-			} else if c.App.DeployEnv != "dev" && u.Scheme != "https" {
+			} else if !c.IsDev() && u.Scheme != "https" {
 				addErr(pfx+".issuer", "must use HTTPS outside deploy_env=dev")
 			}
 			if p.ClientAuth != "" && p.ClientAuth != "client_secret_post" && p.ClientAuth != "client_secret_basic" && p.ClientAuth != "private_key_jwt" {
@@ -547,7 +550,7 @@ func (c *Config) Validate() error {
 	if c.SMTP.URL != "" {
 		if u, err := url.Parse(strings.TrimSpace(c.SMTP.URL)); err != nil || (u.Scheme != "smtp" && u.Scheme != "smtps") || u.Hostname() == "" {
 			addErr("smtp.url", "must be smtp://[user:pass@]host[:port] or smtps://...")
-		} else if u.Query().Get("tls") == "none" && c.App.DeployEnv != "dev" {
+		} else if u.Query().Get("tls") == "none" && !c.IsDev() {
 			addErr("smtp.url", "tls=none (plaintext SMTP) is only allowed when app.deploy_env=dev (SEC-18)")
 		}
 	}
@@ -557,11 +560,90 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-// IsProduction reports app.deploy_env == "production" (the default).
-func (c *Config) IsProduction() bool { return c != nil && c.App.DeployEnv == "production" }
+// DeployEnv is the normalized app.deploy_env (B1). Load trims and lower-cases the value, maps the alias "prod" and an
+// empty value to EnvProduction, and rejects anything else outside the enum, so every module sees the same answer.
+type DeployEnv string
 
-// IsDev reports app.deploy_env == "dev" (the only environment where plaintext SMTP is allowed).
-func (c *Config) IsDev() bool { return c != nil && c.App.DeployEnv == "dev" }
+const (
+	EnvProduction  DeployEnv = "production" // default; enforces verify-full TLS, required keys, log allowlist
+	EnvStaging     DeployEnv = "staging"
+	EnvTest        DeployEnv = "test"
+	EnvCI          DeployEnv = "ci"
+	EnvLocal       DeployEnv = "local"
+	EnvDevelopment DeployEnv = "development"
+	EnvDev         DeployEnv = "dev" // the only value that allows plaintext SMTP and http IdP endpoints
+)
+
+// DeployEnvs lists the accepted values of app.deploy_env (besides the alias "prod").
+var DeployEnvs = []DeployEnv{EnvProduction, EnvStaging, EnvTest, EnvCI, EnvLocal, EnvDevelopment, EnvDev}
+
+// ParseDeployEnv normalizes raw (trim, lower-case). "" and "prod" give EnvProduction; an unknown value is an error.
+func ParseDeployEnv(raw string) (DeployEnv, error) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	switch v {
+	case "", "prod":
+		return EnvProduction, nil
+	}
+	if e := DeployEnv(v); slices.Contains(DeployEnvs, e) {
+		return e, nil
+	}
+	names := make([]string, len(DeployEnvs))
+	for i, e := range DeployEnvs {
+		names[i] = string(e)
+	}
+	return "", fmt.Errorf("unknown value %q: must be one of %s (alias: prod)", raw, strings.Join(names, ", "))
+}
+
+// IsProductionEnv reports whether raw names production. It fails closed: an unknown value counts as production.
+// For code that only holds the raw string; code with a *Config uses Config.IsProduction.
+func IsProductionEnv(raw string) bool {
+	e, err := ParseDeployEnv(raw)
+	return err != nil || e == EnvProduction
+}
+
+// AllowsDerivedSecrets reports the local environments (dev, development, local, test, ci) where a missing plugin DB
+// password may be derived instead of read from a Secret.
+func (e DeployEnv) AllowsDerivedSecrets() bool {
+	switch e {
+	case EnvDev, EnvDevelopment, EnvLocal, EnvTest, EnvCI:
+		return true
+	}
+	return false
+}
+
+func (c *Config) normalizeDeployEnv() error {
+	e, err := ParseDeployEnv(c.App.DeployEnv)
+	if err != nil {
+		src := "app.deploy_env"
+		if _, ok := os.LookupEnv("WEBKIT_APP_DEPLOY_ENV"); ok {
+			src = "app.deploy_env (env WEBKIT_APP_DEPLOY_ENV)"
+		}
+		return fmt.Errorf("invalid config: %s: %w", src, err)
+	}
+	c.App.DeployEnv = string(e)
+	// The default Redis prefix embeds the canonical value ("prod" and "production" share keys).
+	c.Redis.Prefix = c.String("redis.prefix", "wk:"+c.App.Name+":"+c.App.DeployEnv+":")
+	return nil
+}
+
+// Env returns the normalized deploy environment. A bare Config{} built in a Go test (no Load, empty deploy_env)
+// returns "" and is neither production nor dev; any other value that does not parse counts as production.
+func (c *Config) Env() DeployEnv {
+	if c == nil || (!c.loaded && strings.TrimSpace(c.App.DeployEnv) == "") {
+		return ""
+	}
+	e, err := ParseDeployEnv(c.App.DeployEnv)
+	if err != nil {
+		return EnvProduction
+	}
+	return e
+}
+
+// IsProduction reports app.deploy_env=production (the default; "prod" and any case/spacing of it included).
+func (c *Config) IsProduction() bool { return c.Env() == EnvProduction }
+
+// IsDev reports app.deploy_env=dev (the only environment where plaintext SMTP and http IdP endpoints are allowed).
+func (c *Config) IsDev() bool { return c.Env() == EnvDev }
 
 // sslMode extracts sslmode from a postgres URL or key=value DSN ("" when absent).
 func sslMode(raw string) string {

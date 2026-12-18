@@ -8,19 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
-
-// devEnvs are the deploy environments (app.deploy_env / WEBKIT_APP_DEPLOY_ENV) where a missing plugin DB password is
-// derived from the main DB password instead of failing. Production (and an unset deploy env) needs the Secret.
-var devEnvs = []string{"dev", "development", "local", "test", "ci"}
 
 // ErrNoPassword: no WEBKIT_PLUGIN_<ID>_DB_PASSWORD / _DB_URL outside a dev deploy environment.
 var ErrNoPassword = errors.New("pluginiso: plugin DB password not set")
@@ -32,7 +27,9 @@ func Password(id, deployEnv string, getenv func(string) string) (string, error) 
 	if p := getenv(PasswordEnv(id)); p != "" {
 		return p, nil
 	}
-	if !slices.Contains(devEnvs, strings.ToLower(strings.TrimSpace(deployEnv))) {
+	// Only config.DeployEnv.AllowsDerivedSecrets (dev, development, local, test, ci) may derive the password.
+	// Production, an unset deploy env and an unknown value need the Secret.
+	if env, err := config.ParseDeployEnv(deployEnv); err != nil || !env.AllowsDerivedSecrets() {
 		return "", fmt.Errorf("%w: set %s (Helm: plugins.db secret), required when app.deploy_env is %q",
 			ErrNoPassword, PasswordEnv(id), deployEnv)
 	}

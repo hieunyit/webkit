@@ -70,7 +70,7 @@ func LoadConfig(c *config.Config) Config {
 		if id == "" {
 			continue
 		}
-		p := Provider{ID: id, Name: sp.Name, Issuer: sp.Issuer, ClientID: sp.ClientID, ClientSecret: providerSecret(id), ClientKeyID: sp.ClientKeyID, AllowInsecure: c.App.DeployEnv == "dev",
+		p := Provider{ID: id, Name: sp.Name, Issuer: sp.Issuer, ClientID: sp.ClientID, ClientSecret: providerSecret(id), ClientKeyID: sp.ClientKeyID, AllowInsecure: c.IsDev(),
 			Scopes: sp.Scopes, GroupsClaim: sp.GroupClaim,
 			ClientAuth: sp.ClientAuth, AcceptAMR: sp.AcceptAMR, AcceptACR: sp.AcceptACR, IPRanges: sp.IPRanges}
 		if p.Name == "" {
@@ -93,7 +93,7 @@ func LoadConfig(c *config.Config) Config {
 			continue
 		}
 		k := "sso.providers." + id + "."
-		cfg.Providers = append(cfg.Providers, Provider{ID: id, Name: c.String(k+"name", id), Issuer: c.String(k+"issuer", ""), ClientAuth: c.String(k+"client_auth", "client_secret_post"), ClientKeyID: c.String(k+"client_key_id", ""), AllowInsecure: c.App.DeployEnv == "dev",
+		cfg.Providers = append(cfg.Providers, Provider{ID: id, Name: c.String(k+"name", id), Issuer: c.String(k+"issuer", ""), ClientAuth: c.String(k+"client_auth", "client_secret_post"), ClientKeyID: c.String(k+"client_key_id", ""), AllowInsecure: c.IsDev(),
 			ClientID: c.String(k+"client_id", ""), ClientSecret: providerSecret(id),
 			Scopes: c.List(k+"scopes", []string{"openid", "profile", "email"}), GroupsClaim: c.String(k+"groups_claim", "groups"), IPRanges: c.List(k+"ip_ranges", nil)})
 	}
