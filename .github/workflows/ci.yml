@@ -132,6 +132,27 @@ jobs:
           revision: api/core.openapi.yaml
           fail-on-diff: true
 
+  # Plan v2 decision 3: the core_api catalog must stay compatible with the snapshot (contracts/core-api/compatibility.yaml)
+  # of the PR base. A removed/changed/widened non-deprecated object fails the job (make core-api-compat).
+  core-api-compat:
+    name: core_api catalog compatibility (make core-api-compat)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Catalog against the merge base
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base=$(git merge-base HEAD "origin/${BASE_REF}")
+          echo "merge base: ${base}"
+          make core-api-compat BASE="${base}"
+
   # 10.3 (N5): a PR that changes a published npm package (web/packages/**) must carry a changeset (web/.changeset/*.md,
   # `cd web && npm run changeset`). Publishing itself is not active (docs/RELEASING.md); see version-packages.yml.
   changesets:

@@ -256,6 +256,8 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs <command>   # or: make plugin-syn
 | `preflight [<id>] [--go docker\|local]` | Cổng kiểm tra local tương đương CI cho một plugin (kèm `go vet/test/build`). |
 | `dev [<id>] [--once]` | `sync` + `doctor`, rồi chạy lại mỗi khi nguồn plugin đổi. |
 
+`--skip` / `--only` are for local work only. A run that leaves a step out prints `PARTIAL CHECK: skipped …` and is not a full check. When `CI` or `GITHUB_ACTIONS` is set the CLI refuses (exit 1, nothing runs) to leave out any of `generated`, `sql`, `analyzer`, `go`, `eslint`, `audit`, `licenses`; only `capabilities` and `sbom` may be skipped there.
+
 `make plugin-preflight` is the short author loop: generated files/capability lock, OpenAPI generation, i18n, and (when a
 demo build already exists) the bundle budget. The budget step is reported as skipped on a clean checkout because it
 needs a production build; use `npm run build` before preflight when you need a fresh measurement. This target does not

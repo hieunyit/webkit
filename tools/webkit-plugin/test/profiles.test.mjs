@@ -212,7 +212,7 @@ test('TestPR06_loadPlugins: declared profile is kept for display, the manifest i
     assert.equal(p.manifest.capabilities.use, undefined);
     assert.deepEqual(p.manifest.capabilities.core_read, ['users_public', 'users_directory']);
     write(root, 'plugins/helpdesk/plugin.yaml', fs.readFileSync(path.join(FIX, 'standard_use.yaml'), 'utf8') + 'limits: {timeout: 30}\n');
-    assert.match(loadPlugins(root)[0].errors.join(), /limits\.timeout: write a duration string/);
+    assert.match(loadPlugins(root)[0].errors.join(), /\$\.limits\.timeout: must be string, got integer/);
   } finally {
     rm(root);
   }
