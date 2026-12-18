@@ -1,0 +1,8 @@
+# internal@2: core reporting datasets through bundles (plan v2 A8).
+id: opsboard
+name: {vi: Bảng vận hành, en: Ops board}
+version: 0.1.0
+profile: internal@2
+capabilities:
+  use: [reporting.security, reporting.operations, iam.directory]
+  routes: [/ops]

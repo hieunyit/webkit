@@ -28,6 +28,18 @@
       "items": {
         "$ref": "#/$defs/object"
       }
+    },
+    "datasets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/dataset"
+      }
+    },
+    "logical_capabilities": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/logical"
+      }
     }
   },
   "$defs": {
@@ -154,7 +166,7 @@
             "L3",
             "L4"
           ],
-          "description": "Plan v2 §3.3."
+          "description": "Plan v2 \u00a73.3."
         },
         "personal_data": {
           "type": "array",
@@ -205,6 +217,148 @@
           "type": "string",
           "pattern": "^[0-9]{12}_[a-z0-9_]+\\.sql$",
           "description": "File name in go/internal/migrations/core."
+        }
+      }
+    },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "version",
+        "summary",
+        "capability",
+        "permissions",
+        "scoped",
+        "risk",
+        "personal_data",
+        "lifecycle"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+        },
+        "kind": {
+          "enum": [
+            "dataset"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "capability": {
+          "type": "string",
+          "pattern": "^datasets_read:"
+        },
+        "permissions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "scoped": {
+          "type": "boolean"
+        },
+        "risk": {
+          "type": "string",
+          "pattern": "^L[0-4]$"
+        },
+        "personal_data": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["name", "email", "membership"]
+          }
+        },
+        "lifecycle": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "experimental",
+                "stable",
+                "deprecated"
+              ]
+            },
+            "replacement": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "logical": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "summary",
+        "scope",
+        "maps_to",
+        "lifecycle"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*){2,}$"
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1
+        },
+        "maps_to": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "core_read": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ident"
+              }
+            },
+            "datasets_read": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "lifecycle": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "experimental",
+                "stable",
+                "deprecated"
+              ]
+            },
+            "replacement": {
+              "type": "string"
+            }
+          }
         }
       }
     }

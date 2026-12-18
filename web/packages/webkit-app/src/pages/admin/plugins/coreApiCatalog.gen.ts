@@ -23,6 +23,15 @@ export const CORE_READ_CATALOG: Readonly<Record<string, CoreApiObjectInfo>> = {
   stats_plugins: { risk: 'L2', personalData: [] },
 };
 
+/** capabilities.datasets_read: one entry per core dataset (the current actor's permission is checked on every query). */
+export const DATASETS_READ_CATALOG: Readonly<Record<string, CoreApiObjectInfo>> = {
+  'core.users_by_status': { risk: 'L2', personalData: [] },
+  'core.logins_daily': { risk: 'L2', personalData: [] },
+  'core.audit_daily': { risk: 'L2', personalData: [] },
+  'core.jobs': { risk: 'L2', personalData: [] },
+  'core.plugins': { risk: 'L2', personalData: [] },
+};
+
 /** Capabilities checked by a core_api function (capabilities.<key>), with the risk of that function. */
 export const CAPABILITY_FUNCTION_CATALOG: Readonly<Record<string, CoreApiObjectInfo>> = {
   events_publish: { risk: 'L1', personalData: [] },
