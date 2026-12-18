@@ -28,7 +28,7 @@ test('new --crud --profile: pinned profile, iam.directory, owner names through t
   const root = repoWithAssets();
   try {
     const y = read(root, 'plugins/assets/plugin.yaml');
-    assert.match(y, /^profile: internal@1$/m);
+    assert.match(y, /^profile: internal@2$/m);
     assert.match(y, /^ {2}use: \[iam\.directory\]/m);
     const go = read(root, 'plugins/assets/backend/directory.go');
     assert.match(go, /module\.UserNames\(ctx, dir\.Users, ids\)/);
@@ -109,7 +109,7 @@ test('explain: effective set, approval hash and the state against git', () => {
   try {
     let r = run(root, ['explain', 'assets']);
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /Profile {6}internal@1 {2}use: iam\.directory/);
+    assert.match(r.stdout, /Profile {6}internal@2 {2}use: iam\.directory/);
     assert.match(r.stdout, /✓ Search and page users\s+users_directory\s+L1 {2}via iam\.directory/);
     assert.match(r.stdout, /✗ Read private contact information \(e-mail\)\s+users_contact\s+L3 {2}add: webkit-plugin add capability users_contact/);
     assert.match(r.stdout, /hash {9}sha256v2:[0-9a-f]{64}/);
@@ -135,7 +135,7 @@ test('doctor: clean plugin passes; missing capability, stale generated file are 
     fs.appendFileSync(path.join(root, 'plugins/assets/manifest.go'), '// edited\n');
     r = run(root, ['doctor', 'assets']);
     assert.equal(r.status, 1);
-    assert.match(r.stdout, /FAIL {2}WEBKIT-PERM-002: plugin "assets" cannot read memberships .*plugins\/assets\/backend\/members\.go:7.*current profile internal@1/);
+    assert.match(r.stdout, /FAIL {2}WEBKIT-PERM-002: plugin "assets" cannot read memberships .*plugins\/assets\/backend\/members\.go:7.*current profile internal@2/);
     assert.match(r.stdout, /hint: webkit-plugin add capability iam\.membership/);
     assert.match(r.stdout, /WEBKIT-PERM-001: plugins\/assets\/backend\/queries\.sql reads core_api\.group_member_counts/);
     assert.match(r.stdout, /WEBKIT-GEN-001: out of date: plugins\/assets\/manifest\.go/);

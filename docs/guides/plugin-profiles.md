@@ -38,6 +38,25 @@ Profile tự nó không cấp quyền gì: nó là "bộ từ vựng" của `use
 | `notify.send` | `notify: true` | L2 | có | có |
 | `iam.membership` | `core_read: [group_members_public, group_member_counts]` | L2 | không | có |
 
+`internal@2` (PR-15C, A8) = `internal@1` giữ nguyên + ba gói dataset lõi (chỉ có trong `internal@2`; `standard@2` không được cung cấp vì `standard` là plugin thường, còn các dataset này là số liệu bảo mật/vận hành L2):
+
+| Gói (`use`) | Mở rộng thành | Rủi ro | Quyền của người dùng hiện tại |
+|---|---|---|---|
+| `reporting.iam` | `datasets_read: [core.users_by_status]` | L2 | `user:manage` |
+| `reporting.security` | `datasets_read: [core.logins_daily, core.audit_daily]` | L2 | `audit:read` (`core.audit_daily` còn bị giới hạn theo scope) |
+| `reporting.operations` | `datasets_read: [core.jobs, core.plugins]` | L2 | `system:manage` |
+
+Gói chỉ cho plugin quyền **hỏi** dataset. Ba lớp kiểm tra áp dụng mỗi lần truy vấn: `datasets_read` đã duyệt của plugin, rồi quyền của **người dùng hiện tại**, rồi scope của provider. Plugin không bao giờ đọc được thứ người dùng đó không được đọc (xem `TestPluginDatasetsReadNeverExceedsActor`). Không có gói cấp cả năm dataset. Mỗi dataset có mục `datasets:` trong `contracts/core-api/catalog.yaml` (rủi ro, quyền, scope), khớp với provider qua `TestCoreDatasetsMatchCatalog`. Manifest `datasets_read` viết tay hoạt động như cũ.
+
+## Logical capability (A7, chuẩn bị chuyển đổi)
+
+`logical_capabilities` trong catalog là tên theo nhu cầu nghiệp vụ, tách khỏi tên SQL object: `reporting.audit.aggregate`, `reporting.logins.aggregate`, `reporting.users.aggregate`, `reporting.jobs.aggregate`, `reporting.plugins.aggregate`. Mỗi alias khai `maps_to` (view `stats_*` hiện tại, kèm hàm đọc đi cùng view như `stats_audit_range`) và `scope` bằng lời cho người duyệt. Quy tắc:
+
+- Alias **không cấp nhiều hơn** thứ nó ánh xạ tới (`Catalog.ResolveLogical`); không alias nào ánh xạ tới L3+.
+- Ánh xạ được ghi trong `capability-catalog.json` và đóng băng như phiên bản profile. Đổi `maps_to` cần `WEBKIT_CORE_API_ALLOW_BREAKING=1`. Nếu ánh xạ mới rộng hơn thì tập hiệu lực đổi, hash duyệt đổi, plugin phải được duyệt lại; nếu chỉ đổi cách cài đặt mà phạm vi tương đương thì cập nhật `maps_to` và `scope` giữ nguyên ý nghĩa, không cần duyệt lại vô lý.
+- Chưa nối vào `capabilities.use` (nhóm gói) trong PR này; chưa có `DROP VIEW`.
+- Lộ trình: V2 hiện tại giữ hai view deprecated; V2.x thêm alias (đã có) và nối vào manifest; V2.x tiếp theo CLI cảnh báo và tự migrate; sau tối thiểu **hai minor release** kiểm tra consumer thực tế; xoá view ở một breaking release khi không còn phụ thuộc.
+
 Những tên sau **bị từ chối** (có thông báo hướng dẫn), vì chưa có thứ gì cụ thể để mở rộng thành:
 
 | Tên | Viết thay bằng |
@@ -46,7 +65,7 @@ Những tên sau **bị từ chối** (có thông báo hướng dẫn), vì chư
 | `storage.files` | `storage: {quota_mb: ..., max_object_mb: ...}` |
 | `jobs.background` | `jobs: [<id>.<job>]` |
 | `reporting.publish` | `datasets: [<id>.<name>]` |
-| `reporting.read` | `datasets_read: [...]` (dataset lõi chưa có trong catalog) |
+| `reporting.read` | `reporting.iam`, `reporting.security`, `reporting.operations` (`internal@2`) hoặc `datasets_read: [...]`; không có gói cấp cả năm dataset |
 | `events.publish`, `audit.write` | `events_publish`, `audit_actions` với tên của plugin |
 | `reporting.system_stats` | `datasets_read` với dataset lõi; hoặc khai rõ `core_read` các view `stats_*` (các view này quét toàn bộ lịch sử audit và sẽ được thay, kế hoạch v2 §4.4) |
 

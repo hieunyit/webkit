@@ -1,0 +1,8 @@
+# The same effective set as reports_use.yaml, written out.
+id: opsboard
+name: {vi: Bảng vận hành, en: Ops board}
+version: 0.1.0
+capabilities:
+  core_read: [users_directory, users_public]
+  datasets_read: [core.jobs, core.plugins, core.audit_daily, core.logins_daily]
+  routes: [/ops]

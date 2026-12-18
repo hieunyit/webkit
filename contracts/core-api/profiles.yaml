@@ -11,8 +11,8 @@
 # explicit fields have the same snapshot and the same approval hash.
 #
 # Rules (checked by package corecatalog, ProfilesFrom):
-#   - a bundle only grants what exists: a core_api view of catalog.yaml (core_read) or capabilities.notify (the
-#     core_api.notify_send function); nothing else is expandable today (`unsupported` below says what to write instead);
+#   - a bundle only grants what exists: a core_api view of catalog.yaml (core_read), a core dataset of catalog.yaml
+#     (datasets_read, plan v2 A8) or capabilities.notify (the core_api.notify_send function); nothing else is expandable today (`unsupported` below says what to write instead);
 #   - a bundle never grants an object of risk L3 or more (users_contact): those are declared explicitly;
 #   - every grant is within the profile's max_risk;
 #   - a released profile version never changes (no silent gain or loss of rights): the expansion of every version is
@@ -56,6 +56,37 @@ profiles:
         summary: Send in-app/e-mail notifications to users (types <id>.*).
         notify: true
 
+  # internal@2 (plan v2 A8): internal@1 unchanged plus the core datasets, one bundle per area. A bundle only lets the
+  # plugin ask for the datasets (capabilities.datasets_read); every query still needs the current actor's permission
+  # and the provider's scope. No bundle grants all five datasets: reporting.read stays unsupported. standard@2 is not
+  # offered: standard is the ordinary plugin and its max_risk L2 datasets are operational/security data.
+  - id: internal
+    version: 2
+    summary: Internal business module. internal@1 plus the core reporting datasets (iam, security, operations).
+    max_risk: L2
+    bundles:
+      - id: iam.directory
+        summary: Show and pick users by id (name, status), without e-mail.
+        core_read: [users_public, users_directory]
+      - id: iam.groups
+        summary: Show and pick groups (id, name, source).
+        core_read: [groups_public]
+      - id: iam.membership
+        summary: Who belongs to which group, and member counts per group.
+        core_read: [group_members_public, group_member_counts]
+      - id: notify.send
+        summary: Send in-app/e-mail notifications to users (types <id>.*).
+        notify: true
+      - id: reporting.iam
+        summary: Query the core dataset core.users_by_status (counts per account status), as the current user may.
+        datasets_read: [core.users_by_status]
+      - id: reporting.security
+        summary: Query the core datasets core.logins_daily and core.audit_daily (sign-ins, audit counts), as the current user may.
+        datasets_read: [core.logins_daily, core.audit_daily]
+      - id: reporting.operations
+        summary: Query the core datasets core.jobs and core.plugins (counts per state), as the current user may.
+        datasets_read: [core.jobs, core.plugins]
+
 # Names that look like bundles (plan v2 §2.2 example) but have no backing a bundle could expand to: `use` refuses them
 # with this hint instead of ignoring them.
 unsupported:
@@ -63,7 +94,7 @@ unsupported:
   storage.files: "storage needs a quota: declare capabilities.storage: {quota_mb: ..., max_object_mb: ...}"
   jobs.background: "jobs are named per plugin: declare capabilities.jobs: [<id>.<job>]"
   reporting.publish: "datasets are named per plugin: declare capabilities.datasets: [<id>.<name>]"
-  reporting.read: "core datasets have no catalog entry yet: declare capabilities.datasets_read with the dataset ids"
+  reporting.read: "no bundle grants every core dataset: use reporting.iam, reporting.security, reporting.operations (profile internal@2) or declare capabilities.datasets_read with the dataset ids"
   events.publish: "events are named per plugin: declare capabilities.events_publish: [<id>.<event>]"
   audit.write: "audit actions are named per plugin: declare capabilities.audit_actions: [<id>.<action>]"
   reporting.system_stats: "the stats_* views scan the whole audit history and are being replaced (plan v2 §4.4): query core datasets through capabilities.datasets_read, or declare capabilities.core_read with the stats_* views explicitly"

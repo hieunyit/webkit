@@ -42,6 +42,9 @@ type Bundle struct {
 	Summary  string   `yaml:"summary"`
 	CoreRead []string `yaml:"core_read"` // core_api views (capabilities.core_read)
 	Notify   bool     `yaml:"notify"`    // capabilities.notify (core_api.notify_send)
+	// DatasetsRead are core datasets of the catalog (capabilities.datasets_read, plan v2 A8). A bundle grants the
+	// plugin the right to ask for them; the current actor's permissions and the provider's scope still apply.
+	DatasetsRead []string `yaml:"datasets_read"`
 }
 
 // Ref is "<id>@<version>", the value of plugin.yaml `profile:`.
@@ -72,6 +75,11 @@ func (b Bundle) Risk(c *Catalog) string {
 	risk := "L0"
 	for _, v := range b.CoreRead {
 		if o, ok := c.Lookup(v); ok && o.Risk > risk {
+			risk = o.Risk
+		}
+	}
+	for _, d := range b.DatasetsRead {
+		if o, ok := c.LookupDataset(d); ok && o.Risk > risk {
 			risk = o.Risk
 		}
 	}
@@ -158,7 +166,7 @@ func (s *ProfileSet) validate(c *Catalog) error {
 			if strings.TrimSpace(b.Summary) == "" {
 				bad("%s: summary is required", bat)
 			}
-			if len(b.CoreRead) == 0 && !b.Notify {
+			if len(b.CoreRead) == 0 && !b.Notify && len(b.DatasetsRead) == 0 {
 				bad("%s: grants nothing", bat)
 			}
 			vs := map[string]bool{}
@@ -175,6 +183,21 @@ func (s *ProfileSet) validate(c *Catalog) error {
 					bad("%s: core_read %q is deprecated", bat, v)
 				}
 				vs[v] = true
+			}
+			ds := map[string]bool{}
+			for _, d := range b.DatasetsRead {
+				o, ok := c.LookupDataset(d)
+				switch {
+				case !ok:
+					bad("%s: datasets_read %q is not a dataset of the catalog", bat, d)
+				case ds[d]:
+					bad("%s: datasets_read %q listed twice", bat, d)
+				case o.Risk > MaxBundleRisk:
+					bad("%s: datasets_read %q is risk %s: L3+ is never part of a bundle", bat, d, o.Risk)
+				case o.Lifecycle.Status == StatusDeprecated:
+					bad("%s: datasets_read %q is deprecated", bat, d)
+				}
+				ds[d] = true
 			}
 			if b.Notify {
 				if _, ok := c.functionFor("notify"); !ok {
@@ -202,7 +225,9 @@ func (s *ProfileSet) validate(c *Catalog) error {
 func (b Bundle) grantKey() string {
 	v := slices.Clone(b.CoreRead)
 	slices.Sort(v)
-	return strings.Join(v, ",") + "|" + strconv.FormatBool(b.Notify)
+	d := slices.Clone(b.DatasetsRead)
+	slices.Sort(d)
+	return strings.Join(v, ",") + "|" + strconv.FormatBool(b.Notify) + "|" + strings.Join(d, ",")
 }
 
 var defaultProfiles = mustParseProfiles()
