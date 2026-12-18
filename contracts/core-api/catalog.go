@@ -41,7 +41,7 @@ const (
 )
 
 // FunctionCapabilities are the manifest capabilities a function entry may name (grant: capability). Each maps to a
-// field of the manifest (module.Capabilities) and to core.core_api_function_capability in the migrations; a new kind of
+// field of the manifest (module.Capabilities) and to core.core_api_function_grants in the migrations; a new kind of
 // function needs a new entry here, in pluginiso (Grants.HasCapability) and in that SQL function, never a default grant.
 // A read function may also name "core_read:<view>" (ReadCapabilityPrefix): it returns the rows of that catalog view,
 // EXECUTE follows the approved capabilities.core_read entry of the view (no manifest field of its own), and it gates

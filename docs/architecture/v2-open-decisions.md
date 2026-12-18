@@ -75,10 +75,16 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 
 ### A7. Khi xoá `stats_audit_daily` / `stats_logins_daily` (PR-16)
 
-**Đã quyết (2026-12-18):** chưa DROP hai view `stats_*`; tách logical capability khỏi tên SQL object, giữ alias; chỉ loại bỏ sau thời gian deprecation và kiểm tra consumer. Đang làm: PR-15E. **Nền tảng catalog xong trong PR-15C:** `logical_capabilities` (5 alias `reporting.*.aggregate`, `maps_to` các view `stats_*` hiện tại), `Catalog.ResolveLogical`, đóng băng ánh xạ trong `capability-catalog.json`, test `TestCoreAPILogicalCapabilities`; chưa nối vào `use`/manifest, chưa DROP VIEW. Lộ trình deprecation: `docs/guides/plugin-profiles.md`.
+**Đã quyết (2026-12-18):** chưa DROP hai view `stats_*`; tách logical capability khỏi tên SQL object, giữ alias; chỉ loại bỏ sau thời gian deprecation và kiểm tra consumer. Phía catalog: PR-15C; phía DB: PR-15E (xem dưới). **Nền tảng catalog xong trong PR-15C:** `logical_capabilities` (5 alias `reporting.*.aggregate`, `maps_to` các view `stats_*` hiện tại), `Catalog.ResolveLogical`, đóng băng ánh xạ trong `capability-catalog.json`, test `TestCoreAPILogicalCapabilities`; chưa nối vào `use`/manifest, chưa DROP VIEW. Lộ trình deprecation: `docs/guides/plugin-profiles.md`.
+
+**Phía DB xong trong PR-15E** (migration `202612281400_core_api_function_signatures.sql`): quyền EXECUTE khai theo chữ ký
+đầy đủ (`core.core_api_function_grants`), capability của hàm là mục `core_read` đã duyệt chứ không phải sự tồn tại của
+view. Bằng chứng: `TestPR15E_LogicalCapabilityGrantsExactly` (mỗi alias `reporting.*.aggregate` cấp đúng view + chữ ký
+hàm đọc theo `ResolveLogical`, không rộng hơn; đổi tên view trong transaction thì hàm `stats_*_range` vẫn giữ quyền).
+Không có DROP VIEW.
 
 - Hai hàm `stats_*_range` được cấp theo tên `core_read` của view chúng thay thế. Xoá view thì tên đó rời catalog và
-  manifest còn khai nó sẽ không hợp lệ.
+  manifest còn khai nó sẽ không hợp lệ (phía SQL không còn phụ thuộc vào view, xem trên).
 - **Cần quyết trong PR-16:** giữ tên làm capability không có view, hoặc cho hai hàm capability riêng kèm migration duyệt
   lại. Giữ hai view ở trạng thái deprecated thì không tốn gì.
 
@@ -124,3 +130,4 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
 | `docs/plans/plugin-contract.md:501` vẫn ghi "`CoreViews` là danh sách duy nhất" | PR-03 | Sửa khi được phép sửa `docs/plans/` | chủ plan |
 | `TestP_5_EvilPluginBlocked` thỉnh thoảng fail (assert metrics ở `p5_evil_test.go:180`) | CI | Tìm nguyên nhân gốc | — |
 | Gitleaks bắt nhầm tên DB có số sau "api-bench results:" | PR-07 | Đặt tên DB benchmark không có hậu tố số | Agent 11 |
+| Quyền hàm `core_api` theo tên (`p.proname`): overload sẽ thừa hưởng EXECUTE | Review §5.1 | Cấp/thu/kiểm theo chữ ký đầy đủ | — | **Xong (PR-15E): `core.core_api_function_grants` (chữ ký → oid qua `to_regprocedure`), overload không khai báo không bao giờ được cấp và làm verify của migrate job fail; bằng chứng: `TestPR15E_OverloadNeverInheritsGrant` (overload trong `core_api` và cùng tên ở schema khác), `TestPR15E_UpgradeKeepsPrivileges` (dump quyền trước/sau migration giống hệt, 21 EXECUTE), `TestCoreAPICatalogGrantsMatchSQL` (catalog ↔ DB theo từng chữ ký)**
