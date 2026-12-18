@@ -1,0 +1,101 @@
+# Plan v2: quyết định còn mở và việc còn tồn
+
+Ghi lại các câu hỏi cần chủ dự án quyết và các hạn chế đã biết khi thực hiện plan v2 (Plugin Platform & Core API V2),
+cập nhật tới PR-13 (2026-12-18). Mỗi mục ghi: hiện trạng, lựa chọn đang áp dụng, việc cần làm khi quyết. Khi một mục
+được quyết hoặc xử lý, chuyển nó sang `docs/DECISIONS.md` (nếu là quyết định) hoặc xoá khỏi đây trong cùng PR.
+
+Liên quan: `plugin-gap-analysis.md` (G1–G18), `plugin-access-matrix.md`, `docs/guides/plugin-isolation.md`,
+`docs/guides/plugin-security-rules.md`, `docs/guides/core-api/directory.md`.
+
+## A. Cần chủ dự án quyết
+
+Các mục này động tới ranh giới tin cậy hoặc hợp đồng công khai, nên chưa làm. Lựa chọn hiện tại là lựa chọn bảo thủ.
+
+### A1. Quyền SELECT trên view core_api theo manifest hay theo bản duyệt (PR-04)
+
+- **Hiện tại:** SELECT theo manifest đã provision. Bản duyệt chỉ là cổng theo dòng (`core.plugin_may_read`): plugin chưa
+  duyệt đọc view nhận 0 dòng. EXECUTE trên hàm thì đã theo bản duyệt.
+- **Phương án khác:** SELECT theo bản duyệt (một dòng trong `core.plugin_core_api_allowed`). Hệ quả: plugin trusted
+  chưa duyệt bị 42501 ngay trong `Init` và chuyển sang `failed` thay vì `pending_approval`
+  (`TestR_1_UnapprovedTrustedInitHasNoCapability`).
+- **Cần quyết:** giữ như hiện tại, hay đổi và sửa lại vòng đời khởi động.
+
+### A2. Plugin chưa có dòng `core.plugins` (lần khởi động đầu) vẫn được phép như trước (PR-04, G3)
+
+- **Hiện tại:** `Init` chạy trước `plugins.Sync`, nên lúc đó chưa có dòng `core.plugins`; khi đó quyền đã provision áp
+  dụng đầy đủ, kể cả `notify` và các view chỉ cho plugin active. Có test.
+- **Cần quyết:** có siết không. Siết thì phải đổi thứ tự `Init` / `Sync`.
+
+### A3. Directory SDK cho plugin trusted (PR-10)
+
+- **Hiện tại:** không có. `Deps.Directory` rỗng (`Available()` = false), `Deps.CoreStats` = nil; plugin trusted đọc
+  `core.*` bằng SQL như module core.
+- **Lý do:** các hàm core_api thuộc role migrate, role app không có quyền trên schema core_api khi tách role; các hàm
+  thống kê từ chối role core.
+- **Cần quyết:** nếu muốn có, phải có migration cấp EXECUTE cho role app (thay đổi quyền).
+
+### A4. Integration profile (PR-13, thiết kế trong `docs/guides/plugin-security-rules.md`)
+
+`capabilities.integrations`, operator ánh xạ id sang host và secret trong `webkit.yaml`, dùng chung transport egress.
+
+- **A4.1:** operator đổi host của một integration có bắt duyệt lại plugin dùng nó không? Nếu không, egress của mọi
+  plugin dùng id đó âm thầm mở rộng.
+- **A4.2:** có cho `allow_private` theo từng integration không? Nếu có, một id đã duyệt đi được vào mạng nội bộ.
+
+### A5. Workspace riêng có quota cho plugin (PR-13, thiết kế trong cùng guide)
+
+`capabilities.workspace` (quota, TTL), `Deps.Workspace` dựa trên `os.Root`, có tiến trình dọn.
+
+- **Cần quyết:** khi có workspace, có giữ quyền dùng thư mục tạm hiện nay (`os.MkdirTemp`) không. Bỏ thì plugin đang
+  dùng sẽ hỏng.
+
+### A6. Vị trí bộ giả lập cho test plugin (PR-10)
+
+- **Hiện tại:** `go/testkit` (`testkit.NewDirectory()`, `testkit.CoreStats`). `testkit` kéo theo core, nặng nhưng chỉ
+  dùng trong test.
+- **Phương án khác:** package công khai nhẹ, ví dụ `go/module/moduletest`. Phải cập nhật allow-list X8
+  (`go/internal/apisurface`), `docs/guides/public-api.md` và `docs/DECISIONS.md`.
+
+### A7. Khi xoá `stats_audit_daily` / `stats_logins_daily` (PR-16)
+
+- Hai hàm `stats_*_range` được cấp theo tên `core_read` của view chúng thay thế. Xoá view thì tên đó rời catalog và
+  manifest còn khai nó sẽ không hợp lệ.
+- **Cần quyết trong PR-16:** giữ tên làm capability không có view, hoặc cho hai hàm capability riêng kèm migration duyệt
+  lại. Giữ hai view ở trạng thái deprecated thì không tốn gì.
+
+### A8. Dataset lõi (`core.*`) chưa có trong catalog
+
+- `datasets_read` của dataset lõi chưa có mức rủi ro, nên bundle `reporting.read` bị từ chối trong profile.
+- **Cần làm:** thêm mục catalog (mức rủi ro, dữ liệu cá nhân) trước khi đưa vào profile.
+
+## B. Hạn chế đã biết (có chủ ý, đã ghi tài liệu)
+
+- **Tìm kiếm danh bạ (PR-07):** chưa tìm theo từ ở giữa tên ("Văn An"); thành viên nhóm không sắp theo tên (lấy theo id
+  rồi lấy tên bằng `= ANY`); bỏ dấu không đổi ø, æ, ß. Hai hàm search đặt `enable_seqscan = off` và
+  `enable_bitmapscan = off` ở mức hàm.
+- **Phân trang SDK (PR-10):** trang đầy luôn trả `Next`, nên có thể có một trang rỗng cuối.
+- **Thống kê 366 ngày (PR-09):** hàm không dùng được worker song song trong plpgsql, chậm khoảng 1,8 lần so với truy vấn
+  bảng gốc (1,56 s). Có giới hạn khoảng ngày, không nằm trong mục tiêu.
+- **Thu hồi quyền trong transaction đang mở (PR-05):** theo cache của PostgreSQL; chỉ ghi log trong test, không assert.
+  Câu lệnh đầu tiên sau transaction nhận 42501.
+- **Drill-down audit:** trang audit lọc theo ngày giờ địa phương, dataset gom theo ngày UTC.
+
+## C. Việc còn tồn
+
+| Mục | Nguồn | Việc cần làm | Ai |
+|---|---|---|---|
+| Chưa đo cỡ dữ liệu Large | PR-07, PR-09 | Chạy `tools/core-api-bench/run.sh large` cho các hàm mới | Agent 11 / 12 |
+| Hàm directory và stats vẫn `experimental` | PR-10 | Chuyển `stable` sau khi SDK đã dùng một bản phát hành | chủ catalog |
+| `make core-api-compat BASE=<merge-base>` chưa chạy trong CI | PR-03 | Thêm vào CI | Agent 11 |
+| Lint chưa có "ghi dữ liệu mà không audit" | PR-13 | Cần thiết kế cùng bên audit; tĩnh sẽ báo nhầm nhiều | — |
+| Lint chưa có "JOIN có thể chậm" | PR-13 | Cần EXPLAIN trên DB có dữ liệu mẫu (CI hiệu năng, PR-14) | Agent 11 |
+| SQL trong chuỗi Go (`Deps.DB.Query("…")`) chưa lint | PR-13 | Có thể dùng lại `lintSql`; hiện role DB là lớp kiểm soát | — |
+| `perf/n-plus-one` chỉ thấy vòng lặp trong cùng hàm | PR-13 | Ví dụ `plugins/inventory/backend/ext.go` `parseRow` không bị bắt | — |
+| `check --skip <step>` bỏ được bước bảo mật khi chạy trên máy | PR-13 | CI chạy mọi bước và hiện `skipped`; cân nhắc cấm skip bước bảo mật | Agent 09 / 10 |
+| Bảng `check` trong `docs/guides/plugins.md` còn ghi "`lo_*`", chưa link guide mới | PR-13 | Sửa khi merge PR CLI | người merge |
+| Schema cho phép duration là số nguyên, Go (yaml.v3) từ chối | PR-06 | Thống nhất schema với Go | — |
+| `catalog.schema.json` giới hạn `personal_data`, loader Go không | PR-03 | Thống nhất | — |
+| `make core-api-gen` chạy docker bằng root, file mới có thể thuộc root | PR-03 | Chạy với `--user` | — |
+| `docs/plans/plugin-contract.md:501` vẫn ghi "`CoreViews` là danh sách duy nhất" | PR-03 | Sửa khi được phép sửa `docs/plans/` | chủ plan |
+| `TestP_5_EvilPluginBlocked` thỉnh thoảng fail (assert metrics ở `p5_evil_test.go:180`) | CI | Tìm nguyên nhân gốc | — |
+| Gitleaks bắt nhầm tên DB có số sau "api-bench results:" | PR-07 | Đặt tên DB benchmark không có hậu tố số | Agent 11 |
