@@ -182,6 +182,9 @@ test('TestP_6_generated_project_with_plugin_syncs_and_builds', { timeout: 900000
   const env = { ...process.env };
   delete env.WEBKIT_CORE_VERSION;
   delete env.WEBKIT_ROOT;
+  // `check --only` below is a deliberately partial run; in CI a partial run of the security steps is refused.
+  delete env.CI;
+  delete env.GITHUB_ACTIONS;
   const cli = (...args) => execFileSync(process.execPath, [wp, '--root', target, ...args], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
 
   assert.match(cli('sync', '--no-gen-api'), /0 plugin\(s\); up to date/, 'a fresh project is already in sync');
