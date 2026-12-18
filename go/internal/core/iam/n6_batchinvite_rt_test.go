@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/hieunyit/webkit/go/internal/core/rbac"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/testkit"
 )
@@ -21,7 +20,10 @@ func TestN6_5_BatchInviteRoundTrips(t *testing.T) {
 	qc := &testkit.QueryCounter{}
 	e := setupIAMTraced(t, qc)
 	ctx := context.Background()
-	viewer := e.roleID(t, rbac.RoleViewer)
+	// A private role instead of the shared system "viewer": its permission set is rewritten by every SyncPermissions
+	// (any app Build on the same database, in any package or concurrent run), while this test needs it to stay within
+	// what the manager below holds (the grant cap answers 403 for any permission the manager lacks).
+	viewer := e.customRole(t, "n6rtv", "resource:read")
 	g := e.newGroup(t, "n6rt")
 	e.bind(t, "group", g, viewer, nil)
 	tag := uuid.NewString()[:8]
