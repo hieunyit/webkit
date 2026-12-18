@@ -21,6 +21,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 - Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
 
 ### Sửa lỗi
+- Plugin (R-02/R-03, review L1–L3): plugin không còn nhận các hook chỉ dành cho core (`Provide` của `module.ServiceProvider` với Deps dùng chung của core, `SetRegistry`, `SetPluginGate`); plugin cài một hook đó bị đánh `failed` (`capability_violation`, kind `core_hook`), plugin `critical` dừng Build. Khi có DB, plugin mất dòng `core.plugins` sau khi khởi động là `disabled` ở mọi nơi (gate HTTP, job, service, `enabled_plugins`, capabilities rỗng) thay vì `enabled` không có quyền nào. Deploy bỏ hết plugin (1 → 0) vẫn đồng bộ `core.plugins`: dòng của plugin vắng mặt chuyển `missing` (không xoá, giữ bản duyệt), deploy lại (0 → 1) chạy lại trên bản duyệt cũ.
 - Integration profile cho plugin (A4, `docs/guides/plugin-security-rules.md "Integration profiles"`): vận hành khai `plugins.integrations.<id>`
   trong `webkit.yaml` (host + port, `allow_private` mặc định false kèm `allowed_cidrs`, `allow_http` mặc định false,
   `auth {type, secret_ref}`, `timeout`, `max_response_mb`); plugin khai `capabilities.integrations` (nằm trong hash duyệt;

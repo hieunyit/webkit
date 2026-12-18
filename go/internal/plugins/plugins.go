@@ -375,6 +375,15 @@ func (m *Manager) stateFromRow(p *Plugin, r Row, ok bool) string {
 		return plugingate.Failed
 	}
 	if !ok {
+		// R-02 L2: the same rule as Capabilities. With a database every compiled plugin has a row once Prepare ran, so a
+		// missing row is a removed approval: not active (HTTP gate, jobs, services, meta), never "enabled with nothing
+		// approved". Without a database an unapproved trusted plugin waits like its first install (Prepare).
+		if m.db != nil {
+			return plugingate.Disabled
+		}
+		if m.unapprovedTrusted(p) {
+			return plugingate.PendingApproval
+		}
 		if p.Manifest.DefaultEnabled {
 			return plugingate.Enabled
 		}

@@ -139,6 +139,7 @@ func (a *App) setupPlugins() error {
 		reg.FrontendSlots = a.pluginSlots[p.ID]
 		v := append(a.collided[p.ID], plugins.Verify(p, reg)...)
 		v = append(v, verifyPluginRead(m, p)...)
+		v = append(v, coreOnlyHooks(p.Module)...)
 		if len(v) > 0 {
 			if err := a.failPlugin(p, plugins.ReasonCapabilityViolation, fmt.Sprintf("%d registrations outside the declared capabilities", len(v)), v...); err != nil {
 				return err
@@ -156,11 +157,31 @@ func (a *App) setupPlugins() error {
 		}
 	}
 	for _, c := range a.comps {
+		if c.plugin { // R-02 L1: core-only hook
+			continue
+		}
 		if g, ok := c.mod.(plugingate.Aware); ok {
 			g.SetPluginGate(m)
 		}
 	}
 	return nil
+}
+
+// coreOnlyHooks (R-02 L1): the init hooks of core components (module.ServiceProvider: the shared core Deps,
+// module.RegistryAware: every contribution, plugingate.Aware: the plugin runtime) are never called on a plugin. A
+// plugin implementing one is a capability violation: it would otherwise run on a state it silently never got.
+func coreOnlyHooks(mod module.Module) []plugins.Violation {
+	var out []plugins.Violation
+	if _, ok := mod.(module.ServiceProvider); ok {
+		out = append(out, plugins.Violation{Kind: "core_hook", Value: "Provide (module.ServiceProvider is core-only)"})
+	}
+	if _, ok := mod.(module.RegistryAware); ok {
+		out = append(out, plugins.Violation{Kind: "core_hook", Value: "SetRegistry (module.RegistryAware is core-only)"})
+	}
+	if _, ok := mod.(plugingate.Aware); ok {
+		out = append(out, plugins.Violation{Kind: "core_hook", Value: "SetPluginGate (plugingate.Aware is core-only)"})
+	}
+	return out
 }
 
 // verifyPluginRead (R1): every plugin_read entry names a compiled plugin that exports the object.
@@ -362,12 +383,24 @@ func (a *App) wirePluginWorkspace() {
 }
 
 // syncPlugins records the startup result in core.plugins (after every Init): the finalize step of preparePlugins
-// (A2).
+// (A2). R-02 L3: it also runs for a build without plugins (a deploy 1 -> 0 plugins), whenever the core plugins
+// component (core.plugins) is registered: the rows of the plugins no longer compiled in are marked missing, never
+// deleted, so their approval is kept for a later deploy that brings them back.
 func (a *App) syncPlugins(ctx context.Context) error {
-	if !a.hasPlugins() || a.pool == nil {
+	if a.pool == nil || (!a.hasPlugins() && !a.hasPluginsComponent()) {
 		return nil
 	}
 	return a.pm().Sync(ctx)
+}
+
+// hasPluginsComponent: the core plugins component (owner of core.plugins) is registered.
+func (a *App) hasPluginsComponent() bool {
+	for _, c := range a.comps {
+		if _, ok := c.mod.(*plugins.Component); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // lifetime returns the app-lifetime context of Deps.Go goroutines (cancelled when Serve shuts down).

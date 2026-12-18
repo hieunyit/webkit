@@ -34,6 +34,9 @@ func (a *App) Build(ctx context.Context) error {
 		return err
 	}
 	for _, c := range a.comps {
+		if c.plugin { // R-02 L1: core-only hook, a plugin never gets the shared core Deps (failed in setupPlugins)
+			continue
+		}
 		if p, ok := c.mod.(module.ServiceProvider); ok {
 			if err := p.Provide(&a.deps); err != nil {
 				return fmt.Errorf("%s: provide: %w", c.mod.Name(), err)
@@ -41,6 +44,9 @@ func (a *App) Build(ctx context.Context) error {
 		}
 	}
 	for _, c := range a.comps {
+		if c.plugin { // R-02 L1: core-only hook, a plugin never sees every contribution
+			continue
+		}
 		if r, ok := c.mod.(module.RegistryAware); ok {
 			if err := r.SetRegistry(a.reg); err != nil {
 				return fmt.Errorf("%s: registry: %w", c.mod.Name(), err)
