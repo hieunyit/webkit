@@ -570,10 +570,10 @@ export default function ReportsPage() {
                 {editLayout && !current.is_mine && <Alert variant="info">{t('dashboard.saveAsCopyHint')}</Alert>}
                 {layoutError && <Alert variant="danger">{layoutError}</Alert>}
 
-                {run.isLoading ? (
+                {activeRun.isLoading && !(needsPreview && run.data) ? (
                   <DashboardSkeleton count={activeSources.length} label={t('refreshing')} />
-                ) : run.error ? (
-                  <ErrorState error={run.error} onRetry={() => run.refetch()} />
+                ) : activeRun.error ? (
+                  <ErrorState error={activeRun.error} onRetry={() => activeRun.refetch()} />
                 ) : (
                   // While another range or a refresh loads, the previous figures stay (dimmed) instead of a blank page.
                   <div

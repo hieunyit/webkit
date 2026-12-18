@@ -144,6 +144,18 @@ describe('Audit: khoảng ngày quá dài', () => {
   });
 });
 
+describe('Audit: drill-down từ dashboard vượt 92 ngày', () => {
+  it('a UTC window longer than 92 days asks for a smaller range and sends no request', async () => {
+    const { calls } = start(
+      '/admin/security?from=2026-09-01T00:00:00.000Z&to=2026-12-18T00:00:00.000Z&module=auth',
+      ['audit:read'],
+      { 'GET /audit-events': () => json({ items: [] }) },
+    );
+    expect(await screen.findByText(/tối đa 92 ngày/)).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/audit-events')).toBe(false);
+  });
+});
+
 describe('Hệ thống', () => {
   it('hàng đợi: trạng thái và loại tác vụ đi vào truy vấn', async () => {
     const { last } = start('/admin/system?tab=jobs&jstatus=failed', ['system:manage'], {

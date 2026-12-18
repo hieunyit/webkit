@@ -77,9 +77,23 @@ export function useFormatStorage(): StorageFormatter {
  * (coreApiCatalog.gen.ts sinh từ contracts/core-api/catalog.yaml, không gõ tay): mỗi view của core_read, và năng lực
  * được một hàm core_api kiểm tra (notify -> notify_send), và mỗi dataset lõi của datasets_read.
  */
+/** `*` và `<module>.*` phủ mọi dataset khớp: mức rủi ro cao nhất và hợp các trường dữ liệu cá nhân của chúng. */
+function datasetInfo(v: string): CoreApiObjectInfo | undefined {
+  if (!v.endsWith('*')) return DATASETS_READ_CATALOG[v];
+  const prefix = v.slice(0, -1);
+  let out: CoreApiObjectInfo | undefined;
+  for (const [id, info] of Object.entries(DATASETS_READ_CATALOG)) {
+    if (!id.startsWith(prefix)) continue;
+    out = out
+      ? { risk: info.risk > out.risk ? info.risk : out.risk, personalData: [...new Set([...out.personalData, ...info.personalData])] }
+      : info;
+  }
+  return out;
+}
+
 function valueInfo(kind: CapabilityKind, v: string): CoreApiObjectInfo | undefined {
   if (kind === 'core_read') return CORE_READ_CATALOG[v];
-  if (kind === 'datasets_read') return DATASETS_READ_CATALOG[v];
+  if (kind === 'datasets_read') return datasetInfo(v);
   if (v === '✓') return CAPABILITY_FUNCTION_CATALOG[kind];
   return undefined;
 }

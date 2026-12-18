@@ -21,6 +21,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 - Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
 
 ### Sửa lỗi
+- Frontend (review vòng 2, P1): trang Báo cáo hiện đúng trạng thái tải/lỗi của bản xem trước nháp (trước đây dùng kết quả đã lưu); chính sách integration có trạng thái tải/lỗi, gặp 409 thì đóng hộp duyệt để duyệt lại đúng `policy_hash` mới và không còn hiện lỗi cũ khi mở lại; bulk action của plugin nhận `api` đã thu hẹp (pluginApi); `datasets_read` dạng `*` / `<module>.*` hiện nhãn rủi ro của các dataset nó phủ; sửa tại chỗ trong DataTable không gửi hai lần (Enter rồi blur) và giữ ô sửa khi lưu lỗi. Giới hạn 92 ngày của audit khi drill-down vốn đã được báo trước ở trang audit; thêm test.
 - Plugin workspace (R-01): dọn dẹp không còn xoá file/thư mục lạ trong `plugins.workspace.dir`. Dữ liệu nằm ở
   `<dir>/webkit-workspaces/<deployment>/<plugin>` (`plugins.workspace.deployment`, mặc định suy từ `app.name`) với file
   đánh dấu `.webkit-workspace`; chỉ thư mục plugin thật (không theo symlink) trong thư mục có đánh dấu mới bị xoá; app

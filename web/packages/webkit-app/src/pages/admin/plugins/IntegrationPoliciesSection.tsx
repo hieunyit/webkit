@@ -11,6 +11,8 @@ import {
   CardHeader,
   CardTitle,
   ConfirmDialog,
+  ErrorState,
+  LoadingState,
   useToast,
 } from "@hieunyit/webkit-ui";
 import {
@@ -175,11 +177,21 @@ export default function IntegrationPoliciesSection() {
     queryKey: INTEGRATIONS_KEY,
     queryFn: () => pluginApi.integrations(api).then((r) => r.items),
   });
-  const [target, setTarget] = useState<IntegrationPolicyStatus | null>(null);
+  const [targetId, setTargetId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const items = q.data ?? [];
-  if (items.length === 0) return null;
+  // Luôn lấy bản mới nhất theo id: sau khi tải lại, hộp duyệt không giữ bản chính sách (policy_hash) cũ.
+  const target = items.find((it) => it.id === targetId) ?? null;
+  const close = () => {
+    setTargetId(null);
+    setError(null);
+  };
+  const open = (it: IntegrationPolicyStatus) => {
+    setError(null);
+    setTargetId(it.id);
+  };
+  if (q.isSuccess && items.length === 0) return null;
   const refresh = () =>
     void qc.invalidateQueries({ queryKey: INTEGRATIONS_KEY });
   const approve = async () => {
@@ -188,13 +200,15 @@ export default function IntegrationPoliciesSection() {
     setError(null);
     try {
       await pluginApi.approveIntegration(api, target);
-      setTarget(null);
+      close();
       toast({ title: t("plugins.integrations.approved"), tone: "success" });
       refresh();
     } catch (err) {
       // 409: cấu hình vừa đổi (policy_hash khác) → tải lại để người duyệt xem chính sách mới.
       if (isApiError(err) && err.status === 409) {
-        setError(t("plugins.integrations.hashMismatch"));
+        // Đóng hộp duyệt: người duyệt phải xem lại chính sách mới rồi mới duyệt lại (không gửi lại hash cũ).
+        close();
+        toast({ title: t("plugins.integrations.hashMismatch"), tone: "danger" });
         refresh();
       } else {
         setError(errorText(err));
@@ -220,12 +234,14 @@ export default function IntegrationPoliciesSection() {
           {t("plugins.integrations.desc")}
         </p>
       </div>
+      {q.isLoading && <LoadingState rows={2} />}
+      {q.isError && <ErrorState error={q.error} onRetry={() => void q.refetch()} />}
       {items.map((it) => (
-        <IntegrationCard key={it.id} it={it} onApprove={setTarget} />
+        <IntegrationCard key={it.id} it={it} onApprove={open} />
       ))}
       <ConfirmDialog
         open={!!target}
-        onClose={() => setTarget(null)}
+        onClose={close}
         onConfirm={approve}
         danger={false}
         loading={busy}

@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BULK_CHUNK_SIZE,
   BULK_RESOLVE_MAX,
+  PluginScopeContext,
   canonicalErrorCode,
+  pluginApi,
   errorText,
   runBulk,
   translateErrorCode,
@@ -42,9 +44,14 @@ function confirmOptions(c: boolean | BulkConfirmOptions | undefined): BulkConfir
 
 function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
   const { t } = useTranslation('core');
-  const { api } = useAuth();
+  const { api: coreApi } = useAuth();
   const { toast } = useToast();
   const { action, label, selection } = pending;
+  // An action contributed by a plugin (slot list.bulkActions) runs here, in the core page: give it the narrowed
+  // plugin api, like the rest of the plugin UI gets from PluginScope. Page and app-module actions keep the full client.
+  const pluginScope = useContext(PluginScopeContext);
+  const moduleId = (action as { moduleId?: string }).moduleId;
+  const api = moduleId && pluginScope?.isPlugin(moduleId) ? pluginApi(coreApi) : coreApi;
   const confirm = confirmOptions(action.confirm);
   const [rows, setRows] = useState<Row[]>(pending.rows);
   const [params, setParams] = useState<unknown>(action.initialParams);
