@@ -2,6 +2,7 @@ package corecatalog
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -86,6 +87,13 @@ func TestCoreAPICatalogRejectsBadEntries(t *testing.T) {
 		"stats read function lifecycle": func(s string) string {
 			return strings.Replace(s, "capability: core_read:stats_logins_daily\n    grant: capability\n    guard: core.plugin_may_read\n    risk: L2\n    personal_data: []\n    requires_active: true",
 				"capability: core_read:stats_logins_daily\n    grant: capability\n    guard: core.plugin_may_read\n    risk: L2\n    personal_data: []\n    requires_active: false", 1)
+		},
+		// PR-14A: personal_data is a closed set (same as catalog.schema.json) without duplicates
+		"unknown personal_data": func(s string) string {
+			return strings.Replace(s, "personal_data: [membership]", "personal_data: [phone]", 1)
+		},
+		"duplicate personal_data": func(s string) string {
+			return strings.Replace(s, "personal_data: [membership]", "personal_data: [membership, membership]", 1)
 		},
 		"table without columns": func(s string) string {
 			return strings.Replace(s, "      returns: table\n      columns:\n", "      returns: table\n      zz:\n", 1)
@@ -248,5 +256,34 @@ func TestCoreAPIFunctionSignaturesPinned(t *testing.T) {
 		"stats_users_by_status", "stats_logins_daily", "stats_audit_daily", "stats_jobs", "stats_plugins"}
 	if got := ViewNames(); !slices.Equal(got, wantViews) {
 		t.Fatalf("ViewNames: %q", got)
+	}
+}
+
+// TestCoreAPIPersonalDataMatchesSchema: the Go set of personal_data values is the enum of catalog.schema.json.
+func TestCoreAPIPersonalDataMatchesSchema(t *testing.T) {
+	raw, err := os.ReadFile("catalog.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Defs map[string]struct {
+			Properties map[string]struct {
+				Items struct {
+					Enum []string `json:"enum"`
+				} `json:"items"`
+			} `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	var enum []string
+	for _, d := range s.Defs {
+		if p, ok := d.Properties["personal_data"]; ok {
+			enum = p.Items.Enum
+		}
+	}
+	if !slices.Equal(enum, PersonalDataKinds) {
+		t.Fatalf("schema enum %v != PersonalDataKinds %v", enum, PersonalDataKinds)
 	}
 }

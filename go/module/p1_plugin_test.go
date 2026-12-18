@@ -101,3 +101,16 @@ func TestP_P1_SemverRange(t *testing.T) {
 		}
 	}
 }
+
+// PR-14A: a duration in the manifest is a Go duration string. A bare integer is refused (plugin.schema.json agrees).
+func TestP_PR14A_ManifestDurationIsString(t *testing.T) {
+	ok := p1Base + "limits: {timeout: 30s, statement_timeout: 1m30s}\n"
+	if _, err := ParseManifest([]byte(ok)); err != nil {
+		t.Fatalf("string durations: %v", err)
+	}
+	for _, v := range []string{"30", "0"} {
+		if _, err := ParseManifest([]byte(p1Base + "limits: {timeout: " + v + "}\n")); err == nil {
+			t.Errorf("integer duration %s accepted", v)
+		}
+	}
+}

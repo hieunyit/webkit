@@ -8,6 +8,10 @@ import { check, STEPS } from '../lib/check.mjs';
 import { lookup, markdown, tools } from '../lib/context.mjs';
 import { loadFields } from '../lib/fields.mjs';
 
+// Steps CI never lets a run leave out (plan v2 decision 4.2): they are the integrity and security gate. Locally any step may be skipped.
+const SECURITY_STEPS = ['generated', 'sql', 'analyzer', 'go', 'eslint', 'audit', 'licenses'];
+const isCI = (env) => ['CI', 'GITHUB_ACTIONS'].some((k) => env[k] && !['', '0', 'false'].includes(env[k].toLowerCase()));
+
 const USAGE = `Usage: webkit-plugin <command> [options]
 
   context [topic|list] [--features crud,directory,audit,notify,dataset]
@@ -28,6 +32,7 @@ const USAGE = `Usage: webkit-plugin <command> [options]
                                          fetch a pinned plugin into plugins/<id>, record it in plugins.lock, sync
   check [--skip <step,...>] [--only <step,...>] [--go docker|local] [--base <git-ref>] [--sbom <file>]
                                          CI gate; steps: ${STEPS.join(', ')} (--skip deps: capability report without the Go module diff)
+                                         --skip/--only is local only: in CI (CI / GITHUB_ACTIONS) security steps cannot be left out
                                          plugin SQL: no DO/EXECUTE/$$, functions only LANGUAGE sql/plpgsql SECURITY INVOKER with a '...' body
 
 Global: --root <dir> (default: nearest dir with go.mod + web/package.json)`;
@@ -126,7 +131,15 @@ try {
       break;
     case 'check': {
       const skip = o.only.length ? STEPS.filter((s) => !o.only.includes(s)) : o.skip;
+      const refused = skip.filter((s) => SECURITY_STEPS.includes(s));
+      if (refused.length && isCI(process.env)) {
+        throw new CliError(`--skip/--only may not leave out ${refused.join(', ')} in CI (CI / GITHUB_ACTIONS is set): the security steps always run in full there`);
+      }
       const results = check(root, { skip, goMode: o.go || 'docker', base: o.base, sbomOut: o.sbom });
+      const skipped = STEPS.filter((s) => skip.includes(s));
+      if (skipped.length) {
+        console.log(`PARTIAL CHECK: skipped ${skipped.join(', ')}. This is not a full check and does not replace the CI run.`);
+      }
       process.exit(results.every((r) => r.ok) ? 0 : 1);
       break;
     }
