@@ -28,19 +28,21 @@ import (
 
 type Filter struct {
 	OccurredAfter  time.Time
-	OccurredBefore time.Time
-	ActorID        *uuid.UUID
-	Action         string
-	Module         string
-	TargetType     string
-	TargetID       *uuid.UUID
-	Scope          *module.ScopeRef
-	Result         string
-	BatchID        *uuid.UUID
-	RequestID      string
-	PageSize       int
-	PageToken      string
-	IncludeTotal   bool
+	OccurredBefore time.Time // inclusive upper bound (legacy)
+	// OccurredUntil is the end-exclusive upper bound (occurred_until); exclusive with OccurredBefore.
+	OccurredUntil time.Time
+	ActorID       *uuid.UUID
+	Action        string
+	Module        string
+	TargetType    string
+	TargetID      *uuid.UUID
+	Scope         *module.ScopeRef
+	Result        string
+	BatchID       *uuid.UUID
+	RequestID     string
+	PageSize      int
+	PageToken     string
+	IncludeTotal  bool
 	// IncludeHiddenCount (include_hidden_count=true) adds hidden_count: events matching the filter in scopes the
 	// caller cannot read (0 for a global audit:read holder).
 	IncludeHiddenCount bool
@@ -375,6 +377,13 @@ func parseFilter(q interface{ Get(string) string }) (Filter, error) {
 			return f, apierr.InvalidRequest("occurred_before must be an RFC 3339 timestamp")
 		}
 		f.OccurredBefore = t
+	}
+	if v := q.Get("occurred_until"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return f, apierr.InvalidRequest("occurred_until must be an RFC 3339 timestamp")
+		}
+		f.OccurredUntil = t
 	}
 	if v := q.Get("actor_id"); v != "" {
 		id, err := uuid.Parse(v)

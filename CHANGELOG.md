@@ -21,6 +21,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 - Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
 
 ### Sửa lỗi
+- Drill-down từ báo cáo sang nhật ký audit lấy giao của bucket ngày UTC với khoảng lọc của chính báo cáo (báo cáo lọc 12:00-15:00 không còn mở cả ngày). Khoảng nửa mở `[from, to)` đi suốt UI, API và SQL: `GET /audit-events` (và xuất audit) nhận thêm `occurred_until` (cận trên loại trừ, không dùng chung với `occurred_before`); ngày chọn ở trang audit gửi 00:00 ngày kế thay cho 23:59:59 nên không mất sự kiện ở giây cuối. `occurred_before` và link cũ giữ nguyên nghĩa.
 - Integration profile cho plugin (A4, `docs/guides/plugin-security-rules.md "Integration profiles"`): vận hành khai `plugins.integrations.<id>`
   trong `webkit.yaml` (host + port, `allow_private` mặc định false kèm `allowed_cidrs`, `allow_http` mặc định false,
   `auth {type, secret_ref}`, `timeout`, `max_response_mb`); plugin khai `capabilities.integrations` (nằm trong hash duyệt;

@@ -4013,14 +4013,19 @@ type ListAuditEventsParams struct {
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
 	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
-	PageToken      *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
-	OccurredAfter  *Timestamp `form:"occurred_after,omitempty" json:"occurred_after,omitempty"`
+	PageToken     *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
+	OccurredAfter *Timestamp `form:"occurred_after,omitempty" json:"occurred_after,omitempty"`
+
+	// OccurredBefore Inclusive upper bound. Prefer occurred_until.
 	OccurredBefore *Timestamp `form:"occurred_before,omitempty" json:"occurred_before,omitempty"`
-	ActorId        *Id        `form:"actor_id,omitempty" json:"actor_id,omitempty"`
-	Action         *string    `form:"action,omitempty" json:"action,omitempty"`
-	Module         *string    `form:"module,omitempty" json:"module,omitempty"`
-	TargetType     *string    `form:"target_type,omitempty" json:"target_type,omitempty"`
-	TargetId       *Id        `form:"target_id,omitempty" json:"target_id,omitempty"`
+
+	// OccurredUntil End-exclusive upper bound ([occurred_after, occurred_until)). Cannot be combined with occurred_before.
+	OccurredUntil *Timestamp `form:"occurred_until,omitempty" json:"occurred_until,omitempty"`
+	ActorId       *Id        `form:"actor_id,omitempty" json:"actor_id,omitempty"`
+	Action        *string    `form:"action,omitempty" json:"action,omitempty"`
+	Module        *string    `form:"module,omitempty" json:"module,omitempty"`
+	TargetType    *string    `form:"target_type,omitempty" json:"target_type,omitempty"`
+	TargetId      *Id        `form:"target_id,omitempty" json:"target_id,omitempty"`
 
 	// Scope Phạm vi dạng <module>.<type>:<id> hoặc global
 	Scope *ScopeQuery `form:"scope,omitempty" json:"scope,omitempty"`

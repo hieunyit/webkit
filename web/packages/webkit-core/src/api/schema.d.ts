@@ -7956,7 +7956,10 @@ export interface operations {
                 /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
                 page_token?: components["parameters"]["PageToken"];
                 occurred_after?: components["schemas"]["Timestamp"];
+                /** @description Inclusive upper bound. Prefer occurred_until. */
                 occurred_before?: components["schemas"]["Timestamp"];
+                /** @description End-exclusive upper bound ([occurred_after, occurred_until)). Cannot be combined with occurred_before. */
+                occurred_until?: components["schemas"]["Timestamp"];
                 actor_id?: components["schemas"]["Id"];
                 action?: string;
                 module?: string;
