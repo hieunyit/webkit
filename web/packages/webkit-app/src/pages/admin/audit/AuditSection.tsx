@@ -131,6 +131,15 @@ function localDateValue(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * from/to are local dates (YYYY-MM-DD, from the pickers and old links) or exact RFC 3339 instants (a dashboard drill-down
+ * passes its UTC bucket): an instant is sent to the API as is, with its microseconds, because the filter bound is inclusive.
+ */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$/;
+const isInstant = (v: string) => INSTANT.test(v) && !Number.isNaN(Date.parse(v));
+const pickerDate = (v: string) => (isInstant(v) ? localDateValue(new Date(v)) : v);
+const instantLabel = (v: string) => (isInstant(v) ? `${new Date(v).toISOString().slice(0, 16).replace('T', ' ')} UTC` : v);
+
 function daysAgo(days: number): string {
   const date = new Date();
   date.setDate(date.getDate() - days);
@@ -189,8 +198,8 @@ export function AuditSection() {
     module: url.module || undefined,
     result: ((url.result === 'failed' ? 'failure' : url.result) || undefined) as AuditEvent['result'] | undefined,
     actor_id: url.actor || undefined,
-    occurred_after: toIso(url.from && `${url.from}T00:00`),
-    occurred_before: toIso(url.to, true),
+    occurred_after: isInstant(url.from) ? url.from : toIso(url.from && `${url.from}T00:00`),
+    occurred_before: isInstant(url.to) ? url.to : toIso(url.to, true),
   };
 
   // GET /audit-events chỉ nhận tối đa 92 ngày (thiếu "đến ngày" thì tính tới bây giờ): báo trước, không gửi để nhận lỗi.
@@ -298,8 +307,8 @@ export function AuditSection() {
       filterControls={
         <>
           <div role="group" aria-label={t('admin.audit.dateRange')} className="inline-flex w-fit max-w-full min-w-0 flex-wrap items-center gap-1.5">
-            <AuditDatePicker id="audit-from-date" label={t('admin.audit.from')} value={url.from} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} max={url.to || undefined} open={openDatePicker === 'from'} onOpenChange={(open) => setOpenDatePicker(open ? 'from' : null)} onChange={(from) => setUrl({ from, page_token: '' })} />
-            <AuditDatePicker id="audit-to-date" label={t('admin.audit.to')} value={url.to} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} min={url.from || undefined} open={openDatePicker === 'to'} onOpenChange={(open) => setOpenDatePicker(open ? 'to' : null)} onChange={(to) => setUrl({ to, page_token: '' })} />
+            <AuditDatePicker id="audit-from-date" label={t('admin.audit.from')} value={pickerDate(url.from)} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} max={pickerDate(url.to) || undefined} open={openDatePicker === 'from'} onOpenChange={(open) => setOpenDatePicker(open ? 'from' : null)} onChange={(from) => setUrl({ from, page_token: '' })} />
+            <AuditDatePicker id="audit-to-date" label={t('admin.audit.to')} value={pickerDate(url.to)} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} min={pickerDate(url.from) || undefined} open={openDatePicker === 'to'} onOpenChange={(open) => setOpenDatePicker(open ? 'to' : null)} onChange={(to) => setUrl({ to, page_token: '' })} />
             {/* Same control as the dashboard time range (reports): one list, the first entry is "all time". */}
             <Select
               aria-label={t('admin.audit.quickRanges')}
@@ -353,7 +362,7 @@ export function AuditSection() {
           : []),
         ...(url.module ? [{ key: 'module', label: t('admin.audit.module'), value: url.module, onRemove: () => setUrl({ module: '', page_token: '' }) }] : []),
         ...(url.from || url.to
-          ? [{ key: 'time', label: t('admin.colTime'), value: `${url.from || '…'} – ${url.to || '…'}`, onRemove: () => setUrl({ from: '', to: '' }) }]
+          ? [{ key: 'time', label: t('admin.colTime'), value: `${instantLabel(url.from) || '…'} – ${instantLabel(url.to) || '…'}`, onRemove: () => setUrl({ from: '', to: '' }) }]
           : []),
       ]}
       onClearAllFilters={() => setUrl({ action: '', module: '', result: '', actor: '', from: '', to: '' })}

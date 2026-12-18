@@ -451,14 +451,24 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	}
 	m.mu.Lock()
 	prev := m.rows
-	m.rows, m.integrationRows, m.fetched = rows, irows, m.now()
-	m.mu.Unlock()
-	for id, r := range rows {
-		if p := m.plugins[id]; p != nil && r.State != plugingate.Tripped && prev[id].State == plugingate.Tripped {
-			p.rt.resetBreaker()
+	for id, cur := range prev { // a snapshot read before a local write (Trip, setRow) must not roll that write back
+		if r, ok := rows[id]; ok && cur.Version > r.Version {
+			rows[id] = cur
 		}
 	}
-	m.publishStateMetrics()
+	m.rows, m.integrationRows, m.fetched = rows, irows, m.now()
+	m.publishStateMetricsLocked() // with the rows, so a reader that sees the new state also sees its metric
+	// rows is now m.rows: setRow may write it as soon as the lock is released, so pick the breakers to reset here.
+	var reset []*Plugin
+	for id, r := range rows {
+		if p := m.plugins[id]; p != nil && r.State != plugingate.Tripped && prev[id].State == plugingate.Tripped {
+			reset = append(reset, p)
+		}
+	}
+	m.mu.Unlock()
+	for _, p := range reset {
+		p.rt.resetBreaker()
+	}
 	return nil
 }
 
@@ -466,21 +476,35 @@ func (m *Manager) Refresh(ctx context.Context) error {
 func (m *Manager) setRow(r Row) {
 	m.mu.Lock()
 	m.rows[r.ID] = r
+	m.publishStateMetricsLocked()
 	m.mu.Unlock()
-	m.publishStateMetrics()
 }
 
+// publishStateMetrics publishes the state gauges of every plugin.
 func (m *Manager) publishStateMetrics() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.publishStateMetricsLocked()
+}
+
+// publishStateMetricsLocked is publishStateMetrics with m.mu held for writing. Callers publish in the same critical
+// section that changes m.rows: concurrent publishers cannot interleave their Set calls, and a reader of State never
+// sees a state change whose gauges are not yet published.
+func (m *Manager) publishStateMetricsLocked() {
 	ids := slices.Clone(m.order)
-	m.mu.RLock()
 	for id, r := range m.rows {
 		if _, ok := m.plugins[id]; !ok && r.State == plugingate.Missing {
 			ids = append(ids, id)
 		}
 	}
-	m.mu.RUnlock()
 	for _, id := range ids {
-		st := m.State(id)
+		var st string
+		if p, ok := m.plugins[id]; ok {
+			r, ok := m.rows[id]
+			st = m.stateFromRow(p, r, ok)
+		} else {
+			st = plugingate.Missing
+		}
 		for _, s := range AllStates {
 			v := 0.0
 			if s == st {
@@ -498,16 +522,44 @@ func (m *Manager) publishStateMetrics() {
 
 // ---- startup sync ----
 
-// Sync reconciles the compiled plugins with core.plugins (contract §3): inserts new plugins (enabled =
-// default_enabled, current capabilities approved), records failures and version changes, puts plugins whose
-// capabilities hash changed in pending_approval and marks rows of plugins absent from this build missing.
+// Prepare resolves and persists the approval state of every compiled plugin before any plugin code runs (plan v2 A2,
+// docs/DECISIONS.md "v2 A2"): it inserts the core.plugins row of a new plugin with the approval the deploy gives it
+// (the committed snapshot of approval_mode git, the first install of an isolated plugin; a trusted plugin without the
+// snapshot is pending_approval with nothing approved), applies a matching committed snapshot to an upgraded plugin,
+// puts a plugin whose approval hash differs in pending_approval (its effective capabilities are the intersection of
+// the manifest and the last approval), reconciles the plugin_read and core_api privileges of every plugin role with
+// those rows and reloads the cache. Plugin.Init then runs on persisted, reconciled approvals: the database no longer
+// reads a missing core.plugins row as "approved by the deploy" (migration 202612281000). It takes the same
+// core.locks row as Sync, so replicas starting together prepare one after the other. Failures found by Init are
+// recorded by Sync (the finalize step) afterwards.
+func (m *Manager) Prepare(ctx context.Context) error {
+	if m.db == nil {
+		return nil
+	}
+	if err := m.reconcile(ctx, false); err != nil {
+		return fmt.Errorf("plugins: prepare core.plugins: %w", err)
+	}
+	return m.Refresh(ctx)
+}
+
+// Sync reconciles the compiled plugins with core.plugins after every Init (contract §3; the finalize step of
+// Prepare): the reconciliation of Prepare again, now with the failures Init added (failed, state_reason, violations),
+// and it marks the rows of plugins absent from this build missing.
 func (m *Manager) Sync(ctx context.Context) error {
 	if m.db == nil {
 		return nil
 	}
+	if err := m.reconcile(ctx, true); err != nil {
+		return fmt.Errorf("plugins: sync core.plugins: %w", err)
+	}
+	return m.Refresh(ctx)
+}
+
+// reconcile is Prepare (finalize false) and Sync (finalize true) in one transaction.
+func (m *Manager) reconcile(ctx context.Context, finalize bool) error {
 	now := m.now().UTC()
-	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
-		// One sync at a time across pods starting together.
+	return pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+		// One prepare or sync at a time across pods starting together.
 		if _, err := tx.Exec(ctx, `INSERT INTO core.locks (name) VALUES ('plugins.sync') ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name`); err != nil {
 			return err
 		}
@@ -589,7 +641,7 @@ func (m *Manager) Sync(ctx context.Context) error {
 			}
 		}
 		for id, r := range rows {
-			if _, ok := m.plugins[id]; !ok && r.State != plugingate.Missing {
+			if _, ok := m.plugins[id]; finalize && !ok && r.State != plugingate.Missing {
 				if _, err := tx.Exec(ctx, `UPDATE core.plugins SET state='missing', state_reason='', updated_at=$2,
 					version=version+1 WHERE id=$1`, id, now); err != nil {
 					return err
@@ -598,10 +650,6 @@ func (m *Manager) Sync(ctx context.Context) error {
 		}
 		return m.applyPluginRead(ctx, tx) // R1: plugin_read grants follow the states and approvals
 	})
-	if err != nil {
-		return fmt.Errorf("plugins: sync core.plugins: %w", err)
-	}
-	return m.Refresh(ctx)
 }
 
 // approvedEqual: the approved capabilities stored in core.plugins are exactly the manifest's (canonical form).

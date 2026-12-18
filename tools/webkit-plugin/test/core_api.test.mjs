@@ -51,3 +51,25 @@ test('TestPR03_coreReadLint: check refuses an unknown core_read view and accepts
     rm(root);
   }
 });
+
+// PR-14A: the schema refuses what the Go loaders refuse (go/module TestP_PR14A_ManifestDurationIsString, contracts/core-api catalog_test.go).
+test('TestPR14A_durationIsAString: an integer duration is refused like yaml.v3 does', () => {
+  const schema = loadSchema();
+  const base = { id: 'demo', name: { vi: 'Demo', en: 'Demo' }, version: '1.0.0', webkit_compat: '^1.0.0' };
+  assert.deepEqual(validate(schema, { ...base, limits: { timeout: '30s', statement_timeout: '1m30s' } }), []);
+  for (const k of ['timeout', 'statement_timeout', 'lock_timeout', 'idle_in_transaction_timeout']) {
+    for (const v of [30, 0]) assert.match(validate(schema, { ...base, limits: { [k]: v } }).join(), new RegExp(`limits\\.${k}`));
+  }
+});
+
+test('TestPR14A_personalDataIsClosed: catalog.schema.json personal_data enum == the Go set, unknown values refused', () => {
+  const schema = JSON.parse(fs.readFileSync(path.join(REPO, 'contracts', 'core-api', 'catalog.schema.json'), 'utf8'));
+  const doc = catalog();
+  const bad = { ...doc, objects: [{ ...doc.objects[0], personal_data: ['phone'] }] };
+  assert.match(validate(schema, bad).join(), /personal_data/);
+  const goSrc = fs.readFileSync(path.join(REPO, 'contracts', 'core-api', 'catalog.go'), 'utf8');
+  const goSet = /PersonalDataKinds = \[\]string\{([^}]*)\}/.exec(goSrc)[1].replaceAll('"', '').split(',').map((x) => x.trim());
+  const used = new Set(doc.objects.flatMap((o) => o.personal_data));
+  for (const u of used) assert.ok(goSet.includes(u), u);
+  assert.deepEqual(goSet, ['name', 'email', 'membership']);
+});

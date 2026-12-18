@@ -66,6 +66,7 @@ func (a *App) pluginConfig() plugins.Config {
 func (a *App) setupPlugins() error {
 	m := a.pm()
 	m.SetLogger(a.log)
+	a.preparedApproval = false // A2: every Build prepares again before its first plugin Init
 	if a.gitApprovalsErr != nil {
 		return a.gitApprovalsErr
 	}
@@ -95,6 +96,7 @@ func (a *App) setupPlugins() error {
 	m.SetDB(a.pool)
 	m.SetListenURL(a.cfg.DB.ListenURL)
 	if a.pool != nil && a.hasPlugins() { // P7 (M1, H3): approvals decide plugin limits before any plugin code runs
+		// A read here (limits, criticality); preparePlugins persists the approvals before the first plugin Init.
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		err := m.Refresh(ctx)
 		cancel()
@@ -103,7 +105,6 @@ func (a *App) setupPlugins() error {
 			// Init can access secrets and egress through the capability-scoped Deps, so a DB read failure must fail closed.
 			return fmt.Errorf("load plugin approval state: %w", err)
 		}
-		a.pluginRowsLoaded = true
 		m.ApplyApproval()
 	}
 	for _, p := range m.Plugins() {
@@ -216,6 +217,24 @@ func (a *App) failPlugin(p *plugins.Plugin, reason, detail string, v ...plugins.
 	return nil
 }
 
+// preparePlugins (plan v2 A2) resolves, persists and reconciles the approval of every compiled plugin
+// (plugins.Manager.Prepare: core.plugins rows, committed-snapshot approvals with their audit, pending_approval, the
+// plugin_read and core_api privileges of the plugin roles) and reloads the limits. It runs once per Build, before the
+// first plugin Init and after the core components' Init: the plugins component has wired the audit of a deploy's
+// approval by then, and no plugin role has a pool yet (the pools are built by initPlugin). syncPlugins finalizes after
+// every Init. A failure stops Build: plugin code must never run on an approval state the database does not hold.
+func (a *App) preparePlugins(ctx context.Context) error {
+	m := a.pm()
+	pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := m.Prepare(pctx); err != nil {
+		return fmt.Errorf("prepare plugin approval state: %w", err)
+	}
+	m.ApplyApproval()
+	a.preparedApproval = true
+	return nil
+}
+
 // initPlugin builds the plugin's Deps (P2 isolated builder, or the shared-pool fallback) from the approved
 // capabilities, seals them (closure-backed adapters only, P7) and runs Init with panic recovery and a deadline
 // (plugins.init_timeout, default 30s). A failure or a timeout marks the plugin failed and the core keeps going,
@@ -226,15 +245,14 @@ func (a *App) initPlugin(ctx context.Context, mod module.Module, d module.Deps) 
 	if p == nil {
 		return mod.Init(ctx, d)
 	}
+	if !a.preparedApproval && a.pool != nil { // A2: before the first plugin Init, whatever its state
+		if err := a.preparePlugins(ctx); err != nil {
+			return err
+		}
+	}
 	if r, _ := p.Failed(); r != "" {
 		a.log.Warn("plugin not initialised", "plugin", p.ID, "reason", r)
 		return nil
-	}
-	if !a.pluginRowsLoaded && a.pool != nil { // P7 (H3): the approved capabilities must be known before Init
-		if rerr := m.Refresh(ctx); rerr != nil {
-			return fmt.Errorf("load plugin approval state before initializing %s: %w", p.ID, rerr)
-		}
-		a.pluginRowsLoaded = true
 	}
 	var b plugins.DepsBuilder = plugins.SharedDeps{}
 	trusted := a.pluginIsolation(p.ID) == module.IsolationTrusted // R-H1: only an approved trusted manifest
@@ -316,7 +334,8 @@ func (a *App) wirePluginAudit() {
 		Disabled:     !a.cfg.Bool("plugins.watchdog.enabled", true)})
 }
 
-// syncPlugins records the startup result in core.plugins (after every Init).
+// syncPlugins records the startup result in core.plugins (after every Init): the finalize step of preparePlugins
+// (A2).
 func (a *App) syncPlugins(ctx context.Context) error {
 	if !a.hasPlugins() || a.pool == nil {
 		return nil

@@ -327,6 +327,20 @@ func TestCoreAPICatalogGrantsMatchSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	var allowed []string
+	// A2: without a core.plugins row nothing is approved: the provisioned views keep their SELECT (the row gate
+	// core.plugin_may_read answers zero rows), no function is granted.
+	if err := tx.QueryRow(ctx, `SELECT core.plugin_core_api_allowed('zzgrant')`).Scan(&allowed); err != nil {
+		t.Fatal(err)
+	}
+	if views := corecatalog.ViewNames(); !slices.Equal(allowed, slices.Sorted(slices.Values(views))) {
+		t.Fatalf("every capability declared, no core.plugins row: allowed %v, want the views only %v", allowed, views)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO core.plugins (id, enabled, state, version_installed, approved_capabilities_hash,
+		approved_capabilities) VALUES ('zzgrant', true, 'active', '1.0.0', 'x', jsonb_build_object('core_read', $1::text[],
+		'audit_actions', '["zzgrant.a"]'::jsonb, 'events_publish', '["zzgrant.e"]'::jsonb, 'jobs', '["zzgrant.j"]'::jsonb,
+		'notify', true))`, corecatalog.ViewNames()); err != nil {
+		t.Fatal(err)
+	}
 	if err := tx.QueryRow(ctx, `SELECT core.plugin_core_api_allowed('zzgrant')`).Scan(&allowed); err != nil {
 		t.Fatal(err)
 	}
@@ -336,6 +350,6 @@ func TestCoreAPICatalogGrantsMatchSQL(t *testing.T) {
 	}
 	slices.Sort(want)
 	if !slices.Equal(allowed, want) {
-		t.Fatalf("every capability declared, first start: allowed %v, want the whole catalog %v (and never zz_users_search)", allowed, want)
+		t.Fatalf("every capability declared and approved: allowed %v, want the whole catalog %v (and never zz_users_search)", allowed, want)
 	}
 }

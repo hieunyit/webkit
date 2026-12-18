@@ -22,13 +22,18 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
   (`TestR_1_UnapprovedTrustedInitHasNoCapability`).
 - **Cần quyết:** giữ như hiện tại, hay đổi và sửa lại vòng đời khởi động.
 
-### A2. Plugin chưa có dòng `core.plugins` (lần khởi động đầu) vẫn được phép như trước (PR-04, G3)
+### A2. Plugin chưa có dòng `core.plugins` (lần khởi động đầu) — đã quyết, đã làm phần chính (PR-14B)
 
-**Đã quyết (2026-12-18):** resolve và lưu approval trước `Plugin.Init`; không cấp quyền nghiệp vụ chỉ vì chưa có `core.plugins`. Đang làm: PR-14B.
-
-- **Hiện tại:** `Init` chạy trước `plugins.Sync`, nên lúc đó chưa có dòng `core.plugins`; khi đó quyền đã provision áp
-  dụng đầy đủ, kể cả `notify` và các view chỉ cho plugin active. Có test.
-- **Cần quyết:** có siết không. Siết thì phải đổi thứ tự `Init` / `Sync`.
+- **Đã làm:** chủ dự án chọn siết (`docs/DECISIONS.md`, mục "v2 A2"). Lõi resolve, ghi và đối chiếu quyền DB cho bản
+  duyệt của mọi plugin trước `Init` đầu tiên (`plugins.Manager.Prepare`), `plugins.Sync` thành bước finalize sau `Init`.
+  Thiếu dòng `core.plugins` không còn được gì (migration `202612281000`). Bằng chứng: `TestA2_BootstrapLifecycle`,
+  `TestA2_ConcurrentPrepare`, `TestA2_UnapprovedTrustedPendingBeforeInit`, `TestA2_GitApprovedFirstInstallAndMissingRow`,
+  `TestPR05_LifecycleMatrix` (hàng "no core.plugins row"), `TestR_1_EmptyApprovalWithholdsEverything`.
+- **Còn mở (A2.1, ranh giới tin cậy, chưa đổi):** lần cài đầu của plugin `isolated` vẫn được coi là đã duyệt bởi lần
+  deploy (DECISIONS 2026-12-20 P1), kể cả khi `plugins.capabilities.json` không có mục khớp hoặc plugin khai
+  `approval_mode: ui`. Nay bản duyệt đó được ghi trước `Init` thay vì sau. Nếu muốn chỉ snapshot Git (hoặc UI) mới duyệt
+  được lần cài đầu thì plugin không có mục khớp sẽ vào `pending_approval`; cần chủ dự án quyết vì nó đổi hành vi của mọi
+  bản build không chạy `webkit-plugin sync` (harness, ứng dụng tự đăng ký plugin).
 
 ### A3. Directory SDK cho plugin trusted (PR-10)
 
@@ -108,7 +113,12 @@ Bằng chứng (PR-16A):
   bảng gốc (1,56 s). Có giới hạn khoảng ngày, không nằm trong mục tiêu.
 - **Thu hồi quyền trong transaction đang mở (PR-05):** theo cache của PostgreSQL; chỉ ghi log trong test, không assert.
   Câu lệnh đầu tiên sau transaction nhận 42501.
-- **Drill-down audit:** trang audit lọc theo ngày giờ địa phương, dataset gom theo ngày UTC.
+- **Drill-down audit (B5, đã sửa ở PR-15D):** drill-down truyền đúng khoảng UTC `[from, to)` của bucket dưới dạng
+  timestamp RFC 3339 (`from=2026-12-17T00:00:00.000Z`, `to=2026-12-17T23:59:59.999999Z`; cận trên của API là bao gồm nên
+  `to` là micro giây cuối), trang audit nhận timestamp này và vẫn nhận `from`/`to` dạng ngày cũ (giờ địa phương, ý nghĩa
+  không đổi). API `occurred_after/before` vốn đã nhận RFC 3339 nên spec không đổi. Thẻ dashboard có cột ngày hiện nhãn
+  "UTC". Dataset UTC đã phát hành không đổi nghĩa. Bằng chứng: `drill.test.ts`, `base1.screens.test.tsx`. Chưa làm:
+  aggregation theo múi giờ người dùng (theo quyết định, làm sau và tương thích ngược).
 
 ## C. Việc còn tồn
 
@@ -116,15 +126,15 @@ Bằng chứng (PR-16A):
 |---|---|---|---|
 | Chưa đo cỡ dữ liệu Large | PR-07, PR-09 | Chạy `tools/core-api-bench/run.sh large` cho các hàm mới | Agent 11 / 12 |
 | Hàm directory và stats vẫn `experimental` | PR-10 | Chuyển `stable` sau khi SDK đã dùng một bản phát hành | chủ catalog |
-| `make core-api-compat BASE=<merge-base>` chưa chạy trong CI | PR-03 | Thêm vào CI | Agent 11 |
+| `make core-api-compat BASE=<merge-base>` chưa chạy trong CI | PR-03 | Thêm vào CI | Agent 11 | **Xong (PR-14A): job `core-api-compat` trong `.github/workflows/ci.yml`; bằng chứng: `make core-api-compat BASE=origin/master` pass, catalog hỏng thì make exit 1**
 | Lint chưa có "ghi dữ liệu mà không audit" | PR-13 | Cần thiết kế cùng bên audit; tĩnh sẽ báo nhầm nhiều | — |
 | Lint chưa có "JOIN có thể chậm" | PR-13 | Cần EXPLAIN trên DB có dữ liệu mẫu (CI hiệu năng, PR-14) | Agent 11 |
 | SQL trong chuỗi Go (`Deps.DB.Query("…")`) chưa lint | PR-13 | Có thể dùng lại `lintSql`; hiện role DB là lớp kiểm soát | — |
 | `perf/n-plus-one` chỉ thấy vòng lặp trong cùng hàm | PR-13 | Ví dụ `plugins/inventory/backend/ext.go` `parseRow` không bị bắt | — |
-| `check --skip <step>` bỏ được bước bảo mật khi chạy trên máy | PR-13 | CI chạy mọi bước và hiện `skipped`; cân nhắc cấm skip bước bảo mật | Agent 09 / 10 |
+| `check --skip <step>` bỏ được bước bảo mật khi chạy trên máy | PR-13 | CI chạy mọi bước và hiện `skipped`; cân nhắc cấm skip bước bảo mật | Agent 09 / 10 | **Xong (PR-14A): `webkit-plugin.mjs` từ chối bỏ bước bảo mật khi CI/GITHUB_ACTIONS; local in `PARTIAL CHECK`; test `PR14A_checkSkip` (cli.test.mjs)**
 | Bảng `check` trong `docs/guides/plugins.md` còn ghi "`lo_*`", chưa link guide mới | PR-13 | Sửa khi merge PR CLI | người merge |
-| Schema cho phép duration là số nguyên, Go (yaml.v3) từ chối | PR-06 | Thống nhất schema với Go | — |
-| `catalog.schema.json` giới hạn `personal_data`, loader Go không | PR-03 | Thống nhất | — |
+| Schema cho phép duration là số nguyên, Go (yaml.v3) từ chối | PR-06 | Thống nhất schema với Go | — | **Xong (PR-14A): schema chỉ nhận chuỗi; test `TestPR14A_durationIsAString` và `TestP_PR14A_ManifestDurationIsString`**
+| `catalog.schema.json` giới hạn `personal_data`, loader Go không | PR-03 | Thống nhất | — | **Xong (PR-14A): Go dùng `PersonalDataKinds`, từ chối giá trị lạ/trùng; test `TestCoreAPIPersonalDataMatchesSchema`, `TestCoreAPICatalogRejectsBadEntries`**
 | `make core-api-gen` chạy docker bằng root, file mới có thể thuộc root | PR-03 | Chạy với `--user` | — |
 | `docs/plans/plugin-contract.md:501` vẫn ghi "`CoreViews` là danh sách duy nhất" | PR-03 | Sửa khi được phép sửa `docs/plans/` | chủ plan |
 | `TestP_5_EvilPluginBlocked` thỉnh thoảng fail (assert metrics ở `p5_evil_test.go:180`) | CI | Tìm nguyên nhân gốc | — |

@@ -86,6 +86,7 @@ CREATE VIEW ` + pid + `.leak AS SELECT id, email FROM core.users;
 	if err := pluginiso.Provision(ctx, core, pluginiso.GrantsFor(m, fakePlugin{}, 4), pw); err != nil {
 		t.Fatal(err)
 	}
+	prepared(t, core, pid)
 	am := audit.New()
 	if err := am.SetRegistry(module.Registry{Modules: []module.Module{fakePlugin{}}}); err != nil {
 		t.Fatal(err)
@@ -101,6 +102,27 @@ CREATE VIEW ` + pid + `.leak AS SELECT id, email FROM core.users;
 		t.Fatal(err)
 	}
 	return &env{core: core, deps: d, audit: svc, b: b, getenv: getenv}
+}
+
+// prepared (A2) writes the core.plugins row plugins.Manager.Prepare writes before Init for the first install of an
+// isolated plugin (enabled, active, approved = its provisioned grants) and reconciles the plugin role's core_api
+// privileges, as the core does before any plugin code runs. Without it the database approves nothing.
+func prepared(t *testing.T, core *pgxpool.Pool, id string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := core.Exec(ctx, `INSERT INTO core.plugins (id, enabled, state, version_installed, approved_capabilities_hash,
+		approved_capabilities)
+		SELECT g.plugin_id, true, 'active', '1.0.0', 'test', jsonb_build_object('core_read', to_jsonb(g.core_read),
+		       'audit_actions', to_jsonb(g.audit_actions), 'events_publish', to_jsonb(g.events_publish),
+		       'jobs', to_jsonb(g.jobs), 'notify', g.notify, 'resources', to_jsonb(array_remove(g.prefixes, g.plugin_id)))
+		  FROM core.plugin_grants g WHERE g.plugin_id = $1
+		ON CONFLICT (id) DO UPDATE SET enabled = true, state = 'active', approved_capabilities_hash = 'test',
+		  approved_capabilities = EXCLUDED.approved_capabilities`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := pluginiso.ApplyCoreAPI(ctx, core, id); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func connectDB(t *testing.T) *pgxpool.Pool {

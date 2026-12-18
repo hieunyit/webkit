@@ -145,16 +145,9 @@
           "minimum": 0
         },
         "timeout": {
-          "oneOf": [
-            {
-              "type": "string",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
-            },
-            {
-              "type": "integer",
-              "minimum": 0
-            }
-          ]
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "description": "Go duration string such as 30s or 1m30s (a bare integer is refused by the Go loader)"
         },
         "db_pool": {
           "type": "integer",
@@ -173,40 +166,19 @@
           "minimum": 0
         },
         "statement_timeout": {
-          "oneOf": [
-            {
-              "type": "string",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
-            },
-            {
-              "type": "integer",
-              "minimum": 0
-            }
-          ]
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "description": "Go duration string such as 30s or 1m30s (a bare integer is refused by the Go loader)"
         },
         "lock_timeout": {
-          "oneOf": [
-            {
-              "type": "string",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
-            },
-            {
-              "type": "integer",
-              "minimum": 0
-            }
-          ]
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "description": "Go duration string such as 30s or 1m30s (a bare integer is refused by the Go loader)"
         },
         "idle_in_transaction_timeout": {
-          "oneOf": [
-            {
-              "type": "string",
-              "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$"
-            },
-            {
-              "type": "integer",
-              "minimum": 0
-            }
-          ]
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$",
+          "description": "Go duration string such as 30s or 1m30s (a bare integer is refused by the Go loader)"
         }
       }
     },

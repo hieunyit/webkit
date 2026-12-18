@@ -138,7 +138,7 @@ Nhóm nghĩa vụ (hard-code trong SQL, 202612231005:66): `users_public, users_c
 `group_member_counts` và 5 view stats không thuộc nhóm này, nên bị chặn khi disabled/tripped/failed/pending/missing.
 
 `plugin_caller()` (202612231005:41-52): danh sách audit/events/jobs/core_read/resources thu hẹp theo bản đã duyệt, **không** kiểm active;
-riêng `notify` yêu cầu `enabled AND state='active'` và `approved.notify = true`. Hàng `core.plugins` thiếu: trả danh sách đã cấp (lần đầu).
+riêng `notify` yêu cầu `enabled AND state='active'` và `approved.notify = true`. Hàng `core.plugins` thiếu: ~~trả danh sách đã cấp (lần đầu)~~ từ A2 (`202612281000`) không được gì; lõi ghi hàng trước `Init`.
 
 ### 3.3 Managed và external
 
@@ -202,7 +202,7 @@ Trạng thái Go suy ra: `Manager.State` (`plugins.go:351-387`), `Active` = enab
 | pending_approval | cho phép, **chỉ phần cũ đã duyệt** | chặn | cho phép, chỉ phần cũ | chặn | thu hồi |
 | failed | cho phép | chặn | cho phép | chặn | thu hồi |
 | missing (rời bản build) | cho phép (nếu role còn dùng được) | chặn | cho phép | chặn | thu hồi |
-| chưa có dòng core.plugins (lần đầu) | theo danh sách đã cấp | theo danh sách đã cấp | theo danh sách đã cấp | theo `plugin_grants.notify` | n/a |
+| chưa có dòng core.plugins (A2, `202612281000`) | chặn | chặn | 42501 | 42501 | thu hồi |
 | thiếu dòng plugin_grants | `plugin_may_read` = true; `plugin_caller` ném 42501 | true | 42501 | 42501 | n/a |
 
 Nguồn: `202612231005:41-52,60-71`, `202612231204:13-16`, `plugins.go:578-585` (missing). Bảng này khớp tài liệu
