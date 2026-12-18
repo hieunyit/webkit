@@ -170,6 +170,10 @@ var (
 	migrationRe = regexp.MustCompile(`^[0-9]{12}_[a-z0-9_]+\.sql$`)
 )
 
+// PersonalDataKinds is the closed set of personal_data values; catalog.schema.json carries the same enum
+// (TestPR03_catalogMatchesItsSchema and TestCoreAPIPersonalDataMatchesSchema keep both in step).
+var PersonalDataKinds = []string{"name", "email", "membership"}
+
 // Parse decodes and validates a catalog strictly (unknown keys are errors).
 func Parse(raw []byte) (*Catalog, error) {
 	var c Catalog
@@ -223,6 +227,16 @@ func (c *Catalog) validate() error {
 		}
 		if o.PersonalData == nil {
 			bad("%s: personal_data is required ([] for none)", at)
+		}
+		seenPD := map[string]bool{}
+		for _, pd := range o.PersonalData {
+			if !slices.Contains(PersonalDataKinds, pd) {
+				bad("%s: personal_data %q must be one of %s", at, pd, strings.Join(PersonalDataKinds, ", "))
+			}
+			if seenPD[pd] {
+				bad("%s: personal_data %q is listed twice", at, pd)
+			}
+			seenPD[pd] = true
 		}
 		for _, m := range []string{o.IntroducedIn, o.DefinedIn} {
 			if !migrationRe.MatchString(m) {

@@ -61,7 +61,7 @@ type App struct {
 
 	plugins          *plugins.Manager               // plugin registry, gate and isolation (P1), see plugins.go
 	pluginsReady     bool                           // manifests registered (Build may run more than once in tests)
-	pluginRowsLoaded bool                           // P7: core.plugins loaded before the first plugin Init (approved capabilities)
+	preparedApproval bool                           // A2: plugin approvals persisted and reconciled in this Build (preparePlugins)
 	nsErr            error                          // P7: a critical plugin whose name prefix collides (checkPluginNamespaces)
 	pluginDeps       plugins.DepsBuilder            // isolated plugin Deps (P2, set in installCore); nil = plugins.SharedDeps
 	collided         map[string][]plugins.Violation // P5: plugins left out of the registry (name collisions), failed in setupPlugins

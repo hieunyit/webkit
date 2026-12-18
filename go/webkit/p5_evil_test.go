@@ -175,12 +175,15 @@ func TestP_5_EvilPluginBlocked(t *testing.T) {
 			t.Fatalf("panic request: %d %s", w.Code, w.Body)
 		}
 	}
-	waitFor(t, "the breaker trips evil", func() bool { return e.app.pm().State("evil") == plugingate.Tripped })
-	if p1Metric(metrics.PluginPanics.WithLabelValues("evil", "http")) <= panics || p1Metric(metrics.PluginTripped.WithLabelValues("evil")) != 1 {
-		t.Fatal("panics_total / tripped metrics")
-	}
-	if e.audits("plugin.tripped", "evil") != 1 {
-		t.Fatal("audit plugin.tripped missing")
+	// The breaker trips asynchronously: wait for every committed observable (state, gauge, audit row) together
+	// instead of asserting the gauge and the audit right after the first one is seen.
+	waitFor(t, "the breaker trips evil (state, tripped gauge, audit plugin.tripped)", func() bool {
+		return e.app.pm().State("evil") == plugingate.Tripped &&
+			p1Metric(metrics.PluginTripped.WithLabelValues("evil")) == 1 &&
+			e.audits("plugin.tripped", "evil") == 1
+	})
+	if p1Metric(metrics.PluginPanics.WithLabelValues("evil", "http")) <= panics {
+		t.Fatal("panics_total did not increase")
 	}
 	if w := e.do("GET", "/api/v1/evil/ping", ""); w.Code != 404 || p5Code(w) != "plugin_disabled" || !strings.Contains(w.Body.String(), `"state":"tripped"`) {
 		t.Fatalf("tripped plugin route: %d %s", w.Code, w.Body)

@@ -46,6 +46,7 @@ func TestP_6_UsersContactNeedsItsOwnCapability(t *testing.T) {
 	if err := pluginiso.Provision(ctx, e.core, pluginiso.GrantsFor(m, fakePlugin{}, 4), pw); err != nil {
 		t.Fatal(err)
 	}
+	prepared(t, e.core, pid) // A2: the new manifest approved, as by the deploy
 	var n int
 	if err := e.deps.DB.QueryRow(ctx, `SELECT count(*) FROM core_api.users_contact WHERE id=$1 AND email <> ''`, uid).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("declared users_contact: n=%d err=%v", n, err)

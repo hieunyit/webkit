@@ -50,6 +50,7 @@
     "cancelFilter": "Cancel adding a filter",
     "clearFilters": "Clear all",
     "filterIgnored": "This widget cannot be filtered by: {{fields}}",
+    "utcDay": "Days are UTC days (00:00-24:00 UTC), not local time",
     "autoRefresh": "Auto-refresh",
     "autoRefreshOff": "No auto-refresh",
     "autoRefreshEvery": "Every {{minutes}} min",

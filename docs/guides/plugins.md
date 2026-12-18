@@ -36,7 +36,7 @@ Directories starting with `_` are fixtures (`plugins/_evil`, `plugins/_e2edep`):
 | Author | `webkit-plugin new <id> [--crud]` | Bare skeleton or a CRUD example (Go, OpenAPI, migration, frontend, i18n, tests), then `sync`. |
 | Review | CI `plugins` job + CODEOWNERS | `check` (generated files, SQL, Go analyzer, ESLint, `go vet`/gosec/govulncheck, npm audit, licenses); a change of `plugins.capabilities.json` needs CODEOWNERS approval. |
 | Deploy | Helm migrate Job | Core + plugin migrations, then `pluginiso.Provision`: role `webkit_plugin_<id>`, grants, `core.plugin_grants`. The migrate role needs `CREATEROLE` (runbook §2.1b). |
-| First start | every pod | The registry adds the row to `core.plugins` with `enabled = default_enabled`; the deploy counts as the first capability approval. |
+| First start | every pod | Before any plugin `Init`, the registry adds the row to `core.plugins` with `enabled = default_enabled`; the deploy counts as the first capability approval (a trusted plugin needs its committed `plugins.capabilities.json` entry, else `pending_approval`). Privileges follow that row before `Init` runs. |
 | Startup check | every start | Registrations outside `capabilities`, a name the core already owns, `webkit_compat` mismatch, missing `requires`, `Init`/DB error → `failed` (the core keeps running; `critical: true` stops it). |
 | Run | `enabled` | Routes served behind recover, concurrency, timeout, rate limit and the breaker; jobs/events claimed under `job_workers`. |
 | Disable | Admin › System › Plugins (elevated, If-Match, audit `plugin.disabled`) | 404 `plugin_disabled`, menu/slots/search/import/export hidden (import `:commit` and queued import/export jobs refused), jobs not claimed, events kept `pending`, `Runner` stopped (restarted on enable), services not found, queued notifications dropped, settings only through `/plugins/{id}/settings`. A plugin whose `requires` is gated is gated the same way everywhere (routes, menu, `/meta`, jobs). `Init` still runs at startup for a disabled plugin: the data obligations need its Deps. Data, roles and data obligations (DSAR, anonymize, retention, audit forward, ownership transfer) stay. Blocked with 409 `plugin_required_by` while an enabled plugin requires it. |
@@ -255,6 +255,8 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs <command>   # or: make plugin-syn
 | `doctor [<id>] [--base <ref>]` | Môi trường, manifest, file sinh, lock, SQL, quyền mà code dùng nhưng chưa khai báo. Lỗi có mã. |
 | `preflight [<id>] [--go docker\|local]` | Cổng kiểm tra local tương đương CI cho một plugin (kèm `go vet/test/build`). |
 | `dev [<id>] [--once]` | `sync` + `doctor`, rồi chạy lại mỗi khi nguồn plugin đổi. |
+
+`--skip` / `--only` are for local work only. A run that leaves a step out prints `PARTIAL CHECK: skipped …` and is not a full check. When `CI` or `GITHUB_ACTIONS` is set the CLI refuses (exit 1, nothing runs) to leave out any of `generated`, `sql`, `analyzer`, `go`, `eslint`, `audit`, `licenses`; only `capabilities` and `sbom` may be skipped there.
 
 `make plugin-preflight` is the short author loop: generated files/capability lock, OpenAPI generation, i18n, and (when a
 demo build already exists) the bundle budget. The budget step is reported as skipped on a clean checkout because it

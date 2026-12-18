@@ -17,7 +17,10 @@ import { treeHash } from '../lib/lock.mjs';
 import { yaml as yamlLib } from '../lib/util.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'webkit-plugin.mjs');
-const run = (root, ...args) => spawnSync(process.execPath, [BIN, '--root', root, ...args], { encoding: 'utf8' });
+// CI / GITHUB_ACTIONS are removed by default: in CI `check --skip` of a security step is refused (tested below with ciEnv).
+const notCI = () => ({ ...process.env, CI: '', GITHUB_ACTIONS: '' });
+const run = (root, ...args) => spawnSync(process.execPath, [BIN, '--root', root, ...args], { encoding: 'utf8', env: notCI() });
+const runIn = (env, root, ...args) => spawnSync(process.execPath, [BIN, '--root', root, ...args], { encoding: 'utf8', env: { ...notCI(), ...env } });
 
 test('TestP_P3_semver: webkit_compat grammar matches module.ParseSemverRange', () => {
   assert.equal(satisfies('1.4.0', '>=1.0.0 <2.0.0'), true);
@@ -428,6 +431,28 @@ test('TestP_P3_new_crud_fields: --fields gives typed checks, translated choices 
     assert.deepEqual(api.components.schemas.DeskAttributesPatch.properties.seats.type, ['integer', 'null']);
     assert.ok(api.paths['/desk'].get.parameters.some((p) => p.name === 'attrs.priority'));
     assert.throws(() => pluginFiles(root, 'desk2', { crud: true, fields: [{ name: 'paid', type: 'boolean', label: { vi: 'a', en: 'a' } }] }), /is_ or has_/);
+  } finally {
+    rm(root);
+  }
+});
+
+test('PR14A_checkSkip: allowed locally with a PARTIAL banner, refused for security steps in CI', () => {
+  const root = makeRepo();
+  try {
+    let r = run(root, 'new', 'crm', '--no-gen-api');
+    assert.equal(r.status, 0, r.stderr);
+    r = run(root, 'check', '--skip', 'sql,analyzer,go,eslint,audit,licenses,capabilities,sbom');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /PARTIAL CHECK: skipped sql, analyzer, go, eslint, audit, licenses, capabilities, sbom/);
+    for (const env of [{ CI: 'true' }, { GITHUB_ACTIONS: 'true' }]) {
+      r = runIn(env, root, 'check', '--skip', 'audit');
+      assert.equal(r.status, 1, r.stdout);
+      assert.match(r.stderr, /may not leave out audit in CI/);
+      assert.doesNotMatch(r.stdout, /^ok /m, 'nothing ran');
+      r = runIn(env, root, 'check', '--only', 'sql');
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /may not leave out .*audit/);
+    }
   } finally {
     rm(root);
   }

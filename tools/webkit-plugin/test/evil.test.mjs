@@ -42,7 +42,7 @@ test('TestP_5_evil_check: check flags the forbidden SQL, Go and frontend code of
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const withDocker = docker();
   const skip = ['generated', 'go', 'audit', 'licenses', 'capabilities', 'sbom', ...(withDocker ? [] : ['analyzer'])];
-  const r = spawnSync(process.execPath, [CLI, 'check', '--root', root, '--skip', skip.join(',')], { encoding: 'utf8', maxBuffer: 64 << 20 });
+  const r = spawnSync(process.execPath, [CLI, 'check', '--root', root, '--skip', skip.join(',')], { encoding: 'utf8', maxBuffer: 64 << 20, env: { ...process.env, CI: '', GITHUB_ACTIONS: '' } });
   const out = r.stdout + r.stderr;
   assert.notEqual(r.status, 0, out);
 

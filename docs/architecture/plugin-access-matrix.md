@@ -81,7 +81,7 @@ NV = {users_public, users_contact, users_directory, groups_public, group_members
 | pending_approval | OK, **phần duyệt cũ** | CHẶN | OK, phần duyệt cũ | CHẶN |
 | failed | OK | CHẶN | OK | CHẶN |
 | missing | OK | CHẶN | OK | CHẶN |
-| chưa có dòng `core.plugins` | theo `plugin_grants` | theo `plugin_grants` | theo `plugin_grants` | theo `plugin_grants.notify` |
+| chưa có dòng `core.plugins` | ~~theo `plugin_grants`~~ A2: CHẶN (0 dòng) | CHẶN (0 dòng) | 42501 (không EXECUTE, `plugin_caller` rỗng) | 42501 |
 | thiếu dòng `plugin_grants` | ~~OK, không giới hạn~~ PR-04: CHẶN (42501 sau apply; 0 dòng nếu còn GRANT cũ) | CHẶN | 42501 | 42501 |
 | quyền bị thu hồi (bỏ khỏi manifest, đã duyệt lại) | CHẶN mục đã thu hồi (42501 sau migrate, PR-04) | CHẶN | CHẶN mục đã thu hồi (42501) | CHẶN |
 | duyệt bị thu hẹp (manifest không đổi) | CHẶN: 0 dòng (quyền SELECT giữ) | CHẶN: 0 dòng | 42501 (quyền EXECUTE gỡ, PR-04) | 42501 |
@@ -92,6 +92,10 @@ Ghi chú:
   manifest mất SELECT ở migrate job. Câu lệnh kế tiếp ngoài transaction trả 42501; trong transaction READ COMMITTED đang mở,
   PostgreSQL có thể vẫn cho qua kiểm quyền (đo trên PG16: chạy, 0 dòng), 42501 ở transaction sau. Trạng thái (disabled...)
   vẫn chỉ chặn theo dòng.
+- A2 (migration `202612281000`): lõi ghi dòng `core.plugins` của mọi plugin đã biên dịch và chạy
+  `plugin_core_api_apply()` trước `Init` (`plugins.Manager.Prepare`), nên thiếu dòng nghĩa là plugin chưa được lõi chuẩn bị
+  (job migrate chạy trước lần khởi động đầu, dòng bị xoá tay) và không được gì. Test: `TestPR05_LifecycleMatrix`,
+  `TestA2_GitApprovedFirstInstallAndMissingRow`.
 - Plan v2 §9.2 liệt kê hàng "Revoked" như một trạng thái; trong mã không có trạng thái đó (`202612201000_plugins.sql:11-12`), chỉ có hiệu ứng thu hồi ở dòng cuối.
 - Ở phía Go, `Capabilities(id)` trả giao của manifest và bản đã duyệt (`internal/plugins/caps.go:17-62`), nên `Deps.Users`, `Deps.Notify`,
   egress, secrets đều theo bản đã duyệt mỗi lần gọi (`pluginiso/builder.go:113-122`).

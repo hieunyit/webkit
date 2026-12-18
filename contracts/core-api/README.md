@@ -36,7 +36,8 @@ Derived from the catalog:
   `obligation` / `requires_active` flags against the behaviour of `core.plugin_may_read` for every plugin state.
 - `node --test tools/webkit-plugin/test/*.test.mjs`: the schema enum equals the catalog views, the catalog is valid
   against `catalog.schema.json`, an unknown `core_read` is refused.
-- `make core-api-compat BASE=origin/master`: the catalog against the snapshot of another revision.
+- `make core-api-compat BASE=origin/master`: the catalog against the snapshot of another revision. CI (job `core-api-compat`, pull requests only) runs it with `BASE=$(git merge-base HEAD origin/<base branch>)` and fails on a breaking change; an intended break needs the deprecate-and-replace route above.
+- `personal_data` values are a closed set (`name`, `email`, `membership`) with no duplicates, enforced by `catalog.schema.json` and by the Go loader (`corecatalog.PersonalDataKinds`); adding a value means changing both (a test compares them).
 
 ## Changing the contract
 
