@@ -215,7 +215,7 @@ func (m *Manager) Run(ctx context.Context) {
 			return
 		case <-tick:
 			if n, err := m.Sweep(m.cfg.Now()); err != nil {
-				m.cfg.Log.Warn("plugin workspace sweep", "removed", n, "err", err)
+				m.cfg.Log.Warn("plugin workspace sweep", "count", n, "err", err)
 			}
 		}
 	}
