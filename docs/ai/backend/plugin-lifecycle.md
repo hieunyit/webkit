@@ -4,13 +4,13 @@ Mỗi plugin có một dòng trong `core.plugins` (`state`: `active`, `pending_a
 
 ## Duyệt khi cài và khi nâng cấp
 
-- **Cài lần đầu, plugin `isolated`**: bản deploy là bản duyệt (dòng mới có đúng capability của manifest), kể cả khi `approval_mode: git` mà chưa có snapshot (điểm chủ dự án còn để mở: `docs/architecture/v2-open-decisions.md` A2.1).
+- **Cài lần đầu, plugin `isolated`**: chỉ duyệt tự động khi `plugins.capabilities.json` có mục khớp (snapshot Git). Không khớp thì `pending_approval`, tập được duyệt rỗng, chờ super admin duyệt trong UI (quyết định A2.1, 2026-12-18).
 - **Cài lần đầu, plugin `trusted`**: chỉ snapshot Git khớp (`plugins.capabilities.json`, CODEOWNERS) mới duyệt. Không có thì `pending_approval`, tập được duyệt rỗng, plugin chạy tách biệt cho tới khi deploy mang snapshot khớp. Admin không duyệt trusted qua UI (`409 capability_not_approved`).
 - **Nâng cấp** đổi hash capability: `pending_approval`, quyền hiệu lực là giao của bản duyệt cũ và manifest mới, cho tới khi duyệt (UI với isolated, hoặc snapshot Git khớp).
 - Dòng `core.plugins` thiếu nghĩa là bản duyệt rỗng; DB không cấp gì cho role plugin đó.
-- Khóa `plugins.approval.dev_auto_approve` **chưa có** trên master (có trên nhánh `fix/plugin-lifecycle-consistency`, chưa merge). Đừng dùng hay trích dẫn nó khi chưa kiểm tra `webkit.yaml` và `go/webkit/plugin_approval.go` của bản đang làm việc.
+- Công tắc dev `plugins.approval.dev_auto_approve` (hoặc `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE`), mặc định tắt: bản deploy duyệt lần cài đầu của plugin `isolated`; không áp dụng cho `trusted`; Build bị từ chối nếu bật cùng `deploy_env: production`. Nguồn: [go/webkit/plugins.go](../../../go/webkit/plugins.go), `Manager.firstInstallUnapproved` trong [caps.go](../../../go/internal/plugins/caps.go).
 
-Chi tiết: [hướng dẫn plugin](../../guides/plugins.md) mục Approval mode, [quyết định A2](../../DECISIONS.md) và `TestA2_*` trong [go/webkit](../../../go/webkit/a2_bootstrap_test.go).
+Chi tiết: [hướng dẫn plugin](../../guides/plugins.md) mục Approval mode, [quyết định A2](../../DECISIONS.md) và `TestA2_*`, `TestR04_*` trong [go/webkit](../../../go/webkit/a2_bootstrap_test.go).
 
 ## Nhiều replica
 
