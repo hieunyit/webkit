@@ -33,7 +33,7 @@ test('new --crud --profile: pinned profile, iam.directory, owner names through t
     const go = read(root, 'plugins/assets/backend/directory.go');
     assert.match(go, /module\.UserNames\(ctx, dir\.Users, ids\)/);
     assert.match(go, /dir\.Available\(\)/);
-    assert.match(read(root, 'plugins/assets/backend/directory_test.go'), /testkit\.NewDirectory\(\)/);
+    assert.match(read(root, 'plugins/assets/backend/directory_test.go'), /moduletest\.NewDirectory\(\)/);
     assert.match(read(root, 'plugins/assets/backend/handlers.go'), /withOwnerNames\(ctx, m\.deps\.Directory, items\)/);
     assert.match(read(root, 'plugins/assets/api/assets.openapi.yaml'), /owner_name:/);
     assert.match(read(root, 'plugins/assets/frontend/pages/ListPage.tsx'), /owner_name/);

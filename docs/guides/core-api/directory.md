@@ -207,10 +207,10 @@ days including today; only `From` or only `To` = 30 days from / before it; a `To
 more than 366 days, empty or reversed is `ErrInvalidArgument` before any query. Needs the approved `core_read`
 `stats_audit_daily` / `stats_logins_daily` and an active plugin. For numbers shown to a person use `Deps.Datasets`.
 
-**Tests**: `go/testkit` has an in-memory fake, `testkit.NewDirectory()` (`AddUser`, `AddGroup`, `AddMember`,
+**Tests**: `go/module/moduletest` (light, no core, no database) has an in-memory fake, `moduletest.NewDirectory()` (`AddUser`, `AddGroup`, `AddMember`,
 `Deny(view...)`, `FailWith(err)`, `Calls()` to assert batch loading; `.Directory()` goes in `module.Deps`), with the
-same folding, order, limits and errors, and `testkit.CoreStats`. `Example_enrichment` and `Example_picker`
-(`go/testkit/directory_test.go`) are compiled and run by `go test ./go/testkit`.
+same folding, order, limits and errors, and `moduletest.CoreStats` (`testkit.NewDirectory` / `testkit.CoreStats` are wrappers). `Example_enrichment` and
+`Example_picker` (`go/module/moduletest/directory_test.go`) are compiled and run by `go test ./go/module/moduletest`.
 
 ## Indexes and plans
 

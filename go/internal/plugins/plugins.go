@@ -229,6 +229,7 @@ type Manager struct {
 	// listenURL is db.listen_url (Q2): the DSN of the LISTEN webkit_plugins connection ("" = the pool's).
 	listenURL string
 	hooks     Hooks
+	ws        Workspaces    // plan v2 A5: per-plugin scratch directories (nil = no Deps.Workspace)
 	git       *GitApprovals // R1: committed plugins.capabilities.json (nil = none)
 	now       func() time.Time
 	trip      func(ctx context.Context, id, cause string) error // nil = Trip; tests inject failures
@@ -469,6 +470,7 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	for _, p := range reset {
 		p.rt.resetBreaker()
 	}
+	m.purgeInactiveWorkspaces()
 	return nil
 }
 

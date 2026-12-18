@@ -83,6 +83,10 @@ type Deps struct {
 	// CoreStats reads core_api.stats_audit_range / stats_logins_range with the SDK's default range (PR-10). nil outside
 	// isolated plugins (the functions refuse a core role; a trusted plugin uses Deps.Datasets).
 	CoreStats CoreStats
+	// Workspace is the plugin's private scratch directory with a quota, a TTL and cleanup (plan v2 A5, workspace.go).
+	// nil for core components and plain modules (use os.MkdirTemp or Storage there). Plugins may still use
+	// os.MkdirTemp; the Workspace is recommended for new plugins.
+	Workspace Workspace
 }
 
 // PageCodec signs opaque keyset page tokens: a token carries the sort-key values (as text) of the last row of a page
