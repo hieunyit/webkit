@@ -92,6 +92,17 @@ webkit dùng [SemVer 2.0](https://semver.org/). Có ba thứ được phát hàn
   rollback image an toàn (`docs/runbook.md` mục 2).
 - Nâng phiên bản tối thiểu của Go, Postgres, Node, Kubernetes trong bảng trên.
 
+### Nâng cấp và rollback
+
+| | Cam kết | Đã kiểm |
+|---|---|---|
+| Nâng cấp | Từ schema của bản 1.0 (mọi migration trước `202612201000_plugins.sql`) lên bản hiện tại, một lần, giữ dữ liệu và bản duyệt plugin | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/r10_upgrade_test.go`) |
+| Rollback image | Chỉ khi bản mới chỉ có migration mở rộng; Job migrate của bản cũ chạy trên schema mới mà không đổi gì | cùng test, bước cuối. Chưa kiểm code bản cũ chạy trên schema mới |
+| `goose down` | Không hỗ trợ trên database đã phát hành | không |
+| Nhiều replica | Migrate đồng thời, thông báo trạng thái plugin, plugin thiếu trên một pod; workspace dùng chung volume chia sẻ thao tác xoá (một volume mỗi pod) | `go/webkit/r10_replicas_test.go`, `go/internal/platform/workspace/r10_test.go`; chi tiết `docs/runbook.md` mục 2.0b |
+
+Repo chưa có tag phát hành, nên "bản đầu" là tập migration trên; khi có tag, thêm tập schema của tag mới nhất vào test nâng cấp.
+
 ### Cam kết ổn định API public
 
 Theo `docs/guides/public-api.md`:
