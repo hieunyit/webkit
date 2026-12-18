@@ -5,6 +5,7 @@
 //
 //	corebench provision -db <migrate-role DSN of a wk_bench_* database>
 //	corebench run -db <same DSN> -queries tools/core-api-bench/queries -out <dir>
+//	corebench check -results <dir>/results.json -budgets tools/core-api-bench/budgets/<size>.txt
 //
 // It only reads: no view, function, index or migration is created or changed (the provision step creates the bench
 // plugin role exactly as the migrate job provisions a plugin). See tools/core-api-bench/README.md.
@@ -48,7 +49,7 @@ const deployEnv = "dev"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: corebench provision|run [flags]")
+		fmt.Fprintln(os.Stderr, "usage: corebench provision|run|check [flags]")
 		os.Exit(2)
 	}
 	var err error
@@ -57,6 +58,8 @@ func main() {
 		err = provisionCmd(os.Args[2:])
 	case "run":
 		err = runCmd(os.Args[2:])
+	case "check":
+		err = checkCmd(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -609,6 +612,8 @@ func runCmd(args []string) error {
 	pool := fs.Int("pool", 4, "plugin pool quota for the concurrency check (tier standard: 4)")
 	stmtTimeout := fs.Duration("stmt-timeout", 0, "session statement_timeout of the plugin roles (0: the role's own 10 s guard); Large needs more for the 366-day range")
 	only := fs.String("only", "", "regexp: run only the query names matching it")
+	pruning := fs.Bool("check-pruning", false, "verify the nested audit 30d plan on the disposable benchmark database (requires auto_explain)")
+	budgetsFile := fs.String("budgets", "", "budgets file: run only the budgeted queries and the references they are compared with (then `corebench check`)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -635,6 +640,11 @@ func runCmd(args []string) error {
 		}
 		if o.only == nil || o.only.MatchString(q.Name) {
 			qs = append(qs, q)
+		}
+	}
+	if *budgetsFile != "" {
+		if qs, err = restrictToBudgets(qs, *budgetsFile); err != nil {
+			return err
 		}
 	}
 	if err := os.MkdirAll(filepath.Join(*out, "explain"), 0o750); err != nil {
@@ -754,6 +764,13 @@ func runCmd(args []string) error {
 			}
 		}
 	}
+	var pruningErr error
+	if *pruning {
+		var scanned int
+		scanned, pruningErr = auditPruning(ctx, *dsn, total)
+		rep.Method["audit_30d_partitions"] = fmt.Sprintf("%d/%d", scanned, total)
+		fmt.Printf("audit 30d nested plan: %d/%d partitions scanned\n", scanned, total)
+	}
 	rep.FinishedAt = time.Now().UTC()
 	b, err := json.MarshalIndent(rep, "", "  ")
 	if err != nil {
@@ -764,6 +781,9 @@ func runCmd(args []string) error {
 	}
 	if err := os.WriteFile(filepath.Join(*out, "summary.md"), []byte(markdown(rep)), 0o600); err != nil {
 		return err
+	}
+	if pruningErr != nil {
+		return pruningErr
 	}
 	if failed > 0 || mismatches > 0 {
 		return fmt.Errorf("%d queries failed, %d business-result mismatches (see %s)", failed, mismatches, *out)

@@ -1,0 +1,39 @@
+# Standard budgets (warm p95, ms): the same product budgets as Large (plan v2 §8.1) applied to the Standard dataset
+# (50,000 users, 1,000,000 audit events), so a regression shows up a night after it merges, not at the release. Used by
+# `corebench check` after `run.sh standard` (workflow perf-nightly.yml). Same exclusions as large.txt.
+users_public.lookup_by_id                       5
+users_public.lookup_missing                     5
+users_public.batch_any_100                      10
+users_search.selective                          15
+users_search.low                                15
+users_search.empty                              15
+users_search.unaccented                         15
+users_search.word                               15
+users_search.mid_f40                            15
+users_search.mid_f400                           15
+users_search.mid_f1500                          15
+users_search.mid_f4000                          15
+users_search.mid_common                         15
+users_search.mid_phrase                         15
+users_search.mid_rare_pair                      15
+users_search.mid_one_char                       15
+groups_search.prefix                            15
+groups_search.mid_f30                           15
+groups_search.mid_f600                          15
+groups_search.mid_common                        15
+users_page.first_page                           15
+users_page.keyset_mid                           15
+groups_page.first_page                          15
+group_members_page.huge_group                   20
+group_members_page.huge_group_with_names        20
+group_members_page.small_group                  20
+user_groups_page.many_groups                    20
+group_has_member.huge_group                     20
+inventory.two_step_ids_then_any_50              20
+stats_audit_range.7d                            150
+stats_audit_range.30d                           300
+stats_audit_range.90d                           800
+stats_audit_range.366d                          2500
+stats_logins_range.7d                           150
+stats_logins_range.30d                          300
+stats_logins_range.90d                          800

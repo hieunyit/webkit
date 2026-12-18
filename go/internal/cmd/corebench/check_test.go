@@ -1,0 +1,65 @@
+package main
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestParseBudgets(t *testing.T) {
+	bs, err := parseBudgets(strings.NewReader("# c\n\nq.a 5\nq.b 12.5 trailing words\n"))
+	if err != nil || len(bs) != 2 || bs[1].p95Ms != 12.5 || bs[0].name != "q.a" {
+		t.Fatalf("got %v %v", bs, err)
+	}
+	for _, bad := range []string{"", "# comment", "q.a NaN", "q.a Inf", "q.a", "q.a x", "q.a 0", "q.a 1\nq.a 2"} {
+		if _, err := parseBudgets(strings.NewReader(bad)); err == nil {
+			t.Errorf("%q: want an error", bad)
+		}
+	}
+}
+
+func TestCheckReport(t *testing.T) {
+	no := false
+	rep := []checkedQuery{
+		{Name: "fast", Warm: latency{N: 30, P95: 4, P50: 2}},
+		{Name: "slow", Warm: latency{N: 30, P95: 20}},
+		{Name: "boom", Error: "x"},
+		{Name: "diff", Equivalent: &no, EquivNote: "rows 1 vs 2"},
+		{Name: "unbudgeted", Equivalent: &no},
+	}
+	bs := []budget{{"fast", 5}, {"slow", 15}, {"boom", 5}, {"diff", 5}, {"gone", 5}}
+	lines, fails := checkReport(rep, bs)
+	if len(lines) != len(bs) {
+		t.Fatalf("lines %v", lines)
+	}
+	// slow, boom, diff, gone, and the unbudgeted pair that disagrees
+	if len(fails) != 5 {
+		t.Fatalf("failures %v", fails)
+	}
+	if !strings.HasPrefix(lines[0], "ok") {
+		t.Errorf("fast: %s", lines[0])
+	}
+	// exactly at the budget passes
+	_, fails = checkReport([]checkedQuery{{Name: "x", Warm: latency{N: 30, P95: 5}}}, []budget{{"x", 5}})
+	if len(fails) != 0 {
+		t.Errorf("at budget: %v", fails)
+	}
+}
+
+func TestMissingMeasurementsFail(t *testing.T) {
+	for _, q := range []checkedQuery{
+		{Name: "q"}, {Name: "q", Warm: latency{N: 30}}, {Name: "q", SameAs: "ref", Warm: latency{N: 30, P95: 2}},
+	} {
+		if _, failures := checkReport([]checkedQuery{q}, []budget{{"q", 5}}); len(failures) != 1 {
+			t.Errorf("expected failure for %+v", q)
+		}
+	}
+}
+
+func TestCountScannedPartitions(t *testing.T) {
+	p := planNode{Children: []planNode{{"audit_events_1", 1, nil}, {"audit_events_1", 3, nil}, {"audit_events_2", 0, nil}, {"plugins", 1, nil}}}
+	scanned := map[string]bool{}
+	p.collect(scanned)
+	if len(scanned) != 1 || !scanned["audit_events_1"] {
+		t.Fatalf("scanned %v", scanned)
+	}
+}

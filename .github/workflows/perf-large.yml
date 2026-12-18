@@ -1,0 +1,63 @@
+name: Perf large (pre-release)
+
+# R-09 layer 3: the Large profile (500,000 users, 50,000 groups, 2,000,000 memberships, 5,000,000 plugin records,
+# 10,000,000 audit events) with the product budgets of tools/core-api-bench/budgets/large.txt. Manual only: run it
+# before every release (docs/RELEASING.md, "Kiểm hiệu năng Large") and attach the run to the release checklist.
+# It never runs on a tag and publishes nothing. A GitHub-hosted runner (4 vCPU, 16 GB) is slower than the dev host
+# of the baselines: a breach that is within about 30% of the budget needs a rerun on the reference host
+# (tools/core-api-bench/README.md) before it is called a regression, but is never fixed by raising the budget.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-large
+  cancel-in-progress: false
+
+jobs:
+  large:
+    name: Large profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+        env:
+          POSTGRES_USER: webkit
+          POSTGRES_PASSWORD: webkit
+          POSTGRES_DB: webkit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      WK_BENCH_GO_IMAGE: public.ecr.aws/docker/library/golang:1.26
+      WK_BENCH_PSQL_IMAGE: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+      WK_BENCH_WORK: ${{ github.workspace }}/.bench
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Seed Large, run every query, check the budgets
+        # -stmt-timeout: the plugin roles' 10 s statement_timeout would turn a slow query into an error instead of a number
+        run: tools/core-api-bench/run.sh large --check tools/core-api-bench/budgets/large.txt -- -stmt-timeout 120s
+      - name: Job summary
+        if: always()
+        run: |
+          { echo '### Large profile'; echo '```'; cat .bench/out/large/budgets.txt 2>/dev/null || echo 'no budget report (the run failed before the check)'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: perf-large-${{ github.run_id }}
+          path: |
+            .bench/out/large/results.json
+            .bench/out/large/summary.md
+            .bench/out/large/budgets.txt
+            .bench/out/large/env.txt
+            .bench/out/large/explain
+          retention-days: 90
+          if-no-files-found: ignore

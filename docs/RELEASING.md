@@ -152,6 +152,7 @@ Có thể ký chart bằng cosign giống image: `cosign sign ghcr.io/hieunyit/c
 ## 4. Thứ tự một lần phát hành
 
 1. Nhánh `master` xanh trên CI; `CHANGELOG.md` có mục version mới (chuyển `[Unreleased]` thành `[X.Y.Z] - <ngày>`).
+   **Bắt buộc:** đã chạy `Perf large (pre-release)` trên đúng commit sẽ gắn tag và mọi ngân sách đạt (xem dưới).
 2. `cd web && npx changeset version`, `npm install`, `npm run verify`; sửa `Chart.yaml` (`version`, `appVersion`).
 3. Commit "Release vX.Y.Z".
 4. Tag `vX.Y.Z` và push: CI hiện có build image `ghcr.io/hieunyit/webkit:X.Y.Z`, quét Trivy, SBOM, ký cosign.
@@ -160,3 +161,20 @@ Có thể ký chart bằng cosign giống image: `cosign sign ghcr.io/hieunyit/c
 6. Kiểm: `go list -m github.com/hieunyit/webkit@vX.Y.Z` (với GOPRIVATE), `npm view @hieunyit/webkit-core@X.Y.Z`,
    `helm show chart oci://ghcr.io/hieunyit/charts/webkit --version X.Y.Z`, rồi sinh một dự án bằng
    `create-webkit-app` và build thử.
+
+### Kiểm hiệu năng Large (bắt buộc trước khi tag)
+
+Ba tầng đo hiệu năng của bộ đọc `core_api` (`tools/core-api-bench`, ngân sách ở `tools/core-api-bench/budgets/`):
+
+| Tầng | Khi nào | Dữ liệu | Ngân sách |
+|---|---|---|---|
+| Smoke | mỗi PR (job `perf-smoke` của `ci.yml`) | Small: 5.000 user, 100.000 sự kiện audit | `small.txt`, gấp khoảng 5 lần số đo trên máy dev; bắt lỗi lớn |
+| Nightly | 20:17 UTC mỗi ngày (`perf-nightly.yml`), tay được | Standard: 50.000 user, 1 triệu sự kiện | `standard.txt` = ngân sách sản phẩm (spec 8.1) |
+| Large | trước mỗi lần phát hành (`perf-large.yml`, chỉ `workflow_dispatch`) | Large: 500.000 user, 10 triệu sự kiện, 5 triệu bản ghi plugin | `large.txt` = ngân sách sản phẩm |
+
+Trước khi tag `vX.Y.Z`: Actions, `Perf large (pre-release)`, Run workflow trên `master` (hoặc chạy cùng lệnh trên máy tham chiếu:
+`tools/core-api-bench/run.sh large --check tools/core-api-bench/budgets/large.txt -- -stmt-timeout 120s`). Seed mất khoảng 70
+phút. Tải artifact `perf-large-<run id>` (`results.json`, `summary.md`, `budgets.txt`, `explain/`) và ghi đường dẫn run vào
+phần ghi chú release. Một ngân sách vượt thì không phát hành: sửa truy vấn hoặc index, không nâng ngân sách. Runner của GitHub
+chậm hơn máy tham chiếu và có thể thiếu đĩa cho Large (cần khoảng 15 GB); nếu job hết đĩa hoặc vượt sát ngân sách thì chạy lại trên
+máy tham chiếu và đính kèm kết quả đó. Workflow này không chạy theo tag và không publish gì.
