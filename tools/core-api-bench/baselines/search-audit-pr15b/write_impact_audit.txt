@@ -1,0 +1,2 @@
+audit_events_range_idx, 200000 rows inserted into the current partition, 3 interleaved rounds (write_impact_audit.sh)
+with: 62 / 37 / 41 us per row; without: 38 / 54 / 46 us per row (ms: with 12483 7307 8222, without 7619 10817 9131): no measurable difference, noise +-30% on a shared host

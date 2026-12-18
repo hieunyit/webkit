@@ -7,6 +7,9 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 
 ## [Unreleased]
 
+### Thay đổi
+- Tìm kiếm danh bạ (`users_search`, `groups_search`, SDK `Directory.Users.Search` / `Groups.Search`) tìm được theo từ giữa tên: `van`, `van an` tìm `Nguyễn Văn An` (trước đó chỉ tiền tố tên và từ cuối). Thứ tự, phân trang, gấp dấu và giới hạn không đổi. Migration `202612281300` thêm bảng `core.user_name_words` / `core.group_name_words` (trigger giữ đồng bộ, backfill khi migrate) và bỏ `users_name_last_idx`; tạo/đổi tên người dùng chậm thêm khoảng 0,25 ms mỗi lần.
+- Thống kê audit theo khoảng (`stats_audit_range`) đạt ngân sách 7/30/90 ngày ở 10 triệu sự kiện (p95 89 / 278 / 560 ms): migration `202612281310` thêm index phủ `audit_events_range_idx` (547 MB ở 10 triệu sự kiện). `CREATE INDEX` giữ SHARE lock các partition audit khoảng 20 giây; công thức dựng trước không khoá có trong header migration.
 ### Thêm
 - PR-16C (DX): fixture test-only `plugins/_dxfix` (profile `internal@2`, Directory, Capabilities, Datasets, Integrations, Workspace, test bằng `moduletest`), bài `dx-verification.test.mjs` chạy sync/doctor/check trên bản sao, hướng dẫn `docs/guides/plugin-dx-verification.md` (bảng điểm vướng). `moduletest.Integrations` và `moduletest.Config` (Kit có `Integrations`, `Config`); `webkit-plugin add capability integrations:<id>`; analyzer gợi ý `workspace/prefer-deps-workspace` (cảnh báo, tắt bằng `//webkit:allow` kèm lý do).
 - `Deps.Workspace` (`module.Workspace`): thư mục tạm riêng cho plugin, mode 0700, quota 256 MB (đếm mọi đường ghi), TTL 1 giờ, dọn mỗi 10 phút, từ chối `..` và symlink thoát khỏi thư mục, xoá khi plugin bị disable/uninstall. Cấu hình `plugins.workspace.{dir,quota_mb,max_file_mb,ttl,cleanup_interval}`. `os.MkdirTemp` vẫn dùng được.

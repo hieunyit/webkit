@@ -42,11 +42,11 @@ marks U+0300-U+036F removed (Vietnamese tones and vowel marks, Latin accents), `
 trimmed (the query's inner blank runs become one space). `Nguyễn`, `nguyen`, `NGUYỄN` and an NFD `Nguyễn` are the same
 key. Letters that do not decompose (`ø`, `æ`, `ß`) are kept.
 
-- `users_search`: the folded name **starts with** the query (`nguyen van` finds every `Nguyễn Văn …` and `Nguyen Van …`),
-  or, for a one-word query, its **last word** does (`an` finds `Nguyễn Văn An`, `mul` finds `Anna Müller`). A word in
-  the middle (`van an`) or a substring (`uyen`) does not match. A query that is a uuid returns that user.
-- `groups_search`: the folded name or **any of its words** starts with the query (`ha noi` finds `Phòng Hà Nội 012`).
-  Groups are thousands, not tens of thousands of rows: the function walks the group index in order.
+- `users_search`: the folded name **starts with** the query, or **any of its words** does (`nguyen van` finds every
+  `Nguyễn Văn …`; `van` and `van an` find `Nguyễn Văn An`, `an` finds `Nguyễn Văn An` and `Anna Müller`; a multi-word
+  query matches consecutive words). A substring that is not the start of a word (`uyen`) does not match. A query that is
+  a uuid returns that user. Words are separated by a single blank of the folded name.
+- `groups_search`: the same rule for groups (`ha noi` and `noi` find `Phòng Hà Nội 012`).
 - `%` and `_` are literal.
 
 ## Pagination
@@ -57,7 +57,7 @@ of the last row of the previous one (the function folds the name again). Members
 `p_after` is the last `user_id` (`group_members_page`) or `group_id` (`user_groups_page`).
 
 ```sql
--- a picker: the first 20 users whose name (or last word) starts with what was typed
+-- a picker: the first 20 users whose name (or one of its words) starts with what was typed
 SELECT id, name, status FROM core_api.users_search('nguyen van', NULL, NULL, 20);
 ```
 
@@ -218,14 +218,19 @@ same folding, order, limits and errors, and `moduletest.CoreStats` (`testkit.New
   directory order, keyset, prefix range. `COLLATE "C"` lets `LIKE 'x%'` become a range and keeps the order stable
   across glibc/ICU upgrades; the INCLUDE makes every scan index-only, so the folded key is read from the index instead
   of recomputed (~7 µs a row).
-- `users_name_last_idx` on `core.users ((core.name_fold_last(name) COLLATE "C"), (core.name_fold(name) COLLATE "C"), id)
-  INCLUDE (name, status, created_at)`: the last-word range of a one-word search.
+- `core.user_name_words` / `core.group_name_words` (B1, migration `202612281300`): one row per word after the first of a
+  folded name (its suffix from that word, `(suffix, key, id)` index, kept by triggers on `core.users.name` /
+  `core.groups.name`). A term is a prefix range of that index: exact, index-only, no recheck. A rare term is answered by
+  it; a common one by an in-order walk of `users_name_fold_idx` that stops at the first `limit` matches (the function
+  counts the index entries of the term first, up to 1,500 for users / 600 for groups, to choose). `users_name_last_idx`
+  of PR-07 is dropped (its range is a special case).
 - `groups_name_fold_idx` on `core.groups ((core.name_fold(name) COLLATE "C"), id) INCLUDE (name, source)`.
 - Memberships use the existing `group_members_pkey (group_id, user_id)` and `group_members_user_idx (user_id)`.
 
 Not used: the existing `users_name_sort_idx (lower(name), id)` (database collation: no prefix range, no diacritics
-folding) and the trigram indexes (a word search through them rechecks each candidate by recomputing the folded name
-from the heap: 28 ms for the 3,147 candidates of `nguyen van` at 50,000 users). The search functions run with
+folding) and trigram / full-text GIN indexes (smaller, but they recheck every candidate by recomputing the folded name
+from the heap, 7-27 us a row: a few thousand candidates of a middle-word term cost 120-160 ms at 500,000 users; B1
+benchmark in `docs/architecture/v2-open-decisions.md`). The search functions run with
 `enable_seqscan` and `enable_bitmapscan` off (function-level `SET`): both would recompute the key per row, which the
 planner does not cost. The inner plans were captured with `auto_explain.log_nested_statements` (a Function Scan
 alone says nothing).

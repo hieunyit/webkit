@@ -45,6 +45,14 @@ so a slow query shows its real time instead of an error (the role guard stays wh
 (`fixtures/planner_variants.sql`, built from the installed definitions in the bench database only). Results:
 `baselines/large/summary.md` (the PR-14D comparison tables are in `baselines/large/report.md`).
 
+### largelite and PR-15B
+
+`run.sh largelite --keep -- -stmt-timeout 120s` seeds Large users (500,000), groups (50,000) and audit events (10,000,000) with
+small memberships, plugin records and jobs (about 41 min instead of 70), enough for the search and audit-range queries. The seed
+also writes rare middle words (`Aurelian` x40, `Bellamy` x400, `Corvina` x1,500, `Dorrance` x4,000 users; groups x30 / x600) for
+the `21*` / `22*` middle-word queries. `fixtures/write_impact_words.sh` and `write_impact_audit.sh` measure write cost.
+Results and the candidate comparison: `baselines/search-audit-pr15b/report.md`.
+
 ### Roles
 
 | role in a query file | login | used for |

@@ -1,0 +1,118 @@
+[
+  {
+    "Execution Time": 59.603,
+    "Plan": {
+      "Actual Loops": 1,
+      "Actual Rows": 20,
+      "Actual Startup Time": 59.57,
+      "Actual Total Time": 59.576,
+      "Async Capable": false,
+      "Local Dirtied Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Written Blocks": 0,
+      "Node Type": "Limit",
+      "Parallel Aware": false,
+      "Plan Rows": 20,
+      "Plan Width": 77,
+      "Plans": [
+        {
+          "Actual Loops": 1,
+          "Actual Rows": 20,
+          "Actual Startup Time": 59.569,
+          "Actual Total Time": 59.571,
+          "Async Capable": false,
+          "Full-sort Groups": {
+            "Group Count": 1,
+            "Sort Methods Used": [
+              "quicksort"
+            ],
+            "Sort Space Memory": {
+              "Average Sort Space Used": 27,
+              "Peak Sort Space Used": 27
+            }
+          },
+          "Local Dirtied Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Written Blocks": 0,
+          "Node Type": "Incremental Sort",
+          "Parallel Aware": false,
+          "Parent Relationship": "Outer",
+          "Plan Rows": 1010,
+          "Plan Width": 77,
+          "Plans": [
+            {
+              "Actual Loops": 1,
+              "Actual Rows": 21,
+              "Actual Startup Time": 59.467,
+              "Actual Total Time": 59.512,
+              "Alias": "groups",
+              "Async Capable": false,
+              "Filter": "(name ~~* 'Phòng Hà%'::text)",
+              "Index Name": "groups_name_lower_uidx",
+              "Local Dirtied Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Written Blocks": 0,
+              "Node Type": "Index Scan",
+              "Parallel Aware": false,
+              "Parent Relationship": "Outer",
+              "Plan Rows": 1010,
+              "Plan Width": 77,
+              "Relation Name": "groups",
+              "Rows Removed by Filter": 38396,
+              "Scan Direction": "Forward",
+              "Shared Dirtied Blocks": 0,
+              "Shared Hit Blocks": 28055,
+              "Shared Read Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Startup Cost": 0.41,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Total Cost": 5253.01
+            }
+          ],
+          "Presorted Key": [
+            "(lower(name))"
+          ],
+          "Shared Dirtied Blocks": 0,
+          "Shared Hit Blocks": 28055,
+          "Shared Read Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Sort Key": [
+            "(lower(name))",
+            "id"
+          ],
+          "Startup Cost": 5.63,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0,
+          "Total Cost": 5298.46
+        }
+      ],
+      "Shared Dirtied Blocks": 0,
+      "Shared Hit Blocks": 28055,
+      "Shared Read Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Startup Cost": 5.63,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Total Cost": 110.43
+    },
+    "Planning": {
+      "Local Dirtied Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Written Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Hit Blocks": 0,
+      "Shared Read Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.241,
+    "Settings": {},
+    "Triggers": []
+  }
+]
