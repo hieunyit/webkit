@@ -8,6 +8,9 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Bảo mật plugin (PR-15E): quyền EXECUTE trên hàm `core_api` giờ cấp, thu và kiểm theo chữ ký đầy đủ (schema, tên, kiểu
+  tham số) thay vì theo tên. Một overload thêm sau không còn thừa hưởng quyền của hàm trùng tên; overload chưa khai báo làm
+  migrate job báo lỗi. Quyền của plugin hiện có không đổi (migration `202612281400_core_api_function_signatures.sql`).
 
 - Duyệt năng lực plugin: giá trị `datasets_read` là dataset lõi giờ hiện mức rủi ro lấy từ catalog core_api.
 - Dashboard → nhật ký audit: dataset gom theo ngày UTC nhưng drill-down truyền ngày rồi trang audit lọc theo ngày địa phương
