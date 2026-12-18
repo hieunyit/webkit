@@ -21,6 +21,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 - Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
 
 ### Sửa lỗi
+- MCP (`POST /mcp`, review B4): token cá nhân khoá theo scope có `mcp:connect` không còn luôn bị 403; quyền kết nối được kiểm tại chính scope của token (như lúc tạo token ở `POST /me/api-tokens`). `webkit_search` đi qua đúng dịch vụ của `GET /search`: token khoá scope tìm như `GET /search?scope=<scope của token>` (chỉ provider hỗ trợ scope trả kết quả, không còn hit ngoài scope); kết quả có dạng `SearchResult` (`type`, `module`, `id`, `title`, `subtitle`, `link_path`). Công cụ của plugin vẫn kiểm quyền toàn hệ thống nên không hiện với token khoá scope. Một công cụ panic chỉ trả kết quả lỗi cho lần gọi đó, được log (plugin: `webkit_plugin_panics_total{kind="mcp"}`) và audit `mcp.tool_call` thất bại với `panic: true`.
 - Plugin workspace (R-01): dọn dẹp không còn xoá file/thư mục lạ trong `plugins.workspace.dir`. Dữ liệu nằm ở
   `<dir>/webkit-workspaces/<deployment>/<plugin>` (`plugins.workspace.deployment`, mặc định suy từ `app.name`) với file
   đánh dấu `.webkit-workspace`; chỉ thư mục plugin thật (không theo symlink) trong thư mục có đánh dấu mới bị xoá; app

@@ -24,8 +24,16 @@ must use the Webkit token described above. See the [MCP authorization specificat
 
 The core currently exposes `webkit_me`, `webkit_search`, and, when the Dataset service is enabled,
 `webkit_dataset_catalog` and `webkit_dataset_query`. Every tool requires `mcp:connect`; dataset permissions and their
-existing bounded query rules are applied by the Dataset service. Search is limited to active providers and a small result
-count. Tool output is capped at 1 MiB.
+existing bounded query rules are applied by the Dataset service. `webkit_search` runs the same search as `GET /search`
+(active providers, at most 20 hits). Tool output is capped at 1 MiB.
+
+A token locked to a scope (created with `scope`) connects when the user holds `mcp:connect` at that scope, and never
+reaches beyond it: `webkit_search` behaves as `GET /search?scope=<token scope>` (only providers that can restrict their
+hits to a scope answer), dataset tools apply the token's scope through the Dataset service, and plugin tools, which are
+checked system-wide, are not offered to scope-locked tokens.
+
+A tool that panics returns an error result for that call only; the panic is logged (and counted for the plugin in
+`webkit_plugin_panics_total{kind="mcp"}`) and the call is audited as a failure with `panic: true`.
 
 Each tool invocation writes an audit event with the authenticated user, personal credential ID/name/prefix, tool,
 required permission, success/failure and duration. Raw token values and tool arguments are never written to the audit log.

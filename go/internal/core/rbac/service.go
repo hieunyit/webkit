@@ -618,6 +618,43 @@ func (s *Service) ScopeSQL(ctx context.Context, perm, scopeKind, column string, 
 	return fmt.Sprintf("%s = ANY($%d)", column, argStart), []any{set.IDs}, nil
 }
 
+// TokenScope resolves the scope a scope-locked API token in ctx is bound to as a full ScopeRef (module, kind, id).
+// The token stores only scope_module and scope_id, so the kind is found by asking the module's registered
+// ScopeProviders (all providers when scope_module is empty) which one knows the id. Returns (nil, true) when ctx holds
+// no token or an unscoped token, and (nil, false) when the scope cannot be resolved to exactly one kind (callers fail
+// closed).
+func (s *Service) TokenScope(ctx context.Context) (*module.ScopeRef, bool) {
+	tok, ok := auth.TokenFrom(ctx)
+	if !ok || tok == nil || tok.ScopeID == nil {
+		return nil, true
+	}
+	var entries []scopeEntry
+	if tok.ScopeModule != "" {
+		entries = s.moduleScopes(tok.ScopeModule)
+	} else {
+		s.mu.RLock()
+		for _, list := range s.scopesByMod {
+			entries = append(entries, list...)
+		}
+		s.mu.RUnlock()
+	}
+	var found *module.ScopeRef
+	for _, e := range entries {
+		info, err := e.Provider.Get(ctx, *tok.ScopeID)
+		if err != nil || info == nil {
+			continue
+		}
+		if found != nil {
+			if found.Module == e.Module && found.Kind == e.Provider.Kind() {
+				continue // same provider registered twice
+			}
+			return nil, false // the id names objects of two kinds: ambiguous
+		}
+		found = &module.ScopeRef{Module: e.Module, Kind: e.Provider.Kind(), ID: *tok.ScopeID}
+	}
+	return found, found != nil
+}
+
 // HasAnyScopePermission returns true if the actor holds perm globally or on at least one scope.
 func (s *Service) HasAnyScopePermission(ctx context.Context, perm string) (bool, error) {
 	memo := module.RequestMemoFrom(ctx)

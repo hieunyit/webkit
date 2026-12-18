@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -21,7 +22,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/internal/core/search"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	logx "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
@@ -34,19 +37,22 @@ type Module struct {
 	server      http.Handler
 	gate        plugingate.Gate
 	tools       []registeredTool
-	search      []registeredSearch
 	privacyGate func(http.Handler) http.Handler
+	// search is the core search service (GET /search): webkit_search goes through it, so MCP gets the same plugin
+	// gate, provider isolation and ScopedSearchProvider rule as REST. nil: the tool is not offered.
+	search SearchFunc
+	// tokenScope resolves the scope of a scope-locked API token (rbac.Service.TokenScope). nil: scope-locked tokens
+	// are refused (fail closed).
+	tokenScope func(context.Context) (*module.ScopeRef, bool)
 }
+
+// SearchFunc is search.Service.Search.
+type SearchFunc func(ctx context.Context, q string, types []string, scope *module.ScopeRef) ([]search.SearchResult, error)
 
 type registeredTool struct {
 	module string
 	tool   module.MCPTool
 	name   string
-}
-
-type registeredSearch struct {
-	module   string
-	provider module.SearchProvider
 }
 
 func New(cfg *config.Config) *Module {
@@ -58,7 +64,7 @@ func (*Module) Permissions() []module.Permission {
 	return []module.Permission{{Code: "mcp:connect", Description: module.I18n{"vi": "Kết nối MCP bằng API token cá nhân", "en": "Connect to MCP with a personal API token"}, DefaultRoles: []string{"owner"}}}
 }
 func (*Module) AuditActions() []module.AuditAction {
-	return []module.AuditAction{module.Action("mcp.tool_call", "Gọi công cụ MCP", "MCP tool call").WithFields("tool", "permission", "credential_id", "credential_prefix", "credential_name", "duration_ms")}
+	return []module.AuditAction{module.Action("mcp.tool_call", "Gọi công cụ MCP", "MCP tool call").WithFields("tool", "permission", "credential_id", "credential_prefix", "credential_name", "duration_ms", "panic")}
 }
 func (m *Module) Init(_ context.Context, d module.Deps) error {
 	m.deps = d
@@ -73,6 +79,37 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 }
 
 func (m *Module) SetPluginGate(g plugingate.Gate) { m.gate = g }
+
+// SetSearch wires the core search service used by webkit_search.
+func (m *Module) SetSearch(fn SearchFunc) { m.search = fn }
+
+// SetTokenScope wires the resolver of a scope-locked token's scope (rbac.Service.TokenScope).
+func (m *Module) SetTokenScope(fn func(context.Context) (*module.ScopeRef, bool)) { m.tokenScope = fn }
+
+// requestScope is the scope an MCP request runs in: nil for an unscoped token, the token's own scope for a
+// scope-locked one. ok=false: a scope-locked token whose scope cannot be resolved (callers fail closed).
+func (m *Module) requestScope(ctx context.Context) (*module.ScopeRef, bool) {
+	tok, has := auth.TokenFrom(ctx)
+	if !has || tok == nil || tok.ScopeID == nil {
+		return nil, true
+	}
+	if m.tokenScope == nil {
+		return nil, false
+	}
+	scope, ok := m.tokenScope(ctx)
+	if !ok || scope == nil || scope.ID != *tok.ScopeID {
+		return nil, false
+	}
+	return scope, true
+}
+
+// canConnect checks mcp:connect where the token works: system-wide for an unscoped token, at the token's own scope
+// for a scope-locked one (as POST /me/api-tokens checked it when the token was issued). A scope-locked token never
+// passes a system-wide check (rbac), so Check(nil) would refuse every scoped token.
+func (m *Module) canConnect(ctx context.Context) bool {
+	scope, ok := m.requestScope(ctx)
+	return ok && m.deps.Authz.Check(ctx, "mcp:connect", scope) == nil
+}
 
 // SetPrivacyGate applies the core privacy-notice requirement after auth middleware maps the API token to a Webkit actor.
 func (m *Module) SetPrivacyGate(gate func(http.Handler) http.Handler) { m.privacyGate = gate }
@@ -90,9 +127,6 @@ func (m *Module) enabled(ctx context.Context) bool {
 func (m *Module) SetRegistry(r module.Registry) error {
 	seen := map[string]bool{"webkit_me": true}
 	for _, named := range r.Extensions {
-		for _, provider := range named.Search {
-			m.search = append(m.search, registeredSearch{module: named.Module, provider: provider})
-		}
 		for _, provider := range named.MCPTools {
 			for _, tool := range provider.MCPTools() {
 				if !tool.ReadOnly || tool.Permission == "" || tool.Validate == nil || tool.Call == nil || !strictSchema(tool.InputSchema) {
@@ -130,17 +164,21 @@ func strictSchema(raw json.RawMessage) bool {
 
 func (m *Module) newServer(ctx context.Context) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "webkit", Version: "1.0.0"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}})
-	if m.deps.Authz.Check(ctx, "mcp:connect", nil) != nil {
+	if !m.canConnect(ctx) {
 		return s
 	}
-	s.AddTool(&mcp.Tool{Name: "webkit_me", Description: "Return the authenticated Webkit user's own basic profile.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}, m.auditTool("webkit_me", "mcp:connect", m.handleMe))
-	s.AddTool(&mcp.Tool{Name: "webkit_search", Description: "Search records visible to the authenticated Webkit user.", InputSchema: map[string]any{"type": "object", "required": []string{"q"}, "properties": map[string]any{"q": map[string]any{"type": "string", "minLength": 2, "maxLength": 200}}, "additionalProperties": false}}, m.auditTool("webkit_search", "mcp:connect", m.handleSearch))
+	s.AddTool(&mcp.Tool{Name: "webkit_me", Description: "Return the authenticated Webkit user's own basic profile.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}, m.auditTool("webkit_me", "", "mcp:connect", m.handleMe))
+	if m.search != nil {
+		s.AddTool(&mcp.Tool{Name: "webkit_search", Description: "Search records visible to the authenticated Webkit user.", InputSchema: map[string]any{"type": "object", "required": []string{"q"}, "properties": map[string]any{"q": map[string]any{"type": "string", "minLength": 2, "maxLength": 200}}, "additionalProperties": false}}, m.auditTool("webkit_search", "", "mcp:connect", m.handleSearch))
+	}
 	if m.deps.Datasets != nil {
-		s.AddTool(&mcp.Tool{Name: "webkit_dataset_catalog", Description: "List datasets the authenticated user is allowed to query.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}, m.auditTool("webkit_dataset_catalog", "mcp:connect", m.handleDatasetCatalog))
-		s.AddTool(&mcp.Tool{Name: "webkit_dataset_query", Description: "Run a permission-filtered bounded query against one registered Webkit dataset.", InputSchema: map[string]any{"type": "object", "required": []string{"id", "query"}, "properties": map[string]any{"id": map[string]any{"type": "string", "minLength": 3, "maxLength": 96}, "query": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"metrics": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 20}, "group_by": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 20}, "filters": map[string]any{"type": "array", "maxItems": 50}, "start_at": map[string]any{"type": "string", "format": "date-time"}, "end_at": map[string]any{"type": "string", "format": "date-time"}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 500}}}}, "additionalProperties": false}}, m.auditTool("webkit_dataset_query", "mcp:connect", m.handleDatasetQuery))
+		s.AddTool(&mcp.Tool{Name: "webkit_dataset_catalog", Description: "List datasets the authenticated user is allowed to query.", InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false}}, m.auditTool("webkit_dataset_catalog", "", "mcp:connect", m.handleDatasetCatalog))
+		s.AddTool(&mcp.Tool{Name: "webkit_dataset_query", Description: "Run a permission-filtered bounded query against one registered Webkit dataset.", InputSchema: map[string]any{"type": "object", "required": []string{"id", "query"}, "properties": map[string]any{"id": map[string]any{"type": "string", "minLength": 3, "maxLength": 96}, "query": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{"metrics": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 20}, "group_by": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 20}, "filters": map[string]any{"type": "array", "maxItems": 50}, "start_at": map[string]any{"type": "string", "format": "date-time"}, "end_at": map[string]any{"type": "string", "format": "date-time"}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 500}}}}, "additionalProperties": false}}, m.auditTool("webkit_dataset_query", "", "mcp:connect", m.handleDatasetQuery))
 	}
 	for _, registered := range m.tools {
 		entry := registered
+		// Module tools are checked system-wide: MCPTool.Call is not told a scope, so a scope-locked token (which never
+		// passes a system-wide check) gets none of them rather than a tool that might read beyond its scope.
 		if !plugingate.Active(m.gate, entry.module) || m.deps.Authz.Check(ctx, entry.tool.Permission, nil) != nil {
 			continue
 		}
@@ -148,7 +186,7 @@ func (m *Module) newServer(ctx context.Context) *mcp.Server {
 		if json.Unmarshal(entry.tool.InputSchema, &schema) != nil {
 			continue
 		}
-		s.AddTool(&mcp.Tool{Name: entry.name, Description: entry.tool.Description, InputSchema: schema}, m.auditTool(entry.name, entry.tool.Permission, func(callCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		s.AddTool(&mcp.Tool{Name: entry.name, Description: entry.tool.Description, InputSchema: schema}, m.auditTool(entry.name, entry.module, entry.tool.Permission, func(callCtx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			if !plugingate.Active(m.gate, entry.module) || m.deps.Authz.Check(callCtx, entry.tool.Permission, nil) != nil {
 				return nil, errors.New("permission denied")
 			}
@@ -172,15 +210,20 @@ func (m *Module) newServer(ctx context.Context) *mcp.Server {
 	return s
 }
 
-func (m *Module) auditTool(name, permission string, next mcp.ToolHandler) mcp.ToolHandler {
+// auditTool wraps a tool handler: the call runs with panic recovery and is audited (mcp.tool_call) whatever its outcome.
+// owner is the module that contributed the tool ("" for the core tools).
+func (m *Module) auditTool(name, owner, permission string, next mcp.ToolHandler) mcp.ToolHandler {
 	return func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		started := time.Now()
-		result, callErr := next(ctx, req)
+		result, panicked, callErr := m.callRecovered(ctx, name, owner, next, req)
 		outcome := "success"
 		if callErr != nil || result != nil && result.IsError {
 			outcome = "failure"
 		}
 		changes := map[string]any{"tool": name, "permission": permission, "duration_ms": time.Since(started).Milliseconds()}
+		if panicked {
+			changes["panic"] = true
+		}
 		if credential, ok := auth.TokenFrom(ctx); ok {
 			changes["credential_id"] = credential.ID.String()
 			changes["credential_prefix"] = credential.Prefix
@@ -196,6 +239,35 @@ func (m *Module) auditTool(name, permission string, next mcp.ToolHandler) mcp.To
 	}
 }
 
+// callRecovered runs one tool call. A panic (module or plugin code) is turned into an error result for this call only,
+// logged with its stack, and for a plugin reported to the plugin runtime (webkit_plugin_panics_total{kind="mcp"},
+// breaker); the request, the other tools and the process carry on.
+func (m *Module) callRecovered(ctx context.Context, name, owner string, next mcp.ToolHandler, req *mcp.CallToolRequest) (result *mcp.CallToolResult, panicked bool, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			panicked = true
+			if r, ok := m.gate.(plugingate.PanicReporter); ok && owner != "" && m.gate.IsPlugin(owner) {
+				r.RecordPanic(owner, "mcp", v)
+			} else {
+				logx.FromContext(ctx).Error("MCP tool panicked", "tool", name, "module", owner, "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+			}
+			result, err = &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "Tool execution failed"}}, IsError: true}, nil
+		}
+	}()
+	result, err = next(ctx, req)
+	return result, false, err
+}
+
+// searchHit is one webkit_search result (the fields of GET /search's SearchResult).
+type searchHit struct {
+	Type     string    `json:"type"`
+	Module   string    `json:"module"`
+	ID       uuid.UUID `json:"id"`
+	Title    string    `json:"title"`
+	Subtitle string    `json:"subtitle,omitempty"`
+	Link     string    `json:"link_path"`
+}
+
 func (m *Module) handleSearch(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	var input struct {
 		Q string `json:"q"`
@@ -203,21 +275,20 @@ func (m *Module) handleSearch(ctx context.Context, req *mcp.CallToolRequest) (*m
 	if err := decodeStrict(req.Params.Arguments, &input); err != nil || utf8.RuneCountInString(input.Q) < 2 || utf8.RuneCountInString(input.Q) > 200 {
 		return nil, errors.New("invalid search query")
 	}
-	results := make([]module.SearchHit, 0, 20)
-	for _, entry := range m.search {
-		if !plugingate.Active(m.gate, entry.module) {
-			continue
-		}
-		hits, err := entry.provider.Search(ctx, input.Q, 5)
-		if err != nil {
-			continue // providers are best effort, as in the core search API
-		}
-		for _, hit := range hits {
-			results = append(results, hit)
-			if len(results) == 20 {
-				return m.toolResult(results)
-			}
-		}
+	// Same path as GET /search: a scope-locked token searches as GET /search?scope=<token scope>, so only
+	// ScopedSearchProviders are asked, restricted to that scope; providers that cannot prove their hits lie in the
+	// scope (core users/groups, plain SearchProviders) are skipped.
+	scope, ok := m.requestScope(ctx)
+	if !ok {
+		return nil, errors.New("token scope unavailable")
+	}
+	hits, err := m.search(ctx, input.Q, nil, scope)
+	if err != nil {
+		return nil, errors.New("search unavailable")
+	}
+	results := make([]searchHit, 0, len(hits))
+	for _, h := range hits {
+		results = append(results, searchHit{Type: h.Kind, Module: h.Module, ID: h.ID, Title: h.Title, Subtitle: h.Subtitle, Link: h.Link})
 	}
 	return m.toolResult(results)
 }
@@ -304,7 +375,7 @@ func (m *Module) serveMCP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "MCP requires a user-owned Webkit API token", http.StatusUnauthorized)
 		return
 	}
-	if m.deps.Authz.Check(r.Context(), "mcp:connect", nil) != nil {
+	if !m.canConnect(r.Context()) {
 		http.Error(w, "MCP permission denied", http.StatusForbidden)
 		return
 	}
