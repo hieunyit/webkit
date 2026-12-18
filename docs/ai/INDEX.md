@@ -1,5 +1,7 @@
 # Tra cứu theo nhiệm vụ
 
+[Context CLI và Developer MCP](DEVELOPER-MCP.md) cho phép lấy riêng một chủ đề hoặc chữ ký API.
+
 Chọn hướng dẫn ngắn ở cột giữa. Mở ví dụ hoặc nguồn ở cột cuối khi cần theo luồng xuyên nhiều lớp.
 
 | Cần làm | Đọc trước | Đọc thêm |

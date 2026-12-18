@@ -1,5 +1,7 @@
 # Webkit MCP endpoint
 
+For local repository and SDK lookups use [Developer MCP over stdio](../ai/DEVELOPER-MCP.md). It runs separately and needs no personal token.
+
 Webkit exposes an optional, stateless MCP Streamable HTTP endpoint at `POST /mcp`. It is disabled by default and is
 managed from **Admin → System settings → MCP integration**. No MCP or token secrets belong in deployment configuration.
 

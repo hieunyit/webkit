@@ -431,7 +431,7 @@ Refused in plugin packages:
 - `//go:linkname`, `//go:cgo_*`, and non-Go sources (`.s`, `.c`, `.syso`, …) in a plugin package;
 - every `go` statement (use `Deps.Go`; an error since P7).
 
-Run its table tests (good/bad fixtures under `analyzer/pluginlint/testdata`) with `make plugin-test`.
+Install the CLI test dependencies once with `npm ci --prefix tools/webkit-plugin --ignore-scripts` (includes the [Developer MCP client](../ai/DEVELOPER-MCP.md)). Run its table tests (good/bad fixtures under `analyzer/pluginlint/testdata`) with `make plugin-test`.
 
 #### ESLint rules (`tools/webkit-plugin/eslint`)
 
