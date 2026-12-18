@@ -21,6 +21,9 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 - Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
 
 ### Sửa lỗi
+- Tìm kiếm danh bạ với tên chứa nhiều khoảng trắng/tab/xuống dòng (review D3): `core.name_fold` giờ gộp mọi chuỗi ` \t\n\r\f\v` thành một dấu cách cho cả tên lưu trữ và câu truy vấn, nên `Nguyễn  Văn` tìm được bằng `van`/`nguyen van`; adapter trusted, SDK isolated và `moduletest` (`FoldName`) cho cùng kết quả. Migration `202612290300` dựng lại `users_name_fold_idx`, `groups_name_fold_idx` và hai bảng `*_name_words` (khoá bảng trong lúc dựng).
+- `webkit-plugin` kiểm tra core_api bị thiếu đối tượng (review G1): view hoặc hàm `core_api` mà grants của plugin cần nhưng đã bị DROP làm `verifyCoreAPI` (migrate job, provision ngoài) thất bại với `dropped view ...` / `dropped function ...` thay vì im lặng bỏ qua.
+- `webkit-plugin context capabilities` và Developer MCP `webkit_capability_lookup` tra được dataset (`core.jobs`, ...) và logical capability (`reporting.audit.aggregate`, ...) của `catalog.yaml` (review DX2).
 - Integration profile cho plugin (A4, `docs/guides/plugin-security-rules.md "Integration profiles"`): vận hành khai `plugins.integrations.<id>`
   trong `webkit.yaml` (host + port, `allow_private` mặc định false kèm `allowed_cidrs`, `allow_http` mặc định false,
   `auth {type, secret_ref}`, `timeout`, `max_response_mb`); plugin khai `capabilities.integrations` (nằm trong hash duyệt;

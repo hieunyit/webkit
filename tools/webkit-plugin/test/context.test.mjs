@@ -69,6 +69,9 @@ test('contract lookup finds exact names, route aliases and partial matches', asy
   assert.match((await lookup(root, 'api', 'GET /resources')).text, /listResources/);
   assert.match((await lookup(root, 'capabilities', 'users_search')).text, /core_read:users_directory/);
   assert.match((await lookup(root, 'capabilities', 'reporting.read')).text, /Unsupported bundle/);
+  // DX2: catalog datasets and logical capabilities are looked up too (the same entries as capability-catalog.json)
+  assert.match((await lookup(root, 'capabilities', 'core.jobs')).text, /datasets_read:core\.jobs/);
+  assert.match((await lookup(root, 'capabilities', 'reporting.audit.aggregate')).text, /stats_audit_daily/);
   assert.match((await lookup(root, 'sdk', 'DirectoryU')).text, /DirectoryUser\nDirectoryUsers/);
 });
 
@@ -96,4 +99,14 @@ test('developer MCP negotiates stdio, exposes only read-only lookups and enforce
   }
   const list = await client.callTool({ name: 'webkit_context', arguments: {} });
   assert.match(list.content[0].text, /frontend-list/);
+});
+
+test('capability lookup lists every dataset and logical capability of the generated catalog (DX2)', async () => {
+  const generated = JSON.parse(fs.readFileSync(path.join(root, 'tools/webkit-plugin/capability-catalog.json'), 'utf8'));
+  const names = (await lookup(root, 'capabilities', 'list')).text.split('\n');
+  for (const id of [...Object.keys(generated.datasets_read), ...Object.keys(generated.logical_capabilities)])
+    assert.ok(names.includes(id), id + ' is missing from the capabilities list');
+  const logical = (await lookup(root, 'capabilities', 'reporting.jobs.aggregate')).text;
+  assert.match(logical, /logical capability/);
+  assert.match(logical, /stats_jobs/);
 });
