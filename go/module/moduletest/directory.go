@@ -31,7 +31,7 @@ import (
 )
 
 // FoldName is the key core.name_fold computes: Unicode NFD, combining marks U+0300-U+036F removed, Đ/đ -> d, lower
-// case, outer blanks trimmed.
+// case, every run of blanks, tabs and line breaks one space, outer blanks trimmed (D3: names and queries alike).
 func FoldName(s string) string {
 	var b strings.Builder
 	for _, r := range norm.NFD.String(s) {
@@ -43,12 +43,12 @@ func FoldName(s string) string {
 		}
 		b.WriteRune(unicode.ToLower(r))
 	}
-	return strings.TrimSpace(b.String())
+	return strings.Trim(foldSpaces.ReplaceAllString(b.String(), " "), " ")
 }
 
 var (
-	spaces = regexp.MustCompile(`\s+`)
-	uuidRe = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	foldSpaces = regexp.MustCompile(`[ \t\n\r\f\v]+`)
+	uuidRe     = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 // Directory is an in-memory module.Directory. Every view is granted until Deny; it is safe for concurrent use.
@@ -199,7 +199,7 @@ func invalid(msg string) error {
 }
 
 func searchKey(q string) (string, error) {
-	f := FoldName(spaces.ReplaceAllString(strings.TrimSpace(q), " "))
+	f := FoldName(q)
 	if f == "" || len([]rune(f)) > 100 {
 		return "", invalid("search text must have 1 to 100 characters")
 	}
