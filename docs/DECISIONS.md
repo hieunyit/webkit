@@ -553,7 +553,7 @@ Chi tiết: plugin-contract.md mục R.
 - **Migration mới `202612281000_plugin_bootstrap_approval.sql`** định nghĩa lại `core.plugin_caller`, `core.plugin_may_read`, `core.plugin_core_api_allowed` (thiếu dòng = bản duyệt rỗng, không active) và chạy `plugin_core_api_apply()`. Role plugin đã provision nhưng chưa được lõi chuẩn bị mất EXECUTE ngay, lấy lại ở lần khởi động kế (`Prepare`). Không sửa migration đã phát hành.
 - **Nhiều replica:** `Prepare` và `Sync` lấy cùng dòng khoá, chèn `ON CONFLICT DO NOTHING`, và chỉ duyệt Git khi hash đã lưu khác: replica thứ hai thấy dòng đã chuẩn bị và không ghi gì, không audit lần hai (`TestA2_ConcurrentPrepare`).
 - **Đổi kỳ vọng test có chủ đích:** `TestPR05_LifecycleMatrix` hàng "no core.plugins row" (trước: theo danh sách đã cấp; nay: view 0 dòng, hàm 42501); `TestR_1_EmptyApprovalWithholdsEverything` (thiếu dòng nay bị chặn như bản duyệt rỗng); `TestCoreAPICatalogGrantsMatchSQL` (thiếu dòng: chỉ SELECT view; có dòng duyệt đủ: toàn catalog); các test `pluginiso` gọi `core_api` ngay sau `Provision` nay ghi dòng như `Prepare` (helper `prepared`).
-- **Chưa đổi (để chủ dự án quyết, `v2-open-decisions.md` A2.1):** lần cài đầu của plugin `isolated` không có mục Git khớp (hoặc `approval_mode: ui`) vẫn được deploy duyệt như quyết định P1, chỉ là được ghi trước `Init`.
+- **A2.1 (chủ dự án quyết 2026-12-18: giữ nguyên):** lần cài đầu của plugin `isolated` không có mục Git khớp (hoặc `approval_mode: ui`) vẫn được deploy duyệt như quyết định P1, chỉ là được ghi trước `Init`.
 
 ## 2026-12-18 (v2 B1, B3): Tìm theo từ giữa tên; ngân sách thống kê audit 7/30/90 ngày
 - **B1, quyết định:** `users_search` / `groups_search` tìm theo tiền tố của tên **hoặc của bất kỳ từ nào** trong tên (`van`, `van an` tìm `Nguyễn Văn An`); nhánh "từ cuối" của PR-07 là trường hợp riêng nên `users_name_last_idx` bị bỏ. Hợp đồng không đổi: thứ tự `(tên đã gấp, id)`, keyset, giới hạn 1..100, gấp dấu/hoa thường, uuid, 22023. Migration mới `202612281300_directory_word_search.sql`.
@@ -577,3 +577,11 @@ Chi tiết: plugin-contract.md mục R.
 - **Không đổi quyền hiện có:** ánh xạ giống hệt 202612271100 (mỗi tên một hàm), nên mọi role plugin giữ đúng quyền: không mất bản duyệt, không rộng thêm. Bằng chứng `TestPR15E_UpgradeKeepsPrivileges`: DB migrate tới bản trước, 5 role ở các tình huống duyệt khác nhau, dump ACL + quyền hiệu lực trên `core`/`core_api` trước và sau migration (và sau một lần apply nữa, 0 lệnh) giống hệt.
 - **A7, phía DB:** capability của hàm là mục `core_read` đã duyệt (nguồn của alias `reporting.*.aggregate`, PR-15C), không phải sự tồn tại của view; đổi/bỏ view sau này không đổi ai được gọi `stats_*_range`. Không DROP VIEW. `TestPR15E_LogicalCapabilityGrantsExactly`: mỗi alias cấp đúng view + chữ ký hàm đọc của nó, không rộng hơn.
 - **Đổi kỳ vọng test có chủ đích:** `TestCoreAPICatalogGrantsMatchSQL` và `TestPR05_LifecycleMatrix` so `plugin_core_api_allowed` với view theo tên + hàm theo `SQLSignature`.
+
+## 2026-12-18 (v2 A2.1): Deploy là bản duyệt của lần cài đầu
+- **Quyết định (chủ dự án):** "giữ deploy là đã duyệt cho lần cài đầu". Lần cài đầu của plugin `isolated` không có mục
+  khớp trong `plugins.capabilities.json` (hoặc khai `approval_mode: ui`) vẫn được deploy duyệt như quyết định P1; từ
+  PR-14B (#40) bản duyệt được ghi trước `Init`. Không chuyển các plugin này sang `pending_approval`.
+- **Lý do:** đổi sẽ làm mọi bản build không chạy `webkit-plugin sync` (harness, ứng dụng tự đăng ký plugin) dừng ở
+  `pending_approval`; các lần thay đổi capability sau lần cài đầu vẫn phải duyệt lại như cũ.
+- **Bằng chứng:** `TestA2_GitApprovedFirstInstallAndMissingRow`, `TestPR05_LifecycleMatrix` (hàng "no core.plugins row").

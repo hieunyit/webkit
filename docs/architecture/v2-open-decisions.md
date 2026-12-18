@@ -29,11 +29,11 @@ Các mục này động tới ranh giới tin cậy hoặc hợp đồng công k
   Thiếu dòng `core.plugins` không còn được gì (migration `202612281000`). Bằng chứng: `TestA2_BootstrapLifecycle`,
   `TestA2_ConcurrentPrepare`, `TestA2_UnapprovedTrustedPendingBeforeInit`, `TestA2_GitApprovedFirstInstallAndMissingRow`,
   `TestPR05_LifecycleMatrix` (hàng "no core.plugins row"), `TestR_1_EmptyApprovalWithholdsEverything`.
-- **Còn mở (A2.1, ranh giới tin cậy, chưa đổi):** lần cài đầu của plugin `isolated` vẫn được coi là đã duyệt bởi lần
-  deploy (DECISIONS 2026-12-20 P1), kể cả khi `plugins.capabilities.json` không có mục khớp hoặc plugin khai
-  `approval_mode: ui`. Nay bản duyệt đó được ghi trước `Init` thay vì sau. Nếu muốn chỉ snapshot Git (hoặc UI) mới duyệt
-  được lần cài đầu thì plugin không có mục khớp sẽ vào `pending_approval`; cần chủ dự án quyết vì nó đổi hành vi của mọi
-  bản build không chạy `webkit-plugin sync` (harness, ứng dụng tự đăng ký plugin).
+- **Đã quyết (A2.1, 2026-12-18, chủ dự án: "giữ deploy là đã duyệt cho lần cài đầu"):** lần cài đầu của plugin
+  `isolated` vẫn được coi là đã duyệt bởi lần deploy (DECISIONS 2026-12-20 P1), kể cả khi `plugins.capabilities.json`
+  không có mục khớp hoặc plugin khai `approval_mode: ui`; bản duyệt đó được ghi trước `Init` (PR-14B, #40). Không đổi
+  hành vi của bản build không chạy `webkit-plugin sync` (harness, ứng dụng tự đăng ký plugin). Bằng chứng:
+  `TestA2_GitApprovedFirstInstallAndMissingRow`, `TestPR05_LifecycleMatrix` (hàng "no core.plugins row").
 
 ### A3. Directory SDK cho plugin trusted (PR-10)
 
