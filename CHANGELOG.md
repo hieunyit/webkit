@@ -7,6 +7,13 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 
 ## [Unreleased]
 
+### Sửa lỗi
+- Migrate đồng thời không còn treo (review R-10): migrator chờ khoá `core.locks` giữ một câu lệnh có snapshot, còn `CREATE INDEX CONCURRENTLY` của migrator đang giữ khoá chờ mọi snapshot cũ, nên hai bên chờ nhau tới hạn Job khi có hai migrator (Job và `migrate.on_start`, hay Job chạy lại) trên database mới hoặc bản có migration tạo index CONCURRENTLY. Bên chờ nay thử khoá theo từng lần ngắn (`lock_timeout` 200 ms). Test `TestR10_WaitingMigratorDoesNotBlockConcurrentIndex`.
+
+### Thêm
+- Test nâng cấp từ schema 1.0 lên bản hiện tại (dữ liệu, bản duyệt và quyền plugin giữ nguyên), test Job migrate của bản cũ trên schema mới, test hai replica (migrate đồng thời, LISTEN giữa các pod, plugin `missing` trên một pod, workspace dùng chung volume). `docs/runbook.md` mục 2.0b ghi rõ rollback được hỗ trợ (chỉ image, migration mở rộng), không hỗ trợ (`goose down`) và giới hạn volume workspace dùng chung (một volume mỗi pod); `docs/COMPATIBILITY.md` có bảng nâng cấp/rollback.
+- `docs/ai/`: bổ sung `backend/plugin-lifecycle.md` (duyệt lần cài đầu, plugin `missing` giữa các replica, bố cục workspace `<dir>/webkit-workspaces/<deployment>/<plugin>`), dataset/logical capability của core_api và `occurred_until` trong `backend/datasets.md`, Directory cho plugin trusted và `Deps.Capabilities` trong `backend/directory.md`.
+
 ### Thay đổi
 - Tìm kiếm danh bạ (`users_search`, `groups_search`, SDK `Directory.Users.Search` / `Groups.Search`) tìm được theo từ giữa tên: `van`, `van an` tìm `Nguyễn Văn An` (trước đó chỉ tiền tố tên và từ cuối). Thứ tự, phân trang, gấp dấu và giới hạn không đổi. Migration `202612281300` thêm bảng `core.user_name_words` / `core.group_name_words` (trigger giữ đồng bộ, backfill khi migrate) và bỏ `users_name_last_idx`; tạo/đổi tên người dùng chậm thêm khoảng 0,25 ms mỗi lần.
 - Thống kê audit theo khoảng (`stats_audit_range`) đạt ngân sách 7/30/90 ngày ở 10 triệu sự kiện (p95 89 / 278 / 560 ms): migration `202612281310` thêm index phủ `audit_events_range_idx` (547 MB ở 10 triệu sự kiện). `CREATE INDEX` giữ SHARE lock các partition audit khoảng 20 giây; công thức dựng trước không khoá có trong header migration.
