@@ -2,7 +2,7 @@ import type { WebkitApiClient } from './client';
 
 const REQUESTS = [
   'get', 'post', 'patch', 'put', 'delete', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE',
-  'requestRaw', 'exportCsv', 'downloadBlob', 'upload', 'pollOperation', 'reportClientError', 'getCachedEtag', 'setCachedEtag',
+  'getBaseUrl', 'requestRaw', 'exportCsv', 'downloadBlob', 'upload', 'pollOperation', 'reportClientError', 'getCachedEtag', 'setCachedEtag',
 ] as const satisfies readonly (keyof WebkitApiClient)[];
 const CORE_ONLY = ['setHooks', 'setCsrfToken', 'getCsrfToken', 'clearEtagCache'] as const satisfies readonly (keyof WebkitApiClient)[];
 
