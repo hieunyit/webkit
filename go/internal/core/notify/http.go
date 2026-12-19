@@ -181,24 +181,38 @@ func (m *Module) handleGetPrefs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.svc.mu.RLock()
-	codes := append([]string(nil), m.svc.order...)
-	typesCopy := make(map[string]module.NotificationType, len(m.svc.types))
-	for k, v := range m.svc.types {
-		typesCopy[k] = v
+	items := make([]Preference, 0, len(m.svc.order))
+	codes := make([]string, 0, len(m.svc.order))
+	indices := make(map[string]int, len(m.svc.order))
+	for _, code := range m.svc.order {
+		def := m.svc.types[code]
+		item := Preference{Type: code, Label: def.Label, IsMandatory: IsSecurityType(code)}
+		if item.IsMandatory {
+			item.InApp, item.Email = true, true
+		} else {
+			item.InApp, item.Email, item.Digest = preferenceChannels(def.DefaultChannels)
+			indices[code] = len(items)
+			codes = append(codes, code)
+		}
+		items = append(items, item)
 	}
 	m.svc.mu.RUnlock()
 
-	items := make([]Preference, 0, len(codes))
-	for _, code := range codes {
-		inApp, email, digest := m.svc.effectivePrefs(r.Context(), m.svc.DB, a.ID, code)
-		items = append(items, Preference{
-			Type:        code,
-			Label:       typesCopy[code].Label,
-			InApp:       inApp,
-			Email:       email,
-			Digest:      digest,
-			IsMandatory: IsSecurityType(code),
+	if len(codes) > 0 {
+		rows, err := store.New(m.svc.DB).ListNotificationPrefsByTypes(r.Context(), store.ListNotificationPrefsByTypesParams{
+			UserID: a.ID,
+			Types:  codes,
 		})
+		if err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
+		for _, row := range rows {
+			if index, ok := indices[row.NotificationType]; ok {
+				item := &items[index]
+				item.InApp, item.Email, item.Digest = row.InApp, row.Email, row.Digest
+			}
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	pagination.WriteSlice(w, r, "notify", items)

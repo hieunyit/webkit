@@ -211,19 +211,22 @@ func (s *Service) defaultPrefs(ntype string) (inApp, email, digest bool) {
 	s.mu.RLock()
 	def, ok := s.types[ntype]
 	s.mu.RUnlock()
-	if ok {
-		for _, ch := range def.DefaultChannels {
-			switch ch {
-			case "in_app":
-				inApp = true
-			case "email":
-				email = true
-			case "digest":
-				digest = true
-			}
+	if !ok {
+		return true, false, false
+	}
+	return preferenceChannels(def.DefaultChannels)
+}
+
+func preferenceChannels(channels []string) (inApp, email, digest bool) {
+	for _, ch := range channels {
+		switch ch {
+		case "in_app":
+			inApp = true
+		case "email":
+			email = true
+		case "digest":
+			digest = true
 		}
-	} else {
-		inApp = true
 	}
 	return inApp, email, digest
 }
