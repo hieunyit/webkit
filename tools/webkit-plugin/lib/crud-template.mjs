@@ -859,7 +859,7 @@ ${firstField ? `    if r := e.Do("PATCH", path, map[string]any{"attributes": map
     }
     for _, step := range []struct {
         action string
-        want int
+        want   int
     }{
         {"${id}.create", 1}, {"${id}.update", ${optional ? 3 : 1}}, {"${id}.delete", 1},
     } {
