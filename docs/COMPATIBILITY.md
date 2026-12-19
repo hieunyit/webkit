@@ -97,7 +97,7 @@ webkit dùng [SemVer 2.0](https://semver.org/). Có ba thứ được phát hàn
 | | Cam kết | Đã kiểm |
 |---|---|---|
 | Nâng cấp | Từ schema của bản 1.0 (mọi migration trước `202612201000_plugins.sql`) lên bản hiện tại, một lần, giữ dữ liệu và bản duyệt plugin | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/r10_upgrade_test.go`) |
-| Rollback image | Chỉ khi bản mới chỉ có migration mở rộng; Job migrate của bản cũ chạy trên schema mới mà không đổi gì | cùng test, bước cuối. Chưa kiểm code bản cũ chạy trên schema mới |
+| Rollback image | Chỉ khi bản mới chỉ có migration mở rộng; Job migrate của bản cũ chạy trên schema mới mà không đổi gì | cùng test, bước cuối. CI còn kiểm đọc/ghi nhóm bằng binary cũ sau migration và khi khởi động lại ([runbook mục 2.0b](runbook.md#20b-nâng-cấp-rollback-và-nhiều-replica)) |
 | `goose down` | Không hỗ trợ trên database đã phát hành | không |
 | Nhiều replica | Migrate đồng thời, thông báo trạng thái plugin, plugin thiếu trên một pod; workspace dùng chung volume chia sẻ thao tác xoá (một volume mỗi pod) | `go/webkit/r10_replicas_test.go`, `go/internal/platform/workspace/r10_test.go`; chi tiết `docs/runbook.md` mục 2.0b |
 
