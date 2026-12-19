@@ -59,10 +59,11 @@ const USAGE = `Usage: webkit-plugin <command> [options]
                                          snapshot at --base (default HEAD)
   doctor [<plugin>] [--base <git-ref>]   environment, manifest, generated files, lock, approval, SQL, capabilities the
                                          code uses but does not declare; coded problems with hints; exit 1 on errors
-  preflight [<plugin>] [--go docker|local] [--base <git-ref>]
+  preflight [<plugin>] [--fast] [--go docker|local] [--base <git-ref>]
                                          local CI-equivalent gate for one plugin: doctor, API types, analyzer, go vet/test/
                                          build, gosec/govulncheck, ESLint, npm audit, licenses, capability diff; steps
                                          without their tool are reported as skipped (WEBKIT_TEST_DB: DB tests on Postgres)
+                                         --fast: doctor, API types, ESLint and capability diff for interactive use
   dev [<plugin>] [--once]                sync + doctor, then re-run both on every change of the plugin's sources
                                          (never approves capabilities, never skips a check)
 
@@ -96,6 +97,7 @@ function parse(argv) {
     else if (a === '--no-gen-api') o.noGenApi = true;
     else if (a === '--skip') o.skip.push(...val().split(','));
     else if (a === '--only') o.only.push(...val().split(','));
+    else if (a === '--fast') o.fast = true;
     else if (a === '--go') o.go = val();
     else if (a === '--base') o.base = val();
     else if (a === '--sbom') o.sbom = val();
@@ -114,6 +116,7 @@ function parse(argv) {
 try {
   const o = parse(process.argv.slice(2));
   const [cmd, arg] = o._;
+  if (o.fast && cmd !== 'preflight') throw new CliError('--fast requires preflight');
   if (o.help || !cmd) {
     console.log(USAGE);
     process.exit(cmd || o.help ? 0 : 2);
@@ -190,7 +193,7 @@ try {
     }
     case 'preflight': {
       const t = Date.now();
-      const r = preflight(root, arg, { go: o.go || '', base: o.base || 'HEAD' });
+      const r = preflight(root, arg, { go: o.go || '', base: o.base || 'HEAD', fast: o.fast });
       console.log(formatPreflight(r, Date.now() - t).join('\n'));
       process.exit(r.results.some((x) => x.status === 'fail') ? 1 : 0);
       break;

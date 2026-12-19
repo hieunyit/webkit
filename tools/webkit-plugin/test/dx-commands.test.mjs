@@ -161,6 +161,29 @@ test('doctor: clean plugin passes; missing capability, stale generated file are 
   }
 });
 
+test('fast preflight keeps doctor and reports deferred checks', () => {
+  const root = repoWithAssets();
+  try {
+    const r = run(root, ['preflight', 'assets', '--fast']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /preflight assets \(fast\)/);
+    assert.match(r.stdout, /^ok {3}doctor/m);
+    assert.match(r.stdout, /^ok {3}capabilities/m);
+    assert.match(r.stdout, /^skip api-types.*npm ci/m);
+    assert.match(r.stdout, /^skip eslint.*npm ci/m);
+    for (const step of ['analyzer', 'build-test', 'go', 'audit', 'licenses']) {
+      assert.match(r.stdout, new RegExp(`^skip ${step}: fast mode`, 'm'));
+    }
+    fs.appendFileSync(path.join(root, 'plugins/assets/plugin.yaml'), 'bogus_key: 1\n');
+    const invalid = run(root, ['preflight', 'assets', '--fast']);
+    assert.equal(invalid.status, 1, invalid.stdout + invalid.stderr);
+    assert.match(invalid.stdout, /^FAIL doctor/m);
+    assert.match(invalid.stdout, /^skip eslint: not run \(doctor failed/m);
+  } finally {
+    rm(root);
+  }
+});
+
 test('preflight skips (never passes) the steps without their tool; dev --once syncs and checks', () => {
   const root = repoWithAssets();
   try {

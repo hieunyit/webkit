@@ -14,6 +14,8 @@ import { resolvePluginId, loadTarget } from './target.mjs';
 import { explainLines } from './explain.mjs';
 import { formatProblem } from './problems.mjs';
 
+const FULL_ONLY = new Set(['analyzer', 'build-test', 'go', 'audit', 'licenses']);
+
 /** go vet + go test of the plugin packages, and a build of the server that registers it. */
 export function goBuildTest(root, id, goMode) {
   const pkgs = `./plugins/${id}/...`;
@@ -36,9 +38,9 @@ export function goBuildTest(root, id, goMode) {
 }
 
 /** Runs the steps; returns [{name, status: ok|fail|skip, note, ms}]. */
-export function preflight(root, plugin, { go: goPref = '', base = 'HEAD', log = console } = {}) {
+export function preflight(root, plugin, { go: goPref = '', base = 'HEAD', fast = false, log = console } = {}) {
   const id = resolvePluginId(root, plugin);
-  const goMode = goToolchain(goPref || undefined);
+  const goMode = fast ? '' : goToolchain(goPref || undefined);
   const webInstalled = fs.existsSync(path.join(root, 'web', 'node_modules', '.bin', 'openapi-typescript'));
   const results = [];
   let p;
@@ -57,7 +59,8 @@ export function preflight(root, plugin, { go: goPref = '', base = 'HEAD', log = 
     ['api-types', () => {
       if (!webInstalled) return { skip: noWeb };
       if (!p.manifest.openapi || !p.hasFrontend) return 'no OpenAPI spec with a frontend';
-      genApi(root, { check: true, log: { warn: () => {}, log: () => {} } });
+      let warning;
+      if (!genApi(root, { check: true, log: { warn: (message) => { warning = message; } } })) return { skip: warning };
       return 'frontend/api types match the spec';
     }],
     ['analyzer', () => (goMode ? (checkAnalyzer(root, [p], { goMode, log }), 'go/analysis rules of the plugin') : { skip: noGo })],
@@ -92,6 +95,10 @@ export function preflight(root, plugin, { go: goPref = '', base = 'HEAD', log = 
       results.push({ name, status: 'skip', note: 'not run (doctor failed: fix it first)', ms: 0 });
       continue;
     }
+    if (fast && FULL_ONLY.has(name)) {
+      results.push({ name, status: 'skip', note: 'fast mode; run preflight without --fast for this step', ms: 0 });
+      continue;
+    }
     try {
       const r = fn();
       if (r && typeof r === 'object') results.push({ name, status: 'skip', note: r.skip, ms: Date.now() - t });
@@ -101,11 +108,12 @@ export function preflight(root, plugin, { go: goPref = '', base = 'HEAD', log = 
       results.push({ name, status: 'fail', note: e.code ? formatProblem(e).join('\n') : e.message, ms: Date.now() - t });
     }
   }
-  return { id, goMode, results };
+  return { id, goMode, fast, results };
 }
 
-export function formatPreflight({ id, goMode, results }, ms) {
-  const out = [`webkit-plugin preflight ${id} (Go: ${goMode ? (goMode === 'docker' ? `docker ${GO_IMAGE}` : 'local go') : 'unavailable'})`];
+export function formatPreflight({ id, goMode, fast, results }, ms) {
+  const mode = fast ? 'fast' : `Go: ${goMode ? (goMode === 'docker' ? `docker ${GO_IMAGE}` : 'local go') : 'unavailable'}`;
+  const out = [`webkit-plugin preflight ${id} (${mode})`];
   for (const r of results) {
     const label = { ok: 'ok  ', fail: 'FAIL', skip: 'skip' }[r.status];
     const time = r.ms >= 100 ? ` (${(r.ms / 1000).toFixed(1)}s)` : '';
@@ -113,10 +121,11 @@ export function formatPreflight({ id, goMode, results }, ms) {
   }
   const failed = results.filter((r) => r.status === 'fail').map((r) => r.name);
   const skipped = results.filter((r) => r.status === 'skip').map((r) => r.name);
+  const summary = fast ? 'preflight (fast)' : 'preflight';
   out.push(
     failed.length
-      ? `preflight: FAILED (${failed.join(', ')}) in ${(ms / 1000).toFixed(1)}s`
-      : `preflight: passed in ${(ms / 1000).toFixed(1)}s${skipped.length ? `; skipped: ${skipped.join(', ')} (CI runs them)` : ''}`,
+      ? `${summary}: FAILED (${failed.join(', ')}) in ${(ms / 1000).toFixed(1)}s`
+      : `${summary}: passed in ${(ms / 1000).toFixed(1)}s${skipped.length ? `; skipped: ${skipped.join(', ')} (CI runs them)` : ''}`,
   );
   return out;
 }
