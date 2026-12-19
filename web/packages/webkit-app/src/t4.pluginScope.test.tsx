@@ -80,6 +80,7 @@ describe('TestT_4 plugin scope', () => {
     const { apiClient, fetchImpl } = start();
     await screen.findByText('data of pone');
     const { api } = seen.pone!;
+    expect(api.getBaseUrl()).toBe(apiClient.getBaseUrl());
     expect(() => api.setHooks({})).toThrow(/belongs to the core/);
     expect(() => api.getCsrfToken()).toThrow(/belongs to the core/);
     expect(() => api.setCsrfToken('x')).toThrow(/belongs to the core/);

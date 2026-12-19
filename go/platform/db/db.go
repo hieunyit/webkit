@@ -82,6 +82,23 @@ func Connect(ctx context.Context, url string, maxConns int32) (*pgxpool.Pool, er
 }
 
 func ConnectWithOptions(ctx context.Context, url string, opts Options) (*pgxpool.Pool, error) {
+	cfg, err := PoolConfig(url, opts)
+	if err != nil {
+		return nil, err
+	}
+	p, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.Ping(ctx); err != nil {
+		p.Close()
+		return nil, err
+	}
+	return p, nil
+}
+
+// PoolConfig applies the platform defaults without opening a connection.
+func PoolConfig(url string, opts Options) (*pgxpool.Config, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		return nil, fmt.Errorf("db url: %w", err)
@@ -140,15 +157,7 @@ func ConnectWithOptions(ctx context.Context, url string, opts Options) (*pgxpool
 			cfg.ConnConfig.RuntimeParams[k] = v
 		}
 	}
-	p, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	if err := p.Ping(ctx); err != nil {
-		p.Close()
-		return nil, err
-	}
-	return p, nil
+	return cfg, nil
 }
 
 // NewID generates a time-ordered UUIDv7 (spec 7.1).

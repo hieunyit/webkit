@@ -106,8 +106,48 @@ func hint(pass *analysis.Pass, allows []*allowComment, pos token.Pos, rule, form
 	pass.Report(analysis.Diagnostic{Pos: pos, Category: SeverityWarning, Message: "[warning] " + msg})
 }
 
+// directQueryHelpers marks functions in this package containing a direct
+// query. Skip nested function literals, which might never execute.
+func directQueryHelpers(pass *analysis.Pass) map[*types.Func]bool {
+	helpers := map[*types.Func]bool{}
+	for _, file := range pass.Files {
+		if isTestFile(pass, file) {
+			continue
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			obj, ok := pass.TypesInfo.Defs[fn.Name].(*types.Func)
+			if !ok {
+				continue
+			}
+			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if helpers[obj] {
+					return false
+				}
+				switch n := n.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.CallExpr:
+					target, ok := typeutil.Callee(pass.TypesInfo, n).(*types.Func)
+					if ok {
+						_, lookup := loopLookups[target.FullName()]
+						if lookup || isPGXQuery(target) {
+							helpers[obj] = true
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	return helpers
+}
+
 // checkHints runs the hints over one (non-test) file.
-func checkHints(pass *analysis.Pass, f *ast.File) {
+func checkHints(pass *analysis.Pass, f *ast.File, helpers map[*types.Func]bool) {
 	allows := fileAllows(pass, f)
 	var stack []ast.Node
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -138,11 +178,15 @@ func checkHints(pass *analysis.Pass, f *ast.File) {
 			}
 			return true
 		}
-		if !ok || !inLoopBody(stack, call) {
+		if !inLoopBody(stack, call) {
 			return true
 		}
-		hint(pass, allows, call.Pos(), "perf/n-plus-one", "%s.%s inside a loop: one query per iteration (N+1); %s",
-			recvName(fn), fn.Name(), fix)
+		if ok {
+			hint(pass, allows, call.Pos(), "perf/n-plus-one", "%s.%s inside a loop: one query per iteration (N+1); %s",
+				recvName(fn), fn.Name(), fix)
+		} else if helpers[fn.Origin()] {
+			hint(pass, allows, call.Pos(), "perf/n-plus-one", "%s inside a loop calls a helper containing a database lookup; batch or hoist the lookup", fn.Name())
+		}
 		return true
 	})
 	for _, a := range allows {

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -199,5 +201,53 @@ func init() {
 	// AUD-07: the audit module has no built-in HMAC key.
 	if os.Getenv("WEBKIT_KEYS_AUDIT_HMAC") == "" {
 		os.Setenv("WEBKIT_KEYS_AUDIT_HMAC", "test-audit-hmac-key-0123456789")
+	}
+}
+
+func TestPrivacyPoolUsesManagedSettingsAndCloses(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.DB.PrivacyURL = "postgres://webkit_privacy@127.0.0.1:1/webkit?sslmode=disable&pool_max_conns=9&pool_min_conns=3&statement_timeout=0"
+	cfg.DB.StatementTimeout = 3 * time.Second
+	m := privacy.New()
+	app := webkit.New(cfg).UseCore(m)
+	ctx := context.Background()
+	if err := app.Build(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
+	pool := m.Service().PrivacyDB
+	got := pool.Config()
+	if got.MaxConns != privacy.PoolMaxConns || got.MinConns != 0 || got.ConnConfig.RuntimeParams["statement_timeout"] != "3000" {
+		t.Fatal("privacy pool did not apply managed settings")
+	}
+	app.Close()
+	if _, err := pool.Acquire(ctx); err == nil || err.Error() != "closed pool" {
+		t.Fatalf("acquire after app close: %v", err)
+	}
+}
+
+type failingPrivacyStartup struct{ module.Base }
+
+func (failingPrivacyStartup) Name() string { return "privacy_startup_failure" }
+
+func (failingPrivacyStartup) Init(context.Context, module.Deps) error {
+	return errors.New("startup failure")
+}
+
+func TestPrivacyPoolClosesAfterBuildFailure(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.DB.PrivacyURL = "postgres://webkit_privacy@127.0.0.1:1/webkit?sslmode=disable"
+	m := privacy.New()
+	app := webkit.New(cfg).UseCore(m, failingPrivacyStartup{})
+	ctx := context.Background()
+	if err := app.Build(ctx); err == nil || !strings.Contains(err.Error(), "startup failure") {
+		t.Fatalf("build: %v", err)
+	}
+	pool := m.Service().PrivacyDB
+	if pool == nil {
+		t.Fatal("privacy pool was not initialized before the failure")
+	}
+	if _, err := pool.Acquire(ctx); err == nil || err.Error() != "closed pool" {
+		t.Fatalf("acquire after failed build: %v", err)
 	}
 }

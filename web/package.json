@@ -15,7 +15,7 @@
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
     "test:e2e:real": "bash e2e/real/run.sh",
     "lint": "eslint packages apps tests && node scripts/lint-plugins.mjs",
-    "typecheck": "npm run build:libs && npm run typecheck --workspaces --if-present",
+    "typecheck": "npm run build:libs && npm run typecheck --workspaces --if-present && node scripts/typecheck-plugins.mjs",
     "check:i18n": "node scripts/check-i18n.mjs",
     "check:budget": "node scripts/check-budget.mjs",
     "check:contrast": "node scripts/check-contrast.mjs",

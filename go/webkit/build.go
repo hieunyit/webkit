@@ -26,7 +26,12 @@ var paramRe = regexp.MustCompile(`\{[^}/]*\}`)
 
 // Build validates every component (names, duplicates, route guards), runs Provide/SetRegistry/Init and
 // builds the HTTP handler. It needs no DB unless components use it, so it is usable in tests (see SetDeps).
-func (a *App) Build(ctx context.Context) error {
+func (a *App) Build(ctx context.Context) (err error) {
+	defer func() {
+		if err != nil {
+			a.closePrivacy()
+		}
+	}()
 	if err := a.collect(); err != nil {
 		return err
 	}

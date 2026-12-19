@@ -3,12 +3,17 @@ package notify_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/core/notify"
 	"github.com/hieunyit/webkit/go/module"
@@ -80,5 +85,106 @@ func TestA3_PatchPrefsAtomic(t *testing.T) {
 	}
 	if n := count(); n != 2 {
 		t.Fatalf("rows=%d want 2", n)
+	}
+}
+
+type preferenceReadTracer struct {
+	reads int
+}
+
+func (tr *preferenceReadTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.HasPrefix(data.SQL, "-- name: GetNotificationPrefs ") ||
+		strings.HasPrefix(data.SQL, "-- name: ListNotificationPrefsByTypes ") {
+		tr.reads++
+	}
+	return ctx
+}
+
+func (*preferenceReadTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestPreferenceResponsesBatchReads(t *testing.T) {
+	ctx := context.Background()
+	cfg := testPool(t).Config()
+	tracer := &preferenceReadTracer{}
+	cfg.ConnConfig.Tracer = tracer
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	uid := uuid.New()
+	_, err = pool.Exec(ctx, `INSERT INTO core.notification_preferences (user_id, notification_type, in_app, email, digest)
+		VALUES ($1, 'security.password_changed', false, false, true),
+		       ($1, 'core.system_announcement', false, false, true),
+		       ($2, 'core.job_finished', false, true, true)`, uid, uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nmod := notify.New()
+	app := webkit.New(&config.Config{}).Middleware(contract.Middleware(t)).UseCore(nmod).SetDeps(func(d *module.Deps) {
+		d.DB = pool
+		d.Tx = db.Tx{Pool: pool}
+		d.Jobs = &fakeJobs{}
+		d.Authz = fakeAuthz{}
+	})
+	if err := app.Build(ctx); err != nil {
+		t.Fatal(err)
+	}
+	request := func(method, body string, wantReads int) []notify.Preference {
+		t.Helper()
+		before := tracer.reads
+		r := httptest.NewRequest(method, "/api/v1/me/notification-preferences", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/merge-patch+json")
+		r = r.WithContext(module.WithActor(r.Context(), module.Actor{SubjectType: "user", ID: uid}))
+		w := httptest.NewRecorder()
+		app.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, body = %s", method, w.Code, w.Body)
+		}
+		if reads := tracer.reads - before; reads != wantReads {
+			t.Fatalf("%s preference reads = %d, want %d", method, reads, wantReads)
+		}
+		var result struct {
+			Items []notify.Preference `json:"items"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Items
+	}
+
+	check := func(items []notify.Preference, announcementEmail bool) {
+		t.Helper()
+		ext := nmod.Extensions()
+		if len(items) != len(ext.Notifications) {
+			t.Fatalf("received %d preferences, want %d", len(items), len(ext.Notifications))
+		}
+		for i, item := range items {
+			def := ext.Notifications[i]
+			if item.Type != def.Code || !reflect.DeepEqual(item.Label, def.Label) {
+				t.Errorf("item %d = %v, expected type %q and label %v", i, item, def.Code, def.Label)
+			}
+			switch item.Type {
+			case "core.system_announcement":
+				if item.InApp || item.Email != announcementEmail || !item.Digest || item.IsMandatory {
+					t.Errorf("stored override = %+v", item)
+				}
+			default:
+				if mandatory := notify.IsSecurityType(item.Type); !item.InApp || item.Email != mandatory || item.Digest || item.IsMandatory != mandatory {
+					t.Errorf("default preference = %+v", item)
+				}
+			}
+		}
+	}
+	check(request(http.MethodGet, "", 1), false)
+	check(request(http.MethodPatch, `{"preferences":[{"type":"core.system_announcement","is_email_enabled":true}]}`, 2), true)
+
+	pool.Close()
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/me/notification-preferences", nil)
+	r = r.WithContext(module.WithActor(r.Context(), module.Actor{SubjectType: "user", ID: uid}))
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("GET with unavailable database status = %d, want 500", w.Code)
 	}
 }

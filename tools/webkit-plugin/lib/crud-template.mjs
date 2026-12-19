@@ -857,6 +857,21 @@ ${firstField ? `    if r := e.Do("PATCH", path, map[string]any{"attributes": map
     if r := e.Do("GET", path, nil); r.Code != http.StatusNotFound {
         t.Fatalf("get after delete: %d", r.Code)
     }
+    for _, step := range []struct {
+        action string
+        want   int
+    }{
+        {"${id}.create", 1}, {"${id}.update", ${optional ? 3 : 1}}, {"${id}.delete", 1},
+    } {
+        var count int
+        err := e.Pool.QueryRow(t.Context(), "SELECT count(*) FROM core.audit_events WHERE actor_id = $1 AND target_type = $2 AND target_id = $3 AND action = $4 AND result = 'success'", e.Actor, "${id}", id, step.action).Scan(&count)
+        if err != nil {
+            t.Fatalf("read audit for %s: %v", step.action, err)
+        }
+        if count != step.want {
+            t.Errorf("audit %s: got %d successful entries, want %d", step.action, count, step.want)
+        }
+    }
 }
 
 func TestCreateValidation(t *testing.T) {

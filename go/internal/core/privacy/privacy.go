@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -30,6 +31,9 @@ import (
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/platform/etag"
 )
+
+// PoolMaxConns is the per-replica cap for the optional privacy login.
+const PoolMaxConns = 1
 
 const JobAnonymizeAuditPII = "privacy.anonymize_audit_pii"
 
@@ -301,7 +305,8 @@ func noticeCheckFailed(w http.ResponseWriter, r *http.Request, err error) {
 // Module is the core privacy component.
 type Module struct {
 	module.Base
-	svc *Service
+	svc  *Service
+	pool *pgxpool.Pool
 
 	personal  []namedPersonal  // module.PersonalDataProvider of every module (L1)
 	anonymize []namedAnonymize // module.AnonymizeProvider of every module (L1)
@@ -442,20 +447,68 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	m.svc.Jobs = d.Jobs
 	m.svc.Settings = d.Settings
 	m.svc.Clock = d.Clock
-	// PRIV-04: audit_pii scrubbing runs as role webkit_privacy (UPDATE on audit_pii only) through its own login.
-	if u := os.Getenv("WEBKIT_DB_PRIVACY_URL"); u != "" {
-		pool, err := pgxpool.New(ctx, u)
-		if err != nil {
-			return fmt.Errorf("privacy: WEBKIT_DB_PRIVACY_URL: %w", err)
-		}
-		m.svc.PrivacyDB = pool
-	}
-	if root := config.RootOf(d.Config); root != nil {
+	root := config.RootOf(d.Config)
+	if root != nil {
 		m.svc.NoticeEnabled = root.Privacy.Notice || !root.Loaded() // privacy.notice (PRIV-01)
 	} else if d.Config != nil {
 		m.svc.NoticeEnabled = d.Config.Bool("notice", true)
 	}
+
+	// PRIV-04: audit_pii scrubbing uses the separate webkit_privacy login when configured.
+	dsn := os.Getenv("WEBKIT_DB_PRIVACY_URL")
+	opts := db.Options{MaxConns: PoolMaxConns}
+	if root != nil {
+		dsn = root.DB.PrivacyURL
+		if root.IsProduction() && dsn != "" {
+			if err := config.RequireVerifiedPostgresTLS(dsn); err != nil {
+				return fmt.Errorf("privacy: WEBKIT_DB_PRIVACY_URL: %w", err)
+			}
+		}
+		opts.StatementTimeout = root.DB.StatementTimeout
+		opts.MaxConnLifetime = root.DB.MaxConnLifetime
+		opts.MaxConnIdleTime = root.DB.MaxConnIdleTime
+		opts.HealthCheckPeriod = root.DB.HealthCheckPeriod
+		opts.QueryExecMode, _ = db.ParseQueryExecMode(root.DB.QueryExecMode)
+	}
+	if dsn == "" || m.pool != nil {
+		return nil
+	}
+	cfg, err := db.PoolConfig(dsn, opts)
+	if err != nil {
+		return errors.New("privacy: invalid WEBKIT_DB_PRIVACY_URL")
+	}
+	cfg.MinConns, cfg.MinIdleConns = 0, 0
+	timeout := opts.StatementTimeout
+	if timeout <= 0 {
+		timeout = db.DefaultStatementTimeout
+	}
+	cfg.ConnConfig.RuntimeParams["statement_timeout"] = strconv.FormatInt(max(1, timeout.Milliseconds()), 10)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return fmt.Errorf("privacy: open pool: %w", err)
+	}
+	m.pool, m.svc.PrivacyDB = pool, pool
 	return nil
+}
+
+// Close releases the module-owned pool within the caller's shutdown budget.
+func (m *Module) Close(ctx context.Context) error {
+	pool := m.pool
+	if pool == nil {
+		return nil
+	}
+	m.pool = nil
+	done := make(chan struct{})
+	go func() {
+		pool.Close()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (m *Module) Routes(r module.Router) {

@@ -5,6 +5,7 @@ package config
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"gopkg.in/yaml.v3"
 
 	"github.com/hieunyit/webkit/go/platform/validate"
@@ -67,6 +69,7 @@ type Config struct {
 	}
 	DB struct {
 		URL              string // secret: env only (WEBKIT_DB_URL)
+		PrivacyURL       string // secret: env only (WEBKIT_DB_PRIVACY_URL)
 		MigrateURL       string // secret: env only (WEBKIT_DB_MIGRATE_URL)
 		MaxConns         int
 		StatementTimeout time.Duration
@@ -85,7 +88,7 @@ type Config struct {
 		ListenURL     string
 		QueryExecMode string
 		// Q2 connection budget, checked at serve start: ExpectedReplicas pods (Helm: replicaCount, or
-		// autoscaling.maxReplicas, plus maxSurge) × (max_conns + LISTEN + Σ plugin pools) + ReservedConns (migrate Job,
+		// autoscaling.maxReplicas, plus maxSurge) × (max_conns + LISTEN + privacy pool + Σ plugin pools) + ReservedConns (migrate Job,
 		// partitions CronJob, psql) against max_connections and the role's CONNECTION LIMIT: warn above 80%, refuse
 		// above 100% unless AllowOvercommit (e.g. behind PgBouncer, whose pool bounds the server connections).
 		ExpectedReplicas int
@@ -268,6 +271,7 @@ func (c *Config) populate() {
 	}
 
 	c.DB.URL = c.String("db.url", "")
+	c.DB.PrivacyURL = os.Getenv("WEBKIT_DB_PRIVACY_URL")
 	c.DB.MigrateURL = c.String("db.migrate_url", "")
 	c.DB.MaxConns = c.Int("db.max_conns", 10)
 	c.DB.StatementTimeout = c.Duration("db.statement_timeout", 10*time.Second)
@@ -528,6 +532,9 @@ func (c *Config) Validate() error {
 	}
 	// SEC-18: Postgres must be verified TLS in production; SMTP must use STARTTLS/TLS (tls=none only in dev).
 	if c.IsProduction() {
+		if c.DB.PrivacyURL != "" && RequireVerifiedPostgresTLS(c.DB.PrivacyURL) != nil {
+			addErr("db.privacy_url", "WEBKIT_DB_PRIVACY_URL must use sslmode=verify-full on every host when app.deploy_env=production")
+		}
 		for _, u := range []struct{ key, val string }{{"db.url", c.DB.URL}, {"db.migrate_url", c.DB.MigrateURL}, {"db.listen_url", c.DB.ListenURL}} {
 			if strings.TrimSpace(u.val) == "" {
 				continue
@@ -644,6 +651,29 @@ func (c *Config) IsProduction() bool { return c.Env() == EnvProduction }
 
 // IsDev reports app.deploy_env=dev (the only environment where plaintext SMTP and http IdP endpoints are allowed).
 func (c *Config) IsDev() bool { return c.Env() == EnvDev }
+
+// RequireVerifiedPostgresTLS checks the configured mode and all effective pgx targets.
+func RequireVerifiedPostgresTLS(dsn string) error {
+	errTLS := errors.New("sslmode must be verify-full on every PostgreSQL host")
+	if sslMode(dsn) != "verify-full" {
+		return errTLS
+	}
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return errTLS
+	}
+	tls := cfg.ConnConfig.TLSConfig
+	if tls == nil || tls.InsecureSkipVerify || tls.ServerName == "" {
+		return errTLS
+	}
+	for _, fallback := range cfg.ConnConfig.Fallbacks {
+		tls := fallback.TLSConfig
+		if tls == nil || tls.InsecureSkipVerify || tls.ServerName == "" {
+			return errTLS
+		}
+	}
+	return nil
+}
 
 // sslMode extracts sslmode from a postgres URL or key=value DSN ("" when absent).
 func sslMode(raw string) string {
@@ -1055,7 +1085,7 @@ func isSecretKey(k string) bool {
 		return true
 	}
 	switch lk {
-	case "db.url", "db.migrate_url", "db.listen_url", "smtp.url", "redis.url",
+	case "db.url", "db.migrate_url", "db.listen_url", "db.privacy_url", "smtp.url", "redis.url",
 		"storage.s3.access_key_id", "storage.s3.secret_access_key": // R3: env WEBKIT_STORAGE_S3_*
 		return true
 	}
