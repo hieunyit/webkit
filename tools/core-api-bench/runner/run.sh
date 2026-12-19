@@ -34,9 +34,32 @@ WORK=${WK_BENCH_WORK:-${TMPDIR:-/tmp}/core-api-bench}
 OUT=$WORK/out/$SIZE
 mkdir -p "$WORK" "$OUT"
 DSN="postgres://$PGU:$PGPASSWORD@$PGH:$PGP/$DB?sslmode=disable"
-PSQL=(docker run --rm -i --network host -e PGPASSWORD "${WK_BENCH_PSQL_IMAGE:-postgres:16}" psql -X -q -v ON_ERROR_STOP=1 -h "$PGH" -p "$PGP" -U "$PGU")
+PSQL_IMAGE=${WK_BENCH_PSQL_IMAGE:-postgres:16}
+GO_IMAGE=${WK_BENCH_GO_IMAGE:-golang:1.26}
+PSQL=(docker run --rm -i --network host -e PGPASSWORD "$PSQL_IMAGE" psql -X -q -v ON_ERROR_STOP=1 -h "$PGH" -p "$PGP" -U "$PGU")
 GO=(docker run --rm --network host -v "$REPO":/src -w /src -v webkit-gomod:/go/pkg/mod -v webkit-gobuild:/root/.cache/go-build
-    -v "$WORK":/work -e GOFLAGS=-buildvcs=false -e CGO_ENABLED=0 "${WK_BENCH_GO_IMAGE:-golang:1.26}")
+    -v "$WORK":/work -e GOFLAGS=-buildvcs=false -e CGO_ENABLED=0 "$GO_IMAGE")
+
+# A transient registry disconnect should not invalidate a performance run.
+# Retry only image acquisition, before the database or timings exist.
+ensure_image() {
+  local image=$1 attempt
+  if docker image inspect "$image" >/dev/null 2>&1; then
+    return
+  fi
+  for attempt in 1 2 3; do
+    if docker pull "$image"; then
+      return
+    fi
+    if [ "$attempt" -lt 3 ]; then
+      sleep "$((attempt * 2))"
+    fi
+  done
+  return 1
+}
+
+ensure_image "$PSQL_IMAGE"
+ensure_image "$GO_IMAGE"
 
 cleanup() {
   if [ "$KEEP" = 0 ]; then
