@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseBudgets(t *testing.T) {
@@ -75,5 +76,21 @@ func TestConcurrencyResultRequiresWorkWithoutErrors(t *testing.T) {
 	}
 	if err := (concResult{Name: "ok", Workers: 4, Ops: 10}).check(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAuditPruningRejectsOutOfWindowPartitions(t *testing.T) {
+	from := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	until := from.AddDate(0, 1, 0)
+	scanned := map[string]bool{"audit_events_2026_12": true, "audit_events_default": true}
+	if err := checkAuditPartitions(scanned, from, until); err != nil {
+		t.Fatal(err)
+	}
+	for _, partition := range []string{"audit_events_2026_11", "audit_events_2027_01", "audit_events_other"} {
+		scanned[partition] = true
+		if err := checkAuditPartitions(scanned, from, until); err == nil {
+			t.Errorf("expected rejection of %s", partition)
+		}
+		delete(scanned, partition)
 	}
 }

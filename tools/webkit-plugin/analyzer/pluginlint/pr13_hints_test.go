@@ -13,6 +13,16 @@ import (
 // clean, a hint can be silenced only with a rule id and a reason (and is still reported as "suppressed"), and an
 // allow comment naming a security rule is itself a finding while the security finding stays (fixture plugins/hints).
 func TestPR13_Hints(t *testing.T) {
+	flags := &pluginlint.Analyzer.Flags
+	prev := flags.Lookup("deps").Value.String()
+	if err := flags.Set("deps", "hints=github.com/jackc/pgx/v5"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := flags.Set("deps", prev); err != nil {
+			t.Error(err)
+		}
+	})
 	res := analysistest.Run(t, analysistest.TestData(), pluginlint.Analyzer, "example.com/app/plugins/hints/backend")
 	cats := map[string]int{}
 	for _, r := range res {
@@ -20,8 +30,8 @@ func TestPR13_Hints(t *testing.T) {
 			cats[d.Category]++
 		}
 	}
-	// 4 loop hints + 1 malformed-allow loop hint + 1 unused allow = 6 warnings; 2 suppressed; os.Getenv + 2 bad allows = 3 errors
-	if cats[pluginlint.SeverityWarning] != 6 || cats[pluginlint.SeveritySuppressed] != 2 || cats[pluginlint.SeverityError] != 3 {
+	// 5 loop hints + 1 malformed-allow loop hint + 1 unused allow = 7 warnings; 3 suppressed; os.Getenv + 2 bad allows = 3 errors
+	if cats[pluginlint.SeverityWarning] != 7 || cats[pluginlint.SeveritySuppressed] != 3 || cats[pluginlint.SeverityError] != 3 {
 		t.Fatalf("categories: %v", cats)
 	}
 }
