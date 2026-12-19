@@ -476,6 +476,7 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 	vars := tempVars(pass)
 	checkTempReassign(pass, vars)
+	queryHelpers := directQueryHelpers(pass)
 	// lines of the current file with a finding about a client/dialer/host-dir type: checkForbiddenTypeNames skips them
 	var done map[int]bool
 	emit := pass.Report
@@ -647,7 +648,7 @@ func run(pass *analysis.Pass) (any, error) {
 			return true
 		})
 		checkForbiddenTypeNames(pass, f, done)
-		checkHints(pass, f) // PR-13: warning-level performance hints and webkit:allow comments (hints.go)
+		checkHints(pass, f, queryHelpers) // PR-13: warning-level performance hints and webkit:allow comments (hints.go)
 	}
 	return nil, nil
 }

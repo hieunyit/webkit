@@ -70,6 +70,7 @@ func (m *M) Malformed(ctx context.Context, ids []module.ID) {
 func DirectQueries(ctx context.Context, pool *pgxpool.Pool, ids []module.ID) {
 	_, _ = pool.Query(ctx, "SELECT id FROM widgets WHERE id = ANY($1)", ids)
 	for _, id := range ids {
+		_ = widgetName(ctx, pool, id)                                        // want `\[warning\] widgetName inside a loop calls a helper containing a database lookup`
 		_ = pool.QueryRow(ctx, "SELECT name FROM widgets WHERE id = $1", id) // want `\[warning\].*QueryRow inside a loop may issue one database query per iteration.*\[perf/n-plus-one\]`
 		//webkit:allow perf/n-plus-one fixed bound of one iteration per unique fixture id
 		_, _ = pool.Query(ctx, "SELECT badge FROM fixtures WHERE id = $1", id) // want `\[suppressed\].*Query inside a loop.*fixed bound`
