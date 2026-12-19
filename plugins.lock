@@ -3,7 +3,7 @@
   "plugins": {
     "inventory": {
       "source": "local",
-      "tree_sha256": "sha256:81e3980754ecede85967ef895e2ace3f549a6ccf888b3506ad0cc6ffae7690f7"
+      "tree_sha256": "sha256:be6f2e13453712ece00df0d81f3ada61626ba0be59b527262464457bf50f857f"
     }
   }
 }

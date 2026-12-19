@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useUrlState } from '../../lib/urlState';
 import { useNavigate } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
 import { KeyRound, Lock, LogOut, Monitor, Plus, Smartphone } from 'lucide-react';
@@ -185,7 +186,7 @@ function ProfileTab() {
         </>
       }
       footerStart={
-        <Button variant="outline" onClick={() => window.open('/api/v1/me/personal-data', '_blank', 'noopener,noreferrer')}>
+        <Button variant="outline" onClick={() => window.open(`${api.getBaseUrl()}/me/personal-data`, '_blank', 'noopener,noreferrer')}>
           {t('settings.downloadPersonalData')}
         </Button>
       }
@@ -1039,7 +1040,7 @@ export default function PersonalSettingsPage({
   const { t } = useTranslation('core');
   const navigate = useNavigate();
   const extraTabs = useSlot('settings.personal.tabs');
-  const [activeExtra, setActiveExtra] = useState<string | null>(null);
+  const [{ tab: activeExtra }, setUrl] = useUrlState({ tab: { default: '', oneOf: extraTabs.map((slot) => slot.id) } });
   const [createTokenOpen, setCreateTokenOpen] = useState(false);
   const wrap = (node: React.ReactNode) => <div className="w-full">{node}</div>;
 
@@ -1062,12 +1063,12 @@ export default function PersonalSettingsPage({
     },
     ...extraTabs.map((slot) => ({
       id: slot.id,
-      label: slot.title ?? slot.id,
+      label: slot.title ? t(slot.title, { ns: slot.moduleId, defaultValue: slot.title }) : slot.id,
       content: wrap(<Slot name="settings.personal.tabs" onlyId={slot.id} slotProps={{ activeId: slot.id }} />),
     })),
   ];
 
-  const activeTab = activeExtra && extraTabs.some((s) => s.id === activeExtra) ? activeExtra : section;
+  const activeTab = activeExtra || section;
 
   return (
     <HubPage
@@ -1076,10 +1077,9 @@ export default function PersonalSettingsPage({
       activeTab={activeTab}
       onTabChange={(id) => {
         if (extraTabs.some((s) => s.id === id)) {
-          setActiveExtra(id);
+          setUrl({ tab: id });
           return;
         }
-        setActiveExtra(null);
         void navigate({ to: `/settings/${id}` });
       }}
     />
