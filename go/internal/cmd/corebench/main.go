@@ -623,9 +623,16 @@ func runCmd(args []string) error {
 	if *out == "" {
 		return errors.New("-out is required")
 	}
+	if *n < 1 || *minN < 1 || *warm < 0 || *budget <= 0 || *conc < 0 || *pool < 1 || *pool > math.MaxInt32/4 || *stmtTimeout < 0 {
+		return errors.New("invalid benchmark sample counts, durations or pool size")
+	}
 	o := runOpts{n: *n, warmup: *warm, minN: *minN, budget: *budget, concDur: *conc, pool: *pool}
 	if *only != "" {
-		o.only = regexp.MustCompile(*only)
+		var err error
+		o.only, err = regexp.Compile(*only)
+		if err != nil {
+			return fmt.Errorf("-only: %w", err)
+		}
 	}
 	files, err := filepath.Glob(filepath.Join(*dir, "*.sql"))
 	if err != nil {
@@ -748,6 +755,7 @@ func runCmd(args []string) error {
 		}
 	}
 	mismatches := checkEquivalence(rep.Queries)
+	var loadFailures []error
 	if o.concDur > 0 {
 		for _, q := range qs {
 			if !q.Concurrency {
@@ -759,6 +767,7 @@ func runCmd(args []string) error {
 					return err
 				}
 				rep.Concurrency = append(rep.Concurrency, cr)
+				loadFailures = append(loadFailures, cr.check())
 				fmt.Printf("concurrency %-36s pool %d workers %-2d qps %8.1f  p50 %7.2f  p95 %7.2f  p99 %7.2f  errors %d\n",
 					q.Name, cr.Pool, cr.Workers, cr.QPS, cr.Latency.P50, cr.Latency.P95, cr.Latency.P99, cr.Errors)
 			}
@@ -788,7 +797,7 @@ func runCmd(args []string) error {
 	if failed > 0 || mismatches > 0 {
 		return fmt.Errorf("%d queries failed, %d business-result mismatches (see %s)", failed, mismatches, *out)
 	}
-	return nil
+	return errors.Join(loadFailures...)
 }
 
 func indentJSON(raw []byte) []byte {
@@ -888,10 +897,8 @@ func concurrency(ctx context.Context, q *query, dsn string, params map[string]st
 		return concResult{}, err
 	}
 	defer p.Close()
-	for range pool { // open the pool's connections and prepare the statements before the clock starts
-		if _, err := execQuery(ctx, p, q, params); err != nil {
-			return concResult{}, err
-		}
+	if err := warmPool(ctx, p, q, params, pool); err != nil {
+		return concResult{}, err
 	}
 	var mu sync.Mutex
 	var ds []time.Duration
@@ -905,7 +912,7 @@ func concurrency(ctx context.Context, q *query, dsn string, params map[string]st
 			defer wg.Done()
 			var local []time.Duration
 			e := 0
-			for time.Now().Before(deadline) {
+			for ctx.Err() == nil && time.Now().Before(deadline) {
 				t := time.Now()
 				// a pool acquire per query step, as a plugin handler on Deps.DB: queueing on the pool is included
 				_, err := execQuery(ctx, p, q, params)
@@ -924,6 +931,35 @@ func concurrency(ctx context.Context, q *query, dsn string, params map[string]st
 	el := time.Since(start).Seconds()
 	return concResult{Name: q.Name, Role: q.Role, Pool: pool, Workers: workers, Seconds: math.Round(el*100) / 100,
 		Ops: len(ds), QPS: math.Round(float64(len(ds))/el*10) / 10, Errors: errs, Latency: stats(ds)}, nil
+}
+
+func (r concResult) check() error {
+	if r.Ops == 0 || r.Errors > 0 {
+		return fmt.Errorf("%s: %d workers, %d completed operations, %d errors", r.Name, r.Workers, r.Ops, r.Errors)
+	}
+	return nil
+}
+
+// Acquire all the connections before releasing any, so pgxpool warms each
+// session instead of repeatedly returning the same idle connection.
+func warmPool(ctx context.Context, p *pgxpool.Pool, q *query, params map[string]string, size int) error {
+	conns := make([]*pgxpool.Conn, 0, size)
+	defer func() {
+		for _, conn := range conns {
+			conn.Release()
+		}
+	}()
+	for range size {
+		conn, err := p.Acquire(ctx)
+		if err != nil {
+			return err
+		}
+		conns = append(conns, conn)
+		if _, err := execQuery(ctx, conn, q, params); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func environment(ctx context.Context, c *pgx.Conn) (*report, map[string]string, error) {

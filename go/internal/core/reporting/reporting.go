@@ -72,9 +72,10 @@ type Service struct {
 	amu    sync.Mutex
 	actors map[string]*actorSlots // per-actor slots, removed when idle
 
-	cmu    sync.Mutex
-	cache  map[string]cacheItem
-	expiry list.List // keys in insertion order (all entries have the same TTL), guarded by cmu
+	cmu     sync.Mutex
+	cache   map[string]cacheItem
+	expiry  list.List                // keys in insertion order (all entries have the same TTL), guarded by cmu
+	pending map[string]chan struct{} // in-flight cache fills, guarded by cmu
 }
 
 // scopeKind is a ScopeProvider: audit events carry its module in scope_module and its kind in scope_kind.
@@ -90,7 +91,7 @@ var _ module.DatasetRegistry = (*Service)(nil)
 
 func newService() *Service {
 	return &Service{byID: map[string]*entry{}, sem: make(chan struct{}, MaxConcurrent), actors: map[string]*actorSlots{},
-		cache: map[string]cacheItem{}}
+		cache: map[string]cacheItem{}, pending: map[string]chan struct{}{}}
 }
 
 func (s *Service) now() time.Time {
@@ -250,23 +251,63 @@ func (s *Service) query(ctx context.Context, id string, q module.DatasetQuery) (
 	key := ""
 	if global && !nq.RowLevel && !e.spec.NoCache {
 		key = cacheKey(ctx, id, nq)
-		if r := s.cached(key); r != nil {
-			return r, nq, nil
+		s.cmu.Lock()
+		res := s.cached(key)
+		s.cmu.Unlock()
+		if res != nil {
+			return res, nq, nil
 		}
 	}
-	res, err := s.run(ctx, e, nq)
-	if err != nil {
-		return nil, nq, err
-	}
-	if key != "" {
-		s.store(key, res)
-	}
-	return res, nq, nil
-}
-
-func (s *Service) run(ctx context.Context, e *entry, q module.DatasetQuery) (res *module.DatasetResult, err error) {
 	qctx, cancel := context.WithTimeout(ctx, e.spec.EffectiveTimeout())
 	defer cancel()
+	if key != "" {
+		res, err := s.runCached(qctx, e, nq, key)
+		return res, nq, err
+	}
+	res, err := s.run(qctx, e, nq)
+	return res, nq, err
+}
+
+func (s *Service) runCached(ctx context.Context, e *entry, q module.DatasetQuery, key string) (*module.DatasetResult, error) {
+	for {
+		s.cmu.Lock()
+		if res := s.cached(key); res != nil {
+			s.cmu.Unlock()
+			return res, nil
+		}
+		if ctx.Err() != nil {
+			s.cmu.Unlock()
+			return nil, apierr.Unavailable(1).WithDetail("The dataset query was canceled or timed out")
+		}
+		if done := s.pending[key]; done != nil {
+			s.cmu.Unlock()
+			select {
+			case <-done:
+				// Retry the lookup. If the leader failed, a waiting caller can fill the cache.
+				continue
+			case <-ctx.Done():
+				return nil, apierr.Unavailable(1).WithDetail("The dataset query was canceled or timed out")
+			}
+		}
+
+		done := make(chan struct{})
+		s.pending[key] = done
+		s.cmu.Unlock()
+
+		res, err := s.run(ctx, e, q)
+
+		s.cmu.Lock()
+		if err == nil {
+			s.store(key, res)
+		}
+		delete(s.pending, key)
+		close(done)
+		s.cmu.Unlock()
+		return res, err
+	}
+}
+
+func (s *Service) run(qctx context.Context, e *entry, q module.DatasetQuery) (res *module.DatasetResult, err error) {
 	release, err := s.acquireActor(qctx)
 	if err != nil {
 		return nil, err
@@ -283,7 +324,7 @@ func (s *Service) run(ctx context.Context, e *entry, q module.DatasetQuery) (res
 			if r, ok := s.Plugins.(plugingate.PanicReporter); ok && s.Plugins.IsPlugin(e.module) {
 				r.RecordPanic(e.module, "dataset", v)
 			} else {
-				logx.FromContext(ctx).Error("dataset provider panicked", "module", e.module, "dataset", e.spec.ID, "panic", fmt.Sprint(v))
+				logx.FromContext(qctx).Error("dataset provider panicked", "module", e.module, "dataset", e.spec.ID, "panic", fmt.Sprint(v))
 			}
 			res, err = nil, apierr.Internal(fmt.Errorf("dataset %s: provider panicked", e.spec.ID))
 		}
@@ -296,7 +337,7 @@ func (s *Service) run(ctx context.Context, e *entry, q module.DatasetQuery) (res
 		return nil, err
 	}
 	if err := checkResult(e.spec, q, res); err != nil {
-		logx.FromContext(ctx).Error("dataset provider returned an invalid result", "module", e.module, "dataset", e.spec.ID, "err", err.Error())
+		logx.FromContext(qctx).Error("dataset provider returned an invalid result", "module", e.module, "dataset", e.spec.ID, "err", err.Error())
 		return nil, apierr.Internal(err)
 	}
 	return res, nil
@@ -375,9 +416,8 @@ func cacheKey(ctx context.Context, id string, q module.DatasetQuery) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// cached must be called with cmu held.
 func (s *Service) cached(key string) *module.DatasetResult {
-	s.cmu.Lock()
-	defer s.cmu.Unlock()
 	it, ok := s.cache[key]
 	if !ok {
 		return nil
@@ -390,11 +430,9 @@ func (s *Service) cached(key string) *module.DatasetResult {
 	return it.res
 }
 
+// store must be called with cmu held.
 func (s *Service) store(key string, r *module.DatasetResult) {
-	s.cmu.Lock()
-	defer s.cmu.Unlock()
-	// Concurrent misses can refresh the same key. Only evict for a new key,
-	// recycling the earliest expiry first (including any expired entries).
+	// Only evict for a new key, recycling the earliest expiry first (including expired entries).
 	if old, ok := s.cache[key]; ok {
 		s.expiry.Remove(old.pos)
 	} else if len(s.cache) >= cacheMax {

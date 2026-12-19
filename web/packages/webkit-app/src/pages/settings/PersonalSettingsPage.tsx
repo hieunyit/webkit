@@ -192,7 +192,7 @@ function ProfileTab() {
       }
     >
       <FormField label={t('auth.email')}>
-        <div className="flex items-center gap-2">
+        <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
           <Input value={user?.email ?? ''} readOnly disabled aria-label={t('auth.email')} />
           <ChangeEmailButton />
         </div>

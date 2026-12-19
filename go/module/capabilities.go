@@ -1,6 +1,9 @@
 package module
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Capability names of the directory SDK (Deps.Capabilities.Has / Require, plan v2 A1): the approved core_read entries
 // it needs.
@@ -44,9 +47,9 @@ func (c Capabilities) Has(name string) bool {
 	case "audit_actions":
 		list = c.AuditActions
 	case "datasets":
-		list = c.Datasets
+		return value != "" && slices.Contains(c.Datasets, value)
 	case "integrations":
-		list = c.Integrations
+		return value != "" && slices.Contains(c.Integrations, value)
 	case "datasets_read":
 		list = c.DatasetsRead
 	case "settings":

@@ -140,6 +140,7 @@ describe('Audit: khoảng ngày quá dài', () => {
     fireEvent.click(calendar!.querySelector('[aria-label="Tháng sau"], [aria-label="Next month"]')!);
     fireEvent.click(calendar!.querySelector('[aria-label="2 thg 2, 2020"], [aria-label="Feb 2, 2020"]')!);
     await waitFor(() => expect(calls.some((c) => c.path === '/audit-events')).toBe(true));
+    expect(toDateButton).toHaveFocus();
     expect(screen.queryByText(/tối đa 92 ngày/)).toBeNull();
   });
 });
