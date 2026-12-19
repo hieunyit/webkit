@@ -150,7 +150,8 @@ owner name, `stats_audit_daily` and `stats_logins_daily` over 30 days, `stats_us
   values. The summary keeps execution/planning time, shared buffers, temp blocks, rows removed by filter, the node
   path, every scan (relation, index), sorts (disk or memory) and the number of `audit_events` partitions scanned out
   of the total (pruning). With `--check`, a separate session loads `auto_explain` after timing, switches to the benchmark plugin
-  and checks the nested plan of `stats_audit_range` for 30 days. The run fails if there is no evidence of pruning.
+  and checks the nested plan of `stats_audit_range` for 30 days. The run requires pruning and fails if any scanned
+  monthly partition is outside the query window. A default partition may contain dates without a monthly partition.
   Use a disposable PostgreSQL 16 instance with permission to load this extension. The outer Function Scan cannot establish pruning.
 - **Concurrency**: each `concurrency: yes` query for `-conc` (10 s) on one pgxpool of the plugin pool quota (`-pool`,
   4 = tier standard), with 4 workers (pool exactly used), 8 workers (2x) and 16 workers (4x oversubscribed: latency includes waiting

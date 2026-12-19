@@ -3,6 +3,7 @@ package backend
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
 
 	"github.com/hieunyit/webkit/go/module"
@@ -64,4 +65,13 @@ func (m *M) Malformed(ctx context.Context, ids []module.ID) {
 	}
 	//webkit:allow perf/n-plus-one nothing to silence here // want `\[warning\] webkit:allow perf/n-plus-one suppresses nothing on this line or the next: remove it \[policy/unused-suppression\]`
 	_ = ids
+}
+
+func DirectQueries(ctx context.Context, pool *pgxpool.Pool, ids []module.ID) {
+	_, _ = pool.Query(ctx, "SELECT id FROM widgets WHERE id = ANY($1)", ids)
+	for _, id := range ids {
+		_ = pool.QueryRow(ctx, "SELECT name FROM widgets WHERE id = $1", id) // want `\[warning\].*QueryRow inside a loop may issue one database query per iteration.*\[perf/n-plus-one\]`
+		//webkit:allow perf/n-plus-one fixed bound of one iteration per unique fixture id
+		_, _ = pool.Query(ctx, "SELECT badge FROM fixtures WHERE id = $1", id) // want `\[suppressed\].*Query inside a loop.*fixed bound`
+	}
 }

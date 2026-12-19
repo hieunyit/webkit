@@ -26,7 +26,7 @@ const SeveritySuppressed = "suppressed"
 
 // HintRules are the rule ids of the hints.
 var HintRules = map[string]string{
-	"perf/n-plus-one":                 "a Directory / Deps.Users lookup by id inside a loop (one query per iteration)",
+	"perf/n-plus-one":                 "a Directory lookup or a direct pgx query inside a loop",
 	"policy/unused-suppression":       "a webkit:allow comment that silences nothing",
 	"workspace/prefer-deps-workspace": "os.MkdirTemp / os.CreateTemp called directly (Deps.Workspace has the quota, TTL and cleanup)",
 }
@@ -132,6 +132,12 @@ func checkHints(pass *analysis.Pass, f *ast.File) {
 			return true
 		}
 		fix, ok := loopLookups[fn.FullName()]
+		if !ok && isPGXQuery(fn) {
+			if inLoopBody(stack, call) {
+				hint(pass, allows, call.Pos(), "perf/n-plus-one", "%s inside a loop may issue one database query per iteration (N+1); batch or move the query outside the loop", fn.FullName())
+			}
+			return true
+		}
 		if !ok || !inLoopBody(stack, call) {
 			return true
 		}
@@ -145,6 +151,15 @@ func checkHints(pass *analysis.Pass, f *ast.File) {
 				Message: fmt.Sprintf("[warning] webkit:allow %s suppresses nothing on this line or the next: remove it [policy/unused-suppression]", strings.Join(a.rules, ","))})
 		}
 	}
+}
+
+// isPGXQuery recognizes only the pgx query entry points, avoiding SQL text heuristics.
+func isPGXQuery(fn *types.Func) bool {
+	pkg := fn.Pkg()
+	if pkg == nil || (pkg.Path() != "github.com/jackc/pgx/v5" && pkg.Path() != "github.com/jackc/pgx/v5/pgxpool") {
+		return false
+	}
+	return fn.Name() == "Query" || fn.Name() == "QueryRow"
 }
 
 // inLoopBody reports whether call (the top of stack) runs once per iteration of an enclosing for/range loop of the

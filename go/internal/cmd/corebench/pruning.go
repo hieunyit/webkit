@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -60,13 +62,40 @@ func auditPruning(ctx context.Context, dsn string, total int) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	var today time.Time
+	if err := c.QueryRow(ctx, `SELECT (now() AT TIME ZONE 'UTC')::date`).Scan(&today); err != nil {
+		return 0, err
+	}
+	from, until := today.AddDate(0, 0, -30), today.AddDate(0, 0, 1)
 	var rows int
-	err = c.QueryRow(ctx, `SELECT count(*) FROM core_api.stats_audit_range((now() AT TIME ZONE 'UTC')::date - 30, (now() AT TIME ZONE 'UTC')::date + 1)`).Scan(&rows)
+	err = c.QueryRow(ctx, `SELECT count(*) FROM core_api.stats_audit_range($1::date, $2::date)`, from, until).Scan(&rows)
 	if err != nil {
 		return 0, err
 	}
 	if rows == 0 || len(scanned) == 0 || len(scanned) >= total {
 		return len(scanned), fmt.Errorf("audit 30d: expected data and partition pruning, got %d buckets, %d/%d partitions", rows, len(scanned), total)
 	}
-	return len(scanned), nil
+	return len(scanned), checkAuditPartitions(scanned, from, until)
+}
+
+// The benchmark creates monthly partitions. Require every scanned month to
+// overlap the window. Counting partitions alone could miss a partial regression:
+// a plan scanning 28 of 29 partitions would still pass the count check.
+func checkAuditPartitions(scanned map[string]bool, from, until time.Time) error {
+	var outside []string
+	for name := range scanned {
+		if name == "audit_events_default" {
+			continue // contains the dates without a monthly partition
+		}
+		start, err := time.Parse("audit_events_2006_01", name)
+		if err != nil || !start.Before(until) || !start.AddDate(0, 1, 0).After(from) {
+			outside = append(outside, name)
+		}
+	}
+	if len(outside) > 0 {
+		slices.Sort(outside)
+		return fmt.Errorf("audit 30d: scanned partitions outside [%s, %s): %s",
+			from.Format(time.DateOnly), until.Format(time.DateOnly), strings.Join(outside, ", "))
+	}
+	return nil
 }

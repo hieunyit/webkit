@@ -314,7 +314,7 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs <command>   # or: make plugin-syn
 | `add capability <tên>… [--plugin <id>] [--profile <ref>]` | Khai báo quyền trong `plugin.yaml` (giữ comment), chạy `sync`, in diff quyền và có cần duyệt lại không. |
 | `explain [<id>] [--base <ref>]` | Tập quyền hiệu lực, hash duyệt, so với snapshot đã review trong git. |
 | `doctor [<id>] [--base <ref>]` | Môi trường, manifest, file sinh, lock, SQL, quyền mà code dùng nhưng chưa khai báo. Lỗi có mã. |
-| `preflight [<id>] [--go docker\|local]` | Cổng kiểm tra local tương đương CI cho một plugin (kèm `go vet/test/build`). |
+| `preflight [<id>] [--fast] [--go docker\|local]` | Kiểm tra local cho một plugin. Dùng `--fast` để nhận phản hồi nhanh trong lúc sửa. |
 | `dev [<id>] [--once]` | `sync` + `doctor`, rồi chạy lại mỗi khi nguồn plugin đổi. |
 
 `--skip` / `--only` are for local work only. A run that leaves a step out prints `PARTIAL CHECK: skipped …` and is not a full check. When `CI` or `GITHUB_ACTIONS` is set the CLI refuses (exit 1, nothing runs) to leave out any of `generated`, `sql`, `analyzer`, `go`, `eslint`, `audit`, `licenses`; only `capabilities` and `sbom` may be skipped there.
@@ -383,6 +383,10 @@ doctor không lặp lại. Thoát 1 khi có lỗi.
 golang:1.26` (hoặc `--go local`); đặt `WEBKIT_TEST_DB` để test DB của plugin chạy trên Postgres. Bước thiếu công cụ
 được báo `skip` kèm lý do, không bao giờ báo `ok`; `doctor` lỗi thì các bước sau không chạy. Preflight không thay
 `check`/CI. (`make plugin-preflight` là bước kiểm tra nhanh API/i18n/budget của cả repo, khác lệnh này.)
+
+Chạy `webkit-plugin preflight <id> --fast` trong lúc sửa plugin. Chế độ này chạy `doctor`, kiểm tra kiểu API
+do OpenAPI sinh, ESLint và diff quyền. Analyzer, build/test, công cụ Go, npm audit và kiểm tra giấy phép được
+báo `skip`. Bỏ `--fast` để chạy bộ kiểm tra local đầy đủ trước khi commit.
 
 **`dev`.** Chạy `sync` + `doctor`, in lệnh chạy backend/frontend, rồi theo dõi `plugins/<id>/` (manifest, spec, Go,
 SQL, frontend) và chạy lại cả hai sau mỗi lần lưu, bỏ qua các file sinh (`manifest.go`, `frontend/api/`).

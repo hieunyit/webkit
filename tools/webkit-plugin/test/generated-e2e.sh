@@ -15,6 +15,10 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new "$id" --name "Phiếu thử" 
 node tools/webkit-plugin/bin/webkit-plugin.mjs new "${id}_dir" --crud --profile internal
 (cd web && npm install --no-audit --no-fund --ignore-scripts >/dev/null) # adds the plugin workspace to the lockfile
 
+echo "== fast preflight on freshly generated sources"
+node tools/webkit-plugin/bin/webkit-plugin.mjs preflight "$id" --fast
+node tools/webkit-plugin/bin/webkit-plugin.mjs preflight "${id}_dir" --fast
+
 echo "== gofmt"
 unformatted=$(gofmt -l "plugins/$id" "plugins/${id}_dir")
 if [ -n "$unformatted" ]; then echo "not gofmt-clean: $unformatted"; gofmt -d "plugins/$id" "plugins/${id}_dir"; exit 1; fi
