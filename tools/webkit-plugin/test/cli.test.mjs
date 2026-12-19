@@ -95,6 +95,11 @@ test('TestP_P3_new_crud: CRUD profile includes audited REST operations, migratio
   const root = makeRepo();
   try {
     const files = pluginFiles(root, 'help_desk', { crud: true });
+    const pkg = (file) => JSON.parse(fs.readFileSync(new URL('../../../' + file, import.meta.url), 'utf8'));
+    const zod = pkg('web/packages/webkit-core/package.json').dependencies.zod;
+    assert.ok(zod);
+    assert.equal(JSON.parse(files['frontend/package.json']).peerDependencies.zod, zod);
+    assert.equal(pkg('plugins/_dxfix/frontend/package.json').peerDependencies.zod, zod);
     const manifest = yamlLib().parse(files['plugin.yaml']);
     const api = yamlLib().parse(files['api/help_desk.openapi.yaml']);
     assert.deepEqual(validate(loadSchema(), manifest), []);
