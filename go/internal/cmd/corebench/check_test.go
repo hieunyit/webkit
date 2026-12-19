@@ -63,3 +63,17 @@ func TestCountScannedPartitions(t *testing.T) {
 		t.Fatalf("scanned %v", scanned)
 	}
 }
+
+func TestConcurrencyResultRequiresWorkWithoutErrors(t *testing.T) {
+	for _, r := range []concResult{
+		{Name: "empty", Workers: 4},
+		{Name: "failed", Workers: 4, Ops: 10, Errors: 1},
+	} {
+		if err := r.check(); err == nil {
+			t.Errorf("%s must fail the load check", r.Name)
+		}
+	}
+	if err := (concResult{Name: "ok", Workers: 4, Ops: 10}).check(); err != nil {
+		t.Fatal(err)
+	}
+}

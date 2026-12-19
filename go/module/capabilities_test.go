@@ -56,3 +56,17 @@ func TestA1_HasDoesNotChangeHash(t *testing.T) {
 		t.Fatal("Has changed the capabilities hash")
 	}
 }
+
+func TestCapabilitiesHasExactProviderIDs(t *testing.T) {
+	caps := Capabilities{
+		Integrations: []string{"*"},
+		Datasets:     []string{"report.*"},
+		DatasetsRead: []string{"report.*"},
+	}
+	if caps.Has("integrations:erp") || caps.Has("datasets:report.summary") {
+		t.Fatal("only dataset read capabilities support wildcards")
+	}
+	if !caps.Has("datasets_read:report.summary") {
+		t.Fatal("dataset read wildcard is still supported")
+	}
+}
