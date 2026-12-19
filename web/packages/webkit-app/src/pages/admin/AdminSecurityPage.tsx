@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus } from 'lucide-react';
 import { usePermission } from '@hieunyit/webkit-core';
 import { Button, HubPage, LoadingState, type HubTab } from '@hieunyit/webkit-ui';
-import { useUrlState } from '../../lib/urlState';
+import { PAGE_TOKEN_FIELD, useUrlState } from '../../lib/urlState';
 import { AuditSection } from './audit/AuditSection';
 import { AuditEventDetail } from './audit/AuditEventDetail';
 
@@ -12,7 +12,7 @@ const ScimSection = lazy(() => import('./SsoScimSections').then((m) => ({ defaul
 
 export default function AdminSecurityPage() {
   const { t } = useTranslation('core');
-  const [urlState, setUrl] = useUrlState({ tab: { default: '', oneOf: ['', 'audit', 'sso', 'scim'] }, event: { default: '' } });
+  const [urlState, setUrl] = useUrlState({ tab: { default: '', oneOf: ['', 'audit', 'sso', 'scim'] }, event: { default: '' }, page_token: PAGE_TOKEN_FIELD });
   const canSystem = usePermission('system:manage');
   const canGroup = usePermission('group:manage');
   const canAudit = usePermission('audit:read');
@@ -67,7 +67,7 @@ export default function AdminSecurityPage() {
       onTabChange={(id) => setUrl({ tab: id }, { reset: true })}
       detail={
         urlState.event && activeTab === 'audit' ? (
-          <AuditEventDetail eventId={urlState.event} onBack={() => setUrl({ event: '' })} />
+          <AuditEventDetail eventId={urlState.event} onBack={() => setUrl({ event: '', page_token: urlState.page_token })} />
         ) : undefined
       }
     />

@@ -68,6 +68,7 @@ function AuditDatePicker({
   id: string; label: string; value: string; locale: string; previousMonth: string; nextMonth: string; chooseDate: string; min?: string; max?: string; open: boolean; onOpenChange: (open: boolean) => void; onChange: (value: string) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [month, setMonth] = useState(() => {
     const date = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date();
     return new Date(date.getFullYear(), date.getMonth(), 1);
@@ -86,23 +87,20 @@ function AuditDatePicker({
     const close = (event: PointerEvent) => {
       if (event.target instanceof Node && !root.current?.contains(event.target)) onOpenChange(false);
     };
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') onOpenChange(false); };
     document.addEventListener('pointerdown', close);
-    document.addEventListener('keydown', escape);
     return () => {
       document.removeEventListener('pointerdown', close);
-      document.removeEventListener('keydown', escape);
     };
   }, [open, onOpenChange]);
   return (
-    <div ref={root} onKeyDown={(event) => { if (event.key === 'Escape') onOpenChange(false); }} className="relative min-w-0 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
-      <button id={id} type="button" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-calendar`} onClick={() => { const activeDate = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date(); setMonth(new Date(activeDate.getFullYear(), activeDate.getMonth(), 1)); onOpenChange(!open); }} className="inline-flex h-8 w-auto min-w-40 max-w-full items-center justify-start gap-1.5 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]">
+    <div ref={root} onKeyDown={(event) => { if (open && event.key === 'Escape') { event.stopPropagation(); onOpenChange(false); trigger.current?.focus(); } }} className="relative min-w-0 text-[length:var(--wk-text-xs)] text-[var(--wk-muted-fg)]">
+      <button ref={trigger} id={id} type="button" aria-labelledby={`${id}-label ${id}-value`} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-calendar`} onClick={() => { const activeDate = dateFromValue(value) ?? dateFromValue(min ?? '') ?? dateFromValue(max ?? '') ?? new Date(); setMonth(new Date(activeDate.getFullYear(), activeDate.getMonth(), 1)); onOpenChange(!open); }} className="inline-flex h-8 w-auto min-w-40 max-w-full items-center justify-start gap-1.5 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-2 text-[length:var(--wk-text-xs)] text-[var(--wk-fg)] hover:bg-[var(--wk-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]">
         <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span id={`${id}-label`} className="shrink-0 text-[var(--wk-muted-fg)]">{label}</span>
         <span id={`${id}-value`} className="truncate tabular-nums">{selected ? value : chooseDate}</span>
       </button>
       {open && (
-        <div id={`${id}-calendar`} role="dialog" aria-label={label} className="absolute left-0 top-full z-30 mt-1 w-72 rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 text-[var(--wk-fg)] shadow-[var(--wk-shadow-md)]">
+        <div id={`${id}-calendar`} role="dialog" aria-label={label} className="absolute left-0 top-full z-30 mt-1 w-72 max-w-[calc(100vw-3rem)] rounded-[var(--wk-r-3)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-3 text-[var(--wk-fg)] shadow-[var(--wk-shadow-md)]">
           <div className="mb-2 flex items-center justify-between">
             <Button type="button" size="sm" variant="ghost" aria-label={previousMonth} onClick={() => setMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></Button>
             <span className="text-sm font-medium" aria-live="polite">{monthLabel}</span>
@@ -115,7 +113,7 @@ function AuditDatePicker({
               const disabled = Boolean((min && iso < min) || (max && iso > max));
               const inMonth = date.getMonth() === month.getMonth();
               const isSelected = iso === value;
-              return <button key={iso} type="button" aria-label={dateFormat.format(date)} aria-pressed={isSelected} disabled={disabled} onClick={() => { onChange(iso); onOpenChange(false); }} className={`h-8 rounded-[var(--wk-r-2)] text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] disabled:cursor-not-allowed disabled:opacity-35 ${isSelected ? 'bg-[var(--wk-primary)] text-white' : inMonth ? 'hover:bg-[var(--wk-subtle)]' : 'text-[var(--wk-muted-fg)]'}`}>{date.getDate()}</button>;
+              return <button key={iso} type="button" aria-label={dateFormat.format(date)} aria-pressed={isSelected} disabled={disabled} onClick={() => { onChange(iso); onOpenChange(false); trigger.current?.focus(); }} className={`h-8 rounded-[var(--wk-r-2)] text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] disabled:cursor-not-allowed disabled:opacity-35 ${isSelected ? 'bg-[var(--wk-primary)] text-white' : inMonth ? 'hover:bg-[var(--wk-subtle)]' : 'text-[var(--wk-muted-fg)]'}`}>{date.getDate()}</button>;
             })}
           </div>
         </div>
@@ -201,7 +199,8 @@ export function AuditSection() {
   const [openDatePicker, setOpenDatePicker] = useState<'from' | 'to' | null>(null);
   const actions = useAuditActions();
 
-  const [actorName, setActorName] = useState('');
+  const [pickedActor, setPickedActor] = useState<{ id: string; label: string }>();
+  const actorName = pickedActor?.id === url.actor ? pickedActor.label : undefined;
   // Một bộ lọc cho cả bảng lẫn file xuất. Không chọn ngày thì server lấy 7 ngày gần nhất.
   const filter = {
     action: url.action || undefined,
@@ -267,7 +266,7 @@ export function AuditSection() {
         accessorKey: 'action',
         header: t('admin.colAction'),
         cell: ({ row }) => (
-          <span className="flex flex-col">
+          <span className="flex flex-col [overflow-wrap:anywhere]">
             <Link
               to={'.' as never}
               search={((prev: Record<string, unknown>) => ({ ...prev, event: row.original.id })) as never}
@@ -316,7 +315,7 @@ export function AuditSection() {
     <ListPage
       filterControls={
         <>
-          <div role="group" aria-label={t('admin.audit.dateRange')} className="inline-flex w-fit max-w-full min-w-0 flex-wrap items-center gap-1.5">
+          <div role="group" aria-label={t('admin.audit.dateRange')} className="inline-flex w-full min-w-0 flex-col items-start gap-1.5 sm:w-fit sm:max-w-full sm:flex-row sm:flex-wrap sm:items-center">
             <AuditDatePicker id="audit-from-date" label={t('admin.audit.from')} value={pickerDate(url.from)} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} max={pickerDate(url.to) || undefined} open={openDatePicker === 'from'} onOpenChange={(open) => setOpenDatePicker(open ? 'from' : null)} onChange={(from) => setUrl({ from, page_token: '' })} />
             <AuditDatePicker id="audit-to-date" label={t('admin.audit.to')} value={pickerDate(url.to)} locale={i18n.language} previousMonth={t('admin.audit.previousMonth')} nextMonth={t('admin.audit.nextMonth')} chooseDate={t('admin.audit.chooseDate')} min={pickerDate(url.from) || undefined} open={openDatePicker === 'to'} onOpenChange={(open) => setOpenDatePicker(open ? 'to' : null)} onChange={(to) => setUrl({ to, page_token: '' })} />
             {/* Same control as the dashboard time range (reports): one list, the first entry is "all time". */}
@@ -344,14 +343,14 @@ export function AuditSection() {
             </Select>
           </div>
           {!url.actor && (
-            <div className="w-60">
+            <div className="w-60 max-w-full">
               <SubjectPicker
                 kind="user"
                 value=""
                 aria-label={t('admin.audit.actor')}
                 placeholder={t('admin.audit.actorPlaceholder')}
                 onChange={(id, opt) => {
-                  setActorName(opt?.label ?? '');
+                  setPickedActor(opt ? { id, label: opt.label } : undefined);
                   setUrl({ actor: id });
                 }}
               />
@@ -406,7 +405,7 @@ export function AuditSection() {
         isLoading: query.isLoading,
         error: query.error,
         onRetry: () => void query.refetch(),
-        onRowClick: (e) => setUrl({ event: e.id }),
+        onRowClick: (e) => setUrl({ event: e.id, page_token: url.page_token }),
         ...pagerProps(pager),
         ...pageSizeProps(url.page_size, setUrl),
         onExportCsv: tooLong ? undefined : () => setExportOpen(true),

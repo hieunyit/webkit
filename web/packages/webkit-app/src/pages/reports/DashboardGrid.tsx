@@ -149,7 +149,7 @@ export function DashboardGrid({
 
   /** Pure pointer drag from the header handle: works cleanly over empty grid slots and cards without HTML5 DnD glitches. */
   function startPointerDrag(e: React.PointerEvent<HTMLElement>, index: number) {
-    if (!editMode || e.button !== 0) return;
+    if (!editMode || e.button !== 0 || !window.matchMedia('(min-width: 1024px)').matches) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -178,11 +178,12 @@ export function DashboardGrid({
       setDragPreview({ index, target: latestTarget });
     };
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      window.removeEventListener('pointercancel', onUp);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       setDragPreview(null);
-      if (latestTarget.col !== cur.col || latestTarget.row !== cur.row) {
+      if (ev.type === 'pointerup' && (latestTarget.col !== cur.col || latestTarget.row !== cur.row)) {
         const moved = baseLayouts.map((l, i) => (i === index ? latestTarget : l));
         commitLayouts(packLayouts(moved, index));
       }
@@ -190,6 +191,7 @@ export function DashboardGrid({
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   }
 
   function startPointerResize(e: React.PointerEvent<HTMLButtonElement>, index: number) {
@@ -216,6 +218,7 @@ export function DashboardGrid({
     };
 
     const onUp = () => {
+      window.removeEventListener('pointercancel', onUp);
       setResizingInfo(null);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
@@ -223,6 +226,7 @@ export function DashboardGrid({
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   }
 
   const selectedLayout = selectedIdx !== null ? layouts[selectedIdx] : undefined;
@@ -296,7 +300,7 @@ export function DashboardGrid({
               </Button>
             </div>
 
-            <div className="flex items-center gap-1 rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-0.5">
+            <div className="flex flex-wrap items-center gap-1 rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-0.5">
               {WIDTH_PRESETS.map((preset) => (
                 <button
                   key={preset.w}
@@ -314,7 +318,7 @@ export function DashboardGrid({
               ))}
             </div>
 
-            <div className="flex items-center gap-1 rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-0.5">
+            <div className="flex flex-wrap items-center gap-1 rounded-[var(--wk-r-1)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-0.5">
               {HEIGHT_PRESETS.map((preset) => (
                 <button
                   key={preset.h}
@@ -433,7 +437,7 @@ export function DashboardGrid({
               onClick={() => editMode && onSelect(i)}
               className={cn(
                 'reports-dashboard-item relative flex min-w-0 flex-col overflow-hidden transition-shadow',
-                widgetChart === 'kpi' ? 'md:col-span-1' : 'md:col-span-2',
+                widgetChart !== 'kpi' && 'md:max-lg:col-span-2',
                 editMode && 'cursor-pointer hover:border-[var(--wk-primary)]/60',
                 isSelected && 'ring-2 ring-[var(--wk-primary)]',
                 isDraggingThis && 'opacity-65 shadow-lg',
@@ -447,11 +451,11 @@ export function DashboardGrid({
                   onPointerDown={editMode ? (e) => startPointerDrag(e, i) : undefined}
                   className={cn(
                     'flex min-w-0 flex-1 items-center gap-2',
-                    editMode && 'cursor-grab select-none active:cursor-grabbing',
+                    editMode && 'lg:cursor-grab lg:select-none lg:active:cursor-grabbing',
                   )}
                 >
                   {editMode && (
-                    <GripVertical className="h-4 w-4 shrink-0 text-[var(--wk-primary)]" aria-hidden="true" />
+                    <GripVertical className="hidden h-4 w-4 shrink-0 text-[var(--wk-primary)] lg:block" aria-hidden="true" />
                   )}
                   <CardTitle className="min-w-0 truncate text-[length:var(--wk-text-sm)]" title={widgetTitle}>
                     {widgetTitle}
@@ -531,7 +535,7 @@ export function DashboardGrid({
                   aria-label={t('layout.resizeWidget', { title: widgetTitle })}
                   title={t('layout.resizeWidget', { title: widgetTitle })}
                   onPointerDown={(e) => startPointerResize(e, i)}
-                  className="absolute right-1 bottom-1 flex h-6 w-6 cursor-nwse-resize items-center justify-center rounded text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-primary)]"
+                  className="absolute right-1 bottom-1 hidden h-6 w-6 lg:flex cursor-nwse-resize items-center justify-center rounded text-[var(--wk-muted-fg)] hover:bg-[var(--wk-subtle)] hover:text-[var(--wk-primary)]"
                 >
                   <Maximize2 className="h-3.5 w-3.5 rotate-90" aria-hidden="true" />
                 </button>

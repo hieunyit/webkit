@@ -52,11 +52,12 @@ function setup(entry: string, extra: Record<string, Handler> = {}, permissions =
     if (method === 'GET') return json({ items: [] });
     return new Response(null, { status: 204 });
   };
+  const history = createMemoryHistory({ initialEntries: [entry] });
   const { App, i18n } = createApp({
     modules: [],
     brand: { name: 'T' },
     apiClient: createApiClient({ fetchImpl: fetchImpl as typeof fetch }),
-    history: createMemoryHistory({ initialEntries: [entry] }),
+    history,
     initialAuth: {
       skipInitialFetch: true,
       session: { id: 's1', status: 'active', csrf_token: 'c' },
@@ -65,7 +66,7 @@ function setup(entry: string, extra: Record<string, Handler> = {}, permissions =
     },
   });
   render(<App />);
-  return { calls, i18n };
+  return { calls, i18n, history };
 }
 
 describe('I2b: RBAC', () => {
@@ -182,7 +183,7 @@ describe('I2b: Audit', () => {
   });
 
   it('danh sách có link sang chi tiết; chi tiết hiện diff, che giá trị nhạy cảm', async () => {
-    setup('/admin/security');
+    const { history } = setup('/admin/security?page_token=cursor-two');
     const user = userEvent.setup();
     await user.click(await screen.findByRole('link', { name: /user\.updated/ }));
     expect(await screen.findByText('10.1.2.3')).toBeInTheDocument();
@@ -197,6 +198,7 @@ describe('I2b: Audit', () => {
     expect(locale).toHaveAttribute('data-changed', 'false');
     await user.click(screen.getByRole('button', { name: /Quay lại nhật ký/ }));
     expect(await screen.findByRole('combobox', { name: 'Hành động' })).toBeInTheDocument();
+    expect(new URLSearchParams(history.location.search).get('page_token')).toBe('cursor-two');
   });
 
   it('sự kiện không tồn tại: báo không tìm thấy', async () => {
