@@ -356,7 +356,7 @@ func TestCoreAPIDirectoryWordSearchFallback(t *testing.T) {
 		tok += string(rune('a' + rand.IntN(26)))
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO core.users (id, email, name)
-		SELECT gen_random_uuid(), 'f' || g || '.' || $1 || '@example.com', '0' || $1 || ' filler ' || g FROM generate_series(1, 8100) g`, tok); err != nil {
+		SELECT gen_random_uuid(), 'f' || g || '.' || $1 || '@example.com', '1' || $1 || ' filler 0' || $1 || ' ' || g FROM generate_series(1, 8100) g`, tok); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO core.groups (id, name)
@@ -396,6 +396,25 @@ func TestCoreAPIDirectoryWordSearchFallback(t *testing.T) {
 	if len(p2) != 1 || p2[0].ID == p1[0].ID || len(p3) != 0 {
 		t.Errorf("keyset pages through the fallback: %v %v %v", p1, p2, p3)
 	}
+	// A common term matches two identical prefixes and the next 8,100
+	// names by word. A cursor inside the tie must return the second prefix
+	// once, then the first word match.
+	term := "0" + tok
+	if _, err := tx.Exec(ctx, `INSERT INTO core.users (id, email, name)
+		SELECT gen_random_uuid(), 'p' || g || $1 || '@example.com', $1 || ' ' || $1
+		FROM generate_series(1, 2) g`, term); err != nil {
+		t.Fatal(err)
+	}
+	want := dirQuery(t, tx, `SELECT id, name FROM core.users
+		WHERE starts_with(core.name_fold(name), $1) OR strpos(core.name_fold(name), ' ' || $1) > 0
+		ORDER BY core.name_fold(name) COLLATE "C", id LIMIT 3`, term)
+	if len(want) != 3 {
+		t.Fatalf("common term fixture got %v", want)
+	}
+	got := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, $2, $3, 2)`, term, want[0].Name, want[0].ID)
+	if !slices.Equal(got, want[1:]) {
+		t.Fatalf("common term after prefix got %v, want %v", got, want[1:])
+	}
 	// the filler word: the walk finds a full page, in order
 	fill := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, NULL, NULL, 20)`, "filler")
 	if len(fill) != 20 {
@@ -431,5 +450,39 @@ func TestCoreAPIDirectoryWordSearchFallback(t *testing.T) {
 	var n int
 	if err := tx.QueryRow(ctx, `SELECT count(*)::int FROM core.user_name_words WHERE user_id = $1`, u1).Scan(&n); err != nil || n != 0 {
 		t.Errorf("word rows of a deleted user: %d (%v)", n, err)
+	}
+}
+
+// Compare indexed ranges against literal matching across Unicode boundaries
+// and tied folded names, with metacharacters treated literally.
+func TestCoreAPIDirectorySearchRanges(t *testing.T) {
+	pool := connectDB(t)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tok := "zq" + uuid.NewString()
+	for _, term := range []string{tok + "%_\\", tok + "\ud7ff", tok + "\U0010ffff", "\U0010ffff"} {
+		for _, name := range []string{term + tok, term + tok, "Zzz " + term + tok, tok + "\ue000", tok + "abc"} {
+			if _, err := tx.Exec(ctx, `INSERT INTO core.users (id, email, name) VALUES ($1, $2, $3)`,
+				uuid.New(), uuid.NewString()+"@example.com", name); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := dirQuery(t, tx, `SELECT id, name FROM core.users
+			WHERE starts_with(core.name_fold(name), $1) OR strpos(core.name_fold(name), ' ' || $1) > 0
+			ORDER BY core.name_fold(name) COLLATE "C", id LIMIT 100`, term)
+		var afterName, afterID any
+		for start := 0; start < len(want); start += 2 {
+			page := dirQuery(t, tx, `SELECT id, name FROM core_api.users_search($1, $2, $3, 2)`, term, afterName, afterID)
+			if expected := want[start:min(start+2, len(want))]; !slices.Equal(page, expected) {
+				t.Fatalf("search %q at %d got %v, want %v", term, start, page, expected)
+			}
+			last := page[len(page)-1]
+			afterName, afterID = last.Name, last.ID
+		}
 	}
 }
