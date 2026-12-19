@@ -52,7 +52,7 @@ func (s *Service) handleBatchDisableUsers(w http.ResponseWriter, r *http.Request
 			return nil
 		},
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, p *batchDisableParams) (*module.Change, error) {
-			return nil, s.disableUserIn(ctx, tx, id, p.Reason, nil) // audits user.disabled (+ stripped access) itself
+			return nil, s.disableUserIn(ctx, tx, id, p.Reason, nil, nil) // audits user.disabled (+ stripped access) itself
 		},
 	})(w, r)
 }

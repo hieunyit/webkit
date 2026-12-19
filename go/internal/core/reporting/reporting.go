@@ -11,6 +11,7 @@
 package reporting
 
 import (
+	"container/list"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -71,14 +72,16 @@ type Service struct {
 	amu    sync.Mutex
 	actors map[string]*actorSlots // per-actor slots, removed when idle
 
-	cmu   sync.Mutex
-	cache map[string]cacheItem
+	cmu    sync.Mutex
+	cache  map[string]cacheItem
+	expiry list.List // keys in insertion order (all entries have the same TTL), guarded by cmu
 }
 
 // scopeKind is a ScopeProvider: audit events carry its module in scope_module and its kind in scope_kind.
 type scopeKind struct{ module, kind string }
 
 type cacheItem struct {
+	pos *list.Element
 	res *module.DatasetResult
 	exp time.Time
 }
@@ -376,7 +379,11 @@ func (s *Service) cached(key string) *module.DatasetResult {
 	s.cmu.Lock()
 	defer s.cmu.Unlock()
 	it, ok := s.cache[key]
-	if !ok || s.now().After(it.exp) {
+	if !ok {
+		return nil
+	}
+	if !s.now().Before(it.exp) {
+		s.expiry.Remove(it.pos)
 		delete(s.cache, key)
 		return nil
 	}
@@ -386,18 +393,14 @@ func (s *Service) cached(key string) *module.DatasetResult {
 func (s *Service) store(key string, r *module.DatasetResult) {
 	s.cmu.Lock()
 	defer s.cmu.Unlock()
-	now := s.now()
-	if len(s.cache) >= cacheMax {
-		for k, it := range s.cache {
-			if now.After(it.exp) {
-				delete(s.cache, k)
-			}
-		}
-		if len(s.cache) >= cacheMax { // still full: drop everything rather than track recency
-			clear(s.cache)
-		}
+	// Concurrent misses can refresh the same key. Only evict for a new key,
+	// recycling the earliest expiry first (including any expired entries).
+	if old, ok := s.cache[key]; ok {
+		s.expiry.Remove(old.pos)
+	} else if len(s.cache) >= cacheMax {
+		delete(s.cache, s.expiry.Remove(s.expiry.Front()).(string))
 	}
-	s.cache[key] = cacheItem{res: r, exp: now.Add(CacheTTL)}
+	s.cache[key] = cacheItem{pos: s.expiry.PushBack(key), res: r, exp: s.now().Add(CacheTTL)}
 }
 
 // Module is the core reporting component.

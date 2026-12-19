@@ -1087,13 +1087,18 @@ func (s *Service) disableUserTx(ctx context.Context, id uuid.UUID, reason string
 				return err
 			}
 		}
-		return s.disableUserIn(ctx, tx, id, reason, transferTo)
+		return s.disableUserIn(ctx, tx, id, reason, transferTo, &audit.Deferred{})
 	})
 }
 
 // disableUserIn is the body of :disable inside a transaction the caller owns (also used by :batchDisable).
 // A user never disables itself (self_action_forbidden); a super admin target needs a super admin (EXT2 R2-S1).
-func (s *Service) disableUserIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, transferTo *uuid.UUID) error {
+// A single disable owns a buffer. Batch disables pass nil because the batch already buffers across objects.
+func (s *Service) disableUserIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, transferTo *uuid.UUID, audits *audit.Deferred) error {
+	eventCtx := ctx // publishing after Flush must not inherit the local audit buffer
+	if audits != nil {
+		ctx = audit.WithDeferred(ctx, audits)
+	}
 	if actor, _ := module.ActorFrom(ctx); actor.SubjectType == "user" && actor.ID == id {
 		return apierr.New("self_action_forbidden")
 	}
@@ -1201,8 +1206,15 @@ func (s *Service) disableUserIn(ctx context.Context, tx pgx.Tx, id uuid.UUID, re
 	}); err != nil {
 		return err
 	}
+	// Prepare transfers and access removals before locking the chain head. Keep audit.recorded
+	// ahead of user.disabled in the outbox, in the same transaction.
+	if audits != nil {
+		if err := audits.Flush(tx); err != nil {
+			return err
+		}
+	}
 	if s.Events != nil {
-		if err := s.Events.Publish(ctx, tx, "core.user.disabled", map[string]any{"user_id": id, "transfer_to_user_id": transferTo}); err != nil {
+		if err := s.Events.Publish(eventCtx, tx, "core.user.disabled", map[string]any{"user_id": id, "transfer_to_user_id": transferTo}); err != nil {
 			return err
 		}
 	}

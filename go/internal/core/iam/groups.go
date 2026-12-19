@@ -373,18 +373,18 @@ func (s *Service) addGroupMemberIn(ctx context.Context, tx pgx.Tx, actor module.
 	if err := s.markSuperAdminGrant(ctx, tx, changes, groupID); err != nil {
 		return err
 	}
-	if err := s.auditInTx(ctx, tx, module.AuditEntry{
+	// Finish manager lookups and notifications before taking the audit chain lock.
+	if notify {
+		if err := s.notifyGroupMembersAdded(ctx, tx, actor, groupName, groupID, 1); err != nil {
+			return err
+		}
+	}
+	return s.auditInTx(ctx, tx, module.AuditEntry{
 		Action:     "group.member_added",
 		TargetType: "group",
 		TargetID:   groupID,
 		Changes:    changes,
-	}); err != nil {
-		return err
-	}
-	if !notify {
-		return nil
-	}
-	return s.notifyGroupMembersAdded(ctx, tx, actor, groupName, groupID, 1)
+	})
 }
 
 // markSuperAdminGrant sets changes["grants_super_admin"] = true when one of groupIDs holds an active super_admin
