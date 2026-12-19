@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hieunyit/webkit/go/internal/core/privacy"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -14,6 +15,7 @@ import (
 // start from config and the compiled plugins, and compared with what the server and the app role allow.
 type ConnBudget struct {
 	Replicas    int            // db.expected_replicas (Helm: replicaCount or autoscaling.maxReplicas, + maxSurge)
+	PrivacyPool int            // separate webkit_privacy pool when its DSN is configured
 	CorePool    int            // db.max_conns
 	Listen      int            // dedicated LISTEN connections per pod (jobs wake-up, + plugin state when plugins exist)
 	PluginPools map[string]int // effective limits.db_pool per plugin
@@ -25,9 +27,9 @@ type ConnBudget struct {
 	RoleLimit   int
 }
 
-// PerPod is the connections one replica may open: core pool + LISTEN + every plugin pool.
+// PerPod is the connections one replica may open: core pool + LISTEN + the privacy pool + every plugin pool.
 func (b ConnBudget) PerPod() int {
-	n := b.CorePool + b.Listen
+	n := b.CorePool + b.Listen + b.PrivacyPool
 	for _, p := range b.PluginPools {
 		n += p
 	}
@@ -65,8 +67,8 @@ func (b ConnBudget) String() string {
 		sum += n
 	}
 	slices.Sort(plug)
-	s := fmt.Sprintf("%d replicas x (max_conns %d + listen %d + plugin pools %d [%s]) + reserved %d = %d of %d usable server connections",
-		b.Replicas, b.CorePool, b.Listen, sum, strings.Join(plug, " "), b.Reserved, b.Total(), b.ServerLimit)
+	s := fmt.Sprintf("%d replicas x (max_conns %d + listen %d + privacy pool %d + plugin pools %d [%s]) + reserved %d = %d of %d usable server connections",
+		b.Replicas, b.CorePool, b.Listen, b.PrivacyPool, sum, strings.Join(plug, " "), b.Reserved, b.Total(), b.ServerLimit)
 	if b.RoleLimit >= 0 {
 		s += fmt.Sprintf("; app role %d of CONNECTION LIMIT %d", b.RoleTotal(), b.RoleLimit)
 	}
@@ -90,6 +92,13 @@ func (b ConnBudget) Check(allowOvercommit bool) (warning string, err error) {
 func (a *App) connBudget(ctx context.Context) (ConnBudget, error) {
 	b := ConnBudget{Replicas: a.cfg.DB.ExpectedReplicas, CorePool: a.cfg.DB.MaxConns, Listen: 1,
 		Reserved: a.cfg.DB.ReservedConns, PluginPools: map[string]int{}, RoleLimit: -1}
+	if a.cfg.DB.PrivacyURL != "" {
+		for _, c := range a.comps {
+			if _, ok := c.mod.(*privacy.Module); ok {
+				b.PrivacyPool += privacy.PoolMaxConns
+			}
+		}
+	}
 	if a.hasPlugins() {
 		b.Listen++ // LISTEN webkit_plugins
 		for _, c := range a.comps {

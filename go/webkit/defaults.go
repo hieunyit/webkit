@@ -226,3 +226,16 @@ func openEmail(sealed string) ([]byte, error) {
 	}
 	return nil, err
 }
+
+// closePrivacy also covers CLI commands and Build failures that never reach Serve.
+func (a *App) closePrivacy() {
+	ctx, cancel := context.WithTimeout(context.Background(), poolCloseTimeout)
+	defer cancel()
+	for _, c := range a.comps {
+		if m, ok := c.mod.(*privacy.Module); ok {
+			if err := m.Close(ctx); err != nil {
+				a.log.Warn("privacy pool close failed", "err", err)
+			}
+		}
+	}
+}

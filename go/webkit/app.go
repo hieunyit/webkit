@@ -225,6 +225,8 @@ func (a *App) applyLimits() { pagination.SetMaxPageSize(a.cfg.Limits.PageSizeMax
 // Close releases the DB pool. It waits at most poolCloseTimeout for connections still in use: pgxpool.Close waits for
 // them without a limit, and one stuck query would hold the process until Kubernetes kills it.
 func (a *App) Close() {
+	a.closePrivacy()
+	defer a.closeRedis()
 	if a.pool == nil {
 		return
 	}
@@ -235,7 +237,6 @@ func (a *App) Close() {
 	case <-time.After(poolCloseTimeout):
 		a.log.Warn("shutdown: DB connections still in use; closing without them")
 	}
-	a.closeRedis()
 }
 
 // Pool is the DB pool (after Connect/Start).

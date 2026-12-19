@@ -548,3 +548,27 @@ func TestP_P2_Secrets(t *testing.T) {
 		}
 	}
 }
+
+func TestProductionPluginOverrideRequiresVerifiedTLS(t *testing.T) {
+	for _, tc := range []struct {
+		env, mode string
+		wantErr   bool
+	}{
+		{"production", "require", true},
+		{"prod", "verify-full", false},
+		{"test", "disable", false},
+	} {
+		t.Run(tc.env, func(t *testing.T) {
+			getenv := func(name string) string {
+				if name == pluginiso.URLEnv("inv") {
+					return "postgres://webkit_plugin_inv:p@db/webkit?sslmode=" + tc.mode
+				}
+				return ""
+			}
+			_, err := pluginiso.URL("inv", "", tc.env, getenv)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("URL returned %v, want error %v", err, tc.wantErr)
+			}
+		})
+	}
+}

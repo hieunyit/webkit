@@ -274,7 +274,7 @@ Gói: `internal/core/auth`, `internal/core/rbac`, `internal/core/jobs`, `interna
 Lỗi còn lại ở mọi chế độ là có chủ đích: `TestP_P4b_*` và `TestP_P1_DBNotifyAcrossPods` LISTEN qua DSN của pool (qua PgBouncer thì không nhận NOTIFY; server dùng `db.listen_url`, test `TestQ2_ListenURLBypassesPooler` đạt), `TestDBStatementTimeoutWired` (PgBouncer bỏ startup parameter; đặt bằng `ALTER ROLE ... SET`, server ghi log ERROR khi phát hiện).
 
 ### Sizing: replicas × plugins → kết nối Postgres
-Công thức (server tính lúc khởi động, metric `webkit_db_connection_budget_*`): `pods × (db.max_conns + LISTEN + Σ pool plugin) + db.reserved_conns`, LISTEN = 1 (+1 khi có plugin), pods = `db.expected_replicas` (Helm: `replicaCount + 1` surge). Mặc định Q2: max_conns 10, pool plugin 2, reserved 3. Trong ngoặc: mặc định cũ (pool plugin 4).
+Công thức (server tính lúc khởi động, metric `webkit_db_connection_budget_*`): `pods × (db.max_conns + LISTEN + pool privacy + Σ pool plugin) + db.reserved_conns`, LISTEN = 1 (+1 khi có plugin), pool privacy = 1 nếu đặt `WEBKIT_DB_PRIVACY_URL` (0 nếu bỏ trống), pods = `db.expected_replicas` (Helm: `replicaCount + 1` surge). Mặc định Q2: max_conns 10, pool plugin 2, reserved 3. Trong ngoặc: mặc định cũ (pool plugin 4).
 | pods \ plugins | 0 | 1 | 5 | 10 | 20 |
 |---|---|---|---|---|---|
 | 2 | 25 (25) | 31 (35) | 47 (67) | 67 (107) | 107 (187) |
