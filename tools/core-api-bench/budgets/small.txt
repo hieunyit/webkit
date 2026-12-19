@@ -1,0 +1,37 @@
+# Smoke budgets (warm p95, ms) on the Small dataset (5,000 users, 100,000 audit events), run on every pull request
+# (ci.yml job perf-smoke). Not product budgets: about 5x the p95 measured on a 16-core dev host (2026-12-18), because a
+# 2-vCPU GitHub runner is slower and noisier. They catch a gross regression (a function that starts to scan the table, a
+# lost index, an N+1) in minutes; the exact budgets are checked nightly (Standard) and before a release (Large).
+# A budget that fails is a real signal: fix the query, do not raise the number. Only the current read surface is listed
+# (the view-based lookups of the old plugin API are measured by Standard and Large, not here).
+users_public.lookup_by_id                       25
+users_public.batch_any_100                      30
+users_search.selective                          30
+users_search.low                                30
+users_search.empty                              30
+users_search.unaccented                         30
+users_search.word                               30
+users_search.mid_common                         40
+users_search.mid_phrase                         40
+users_search.mid_one_char                       40
+groups_search.prefix                            30
+groups_search.mid_common                        30
+users_page.first_page                           30
+users_page.keyset_mid                           30
+groups_page.first_page                          30
+group_members_page.huge_group                   30
+group_members_page.huge_group_with_names        60
+group_members_page.small_group                  30
+user_groups_page.many_groups                    30
+group_has_member.huge_group                     30
+inventory.two_step_ids_then_any_50              30
+stats_audit_range.7d                            250
+stats_audit_range.30d                           350
+stats_audit_range.90d                           800
+stats_audit_range.366d                          800
+stats_logins_range.7d                           100
+stats_logins_range.30d                          200
+stats_logins_range.90d                          500
+stats_users_by_status                           30
+stats_jobs                                      40
+stats_plugins                                   30

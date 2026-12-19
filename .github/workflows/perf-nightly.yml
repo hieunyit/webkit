@@ -1,0 +1,61 @@
+name: Perf nightly (Standard)
+
+# R-09 layer 2: the Standard profile of tools/core-api-bench (50,000 users, 1,000,000 audit events, 500,000 plugin
+# records) every night on master, with the product budgets of tools/core-api-bench/budgets/standard.txt. Results are
+# uploaded as an artifact; a breach fails the run (and so notifies the repository watchers). Nothing here publishes.
+
+on:
+  schedule:
+    - cron: "17 20 * * *" # 20:17 UTC (03:17 UTC+7): off the hour, on the default branch only
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-nightly
+  cancel-in-progress: false
+
+jobs:
+  standard:
+    name: Standard profile
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+        env:
+          POSTGRES_USER: webkit
+          POSTGRES_PASSWORD: webkit
+          POSTGRES_DB: webkit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      WK_BENCH_GO_IMAGE: public.ecr.aws/docker/library/golang:1.26
+      WK_BENCH_PSQL_IMAGE: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+      WK_BENCH_WORK: ${{ github.workspace }}/.bench
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Seed Standard, run every query, check the budgets
+        run: tools/core-api-bench/run.sh standard --check tools/core-api-bench/budgets/standard.txt
+      - name: Job summary
+        if: always()
+        run: |
+          { echo '### Standard profile'; echo '```'; cat .bench/out/standard/budgets.txt 2>/dev/null || echo 'no budget report (the run failed before the check)'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: perf-standard-${{ github.run_id }}
+          path: |
+            .bench/out/standard/results.json
+            .bench/out/standard/summary.md
+            .bench/out/standard/budgets.txt
+            .bench/out/standard/env.txt
+            .bench/out/standard/explain
+          retention-days: 30
+          if-no-files-found: ignore

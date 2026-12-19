@@ -19,6 +19,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   báo thành công khi còn sót PII.
 
 ### Thêm
+- Đo hiệu năng ba tầng (R-09): job `perf-smoke` trong `ci.yml` (dataset Small, ngân sách `tools/core-api-bench/budgets/small.txt`, hỏng PR khi vượt), workflow `perf-nightly.yml` (Standard, hằng đêm, tải artifact) và `perf-large.yml` (Large, chỉ `workflow_dispatch`, bắt buộc trước khi tag: `docs/RELEASING.md`). `corebench check` so `results.json` với file ngân sách; `run.sh --check <file>`; `corebench run -budgets <file>` chỉ chạy các truy vấn có ngân sách.
 - Test nâng cấp từ schema 1.0 lên bản hiện tại (dữ liệu, bản duyệt và quyền plugin giữ nguyên), test Job migrate của bản cũ trên schema mới, test hai replica (migrate đồng thời, LISTEN giữa các pod, plugin `missing` trên một pod, workspace dùng chung volume). `docs/runbook.md` mục 2.0b ghi rõ rollback được hỗ trợ (chỉ image, migration mở rộng), không hỗ trợ (`goose down`) và giới hạn volume workspace dùng chung (một volume mỗi pod); `docs/COMPATIBILITY.md` có bảng nâng cấp/rollback.
 - `docs/ai/`: bổ sung `backend/plugin-lifecycle.md` (duyệt lần cài đầu, plugin `missing` giữa các replica, bố cục workspace `<dir>/webkit-workspaces/<deployment>/<plugin>`), dataset/logical capability của core_api và `occurred_until` trong `backend/datasets.md`, Directory cho plugin trusted và `Deps.Capabilities` trong `backend/directory.md`.
 

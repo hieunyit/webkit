@@ -247,6 +247,57 @@ jobs:
         run: |
           node --test tools/create-webkit-app/test.mjs api/spectral/rules.test.mjs
 
+  # R-09 layer 1: performance smoke. The Small dataset (5,000 users, 100,000 audit events) through tools/core-api-bench
+  # under the real plugin roles; fails when a budgeted query breaks its p95 budget, errors, or returns a different
+  # result than its reference. Budgets: tools/core-api-bench/budgets/small.txt (about 5x the dev-host p95, so a 2-vCPU
+  # runner does not flake; no retry). The exact budgets run nightly (perf-nightly.yml) and before a release (perf-large.yml).
+  perf-smoke:
+    name: Performance smoke (core-api-bench, Small)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+        env:
+          POSTGRES_USER: webkit
+          POSTGRES_PASSWORD: webkit
+          POSTGRES_DB: webkit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      WK_BENCH_GO_IMAGE: public.ecr.aws/docker/library/golang:1.26
+      WK_BENCH_PSQL_IMAGE: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+      WK_BENCH_WORK: ${{ github.workspace }}/.bench
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Seed Small, run the budgeted queries, check the budgets
+        run: |
+          tools/core-api-bench/run.sh small \
+            --check tools/core-api-bench/budgets/small.txt \
+            -- -budgets tools/core-api-bench/budgets/small.txt -n 60 -min 30 -warmup 5 -conc 0
+      - name: Job summary
+        if: always()
+        run: |
+          out=.bench/out/small
+          { echo '### Performance smoke (Small)'; echo '```'; cat "$out/budgets.txt" 2>/dev/null || echo 'no budget report (the run failed before the check)'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: perf-smoke
+          path: |
+            .bench/out/small/results.json
+            .bench/out/small/summary.md
+            .bench/out/small/budgets.txt
+            .bench/out/small/env.txt
+          if-no-files-found: ignore
+
   # PLATFORM-EXT-PLAN 1.4 / 1.9.4-1.9.6: plugin gate. `webkit-plugin check` fails on stale generated files or
   # plugins.lock, forbidden SQL / Go imports+calls (go/analysis) / frontend patterns (ESLint), go vet, gosec,
   # govulncheck, npm audit and non-allowlisted licenses; it reports the capability diff against the PR base

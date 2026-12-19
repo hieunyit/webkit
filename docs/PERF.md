@@ -430,3 +430,18 @@ Hai số cách nhau bằng "/" là hai cặp chạy xen kẽ. Ở tải thấp l
 | Goroutine khi có tải | 47-48, về 28 khi hết tải |
 
 Không thấy rò rỉ. Giới hạn: tải đều 100 RPS, một tiến trình; bản build có trước thay đổi bắt buộc dùng Redis và trước hai bản sửa khoá do không hoạt động và passkey.
+
+## R-09: ba tầng đo hiệu năng trong CI (2026-12-19)
+Bộ đo là `tools/core-api-bench` (bộ đọc `core_api` dưới role plugin thật), ngân sách ở `tools/core-api-bench/budgets/{small,standard,large}.txt` (p95 ms, mỗi dòng một truy vấn). `corebench check` hỏng khi một truy vấn vượt ngân sách, lỗi, trả kết quả khác bản tham chiếu, hoặc ngân sách trỏ tới truy vấn không còn.
+
+| Tầng | Chạy khi | Dữ liệu | Ngân sách | Thời gian đo |
+|---|---|---|---|---|
+| Smoke | mỗi PR, job `perf-smoke` | Small (5.000 user, 100.000 audit), 31 truy vấn, `-n 60 -min 30 -conc 0` | `small.txt`: khoảng 5 lần p95 trên máy dev (16 CPU) vì runner 2 vCPU chậm và nhiễu; bắt lỗi lớn, không bắt sai lệch nhỏ | đo 2 phút 18 giây trên máy dev kể cả build (seed 46 s); chạy cả 113 truy vấn mất 7 phút, nên smoke chỉ chạy truy vấn có ngân sách và bản tham chiếu của chúng. Chưa đo trên runner GitHub (2 vCPU, chậm hơn, kèm kéo image Go và Postgres) |
+| Nightly | 20:17 UTC hằng đêm, `perf-nightly.yml` | Standard (50.000 user, 1 triệu audit, 500.000 bản ghi plugin) | `standard.txt` = ngân sách sản phẩm (spec 8.1) | 28,6 phút trên máy dev, đang chạy song song với seed Large (seed 383 s); artifact `perf-standard-<run>` giữ 30 ngày |
+| Large | trước mỗi release, `perf-large.yml` (chỉ `workflow_dispatch`) | Large (500.000 user, 10 triệu audit, 5 triệu bản ghi plugin) | `large.txt` | seed khoảng 70 phút; runner GitHub có thể thiếu đĩa (cần khoảng 15 GB) hoặc chậm hơn máy tham chiếu: chạy lại trên máy tham chiếu nếu cần |
+
+Khi chạy với `--check`, runner mở một kết nối riêng tới database thử nghiệm sau khi đo. Kết nối nạp `auto_explain` và chuyển sang `webkit_plugin_corebench` để chạy truy vấn audit 30 ngày. Cần có quyền nạp extension trên database tạm. Xem trường `method.audit_30d_partitions` trong `results.json`. Trên PostgreSQL 16 với Small, lần kiểm ngày 19/12/2026 đạt 31/31 ngưỡng và đọc 2/8 partition. Nếu thiếu kế hoạch bên trong hàm, không trả dữ liệu hoặc quét mọi partition, job thất bại.
+
+### Hai truy vấn cần theo dõi
+
+Bộ đo [PR-15B](../tools/core-api-bench/baselines/search-audit-pr15b/report.md) trên 500.000 user và 10 triệu sự kiện ghi nhận p95 tìm cụm từ “Văn An” là 16,4 ms (ngưỡng 15 ms). Audit 366 ngày đạt 2.437 ms, còn 63 ms dự phòng. Khi chạy Large, đối chiếu lại cả hai với ngân sách hiện hành và lưu kết quả cùng thông tin máy chạy.

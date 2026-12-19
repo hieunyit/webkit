@@ -53,6 +53,13 @@ also writes rare middle words (`Aurelian` x40, `Bellamy` x400, `Corvina` x1,500,
 the `21*` / `22*` middle-word queries. `fixtures/write_impact_words.sh` and `write_impact_audit.sh` measure write cost.
 Results and the candidate comparison: `baselines/search-audit-pr15b/report.md`.
 
+### Budgets and CI (R-09)
+
+`budgets/{small,standard,large}.txt` hold the p95 budget (ms) of each query. `run.sh <size> --check budgets/<size>.txt` runs
+`corebench check` after the run (exit 1 on a breach, an error, a result that differs from its reference, or a budget naming a
+missing query); `-- -budgets <file>` restricts the run to the budgeted queries and their references (the PR smoke:
+`perf-smoke` in `ci.yml`). Nightly Standard: `perf-nightly.yml`; Large before a release: `perf-large.yml` (docs/RELEASING.md).
+
 ### Roles
 
 | role in a query file | login | used for |
@@ -142,8 +149,9 @@ owner name, `stats_audit_daily` and `stats_logins_daily` over 30 days, `stats_us
 - **EXPLAIN**: one `EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON)` per step after the warm loop, same role and
   values. The summary keeps execution/planning time, shared buffers, temp blocks, rows removed by filter, the node
   path, every scan (relation, index), sorts (disk or memory) and the number of `audit_events` partitions scanned out
-  of the total (pruning). There is no SECURITY DEFINER read function yet; when one is added (plan §4.2) its inner
-  plan has to be captured with `auto_explain.log_nested_statements`, a Function Scan alone says nothing.
+  of the total (pruning). With `--check`, a separate session loads `auto_explain` after timing, switches to the benchmark plugin
+  and checks the nested plan of `stats_audit_range` for 30 days. The run fails if there is no evidence of pruning.
+  Use a disposable PostgreSQL 16 instance with permission to load this extension. The outer Function Scan cannot establish pruning.
 - **Concurrency**: each `concurrency: yes` query for `-conc` (10 s) on one pgxpool of the plugin pool quota (`-pool`,
   4 = tier standard), with 4 workers (pool exactly used), 8 workers (2x) and 16 workers (4x oversubscribed: latency includes waiting
   for a connection). It is one pod's pool, not a multi-pod or HTTP test.

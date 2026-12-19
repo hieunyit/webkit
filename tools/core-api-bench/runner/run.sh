@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # core-api-bench: one command from an empty database to results (tools/core-api-bench/README.md).
-#   tools/core-api-bench/run.sh small|standard|large [--save] [--keep] [-- corebench run flags]
+#   tools/core-api-bench/run.sh small|standard|large [--save] [--keep] [--check <budgets file>] [-- corebench run flags]
 # Creates wk_bench_<size> on the PostgreSQL 16 of docker compose (localhost:5432, webkit/webkit), builds the server and
 # the runner in golang:1.26, migrates (which provisions the inventory plugin role), provisions the bench plugin role
 # (webkit_plugin_corebench, every core_api view), seeds the size, VACUUM ANALYZE, runs every query file under its plugin
@@ -12,11 +12,12 @@ set -euo pipefail
 BENCH=$(cd "$(dirname "$0")/.." && pwd)
 REPO=$(cd "$BENCH/../.." && pwd)
 SIZE=${1:-}; shift || true
-SAVE=0; KEEP=0; RUNARGS=()
+SAVE=0; KEEP=0; CHECK=""; RUNARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --save) SAVE=1 ;;
     --keep) KEEP=1 ;;
+    --check) CHECK=${2:?--check needs a budgets file}; shift ;; # after the run: `corebench check`, exit 1 on a breach
     --) shift; RUNARGS=("$@"); break ;;
     *) echo "unknown argument $1" >&2; exit 2 ;;
   esac
@@ -77,6 +78,7 @@ echo "seeded in $(( $(date +%s) - t0 )) s"
 } > "$OUT/env.txt"
 
 rm -rf "$OUT/explain"
+if [ -n "$CHECK" ]; then RUNARGS+=(-check-pruning); fi
 "$WORK/corebench" run -db "$DSN" -queries "$BENCH/queries" -out "$OUT" "${RUNARGS[@]}"
 echo "load_after_run: $(cut -d" " -f1-3 /proc/loadavg)" >> "$OUT/env.txt"
 echo "results: $OUT/summary.md"
@@ -84,4 +86,7 @@ if [ "$SAVE" = 1 ]; then
   rm -rf "$BENCH/baselines/$SIZE"; mkdir -p "$BENCH/baselines/$SIZE"
   cp -r "$OUT"/. "$BENCH/baselines/$SIZE/"
   echo "saved to tools/core-api-bench/baselines/$SIZE"
+fi
+if [ -n "$CHECK" ]; then # the budgets of tools/core-api-bench/budgets/: a breach, an error or a differing result fails the run
+  "$WORK/corebench" check -results "$OUT/results.json" -budgets "$CHECK" | tee "$OUT/budgets.txt"
 fi
