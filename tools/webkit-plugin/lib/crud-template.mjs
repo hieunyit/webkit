@@ -857,7 +857,10 @@ ${firstField ? `    if r := e.Do("PATCH", path, map[string]any{"attributes": map
     if r := e.Do("GET", path, nil); r.Code != http.StatusNotFound {
         t.Fatalf("get after delete: %d", r.Code)
     }
-    for _, step := range []struct{ action string; want int }{
+    for _, step := range []struct {
+        action string
+        want int
+    }{
         {"${id}.create", 1}, {"${id}.update", ${optional ? 3 : 1}}, {"${id}.delete", 1},
     } {
         var count int
