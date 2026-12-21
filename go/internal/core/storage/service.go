@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
@@ -229,12 +230,15 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 		if err != nil {
 			return err
 		}
-		var exists, pending bool
+		var exists, pending, sealed bool
 		var oldSize int64
 		if err := tx.QueryRow(ctx, `SELECT coalesce(max(size) FILTER (WHERE state = 'committed'), 0), count(*) FILTER (WHERE state = 'committed') > 0,
-			count(*) FILTER (WHERE state = 'pending') > 0 FROM core.storage_objects WHERE namespace = $1 AND key = $2`, n.ns, key).
-			Scan(&oldSize, &exists, &pending); err != nil {
+			count(*) FILTER (WHERE state = 'pending') > 0, count(*) FILTER (WHERE state = 'sealed') > 0 FROM core.storage_objects WHERE namespace = $1 AND key = $2`, n.ns, key).
+			Scan(&oldSize, &exists, &pending, &sealed); err != nil {
 			return err
+		}
+		if sealed {
+			return module.ErrStorageKeySealed
 		}
 		resObj, credit := int64(1), int64(0)
 		if exists { // a replacement adds no object
@@ -375,6 +379,11 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 		}
 		row, err = scanObj(tx.QueryRow(ctx, `UPDATE core.storage_objects SET state = 'committed', size = $2, sha256 = $3, updated_at = now(),
 			reserved = 0, reserved_objects = 0, credit = 0 WHERE id = $1 AND state = 'pending' RETURNING `+objCols, id, ch.n, sum))
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "storage_objects_published_or_sealed" {
+			// Replacements retire the old version under the namespace lock. Only a seal can still own the slot.
+			return module.ErrStorageKeySealed
+		}
 		if err != nil {
 			return fmt.Errorf("storage: commit %s: %w", id, err)
 		}
@@ -666,9 +675,21 @@ func (n *nsStore) Stat(ctx context.Context, key string) (info module.ObjectInfo,
 
 // Delete implements module.Storage: the row leaves the namespace and the audit entry is written in one transaction,
 // the bytes are removed after the commit (or by storage.reconcile).
-func (n *nsStore) Delete(ctx context.Context, key string) (err error) {
-	defer func() { n.count("delete", err) }()
-	l, err := n.ready("delete")
+func (n *nsStore) Delete(ctx context.Context, key string) error {
+	return n.remove(ctx, key, false)
+}
+
+func (n *nsStore) SealAndDelete(ctx context.Context, key string) error {
+	return n.remove(ctx, key, true)
+}
+
+func (n *nsStore) remove(ctx context.Context, key string, seal bool) (err error) {
+	op := "delete"
+	if seal {
+		op = "seal_and_delete"
+	}
+	defer func() { n.count(op, err) }()
+	l, err := n.ready(op)
 	if err != nil {
 		return err
 	}
@@ -681,32 +702,36 @@ func (n *nsStore) Delete(ctx context.Context, key string) (err error) {
 		if err != nil {
 			return err
 		}
-		bytes, count := u.bytes, u.objects
 		old, err := n.committed(ctx, tx, key, true)
-		if errors.Is(err, module.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
+		if err != nil && !errors.Is(err, module.ErrNotFound) {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE core.storage_objects SET state = 'deleting', updated_at = now() WHERE id = $1`, old.ID); err != nil {
-			return err
-		}
-		nb, no := max(bytes-old.Size, 0), max(count-1, 0)
-		if _, err := tx.Exec(ctx, `UPDATE core.storage_namespaces SET bytes = $2, objects = $3 WHERE namespace = $1`, n.ns, nb, no); err != nil {
-			return err
-		}
-		if err := capCredit(ctx, tx, n.ns, key, -1); err != nil {
-			return err
-		}
-		if n.s.Audit != nil {
-			if err := n.s.Audit.InTx(ctx, tx, module.AuditEntry{Action: AuditDelete, TargetType: "storage_object", TargetID: old.ID,
-				Changes: map[string]any{"namespace": n.ns, "key": key, "size": old.Size}}); err != nil {
+		if err == nil {
+			if _, err := tx.Exec(ctx, `UPDATE core.storage_objects SET state = 'deleting', updated_at = now() WHERE id = $1`, old.ID); err != nil {
 				return err
 			}
+			nb, no := max(u.bytes-old.Size, 0), max(u.objects-1, 0)
+			if _, err := tx.Exec(ctx, `UPDATE core.storage_namespaces SET bytes = $2, objects = $3 WHERE namespace = $1`, n.ns, nb, no); err != nil {
+				return err
+			}
+			if err := capCredit(ctx, tx, n.ns, key, -1); err != nil {
+				return err
+			}
+			if n.s.Audit != nil {
+				if err := n.s.Audit.InTx(ctx, tx, module.AuditEntry{Action: AuditDelete, TargetType: "storage_object", TargetID: old.ID,
+					Changes: map[string]any{"namespace": n.ns, "key": key, "size": old.Size}}); err != nil {
+					return err
+				}
+			}
+			setUsage(n.ns, nb, no, l)
+			gone = old.ID
 		}
-		setUsage(n.ns, nb, no, l)
-		gone = old.ID
+		if seal {
+			_, err := tx.Exec(ctx, `INSERT INTO core.storage_objects (id, namespace, key, state)
+				VALUES ($1, $2, $3, 'sealed') ON CONFLICT (namespace, key) WHERE state IN ('committed', 'sealed')
+				DO NOTHING`, uuid.New(), n.ns, key)
+			return err
+		}
 		return nil
 	})
 	if err != nil {

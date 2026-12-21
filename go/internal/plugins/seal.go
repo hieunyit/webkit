@@ -311,7 +311,11 @@ func (f integrationsFunc) Client(id string) (module.HTTPClient, error) { return 
 
 // SealStorage wraps a module.Storage in a closure-only adapter (R3, same rule as the other sealed Deps fields).
 func SealStorage(s module.Storage) module.Storage {
-	return storageFuncs{put: s.Put, get: s.Get, stat: s.Stat, del: s.Delete, list: s.List, presign: s.PresignGet, usage: s.Usage}
+	seal := func(context.Context, string) error { return module.ErrStorageSealUnsupported }
+	if store, ok := s.(module.SealableStorage); ok {
+		seal = store.SealAndDelete
+	}
+	return storageFuncs{put: s.Put, get: s.Get, stat: s.Stat, del: s.Delete, list: s.List, presign: s.PresignGet, usage: s.Usage, seal: seal}
 }
 
 type storageFuncs struct {
@@ -322,6 +326,7 @@ type storageFuncs struct {
 	list    func(context.Context, string, string, int) (module.ObjectPage, error)
 	presign func(context.Context, string, module.PresignOptions) (string, error)
 	usage   func(context.Context) (module.StorageUsage, error)
+	seal    func(context.Context, string) error
 }
 
 func (f storageFuncs) Put(ctx context.Context, k string, r io.Reader, o module.PutOptions) (module.ObjectInfo, error) {
@@ -341,6 +346,12 @@ func (f storageFuncs) PresignGet(ctx context.Context, k string, o module.Presign
 	return f.presign(ctx, k, o)
 }
 func (f storageFuncs) Usage(ctx context.Context) (module.StorageUsage, error) { return f.usage(ctx) }
+func (f storageFuncs) SealAndDelete(ctx context.Context, k string) error {
+	if f.seal == nil {
+		return module.ErrStorageSealUnsupported
+	}
+	return f.seal(ctx, k)
+}
 
 // sealDatasets wraps Deps.Datasets for plugin id (R2): Catalog keeps the ids covered by the approved
 // capabilities.datasets_read, Query answers ErrNotFound for any other id before the registry runs it. The

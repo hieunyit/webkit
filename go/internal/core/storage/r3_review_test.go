@@ -433,6 +433,40 @@ func TestR_3_SlowPutReclaimed(t *testing.T) {
 	}
 }
 
+// TestR_3_SealFencesInFlightAndFuturePuts: a sealed key cannot become visible
+// when a writer that reserved it before the seal reaches its commit step.
+func TestR_3_SealFencesInFlightAndFuturePuts(t *testing.T) {
+	f := newFixture(t, storage.Config{})
+	ctx := context.Background()
+	st := f.store("seal", big)
+
+	gate, sent, errs := make(chan struct{}), make(chan struct{}, 1), make(chan error, 1)
+	go func() {
+		_, err := st.Put(ctx, "attempt/one.log.gz", &gatedReader{n: 3 << 20, sent: sent, gate: gate}, module.PutOptions{})
+		errs <- err
+	}()
+	<-sent // reserve and stream bytes before sealing the key
+	if err := module.SealAndDelete(ctx, st, "attempt/one.log.gz"); err != nil {
+		t.Fatal(err)
+	}
+	close(gate)
+	if err := <-errs; !errors.Is(err, module.ErrStorageKeySealed) {
+		t.Fatalf("in-flight Put error = %v, want ErrStorageKeySealed", err)
+	}
+	if _, _, err := st.Get(ctx, "attempt/one.log.gz"); !errors.Is(err, module.ErrNotFound) {
+		t.Fatalf("sealed key became visible: %v", err)
+	}
+	if _, err := st.Put(ctx, "attempt/one.log.gz", strings.NewReader("late"), module.PutOptions{}); !errors.Is(err, module.ErrStorageKeySealed) {
+		t.Fatalf("future Put error = %v, want ErrStorageKeySealed", err)
+	}
+	if err := module.SealAndDelete(ctx, st, "attempt/one.log.gz"); err != nil {
+		t.Fatalf("repeated seal = %v", err)
+	}
+	if b, o := f.reserved("seal"); b != 0 || o != 0 {
+		t.Fatalf("sealed upload kept reservation: %d bytes %d objects", b, o)
+	}
+}
+
 // TestR_3_MissingChunksDetected: missing, gapped or truncated bytes are an error, never a short file that looks
 // complete; an empty object still reads as empty.
 func TestR_3_MissingChunksDetected(t *testing.T) {

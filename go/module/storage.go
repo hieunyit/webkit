@@ -44,6 +44,25 @@ type Storage interface {
 	Usage(ctx context.Context) (StorageUsage, error)
 }
 
+// SealableStorage extends Storage for consumers with immutable, single-use keys.
+// SealAndDelete permanently retires a namespace/key, even if it does not yet exist.
+// After success no Put, including one already streaming on another replica, can
+// publish the key. The fence survives host restart. Repeating the seal is safe.
+// As with Delete, physical blob cleanup may finish asynchronously.
+type SealableStorage interface {
+	Storage
+	SealAndDelete(ctx context.Context, key string) error
+}
+
+// SealAndDelete requires a store that supports durable sealing.
+func SealAndDelete(ctx context.Context, store Storage, key string) error {
+	s, ok := store.(SealableStorage)
+	if !ok {
+		return ErrStorageSealUnsupported
+	}
+	return s.SealAndDelete(ctx, key)
+}
+
 // PutOptions tunes Storage.Put.
 type PutOptions struct {
 	ContentType string // stored and served as Content-Type; default application/octet-stream
@@ -95,13 +114,15 @@ type StorageCapability struct {
 
 // Storage errors (errors.Is). ErrNotFound is returned for a missing object.
 var (
-	ErrStorageNotDeclared = errors.New("storage: capabilities.storage is not declared or not approved")
-	ErrStorageQuota       = errors.New("storage: namespace quota exceeded")
-	ErrObjectTooLarge     = errors.New("storage: object too large")
-	ErrInvalidObjectKey   = errors.New("storage: invalid object key")
-	ErrInfected           = errors.New("storage: the antivirus rejected the file")
-	ErrScanUnavailable    = errors.New("storage: the antivirus is configured but unavailable")
-	ErrStorageUnavailable = errors.New("storage: not configured")
+	ErrStorageNotDeclared     = errors.New("storage: capabilities.storage is not declared or not approved")
+	ErrStorageQuota           = errors.New("storage: namespace quota exceeded")
+	ErrObjectTooLarge         = errors.New("storage: object too large")
+	ErrInvalidObjectKey       = errors.New("storage: invalid object key")
+	ErrInfected               = errors.New("storage: the antivirus rejected the file")
+	ErrScanUnavailable        = errors.New("storage: the antivirus is configured but unavailable")
+	ErrStorageKeySealed       = errors.New("storage: key permanently sealed")
+	ErrStorageSealUnsupported = errors.New("storage: durable key sealing unavailable")
+	ErrStorageUnavailable     = errors.New("storage: not configured")
 )
 
 // OrphanCollector removes the leftovers of interrupted multi-step writes (R3): objects in Storage no row points to,
