@@ -36,6 +36,14 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 	if d.Authz != nil {
 		out.Authz = authzFuncs{check: d.Authz.Check, filter: d.Authz.ScopeFilter}
 	}
+	if d.Human != nil {
+		out.Human = module.HumanFunc(func(ctx context.Context, tx pgx.Tx, intent module.HumanIntent) (module.HumanRef, error) {
+			if !m.Capabilities(id).HumanTx {
+				return module.HumanRef{}, module.ErrPermissionDenied
+			}
+			return d.Human.RequireInTx(ctx, tx, intent)
+		})
+	}
 	if d.Audit != nil {
 		out.Audit = auditFunc(d.Audit.InTx)
 	}

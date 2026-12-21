@@ -46,6 +46,8 @@ export function canonicalCapabilities(c = {}) {
     settings: s(c.settings),
     notify: !!c.notify,
   };
+  // HumanTx uses omitempty to preserve every existing approval hash when the capability is disabled.
+  if (c.human_tx) out.human_tx = true;
   if (c.storage) out.storage = { quota_mb: c.storage.quota_mb ?? 0, max_object_mb: c.storage.max_object_mb ?? 0, max_objects: c.storage.max_objects ?? 0 };
   // omitempty in Go: absent when empty, so sets without them keep their hash
   // integrations (A4): operator-configured integration profile ids, after mcp_tools like the Go struct

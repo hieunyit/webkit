@@ -140,7 +140,7 @@
         "capability": {
           "type": "string",
           "pattern": "^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$",
-          "description": "View: core_read:<id>. Function: the manifest capability the function checks (events_publish, jobs, audit_actions, notify), or core_read:<view> for a read function that returns the rows of that view (guard core.plugin_may_read)."
+          "description": "View: core_read:<id>. Function: the manifest capability the function checks (events_publish, jobs, audit_actions, notify, human_tx), or core_read:<view> for a read function that returns the rows of that view (guard core.plugin_may_read)."
         },
         "grant": {
           "type": "string",

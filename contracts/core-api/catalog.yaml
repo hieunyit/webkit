@@ -565,6 +565,24 @@ objects:
     introduced_in: 202612271100_core_api_reporting_range.sql
     defined_in: 202612271100_core_api_reporting_range.sql
 
+  - id: human_require
+    kind: function
+    version: 1
+    summary: Revalidates a host-issued human authorization proof and locks the session and effective permission rows until the caller transaction commits.
+    signature:
+      arguments:
+        - {name: proof, type: uuid}
+      returns: uuid
+    capability: human_tx
+    grant: capability
+    guard: core.plugin_caller
+    risk: L3
+    personal_data: []
+    requires_active: true
+    lifecycle: {status: experimental}
+    introduced_in: 202612290503_human_tx_authorization.sql
+    defined_in: 202612290503_human_tx_authorization.sql
+
 # ---- datasets (plan v2 A8): the core datasets of go/internal/core/reporting/core_datasets.go. Not SQL objects: a plugin
 # ---- queries them through Deps.Datasets with capabilities.datasets_read (exact id, "core.*" or "*"; unchanged for
 # ---- existing manifests). Three checks apply to every query, in this order: the plugin's approved datasets_read

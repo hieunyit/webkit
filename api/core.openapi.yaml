@@ -9915,6 +9915,9 @@ components:
         slots: {type: array, items: {type: string}}
         settings: {type: array, items: {type: string}}
         notify: {type: boolean}
+        human_tx:
+          description: 'Experimental CH05: allows sensitive writes to bind a live cookie-session user to the plugin transaction; only when declared'
+          type: boolean
         plugin_read:
           description: 'R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai'
           type: array

@@ -285,6 +285,9 @@ func (a *App) initPlugin(ctx context.Context, mod module.Module, d module.Deps) 
 		a.log.Warn("plugin not initialised", "plugin", p.ID, "reason", r)
 		return nil
 	}
+	if a.core != nil && a.core.auth != nil && a.core.auth.Service() != nil {
+		d.Human = a.core.auth.Service().HumanForPlugin(p.ID)
+	}
 	var b plugins.DepsBuilder = plugins.SharedDeps{}
 	trusted := a.pluginIsolation(p.ID) == module.IsolationTrusted // R-H1: only an approved trusted manifest
 	if a.pluginDeps != nil && !trusted {

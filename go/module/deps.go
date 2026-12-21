@@ -80,6 +80,9 @@ type Deps struct {
 	// Require(module.CapUsersDirectory) before a sync that treats an empty directory as "everyone was deleted". The
 	// zero value (core components, plain modules) holds nothing.
 	Capabilities CapabilitySet
+	// Human authorizes an elevated human write in the same plugin-owned transaction (PR-CH05).
+	// It is nil unless the host, plugin manifest and capability approval all enable human_tx.
+	Human Human
 	// CoreStats reads core_api.stats_audit_range / stats_logins_range with the SDK's default range (PR-10). nil outside
 	// isolated plugins (the functions refuse a core role; a trusted plugin uses Deps.Datasets).
 	CoreStats CoreStats
@@ -114,6 +117,45 @@ type ConfigSection interface {
 // TxRunner runs fn in one transaction (commit on nil, rollback on error).
 type TxRunner interface {
 	WithTx(ctx context.Context, fn func(tx pgx.Tx) error) error
+}
+
+// HumanIntent is the exact permission check attached to one protected write. Scope nil means a global permission.
+type HumanIntent struct {
+	Permission      string
+	Scope           *ScopeRef
+	RequireElevated bool
+}
+
+type HumanRef struct {
+	UserID    uuid.UUID
+	SessionID uuid.UUID
+}
+
+type pluginRequestKey struct{}
+
+// WithPluginRequest marks a request while the host dispatches a registered plugin route. Core adapters use it to
+// bind transaction authorization to the plugin whose route is executing.
+func WithPluginRequest(ctx context.Context, pluginID string) context.Context {
+	return context.WithValue(ctx, pluginRequestKey{}, pluginID)
+}
+
+func PluginRequestFrom(ctx context.Context) (string, bool) {
+	id, ok := ctx.Value(pluginRequestKey{}).(string)
+	return id, ok && id != ""
+}
+
+// Human revalidates a cookie-authenticated user and effective permission under locks held by tx until commit.
+type Human interface {
+	// RequireInTx must be the final authorization gate in the write callback, after domain and audit writes and
+	// immediately before the callback returns to commit. Its SQL locks the current permission and session rows until
+	// the transaction commits, so a revocation cannot slip between the check and commit.
+	RequireInTx(ctx context.Context, tx pgx.Tx, intent HumanIntent) (HumanRef, error)
+}
+
+type HumanFunc func(context.Context, pgx.Tx, HumanIntent) (HumanRef, error)
+
+func (f HumanFunc) RequireInTx(ctx context.Context, tx pgx.Tx, intent HumanIntent) (HumanRef, error) {
+	return f(ctx, tx, intent)
 }
 
 // Actor is the authenticated caller, put in the request context by the auth middleware (A2).

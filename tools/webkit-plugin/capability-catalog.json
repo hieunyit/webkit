@@ -166,6 +166,13 @@
       "status": "stable",
       "summary": "Publishes a plugin event (<id>. or declared resource prefix, events_publish allowlist) to the subscriptions the core registered."
     },
+    "human_tx": {
+      "risk": "L3",
+      "personal_data": [],
+      "object": "human_require",
+      "status": "experimental",
+      "summary": "Revalidates a host-issued human authorization proof and locks the session and effective permission rows until the caller transaction commits."
+    },
     "jobs": {
       "risk": "L1",
       "personal_data": [],
@@ -463,6 +470,13 @@
       "personal_data": [],
       "status": "experimental",
       "summary": "Groups whose folded name or one of its words starts with p_query, or the group whose id it is; keyset on (folded name, id), limit 1..100."
+    },
+    "human_require": {
+      "capability": "human_tx",
+      "risk": "L3",
+      "personal_data": [],
+      "status": "experimental",
+      "summary": "Revalidates a host-issued human authorization proof and locks the session and effective permission rows until the caller transaction commits."
     },
     "notify_send": {
       "capability": "notify",

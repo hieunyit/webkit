@@ -261,7 +261,7 @@ func (m *Manager) WrapHTTP(id string, streaming bool, h http.Handler) http.Handl
 			defer cancel()
 			r = r.WithContext(ctx)
 		}
-		h.ServeHTTP(sw, r)
+		h.ServeHTTP(sw, r.WithContext(module.WithPluginRequest(r.Context(), id)))
 	})
 }
 

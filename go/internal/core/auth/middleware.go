@@ -21,7 +21,10 @@ type ctxKey int
 const (
 	sessionKey ctxKey = iota
 	tokenKey
+	requestKey
 )
+
+type requestInfo struct{ method, path string }
 
 // SessionFrom returns the cookie session (any state, incl. pending) the middleware resolved.
 func SessionFrom(ctx context.Context) (*Session, bool) {
@@ -40,6 +43,11 @@ func WithToken(ctx context.Context, t *TokenInfo) context.Context {
 func TokenFrom(ctx context.Context) (*TokenInfo, bool) {
 	t, ok := ctx.Value(tokenKey).(*TokenInfo)
 	return t, ok
+}
+
+func requestFrom(ctx context.Context) (requestInfo, bool) {
+	r, ok := ctx.Value(requestKey).(requestInfo)
+	return r, ok
 }
 
 // IsElevated reports the elevated window of the request's session.
@@ -183,6 +191,7 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		if a, ok := module.ActorFrom(ctx); ok {
 			middleware.SetLogActor(ctx, a.SubjectType, a.ID) // OPS-02: the access log runs outside this ctx
 		}
+		ctx = context.WithValue(ctx, requestKey, requestInfo{method: r.Method, path: apiPath(r)})
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

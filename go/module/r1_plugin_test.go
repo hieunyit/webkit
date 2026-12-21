@@ -42,6 +42,7 @@ func TestR_1_ManifestIsolationRules(t *testing.T) {
 		"capabilities:\n  core_references: [roles]\n":                     "users or groups",
 		"capabilities:\n  exports: [Bad-Name]\n":                          "exports",
 		"isolation: trusted\ncapabilities:\n  core_references: [users]\n": "isolated only",
+		"isolation: trusted\ncapabilities:\n  human_tx: true\n":           "human_tx is for isolation: isolated only",
 		"isolation: remote\ncapabilities:\n  exports: [x]\n":              "isolated only",
 	}
 	for extra, want := range bad {

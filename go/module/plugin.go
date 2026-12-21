@@ -125,6 +125,9 @@ type Capabilities struct {
 	// Notify lets the plugin send in-app/email notifications (Deps.Notify, core_api.notify_send): recipients are
 	// users only and every NotificationType code must start with "<id>.". Without it Deps.Notify is refused.
 	Notify bool `yaml:"notify" json:"notify"`
+	// HumanTx allows the plugin to request transaction-bound human authorization through Deps.Human.
+	// This is a separate reviewed capability from route permissions and audit writes.
+	HumanTx bool `yaml:"human_tx" json:"human_tx,omitempty"`
 	// Storage is the plugin's object-store quota (R3, Deps.Storage); nil = no storage. A pointer with omitempty so the
 	// approval hash of a plugin without storage is unchanged.
 	Storage *StorageCapability `yaml:"storage" json:"storage,omitempty"`
@@ -467,6 +470,9 @@ func (m *PluginManifest) validateIsolation(bad func(string, ...any)) {
 	}
 	c := m.Capabilities
 	if iso != IsolationIsolated {
+		if c.HumanTx {
+			bad("capabilities.human_tx is for isolation: isolated only (the transaction check requires a plugin database role)")
+		}
 		if len(c.PluginRead) > 0 || len(c.Exports) > 0 || len(c.CoreReferences) > 0 {
 			bad("capabilities.plugin_read, exports and core_references are for isolation: isolated only (trusted uses the core role)")
 		}

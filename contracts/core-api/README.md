@@ -50,7 +50,7 @@ Derived from the catalog:
    capability from a plugin is an approval matter, not a catalog state.
 
 Field notes: `grant: capability` (PR-04): `EXECUTE` only for a plugin role whose manifest and approval give the
-function's `capability` a non-empty value (`audit_actions`, `events_publish`, `jobs`, `notify`, the list
+   function's `capability` a non-empty value (`audit_actions`, `events_publish`, `jobs`, `notify`, `human_tx`, the list
 `corecatalog.FunctionCapabilities`), or `core_read:<view>` for a read function (PR-07: `EXECUTE` with the approved
 view, `guard: core.plugin_may_read`, `returns: table` with `signature.columns` = the view's columns; PR-09: `stats_audit_range` / `stats_logins_range`, granted with the view they
 replace); the migrations `202612261000_core_api_grants.sql`, `202612271000_core_api_directory.sql` and

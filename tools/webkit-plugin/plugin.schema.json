@@ -305,6 +305,10 @@
           "type": "boolean",
           "description": "contract v1.2: may send notifications (Deps.Notify -> core_api.notify_send); notification codes start with <id>."
         },
+        "human_tx": {
+          "type": "boolean",
+          "description": "CH05: allows transaction-bound human session and permission revalidation for protected plugin writes through Deps.Human."
+        },
         "storage": {
           "type": "object",
           "description": "R3: Deps.Storage quota of the plugin (namespace = id), clamped by storage.max_quota_mb / max_object_mb / max_objects.",

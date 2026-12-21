@@ -291,7 +291,7 @@ contract test (`TestCoreAPICatalogMatchesDatabase`) fails when the migrated sche
 
 <!-- core-api-catalog:begin (generated from contracts/core-api/catalog.yaml by `make core-api-gen`; do not edit) -->
 
-11 views and 13 functions (source: `contracts/core-api/catalog.yaml`; risk levels: plan v2 §3.3).
+11 views and 14 functions (source: `contracts/core-api/catalog.yaml`; risk levels: plan v2 §3.3).
 
 **Views** (all `security_barrier`, revoked from PUBLIC, `SELECT` granted only when listed in `core_read`, rows
 gated by `core.plugin_may_read('<view>')`):
@@ -328,8 +328,12 @@ only when the approved manifest gives the capability in *Checks* a non-empty val
 | `core_api.group_has_member(uuid, uuid)` | boolean | `capabilities.core_read` has `group_members_public` (`core.plugin_may_read`) | L2 | allowed (data obligation of the view) | experimental |
 | `core_api.stats_audit_range(date, date)` | TABLE(day date, module text, action text, result text, n bigint) | `capabilities.core_read` has `stats_audit_daily` (`core.plugin_may_read`) | L2 | refused (needs enabled + active) | experimental |
 | `core_api.stats_logins_range(date, date)` | TABLE(day date, result text, n bigint) | `capabilities.core_read` has `stats_logins_daily` (`core.plugin_may_read`) | L2 | refused (needs enabled + active) | experimental |
+| `core_api.human_require(uuid)` | uuid | `capabilities.human_tx` | L3 | refused (needs enabled + active) | experimental |
 
 <!-- core-api-catalog:end -->
+
+The experimental human-in-transaction contract and its scope limits are described in
+[Human authorization inside plugin write transactions](../architecture/human-transaction-authorization.md).
 
 Add new views; never widen an existing one silently (a new column, a changed type or a removal without deprecation
 fails the compatibility check against `contracts/core-api/compatibility.yaml`; add `<view>_v2` instead).

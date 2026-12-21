@@ -2913,6 +2913,9 @@ type PluginCapabilities struct {
 	// Exports R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai
 	Exports *[]string `json:"exports,omitempty"`
 
+	// HumanTx Experimental CH05: allows sensitive writes to bind a live cookie-session user to the plugin transaction; only when declared
+	HumanTx *bool `json:"human_tx,omitempty"`
+
 	// Integrations A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai
 	Integrations *[]string `json:"integrations,omitempty"`
 	Jobs         []string  `json:"jobs"`
