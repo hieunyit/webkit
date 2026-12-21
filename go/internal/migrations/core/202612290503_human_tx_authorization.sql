@@ -28,7 +28,7 @@ END $$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin
-CREATE FUNCTION core_api.human_require(proof UUID) RETURNS UUID
+CREATE OR REPLACE FUNCTION core_api.human_require(proof UUID) RETURNS UUID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
   g core.plugin_grants;

@@ -3450,6 +3450,8 @@ export interface components {
             slots: string[];
             settings: string[];
             notify: boolean;
+            /** @description Experimental CH05: allows sensitive writes to bind a live cookie-session user to the plugin transaction; only when declared */
+            human_tx?: boolean;
             /** @description R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai */
             plugin_read?: string[];
             /** @description R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai */

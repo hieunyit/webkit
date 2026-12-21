@@ -915,6 +915,7 @@ export const PluginCapabilitiesSchema = /* @__PURE__ */ (() =>
     slots: z.array(z.string()),
     settings: z.array(z.string()),
     notify: z.boolean(),
+    human_tx: z.boolean().optional(),
     plugin_read: z.array(z.string()).optional(),
     exports: z.array(z.string()).optional(),
     core_references: z.array(z.enum(['users', 'groups'])).optional(),

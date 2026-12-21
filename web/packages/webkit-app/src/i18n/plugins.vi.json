@@ -139,6 +139,7 @@
         "core_references": "Khoá ngoại tới bảng lõi",
         "datasets": "Cung cấp dataset báo cáo",
         "datasets_read": "Truy vấn dataset báo cáo",
+        "human_tx": "Xác thực người dùng gắn với transaction",
         "egress": "Gọi ra ngoài",
         "secrets": "Biến bí mật",
         "personal_data": "Xử lý dữ liệu cá nhân",
