@@ -49,6 +49,7 @@ export function VisibleMenuPreview({ permissions }: { permissions: string[] }) {
       }
     }
     return out;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- language change must recompute the labels
   }, [permissions, mods, t, i18n, i18n.language]);
 
   const section = (s: 'main' | 'admin', title: string) => {

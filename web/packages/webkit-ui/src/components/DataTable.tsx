@@ -284,6 +284,7 @@ export function DataTable<T extends { id: string }>({
         return isLayout(layout) ? layoutToPrefs(layout, allIds) : undefined;
       })(),
     // Chỉ tính lúc mount; bố cục server về sau được áp ở effect bên dưới.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-time defaults only; a later server layout is applied by the effect below
     [initialPrefs, tableId],
   );
 

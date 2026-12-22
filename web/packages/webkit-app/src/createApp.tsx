@@ -345,7 +345,7 @@ export function createApp(options: CreateAppOptions) {
   const appVersion = options.appVersion ?? 'dev';
 
   function RouteError({ error: rawError, reset }: { error: unknown; reset: () => void }) {
-    const error = rawError instanceof Error ? rawError : new Error(String(rawError));
+    const error = useMemo(() => (rawError instanceof Error ? rawError : new Error(String(rawError))), [rawError]);
     const navigate = useNavigate();
     useEffect(() => {
       reportUncaught(api, error, { appVersion, pathname: router.state.location.pathname });

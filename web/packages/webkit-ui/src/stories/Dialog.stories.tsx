@@ -11,7 +11,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Basic: Story = {
   args: { open: true, onClose: () => undefined, title: 'Mời người dùng', children: null },
-  render: () => {
+  render: function Render() {
     const [open, setOpen] = useState(true);
     return (
       <>
@@ -55,7 +55,7 @@ export const Confirm: Story = {
 
 export const PresetSizes: Story = {
   args: { open: false, onClose: () => undefined, title: 'Dialog size', children: null },
-  render: () => {
+  render: function Render() {
     const [size, setSize] = useState<'sm' | 'md' | 'lg' | 'xl' | 'full'>('md');
     const [open, setOpen] = useState(false);
     return (

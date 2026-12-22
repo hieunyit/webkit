@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import type { ColumnDef } from '@tanstack/react-table';
@@ -75,8 +75,11 @@ export default function ApiCatalogSection() {
       return catalogFromSpec(res.data);
     },
   });
-  const all = q.data ?? [];
-  const summaryOf = (r: ApiCatalogRow) => (isEn ? r.summaryEn || r.summary : r.summary || r.summaryEn || '');
+  const all = useMemo(() => q.data ?? [], [q.data]);
+  const summaryOf = useCallback(
+    (r: ApiCatalogRow) => (isEn ? r.summaryEn || r.summary : r.summary || r.summaryEn || ''),
+    [isEn],
+  );
   const plugins = useMemo(() => [...new Set(all.map((r) => r.plugin).filter(Boolean))].sort(), [all]);
   const rows = useMemo(() => {
     const needle = url.aq.trim().toLowerCase();
@@ -149,7 +152,7 @@ export default function ApiCatalogSection() {
           ),
       },
     ],
-    [t, enabled, isEn],
+    [t, enabled, summaryOf],
   );
 
   return (

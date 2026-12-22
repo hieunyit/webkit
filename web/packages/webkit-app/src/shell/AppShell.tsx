@@ -351,6 +351,7 @@ export function AppShell({
       for (const r of mod.routes)
         if (r.title) m.set(routeConflictKey(r.path), i18n.exists(`${mod.id}:${r.title}`) ? i18n.t(`${mod.id}:${r.title}`) : r.title);
     return m;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- language change must recompute the labels
   }, [modules, i18n, i18n.language]);
   const routeTitleFor = (path: string): string | undefined => {
     const direct = routeTitles.get(routeConflictKey(path));
