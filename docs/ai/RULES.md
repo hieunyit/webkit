@@ -1,5 +1,26 @@
 # Kiểm tra trước khi bàn giao
 
+## Luật cứng hay vấp
+
+| Đừng | Hãy |
+|---|---|
+| Sửa migration đã phát hành (kể cả thêm một dòng) | Tạo migration mới với timestamp lớn hơn file cuối cùng |
+| Sửa tay mã sinh: `store/*.sql.go` của sqlc, `oapi`, `schema.d.ts`, `schema.zod.ts` | Sửa query/spec nguồn rồi chạy generator. sqlc: `docker run --rm -v "$PWD":/src -w /src/<thư mục có sqlc.yaml> sqlc/sqlc:1.27.0 generate`. Chỉ commit file sinh thuộc thay đổi của mình |
+| Sửa `api/*.openapi.yaml` mà không ghi lại | Thêm mục `x-changelog`, chạy `make gen-api` và `npm --prefix web run gen:api` |
+| Sửa `web/packages/*` mà không có changeset | Thêm `web/.changeset/<tên>.md` |
+| Viết message lỗi API bằng tiếng Việt | Message tiếng Anh, `code` ổn định; UI dịch theo `code` |
+| Log khoá tuỳ ý | Dùng khoá trong allowlist `go/internal/platform/log/log.go` (`DefaultAllowedKeys`), không thì giá trị thành `[FILTERED]` ở production |
+| `sleep`, retry để test xanh | Chờ điều kiện cụ thể; tìm nguyên nhân flaky |
+| Nới scanner (gitleaks, gosec, osv, govulncheck, `npm audit`): allowlist, `\|\| true`, `continue-on-error` | Sửa nguồn lỗi hoặc nâng dependency; cần nới thì hỏi người duyệt |
+| Nâng plugin lên trusted hay thêm grant để qua lỗi quyền | Khai báo đúng capability, phân biệt thiếu grant, chưa duyệt và thiếu quyền người dùng |
+| Chép nguyên plugin Inventory | `webkit-plugin new <id> --crud`, tra Inventory theo từng chức năng ([plugins/AGENTS.md](../../plugins/AGENTS.md)) |
+| Ghi CHANGELOG ở cuối file hay mục phiên bản cũ | Ghi dưới `## [Unreleased]`, mục `### Sửa lỗi` / `### Thêm` / `### Thay đổi` |
+| Gọi `make gen` | Không có target này; xem [lệnh theo phạm vi](TASKS.md) |
+
+Test Go cần DB chạy với Postgres test riêng: đặt `WEBKIT_TEST_DB`; test của `core/auth` và `core/sso` đọc thêm `WEBKIT_TEST_DB_URL` (cùng giá trị). Test thiếu DB thì skip, dùng `go test -v` để thấy.
+
+## Bằng chứng theo loại thay đổi
+
 Chỉ dùng các mục liên quan đến thay đổi. Đối chiếu [quy ước dự án](../CONVENTIONS.md) nếu cần chi tiết.
 
 | Thay đổi | Bằng chứng nên có |

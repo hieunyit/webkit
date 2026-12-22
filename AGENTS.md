@@ -2,7 +2,7 @@
 
 Nếu đã cài dependency cho [Context CLI và Developer MCP](docs/ai/DEVELOPER-MCP.md), dùng `node tools/webkit-plugin/bin/webkit-plugin.mjs context list` hoặc gọi `webkit_context`. Chỉ lấy chủ đề liên quan.
 
-Bắt đầu từ [bảng tra theo nhiệm vụ](docs/ai/INDEX.md). Chọn một hàng và mở đúng tệp nguồn liên quan. Với thay đổi nhỏ, đọc test gần nhất trước khi mở thêm tài liệu. Các lệnh trong bộ hướng dẫn chạy từ gốc repo trừ khi ghi rõ thư mục khác.
+Đọc [luật cứng hay vấp](docs/ai/RULES.md#luật-cứng-hay-vấp) trước khi sửa. Bắt đầu từ [bảng tra theo nhiệm vụ](docs/ai/INDEX.md). Chọn một hàng và mở đúng tệp nguồn liên quan. Với thay đổi nhỏ, đọc test gần nhất trước khi mở thêm tài liệu. Các lệnh trong bộ hướng dẫn chạy từ gốc repo trừ khi ghi rõ thư mục khác.
 
 ## Chọn phạm vi
 
@@ -14,4 +14,4 @@ Bắt đầu từ [bảng tra theo nhiệm vụ](docs/ai/INDEX.md). Chọn một
 
 1. Sửa nguồn OpenAPI, manifest hoặc catalog trước, rồi dùng [lệnh đồng bộ tương ứng](docs/ai/TASKS.md). Kiểm tra diff của mã sinh, quyền, lockfile và migration.
 2. Tách quyền kỹ thuật của plugin khỏi quyền và scope của người dùng. Kiểm cả trường hợp bị từ chối. Xem [quy tắc chung](docs/ai/RULES.md) cho thao tác ghi, PII và API.
-3. Chạy test sát thay đổi rồi mở rộng theo phạm vi ảnh hưởng. Báo lệnh đã chạy, kết quả, bước bị bỏ qua và rủi ro chưa kiểm chứng. Khi chia việc, chuyển đường dẫn, symbol và lỗi cụ thể thay vì toàn bộ log.
+3. Chạy test sát thay đổi rồi mở rộng theo phạm vi ảnh hưởng ([vòng lặp nhanh và bước chốt](docs/ai/TASKS.md#vòng-lặp-nhanh-và-bước-chốt)). Báo lệnh đã chạy, kết quả, bước bị bỏ qua và rủi ro chưa kiểm chứng. Khi chia việc, chuyển đường dẫn, symbol và lỗi cụ thể thay vì toàn bộ log.
