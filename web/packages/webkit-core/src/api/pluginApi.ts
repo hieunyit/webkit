@@ -2,9 +2,9 @@ import type { WebkitApiClient } from './client';
 
 const REQUESTS = [
   'get', 'post', 'patch', 'put', 'delete', 'GET', 'POST', 'PUT', 'PATCH', 'DELETE',
-  'getBaseUrl', 'requestRaw', 'exportCsv', 'downloadBlob', 'upload', 'pollOperation', 'reportClientError', 'getCachedEtag', 'setCachedEtag',
+  'getBaseUrl', 'requestRaw', 'exportCsv', 'downloadBlob', 'upload', 'pollOperation', 'reportClientError', 'getCachedEtag',
 ] as const satisfies readonly (keyof WebkitApiClient)[];
-const CORE_ONLY = ['setHooks', 'setCsrfToken', 'getCsrfToken', 'clearEtagCache'] as const satisfies readonly (keyof WebkitApiClient)[];
+const CORE_ONLY = ['setHooks', 'setCsrfToken', 'getCsrfToken', 'setCachedEtag', 'clearEtagCache'] as const satisfies readonly (keyof WebkitApiClient)[];
 
 const facades = new WeakMap<WebkitApiClient, WebkitApiClient>();
 
