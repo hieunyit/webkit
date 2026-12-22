@@ -42,7 +42,14 @@ let failed = false;
 for (const [viPath, enPath] of pairs) {
   const viFull = path.resolve(viPath);
   const enFull = path.resolve(enPath);
-  if (!fs.existsSync(viFull) || !fs.existsSync(enFull)) continue;
+  const hasVi = fs.existsSync(viFull);
+  const hasEn = fs.existsSync(enFull);
+  if (!hasVi && !hasEn) continue; // plugin không có chuỗi giao diện
+  if (!hasVi || !hasEn) {
+    failed = true;
+    console.error(`i18n bundle missing: ${hasVi ? enPath : viPath} (its pair ${hasVi ? viPath : enPath} exists)`);
+    continue;
+  }
   const viKeys = new Set(Object.keys(flatten(JSON.parse(fs.readFileSync(viFull, 'utf8')))));
   const enKeys = new Set(Object.keys(flatten(JSON.parse(fs.readFileSync(enFull, 'utf8')))));
   const missingInEn = [...viKeys].filter((k) => !enKeys.has(k));
@@ -101,7 +108,7 @@ const roots = [{ dir: 'packages' }, { dir: 'apps' }, ...pluginDirs.map((p) => ({
 for (const { dir: root, id: pluginNs } of roots) {
   for (const file of sourceFiles(root)) {
     const src = fs.readFileSync(file, 'utf8');
-    const declaredNs = /useTranslation\(\s*'([a-z0-9_-]+)'\s*\)/.exec(src)?.[1];
+    const declaredNs = /useTranslation\(\s*(['"])([a-z0-9_-]+)\1\s*\)/.exec(src)?.[2];
     const fileNs = declaredNs ?? 'core';
     for (const m of src.matchAll(callRe)) {
       let key = m[2] ?? m[4];

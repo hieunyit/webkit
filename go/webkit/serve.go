@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -254,7 +256,7 @@ func spaHandler(dir string) http.Handler {
 			apierr.Write(w, r, apierr.New("not_found"))
 			return
 		}
-		if strings.HasPrefix(p, "/api/") {
+		if p == "/api" || strings.HasPrefix(p, "/api/") {
 			apierr.Write(w, r, apierr.New("not_found"))
 			return
 		}
@@ -275,7 +277,10 @@ func spaHandler(dir string) http.Handler {
 // securityTxt serves RFC 9116 /.well-known/security.txt (SEC-30). Contact: app.security_contact or a mailto on the base URL host.
 func securityTxt(contact, baseURL string) http.Handler {
 	if contact == "" {
-		host := strings.TrimPrefix(strings.TrimPrefix(strings.TrimRight(baseURL, "/"), "https://"), "http://")
+		var host string // the host name only: a port or path of the base URL is not part of a mail domain
+		if u, err := url.Parse(baseURL); err == nil {
+			host = u.Hostname()
+		}
 		contact = "mailto:security@" + host
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -311,19 +316,37 @@ func (a *App) routeLimiter(memory *ratelimit.MemoryLimiter) (ratelimit.Limiter, 
 	}
 }
 
+var errNoPool = errors.New("rate limiter: database pool not ready")
+
 // lazyPGLimiter defers the pool lookup (the pool exists only after Build) and fails open to the per-pod limiter if the
 // database limiter errors, so a DB blip never turns into a global outage of search/SSO.
 type lazyPGLimiter struct {
 	pool     func() *pgxpool.Pool
 	fallback ratelimit.Limiter
 	log      *slog.Logger
-	once     sync.Once
-	pg       *ratelimit.PGLimiter
+	pg       atomic.Pointer[ratelimit.PGLimiter]
+}
+
+// limiter returns the database limiter, or nil while there is no pool yet (nothing is cached then, so a call made
+// before Build cannot leave the limiter without a database for the life of the process).
+func (l *lazyPGLimiter) limiter() *ratelimit.PGLimiter {
+	if pg := l.pg.Load(); pg != nil {
+		return pg
+	}
+	pool := l.pool()
+	if pool == nil {
+		return nil
+	}
+	l.pg.CompareAndSwap(nil, ratelimit.NewPGLimiter(pool))
+	return l.pg.Load()
 }
 
 func (l *lazyPGLimiter) Allow(ctx context.Context, scope, key string, limit int, window time.Duration) (ratelimit.Decision, error) {
-	l.once.Do(func() { l.pg = ratelimit.NewPGLimiter(l.pool()) })
-	d, err := l.pg.Allow(ctx, scope, key, limit, window)
+	pg := l.limiter()
+	if pg == nil {
+		return l.fallback.Allow(ctx, scope, key, limit, window)
+	}
+	d, err := pg.Allow(ctx, scope, key, limit, window)
 	if err != nil {
 		l.log.Warn("pg rate limiter failed, using per-pod limiter", "err", err)
 		return l.fallback.Allow(ctx, scope, key, limit, window)
@@ -334,8 +357,14 @@ func (l *lazyPGLimiter) Allow(ctx context.Context, scope, key string, limit int,
 // Add implements ratelimit.Counter (BulkReadAlertCounter, A65) with the same fail-open: a database error counts the
 // rows in the per-pod fallback instead.
 func (l *lazyPGLimiter) Add(ctx context.Context, scope, key string, n int, window time.Duration) (int, error) {
-	l.once.Do(func() { l.pg = ratelimit.NewPGLimiter(l.pool()) })
-	total, err := l.pg.Add(ctx, scope, key, n, window)
+	pg := l.limiter()
+	if pg == nil {
+		if c, ok := l.fallback.(ratelimit.Counter); ok {
+			return c.Add(ctx, scope, key, n, window)
+		}
+		return 0, errNoPool
+	}
+	total, err := pg.Add(ctx, scope, key, n, window)
 	if err != nil {
 		l.log.Warn("pg rate limiter failed, counting per pod", "err", err)
 		if c, ok := l.fallback.(ratelimit.Counter); ok {
@@ -347,8 +376,14 @@ func (l *lazyPGLimiter) Add(ctx context.Context, scope, key string, n int, windo
 
 // AddBatch implements ratelimit.BatchCounter (the bulk-read batcher, Q2) with the same fail-open per pod.
 func (l *lazyPGLimiter) AddBatch(ctx context.Context, scope string, keys []string, ns []int, window time.Duration) ([]int, error) {
-	l.once.Do(func() { l.pg = ratelimit.NewPGLimiter(l.pool()) })
-	totals, err := l.pg.AddBatch(ctx, scope, keys, ns, window)
+	pg := l.limiter()
+	if pg == nil {
+		if c, ok := l.fallback.(ratelimit.BatchCounter); ok {
+			return c.AddBatch(ctx, scope, keys, ns, window)
+		}
+		return nil, errNoPool
+	}
+	totals, err := pg.AddBatch(ctx, scope, keys, ns, window)
 	if err != nil {
 		l.log.Warn("pg rate limiter failed, counting per pod", "err", err)
 		if c, ok := l.fallback.(ratelimit.BatchCounter); ok {
@@ -362,11 +397,14 @@ func (l *lazyPGLimiter) AddBatch(ctx context.Context, scope string, keys []strin
 type lazyAuthz struct{ a *App }
 
 func (l lazyAuthz) Check(ctx context.Context, perm string, scope *module.ScopeRef) error {
-	if l.a.deps.Authz == nil {
-		return nil
+	if l.a.deps.Authz == nil { // fail closed, like the route guard
+		return apierr.Internal(errors.New("authz not configured"))
 	}
 	return l.a.deps.Authz.Check(ctx, perm, scope)
 }
 func (l lazyAuthz) ScopeFilter(ctx context.Context, perm, kind string) (module.ScopeSet, error) {
+	if l.a.deps.Authz == nil {
+		return module.ScopeSet{}, apierr.Internal(errors.New("authz not configured"))
+	}
 	return l.a.deps.Authz.ScopeFilter(ctx, perm, kind)
 }

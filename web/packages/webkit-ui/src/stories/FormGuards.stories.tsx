@@ -39,7 +39,7 @@ const schema = z.object({ name: z.string().min(1), description: z.string() });
 /** FormDialog + useConflict412: lần lưu đầu gặp 412, hộp so sánh tự hiện; tải bản mới rồi lưu lại thì thành công. */
 export const EditFormWith412: Story = {
   args: Conflict412.args,
-  render: () => {
+  render: function Render() {
     const [open, setOpen] = useState(true);
     const [errors, setErrors] = useState<string[]>([]);
     const [serverVersion, setServerVersion] = useState(7);
@@ -118,7 +118,7 @@ const DemoGuard: NavigationGuardComponent = ({ when }) => {
 /** FormPage có thay đổi chưa lưu: điều hướng nội bộ bị chặn và hỏi xác nhận. */
 export const UnsavedChangesGuard: Story = {
   args: Conflict412.args,
-  render: () => {
+  render: function Render() {
     const form = useWebkitForm(schema, { defaultValues: { name: 'Vận hành', description: '' } });
     return (
       <NavigationGuardContext.Provider value={DemoGuard}>

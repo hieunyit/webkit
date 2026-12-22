@@ -90,6 +90,21 @@ const DEFAULT_ICONS: Record<string, React.ComponentType<{ className?: string }>>
 /** Drawer thanh bên (dưới breakpoint md): focus trap, Esc đóng, trả focus về nút mở. */
 function MobileDrawer({ label, closeLabel, onClose, children }: { label: string; closeLabel: string; onClose: () => void; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  // Lock page scroll behind the drawer (own attribute: Radix dialogs manage data-scroll-locked themselves).
+  useEffect(() => {
+    document.body.setAttribute('data-wk-drawer-locked', '');
+    return () => document.body.removeAttribute('data-wk-drawer-locked');
+  }, []);
+  // The drawer is CSS-hidden from md up: close it there, or the page would stay locked.
+  useEffect(() => {
+    const wide = window.matchMedia?.('(min-width: 768px)');
+    if (!wide) return;
+    const onChange = () => {
+      if (wide.matches) onClose();
+    };
+    wide.addEventListener('change', onChange);
+    return () => wide.removeEventListener('change', onChange);
+  }, [onClose]);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     const focusables = () =>
@@ -351,6 +366,7 @@ export function AppShell({
       for (const r of mod.routes)
         if (r.title) m.set(routeConflictKey(r.path), i18n.exists(`${mod.id}:${r.title}`) ? i18n.t(`${mod.id}:${r.title}`) : r.title);
     return m;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- language change must recompute the labels
   }, [modules, i18n, i18n.language]);
   const routeTitleFor = (path: string): string | undefined => {
     const direct = routeTitles.get(routeConflictKey(path));
@@ -398,7 +414,19 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--wk-bg)] text-[var(--wk-fg)]">
+      <a
+        href="#wk-main"
+        onClick={(e) => {
+          // Move focus without touching the router's URL.
+          e.preventDefault();
+          document.getElementById('wk-main')?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-[var(--wk-r-2)] focus:bg-[var(--wk-surface)] focus:px-3 focus:py-2 focus:text-[var(--wk-primary)] focus:[box-shadow:var(--wk-shadow-2)]"
+      >
+        {t('nav.skipToContent')}
+      </a>
       <Topbar
+        sidebarCollapsed={collapsedDesktop}
         brand={brand}
         brandLetter={brandLetter}
         deployBadge={showDeployEnvBadge ? <EnvBadge env={deployEnv!} /> : undefined}
@@ -479,7 +507,7 @@ export function AppShell({
           <Sidebar {...sidebarProps} collapsed={collapsedDesktop} onToggleCollapse={toggleSidebar} />
         </Suspense>
 
-        <main className="min-w-0 flex-1 px-[var(--wk-page-padding)] py-6">
+        <main id="wk-main" tabIndex={-1} className="min-w-0 flex-1 focus:outline-none px-[var(--wk-page-padding)] py-6">
           <PageContainer>
             <Breadcrumb items={breadcrumbItems} label={t('nav.breadcrumb')} onNavigate={navigateTo} />
             <BreadcrumbTailContext.Provider value={setCrumbTail}>{children}</BreadcrumbTailContext.Provider>

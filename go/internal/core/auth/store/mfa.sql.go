@@ -43,7 +43,7 @@ func (q *Queries) FactorConfirmTOTP(ctx context.Context, arg FactorConfirmTOTPPa
 	return err
 }
 
-const factorConfirmWebAuthn = `-- name: FactorConfirmWebAuthn :exec
+const factorConfirmWebAuthn = `-- name: FactorConfirmWebAuthn :execrows
 UPDATE core.mfa_factors SET confirmed_at=now() WHERE id= $1 AND user_id= $2 AND type='webauthn'
 `
 
@@ -52,9 +52,12 @@ type FactorConfirmWebAuthnParams struct {
 	UserID uuid.UUID
 }
 
-func (q *Queries) FactorConfirmWebAuthn(ctx context.Context, arg FactorConfirmWebAuthnParams) error {
-	_, err := q.db.Exec(ctx, factorConfirmWebAuthn, arg.ID, arg.UserID)
-	return err
+func (q *Queries) FactorConfirmWebAuthn(ctx context.Context, arg FactorConfirmWebAuthnParams) (int64, error) {
+	result, err := q.db.Exec(ctx, factorConfirmWebAuthn, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const factorConfirmedTOTP = `-- name: FactorConfirmedTOTP :many
@@ -305,17 +308,20 @@ func (q *Queries) RecoveryInsert(ctx context.Context, arg RecoveryInsertParams) 
 	return err
 }
 
-const recoveryUse = `-- name: RecoveryUse :execrows
-UPDATE core.recovery_codes SET used_at=now() WHERE user_id= $1 AND code_hash= $2 AND used_at IS NULL
+const recoveryUseAny = `-- name: RecoveryUseAny :execrows
+UPDATE core.recovery_codes SET used_at=now()
+WHERE id = (SELECT c.id FROM core.recovery_codes c WHERE c.user_id= $1 AND c.code_hash = ANY($2::bytea[]) AND c.used_at IS NULL LIMIT 1 FOR UPDATE)
+  AND used_at IS NULL
 `
 
-type RecoveryUseParams struct {
-	UserID   uuid.UUID
-	CodeHash []byte
+type RecoveryUseAnyParams struct {
+	UserID     uuid.UUID
+	CodeHashes [][]byte
 }
 
-func (q *Queries) RecoveryUse(ctx context.Context, arg RecoveryUseParams) (int64, error) {
-	result, err := q.db.Exec(ctx, recoveryUse, arg.UserID, arg.CodeHash)
+// Spends at most one unused code of the user whose hash is any of the candidates (keyed under each key version, legacy sha256).
+func (q *Queries) RecoveryUseAny(ctx context.Context, arg RecoveryUseAnyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recoveryUseAny, arg.UserID, arg.CodeHashes)
 	if err != nil {
 		return 0, err
 	}
