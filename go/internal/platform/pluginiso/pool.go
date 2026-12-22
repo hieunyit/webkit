@@ -49,7 +49,7 @@ func URL(id, mainURL, deployEnv string, getenv func(string) string) (string, err
 		if err != nil || pu.User == nil || pu.User.Username() != RoleName(id) {
 			return "", fmt.Errorf("pluginiso: %s must be a postgres:// URL logging in as %s", URLEnv(id), RoleName(id))
 		}
-		if env, _ := config.ParseDeployEnv(deployEnv); env == config.EnvProduction {
+		if config.IsProductionEnv(deployEnv) { // unknown counts as production (fail closed)
 			if err := config.RequireVerifiedPostgresTLS(u); err != nil {
 				return "", fmt.Errorf("pluginiso: %s: %w", URLEnv(id), err)
 			}

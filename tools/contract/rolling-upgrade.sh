@@ -80,8 +80,19 @@ legacy=$(create_group "$old" legacy)
 check_group "$new" "$legacy" legacy
 
 # Image rollback, no schema downgrade.
-kill "$old_pid" "$new_pid"
-wait "$old_pid" "$new_pid"
+# A graceful SIGTERM shutdown exits 0 (go/webkit app.go: the signal context ends serve, which returns nil). 143 is
+# accepted too in case the signal lands before the handler is installed; any other status is a real failure.
+stop_server() {
+  local status=0
+  kill "$1"
+  wait "$1" || status=$?
+  if [[ $status -ne 0 && $status -ne 143 ]]; then
+    echo "server $1 exited with status $status on SIGTERM" >&2
+    exit 1
+  fi
+}
+stop_server "$old_pid"
+stop_server "$new_pid"
 start old "$old"
 check_group "$old" "$current" current
 after=$(create_group "$old" after)

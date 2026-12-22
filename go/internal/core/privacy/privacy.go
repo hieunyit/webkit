@@ -120,25 +120,23 @@ func (s *Service) now() time.Time {
 // only; migration 202612010009_db_roles.sql).
 const privacyRole = "webkit_privacy"
 
-// withPIITx runs fn in one transaction that holds only the privileges of webkit_privacy (B2.1). With PrivacyDB
-// (WEBKIT_DB_PRIVACY_URL) the transaction runs on that login, which is the privacy role. Without it the fallback is the
-// app pool, but the transaction first drops to webkit_privacy with SET LOCAL ROLE: the app role is never used to update
-// audit_pii (spec 7.3: the app only has INSERT, SELECT on audit tables). The fallback exists for single-login
-// deployments (compose, tests) whose login is a member of webkit_privacy; any other login fails here with a clear error
-// instead of scrubbing with wider privileges.
+// withPIITx runs fn in one transaction that holds only the privileges of webkit_privacy (B2.1). It always drops to the
+// role with SET LOCAL ROLE, on the managed privacy pool (WEBKIT_DB_PRIVACY_URL) and on the app-pool fallback alike: the
+// privacy login is never trusted to be webkit_privacy, and the app role is never used to update audit_pii (spec 7.3: the
+// app only has INSERT, SELECT on audit tables). The fallback exists for single-login deployments (compose, tests) whose
+// login is a member of webkit_privacy. A login that is not a member fails closed here with a clear error instead of
+// scrubbing with wider privileges.
 func (s *Service) withPIITx(ctx context.Context, fn func(q *store.Queries) error) error {
-	pool, fallback := s.PrivacyDB, false
+	pool := s.PrivacyDB
 	if pool == nil {
-		pool, fallback = s.DB, true
+		pool = s.DB
 	}
 	if pool == nil {
 		return errors.New("privacy: no database pool for audit_pii scrubbing")
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if fallback {
-			if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+privacyRole); err != nil {
-				return fmt.Errorf("privacy: audit_pii scrubbing needs WEBKIT_DB_PRIVACY_URL or an app login that is a member of %s: %w", privacyRole, err)
-			}
+		if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+privacyRole); err != nil {
+			return fmt.Errorf("privacy: audit_pii scrubbing refused: the login of WEBKIT_DB_PRIVACY_URL (or the app login when it is unset) must be %s or a member of it: %w", privacyRole, err)
 		}
 		return fn(store.New(tx))
 	})

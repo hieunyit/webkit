@@ -74,8 +74,8 @@ type Service struct {
 
 	cmu     sync.Mutex
 	cache   map[string]cacheItem
-	expiry  list.List                // keys in insertion order (all entries have the same TTL), guarded by cmu
-	pending map[string]chan struct{} // in-flight cache fills, guarded by cmu
+	expiry  list.List        // keys in insertion order (all entries have the same TTL), guarded by cmu
+	pending map[string]*fill // in-flight cache fills, guarded by cmu
 }
 
 // scopeKind is a ScopeProvider: audit events carry its module in scope_module and its kind in scope_kind.
@@ -91,7 +91,7 @@ var _ module.DatasetRegistry = (*Service)(nil)
 
 func newService() *Service {
 	return &Service{byID: map[string]*entry{}, sem: make(chan struct{}, MaxConcurrent), actors: map[string]*actorSlots{},
-		cache: map[string]cacheItem{}, pending: map[string]chan struct{}{}}
+		cache: map[string]cacheItem{}, pending: map[string]*fill{}}
 }
 
 func (s *Service) now() time.Time {
@@ -268,43 +268,50 @@ func (s *Service) query(ctx context.Context, id string, q module.DatasetQuery) (
 	return res, nq, err
 }
 
+// fill is one in-flight cache fill. res and err are written by the leader before done is closed.
+type fill struct {
+	done chan struct{}
+	res  *module.DatasetResult
+	err  error
+}
+
+// runCached coalesces concurrent identical queries: the first caller (leader) runs the provider and every concurrent
+// caller waits for and shares the leader's result or error for that fill. There are no serial retries; the next
+// caller after the fill ended starts a new one.
 func (s *Service) runCached(ctx context.Context, e *entry, q module.DatasetQuery, key string) (*module.DatasetResult, error) {
-	for {
-		s.cmu.Lock()
-		if res := s.cached(key); res != nil {
-			s.cmu.Unlock()
-			return res, nil
-		}
-		if ctx.Err() != nil {
-			s.cmu.Unlock()
+	s.cmu.Lock()
+	if res := s.cached(key); res != nil {
+		s.cmu.Unlock()
+		return res, nil
+	}
+	if ctx.Err() != nil {
+		s.cmu.Unlock()
+		return nil, apierr.Unavailable(1).WithDetail("The dataset query was canceled or timed out")
+	}
+	if f := s.pending[key]; f != nil {
+		s.cmu.Unlock()
+		select {
+		case <-f.done:
+			return f.res, f.err
+		case <-ctx.Done():
 			return nil, apierr.Unavailable(1).WithDetail("The dataset query was canceled or timed out")
 		}
-		if done := s.pending[key]; done != nil {
-			s.cmu.Unlock()
-			select {
-			case <-done:
-				// Retry the lookup. If the leader failed, a waiting caller can fill the cache.
-				continue
-			case <-ctx.Done():
-				return nil, apierr.Unavailable(1).WithDetail("The dataset query was canceled or timed out")
-			}
-		}
-
-		done := make(chan struct{})
-		s.pending[key] = done
-		s.cmu.Unlock()
-
-		res, err := s.run(ctx, e, q)
-
-		s.cmu.Lock()
-		if err == nil {
-			s.store(key, res)
-		}
-		delete(s.pending, key)
-		close(done)
-		s.cmu.Unlock()
-		return res, err
 	}
+	f := &fill{done: make(chan struct{})}
+	s.pending[key] = f
+	s.cmu.Unlock()
+
+	res, err := s.run(ctx, e, q)
+
+	s.cmu.Lock()
+	if err == nil {
+		s.store(key, res)
+	}
+	f.res, f.err = res, err
+	delete(s.pending, key)
+	close(f.done)
+	s.cmu.Unlock()
+	return res, err
 }
 
 func (s *Service) run(qctx context.Context, e *entry, q module.DatasetQuery) (res *module.DatasetResult, err error) {

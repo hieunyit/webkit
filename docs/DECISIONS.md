@@ -5,6 +5,13 @@
 - Không đổi: nâng cấp của plugin đã duyệt (cùng hash thì không duyệt lại, hash khác thì `pending_approval` với giao của manifest và bản duyệt cũ, snapshot khớp thì duyệt bởi deploy); không bản duyệt hợp lệ nào bị mất.
 - Test: `TestR04_FirstInstallApproval`, `TestR04_NoDatabaseHarness`, `TestR04_DevSwitchRefusedInProduction`.
 
+## 2026-12-22 (review3 backend, mức thấp): fail closed ở privacy, pluginiso, reporting, notifyutil, rolling-upgrade
+- **Privacy:** `withPIITx` luôn `SET LOCAL ROLE webkit_privacy`, kể cả trên pool `WEBKIT_DB_PRIVACY_URL`. Trước đây URL đó được tin là login `webkit_privacy` mà không kiểm; trỏ nhầm vào login app thì job ẩn danh chạy với quyền của app. Login không phải thành viên role thì lỗi tiếng Anh nêu rõ điều kiện, giao dịch rollback.
+- **pluginiso:** `URL` dùng `config.IsProductionEnv` (giá trị lạ = production), thay vì bỏ qua lỗi parse và bỏ `verify-full`.
+- **reporting:** lần điền cache chung (coalesced) chia sẻ cả kết quả lẫn lỗi của leader cho mọi caller đang chờ lần đó; caller sau khi lần điền kết thúc mới bắt đầu lần mới. Không thử lại tuần tự (N caller chờ N lần timeout). Đổi lại: một lỗi tạm của leader (kể cả hết hạn ngữ cảnh của riêng leader) được chia cho các caller đồng thời đó.
+- **notifyutil:** `tx` nil là lỗi lập trình nhưng thông báo là best effort, nên ghi log (`user_id`, `kind`) rồi bỏ qua, không panic.
+- **rolling-upgrade.sh:** server thoát graceful khi SIGTERM trả 0 (`App.Serve` trả `runErr`, thường nil). Script chờ từng PID, chấp nhận 0 hoặc 143, mọi mã khác làm script hỏng, thay vì `wait` gộp bị `set -e` huỷ ngay khi một server thoát khác 0.
+
 ## 2026-12-18: R-02/R-03 ranh giới tin cậy và vòng đời plugin (review L1–L3)
 - **L1.** `module.ServiceProvider` (`Provide` nhận con trỏ tới Deps dùng chung của core), `module.RegistryAware` và `plugingate.Aware` là hook chỉ của core component và module thường: Build không bao giờ gọi chúng trên plugin (`UsePlugin`). Plugin cài một trong ba hook bị đánh `failed` (`capability_violation`, kind `core_hook`) thay vì chạy trên trạng thái nó không nhận được; plugin `critical` dừng Build. Trước đó plugin nhận `Provide(&a.deps)` (Pool, Secrets, Authz... của core) trước mọi giới hạn. Test: `TestR02_L1_*`.
 - **L2.** Một nguồn sự thật cho "active": khi có DB, thiếu dòng `core.plugins` nghĩa là không có bản duyệt, nên `State` = `disabled` (gate HTTP, `Claimable` của job, service registry, `enabled_plugins`, workspace) cùng với `Capabilities` rỗng như trước. Không DB (harness), plugin trusted chưa duyệt là `pending_approval` giống lần cài đầu của `Prepare`. Mọi kiểm tra cổng của core đều chạy lúc request, nên trước `Prepare` không ai thấy trạng thái này. Test: `TestR02_L2_MissingRowIsNotActive`.
