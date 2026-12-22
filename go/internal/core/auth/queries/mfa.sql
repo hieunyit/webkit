@@ -43,7 +43,7 @@ SELECT count(*) FROM core.mfa_factors WHERE user_id= @user_id AND confirmed_at I
 -- name: FactorDelete :exec
 DELETE FROM core.mfa_factors WHERE id= @id;
 
--- name: FactorConfirmWebAuthn :exec
+-- name: FactorConfirmWebAuthn :execrows
 UPDATE core.mfa_factors SET confirmed_at=now() WHERE id= @id AND user_id= @user_id AND type='webauthn';
 
 -- name: RecoveryDeleteAll :exec

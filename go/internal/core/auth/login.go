@@ -443,7 +443,7 @@ func (s *Service) ChangePassword(ctx context.Context, sess *Session, current, ne
 	}
 	want := u.Hash
 	if want == "" {
-		want = dummyHash
+		want = dummyHash()
 	}
 	ok, err := verifyPasswordLimited(ctx, current, want)
 	if err != nil {

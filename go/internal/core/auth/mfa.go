@@ -347,10 +347,15 @@ func (s *Service) FinishWebAuthnRegistration(ctx context.Context, userID, factor
 	cj, _ := json.Marshal(cred)
 	return s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		if err := q.WebAuthnCredentialInsert(ctx, store.WebAuthnCredentialInsertParams{FactorID: factorID, CredentialID: cred.ID, Credential: cj}); err != nil {
+		// First, so a factor that is gone or belongs to someone else never gets a credential.
+		n, err := q.FactorConfirmWebAuthn(ctx, store.FactorConfirmWebAuthnParams{ID: factorID, UserID: userID})
+		if err != nil {
 			return err
 		}
-		return q.FactorConfirmWebAuthn(ctx, store.FactorConfirmWebAuthnParams{ID: factorID, UserID: userID})
+		if n == 0 {
+			return apierr.New("not_found")
+		}
+		return q.WebAuthnCredentialInsert(ctx, store.WebAuthnCredentialInsertParams{FactorID: factorID, CredentialID: cred.ID, Credential: cj})
 	})
 }
 
