@@ -106,48 +106,106 @@ func hint(pass *analysis.Pass, allows []*allowComment, pos token.Pos, rule, form
 	pass.Report(analysis.Diagnostic{Pos: pos, Category: SeverityWarning, Message: "[warning] " + msg})
 }
 
-// directQueryHelpers marks functions in this package containing a direct
-// query. Skip nested function literals, which might never execute.
-func directQueryHelpers(pass *analysis.Pass) map[*types.Func]bool {
-	helpers := map[*types.Func]bool{}
+// queryHelperFact marks a function that, directly or through other helpers (in this or another package of the plugin),
+// reaches a database lookup. Exported as an analysis fact so the call from another package is seen.
+type queryHelperFact struct{ Query bool }
+
+func (*queryHelperFact) AFact()         {}
+func (*queryHelperFact) String() string { return "queryHelper" }
+
+// queryHelpers finds the functions (and variables holding a function literal) that reach a lookup, to a fixed point:
+// helper -> helper -> query. Function literals in a body count (they are usually called), and helpers of imported
+// packages are known through queryHelperFact. Facts are exported for this package's functions.
+func queryHelpers(pass *analysis.Pass) map[types.Object]bool {
+	type unit struct {
+		obj  types.Object
+		node ast.Node
+	}
+	var units []unit
 	for _, file := range pass.Files {
 		if isTestFile(pass, file) {
 			continue
 		}
-		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Body == nil {
-				continue
-			}
-			obj, ok := pass.TypesInfo.Defs[fn.Name].(*types.Func)
-			if !ok {
-				continue
-			}
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				if helpers[obj] {
-					return false
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncDecl:
+				if obj := pass.TypesInfo.Defs[n.Name]; obj != nil && n.Body != nil {
+					units = append(units, unit{obj, n.Body})
 				}
-				switch n := n.(type) {
-				case *ast.FuncLit:
-					return false
-				case *ast.CallExpr:
-					target, ok := typeutil.Callee(pass.TypesInfo, n).(*types.Func)
-					if ok {
-						_, lookup := loopLookups[target.FullName()]
-						if lookup || isPGXQuery(target) {
-							helpers[obj] = true
+			case *ast.AssignStmt: // fetch := func() { ... }
+				for i, r := range n.Rhs {
+					if lit, ok := r.(*ast.FuncLit); ok && i < len(n.Lhs) {
+						if id, ok := n.Lhs[i].(*ast.Ident); ok {
+							if obj := pass.TypesInfo.ObjectOf(id); obj != nil {
+								units = append(units, unit{obj, lit.Body})
+							}
 						}
 					}
+				}
+			case *ast.ValueSpec: // var fetch = func() { ... }
+				for i, r := range n.Values {
+					if lit, ok := r.(*ast.FuncLit); ok && i < len(n.Names) {
+						if obj := pass.TypesInfo.Defs[n.Names[i]]; obj != nil {
+							units = append(units, unit{obj, lit.Body})
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+	helpers := map[types.Object]bool{}
+	for changed := true; changed; {
+		changed = false
+		for _, u := range units {
+			if helpers[u.obj] {
+				continue
+			}
+			ast.Inspect(u.node, func(n ast.Node) bool {
+				if helpers[u.obj] {
+					return false
+				}
+				if call, ok := n.(*ast.CallExpr); ok && reachesQuery(pass, call, helpers) {
+					helpers[u.obj] = true
+					changed = true
 				}
 				return true
 			})
 		}
 	}
+	for obj := range helpers {
+		if fn, ok := obj.(*types.Func); ok && fn.Exported() { // only exported ones can be called from another package
+			pass.ExportObjectFact(fn, &queryHelperFact{Query: true})
+		}
+	}
 	return helpers
 }
 
+// reachesQuery reports whether call is a lookup itself or a call of a known helper.
+func reachesQuery(pass *analysis.Pass, call *ast.CallExpr, helpers map[types.Object]bool) bool {
+	switch target := typeutil.Callee(pass.TypesInfo, call).(type) {
+	case *types.Func:
+		if _, lookup := loopLookups[target.FullName()]; lookup || isPGXQuery(target) {
+			return true
+		}
+		return isHelper(pass, target, helpers)
+	case *types.Var:
+		return helpers[target]
+	}
+	return false
+}
+
+func isHelper(pass *analysis.Pass, fn *types.Func, helpers map[types.Object]bool) bool {
+	fn = fn.Origin()
+	if helpers[fn] {
+		return true
+	}
+	var fact queryHelperFact
+	return fn.Pkg() != pass.Pkg && pass.ImportObjectFact(fn, &fact) && fact.Query
+}
+
 // checkHints runs the hints over one (non-test) file.
-func checkHints(pass *analysis.Pass, f *ast.File, helpers map[*types.Func]bool) {
+func checkHints(pass *analysis.Pass, f *ast.File, helpers map[types.Object]bool) {
 	allows := fileAllows(pass, f)
 	var stack []ast.Node
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -158,6 +216,13 @@ func checkHints(pass *analysis.Pass, f *ast.File, helpers map[*types.Func]bool) 
 		stack = append(stack, n)
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
+			return true
+		}
+		if v, ok := typeutil.Callee(pass.TypesInfo, call).(*types.Var); ok {
+			// a function value holding a literal with a lookup, called per iteration
+			if helpers[v] && inLoopBody(stack, call) {
+				hint(pass, allows, call.Pos(), "perf/n-plus-one", "%s inside a loop calls a helper containing a database lookup; batch or hoist the lookup", v.Name())
+			}
 			return true
 		}
 		fn, _ := typeutil.Callee(pass.TypesInfo, call).(*types.Func)
@@ -184,7 +249,7 @@ func checkHints(pass *analysis.Pass, f *ast.File, helpers map[*types.Func]bool) 
 		if ok {
 			hint(pass, allows, call.Pos(), "perf/n-plus-one", "%s.%s inside a loop: one query per iteration (N+1); %s",
 				recvName(fn), fn.Name(), fix)
-		} else if helpers[fn.Origin()] {
+		} else if isHelper(pass, fn, helpers) {
 			hint(pass, allows, call.Pos(), "perf/n-plus-one", "%s inside a loop calls a helper containing a database lookup; batch or hoist the lookup", fn.Name())
 		}
 		return true
@@ -203,7 +268,11 @@ func isPGXQuery(fn *types.Func) bool {
 	if pkg == nil || (pkg.Path() != "github.com/jackc/pgx/v5" && pkg.Path() != "github.com/jackc/pgx/v5/pgxpool") {
 		return false
 	}
-	return fn.Name() == "Query" || fn.Name() == "QueryRow"
+	switch fn.Name() {
+	case "Query", "QueryRow", "QueryFunc", "Exec", "SendBatch", "CopyFrom":
+		return true
+	}
+	return false
 }
 
 // inLoopBody reports whether call (the top of stack) runs once per iteration of an enclosing for/range loop of the

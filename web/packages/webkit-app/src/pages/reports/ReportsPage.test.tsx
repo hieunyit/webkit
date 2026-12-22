@@ -525,6 +525,36 @@ describe('core reports (R2)', () => {
     expect(patchBody.definition.sources).toHaveLength(2);
     expect(patchBody.definition.sources[1]?.title).toBe('Updated Panel Title');
   });
+  it('never pairs the saved run results with draft widgets by index while the preview loads', async () => {
+    const mine = own({
+      chart: 'bar',
+      sources: [
+        { dataset_id: 'inventory.resources', title: 'Widget A', chart: 'table', layout: { col: 1, row: 1, w: 6, h: 2 }, query: { metrics: ['count'], group_by: ['kind'] } },
+        { dataset_id: 'inventory.resources', title: 'Widget B', chart: 'table', layout: { col: 7, row: 1, w: 6, h: 2 }, query: { metrics: ['count'], group_by: ['zone'] } },
+      ],
+    });
+    const resultA = { ...run.sources[1], rows: [['alpha-row', 1]] };
+    const resultB = { ...run.sources[1], rows: [['beta-row', 2]] };
+    renderModule(reports, {
+      path: '/test-reports',
+      permissions: ['reports:read', 'reports:write'],
+      api: {
+        'GET /reports': { items: [mine] },
+        'GET /reports/datasets': datasets,
+        [`GET /reports/${overview.id}/results`]: { ...run, sources: [resultA, resultB] },
+        'POST /reports:preview': () => new Promise<Response>(() => {}),
+      },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /customize layout|sắp xếp bố cục/i }));
+    fireEvent.click(await screen.findByTestId('dashboard-widget-0'));
+    const inspector = await screen.findByTestId('widget-inspector-bar');
+    fireEvent.click(within(inspector).getByRole('button', { name: /duplicate widget|nhân bản thẻ/i }));
+    await waitFor(() => expect(screen.getAllByText(/Widget A/i).length).toBeGreaterThanOrEqual(2));
+    // The duplicate of A shows A's figures (same source), B's figures stay on B only; no widget borrows by position.
+    expect(screen.getAllByText('beta-row')).toHaveLength(1);
+    expect(screen.getAllByText('alpha-row').length).toBeGreaterThanOrEqual(2);
+  });
+
   it('shows the draft preview failure instead of the saved dashboard figures', async () => {
     const mine = own({
       chart: 'bar',
