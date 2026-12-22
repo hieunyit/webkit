@@ -537,7 +537,7 @@ func capCredit(ctx context.Context, tx pgx.Tx, ns, key string, size int64) error
 }
 
 // nsUsage is a core.storage_namespaces row: committed usage and the reservations of uploads in flight.
-type nsUsage struct{ bytes, objects, reservedBytes, reservedObjects int64 }
+type nsUsage struct{ bytes, objects, reservedBytes, reservedObjects, sealed int64 }
 
 // lockNamespace returns the usage counters of ns with its row locked (created on first use). Every transaction that
 // changes objects of ns takes this lock first (lock order: namespace row, then object rows).
@@ -545,8 +545,8 @@ func lockNamespace(ctx context.Context, tx pgx.Tx, ns string) (u nsUsage, err er
 	if _, err = tx.Exec(ctx, `INSERT INTO core.storage_namespaces (namespace) VALUES ($1) ON CONFLICT DO NOTHING`, ns); err != nil {
 		return u, err
 	}
-	err = tx.QueryRow(ctx, `SELECT bytes, objects, reserved_bytes, reserved_objects FROM core.storage_namespaces WHERE namespace = $1 FOR UPDATE`,
-		ns).Scan(&u.bytes, &u.objects, &u.reservedBytes, &u.reservedObjects)
+	err = tx.QueryRow(ctx, `SELECT bytes, objects, reserved_bytes, reserved_objects, sealed FROM core.storage_namespaces WHERE namespace = $1 FOR UPDATE`,
+		ns).Scan(&u.bytes, &u.objects, &u.reservedBytes, &u.reservedObjects, &u.sealed)
 	return u, err
 }
 
@@ -727,10 +727,7 @@ func (n *nsStore) remove(ctx context.Context, key string, seal bool) (err error)
 			gone = old.ID
 		}
 		if seal {
-			_, err := tx.Exec(ctx, `INSERT INTO core.storage_objects (id, namespace, key, state)
-				VALUES ($1, $2, $3, 'sealed') ON CONFLICT (namespace, key) WHERE state IN ('committed', 'sealed')
-				DO NOTHING`, uuid.New(), n.ns, key)
-			return err
+			return n.seal(ctx, tx, u, l, key)
 		}
 		return nil
 	})
@@ -743,8 +740,35 @@ func (n *nsStore) remove(ctx context.Context, key string, seal bool) (err error)
 	return nil
 }
 
+// seal inserts the permanent seal row of key (a repeated seal is a no-op). Seal rows never leave the namespace, so
+// they are bounded on their own: at most l.MaxObjects per namespace (ErrStorageQuota beyond), counted in
+// core.storage_namespaces.sealed under the namespace lock. A new seal is audited, also for a key that never existed.
+func (n *nsStore) seal(ctx context.Context, tx pgx.Tx, u nsUsage, l Limits, key string) error {
+	id := uuid.New()
+	tag, err := tx.Exec(ctx, `INSERT INTO core.storage_objects (id, namespace, key, state)
+		VALUES ($1, $2, $3, 'sealed') ON CONFLICT (namespace, key) WHERE state IN ('committed', 'sealed')
+		DO NOTHING`, id, n.ns, key)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	if u.sealed+1 > l.MaxObjects {
+		return fmt.Errorf("%w: sealed keys limit %d reached", module.ErrStorageQuota, l.MaxObjects)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE core.storage_namespaces SET sealed = sealed + 1 WHERE namespace = $1`, n.ns); err != nil {
+		return err
+	}
+	if n.s.Audit != nil {
+		return n.s.Audit.InTx(ctx, tx, module.AuditEntry{Action: AuditSeal, TargetType: "storage_object", TargetID: id,
+			Changes: map[string]any{"namespace": n.ns, "key": key}})
+	}
+	return nil
+}
+
 // AuditDelete is the core audit action of Storage.Delete.
 const AuditDelete = "storage.object.delete"
+
+// AuditSeal is the core audit action of a new seal (SealAndDelete).
+const AuditSeal = "storage.object.seal"
 
 type listCursor struct {
 	After  string `json:"a"`

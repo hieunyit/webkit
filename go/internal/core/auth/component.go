@@ -35,14 +35,7 @@ func (c *Module) IsCore()      {}
 
 func (c *Module) Jobs() []module.JobHandler {
 	return []module.JobHandler{{Name: "auth.human_tx_proof_cleanup", Schedule: "*/15 * * * *", Handle: func(ctx context.Context, _ module.Job) error {
-		s := c.svcLoad()
-		if s == nil || s.DB == nil {
-			return nil
-		}
-		_, err := s.DB.Exec(ctx, `WITH expired AS (
-			SELECT id FROM core.human_tx_proofs WHERE expires_at <= clock_timestamp()
-			ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED
-		) DELETE FROM core.human_tx_proofs p USING expired e WHERE p.id = e.id`)
+		_, err := c.svcLoad().CleanupHumanProofs(ctx)
 		return err
 	}}}
 }
@@ -159,6 +152,10 @@ func (c *Module) AuditActions() []module.AuditAction {
 		a("auth.admin_created", "Tạo quản trị viên đầu tiên", "First administrator created"),
 		a("me.profile_updated", "Cập nhật hồ sơ cá nhân", "Own profile updated"),
 		a("me.preferences_updated", "Cập nhật tuỳ chọn cá nhân", "Own preferences updated"),
+		a(AuditHumanTxAuthorized, "Cấp quyền thao tác người dùng cho plugin", "Plugin human authorization granted").
+			WithFields("plugin", "permission", "require_elevated"),
+		a(AuditHumanTxDenied, "Từ chối quyền thao tác người dùng cho plugin", "Plugin human authorization denied").
+			WithFields("plugin", "permission", "require_elevated", "reason"),
 	}
 }
 

@@ -103,6 +103,7 @@ func (m *Module) Provide(d *module.Deps) error {
 func (m *Module) AuditActions() []module.AuditAction {
 	return []module.AuditAction{
 		module.Action(AuditDelete, "Xoá file lưu trữ", "Delete stored file").WithFields("namespace", "key", "size"),
+		module.Action(AuditSeal, "Niêm phong khoá lưu trữ", "Seal storage key").WithFields("namespace", "key"),
 	}
 }
 
