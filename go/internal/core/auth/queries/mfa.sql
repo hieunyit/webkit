@@ -43,7 +43,7 @@ SELECT count(*) FROM core.mfa_factors WHERE user_id= @user_id AND confirmed_at I
 -- name: FactorDelete :exec
 DELETE FROM core.mfa_factors WHERE id= @id;
 
--- name: FactorConfirmWebAuthn :exec
+-- name: FactorConfirmWebAuthn :execrows
 UPDATE core.mfa_factors SET confirmed_at=now() WHERE id= @id AND user_id= @user_id AND type='webauthn';
 
 -- name: RecoveryDeleteAll :exec
@@ -52,8 +52,11 @@ DELETE FROM core.recovery_codes WHERE user_id= @user_id;
 -- name: RecoveryInsert :exec
 INSERT INTO core.recovery_codes(user_id,code_hash) VALUES(@user_id,@code_hash);
 
--- name: RecoveryUse :execrows
-UPDATE core.recovery_codes SET used_at=now() WHERE user_id= @user_id AND code_hash= @code_hash AND used_at IS NULL;
+-- name: RecoveryUseAny :execrows
+-- Spends at most one unused code of the user whose hash is any of the candidates (keyed under each key version, legacy sha256).
+UPDATE core.recovery_codes SET used_at=now()
+WHERE id = (SELECT c.id FROM core.recovery_codes c WHERE c.user_id= @user_id AND c.code_hash = ANY(@code_hashes::bytea[]) AND c.used_at IS NULL LIMIT 1 FOR UPDATE)
+  AND used_at IS NULL;
 
 -- name: WebAuthnCredentials :many
 SELECT w.credential FROM core.webauthn_credentials w JOIN core.mfa_factors f ON f.id=w.factor_id WHERE f.user_id= @user_id AND f.confirmed_at IS NOT NULL;

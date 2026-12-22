@@ -3,7 +3,10 @@ package auth
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -136,30 +139,81 @@ func normRecovery(c string) string {
 	return strings.ToLower(strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(c)))
 }
 
+// recoveryAlphabet has 31 symbols (no i, l, o, 0, 1); recoveryReject = 31*8 is the first byte value rejected so every
+// symbol is drawn with the same probability.
+const (
+	recoveryAlphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+	recoveryReject   = 248
+	recoveryMACLabel = "webkit-recovery-code-v1"
+)
+
+// sampleRecovery returns n uniformly random symbols of recoveryAlphabet, drawing bytes from rnd (rejection sampling).
+func sampleRecovery(n int, rnd func(int) []byte) []byte {
+	out := make([]byte, 0, n)
+	for len(out) < n {
+		for _, b := range rnd(n * 2) {
+			if b < recoveryReject && len(out) < n {
+				out = append(out, recoveryAlphabet[int(b)%len(recoveryAlphabet)])
+			}
+		}
+	}
+	return out
+}
+
+// recoveryMAC is the stored form of a recovery code: HMAC-SHA256 keyed with a sub-key of the TOTP keyring version
+// (HMAC(raw key, label), so the AES key that seals TOTP secrets never MACs directly), over user id || normalised code.
+// Binding the user id stops a row from being moved to another account; the key keeps a database dump from being
+// brute-forced offline (DECISIONS 2026-12-22, recovery codes).
+func recoveryMAC(raw []byte, userID uuid.UUID, code string) []byte {
+	sub := hmac.New(sha256.New, raw)
+	sub.Write([]byte(recoveryMACLabel))
+	m := hmac.New(sha256.New, sub.Sum(nil))
+	m.Write(userID[:])
+	m.Write([]byte(normRecovery(code)))
+	return m.Sum(nil)
+}
+
+// recoveryCandidates lists every stored form a code may have: the MAC under each keyring version (the row does not
+// record the version, so a rotated keyring still accepts codes made under an older key it still holds) and the
+// legacy unkeyed sha256 of codes generated before the MAC (they keep working until used or regenerated).
+func (s *Service) recoveryCandidates(userID uuid.UUID, code string) [][]byte {
+	out := [][]byte{}
+	if k := s.Cfg.TOTPKeys; k != nil {
+		for _, v := range k.Versions() {
+			out = append(out, recoveryMAC(k.Key(v), userID, code))
+		}
+	}
+	return append(out, sha([]byte(normRecovery(code))))
+}
+
+var errNoRecoveryKey = errors.New("auth: recovery codes need the TOTP keyring (WEBKIT_KEYS_TOTP)")
+
 // GenerateRecoveryCodes replaces the user's codes with 10 new single-use codes (shown once).
 func (s *Service) GenerateRecoveryCodes(ctx context.Context, q dbq, userID uuid.UUID) ([]string, error) {
+	k := s.Cfg.TOTPKeys
+	if k == nil {
+		return nil, errNoRecoveryKey
+	}
 	st := store.New(q)
 	if err := st.RecoveryDeleteAll(ctx, userID); err != nil {
 		return nil, err
 	}
-	const al = "abcdefghjkmnpqrstuvwxyz23456789"
+	key := k.Key(k.Current())
 	codes := make([]string, 10)
 	for i := range codes {
-		b := randBytes(10)
-		c := make([]byte, 10)
-		for j := range c {
-			c[j] = al[int(b[j])%len(al)]
-		}
+		c := sampleRecovery(10, randBytes)
 		codes[i] = string(c[:5]) + "-" + string(c[5:])
-		if err := st.RecoveryInsert(ctx, store.RecoveryInsertParams{UserID: userID, CodeHash: sha([]byte(normRecovery(codes[i])))}); err != nil {
+		if err := st.RecoveryInsert(ctx, store.RecoveryInsertParams{UserID: userID, CodeHash: recoveryMAC(key, userID, codes[i])}); err != nil {
 			return nil, err
 		}
 	}
 	return codes, nil
 }
 
+// VerifyRecovery consumes one unused code matching any stored form (keyed under any keyring version, or legacy).
+// A used code is spent, so there is nothing to upgrade: legacy rows disappear as they are used or regenerated.
 func (s *Service) VerifyRecovery(ctx context.Context, userID uuid.UUID, code string) (bool, error) {
-	n, err := s.q().RecoveryUse(ctx, store.RecoveryUseParams{UserID: userID, CodeHash: sha([]byte(normRecovery(code)))})
+	n, err := s.q().RecoveryUseAny(ctx, store.RecoveryUseAnyParams{UserID: userID, CodeHashes: s.recoveryCandidates(userID, code)})
 	return n == 1, err
 }
 
@@ -293,10 +347,15 @@ func (s *Service) FinishWebAuthnRegistration(ctx context.Context, userID, factor
 	cj, _ := json.Marshal(cred)
 	return s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
 		q := store.New(tx)
-		if err := q.WebAuthnCredentialInsert(ctx, store.WebAuthnCredentialInsertParams{FactorID: factorID, CredentialID: cred.ID, Credential: cj}); err != nil {
+		// First, so a factor that is gone or belongs to someone else never gets a credential.
+		n, err := q.FactorConfirmWebAuthn(ctx, store.FactorConfirmWebAuthnParams{ID: factorID, UserID: userID})
+		if err != nil {
 			return err
 		}
-		return q.FactorConfirmWebAuthn(ctx, store.FactorConfirmWebAuthnParams{ID: factorID, UserID: userID})
+		if n == 0 {
+			return apierr.New("not_found")
+		}
+		return q.WebAuthnCredentialInsert(ctx, store.WebAuthnCredentialInsertParams{FactorID: factorID, CredentialID: cred.ID, Credential: cj})
 	})
 }
 

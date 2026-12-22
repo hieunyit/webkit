@@ -13,5 +13,3 @@ web/playwright-report
 *.html
 web/**/*.tsbuildinfo
 /server
-/ls
-/sh
