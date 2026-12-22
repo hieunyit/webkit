@@ -8,6 +8,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Kiểm tra TLS production của `db.url`, `db.migrate_url` và `db.listen_url` đọc `sslmode` đầu tiên trong DSN, còn pgx dùng giá trị cuối (và hiểu `ssl=true` ở cuối là `sslmode=require`). DSN như `?sslmode=verify-full&sslmode=disable` qua được kiểm tra nhưng kết nối không TLS. Giờ cả ba key được kiểm theo cấu hình TLS mà pgx thực sự dùng, trên mọi host, giống `db.privacy_url`.
 - Migrate đồng thời không còn treo (review R-10): migrator chờ khoá `core.locks` giữ một câu lệnh có snapshot, còn `CREATE INDEX CONCURRENTLY` của migrator đang giữ khoá chờ mọi snapshot cũ, nên hai bên chờ nhau tới hạn Job khi có hai migrator (Job và `migrate.on_start`, hay Job chạy lại) trên database mới hoặc bản có migration tạo index CONCURRENTLY. Bên chờ nay thử khoá theo từng lần ngắn (`lock_timeout` 200 ms). Test `TestR10_WaitingMigratorDoesNotBlockConcurrentIndex`.
 - Privacy đóng khi lỗi (review B2.1-B2.3): middleware thông báo dữ liệu cá nhân trả 503 `unavailable` (kèm `Retry-After`)
   khi không đọc được phiên bản thông báo hay xác nhận của người dùng, thay vì cho request đi qua. Job ẩn danh `audit_pii`
