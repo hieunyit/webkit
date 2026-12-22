@@ -20,6 +20,10 @@ func SendBestEffort(ctx context.Context, log *slog.Logger, nf module.Notifier, t
 	if log == nil {
 		log = slog.Default()
 	}
+	if tx == nil {
+		log.Warn("notification not delivered; no transaction", "user_id", n.UserID, "kind", n.Type)
+		return
+	}
 	fail := func(err error) {
 		log.Warn("notification not delivered; change kept", "user_id", n.UserID, "kind", n.Type, "err", err)
 	}

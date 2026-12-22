@@ -106,6 +106,14 @@ const showsRisk = (info: CoreApiObjectInfo | undefined): info is CoreApiObjectIn
 function ValueBadges({ kind, value }: { kind: CapabilityKind; value: string }) {
   const { t } = useTranslation('core');
   const info = valueInfo(kind, value);
+  // A wildcard that matches no catalog dataset (e.g. another plugin's) is unknown: show the highest risk, not none.
+  if (!info && kind === 'datasets_read' && value.endsWith('*')) {
+    return (
+      <Badge variant="danger" className="ml-1.5" data-testid="wk-capability-risk" data-risk="unknown">
+        {t('plugins.cap.riskUnknown')}
+      </Badge>
+    );
+  }
   if (!showsRisk(info)) return null;
   const variant = info.risk >= 'L3' ? 'danger' : 'warning';
   return (
