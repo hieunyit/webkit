@@ -148,7 +148,8 @@ func PluginRequestFrom(ctx context.Context) (string, bool) {
 type Human interface {
 	// RequireInTx must be the final authorization gate in the write callback, after domain and audit writes and
 	// immediately before the callback returns to commit. Its SQL locks the current permission and session rows until
-	// the transaction commits, so a revocation cannot slip between the check and commit.
+	// the transaction commits, so a revocation cannot slip between the check and commit. tx must use READ COMMITTED
+	// isolation (other levels return an error before anything is written); a refusal is ErrPermissionDenied.
 	RequireInTx(ctx context.Context, tx pgx.Tx, intent HumanIntent) (HumanRef, error)
 }
 

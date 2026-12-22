@@ -540,3 +540,49 @@ func TestR_3_DownloadChecksGate(t *testing.T) {
 		}
 	}
 }
+
+// TestR_3_SealsAreBoundedAndAudited (review of 6043815): seal rows are permanent, so a namespace holds at most
+// MaxObjects of them (ErrStorageQuota beyond, nothing written); a new seal is audited, also for a key that never
+// existed; repeating a seal neither counts nor audits again.
+func TestR_3_SealsAreBoundedAndAudited(t *testing.T) {
+	f := newFixture(t, storage.Config{})
+	ctx := context.Background()
+	st := f.store("cap", storage.Limits{QuotaBytes: 1 << 20, MaxObjectBytes: 1 << 10, MaxObjects: 2})
+	auditCount := func() (n int, last module.AuditEntry) {
+		f.audit.mu.Lock()
+		defer f.audit.mu.Unlock()
+		for _, e := range f.audit.entries {
+			if e.Action == storage.AuditSeal {
+				n, last = n+1, e
+			}
+		}
+		return n, last
+	}
+	for _, k := range []string{"k1", "k2"} {
+		if err := module.SealAndDelete(ctx, st, k); err != nil {
+			t.Fatalf("seal %s: %v", k, err)
+		}
+	}
+	if n, last := auditCount(); n != 2 || last.Changes["namespace"] != f.ns+"cap" || last.Changes["key"] != "k2" {
+		t.Fatalf("seal audit = %d %+v", n, last)
+	}
+	if err := module.SealAndDelete(ctx, st, "k1"); err != nil {
+		t.Fatalf("repeated seal: %v", err)
+	}
+	if err := module.SealAndDelete(ctx, st, "k3"); !errors.Is(err, module.ErrStorageQuota) {
+		t.Fatalf("third seal = %v, want ErrStorageQuota", err)
+	}
+	if n, _ := auditCount(); n != 2 {
+		t.Fatalf("seal audits = %d, want 2", n)
+	}
+	var rows int
+	if err := f.pool.QueryRow(ctx, `SELECT count(*)::int FROM core.storage_objects WHERE namespace = $1 AND state = 'sealed'`, f.ns+"cap").Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 2 {
+		t.Fatalf("%d seal rows, want 2", rows)
+	}
+	if _, err := st.Put(ctx, "k3", strings.NewReader("x"), module.PutOptions{}); err != nil {
+		t.Fatalf("a refused seal left k3 fenced: %v", err)
+	}
+}

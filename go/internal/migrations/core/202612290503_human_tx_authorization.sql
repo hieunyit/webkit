@@ -1,7 +1,7 @@
 -- +goose Up
 -- CH05: single-use, transaction-bound human authorization proofs for isolated plugin writes.
-ALTER TABLE core.plugin_grants ADD COLUMN human_tx BOOLEAN NOT NULL DEFAULT FALSE;
-CREATE TABLE core.human_tx_proofs (
+ALTER TABLE core.plugin_grants ADD COLUMN IF NOT EXISTS human_tx BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS core.human_tx_proofs (
     id UUID PRIMARY KEY,
     plugin_id TEXT NOT NULL,
     transaction_id BIGINT NOT NULL,
@@ -16,7 +16,7 @@ CREATE TABLE core.human_tx_proofs (
     CHECK ((scope_module IS NULL) = (scope_kind IS NULL)),
     CHECK ((scope_module IS NULL) = (scope_id IS NULL))
 );
-CREATE INDEX human_tx_proofs_expiry ON core.human_tx_proofs (expires_at);
+CREATE INDEX IF NOT EXISTS human_tx_proofs_expiry ON core.human_tx_proofs (expires_at);
 REVOKE ALL ON core.human_tx_proofs FROM PUBLIC;
 -- +goose StatementBegin
 DO $$

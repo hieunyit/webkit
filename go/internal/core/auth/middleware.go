@@ -24,7 +24,10 @@ const (
 	requestKey
 )
 
-type requestInfo struct{ method, path string }
+type requestInfo struct {
+	method, path string
+	human        *humanAuditLog
+}
 
 // SessionFrom returns the cookie session (any state, incl. pending) the middleware resolved.
 func SessionFrom(ctx context.Context) (*Session, bool) {
@@ -191,7 +194,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		if a, ok := module.ActorFrom(ctx); ok {
 			middleware.SetLogActor(ctx, a.SubjectType, a.ID) // OPS-02: the access log runs outside this ctx
 		}
-		ctx = context.WithValue(ctx, requestKey, requestInfo{method: r.Method, path: apiPath(r)})
+		ctx = context.WithValue(ctx, requestKey, requestInfo{method: r.Method, path: apiPath(r), human: &humanAuditLog{}})
+		// human_tx outcomes are audited after the handler: its plugin transaction is closed by then.
+		defer s.flushHumanAudit(ctx)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
