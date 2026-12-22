@@ -114,3 +114,20 @@ proof written by an older process has none and is checked by the middleware only
 elevated intent finds no elevation (`module.ErrReauthenticationRequired`, which also matches
 `module.ErrPermissionDenied`). Older processes never provision `machine_tx`. Downgrading removes all machine
 credential bindings and requires fresh enrollment on upgrade.
+
+### Security review notes (machine_tx)
+
+An enrollment binds a runner only to a service account owned by the enrolling user. The host refuses another
+user's account before writing any proof, and `core_api.machine_require` repeats the check against the consumed human
+proof. It consumes that proof first, before any INSERT or UPDATE, and requires it to be an elevated
+`<plugin>:manage` proof for exactly the credential scope, so a refused human never sees a unique-slot conflict.
+Revocation needs the same proof but not ownership, so an administrator can revoke any runner in the scope.
+
+A credential is usable only while its plugin is `active` with `machine_tx` approved. While the plugin is `tripped`,
+`failed`, `missing` or `pending_approval`, authentication, renewal, enrollment exchange and `RequireInTx` all fail,
+and none of these states revokes anything. A manifest hash change moves the plugin to `pending_approval` while
+`machine_tx` stays in `approved_capabilities`: the credentials are kept and work again after re-approval, without
+re-enrollment, for at most their remaining 24-hour lifetime. Only disabling the plugin or removing the
+`machine_tx` approval retires credentials. Denials are logged as structured warnings (keys from the log allowlist,
+no secrets) and are not audited: there is no identified actor at the gate, and an audit row inside the plugin
+transaction would roll back with it.
