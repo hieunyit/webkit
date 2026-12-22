@@ -23,6 +23,12 @@ export function fallbackErrorCode(status: number): ApiProblem['code'] {
   return ERROR_CODES.INTERNAL;
 }
 
+/** Ghép thân lỗi của server lên fallback; bỏ null/undefined để không xoá title/status/code/request_id mặc định. */
+export function toProblem(body: unknown, fallback: ApiProblem): ApiProblem {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return fallback;
+  return { ...fallback, ...Object.fromEntries(Object.entries(body).filter(([, v]) => v !== null && v !== undefined)) };
+}
+
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
