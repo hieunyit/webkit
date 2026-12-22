@@ -116,10 +116,16 @@ func newGate(t *testing.T) *gateEnv {
 
 func (g *gateEnv) human(t *testing.T, fn func(context.Context, pgx.Tx) error) error {
 	t.Helper()
+	return g.humanAs(t, g.cookie, g.session, fn)
+}
+
+// humanAs runs fn in a plugin transaction on a POST request carrying the given user's cookie session.
+func (g *gateEnv) humanAs(t *testing.T, cookie string, session *auth.Session, fn func(context.Context, pgx.Tx) error) error {
+	t.Helper()
 	req := httptest.NewRequest("POST", "https://host/api/v1/p2iso/write", nil)
-	req.AddCookie(&http.Cookie{Name: g.svc.Cfg.CookieName, Value: g.cookie})
+	req.AddCookie(&http.Cookie{Name: g.svc.Cfg.CookieName, Value: cookie})
 	req.Header.Set("Origin", "https://host")
-	req.Header.Set("Csrf-Token", g.svc.CSRFToken(g.session))
+	req.Header.Set("Csrf-Token", g.svc.CSRFToken(session))
 	rec := httptest.NewRecorder()
 	var result error
 	entered := false

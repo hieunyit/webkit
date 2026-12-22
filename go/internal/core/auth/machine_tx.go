@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -11,6 +13,9 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/module"
 )
+
+// ErrMachineTxIsolation: like ErrHumanTxIsolation, machine proofs are visible only to a READ COMMITTED transaction.
+var ErrMachineTxIsolation = errors.New("machine_tx: the plugin transaction must use READ COMMITTED isolation")
 
 type machineAdapter struct {
 	s      *Service
@@ -58,9 +63,14 @@ func (a machineAdapter) RequireInTx(ctx context.Context, tx pgx.Tx, i module.Mac
 	if !ok || !trusted || !live || req.ctx.Err() != nil || actor != public || actor.SubjectType != OwnerServiceAccount || actor.ID != m.ServiceAccountID ||
 		req.method != http.MethodPost || actorctx.Plugin(ctx) != a.plugin || i.Permission != a.plugin+":runner" || i.Scope.Module != a.plugin ||
 		m.Scope != i.Scope || m.RunnerID != i.RunnerID || m.Env != i.Env || m.Protocol != i.Protocol {
+		// Not audited: no identified actor yet, and an audit row inside the plugin transaction would roll back with it.
+		a.s.Log.Warn("machine_tx denied", "plugin", a.plugin, "permission", i.Permission, "target_id", i.RunnerID, "reason", "intent")
 		return module.MachineRef{}, module.ErrPermissionDenied
 	}
 	if err := a.consume(ctx, tx, "require", m, nil, nil, nil); err != nil {
+		if errors.Is(err, module.ErrPermissionDenied) {
+			a.s.Log.Warn("machine_tx denied", "plugin", a.plugin, "permission", i.Permission, "target_id", i.RunnerID, "reason", "database")
+		}
 		return module.MachineRef{}, err
 	}
 	return m.MachineRef, nil
@@ -77,6 +87,13 @@ func (a machineAdapter) manage(ctx context.Context, tx pgx.Tx, i module.Enrollme
 	if i.Human.Scope == nil || !i.Human.RequireElevated || i.Human.Permission != a.plugin+":manage" ||
 		i.RunnerID == uuid.Nil || i.ServiceAccountID == uuid.Nil || i.Env == "" || i.Protocol == "" || (!revoke && (a.s.machineCA == nil || !actorctx.TransactionalReplay(ctx))) {
 		return module.EnrollmentRef{}, module.ErrPermissionDenied
+	}
+	// H-A: an enrollment binds a runner only to a service account the enrolling user owns. The SQL gate repeats the
+	// check against the consumed human proof; this host check refuses before any proof row is written.
+	if !revoke {
+		if err := a.ownsServiceAccount(ctx, i.ServiceAccountID); err != nil {
+			return module.EnrollmentRef{}, err
+		}
 	}
 	human, err := a.s.humanProof(ctx, tx, a.plugin, a.authz, i.Human)
 	if err != nil {
@@ -107,13 +124,35 @@ func (a machineAdapter) manage(ctx context.Context, tx pgx.Tx, i module.Enrollme
 	return ref, nil
 }
 
+// ownsServiceAccount reports ErrPermissionDenied unless the acting user owns the active service account.
+func (a machineAdapter) ownsServiceAccount(ctx context.Context, sa uuid.UUID) error {
+	actor, trusted := actorctx.From(ctx)
+	if !trusted || actor.SubjectType != "user" || actor.ID == uuid.Nil || a.s.DB == nil {
+		return module.ErrPermissionDenied
+	}
+	var owned bool
+	if err := a.s.DB.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM core.service_accounts
+ WHERE id = $1 AND owner_user_id = $2 AND status = 'active')`, sa, actor.ID).Scan(&owned); err != nil {
+		return err
+	}
+	if !owned {
+		a.s.Log.Warn("machine enrollment denied", "plugin", a.plugin, "user_id", actor.ID, "reason", "service_account_not_owned")
+		return module.ErrPermissionDenied
+	}
+	return nil
+}
+
 func (a machineAdapter) consume(ctx context.Context, tx pgx.Tx, action string, m machineRequest, human, hash, expiry any) error {
 	if tx == nil || a.s.DB == nil {
 		return module.ErrPermissionDenied
 	}
 	var txid int64
-	if err := tx.QueryRow(ctx, `SELECT txid_current()`).Scan(&txid); err != nil {
+	var isolation string
+	if err := tx.QueryRow(ctx, `SELECT txid_current(), current_setting('transaction_isolation')`).Scan(&txid, &isolation); err != nil {
 		return err
+	}
+	if isolation != "read committed" { // as for human_tx: a snapshot taken before the proof insert could never see it
+		return fmt.Errorf("%w (got %s)", ErrMachineTxIsolation, isolation)
 	}
 	proof := uuid.New()
 	_, err := a.s.DB.Exec(ctx, `INSERT INTO core.machine_tx_proofs
@@ -125,6 +164,8 @@ func (a machineAdapter) consume(ctx context.Context, tx pgx.Tx, action string, m
 	}
 	var runner uuid.UUID
 	if err := tx.QueryRow(ctx, `SELECT core_api.machine_require($1)`, proof).Scan(&runner); err != nil {
+		// A refused proof may stay unconsumed: remove it now rather than at expiry (SKIP LOCKED, never wait on tx).
+		a.s.dropMachineProof(ctx, proof)
 		if human == nil { // an enrollment maps the error through its human grant (audit, WK401)
 			return gateError(err)
 		}
@@ -134,6 +175,14 @@ func (a machineAdapter) consume(ctx context.Context, tx pgx.Tx, action string, m
 		return module.ErrPermissionDenied
 	}
 	return nil
+}
+
+// dropMachineProof removes a rejected machine proof at once, like dropProof for human proofs.
+func (s *Service) dropMachineProof(ctx context.Context, id uuid.UUID) {
+	if _, err := s.DB.Exec(context.WithoutCancel(ctx), `DELETE FROM core.machine_tx_proofs p USING (
+		SELECT id FROM core.machine_tx_proofs WHERE id = $1 FOR UPDATE SKIP LOCKED) x WHERE p.id = x.id`, id); err != nil {
+		s.Log.Warn("machine_tx proof cleanup failed", "err", err)
+	}
 }
 
 // CleanupMachineProofs deletes expired machine proofs in bounded batches, like CleanupHumanProofs.
