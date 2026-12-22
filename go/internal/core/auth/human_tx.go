@@ -12,7 +12,9 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/platform/db"
 )
 
 const humanProofTTL = "15 seconds"
@@ -236,6 +238,11 @@ func gateError(err error) error {
 		case "WK401":
 			return module.ErrReauthenticationRequired
 		}
+	}
+	if db.IsUniqueViolation(err) {
+		// machine_sa: the service account is already bound to another live runner. A 409, not a 500; the cause
+		// stays reachable for callers that inspect the SQLSTATE.
+		return apierr.AlreadyExists("").WithCause(err)
 	}
 	return err
 }
