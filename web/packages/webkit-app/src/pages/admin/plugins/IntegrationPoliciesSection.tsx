@@ -177,25 +177,31 @@ export default function IntegrationPoliciesSection() {
     queryKey: INTEGRATIONS_KEY,
     queryFn: () => pluginApi.integrations(api).then((r) => r.items),
   });
-  const [targetId, setTargetId] = useState<string | null>(null);
+  // Bản chính sách (và policy_hash) người duyệt thấy lúc mở hộp: duyệt luôn gửi đúng hash này, không đọc lại từ query.
+  const [target, setTarget] = useState<IntegrationPolicyStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const items = q.data ?? [];
-  // Luôn lấy bản mới nhất theo id: sau khi tải lại, hộp duyệt không giữ bản chính sách (policy_hash) cũ.
-  const target = items.find((it) => it.id === targetId) ?? null;
+  // Dữ liệu tải lại trong lúc hộp đang mở đổi hash: báo đã đổi và bắt mở lại, không duyệt hash chưa xem.
+  const live = target ? items.find((it) => it.id === target.id) : undefined;
+  const changed = !!target && !!live && live.policy_hash !== target.policy_hash;
   const close = () => {
-    setTargetId(null);
+    setTarget(null);
     setError(null);
   };
   const open = (it: IntegrationPolicyStatus) => {
     setError(null);
-    setTargetId(it.id);
+    setTarget(it);
   };
   if (q.isSuccess && items.length === 0) return null;
   const refresh = () =>
     void qc.invalidateQueries({ queryKey: INTEGRATIONS_KEY });
   const approve = async () => {
     if (!target) return;
+    if (changed) {
+      close();
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -245,7 +251,7 @@ export default function IntegrationPoliciesSection() {
         onConfirm={approve}
         danger={false}
         loading={busy}
-        error={error}
+        error={changed ? t("plugins.integrations.hashMismatch") : error}
         title={t("plugins.integrations.approveTitle", { id: target?.id ?? "" })}
         description={t("plugins.integrations.approveDesc")}
         confirmLabel={t("plugins.integrations.approve")}

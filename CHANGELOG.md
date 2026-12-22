@@ -8,6 +8,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Web (review 3, mức thấp): dashboard đang sửa nháp không còn ghép kết quả của bản đã lưu với widget nháp theo vị trí (ghép theo nguồn, widget chưa khớp hiện trạng thái đang tải, `aria-busy`); hộp duyệt chính sách integration chỉ gửi `policy_hash` lúc mở và báo phải mở lại nếu dữ liệu đã đổi; sửa nhanh trong `DataTable` không gửi lại giá trị đã bị từ chối khi blur; wildcard `datasets_read` không khớp dataset nào hiện nhãn rủi ro không xác định (vi + en).
 - Migrate đồng thời không còn treo (review R-10): migrator chờ khoá `core.locks` giữ một câu lệnh có snapshot, còn `CREATE INDEX CONCURRENTLY` của migrator đang giữ khoá chờ mọi snapshot cũ, nên hai bên chờ nhau tới hạn Job khi có hai migrator (Job và `migrate.on_start`, hay Job chạy lại) trên database mới hoặc bản có migration tạo index CONCURRENTLY. Bên chờ nay thử khoá theo từng lần ngắn (`lock_timeout` 200 ms). Test `TestR10_WaitingMigratorDoesNotBlockConcurrentIndex`.
 - Privacy đóng khi lỗi (review B2.1-B2.3): middleware thông báo dữ liệu cá nhân trả 503 `unavailable` (kèm `Retry-After`)
   khi không đọc được phiên bản thông báo hay xác nhận của người dùng, thay vì cho request đi qua. Job ẩn danh `audit_pii`
