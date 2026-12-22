@@ -42,7 +42,7 @@ export WEBKIT_SMTP_URL=${WEBKIT_SMTP_URL:-smtp://localhost:1025?tls=none}
 # Plugin (runbook §2.1b): mỗi plugin một login role webkit_plugin_<id>. Như production, mật khẩu đặt qua env (Helm Secret
 # <release>-plugin-db); `migrate` tạo/cập nhật role, grant và core_api allowlist, `serve` mở pool riêng bằng role đó.
 pw() { printf 'e2e-%s-%s' "$1" "$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"; }
-export WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(pw inventory)" WEBKIT_PLUGIN_E2EDEP_DB_PASSWORD="$(pw e2edep)" WEBKIT_PLUGIN_REPORTS_DB_PASSWORD="$(pw reports)"
+export WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(pw inventory)" WEBKIT_PLUGIN_E2EDEP_DB_PASSWORD="$(pw e2edep)"
 cd "$ROOT"
 # Role ít quyền như production: lỗi thiếu quyền (SQLSTATE 42501) phải lộ ra ở đây, không phải sau khi triển khai.
 ADMIN_URL=$WEBKIT_DB_URL; MPW=$(pw migrate); APW=$(pw app)
