@@ -664,3 +664,7 @@ Chi tiết: plugin-contract.md mục R.
 - **Lỗi DB:** SQLSTATE 42501 của `human_require` thành `module.ErrPermissionDenied` (vẫn đóng khi lỗi); lỗi khác (deadlock, mạng) giữ nguyên.
 - **Audit:** `auth.human_tx_authorized` / `auth.human_tx_denied` ghi sau khi handler trả về (middleware auth), mỗi mục một giao dịch, tối đa 16 mục mỗi request. Không ghi trong lúc giao dịch plugin đang mở: nó có thể giữ khoá chuỗi audit (plugin ghi audit trước `RequireInTx`), một kết nối thứ hai chờ khoá đó sẽ khoá chết với chính request. Không ghi khi chưa xác định được người dùng phiên cookie (bearer, job, thiếu route plugin).
 - **Seal:** dòng `sealed` không bao giờ rời namespace nên có giới hạn riêng bằng `max_objects` (không trừ vào số object sống: seal không giữ byte), đếm ở `core.storage_namespaces.sealed` dưới khoá namespace. Seal mới (kể cả khoá chưa tồn tại) ghi audit `storage.object.seal`.
+
+## 2026-12-22: trợ năng web (review 4)
+- **Viền control:** token riêng `--wk-control-border` (light `#7b8494`, dark `#6b7686`, >= 3:1 trên bg/surface/subtle) chỉ cho ô nhập, checkbox và `Switch` tắt. Không làm đậm `--wk-border` vì thẻ và đường kẻ không phải ranh giới duy nhất của một control (WCAG 1.4.11 không đòi).
+- **`Alert`:** role mặc định theo biến thể (`danger`/`warning` là `alert`, còn lại `status`); `role` do caller truyền vẫn thắng.

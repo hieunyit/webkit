@@ -12,6 +12,7 @@ interface TopbarProps {
   unreadLabel: string;
   unreadCount: number;
   menuExpanded: boolean;
+  sidebarCollapsed: boolean;
   contextSlot?: React.ReactNode;
   actionsSlot?: React.ReactNode;
   userMenu: React.ReactNode;
@@ -31,6 +32,7 @@ export function Topbar({
   unreadLabel,
   unreadCount,
   menuExpanded,
+  sidebarCollapsed,
   contextSlot,
   actionsSlot,
   userMenu,
@@ -56,7 +58,7 @@ export function Topbar({
       >
         <Menu className="h-[18px] w-[18px]" aria-hidden="true" />
       </Button>
-      <div className="flex shrink-0 items-center gap-2 md:w-[var(--wk-sidebar-width)]">
+      <div className={cn('flex shrink-0 items-center gap-2', !sidebarCollapsed && 'md:w-[var(--wk-sidebar-width)]')}>
         <button
           type="button"
           onClick={onHome}
