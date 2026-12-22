@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -261,5 +263,53 @@ func TestB2_3_AnonymizeUserFailureAbortsAndIsAudited(t *testing.T) {
 	_ = pool.QueryRow(ctx, `SELECT count(*) FROM core.audit_events WHERE action='privacy.anonymize' AND target_id=$1 AND result='failure'`, user).Scan(&failures)
 	if failures != 1 {
 		t.Fatalf("failed anonymization must be audited once, got %d", failures)
+	}
+}
+
+// Review3: the managed privacy pool must not be trusted to be the privacy login. A WEBKIT_DB_PRIVACY_URL that logs in
+// with the app login (not a member of webkit_privacy) fails closed instead of scrubbing with the app's rights.
+func TestB2_1_PrivacyURLWithAppLoginFailsClosed(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	const role = "wk_r3b_applogin"
+	for _, q := range []string{
+		`DROP OWNED BY ` + role, `DROP ROLE IF EXISTS ` + role,
+	} {
+		_, _ = pool.Exec(ctx, q)
+	}
+	if _, err := pool.Exec(ctx, `CREATE ROLE `+role+` LOGIN PASSWORD 'r3b'`); err != nil {
+		t.Skipf("cannot create test role: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DROP OWNED BY `+role)
+		_, _ = pool.Exec(context.Background(), `DROP ROLE IF EXISTS `+role)
+	})
+	// Direct rights wide enough that the scrub would succeed if it ran as this login.
+	if _, err := pool.Exec(ctx, `GRANT USAGE ON SCHEMA core TO `+role+`;
+GRANT SELECT ON ALL TABLES IN SCHEMA core TO `+role+`; GRANT UPDATE ON core.audit_pii, core.anonymization_requests TO `+role); err != nil {
+		t.Fatal(err)
+	}
+	amod, pmod, _ := b2App(t, pool)
+	user := b2User(t, pool, "disabled")
+	b2AuditAs(t, amod, pool, user, "Chrome/120")
+
+	u, err := url.Parse(os.Getenv("WEBKIT_TEST_DB"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(role, "r3b")
+	pp, err := db.Connect(ctx, u.String(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pp.Close()
+	svc := pmod.Service()
+	svc.PrivacyDB = pp
+	_, err = svc.AnonymizeAuditPII(ctx, user)
+	if err == nil || !strings.Contains(err.Error(), "webkit_privacy") {
+		t.Fatalf("scrub on a privacy pool whose login is not webkit_privacy must fail closed, err=%v", err)
+	}
+	if scrubbed, _ := b2Scrubbed(t, pool, user); scrubbed != 0 {
+		t.Fatalf("%d rows scrubbed with app rights", scrubbed)
 	}
 }
