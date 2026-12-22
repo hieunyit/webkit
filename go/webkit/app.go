@@ -261,7 +261,7 @@ var (
 
 // Serve starts Runners (workers) and the HTTP server after Start, until ctx is done; it shuts down gracefully.
 func (a *App) Serve(ctx context.Context) error {
-	tlsConfig, err := machineTLS()
+	tlsConfig, err := machineTLS(a.cfg)
 	if err != nil {
 		return err
 	}
@@ -369,8 +369,11 @@ func (a *App) Serve(ctx context.Context) error {
 
 // machineTLS preserves the existing HTTP listener unless the operator
 // configures direct HTTPS. Missing files never silently downgrade to HTTP.
-func machineTLS() (*tls.Config, error) {
-	cert, key, ca, sign := os.Getenv("WEBKIT_TLS_CERT_FILE"), os.Getenv("WEBKIT_TLS_KEY_FILE"), os.Getenv("WEBKIT_MACHINE_CA_FILE"), os.Getenv("WEBKIT_MACHINE_CA_KEY_FILE")
+func machineTLS(cfg *config.Config) (*tls.Config, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	cert, key, ca, sign := cfg.TLS.CertFile, cfg.TLS.KeyFile, cfg.MachineCA.File, cfg.MachineCA.KeyFile
 	if cert == "" && key == "" && ca == "" && sign == "" {
 		return nil, nil
 	}

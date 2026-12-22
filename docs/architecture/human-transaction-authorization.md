@@ -83,8 +83,9 @@ write the domain audit entry, and call `Deps.Machines.CreateEnrollmentInTx` with
 Return the enrollment token only after commit. TransactionalReplay bypasses the HTTP idempotency store and sets
 `Cache-Control: no-store`. A handler that needs duplicate suppression must implement it inside its own transaction.
 
-Serve the API over direct TLS 1.3 with `WEBKIT_TLS_CERT_FILE`, `WEBKIT_TLS_KEY_FILE`, `WEBKIT_MACHINE_CA_FILE`
-and `WEBKIT_MACHINE_CA_KEY_FILE`. The machine CA is dedicated to client authentication. Configure the same
+Serve the API over direct TLS 1.3 with `tls.cert_file`, `tls.key_file`, `machine_ca.file` and
+`machine_ca.key_file` (env `WEBKIT_TLS_CERT_FILE`, `WEBKIT_TLS_KEY_FILE`, `WEBKIT_MACHINE_CA_FILE` and
+`WEBKIT_MACHINE_CA_KEY_FILE`). All four are required together and must be readable files, or startup fails. The machine CA is dedicated to client authentication. Configure the same
 signer on every replica. A reverse proxy must pass the TLS connection through to this listener. Configure the
 runner to verify the server hostname and chain. The default HTTP listener cannot issue or accept machine credentials.
 

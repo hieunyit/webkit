@@ -115,7 +115,7 @@ func (c *Module) Init(ctx context.Context, d module.Deps) error {
 		return err
 	}
 	s.Audit, s.Settings, s.Notify = d.Audit, d.Settings, d.Notify
-	if err := s.LoadMachineCA(os.Getenv("WEBKIT_MACHINE_CA_FILE"), os.Getenv("WEBKIT_MACHINE_CA_KEY_FILE")); err != nil {
+	if err := s.LoadMachineCA(cfg.MachineCA.File, cfg.MachineCA.KeyFile); err != nil {
 		return err
 	}
 	if d.Clock != nil {
