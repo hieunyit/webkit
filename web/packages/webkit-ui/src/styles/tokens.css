@@ -38,6 +38,8 @@
   --wk-muted-fg: #5c6370;
   --wk-muted: #f2f4f7; /* alias for subtle surface hover compatibility */
   --wk-border: #e3e8ef;
+  /* Sole boundary of form controls: >= 3:1 on bg/surface/subtle (WCAG 1.4.11). Cards/dividers keep --wk-border. */
+  --wk-control-border: #7b8494;
 
   /* Brand tokens (project overridable, WCAG AA checked) */
   --wk-primary: #1d5fd1;
@@ -150,6 +152,7 @@
   --wk-muted-fg: #949eae;
   --wk-muted: #1b222b;
   --wk-border: #262e39;
+  --wk-control-border: #6b7686;
 
   --wk-primary: #5b97ff;
   --wk-primary-fg: #0d1015;
@@ -221,7 +224,8 @@ input[type='radio'] {
 
 /* Khoá cuộn nền khi mở hộp thoại: react-remove-scroll (Radix) chèn quy tắc này bằng <style>, bị CSP production
    (style-src 'self') chặn; thuộc tính data-scroll-locked vẫn được đặt nên chỉ cần quy tắc tĩnh. */
-body[data-scroll-locked] {
+body[data-scroll-locked],
+body[data-wk-drawer-locked] {
   overflow: hidden !important;
   overscroll-behavior: contain;
 }

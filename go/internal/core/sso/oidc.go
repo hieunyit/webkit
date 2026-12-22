@@ -37,6 +37,10 @@ func (r *runtime) connect(ctx context.Context) (*oidc.Provider, error) {
 	if r.oidcP != nil {
 		return r.oidcP, nil
 	}
+	// Before discovery: outside dev nothing is fetched over plain HTTP. Private addresses stay allowed (on-prem IdPs).
+	if err := validateOIDCEndpoint(r.p.Issuer, r.p.AllowInsecure); err != nil {
+		return nil, fmt.Errorf("OIDC issuer: %w", err)
+	}
 	p, err := oidc.NewProvider(ctx, r.p.Issuer)
 	if err != nil {
 		return nil, err

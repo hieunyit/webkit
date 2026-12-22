@@ -86,6 +86,7 @@ export function PluginSurface({
   onError?: PluginErrorBoundaryProps['onError'];
 }) {
   const [attempt, setAttempt] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- attempt: a retry needs a new lazy() so the loader runs again
   const Comp = useMemo(() => lazy(loader), [loader, attempt]);
   return (
     <PluginErrorBoundary pluginId={pluginId} fallback={crash} onError={onError} onRetry={() => setAttempt(attempt + 1)}>

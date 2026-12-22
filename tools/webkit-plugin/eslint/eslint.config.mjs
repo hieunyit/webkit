@@ -10,6 +10,7 @@ import { pluginRules } from './index.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const requireWeb = createRequire(path.join(root, 'web', 'package.json'));
 const tsParser = requireWeb('@typescript-eslint/parser');
+const reactHooks = requireWeb('eslint-plugin-react-hooks');
 
 /** Plugin ids whose plugin.yaml says `isolation: trusted` (R1): their rules only warn. */
 export function trustedPlugins(dir = path.join(root, 'plugins')) {
@@ -25,10 +26,15 @@ export function trustedPlugins(dir = path.join(root, 'plugins')) {
 const EXT = '{ts,tsx,js,jsx,mjs,mts,cts,cjs}';
 const trusted = trustedPlugins();
 
+// Only rules-of-hooks: it has no legitimate exception, which matters because inline disables are off for plugins.
+const hooks = (files, severity) => ({ files, plugins: { 'react-hooks': reactHooks }, rules: { 'react-hooks/rules-of-hooks': severity } });
+
 export default [
   // T4: nothing of a plugin is ignored, generated schema files included (a hand-edited one would be a way around).
   { ignores: ['**/node_modules/**'] },
   ...pluginRules({ files: [`plugins/*/frontend/**/*.${EXT}`], parser: tsParser }),
+  hooks([`plugins/*/frontend/**/*.${EXT}`], 'error'),
   // Later blocks win: a trusted plugin's frontend gets the same rules as warnings.
   ...(trusted.length ? pluginRules({ files: trusted.map((id) => `plugins/${id}/frontend/**/*.${EXT}`), parser: tsParser, severity: 'warn' }) : []),
+  ...(trusted.length ? [hooks(trusted.map((id) => `plugins/${id}/frontend/**/*.${EXT}`), 'warn')] : []),
 ];

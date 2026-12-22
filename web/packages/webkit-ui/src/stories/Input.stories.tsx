@@ -31,7 +31,7 @@ export const ReadOnly: Story = {
   ),
 };
 export const TextareaAndChecks: Story = {
-  render: () => {
+  render: function Render() {
     const [on, setOn] = useState(true);
     return (
       <div className="flex max-w-sm flex-col gap-3">

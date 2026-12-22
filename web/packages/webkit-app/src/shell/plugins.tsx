@@ -66,7 +66,7 @@ export function useActiveModules(): WebkitModule[] {
   }, [runtime, plugins, enabled]);
   return useMemo(
     () => (plugins.length ? [...modules, ...plugins.filter((p) => isPluginEnabled(enabled, p.id) && isReady(pluginI18n(runtime, p)))] : modules),
-    // loads: tính lại khi i18n của plugin vừa nạp xong
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loads: recompute once a plugin's i18n has finished loading
     [runtime, modules, plugins, enabled, loads],
   );
 }

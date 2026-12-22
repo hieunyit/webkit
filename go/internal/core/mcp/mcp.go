@@ -343,46 +343,45 @@ func (m *Module) Handler() http.Handler { return http.HandlerFunc(m.serveMCP) }
 
 func (m *Module) serveMCP(w http.ResponseWriter, r *http.Request) {
 	if !m.enabled(r.Context()) || m.server == nil {
-		http.NotFound(w, r)
+		apierr.Write(w, r, apierr.New(apierr.CodeNotFound))
 		return
 	}
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", http.MethodPost)
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		apierr.Write(w, r, apierr.New(apierr.CodeMethodNotAllowed))
 		return
 	}
 	if !validOrigin(r, m.cfg.App.BaseURL) {
-		http.Error(w, "origin not allowed", http.StatusForbidden)
+		apierr.Write(w, r, apierr.PermissionDenied("").WithDetail("Origin not allowed"))
 		return
 	}
 	mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mediaErr != nil || mediaType != "application/json" {
-		http.Error(w, "application/json required", http.StatusUnsupportedMediaType)
+		apierr.Write(w, r, apierr.New(apierr.CodeUnsupportedMediaType).WithDetail("Content-Type must be application/json"))
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	if r.Header.Get("Cookie") != "" {
-		http.Error(w, "MCP requires a user API token", http.StatusBadRequest)
+		apierr.Write(w, r, apierr.InvalidRequest("MCP requires a user API token; cookies are not accepted"))
 		return
 	}
 	if _, present := r.URL.Query()["access_token"]; present {
-		http.Error(w, "access token in query is not accepted", http.StatusBadRequest)
+		apierr.Write(w, r, apierr.InvalidRequest("Access token in query is not accepted"))
 		return
 	}
 	token, ok := auth.TokenFrom(r.Context())
 	actor, hasActor := module.ActorFrom(r.Context())
 	if !ok || token.OwnerType != auth.OwnerUser || !hasActor || actor.SubjectType != "user" || actor.ID != token.OwnerID {
-		http.Error(w, "MCP requires a user-owned Webkit API token", http.StatusUnauthorized)
+		apierr.Write(w, r, apierr.Unauthenticated().WithDetail("MCP requires a user-owned Webkit API token"))
 		return
 	}
 	if !m.canConnect(r.Context()) {
-		http.Error(w, "MCP permission denied", http.StatusForbidden)
+		apierr.Write(w, r, apierr.PermissionDenied("mcp:connect"))
 		return
 	}
 	user, err := m.deps.Users.Get(r.Context(), token.OwnerID)
 	if err != nil || user == nil || user.Status != "active" {
-		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-		w.WriteHeader(http.StatusUnauthorized)
+		apierr.Write(w, r, apierr.Unauthenticated().WithHeader("WWW-Authenticate", `Bearer error="invalid_token"`))
 		return
 	}
 	m.server.ServeHTTP(w, r)
