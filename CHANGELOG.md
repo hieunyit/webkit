@@ -8,6 +8,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- Web (review 3, mức thấp): dashboard đang sửa nháp không còn ghép kết quả của bản đã lưu với widget nháp theo vị trí (ghép theo nguồn, widget chưa khớp hiện trạng thái đang tải, `aria-busy`); hộp duyệt chính sách integration chỉ gửi `policy_hash` lúc mở và báo phải mở lại nếu dữ liệu đã đổi; sửa nhanh trong `DataTable` không gửi lại giá trị đã bị từ chối khi blur; wildcard `datasets_read` không khớp dataset nào hiện nhãn rủi ro không xác định (vi + en).
 - `webkit-plugin check`, gợi ý `perf/n-plus-one`: nhận helper truy vấn bắc cầu (helper gọi helper gọi query, tới điểm cố định), helper nằm trong function literal (gọi ngay hoặc gán vào biến) và helper ở package khác của cùng plugin (analysis fact); nhận thêm `Exec`, `QueryFunc`, `SendBatch`, `CopyFrom` của pgx trong vòng lặp. Testdata `plugins/hints/backend/loops.go`. Test frontend của plugin đã được vitest thu thập (đã kiểm chứng), không đổi cấu hình.
 - Kiểm tra TLS production của `db.url`, `db.migrate_url` và `db.listen_url` đọc `sslmode` đầu tiên trong DSN, còn pgx dùng giá trị cuối (và hiểu `ssl=true` ở cuối là `sslmode=require`). DSN như `?sslmode=verify-full&sslmode=disable` qua được kiểm tra nhưng kết nối không TLS. Giờ cả ba key được kiểm theo cấu hình TLS mà pgx thực sự dùng, trên mọi host, giống `db.privacy_url`.
 - Nâng `jsdom` (chỉ dùng cho test) từ 25.0.1 lên 31.3.0 để có `parse5` 8.1.1, vá GHSA-wp8c-jm64-5g84 (DoS do ghép low-surrogate sai), lỗ hổng làm bước `npm audit` của CI fail.

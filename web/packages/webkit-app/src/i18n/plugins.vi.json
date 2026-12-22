@@ -114,6 +114,7 @@
       "removed": "Bỏ",
       "pii": "dữ liệu cá nhân: {{fields}}",
       "riskLevel": "Rủi ro {{level}}",
+      "riskUnknown": "Rủi ro không xác định",
       "personalField": {
         "name": "tên",
         "email": "e-mail",

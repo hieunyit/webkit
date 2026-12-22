@@ -114,6 +114,7 @@
       "removed": "Removed",
       "pii": "personal data: {{fields}}",
       "riskLevel": "Risk {{level}}",
+      "riskUnknown": "Risk unknown",
       "personalField": {
         "name": "name",
         "email": "e-mail",

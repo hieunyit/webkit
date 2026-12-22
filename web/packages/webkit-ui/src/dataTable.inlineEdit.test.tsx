@@ -45,6 +45,21 @@ describe('DataTable inline edit', () => {
     await waitFor(() => expect(onInlineEdit).toHaveBeenCalledTimes(2));
   });
 
+  it('blur after a failed save does not resend the rejected value; a changed value or Enter does', async () => {
+    const onInlineEdit = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
+    const input = setup(onInlineEdit);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(onInlineEdit).toHaveBeenCalledTimes(1));
+    fireEvent.blur(screen.getByDisplayValue('New'));
+    fireEvent.blur(screen.getByDisplayValue('New'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(onInlineEdit).toHaveBeenCalledTimes(1);
+    expect(screen.getByDisplayValue('New')).toBeInTheDocument();
+    fireEvent.change(screen.getByDisplayValue('New'), { target: { value: 'Newer' } });
+    fireEvent.blur(screen.getByDisplayValue('Newer'));
+    await waitFor(() => expect(onInlineEdit).toHaveBeenCalledTimes(2));
+  });
+
   it('Escape cancels without saving', () => {
     const onInlineEdit = vi.fn().mockResolvedValue(undefined);
     const input = setup(onInlineEdit);
