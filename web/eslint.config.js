@@ -1,6 +1,7 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import boundaries from 'eslint-plugin-boundaries';
+import reactHooks from 'eslint-plugin-react-hooks';
 
 export default tseslint.config(
   {
@@ -12,6 +13,7 @@ export default tseslint.config(
     files: ['packages/**/*.{ts,tsx}', 'apps/**/*.{ts,tsx}'],
     plugins: {
       boundaries,
+      'react-hooks': reactHooks,
     },
     settings: {
       // Resolver TS: bắt cả import chéo không đuôi (`../other`), alias và đường dẫn tương đối vào packages/*/src.
@@ -40,6 +42,9 @@ export default tseslint.config(
       ],
     },
     rules: {
+      // Only the two classic rules; the React Compiler rules of `recommended` are not enabled.
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'error',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       '@typescript-eslint/no-explicit-any': 'off',
       'no-restricted-imports': [

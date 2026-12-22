@@ -41,6 +41,7 @@ export function useRoleDescription() {
       }
       return role.description ?? '';
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- language change must give a new callback
     [t, lang],
   );
 }

@@ -208,7 +208,7 @@ export function ReportBuilder({ report, onDone }: { report?: Report; onDone: (id
       Infinity,
     ),
   });
-  const datasetRows = datasets.data?.rows ?? [];
+  const datasetRows = useMemo(() => datasets.data?.rows ?? [], [datasets.data]);
   const byID = useMemo(() => new Map(datasetRows.map((d) => [d.id, d] as const)), [datasetRows]);
   const label = (x?: { vi: string; en: string }) => (x ? x[lang] : '');
   const isDirty = JSON.stringify({ name, description, shared, chart, drafts }) !== JSON.stringify(initialValues.current);

@@ -17,12 +17,14 @@ const baseAuth = {
 };
 
 function ListPage() {
-  const { scope, setScope } = useAuth();
+  const { scope, setScope, user, refreshSession } = useAuth();
   const [url, setUrl] = useUrlState({ q: { default: '' }, page_token: { default: '' } });
   const pg = useUrlPagination(url.page_token, setUrl as never, 'tok-next');
   return (
     <div>
       <p data-testid="scope">{scope ?? 'none'}</p>
+      <p data-testid="user">{user?.id ?? 'none'}</p>
+      <button onClick={() => void refreshSession()}>refresh-session</button>
       <p data-testid="token">{url.page_token || 'first'}</p>
       <button onClick={() => setScope('c2')}>scope-c2</button>
       <button onClick={pg.onNextPage}>next</button>
@@ -84,6 +86,33 @@ describe('UI-06: scope và page_token trên URL', () => {
     fireEvent.click(screen.getByText('filter'));
     await waitFor(() => expect(history.location.search).toContain('q=abc'));
     expect(history.location.search).not.toContain('page_token');
+  });
+});
+
+describe('UI-06: đổi tài khoản (tab khác đăng nhập người khác)', () => {
+  const bob = { ...baseAuth.user, id: 'u2', email: 'b@x.io', name: 'Bob' };
+  const asBob = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith('/auth/sessions/current')) return jsonRes({ id: 's2', status: 'active', csrf_token: 'csrf2', user: bob });
+    if (url.endsWith('/me')) return jsonRes(bob);
+    if (url.includes('permissions')) return jsonRes({ permissions: ['resource:read'] });
+    return jsonRes({ items: [], unread_count: 0 });
+  }) as typeof fetch;
+
+  it.each([
+    ['chưa chọn scope nào', '/res'],
+    ['đang có scope của người cũ', '/res?scope=c1'],
+  ])('lần chọn scope đầu tiên của người mới được giữ (%s)', async (_name, entry) => {
+    const { App, history } = setup({ entry, page: async () => ({ default: ListPage }), fetchImpl: asBob });
+    render(<App />);
+    fireEvent.click(await screen.findByText('refresh-session'));
+    await waitFor(() => expect(screen.getByTestId('user')).toHaveTextContent('u2'));
+    await waitFor(() => expect(history.location.search).not.toContain('scope='));
+    expect(screen.getByTestId('scope')).toHaveTextContent('none');
+
+    fireEvent.click(await screen.findByText('scope-c2'));
+    await waitFor(() => expect(history.location.search).toContain('scope=c2'));
+    expect(screen.getByTestId('scope')).toHaveTextContent('c2');
   });
 });
 
