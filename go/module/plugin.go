@@ -128,6 +128,8 @@ type Capabilities struct {
 	// HumanTx allows the plugin to request transaction-bound human authorization through Deps.Human.
 	// This is a separate reviewed capability from route permissions and audit writes.
 	HumanTx bool `yaml:"human_tx" json:"human_tx,omitempty"`
+	// MachineTx enables the separately approved machine credential adapter for isolated plugins.
+	MachineTx bool `yaml:"machine_tx" json:"machine_tx,omitempty"`
 	// Storage is the plugin's object-store quota (R3, Deps.Storage); nil = no storage. A pointer with omitempty so the
 	// approval hash of a plugin without storage is unchanged.
 	Storage *StorageCapability `yaml:"storage" json:"storage,omitempty"`
@@ -470,6 +472,9 @@ func (m *PluginManifest) validateIsolation(bad func(string, ...any)) {
 	}
 	c := m.Capabilities
 	if iso != IsolationIsolated {
+		if c.MachineTx {
+			bad("capabilities.machine_tx is for isolation: isolated only")
+		}
 		if c.HumanTx {
 			bad("capabilities.human_tx is for isolation: isolated only (the transaction check requires a plugin database role)")
 		}

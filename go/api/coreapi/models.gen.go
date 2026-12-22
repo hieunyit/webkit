@@ -2591,6 +2591,24 @@ type LoginEvent struct {
 	UserAgent  string    `json:"user_agent"`
 }
 
+// MachineCredential defines model for MachineCredential.
+type MachineCredential struct {
+	CertificatePem string             `json:"certificate_pem"`
+	Env            string             `json:"env"`
+	ExpiresAt      time.Time          `json:"expires_at"`
+	Generation     int64              `json:"generation"`
+	ScopeId        openapi_types.UUID `json:"scope_id"`
+	Token          string             `json:"token"`
+}
+
+// MachineExchange defines model for MachineExchange.
+type MachineExchange struct {
+	// CsrPem Signed P-256 CSR in PEM format
+	CsrPem   string             `json:"csr_pem"`
+	PluginId string             `json:"plugin_id"`
+	RunnerId openapi_types.UUID `json:"runner_id"`
+}
+
 // Me Hồ sơ của chính người dùng hiện tại (User kèm is_super_admin và version)
 type Me struct {
 	// AnonymizedAt RFC 3339 UTC có hậu tố Z
@@ -2913,6 +2931,9 @@ type PluginCapabilities struct {
 	// Integrations A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai
 	Integrations *[]string `json:"integrations,omitempty"`
 	Jobs         []string  `json:"jobs"`
+
+	// MachineTx Verify a dedicated machine credential in the plugin transaction
+	MachineTx *bool `json:"machine_tx,omitempty"`
 
 	// McpTools MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai
 	McpTools     *[]string `json:"mcp_tools,omitempty"`
@@ -5489,6 +5510,12 @@ type ConfirmEmailChangeJSONRequestBody ConfirmEmailChangeJSONBody
 
 // AcceptInvitationJSONRequestBody defines body for AcceptInvitation for application/json ContentType.
 type AcceptInvitationJSONRequestBody AcceptInvitationJSONBody
+
+// EnrollMachineJSONRequestBody defines body for EnrollMachine for application/json ContentType.
+type EnrollMachineJSONRequestBody = MachineExchange
+
+// RenewMachineJSONRequestBody defines body for RenewMachine for application/json ContentType.
+type RenewMachineJSONRequestBody = MachineExchange
 
 // RequestPasswordResetJSONRequestBody defines body for RequestPasswordReset for application/json ContentType.
 type RequestPasswordResetJSONRequestBody RequestPasswordResetJSONBody

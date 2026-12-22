@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/auth/machine-enrollments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cấp chứng thư cho runner
+         * @description Exchange the one-use enrollment token over direct TLS for a client certificate and dedicated bearer.
+         */
+        post: operations["enrollMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/machine-renewals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Gia hạn chứng thư runner
+         * @description During the last 12 hours of the credential lifetime, rotate the current client certificate and matching bearer atomically.
+         */
+        post: operations["renewMachine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/sessions": {
         parameters: {
             query?: never;
@@ -2625,6 +2665,24 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        MachineExchange: {
+            plugin_id: string;
+            /** Format: uuid */
+            runner_id: string;
+            /** @description Signed P-256 CSR in PEM format */
+            csr_pem: string;
+        };
+        MachineCredential: {
+            certificate_pem: string;
+            token: string;
+            /** Format: int64 */
+            generation: number;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: uuid */
+            scope_id: string;
+            env: string;
+        };
         NotificationPreference: {
             type: string;
             readonly label?: {
@@ -3450,6 +3508,8 @@ export interface components {
             slots: string[];
             settings: string[];
             notify: boolean;
+            /** @description Verify a dedicated machine credential in the plugin transaction */
+            machine_tx?: boolean;
             /** @description Experimental CH05: allows sensitive writes to bind a live cookie-session user to the plugin transaction; only when declared */
             human_tx?: boolean;
             /** @description R1: "<plugin>.<object>" đọc được (SELECT trên <plugin>_api.<object>); chỉ có khi khai */
@@ -4156,6 +4216,80 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    enrollMachine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MachineExchange"];
+            };
+        };
+        responses: {
+            /** @description Single-disclosure credential, valid for 24 hours */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineCredential"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            /** @description Credential issuance unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    renewMachine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MachineExchange"];
+            };
+        };
+        responses: {
+            /** @description Single-disclosure credential, valid for 24 hours */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineCredential"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            422: components["responses"]["ValidationFailed"];
+            429: components["responses"]["RateLimited"];
+            /** @description Credential issuance unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     createSession: {
         parameters: {
             query?: never;

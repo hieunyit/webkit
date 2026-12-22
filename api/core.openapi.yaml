@@ -148,6 +148,85 @@ paths:
   # =========================================================================
   # 8.1 Xác thực /auth
   # =========================================================================
+  /auth/machine-enrollments:
+    post:
+      operationId: enrollMachine
+      summary: Cấp chứng thư cho runner
+      x-summary-en: Enroll a runner
+      description: Exchange the one-use enrollment token over direct TLS for a client certificate and dedicated bearer.
+      tags: [auth]
+      x-public: true
+      security:
+        - MachineEnrollment: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MachineExchange'
+      responses:
+        '200':
+          description: Single-disclosure credential, valid for 24 hours
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MachineCredential'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          description: Credential issuance unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
+  /auth/machine-renewals:
+    post:
+      operationId: renewMachine
+      summary: Gia hạn chứng thư runner
+      x-summary-en: Renew runner credentials
+      description: During the last 12 hours of the credential lifetime, rotate the current client certificate and matching bearer atomically.
+      tags: [auth]
+      x-public: true
+      security:
+        - MachineBearer: []
+          MachineMTLS: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MachineExchange'
+      responses:
+        '200':
+          description: Single-disclosure credential, valid for 24 hours
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MachineCredential'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          description: Credential issuance unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+
   /auth/sessions:
     post:
       operationId: createSession
@@ -7649,6 +7728,17 @@ paths:
 
 components:
   securitySchemes:
+    MachineEnrollment:
+      type: http
+      scheme: bearer
+      description: One-time wken_ enrollment token
+    MachineBearer:
+      type: http
+      scheme: bearer
+      description: Dedicated wkmt_ machine credential
+    MachineMTLS:
+      type: mutualTLS
+      description: Current machine certificate verified by the direct TLS listener
     SessionCookie:
       type: apiKey
       in: cookie
@@ -7921,6 +8011,25 @@ components:
             $ref: '#/components/schemas/Problem'
 
   schemas:
+    MachineExchange:
+      type: object
+      required: [plugin_id, runner_id, csr_pem]
+      additionalProperties: false
+      properties:
+        plugin_id: {type: string, minLength: 1}
+        runner_id: {type: string, format: uuid}
+        csr_pem: {type: string, description: Signed P-256 CSR in PEM format}
+    MachineCredential:
+      type: object
+      required: [certificate_pem, token, generation, expires_at, scope_id, env]
+      additionalProperties: false
+      properties:
+        certificate_pem: {type: string}
+        token: {type: string}
+        generation: {type: integer, format: int64}
+        expires_at: {type: string, format: date-time}
+        scope_id: {type: string, format: uuid}
+        env: {type: string}
     NotificationPreference:
       type: object
       required: [type]
@@ -9916,6 +10025,9 @@ components:
         slots: {type: array, items: {type: string}}
         settings: {type: array, items: {type: string}}
         notify: {type: boolean}
+        machine_tx:
+          description: Verify a dedicated machine credential in the plugin transaction
+          type: boolean
         human_tx:
           description: 'Experimental CH05: allows sensitive writes to bind a live cookie-session user to the plugin transaction; only when declared'
           type: boolean

@@ -61,7 +61,7 @@ func IntersectCapabilities(c, approved module.Capabilities) module.Capabilities 
 		CoreReferences: keepOpt(c.CoreReferences, approved.CoreReferences),
 		Integrations:   keepOpt(c.Integrations, approved.Integrations), // A4
 		PersonalData:   c.PersonalData && approved.PersonalData, Search: c.Search && approved.Search,
-		Notify: c.Notify && approved.Notify, HumanTx: c.HumanTx && approved.HumanTx,
+		Notify: c.Notify && approved.Notify, HumanTx: c.HumanTx && approved.HumanTx, MachineTx: c.MachineTx && approved.MachineTx,
 	}
 	o.Storage = intersectStorage(c.Storage, approved.Storage)
 	for _, pr := range c.PublicRoutes {

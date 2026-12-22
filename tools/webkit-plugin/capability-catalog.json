@@ -180,6 +180,13 @@
       "status": "stable",
       "summary": "Enqueues a job of the plugin (jobs allowlist; module forced to the plugin id)."
     },
+    "machine_tx": {
+      "risk": "L3",
+      "personal_data": [],
+      "object": "machine_require",
+      "status": "experimental",
+      "summary": "Revalidates a host-issued machine proof and locks the credential, service account, owner and permission rows until the caller transaction commits."
+    },
     "notify": {
       "risk": "L2",
       "personal_data": [],
@@ -477,6 +484,13 @@
       "personal_data": [],
       "status": "experimental",
       "summary": "Revalidates a host-issued human authorization proof and locks the session and effective permission rows until the caller transaction commits."
+    },
+    "machine_require": {
+      "capability": "machine_tx",
+      "risk": "L3",
+      "personal_data": [],
+      "status": "experimental",
+      "summary": "Revalidates a host-issued machine proof and locks the credential, service account, owner and permission rows until the caller transaction commits."
     },
     "notify_send": {
       "capability": "notify",

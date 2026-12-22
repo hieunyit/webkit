@@ -17,7 +17,8 @@ import (
 
 type t1Mod struct {
 	module.Base
-	calls *int
+	calls         *int
+	transactional bool
 }
 
 func (t1Mod) Name() string { return "t1" }
@@ -25,11 +26,15 @@ func (t1Mod) Permissions() []module.Permission {
 	return []module.Permission{{Code: "t1:write", Description: module.I18n{"vi": "Ghi", "en": "Write"}}}
 }
 func (m t1Mod) Routes(r module.Router) {
+	opts := []module.RouteOption{module.Require("t1:write")}
+	if m.transactional {
+		opts = append(opts, module.TransactionalReplay())
+	}
 	r.POST("/t1-items", func(w http.ResponseWriter, _ *http.Request) {
 		*m.calls++
 		w.WriteHeader(201)
 		_, _ = w.Write([]byte(`{"secret":"first answer"}`))
-	}, module.Require("t1:write"))
+	}, opts...)
 }
 
 type t1Authz struct{ deny bool }
@@ -73,5 +78,29 @@ func TestT_1_ReplayIsBehindTheGuard(t *testing.T) {
 	az.deny = true
 	if w := do(); w.Code != 403 || strings.Contains(w.Body.String(), "first answer") || calls != 1 {
 		t.Fatalf("after the permission was lost: %d %s", w.Code, w.Body)
+	}
+}
+
+// Every duplicate enters the handler on a transaction-managed route. Nothing
+// reaches the shared replay store, including the first successful response.
+func TestTransactionalReplayBypassesHTTPStorage(t *testing.T) {
+	calls := 0
+	app := New(&config.Config{}).Use(t1Mod{calls: &calls, transactional: true}).SetDeps(func(d *module.Deps) { d.Authz = &t1Authz{} })
+	app.idempotency = func(next http.Handler) http.Handler { t.Fatal("unexpected response storage"); return next }
+	if err := app.Build(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	user, key := uuid.New(), uuid.NewString()
+	for range 2 {
+		r := httptest.NewRequest("POST", "/api/v1/t1-items", nil)
+		r.Header.Set("Idempotency-Key", key)
+		rec := httptest.NewRecorder()
+		app.Handler().ServeHTTP(rec, r.WithContext(module.WithActor(r.Context(), module.Actor{SubjectType: "user", ID: user})))
+		if rec.Code != 201 || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("status %d, headers %v", rec.Code, rec.Header())
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("handler calls: %d", calls)
 	}
 }

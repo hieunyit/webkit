@@ -383,6 +383,9 @@ func From(err error) *Error {
 	if stderrors.As(err, &pe) {
 		return PermissionDenied(pe.Permission).WithCause(err)
 	}
+	if stderrors.Is(err, module.ErrReauthenticationRequired) {
+		return New(CodeReauthenticationRequired).WithCause(err)
+	}
 	if stderrors.Is(err, module.ErrPermissionDenied) {
 		return PermissionDenied("").WithCause(err)
 	}

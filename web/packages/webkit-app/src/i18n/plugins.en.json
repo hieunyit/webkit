@@ -140,6 +140,7 @@
         "core_references": "Foreign keys to core tables",
         "datasets": "Publishes report datasets",
         "datasets_read": "Queries report datasets",
+        "machine_tx": "Transaction-bound machine authorization",
         "human_tx": "Transaction-bound human authorization",
         "egress": "Outbound calls",
         "secrets": "Secret variables",

@@ -27,6 +27,7 @@ const (
 type requestInfo struct {
 	method, path string
 	human        *humanAuditLog
+	ctx          context.Context // cancelled when the request ends: a proof is never issued after it
 }
 
 // SessionFrom returns the cookie session (any state, incl. pending) the middleware resolved.
@@ -113,7 +114,7 @@ func (s *Service) OriginOK(r *http.Request, allowMissing bool) bool {
 func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := apiPath(r)
-		if machineEndpoint(p) {
+		if machineEndpoint(p) || p == enrollPath || p == renewPath {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -130,6 +131,19 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			if !ok || !strings.EqualFold(scheme, "Bearer") {
 				apierr.Write(w, r, apierr.Unauthenticated())
 				return
+			}
+			if strings.HasPrefix(tok, machinePrefix) {
+				proof, err := s.authenticateMachine(r, tok)
+				if err != nil {
+					apierr.Write(w, r, apierr.Unauthenticated())
+					return
+				}
+				proof.meta = meta
+				ctx = context.WithValue(ctx, machineKey{}, proof)
+				// A credential never reaches a plugin handler.
+				r = r.Clone(ctx)
+				r.Header.Del("Authorization")
+				break
 			}
 			if !s.Cfg.APITokens { // AUTH-15: features.api_tokens=false rejects every issued Bearer token (SCIM tokens bypass this middleware)
 				apierr.Write(w, r, apierr.Unauthenticated())
@@ -194,7 +208,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		if a, ok := module.ActorFrom(ctx); ok {
 			middleware.SetLogActor(ctx, a.SubjectType, a.ID) // OPS-02: the access log runs outside this ctx
 		}
-		ctx = context.WithValue(ctx, requestKey, requestInfo{method: r.Method, path: apiPath(r), human: &humanAuditLog{}})
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		ctx = context.WithValue(ctx, requestKey, requestInfo{method: r.Method, path: apiPath(r), human: &humanAuditLog{}, ctx: ctx})
 		// human_tx outcomes are audited after the handler: its plugin transaction is closed by then.
 		defer s.flushHumanAudit(ctx)
 		next.ServeHTTP(w, r.WithContext(ctx))

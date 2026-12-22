@@ -345,7 +345,7 @@ func TestCoreAPICatalogGrantsMatchSQL(t *testing.T) {
 			t.Errorf("%s: the SQL declaration resolves to %v, want the function %s.%s", sig, d.resolved, corecatalog.Schema, o.ID)
 		}
 		if !(pluginiso.Grants{AuditActions: []string{"x.y"}, EventsPublish: []string{"x.y"}, Jobs: []string{"x.y"}, Notify: true,
-			HumanTx: true, CoreRead: corecatalog.ViewNames()}).HasCapability(o.Capability) {
+			HumanTx: true, MachineTx: true, CoreRead: corecatalog.ViewNames()}).HasCapability(o.Capability) {
 			t.Errorf("core_api.%s: capability %s unknown to pluginiso.Grants.HasCapability", o.ID, o.Capability)
 		}
 	}
@@ -364,8 +364,8 @@ func TestCoreAPICatalogGrantsMatchSQL(t *testing.T) {
 	if _, err := tx.Exec(ctx, `CREATE FUNCTION core_api.zz_users_search(text) RETURNS SETOF uuid LANGUAGE sql AS 'SELECT NULL::uuid'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO core.plugin_grants (plugin_id, role_name, core_read, audit_actions, events_publish, jobs, notify, human_tx, prefixes)
-		VALUES ('zzgrant', 'zzgrant_role', $1, '{zzgrant.a}', '{zzgrant.e}', '{zzgrant.j}', true, true, '{zzgrant}')`, corecatalog.ViewNames()); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO core.plugin_grants (plugin_id, role_name, core_read, audit_actions, events_publish, jobs, notify, human_tx, machine_tx, prefixes)
+		VALUES ('zzgrant', 'zzgrant_role', $1, '{zzgrant.a}', '{zzgrant.e}', '{zzgrant.j}', true, true, true, '{zzgrant}')`, corecatalog.ViewNames()); err != nil {
 		t.Fatal(err)
 	}
 	var allowed []string
@@ -380,7 +380,7 @@ func TestCoreAPICatalogGrantsMatchSQL(t *testing.T) {
 	if _, err := tx.Exec(ctx, `INSERT INTO core.plugins (id, enabled, state, version_installed, approved_capabilities_hash,
 		approved_capabilities) VALUES ('zzgrant', true, 'active', '1.0.0', 'x', jsonb_build_object('core_read', $1::text[],
 		'audit_actions', '["zzgrant.a"]'::jsonb, 'events_publish', '["zzgrant.e"]'::jsonb, 'jobs', '["zzgrant.j"]'::jsonb,
-		'notify', true, 'human_tx', true))`, corecatalog.ViewNames()); err != nil {
+		'notify', true, 'human_tx', true, 'machine_tx', true))`, corecatalog.ViewNames()); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.QueryRow(ctx, `SELECT core.plugin_core_api_allowed('zzgrant')`).Scan(&allowed); err != nil {

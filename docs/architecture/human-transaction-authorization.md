@@ -73,3 +73,43 @@ will abort one transaction, so callers must return the failure and let the clien
 This is an in-process trusted-code contract, not a sandbox. It must remain experimental until tests exercise both
 revocation orderings, session revocation, transaction rollback, and route binding on the deployed migration set. No
 CronHub write or runner endpoint is enabled by this contract alone.
+
+## Machine enrollment and authorization
+
+An isolated plugin requests the experimental `machine_tx` capability. Management also requires
+`human_tx`. On a scoped, CSRF-protected write route, use `module.TransactionalReplay()`, lock the runner record,
+write the domain audit entry, and call `Deps.Machines.CreateEnrollmentInTx` with an elevated human intent for
+`<plugin>:manage` on the stored scope. Bind the existing service account, runner ID, environment and protocol.
+Return the enrollment token only after commit. TransactionalReplay bypasses the HTTP idempotency store and sets
+`Cache-Control: no-store`. A handler that needs duplicate suppression must implement it inside its own transaction.
+
+Serve the API over direct TLS 1.3 with `WEBKIT_TLS_CERT_FILE`, `WEBKIT_TLS_KEY_FILE`, `WEBKIT_MACHINE_CA_FILE`
+and `WEBKIT_MACHINE_CA_KEY_FILE`. The machine CA is dedicated to client authentication. Configure the same
+signer on every replica. A reverse proxy must pass the TLS connection through to this listener. Configure the
+runner to verify the server hostname and chain. The default HTTP listener cannot issue or accept machine credentials.
+
+The runner generates a P-256 private key locally and signs a PEM certificate request. It sends
+`POST /api/v1/auth/machine-enrollments` with the one-use `wken_` bearer and JSON fields
+`plugin_id`, `runner_id` and `csr_pem`. The token expires in ten minutes. The server checks the exact
+scoped `<plugin>:runner` binding, service account, owner and capability, then returns `certificate_pem`,
+`token`, `generation`, `expires_at`, `scope_id` and `env`. The runner durably installs the private key,
+certificate and matching `wkmt_` bearer as one generation before using it.
+
+Register machine POSTs with `module.MachineOnly("<plugin>:runner")`. After locking the target records and
+writing the domain audit entry, call `Deps.Machines.RequireInTx` with the exact runner, scope, environment and
+protocol as the final gate. The host checks the TLS leaf and bearer together and holds credential, IAM and
+permission locks through commit. A machine endpoint always processes duplicates through its transaction.
+
+After twelve hours, renew the 24-hour credential using a fresh local key and the same request shape at
+`POST /api/v1/auth/machine-renewals`, presenting the current client certificate and bearer. A committed exchange
+immediately retires the old pair. If an exchange response or local installation is lost, stop the runner. An
+elevated administrator revokes the binding with `RevokeInTx` and creates a new one-use enrollment for the same
+identity. Revoke and enrollment can share one transaction. The runner starts again after durably installing
+the fresh generation. No exchange response is recoverable from a replay cache.
+
+Apply migration `202612290505` before starting the updated hosts. It keeps the `202612290504` locks of
+`core_api.human_require` and adds two checks: the idle timeout the host records on the proof (`idle_seconds`; a
+proof written by an older process has none and is checked by the middleware only) and SQLSTATE `WK401` when an
+elevated intent finds no elevation (`module.ErrReauthenticationRequired`, which also matches
+`module.ErrPermissionDenied`). Older processes never provision `machine_tx`. Downgrading removes all machine
+credential bindings and requires fresh enrollment on upgrade.

@@ -36,9 +36,33 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 	if d.Authz != nil {
 		out.Authz = authzFuncs{check: d.Authz.Check, filter: d.Authz.ScopeFilter}
 	}
+	if d.Machines != nil {
+		enabled := func() bool { return m.Active(id) && m.Capabilities(id).MachineTx }
+		create, revoke, require := d.Machines.CreateEnrollmentInTx, d.Machines.RevokeInTx, d.Machines.RequireInTx
+		out.Machines = machineFuncs{
+			require: func(ctx context.Context, tx pgx.Tx, i module.MachineIntent) (module.MachineRef, error) {
+				if !enabled() {
+					return module.MachineRef{}, module.ErrPermissionDenied
+				}
+				return require(ctx, tx, i)
+			},
+			create: func(ctx context.Context, tx pgx.Tx, i module.EnrollmentIntent) (module.EnrollmentRef, error) {
+				if !enabled() || !m.Capabilities(id).HumanTx {
+					return module.EnrollmentRef{}, module.ErrPermissionDenied
+				}
+				return create(ctx, tx, i)
+			},
+			revoke: func(ctx context.Context, tx pgx.Tx, i module.EnrollmentIntent) error {
+				if !enabled() || !m.Capabilities(id).HumanTx {
+					return module.ErrPermissionDenied
+				}
+				return revoke(ctx, tx, i)
+			},
+		}
+	}
 	if d.Human != nil {
 		out.Human = module.HumanFunc(func(ctx context.Context, tx pgx.Tx, intent module.HumanIntent) (module.HumanRef, error) {
-			if !m.Capabilities(id).HumanTx {
+			if !m.Active(id) || !m.Capabilities(id).HumanTx {
 				return module.HumanRef{}, module.ErrPermissionDenied
 			}
 			return d.Human.RequireInTx(ctx, tx, intent)
@@ -535,3 +559,19 @@ func (f workspaceFuncs) List(n string) ([]module.WorkspaceEntry, error) { return
 func (f workspaceFuncs) MkdirAll(n string) error                        { return f.mkdir(n) }
 func (f workspaceFuncs) Remove(n string) error                          { return f.remove(n) }
 func (f workspaceFuncs) Usage() module.WorkspaceUsage                   { return f.usage() }
+
+type machineFuncs struct {
+	require func(context.Context, pgx.Tx, module.MachineIntent) (module.MachineRef, error)
+	create  func(context.Context, pgx.Tx, module.EnrollmentIntent) (module.EnrollmentRef, error)
+	revoke  func(context.Context, pgx.Tx, module.EnrollmentIntent) error
+}
+
+func (f machineFuncs) RequireInTx(ctx context.Context, tx pgx.Tx, i module.MachineIntent) (module.MachineRef, error) {
+	return f.require(ctx, tx, i)
+}
+func (f machineFuncs) CreateEnrollmentInTx(ctx context.Context, tx pgx.Tx, i module.EnrollmentIntent) (module.EnrollmentRef, error) {
+	return f.create(ctx, tx, i)
+}
+func (f machineFuncs) RevokeInTx(ctx context.Context, tx pgx.Tx, i module.EnrollmentIntent) error {
+	return f.revoke(ctx, tx, i)
+}

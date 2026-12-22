@@ -15,6 +15,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/module"
@@ -87,6 +89,9 @@ func (c *collector) handle(method, path string, h http.Handler, batch bool, opts
 	}
 	full := "/api/v1" + c.prefix + path
 	switch {
+	case spec.Machine && (method != http.MethodPost || len(spec.Perms) != 1 || spec.Perms[0] != c.module+":runner" || spec.ScopeFn != nil || spec.ScopeBody != nil || spec.AnyScopeKind != "" || spec.Streaming):
+		t.fail(fmt.Errorf("invalid MachineOnly route %s %s", method, full))
+		return
 	case btoi(spec.Public)+btoi(spec.Authenticated)+btoi(len(spec.Perms) > 0) > 1:
 		t.fail(fmt.Errorf("route %s %s: Public, Authenticated and Require are exclusive", method, full))
 		return
@@ -119,7 +124,16 @@ func (c *collector) handle(method, path string, h http.Handler, batch bool, opts
 	h = preconditions(spec, val) // MergePatch (415) then RequireIfMatch (428), outside the schema check and WithMiddleware
 	info := module.RouteInfo{Module: c.module, Method: method, Path: full, Spec: spec}
 	t.infos = append(t.infos, info)
-	t.routes = append(t.routes, route{info: info, h: logModule(info.Module, t.app.deadline(spec, t.guard(spec, info, t.app.idempotent(h)))), val: val})
+	if spec.TransactionalReplay || spec.Machine {
+		next := h
+		h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			next.ServeHTTP(w, r.WithContext(actorctx.WithTransactionalReplay(r.Context())))
+		})
+	} else {
+		h = t.app.idempotent(h)
+	}
+	t.routes = append(t.routes, route{info: info, h: logModule(info.Module, t.app.deadline(spec, t.guard(spec, info, h))), val: val})
 }
 
 // idempotent applies the Idempotency-Key middleware of Serve to a route, resolved at the first request (the database pool
@@ -255,11 +269,26 @@ func (c *collector) fail(err error) {
 
 // guard enforces perms using the app's Authz resolved at request time (providers fill it before Init).
 func (c *collector) guard(spec module.RouteSpec, info module.RouteInfo, h http.Handler) http.Handler {
-	if spec.Public {
-		return h
-	}
 	app := c.app
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !spec.Machine && auth.HasMachineCredential(r.Context()) {
+			apierr.Write(w, r, apierr.Unauthenticated())
+			return
+		}
+		if spec.Public {
+			h.ServeHTTP(w, r)
+			return
+		}
+		var scope *module.ScopeRef
+		if spec.Machine {
+			var err error
+			machine, sc, err := auth.MachineRoute(r, info.Module, spec.Perms[0])
+			if err != nil || app.plugins == nil || !app.plugins.Capabilities(info.Module).MachineTx {
+				apierr.Write(w, r, apierr.PermissionDenied(spec.Perms[0]))
+				return
+			}
+			r, scope = machine, sc
+		}
 		if _, ok := module.ActorFrom(r.Context()); !ok {
 			apierr.Write(w, r, apierr.Unauthenticated())
 			return
@@ -268,7 +297,6 @@ func (c *collector) guard(spec module.RouteSpec, info module.RouteInfo, h http.H
 			app.serveAudited(w, r, info, nil, h)
 			return
 		}
-		var scope *module.ScopeRef
 		if spec.ScopeFn != nil {
 			s, err := spec.ScopeFn(r)
 			if err != nil {

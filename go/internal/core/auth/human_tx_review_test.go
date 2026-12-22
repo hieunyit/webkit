@@ -150,7 +150,8 @@ func newHTXEnv(t *testing.T) *htxEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = e.plugin.Close(context.Background()) })
-	e.s = &Service{DB: pool, Audit: e.audit, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Clock: module.ClockFunc(time.Now)}
+	e.s = &Service{DB: pool, Audit: e.audit, Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Clock: module.ClockFunc(time.Now),
+		Cfg: Config{IdleTimeout: 30 * time.Minute}}
 	return e
 }
 
@@ -168,8 +169,8 @@ func (e *htxEnv) grant() {
 func (e *htxEnv) ctx() context.Context {
 	ctx := actorctx.With(context.Background(), module.Actor{SubjectType: "user", ID: e.user, SessionID: uuidFromHash(e.hash)})
 	ctx = context.WithValue(ctx, sessionKey, &Session{IDHash: e.hash, UserID: e.user, State: StateActive, ElevatedUntil: e.elevate})
-	ctx = context.WithValue(ctx, requestKey, requestInfo{method: "POST", path: "/plugins/zzhtx/items", human: &humanAuditLog{}})
-	return module.WithPluginRequest(ctx, htxPlugin)
+	ctx = context.WithValue(ctx, requestKey, requestInfo{method: "POST", path: "/plugins/zzhtx/items", human: &humanAuditLog{}, ctx: ctx})
+	return module.WithPluginRequest(actorctx.WithPlugin(ctx, htxPlugin), htxPlugin)
 }
 
 // require runs RequireInTx in a plugin transaction at isolation iso, then rolls it back or commits it.

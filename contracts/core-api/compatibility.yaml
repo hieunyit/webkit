@@ -292,3 +292,12 @@ objects:
     shape:
       - "proof uuid"
       - "returns uuid"
+  - id: machine_require
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L3
+    shape:
+      - "proof uuid"
+      - "returns uuid"

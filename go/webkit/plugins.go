@@ -287,6 +287,7 @@ func (a *App) initPlugin(ctx context.Context, mod module.Module, d module.Deps) 
 	}
 	if a.core != nil && a.core.auth != nil && a.core.auth.Service() != nil {
 		d.Human = a.core.auth.Service().HumanForPlugin(p.ID, d.Authz)
+		d.Machines = a.core.auth.Service().MachinesForPlugin(p.ID, d.Authz)
 	}
 	var b plugins.DepsBuilder = plugins.SharedDeps{}
 	trusted := a.pluginIsolation(p.ID) == module.IsolationTrusted // R-H1: only an approved trusted manifest

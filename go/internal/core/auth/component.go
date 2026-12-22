@@ -35,7 +35,11 @@ func (c *Module) IsCore()      {}
 
 func (c *Module) Jobs() []module.JobHandler {
 	return []module.JobHandler{{Name: "auth.human_tx_proof_cleanup", Schedule: "*/15 * * * *", Handle: func(ctx context.Context, _ module.Job) error {
-		_, err := c.svcLoad().CleanupHumanProofs(ctx)
+		s := c.svcLoad()
+		if _, err := s.CleanupHumanProofs(ctx); err != nil {
+			return err
+		}
+		_, err := s.CleanupMachineProofs(ctx)
 		return err
 	}}}
 }
@@ -111,6 +115,9 @@ func (c *Module) Init(ctx context.Context, d module.Deps) error {
 		return err
 	}
 	s.Audit, s.Settings, s.Notify = d.Audit, d.Settings, d.Notify
+	if err := s.LoadMachineCA(os.Getenv("WEBKIT_MACHINE_CA_FILE"), os.Getenv("WEBKIT_MACHINE_CA_KEY_FILE")); err != nil {
+		return err
+	}
 	if d.Clock != nil {
 		s.Clock = d.Clock
 	}
@@ -131,6 +138,7 @@ func (c *Module) AuditActions() []module.AuditAction {
 		return module.AuditAction{Code: code, Label: module.I18n{"vi": vi, "en": en}}
 	}
 	return []module.AuditAction{
+		a("auth.machine_issued", "Cấp chứng thư máy", "Machine credential issued"),
 		a("auth.login", "Đăng nhập", "Signed in"),
 		a("auth.login_failed", "Đăng nhập thất bại", "Sign-in failed"),
 		a("auth.mfa_failed", "Nhập sai mã xác thực", "MFA code rejected"),

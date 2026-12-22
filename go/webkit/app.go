@@ -3,6 +3,8 @@ package webkit
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -259,6 +261,10 @@ var (
 
 // Serve starts Runners (workers) and the HTTP server after Start, until ctx is done; it shuts down gracefully.
 func (a *App) Serve(ctx context.Context) error {
+	tlsConfig, err := machineTLS()
+	if err != nil {
+		return err
+	}
 	a.h = a.handler() // picks up Mounts added after Start
 	if a.core != nil && a.core.jobs != nil {
 		a.core.jobs.Service().SetRedis(a.redis.client)
@@ -303,11 +309,15 @@ func (a *App) Serve(ctx context.Context) error {
 			}
 		}()
 	}
-	srv := &http.Server{Addr: a.cfg.HTTP.Addr, Handler: a.h, ReadHeaderTimeout: a.cfg.HTTP.ReadHeaderTimeout,
+	srv := &http.Server{Addr: a.cfg.HTTP.Addr, Handler: a.h, TLSConfig: tlsConfig, ReadHeaderTimeout: a.cfg.HTTP.ReadHeaderTimeout,
 		ReadTimeout: a.cfg.HTTP.ReadTimeout, WriteTimeout: a.cfg.HTTP.WriteTimeout, IdleTimeout: 120 * time.Second}
 	go func() {
 		a.log.Info("listening", "addr", srv.Addr)
-		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		serve := srv.ListenAndServe
+		if tlsConfig != nil {
+			serve = func() error { return srv.ListenAndServeTLS("", "") }
+		}
+		if err := serve(); !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}
 	}()
@@ -355,4 +365,29 @@ func (a *App) Serve(ctx context.Context) error {
 	}
 	a.closePlugins(workerCtx)
 	return runErr
+}
+
+// machineTLS preserves the existing HTTP listener unless the operator
+// configures direct HTTPS. Missing files never silently downgrade to HTTP.
+func machineTLS() (*tls.Config, error) {
+	cert, key, ca, sign := os.Getenv("WEBKIT_TLS_CERT_FILE"), os.Getenv("WEBKIT_TLS_KEY_FILE"), os.Getenv("WEBKIT_MACHINE_CA_FILE"), os.Getenv("WEBKIT_MACHINE_CA_KEY_FILE")
+	if cert == "" && key == "" && ca == "" && sign == "" {
+		return nil, nil
+	}
+	if cert == "" || key == "" || ca == "" || sign == "" {
+		return nil, errors.New("incomplete machine TLS configuration")
+	}
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		return nil, err
+	}
+	roots := x509.NewCertPool()
+	data, err := os.ReadFile(ca)
+	if err != nil {
+		return nil, err
+	}
+	if !roots.AppendCertsFromPEM(data) {
+		return nil, errors.New("invalid machine client CA")
+	}
+	return &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: roots, MinVersion: tls.VersionTLS13, SessionTicketsDisabled: true}, nil
 }

@@ -97,6 +97,8 @@ func Authenticated(h http.HandlerFunc) http.HandlerFunc {
 func (c *Module) Routes(r module.Router) {
 	p := module.Public()
 	a := r.Group("/auth")
+	a.POST("/machine-enrollments", func(w http.ResponseWriter, r *http.Request) { c.svc.ExchangeMachine(w, r) }, p, module.TransactionalReplay())
+	a.POST("/machine-renewals", func(w http.ResponseWriter, r *http.Request) { c.svc.ExchangeMachine(w, r) }, p, module.TransactionalReplay())
 	a.POST("/sessions", c.login, p)
 	a.POST("/sessions/current:verifyMfa", c.verifyMfa, p)
 	a.POST("/sessions/current:enrollMfa", c.enrollMfa, p)

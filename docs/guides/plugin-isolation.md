@@ -291,7 +291,7 @@ contract test (`TestCoreAPICatalogMatchesDatabase`) fails when the migrated sche
 
 <!-- core-api-catalog:begin (generated from contracts/core-api/catalog.yaml by `make core-api-gen`; do not edit) -->
 
-11 views and 14 functions (source: `contracts/core-api/catalog.yaml`; risk levels: plan v2 §3.3).
+11 views and 15 functions (source: `contracts/core-api/catalog.yaml`; risk levels: plan v2 §3.3).
 
 **Views** (all `security_barrier`, revoked from PUBLIC, `SELECT` granted only when listed in `core_read`, rows
 gated by `core.plugin_may_read('<view>')`):
@@ -329,6 +329,7 @@ only when the approved manifest gives the capability in *Checks* a non-empty val
 | `core_api.stats_audit_range(date, date)` | TABLE(day date, module text, action text, result text, n bigint) | `capabilities.core_read` has `stats_audit_daily` (`core.plugin_may_read`) | L2 | refused (needs enabled + active) | experimental |
 | `core_api.stats_logins_range(date, date)` | TABLE(day date, result text, n bigint) | `capabilities.core_read` has `stats_logins_daily` (`core.plugin_may_read`) | L2 | refused (needs enabled + active) | experimental |
 | `core_api.human_require(uuid)` | uuid | `capabilities.human_tx` | L3 | refused (needs enabled + active) | experimental |
+| `core_api.machine_require(uuid)` | uuid | `capabilities.machine_tx` | L3 | refused (needs enabled + active) | experimental |
 
 <!-- core-api-catalog:end -->
 

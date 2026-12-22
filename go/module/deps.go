@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	ErrPermissionDenied = errors.New("permission denied")
-	ErrNotFound         = errors.New("not found")
+	ErrPermissionDenied         = errors.New("permission denied")
+	ErrReauthenticationRequired = errors.New("reauthentication required")
+	ErrNotFound                 = errors.New("not found")
 )
 
 // PermissionError carries the missing permission; Authz.Check returns it (errors.Is ErrPermissionDenied).
@@ -83,6 +84,8 @@ type Deps struct {
 	// Human authorizes an elevated human write in the same plugin-owned transaction (PR-CH05).
 	// It is nil unless the host, plugin manifest and capability approval all enable human_tx.
 	Human Human
+	// Machines verifies host-authenticated credentials on isolated MachineOnly routes.
+	Machines Machines
 	// CoreStats reads core_api.stats_audit_range / stats_logins_range with the SDK's default range (PR-10). nil outside
 	// isolated plugins (the functions refuse a core role; a trusted plugin uses Deps.Datasets).
 	CoreStats CoreStats

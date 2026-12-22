@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
@@ -261,7 +262,7 @@ func (m *Manager) WrapHTTP(id string, streaming bool, h http.Handler) http.Handl
 			defer cancel()
 			r = r.WithContext(ctx)
 		}
-		h.ServeHTTP(sw, r.WithContext(module.WithPluginRequest(r.Context(), id)))
+		h.ServeHTTP(sw, r.WithContext(module.WithPluginRequest(actorctx.WithPlugin(r.Context(), id), id)))
 	})
 }
 
