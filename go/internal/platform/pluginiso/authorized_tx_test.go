@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -428,4 +429,41 @@ func TestMachineTransactionGate(t *testing.T) {
 	call(run+"owner", recovered.Token, cert, nil, 403)
 	g.exec(t, `UPDATE core.users SET status='active' WHERE id=$1`, g.session.UserID)
 	call(run, recovered.Token, cert, nil, 401)
+}
+
+// H2: a transient plugin state (circuit breaker, failed start, replica without the plugin during a rolling deploy,
+// re-approval) blocks machine use through machine_require's active-plugin join but never retires credentials; only
+// disabling the plugin or removing the machine_tx approval does.
+func TestMachineCredentialsSurviveTransientPluginStates(t *testing.T) {
+	g := newGate(t)
+	runner := uuid.New()
+	tokenHash := sha256.Sum256(runner[:])
+	g.exec(t, `INSERT INTO core.machine_credentials (plugin_id,runner_id,service_account_id,owner_user_id,scope_kind,scope_id,
+		env,protocol,generation,token_hash,expires_at)
+		VALUES ($1,$2,$3,$4,'group',$5,'prod','1',nextval('core.machine_generation'),$6,now()+interval '1 day')`,
+		pid, runner, g.intent.ServiceAccountID, g.session.UserID, g.intent.Human.Scope.ID, tokenHash[:])
+	revoked := func() bool {
+		t.Helper()
+		var r bool
+		if err := g.core.QueryRow(t.Context(), `SELECT revoked_at IS NOT NULL FROM core.machine_credentials WHERE runner_id=$1`, runner).Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	for _, state := range []string{"tripped", "failed", "missing", "pending_approval", "active"} {
+		g.exec(t, `UPDATE core.plugins SET state=$2 WHERE id=$1`, pid, state)
+		if revoked() {
+			t.Fatalf("state %s retired the machine credential", state)
+		}
+	}
+	g.exec(t, `UPDATE core.plugins SET approved_capabilities=approved_capabilities-'machine_tx' WHERE id=$1`, pid)
+	if !revoked() {
+		t.Fatal("removing the machine_tx approval must retire the credential")
+	}
+	g.exec(t, `UPDATE core.machine_credentials SET revoked_at=NULL WHERE runner_id=$1`, runner)
+	g.exec(t, `UPDATE core.plugins SET approved_capabilities=approved_capabilities||'{"machine_tx":true}'::jsonb WHERE id=$1`, pid)
+	g.exec(t, `UPDATE core.plugins SET enabled=false WHERE id=$1`, pid)
+	if !revoked() {
+		t.Fatal("disabling the plugin must retire the credential")
+	}
 }

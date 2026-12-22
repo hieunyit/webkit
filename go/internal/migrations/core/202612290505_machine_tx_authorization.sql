@@ -244,8 +244,11 @@ $fn$;
 -- +goose StatementEnd
 REVOKE ALL ON FUNCTION core.machine_retire() FROM PUBLIC;
 DROP TRIGGER IF EXISTS retire_machine_plugin ON core.plugins;
+-- Only an operator decision retires credentials: disabling the plugin or dropping the machine_tx approval. A transient
+-- state (tripped, failed, missing on a replica during a rolling deploy, pending_approval) does not: machine_require
+-- joins pl.state = 'active', so such a plugin cannot use its credentials until it is active again.
 CREATE TRIGGER retire_machine_plugin AFTER UPDATE ON core.plugins FOR EACH ROW
-  WHEN (NOT NEW.enabled OR NEW.state <> 'active' OR (NEW.approved_capabilities -> 'machine_tx') IS DISTINCT FROM 'true'::jsonb)
+  WHEN (NOT NEW.enabled OR (NEW.approved_capabilities -> 'machine_tx') IS DISTINCT FROM 'true'::jsonb)
   EXECUTE FUNCTION core.machine_retire();
 -- The runtime role cannot lock plugin_grants directly. These triggers serialize
 -- credential retirement with the credential row lock held during issuance.
