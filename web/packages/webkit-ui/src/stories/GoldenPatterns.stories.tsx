@@ -19,7 +19,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const ListWithFilters: Story = {
-  render: () => {
+  render: function Render() {
     const [status, setStatus] = useState('');
     const rows = status ? people.filter((p) => p.status === status) : people;
     return (
@@ -62,7 +62,7 @@ export const DetailWithHistory: Story = {
 };
 
 export const HubWithForm: Story = {
-  render: () => {
+  render: function Render() {
     const [tab, setTab] = useState('overview');
     return (
       <HubPage
@@ -80,7 +80,7 @@ export const HubWithForm: Story = {
 };
 
 export const LargeDialogWithTable: Story = {
-  render: () => {
+  render: function Render() {
     const [open, setOpen] = useState(true);
     return (
       <div className="min-h-[36rem]">

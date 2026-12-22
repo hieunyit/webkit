@@ -119,12 +119,16 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
     },
     fieldLabels: { expires_at: t('admin.rbac.binding.expiresAt') },
   });
-  const openEdit = (b: RoleBinding) => {
-    setEditing(b);
-    setExpires(toLocalInput(b.expires_at));
-    conflict.begin(versionIfMatch(b.version));
-    setError(null);
-  };
+  const beginConflictGuard = conflict.begin;
+  const openEdit = useCallback(
+    (b: RoleBinding) => {
+      setEditing(b);
+      setExpires(toLocalInput(b.expires_at));
+      beginConflictGuard(versionIfMatch(b.version));
+      setError(null);
+    },
+    [beginConflictGuard],
+  );
   const saveExpiry = async () => {
     if (!editing) return;
     setBusy(true);
@@ -260,7 +264,7 @@ export function BindingsSection({ createOpen, onCreateOpenChange }: HubCreatePro
         ),
       },
     ],
-    [t, roleNames, reason],
+    [t, roleNames, reason, openEdit],
   );
 
   const bindingActions = useMemo(

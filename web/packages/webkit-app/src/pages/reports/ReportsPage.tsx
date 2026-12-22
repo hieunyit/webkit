@@ -81,7 +81,7 @@ export default function ReportsPage() {
   const hiddenIDs = preferences?.hidden_reports ?? [];
   const visibleReports = reports.filter((report) => !hiddenIDs.includes(report.id));
   const hiddenReports = reports.filter((report) => hiddenIDs.includes(report.id));
-  const datasets = datasetCatalog.data?.rows ?? [];
+  const datasets = useMemo(() => datasetCatalog.data?.rows ?? [], [datasetCatalog.data]);
   const datasetByID = useMemo(
     () => new Map(datasets.map((d) => [d.id, d] as const)),
     [datasets],

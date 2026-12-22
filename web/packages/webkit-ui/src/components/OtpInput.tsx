@@ -134,7 +134,7 @@ export function OtpField({
               onPaste={onPaste}
               onFocus={(e) => e.currentTarget.select()}
               className={cn(
-                'h-[54px] min-w-0 flex-1 rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] p-0 text-center text-[length:var(--wk-text-xl)] font-medium tabular-nums text-[var(--wk-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)]',
+                'h-[54px] min-w-0 flex-1 rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] p-0 text-center text-[length:var(--wk-text-xl)] font-medium tabular-nums text-[var(--wk-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)]',
               )}
             />
           </React.Fragment>

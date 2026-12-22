@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -277,7 +277,10 @@ export function GroupMembersTab({ groupId, groupName }: { groupId: string; group
 
   const items = useMemo<MemberRow[]>(() => (query.data?.items ?? []).map((m) => ({ ...m, id: m.user.id })), [query.data]);
   const denied = canManage.allowed ? undefined : t('admin.requiresPermission', { permission: 'group:manage' });
-  const sourceLocked = (m: GroupMember) => (m.source === 'manual' ? undefined : t('admin.groups.member.sourceLocked', { source: enumLabel(t, 'groupSource', m.source) }));
+  const sourceLocked = useCallback(
+    (m: GroupMember) => (m.source === 'manual' ? undefined : t('admin.groups.member.sourceLocked', { source: enumLabel(t, 'groupSource', m.source) })),
+    [t],
+  );
   const refresh = () => void qc.invalidateQueries({ queryKey: ['admin', 'groups'] });
 
   const memberActions = useMemo(
@@ -368,7 +371,7 @@ export function GroupMembersTab({ groupId, groupName }: { groupId: string; group
         ),
       },
     ],
-    [t, denied],
+    [t, denied, sourceLocked],
   );
 
   return (

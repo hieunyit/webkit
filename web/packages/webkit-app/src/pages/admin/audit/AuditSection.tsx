@@ -231,11 +231,12 @@ export function AuditSection() {
   });
   const pager = useUrlPagination(url.page_token, setUrl, query.data?.next_page_token);
 
+  const actionData = actions.data;
   const grouped = useMemo(() => {
-    const m = new Map<string, NonNullable<typeof actions.data>>();
-    for (const a of actions.data ?? []) m.set(a.module, [...(m.get(a.module) ?? []), a]);
+    const m = new Map<string, NonNullable<typeof actionData>>();
+    for (const a of actionData ?? []) m.set(a.module, [...(m.get(a.module) ?? []), a]);
     return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [actions.data]);
+  }, [actionData]);
   const known = (actions.data ?? []).some((a) => a.code === url.action);
   const activeDatePreset =
     url.from === daysAgo(6) && url.to === localDateValue(new Date())

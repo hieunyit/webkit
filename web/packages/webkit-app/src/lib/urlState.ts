@@ -141,9 +141,12 @@ export function useScopeUrlSync() {
     // router update cannot restore that account's scope after the auth state was cleared.
     if (clearingForUserChange.current) {
       if (scope) setScope(null);
+      // prevUrl alone means a scope write may still be in flight: supersede it.
       if (urlScope || prevUrl.current) writeUrl(null);
-      else clearingForUserChange.current = false;
+      // Finish as soon as the URL is clean, otherwise the next account's first selection would be reset.
+      if (!urlScope) clearingForUserChange.current = false;
       prevUrl.current = urlScope;
+      prevCtx.current = null;
       return;
     }
     prevUserID.current = user?.id ?? null;
@@ -166,7 +169,7 @@ export function useScopeUrlSync() {
       prevUrl.current = scope;
       if (scope !== urlScope) writeUrl(scope);
     }
-  }, [urlScope, scope, setScope, navigate]);
+  }, [urlScope, scope, setScope, navigate, user?.id]);
 }
 
 /** Phân trang cục bộ (token giữ trong state của caller, không lên URL) cho bảng xếp chồng nhiều khối trên một trang. */

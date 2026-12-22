@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BarChart3, LineChart, PieChart, Table2, TrendingUp, Hash, Play } from 'lucide-react';
 import {
@@ -75,7 +75,7 @@ export function WidgetEditorDialog({
   const { t, i18n } = useTranslation('reports');
   const api = useReportsApi();
   const lang = i18n.language === 'en' ? 'en' : 'vi';
-  const label = (x?: { vi: string; en: string }) => (x ? x[lang] : '');
+  const label = useCallback((x?: { vi: string; en: string }) => (x ? x[lang] : ''), [lang]);
 
   const [moduleFilter, setModuleFilter] = useState<string>('all');
   const [datasetId, setDatasetId] = useState<string>(initialSource?.dataset_id ?? '');
@@ -202,7 +202,7 @@ export function WidgetEditorDialog({
           label(f.label) || f.name,
         ]),
       ),
-    [selectedDataset, lang],
+    [selectedDataset, label],
   );
 
   const previewTitle = title.trim() || label(selectedDataset?.title) || datasetId;

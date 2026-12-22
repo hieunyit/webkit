@@ -10,6 +10,7 @@ export const WEBKIT_TOKENS = {
     foreground: token('fg'),
     mutedForeground: token('muted-fg'),
     border: token('border'),
+    controlBorder: token('control-border'),
     primary: token('primary'),
     primaryForeground: token('primary-fg'),
     primarySoft: token('primary-soft'),

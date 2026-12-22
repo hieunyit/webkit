@@ -103,8 +103,8 @@ export function GlobalSearchModal({
   const optionId = (i: number) => `${listId}-opt-${i}`;
   useEffect(() => {
     if (!open || results.length === 0) return;
-    document.getElementById(optionId(active))?.scrollIntoView?.({ block: 'nearest' });
-  }, [active, open, results.length]);
+    document.getElementById(`${listId}-opt-${active}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, open, results.length, listId]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (results.length === 0) return;
