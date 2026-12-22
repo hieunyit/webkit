@@ -44,7 +44,7 @@ func (s *Service) checkPassword(ctx context.Context, key string, u *userRow, pw 
 	if err := s.take(ctx, "acct_ip", key, acctIPPolicy); err != nil && (gate || !isRateLimited(err)) {
 		return false, false, err
 	}
-	hash := dummyHash
+	hash := dummyHash()
 	if u != nil && u.Hash != "" {
 		hash = u.Hash
 	}

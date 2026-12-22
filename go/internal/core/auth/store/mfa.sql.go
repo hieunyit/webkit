@@ -43,7 +43,7 @@ func (q *Queries) FactorConfirmTOTP(ctx context.Context, arg FactorConfirmTOTPPa
 	return err
 }
 
-const factorConfirmWebAuthn = `-- name: FactorConfirmWebAuthn :exec
+const factorConfirmWebAuthn = `-- name: FactorConfirmWebAuthn :execrows
 UPDATE core.mfa_factors SET confirmed_at=now() WHERE id= $1 AND user_id= $2 AND type='webauthn'
 `
 
@@ -52,9 +52,12 @@ type FactorConfirmWebAuthnParams struct {
 	UserID uuid.UUID
 }
 
-func (q *Queries) FactorConfirmWebAuthn(ctx context.Context, arg FactorConfirmWebAuthnParams) error {
-	_, err := q.db.Exec(ctx, factorConfirmWebAuthn, arg.ID, arg.UserID)
-	return err
+func (q *Queries) FactorConfirmWebAuthn(ctx context.Context, arg FactorConfirmWebAuthnParams) (int64, error) {
+	result, err := q.db.Exec(ctx, factorConfirmWebAuthn, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const factorConfirmedTOTP = `-- name: FactorConfirmedTOTP :many

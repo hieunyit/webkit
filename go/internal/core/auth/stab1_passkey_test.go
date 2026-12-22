@@ -104,6 +104,14 @@ func TestSTAB_PasskeyRegisterAndSignIn(t *testing.T) {
 	if ok, _ := s.HasConfirmedFactor(f.ctx, u); ok {
 		t.Fatal("an unfinished registration counts as a factor")
 	}
+	other := f.user(t, "passkey-other@example.com", "active")
+	foreign, _, _, err := s.BeginWebAuthnRegistration(f.ctx, other, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishWebAuthnRegistration(f.ctx, u, foreign, sd, key.attest(opts, origin)); errCode(err) != "not_found" {
+		t.Fatalf("another user's factor: %v", err)
+	}
 	if err := s.FinishWebAuthnRegistration(f.ctx, u, fid, sd, key.attest(opts, origin)); err != nil {
 		t.Fatal(err)
 	}
