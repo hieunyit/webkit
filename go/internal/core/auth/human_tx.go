@@ -97,9 +97,6 @@ func (s *Service) flushHumanAudit(ctx context.Context) {
 // HumanForPlugin returns the host-owned adapter bound to one plugin. A plugin cannot choose a different plugin id.
 // authz is the host permission check: it rejects a caller without the permission before any proof row is written
 // (the SQL function stays the authority). nil denies every call.
-// HumanForPlugin returns the host-owned adapter bound to one plugin. A plugin cannot choose a different plugin id.
-// authz is the host permission check: it rejects a caller without the permission before any proof row is written
-// (the SQL function stays the authority). nil denies every call.
 func (s *Service) HumanForPlugin(pluginID string, authz module.Authz) module.Human {
 	return module.HumanFunc(func(ctx context.Context, tx pgx.Tx, intent module.HumanIntent) (module.HumanRef, error) {
 		return s.requireHumanInTx(ctx, tx, pluginID, authz, intent)

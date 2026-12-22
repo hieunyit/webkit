@@ -115,10 +115,13 @@ func (s *Service) ExchangeMachine(w http.ResponseWriter, r *http.Request) {
 	renew := path == renewPath
 	_, cookieErr := r.Cookie(s.Cfg.CookieName)
 	w.Header().Set("Cache-Control", "no-store")
-	deny := func() { apierr.Write(w, r, apierr.Unauthenticated()) }
+	deny := func(reason string) {
+		s.Log.Warn("machine exchange denied", "path", path, "reason", reason, "ip", s.Meta(r).IP)
+		apierr.Write(w, r, apierr.Unauthenticated())
+	}
 	if s.machineCA == nil || s.DB == nil || s.Audit == nil || r.Method != http.MethodPost || (!renew && path != enrollPath) || cookieErr == nil || r.TLS == nil || !r.TLS.HandshakeComplete ||
 		len(r.Header.Values("Authorization")) != 1 {
-		deny()
+		deny("request")
 		return
 	}
 	var leaf []byte
@@ -126,37 +129,37 @@ func (s *Service) ExchangeMachine(w http.ResponseWriter, r *http.Request) {
 	if renew {
 		leaf = s.machineLeaf(r)
 		if leaf == nil {
-			deny()
+			deny("client_certificate")
 			return
 		}
 		prefix = machinePrefix
 	}
 	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || !strings.HasPrefix(token, prefix) || len(token) != len(prefix)+43 {
-		deny()
+		deny("authorization")
 		return
 	}
 	var in machineExchange
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	dec.DisallowUnknownFields()
 	if dec.Decode(&in) != nil || dec.Decode(&struct{}{}) != io.EOF || in.PluginID == "" || in.RunnerID == uuid.Nil {
-		deny()
+		deny("body")
 		return
 	}
 	block, rest := pem.Decode([]byte(in.CSR))
 	if block == nil || block.Type != "CERTIFICATE REQUEST" || len(bytes.TrimSpace(rest)) != 0 {
-		deny()
+		deny("csr_format")
 		return
 	}
 	csr, err := x509.ParseCertificateRequest(block.Bytes)
 	if err != nil {
-		deny()
+		deny("csr_parse")
 		return
 	}
 	pub, ok := csr.PublicKey.(*ecdsa.PublicKey)
 	if !ok || pub.Curve != elliptic.P256() || len(csr.Extensions) > 0 || csr.CheckSignature() != nil ||
 		(csr.Subject.CommonName != "" && csr.Subject.CommonName != in.RunnerID.String()) {
-		deny()
+		deny("csr_key")
 		return
 	}
 
@@ -207,7 +210,7 @@ func (s *Service) ExchangeMachine(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, module.ErrPermissionDenied) {
-		deny()
+		deny("binding")
 		return
 	}
 	if err != nil {

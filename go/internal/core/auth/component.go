@@ -36,11 +36,10 @@ func (c *Module) IsCore()      {}
 func (c *Module) Jobs() []module.JobHandler {
 	return []module.JobHandler{{Name: "auth.human_tx_proof_cleanup", Schedule: "*/15 * * * *", Handle: func(ctx context.Context, _ module.Job) error {
 		s := c.svcLoad()
-		if _, err := s.CleanupHumanProofs(ctx); err != nil {
-			return err
-		}
-		_, err := s.CleanupMachineProofs(ctx)
-		return err
+		// Independent: a failure of one cleanup never skips the other.
+		_, herr := s.CleanupHumanProofs(ctx)
+		_, merr := s.CleanupMachineProofs(ctx)
+		return errors.Join(herr, merr)
 	}}}
 }
 
