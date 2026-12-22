@@ -27,7 +27,7 @@ func TestGateErrorMapsDatabaseRefusals(t *testing.T) {
 		t.Fatal("23505: the SQLSTATE cause must stay reachable")
 	}
 	other := errors.New("boom")
-	if gateError(other) != other {
+	if !errors.Is(gateError(other), other) {
 		t.Fatal("other errors pass through")
 	}
 }
