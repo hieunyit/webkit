@@ -48,14 +48,15 @@ export const DropdownMenuCheckboxItem = React.forwardRef<
   <DropdownPrimitive.CheckboxItem
     ref={ref}
     className={cn(
-      'flex h-8 cursor-pointer select-none items-center gap-2 rounded-[var(--wk-r-1)] px-2 outline-none data-[highlighted]:bg-[var(--wk-subtle)]',
+      // `group`: Radix marks data-state on the item, not on the box drawn inside it.
+      'group flex h-8 cursor-pointer select-none items-center gap-2 rounded-[var(--wk-r-1)] px-2 outline-none data-[highlighted]:bg-[var(--wk-subtle)]',
       className,
     )}
     {...props}
   >
     <span
       aria-hidden="true"
-      className="flex h-4 w-4 items-center justify-center rounded-[var(--wk-r-1)] border border-[var(--wk-border)] data-[state=checked]:bg-[var(--wk-primary)]"
+      className="flex h-4 w-4 items-center justify-center rounded-[var(--wk-r-1)] border border-[var(--wk-control-border)] group-data-[state=checked]:border-[var(--wk-primary)] group-data-[state=checked]:bg-[var(--wk-primary)]"
     >
       <DropdownPrimitive.ItemIndicator className="text-[10px] leading-none text-[var(--wk-primary-fg)]">
         ✓

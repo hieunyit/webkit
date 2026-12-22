@@ -665,6 +665,9 @@ Chi tiết: plugin-contract.md mục R.
 - **Audit:** `auth.human_tx_authorized` / `auth.human_tx_denied` ghi sau khi handler trả về (middleware auth), mỗi mục một giao dịch, tối đa 16 mục mỗi request. Không ghi trong lúc giao dịch plugin đang mở: nó có thể giữ khoá chuỗi audit (plugin ghi audit trước `RequireInTx`), một kết nối thứ hai chờ khoá đó sẽ khoá chết với chính request. Không ghi khi chưa xác định được người dùng phiên cookie (bearer, job, thiếu route plugin).
 - **Seal:** dòng `sealed` không bao giờ rời namespace nên có giới hạn riêng bằng `max_objects` (không trừ vào số object sống: seal không giữ byte), đếm ở `core.storage_namespaces.sealed` dưới khoá namespace. Seal mới (kể cả khoá chưa tồn tại) ghi audit `storage.object.seal`.
 
+## 2026-12-22: trợ năng web (review 4)
+- **Viền control:** token riêng `--wk-control-border` (light `#7b8494`, dark `#6b7686`, >= 3:1 trên bg/surface/subtle) chỉ cho ô nhập, checkbox và `Switch` tắt. Không làm đậm `--wk-border` vì thẻ và đường kẻ không phải ranh giới duy nhất của một control (WCAG 1.4.11 không đòi).
+- **`Alert`:** role mặc định theo biến thể (`danger`/`warning` là `alert`, còn lại `status`); `role` do caller truyền vẫn thắng.
 ## 2026-12-22 (review 4): bỏ mockup HTML và bản docx khỏi repo
 - `Mockup giao diện chuẩn webkit.html` (khoảng 8 MB, manifest nén, không diff hay review được) và `Bộ chuẩn khung web webkit 1.docx` (nguồn của `docs/spec.md`) không còn nằm trong cây làm việc. Văn bản chuẩn là `docs/spec.md`; khi mockup và văn bản khác nhau, văn bản đúng (spec.md mục mockup). Đối chiếu giao diện dùng `docs/ui-mockup-notes.md` và `docs/ui-mockup-gap.md`.
 - Hai file vẫn còn trong lịch sử git (commit `d9ae689` trở về trước), nên kích thước clone không giảm; không viết lại lịch sử. Các nhắc tới tên file trong `docs/spec.md`, `docs/COMPLIANCE*.md` và `.orch/` là ghi chép lịch sử, giữ nguyên.

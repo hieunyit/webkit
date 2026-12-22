@@ -110,7 +110,7 @@ export const Input = React.forwardRef<
   <input
     ref={ref}
     className={cn(
-      'flex h-[var(--wk-control-h)] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 py-1.5 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] placeholder:text-[var(--wk-muted-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] read-only:bg-[var(--wk-subtle)] read-only:text-[var(--wk-muted-fg)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
+      'flex h-[var(--wk-control-h)] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-1.5 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] placeholder:text-[var(--wk-muted-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] read-only:bg-[var(--wk-subtle)] read-only:text-[var(--wk-muted-fg)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
       className,
     )}
     {...props}
@@ -125,7 +125,7 @@ export const Textarea = React.forwardRef<
   <textarea
     ref={ref}
     className={cn(
-      'flex min-h-[84px] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 py-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] placeholder:text-[var(--wk-muted-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
+      'flex min-h-[84px] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-2 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] placeholder:text-[var(--wk-muted-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
       className,
     )}
     {...props}
@@ -140,7 +140,7 @@ export const Select = React.forwardRef<
   <select
     ref={ref}
     className={cn(
-      'flex h-[var(--wk-control-h)] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-border)] bg-[var(--wk-surface)] px-3 py-1 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
+      'flex h-[var(--wk-control-h)] w-full rounded-[var(--wk-r-2)] border border-[var(--wk-control-border)] bg-[var(--wk-surface)] px-3 py-1 text-[length:var(--wk-text-sm)] text-[var(--wk-fg)] transition-shadow focus-visible:border-[var(--wk-primary)] focus-visible:shadow-[0_0_0_3px_var(--wk-primary-soft)] focus-visible:outline-none aria-[invalid=true]:border-[var(--wk-danger)] aria-[invalid=true]:shadow-[0_0_0_3px_var(--wk-danger-soft)] disabled:cursor-not-allowed disabled:bg-[var(--wk-subtle)] disabled:text-[var(--wk-muted-fg)]',
       className,
     )}
     {...props}
@@ -168,7 +168,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
       ref={ref}
       type="checkbox"
       className={cn(
-        'h-4 w-4 rounded-[var(--wk-r-1)] border border-[var(--wk-border)] accent-[var(--wk-primary)]',
+        'h-4 w-4 rounded-[var(--wk-r-1)] border border-[var(--wk-control-border)] accent-[var(--wk-primary)]',
         className,
       )}
       {...props}
@@ -185,9 +185,13 @@ export interface SwitchProps extends Pick<React.AriaAttributes, 'aria-describedb
   'aria-label'?: string;
 }
 
-export function Switch({ checked, onCheckedChange, disabled, id, 'aria-label': ariaLabel, ...aria }: SwitchProps) {
+export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(function Switch(
+  { checked, onCheckedChange, disabled, id, 'aria-label': ariaLabel, ...aria },
+  ref,
+) {
   return (
     <button
+      ref={ref}
       id={id}
       type="button"
       role="switch"
@@ -198,7 +202,7 @@ export function Switch({ checked, onCheckedChange, disabled, id, 'aria-label': a
       onClick={() => !disabled && onCheckedChange(!checked)}
       className={cn(
         'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors disabled:cursor-not-allowed disabled:opacity-55',
-        checked ? 'bg-[var(--wk-primary)]' : 'bg-[var(--wk-border)]',
+        checked ? 'bg-[var(--wk-primary)]' : 'bg-[var(--wk-control-border)]',
       )}
     >
       <span
@@ -209,7 +213,7 @@ export function Switch({ checked, onCheckedChange, disabled, id, 'aria-label': a
       />
     </button>
   );
-}
+});
 
 const badgeVariants = cva(
   'inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[length:var(--wk-text-xs)] font-semibold tracking-[0.005em]',
@@ -385,7 +389,8 @@ export function Alert({
   const Icon = variant === 'danger' || variant === 'warning' ? AlertTriangle : Info;
   return (
     <div
-      role="alert"
+      // Errors/warnings interrupt; neutral/info/success are announced politely. A caller's `role` wins.
+      role={variant === 'danger' || variant === 'warning' ? 'alert' : 'status'}
       className={cn(
         'flex items-start gap-3 rounded-[var(--wk-r-2)] px-4 py-3 text-[length:var(--wk-text-sm)]',
         styles[variant],
