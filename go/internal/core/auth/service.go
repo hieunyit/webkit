@@ -80,6 +80,7 @@ type Service struct {
 }
 
 func NewService(db *pgxpool.Pool, tx module.TxRunner, cfg Config, log *slog.Logger) (*Service, error) {
+	dummyHash() // warm: the first unknown-account check must cost the same as any other (AUTH-05)
 	if cfg.CookieName == "" {
 		cfg.CookieName = "__Host-session"
 	}

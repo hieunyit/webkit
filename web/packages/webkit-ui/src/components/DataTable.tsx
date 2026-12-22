@@ -170,6 +170,10 @@ export interface DataTableColumnMeta {
   /** Ẩn trên màn hình hẹp (< 768px). Chỉ dùng cho cột phụ có trong trang chi tiết của dòng. */
   hideOnMobile?: boolean;
 }
+/** Header text for accessible names; a function/element header falls back to the column id. */
+const headerText = (column: { id: string; columnDef: { header?: unknown } }) =>
+  typeof column.columnDef.header === 'string' ? column.columnDef.header : column.id;
+const RESIZE_STEP = 10;
 const metaOf = (def: { meta?: unknown }) => (def.meta ?? {}) as DataTableColumnMeta;
 
 function defaultVisibility<T>(columns: ColumnDef<T, any>[]): VisibilityState {
@@ -755,30 +759,30 @@ export function DataTable<T extends { id: string }>({
                             checked={col.getIsVisible()}
                             onChange={col.getToggleVisibilityHandler()}
                           />
-                          <span>{String(col.columnDef.header ?? col.id)}</span>
+                          <span>{headerText(col)}</span>
                         </label>
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            aria-label={t('app.moveColumnLeft', { column: col.id })}
+                            aria-label={t('app.moveColumnLeft', { column: headerText(col) })}
                             onClick={() => moveColumn(col.id, -1)}
-                            className="px-1 text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
+                            className="inline-flex h-6 w-6 items-center justify-center text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
                           >
                             ↑
                           </button>
                           <button
                             type="button"
-                            aria-label={t('app.moveColumnRight', { column: col.id })}
+                            aria-label={t('app.moveColumnRight', { column: headerText(col) })}
                             onClick={() => moveColumn(col.id, 1)}
-                            className="px-1 text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
+                            className="inline-flex h-6 w-6 items-center justify-center text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
                           >
                             ↓
                           </button>
                           <button
                             type="button"
-                            aria-label={t(isPinned ? 'app.unpinColumn' : 'app.pinColumn', { column: col.id })}
+                            aria-label={t(isPinned ? 'app.unpinColumn' : 'app.pinColumn', { column: headerText(col) })}
                             onClick={() => col.pin(isPinned ? false : 'left')}
-                            className="p-0.5 text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
+                            className="inline-flex h-6 w-6 items-center justify-center text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]"
                           >
                             {isPinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
                           </button>
@@ -848,6 +852,8 @@ export function DataTable<T extends { id: string }>({
                       <th
                         key={header.id}
                         scope="col"
+                        // Keeps the resize handle's label out of the column header name.
+                        aria-label={header.column.getCanResize() && typeof header.column.columnDef.header === 'string' ? header.column.columnDef.header : undefined}
                         aria-sort={sortDirection === 'asc' ? 'ascending' : sortDirection === 'desc' ? 'descending' : 'none'}
                         style={cellStyle(header.column)}
                         className={cn(
@@ -878,9 +884,26 @@ export function DataTable<T extends { id: string }>({
                         </div>
                         {header.column.getCanResize() && (
                           <div
+                            role="separator"
+                            aria-orientation="vertical"
+                            aria-label={t('app.resizeColumn', { column: headerText(header.column) })}
+                            aria-valuenow={Math.round(header.getSize())}
+                            aria-valuemin={LAYOUT_MIN_WIDTH}
+                            aria-valuemax={LAYOUT_MAX_WIDTH}
+                            tabIndex={0}
                             onMouseDown={header.getResizeHandler()}
                             onTouchStart={header.getResizeHandler()}
-                            className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-[var(--wk-primary)]"
+                            onKeyDown={(e) => {
+                              if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                              e.preventDefault();
+                              const id = header.column.id;
+                              // Until resized, the table lays the column out itself: start from the rendered width.
+                              const current = columnSizing[id] ?? (e.currentTarget.closest('th')?.offsetWidth || header.getSize());
+                              const next = current + (e.key === 'ArrowLeft' ? -RESIZE_STEP : RESIZE_STEP);
+                              setColumnSizing((prev) => ({ ...prev, [id]: Math.min(LAYOUT_MAX_WIDTH, Math.max(LAYOUT_MIN_WIDTH, next)) }));
+                            }}
+                            // 12px hit area, 2px visible line.
+                            className="absolute right-0 top-0 h-full w-3 cursor-col-resize touch-none after:absolute after:inset-y-0 after:right-0 after:w-0.5 hover:after:bg-[var(--wk-primary)] focus-visible:after:bg-[var(--wk-focus)]"
                           />
                         )}
                       </th>

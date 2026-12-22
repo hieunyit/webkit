@@ -328,7 +328,7 @@ function SystemSettingsSection() {
                   onChange={(e) =>
                     form.setValue('core.brand.primary', e.target.value, { shouldDirty: true, shouldValidate: true })
                   }
-                  className="h-6 w-7 cursor-pointer rounded border border-[var(--wk-border)] bg-transparent p-0.5"
+                  className="h-6 w-7 cursor-pointer rounded border border-[var(--wk-control-border)] bg-transparent p-0.5"
                 />
               }
             >

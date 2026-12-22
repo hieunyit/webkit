@@ -234,7 +234,7 @@ export function ReportChart({
             title={t(`chart.view_${v}`)}
             onClick={() => setView(v)}
             className={cn(
-              'inline-flex h-6 w-7 items-center justify-center rounded-[calc(var(--wk-r-2)-2px)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-ring)]',
+              'inline-flex h-6 w-7 items-center justify-center rounded-[calc(var(--wk-r-2)-2px)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]',
               on ? 'bg-[var(--wk-surface)] text-[var(--wk-fg)] shadow-sm' : 'text-[var(--wk-muted-fg)] hover:text-[var(--wk-fg)]',
             )}
           >
@@ -430,7 +430,7 @@ function KpiTile({
                 type="button"
                 onClick={() => onOpen(b.index)}
                 aria-label={openLabel(`${b.label}: ${b.val}`)}
-                className="rounded-full hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-ring)]"
+                className="rounded-full hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)]"
               >
                 {badge}
               </button>
@@ -914,7 +914,7 @@ type DrillProps = { canOpen: (i: number) => boolean; onOpen: (i: number) => void
 
 /** A dimension value that opens its records: reads as a link. */
 const DRILL_TEXT =
-  'font-medium text-[var(--wk-primary)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-ring)] rounded-sm text-left';
+  'font-medium text-[var(--wk-primary)] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--wk-focus)] rounded-sm text-left';
 
 /** Role, name and handlers of a chart mark (bar, point, slice): a link to its records when drillable, else a symbol. */
 function drillMark(i: number, label: string, { canOpen, onOpen, openLabel }: DrillProps) {

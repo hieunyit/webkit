@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Dialog } from './Dialog';
 import { Alert, Button, Input, Label } from './primitives';
@@ -37,6 +37,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const { t } = useTranslation('core');
   const [typed, setTyped] = useState('');
+  const confirmId = useId();
 
   useEffect(() => {
     if (!open) setTyped('');
@@ -84,11 +85,11 @@ export function ConfirmDialog({
         )}
         {requireConfirmText && (
           <div className="space-y-1.5">
-            <Label htmlFor="wk-confirm-text">
+            <Label htmlFor={confirmId}>
               {t('app.typeToConfirm', { value: requireConfirmText })}
             </Label>
             <Input
-              id="wk-confirm-text"
+              id={confirmId}
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               placeholder={requireConfirmText}
