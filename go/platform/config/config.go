@@ -539,8 +539,10 @@ func (c *Config) Validate() error {
 			if strings.TrimSpace(u.val) == "" {
 				continue
 			}
-			if mode := sslMode(u.val); mode != "verify-full" {
-				addErr(u.key, fmt.Sprintf("sslmode must be verify-full when app.deploy_env=production (got %q) (SEC-18)", mode))
+			// Check what pgx will actually use (last sslmode wins, a trailing ssl=true means require, every fallback
+			// host), not the first sslmode in the string.
+			if RequireVerifiedPostgresTLS(u.val) != nil {
+				addErr(u.key, fmt.Sprintf("sslmode must be verify-full on every host when app.deploy_env=production (got %q) (SEC-18)", sslMode(u.val)))
 			}
 		}
 	}
@@ -675,18 +677,22 @@ func RequireVerifiedPostgresTLS(dsn string) error {
 	return nil
 }
 
-// sslMode extracts sslmode from a postgres URL or key=value DSN ("" when absent).
+// sslMode extracts sslmode from a postgres URL or key=value DSN ("" when absent). Like pgx, the last occurrence wins.
 func sslMode(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if u, err := url.Parse(raw); err == nil && u.Scheme != "" {
-		return u.Query().Get("sslmode")
+		if v := u.Query()["sslmode"]; len(v) > 0 {
+			return v[len(v)-1]
+		}
+		return ""
 	}
+	mode := ""
 	for _, f := range strings.Fields(raw) {
 		if v, ok := strings.CutPrefix(f, "sslmode="); ok {
-			return v
+			mode = v
 		}
 	}
-	return ""
+	return mode
 }
 
 // Root returns the whole configuration behind a module section (components use it to read global keys: features.*, policies.*, audit.*, privacy.*).
