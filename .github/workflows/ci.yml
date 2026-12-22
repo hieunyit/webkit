@@ -76,7 +76,7 @@ jobs:
 
       - name: OpenAPI Spectral lint
         run: |
-          npx --yes @stoplight/spectral-cli lint --ruleset api/.spectral.yaml \
+          npx --yes @stoplight/spectral-cli@6.17.1 lint --ruleset api/.spectral.yaml \
             api/core.openapi.yaml \
             plugins/inventory/api/inventory.openapi.yaml
 
@@ -353,7 +353,7 @@ jobs:
           specs=$(find plugins -mindepth 3 -maxdepth 3 -path 'plugins/[!_.]*/api/*.openapi.yaml' 2>/dev/null | sort)
           if [ -n "$specs" ]; then
             # shellcheck disable=SC2086
-            npx --yes @stoplight/spectral-cli lint --ruleset api/.spectral.yaml $specs
+            npx --yes @stoplight/spectral-cli@6.17.1 lint --ruleset api/.spectral.yaml $specs
           fi
 
       - name: webkit-plugin check
@@ -460,7 +460,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: |
-          pip install --quiet schemathesis
+          pip install --quiet schemathesis==4.4.1
           python3 -c "import schemathesis; schemathesis.openapi.from_path('api/core.openapi.yaml')"
           python3 -c "import schemathesis; schemathesis.openapi.from_path('plugins/inventory/api/inventory.openapi.yaml')"
 
@@ -577,7 +577,7 @@ jobs:
 
       - name: govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
           govulncheck ./...
 
       - name: gosec SAST
@@ -596,7 +596,7 @@ jobs:
 
       - name: Dependency license check (SEC-24)
         run: |
-          go install github.com/google/go-licenses@latest
+          go install github.com/google/go-licenses@v1.6.0
           go-licenses check ./... --disallowed_types=forbidden,restricted
 
   # Publishes (push to ghcr.io, Cosign signature in the public, permanent Rekor log) only for a v* tag. Every other run
@@ -722,8 +722,7 @@ jobs:
             -e WEBKIT_APP_DEPLOY_ENV=staging -e WEBKIT_APP_BASE_URL=http://localhost:8080
             -e WEBKIT_KEYS_TOTP="$K" -e WEBKIT_KEYS_CSRF="$K" -e WEBKIT_KEYS_SSO_COOKIE="$K" -e WEBKIT_KEYS_PAGE_TOKEN="$K"
             # staging refuses to start without its own database password per isolated plugin
-            -e WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(openssl rand -hex 16)"
-            -e WEBKIT_PLUGIN_REPORTS_DB_PASSWORD="$(openssl rand -hex 16)")
+            -e WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(openssl rand -hex 16)")
           docker run --rm "${args[@]}" webkit:dast migrate
           docker run -d --name app "${args[@]}" webkit:dast
           ready=0
