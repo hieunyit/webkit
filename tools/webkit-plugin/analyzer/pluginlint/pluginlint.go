@@ -35,6 +35,8 @@ var Analyzer = &analysis.Analyzer{
 	Name: "webkitplugin",
 	Doc:  "forbid imports/calls that bypass plugin capabilities (exec, syscall, unsafe, raw network, env, database/sql, direct pgx, core internals, file access outside the temp dir, zero-value or embedded HTTP clients/dialers, DefaultResolver, http.Dir on host paths, undeclared third-party modules, build-constrained files)",
 	Run:  run,
+	// queryHelperFact: helpers that reach a database lookup, seen across the packages of a plugin (hints.go)
+	FactTypes: []analysis.Fact{(*queryHelperFact)(nil)},
 }
 
 // depsFlag is -webkitplugin.deps: the third-party Go modules each plugin declares in plugin.yaml `dependencies:`
@@ -476,7 +478,7 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 	vars := tempVars(pass)
 	checkTempReassign(pass, vars)
-	queryHelpers := directQueryHelpers(pass)
+	queryHelpers := queryHelpers(pass)
 	// lines of the current file with a finding about a client/dialer/host-dir type: checkForbiddenTypeNames skips them
 	var done map[int]bool
 	emit := pass.Report

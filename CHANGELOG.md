@@ -8,6 +8,7 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
 ## [Unreleased]
 
 ### Sửa lỗi
+- `webkit-plugin check`, gợi ý `perf/n-plus-one`: nhận helper truy vấn bắc cầu (helper gọi helper gọi query, tới điểm cố định), helper nằm trong function literal (gọi ngay hoặc gán vào biến) và helper ở package khác của cùng plugin (analysis fact); nhận thêm `Exec`, `QueryFunc`, `SendBatch`, `CopyFrom` của pgx trong vòng lặp. Testdata `plugins/hints/backend/loops.go`. Test frontend của plugin đã được vitest thu thập (đã kiểm chứng), không đổi cấu hình.
 - Migrate đồng thời không còn treo (review R-10): migrator chờ khoá `core.locks` giữ một câu lệnh có snapshot, còn `CREATE INDEX CONCURRENTLY` của migrator đang giữ khoá chờ mọi snapshot cũ, nên hai bên chờ nhau tới hạn Job khi có hai migrator (Job và `migrate.on_start`, hay Job chạy lại) trên database mới hoặc bản có migration tạo index CONCURRENTLY. Bên chờ nay thử khoá theo từng lần ngắn (`lock_timeout` 200 ms). Test `TestR10_WaitingMigratorDoesNotBlockConcurrentIndex`.
 - Privacy đóng khi lỗi (review B2.1-B2.3): middleware thông báo dữ liệu cá nhân trả 503 `unavailable` (kèm `Retry-After`)
   khi không đọc được phiên bản thông báo hay xác nhận của người dùng, thay vì cho request đi qua. Job ẩn danh `audit_pii`
