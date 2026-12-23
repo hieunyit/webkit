@@ -19,6 +19,9 @@ const (
 // settings, secrets, permissions, resources, csv_exports, saved_filters, slots, plugin_read, mcp_tools) and the bare
 // name for a flag (notify, personal_data, search, storage, human_tx, machine_tx). Where wildcards are allowed, "<prefix>.*" covers
 // the values under it. An unknown name is false. Has leaves the manifest, canonical form and approval hash unchanged.
+//
+// The flags human_tx and machine_tx (Capabilities.HumanTx / MachineTx) are marked Experimental on their fields and may
+// change or be removed in a MINOR release (docs/guides/public-api.md); Has itself is stable.
 func (c Capabilities) Has(name string) bool {
 	field, value, ok := strings.Cut(name, ":")
 	if !ok {

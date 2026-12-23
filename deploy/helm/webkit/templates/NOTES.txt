@@ -14,3 +14,4 @@ UPGRADING from a release that kept WEBKIT_DB_MIGRATE_URL in "{{ .Values.secrets.
   2. Run helm upgrade (only the migrate Job and the partitions CronJob mount it; the app pod never does).
   3. After the rollout, delete the {{ .Values.secrets.dbMigrateUrlKey }} key from "{{ .Values.secrets.existingSecret }}".
 Audit hash chain: keep WEBKIT_KEYS_AUDIT_HMAC unchanged once set; changing it invalidates verification of existing events.
+Response compression: the app does not gzip API responses (BREACH). The ingress/CDN must compress static assets (html/js/css/svg) and must not compress application/json globally; API compression needs a per-path allow-list and never on /api/v1/auth/* or other routes returning one-time secrets. See docs/runbook.md "Nén response và ingress" and docs/adr/ADR-response-compression.md.
