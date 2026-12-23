@@ -1,5 +1,6 @@
 import { ApiError, ERROR_CODES, parseRetryAfter } from './errors';
-import { fallbackErrorCode, isSamePageOrigin, sleep } from './shared';
+import { RATE_LIMIT_MAX_RETRIES, RATE_LIMIT_MAX_TOTAL_WAIT_MS, runErrorHooks, type RetryState } from './errorHooks';
+import { fallbackErrorCode, isSamePageOrigin, sleep, toProblem } from './shared';
 import type { ApiProblem, JobItem, ListQueryParams } from './types';
 import { fillPath, type PathsFor, type TypedInitFor, type TypedResponse } from './typed';
 
@@ -64,9 +65,14 @@ export interface UploadOptions {
   rateLimitState?: { attempts: number; waitedMs: number };
 }
 
-/** Giới hạn tự gửi lại sau 429: tối đa 2 lần, tổng thời gian chờ không quá 30 giây. */
-export const RATE_LIMIT_MAX_RETRIES = 2;
-export const RATE_LIMIT_MAX_TOTAL_WAIT_MS = 30_000;
+export { RATE_LIMIT_MAX_RETRIES, RATE_LIMIT_MAX_TOTAL_WAIT_MS };
+
+export interface DownloadOptions {
+  signal?: AbortSignal;
+  skipErrorHooks?: boolean;
+  /** Mặc định bật: tự chờ Retry-After rồi gửi lại 429. */
+  retryOn429?: boolean;
+}
 const ETAG_CACHE_MAX = 500;
 
 function normalizeEtagKey(path: string): string {
@@ -187,6 +193,65 @@ export class WebkitApiClient {
     return url;
   }
 
+  /** fetch với lỗi mạng thành ApiError; huỷ (AbortSignal) giữ nguyên là AbortError. */
+  private async send(url: string, init: RequestInit): Promise<Response> {
+    try {
+      return await this.fetchImpl(url, init);
+    } catch (err) {
+      if (
+        init.signal?.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        throw err;
+      }
+      const problem: ApiProblem = {
+        type: 'about:blank',
+        title: 'Network error',
+        status: 0,
+        code: ERROR_CODES.NETWORK_ERROR,
+        request_id: '',
+        detail: err instanceof Error ? err.message : 'Unable to reach server',
+      };
+      throw new ApiError({ status: 0, problem, isNetworkError: true });
+    }
+  }
+
+  /** Phản hồi không ok: dựng ApiError, chạy hook; trả kết quả của `retry` nếu đã gửi lại, không thì ném lỗi. */
+  private async handleFailure<R>(
+    response: Response,
+    state: RetryState,
+    safeToRetry: boolean,
+    retry: (patch: RetryState) => Promise<R>,
+  ): Promise<R> {
+    const requestId = response.headers.get('Request-Id') ?? undefined;
+    let problem: ApiProblem = {
+      type: 'about:blank',
+      title: response.statusText || 'Error',
+      status: response.status,
+      code: fallbackErrorCode(response.status),
+      request_id: requestId ?? '',
+    };
+    const contentType = response.headers.get('Content-Type') ?? '';
+    if (contentType.includes('application/problem+json') || contentType.includes('application/json')) {
+      try {
+        problem = toProblem(await response.json(), problem);
+      } catch {
+        // thân không phải JSON
+      }
+    }
+    const error = new ApiError({
+      status: response.status,
+      problem,
+      requestId: problem.request_id || requestId,
+      retryAfterSeconds: parseRetryAfter(response.headers.get('Retry-After')),
+      etag: response.headers.get('ETag') ?? undefined,
+    });
+    const retried = await runErrorHooks(this.hooks, error, state, safeToRetry, retry);
+    if (retried) return retried.value;
+    throw error;
+  }
+
   async requestRaw<T>(path: string, options: ApiRequestOptions = {}): Promise<ApiResult<T>> {
     const method = options.method ?? 'GET';
     const fullUrl = `${this.resolveUrl(path)}${serializeQuery(options.query)}`;
@@ -242,33 +307,13 @@ export class WebkitApiClient {
       }
     }
 
-    let response: Response;
-    try {
-      response = await this.fetchImpl(fullUrl, {
-        method,
-        headers,
-        body: bodyInit,
-        credentials: sameOrigin ? 'same-origin' : 'omit',
-        signal: options.signal,
-      });
-    } catch (err) {
-      if (
-        options.signal?.aborted ||
-        (err instanceof DOMException && err.name === 'AbortError') ||
-        (err instanceof Error && err.name === 'AbortError')
-      ) {
-        throw err;
-      }
-      const problem: ApiProblem = {
-        type: 'about:blank',
-        title: 'Network error',
-        status: 0,
-        code: ERROR_CODES.NETWORK_ERROR,
-        request_id: '',
-        detail: err instanceof Error ? err.message : 'Unable to reach server',
-      };
-      throw new ApiError({ status: 0, problem, isNetworkError: true });
-    }
+    const response = await this.send(fullUrl, {
+      method,
+      headers,
+      body: bodyInit,
+      credentials: sameOrigin ? 'same-origin' : 'omit',
+      signal: options.signal,
+    });
 
     const requestId = response.headers.get('Request-Id') ?? undefined;
     const etag = response.headers.get('ETag') ?? undefined;
@@ -288,113 +333,10 @@ export class WebkitApiClient {
     const contentType = response.headers.get('Content-Type') ?? '';
 
     if (!response.ok) {
-      let problem: ApiProblem;
-      if (contentType.includes('application/problem+json') || contentType.includes('application/json')) {
-        try {
-          const parsed = (await response.json()) as Partial<ApiProblem>;
-          problem = {
-            type: parsed.type ?? 'about:blank',
-            title: parsed.title ?? response.statusText,
-            status: parsed.status ?? response.status,
-            code: parsed.code ?? ERROR_CODES.INTERNAL,
-            detail: parsed.detail,
-            instance: parsed.instance,
-            request_id: parsed.request_id ?? requestId ?? '',
-            errors: parsed.errors,
-            required_permission: parsed.required_permission,
-            conflicting_id: parsed.conflicting_id,
-            violating_count: parsed.violating_count,
-            ...parsed,
-          };
-        } catch {
-          problem = {
-            type: 'about:blank',
-            title: response.statusText || 'Error',
-            status: response.status,
-            code: ERROR_CODES.INTERNAL,
-            request_id: requestId ?? '',
-          };
-        }
-      } else {
-        problem = {
-          type: 'about:blank',
-          title: response.statusText || 'Error',
-          status: response.status,
-          code: fallbackErrorCode(response.status),
-          request_id: requestId ?? '',
-        };
-      }
-
-      const retryAfterSeconds = parseRetryAfter(response.headers.get('Retry-After'));
-      const apiError = new ApiError({
-        status: response.status,
-        problem,
-        requestId: problem.request_id ?? requestId,
-        retryAfterSeconds,
-        etag,
-      });
-
-      if (!options.skipErrorHooks) {
-        if (response.status === 401) {
-          this.hooks.onUnauthenticated?.(apiError);
-        } else if (
-          response.status === 403 &&
-          problem.code === ERROR_CODES.REAUTH_REQUIRED &&
-          !options.skipReauthHook &&
-          this.hooks.onReauthRequired
-        ) {
-          const reauthenticated = await this.hooks.onReauthRequired(apiError);
-          if (reauthenticated) {
-            return this.requestRaw<T>(path, {
-              ...options,
-              idempotencyKey: headers['Idempotency-Key'],
-              skipReauthHook: true,
-            });
-          }
-        } else if (
-          response.status === 403 &&
-          problem.code === ERROR_CODES.PRIVACY_NOTICE_REQUIRED &&
-          !options.skipPrivacyHook &&
-          this.hooks.onPrivacyNoticeRequired
-        ) {
-          const acknowledged = await this.hooks.onPrivacyNoticeRequired(apiError);
-          if (acknowledged) {
-            return this.requestRaw<T>(path, {
-              ...options,
-              idempotencyKey: headers['Idempotency-Key'],
-              skipPrivacyHook: true,
-            });
-          }
-        } else if (response.status === 429) {
-          const waitSeconds = retryAfterSeconds ?? 1;
-          const state = options.rateLimitState ?? { attempts: 0, waitedMs: 0 };
-          const waitMs = Math.max(0, waitSeconds) * 1000;
-          const safeToRetry = method === 'GET' || Boolean(headers['Idempotency-Key']);
-          if (
-            options.retryOn429 !== false &&
-            safeToRetry &&
-            state.attempts < RATE_LIMIT_MAX_RETRIES &&
-            state.waitedMs + waitMs <= RATE_LIMIT_MAX_TOTAL_WAIT_MS
-          ) {
-            this.hooks.onRateLimitWait?.(waitSeconds, {
-              attempt: state.attempts + 1,
-              maxAttempts: RATE_LIMIT_MAX_RETRIES,
-            });
-            await sleep(waitMs, options.signal);
-            return this.requestRaw<T>(path, {
-              ...options,
-              idempotencyKey: headers['Idempotency-Key'],
-              rateLimitState: { attempts: state.attempts + 1, waitedMs: state.waitedMs + waitMs },
-            });
-          }
-          this.hooks.onRateLimited?.(apiError, waitSeconds);
-        } else if (response.status === 503 && apiError.problem.is_maintenance === true) {
-          // Chỉ chế độ bảo trì mới che cả ứng dụng; 503 khác (quá tải, hết giờ truy vấn) là lỗi của riêng yêu cầu đó.
-          this.hooks.onMaintenance?.(apiError);
-        }
-      }
-
-      throw apiError;
+      const safeToRetry = method === 'GET' || Boolean(headers['Idempotency-Key']);
+      return this.handleFailure(response, options, safeToRetry, (patch) =>
+        this.requestRaw<T>(path, { ...options, ...patch, idempotencyKey: headers['Idempotency-Key'] }),
+      );
     }
 
     let data: T;
@@ -481,42 +423,25 @@ export class WebkitApiClient {
     return res.data;
   }
 
-  /** Tải nội dung nhị phân/văn bản (vd. file xuất) về Blob kèm tên file từ Content-Disposition. */
-  async downloadBlob(path: string, accept = '*/*'): Promise<{ blob: Blob; filename?: string }> {
+  /** Tải nội dung nhị phân/văn bản (vd. file xuất) về Blob kèm tên file từ Content-Disposition. Lỗi và hook như requestRaw. */
+  async downloadBlob(path: string, accept = '*/*', options: DownloadOptions = {}): Promise<{ blob: Blob; filename?: string }> {
+    return this.fetchBlob(path, accept, options);
+  }
+
+  private async fetchBlob(
+    path: string,
+    accept: string,
+    options: DownloadOptions & RetryState,
+  ): Promise<{ blob: Blob; filename?: string }> {
     const url = this.resolveUrl(path);
-    let response: Response;
-    try {
-      response = await this.fetchImpl(url, {
-        method: 'GET',
-        headers: { Accept: accept, 'Accept-Language': this.hooks.getLocale?.() ?? 'vi' },
-        credentials: 'same-origin',
-      });
-    } catch (err) {
-      const problem: ApiProblem = {
-        type: 'about:blank',
-        title: 'Network error',
-        status: 0,
-        code: ERROR_CODES.NETWORK_ERROR,
-        request_id: '',
-        detail: err instanceof Error ? err.message : 'Unable to reach server',
-      };
-      throw new ApiError({ status: 0, problem, isNetworkError: true });
-    }
+    const response = await this.send(url, {
+      method: 'GET',
+      headers: { Accept: accept, 'Accept-Language': this.hooks.getLocale?.() ?? 'vi' },
+      credentials: isSamePageOrigin(url) ? 'same-origin' : 'omit',
+      signal: options.signal,
+    });
     if (!response.ok) {
-      let problem: ApiProblem = {
-        type: 'about:blank',
-        title: response.statusText || 'Error',
-        status: response.status,
-        code: ERROR_CODES.INTERNAL,
-        request_id: '',
-      };
-      try {
-        problem = { ...problem, ...((await response.json()) as Partial<ApiProblem>) };
-      } catch {
-        // thân không phải JSON
-      }
-      if (response.status === 401) this.hooks.onUnauthenticated?.(new ApiError({ status: 401, problem }));
-      throw new ApiError({ status: response.status, problem, requestId: response.headers.get('Request-Id') ?? undefined });
+      return this.handleFailure(response, options, true, (patch) => this.fetchBlob(path, accept, { ...options, ...patch }));
     }
     const cd = response.headers.get('Content-Disposition') ?? '';
     const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);

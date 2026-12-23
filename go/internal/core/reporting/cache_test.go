@@ -2,6 +2,7 @@ package reporting
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"sync"
 	"testing"
@@ -114,5 +115,73 @@ func TestCacheCoalescesConcurrentMisses(t *testing.T) {
 	}
 	if calls := provider.calls.Load(); calls != 1 {
 		t.Fatalf("concurrent identical requests called the provider %d times, want 1", calls)
+	}
+}
+
+// Review3: when the leader of a coalesced fill fails, every waiter of that fill gets the leader's real error at once;
+// there are no serial retries that end in a generic "unavailable".
+func TestCacheLeaderFailureSharedWithWaiters(t *testing.T) {
+	s := newService()
+	boom := errors.New("provider exploded")
+	provider := &fakeProv{spec: spec("hr.failing", "hr:read")}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	provider.fn = func(ctx context.Context, q module.DatasetQuery) (*module.DatasetResult, error) {
+		if provider.calls.Load() == 1 {
+			close(started)
+		}
+		<-release
+		return nil, boom
+	}
+	s.Authz = allow("hr:read")
+	if err := s.register("hr", false, []module.DatasetProvider{provider}); err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.lookup(provider.spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nq, err := e.spec.Normalize(module.DatasetQuery{GroupBy: []string{"kind"}}, s.now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := actorCtx()
+	key := cacheKey(ctx, provider.spec.ID, nq)
+	const waiters = 8
+	errs := make(chan error, waiters+1)
+	go func() {
+		_, err := s.runCached(ctx, e, nq, key)
+		errs <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("provider did not start")
+	}
+	for range waiters {
+		obs := waitObserver{Context: ctx, waiting: make(chan struct{})}
+		go func() {
+			_, err := s.runCached(obs, e, nq, key)
+			errs <- err
+		}()
+		select {
+		case <-obs.waiting:
+		case <-time.After(2 * time.Second):
+			t.Fatal("request did not wait for the fill")
+		}
+	}
+	close(release)
+	for range waiters + 1 {
+		select {
+		case err := <-errs:
+			if !errors.Is(err, boom) {
+				t.Fatalf("got %v, want the leader's error", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("waiter did not get the leader's result promptly")
+		}
+	}
+	if calls := provider.calls.Load(); calls != 1 {
+		t.Fatalf("provider called %d times, want 1 (no serial retries)", calls)
 	}
 }

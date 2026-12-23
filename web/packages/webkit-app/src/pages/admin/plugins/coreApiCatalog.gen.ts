@@ -38,4 +38,6 @@ export const CAPABILITY_FUNCTION_CATALOG: Readonly<Record<string, CoreApiObjectI
   jobs: { risk: 'L1', personalData: [] },
   audit_actions: { risk: 'L1', personalData: [] },
   notify: { risk: 'L2', personalData: [] },
+  human_tx: { risk: 'L3', personalData: [] },
+  machine_tx: { risk: 'L3', personalData: [] },
 };

@@ -70,7 +70,8 @@ export function DashboardGrid({
 }: {
   reportId: string;
   sources: ReportSource[];
-  results: SourceResult[];
+  /** Per rendered source; undefined while that source's figures are still loading. */
+  results: (SourceResult | undefined)[];
   defaultChart: ChartType;
   datasetByID: Map<string, Dataset>;
   lang: 'vi' | 'en';
@@ -403,7 +404,8 @@ export function DashboardGrid({
 
         {orderedIndices.map((i) => {
           const src = sources[i]!;
-          const result = results[i] ?? { dataset_id: src.dataset_id };
+          const loadedResult = results[i];
+          const result = loadedResult ?? { dataset_id: src.dataset_id };
           const layout = layouts[i]!;
           const dataset = datasetByID.get(src.dataset_id);
           const widgetTitle = src.title || result.title?.[lang] || dataset?.title?.[lang] || src.dataset_id;
@@ -426,6 +428,7 @@ export function DashboardGrid({
               key={`${reportId}-${i}-${src.dataset_id}`}
               data-testid={`dashboard-widget-${i}`}
               aria-label={widgetTitle}
+              aria-busy={loadedResult ? undefined : true}
               style={
                 {
                   '--rg-col': layout.col,
@@ -515,6 +518,9 @@ export function DashboardGrid({
               </CardHeader>
 
               <CardContent className="flex min-h-0 flex-1 flex-col p-4">
+                {!loadedResult ? (
+                  <div role="status" aria-label={t('refreshing')} className="min-h-[120px] flex-1 animate-pulse rounded bg-[var(--wk-subtle)]" />
+                ) : (
                 <ReportChart
                   source={result}
                   chart={widgetChart}
@@ -527,6 +533,7 @@ export function DashboardGrid({
                   toolbarTarget={toolbarEls[i]}
                   drill={editMode ? undefined : drillTargets(dataset, src, result, filters)}
                 />
+                )}
               </CardContent>
 
               {editMode && (

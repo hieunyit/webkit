@@ -9,14 +9,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/module"
 )
-
-// outcomeRecorder is implemented by the audit service: one entry in its own transaction (AUD-02).
-type outcomeRecorder interface {
-	RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-}
 
 // serveAudited runs h; when h refused a write (POST/PUT/PATCH/DELETE answered with permission_denied or
 // self_action_forbidden) and nobody audited that refusal yet, it records authz.permission_denied with the actor (from
@@ -25,7 +23,7 @@ type outcomeRecorder interface {
 // by the guard. The entry is written after h returned, in its own transaction: it survives the rollback of the
 // handler's business transaction. Refused reads are not audited (log and metric only).
 func (app *App) serveAudited(w http.ResponseWriter, r *http.Request, info module.RouteInfo, scope *module.ScopeRef, h http.Handler) {
-	rec, ok := app.deps.Audit.(outcomeRecorder)
+	rec, ok := auditport.Outcome(app.deps.Audit)
 	if !ok || !auditDenied(r) {
 		h.ServeHTTP(w, r)
 		return
@@ -51,7 +49,9 @@ func (app *App) serveAudited(w http.ResponseWriter, r *http.Request, info module
 	entry.TargetType, entry.TargetID = pathTarget(r, info.Path)
 	actx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
-	_ = rec.RecordOutcome(actx, "denied", entry) // never masks the response already written
+	// Never masks the response already written.
+	besteffort.Do(wklog.WithLogger(actx, app.log), besteffort.OpDeniedAudit,
+		rec.RecordOutcome(actx, "denied", entry), "route", info.Path)
 }
 
 // pathTarget names the object of the request from the last {x_id} wildcard of the route pattern holding a UUID:

@@ -30,8 +30,8 @@ func TestPR13_Hints(t *testing.T) {
 			cats[d.Category]++
 		}
 	}
-	// 6 loop hints + 1 malformed-allow loop hint + 1 unused allow = 8 warnings; 3 suppressed; os.Getenv + 2 bad allows = 3 errors
-	if cats[pluginlint.SeverityWarning] != 8 || cats[pluginlint.SeveritySuppressed] != 3 || cats[pluginlint.SeverityError] != 3 {
+	// 6 loop hints + 1 malformed-allow loop hint + 1 unused allow + 4 helper hints (loops.go) + 4 pgx call hints = 16 warnings; 3 suppressed; os.Getenv + 2 bad allows = 3 errors
+	if cats[pluginlint.SeverityWarning] != 16 || cats[pluginlint.SeveritySuppressed] != 3 || cats[pluginlint.SeverityError] != 3 {
 		t.Fatalf("categories: %v", cats)
 	}
 }

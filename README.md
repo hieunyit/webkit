@@ -4,10 +4,10 @@ webkit là khung (framework) dựng ứng dụng web quản trị nội bộ the
 (`github.com/hieunyit/webkit`) chứa sẵn lõi (đăng nhập, IAM, RBAC, audit, jobs, import/export, privacy...) và
 nạp các module nghiệp vụ của bạn, cộng một shell React (`@hieunyit/webkit-*`) dựng sẵn giao diện quản trị theo mockup
 chuẩn. Dự án mới viết module nghiệp vụ (schema Postgres riêng, route, quyền, trang UI) mà không phải sửa lõi.
-Phiên bản hiện tại: **1.0.0** ([CHANGELOG](CHANGELOG.md)).
+Trạng thái: **chưa phát hành** (pre-release, chưa có git tag). 1.0.0 là version mục tiêu ([CHANGELOG](CHANGELOG.md)).
 
-> Đóng gói và publish (Go module private, npm GitHub Packages, Helm OCI) **đang tạm dừng**. Hướng dẫn hiện tại
-> dùng repo này trực tiếp. Quy trình tương lai: [docs/RELEASING.md](docs/RELEASING.md) (chưa kích hoạt).
+> Chưa có bản phát hành nào: Go module, npm GitHub Packages và Helm OCI **chưa publish** và đang tạm dừng. Chỉ dùng nội bộ,
+> qua checkout repo này (`--webkit-path` cho `create-webkit-app`). Quy trình tương lai: [docs/RELEASING.md](docs/RELEASING.md) (chưa kích hoạt).
 
 ## Tính năng
 
@@ -27,9 +27,9 @@ Phiên bản hiện tại: **1.0.0** ([CHANGELOG](CHANGELOG.md)).
 
 ```
 cmd/server (main của bạn)
-  webkit.New(webkit.MustLoadConfig()).Use(inventory.Module()).Run()
+  webkit.New(webkit.MustLoadConfig()) + registerPlugins(app) + app.Run()   // plugin: plugins/*, sinh bởi make plugin-sync
       │
-      ├── lõi (go/internal/core/*): auth, sso, me, iam, rbac, audit, notify, jobs, dataio, search, settings, privacy, system
+      ├── lõi (go/internal/core/*, go/internal/plugins): danh sách đầy đủ ở docs/ARCHITECTURE.md, mục "Component lõi"
       │      ▲ implement interface của go/module
       └── module nghiệp vụ ──► chỉ import go/module + go/platform/* (bề mặt public)
              mỗi module: schema Postgres riêng, migration goose riêng, route /api/v1/..., quyền, audit action, extension
@@ -38,9 +38,8 @@ cmd/server (main của bạn)
 - **Hợp đồng module** nằm ở `go/module`: `Module` (nhúng `module.Base`), `Router` (mỗi route phải khai đúng một trong
   `module.Require(...)`, `module.Authenticated()`, `module.Public()`), `Deps` (DB, Tx, Authz, Audit, Jobs, Events,
   Notify, Settings, Config...), `Extensions`. Chi tiết: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Bề mặt API public** có 16 gói (`go/webkit`, `go/module`, `go/platform/{batch,config,db,errors,httpx,validate,crud,etag,query,pagination,idempotency}`,
-  `go/testkit`, `go/testkit/contract`, `go/api/coreapi`). Mọi thứ khác nằm trong `go/internal` và có thể đổi bất kỳ lúc nào.
-  Xem [docs/guides/public-api.md](docs/guides/public-api.md).
+- **Bề mặt API public** là các gói Go liệt kê trong bảng có cột tầng (Stable / Experimental / Test-support) ở
+  [docs/guides/public-api.md](docs/guides/public-api.md). Mọi thứ khác nằm trong `go/internal` và có thể đổi bất kỳ lúc nào.
 - API theo OpenAPI-first: `api/core.openapi.yaml` sinh model Go (`make gen-api`) và type TypeScript (`npm run gen:api`);
   spec của module được gộp vào `/api/docs`.
 
@@ -113,7 +112,7 @@ node tools/create-webkit-app/index.mjs my-app --module orders [--dir ../my-app] 
 ```
 
 Sinh repo theo spec mục 2: `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`, `webkit.yaml`, `README.md`.
-`go.mod` require `github.com/hieunyit/webkit v1.0.0`; khi gói chưa publish, dùng `--webkit-path` trỏ tới checkout này
+`go.mod` require `github.com/hieunyit/webkit v1.0.0`, nhưng tag `v1.0.0` **chưa tồn tại**: hiện phải dùng `--webkit-path` trỏ tới checkout này
 (sinh `replace` cho Go và dependency `file:` cho npm; chạy `npm run build:libs` trong `web/` của checkout trước).
 Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` của dự án sinh ra (`make env db migrate`, `make admin`, `make dev-server`, `make dev-web`).
 
@@ -171,7 +170,7 @@ helm upgrade --install webkit deploy/helm/webkit -n <ns> -f my-values.yaml
 ```
 
 Trước khi cài: tạo Secret ứng dụng (`secrets.existingSecret`) và Secret `webkit-migrate-secrets` chứa
-`WEBKIT_DB_MIGRATE_URL`. Vận hành, rollback, xoay khoá, backup/PITR, cảnh báo: [docs/runbook.md](docs/runbook.md).
+`WEBKIT_DB_MIGRATE_URL`. Đang nâng cấp bản đã cài: đọc [hướng dẫn nâng cấp](docs/guides/upgrading.md) trước. Vận hành, rollback, xoay khoá, backup/PITR, cảnh báo: [docs/runbook.md](docs/runbook.md).
 
 ## Kiểm thử
 
@@ -196,7 +195,8 @@ kubeconform, actionlint, gitleaks, govulncheck, gosec, OSV-Scanner, npm audit, g
 - Các quyết định thiết kế và đánh đổi (kể cả thay đổi phá vỡ API): [docs/DECISIONS.md](docs/DECISIONS.md).
 - Production (`app.deploy_env=production`, mặc định) bắt buộc `sslmode=verify-full`, SMTP STARTTLS và `WEBKIT_KEYS_PAGE_TOKEN`;
   khoá bí mật trong `webkit.yaml` làm app từ chối khởi động.
-- Báo lỗ hổng: theo `/.well-known/security.txt` do server phục vụ.
+- Báo lỗ hổng trong framework: theo [SECURITY.md](SECURITY.md) (báo cáo riêng tư trên GitHub, không mở issue công khai).
+  `/.well-known/security.txt` do server phục vụ là đầu mối của đơn vị vận hành một bản triển khai.
 
 ## Bố cục repo
 
@@ -217,6 +217,8 @@ Makefile             build/test/lint/gen-api qua Docker
 
 ## Tài liệu
 
+- [CONTRIBUTING.md](CONTRIBUTING.md): quy trình PR, kiểm tra trên máy và CI
+- [SECURITY.md](SECURITY.md): báo lỗ hổng, phiên bản được hỗ trợ
 - [Context CLI và Developer MCP](docs/ai/DEVELOPER-MCP.md) tra cứu cục bộ SDK, component, OpenAPI và capability theo yêu cầu.
 - [Hướng dẫn AI Agent](docs/ai/INDEX.md) giúp chọn tài liệu, mã mẫu và lệnh kiểm tra theo nhiệm vụ.
 
@@ -224,9 +226,15 @@ Makefile             build/test/lint/gen-api qua Docker
 - [docs/guides/module-authoring.md](docs/guides/module-authoring.md), [docs/guides/bulk-actions.md](docs/guides/bulk-actions.md), [docs/guides/public-api.md](docs/guides/public-api.md)
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md): quy ước code và API
 - [docs/runbook.md](docs/runbook.md): vận hành
+- [docs/guides/upgrading.md](docs/guides/upgrading.md): nâng cấp, thay đổi phá vỡ và rollback
 - [docs/PERF.md](docs/PERF.md): hiệu năng và sizing
 - [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md), [docs/DECISIONS.md](docs/DECISIONS.md)
 - [docs/COMPLIANCE.md](docs/COMPLIANCE.md): độ phủ so với spec (`docs/spec.md`)
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): ma trận tương thích và chính sách version
 - [docs/RELEASING.md](docs/RELEASING.md): quy trình phát hành (chưa kích hoạt)
 - [CHANGELOG.md](CHANGELOG.md)
+
+## Giấy phép
+
+Repo này **chưa được cấp phép**: chưa có file `LICENSE`, và chủ dự án chưa chọn giấy phép. Việc mã nguồn đọc được
+không cấp cho bạn quyền sử dụng, sửa đổi hay phân phối lại.

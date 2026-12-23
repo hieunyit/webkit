@@ -2,7 +2,7 @@
 
 > **TRẠNG THÁI: CHƯA KÍCH HOẠT.** Đóng gói và publish đang tạm dừng theo quyết định của chủ dự án. Tài liệu này chỉ mô tả
 > quy trình tương lai. Chưa có workflow publish trong `.github/workflows`, chưa push tag, chưa tạo GitHub release, chưa
-> publish gói npm hay chart. Không chạy các lệnh `publish`/`push` bên dưới cho tới khi có quyết định kích hoạt.
+> publish gói npm hay chart. Trạng thái hiện tại: **chưa phát hành bản nào, `git tag` rỗng**; 1.0.0 là version mục tiêu. Không chạy các lệnh `publish`/`push` bên dưới cho tới khi có quyết định kích hoạt.
 
 Đích dự kiến:
 
@@ -151,8 +151,14 @@ Có thể ký chart bằng cosign giống image: `cosign sign ghcr.io/hieunyit/c
 
 ## 4. Thứ tự một lần phát hành
 
+Mọi PR thêm mục `### Breaking` vào CHANGELOG phải cập nhật [guides/upgrading.md](guides/upgrading.md) trong cùng PR (trước, sau, việc cần làm, rollback).
+
 1. Nhánh `master` xanh trên CI; `CHANGELOG.md` có mục version mới (chuyển `[Unreleased]` thành `[X.Y.Z] - <ngày>`).
    **Bắt buộc:** đã chạy `Perf large (pre-release)` trên đúng commit sẽ gắn tag và mọi ngân sách đạt (xem dưới).
+   Gate release-consistency (`make release-check`, [ADR-release-state](adr/ADR-release-state.md)) đỏ trên PR có mục ghi ngày
+   mà chưa có tag. Vì vậy PR phát hành đỏ cho tới khi commit "Release vX.Y.Z" của nó được gắn tag: kiểm trước bằng
+   `make release-check TAG=vX.Y.Z`, tag đúng commit đó, chạy lại CI của PR rồi merge bằng merge commit (không squash/rebase,
+   để tag nằm trên `master`).
 2. `cd web && npx changeset version`, `npm install`, `npm run verify`; sửa `Chart.yaml` (`version`, `appVersion`).
 3. Commit "Release vX.Y.Z".
 4. Tag `vX.Y.Z` và push: CI hiện có build image `ghcr.io/hieunyit/webkit:X.Y.Z`, quét Trivy, SBOM, ký cosign.

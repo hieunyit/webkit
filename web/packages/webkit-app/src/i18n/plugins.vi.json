@@ -114,6 +114,7 @@
       "removed": "Bỏ",
       "pii": "dữ liệu cá nhân: {{fields}}",
       "riskLevel": "Rủi ro {{level}}",
+      "riskUnknown": "Rủi ro không xác định",
       "personalField": {
         "name": "tên",
         "email": "e-mail",
@@ -139,6 +140,8 @@
         "core_references": "Khoá ngoại tới bảng lõi",
         "datasets": "Cung cấp dataset báo cáo",
         "datasets_read": "Truy vấn dataset báo cáo",
+        "machine_tx": "Xác thực máy trong giao dịch",
+        "human_tx": "Xác thực người dùng gắn với transaction",
         "egress": "Gọi ra ngoài",
         "secrets": "Biến bí mật",
         "personal_data": "Xử lý dữ liệu cá nhân",

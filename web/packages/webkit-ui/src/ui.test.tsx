@@ -162,7 +162,7 @@ describe('UI-06 DataTable & UI-07 Form 422/412 & UI-03 Templates', () => {
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Cột' }));
-    const move = screen.getByRole('button', { name: 'Chuyển id sang trái' });
+    const move = screen.getByRole('button', { name: 'Chuyển ID sang trái' });
     fireEvent.click(move);
     fireEvent.click(move);
     const cells = screen.getAllByRole('columnheader');

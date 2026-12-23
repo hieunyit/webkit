@@ -136,6 +136,7 @@ function Inner({ pending, getRowLabel, onClose, onDone }: BulkRunDialogProps) {
       started.current = true;
       void execute(pending.rows, { resolve: byFilter });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on open; later renders must not start the bulk action again
   }, []);
 
   // Thử lại: tải lại các dòng chưa thành công trước (version mới; dòng "đã bị thay đổi" cần dữ liệu hiện hành).

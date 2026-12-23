@@ -9,6 +9,8 @@ locales: [vi, en]
 default_locale: vi
 http:
   addr: ":8080"
+# tls: {cert_file: , key_file: }  # optional direct HTTPS (TLS 1.3) for machine_tx; env WEBKIT_TLS_CERT_FILE / _KEY_FILE
+# machine_ca: {file: , key_file: }  # machine_tx client CA + dedicated signing CA key; all four set together or none
 features:
   service_accounts: true   # IAM-08   -> iam routes
   api_tokens: true         # AUTH-15  -> /me/api-tokens

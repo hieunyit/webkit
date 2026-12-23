@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
@@ -229,12 +230,15 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 		if err != nil {
 			return err
 		}
-		var exists, pending bool
+		var exists, pending, sealed bool
 		var oldSize int64
 		if err := tx.QueryRow(ctx, `SELECT coalesce(max(size) FILTER (WHERE state = 'committed'), 0), count(*) FILTER (WHERE state = 'committed') > 0,
-			count(*) FILTER (WHERE state = 'pending') > 0 FROM core.storage_objects WHERE namespace = $1 AND key = $2`, n.ns, key).
-			Scan(&oldSize, &exists, &pending); err != nil {
+			count(*) FILTER (WHERE state = 'pending') > 0, count(*) FILTER (WHERE state = 'sealed') > 0 FROM core.storage_objects WHERE namespace = $1 AND key = $2`, n.ns, key).
+			Scan(&oldSize, &exists, &pending, &sealed); err != nil {
 			return err
+		}
+		if sealed {
+			return module.ErrStorageKeySealed
 		}
 		resObj, credit := int64(1), int64(0)
 		if exists { // a replacement adds no object
@@ -375,6 +379,11 @@ func (n *nsStore) Put(ctx context.Context, key string, r io.Reader, opts module.
 		}
 		row, err = scanObj(tx.QueryRow(ctx, `UPDATE core.storage_objects SET state = 'committed', size = $2, sha256 = $3, updated_at = now(),
 			reserved = 0, reserved_objects = 0, credit = 0 WHERE id = $1 AND state = 'pending' RETURNING `+objCols, id, ch.n, sum))
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "storage_objects_published_or_sealed" {
+			// Replacements retire the old version under the namespace lock. Only a seal can still own the slot.
+			return module.ErrStorageKeySealed
+		}
 		if err != nil {
 			return fmt.Errorf("storage: commit %s: %w", id, err)
 		}
@@ -528,7 +537,7 @@ func capCredit(ctx context.Context, tx pgx.Tx, ns, key string, size int64) error
 }
 
 // nsUsage is a core.storage_namespaces row: committed usage and the reservations of uploads in flight.
-type nsUsage struct{ bytes, objects, reservedBytes, reservedObjects int64 }
+type nsUsage struct{ bytes, objects, reservedBytes, reservedObjects, sealed int64 }
 
 // lockNamespace returns the usage counters of ns with its row locked (created on first use). Every transaction that
 // changes objects of ns takes this lock first (lock order: namespace row, then object rows).
@@ -536,8 +545,8 @@ func lockNamespace(ctx context.Context, tx pgx.Tx, ns string) (u nsUsage, err er
 	if _, err = tx.Exec(ctx, `INSERT INTO core.storage_namespaces (namespace) VALUES ($1) ON CONFLICT DO NOTHING`, ns); err != nil {
 		return u, err
 	}
-	err = tx.QueryRow(ctx, `SELECT bytes, objects, reserved_bytes, reserved_objects FROM core.storage_namespaces WHERE namespace = $1 FOR UPDATE`,
-		ns).Scan(&u.bytes, &u.objects, &u.reservedBytes, &u.reservedObjects)
+	err = tx.QueryRow(ctx, `SELECT bytes, objects, reserved_bytes, reserved_objects, sealed FROM core.storage_namespaces WHERE namespace = $1 FOR UPDATE`,
+		ns).Scan(&u.bytes, &u.objects, &u.reservedBytes, &u.reservedObjects, &u.sealed)
 	return u, err
 }
 
@@ -666,9 +675,21 @@ func (n *nsStore) Stat(ctx context.Context, key string) (info module.ObjectInfo,
 
 // Delete implements module.Storage: the row leaves the namespace and the audit entry is written in one transaction,
 // the bytes are removed after the commit (or by storage.reconcile).
-func (n *nsStore) Delete(ctx context.Context, key string) (err error) {
-	defer func() { n.count("delete", err) }()
-	l, err := n.ready("delete")
+func (n *nsStore) Delete(ctx context.Context, key string) error {
+	return n.remove(ctx, key, false)
+}
+
+func (n *nsStore) SealAndDelete(ctx context.Context, key string) error {
+	return n.remove(ctx, key, true)
+}
+
+func (n *nsStore) remove(ctx context.Context, key string, seal bool) (err error) {
+	op := "delete"
+	if seal {
+		op = "seal_and_delete"
+	}
+	defer func() { n.count(op, err) }()
+	l, err := n.ready(op)
 	if err != nil {
 		return err
 	}
@@ -681,32 +702,33 @@ func (n *nsStore) Delete(ctx context.Context, key string) (err error) {
 		if err != nil {
 			return err
 		}
-		bytes, count := u.bytes, u.objects
 		old, err := n.committed(ctx, tx, key, true)
-		if errors.Is(err, module.ErrNotFound) {
-			return nil
-		}
-		if err != nil {
+		if err != nil && !errors.Is(err, module.ErrNotFound) {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE core.storage_objects SET state = 'deleting', updated_at = now() WHERE id = $1`, old.ID); err != nil {
-			return err
-		}
-		nb, no := max(bytes-old.Size, 0), max(count-1, 0)
-		if _, err := tx.Exec(ctx, `UPDATE core.storage_namespaces SET bytes = $2, objects = $3 WHERE namespace = $1`, n.ns, nb, no); err != nil {
-			return err
-		}
-		if err := capCredit(ctx, tx, n.ns, key, -1); err != nil {
-			return err
-		}
-		if n.s.Audit != nil {
-			if err := n.s.Audit.InTx(ctx, tx, module.AuditEntry{Action: AuditDelete, TargetType: "storage_object", TargetID: old.ID,
-				Changes: map[string]any{"namespace": n.ns, "key": key, "size": old.Size}}); err != nil {
+		if err == nil {
+			if _, err := tx.Exec(ctx, `UPDATE core.storage_objects SET state = 'deleting', updated_at = now() WHERE id = $1`, old.ID); err != nil {
 				return err
 			}
+			nb, no := max(u.bytes-old.Size, 0), max(u.objects-1, 0)
+			if _, err := tx.Exec(ctx, `UPDATE core.storage_namespaces SET bytes = $2, objects = $3 WHERE namespace = $1`, n.ns, nb, no); err != nil {
+				return err
+			}
+			if err := capCredit(ctx, tx, n.ns, key, -1); err != nil {
+				return err
+			}
+			if n.s.Audit != nil {
+				if err := n.s.Audit.InTx(ctx, tx, module.AuditEntry{Action: AuditDelete, TargetType: "storage_object", TargetID: old.ID,
+					Changes: map[string]any{"namespace": n.ns, "key": key, "size": old.Size}}); err != nil {
+					return err
+				}
+			}
+			setUsage(n.ns, nb, no, l)
+			gone = old.ID
 		}
-		setUsage(n.ns, nb, no, l)
-		gone = old.ID
+		if seal {
+			return n.seal(ctx, tx, u, l, key)
+		}
 		return nil
 	})
 	if err != nil {
@@ -718,8 +740,35 @@ func (n *nsStore) Delete(ctx context.Context, key string) (err error) {
 	return nil
 }
 
+// seal inserts the permanent seal row of key (a repeated seal is a no-op). Seal rows never leave the namespace, so
+// they are bounded on their own: at most l.MaxObjects per namespace (ErrStorageQuota beyond), counted in
+// core.storage_namespaces.sealed under the namespace lock. A new seal is audited, also for a key that never existed.
+func (n *nsStore) seal(ctx context.Context, tx pgx.Tx, u nsUsage, l Limits, key string) error {
+	id := uuid.New()
+	tag, err := tx.Exec(ctx, `INSERT INTO core.storage_objects (id, namespace, key, state)
+		VALUES ($1, $2, $3, 'sealed') ON CONFLICT (namespace, key) WHERE state IN ('committed', 'sealed')
+		DO NOTHING`, id, n.ns, key)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	if u.sealed+1 > l.MaxObjects {
+		return fmt.Errorf("%w: sealed keys limit %d reached", module.ErrStorageQuota, l.MaxObjects)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE core.storage_namespaces SET sealed = sealed + 1 WHERE namespace = $1`, n.ns); err != nil {
+		return err
+	}
+	if n.s.Audit != nil {
+		return n.s.Audit.InTx(ctx, tx, module.AuditEntry{Action: AuditSeal, TargetType: "storage_object", TargetID: id,
+			Changes: map[string]any{"namespace": n.ns, "key": key}})
+	}
+	return nil
+}
+
 // AuditDelete is the core audit action of Storage.Delete.
 const AuditDelete = "storage.object.delete"
+
+// AuditSeal is the core audit action of a new seal (SealAndDelete).
+const AuditSeal = "storage.object.seal"
 
 type listCursor struct {
 	After  string `json:"a"`

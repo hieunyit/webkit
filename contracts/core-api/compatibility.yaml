@@ -283,3 +283,21 @@ objects:
       - "p_from date"
       - "p_to date"
       - "returns TABLE(day date, result text, n bigint)"
+  - id: human_require
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L3
+    shape:
+      - "proof uuid"
+      - "returns uuid"
+  - id: machine_require
+    kind: function
+    version: 1
+    status: experimental
+    grant: capability
+    risk: L3
+    shape:
+      - "proof uuid"
+      - "returns uuid"

@@ -3,6 +3,8 @@ package webkit
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -84,8 +86,13 @@ type rootRoute struct {
 	h       http.Handler
 }
 
+// New builds the App. Its redacting JSON logger also becomes slog's default: code that logs through
+// log.FromContext without a logger in the context (background jobs, best-effort steps) falls back to
+// slog.Default(), and must not bypass SEC-11 redaction.
 func New(cfg *config.Config) *App {
-	return &App{cfg: cfg, log: newLogger(os.Stdout, cfg)}
+	l := newLogger(os.Stdout, cfg)
+	slog.SetDefault(l)
+	return &App{cfg: cfg, log: l}
 }
 
 // newLogger builds the JSON logger with SEC-11 redaction and observability.log_level (W3). In production the
@@ -163,11 +170,27 @@ func (a *App) Run() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := a.RunCommand(ctx, cmd, args); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		a.log.Error("webkit stopped", "err", err)
+		reportStop(os.Stderr, a.log, err)
 		stop()
 		os.Exit(1)
 	}
+}
+
+// reportStop tells why the process stops. A configuration error is printed once, one problem per line, for the person
+// at the terminal; the log line only marks it (kind=config) so the problems are not repeated in JSON (CQ-10). Other
+// errors keep their stderr line and the full log line that log collectors read.
+func reportStop(stderr io.Writer, log *slog.Logger, err error) {
+	var verr *config.ValidationError
+	if errors.As(err, &verr) {
+		_, _ = fmt.Fprintln(stderr, "error: invalid config:")
+		for _, p := range verr.Problems {
+			_, _ = fmt.Fprintln(stderr, "  - "+p)
+		}
+		log.Error("webkit stopped: invalid config", "kind", "config", "count", len(verr.Problems))
+		return
+	}
+	_, _ = fmt.Fprintln(stderr, "error:", err)
+	log.Error("webkit stopped", "err", err)
 }
 
 // Start validates config, connects the DB, migrates (if migrate.on_start) and builds the app without serving.
@@ -259,6 +282,10 @@ var (
 
 // Serve starts Runners (workers) and the HTTP server after Start, until ctx is done; it shuts down gracefully.
 func (a *App) Serve(ctx context.Context) error {
+	tlsConfig, err := machineTLS(a.cfg)
+	if err != nil {
+		return err
+	}
 	a.h = a.handler() // picks up Mounts added after Start
 	if a.core != nil && a.core.jobs != nil {
 		a.core.jobs.Service().SetRedis(a.redis.client)
@@ -303,11 +330,15 @@ func (a *App) Serve(ctx context.Context) error {
 			}
 		}()
 	}
-	srv := &http.Server{Addr: a.cfg.HTTP.Addr, Handler: a.h, ReadHeaderTimeout: a.cfg.HTTP.ReadHeaderTimeout,
+	srv := &http.Server{Addr: a.cfg.HTTP.Addr, Handler: a.h, TLSConfig: tlsConfig, ReadHeaderTimeout: a.cfg.HTTP.ReadHeaderTimeout,
 		ReadTimeout: a.cfg.HTTP.ReadTimeout, WriteTimeout: a.cfg.HTTP.WriteTimeout, IdleTimeout: 120 * time.Second}
 	go func() {
 		a.log.Info("listening", "addr", srv.Addr)
-		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		serve := srv.ListenAndServe
+		if tlsConfig != nil {
+			serve = func() error { return srv.ListenAndServeTLS("", "") }
+		}
+		if err := serve(); !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 		}
 	}()
@@ -355,4 +386,32 @@ func (a *App) Serve(ctx context.Context) error {
 	}
 	a.closePlugins(workerCtx)
 	return runErr
+}
+
+// machineTLS preserves the existing HTTP listener unless the operator
+// configures direct HTTPS. Missing files never silently downgrade to HTTP.
+func machineTLS(cfg *config.Config) (*tls.Config, error) {
+	if cfg == nil {
+		return nil, nil
+	}
+	cert, key, ca, sign := cfg.TLS.CertFile, cfg.TLS.KeyFile, cfg.MachineCA.File, cfg.MachineCA.KeyFile
+	if cert == "" && key == "" && ca == "" && sign == "" {
+		return nil, nil
+	}
+	if cert == "" || key == "" || ca == "" || sign == "" {
+		return nil, errors.New("incomplete machine TLS configuration")
+	}
+	pair, err := tls.LoadX509KeyPair(cert, key)
+	if err != nil {
+		return nil, err
+	}
+	roots := x509.NewCertPool()
+	data, err := os.ReadFile(ca)
+	if err != nil {
+		return nil, err
+	}
+	if !roots.AppendCertsFromPEM(data) {
+		return nil, errors.New("invalid machine client CA")
+	}
+	return &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: roots, MinVersion: tls.VersionTLS13, SessionTicketsDisabled: true}, nil
 }

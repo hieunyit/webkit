@@ -13,7 +13,9 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/platform/validate"
@@ -90,6 +92,9 @@ func (s *Service) Login(ctx context.Context, email, password string, meta ReqMet
 	}
 	if s.Cfg.SSOMode() == "enforced" && !s.isBreakGlass(u.Email) {
 		return "", nil, apierr.New("local_login_disabled")
+	}
+	if err := s.MaintenanceDenied(ctx, u.Super); err != nil { // COR-03: after the password, before any write
+		return "", nil, err
 	}
 	state := StateActive
 	switch {
@@ -210,6 +215,9 @@ func (s *Service) VerifyMFA(ctx context.Context, sess *Session, in MFAInput, met
 	if sess.State != StatePendingMFA {
 		return "", nil, apierr.New("invalid_state_transition")
 	}
+	if err := s.MaintenanceDeniedFor(ctx, sess.UserID); err != nil { // COR-03
+		return "", nil, err
+	}
 	if len(in.WebAuthn) == 0 && in.RecoveryCode == "" && in.Code == "" {
 		return "", nil, apierr.InvalidRequest("code, recovery_code or webauthn_assertion is required")
 	}
@@ -275,6 +283,9 @@ func (s *Service) StartWebAuthnChallenge(ctx context.Context, sess *Session) (an
 	if sess.State != StatePendingMFA {
 		return nil, apierr.New("invalid_state_transition")
 	}
+	if err := s.MaintenanceDeniedFor(ctx, sess.UserID); err != nil { // COR-03
+		return nil, err
+	}
 	opts, sd, err := s.BeginWebAuthnLogin(ctx, sess.UserID)
 	if err != nil {
 		return nil, err
@@ -293,6 +304,9 @@ func (s *Service) EnrollMFA(ctx context.Context, sess *Session) (uri, secret str
 	if sess.State != StateEnrollment {
 		return "", "", apierr.New("invalid_state_transition")
 	}
+	if err := s.MaintenanceDeniedFor(ctx, sess.UserID); err != nil { // COR-03: no MFA factor for a non-super admin
+		return "", "", err
+	}
 	u, err := s.userByID(ctx, sess.UserID)
 	if err != nil {
 		return "", "", err
@@ -306,6 +320,9 @@ func (s *Service) ConfirmMFA(ctx context.Context, sess *Session, code string, me
 	if sess.State != StateEnrollment {
 		return "", nil, nil, apierr.New("invalid_state_transition")
 	}
+	if err := s.MaintenanceDeniedFor(ctx, sess.UserID); err != nil { // COR-03
+		return "", nil, nil, err
+	}
 	fid, err := s.PendingTOTPFactor(ctx, sess.UserID)
 	if err != nil {
 		return "", nil, nil, err
@@ -313,25 +330,23 @@ func (s *Service) ConfirmMFA(ctx context.Context, sess *Session, code string, me
 	if err := s.TakeMFAAttempt(ctx, sess); err != nil {
 		return "", nil, nil, err
 	}
-	ok, err := s.ConfirmTOTPFactor(ctx, sess.UserID, fid, code)
+	// The factor, its recovery codes and the audit entry commit together: a failure leaves the factor pending.
+	actx := asUser(ctx, sess.UserID, meta)
+	var codes []string
+	ok, err := s.ConfirmTOTPFactor(actx, sess.UserID, fid, code, func(tx pgx.Tx) error {
+		var e error
+		if codes, e = s.GenerateRecoveryCodes(actx, tx, sess.UserID); e != nil {
+			return e
+		}
+		return s.audit(actx, tx, "auth.mfa_enrolled", "user", sess.UserID, map[string]any{"type": "totp"})
+	})
 	if err != nil {
 		return "", nil, nil, err
 	}
 	if !ok {
 		return "", nil, nil, s.FailMFAAttempt(ctx, sess)
 	}
-	var codes []string
-	ctx = asUser(ctx, sess.UserID, meta)
-	if err := s.inTx(ctx, func(tx pgx.Tx) error {
-		var e error
-		if codes, e = s.GenerateRecoveryCodes(ctx, tx, sess.UserID); e != nil {
-			return e
-		}
-		return s.audit(ctx, tx, "auth.mfa_enrolled", "user", sess.UserID, map[string]any{"type": "totp"})
-	}); err != nil {
-		return "", nil, nil, err
-	}
-	raw, ns, err := s.activate(ctx, sess, append(append([]string{}, sess.AMR...), "otp", "mfa"), meta)
+	raw, ns, err := s.activate(actx, sess, append(append([]string{}, sess.AMR...), "otp", "mfa"), meta)
 	return raw, ns, codes, err
 }
 
@@ -443,7 +458,7 @@ func (s *Service) ChangePassword(ctx context.Context, sess *Session, current, ne
 	}
 	want := u.Hash
 	if want == "" {
-		want = dummyHash
+		want = dummyHash()
 	}
 	ok, err := verifyPasswordLimited(ctx, current, want)
 	if err != nil {
@@ -751,7 +766,10 @@ func (s *Service) RequestEmailChange(ctx context.Context, userID uuid.UUID, newE
 	}); err != nil {
 		return err
 	}
-	_ = s.Mailer.Send(ctx, u.Email, "auth.email_change_notice", map[string]any{})
+	// The notice to the old address is secondary to the confirmation link below: logged and counted, not returned.
+	besteffort.Do(wklog.WithLogger(ctx, s.Log), besteffort.OpEmailChangeNotice,
+		s.Mailer.Send(ctx, u.Email, "auth.email_change_notice", map[string]any{}),
+		"user_id", userID.String(), "template", "auth.email_change_notice")
 	return s.SendLink(ctx, newEmail, "auth.email_change_confirm", "/email", tok)
 }
 

@@ -1,8 +1,9 @@
 // Phần thân của WebkitApiClient.upload (R3), tách riêng để nạp lười: XHR vì fetch chưa báo tiến độ gửi.
 import { ApiError, ERROR_CODES, parseRetryAfter } from './errors';
 import type { ApiClientHooks, UploadOptions } from './client';
-import { RATE_LIMIT_MAX_RETRIES, RATE_LIMIT_MAX_TOTAL_WAIT_MS, generateIdempotencyKey } from './client';
-import { fallbackErrorCode, isSamePageOrigin, sleep } from './shared';
+import { generateIdempotencyKey } from './client';
+import { runErrorHooks } from './errorHooks';
+import { fallbackErrorCode, isSamePageOrigin, toProblem } from './shared';
 import type { ApiProblem } from './types';
 
 interface UploadContext {
@@ -95,68 +96,20 @@ export async function runUpload<T>(ctx: UploadContext, formData: FormData, optio
   };
   if (ct.includes('json')) {
     try {
-      const parsed = JSON.parse(result.body) as unknown;
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        const p = parsed as Partial<ApiProblem>;
-        problem = { ...problem, ...p, code: p.code ?? problem.code, request_id: p.request_id ?? problem.request_id };
-      }
+      problem = toProblem(JSON.parse(result.body), problem);
     } catch {
       // thân không phải JSON
     }
   }
-  const retryAfterSeconds = parseRetryAfter(result.retryAfter);
   const err = new ApiError({
     status: result.status,
     problem,
     requestId: problem.request_id || result.requestId,
-    retryAfterSeconds,
+    retryAfterSeconds: parseRetryAfter(result.retryAfter),
   });
-  const hooks = ctx.hooks;
-  if (!options.skipErrorHooks) {
-    if (result.status === 401) {
-      hooks.onUnauthenticated?.(err);
-    } else if (
-      result.status === 403 &&
-      problem.code === ERROR_CODES.REAUTH_REQUIRED &&
-      !options.skipReauthHook &&
-      hooks.onReauthRequired
-    ) {
-      if (await hooks.onReauthRequired(err)) {
-        return (await ctx.retry({ ...options, idempotencyKey, skipReauthHook: true })) as T;
-      }
-    } else if (
-      result.status === 403 &&
-      problem.code === ERROR_CODES.PRIVACY_NOTICE_REQUIRED &&
-      !options.skipPrivacyHook &&
-      hooks.onPrivacyNoticeRequired
-    ) {
-      if (await hooks.onPrivacyNoticeRequired(err)) {
-        return (await ctx.retry({ ...options, idempotencyKey, skipPrivacyHook: true })) as T;
-      }
-    } else if (result.status === 429) {
-      const waitSeconds = retryAfterSeconds ?? 1;
-      const state = options.rateLimitState ?? { attempts: 0, waitedMs: 0 };
-      const waitMs = Math.max(0, waitSeconds) * 1000;
-      if (
-        options.retryOn429 !== false &&
-        state.attempts < RATE_LIMIT_MAX_RETRIES &&
-        state.waitedMs + waitMs <= RATE_LIMIT_MAX_TOTAL_WAIT_MS
-      ) {
-        hooks.onRateLimitWait?.(waitSeconds, {
-          attempt: state.attempts + 1,
-          maxAttempts: RATE_LIMIT_MAX_RETRIES,
-        });
-        await sleep(waitMs, signal);
-        return (await ctx.retry({
-          ...options,
-          idempotencyKey,
-          rateLimitState: { attempts: state.attempts + 1, waitedMs: state.waitedMs + waitMs },
-        })) as T;
-      }
-      hooks.onRateLimited?.(err, waitSeconds);
-    } else if (result.status === 503 && err.problem.is_maintenance === true) {
-      hooks.onMaintenance?.(err);
-    }
-  }
+  const retried = await runErrorHooks(ctx.hooks, err, options, true, (patch) =>
+    ctx.retry({ ...options, ...patch, idempotencyKey }),
+  );
+  if (retried) return retried.value as T;
   throw err;
 }

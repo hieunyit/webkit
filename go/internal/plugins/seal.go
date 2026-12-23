@@ -36,6 +36,38 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 	if d.Authz != nil {
 		out.Authz = authzFuncs{check: d.Authz.Check, filter: d.Authz.ScopeFilter}
 	}
+	if d.Machines != nil {
+		enabled := func() bool { return m.Active(id) && m.Capabilities(id).MachineTx }
+		create, revoke, require := d.Machines.CreateEnrollmentInTx, d.Machines.RevokeInTx, d.Machines.RequireInTx
+		out.Machines = machineFuncs{
+			require: func(ctx context.Context, tx pgx.Tx, i module.MachineIntent) (module.MachineRef, error) {
+				if !enabled() {
+					return module.MachineRef{}, module.ErrPermissionDenied
+				}
+				return require(ctx, tx, i)
+			},
+			create: func(ctx context.Context, tx pgx.Tx, i module.EnrollmentIntent) (module.EnrollmentRef, error) {
+				if !enabled() || !m.Capabilities(id).HumanTx {
+					return module.EnrollmentRef{}, module.ErrPermissionDenied
+				}
+				return create(ctx, tx, i)
+			},
+			revoke: func(ctx context.Context, tx pgx.Tx, i module.EnrollmentIntent) error {
+				if !enabled() || !m.Capabilities(id).HumanTx {
+					return module.ErrPermissionDenied
+				}
+				return revoke(ctx, tx, i)
+			},
+		}
+	}
+	if d.Human != nil {
+		out.Human = module.HumanFunc(func(ctx context.Context, tx pgx.Tx, intent module.HumanIntent) (module.HumanRef, error) {
+			if !m.Active(id) || !m.Capabilities(id).HumanTx {
+				return module.HumanRef{}, module.ErrPermissionDenied
+			}
+			return d.Human.RequireInTx(ctx, tx, intent)
+		})
+	}
 	if d.Audit != nil {
 		out.Audit = auditFunc(d.Audit.InTx)
 	}
@@ -311,7 +343,11 @@ func (f integrationsFunc) Client(id string) (module.HTTPClient, error) { return 
 
 // SealStorage wraps a module.Storage in a closure-only adapter (R3, same rule as the other sealed Deps fields).
 func SealStorage(s module.Storage) module.Storage {
-	return storageFuncs{put: s.Put, get: s.Get, stat: s.Stat, del: s.Delete, list: s.List, presign: s.PresignGet, usage: s.Usage}
+	seal := func(context.Context, string) error { return module.ErrStorageSealUnsupported }
+	if store, ok := s.(module.SealableStorage); ok {
+		seal = store.SealAndDelete
+	}
+	return storageFuncs{put: s.Put, get: s.Get, stat: s.Stat, del: s.Delete, list: s.List, presign: s.PresignGet, usage: s.Usage, seal: seal}
 }
 
 type storageFuncs struct {
@@ -322,6 +358,7 @@ type storageFuncs struct {
 	list    func(context.Context, string, string, int) (module.ObjectPage, error)
 	presign func(context.Context, string, module.PresignOptions) (string, error)
 	usage   func(context.Context) (module.StorageUsage, error)
+	seal    func(context.Context, string) error
 }
 
 func (f storageFuncs) Put(ctx context.Context, k string, r io.Reader, o module.PutOptions) (module.ObjectInfo, error) {
@@ -341,6 +378,12 @@ func (f storageFuncs) PresignGet(ctx context.Context, k string, o module.Presign
 	return f.presign(ctx, k, o)
 }
 func (f storageFuncs) Usage(ctx context.Context) (module.StorageUsage, error) { return f.usage(ctx) }
+func (f storageFuncs) SealAndDelete(ctx context.Context, k string) error {
+	if f.seal == nil {
+		return module.ErrStorageSealUnsupported
+	}
+	return f.seal(ctx, k)
+}
 
 // sealDatasets wraps Deps.Datasets for plugin id (R2): Catalog keeps the ids covered by the approved
 // capabilities.datasets_read, Query answers ErrNotFound for any other id before the registry runs it. The
@@ -516,3 +559,19 @@ func (f workspaceFuncs) List(n string) ([]module.WorkspaceEntry, error) { return
 func (f workspaceFuncs) MkdirAll(n string) error                        { return f.mkdir(n) }
 func (f workspaceFuncs) Remove(n string) error                          { return f.remove(n) }
 func (f workspaceFuncs) Usage() module.WorkspaceUsage                   { return f.usage() }
+
+type machineFuncs struct {
+	require func(context.Context, pgx.Tx, module.MachineIntent) (module.MachineRef, error)
+	create  func(context.Context, pgx.Tx, module.EnrollmentIntent) (module.EnrollmentRef, error)
+	revoke  func(context.Context, pgx.Tx, module.EnrollmentIntent) error
+}
+
+func (f machineFuncs) RequireInTx(ctx context.Context, tx pgx.Tx, i module.MachineIntent) (module.MachineRef, error) {
+	return f.require(ctx, tx, i)
+}
+func (f machineFuncs) CreateEnrollmentInTx(ctx context.Context, tx pgx.Tx, i module.EnrollmentIntent) (module.EnrollmentRef, error) {
+	return f.create(ctx, tx, i)
+}
+func (f machineFuncs) RevokeInTx(ctx context.Context, tx pgx.Tx, i module.EnrollmentIntent) error {
+	return f.revoke(ctx, tx, i)
+}

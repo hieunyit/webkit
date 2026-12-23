@@ -23,3 +23,24 @@ func From(ctx context.Context) (module.Actor, bool) {
 	a, ok := ctx.Value(key{}).(module.Actor)
 	return a, ok
 }
+
+// Only the dispatcher can mark a plugin route. The key is private to the host.
+type routeKey struct{}
+type transactionalReplayKey struct{}
+
+func WithTransactionalReplay(ctx context.Context) context.Context {
+	return context.WithValue(ctx, transactionalReplayKey{}, true)
+}
+
+func TransactionalReplay(ctx context.Context) bool {
+	enabled, _ := ctx.Value(transactionalReplayKey{}).(bool)
+	return enabled
+}
+
+func WithPlugin(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, routeKey{}, id)
+}
+func Plugin(ctx context.Context) string {
+	id, _ := ctx.Value(routeKey{}).(string)
+	return id
+}

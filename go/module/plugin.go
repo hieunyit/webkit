@@ -125,6 +125,15 @@ type Capabilities struct {
 	// Notify lets the plugin send in-app/email notifications (Deps.Notify, core_api.notify_send): recipients are
 	// users only and every NotificationType code must start with "<id>.". Without it Deps.Notify is refused.
 	Notify bool `yaml:"notify" json:"notify"`
+	// HumanTx allows the plugin to request transaction-bound human authorization through Deps.Human.
+	// This is a separate reviewed capability from route permissions and audit writes.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+	HumanTx bool `yaml:"human_tx" json:"human_tx,omitempty"`
+	// MachineTx enables the separately approved machine credential adapter for isolated plugins.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+	MachineTx bool `yaml:"machine_tx" json:"machine_tx,omitempty"`
 	// Storage is the plugin's object-store quota (R3, Deps.Storage); nil = no storage. A pointer with omitempty so the
 	// approval hash of a plugin without storage is unchanged.
 	Storage *StorageCapability `yaml:"storage" json:"storage,omitempty"`
@@ -225,11 +234,20 @@ type SecretReader interface {
 // ErrSecretNotDeclared is returned by SecretReader.Get for a name outside capabilities.secrets.
 var ErrSecretNotDeclared = errors.New("secret not declared in plugin capabilities")
 
+// IsPluginDBCredentialEnv reports whether name has the form of a plugin database credential,
+// WEBKIT_PLUGIN_<ID>_DB_PASSWORD or WEBKIT_PLUGIN_<ID>_DB_URL. Because a plugin id may contain "_", such a name below
+// the prefix of plugin inv can be the credential of plugin inv_x, so no plugin may declare or read one (COR-06).
+func IsPluginDBCredentialEnv(name string) bool {
+	return strings.HasPrefix(name, "WEBKIT_PLUGIN_") && (strings.HasSuffix(name, "_DB_PASSWORD") || strings.HasSuffix(name, "_DB_URL"))
+}
+
 var (
-	pluginIDRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
-	semverRe    = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
-	capNameRe   = regexp.MustCompile(`^[a-z][a-z0-9_]*([.:][a-z0-9_*]+)*([.:]\*)?$`)
-	routePathRe = regexp.MustCompile(`^(/[A-Za-z0-9_.{}:-]+)+$`)
+	pluginIDRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
+	// secretNameRe is the shape of a capabilities.secrets entry (as plugin.schema.json), COR-06.
+	secretNameRe = regexp.MustCompile(`^WEBKIT_PLUGIN_[A-Z0-9_]+$`)
+	semverRe     = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+	capNameRe    = regexp.MustCompile(`^[a-z][a-z0-9_]*([.:][a-z0-9_*]+)*([.:]\*)?$`)
+	routePathRe  = regexp.MustCompile(`^(/[A-Za-z0-9_.{}:-]+)+$`)
 	// objectNameRe: a table or view name of a plugin's <id>_api schema (plugin_read, exports).
 	objectNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 	// IntegrationIDRe is the form of an integration profile id (capabilities.integrations, plugins.integrations.<id>).
@@ -428,6 +446,13 @@ func (m *PluginManifest) Validate() error {
 	for _, s := range c.Secrets {
 		if !strings.HasPrefix(s, prefix) || len(s) == len(prefix) {
 			bad("capabilities.secrets: %q must start with %s", s, prefix)
+		} else if !secretNameRe.MatchString(s) {
+			// COR-06: os.Getenv is case-insensitive on Windows, so WEBKIT_PLUGIN_INV_x_db_password would read the
+			// WEBKIT_PLUGIN_INV_X_DB_PASSWORD of plugin inv_x past every upper-case check below.
+			bad("capabilities.secrets: %q must match %s", s, secretNameRe)
+		} else if IsPluginDBCredentialEnv(s) {
+			// COR-06 (N-11): WEBKIT_PLUGIN_INV_X_DB_PASSWORD of plugin inv is the database password of plugin inv_x.
+			bad("capabilities.secrets: %q names a plugin database credential (*_DB_PASSWORD, *_DB_URL), which only the core reads", s)
 		}
 	}
 	for _, p := range m.Backend.CSVLists {
@@ -467,6 +492,12 @@ func (m *PluginManifest) validateIsolation(bad func(string, ...any)) {
 	}
 	c := m.Capabilities
 	if iso != IsolationIsolated {
+		if c.MachineTx {
+			bad("capabilities.machine_tx is for isolation: isolated only")
+		}
+		if c.HumanTx {
+			bad("capabilities.human_tx is for isolation: isolated only (the transaction check requires a plugin database role)")
+		}
 		if len(c.PluginRead) > 0 || len(c.Exports) > 0 || len(c.CoreReferences) > 0 {
 			bad("capabilities.plugin_read, exports and core_references are for isolation: isolated only (trusted uses the core role)")
 		}

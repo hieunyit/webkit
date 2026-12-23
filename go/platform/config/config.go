@@ -123,6 +123,7 @@ type Config struct {
 		Tracing      bool
 		OTLPEndpoint string
 		LogLevel     string
+		Pprof        bool // /debug/pprof on the ops listener, off by default (PRF-01)
 	}
 	Seed struct {
 		Roles string
@@ -150,7 +151,21 @@ type Config struct {
 		JobSeal   string // secret: env only (WEBKIT_KEYS_JOB_SEAL), seals queued job payloads; unset = HKDF sub-key of TOTP
 		AuditHMAC string // secret: env only (WEBKIT_KEYS_AUDIT_HMAC), pii_digest / hash chain key (AUD-07)
 	}
+	// TLS is the direct HTTPS listener (env WEBKIT_TLS_CERT_FILE, WEBKIT_TLS_KEY_FILE); MachineCA configures machine_tx
+	// (env WEBKIT_MACHINE_CA_FILE: client CA bundle, WEBKIT_MACHINE_CA_KEY_FILE: the dedicated signing CA key). Paths
+	// only, never key material. All four unset keeps the plain HTTP listener; all four are required together (Validate).
+	TLS struct {
+		CertFile string
+		KeyFile  string
+	}
+	MachineCA struct {
+		File    string
+		KeyFile string
+	}
 	Features map[string]bool
+	// Strict (config.strict, env WEBKIT_CONFIG_STRICT; default false) makes Validate fail on every Warning instead of
+	// logging it (COR-08), the short WEBKIT_KEYS_PAGE_TOKEN of COR-05 included.
+	Strict bool
 	// Plugins holds the structured part of plugins.* (the scalar keys are read with Int/Duration/String).
 	Plugins struct {
 		// Integrations are the integration profiles plugins may use (A4, plugins.integrations.<id>): operator-owned,
@@ -244,6 +259,8 @@ func (c *Config) populate() {
 		c.App.TokenPrefix = strings.ToLower(c.App.Name[:3])
 	}
 
+	c.Strict = c.Bool("config.strict", false)
+
 	c.Brand.Logo = c.String("brand.logo", "")
 	c.Brand.Primary = c.String("brand.primary", "")
 
@@ -319,6 +336,7 @@ func (c *Config) populate() {
 		}
 	}
 	c.Observability.LogLevel = c.String("observability.log_level", "info")
+	c.Observability.Pprof = c.Bool("observability.pprof", false)
 
 	c.Seed.Roles = c.String("seed.roles", "")
 
@@ -337,6 +355,11 @@ func (c *Config) populate() {
 	c.Keys.SSOCookie = c.String("keys.sso_cookie", "")
 	c.Keys.JobSeal = c.String("keys.job_seal", "")
 	c.Keys.AuditHMAC = c.String("keys.audit_hmac", "")
+
+	c.TLS.CertFile = strings.TrimSpace(c.String("tls.cert_file", ""))
+	c.TLS.KeyFile = strings.TrimSpace(c.String("tls.key_file", ""))
+	c.MachineCA.File = strings.TrimSpace(c.String("machine_ca.file", ""))
+	c.MachineCA.KeyFile = strings.TrimSpace(c.String("machine_ca.key_file", ""))
 
 	c.Features = map[string]bool{}
 	for name, def := range defaultFeatures {
@@ -416,7 +439,7 @@ func (c *Config) Validate() error {
 		addErr("sso.mfa_source", "must be one of app, idp")
 	}
 	if len(c.SSO.BreakGlassUsers) > 2 {
-		addErr("sso.break_glass_users", "at most 2 emergency emails allowed (SSO-11)")
+		addErr("sso.break_glass_users", "at most 2 emergency emails allowed")
 	}
 	for i, raw := range c.SSO.BreakGlassUsers {
 		if _, ok := validate.NormalizeEmail(raw); !ok {
@@ -512,6 +535,8 @@ func (c *Config) Validate() error {
 	}
 	if c.Policies.InactiveLockDays < 0 {
 		addErr("policies.inactive_lock_days", "must be >= 0")
+	} else if c.Policies.InactiveLockDays > 0 && c.Policies.InactiveLockDays < 8 { // COR-Q2: the 7-day warning comes first
+		addErr("policies.inactive_lock_days", "must be 0 (off) or >= 8")
 	}
 	if c.Policies.UnusedTokenDays < 0 {
 		addErr("policies.unused_token_days", "must be >= 0")
@@ -522,25 +547,33 @@ func (c *Config) Validate() error {
 	if c.Policies.SATokenMaxDays < 0 {
 		addErr("policies.sa_token_max_days", "must be >= 0")
 	}
+	c.validateMachineTLS(addErr)
+	// PRF-01: profiles expose process memory, so production never serves them on the port the ingress routes to.
+	if ops := c.String("server.ops_addr", ":9090"); c.Observability.Pprof && c.IsProduction() && (ops == "" || ops == "-") {
+		addErr("observability.pprof", "requires a separate ops listener (server.ops_addr) when app.deploy_env=production")
+	}
 	// SEC-06: signing key of the audit hash chain / pii_digest comes only from env, never a default in code.
 	if c.Audit.TamperEvidence != "" && c.Audit.TamperEvidence != "none" && strings.TrimSpace(c.Keys.AuditHMAC) == "" {
-		addErr("audit.tamper_evidence", "requires env WEBKIT_KEYS_AUDIT_HMAC when not \"none\" (SEC-06)")
+		addErr("audit.tamper_evidence", "requires env WEBKIT_KEYS_AUDIT_HMAC when not \"none\": set it to a random secret, e.g. $(openssl rand -base64 32)")
 	}
-	// SECREV L1: without WEBKIT_KEYS_PAGE_TOKEN the page-token signing key is a constant in the source, so tokens are forgeable.
+	// SECREV L1: without WEBKIT_KEYS_PAGE_TOKEN the page-token signing key is a constant in the source, so tokens are
+	// forgeable. CQ-10: the messages name the key first and say what to do; ticket ids stay in these comments.
 	if c.IsProduction() && strings.TrimSpace(c.Keys.PageToken) == "" {
-		addErr("keys.page_token", "requires env WEBKIT_KEYS_PAGE_TOKEN when app.deploy_env=production (SECREV L1)")
+		addErr("keys.page_token", "requires env WEBKIT_KEYS_PAGE_TOKEN when app.deploy_env=production: set it to 32 random bytes, e.g. $(openssl rand -base64 32)"+devHint)
 	}
 	// SEC-18: Postgres must be verified TLS in production; SMTP must use STARTTLS/TLS (tls=none only in dev).
 	if c.IsProduction() {
 		if c.DB.PrivacyURL != "" && RequireVerifiedPostgresTLS(c.DB.PrivacyURL) != nil {
-			addErr("db.privacy_url", "WEBKIT_DB_PRIVACY_URL must use sslmode=verify-full on every host when app.deploy_env=production")
+			addErr("db.privacy_url", "WEBKIT_DB_PRIVACY_URL must use sslmode=verify-full on every host when app.deploy_env=production"+devHint)
 		}
 		for _, u := range []struct{ key, val string }{{"db.url", c.DB.URL}, {"db.migrate_url", c.DB.MigrateURL}, {"db.listen_url", c.DB.ListenURL}} {
 			if strings.TrimSpace(u.val) == "" {
 				continue
 			}
-			if mode := sslMode(u.val); mode != "verify-full" {
-				addErr(u.key, fmt.Sprintf("sslmode must be verify-full when app.deploy_env=production (got %q) (SEC-18)", mode))
+			// Check what pgx will actually use (last sslmode wins, a trailing ssl=true means require, every fallback
+			// host), not the first sslmode in the string.
+			if RequireVerifiedPostgresTLS(u.val) != nil {
+				addErr(u.key, fmt.Sprintf("sslmode must be verify-full on every host when app.deploy_env=production (got %q)", sslMode(u.val))+devHint)
 			}
 		}
 	}
@@ -548,7 +581,7 @@ func (c *Config) Validate() error {
 		if u, err := url.Parse(c.Redis.URL); err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Hostname() == "" {
 			addErr("redis.url", "must be redis://[user:pass@]host[:port][/db] or rediss://... (TLS)")
 		} else if c.IsProduction() && u.Scheme != "rediss" {
-			addErr("redis.url", "must be rediss:// (TLS) when app.deploy_env=production (SEC-18)")
+			addErr("redis.url", "must be rediss:// (TLS) when app.deploy_env=production"+devHint)
 		}
 		if strings.TrimSpace(c.Redis.Prefix) == "" {
 			addErr("redis.prefix", "must not be empty")
@@ -558,13 +591,47 @@ func (c *Config) Validate() error {
 		if u, err := url.Parse(strings.TrimSpace(c.SMTP.URL)); err != nil || (u.Scheme != "smtp" && u.Scheme != "smtps") || u.Hostname() == "" {
 			addErr("smtp.url", "must be smtp://[user:pass@]host[:port] or smtps://...")
 		} else if u.Query().Get("tls") == "none" && !c.IsDev() {
-			addErr("smtp.url", "tls=none (plaintext SMTP) is only allowed when app.deploy_env=dev (SEC-18)")
+			addErr("smtp.url", "tls=none (plaintext SMTP) is only allowed when app.deploy_env=dev: use tls=starttls or smtps://"+devHint)
 		}
 	}
+	// COR-07: what is ignored is only reported, in every environment, so a running deployment keeps starting.
+	// COR-08: config.strict=true turns the whole list, the short page token key of COR-05 included, into errors. The
+	// message of a Warning already names its place (webkit.yaml line or env), so it is not passed through addErr.
+	for _, w := range c.Warnings() {
+		if c.Strict {
+			errs = append(errs, w.Key+": "+w.Message+" (config.strict)")
+			continue
+		}
+		slog.Warn("config "+w.Key+": "+w.Message, "key", w.Key)
+	}
 	if len(errs) > 0 {
-		return fmt.Errorf("invalid config: %s", strings.Join(errs, "; "))
+		return &ValidationError{Problems: errs}
 	}
 	return nil
+}
+
+// devHint ends the messages of checks that only production enforces.
+const devHint = "; for local development set WEBKIT_APP_DEPLOY_ENV=dev"
+
+// ValidationError is the error of Validate: every problem found, each "<key>: <what to do>", in a stable order. It never
+// contains a configured secret.
+type ValidationError struct {
+	Problems []string
+}
+
+func (e *ValidationError) Error() string { return "invalid config: " + strings.Join(e.Problems, "; ") }
+
+// minPageTokenBytes is the shortest WEBKIT_KEYS_PAGE_TOKEN that does not draw a warning (COR-05). The raw value is
+// the HMAC secret, so its own length counts; the base64 or hex form of 32 random bytes is longer still.
+const minPageTokenBytes = 32
+
+// weakPageToken describes a set but too short keys.page_token ("" when fine or unset). It never contains the value.
+func (c *Config) weakPageToken() string {
+	n := len(strings.TrimSpace(c.Keys.PageToken))
+	if n == 0 || n >= minPageTokenBytes {
+		return ""
+	}
+	return fmt.Sprintf("WEBKIT_KEYS_PAGE_TOKEN is %d bytes, use at least %d (openssl rand -base64 32); config.strict=true refuses to start, as a later release will", n, minPageTokenBytes)
 }
 
 // DeployEnv is the normalized app.deploy_env (B1). Load trims and lower-cases the value, maps the alias "prod" and an
@@ -675,18 +742,22 @@ func RequireVerifiedPostgresTLS(dsn string) error {
 	return nil
 }
 
-// sslMode extracts sslmode from a postgres URL or key=value DSN ("" when absent).
+// sslMode extracts sslmode from a postgres URL or key=value DSN ("" when absent). Like pgx, the last occurrence wins.
 func sslMode(raw string) string {
 	raw = strings.TrimSpace(raw)
 	if u, err := url.Parse(raw); err == nil && u.Scheme != "" {
-		return u.Query().Get("sslmode")
+		if v := u.Query()["sslmode"]; len(v) > 0 {
+			return v[len(v)-1]
+		}
+		return ""
 	}
+	mode := ""
 	for _, f := range strings.Fields(raw) {
 		if v, ok := strings.CutPrefix(f, "sslmode="); ok {
-			return v
+			mode = v
 		}
 	}
-	return ""
+	return mode
 }
 
 // Root returns the whole configuration behind a module section (components use it to read global keys: features.*, policies.*, audit.*, privacy.*).
@@ -740,6 +811,22 @@ func (c *Config) lookup(key string) (any, bool) {
 	return v, ok
 }
 
+// The parsers of the typed getters; Warnings uses the same ones to report what the getters ignore.
+func parseBool(v any) (bool, bool) {
+	b, err := strconv.ParseBool(fmt.Sprint(v))
+	return b, err == nil
+}
+
+func parseInt(v any) (int, bool) {
+	n, err := strconv.Atoi(fmt.Sprint(v))
+	return n, err == nil
+}
+
+func parseDuration(v any) (time.Duration, bool) {
+	d, err := time.ParseDuration(strings.TrimSpace(fmt.Sprint(v)))
+	return d, err == nil
+}
+
 func (c *Config) String(key, def string) string {
 	if v, ok := c.lookup(key); ok {
 		return fmt.Sprint(v)
@@ -749,8 +836,7 @@ func (c *Config) String(key, def string) string {
 
 func (c *Config) Bool(key string, def bool) bool {
 	if v, ok := c.lookup(key); ok {
-		b, err := strconv.ParseBool(fmt.Sprint(v))
-		if err == nil {
+		if b, ok := parseBool(v); ok {
 			return b
 		}
 	}
@@ -759,7 +845,7 @@ func (c *Config) Bool(key string, def bool) bool {
 
 func (c *Config) Int(key string, def int) int {
 	if v, ok := c.lookup(key); ok {
-		if n, err := strconv.Atoi(fmt.Sprint(v)); err == nil {
+		if n, ok := parseInt(v); ok {
 			return n
 		}
 	}
@@ -768,7 +854,7 @@ func (c *Config) Int(key string, def int) int {
 
 func (c *Config) Duration(key string, def time.Duration) time.Duration {
 	if v, ok := c.lookup(key); ok {
-		if d, err := time.ParseDuration(strings.TrimSpace(fmt.Sprint(v))); err == nil {
+		if d, ok := parseDuration(v); ok {
 			return d
 		}
 	}
@@ -1122,4 +1208,38 @@ func validHexColor(s string) bool {
 		}
 	}
 	return true
+}
+
+// MachineTLSConfigured reports whether any of the four machine TLS settings is set.
+func (c *Config) MachineTLSConfigured() bool {
+	return c.TLS.CertFile != "" || c.TLS.KeyFile != "" || c.MachineCA.File != "" || c.MachineCA.KeyFile != ""
+}
+
+// validateMachineTLS fails fast on a partial or unreadable machine TLS setup: the four paths are all or nothing, and
+// a configured path must be a readable file (a missing file must never silently downgrade the listener to HTTP).
+func (c *Config) validateMachineTLS(addErr func(key, msg string)) {
+	if !c.MachineTLSConfigured() {
+		return
+	}
+	for _, f := range []struct{ key, env, val string }{
+		{"tls.cert_file", "WEBKIT_TLS_CERT_FILE", c.TLS.CertFile},
+		{"tls.key_file", "WEBKIT_TLS_KEY_FILE", c.TLS.KeyFile},
+		{"machine_ca.file", "WEBKIT_MACHINE_CA_FILE", c.MachineCA.File},
+		{"machine_ca.key_file", "WEBKIT_MACHINE_CA_KEY_FILE", c.MachineCA.KeyFile},
+	} {
+		if f.val == "" {
+			addErr(f.key, "required when any of tls.cert_file, tls.key_file, machine_ca.file, machine_ca.key_file is set (env "+f.env+"); machine TLS is all or nothing")
+			continue
+		}
+		fh, err := os.Open(f.val)
+		if err != nil {
+			addErr(f.key, fmt.Sprintf("file not readable (env %s): %v", f.env, err))
+			continue
+		}
+		st, err := fh.Stat()
+		_ = fh.Close()
+		if err != nil || st.IsDir() {
+			addErr(f.key, fmt.Sprintf("must be a regular file (env %s)", f.env))
+		}
+	}
 }

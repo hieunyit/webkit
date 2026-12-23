@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	platotel "github.com/hieunyit/webkit/go/internal/platform/otel"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -383,6 +384,9 @@ func From(err error) *Error {
 	if stderrors.As(err, &pe) {
 		return PermissionDenied(pe.Permission).WithCause(err)
 	}
+	if stderrors.Is(err, module.ErrReauthenticationRequired) {
+		return New(CodeReauthenticationRequired).WithCause(err)
+	}
 	if stderrors.Is(err, module.ErrPermissionDenied) {
 		return PermissionDenied("").WithCause(err)
 	}
@@ -500,7 +504,7 @@ func Write(w http.ResponseWriter, r *http.Request, err error) {
 		Title:     title,
 		Status:    e.Status,
 		Detail:    detail,
-		Instance:  r.URL.Path,
+		Instance:  platotel.RedactPath(r.URL.Path), // COR-13: no presigned download token in problem bodies
 		Code:      e.Code,
 		RequestID: rid,
 		Errors:    e.Fields,

@@ -1,0 +1,28 @@
+# Public surface of @hieunyit/webkit-testkit. Generated: npm run build:libs && npm run update:api-surface
+export-path "."
+interface MockApi
+member MockApi calls: Array<{ method: string; path: string; query: string; body: unknown; }>
+member MockApi fetch: typeof fetch
+type MockHandler = unknown | ((req: { url: URL; method: string; body: unknown; }) => unknown | Response)
+type MockRoutes = Record<string, MockHandler>
+interface RenderModuleOptions
+member RenderModuleOptions api?: MockRoutes
+member RenderModuleOptions extraModules?: WebkitModule[]
+member RenderModuleOptions path?: string
+member RenderModuleOptions permissions?: string[]
+member RenderModuleOptions user?: Partial<UserSeed>
+interface RenderModuleResult
+extends RenderModuleResult RenderResult
+member RenderModuleResult api: MockApi
+member RenderModuleResult history: RouterHistory
+interface RoutePermissionCheck
+member RoutePermissionCheck allowedWith: boolean
+member RoutePermissionCheck deniedWithout: boolean
+member RoutePermissionCheck path: string
+member RoutePermissionCheck permission: string | null
+function checkRoutePermissions(mod: WebkitModule, opts?: {…}): Promise<RoutePermissionCheck[]>
+params checkRoutePermissions#1
+member checkRoutePermissions#1 api?: MockRoutes
+function jsonResponse(body: unknown, status?: number, headers?: Record<string, string>): Response
+function mockApi(routes?: MockRoutes): MockApi
+function renderModule(mod: WebkitModule, opts?: RenderModuleOptions): RenderModuleResult

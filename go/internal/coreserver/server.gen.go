@@ -2597,6 +2597,24 @@ type LoginEvent struct {
 	UserAgent  string    `json:"user_agent"`
 }
 
+// MachineCredential defines model for MachineCredential.
+type MachineCredential struct {
+	CertificatePem string             `json:"certificate_pem"`
+	Env            string             `json:"env"`
+	ExpiresAt      time.Time          `json:"expires_at"`
+	Generation     int64              `json:"generation"`
+	ScopeId        openapi_types.UUID `json:"scope_id"`
+	Token          string             `json:"token"`
+}
+
+// MachineExchange defines model for MachineExchange.
+type MachineExchange struct {
+	// CsrPem Signed P-256 CSR in PEM format
+	CsrPem   string             `json:"csr_pem"`
+	PluginId string             `json:"plugin_id"`
+	RunnerId openapi_types.UUID `json:"runner_id"`
+}
+
 // Me Hồ sơ của chính người dùng hiện tại (User kèm is_super_admin và version)
 type Me struct {
 	// AnonymizedAt RFC 3339 UTC có hậu tố Z
@@ -2913,9 +2931,15 @@ type PluginCapabilities struct {
 	// Exports R1: đối tượng trong schema <id>_api mà plugin khác đọc được bằng plugin_read; chỉ có khi khai
 	Exports *[]string `json:"exports,omitempty"`
 
+	// HumanTx Experimental CH05: allows sensitive writes to bind a live cookie-session user to the plugin transaction; only when declared
+	HumanTx *bool `json:"human_tx,omitempty"`
+
 	// Integrations A4: id các integration profile (webkit.yaml plugins.integrations.<id>) plugin gọi qua Deps.Integrations; chính sách của từng profile được duyệt riêng (GET /integration-policies); chỉ có khi khai
 	Integrations *[]string `json:"integrations,omitempty"`
 	Jobs         []string  `json:"jobs"`
+
+	// MachineTx Verify a dedicated machine credential in the plugin transaction
+	MachineTx *bool `json:"machine_tx,omitempty"`
 
 	// McpTools MCP: các tool read-only được plugin đóng góp và phải được duyệt capabilities; chỉ có khi khai
 	McpTools     *[]string `json:"mcp_tools,omitempty"`
@@ -5493,6 +5517,12 @@ type ConfirmEmailChangeJSONRequestBody ConfirmEmailChangeJSONBody
 // AcceptInvitationJSONRequestBody defines body for AcceptInvitation for application/json ContentType.
 type AcceptInvitationJSONRequestBody AcceptInvitationJSONBody
 
+// EnrollMachineJSONRequestBody defines body for EnrollMachine for application/json ContentType.
+type EnrollMachineJSONRequestBody = MachineExchange
+
+// RenewMachineJSONRequestBody defines body for RenewMachine for application/json ContentType.
+type RenewMachineJSONRequestBody = MachineExchange
+
 // RequestPasswordResetJSONRequestBody defines body for RequestPasswordReset for application/json ContentType.
 type RequestPasswordResetJSONRequestBody RequestPasswordResetJSONBody
 
@@ -7082,6 +7112,12 @@ type ServerInterface interface {
 	// AcceptInvitation Chấp nhận lời mời và đặt mật khẩu ban đầu
 	// (POST /auth/invitation-acceptances)
 	AcceptInvitation(w http.ResponseWriter, r *http.Request)
+	// EnrollMachine Cấp chứng thư cho runner
+	// (POST /auth/machine-enrollments)
+	EnrollMachine(w http.ResponseWriter, r *http.Request)
+	// RenewMachine Gia hạn chứng thư runner
+	// (POST /auth/machine-renewals)
+	RenewMachine(w http.ResponseWriter, r *http.Request)
 	// RequestPasswordReset Yêu cầu đặt lại mật khẩu
 	// (POST /auth/password-reset-requests)
 	RequestPasswordReset(w http.ResponseWriter, r *http.Request)
@@ -7663,6 +7699,18 @@ func (_ Unimplemented) ConfirmEmailChange(w http.ResponseWriter, r *http.Request
 // AcceptInvitation Chấp nhận lời mời và đặt mật khẩu ban đầu
 // (POST /auth/invitation-acceptances)
 func (_ Unimplemented) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// EnrollMachine Cấp chứng thư cho runner
+// (POST /auth/machine-enrollments)
+func (_ Unimplemented) EnrollMachine(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RenewMachine Gia hạn chứng thư runner
+// (POST /auth/machine-renewals)
+func (_ Unimplemented) RenewMachine(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9094,6 +9142,34 @@ func (siw *ServerInterfaceWrapper) AcceptInvitation(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AcceptInvitation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EnrollMachine operation middleware
+func (siw *ServerInterfaceWrapper) EnrollMachine(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EnrollMachine(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenewMachine operation middleware
+func (siw *ServerInterfaceWrapper) RenewMachine(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenewMachine(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16841,6 +16917,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	}
 
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/machine-enrollments", wrapper.EnrollMachine)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/machine-renewals", wrapper.RenewMachine)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/sessions", wrapper.CreateSession)
 	})
 	r.Group(func(r chi.Router) {
@@ -18193,6 +18275,258 @@ func (response AcceptInvitation429ApplicationProblemPlusJSONResponse) VisitAccep
 		}
 	}
 	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnrollMachineRequestObject struct {
+	Body *EnrollMachineJSONRequestBody
+}
+
+type EnrollMachineResponseObject interface {
+	VisitEnrollMachineResponse(w http.ResponseWriter) error
+}
+
+type EnrollMachine200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type EnrollMachine200JSONResponse struct {
+	Body    MachineCredential
+	Headers EnrollMachine200ResponseHeaders
+}
+
+func (response EnrollMachine200JSONResponse) VisitEnrollMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnrollMachine401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response EnrollMachine401ApplicationProblemPlusJSONResponse) VisitEnrollMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnrollMachine422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response EnrollMachine422ApplicationProblemPlusJSONResponse) VisitEnrollMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnrollMachine429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response EnrollMachine429ApplicationProblemPlusJSONResponse) VisitEnrollMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EnrollMachine503ApplicationProblemPlusJSONResponse Problem
+
+func (t EnrollMachine503ApplicationProblemPlusJSONResponse) MarshalJSON() ([]byte, error) {
+	return Problem(t).MarshalJSON()
+}
+
+func (t *EnrollMachine503ApplicationProblemPlusJSONResponse) UnmarshalJSON(b []byte) error {
+	return (*Problem)(t).UnmarshalJSON(b)
+}
+
+func (response EnrollMachine503ApplicationProblemPlusJSONResponse) VisitEnrollMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewMachineRequestObject struct {
+	Body *RenewMachineJSONRequestBody
+}
+
+type RenewMachineResponseObject interface {
+	VisitRenewMachineResponse(w http.ResponseWriter) error
+}
+
+type RenewMachine200ResponseHeaders struct {
+	CacheControl *string
+}
+
+type RenewMachine200JSONResponse struct {
+	Body    MachineCredential
+	Headers RenewMachine200ResponseHeaders
+}
+
+func (response RenewMachine200JSONResponse) VisitRenewMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewMachine401ApplicationProblemPlusJSONResponse struct {
+	UnauthorizedApplicationProblemPlusJSONResponse
+}
+
+func (response RenewMachine401ApplicationProblemPlusJSONResponse) VisitRenewMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.WWWAuthenticate != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "WWW-Authenticate", *response.Headers.WWWAuthenticate, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header WWW-Authenticate: %w", err)
+			}
+			w.Header().Set("WWW-Authenticate", v)
+		}
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewMachine422ApplicationProblemPlusJSONResponse struct {
+	ValidationFailedApplicationProblemPlusJSONResponse
+}
+
+func (response RenewMachine422ApplicationProblemPlusJSONResponse) VisitRenewMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ValidationFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewMachine429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response RenewMachine429ApplicationProblemPlusJSONResponse) VisitRenewMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewMachine503ApplicationProblemPlusJSONResponse Problem
+
+func (t RenewMachine503ApplicationProblemPlusJSONResponse) MarshalJSON() ([]byte, error) {
+	return Problem(t).MarshalJSON()
+}
+
+func (t *RenewMachine503ApplicationProblemPlusJSONResponse) UnmarshalJSON(b []byte) error {
+	return (*Problem)(t).UnmarshalJSON(b)
+}
+
+func (response RenewMachine503ApplicationProblemPlusJSONResponse) VisitRenewMachineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -44034,6 +44368,12 @@ type StrictServerInterface interface {
 	// AcceptInvitation Chấp nhận lời mời và đặt mật khẩu ban đầu
 	// (POST /auth/invitation-acceptances)
 	AcceptInvitation(ctx context.Context, request AcceptInvitationRequestObject) (AcceptInvitationResponseObject, error)
+	// EnrollMachine Cấp chứng thư cho runner
+	// (POST /auth/machine-enrollments)
+	EnrollMachine(ctx context.Context, request EnrollMachineRequestObject) (EnrollMachineResponseObject, error)
+	// RenewMachine Gia hạn chứng thư runner
+	// (POST /auth/machine-renewals)
+	RenewMachine(ctx context.Context, request RenewMachineRequestObject) (RenewMachineResponseObject, error)
 	// RequestPasswordReset Yêu cầu đặt lại mật khẩu
 	// (POST /auth/password-reset-requests)
 	RequestPasswordReset(ctx context.Context, request RequestPasswordResetRequestObject) (RequestPasswordResetResponseObject, error)
@@ -44778,6 +45118,68 @@ func (sh *strictHandler) AcceptInvitation(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(AcceptInvitationResponseObject); ok {
 		if err := validResponse.VisitAcceptInvitationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EnrollMachine operation middleware
+func (sh *strictHandler) EnrollMachine(w http.ResponseWriter, r *http.Request) {
+	var request EnrollMachineRequestObject
+
+	var body EnrollMachineJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EnrollMachine(ctx, request.(EnrollMachineRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EnrollMachine")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EnrollMachineResponseObject); ok {
+		if err := validResponse.VisitEnrollMachineResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenewMachine operation middleware
+func (sh *strictHandler) RenewMachine(w http.ResponseWriter, r *http.Request) {
+	var request RenewMachineRequestObject
+
+	var body RenewMachineJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RenewMachine(ctx, request.(RenewMachineRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenewMachine")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenewMachineResponseObject); ok {
+		if err := validResponse.VisitRenewMachineResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

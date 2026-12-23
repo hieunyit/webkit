@@ -35,6 +35,8 @@ var Analyzer = &analysis.Analyzer{
 	Name: "webkitplugin",
 	Doc:  "forbid imports/calls that bypass plugin capabilities (exec, syscall, unsafe, raw network, env, database/sql, direct pgx, core internals, file access outside the temp dir, zero-value or embedded HTTP clients/dialers, DefaultResolver, http.Dir on host paths, undeclared third-party modules, build-constrained files)",
 	Run:  run,
+	// queryHelperFact: helpers that reach a database lookup, seen across the packages of a plugin (hints.go)
+	FactTypes: []analysis.Fact{(*queryHelperFact)(nil)},
 }
 
 // depsFlag is -webkitplugin.deps: the third-party Go modules each plugin declares in plugin.yaml `dependencies:`
@@ -76,12 +78,13 @@ var warnOnlyImports = []string{"runtime/debug", "runtime/pprof", "runtime/trace"
 	"net/http/pprof", "log/syslog", "debug/"}
 
 // warnOnlyObjects (prefixes of forbiddenObjects keys) are only warnings for an isolated plugin.
-var warnOnlyObjects = []string{"net/http.Handle", "net/http.DefaultServeMux ", webkitRoot + "go/platform/pagination.SetMaxPageSize ",
+var warnOnlyObjects = []string{webkitRoot + "go/platform/pagination.SetMaxPageSize ",
 	webkitRoot + "go/platform/errors.SetBaseURL "}
 
 // Severity classifies a finding for a plugin with the given isolation (R1, plugin-contract §R.3). trusted: every
 // finding is a warning. isolated: errors for the dangerous/escape/crash set (unsafe, linkname, cgo and non-Go sources,
-// build constraints, core env/config/files, opening database connections, raw network, default/mutated HTTP clients,
+// build constraints, core env/config/files, opening database connections, raw network, default/mutated HTTP clients and the default
+// ServeMux (it carries the /debug routes of expvar and x/net/trace),
 // ServerContextKey, reflect, exec/syscall, go/webkit, go/platform/config, go/testkit, the code of a trusted plugin) and
 // for what stops or changes the whole process (T4, DECISIONS 2026-12-13: os.Exit, log.Fatal*, bare go statements whose
 // panic nothing can recover, os/signal, os.Chdir, runtime limits, core error codes). Convention rules stay warnings,
@@ -476,7 +479,7 @@ func run(pass *analysis.Pass) (any, error) {
 	}
 	vars := tempVars(pass)
 	checkTempReassign(pass, vars)
-	queryHelpers := directQueryHelpers(pass)
+	queryHelpers := queryHelpers(pass)
 	// lines of the current file with a finding about a client/dialer/host-dir type: checkForbiddenTypeNames skips them
 	var done map[int]bool
 	emit := pass.Report

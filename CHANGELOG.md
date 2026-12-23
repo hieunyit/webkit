@@ -2,57 +2,33 @@
 
 Mọi thay đổi đáng chú ý của webkit được ghi ở đây. Định dạng theo [Keep a Changelog](https://keepachangelog.com/),
 version theo [SemVer](https://semver.org/) (chính sách: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)).
-Go module `github.com/hieunyit/webkit` và các gói npm `@hieunyit/webkit-*` cùng version trong 1.x. Từ sau 1.0.0, changelog
-của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp cho cả repo.
+Go module `github.com/hieunyit/webkit` và các gói npm `@hieunyit/webkit-*` cùng version trong 1.x. **Trạng thái: chưa phát
+hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 1.0.0, changelog của gói npm sinh bằng changesets
+(`web/.changeset`); file này tổng hợp cho cả repo.
+Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/upgrading.md](docs/guides/upgrading.md).
 
 ## [Unreleased]
 
-### Sửa lỗi
-- Migrate đồng thời không còn treo (review R-10): migrator chờ khoá `core.locks` giữ một câu lệnh có snapshot, còn `CREATE INDEX CONCURRENTLY` của migrator đang giữ khoá chờ mọi snapshot cũ, nên hai bên chờ nhau tới hạn Job khi có hai migrator (Job và `migrate.on_start`, hay Job chạy lại) trên database mới hoặc bản có migration tạo index CONCURRENTLY. Bên chờ nay thử khoá theo từng lần ngắn (`lock_timeout` 200 ms). Test `TestR10_WaitingMigratorDoesNotBlockConcurrentIndex`.
-- Privacy đóng khi lỗi (review B2.1-B2.3): middleware thông báo dữ liệu cá nhân trả 503 `unavailable` (kèm `Retry-After`)
-  khi không đọc được phiên bản thông báo hay xác nhận của người dùng, thay vì cho request đi qua. Job ẩn danh `audit_pii`
-  chạy trong một giao dịch: không có `WEBKIT_DB_PRIVACY_URL` thì dùng pool của app nhưng `SET LOCAL ROLE webkit_privacy`
-  (login app phải là thành viên role này, nếu không job báo lỗi rõ ràng), không bao giờ cập nhật bằng quyền của app; lỗi
-  một dòng rollback cả lô, lỗi đánh dấu hoàn tất được trả về để job thử lại. `POST /users/{id}:anonymize` không còn bỏ qua
-  lỗi khi huỷ khoá, xoá phiên, identity, PII đăng nhập hay ghi yêu cầu: mọi bước rollback cùng nhau và lần thất bại được
-  ghi audit `privacy.anonymize` với `result=failure`. `webkit anonymize-copy` chạy trong một giao dịch và báo lỗi thay vì
-  báo thành công khi còn sót PII.
+### Added
 
-### Thêm
+- CI: web test coverage (`@vitest/coverage-v8`) with minimum thresholds in `web/vitest.config.ts`; job `test-web` fails when coverage drops below them (TST-08).
+- Gate chữ ký API Go public (ARC-03, PR #115): snapshot mọi khai báo export của các gói public; job `api-breaking` từ chối xoá, đổi chữ ký và thêm method vào interface do người dùng cài đặt, trừ khi PR được duyệt bằng nhãn `api-break-approved`. Cập nhật snapshot: `make api-surface-update`. Mỗi interface public được phân loại `impl:framework` hoặc người dùng cài đặt (ARC-05); thêm method chỉ là additive với `impl:framework`.
+- Bảng gói public có cột Tier (`stable`, `experimental`, `test-support`) trong `docs/guides/public-api.md`, khớp bằng test với `go/internal/apisurface` (ARC-01/DOCP-05, PR #107); tài liệu khác trỏ về bảng thay vì ghi số gói.
+- `webkit.RotateReport` có thêm `HasFailures()` và `FailedTotal()` (COR-09, PR #103).
+- Metric `webkit_best_effort_failures_total` và helper nội bộ ghi log + đếm lỗi xảy ra sau một side effect đã commit (CQ-01, PR #98).
+- CI: một check gom `ci-gate` cho các job bắt buộc và cấu hình branch protection trong repo, chưa áp dụng (TST-01, TST-05, PR #100, #114); lint migration lõi mới chỉ cho thay đổi mở rộng, ngoại lệ ghi `-- expand-exception: <lý do>` (TST-04, PR #111).
+- ADR: trạng thái phát hành (ARC-07), tầng ổn định API (ARC-02), nén response (PRF-03); kế hoạch cải tiến trong `docs/improvement/` (PR #90, #95, #105, #106).
+- `observability.pprof` (env `WEBKIT_OBSERVABILITY_PPROF`, Helm `config.observability.pprof`), mặc định tắt: phục vụ `/debug/pprof/` (heap, goroutine, CPU, trace) chỉ trên cổng ops riêng, mỗi lúc một request. Production từ chối khởi động khi bật mà ops dùng chung cổng chính; chart từ chối khi `service.type` khác `ClusterIP` hoặc `networkPolicy.enabled=false` (PRF-01).
+- `machine_tx` (thử nghiệm, plugin isolated): `Deps.Machines` (`RequireInTx`, `CreateEnrollmentInTx`, `RevokeInTx`), `module.MachineOnly`, `module.TransactionalReplay`, `module.ErrReauthenticationRequired`; endpoint `POST /api/v1/auth/machine-enrollments` và `/machine-renewals` (mTLS trực tiếp, `WEBKIT_TLS_*`, `WEBKIT_MACHINE_CA_*`). Migration `202612290505` (bảng `core.machine_credentials`, `core.machine_tx_proofs`, `core_api.machine_require`, trigger thu hồi; `core_api.human_require` giữ khoá của `202612290504`, thêm kiểm idle timeout và SQLSTATE `WK401`). `HumanForPlugin`/`MachinesForPlugin` nhận `Authz` của host.
+- Capability thử nghiệm `human_tx` cho plugin: gắn người dùng của phiên cookie đang sống vào transaction ghi của plugin, cơ sở dữ liệu kiểm lại quyền và phiên trên chính transaction đó (`Deps.Human.RequireInTx`, `core_api.human_require`). Xem `docs/architecture/human-transaction-authorization.md`.
 - Đo hiệu năng ba tầng (R-09): job `perf-smoke` trong `ci.yml` (dataset Small, ngân sách `tools/core-api-bench/budgets/small.txt`, hỏng PR khi vượt), workflow `perf-nightly.yml` (Standard, hằng đêm, tải artifact) và `perf-large.yml` (Large, chỉ `workflow_dispatch`, bắt buộc trước khi tag: `docs/RELEASING.md`). `corebench check` so `results.json` với file ngân sách; `run.sh --check <file>`; `corebench run -budgets <file>` chỉ chạy các truy vấn có ngân sách.
 - Test nâng cấp từ schema 1.0 lên bản hiện tại (dữ liệu, bản duyệt và quyền plugin giữ nguyên), test Job migrate của bản cũ trên schema mới, test hai replica (migrate đồng thời, LISTEN giữa các pod, plugin `missing` trên một pod, workspace dùng chung volume). `docs/runbook.md` mục 2.0b ghi rõ rollback được hỗ trợ (chỉ image, migration mở rộng), không hỗ trợ (`goose down`) và giới hạn volume workspace dùng chung (một volume mỗi pod); `docs/COMPATIBILITY.md` có bảng nâng cấp/rollback.
 - `docs/ai/`: bổ sung `backend/plugin-lifecycle.md` (duyệt lần cài đầu, plugin `missing` giữa các replica, bố cục workspace `<dir>/webkit-workspaces/<deployment>/<plugin>`), dataset/logical capability của core_api và `occurred_until` trong `backend/datasets.md`, Directory cho plugin trusted và `Deps.Capabilities` trong `backend/directory.md`.
-
-### Thay đổi
-- **Hợp đồng cấu hình (review2 B1):** `app.deploy_env` / `WEBKIT_APP_DEPLOY_ENV` là enum chuẩn hoá trong `go/platform/config` (bỏ khoảng trắng, chữ thường): `production` (mặc định), `staging`, `test`, `ci`, `local`, `development`, `dev`; `prod` là bí danh của `production`, giá trị rỗng là `production`. Giá trị khác làm app từ chối khởi động (`invalid config: app.deploy_env: unknown value ...`); Helm `values.schema.json` có cùng enum. Trước đây kiểm tra production của config (`sslmode=verify-full`, `WEBKIT_KEYS_PAGE_TOKEN`, `rediss://`, allowlist log, cookie Secure, `api.validate_requests=log`) chỉ khớp đúng chữ `production`, trong khi audit, `anonymize-copy` và mật khẩu plugin coi `prod`/`Production` là production. Nay `prod`, `Prod`, `PRODUCTION`, ` production ` chịu đủ kiểm tra production; `Dev`/`DEV` được coi là `dev`; khoá audit HMAC đọc deploy_env từ config, không đọc thẳng biến môi trường. `App.DeployEnv` luôn là giá trị chuẩn, nên tiền tố Redis mặc định của `prod` đổi từ `wk:<app>:prod:` thành `wk:<app>:production:` (cache và bộ đếm rate limit bắt đầu lại). API mới: `config.DeployEnv`, `ParseDeployEnv`, `IsProductionEnv`, `Config.Env()`.
-- **Thay đổi hành vi (R-04, A2.1):** lần cài đầu của plugin chỉ được duyệt bởi mục khớp trong `plugins.capabilities.json` (`approval_mode: git`). Plugin `isolated` không có mục khớp (hoặc `approval_mode: ui`) khởi động ở `pending_approval`, không có quyền nào, tới khi super admin duyệt trong System › Plugin; trước đây lần deploy tự duyệt nó. Plugin `trusted` không đổi (chỉ snapshot). Bản duyệt đã có giữ nguyên, không migration. Dev/harness bật `plugins.approval.dev_auto_approve: true` (hoặc `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE=true`, mặc định false) để deploy duyệt lần cài đầu của plugin `isolated` như cũ; production từ chối khởi động với công tắc này. `web/e2e/real/run.sh` bật công tắc cho plugin fixture `_e2edep`.
-- Tìm kiếm danh bạ (`users_search`, `groups_search`, SDK `Directory.Users.Search` / `Groups.Search`) tìm được theo từ giữa tên: `van`, `van an` tìm `Nguyễn Văn An` (trước đó chỉ tiền tố tên và từ cuối). Thứ tự, phân trang, gấp dấu và giới hạn không đổi. Migration `202612281300` thêm bảng `core.user_name_words` / `core.group_name_words` (trigger giữ đồng bộ, backfill khi migrate) và bỏ `users_name_last_idx`; tạo/đổi tên người dùng chậm thêm khoảng 0,25 ms mỗi lần.
-- Thống kê audit theo khoảng (`stats_audit_range`) đạt ngân sách 7/30/90 ngày ở 10 triệu sự kiện (p95 89 / 278 / 560 ms): migration `202612281310` thêm index phủ `audit_events_range_idx` (547 MB ở 10 triệu sự kiện). `CREATE INDEX` giữ SHARE lock các partition audit khoảng 20 giây; công thức dựng trước không khoá có trong header migration.
-### Thêm
 - PR-16C (DX): fixture test-only `plugins/_dxfix` (profile `internal@2`, Directory, Capabilities, Datasets, Integrations, Workspace, test bằng `moduletest`), bài `dx-verification.test.mjs` chạy sync/doctor/check trên bản sao, hướng dẫn `docs/guides/plugin-dx-verification.md` (bảng điểm vướng). `moduletest.Integrations` và `moduletest.Config` (Kit có `Integrations`, `Config`); `webkit-plugin add capability integrations:<id>`; analyzer gợi ý `workspace/prefer-deps-workspace` (cảnh báo, tắt bằng `//webkit:allow` kèm lý do).
 - `Deps.Workspace` (`module.Workspace`): thư mục tạm riêng cho plugin, mode 0700, quota 256 MB (đếm mọi đường ghi), TTL 1 giờ, dọn mỗi 10 phút, từ chối `..` và symlink thoát khỏi thư mục, xoá khi plugin bị disable/uninstall. Cấu hình `plugins.workspace.{dir,quota_mb,max_file_mb,ttl,cleanup_interval}`. `os.MkdirTemp` vẫn dùng được.
 - `go/module/moduletest`: fake nhẹ để unit test plugin không cần DB (`New(t)`, `NewDirectory`, `NewCapabilities`, `NewDatasets`, `NewWorkspace`, `NewClock`, `CoreStats`). `testkit.NewDirectory`, `testkit.CoreStats`, `testkit.FoldName` còn là wrapper; `webkit-plugin new --crud` sinh test dùng moduletest.
 - Plugin trusted có `Deps.Directory` (người dùng, nhóm, thành viên) cùng interface, phân trang, tìm kiếm và lỗi với plugin isolated, đọc `core.*` trên role core bằng đúng các câu truy vấn của hàm `core_api`; không thêm quyền SQL nào cho role ứng dụng. `Deps.CoreStats` vẫn chỉ cho plugin isolated.
 - `Deps.Capabilities.Has(cap)` / `Require(cap) error` (`module.CapabilitySet`): hỏi quyền đã được duyệt (`core_read:users_directory`, ...) trước khi đồng bộ dữ liệu; thiếu quyền là `*module.PermissionError` (`errors.Is(err, module.ErrPermissionDenied)`), không bao giờ là danh sách rỗng. Không đổi manifest hay hash duyệt.
-
-### Thay đổi
-- Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
-
-### Sửa lỗi
-- Lỗi bị nuốt (review 2, A2/A3): `PATCH /roles/{id}?dry_run=true` trả lỗi khi đếm binding/người dùng thất bại (trước đó trả 0); xoá role binding báo lỗi khi đọc role thất bại thay vì coi là role thường (bỏ qua thu hồi phiên admin); thông báo gửi sau khi gán binding (`core.access_changed`) và thêm thành viên nhóm (`core.group_member_added`) chạy trong savepoint, lỗi chỉ được ghi log (`notification not delivered`) và thay đổi đã lưu được giữ. `PATCH /me/notification-preferences` đọc một lần, ghi một lần trong một transaction: lỗi giữa chừng không lưu mục nào; hợp đồng API không đổi.
-- Plugin (R-02/R-03, review L1–L3): plugin không còn nhận các hook chỉ dành cho core (`Provide` của `module.ServiceProvider` với Deps dùng chung của core, `SetRegistry`, `SetPluginGate`); plugin cài một hook đó bị đánh `failed` (`capability_violation`, kind `core_hook`), plugin `critical` dừng Build. Khi có DB, plugin mất dòng `core.plugins` sau khi khởi động là `disabled` ở mọi nơi (gate HTTP, job, service, `enabled_plugins`, capabilities rỗng) thay vì `enabled` không có quyền nào. Deploy bỏ hết plugin (1 → 0) vẫn đồng bộ `core.plugins`: dòng của plugin vắng mặt chuyển `missing` (không xoá, giữ bản duyệt), deploy lại (0 → 1) chạy lại trên bản duyệt cũ.
-- Luật chống tự cấp quyền cho service account (review2 B3): "người tạo SA" và "người đã mint token cho SA" giờ lưu trong bảng `core.service_account_controllers` (migration `202612290400`, backfill từ audit) ngoài điều kiện suy ra từ `core.audit_events` (hai nguồn hợp lại), nên retention/tách partition audit không còn cho phép họ tự gán role cho SA đó. Không hẹp hơn trước; chi tiết trong `docs/DECISIONS.md`.
-- Plugin workspace (R-01): dọn dẹp không còn xoá file/thư mục lạ trong `plugins.workspace.dir`. Dữ liệu nằm ở
-  `<dir>/webkit-workspaces/<deployment>/<plugin>` (`plugins.workspace.deployment`, mặc định suy từ `app.name`) với file
-  đánh dấu `.webkit-workspace`; chỉ thư mục plugin thật (không theo symlink) trong thư mục có đánh dấu mới bị xoá; app
-  từ chối khởi động khi `dir` chứa dữ liệu không do webkit tạo. Quota đếm đúng khi nhiều writer cùng file (truncate,
-  append đồng thời, sweep giữa lúc ghi); `Close` đóng mọi thư mục plugin đang mở.
-- Frontend (review vòng 2, P1): trang Báo cáo hiện đúng trạng thái tải/lỗi của bản xem trước nháp (trước đây dùng kết quả đã lưu); chính sách integration có trạng thái tải/lỗi, gặp 409 thì đóng hộp duyệt để duyệt lại đúng `policy_hash` mới và không còn hiện lỗi cũ khi mở lại; bulk action của plugin nhận `api` đã thu hẹp (pluginApi); `datasets_read` dạng `*` / `<module>.*` hiện nhãn rủi ro của các dataset nó phủ; sửa tại chỗ trong DataTable không gửi hai lần (Enter rồi blur) và giữ ô sửa khi lưu lỗi. Giới hạn 92 ngày của audit khi drill-down vốn đã được báo trước ở trang audit; thêm test.
-- Drill-down từ báo cáo sang nhật ký audit lấy giao của bucket ngày UTC với khoảng lọc của chính báo cáo (báo cáo lọc 12:00-15:00 không còn mở cả ngày). Khoảng nửa mở `[from, to)` đi suốt UI, API và SQL: `GET /audit-events` (và xuất audit) nhận thêm `occurred_until` (cận trên loại trừ, không dùng chung với `occurred_before`); ngày chọn ở trang audit gửi 00:00 ngày kế thay cho 23:59:59 nên không mất sự kiện ở giây cuối. `occurred_before` và link cũ giữ nguyên nghĩa.
-- Tìm kiếm danh bạ với tên chứa nhiều khoảng trắng/tab/xuống dòng (review D3): `core.name_fold` giờ gộp mọi chuỗi ` \t\n\r\f\v` thành một dấu cách cho cả tên lưu trữ và câu truy vấn, nên `Nguyễn  Văn` tìm được bằng `van`/`nguyen van`; adapter trusted, SDK isolated và `moduletest` (`FoldName`) cho cùng kết quả. Migration `202612290300` dựng lại `users_name_fold_idx`, `groups_name_fold_idx` và hai bảng `*_name_words` (khoá bảng trong lúc dựng).
-- `webkit-plugin` kiểm tra core_api bị thiếu đối tượng (review G1): view hoặc hàm `core_api` mà grants của plugin cần nhưng đã bị DROP làm `verifyCoreAPI` (migrate job, provision ngoài) thất bại với `dropped view ...` / `dropped function ...` thay vì im lặng bỏ qua.
-- MCP (`POST /mcp`, review B4): token cá nhân khoá theo scope có `mcp:connect` không còn luôn bị 403; quyền kết nối được kiểm tại chính scope của token (như lúc tạo token ở `POST /me/api-tokens`). `webkit_search` đi qua đúng dịch vụ của `GET /search`: token khoá scope tìm như `GET /search?scope=<scope của token>` (chỉ provider hỗ trợ scope trả kết quả, không còn hit ngoài scope); kết quả có dạng `SearchResult` (`type`, `module`, `id`, `title`, `subtitle`, `link_path`). Công cụ của plugin vẫn kiểm quyền toàn hệ thống nên không hiện với token khoá scope. Một công cụ panic chỉ trả kết quả lỗi cho lần gọi đó, được log (plugin: `webkit_plugin_panics_total{kind="mcp"}`) và audit `mcp.tool_call` thất bại với `panic: true`.
-- `webkit-plugin context capabilities` và Developer MCP `webkit_capability_lookup` tra được dataset (`core.jobs`, ...) và logical capability (`reporting.audit.aggregate`, ...) của `catalog.yaml` (review DX2).
 - Integration profile cho plugin (A4, `docs/guides/plugin-security-rules.md "Integration profiles"`): vận hành khai `plugins.integrations.<id>`
   trong `webkit.yaml` (host + port, `allow_private` mặc định false kèm `allowed_cidrs`, `allow_http` mặc định false,
   `auth {type, secret_ref}`, `timeout`, `max_response_mb`); plugin khai `capabilities.integrations` (nằm trong hash duyệt;
@@ -61,15 +37,6 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   chỉ dùng phần giao của chính sách đã duyệt và cấu hình hiện tại: thêm host/port, bật `allow_private`, HTTP, đổi
   credential hay tăng giới hạn chờ duyệt, còn bớt host, xoay secret, giảm timeout áp dụng ngay. Transport kiểm IP thực tế
   lúc kết nối (CIDR, private, metadata), kiểm lại mọi redirect, tự thêm credential chỉ cho đích trong chính sách.
-- Bảo mật plugin (PR-15E): quyền EXECUTE trên hàm `core_api` giờ cấp, thu và kiểm theo chữ ký đầy đủ (schema, tên, kiểu
-  tham số) thay vì theo tên. Một overload thêm sau không còn thừa hưởng quyền của hàm trùng tên; overload chưa khai báo làm
-  migrate job báo lỗi. Quyền của plugin hiện có không đổi (migration `202612281400_core_api_function_signatures.sql`).
-
-- Duyệt năng lực plugin: giá trị `datasets_read` là dataset lõi giờ hiện mức rủi ro lấy từ catalog core_api.
-- Dashboard → nhật ký audit: dataset gom theo ngày UTC nhưng drill-down truyền ngày rồi trang audit lọc theo ngày địa phương
-  nên số sự kiện có thể lệch (vd Asia/Ho_Chi_Minh, ngày 18 UTC+7 là 17/12 17:00 UTC đến 18/12 17:00 UTC). Nay drill-down
-  truyền đúng khoảng UTC `[from, to)` của bucket dưới dạng timestamp RFC 3339; trang audit nhận timestamp này (link cũ
-  dạng ngày vẫn nghĩa như trước) và thẻ dashboard có cột ngày hiện nhãn "UTC". Ý nghĩa dataset không đổi.
 - Duyệt năng lực plugin: mỗi view `core_read` và `notify` hiện mức rủi ro (L2 vàng, L3 đỏ) và loại dữ liệu cá nhân lấy
   từ catalog `contracts/core-api/catalog.yaml` (sinh bằng `make core-api-gen`), thay cho nhãn gõ tay chỉ có
   `users_contact`; `group_members_public` và các view thống kê giờ cũng được gắn nhãn. Manifest plugin có thể khai
@@ -80,75 +47,12 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   thẻ, của dashboard và khoảng thời gian). Dataset khai `drill_down` (API: `Dataset.drill_down`); dataset lõi trỏ tới
   danh sách người dùng, nhật ký audit, job và plugin. Dòng chỉ bấm được khi trang đích lọc được đúng như dòng đó. Trang
   audit nhận thêm bộ lọc `module` trên URL. Dataset `core.plugins` tách trạng thái lỗi khởi động khỏi bật/tắt.
-- Lọc nhật ký kiểm toán theo kết quả "Thất bại" không ra sự kiện nào: giao diện và spec dùng `failed` trong khi server lưu
-  và trả `failure` (lọc `failure` còn bị 422). Nay `AuditEvent.result` và tham số `result` dùng `failure`; `failed` vẫn
-  được nhận và hiểu là `failure`, link cũ `?result=failed` vẫn mở đúng.
 - Dashboard: thẻ có dữ liệu theo thời gian bật được "So sánh với kỳ trước" (API: `has_previous_period`, kết quả có
   `previous`, `start_at`, `end_at`); thẻ KPI và biểu đồ hiện mức tăng/giảm so với khoảng liền trước. Thanh bộ lọc chung
   của dashboard (API: tham số `filter` của `GET /reports/{id}/results`, `filters` của `POST /reports:preview`) áp cho
   các thẻ có dataset hỗ trợ trường đó; thẻ không hỗ trợ có biểu tượng báo (`ignored_filters`).
-- Sửa nhãn nút xoá thẻ ở chế độ sắp xếp bố cục hiện nguyên "Bỏ nguồn {{n}}", và lựa chọn bỏ bộ lọc trong hộp cấu hình thẻ.
 - Dashboard có thêm tự làm mới (tắt, mỗi 1, 5 hoặc 15 phút; trình duyệt nhớ lựa chọn; tạm dừng khi sửa bố cục hoặc
   tab không hiển thị) và chế độ màn hình lớn: toàn màn hình chỉ phần dashboard, ẩn các nút sửa, Esc để thoát.
-- Trình tạo dashboard dễ dùng hơn: chia khối "Thông tin chung" và "Nguồn dữ liệu"; mỗi nguồn là một thẻ đánh số, xoá
-  bằng nút biểu tượng; chỉ số chọn dạng chip, bộ lọc gọn một dòng có nút bỏ; chia sẻ dùng công tắc. Bản xem trước tự
-  cập nhật sau mỗi lần chỉnh (giữ kết quả cũ mờ đi khi đang tải), nằm cố định ở cột phải trên màn hình rộng.
-- Dashboard gọn và mượt hơn: tab gạch chân thay cho thẻ lồng thẻ; một thanh công cụ (làm mới, sắp xếp bố cục, menu
-  "Thao tác khác" gồm sửa, nhân bản, ẩn, xoá) và giờ cập nhật dữ liệu. Widget bỏ dòng "n dòng · n chiều · n chỉ số", nút
-  chuyển biểu đồ/bảng/danh sách thành biểu tượng trên tiêu đề, trạng thái không có dữ liệu có biểu tượng. Đổi khoảng
-  thời gian hoặc làm mới giữ số liệu cũ (mờ đi) tới khi có số mới thay vì trang trắng; lần tải đầu hiện khung xương.
-- Nhật ký kiểm toán: ô "Đến ngày" không còn bị cắt chữ ("2026-12..."); hai ô ngày rộng theo nội dung.
-- Đổi ngôn ngữ (menu người dùng hoặc Cài đặt) áp ngay và giữ khi chuyển trang. Trước đây hồ sơ trong app vẫn mang ngôn
-  ngữ cũ nên giao diện bị đổi ngược lại cho tới khi tải lại trang.
-- Gói JS ban đầu nhẹ hơn khoảng 5 KB gzip (152,00 xuống 146,8 KB): bộ chữ lõi tiếng Anh chỉ tải khi người dùng dùng tiếng
-  Anh; tiếng Việt (mặc định, dự phòng) vẫn nạp sẵn.
-- Nhật ký kiểm toán: chọn nhanh khoảng ngày là một danh sách (Tất cả thời gian, 7/30/90 ngày qua) giống bộ chọn thời
-  gian của dashboard; ngày chọn tay hiện "Khoảng tuỳ chọn".
-- Giao diện: dashboard có sẵn hiện tên và mô tả theo ngôn ngữ người dùng (không còn tiêu đề tiếng Anh). Giá trị trong
-  biểu đồ dùng nhãn của dataset (`value_labels`, ví dụ "Hoạt động" thay cho `active`). Nút chuyển kiểu hiển thị là một
-  nhóm nút rõ ràng (Biểu đồ / Bảng / Danh sách). Trục biểu đồ co theo bề rộng thẻ nên chữ không còn bé trên điện thoại.
-  Đường dẫn không tồn tại hiện trang 404 bên trong khung app (còn menu và thanh trên). Nhật ký kiểm toán hiện tên đối
-  tượng (`target.name`) thay cho id với người dùng, nhóm, vai trò, tài khoản dịch vụ, token và báo cáo.
-- Plugin inventory: ô chọn khách hàng trên thanh trên chỉ liệt kê các khách hàng người dùng có vai trò (lấy từ
-  `GET /me/permissions`), và ẩn khi không có. Trước đây nó cố định hai khách hàng mẫu mà API không nhận.
-- `create-admin EMAIL --name TÊN` không còn lấy chữ `--name` làm một phần tên; cờ lạ bị từ chối.
-- Hàng đợi qua Redis: worker đọc stream với `BLOCK 0` (chờ vô hạn) nên mỗi lần hàng đợi trống bị coi là Redis sập, làm cả
-  client Redis tạm ngưng (rate limit và cache phiên chuyển về PostgreSQL). Lỗi trả lời của Redis như `NOPERM` không còn bị
-  coi là sập. Bộ điều phối không còn quay vòng liên tục khi Redis sập, và không ghi log mỗi lần poll trong lúc sập.
-- Migration chuyển Báo cáo vào lõi không còn dừng nâng cấp khi role migrate thiếu ADMIN OPTION trên `webkit_plugin_reports`.
-
-### Phá vỡ
-- Redis là thành phần bắt buộc: `serve` không khởi động khi thiếu `WEBKIT_REDIS_URL`, và `limits.rate_limit_store` mặc định là
-  `redis`. Trước khi nâng cấp: thêm khoá này vào Secret của app và sửa `networkPolicy.egress.redis`. Tài khoản Redis cần thêm
-  quyền `+pttl +incrby`, và cho hàng đợi việc nền `+xgroup|create +xadd +xreadgroup +xautoclaim +xack +xdel`. Xem
-  docs/guides/redis.md.
-- T2 (Helm): với Argo CD và mọi công cụ dùng `helm template`, phải đặt `pluginDB.existingSecret`; chart từ chối render thay vì
-  sinh mật khẩu plugin mới ở mỗi lần sync. Pod app và CronJob mount ConfigMap `<fullname>-app-config`; `<fullname>-config`
-  chỉ còn cho Job migrate. Cách chuyển: docs/runbook.md 2.1b.
-- T4: `Deps.HTTP` là `module.HTTPClient` thay cho `*http.Client`. Nơi cần `*http.Client` (oauth2, SDK) dùng
-  `Deps.HTTP.StdClient()`. Trong plugin `isolated`, `os.Exit`, `log.Fatal*`, `go` trần và `os/signal` là lỗi của `check`; migration
-  có annotation goose ngoài `Up`, `Down`, `StatementBegin`, `StatementEnd`, `NO TRANSACTION` (vd. `ENVSUB`) bị `check` và job migrate từ chối. Giao diện plugin có QueryClient riêng: `useQueryClient()` không còn thấy cache của lõi,
-  và `useAuth().api` không có `setHooks`, `setCsrfToken`, `getCsrfToken`, `clearEtagCache`.
-- R1: giới hạn mặc định của plugin theo `tier` (mặc định standard: pool 4, 64 đồng thời, 500 req/s, burst 1000;
-  trước đây là 50 req/s, pool 2, 32 đồng thời); trần `plugins.max_rate_limit` mặc định 5000 (trước là 1000).
-  Plugin cần giới hạn cũ thì đặt `tier: light` hoặc `limits.*`. `plugins.capabilities.json` có thêm các trường
-  manifest liên quan tới duyệt, nên sau khi nâng cấp phải chạy `webkit-plugin sync`. Id plugin không được kết thúc
-  bằng `_api`.
-- P7 (review bảo mật plugin): migration của plugin chạy bằng login role `webkit_plugin_<id>` (pg_hba phải cho role plugin
-  đăng nhập từ Job migrate) và bị từ chối nếu có `DO`, `EXECUTE`, `$$`, `SECURITY DEFINER`, `GRANT/REVOKE`,
-  `SET/RESET ROLE` hay tham chiếu `core.*`; `core_api.audit_append` đổi chữ ký (xếp hàng, có MAC) và
-  `core_api.audit_chain_head` bị xoá; `capabilities_hash` thành `sha256v2:` (bản duyệt cũ cùng năng lực tự chuyển);
-  pluginlint cấm `reflect`, `go/platform/config`, `go/webkit`, `httputil`, `httptest`, `go` trần (lỗi, không còn cảnh
-  báo) và chỉ cho import danh sách gói webkit an toàn. Trong lúc rolling upgrade, pod bản cũ ghi audit của plugin sẽ lỗi
-  (hàm cũ đã bị xoá vì chính nó là lỗ H1) cho tới khi được thay. Xem docs/review-ext/PLUGIN-SECURITY-REVIEW.md.
-- Thao tác lô nhận `items: [{id, version}]`; gửi `ids` hoặc `filter` → 428. `batchTarget` (webkit-core) đổi thành `batchItems`.
-- npm scope đổi từ `@hieuny` sang `@hieunyit`.
-- `migrate.on_start` mặc định `false` (OPS-03): bật bằng `WEBKIT_MIGRATE_ON_START=true` hoặc chạy lệnh `migrate`; Helm vẫn migrate qua Job.
-- `examples/inventory` chuyển sang `plugins/inventory` (gói Go `.../plugins/inventory/backend`, frontend
-  `@webkit-plugin/inventory`); bảng `inventory.resources` không còn FK sang `core.users` (migration `202612201201`).
-  Server cần `WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD` ở production (Helm tự sinh).
-
-### Thêm
 - Đợt R1, ba mức cách ly plugin (`isolation: trusted | isolated | remote`, contract §R):
   - **trusted**: dùng role của lõi (JOIN, FK, transaction chung với lõi) trên pool riêng, tối đa `db_pool` kết nối.
     pluginlint, ESLint và quét SQL chỉ cảnh báo. Bắt buộc `approval_mode: git` và có CODEOWNERS phủ toàn bộ
@@ -173,7 +77,6 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   view `core_api.users_contact`; chuyển người phụ trách và import CSV của plugin chạy trên pool plugin; provisioning
   chạy được với role migrate không phải superuser (chỉ `CREATEROLE` + chủ DB); Helm `pluginDB.ids` mặc định `[inventory]`.
   Tài liệu: `docs/guides/plugins.md`, `docs/guides/plugin-isolation.md`.
-
 - Đợt Q2 (DB/vận hành): `db.query_exec_mode` (pgx exec mode, PgBouncer), `db.listen_url` (env `WEBKIT_DB_LISTEN_URL`,
   kết nối LISTEN đi thẳng Postgres), ngân sách kết nối lúc khởi động (`db.expected_replicas`, `db.reserved_conns`,
   `db.allow_overcommit`; cảnh báo > 80%, từ chối chạy > 100% `max_connections`; metric `webkit_db_connection_budget_*`,
@@ -182,15 +85,131 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   (manifest `limits.statement_timeout`/`lock_timeout`/`idle_in_transaction_timeout`, trần `plugins.max_lock_timeout`/
   `plugins.max_idle_in_transaction_timeout`), `webkit_db_pool_*{plugin}` và hàng dashboard theo pool/role. Tài liệu:
   `docs/guides/pgbouncer.md`, `docs/adr/ADR-redis.md` (đề xuất, chưa duyệt), docs/PERF.md "Q — DBA: Q2".
+- Đợt M (`d600c7c`, `d768b35`): audit lệnh ghi bị từ chối trong handler, forwarder audit (NDJSON `webkit.audit.v1`),
+  allowlist trường audit, cảnh báo bảo mật + `docs/guides/siem.md`, limiter Postgres mặc định ở production,
+  If-Match theo từng mục cho thao tác lô, `hidden_count`, kiểm request theo OpenAPI lúc chạy
+  (`api.validate_requests`), zod sinh từ OpenAPI, `info.x-changelog`.
+- README gốc, `CHANGELOG.md`, `docs/COMPATIBILITY.md`, `docs/RELEASING.md` (quy trình phát hành, chưa kích hoạt).
+- Đợt N2: access log có `user_id`/`module`; `GET /unused-api-tokens` + job `iam.unused_tokens` (IAM-11, `policies.unused_token_days`);
+  dữ liệu nhập xoá ngay khi hết hạn; dashboard Helm có panel SLO và tốc độ cháy ngân sách lỗi; export `core.users` lọc theo
+  `group_id` và từ chối khoá lọc lạ; delivery outbox bị panic/kẹt `running` được thử lại (lease 10 phút).
+- Cấu hình changesets cho npm workspaces (`web/.changeset`, script `npm run changeset`).
 
-### Thay đổi
+### Changed
+
+- **Thay đổi hành vi:** `GET /me/personal-data` trả 500 `internal` và không gửi dữ liệu khi không ghi được audit hoặc không có nơi ghi audit (trước đây vẫn trả bundle). Bật MFA lúc đăng nhập và thêm yếu tố MFA trong `/me` chỉ xác nhận factor khi audit ghi được trong cùng transaction; trong `/me`, thông báo bảo mật lỗi cũng làm thao tác thất bại (CQ-03).
+- **Thay đổi hành vi:** app có component audit lõi mà `Deps.Audit` bị bọc bởi lớp không chuyển tiếp `RecordOutcome`/`RecordDenied` nay dừng ở `Build` với lỗi nêu tên method thiếu, thay vì chạy và âm thầm không ghi audit cho thao tác bị từ chối hay đăng nhập sai (ARC-06). App tự lắp không có component audit chỉ ghi một cảnh báo.
+- `webkit-plugin check`: plugin isolated dùng `http.Handle`, `http.HandleFunc` hoặc `http.DefaultServeMux` giờ là **lỗi** (trước là cảnh báo), vì mux mặc định mang route `/debug` của `expvar` và `x/net/trace`. Đăng ký route qua `module.Router`.
+- Access log, log panic (cả của plugin), span OTel (`url.path`) và `instance` của problem không còn ghi token presigned của `GET /api/v1/files/{token}`: path ghi là `/api/v1/files/[redacted]`, trường `route` vẫn là `/api/v1/files/{token}`. Response tải file (cả khi lỗi) gửi `Referrer-Policy: no-referrer`. Access log của ingress vẫn ghi đủ URI: xem mẫu che ở `docs/runbook.md` mục 7. Dashboard hay alert lọc theo `path` của route này cần đổi sang `route` (COR-13).
+- Plugin (COR-06, N-11): id plugin được chứa `_`, nên prefix env của `inv` trùm biến của `inv_x`. Manifest khai tên kết thúc bằng `_DB_PASSWORD`/`_DB_URL` (mật khẩu, DSN DB của plugin khác hoặc của chính nó) nay bị từ chối, cả ở `webkit-plugin`; tên secret phải khớp `^WEBKIT_PLUGIN_[A-Z0-9_]+$` (chữ thường bị từ chối như schema của CLI). Khi cài cả `inv` và `inv_x`, secret của `inv` nằm trong `WEBKIT_PLUGIN_INV_X_` làm app dừng khởi động với thông điệp nêu cả hai id, và `Deps.Secrets.Get` từ chối đọc biến thuộc id dài hơn. Hạ thành log lỗi bằng `plugins.strict_env_namespace: false`, việc đọc vẫn bị chặn. Plugin trong repo không bị ảnh hưởng. API mới: `module.IsPluginDBCredentialEnv`.
+- `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte nay bị cảnh báo lúc khởi động (mọi `deploy_env`, không in giá trị). Bản này chưa từ chối khởi động; bản sau sẽ từ chối (COR-05). Đổi khoá theo `docs/runbook.md` mục 2.2.
+- Lúc khởi động app ghi cảnh báo `config <key>: ...` cho key lạ trong `webkit.yaml` và biến `WEBKIT_*` lạ (kèm gợi ý tên gần đúng), giá trị không đúng kiểu (vẫn dùng mặc định như trước) và key không có tác dụng (`http.max_body_bytes`, `seed.roles`, `observability.tracing.enabled`/`.endpoint`). Hành vi khởi động không đổi, không in giá trị. Tắt cảnh báo key lạ bằng `config.warn_unknown: false` (env `WEBKIT_CONFIG_WARN_UNKNOWN`). API mới: `config.Registry()`, `(*config.Config).Warnings()` (COR-07).
+- `config.strict: true` (env `WEBKIT_CONFIG_STRICT`, mặc định `false`) biến mọi cảnh báo cấu hình ở trên, kể cả `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte, thành lỗi khởi động liệt kê đủ các key. API mới: field `Config.Strict` (COR-08).
+- Lỗi cấu hình (CQ-10): thông điệp không còn mã ticket (`SEC-18`, `SECREV L1`, `SEC-06`, `SSO-11`), vẫn bắt đầu bằng tên key và nói cách sửa (khoá `openssl rand -base64 32`, local dev đặt `WEBKIT_APP_DEPLOY_ENV=dev`). Ai grep log theo `SEC-18` cần đổi sang tên key. `serve` thiếu `WEBKIT_REDIS_URL` liệt kê luôn các lỗi cấu hình còn lại; lỗi cấu hình in một lần ra stderr, mỗi lỗi một dòng, còn log JSON chỉ ghi `webkit stopped: invalid config` với `kind=config`. Mã thoát giữ là 1. Cảnh báo `server.trusted_proxies` rỗng không còn hiện khi `deploy_env=dev`. Problem `forbidden` tại `/core/smtp/tls_mode` giữ code và pointer, chỉ bỏ mã ticket khỏi message. API mới: `config.ValidationError`.
+- Helm: pod app nhận `GOMEMLIMIT` bằng 80% `resources.limits.memory` (409MiB với mặc định 512Mi) để GC biết giới hạn của container. Ghi đè hoặc tắt (`off`) bằng `runtime.goMemLimit`; `GOMEMLIMIT` đặt trong `extraEnv` được giữ. Tỷ lệ 80% chưa đo dưới tải (PRF-02).
+- Experimental: các symbol `human_tx`, `machine_tx` và `CoreStats` được đánh dấu `// Experimental:`, không nằm trong cam kết SemVer và có thể đổi hoặc xoá ở bản MINOR (ARC-02, PR #106; danh sách trong `docs/guides/public-api.md`). Chỉ đổi comment và tài liệu.
+- `rotate-keys` (cả `--dry-run`) thoát khác 0 sau khi in báo cáo nếu còn dòng không giải mã được, để runbook dừng trước khi gỡ khoá cũ; `--allow-failures` giữ hành vi thoát 0 như trước (COR-09, PR #103).
+- `create-webkit-app` từ chối (mã thoát 2) khi bản phát hành chưa có tag và không có `--webkit-path` hay `--webkit-ref`, trừ khi truyền `--allow-unpublished`. `--webkit-path` được ghi dạng đường dẫn tương đối; `--absolute-paths` giữ cách cũ (CQ-07/CQ-08, PR #99).
+- `webkit-plugin new`, `sync` và `add` nhắc chạy `go mod tidy`; `doctor` cảnh báo khi `go.mod` thiếu `require` cho `dependencies` của plugin (CQ-09, PR #110).
+- Test tích hợp từ chối xoá schema `core` trên database có tên không giống DB test (`WEBKIT_TEST_ALLOW_DROP=1` để cho phép); `WEBKIT_TEST_DB` là biến chuẩn, `WEBKIT_TEST_DB_URL` là bí danh cũ (TST-02, PR #101). Job test Go của CI thất bại khi test bị skip do thiếu hạ tầng ngoài danh sách cho phép (TST-03, PR #102, #113).
+- Ngân sách JS ban đầu chỉ còn một nguồn, 152 KB, có bảng chunk trong job summary (PRF-05, PR #96). Script đo hiệu năng từ chối chạy trên database không phải DB perf (PRF-07, PR #97, #108).
+- Hướng dẫn nén ở ingress (Helm `values.yaml`, `NOTES.txt`, runbook): chỉ nén tài nguyên tĩnh, không nén `application/json` trên toàn ingress (PRF-03, PR #95).
+- Tài liệu: trạng thái 1.0.0 là chưa phát hành (DOCP-02), `docs/ARCHITECTURE.md` liệt kê đúng component lõi (DOCP-03), runbook mô tả đúng `PAGE_TOKEN` và mã khôi phục MFA (DOCP-06), `docs/spec.txt` chuyển vào `docs/archive` và `docs/spec.md` là nguồn chuẩn (DOCP-01) (PR #91–#94).
+- Xoá khỏi repo hai file tham khảo ở thư mục gốc: `Mockup giao diện chuẩn webkit.html` (khoảng 8 MB, bản đóng gói không đọc được dạng văn bản) và `Bộ chuẩn khung web webkit 1.docx` (nội dung đã có ở `docs/spec.md`). Ghi chú đối chiếu mockup vẫn ở `docs/ui-mockup-notes.md`, `docs/ui-mockup-gap.md`. Lấy lại bản gốc từ lịch sử git: `git show d9ae689:"<tên file>" > "<tên file>"`.
+- Tìm kiếm danh bạ (`users_search`, `groups_search`, SDK `Directory.Users.Search` / `Groups.Search`) tìm được theo từ giữa tên: `van`, `van an` tìm `Nguyễn Văn An` (trước đó chỉ tiền tố tên và từ cuối). Thứ tự, phân trang, gấp dấu và giới hạn không đổi. Migration `202612281300` thêm bảng `core.user_name_words` / `core.group_name_words` (trigger giữ đồng bộ, backfill khi migrate) và bỏ `users_name_last_idx`; tạo/đổi tên người dùng chậm thêm khoảng 0,25 ms mỗi lần.
+- Thống kê audit theo khoảng (`stats_audit_range`) đạt ngân sách 7/30/90 ngày ở 10 triệu sự kiện (p95 89 / 278 / 560 ms): migration `202612281310` thêm index phủ `audit_events_range_idx` (547 MB ở 10 triệu sự kiện). `CREATE INDEX` giữ SHARE lock các partition audit khoảng 20 giây; công thức dựng trước không khoá có trong header migration.
+- CI và Docker Compose gọn lại: `@stoplight/spectral-cli` (6.17.1), `schemathesis` (4.4.1, cùng bản với job DAST), `govulncheck` (v1.1.4) và `go-licenses` (v1.6.0) ghim phiên bản thay cho `latest`; bỏ biến `WEBKIT_PLUGIN_REPORTS_DB_PASSWORD` không còn ai đọc (reports đã chuyển vào core); `docker-compose.yml` chỉ publish cổng Postgres và Mailpit trên `127.0.0.1` (Redis đã vậy), cổng webkit 8080 giữ nguyên; bỏ dòng trùng trong `.gitignore`, `/ls` và `/sh` trong `.dockerignore`.
+- Phân trang Directory SDK đọc trước một dòng (không COUNT): `Page.Next` chỉ có khi còn dòng phía sau, nên trang cuối không còn rỗng (infinite scroll, autocomplete). Trước đây một trang đầy luôn có `Next`. `testkit.Directory` theo cùng quy tắc.
+- Bảo mật plugin (PR-15E): quyền EXECUTE trên hàm `core_api` giờ cấp, thu và kiểm theo chữ ký đầy đủ (schema, tên, kiểu
+  tham số) thay vì theo tên. Một overload thêm sau không còn thừa hưởng quyền của hàm trùng tên; overload chưa khai báo làm
+  migrate job báo lỗi. Quyền của plugin hiện có không đổi (migration `202612281400_core_api_function_signatures.sql`).
+- Duyệt năng lực plugin: giá trị `datasets_read` là dataset lõi giờ hiện mức rủi ro lấy từ catalog core_api.
+- Trình tạo dashboard dễ dùng hơn: chia khối "Thông tin chung" và "Nguồn dữ liệu"; mỗi nguồn là một thẻ đánh số, xoá
+  bằng nút biểu tượng; chỉ số chọn dạng chip, bộ lọc gọn một dòng có nút bỏ; chia sẻ dùng công tắc. Bản xem trước tự
+  cập nhật sau mỗi lần chỉnh (giữ kết quả cũ mờ đi khi đang tải), nằm cố định ở cột phải trên màn hình rộng.
+- Dashboard gọn và mượt hơn: tab gạch chân thay cho thẻ lồng thẻ; một thanh công cụ (làm mới, sắp xếp bố cục, menu
+  "Thao tác khác" gồm sửa, nhân bản, ẩn, xoá) và giờ cập nhật dữ liệu. Widget bỏ dòng "n dòng · n chiều · n chỉ số", nút
+  chuyển biểu đồ/bảng/danh sách thành biểu tượng trên tiêu đề, trạng thái không có dữ liệu có biểu tượng. Đổi khoảng
+  thời gian hoặc làm mới giữ số liệu cũ (mờ đi) tới khi có số mới thay vì trang trắng; lần tải đầu hiện khung xương.
+- Gói JS ban đầu nhẹ hơn khoảng 5 KB gzip (152,00 xuống 146,8 KB): bộ chữ lõi tiếng Anh chỉ tải khi người dùng dùng tiếng
+  Anh; tiếng Việt (mặc định, dự phòng) vẫn nạp sẵn.
+- Nhật ký kiểm toán: chọn nhanh khoảng ngày là một danh sách (Tất cả thời gian, 7/30/90 ngày qua) giống bộ chọn thời
+  gian của dashboard; ngày chọn tay hiện "Khoảng tuỳ chọn".
+- Giao diện: dashboard có sẵn hiện tên và mô tả theo ngôn ngữ người dùng (không còn tiêu đề tiếng Anh). Giá trị trong
+  biểu đồ dùng nhãn của dataset (`value_labels`, ví dụ "Hoạt động" thay cho `active`). Nút chuyển kiểu hiển thị là một
+  nhóm nút rõ ràng (Biểu đồ / Bảng / Danh sách). Trục biểu đồ co theo bề rộng thẻ nên chữ không còn bé trên điện thoại.
+  Đường dẫn không tồn tại hiện trang 404 bên trong khung app (còn menu và thanh trên). Nhật ký kiểm toán hiện tên đối
+  tượng (`target.name`) thay cho id với người dùng, nhóm, vai trò, tài khoản dịch vụ, token và báo cáo.
 - Q2: pool DB của plugin mặc định 2 (trước 4), trần `plugins.max_db_pool` mặc định 8 (trước 16); pool plugin không giữ
   kết nối rảnh (`plugins.db_pool_idle_time` 2 phút, lifetime jitter 20%). `webkit_db_pool_*` nay có nhãn `plugin`
   (`""` = pool core): truy vấn cộng gộp cũ nay tính cả pool plugin, lọc `{plugin=""}` để chỉ lấy pool core.
   Pod cũ chạy với tổng kết nối vượt `max_connections` sẽ không khởi động được: giảm pool/replica, dùng PgBouncer hoặc
   đặt `db.allow_overcommit: true`.
 
-### Sửa
+### Fixed
+- Import/export không còn chạy với tham số rỗng khi JSONB đã lưu bị hỏng (CQ-04). Trước đây lỗi giải mã bị bỏ qua: export với `filter` hỏng xuất **toàn bộ** dòng, import với `params` hoặc `raw_data` hỏng vẫn validate/commit. Nay job chuyển sang `failed` (`last_error.code` = `internal`, `detail` như `stored export filter is unreadable`), nguyên nhân giải mã ghi vào log; `:commit` của kind có snapshot trả 500 `internal` và không xếp job. Danh sách dòng import vẫn trả 200, bỏ trường hỏng, log Warn và tăng `webkit_best_effort_failures_total{op="dataio.import_row_decode"}`.
+- Chi phí DB của xác thực máy (CronHub CH14, F3): mỗi request của runner lập kế hoạch (planning) cho join 8 bảng của truy vấn xác thực credential (80-140 ms mỗi lần, đo trên 1000 máy) và join 6 bảng trong `core_api.machine_require`. `authenticateMachine` nay dùng cùng các điều kiện dưới dạng ba `EXISTS ... OFFSET 0` quanh một lần tra khoá `token_hash` (planning còn ~2 ms), migration mới `202612290506` thay nhánh `require` của `machine_require` bằng các tra cứu theo khoá (cùng khoá `FOR SHARE`, cùng lỗi `insufficient_privilege`, cùng chữ ký). Không cache: thu hồi, đổi trạng thái SA/owner/binding/quyền vẫn có hiệu lực ở request kế tiếp (test `TestMachineAuthorizationConditionsAreRevalidatedPerRequest`, `TestMachineRequireRevalidatesBindingInTransaction`). Truy vấn trao đổi/gia hạn credential giữ nguyên (hiếm, và khoá hàng).
+- `TickSchedules` không còn dừng ở dòng `core.job_schedules` của job mà bản đang chạy không đăng ký (F5): sau khi rollback plugin, dòng của job bản mới (vd `cronhub.incidents`) là dòng đến hạn sớm nhất, bị claim trước ở mọi tick rồi bỏ cuộc nên MỌI cron job nền tảng đứng cho tới khi gỡ tay. `ClaimDueSchedule` chỉ claim các tên đã đăng ký, dòng lạ được giữ nguyên (không xoá, không đẩy `next_run_at`, bản mới quay lại vẫn thấy) và được log cảnh báo (`job`, `reason=unregistered_job`) tối đa một lần mỗi 10 phút cho mỗi tên. Test `TestTickSchedulesSkipsUnregisteredJobRows`.
+
+- Lỗi ghi audit không còn bị nuốt (CSV đồng bộ, từ chối quyền, đăng nhập sai, đăng xuất, đọc hàng loạt, ID token không hợp lệ, forward `core.audit.recorded`): ghi log và tăng `webkit_best_effort_failures_total{op}`. Forward lỗi không còn làm hỏng transaction của thao tác; khi đó SIEM có thể thiếu sự kiện, theo dõi `op="audit.publish_recorded"` (CQ-03).
+- Khoá tài khoản do không hoạt động chỉ áp dụng cho người đã được cảnh báo ít nhất 7 ngày trước trong đợt không hoạt động hiện tại; người quá hạn chưa được cảnh báo sẽ được cảnh báo trước. Gửi cảnh báo lỗi thì không đánh dấu đã cảnh báo và được thử lại ở lần chạy sau (COR-04, PR #112).
+- Log ghi từ context không có logger nay cũng đi qua bộ che dữ liệu: `webkit.New` đặt logger của app làm `slog` mặc định (PR #109).
+- Lỗi gửi thư sau khi thay đổi đã commit (lời mời, reset MFA, đặt lại mật khẩu, thông báo đổi email, thông báo đăng nhập) được ghi log và đếm thay vì bị nuốt (CQ-02, PR #116).
+- `anonymize-copy` xoá thêm thông tin đăng nhập, token và các hàng đợi còn chứa dữ liệu cá nhân, chạy `AnonymizeProvider` của module và plugin; khi một provider plugin lỗi, bản sao được đánh dấu `partial` và lệnh thoát khác 0 (chạy lại tới khi thoát 0) (COR-01, PR #104).
+- `machine_tx` (review 0dd9b33): ghi danh runner chỉ gắn được vào service account do chính người ghi danh sở hữu (trước đây gắn được vào SA của người khác và chiếm slot `machine_sa`); `core_api.machine_require` kiểm proof người dùng (quyền `<plugin>:manage`, đúng scope, có nâng quyền) và tiêu thụ nó trước mọi INSERT/UPDATE, nên 409 không lộ trước khi xác thực người. Proof máy bị từ chối bị xoá ngay (SKIP LOCKED), `RequireInTx` kiểm mức cô lập giao dịch (`auth.ErrMachineTxIsolation`), job dọn proof chạy độc lập cho người và máy, từ chối ở cổng và trao đổi credential được log cảnh báo. Migration `202612290505` sửa tại chỗ vì chưa phát hành. Test `TestMachine*` trên PostgreSQL thật (đua gia hạn/thu hồi, trạng thái plugin, SA trùng 409).
+- Web client (review 4): `api.downloadBlob` dùng chung xử lý lỗi với `requestRaw` (tự gửi lại 429, hook xác thực lại, thông báo dữ liệu cá nhân và bảo trì, `requestId` trong lỗi 401) và nhận thêm `AbortSignal`; trường `null` trong thân lỗi (`requestRaw`, `upload`) không còn xoá `title`/`status`/`code`/`request_id` mặc định, thân JSON thiếu `code` nhận mã theo status; `setCachedEtag` trong `api` của plugin nay ném lỗi. `check:i18n` báo lỗi khi chỉ có một trong hai file vi/en và nhận `useTranslation("ns")` dùng nháy kép.
+- Web: sau khi đổi tài khoản (tab khác đăng nhập người khác), lần chọn scope đầu tiên của người mới không còn bị `useScopeUrlSync` xoá. Bật `react-hooks/rules-of-hooks` và `react-hooks/exhaustive-deps` (mức `error`) cho `web/`; `webkit-plugin check` thêm `rules-of-hooks` cho frontend plugin (plugin `trusted`: cảnh báo).
+- Trợ năng web (review 4): viền ô nhập (`Input`/`Select`/`Textarea`/`Checkbox`/`OtpInput`, `Switch` tắt) dùng token mới `--wk-control-border` đạt >= 3:1 ở cả hai theme (WCAG 1.4.11, `check:contrast` kiểm cặp này; thẻ và đường kẻ giữ `--wk-border`); shell có liên kết "Bỏ qua tới nội dung chính", khoá cuộn nền khi mở ngăn kéo di động, thanh trên không giữ độ rộng sidebar khi đã thu gọn; `DataTable` đổi độ rộng cột được bằng phím mũi tên, nút trong menu Cột đủ 24px và đọc tên tiêu đề cột; `DropdownMenuCheckboxItem` hiện lại dấu chọn; `ConfirmDialog` không còn id cố định; `Switch` chuyển tiếp ref; vòng focus của biểu đồ báo cáo dùng `--wk-focus` (trước đó là `--wk-ring` không tồn tại).
+- Review 4 backend (mức thấp): authorizer lười của middleware export CSV từ chối (`internal`) khi chưa có `Authz` thay vì cho qua, và `ScopeFilter` không còn panic; limiter Postgres không còn giữ mãi pool `nil` nếu bị gọi trước khi pool sẵn sàng (dùng limiter theo pod tới lúc đó); `mcp_tools` đã duyệt không còn bị mất khi plugin ở `pending_approval`; `/api` trả 404 problem+json như `/api/...`; `security.txt` mặc định lấy đúng tên máy của `app.base_url` (bỏ cổng và đường dẫn); hash Argon2 giả được tính khi tạo auth service thay vì lúc nạp package; các lỗi của `POST /mcp` trả RFC 9457 `application/problem+json` với mã lỗi ổn định (mã HTTP giữ nguyên) thay vì văn bản thuần; xác nhận passkey vào factor không còn hay không thuộc người dùng trả `not_found` và không lưu credential; OIDC: ngoài `deploy_env=dev`, issuer không phải `https` bị từ chối trước khi discovery (địa chỉ IP nội bộ vẫn được phép).
+- Mã khôi phục MFA (review 4): mã mới được lưu bằng HMAC-SHA256 với khoá con của keyring `WEBKIT_KEYS_TOTP` (khoá phiên bản hiện tại), gắn user id, thay vì sha256 không muối/không khoá (~49,5 bit, brute-force offline được từ bản dump DB cho mọi người dùng). Ký tự của mã được lấy mẫu loại bỏ (byte >= 248) thay vì `% 31` bị lệch. Mã cũ (sha256) vẫn dùng được một lần tới khi dùng hoặc tạo lại; mã tạo dưới phiên bản khoá cũ vẫn khớp khi keyring xoay vòng (thử mọi phiên bản còn trong keyring). Không đổi schema; query `RecoveryUseAny` tiêu thụ đúng một dòng. Test `TestRecovery*`.
+- `human_tx` (review 6731ddc/c4076cc): người gọi không có quyền không còn tạo được dòng `core.human_tx_proofs` không giới hạn. `RequireInTx` kiểm quyền (qua `Authz` của host) và cửa sổ nâng quyền trong Go trước khi ghi proof; hàm SQL vẫn là nơi quyết định, proof bị DB từ chối được xoá ngay. Job `auth.human_tx_proof_cleanup` xoá theo lô 1000 dòng tới khi hết proof hết hạn (ngân sách 30 giây mỗi lần chạy) thay vì 1000 dòng mỗi 15 phút. Migration mới `202612290504` cho `core_api.human_require` khoá nhẹ nhất mà vẫn chặn thu hồi: phiên `FOR KEY SHARE` (thu hồi là `DELETE`), người dùng, thành viên nhóm, role binding `FOR SHARE` (trước là `FOR UPDATE`, chặn cả insert có FK tới người dùng và cập nhật `last_seen_at`); proof chỉ bị khoá lúc tiêu thụ. Giao dịch plugin `REPEATABLE READ`/`SERIALIZABLE` (không bao giờ thấy proof) bị từ chối bằng `auth.ErrHumanTxIsolation` trước khi ghi gì. Từ chối của DB (SQLSTATE 42501) trả `module.ErrPermissionDenied` thay vì `*pgconn.PgError`. Audit mới `auth.human_tx_authorized` / `auth.human_tx_denied` (ghi sau request, không bao giờ trong giao dịch plugin đang mở) và log cấp/từ chối với khoá trong allowlist. Migration `202612290503` thêm `IF NOT EXISTS` (an toàn với DB đã chạy: goose không chạy lại). Test `TestHumanTxReview_*`.
+- Storage seal (review 6043815): dòng `sealed` vĩnh viễn nay bị giới hạn: mỗi namespace tối đa `max_objects` khoá niêm phong (cột mới `core.storage_namespaces.sealed`, backfill trong `202612290504`), vượt thì `ErrStorageQuota` và không ghi gì. Seal mới ghi audit `storage.object.seal` (namespace, key), kể cả khi khoá chưa từng tồn tại; seal lặp lại không đếm, không audit. Test `TestR_3_SealsAreBoundedAndAudited`.
+- Review3 backend (mức thấp): pool `WEBKIT_DB_PRIVACY_URL` nay cũng `SET LOCAL ROLE webkit_privacy` và báo lỗi rõ ràng, đóng khi login không phải (hay không là thành viên của) role này, thay vì ẩn danh `audit_pii` bằng quyền của login app; `pluginiso.URL` coi `deploy_env` không hợp lệ là production (bắt buộc `verify-full` cho `WEBKIT_PLUGIN_<ID>_DB_URL`); `runCached` của reporting chia sẻ kết quả/lỗi của leader cho mọi caller đang chờ cùng lần điền cache, không thử lại tuần tự rồi trả `unavailable` chung chung; `notifyutil.SendBestEffort` ghi log và trả về khi `tx` nil thay vì panic; `tools/contract/rolling-upgrade.sh` chờ từng server sau SIGTERM, chấp nhận thoát 0 (hoặc 143) và vẫn hỏng khi mã thoát khác.
+- Web (review 3, mức thấp): dashboard đang sửa nháp không còn ghép kết quả của bản đã lưu với widget nháp theo vị trí (ghép theo nguồn, widget chưa khớp hiện trạng thái đang tải, `aria-busy`); hộp duyệt chính sách integration chỉ gửi `policy_hash` lúc mở và báo phải mở lại nếu dữ liệu đã đổi; sửa nhanh trong `DataTable` không gửi lại giá trị đã bị từ chối khi blur; wildcard `datasets_read` không khớp dataset nào hiện nhãn rủi ro không xác định (vi + en).
+- `webkit-plugin check`, gợi ý `perf/n-plus-one`: nhận helper truy vấn bắc cầu (helper gọi helper gọi query, tới điểm cố định), helper nằm trong function literal (gọi ngay hoặc gán vào biến) và helper ở package khác của cùng plugin (analysis fact); nhận thêm `Exec`, `QueryFunc`, `SendBatch`, `CopyFrom` của pgx trong vòng lặp. Testdata `plugins/hints/backend/loops.go`. Test frontend của plugin đã được vitest thu thập (đã kiểm chứng), không đổi cấu hình.
+- Kiểm tra TLS production của `db.url`, `db.migrate_url` và `db.listen_url` đọc `sslmode` đầu tiên trong DSN, còn pgx dùng giá trị cuối (và hiểu `ssl=true` ở cuối là `sslmode=require`). DSN như `?sslmode=verify-full&sslmode=disable` qua được kiểm tra nhưng kết nối không TLS. Giờ cả ba key được kiểm theo cấu hình TLS mà pgx thực sự dùng, trên mọi host, giống `db.privacy_url`.
+- Nâng `jsdom` (chỉ dùng cho test) từ 25.0.1 lên 31.3.0 để có `parse5` 8.1.1, vá GHSA-wp8c-jm64-5g84 (DoS do ghép low-surrogate sai), lỗ hổng làm bước `npm audit` của CI fail.
+- Migrate đồng thời không còn treo (review R-10): migrator chờ khoá `core.locks` giữ một câu lệnh có snapshot, còn `CREATE INDEX CONCURRENTLY` của migrator đang giữ khoá chờ mọi snapshot cũ, nên hai bên chờ nhau tới hạn Job khi có hai migrator (Job và `migrate.on_start`, hay Job chạy lại) trên database mới hoặc bản có migration tạo index CONCURRENTLY. Bên chờ nay thử khoá theo từng lần ngắn (`lock_timeout` 200 ms). Test `TestR10_WaitingMigratorDoesNotBlockConcurrentIndex`.
+- Privacy đóng khi lỗi (review B2.1-B2.3): middleware thông báo dữ liệu cá nhân trả 503 `unavailable` (kèm `Retry-After`)
+  khi không đọc được phiên bản thông báo hay xác nhận của người dùng, thay vì cho request đi qua. Job ẩn danh `audit_pii`
+  chạy trong một giao dịch: không có `WEBKIT_DB_PRIVACY_URL` thì dùng pool của app nhưng `SET LOCAL ROLE webkit_privacy`
+  (login app phải là thành viên role này, nếu không job báo lỗi rõ ràng), không bao giờ cập nhật bằng quyền của app; lỗi
+  một dòng rollback cả lô, lỗi đánh dấu hoàn tất được trả về để job thử lại. `POST /users/{id}:anonymize` không còn bỏ qua
+  lỗi khi huỷ khoá, xoá phiên, identity, PII đăng nhập hay ghi yêu cầu: mọi bước rollback cùng nhau và lần thất bại được
+  ghi audit `privacy.anonymize` với `result=failure`. `webkit anonymize-copy` chạy trong một giao dịch và báo lỗi thay vì
+  báo thành công khi còn sót PII.
+- Lỗi bị nuốt (review 2, A2/A3): `PATCH /roles/{id}?dry_run=true` trả lỗi khi đếm binding/người dùng thất bại (trước đó trả 0); xoá role binding báo lỗi khi đọc role thất bại thay vì coi là role thường (bỏ qua thu hồi phiên admin); thông báo gửi sau khi gán binding (`core.access_changed`) và thêm thành viên nhóm (`core.group_member_added`) chạy trong savepoint, lỗi chỉ được ghi log (`notification not delivered`) và thay đổi đã lưu được giữ. `PATCH /me/notification-preferences` đọc một lần, ghi một lần trong một transaction: lỗi giữa chừng không lưu mục nào; hợp đồng API không đổi.
+- Plugin (R-02/R-03, review L1–L3): plugin không còn nhận các hook chỉ dành cho core (`Provide` của `module.ServiceProvider` với Deps dùng chung của core, `SetRegistry`, `SetPluginGate`); plugin cài một hook đó bị đánh `failed` (`capability_violation`, kind `core_hook`), plugin `critical` dừng Build. Khi có DB, plugin mất dòng `core.plugins` sau khi khởi động là `disabled` ở mọi nơi (gate HTTP, job, service, `enabled_plugins`, capabilities rỗng) thay vì `enabled` không có quyền nào. Deploy bỏ hết plugin (1 → 0) vẫn đồng bộ `core.plugins`: dòng của plugin vắng mặt chuyển `missing` (không xoá, giữ bản duyệt), deploy lại (0 → 1) chạy lại trên bản duyệt cũ.
+- Luật chống tự cấp quyền cho service account (review2 B3): "người tạo SA" và "người đã mint token cho SA" giờ lưu trong bảng `core.service_account_controllers` (migration `202612290400`, backfill từ audit) ngoài điều kiện suy ra từ `core.audit_events` (hai nguồn hợp lại), nên retention/tách partition audit không còn cho phép họ tự gán role cho SA đó. Không hẹp hơn trước; chi tiết trong `docs/DECISIONS.md`.
+- Plugin workspace (R-01): dọn dẹp không còn xoá file/thư mục lạ trong `plugins.workspace.dir`. Dữ liệu nằm ở
+  `<dir>/webkit-workspaces/<deployment>/<plugin>` (`plugins.workspace.deployment`, mặc định suy từ `app.name`) với file
+  đánh dấu `.webkit-workspace`; chỉ thư mục plugin thật (không theo symlink) trong thư mục có đánh dấu mới bị xoá; app
+  từ chối khởi động khi `dir` chứa dữ liệu không do webkit tạo. Quota đếm đúng khi nhiều writer cùng file (truncate,
+  append đồng thời, sweep giữa lúc ghi); `Close` đóng mọi thư mục plugin đang mở.
+- Frontend (review vòng 2, P1): trang Báo cáo hiện đúng trạng thái tải/lỗi của bản xem trước nháp (trước đây dùng kết quả đã lưu); chính sách integration có trạng thái tải/lỗi, gặp 409 thì đóng hộp duyệt để duyệt lại đúng `policy_hash` mới và không còn hiện lỗi cũ khi mở lại; bulk action của plugin nhận `api` đã thu hẹp (pluginApi); `datasets_read` dạng `*` / `<module>.*` hiện nhãn rủi ro của các dataset nó phủ; sửa tại chỗ trong DataTable không gửi hai lần (Enter rồi blur) và giữ ô sửa khi lưu lỗi. Giới hạn 92 ngày của audit khi drill-down vốn đã được báo trước ở trang audit; thêm test.
+- Drill-down từ báo cáo sang nhật ký audit lấy giao của bucket ngày UTC với khoảng lọc của chính báo cáo (báo cáo lọc 12:00-15:00 không còn mở cả ngày). Khoảng nửa mở `[from, to)` đi suốt UI, API và SQL: `GET /audit-events` (và xuất audit) nhận thêm `occurred_until` (cận trên loại trừ, không dùng chung với `occurred_before`); ngày chọn ở trang audit gửi 00:00 ngày kế thay cho 23:59:59 nên không mất sự kiện ở giây cuối. `occurred_before` và link cũ giữ nguyên nghĩa.
+- Tìm kiếm danh bạ với tên chứa nhiều khoảng trắng/tab/xuống dòng (review D3): `core.name_fold` giờ gộp mọi chuỗi ` \t\n\r\f\v` thành một dấu cách cho cả tên lưu trữ và câu truy vấn, nên `Nguyễn  Văn` tìm được bằng `van`/`nguyen van`; adapter trusted, SDK isolated và `moduletest` (`FoldName`) cho cùng kết quả. Migration `202612290300` dựng lại `users_name_fold_idx`, `groups_name_fold_idx` và hai bảng `*_name_words` (khoá bảng trong lúc dựng).
+- `webkit-plugin` kiểm tra core_api bị thiếu đối tượng (review G1): view hoặc hàm `core_api` mà grants của plugin cần nhưng đã bị DROP làm `verifyCoreAPI` (migrate job, provision ngoài) thất bại với `dropped view ...` / `dropped function ...` thay vì im lặng bỏ qua.
+- MCP (`POST /mcp`, review B4): token cá nhân khoá theo scope có `mcp:connect` không còn luôn bị 403; quyền kết nối được kiểm tại chính scope của token (như lúc tạo token ở `POST /me/api-tokens`). `webkit_search` đi qua đúng dịch vụ của `GET /search`: token khoá scope tìm như `GET /search?scope=<scope của token>` (chỉ provider hỗ trợ scope trả kết quả, không còn hit ngoài scope); kết quả có dạng `SearchResult` (`type`, `module`, `id`, `title`, `subtitle`, `link_path`). Công cụ của plugin vẫn kiểm quyền toàn hệ thống nên không hiện với token khoá scope. Một công cụ panic chỉ trả kết quả lỗi cho lần gọi đó, được log (plugin: `webkit_plugin_panics_total{kind="mcp"}`) và audit `mcp.tool_call` thất bại với `panic: true`.
+- `webkit-plugin context capabilities` và Developer MCP `webkit_capability_lookup` tra được dataset (`core.jobs`, ...) và logical capability (`reporting.audit.aggregate`, ...) của `catalog.yaml` (review DX2).
+- Dashboard → nhật ký audit: dataset gom theo ngày UTC nhưng drill-down truyền ngày rồi trang audit lọc theo ngày địa phương
+  nên số sự kiện có thể lệch (vd Asia/Ho_Chi_Minh, ngày 18 UTC+7 là 17/12 17:00 UTC đến 18/12 17:00 UTC). Nay drill-down
+  truyền đúng khoảng UTC `[from, to)` của bucket dưới dạng timestamp RFC 3339; trang audit nhận timestamp này (link cũ
+  dạng ngày vẫn nghĩa như trước) và thẻ dashboard có cột ngày hiện nhãn "UTC". Ý nghĩa dataset không đổi.
+- Lọc nhật ký kiểm toán theo kết quả "Thất bại" không ra sự kiện nào: giao diện và spec dùng `failed` trong khi server lưu
+  và trả `failure` (lọc `failure` còn bị 422). Nay `AuditEvent.result` và tham số `result` dùng `failure`; `failed` vẫn
+  được nhận và hiểu là `failure`, link cũ `?result=failed` vẫn mở đúng.
+- Sửa nhãn nút xoá thẻ ở chế độ sắp xếp bố cục hiện nguyên "Bỏ nguồn {{n}}", và lựa chọn bỏ bộ lọc trong hộp cấu hình thẻ.
+- Nhật ký kiểm toán: ô "Đến ngày" không còn bị cắt chữ ("2026-12..."); hai ô ngày rộng theo nội dung.
+- Đổi ngôn ngữ (menu người dùng hoặc Cài đặt) áp ngay và giữ khi chuyển trang. Trước đây hồ sơ trong app vẫn mang ngôn
+  ngữ cũ nên giao diện bị đổi ngược lại cho tới khi tải lại trang.
+- Plugin inventory: ô chọn khách hàng trên thanh trên chỉ liệt kê các khách hàng người dùng có vai trò (lấy từ
+  `GET /me/permissions`), và ẩn khi không có. Trước đây nó cố định hai khách hàng mẫu mà API không nhận.
+- `create-admin EMAIL --name TÊN` không còn lấy chữ `--name` làm một phần tên; cờ lạ bị từ chối.
+- Hàng đợi qua Redis: worker đọc stream với `BLOCK 0` (chờ vô hạn) nên mỗi lần hàng đợi trống bị coi là Redis sập, làm cả
+  client Redis tạm ngưng (rate limit và cache phiên chuyển về PostgreSQL). Lỗi trả lời của Redis như `NOPERM` không còn bị
+  coi là sập. Bộ điều phối không còn quay vòng liên tục khi Redis sập, và không ghi log mỗi lần poll trong lúc sập.
+- Migration chuyển Báo cáo vào lõi không còn dừng nâng cấp khi role migrate thiếu ADMIN OPTION trên `webkit_plugin_reports`.
 - `webkit-plugin new --crud` sinh plugin chạy và qua CI được ngay. Trước đây plugin sinh ra không khởi động được: migration
   `DROP INDEX` không kèm schema nên bị guard từ chối. Ngoài ra:
   - route chi tiết `:item_id` trả 404;
@@ -224,23 +243,59 @@ của gói npm sinh bằng changesets (`web/.changeset`); file này tổng hợp
   bỏ qua comment `eslint-disable`; gate phủ Runner, import `:commit`/job, thông báo, `/settings`, service và
   `requires` bắc cầu; plugin lỗi không làm `/users/{id}/ownerships` trả 500; `plugins_gen.ts` nạp plugin lười.
 
-### Thêm (đợt trước)
-- Đợt M (`d600c7c`, `d768b35`): audit lệnh ghi bị từ chối trong handler, forwarder audit (NDJSON `webkit.audit.v1`),
-  allowlist trường audit, cảnh báo bảo mật + `docs/guides/siem.md`, limiter Postgres mặc định ở production,
-  If-Match theo từng mục cho thao tác lô, `hidden_count`, kiểm request theo OpenAPI lúc chạy
-  (`api.validate_requests`), zod sinh từ OpenAPI, `info.x-changelog`.
-- README gốc, `CHANGELOG.md`, `docs/COMPATIBILITY.md`, `docs/RELEASING.md` (quy trình phát hành, chưa kích hoạt).
-- Đợt N2: access log có `user_id`/`module`; `GET /unused-api-tokens` + job `iam.unused_tokens` (IAM-11, `policies.unused_token_days`);
-  dữ liệu nhập xoá ngay khi hết hạn; dashboard Helm có panel SLO và tốc độ cháy ngân sách lỗi; export `core.users` lọc theo
-  `group_id` và từ chối khoá lọc lạ; delivery outbox bị panic/kẹt `running` được thử lại (lease 10 phút).
-- Cấu hình changesets cho npm workspaces (`web/.changeset`, script `npm run changeset`).
+### Breaking
 
-## [1.0.0] - 2026-12-12
+- `anonymize-copy` bắt buộc `--confirm-database=<tên DB>` và tên phải trùng `current_database()`; thiếu hoặc sai thì thoát khác 0 và không đổi gì. Script vận hành đang gọi lệnh không có cờ này sẽ hỏng. Lệnh cũng thất bại khi login không xoá được `core.audit_plugin_quarantine`, trừ khi có `--allow-quarantine-left` (COR-01, PR #104).
+- `policies.inactive_lock_days` chỉ nhận `0` (tắt) hoặc từ `8` trở lên. Giá trị 1–7 trong cấu hình làm app từ chối khởi động; giá trị 1–7 đã lưu trong settings được nâng lên mức tối thiểu khi chạy (COR-04, PR #112).
+- **Thay đổi hành vi:** `Alert` chỉ còn `role="alert"` với `danger`/`warning`; các biến thể khác là `role="status"` (truyền `role` để ghi đè).
+- **Hợp đồng cấu hình (review2 B1):** `app.deploy_env` / `WEBKIT_APP_DEPLOY_ENV` là enum chuẩn hoá trong `go/platform/config` (bỏ khoảng trắng, chữ thường): `production` (mặc định), `staging`, `test`, `ci`, `local`, `development`, `dev`; `prod` là bí danh của `production`, giá trị rỗng là `production`. Giá trị khác làm app từ chối khởi động (`invalid config: app.deploy_env: unknown value ...`); Helm `values.schema.json` có cùng enum. Trước đây kiểm tra production của config (`sslmode=verify-full`, `WEBKIT_KEYS_PAGE_TOKEN`, `rediss://`, allowlist log, cookie Secure, `api.validate_requests=log`) chỉ khớp đúng chữ `production`, trong khi audit, `anonymize-copy` và mật khẩu plugin coi `prod`/`Production` là production. Nay `prod`, `Prod`, `PRODUCTION`, ` production ` chịu đủ kiểm tra production; `Dev`/`DEV` được coi là `dev`; khoá audit HMAC đọc deploy_env từ config, không đọc thẳng biến môi trường. `App.DeployEnv` luôn là giá trị chuẩn, nên tiền tố Redis mặc định của `prod` đổi từ `wk:<app>:prod:` thành `wk:<app>:production:` (cache và bộ đếm rate limit bắt đầu lại). API mới: `config.DeployEnv`, `ParseDeployEnv`, `IsProductionEnv`, `Config.Env()`.
+- **Thay đổi hành vi (R-04, A2.1):** lần cài đầu của plugin chỉ được duyệt bởi mục khớp trong `plugins.capabilities.json` (`approval_mode: git`). Plugin `isolated` không có mục khớp (hoặc `approval_mode: ui`) khởi động ở `pending_approval`, không có quyền nào, tới khi super admin duyệt trong System › Plugin; trước đây lần deploy tự duyệt nó. Plugin `trusted` không đổi (chỉ snapshot). Bản duyệt đã có giữ nguyên, không migration. Dev/harness bật `plugins.approval.dev_auto_approve: true` (hoặc `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE=true`, mặc định false) để deploy duyệt lần cài đầu của plugin `isolated` như cũ; production từ chối khởi động với công tắc này. `web/e2e/real/run.sh` bật công tắc cho plugin fixture `_e2edep`.
+- Redis là thành phần bắt buộc: `serve` không khởi động khi thiếu `WEBKIT_REDIS_URL`, và `limits.rate_limit_store` mặc định là
+  `redis`. Trước khi nâng cấp: thêm khoá này vào Secret của app và sửa `networkPolicy.egress.redis`. Tài khoản Redis cần thêm
+  quyền `+pttl +incrby`, và cho hàng đợi việc nền `+xgroup|create +xadd +xreadgroup +xautoclaim +xack +xdel`. Xem
+  docs/guides/redis.md.
+- T2 (Helm): với Argo CD và mọi công cụ dùng `helm template`, phải đặt `pluginDB.existingSecret`; chart từ chối render thay vì
+  sinh mật khẩu plugin mới ở mỗi lần sync. Pod app và CronJob mount ConfigMap `<fullname>-app-config`; `<fullname>-config`
+  chỉ còn cho Job migrate. Cách chuyển: docs/runbook.md 2.1b.
+- T4: `Deps.HTTP` là `module.HTTPClient` thay cho `*http.Client`. Nơi cần `*http.Client` (oauth2, SDK) dùng
+  `Deps.HTTP.StdClient()`. Trong plugin `isolated`, `os.Exit`, `log.Fatal*`, `go` trần và `os/signal` là lỗi của `check`; migration
+  có annotation goose ngoài `Up`, `Down`, `StatementBegin`, `StatementEnd`, `NO TRANSACTION` (vd. `ENVSUB`) bị `check` và job migrate từ chối. Giao diện plugin có QueryClient riêng: `useQueryClient()` không còn thấy cache của lõi,
+  và `useAuth().api` không có `setHooks`, `setCsrfToken`, `getCsrfToken`, `clearEtagCache`.
+- R1: giới hạn mặc định của plugin theo `tier` (mặc định standard: pool 4, 64 đồng thời, 500 req/s, burst 1000;
+  trước đây là 50 req/s, pool 2, 32 đồng thời); trần `plugins.max_rate_limit` mặc định 5000 (trước là 1000).
+  Plugin cần giới hạn cũ thì đặt `tier: light` hoặc `limits.*`. `plugins.capabilities.json` có thêm các trường
+  manifest liên quan tới duyệt, nên sau khi nâng cấp phải chạy `webkit-plugin sync`. Id plugin không được kết thúc
+  bằng `_api`.
+- P7 (review bảo mật plugin): migration của plugin chạy bằng login role `webkit_plugin_<id>` (pg_hba phải cho role plugin
+  đăng nhập từ Job migrate) và bị từ chối nếu có `DO`, `EXECUTE`, `$$`, `SECURITY DEFINER`, `GRANT/REVOKE`,
+  `SET/RESET ROLE` hay tham chiếu `core.*`; `core_api.audit_append` đổi chữ ký (xếp hàng, có MAC) và
+  `core_api.audit_chain_head` bị xoá; `capabilities_hash` thành `sha256v2:` (bản duyệt cũ cùng năng lực tự chuyển);
+  pluginlint cấm `reflect`, `go/platform/config`, `go/webkit`, `httputil`, `httptest`, `go` trần (lỗi, không còn cảnh
+  báo) và chỉ cho import danh sách gói webkit an toàn. Trong lúc rolling upgrade, pod bản cũ ghi audit của plugin sẽ lỗi
+  (hàm cũ đã bị xoá vì chính nó là lỗ H1) cho tới khi được thay. Xem docs/review-ext/PLUGIN-SECURITY-REVIEW.md.
+- Thao tác lô nhận `items: [{id, version}]`; gửi `ids` hoặc `filter` → 428. `batchTarget` (webkit-core) đổi thành `batchItems`.
+- npm scope đổi từ `@hieuny` sang `@hieunyit`.
+- `migrate.on_start` mặc định `false` (OPS-03): bật bằng `WEBKIT_MIGRATE_ON_START=true` hoặc chạy lệnh `migrate`; Helm vẫn migrate qua Job.
+- `examples/inventory` chuyển sang `plugins/inventory` (gói Go `.../plugins/inventory/backend`, frontend
+  `@webkit-plugin/inventory`); bảng `inventory.resources` không còn FK sang `core.users` (migration `202612201201`).
+  Server cần `WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD` ở production (Helm tự sinh).
 
-Bản đầu tiên. Chưa publish (Go module private, npm GitHub Packages và Helm OCI đang tạm dừng); các commit dưới đây
-mới ở local.
+### Migration notes
 
-### Lõi và module (Wave A-H, `94ba38f`)
+- Redis bắt buộc: trước khi nâng cấp, thêm `WEBKIT_REDIS_URL` vào Secret của app, sửa `networkPolicy.egress.redis` và cấp quyền cho tài khoản Redis (chi tiết ở mục Redis trong Breaking và `docs/guides/redis.md`).
+- Helm / Secret: với công cụ dùng `helm template` đặt `pluginDB.existingSecret` (`docs/runbook.md` 2.1b); release cũ còn giữ `WEBKIT_DB_MIGRATE_URL` trong Secret của app thì làm theo `NOTES.txt` của chart.
+- Role plugin: `pg_hba` phải cho role `webkit_plugin_<id>` đăng nhập từ Job migrate; chạy `webkit-plugin sync` sau khi nâng cấp.
+- Migration: chạy `migrate` (gồm `202612290505` cho `machine_tx`) trước khi triển khai binary mới. `202612290505` đã được sửa tại chỗ vì chưa phát hành; goose không chạy lại migration đã áp dụng. `202612290300` và `202612281310` khoá bảng trong lúc dựng index.
+- Cấu hình: kiểm tra `app.deploy_env` thuộc enum hợp lệ (`prod` nay là `production`, tiền tố Redis đổi theo) và `policies.inactive_lock_days` là `0` hoặc >= 8. Plugin `isolated` chưa có bản duyệt khớp sẽ ở `pending_approval`.
+- Script vận hành: thêm `--confirm-database` cho `anonymize-copy`; xử lý mã thoát khác 0 của `rotate-keys`.
+- Đổi public API Go / npm: `Deps.HTTP` là `module.HTTPClient` (dùng `StdClient()`), `batchTarget` thành `batchItems`, thao tác lô gửi `items: [{id, version}]`, npm scope `@hieunyit`, package inventory chuyển sang `plugins/inventory`.
+
+### Nền tảng ban đầu (dự kiến 1.0.0, chưa phát hành)
+
+Chưa có tag `v1.0.0` và chưa publish (Go module private, npm GitHub Packages và Helm OCI đang tạm dừng). 1.0.0 là version mục tiêu;
+các commit dưới đây mới ở local. Khi gắn tag, mục này chuyển thành `## [1.0.0] - <ngày>` (xem [docs/RELEASING.md](docs/RELEASING.md)).
+
+#### Lõi và module (Wave A-H, `94ba38f`)
 - Khung modular monolith: `go/module` (hợp đồng `Module`, `Router`, `Deps`, `Extensions`), `go/webkit`
   (`webkit.New(cfg).Use(...).Run()`, CLI `serve|migrate|partitions|create-admin|reset-mfa|anonymize-copy|rotate-keys|routes`).
 - Thành phần lõi: auth/sso/me (mật khẩu argon2, TOTP, WebAuthn, API token, OIDC, SCIM), iam/rbac (user, group,
@@ -251,7 +306,7 @@ mới ở local.
 - Giao diện kiểu shadcn + Storybook, Helm chart, CI, sửa review bảo mật (4 High / 7 Medium / 8 Low), index hiệu năng
   + k6, fuzz bằng schemathesis.
 
-### Review ngoài, e2e thật, vận hành (Wave I + K, `bea38c9`)
+#### Review ngoài, e2e thật, vận hành (Wave I + K, `bea38c9`)
 - Bảo mật: chống leo quyền qua role/group/service account tự cấp.
 - Vận hành: provider SSO khai trong YAML, gate privacy notice, che dữ liệu trong log, dashboard Grafana, cảnh báo,
   runbook, các trang UI còn thiếu.
@@ -259,7 +314,7 @@ mới ở local.
 - Frontend: QR MFA, encoding WebAuthn, drawer trên mobile, CSV.
 - Helm: khoá cấu hình mới (`smtp.allowed_hosts`, `sso.scim_grantable_permissions`, ...).
 
-### DX cho module (Wave L, `7ea158f`)
+#### DX cho module (Wave L, `7ea158f`)
 - `go/module`: `Deps.Pages`, `GetScopes`/`BatchGet`, `PersonalData`/`Anonymize`, service registry, `module.Write`,
   `MergePatch`, `RequireIfMatch`.
 - `go/platform`: helper pagination, `validate` (validator theo tag), `crud` (merge-patch, diff, import theo khoá tự nhiên).
@@ -267,13 +322,13 @@ mới ở local.
 - Web: i18n module qua Suspense, phát hiện route trùng, breadcrumb.
 - `examples/inventory` viết lại trên API mới (giảm 40,7% code viết tay).
 
-### Thu gọn API public (Wave L5, X8, `bf40522`)
+#### Thu gọn API public (Wave L5, X8, `bf40522`)
 - Chuyển `go/core`, `go/migrations` và gói nền tảng chỉ khung dùng vào `go/internal/`. Public chỉ còn `go/module`,
   `go/webkit`, `go/testkit`, `go/api/coreapi` và một nhóm nhỏ `go/platform`. Xem `docs/guides/public-api.md`.
 - `go/platform/errors` và `go/platform/httpx` thành facade; thêm `module.OpenAPIProvider`, `testkit.AuditCore`;
   test `apisurface` chặn gói public mới chưa khai báo và import `go/internal` từ ngoài.
 
-### Thao tác hàng loạt (Wave J, `ce4939c`)
+#### Thao tác hàng loạt (Wave J, `ce4939c`)
 - `go/platform/batch` + `Router.Batch`: mỗi mục gửi `{id, version}` (If-Match theo từng mục, thiếu version → 428; chế độ lọc đã bỏ ở đợt M).
 - Endpoint: users disable/enable/resendInvitation, thành viên group.
 - `table_layouts` trong `/me/preferences` (cột + cột ẩn, có validate).
@@ -281,13 +336,13 @@ mới ở local.
 - SCIM không còn vô hiệu hoá hay đổi tên tài khoản tạo cục bộ.
 - E2E thật: bulk disable/enable có kiểm `batch_id` trong audit.
 
-### Hiệu năng (P1, `6e02e0e`)
+#### Hiệu năng (P1, `6e02e0e`)
 - Tra phiên cookie join sẵn users; import CSV dùng `COPY` + một `UPDATE ... unnest` (5k dòng: ~4,8 s → ~0,7 s).
 - Cấu hình pool `db.min_conns`, `max_conn_lifetime`, `max_conn_idle_time`, `health_check_period` và metric pool.
 - Đánh thức jobs/events bằng `LISTEN/NOTIFY` (poll dự phòng 30 s).
 - k6: `GET /users/{id}` và kịch bản soak; mục Sizing trong `docs/PERF.md`.
 
-### Danh sách commit
+#### Danh sách commit
 
 ```
 6e02e0e Perf review fixes (P1): cookie auth, bulk import, pool metrics, NOTIFY
@@ -298,5 +353,4 @@ bea38c9 Wave I+K: external review fixes, real e2e, ops hardening
 94ba38f webkit 1.0: modular monolith framework (Go + React)
 ```
 
-[Unreleased]: https://github.com/hieunyit/webkit/compare/v1.0.0...HEAD
-[1.0.0]: https://github.com/hieunyit/webkit/releases/tag/v1.0.0
+<!-- Link so sánh [Unreleased]/[1.0.0] sẽ thêm khi gắn tag đầu tiên (hiện chưa có tag). -->

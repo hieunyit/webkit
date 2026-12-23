@@ -24,6 +24,14 @@ type Router interface {
 
 // RouteSpec is the collected metadata of one route.
 type RouteSpec struct {
+	// TransactionalReplay: the handler owns duplicate processing inside its authorization transaction.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+	TransactionalReplay bool
+	// Machine: only a host-verified machine credential may enter this route.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+	Machine       bool
 	Perms         []string
 	Public        bool
 	Authenticated bool      // only a logged-in Actor is required, no permission
@@ -69,6 +77,24 @@ type RouteInfo struct {
 // Require: caller needs ALL perms. The router enforces them via Authz.Check (system-wide, or on Scoped's scope).
 func Require(perms ...string) RouteOption {
 	return func(s *RouteSpec) { s.Perms = append(s.Perms, perms...) }
+}
+
+// TransactionalReplay bypasses HTTP idempotency storage. The handler must authorize
+// every attempt, including duplicate keys, and manage any replay inside its transaction.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+func TransactionalReplay() RouteOption { return func(s *RouteSpec) { s.TransactionalReplay = true } }
+
+// MachineOnly registers a POST restricted to a verified machine with the given permission.
+// The handler must call Machines.RequireInTx on the locked target before committing.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+func MachineOnly(permission string) RouteOption {
+	return func(s *RouteSpec) {
+		s.Machine = true
+		s.TransactionalReplay = true
+		s.Perms = append(s.Perms, permission)
+	}
 }
 
 // Public: no authentication or permission (login, health, ...). Use sparingly.

@@ -17,6 +17,9 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -60,15 +63,16 @@ func (m noopMailer) Send(_ context.Context, to, template string, _ map[string]an
 
 // Service is the auth core. Construct with NewService.
 type Service struct {
-	DB     *pgxpool.Pool
-	Tx     module.TxRunner
-	Audit  module.Audit
-	Notify module.Notifier // security notices to the user themself (NTF-02); optional
-	Mailer Mailer
-	Log    *slog.Logger
-	Clock  module.Clock
-	Cfg    Config
-	Bloom  *Bloom
+	machineCA *machineCA
+	DB        *pgxpool.Pool
+	Tx        module.TxRunner
+	Audit     module.Audit
+	Notify    module.Notifier // security notices to the user themself (NTF-02); optional
+	Mailer    Mailer
+	Log       *slog.Logger
+	Clock     module.Clock
+	Cfg       Config
+	Bloom     *Bloom
 	// ServiceAccountActive reports whether a service account may still use tokens; nil = always active (iam sets it).
 	ServiceAccountActive func(ctx context.Context, id uuid.UUID) (bool, error)
 	// IsAdmin reports admin permissions (user:manage, ...) so MFA stays mandatory for them (SEC-05); nil = only is_super_admin.
@@ -80,6 +84,7 @@ type Service struct {
 }
 
 func NewService(db *pgxpool.Pool, tx module.TxRunner, cfg Config, log *slog.Logger) (*Service, error) {
+	dummyHash() // warm: the first unknown-account check must cost the same as any other (AUTH-05)
 	if cfg.CookieName == "" {
 		cfg.CookieName = "__Host-session"
 	}
@@ -141,9 +146,7 @@ func (s *Service) audit(ctx context.Context, tx pgx.Tx, action, targetType strin
 // auditOutcome records a failed/denied attempt in its own transaction (AUD-02). It never masks the caller's error.
 // email (the attempted login) goes to audit_pii only; userID may be uuid.Nil for unknown accounts.
 func (s *Service) auditOutcome(ctx context.Context, result, action string, userID uuid.UUID, email string, meta ReqMeta, changes map[string]any) {
-	rec, ok := s.Audit.(interface {
-		RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-	})
+	rec, ok := auditport.Outcome(s.Audit)
 	if !ok {
 		return
 	}
@@ -152,7 +155,9 @@ func (s *Service) auditOutcome(ctx context.Context, result, action string, userI
 	if email != "" {
 		ctx = audit.WithActorInfo(ctx, "", email)
 	}
-	_ = rec.RecordOutcome(ctx, result, module.AuditEntry{Action: action, TargetType: "user", TargetID: userID, Changes: changes})
+	besteffort.Do(wklog.WithLogger(ctx, s.Log), besteffort.OpOutcomeAudit,
+		rec.RecordOutcome(ctx, result, module.AuditEntry{Action: action, TargetType: "user", TargetID: userID, Changes: changes}),
+		"action", action, "user_id", userID.String())
 }
 
 // inTx runs fn in a transaction with an audit entry attributed to userID (for flows before an Actor exists).

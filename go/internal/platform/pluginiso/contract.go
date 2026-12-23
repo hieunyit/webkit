@@ -31,7 +31,7 @@ func GrantsFor(m *module.PluginManifest, mod module.Module, dbPool int) Grants {
 	c := m.Capabilities
 	g := Grants{
 		ID: m.ID, Resources: c.Resources, AuditActions: c.AuditActions, EventsPublish: c.EventsPublish,
-		Jobs: c.Jobs, CoreRead: c.CoreRead, Notify: c.Notify, PoolSize: dbPool, AuditFields: map[string][]string{},
+		Jobs: c.Jobs, CoreRead: c.CoreRead, Notify: c.Notify, HumanTx: c.HumanTx, MachineTx: c.MachineTx, PoolSize: dbPool, AuditFields: map[string][]string{},
 		PluginRead: c.PluginRead, Exports: c.Exports, CoreReferences: c.CoreReferences,
 	}
 	if mod != nil {

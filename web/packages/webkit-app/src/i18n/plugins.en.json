@@ -114,6 +114,7 @@
       "removed": "Removed",
       "pii": "personal data: {{fields}}",
       "riskLevel": "Risk {{level}}",
+      "riskUnknown": "Risk unknown",
       "personalField": {
         "name": "name",
         "email": "e-mail",
@@ -139,6 +140,8 @@
         "core_references": "Foreign keys to core tables",
         "datasets": "Publishes report datasets",
         "datasets_read": "Queries report datasets",
+        "machine_tx": "Transaction-bound machine authorization",
+        "human_tx": "Transaction-bound human authorization",
         "egress": "Outbound calls",
         "secrets": "Secret variables",
         "personal_data": "Processes personal data",

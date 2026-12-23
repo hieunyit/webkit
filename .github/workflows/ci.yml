@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GO_VERSION: "1.26"
@@ -76,7 +76,7 @@ jobs:
 
       - name: OpenAPI Spectral lint
         run: |
-          npx --yes @stoplight/spectral-cli lint --ruleset api/.spectral.yaml \
+          npx --yes @stoplight/spectral-cli@6.17.1 lint --ruleset api/.spectral.yaml \
             api/core.openapi.yaml \
             plugins/inventory/api/inventory.openapi.yaml
 
@@ -93,13 +93,13 @@ jobs:
           if grep -q -E 'WEBKIT_DB_MIGRATE_URL|envFrom|webkit-migrate-secrets' /tmp/dep.yaml; then exit 1; fi
           deploy/helm/check-secrev.sh
           deploy/helm/check-chart.sh
-          docker run --rm -v /tmp/out.yaml:/o.yaml ghcr.io/yannh/kubeconform -strict -summary -ignore-missing-schemas /o.yaml
+          docker run --rm -v /tmp/out.yaml:/o.yaml ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e -strict -summary -ignore-missing-schemas /o.yaml
       - name: PrometheusRule promtool (check + unit tests)
         # renders templates/prometheusrule.yaml with the setup-helm binary, then promtool check rules + test rules
-        # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the digest-pinned official Prometheus GHCR image
-        env:
-          PROMTOOL_IMAGE: ghcr.io/prometheus/prometheus:v3.16.0@sha256:a85a695dd2368d80b5ce4cbd3ac1e4591b2273fa4fcbe353ac8f24d58254bc1b
+        # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the official Prometheus GHCR image pinned in promtool.sh (not Docker Hub: pull limits)
         run: HELM=helm deploy/helm/promtool.sh
+      - name: CI tool images are pinned by digest (TST-09)
+        run: bash tools/ci/check-pins_test.sh && bash tools/ci/check-pins.sh
 
   actionlint:
     name: actionlint (workflow syntax)
@@ -113,6 +113,8 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
       - name: actionlint
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -color
+      - name: ci-gate logic and job list (TST-05)
+        run: bash tools/ci/gate_test.sh
 
   api-breaking:
     name: OpenAPI Breaking Change Check (oasdiff)
@@ -131,6 +133,34 @@ jobs:
           base: origin/${{ github.base_ref }}:api/core.openapi.yaml
           revision: api/core.openapi.yaml
           fail-on-diff: true
+
+      # ARC-03: Go signature gate over go/internal/apisurface/testdata/api. Labels come from the event payload: after
+      # adding api-break-approved, push again (re-running the job keeps the old labels).
+      - name: Check Go public API signatures against base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          node --test tools/apisurface/classify.test.mjs
+          node tools/apisurface/classify.mjs --base "origin/$BASE_REF" \
+            --dir go/internal/apisurface/testdata/api --generated api_coreapi.txt:api/core.openapi.yaml
+
+      # ARC-04: the same classifier and approval label over the TypeScript surface of the four npm packages. test-web
+      # fails when web/api-surface does not match the built declarations.
+      - name: Check TypeScript public API against base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node tools/apisurface/classify.mjs --base "origin/$BASE_REF" --dir web/api-surface
+
+      # ARC-08 (docs/adr/ADR-release-state.md): one version everywhere and no release claimed without its git tag. It
+      # sits in this job because the job is required by ci-gate and has every tag (fetch-depth: 0). build-image runs
+      # the --tag mode on a tag push.
+      - name: Release consistency
+        if: "!cancelled()" # report it next to an API break instead of being skipped by it
+        run: |
+          node --test tools/release/*.test.mjs
+          node tools/release/check-release-state.mjs --pr
 
   # Plan v2 decision 3: the core_api catalog must stay compatible with the snapshot (contracts/core-api/compatibility.yaml)
   # of the PR base. A removed/changed/widened non-deprecated object fails the job (make core-api-compat).
@@ -242,11 +272,41 @@ jobs:
           WEBKIT_TEST_REDIS: redis://localhost:6379/0
           WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
           WEBKIT_TEST_DB_URL: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
+          # TST-02: the service-container database is called "webkit" but is disposable; without this flag the
+          # testdb guard refuses DROP SCHEMA on any database whose name does not match (^|_)test($|_).
+          WEBKIT_TEST_ALLOW_DROP: "1"
+          WEBKIT_TEST_REQUIRE_DB: "1" # TST-03: in this job a missing database URL fails instead of skipping
+        shell: bash # explicit shell: bash -eo pipefail, so a failing `go test` is not hidden by `tee`
         run: |
-          go test -p 1 -count=1 -race -coverpkg=./... -coverprofile=coverage.out ./...
+          go test -json -p 1 -count=1 -race -coverpkg=./... -coverprofile=coverage.out ./... | tee test.json
           python3 tools/go-coverage.py coverage.out 75
           # the DX fixture lives under plugins/_dxfix, which ./... (and _dxfix/...) skip: name the package
           go test -p 1 -count=1 -race ./plugins/_dxfix/backend
+
+      # PRF-08/11: every benchmark runs once, so one that no longer works fails the PR. No timing is checked here; the
+      # allocation gate is perf-bench.yml (nightly).
+      - name: Smoke-run the Go benchmarks
+        env:
+          WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
+          WEBKIT_TEST_ALLOW_DROP: "1"
+          WEBKIT_TEST_REQUIRE_DB: "1"
+        run: |
+          grep -rl --include='*_test.go' '^func Benchmark' go | xargs -n1 dirname | sort -u | sed 's|^|./|' |
+            xargs go test -p 1 -run '^$' -bench . -benchtime=1x
+
+      # TST-03: fails the job when a test skipped because its env was missing (a broken Postgres/Redis must not leave
+      # this job green). Tests that need infrastructure CI does not run are listed, with a reason, in the allowlist.
+      - name: Fail on Go tests skipped for missing infrastructure
+        if: always()
+        run: python3 tools/go-skipcheck.py test.json --allowlist tools/go-skip-allowlist.txt
+
+      - name: Upload go test JSON on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: go-test-json
+          path: test.json
+          retention-days: 7
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -261,6 +321,7 @@ jobs:
       - name: Run create-webkit-app & Spectral rule tests
         run: |
           node --test tools/create-webkit-app/test.mjs api/spectral/rules.test.mjs
+          python3 -m unittest tools/go-skipcheck_test.py
 
   # R-09 layer 1: performance smoke. The Small dataset (5,000 users, 100,000 audit events) through tools/core-api-bench
   # under the real plugin roles; fails when a budgeted query breaks its p95 budget, errors, or returns a different
@@ -353,7 +414,7 @@ jobs:
           specs=$(find plugins -mindepth 3 -maxdepth 3 -path 'plugins/[!_.]*/api/*.openapi.yaml' 2>/dev/null | sort)
           if [ -n "$specs" ]; then
             # shellcheck disable=SC2086
-            npx --yes @stoplight/spectral-cli lint --ruleset api/.spectral.yaml $specs
+            npx --yes @stoplight/spectral-cli@6.17.1 lint --ruleset api/.spectral.yaml $specs
           fi
 
       - name: webkit-plugin check
@@ -434,17 +495,11 @@ jobs:
         working-directory: web
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
-          npm test --if-present
+          npm test -- --coverage # TST-08: fails below the thresholds in web/vitest.config.ts
           npm run build --if-present
           npm run check:budget
-
-      - name: Check JS shell gzip budget (<= 200 KB, Spec 9.2)
-        run: |
-          if [ -d web/apps/demo/dist/assets ]; then
-            TOTAL=$(find web/apps/demo/dist/assets -name 'index-*.js' -exec gzip -c {} + | wc -c)
-            echo "Shell JS gzip bytes: ${TOTAL}"
-            test "${TOTAL}" -le 204800
-          fi
+          node --test scripts/api-surface.test.mjs
+          npm run check:api-surface
 
   test-contract:
     name: API Contract (Schemathesis) & E2E (Playwright + axe)
@@ -460,7 +515,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: |
-          pip install --quiet schemathesis
+          pip install --quiet schemathesis==4.4.1
           python3 -c "import schemathesis; schemathesis.openapi.from_path('api/core.openapi.yaml')"
           python3 -c "import schemathesis; schemathesis.openapi.from_path('plugins/inventory/api/inventory.openapi.yaml')"
 
@@ -536,6 +591,7 @@ jobs:
         working-directory: web
         env:
           WEBKIT_DB_URL: postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable
+          WEBKIT_CONFIG_STRICT: "1" # COR-08: an unknown or ignored configuration key fails the start
         run: npm run test:e2e:real
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -577,7 +633,7 @@ jobs:
 
       - name: govulncheck
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
+          go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
           govulncheck ./...
 
       - name: gosec SAST
@@ -596,7 +652,7 @@ jobs:
 
       - name: Dependency license check (SEC-24)
         run: |
-          go install github.com/google/go-licenses@latest
+          go install github.com/google/go-licenses@v1.6.0
           go-licenses check ./... --disallowed_types=forbidden,restricted
 
   # Publishes (push to ghcr.io, Cosign signature in the public, permanent Rekor log) only for a v* tag. Every other run
@@ -611,6 +667,12 @@ jobs:
     needs: [lint, test-go, test-web, test-contract, e2e-real, security-scan, contract-fuzz, plugins, rolling-upgrade]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # ARC-08: before anything is pushed or signed, the tag must be the version of the tree (Chart, npm packages,
+      # scaffold) with a dated CHANGELOG section. Check only; it changes no artifact.
+      - name: Release consistency of the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node tools/release/check-release-state.mjs --tag "$GITHUB_REF_NAME"
 
       # Use BuildKit bundled with the runner's Docker daemon. The docker-container driver pulls
       # moby/buildkit from Docker Hub and can fail on anonymous pull-rate limits (429).
@@ -722,8 +784,7 @@ jobs:
             -e WEBKIT_APP_DEPLOY_ENV=staging -e WEBKIT_APP_BASE_URL=http://localhost:8080
             -e WEBKIT_KEYS_TOTP="$K" -e WEBKIT_KEYS_CSRF="$K" -e WEBKIT_KEYS_SSO_COOKIE="$K" -e WEBKIT_KEYS_PAGE_TOKEN="$K"
             # staging refuses to start without its own database password per isolated plugin
-            -e WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(openssl rand -hex 16)"
-            -e WEBKIT_PLUGIN_REPORTS_DB_PASSWORD="$(openssl rand -hex 16)")
+            -e WEBKIT_PLUGIN_INVENTORY_DB_PASSWORD="$(openssl rand -hex 16)")
           docker run --rm "${args[@]}" webkit:dast migrate
           docker run -d --name app "${args[@]}" webkit:dast
           ready=0
@@ -820,3 +881,21 @@ jobs:
         with:
           name: contract-fuzz-report
           path: .orch/contract
+
+  # TST-05: the only required status check of master (.github/branch-protection.json). Renaming or adding a job
+  # changes `needs` here, not the branch protection; tools/ci/gate_test.sh fails when a job is in neither list.
+  ci-gate:
+    name: ci-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    if: always() # a gate that is skipped counts as passed for a required check
+    needs: [lint, actionlint, api-breaking, core-api-compat, rolling-upgrade, test-go, plugins, plugin-scaffold, test-web, test-contract, e2e-real, security-scan, contract-fuzz]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every required job succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash tools/ci/gate.sh

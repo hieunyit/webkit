@@ -41,6 +41,8 @@ export const PAIRS = [
     ['focus', bg, UI_MIN, 'vòng focus'],
     ['primary', bg, UI_MIN, 'nút chính / checkbox'],
   ]),
+  // Viền ô nhập là ranh giới duy nhất của control (subtle: trạng thái read-only/disabled)
+  ...['bg', 'surface', 'subtle'].map((bg) => ['control-border', bg, UI_MIN, 'viền ô nhập']),
 ];
 
 /** Tách các khối token: `:root` (light) và `[data-theme='dark']` (dark kế thừa light rồi ghi đè). */

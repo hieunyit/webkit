@@ -11,16 +11,25 @@ import (
 
 // QueryCounter is a pgx tracer that counts the SQL statements a pool runs (spec 9.2: at most 10 SQL per request).
 // Attach it with webkit.App.SetDBTracer (or pgxpool config ConnConfig.Tracer), then wrap the request in Budget/Measure.
-// The job/delivery poller statements (claims and the P4b next-due probes) are ignored. Transaction control (BEGIN, COMMIT, ROLLBACK) is not counted; every other statement, including those inside a
+// The job/delivery worker statements (claims, next-due probes and the bookkeeping of a claimed job or delivery) are ignored. Transaction control (BEGIN, COMMIT, ROLLBACK) is not counted; every other statement, including those inside a
 // transaction and those of background goroutines on the same pool, is. Run budget tests sequentially (go test -p 1).
 type QueryCounter struct {
 	n   atomic.Int64
 	log atomic.Pointer[[]string]
 }
 
-// backgroundSQL are statements of the worker loops (job and webhook-delivery pollers), which run on their own timer
-// and belong to no request.
-var backgroundSQL = []string{"-- name: ReclaimExpiredLeases", "-- name: ClaimDueJob", "-- name: ClaimDueDelivery", "-- name: NextJobDue", "-- name: NextDeliveryDue"}
+// backgroundSQL are statements of the worker loops (job, Redis-dispatch, schedule and webhook-delivery workers), which run
+// on their own timer and belong to no request. That covers the claim and the bookkeeping that follows it (start, retry,
+// done, failed): rows left in the shared test DB by an earlier package are claimed and booked at any moment, so a request
+// measured then would otherwise be charged for them. Each entry ends in a space so a name never matches a longer one.
+var backgroundSQL = []string{
+	"-- name: ReclaimExpiredLeases ", "-- name: ClaimDueJob ", "-- name: ClaimDueDelivery ", "-- name: NextJobDue ", "-- name: NextDeliveryDue ",
+	"-- name: ClaimJobForRedisDispatch ", "-- name: ResetJobRedisDispatch ", "-- name: ClaimDueDeliveriesForSubscription ",
+	"-- name: StartDelivery ", "-- name: StartDeliveries ", "-- name: MarkDeliveryDelivered ", "-- name: MarkDeliveryFailed ",
+	"-- name: MarkDeliveriesDelivered ", "-- name: MarkDeliveriesFailed ", "-- name: RetryDelivery ", "-- name: RetryDeliveries ",
+	"-- name: ReclaimStuckDeliveries ", "-- name: ClaimDueSchedule ", "-- name: ListUnregisteredDueSchedules ", "-- name: AdvanceSchedule ",
+	"-- name: StartJob ", "-- name: MarkJobSucceeded ", "-- name: MarkJobFailed ", "-- name: RetryJob ", "-- name: ExtendJobLease ",
+}
 
 var _ pgx.QueryTracer = (*QueryCounter)(nil)
 

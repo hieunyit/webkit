@@ -572,3 +572,16 @@ func TestProductionPluginOverrideRequiresVerifiedTLS(t *testing.T) {
 		})
 	}
 }
+
+// Review3: an unknown deploy env is production for TLS purposes (fail closed), so a plugin DB_URL without verify-full is
+// refused.
+func TestP_P2_URLUnknownDeployEnvRequiresVerifiedTLS(t *testing.T) {
+	env := map[string]string{"WEBKIT_PLUGIN_INV_DB_URL": "postgres://webkit_plugin_inv:x@db/webkit?sslmode=disable"}
+	get := func(k string) string { return env[k] }
+	if _, err := pluginiso.URL("inv", "postgres://app:p@db/webkit", "prodution", get); err == nil {
+		t.Fatal("unknown deploy env accepted a plugin DB_URL without verified TLS")
+	}
+	if _, err := pluginiso.URL("inv", "postgres://app:p@db/webkit", "dev", get); err != nil {
+		t.Fatalf("dev must still accept it: %v", err)
+	}
+}

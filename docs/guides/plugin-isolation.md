@@ -291,7 +291,7 @@ contract test (`TestCoreAPICatalogMatchesDatabase`) fails when the migrated sche
 
 <!-- core-api-catalog:begin (generated from contracts/core-api/catalog.yaml by `make core-api-gen`; do not edit) -->
 
-11 views and 13 functions (source: `contracts/core-api/catalog.yaml`; risk levels: plan v2 §3.3).
+11 views and 15 functions (source: `contracts/core-api/catalog.yaml`; risk levels: plan v2 §3.3).
 
 **Views** (all `security_barrier`, revoked from PUBLIC, `SELECT` granted only when listed in `core_read`, rows
 gated by `core.plugin_may_read('<view>')`):
@@ -328,8 +328,13 @@ only when the approved manifest gives the capability in *Checks* a non-empty val
 | `core_api.group_has_member(uuid, uuid)` | boolean | `capabilities.core_read` has `group_members_public` (`core.plugin_may_read`) | L2 | allowed (data obligation of the view) | experimental |
 | `core_api.stats_audit_range(date, date)` | TABLE(day date, module text, action text, result text, n bigint) | `capabilities.core_read` has `stats_audit_daily` (`core.plugin_may_read`) | L2 | refused (needs enabled + active) | experimental |
 | `core_api.stats_logins_range(date, date)` | TABLE(day date, result text, n bigint) | `capabilities.core_read` has `stats_logins_daily` (`core.plugin_may_read`) | L2 | refused (needs enabled + active) | experimental |
+| `core_api.human_require(uuid)` | uuid | `capabilities.human_tx` | L3 | refused (needs enabled + active) | experimental |
+| `core_api.machine_require(uuid)` | uuid | `capabilities.machine_tx` | L3 | refused (needs enabled + active) | experimental |
 
 <!-- core-api-catalog:end -->
+
+The experimental human-in-transaction contract and its scope limits are described in
+[Human authorization inside plugin write transactions](../architecture/human-transaction-authorization.md).
 
 Add new views; never widen an existing one silently (a new column, a changed type or a removal without deprecation
 fails the compatibility check against `contracts/core-api/compatibility.yaml`; add `<view>_v2` instead).
@@ -496,6 +501,15 @@ Other cross-pool paths (P5):
 ## Secrets (`Deps.Secrets`)
 
 `Get("API_KEY")` or `Get("WEBKIT_PLUGIN_<ID>_API_KEY")` returns the variable only when it is listed in `capabilities.secrets`. `_DB_PASSWORD` and `_DB_URL` are never returned.
+
+A plugin id may contain `_`, so the prefix `WEBKIT_PLUGIN_INV_` of plugin `inv` also covers `WEBKIT_PLUGIN_INV_X_*` of plugin `inv_x` (COR-06). A manifest may not declare any name ending in `_DB_PASSWORD` or `_DB_URL`. When both plugins are installed, a secret of `inv` inside `WEBKIT_PLUGIN_INV_X_` stops the start, naming both ids; `Get` refuses to read a variable that belongs to a longer plugin id. `plugins.strict_env_namespace: false` (env `WEBKIT_PLUGINS_STRICT_ENV_NAMESPACE`) only logs the conflict and starts, and reads stay refused.
+
+Names are upper case only (`^WEBKIT_PLUGIN_[A-Z0-9_]+$`): `os.Getenv` ignores case on Windows, so a lower-case spelling could otherwise read another plugin's variable.
+
+Residual risks of this check:
+
+- It knows only the plugins of the current build. When plugin `inv_x` is removed but its variables stay in the deployment (Secret, Helm values), a plugin `inv` may declare and read `WEBKIT_PLUGIN_INV_X_<NAME>` for any name other than `*_DB_PASSWORD`/`*_DB_URL`. Delete the variables of a plugin together with the plugin.
+- `SecretReader` only limits what a well-behaved plugin can ask for. Plugins run in the same process as the core and could read the whole environment directly; the boundary that stops that is `webkit-plugin check`, which refuses `os.Getenv`, `os.LookupEnv`, `os.Environ`, `os.ExpandEnv` and file access such as `/proc/self/environ` in plugin code (`tools/webkit-plugin/analyzer/pluginlint`). A plugin that skips the check is trusted with every variable of the process.
 
 ## Tests (real Postgres, `go/internal/platform/pluginiso`)
 

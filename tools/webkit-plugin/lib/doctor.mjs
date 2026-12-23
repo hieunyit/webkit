@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { yaml, rel, CliError } from './util.mjs';
+import { yaml, rel, missingGoDeps, CliError } from './util.mjs';
 import { checkRequires, checkPluginRead } from './manifest.mjs';
 import { generatedFiles } from './gen.mjs';
 import { expectedLock, readLock, LOCK_FILE } from './lock.mjs';
@@ -95,6 +95,17 @@ function manifestChecks(root, id, all, p, report) {
   const others = all.filter((x) => x.id !== id && x.errors.length).map((x) => x.id);
   if (others.length) report.warn('WEBKIT-MANIFEST-001', `other plugins are invalid (${others.join(', ')}): sync and check fail for the whole repo`, { hint: `webkit-plugin doctor ${others[0]}` });
   return !mine.length;
+}
+
+/** plugin.yaml dependencies that the project's go.mod does not require yet: `go build` would fail on them. */
+function goModChecks(root, id, p, report) {
+  const deps = p.manifest.dependencies || [];
+  if (!deps.length || !fs.existsSync(path.join(root, 'go.mod'))) return;
+  report.section('Go module');
+  const missing = missingGoDeps(root, deps);
+  if (missing.length) {
+    report.warn('WEBKIT-ENV-005', `go.mod does not require ${missing.join(', ')} (dependencies of plugins/${id}/plugin.yaml): go build fails`, { hint: 'go mod tidy' });
+  } else report.ok('go.mod requires the plugin dependencies');
 }
 
 function generatedChecks(root, id, all, p, report) {
@@ -208,6 +219,7 @@ export function doctor(root, id, { base = 'HEAD', env = true } = {}) {
   const { all, p } = loadTarget(root, id);
   const valid = manifestChecks(root, id, all, p, report);
   if (!p.errors.length) {
+    goModChecks(root, id, p, report);
     generatedChecks(root, id, all, p, report);
     approvalChecks(root, id, p, report, base);
     sqlChecks(root, p, report);

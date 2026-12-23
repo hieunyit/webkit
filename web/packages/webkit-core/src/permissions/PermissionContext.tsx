@@ -138,7 +138,7 @@ export function PermissionProvider({
         reset();
       }
     }
-  }, [status, user?.id, fetched, skipInitialFetch, refreshPermissions, reset]);
+  }, [status, user?.id, fetched, isLoading, skipInitialFetch, refreshPermissions, reset]);
 
   useEffect(() => {
     if (skipInitialFetch) return;

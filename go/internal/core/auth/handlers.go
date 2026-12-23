@@ -9,8 +9,10 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/hieunyit/webkit/go/api/coreapi"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -97,6 +99,8 @@ func Authenticated(h http.HandlerFunc) http.HandlerFunc {
 func (c *Module) Routes(r module.Router) {
 	p := module.Public()
 	a := r.Group("/auth")
+	a.POST("/machine-enrollments", func(w http.ResponseWriter, r *http.Request) { c.svc.ExchangeMachine(w, r) }, p, module.TransactionalReplay())
+	a.POST("/machine-renewals", func(w http.ResponseWriter, r *http.Request) { c.svc.ExchangeMachine(w, r) }, p, module.TransactionalReplay())
 	a.POST("/sessions", c.login, p)
 	a.POST("/sessions/current:verifyMfa", c.verifyMfa, p)
 	a.POST("/sessions/current:enrollMfa", c.enrollMfa, p)
@@ -209,6 +213,10 @@ func (c *Module) webauthnChallenge(w http.ResponseWriter, r *http.Request) {
 	}
 	var opts any
 	if sess.State == StateActive { // reauthentication with a passkey
+		if err := c.svc.MaintenanceDeniedFor(r.Context(), sess.UserID); err != nil { // COR-03: the route is exempt for sign-in only
+			httpx.Fail(w, r, err)
+			return
+		}
 		o, sd, e := c.svc.BeginWebAuthnLogin(r.Context(), sess.UserID)
 		if e == nil {
 			e = c.svc.SetPending(r.Context(), sess, map[string]any{"webauthn_login": json.RawMessage(sd)})
@@ -270,7 +278,10 @@ func (c *Module) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	if sess.State == StateActive {
 		ctx := asUser(r.Context(), sess.UserID, c.svc.Meta(r))
-		_ = c.svc.inTx(ctx, func(tx pgx.Tx) error { return c.svc.audit(ctx, tx, "auth.logout", "user", sess.UserID, nil) })
+		// The session is already gone: a failed entry cannot undo the logout.
+		besteffort.Do(wklog.WithLogger(ctx, c.svc.Log), besteffort.OpLogoutAudit,
+			c.svc.inTx(ctx, func(tx pgx.Tx) error { return c.svc.audit(ctx, tx, "auth.logout", "user", sess.UserID, nil) }),
+			"user_id", sess.UserID.String())
 	}
 	c.svc.ClearCookie(w)
 	httpx.NoContent(w)

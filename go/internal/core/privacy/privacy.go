@@ -93,6 +93,49 @@ type AnonymizeCopyStats struct {
 	UsersAnonymized    int64 `json:"users_anonymized"`
 	AuditPIIAnonymized int64 `json:"audit_pii_anonymized"`
 	SessionsCleared    int64 `json:"sessions_cleared"`
+	// COR-01: credentials and other personal data removed from the copy.
+	PasswordsInvalidated      int64 `json:"passwords_invalidated"`
+	MFAFactorsDeleted         int64 `json:"mfa_factors_deleted"`
+	RecoveryCodesDeleted      int64 `json:"recovery_codes_deleted"`
+	KnownDevicesDeleted       int64 `json:"known_devices_deleted"`
+	OneTimeLinksDeleted       int64 `json:"one_time_links_deleted"`
+	TokensDeleted             int64 `json:"tokens_deleted"`
+	MachineCredentialsDeleted int64 `json:"machine_credentials_deleted"`
+	TxProofsDeleted           int64 `json:"tx_proofs_deleted"`
+	IdentitiesScrubbed        int64 `json:"identities_scrubbed"`
+	ImportRowsDeleted         int64 `json:"import_rows_deleted"`
+	ImportsDeleted            int64 `json:"imports_deleted"`
+	ExportsDeleted            int64 `json:"exports_deleted"`
+	JobsDeleted               int64 `json:"jobs_deleted"`
+	EventsDeleted             int64 `json:"events_deleted"`
+	NotificationsDeleted      int64 `json:"notifications_deleted"`
+	CachesCleared             int64 `json:"caches_cleared"`
+	AuditPluginPendingDeleted int64 `json:"audit_plugin_pending_deleted"`
+	AuditQuarantineDeleted    int64 `json:"audit_quarantine_deleted"`
+	AuditQuarantineSkipped    int64 `json:"audit_quarantine_skipped,omitempty"` // rows left: the login may not delete them
+	ModuleAnonymizersRun      int64 `json:"module_anonymizers_run"`
+	PluginAnonymizersRun      int64 `json:"plugin_anonymizers_run"`
+	// State is the anonymize_copy.state marker left in core.system_settings: CopyStateComplete, or CopyStatePartial
+	// when a plugin provider failed after the core commit (re-run until complete).
+	State string `json:"state"`
+}
+
+// CopyAnonymizer is a module.AnonymizeProvider that AnonymizeCopyWith runs for every user of the copy (COR-01).
+type CopyAnonymizer struct {
+	Module   string
+	Provider module.AnonymizeProvider
+	// Plugin marks a plugin's provider: its tables belong to the plugin's own role, so it runs after the core commit
+	// in one transaction on Tx, the plugin's own pool. A plugin with a nil Tx (no pool) is reported as failed.
+	Plugin bool
+	Tx     module.TxRunner
+}
+
+// AnonymizeCopyOptions are the hooks of AnonymizeCopyWith.
+type AnonymizeCopyOptions struct {
+	Anonymizers []CopyAnonymizer
+	// AllowQuarantineLeft accepts a login that may not delete core.audit_plugin_quarantine (webkit_app): its rows,
+	// which hold actor names and emails, are then left and counted. Without it such a run fails before committing.
+	AllowQuarantineLeft bool
 }
 
 type Service struct {
@@ -120,25 +163,23 @@ func (s *Service) now() time.Time {
 // only; migration 202612010009_db_roles.sql).
 const privacyRole = "webkit_privacy"
 
-// withPIITx runs fn in one transaction that holds only the privileges of webkit_privacy (B2.1). With PrivacyDB
-// (WEBKIT_DB_PRIVACY_URL) the transaction runs on that login, which is the privacy role. Without it the fallback is the
-// app pool, but the transaction first drops to webkit_privacy with SET LOCAL ROLE: the app role is never used to update
-// audit_pii (spec 7.3: the app only has INSERT, SELECT on audit tables). The fallback exists for single-login
-// deployments (compose, tests) whose login is a member of webkit_privacy; any other login fails here with a clear error
-// instead of scrubbing with wider privileges.
+// withPIITx runs fn in one transaction that holds only the privileges of webkit_privacy (B2.1). It always drops to the
+// role with SET LOCAL ROLE, on the managed privacy pool (WEBKIT_DB_PRIVACY_URL) and on the app-pool fallback alike: the
+// privacy login is never trusted to be webkit_privacy, and the app role is never used to update audit_pii (spec 7.3: the
+// app only has INSERT, SELECT on audit tables). The fallback exists for single-login deployments (compose, tests) whose
+// login is a member of webkit_privacy. A login that is not a member fails closed here with a clear error instead of
+// scrubbing with wider privileges.
 func (s *Service) withPIITx(ctx context.Context, fn func(q *store.Queries) error) error {
-	pool, fallback := s.PrivacyDB, false
+	pool := s.PrivacyDB
 	if pool == nil {
-		pool, fallback = s.DB, true
+		pool = s.DB
 	}
 	if pool == nil {
 		return errors.New("privacy: no database pool for audit_pii scrubbing")
 	}
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if fallback {
-			if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+privacyRole); err != nil {
-				return fmt.Errorf("privacy: audit_pii scrubbing needs WEBKIT_DB_PRIVACY_URL or an app login that is a member of %s: %w", privacyRole, err)
-			}
+		if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+privacyRole); err != nil {
+			return fmt.Errorf("privacy: audit_pii scrubbing refused: the login of WEBKIT_DB_PRIVACY_URL (or the app login when it is unset) must be %s or a member of it: %w", privacyRole, err)
 		}
 		return fn(store.New(tx))
 	})
@@ -189,47 +230,178 @@ func (s *Service) AnonymizeAuditPII(ctx context.Context, userID uuid.UUID) (int6
 	return updated, nil
 }
 
-// AnonymizeCopy anonymizes a non-production database copy for staging migration testing (PRIV-06). Every step runs in
-// one transaction: any failure rolls the whole copy back and is returned, so a copy is never reported as anonymized
-// while PII is left in it (B2.3).
+// Values of the anonymize_copy.state marker (core.system_settings).
+const (
+	CopyStatePartial  = "partial"
+	CopyStateComplete = "complete"
+)
+
+// AnonymizeCopy anonymizes a non-production database copy for staging migration testing (PRIV-06) without module
+// hooks; see AnonymizeCopyWith.
 func AnonymizeCopy(ctx context.Context, pool *pgxpool.Pool) (*AnonymizeCopyStats, error) {
-	stats := &AnonymizeCopyStats{}
-	now := time.Now().UTC()
+	return AnonymizeCopyWith(ctx, pool, AnonymizeCopyOptions{})
+}
+
+// AnonymizeCopyWith anonymizes a non-production database copy for staging (PRIV-06, COR-01): personal data is
+// replaced and every credential of the copy is made unusable (passwords, second factors, one-time links, API, SCIM
+// and machine tokens, transaction proofs), so nobody can sign in to the copy with an original secret. Users keep their
+// status (COR-Q1): a staging admin is created afterwards with create-admin. Every core step and the AnonymizeProvider
+// of every non-plugin module run in one transaction: a failure rolls everything back and is reported (B2.3). Plugin
+// providers then run on their own pools, one transaction per plugin; a failing plugin is named in the returned error
+// while the core changes stay committed. The anonymize_copy.state marker in core.system_settings says which:
+// 'partial' commits with the core step and turns 'complete' only once every plugin provider succeeded, so a copy
+// left partial is visible; running it again is harmless and is how a partial copy is finished.
+func AnonymizeCopyWith(ctx context.Context, pool *pgxpool.Pool, opts AnonymizeCopyOptions) (*AnonymizeCopyStats, error) {
+	var (
+		stats *AnonymizeCopyStats
+		users []uuid.UUID
+	)
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		q := store.New(tx)
-		n, err := q.AnonymizeAllUsers(ctx, now)
-		if err != nil {
-			return fmt.Errorf("users: %w", err)
-		}
-		stats.UsersAnonymized = n
-		list, err := q.ListAllUnanonymizedAuditPII(ctx)
-		if err != nil {
-			return fmt.Errorf("list audit_pii: %w", err)
-		}
-		for _, it := range list {
-			n, err := q.ScrubAuditPIIRow(ctx, store.ScrubAuditPIIRowParams{
-				AuditEventID: it.AuditEventID, OccurredAt: it.OccurredAt, Ip: TruncateIP(it.Ip), Now: now,
-			})
-			if err != nil {
-				return fmt.Errorf("audit_pii: %w", err)
-			}
-			stats.AuditPIIAnonymized += n
-		}
-		if stats.SessionsCleared, err = q.DeleteAllSessions(ctx); err != nil {
-			return fmt.Errorf("sessions: %w", err)
-		}
-		if err := q.ClearAllLoginEventPII(ctx); err != nil {
-			return fmt.Errorf("login events: %w", err)
-		}
-		if err := q.DestroyAllPrivacyKeys(ctx, now); err != nil {
-			return fmt.Errorf("privacy keys: %w", err)
-		}
-		return nil
+		var err error
+		stats, users, err = anonymizeCopyTx(ctx, tx, opts)
+		return err
 	})
 	if err != nil {
 		return &AnonymizeCopyStats{}, fmt.Errorf("privacy: anonymize copy (rolled back): %w", err)
 	}
+	stats.State = CopyStatePartial
+	if err := anonymizeCopyPlugins(ctx, users, opts.Anonymizers, stats); err != nil {
+		return stats, err
+	}
+	if err := store.New(pool).SetAnonymizeCopyState(ctx, store.SetAnonymizeCopyStateParams{State: CopyStateComplete, Now: time.Now().UTC()}); err != nil {
+		return stats, fmt.Errorf("privacy: anonymize copy: core and plugin data done, recording the complete state failed (re-run): %w", err)
+	}
+	stats.State = CopyStateComplete
 	return stats, nil
+}
+
+// anonymizeCopyTx is the core part of AnonymizeCopyWith, inside tx. It returns the users the plugin providers must
+// still scrub.
+func anonymizeCopyTx(ctx context.Context, tx pgx.Tx, opts AnonymizeCopyOptions) (*AnonymizeCopyStats, []uuid.UUID, error) {
+	stats := &AnonymizeCopyStats{}
+	now := time.Now().UTC()
+	q := store.New(tx)
+	if err := q.SetAnonymizeCopyState(ctx, store.SetAnonymizeCopyStateParams{State: CopyStatePartial, Now: now}); err != nil {
+		return nil, nil, fmt.Errorf("state marker: %w", err)
+	}
+	n, err := q.AnonymizeAllUsers(ctx, now)
+	if err != nil {
+		return nil, nil, fmt.Errorf("users: %w", err)
+	}
+	stats.UsersAnonymized = n
+	list, err := q.ListAllUnanonymizedAuditPII(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list audit_pii: %w", err)
+	}
+	for _, it := range list {
+		n, err := q.ScrubAuditPIIRow(ctx, store.ScrubAuditPIIRowParams{
+			AuditEventID: it.AuditEventID, OccurredAt: it.OccurredAt, Ip: TruncateIP(it.Ip), Now: now,
+		})
+		if err != nil {
+			return nil, nil, fmt.Errorf("audit_pii: %w", err)
+		}
+		stats.AuditPIIAnonymized += n
+	}
+	if stats.SessionsCleared, err = q.DeleteAllSessions(ctx); err != nil {
+		return nil, nil, fmt.Errorf("sessions: %w", err)
+	}
+	if err := q.ClearAllLoginEventPII(ctx); err != nil {
+		return nil, nil, fmt.Errorf("login events: %w", err)
+	}
+	if err := q.DestroyAllPrivacyKeys(ctx, now); err != nil {
+		return nil, nil, fmt.Errorf("privacy keys: %w", err)
+	}
+	if stats.PasswordsInvalidated, err = q.InvalidateAllPasswords(ctx); err != nil {
+		return nil, nil, fmt.Errorf("passwords: %w", err)
+	}
+	sec, err := q.DeleteAllAuthSecrets(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth secrets: %w", err)
+	}
+	stats.MFAFactorsDeleted, stats.RecoveryCodesDeleted = sec.MfaFactors, sec.RecoveryCodes
+	stats.KnownDevicesDeleted, stats.OneTimeLinksDeleted = sec.KnownDevices, sec.OneTimeLinks
+	ms, err := q.DeleteAllMachineSecrets(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("tokens: %w", err)
+	}
+	stats.TokensDeleted, stats.MachineCredentialsDeleted, stats.TxProofsDeleted = ms.Tokens, ms.MachineCredentials, ms.TxProofs
+	if stats.IdentitiesScrubbed, err = q.ScrubAllIdentities(ctx); err != nil {
+		return nil, nil, fmt.Errorf("identities: %w", err)
+	}
+	dio, err := q.DeleteAllDataIO(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("imports/exports: %w", err)
+	}
+	stats.ImportRowsDeleted, stats.ImportsDeleted, stats.ExportsDeleted = dio.ImportRows, dio.Imports, dio.Exports
+	qp, err := q.DeleteAllQueuedPII(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("queues: %w", err)
+	}
+	stats.JobsDeleted, stats.EventsDeleted, stats.NotificationsDeleted = qp.Jobs, qp.Events, qp.Notifications
+	stats.CachesCleared, stats.AuditPluginPendingDeleted = qp.Caches, qp.AuditPluginPending
+	ok, err := q.CanDeleteAuditQuarantine(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("audit quarantine: %w", err)
+	}
+	if ok {
+		stats.AuditQuarantineDeleted, err = q.DeleteAllAuditQuarantine(ctx)
+	} else {
+		stats.AuditQuarantineSkipped, err = q.CountAuditQuarantine(ctx)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("audit quarantine: %w", err)
+	}
+	if stats.AuditQuarantineSkipped > 0 && !opts.AllowQuarantineLeft {
+		return nil, nil, fmt.Errorf("audit quarantine: this login may not delete core.audit_plugin_quarantine (%d rows with actor PII): run as the database owner or accept them with --allow-quarantine-left", stats.AuditQuarantineSkipped)
+	}
+	users, err := q.ListAllUserIDs(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list users: %w", err)
+	}
+	for _, ca := range opts.Anonymizers {
+		if ca.Plugin {
+			continue
+		}
+		for _, id := range users {
+			if err := ca.Provider.AnonymizeUser(ctx, tx, id); err != nil {
+				return nil, nil, fmt.Errorf("anonymize %s.%s: %w", ca.Module, ca.Provider.Kind(), err)
+			}
+		}
+		stats.ModuleAnonymizersRun++
+	}
+	return stats, users, nil
+}
+
+// anonymizeCopyPlugins runs the plugin providers for users, one transaction per provider on the plugin's own pool. Every
+// plugin is attempted; the error names each one that failed (its own changes are rolled back).
+func anonymizeCopyPlugins(ctx context.Context, users []uuid.UUID, anonymizers []CopyAnonymizer, stats *AnonymizeCopyStats) error {
+	var errs []error
+	for _, ca := range anonymizers {
+		if !ca.Plugin {
+			continue
+		}
+		if ca.Tx == nil {
+			errs = append(errs, fmt.Errorf("plugin %s (%s): no database pool", ca.Module, ca.Provider.Kind()))
+			continue
+		}
+		err := ca.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+			for _, id := range users {
+				if err := ca.Provider.AnonymizeUser(ctx, tx, id); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("plugin %s (%s): %w", ca.Module, ca.Provider.Kind(), err))
+			continue
+		}
+		stats.PluginAnonymizersRun++
+	}
+	if len(errs) > 0 {
+		return fmt.Errorf("privacy: anonymize copy: core data committed, plugin anonymizers failed: %w", errors.Join(errs...))
+	}
+	return nil
 }
 
 // ResetNoticeCache drops the cached latest notice version (called after publishing; tests).
@@ -356,6 +528,22 @@ func (m *Module) anonymizePlugin(ctx context.Context, j module.Job) error {
 		}
 	}
 	return nil // provider no longer in this build (plugin removed): nothing left to scrub here
+}
+
+// CopyAnonymizers returns the AnonymizeProvider of every module for AnonymizeCopyWith (COR-01): plugin providers carry
+// the TxRunner of the plugin's own pool (nil while it has none).
+func (m *Module) CopyAnonymizers() []CopyAnonymizer {
+	out := make([]CopyAnonymizer, 0, len(m.anonymize))
+	for _, na := range m.anonymize {
+		ca := CopyAnonymizer{Module: na.module, Provider: na.p}
+		if m.pluginTx != nil {
+			if tr, ok := m.pluginTx(na.module); ok {
+				ca.Plugin, ca.Tx = true, tr
+			}
+		}
+		out = append(out, ca)
+	}
+	return out
 }
 
 type namedPersonal struct {
@@ -721,14 +909,20 @@ func (m *Module) handlePersonalData(w http.ResponseWriter, r *http.Request) {
 		bundle["modules"] = m.modulePersonalData(ctx, a.ID)
 	}
 
-	if m.svc.Audit != nil && m.svc.Tx != nil {
-		_ = m.svc.Tx.WithTx(ctx, func(tx pgx.Tx) error {
-			return m.svc.Audit.InTx(ctx, tx, module.AuditEntry{
-				Action:     "privacy.personal_data.export",
-				TargetType: "user",
-				TargetID:   a.ID,
-			})
+	// Fail closed (CQ-03): personal data never leaves without its audit entry.
+	if m.svc.Audit == nil || m.svc.Tx == nil {
+		httpx.Fail(w, r, apierr.Internal(errors.New("privacy: no audit writer for the personal data export")))
+		return
+	}
+	if err := m.svc.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		return m.svc.Audit.InTx(ctx, tx, module.AuditEntry{
+			Action:     "privacy.personal_data.export",
+			TargetType: "user",
+			TargetID:   a.ID,
 		})
+	}); err != nil {
+		httpx.Fail(w, r, apierr.Internal(fmt.Errorf("privacy: audit personal data export: %w", err)))
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

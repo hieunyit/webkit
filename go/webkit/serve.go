@@ -6,17 +6,22 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	"github.com/hieunyit/webkit/go/internal/platform/csvlist"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/internal/platform/ops"
@@ -46,7 +51,7 @@ func (a *App) serve(ctx context.Context) error {
 	}()
 
 	if warnNoTrustedProxies(cfg, os.Getenv("KUBERNETES_SERVICE_HOST") != "") {
-		a.log.Warn("server.trusted_proxies is empty while running behind a proxy/ingress: every client shares the proxy IP, so per-IP throttling becomes global and a single user can lock out others (SECREV-M7). Set server.trusted_proxies to the ingress controller CIDR")
+		a.log.Warn("server.trusted_proxies is empty while running behind a proxy/ingress: every client shares the proxy IP, so per-IP throttling becomes global and a single user can lock out others. Set server.trusted_proxies to the ingress controller CIDR")
 	}
 	mx := metrics.New()
 	ipFn := func(r *http.Request) string { return middleware.ClientIPFrom(r.Context()) }
@@ -77,10 +82,9 @@ func (a *App) serve(ctx context.Context) error {
 	csvRoutes := append([]csvlist.Route{{Path: "/users"}, {Path: "/audit-events", Permission: "audit:export"}}, a.csvRoutes...)
 	a.Middleware(func(next http.Handler) http.Handler {
 		return csvlist.Middleware(csvlist.Options{Routes: csvRoutes, Authz: lazyAuthz{a}, Audit: func(ctx context.Context, path string, rows int) {
-			if rec, ok := a.deps.Audit.(interface {
-				RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-			}); ok {
-				_ = rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "dataio.export.sync", TargetType: "export_kind", Changes: map[string]any{"kind": path, "rows": rows, "format": "csv"}})
+			if rec, ok := auditport.Outcome(a.deps.Audit); ok {
+				besteffort.Do(wklog.WithLogger(ctx, a.log), besteffort.OpCSVExportAudit,
+					rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "dataio.export.sync", TargetType: "export_kind", Changes: map[string]any{"kind": path, "rows": rows, "format": "csv"}}), "kind", path)
 			}
 		}})(next)
 	})
@@ -108,10 +112,9 @@ func (a *App) serve(ctx context.Context) error {
 	}
 	bulkAlert := func(ctx context.Context, actor, path string, total int) {
 		a.log.Warn("security alert: bulk read over 20000 records/hour", "actor", actor, "records", total, "path", path)
-		if rec, ok := a.deps.Audit.(interface {
-			RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-		}); ok {
-			_ = rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "security.bulk_read", TargetType: "actor", Changes: map[string]any{"actor": actor, "records": total}})
+		if rec, ok := auditport.Outcome(a.deps.Audit); ok {
+			besteffort.Do(wklog.WithLogger(ctx, a.log), besteffort.OpBulkReadAudit,
+				rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "security.bulk_read", TargetType: "actor", Changes: map[string]any{"actor": actor, "records": total}}), "path", path)
 		}
 	}
 	// A65 (gap #4): rows/hour counted in the route limiter's store (postgres: shared by every pod). Q2: with the
@@ -179,6 +182,7 @@ func (a *App) serve(ctx context.Context) error {
 	probes.Handle("/healthz", ops.HealthzHandler())
 	probes.Handle("/readyz", a.readyz())
 	probes.Handle("/metrics", mx.Handler())
+	a.mountPprof(probes, opsAddr)
 	if opsAddr == "" || opsAddr == "-" {
 		a.Mount("/healthz", ops.HealthzHandler())
 		a.Mount("/readyz", a.readyz())
@@ -254,7 +258,7 @@ func spaHandler(dir string) http.Handler {
 			apierr.Write(w, r, apierr.New("not_found"))
 			return
 		}
-		if strings.HasPrefix(p, "/api/") {
+		if p == "/api" || strings.HasPrefix(p, "/api/") {
 			apierr.Write(w, r, apierr.New("not_found"))
 			return
 		}
@@ -275,7 +279,10 @@ func spaHandler(dir string) http.Handler {
 // securityTxt serves RFC 9116 /.well-known/security.txt (SEC-30). Contact: app.security_contact or a mailto on the base URL host.
 func securityTxt(contact, baseURL string) http.Handler {
 	if contact == "" {
-		host := strings.TrimPrefix(strings.TrimPrefix(strings.TrimRight(baseURL, "/"), "https://"), "http://")
+		var host string // the host name only: a port or path of the base URL is not part of a mail domain
+		if u, err := url.Parse(baseURL); err == nil {
+			host = u.Hostname()
+		}
 		contact = "mailto:security@" + host
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -286,9 +293,10 @@ func securityTxt(contact, baseURL string) http.Handler {
 }
 
 // warnNoTrustedProxies reports the unsafe combination: empty trusted_proxies while the process runs in a cluster
-// (or with an https base_url in production), i.e. almost certainly behind a reverse proxy (SECREV-M7).
+// (or with an https base_url in production), i.e. almost certainly behind a reverse proxy (SECREV-M7). A dev deployment
+// is not warned (CQ-10).
 func warnNoTrustedProxies(cfg *config.Config, inCluster bool) bool {
-	if len(cfg.Server.TrustedProxyPrefixes) > 0 {
+	if len(cfg.Server.TrustedProxyPrefixes) > 0 || cfg.IsDev() {
 		return false
 	}
 	return inCluster || (cfg.IsProduction() && strings.HasPrefix(cfg.App.BaseURL, "https://"))
@@ -311,19 +319,37 @@ func (a *App) routeLimiter(memory *ratelimit.MemoryLimiter) (ratelimit.Limiter, 
 	}
 }
 
+var errNoPool = errors.New("rate limiter: database pool not ready")
+
 // lazyPGLimiter defers the pool lookup (the pool exists only after Build) and fails open to the per-pod limiter if the
 // database limiter errors, so a DB blip never turns into a global outage of search/SSO.
 type lazyPGLimiter struct {
 	pool     func() *pgxpool.Pool
 	fallback ratelimit.Limiter
 	log      *slog.Logger
-	once     sync.Once
-	pg       *ratelimit.PGLimiter
+	pg       atomic.Pointer[ratelimit.PGLimiter]
+}
+
+// limiter returns the database limiter, or nil while there is no pool yet (nothing is cached then, so a call made
+// before Build cannot leave the limiter without a database for the life of the process).
+func (l *lazyPGLimiter) limiter() *ratelimit.PGLimiter {
+	if pg := l.pg.Load(); pg != nil {
+		return pg
+	}
+	pool := l.pool()
+	if pool == nil {
+		return nil
+	}
+	l.pg.CompareAndSwap(nil, ratelimit.NewPGLimiter(pool))
+	return l.pg.Load()
 }
 
 func (l *lazyPGLimiter) Allow(ctx context.Context, scope, key string, limit int, window time.Duration) (ratelimit.Decision, error) {
-	l.once.Do(func() { l.pg = ratelimit.NewPGLimiter(l.pool()) })
-	d, err := l.pg.Allow(ctx, scope, key, limit, window)
+	pg := l.limiter()
+	if pg == nil {
+		return l.fallback.Allow(ctx, scope, key, limit, window)
+	}
+	d, err := pg.Allow(ctx, scope, key, limit, window)
 	if err != nil {
 		l.log.Warn("pg rate limiter failed, using per-pod limiter", "err", err)
 		return l.fallback.Allow(ctx, scope, key, limit, window)
@@ -334,8 +360,14 @@ func (l *lazyPGLimiter) Allow(ctx context.Context, scope, key string, limit int,
 // Add implements ratelimit.Counter (BulkReadAlertCounter, A65) with the same fail-open: a database error counts the
 // rows in the per-pod fallback instead.
 func (l *lazyPGLimiter) Add(ctx context.Context, scope, key string, n int, window time.Duration) (int, error) {
-	l.once.Do(func() { l.pg = ratelimit.NewPGLimiter(l.pool()) })
-	total, err := l.pg.Add(ctx, scope, key, n, window)
+	pg := l.limiter()
+	if pg == nil {
+		if c, ok := l.fallback.(ratelimit.Counter); ok {
+			return c.Add(ctx, scope, key, n, window)
+		}
+		return 0, errNoPool
+	}
+	total, err := pg.Add(ctx, scope, key, n, window)
 	if err != nil {
 		l.log.Warn("pg rate limiter failed, counting per pod", "err", err)
 		if c, ok := l.fallback.(ratelimit.Counter); ok {
@@ -347,8 +379,14 @@ func (l *lazyPGLimiter) Add(ctx context.Context, scope, key string, n int, windo
 
 // AddBatch implements ratelimit.BatchCounter (the bulk-read batcher, Q2) with the same fail-open per pod.
 func (l *lazyPGLimiter) AddBatch(ctx context.Context, scope string, keys []string, ns []int, window time.Duration) ([]int, error) {
-	l.once.Do(func() { l.pg = ratelimit.NewPGLimiter(l.pool()) })
-	totals, err := l.pg.AddBatch(ctx, scope, keys, ns, window)
+	pg := l.limiter()
+	if pg == nil {
+		if c, ok := l.fallback.(ratelimit.BatchCounter); ok {
+			return c.AddBatch(ctx, scope, keys, ns, window)
+		}
+		return nil, errNoPool
+	}
+	totals, err := pg.AddBatch(ctx, scope, keys, ns, window)
 	if err != nil {
 		l.log.Warn("pg rate limiter failed, counting per pod", "err", err)
 		if c, ok := l.fallback.(ratelimit.BatchCounter); ok {
@@ -362,11 +400,14 @@ func (l *lazyPGLimiter) AddBatch(ctx context.Context, scope string, keys []strin
 type lazyAuthz struct{ a *App }
 
 func (l lazyAuthz) Check(ctx context.Context, perm string, scope *module.ScopeRef) error {
-	if l.a.deps.Authz == nil {
-		return nil
+	if l.a.deps.Authz == nil { // fail closed, like the route guard
+		return apierr.Internal(errors.New("authz not configured"))
 	}
 	return l.a.deps.Authz.Check(ctx, perm, scope)
 }
 func (l lazyAuthz) ScopeFilter(ctx context.Context, perm, kind string) (module.ScopeSet, error) {
+	if l.a.deps.Authz == nil {
+		return module.ScopeSet{}, apierr.Internal(errors.New("authz not configured"))
+	}
 	return l.a.deps.Authz.ScopeFilter(ctx, perm, kind)
 }

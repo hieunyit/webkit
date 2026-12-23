@@ -55,13 +55,13 @@ func IntersectCapabilities(c, approved module.Capabilities) module.Capabilities 
 		EventsPublish: keep(c.EventsPublish, approved.EventsPublish), EventsSubscribe: keep(c.EventsSubscribe, approved.EventsSubscribe),
 		Jobs: keep(c.Jobs, approved.Jobs), CoreRead: keep(c.CoreRead, approved.CoreRead), Secrets: keep(c.Secrets, approved.Secrets),
 		CSVExports: keep(c.CSVExports, approved.CSVExports), SavedFilters: keep(c.SavedFilters, approved.SavedFilters),
-		Slots: keep(c.Slots, approved.Slots), Settings: keep(c.Settings, approved.Settings),
+		Slots: keep(c.Slots, approved.Slots), Settings: keep(c.Settings, approved.Settings), MCPTools: keep(c.MCPTools, approved.MCPTools),
 		Datasets: keep(c.Datasets, approved.Datasets), DatasetsRead: keep(c.DatasetsRead, approved.DatasetsRead),
 		PluginRead: keepOpt(c.PluginRead, approved.PluginRead), Exports: keepOpt(c.Exports, approved.Exports),
 		CoreReferences: keepOpt(c.CoreReferences, approved.CoreReferences),
 		Integrations:   keepOpt(c.Integrations, approved.Integrations), // A4
 		PersonalData:   c.PersonalData && approved.PersonalData, Search: c.Search && approved.Search,
-		Notify: c.Notify && approved.Notify,
+		Notify: c.Notify && approved.Notify, HumanTx: c.HumanTx && approved.HumanTx, MachineTx: c.MachineTx && approved.MachineTx,
 	}
 	o.Storage = intersectStorage(c.Storage, approved.Storage)
 	for _, pr := range c.PublicRoutes {

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { datePlus } from '../../lib/formDates';
@@ -132,13 +132,17 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
     }
   });
 
-  const statusLabel = (s: string) =>
-    s === 'ok'
-      ? t('admin.ssoStatusOk')
-      : s === 'discovery_failed'
-        ? t('admin.ssoStatusDiscoveryFailed')
-        : t('admin.ssoStatusJwksFailed');
+  const statusLabel = useCallback(
+    (s: string) =>
+      s === 'ok'
+        ? t('admin.ssoStatusOk')
+        : s === 'discovery_failed'
+          ? t('admin.ssoStatusDiscoveryFailed')
+          : t('admin.ssoStatusJwksFailed'),
+    [t],
+  );
 
+  const { mutate: testProvider, isPending: testPending } = testMutation;
   const providerCols = useMemo<ColumnDef<SsoProviderAdmin, any>[]>(
     () => [
       { id: 'name', accessorKey: 'name', header: t('admin.colProvider') },
@@ -167,18 +171,21 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
           <Button
             size="sm"
             variant="outline"
-            disabled={testMutation.isPending}
-            onClick={() => testMutation.mutate(row.original.id)}
+            disabled={testPending}
+            onClick={() => testProvider(row.original.id)}
           >
             {t('admin.testConnection')}
           </Button>
         ),
       },
     ],
-    [t, testMutation.isPending],
+    [t, statusLabel, testProvider, testPending],
   );
 
-  const providerName = (id: string) => providersQuery.data?.find((p) => p.id === id)?.name ?? id;
+  const providerName = useCallback(
+    (id: string) => providersQuery.data?.find((p) => p.id === id)?.name ?? id,
+    [providersQuery.data],
+  );
 
   const mappingCols = useMemo<ColumnDef<IdpGroupMapping, any>[]>(
     () => [
@@ -213,7 +220,7 @@ export function SsoSection({ createOpen, onCreateOpenChange }: HubCreateProps) {
         ),
       },
     ],
-    [t, canGroup.allowed, providersQuery.data, groupNames],
+    [t, canGroup.allowed, providerName, groupNames],
   );
 
   return (

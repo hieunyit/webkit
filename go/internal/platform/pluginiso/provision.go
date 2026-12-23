@@ -36,6 +36,8 @@ type Grants struct {
 	CoreRead []string
 	// Notify allows core_api.notify_send (capabilities.notify), at most NotifyPerMinute sends (default 120).
 	Notify          bool
+	HumanTx         bool
+	MachineTx       bool
 	NotifyPerMinute int
 	// PoolSize is the plugin's max pool size; the role's CONNECTION LIMIT is PoolSize × MaxPods + 2 (migrations, psql).
 	PoolSize int
@@ -263,14 +265,15 @@ func provision(ctx context.Context, tx pgx.Tx, g Grants, verifier string) error 
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO core.plugin_grants (plugin_id, role_name, audit_actions, audit_fields, events_publish, jobs,
-			core_read, prefixes, notify, notify_per_minute, audit_max_pending, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now())
+			core_read, prefixes, notify, notify_per_minute, human_tx, machine_tx, audit_max_pending, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
 		ON CONFLICT (plugin_id) DO UPDATE SET role_name = EXCLUDED.role_name, audit_actions = EXCLUDED.audit_actions,
 			audit_fields = EXCLUDED.audit_fields, events_publish = EXCLUDED.events_publish, jobs = EXCLUDED.jobs,
 			core_read = EXCLUDED.core_read, prefixes = EXCLUDED.prefixes, notify = EXCLUDED.notify,
-			notify_per_minute = EXCLUDED.notify_per_minute, audit_max_pending = EXCLUDED.audit_max_pending, updated_at = now()`,
+			notify_per_minute = EXCLUDED.notify_per_minute, human_tx = EXCLUDED.human_tx, machine_tx = EXCLUDED.machine_tx,
+			audit_max_pending = EXCLUDED.audit_max_pending, updated_at = now()`,
 		g.ID, role, nonNil(g.AuditActions), fields, nonNil(g.EventsPublish), nonNil(g.Jobs), nonNil(g.CoreRead),
-		append([]string{g.ID}, g.Resources...), g.Notify, notifyRate(g.NotifyPerMinute), auditMaxPending(g.AuditMaxPending)); err != nil {
+		append([]string{g.ID}, g.Resources...), g.Notify, notifyRate(g.NotifyPerMinute), g.HumanTx, g.MachineTx, auditMaxPending(g.AuditMaxPending)); err != nil {
 		return fmt.Errorf("pluginiso: provision %s: plugin_grants: %w", g.ID, err)
 	}
 	// PR-04: the core_api privileges of the role follow the approval too (both modes, idempotent), then both modes
@@ -343,6 +346,10 @@ func (g Grants) HasCapability(c string) bool {
 		return len(g.Jobs) > 0
 	case "notify":
 		return g.Notify
+	case "human_tx":
+		return g.HumanTx
+	case "machine_tx":
+		return g.MachineTx
 	}
 	return false
 }

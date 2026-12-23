@@ -1,4 +1,4 @@
-# Ma trận tương thích (webkit 1.0.0)
+# Ma trận tương thích (webkit 1.0.0, version mục tiêu, chưa phát hành)
 
 Mọi giá trị dưới đây lấy từ file trong repo (cột "Nguồn"). Khi đổi các file đó, cập nhật bảng này cùng commit.
 "Đã kiểm" là bản CI/dev thực sự chạy; "Hỗ trợ" là phạm vi được cam kết.
@@ -9,7 +9,7 @@ Mọi giá trị dưới đây lấy từ file trong repo (cột "Nguồn"). Khi
 |---|---|---|---|
 | Go | ≥ 1.26.0 | 1.26 (`golang:1.26`, `golang:1.26-alpine`) | `go.mod` (`go 1.26.0`), `Makefile` (`GO_IMG`), `deploy/Dockerfile`, CI `GO_VERSION` |
 | golangci-lint | v2.6.2 | v2.6.2 | `Makefile` (`GOLANGCI_VERSION`), CI |
-| PostgreSQL | 16 trở lên | 16 (`postgres:16`, `postgres:16-alpine`) | `docker-compose.yml`, CI service, `docs/spec.txt` ("PostgreSQL 16+") |
+| PostgreSQL | 16 trở lên | 16 (`postgres:16`, `postgres:16-alpine`) | `docker-compose.yml`, CI service, `docs/spec.md` ("PostgreSQL 16+") |
 | Extension Postgres | `ltree`, `pg_trgm`, `citext` (contrib) | như trên | `go/internal/migrations/core/202612010000_init.sql` |
 | Driver / migration | pgx v5.13, goose v3.30 | | `go.mod` |
 | Kiến trúc image | `linux/amd64`, binary tĩnh (`CGO_ENABLED=0`), runtime `distroless/static-debian12:nonroot` | | `deploy/Dockerfile` |
@@ -69,7 +69,7 @@ Chart `webkit` 1.0.0, `appVersion: "1.0.0"`.
 
 ## Chính sách version
 
-webkit dùng [SemVer 2.0](https://semver.org/). Có ba thứ được phát hành:
+webkit dùng [SemVer 2.0](https://semver.org/). **Trạng thái hiện tại: chưa phát hành bản nào** (chưa có git tag). "Đã phát hành phiên bản X" nghĩa là tồn tại git tag `vX`; 1.0.0 là version mục tiêu và các cam kết dưới đây có hiệu lực từ tag đầu tiên. Có ba thứ được phát hành:
 
 | Sản phẩm | Version | Tag / nơi đặt |
 |---|---|---|
@@ -85,7 +85,9 @@ webkit dùng [SemVer 2.0](https://semver.org/). Có ba thứ được phát hàn
 
 ### Thế nào là thay đổi phá vỡ (cần MAJOR)
 
-- Đổi chữ ký hoặc xoá định danh export trong 16 gói Go public (`docs/guides/public-api.md`).
+- Đổi chữ ký hoặc xoá định danh export trong các gói Go public thuộc tầng Stable và Test-support (bảng ở `docs/guides/public-api.md`); symbol và gói Experimental ở cùng tài liệu được loại trừ (`docs/adr/ADR-api-stability-tiers.md`).
+- Thêm method vào interface Go mà downstream cài đặt (`impl:user`). Thêm method vào interface chỉ khung cài đặt
+  (`impl:framework`) là thay đổi MINOR; danh sách và quy tắc ở `docs/adr/ADR-interface-evolution.md`.
 - Đổi hoặc xoá endpoint, trường, mã lỗi trong `api/core.openapi.yaml` (CI chạy oasdiff `breaking` trên PR).
 - Đổi hoặc xoá export của `@hieunyit/webkit-*`, đổi props bắt buộc của component, bỏ hỗ trợ một major React.
 - Migration không chỉ mở rộng (xoá/đổi cột, bảng trong schema `core`). Bản MINOR chỉ có migration mở rộng để
@@ -94,9 +96,11 @@ webkit dùng [SemVer 2.0](https://semver.org/). Có ba thứ được phát hàn
 
 ### Nâng cấp và rollback
 
+Các bước cho từng thay đổi phá vỡ: [hướng dẫn nâng cấp](guides/upgrading.md).
+
 | | Cam kết | Đã kiểm |
 |---|---|---|
-| Nâng cấp | Từ schema của bản 1.0 (mọi migration trước `202612201000_plugins.sql`) lên bản hiện tại, một lần, giữ dữ liệu và bản duyệt plugin | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/r10_upgrade_test.go`) |
+| Nâng cấp | Từ baseline nội bộ (chưa có tag; sẽ là schema tại tag `v1.0.0` khi gắn tag): mọi migration trước `202612201000_plugins.sql` lên bản hiện tại, một lần, giữ dữ liệu và bản duyệt plugin | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/r10_upgrade_test.go`) |
 | Rollback image | Chỉ khi bản mới chỉ có migration mở rộng; Job migrate của bản cũ chạy trên schema mới mà không đổi gì | cùng test, bước cuối. CI còn kiểm đọc/ghi nhóm bằng binary cũ sau migration và khi khởi động lại ([runbook mục 2.0b](runbook.md#20b-nâng-cấp-rollback-và-nhiều-replica)) |
 | `goose down` | Không hỗ trợ trên database đã phát hành | không |
 | Nhiều replica | Migrate đồng thời, thông báo trạng thái plugin, plugin thiếu trên một pod; workspace dùng chung volume chia sẻ thao tác xoá (một volume mỗi pod) | `go/webkit/r10_replicas_test.go`, `go/internal/platform/workspace/r10_test.go`; chi tiết `docs/runbook.md` mục 2.0b |

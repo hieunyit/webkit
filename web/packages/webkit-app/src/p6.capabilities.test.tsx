@@ -77,7 +77,7 @@ describe('TestPR06_CatalogRiskLabels', () => {
 });
 
 describe('datasets_read wildcards', () => {
-  it('"*" and "core.*" carry the highest risk of the core datasets they cover; exact ids and unknown modules are unchanged', () => {
+  it('"*" and "core.*" carry the highest risk of the core datasets they cover; exact ids unchanged, an unmatched module wildcard is unknown', () => {
     render(
       <I18nextProvider i18n={i18n()}>
         <CapabilityList caps={{ datasets_read: ['*', 'core.*', 'core.jobs', 'inventory.*'] } as never} />
@@ -91,7 +91,22 @@ describe('datasets_read wildcards', () => {
       ['*', 'L2'],
       ['core.*', 'L2'],
       ['core.jobs', 'L2'],
+      ['inventory.*', 'unknown'],
     ]);
   });
 });
 
+
+describe('unmatched datasets_read wildcard', () => {
+  it('shows the unknown (highest) risk badge when the wildcard matches no core dataset', () => {
+    render(
+      <I18nextProvider i18n={i18n()}>
+        <CapabilityList caps={{ datasets_read: ['otherplugin.*'] } as never} />
+      </I18nextProvider>,
+    );
+    const row = document.querySelector('[data-kind="datasets_read"]') as HTMLElement;
+    const badge = within(row).getByTestId('wk-capability-risk');
+    expect(badge).toHaveAttribute('data-risk', 'unknown');
+    expect(badge).toHaveTextContent('Risk unknown');
+  });
+});

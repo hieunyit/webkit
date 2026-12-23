@@ -22,7 +22,7 @@ import {
   cn,
   useToast,
 } from '@hieunyit/webkit-ui';
-import { reportText, useReportsApi, type Report, type ReportSource } from './types';
+import { reportText, useReportsApi, type Report, type ReportSource, type SourceResult } from './types';
 import { DashboardGrid } from './DashboardGrid';
 import { ReportBuilder, errorText } from './ReportBuilder';
 import { WidgetEditorDialog } from './WidgetEditorDialog';
@@ -81,7 +81,7 @@ export default function ReportsPage() {
   const hiddenIDs = preferences?.hidden_reports ?? [];
   const visibleReports = reports.filter((report) => !hiddenIDs.includes(report.id));
   const hiddenReports = reports.filter((report) => hiddenIDs.includes(report.id));
-  const datasets = datasetCatalog.data?.rows ?? [];
+  const datasets = useMemo(() => datasetCatalog.data?.rows ?? [], [datasetCatalog.data]);
   const datasetByID = useMemo(
     () => new Map(datasets.map((d) => [d.id, d] as const)),
     [datasets],
@@ -154,6 +154,20 @@ export default function ReportsPage() {
       }),
   });
   const activeRun = needsPreview ? previewRun : run;
+  // Results are matched to the rendered sources by identity (dataset + query), never by position: while the draft
+  // preview loads, a widget the saved run cannot answer stays loading instead of showing another widget's figures.
+  const gridResults = useMemo(() => {
+    const byKey = new Map<string, SourceResult>();
+    const collect = (from: ReportSource[] | undefined, got: SourceResult[] | undefined) =>
+      from?.forEach((s, i) => {
+        const r = got?.[i];
+        const k = sourceKey(s);
+        if (r && !byKey.has(k)) byKey.set(k, r);
+      });
+    if (needsPreview && !previewRun.isPlaceholderData) collect(draftSources ?? undefined, previewRun.data?.sources);
+    collect(current?.definition.sources, run.data?.sources);
+    return activeSources.map((s) => byKey.get(sourceKey(s)));
+  }, [needsPreview, previewRun.isPlaceholderData, previewRun.data, draftSources, current, run.data, activeSources]);
   const timeFmt = useMemo(() => new Intl.DateTimeFormat(lang, { hour: '2-digit', minute: '2-digit' }), [lang]);
 
   const nextSlotDefault = useMemo(
@@ -583,7 +597,7 @@ export default function ReportsPage() {
                     <DashboardGrid
                       reportId={current.id}
                       sources={activeSources}
-                      results={needsPreview ? (previewRun.data?.sources ?? run.data?.sources ?? []) : (run.data?.sources ?? [])}
+                      results={gridResults}
                       defaultChart={
                         needsPreview
                           ? (previewRun.data?.chart ?? run.data?.chart ?? current.definition.chart)
@@ -693,6 +707,10 @@ function useWallboard() {
     }
   };
   return { ref, active, supported, toggle };
+}
+
+function sourceKey(s: ReportSource): string {
+  return JSON.stringify({ dataset_id: s.dataset_id, query: s.query });
 }
 
 /** First load of a dashboard: card placeholders in the grid's shape instead of a spinner. */

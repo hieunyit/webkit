@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	ErrPermissionDenied = errors.New("permission denied")
-	ErrNotFound         = errors.New("not found")
+	ErrPermissionDenied         = errors.New("permission denied")
+	ErrReauthenticationRequired = errors.New("reauthentication required")
+	ErrNotFound                 = errors.New("not found")
 )
 
 // PermissionError carries the missing permission; Authz.Check returns it (errors.Is ErrPermissionDenied).
@@ -80,8 +81,19 @@ type Deps struct {
 	// Require(module.CapUsersDirectory) before a sync that treats an empty directory as "everyone was deleted". The
 	// zero value (core components, plain modules) holds nothing.
 	Capabilities CapabilitySet
+	// Human authorizes an elevated human write in the same plugin-owned transaction (PR-CH05).
+	// It is nil unless the host, plugin manifest and capability approval all enable human_tx.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+	Human Human
+	// Machines verifies host-authenticated credentials on isolated MachineOnly routes.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+	Machines Machines
 	// CoreStats reads core_api.stats_audit_range / stats_logins_range with the SDK's default range (PR-10). nil outside
 	// isolated plugins (the functions refuse a core role; a trusted plugin uses Deps.Datasets).
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 	CoreStats CoreStats
 	// Workspace is the plugin's private scratch directory with a quota, a TTL and cleanup (plan v2 A5, workspace.go).
 	// nil for core components and plain modules (use os.MkdirTemp or Storage there). Plugins may still use
@@ -114,6 +126,56 @@ type ConfigSection interface {
 // TxRunner runs fn in one transaction (commit on nil, rollback on error).
 type TxRunner interface {
 	WithTx(ctx context.Context, fn func(tx pgx.Tx) error) error
+}
+
+// HumanIntent is the exact permission check attached to one protected write. Scope nil means a global permission.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+type HumanIntent struct {
+	Permission      string
+	Scope           *ScopeRef
+	RequireElevated bool
+}
+
+// HumanRef identifies the user and session that Human.RequireInTx authorized.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+type HumanRef struct {
+	UserID    uuid.UUID
+	SessionID uuid.UUID
+}
+
+type pluginRequestKey struct{}
+
+// WithPluginRequest marks a request while the host dispatches a registered plugin route. Core adapters use it to
+// bind transaction authorization to the plugin whose route is executing.
+func WithPluginRequest(ctx context.Context, pluginID string) context.Context {
+	return context.WithValue(ctx, pluginRequestKey{}, pluginID)
+}
+
+func PluginRequestFrom(ctx context.Context) (string, bool) {
+	id, ok := ctx.Value(pluginRequestKey{}).(string)
+	return id, ok && id != ""
+}
+
+// Human revalidates a cookie-authenticated user and effective permission under locks held by tx until commit.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+type Human interface {
+	// RequireInTx must be the final authorization gate in the write callback, after domain and audit writes and
+	// immediately before the callback returns to commit. Its SQL locks the current permission and session rows until
+	// the transaction commits, so a revocation cannot slip between the check and commit. tx must use READ COMMITTED
+	// isolation (other levels return an error before anything is written); a refusal is ErrPermissionDenied.
+	RequireInTx(ctx context.Context, tx pgx.Tx, intent HumanIntent) (HumanRef, error)
+}
+
+// HumanFunc adapts a function to Human.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+type HumanFunc func(context.Context, pgx.Tx, HumanIntent) (HumanRef, error)
+
+func (f HumanFunc) RequireInTx(ctx context.Context, tx pgx.Tx, intent HumanIntent) (HumanRef, error) {
+	return f(ctx, tx, intent)
 }
 
 // Actor is the authenticated caller, put in the request context by the auth middleware (A2).

@@ -37,6 +37,8 @@ const CAPABILITY_KINDS = [
   'slots',
   'settings',
   'mcp_tools',
+  'human_tx',
+  'machine_tx',
 ] as const satisfies ReadonlyArray<keyof PluginCapabilities>;
 
 type CapabilityKind = (typeof CAPABILITY_KINDS)[number];
@@ -105,6 +107,14 @@ const showsRisk = (info: CoreApiObjectInfo | undefined): info is CoreApiObjectIn
 function ValueBadges({ kind, value }: { kind: CapabilityKind; value: string }) {
   const { t } = useTranslation('core');
   const info = valueInfo(kind, value);
+  // A wildcard that matches no catalog dataset (e.g. another plugin's) is unknown: show the highest risk, not none.
+  if (!info && kind === 'datasets_read' && value.endsWith('*')) {
+    return (
+      <Badge variant="danger" className="ml-1.5" data-testid="wk-capability-risk" data-risk="unknown">
+        {t('plugins.cap.riskUnknown')}
+      </Badge>
+    );
+  }
   if (!showsRisk(info)) return null;
   const variant = info.risk >= 'L3' ? 'danger' : 'warning';
   return (
@@ -135,6 +145,8 @@ const SENSITIVE = new Set<CapabilityKind>([
   'core_references',
   'datasets_read',
   'events_subscribe',
+  'human_tx',
+  'machine_tx',
 ]);
 
 /** Giá trị năng lực dạng chuỗi so sánh được (diff giữa bản đã duyệt và bản hiện tại). */

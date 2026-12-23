@@ -11,6 +11,7 @@ const webkitTailwindPreset = {
         'wk-fg': css('fg'),
         'wk-muted-fg': css('muted-fg'),
         'wk-border': css('border'),
+        'wk-control-border': css('control-border'),
         'wk-primary': css('primary'),
         'wk-primary-fg': css('primary-fg'),
         'wk-primary-soft': css('primary-soft'),

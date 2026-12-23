@@ -3,7 +3,9 @@
 # Usage: PERF_DB=... RUNS=3 tools/perf/explain-median.sh A10 Q-A12 ...   -> id, median ms, all runs
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-DB=${PERF_DB:-webkit_g6}; RUNS=${RUNS:-3}
+. tools/perf/guard.sh
+DB=${PERF_DB:-webkit_g6}; perf_guard_db "$DB"   # PRF-07: before any psql (EXPLAIN ANALYZE executes)
+RUNS=${RUNS:-3}
 for id in "$@"; do
   blk=$(awk -v id="$id" '$1=="\\echo" && $2=="@@" {on=($3==id)} on' tools/perf/explain.sql)
   [ -n "$blk" ] || { echo "$id: not in explain.sql" >&2; continue; }

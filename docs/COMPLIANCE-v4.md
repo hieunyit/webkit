@@ -17,7 +17,7 @@
 | `npm run check:api`, `lint`, `typecheck`, `vitest run`, `check:i18n`, `knip` | tất cả rc=0; **229 test pass / 27 file** (v3: 75) |
 | `npm run build && check:budget` | bundle đầu **147,48 KB gzip** (ngưỡng 152; spec 200) |
 | `helm template` có bật PrometheusRule, dashboard, cảnh báo cert | render OK, 10 resource; Deployment 2 replica, `WEBKIT_MIGRATE_ON_START=false`, không có `WEBKIT_DB_MIGRATE_URL`/`envFrom`; 10 alert |
-| Script đối chiếu endpoint spec.txt ↔ OpenAPI | mọi endpoint của spec có trong OpenAPI (4 dòng lệch là do spec gộp "GET, PATCH ..."); OpenAPI thêm 10 endpoint lô (J) |
+| Script đối chiếu endpoint spec.md ↔ OpenAPI | mọi endpoint của spec có trong OpenAPI (4 dòng lệch là do spec gộp "GET, PATCH ..."); OpenAPI thêm 10 endpoint lô (J) |
 | Script If-Match trên OpenAPI | 35 op mutate khai If-Match; 61 op không khai, gồm 8 op lô của J (xem hồi quy R1) |
 
 Chưa chạy lại: e2e Playwright (mock và thật), `storybook:build` + axe, `golangci-lint`, k6/soak, schemathesis live. Kết quả của các bước này lấy theo báo cáo agent và đánh dấu CXM.

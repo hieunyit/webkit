@@ -11,14 +11,14 @@ import (
 
 // TestP_7_IntersectCapabilities (review H3): the effective set keeps only what the approval covers.
 func TestP_7_IntersectCapabilities(t *testing.T) {
-	c := module.Capabilities{CoreRead: []string{"users_public", "users_contact"}, Jobs: []string{"inv.sync", "inv.*"},
+	c := module.Capabilities{CoreRead: []string{"users_public", "users_contact"}, Jobs: []string{"inv.sync", "inv.*"}, HumanTx: true,
 		AuditActions: []string{"inv.a"}, Notify: true, Secrets: []string{"WEBKIT_PLUGIN_INV_KEY"},
 		Egress: []module.EgressRule{{Host: "api.example.com", Ports: []int{443, 8443}}, {Host: "evil.example.com"}}}
-	a := module.Capabilities{CoreRead: []string{"users_public"}, Jobs: []string{"inv.sync"}, AuditActions: []string{"inv.*"},
+	a := module.Capabilities{CoreRead: []string{"users_public"}, Jobs: []string{"inv.sync"}, AuditActions: []string{"inv.*"}, HumanTx: false,
 		Egress: []module.EgressRule{{Host: "api.example.com", Ports: []int{443}}}}
 	o := IntersectCapabilities(c, a)
 	if len(o.CoreRead) != 1 || o.CoreRead[0] != "users_public" || len(o.Jobs) != 1 || o.Jobs[0] != "inv.sync" ||
-		len(o.AuditActions) != 1 || o.Notify || len(o.Secrets) != 0 || len(o.Egress) != 1 || len(o.Egress[0].Ports) != 1 {
+		len(o.AuditActions) != 1 || o.Notify || o.HumanTx || len(o.Secrets) != 0 || len(o.Egress) != 1 || len(o.Egress[0].Ports) != 1 {
 		t.Fatalf("intersection: %+v", o)
 	}
 }

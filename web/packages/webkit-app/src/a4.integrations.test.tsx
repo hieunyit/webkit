@@ -103,7 +103,7 @@ function setup(hooks: Hooks = {}) {
     if (method === "GET") return json({ items: [] });
     return json({}, 201);
   };
-  const { App } = createApp({
+  const { App, queryClient } = createApp({
     modules: [],
     plugins: [],
     brand: { name: "T" },
@@ -126,7 +126,7 @@ function setup(hooks: Hooks = {}) {
     },
   });
   const r = render(<App />);
-  return { calls, container: r.container };
+  return { calls, container: r.container, queryClient };
 }
 
 describe("A4: chính sách tích hợp", () => {
@@ -210,5 +210,20 @@ describe("A4: chính sách tích hợp", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(within(screen.getByTestId("wk-integration-policy")).getByRole("button", { name: "Duyệt chính sách" }));
     expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull();
+  });
+  it("a refetch while the dialog is open never approves a hash the reviewer did not see", async () => {
+    const user = userEvent.setup();
+    const fresh = "sha256:" + "d".repeat(64);
+    const { calls, queryClient } = setup({
+      list: (n) => (n >= 1 ? json({ items: [{ ...pending, policy_hash: fresh }] }) : undefined),
+    });
+    const card = await screen.findByTestId("wk-integration-policy");
+    await user.click(within(card).getByRole("button", { name: "Duyệt chính sách" }));
+    const dlg = await screen.findByRole("dialog");
+    // The list refetches while the dialog is open and now carries a different policy_hash.
+    await queryClient.invalidateQueries({ queryKey: ["admin", "plugins", "integrations"] });
+    await waitFor(() => expect(within(dlg).getByRole("alert")).toBeInTheDocument());
+    await user.click(within(dlg).getByTestId("wk-confirm-submit"));
+    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
   });
 });

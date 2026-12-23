@@ -13,6 +13,20 @@ Chạy từ gốc repo. Xem [README](../../README.md) để dựng môi trườn
 | Trang web | Test tệp liên quan, ví dụ `npm --prefix web test -- packages/webkit-ui/src/o3.templates.test.tsx` | `npm --prefix web run typecheck`, `npm --prefix web run lint`, `npm --prefix web run check:i18n` |
 | Shell, import mới | `npm --prefix web run build` | `npm --prefix web run check:budget` trên bản vừa build |
 
+## Vòng lặp nhanh và bước chốt
+
+Khi đang sửa, chỉ chạy kiểm tra sát thay đổi. Gate đầy đủ để cho bước chốt.
+
+| Lúc | Lệnh |
+|---|---|
+| Đang lặp, plugin | `node tools/webkit-plugin/bin/webkit-plugin.mjs preflight <id> --fast` (doctor, kiểu API, ESLint, diff capability) |
+| Đang lặp, Go | `go test -count=1 -run <Test> ./<package đang sửa>` |
+| Đang lặp, web | `npm --prefix web test -- <file test đang sửa>` |
+| Ngay sau khi sửa manifest, OpenAPI hoặc query | Generator tương ứng và `make plugin-preflight` (kiểm file sinh, API web, i18n): không dồn tới cuối |
+| Bước chốt, plugin | `node tools/webkit-plugin/bin/webkit-plugin.mjs preflight <id>` (thêm analyzer, go vet/test/build, gosec/govulncheck, audit, licenses), rồi `make plugin-check` |
+| Bước chốt, nền tảng | `make lint`, test các package bị ảnh hưởng, `npm --prefix web run verify` khi đổi web |
+| Hoàn tất | PR xanh trên CI. Kiểm tra local không thay CI |
+
 ## Kiểm tra plugin tại máy
 
 Sau khi [cài dependency CLI](DEVELOPER-MCP.md), chạy lần lượt khi cần chẩn đoán, kiểm tra nhanh hoặc kiểm tra đầy đủ một plugin. Thay `inventory` bằng ID trong manifest.

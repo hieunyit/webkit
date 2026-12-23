@@ -56,13 +56,13 @@ type prScenario struct {
 func prFullCaps() module.Capabilities {
 	return module.Capabilities{
 		CoreRead: corecatalog.ViewNames(), AuditActions: []string{pa + ".x"}, EventsPublish: []string{pa + ".e"},
-		Jobs: []string{pa + ".j"}, Notify: true,
+		Jobs: []string{pa + ".j"}, Notify: true, HumanTx: true, MachineTx: true,
 	}
 }
 
 func prApproval(c module.Capabilities) map[string]any {
 	return map[string]any{"core_read": nonNilS(c.CoreRead), "audit_actions": nonNilS(c.AuditActions),
-		"events_publish": nonNilS(c.EventsPublish), "jobs": nonNilS(c.Jobs), "notify": c.Notify}
+		"events_publish": nonNilS(c.EventsPublish), "jobs": nonNilS(c.Jobs), "notify": c.Notify, "human_tx": c.HumanTx, "machine_tx": c.MachineTx}
 }
 
 func nonNilS(s []string) []string {
@@ -101,6 +101,12 @@ func prEffective(sc prScenario) (views, approvedViews []string, caps map[string]
 	if m.Notify && sc.approval["notify"] == true {
 		caps["notify"] = true
 	}
+	if m.MachineTx && sc.approval["machine_tx"] == true {
+		caps["machine_tx"] = true
+	}
+	if m.HumanTx && sc.approval["human_tx"] == true {
+		caps["human_tx"] = true
+	}
 	al, _ := sc.approval["core_read"].([]string)
 	for _, v := range m.CoreRead {
 		views = append(views, v)
@@ -129,6 +135,8 @@ func prExpect(o corecatalog.Object, sc prScenario) string {
 	switch {
 	case !caps[o.Capability]:
 		return outPriv
+	case o.ID == "human_require" || o.ID == "machine_require": // random proof is invalid; reaching the guarded function proves EXECUTE was granted
+		return outBody
 	case o.RequiresActive && !active:
 		return outBody
 	default:
@@ -189,6 +197,10 @@ func (e *prEnv) call(conn *pgx.Conn, fn, owner string) error {
 		args = []any{owner + ".x"}
 	case "notify_send":
 		q, args = `SELECT core_api.notify_send($1, $2, '{"en":"t"}'::jsonb, '{"en":"b"}'::jsonb, '', '{}'::jsonb)`, []any{e.user, owner + ".x"}
+	case "machine_require":
+		q = `SELECT core_api.machine_require(gen_random_uuid())`
+	case "human_require":
+		q = `SELECT core_api.human_require(gen_random_uuid())`
 	case "users_search":
 		q = `SELECT count(*) FROM core_api.users_search('t', NULL, NULL, 10)`
 	case "users_page":
@@ -553,9 +565,10 @@ func TestPR04_InventoryKeepsItsGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	role := `"` + pluginiso.RoleName(m.ID) + `"`
-	var fns []string // the four write functions; inventory declares no directory view, so no read function (PR-07)
+	grants := pluginiso.GrantsFor(m, nil, 4)
+	var fns []string // the write functions inventory declares; no directory view means no read function (PR-07)
 	for _, o := range corecatalog.Default().Functions() {
-		if _, read := o.ReadView(); !read {
+		if _, read := o.ReadView(); !read && grants.HasCapability(o.Capability) {
 			fns = append(fns, o.SQLSignature())
 		}
 	}
