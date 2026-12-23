@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -575,6 +576,7 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
 	var ferrs []apierr.FieldError
 	merged := map[string]json.RawMessage{}
 	auditDiff := map[string]any{}
+	var reset []string
 
 	for sec, fields := range patch {
 		for field, patchVal := range fields {
@@ -590,7 +592,12 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
 				ferrs = append(ferrs, apierr.Field("/"+sec+"/"+field, "secret_env_only", "Secrets are set through environment variables only"))
 				continue
 			}
-			curVal, err := m.svc.current(r.Context(), key)
+			if patchVal == nil { // RFC 7396: null removes the override, the key falls back to its default
+				reset = append(reset, key)
+				auditDiff[key] = nil
+				continue
+			}
+			curVal, err := m.svc.mergeBase(r.Context(), key, def, patchVal)
 			if err != nil {
 				httpx.Fail(w, r, err)
 				return
@@ -645,6 +652,11 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
 		}
 		for k, v := range merged {
 			if err := q.UpsertSetting(r.Context(), store.UpsertSettingParams{Key: k, Value: v, UpdatedBy: &a.ID, UpdatedAt: now}); err != nil {
+				return err
+			}
+		}
+		for _, k := range reset {
+			if err := q.DeleteSetting(r.Context(), k); err != nil {
 				return err
 			}
 		}
@@ -764,7 +776,7 @@ func (s *Service) MergeAndValidate(ctx context.Context, pointer, key string, pat
 	if !known {
 		return nil, []apierr.FieldError{apierr.Field(pointer, "unknown_field", "Unknown setting")}, nil
 	}
-	cur, err := s.current(ctx, key)
+	cur, err := s.mergeBase(ctx, key, def, patch)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -779,6 +791,38 @@ func (s *Service) MergeAndValidate(ctx context.Context, pointer, key string, pat
 	return b, nil, nil
 }
 
+var errUnreadableSetting = errors.New("stored setting is unreadable")
+
+// mergeBase is the value patch is merged into. A patch that is not an object replaces the value (RFC 7396), so the
+// stored one is not read. A stored value that cannot be read is an error, unless patch names every property of the
+// schema: then nothing of the stored value would have survived anyway, and the update repairs it.
+func (s *Service) mergeBase(ctx context.Context, key string, def module.SettingDef, patch any) (any, error) {
+	fields, ok := patch.(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	cur, err := s.current(ctx, key)
+	if errors.Is(err, errUnreadableSetting) && namesEveryProperty(def.Schema, fields) {
+		return nil, nil
+	}
+	return cur, err
+}
+
+func namesEveryProperty(schema []byte, fields map[string]any) bool {
+	var sch struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(schema, &sch); err != nil || len(sch.Properties) == 0 {
+		return false
+	}
+	for name := range sch.Properties {
+		if fields[name] == nil {
+			return false
+		}
+	}
+	return true
+}
+
 // current is the value an update of key is merged into. A value that cannot be read is an error: merging into an
 // empty value would store only the fields of the request and drop the others.
 func (s *Service) current(ctx context.Context, key string) (any, error) {
@@ -789,7 +833,7 @@ func (s *Service) current(ctx context.Context, key string) (any, error) {
 	var cur any
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &cur); err != nil {
-			return nil, apierr.Internal(fmt.Errorf("stored setting %s is unreadable: %w", key, err))
+			return nil, apierr.Internal(fmt.Errorf("%w: %s: %w", errUnreadableSetting, key, err))
 		}
 	}
 	return cur, nil

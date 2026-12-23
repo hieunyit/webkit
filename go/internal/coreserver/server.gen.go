@@ -3473,7 +3473,7 @@ type SettingsCore struct {
 	Smtp SettingsSmtp `json:"smtp"`
 }
 
-// SettingsCorePatch Merge-patch của mục core: chỉ gửi khoá cần đổi.
+// SettingsCorePatch Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định.
 type SettingsCorePatch struct {
 	// Audit Merge-patch của core.audit (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
 	Audit *SettingsAuditPatch `json:"audit,omitempty"`
@@ -3568,10 +3568,10 @@ type SettingsPasswordPolicyPatch struct {
 
 // SettingsPatch Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}. Khoá của core và policies kiểm theo schema dưới đây; mục của module kiểm ở server theo JSON Schema của SettingDef (422 kèm pointer).
 type SettingsPatch struct {
-	// Core Merge-patch của mục core: chỉ gửi khoá cần đổi.
+	// Core Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định.
 	Core *SettingsCorePatch `json:"core,omitempty"`
 
-	// Policies Merge-patch của mục policies.
+	// Policies Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định.
 	Policies             *SettingsPoliciesPatch    `json:"policies,omitempty"`
 	AdditionalProperties map[string]map[string]any `json:"-"`
 }
@@ -3582,7 +3582,7 @@ type SettingsPolicies struct {
 	InactiveLockDays int `json:"inactive_lock_days"`
 }
 
-// SettingsPoliciesPatch Merge-patch của mục policies.
+// SettingsPoliciesPatch Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định.
 type SettingsPoliciesPatch struct {
 	// InactiveLockDays IAM-11; 0 là tắt (nới, SET-03)
 	InactiveLockDays *int `json:"inactive_lock_days,omitempty"`

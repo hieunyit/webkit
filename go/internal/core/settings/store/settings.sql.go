@@ -30,6 +30,15 @@ func (q *Queries) BumpSettingsVersion(ctx context.Context, arg BumpSettingsVersi
 	return result.RowsAffected(), nil
 }
 
+const deleteSetting = `-- name: DeleteSetting :exec
+DELETE FROM core.system_settings WHERE key = $1
+`
+
+func (q *Queries) DeleteSetting(ctx context.Context, key string) error {
+	_, err := q.db.Exec(ctx, deleteSetting, key)
+	return err
+}
+
 const getElevatedUntil = `-- name: GetElevatedUntil :one
 SELECT elevated_until FROM core.sessions
 WHERE user_id = $1 AND state = 'active' AND elevated_until > $2::timestamptz

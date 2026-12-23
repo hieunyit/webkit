@@ -82,4 +82,23 @@ func TestUnreadableStoredSetting(t *testing.T) {
 	if err == nil || raw != nil || len(ferrs) != 0 {
 		t.Fatalf("MergeAndValidate: raw=%s ferrs=%v err=%v", raw, ferrs, err)
 	}
+
+	// Repair: a patch that names every field replaces the unreadable value.
+	w = do(http.MethodPatch, `{"core":{"session":{"idle_timeout_seconds":900,"absolute_timeout_seconds":3600,"mfa_required":true}}}`, `"v1"`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"idle_timeout_seconds":900`) {
+		t.Fatalf("full PATCH: %d %s", w.Code, w.Body.String())
+	}
+
+	// Repair: null removes the override, the default applies again.
+	if _, err := pool.Exec(ctx, `UPDATE core.system_settings SET value=$1::jsonb WHERE key='core.session'`, stored); err != nil {
+		t.Fatal(err)
+	}
+	w = do(http.MethodPatch, `{"core":{"session":null}}`, `"v2"`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"idle_timeout_seconds":1800`) {
+		t.Fatalf("null PATCH: %d %s", w.Code, w.Body.String())
+	}
+	var rows int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM core.system_settings WHERE key='core.session'`).Scan(&rows); err != nil || rows != 0 {
+		t.Fatalf("override not removed: rows=%d err=%v", rows, err)
+	}
 }

@@ -229,8 +229,15 @@ func TestS_SettingsSchemaMatchesOpenAPI(t *testing.T) {
 		if fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Errorf("%s drifted from %s:\n go:      %v\n openapi: %v", d.Key, names[d.Key], got, want)
 		}
-		// The merge-patch variant has the same fields without required (at any depth) and without read-only ones.
+		// The merge-patch variant has the same fields without required (at any depth) and without read-only ones, and
+		// accepts null (RFC 7396: remove the stored value).
 		patch := stripRequired(norm(comp(names[d.Key] + "Patch")))
+		if m, ok := patch.(map[string]any); ok {
+			if m["type"] != "[object null]" {
+				t.Errorf("%sPatch type %v: it must accept null", names[d.Key], m["type"])
+			}
+			m["type"] = "object"
+		}
 		if fmt.Sprint(patch) != fmt.Sprint(stripRequired(want)) {
 			t.Errorf("%sPatch drifted:\n patch: %v\n full:  %v", names[d.Key], patch, want)
 		}

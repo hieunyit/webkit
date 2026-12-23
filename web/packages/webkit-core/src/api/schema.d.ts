@@ -3806,14 +3806,14 @@ export interface components {
             check_breached?: boolean;
             /** @description Số ngày hết hạn mật khẩu (0 = không hết hạn) */
             max_age_days?: number;
-        };
+        } | null;
         /** @description Merge-patch của core.session (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
         SettingsSessionPatch: {
             idle_timeout_seconds?: number;
             absolute_timeout_seconds?: number;
             /** @description Tắt là nới mặc định bảo mật (SET-03) */
             mfa_required?: boolean;
-        };
+        } | null;
         /** @description Merge-patch của core.smtp (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
         SettingsSmtpPatch: {
             /** @description Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL */
@@ -3827,30 +3827,30 @@ export interface components {
              * @enum {string}
              */
             tls_mode?: "starttls" | "tls" | "none";
-        };
+        } | null;
         /** @description Merge-patch của core.banner (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
         SettingsBannerPatch: {
             enabled?: boolean;
             /** @enum {string} */
             level?: "info" | "warning" | "critical";
             message?: components["schemas"]["SettingsMessagePatch"];
-        };
+        } | null;
         /** @description Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
         SettingsMaintenancePatch: {
             enabled?: boolean;
             message?: components["schemas"]["SettingsMessagePatch"];
-        };
+        } | null;
         /** @description Merge-patch của core.audit (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
         SettingsAuditPatch: {
             retention_months?: number;
             tamper_evidence?: boolean;
             /** @description Chuyển bản sao sự kiện sang SIEM */
             forward?: boolean;
-        };
+        } | null;
         /** @description Merge-patch của core.privacy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
         SettingsPrivacyPatch: {
             notice_enabled?: boolean;
-        };
+        } | null;
         /** @description Merge-patch của SettingsMessage. */
         SettingsMessagePatch: {
             vi?: string;
@@ -3861,7 +3861,7 @@ export interface components {
             name?: string;
             logo?: string;
             primary?: string;
-        };
+        } | null;
         /** @description Cấu hình MCP của core; xác thực dùng personal API token Webkit. */
         SettingsMcp: {
             /** @description Cho phép client MCP kết nối tại /mcp */
@@ -3870,8 +3870,8 @@ export interface components {
         /** @description Merge-patch của core.mcp. */
         SettingsMcpPatch: {
             is_enabled?: boolean;
-        };
-        /** @description Merge-patch của mục core: chỉ gửi khoá cần đổi. */
+        } | null;
+        /** @description Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định. */
         SettingsCorePatch: {
             brand?: components["schemas"]["SettingsBrandPatch"];
             password_policy?: components["schemas"]["SettingsPasswordPolicyPatch"];
@@ -3883,10 +3883,10 @@ export interface components {
             privacy?: components["schemas"]["SettingsPrivacyPatch"];
             mcp?: components["schemas"]["SettingsMcpPatch"];
         };
-        /** @description Merge-patch của mục policies. */
+        /** @description Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định. */
         SettingsPoliciesPatch: {
             /** @description IAM-11; 0 là tắt (nới, SET-03) */
-            inactive_lock_days?: number;
+            inactive_lock_days?: number | null;
         };
         SsoProvider: {
             readonly id: string;

@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- `PATCH /settings` accepts `null` for a `core` or `policies` key: the stored value is removed and the key returns to its default.
 - Gate chữ ký API Go public (ARC-03, PR #115): snapshot mọi khai báo export của các gói public; job `api-breaking` từ chối xoá, đổi chữ ký và thêm method vào interface do người dùng cài đặt, trừ khi PR được duyệt bằng nhãn `api-break-approved`. Cập nhật snapshot: `make api-surface-update`. Mỗi interface public được phân loại `impl:framework` hoặc người dùng cài đặt (ARC-05); thêm method chỉ là additive với `impl:framework`.
 - Bảng gói public có cột Tier (`stable`, `experimental`, `test-support`) trong `docs/guides/public-api.md`, khớp bằng test với `go/internal/apisurface` (ARC-01/DOCP-05, PR #107); tài liệu khác trỏ về bảng thay vì ghi số gói.
 - `webkit.RotateReport` có thêm `HasFailures()` và `FailedTotal()` (COR-09, PR #103).
@@ -148,6 +149,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 - Stored data that cannot be read is no longer ignored (CQ-04). A session with unreadable pending data is treated as invalid; confirming an SSO link with an unreadable pending record returns `invalid_state_transition`; a partial update over an unreadable stored setting returns 500 `internal` and leaves the value unchanged; unreadable settings and user preferences are shown empty or as defaults, logged and counted (`op="stored.decode"`). An IdP groups claim that is not a list of strings now grants no group.
+- An unreadable stored `core.session` or `core.password_policy` no longer falls back to a looser `webkit.yaml` value: MFA is required and the stricter of the configured and built-in limits applies. A session with unreadable pending data is also deleted.
+- `PATCH /settings`: an unreadable stored setting can be repaired by sending every field of it, or by sending `null` for the key.
 - Errors that were discarded in the core packages are now returned or recorded (CQ-06), including failed lookups of the token restriction of an import, of a role code on invite and of the group tables on SCIM deprovisioning. Failed cleanup steps are counted as `op="housekeeping"`. Sending mail now fails (and is retried) when the SMTP setting cannot be read, instead of falling back to the default server.
 - Import/export không còn chạy với tham số rỗng khi JSONB đã lưu bị hỏng (CQ-04). Trước đây lỗi giải mã bị bỏ qua: export với `filter` hỏng xuất **toàn bộ** dòng, import với `params` hoặc `raw_data` hỏng vẫn validate/commit. Nay job chuyển sang `failed` (`last_error.code` = `internal`, `detail` như `stored export filter is unreadable`), nguyên nhân giải mã ghi vào log; `:commit` của kind có snapshot trả 500 `internal` và không xếp job. Danh sách dòng import vẫn trả 200, bỏ trường hỏng, log Warn và tăng `webkit_best_effort_failures_total{op="dataio.import_row_decode"}`.
 - Dữ liệu JSON đã lưu bị hỏng không còn bị bỏ qua im lặng (CQ-05): kiểm chuỗi audit báo `event_hash_mismatch` khi `changes` không đọc được; các chỗ chỉ hiển thị (thông báo, mô tả quyền, cài đặt và vi phạm của plugin, lỗi job, `changes` của audit, header phát lại idempotency) giữ giá trị rỗng, ghi log và tăng `webkit_best_effort_failures_total{op="stored.decode"}`. Gói dữ liệu cá nhân xuất nguyên `query` của bộ lọc đã lưu.
