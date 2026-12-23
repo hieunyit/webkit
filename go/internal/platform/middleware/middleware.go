@@ -584,11 +584,16 @@ func isProviderID(id string) bool {
 		return false
 	}
 	for _, c := range id {
-		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') {
+		if !providerIDRune(c) {
 			return false
 		}
 	}
 	return true
+}
+
+// providerIDRune reports whether c may appear in an SSO provider id: [A-Za-z0-9._-].
+func providerIDRune(c rune) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-'
 }
 
 func isDatasetQuery(r *http.Request) bool {
