@@ -29,7 +29,7 @@ import (
 	"github.com/hieunyit/webkit/go/webkit"
 )
 
-func testPool(t *testing.T) *pgxpool.Pool {
+func testPool(t testing.TB) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("WEBKIT_TEST_DB")
 	if dsn == "" {
