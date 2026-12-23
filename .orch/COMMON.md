@@ -1,5 +1,5 @@
 # Quy tắc chung cho mọi agent (đọc kỹ trước khi làm)
-Dự án: hiện thực repo khung **webkit 1.0** theo đặc tả `docs/spec.txt` (tiếng Việt, mỗi dòng 1 đoạn). CHỈ đọc các khoảng dòng được giao (dùng `sed -n 'A,Bp' docs/spec.txt`) để tiết kiệm token; muốn tra thêm thì `grep -n` trước.
+Dự án: hiện thực repo khung **webkit 1.0** theo đặc tả `docs/spec.md` (tiếng Việt, mỗi dòng 1 đoạn). CHỈ đọc các khoảng dòng được giao (dùng `sed -n 'A,Bp' docs/spec.md`) để tiết kiệm token; muốn tra thêm thì `grep -n` trước.
 Mục 1-11 (dòng 1-1209) là chuẩn khung; từ dòng 1210 là tab "Chuẩn API" (quy ước API, mã lỗi, danh mục endpoint lõi).
 
 ## Công nghệ (KHÔNG đổi)

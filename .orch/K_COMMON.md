@@ -8,7 +8,7 @@ Có một bản đánh giá từ bên ngoài, lưu ở docs/review-ext/EXTERNAL.
 ## Cách làm từng mục
 1. Mở đúng file:dòng mà đánh giá nêu và đọc luồng code liên quan để xác minh. Không tin lời đánh giá, cũng không tin các file progress cũ.
 2. Gán một kết luận:
-   - ĐÚNG: sửa đúng theo docs/spec.txt, kèm test có tên TestEXT_<mã>.
+   - ĐÚNG: sửa đúng theo docs/spec.md, kèm test có tên TestEXT_<mã>.
    - SAI: ghi bằng chứng file:dòng.
    - MỘT PHẦN: sửa phần đúng.
    - ĐÃ SỬA TRƯỚC: ghi bằng chứng file:dòng.
