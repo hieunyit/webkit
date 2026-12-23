@@ -170,7 +170,7 @@ helm upgrade --install webkit deploy/helm/webkit -n <ns> -f my-values.yaml
 ```
 
 Trước khi cài: tạo Secret ứng dụng (`secrets.existingSecret`) và Secret `webkit-migrate-secrets` chứa
-`WEBKIT_DB_MIGRATE_URL`. Vận hành, rollback, xoay khoá, backup/PITR, cảnh báo: [docs/runbook.md](docs/runbook.md).
+`WEBKIT_DB_MIGRATE_URL`. Đang nâng cấp bản đã cài: đọc [hướng dẫn nâng cấp](docs/guides/upgrading.md) trước. Vận hành, rollback, xoay khoá, backup/PITR, cảnh báo: [docs/runbook.md](docs/runbook.md).
 
 ## Kiểm thử
 
@@ -223,6 +223,8 @@ Makefile             build/test/lint/gen-api qua Docker
 - [docs/guides/module-authoring.md](docs/guides/module-authoring.md), [docs/guides/bulk-actions.md](docs/guides/bulk-actions.md), [docs/guides/public-api.md](docs/guides/public-api.md)
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md): quy ước code và API
 - [docs/runbook.md](docs/runbook.md): vận hành
+- [docs/reference/config.md](docs/reference/config.md): mọi key cấu hình và biến `WEBKIT_*` tương ứng (sinh từ mã)
+- [docs/guides/upgrading.md](docs/guides/upgrading.md): nâng cấp, thay đổi phá vỡ và rollback
 - [docs/PERF.md](docs/PERF.md): hiệu năng và sizing
 - [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md), [docs/DECISIONS.md](docs/DECISIONS.md)
 - [docs/COMPLIANCE.md](docs/COMPLIANCE.md): độ phủ so với spec (`docs/spec.md`)
