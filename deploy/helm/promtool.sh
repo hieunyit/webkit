@@ -8,8 +8,14 @@ img="${PROMTOOL_IMAGE:-ghcr.io/prometheus/prometheus:v3.16.0@sha256:a85a695dd236
 helm="${HELM:-helm}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+# Thresholds the unit tests assert boundaries against are pinned here (= the chart defaults when written), so tuning a
+# default in values.yaml does not move the tests. The namespace is pinned because the certificate rules select on it.
+pins=metrics.prometheusRule.thresholds.error5xxRate=0.01,metrics.prometheusRule.thresholds.p95LatencySeconds=0.3
+pins+=,metrics.prometheusRule.thresholds.jobQueueBacklog=500,metrics.prometheusRule.thresholds.failedLoginsPer5m=50
+pins+=,metrics.prometheusRule.slo.availability=0.995
+pins+=,monitoring.certManagerAlerts.warnDays=21,monitoring.certManagerAlerts.criticalDays=7
 # shellcheck disable=SC2086 # HELM may be a docker run prefix
-$helm template w "$here/webkit" --set secrets.existingSecret=s --set pluginDB.existingSecret=p --set metrics.prometheusRule.enabled=true \
+$helm template w "$here/webkit" -n webkit-test --set "$pins" --set secrets.existingSecret=s --set pluginDB.existingSecret=p --set metrics.prometheusRule.enabled=true \
   --set monitoring.certManagerAlerts.enabled=true -s templates/prometheusrule.yaml |
   sed -n '/^spec:/,$p' | sed '1d; s/^  //' >"$work/rules.rendered.yaml"
 grep -q '^groups:' "$work/rules.rendered.yaml" || { echo "promtool.sh: no rule groups rendered" >&2; exit 1; }

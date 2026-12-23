@@ -196,8 +196,10 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 	}
 	list := make([]rawRow, 0, len(rawRows))
 	for _, rr := range rawRows {
-		m := map[string]string{}
-		_ = json.Unmarshal(rr.RawData, &m)
+		m, err := decodeStored[map[string]string](rr.RawData, fmt.Sprintf("stored data of row %d is unreadable", rr.Line))
+		if err != nil {
+			return s.failImport(ctx, importID, err)
+		}
 		list = append(list, rawRow{line: int(rr.Line), data: m})
 	}
 
@@ -207,8 +209,10 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 	if scopeMod != nil && scopeKind != nil && scopeID != nil {
 		scopeRef = &module.ScopeRef{Module: *scopeMod, Kind: *scopeKind, ID: *scopeID}
 	}
-	params := map[string]any{}
-	_ = json.Unmarshal(paramsRaw, &params)
+	params, err := decodeStored[map[string]any](paramsRaw, unreadableParams)
+	if err != nil {
+		return s.failImport(ctx, importID, err)
+	}
 	req := module.ImportRequest{Mode: imp.Mode, Scope: scopeRef, Params: params}
 
 	// Validation reads business data on the creator's behalf (EXTERNAL-7 #5), so it needs the same authority as the commit.
@@ -320,8 +324,10 @@ func (s *Service) CommitImport(ctx context.Context, importID uuid.UUID, skipErro
 	if scopeMod != nil && scopeKind != nil && scopeID != nil {
 		scopeRef = &module.ScopeRef{Module: *scopeMod, Kind: *scopeKind, ID: *scopeID}
 	}
-	params := map[string]any{}
-	_ = json.Unmarshal(paramsRaw, &params)
+	params, err := decodeStored[map[string]any](paramsRaw, unreadableParams)
+	if err != nil {
+		return s.failImport(ctx, importID, err)
+	}
 	req := module.ImportRequest{Mode: imp.Mode, Scope: scopeRef, Params: params}
 
 	// EXT M6: authority is re-checked when the commit runs (it may be minutes after validation): the creator must
@@ -352,9 +358,11 @@ func (s *Service) CommitImport(ctx context.Context, importID uuid.UUID, skipErro
 	}
 	items := make([]commitItem, 0, len(rawRows))
 	for _, rr := range rawRows {
-		it := commitItem{line: int(rr.Line), status: rr.Status, data: map[string]string{}}
-		_ = json.Unmarshal(rr.RawData, &it.data)
-		items = append(items, it)
+		data, err := decodeStored[map[string]string](rr.RawData, fmt.Sprintf("stored data of row %d is unreadable", rr.Line))
+		if err != nil {
+			return s.failImport(ctx, importID, err)
+		}
+		items = append(items, commitItem{line: int(rr.Line), status: rr.Status, data: data})
 	}
 
 	batchID, err := uuid.NewV7()
@@ -477,8 +485,10 @@ func (s *Service) RunExport(ctx context.Context, exportID uuid.UUID) error {
 	if s.KindGate("export", kindCode) != nil { // P5: the plugin of this kind was disabled/tripped meanwhile
 		return s.failExport(ctx, exportID, publicMsg("plugin_disabled: the plugin of export kind "+kindCode+" is not enabled"))
 	}
-	params := map[string]any{}
-	_ = json.Unmarshal(filterRaw, &params)
+	params, err := decodeStored[map[string]any](filterRaw, "stored export filter is unreadable")
+	if err != nil { // never export with an empty filter: that returns every row
+		return s.failExport(ctx, exportID, err)
+	}
 	actCtx := jobActor(ctx, createdBy, exp.TokenRestriction)
 	// EXTERNAL-7 #5: as for imports, the job may run long after the request: creator, token and permission are re-checked.
 	if err := s.recheckAuthority(actCtx, createdBy, exp.TokenRestriction, kind.Permission(), nil); err != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -143,9 +144,7 @@ func (s *Service) audit(ctx context.Context, tx pgx.Tx, action, targetType strin
 // auditOutcome records a failed/denied attempt in its own transaction (AUD-02). It never masks the caller's error.
 // email (the attempted login) goes to audit_pii only; userID may be uuid.Nil for unknown accounts.
 func (s *Service) auditOutcome(ctx context.Context, result, action string, userID uuid.UUID, email string, meta ReqMeta, changes map[string]any) {
-	rec, ok := s.Audit.(interface {
-		RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-	})
+	rec, ok := auditport.Outcome(s.Audit)
 	if !ok {
 		return
 	}

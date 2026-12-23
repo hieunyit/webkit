@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -80,9 +81,7 @@ func (s *Service) flushHumanAudit(ctx context.Context) {
 	if dropped > 0 {
 		s.Log.Warn("human_tx audit entries dropped", "count", dropped)
 	}
-	rec, ok := s.Audit.(interface {
-		RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-	})
+	rec, ok := auditport.Outcome(s.Audit)
 	if !ok {
 		return
 	}

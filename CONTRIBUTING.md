@@ -1,0 +1,78 @@
+# Đóng góp cho webkit
+
+Repo [chưa được cấp phép](README.md#giấy-phép). Lỗ hổng bảo mật báo theo [SECURITY.md](SECURITY.md), không mở issue.
+
+## Chuẩn bị
+
+Bạn cần Docker, Node.js ≥ 20 (CI dùng 24) và `make`. Các lệnh Go chạy trong image `golang:1.26`, nên không cần cài Go.
+Phiên bản đầy đủ: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Dựng môi trường dev: [README](README.md#bắt-đầu-nhanh).
+
+Đọc [luật cứng hay vấp](docs/ai/RULES.md#luật-cứng-hay-vấp) trước khi sửa (áp dụng cho cả người và coding agent).
+[docs/ai/INDEX.md](docs/ai/INDEX.md) chỉ tài liệu theo nhiệm vụ; coding agent bắt đầu từ [AGENTS.md](AGENTS.md).
+
+## Quy trình
+
+1. Tạo nhánh từ `master`. Không push thẳng lên `master`.
+2. Sửa nguồn trước, rồi chạy generator ([lệnh theo phạm vi](docs/ai/TASKS.md)). Không sửa tay mã sinh, không sửa
+   migration đã có.
+3. Chạy kiểm tra sát thay đổi trên máy.
+4. Mở pull request vào `master`. Mọi thay đổi đi qua PR, và mọi thảo luận trên PR phải được giải quyết trước khi merge.
+5. Thay đổi chỉ được coi là đã kiểm chứng khi CI trên PR xanh. Kiểm tra trên máy không thay CI.
+
+## Kiểm tra trên máy
+
+| Phạm vi | Lệnh (chạy từ gốc repo) |
+|---|---|
+| Go: build, lint | `make build`, `make lint` |
+| Go: test không cần database | `make test` |
+| API lõi (`api/core.openapi.yaml`) | `make gen-api`, `make check-gen-api`, `npm --prefix web run gen:api`, `npm --prefix web run check:api` |
+| Catalog `core_api` | `make core-api-gen`, `make core-api-check`, `make core-api-compat BASE=origin/master` |
+| Web | `cd web && npm ci && npm run verify` |
+| Plugin | `make plugin-sync`, `make plugin-preflight`, `make plugin-check` (tính năng plugin mới đang tạm dừng) |
+
+`make test` không nối được tới Postgres trên máy, vì container không dùng mạng của host. Để chạy test cần database, tạo
+một database riêng cho test (tên phải chứa từ `test`, test sẽ xoá schema `core` trong đó) rồi chạy Docker trực tiếp (Linux):
+
+```sh
+docker compose up -d db redis
+docker compose exec -T db createdb -U webkit webkit_test   # một lần
+docker run --rm -v "$PWD":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false --network host \
+  -e WEBKIT_TEST_DB='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disable' \
+  -e WEBKIT_TEST_DB_URL='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disable' \
+  -e WEBKIT_TEST_REDIS='redis://localhost:6379/0' \
+  golang:1.26 go test -p 1 -count=1 ./...
+```
+
+Không trỏ `WEBKIT_TEST_DB` vào database `webkit` (dữ liệu dev). Test cần database bị skip khi thiếu biến này; thêm `-v`
+để thấy.
+
+## Pull request
+
+- Một PR giải quyết một việc. Mô tả lý do, cách đã kiểm và phần chưa kiểm.
+- Commit message ngắn, nói rõ thay đổi (tiếng Anh hoặc tiếng Việt).
+- Thay đổi người dùng nhìn thấy: thêm một dòng vào `CHANGELOG.md`, dưới `## [Unreleased]`, mục `### Sửa lỗi`,
+  `### Thêm` hoặc `### Thay đổi`.
+- Sửa `web/packages/**`: thêm changeset (`cd web && npm run changeset`, xem
+  [docs/RELEASING.md](docs/RELEASING.md#2-gói-npm-bằng-changesets)).
+- Sửa OpenAPI: thêm mục `x-changelog`.
+- Thông điệp lỗi API viết bằng tiếng Anh, `code` ổn định.
+- Quyết định thiết kế hoặc thay đổi phá vỡ: thêm mục mới ở cuối [docs/DECISIONS.md](docs/DECISIONS.md), không viết lại
+  mục cũ.
+- Không nới scanner hay lint để qua CI (allowlist, `|| true`, `continue-on-error`). Cần nới thì hỏi người duyệt trước.
+
+## CI
+
+Branch protection của `master` yêu cầu 13 check của [ci.yml](.github/workflows/ci.yml) phải xanh. Danh sách lưu tại
+[.github/branch-protection.json](.github/branch-protection.json):
+
+- Lint (Go, Web, OpenAPI Spectral, Helm); actionlint
+- OpenAPI Breaking Change Check (oasdiff); core_api catalog compatibility
+- Rolling upgrade and image rollback
+- Go Unit & Integration Tests
+- Plugins (webkit-plugin check); Plugins (generated CRUD sample)
+- Frontend Tests & Bundle Budget
+- API Contract (Schemathesis) & E2E; E2E real; Contract fuzz (schemathesis)
+- Security Scan (SEC-16 & SEC-24)
+
+Dự kiến các check này sẽ gom vào một check `ci-gate`; cho đến khi đó, danh sách trên có hiệu lực. CI còn chạy các job
+khác trên PR (changeset, build image, DAST). Chúng không nằm trong danh sách bắt buộc, nhưng job đỏ vẫn cần được xử lý.
