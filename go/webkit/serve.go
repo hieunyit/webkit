@@ -253,6 +253,7 @@ func spaChain(dir string, secure middleware.SecurityHeadersOptions) http.Handler
 func spaHandler(dir string) http.Handler {
 	root := http.Dir(dir)
 	fsrv := http.FileServer(root)
+	sums := &sourceSums{}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := path.Clean("/" + r.URL.Path) // R2-S7: resolve ./ and ../ before any filesystem access
 		if strings.ContainsRune(r.URL.Path, 0) {
@@ -269,7 +270,7 @@ func spaHandler(dir string) http.Handler {
 		}
 		if st, err := os.Stat(dir + p); err != nil || st.IsDir() { // #nosec G703 -- p is path.Clean of an absolute path
 			w.Header().Set("Cache-Control", "no-cache")
-			if servePrecompressed(w, r, root, "/index.html") {
+			if servePrecompressed(w, r, root, sums, "/index.html") {
 				return
 			}
 			http.ServeFile(w, r, dir+"/index.html")
@@ -277,7 +278,7 @@ func spaHandler(dir string) http.Handler {
 		}
 		if strings.HasPrefix(p, "/assets/") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			if servePrecompressed(w, r, root, p) {
+			if servePrecompressed(w, r, root, sums, p) {
 				return
 			}
 		}

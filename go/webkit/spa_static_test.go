@@ -135,6 +135,27 @@ func TestPRF04_PrecompressedStatic(t *testing.T) {
 			t.Errorf("%s variant: Content-Length %q", method, got)
 		}
 	}
+	// A source is hashed once, and again only after its size or modification time changes.
+	hashed := 0
+	onSourceHash = func(string) { hashed++ }
+	t.Cleanup(func() { onSourceHash = func(string) {} })
+	h = spaHandler(dir) // a fresh cache
+	get := func() string {
+		return do(http.MethodGet, "/assets/app.js", map[string]string{"Accept-Encoding": "gzip"}).Header().Get("Content-Encoding")
+	}
+	if first, second := get(), get(); first != "gzip" || second != "gzip" || hashed != 1 {
+		t.Errorf("cached: %q %q, hashed %d times", first, second, hashed)
+	}
+	write("assets/app.js", strings.Replace(js, "x", "y", 1)) // same size, new time
+	later := time.Now().Add(2 * time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "assets/app.js"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if first, second := get(), get(); first != "" || second != "" || hashed != 2 {
+		t.Errorf("after an edit: %q %q, hashed %d times", first, second, hashed)
+	}
+	write("assets/app.js", js)
+
 	// The variants and their neighbours are not addressable by name.
 	for _, p := range []string{"/assets/app.js.gz", "/assets/app.js.br", "/index.html.gz", "/favicon.svg.gz", "/missing.br", "/assets/app.js.gz/"} {
 		if got := do(http.MethodGet, p, map[string]string{"Accept-Encoding": "gzip"}); got.Code != http.StatusNotFound {
