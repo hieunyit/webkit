@@ -807,8 +807,8 @@ func (s *Service) mergeBase(ctx context.Context, key string, def module.SettingD
 	return s.current(ctx, key, def)
 }
 
-// current is the value an update of key is merged into. A stored value that cannot be read counts as the default, so
-// an update repairs it: what is stored afterwards is the default with the fields of the request.
+// current is the value an update of key is merged into. A stored value that cannot be read counts as what GET shows
+// for it, so an update repairs it and never writes a looser policy than the one in force.
 func (s *Service) current(ctx context.Context, key string, def module.SettingDef) (any, error) {
 	raw, err := s.Get(ctx, key)
 	if err != nil || len(raw) == 0 {
@@ -819,14 +819,14 @@ func (s *Service) current(ctx context.Context, key string, def module.SettingDef
 		return cur, nil
 	}
 	s.recordUnreadable(ctx, key, err)
-	s.mu.RLock()
-	fallback := s.defaultFor(key, def)
-	s.mu.RUnlock()
+	// Through JSON, so the value has the types a stored one decodes to (the schema check expects those).
+	b, err := json.Marshal(s.enforcedValue(key, raw, def))
+	if err != nil {
+		return nil, apierr.Internal(fmt.Errorf("value in force of setting %s: %w", key, err))
+	}
 	var out any
-	if len(fallback) > 0 {
-		if err := json.Unmarshal(fallback, &out); err != nil {
-			return nil, apierr.Internal(fmt.Errorf("default of setting %s: %w", key, err))
-		}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, apierr.Internal(fmt.Errorf("value in force of setting %s: %w", key, err))
 	}
 	return out, nil
 }

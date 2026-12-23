@@ -110,11 +110,11 @@ func TestUnreadableStoredSetting(t *testing.T) {
 		t.Fatalf("unreadable settings counted %v times, want 3", count()-before)
 	}
 
-	// A partial patch, as the System page sends it, repairs a corrupt key: the default plus what was written.
+	// A partial patch, as the System page sends it, repairs a corrupt key: the value shown plus what was written.
 	w := do(http.MethodPatch, `{"core":{"session":{"idle_timeout_seconds":900},"password_policy":{"min_length":16}}}`, `"v1"`)
 	got = core(w)
-	want(got["session"], map[string]any{"absolute_timeout_seconds": 28800, "idle_timeout_seconds": 900, "mfa_required": true})
-	stored("core.session", `{"absolute_timeout_seconds":28800,"idle_timeout_seconds":900,"mfa_required":true}`)
+	want(got["session"], map[string]any{"absolute_timeout_seconds": 43200, "idle_timeout_seconds": 900, "mfa_required": true})
+	stored("core.session", `{"absolute_timeout_seconds":43200,"idle_timeout_seconds":900,"mfa_required":true}`)
 	stored("core.password_policy", `{"check_breached":true,"max_age_days":0,"min_length":16}`)
 
 	// null removes the override, the default applies again.
@@ -131,5 +131,30 @@ func TestUnreadableStoredSetting(t *testing.T) {
 	raw, ferrs, err := smod.Service().MergeAndValidate(ctx, "/core/banner", "core.banner", map[string]any{"enabled": true})
 	if err != nil || len(ferrs) != 0 || !strings.Contains(string(raw), `"enabled":true`) || !strings.Contains(string(raw), `"level":"info"`) {
 		t.Fatalf("MergeAndValidate: raw=%s ferrs=%v err=%v", raw, ferrs, err)
+	}
+}
+
+// With a looser yaml, a partial patch over an unreadable core.session stores the strict values GET showed, not the
+// yaml ones.
+func TestRepairOfUnreadableSessionKeepsStrictValues(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	_, do := buildSettingsApp(t, loadCfg(t, `
+app: {name: Demo, base_url: "http://localhost:8080", deploy_env: dev}
+policies: {mfa_required: false, session_idle: 2h, session_absolute: 48h}
+`))
+	// After the app is built: building it empties the settings table.
+	if _, err := pool.Exec(ctx, `INSERT INTO core.system_settings(key,value) VALUES('core.session','{"idle_timeout_seconds":1e400}'::jsonb)`); err != nil {
+		t.Fatal(err)
+	}
+	w := do(http.MethodPatch, "/api/v1/settings", `{"core":{"session":{"idle_timeout_seconds":900}}}`, `"v1"`)
+	if w.Code != 200 {
+		t.Fatalf("PATCH: %d %s", w.Code, w.Body.String())
+	}
+	var same bool
+	var got string
+	if err := pool.QueryRow(ctx, `SELECT value='{"absolute_timeout_seconds":43200,"idle_timeout_seconds":900,"mfa_required":true}'::jsonb, value::text
+		FROM core.system_settings WHERE key='core.session'`).Scan(&same, &got); err != nil || !same {
+		t.Fatalf("stored %s (err=%v)", got, err)
 	}
 }
