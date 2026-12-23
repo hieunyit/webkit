@@ -688,6 +688,12 @@ Chi tiết: plugin-contract.md mục R.
 - **Không có keyring** (`TOTPKeys` nil, chỉ có trong test dựng `Config` tay): tạo mã trả lỗi (đóng khi lỗi); kiểm tra chỉ còn nhánh sha256 cũ.
 ## 2026-12-23: nén response (PRF-03)
 - Không dùng gzip middleware on-the-fly cho API (BREACH, export streaming, CPU/RSS); nén ở ingress/CDN, loại trừ route chứa secret; asset tĩnh tiền nén ở build (PRF-04). Chi tiết và danh sách route: `docs/adr/ADR-response-compression.md`.
+## 2026-12-23: một nguồn cho bundle budget (PRF-05)
+- Gate duy nhất là `web/scripts/check-budget.mjs` (`npm run check:budget`, hằng `BUDGET_KB = 152`, tổng gzip từng file JS trong `index.html`). Bỏ step CI "200 KB" (đo `index-*.js` bằng một gzip gộp, lỏng hơn và trùng lặp). 152 KB là ngưỡng nội bộ chặt hơn spec 9.2 (200 KB), không mâu thuẫn.
+- Nâng budget phải kèm mục giải trình trong file này (không đổi lặng lẽ trong CI). `BUNDLE_BUDGET_KB` chỉ để thử cục bộ và bị bỏ qua khi `CI` được đặt.
+- Đo lại trên `725e3a8`: 146,69 KB gzip, headroom 5,31 KB (3,5%). Giữ 152 KB (PRF-Q8); tăng headroom là việc của PRF-06.
 
+## 2026-12-23 (ARC-02): tầng ổn định API và đánh dấu Experimental
+- **Quyết định (mặc định chờ owner xác nhận, ARC-Q5):** thêm tầng `stable` / `experimental` / `test-support` ([docs/adr/ADR-api-stability-tiers.md](adr/ADR-api-stability-tiers.md)). Bề mặt `human_tx`, `machine_tx` (PR #89) và `CoreStats` mang dòng `// Experimental:` trong doc comment, được liệt kê ở mục "Experimental" của `docs/guides/public-api.md`; test `TestARC02_ExperimentalMarkersMatchDocs` giữ hai bên khớp. Chỉ comment và tài liệu, không đổi chữ ký.
 ## 2026-12-23 (ARC-07): chính sách trạng thái phát hành
 - **Quyết định (mặc định chờ owner xác nhận):** "đã phát hành X" khi và chỉ khi tag `vX` tồn tại trên origin; không tag thì `unreleased`. Giữ `1.0.0` làm version mục tiêu (ARC-Q2 phương án A); coi migration đã chạy ở môi trường nên cấm sửa migration tại chỗ (ARC-Q3). Chi tiết, hệ quả và điều kiện gắn tag: [docs/adr/ADR-release-state.md](adr/ADR-release-state.md) (Status: Proposed).

@@ -17,11 +17,12 @@ import (
 	"github.com/pquerna/otp/totp"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
-// Integration tests need Postgres: WEBKIT_TEST_DB_URL=postgres://postgres:x@localhost:55432/t
+// Integration tests need Postgres: WEBKIT_TEST_DB=postgres://postgres:x@localhost:55432/webkit_test
 type fixture struct {
 	s    *Service
 	pool *pgxpool.Pool
@@ -66,20 +67,14 @@ func gooseUp(t *testing.T, path string) string {
 }
 
 func newFixture(t *testing.T) *fixture {
-	url := os.Getenv("WEBKIT_TEST_DB_URL")
-	if url == "" {
-		t.Skip("WEBKIT_TEST_DB_URL not set")
-	}
+	url := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, url, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `DROP SCHEMA IF EXISTS core CASCADE`); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pool.Exec(context.Background(), `DROP SCHEMA IF EXISTS core CASCADE`) })
+	testdb.ResetCore(t, pool)
 	for _, p := range []string{"../../migrations/core/202612010000_init.sql", "../../migrations/core/202612010002_auth.sql", "../../migrations/core/202612111400_spec_contract_columns.sql"} {
 		if _, err := pool.Exec(ctx, gooseUp(t, p)); err != nil {
 			t.Fatalf("%s: %v", p, err)
