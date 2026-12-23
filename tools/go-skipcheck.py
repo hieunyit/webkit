@@ -3,14 +3,13 @@
 
 Reads `go test -json` output and counts pass/fail/skip per package. A skip counts as "missing infrastructure" when
 the test's output matches WEBKIT_TEST_(DB|DB_URL|REDIS) or "not set" (the idiom of every skip in this repo). Those
-skips make a job green without running the test, so CI reports their number; once the count is zero the check is
-enforced.
+skips make a job green without running the test, so CI fails on any of them that the allowlist does not name.
 
 Usage: tools/go-skipcheck.py test.json [--allowlist tools/go-skip-allowlist.txt] [--report-only]
 
   exit 0  no infra skip outside the allowlist, or --report-only
   exit 1  at least one infra skip outside the allowlist (the offending packages are listed)
-  exit 2  unreadable input
+  exit 2  unreadable input, or no test result at all (an empty or truncated run proves nothing)
 
 Allowlist lines: `<package import path>.<TestName>  # reason` (the module prefix github.com/hieunyit/webkit/ may be
 omitted; a parent test name covers its subtests). The reason is mandatory. The summary is also appended to
@@ -107,6 +106,9 @@ def main(argv):
     except OSError as e:
         print(e, file=sys.stderr)
         return 2
+    if not any(c["pass"] + c["fail"] + c["skip"] for c in counts.values()):
+        print(f"{a.json_file}: no test results in the input", file=sys.stderr)
+        return 0 if a.report_only else 2
     text = render(counts, offending, allowlisted)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")

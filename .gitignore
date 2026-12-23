@@ -24,3 +24,6 @@ web/test-results/
 web/test-results-real/
 web/playwright-report/
 web/e2e/real/.state.json
+
+# python
+__pycache__/

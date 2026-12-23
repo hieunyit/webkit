@@ -1,5 +1,6 @@
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -68,6 +69,22 @@ class SkipCheck(unittest.TestCase):
     def test_allowlist_entry_needs_reason(self):
         r = run(skip_missing_env(), allowlist="go/internal/x.TestNeedsDB\n")
         self.assertNotEqual(r.returncode, 0)
+
+    def test_no_test_results_is_not_a_pass(self):
+        for lines in ([], ["# build failed"], [ev("start")]):
+            self.assertEqual(run(lines).returncode, 2, lines)
+
+    def test_repo_allowlist_loads_and_every_entry_names_a_test(self):
+        root = os.path.dirname(HERE)
+        with open(os.path.join(HERE, "go-skip-allowlist.txt"), encoding="utf-8") as f:
+            entries = [ln.partition("#")[0].strip() for ln in f if ln.strip() and not ln.startswith("#")]
+        for entry in entries:
+            pkg, test = entry.rsplit(".", 1)
+            files = [n for n in os.listdir(os.path.join(root, pkg)) if n.endswith("_test.go")]
+            src = "".join(pathlib.Path(root, pkg, n).read_text(encoding="utf-8") for n in files)
+            self.assertIn(f"func {test}(", src, f"stale allowlist entry: {entry}")
+        r = run([ev("run", "TestOk"), ev("pass", "TestOk")], "--allowlist", os.path.join(HERE, "go-skip-allowlist.txt"))
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_noise_and_missing_file(self):
         r = run(["# pkg build output", "FAIL something", "{not json"] + [ev("run", "TestOk"), ev("pass", "TestOk")])

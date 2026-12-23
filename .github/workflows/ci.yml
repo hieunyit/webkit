@@ -245,6 +245,7 @@ jobs:
           # TST-02: the service-container database is called "webkit" but is disposable; without this flag the
           # testdb guard refuses DROP SCHEMA on any database whose name does not match (^|_)test($|_).
           WEBKIT_TEST_ALLOW_DROP: "1"
+          WEBKIT_TEST_REQUIRE_DB: "1" # TST-03: in this job a missing database URL fails instead of skipping
         shell: bash # explicit shell: bash -eo pipefail, so a failing `go test` is not hidden by `tee`
         run: |
           go test -json -p 1 -count=1 -race -coverpkg=./... -coverprofile=coverage.out ./... | tee test.json
@@ -252,11 +253,10 @@ jobs:
           # the DX fixture lives under plugins/_dxfix, which ./... (and _dxfix/...) skip: name the package
           go test -p 1 -count=1 -race ./plugins/_dxfix/backend
 
-      # TST-03 (report mode): how many Go tests were skipped because Postgres/Redis env was missing. Not a gate yet:
-      # continue-on-error until the count is 0 (then drop it and set WEBKIT_TEST_REQUIRE_DB=1). Allowlist: tools/go-skip-allowlist.txt
-      - name: Report Go tests skipped for missing infrastructure
+      # TST-03: fails the job when a test skipped because its env was missing (a broken Postgres/Redis must not leave
+      # this job green). Tests that need infrastructure CI does not run are listed, with a reason, in the allowlist.
+      - name: Fail on Go tests skipped for missing infrastructure
         if: always()
-        continue-on-error: true
         run: python3 tools/go-skipcheck.py test.json --allowlist tools/go-skip-allowlist.txt
 
       - name: Upload go test JSON on failure
