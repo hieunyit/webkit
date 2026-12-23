@@ -499,3 +499,39 @@ Soak 5 phút, 100 RPS (`SOAK_DUR=5m`): lỗi 0%, p50 9,2 / p95 23,5 / p99 39,4 m
 | 5 s sau tải | 27 | 82,6 |
 
 Kết luận so với tiêu chí ±30% của PRF-07: **chưa kết luận được**. Chỉ login nằm trong khoảng. Độ trễ cao hơn không tách được khỏi tải máy (lần đo P1 có load 7–12). RSS (~51 -> ~82 MiB) và goroutine lúc rảnh (19 -> 27–30) cũng cao hơn P1; chưa điều tra nguyên nhân. Cần đo lại trên máy rảnh (load < 4, 5 lượt, `DUR>=60`, soak 1–2 giờ) trước khi cập nhật số chuẩn, mở issue hồi quy hoặc đặt ngưỡng cho PRF-08..PRF-10 và PRF-02.
+
+## PRF-11: baseline worker job và dispatcher event (2026-12-23) - NHIỄU, CHỈ THAM KHẢO
+**Không dùng số nào ở mục này làm ngưỡng.** Đây là mốc "trước" cho COR-10 (timeout handler) và COR-11 (nhiều dispatcher). Khi so trước/sau, chạy cả hai bên trên cùng máy, xen kẽ, cùng lúc; đừng so với bảng này nếu tải máy khác.
+
+```
+WEBKIT_TEST_DB='postgres://webkit:webkit@localhost:5432/webkit_perf_x?sslmode=disable' \
+  go test -run '^$' -bench PRF11 -benchtime=1000x -count=5 -timeout 20m ./go/internal/core/jobs
+```
+Cần DB riêng: bench xoá (TRUNCATE) các bảng job/event, và từ chối DB không tên `webkit_perf_*`/`*test*` (trừ khi `WEBKIT_TEST_ALLOW_DROP=1`). Một lượt đầy đủ mất khoảng 8 phút trên máy đang tải. Bench đi qua API công khai và `Module.Run` (worker, dispatcher, LISTEN/NOTIFY như production, `jobs.go` không đổi).
+
+Môi trường: mã sản phẩm ở `76cd015` (đã gồm #128, đổi `TickSchedules`; bench xoá `job_schedules` nên cron không chen vào), Go 1.26 (container), Xeon E5-2696 v4 2,2 GHz 16 vCPU, Postgres 16.15 trong container dùng chung (`fsync` on, `synchronous_commit` on, `shared_buffers` 128MB), pool 10. **Load 1 phút khoảng 50 lúc đầu và cuối lượt 1000, trung bình 5 phút lên tới 76** (trên 16 lõi).
+
+`-benchtime=1000x -count=5`, trung vị (khoảng min–max của thông lượng). `claim` là thời gian câu `ClaimDueJob`/`ClaimDueDelivery` trả được một hàng. SQL/mục không tính BEGIN/COMMIT.
+
+| Kịch bản | mục/s | claim p50 / p95 ms | SQL/mục |
+|---|---|---|---|
+| job, 1 worker, handler 0 | 170 (145–185) | 0,62 / 3,2 | 3,0 |
+| job, 4 worker (mặc định), handler 0 | 422 (389–520) | 0,97 / 4,2 | 3,0 |
+| job, 8 worker, handler 0 | 530 (464–615) | 1,31 / 6,0 | 3,0 |
+| job, 4 worker, handler 10 ms | 193 (176–201) | 0,84 / 4,5 | 3,0 |
+| event, handler 0 | 148 (138–170) | 0,86 / 3,8 | 3,0 |
+| event, handler 10 ms | 54 (49–54) | 0,92 / 4,6 | 3,0 |
+| event, batch 100, handler 10 ms/lô | 2534 (1983–2920) | 1,13 / 4,1 | 0,07 |
+
+`-benchtime=10000x`, một lượt (load 1 phút 36–50): job 1/4/8 worker = 164 / 474 / 724 job/s; event handler 0 = 178 event/s; claim p95 2,8–4,5 ms. Backlog lớn hơn 10 lần không làm claim chậm đi.
+
+| Kịch bản | Kết quả (trung vị 5 lượt) |
+|---|---|
+| `EventsBehindStalled`: một subscriber khác ngủ 1 s đến hạn trước | event lành đầu tiên chờ 1069 ms (1041–1111) |
+| `IdleLatency/jobs`: commit -> handler bắt đầu, hàng đợi rỗng | p50 5,0 ms, p95 12,8 ms |
+| `IdleLatency/events` | p50 4,4 ms, p95 9,7 ms |
+
+Đọc số:
+- Chỉ có một dispatcher event, nên trần là 1 / (chi phí ghi sổ + thời gian handler): handler 10 ms cho khoảng 54 event/s (~19 ms mỗi event), và một handler treo chặn mọi subscription. COR-11 với `events.concurrency` >= 2 phải đưa `first-fast-ms` từ ~1000 xuống cỡ độ trễ rảnh, và với mặc định 1 phải giữ thông lượng, 3 SQL/event.
+- COR-10 không được thêm câu SQL nào trên đường thành công (đang là 3/mục). Kịch bản treo dùng handler tôn trọng `ctx`, nên khi có timeout ngắn hơn 1 s thì `first-fast-ms` giảm theo; handler bỏ qua `ctx` thì không bench nào ở đây bao phủ.
+- Bench chưa đo phân bố thời gian handler thực tế; để chọn timeout mặc định (Phần C6) phải lấy `webkit_job_duration_seconds` ở môi trường chạy thật. Subscriber event hiện chưa có metric thời gian.
