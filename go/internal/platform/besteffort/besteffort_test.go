@@ -72,7 +72,7 @@ func TestDoUnknownOpUsesOtherLabel(t *testing.T) {
 func TestDoWithoutLoggerAndNilContext(t *testing.T) {
 	before := count(OpNotifySend)
 	Do(context.Background(), OpNotifySend, errors.New("x")) // default slog logger
-	Do(nil, OpNotifySend, errors.New("x")) //nolint:staticcheck // SA1012: a nil context must not panic
+	Do(nil, OpNotifySend, errors.New("x"))                  //nolint:staticcheck // SA1012: a nil context must not panic
 	if got := count(OpNotifySend) - before; got != 2 {
 		t.Fatalf("counter moved by %v, want 2", got)
 	}
