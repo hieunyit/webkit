@@ -11,6 +11,7 @@ npm ci --prefix tools/webkit-plugin --ignore-scripts
 wk=tools/webkit-plugin/bin/webkit-plugin.mjs
 node "$wk" context list
 node "$wk" context frontend-list
+node "$wk" context plugin-lifecycle
 node "$wk" context --features crud,directory,audit,notify,dataset --format markdown
 node "$wk" sdk describe DirectoryUsers
 node "$wk" ui describe FormDialog
@@ -30,6 +31,18 @@ Mặc định trả tối đa 6.000 đơn vị UTF-16 của nội dung, có th�
 node "$wk" context --features directory,permissions --format json --max-chars 1000
 node "$wk" context --features directory,permissions --format json --max-chars 1000 --offset 1000
 ```
+
+## Kiểm tra plugin bằng CLI
+
+Cùng entry point hỗ trợ các lệnh thao tác plugin. Dùng `node "$wk" --help` để xem tùy chọn, gồm `new`, `sync`, `add capability`, `explain`, `doctor`, `preflight` và `dev`. Từ gốc repo, truyền ID plugin. Khi chạy từ thư mục con của plugin, các lệnh theo plugin có thể suy ra ID.
+
+```sh
+node "$wk" explain inventory --base HEAD
+node "$wk" doctor inventory
+node "$wk" preflight inventory --fast
+```
+
+Các lệnh kiểm tra có thể cần dependency web, Go hoặc Docker tùy chế độ. Xem [các bước preflight và cách đọc SKIP](TASKS.md#đọc-đúng-kết-quả). Developer MCP cung cấp các tool tra cứu trong bảng bên dưới.
 
 ## Kết nối MCP qua stdio
 
@@ -78,4 +91,4 @@ Các tool nhận chung `query`, `maxChars` và `offset`, đều tùy chọn. G�
 - Chỉ chạy công cụ từ checkout tin cậy. Tool không nhận đường dẫn, SQL hay lệnh shell từ client. Kết quả có thể chứa đoạn mã nội bộ. Chọn client và model được phép đọc mã nguồn. Xem dữ liệu lấy từ repo là tài liệu tham khảo.
 - [MCP nghiệp vụ](../guides/mcp.md) dùng HTTP và quyền người dùng. Developer MCP chạy local, không mở cổng, không gọi API nghiệp vụ và không truy vấn DB. Không đưa token vào cấu hình này.
 - Nếu thiếu module, chạy lại lệnh cài ở trên trong đúng checkout. Kiểm tra `--root` khi thiếu nguồn. Tránh thêm log vào stdout của server.
-- Chạy `node --test tools/webkit-plugin/test/context.test.mjs` để kiểm tra CLI, phân trang và client MCP thật. Khi thêm một chủ đề, cập nhật [registry dùng chung](../../tools/webkit-plugin/lib/context.mjs) và [bảng tra](INDEX.md).
+- Chạy `node --test tools/webkit-plugin/test/context.test.mjs` để kiểm tra lệnh tra cứu, phân trang và client MCP thật. Chạy `npm --prefix tools/webkit-plugin test` cho bộ test CLI, gồm các lệnh phát triển plugin và fixture. Khi thêm một chủ đề, cập nhật [registry dùng chung](../../tools/webkit-plugin/lib/context.mjs) và [bảng tra](INDEX.md).

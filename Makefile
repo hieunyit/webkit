@@ -39,6 +39,12 @@ release-check: ; node --test tools/release/*.test.mjs && node tools/release/chec
 .PHONY: docs-check
 docs-check: ; node --test tools/docs-check/docs-check.test.mjs && node tools/docs-check/docs-check.mjs
 
+# Config reference docs/reference/config.md, generated from go/platform/config/keys.go (DOCP-04). go test ./... fails
+# when it is stale.
+.PHONY: gen-config-docs check-gen-config-docs
+gen-config-docs: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e GOCACHE=/tmp/gocache -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false -e WEBKIT_CONFIG_DOC_UPDATE=1 $(GO_IMG) go test -count=1 -run TestConfigReferenceUpToDate ./go/platform/config
+check-gen-config-docs: ; $(DOCKER_GO) go test -count=1 -run TestConfigReferenceUpToDate ./go/platform/config
+
 # PrometheusRule: render the chart, promtool check rules + unit tests (deploy/helm/webkit/tests/prometheusrule.test.yaml).
 # helm runs from the pinned alpine/helm image unless HELM is set (e.g. HELM=helm); promtool from PATH or the official Prometheus GHCR image (pinned in the script).
 HELM_IMG ?= alpine/helm:3.16.3@sha256:ed9dfc49d43d034df3f9880eb777caf0183e5156508672478b80412c63f3db4f

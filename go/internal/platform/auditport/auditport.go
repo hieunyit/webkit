@@ -2,6 +2,9 @@
 // entries written in their own transaction for events that have no business transaction to join (AUD-02). They are
 // not part of module.Audit because plugin code never calls them. App.Build refuses a Deps.Audit that lacks them
 // when the core audit component is present, so a decorator cannot silently switch this auditing off.
+//
+// deferred.go holds the batch context values (batch_id, deferred appends) shared by the core audit service and the
+// public batch package.
 package auditport
 
 import (

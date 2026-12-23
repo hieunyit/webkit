@@ -581,7 +581,7 @@ objects:
     requires_active: true
     lifecycle: {status: experimental}
     introduced_in: 202612290503_human_tx_authorization.sql
-    defined_in: 202612290505_machine_tx_authorization.sql
+    defined_in: 202612290701_human_require_scope_module.sql
 
   - id: machine_require
     kind: function

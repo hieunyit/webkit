@@ -81,7 +81,8 @@ func (s *Service) factorSecret(id uuid.UUID, ct []byte, ver int) (string, error)
 }
 
 // ConfirmTOTPFactor activates an unconfirmed factor after a valid code.
-func (s *Service) ConfirmTOTPFactor(ctx context.Context, userID, factorID uuid.UUID, code string) (bool, error) {
+// then runs in the transaction that confirms the factor: its error leaves the factor unconfirmed.
+func (s *Service) ConfirmTOTPFactor(ctx context.Context, userID, factorID uuid.UUID, code string, then ...func(pgx.Tx) error) (bool, error) {
 	f, err := s.q().FactorPendingSecret(ctx, store.FactorPendingSecretParams{ID: factorID, UserID: userID})
 	if err != nil {
 		if db.IsNoRows(err) {
@@ -97,7 +98,12 @@ func (s *Service) ConfirmTOTPFactor(ctx context.Context, userID, factorID uuid.U
 	if !ok {
 		return false, nil
 	}
-	err = s.q().FactorConfirmTOTP(ctx, store.FactorConfirmTOTPParams{ID: factorID, Step: step})
+	err = s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		if err := store.New(tx).FactorConfirmTOTP(ctx, store.FactorConfirmTOTPParams{ID: factorID, Step: step}); err != nil {
+			return err
+		}
+		return runAll(tx, then)
+	})
 	return err == nil, err
 }
 
@@ -324,7 +330,8 @@ func (s *Service) BeginWebAuthnRegistration(ctx context.Context, userID uuid.UUI
 	return id, opts, b, nil
 }
 
-func (s *Service) FinishWebAuthnRegistration(ctx context.Context, userID, factorID uuid.UUID, sessionData, attestation []byte) error {
+// then runs in the transaction that stores the credential, as in ConfirmTOTPFactor.
+func (s *Service) FinishWebAuthnRegistration(ctx context.Context, userID, factorID uuid.UUID, sessionData, attestation []byte, then ...func(pgx.Tx) error) error {
 	if s.wa == nil {
 		return errWebAuthnOff
 	}
@@ -355,8 +362,20 @@ func (s *Service) FinishWebAuthnRegistration(ctx context.Context, userID, factor
 		if n == 0 {
 			return apierr.New("not_found")
 		}
-		return q.WebAuthnCredentialInsert(ctx, store.WebAuthnCredentialInsertParams{FactorID: factorID, CredentialID: cred.ID, Credential: cj})
+		if err := q.WebAuthnCredentialInsert(ctx, store.WebAuthnCredentialInsertParams{FactorID: factorID, CredentialID: cred.ID, Credential: cj}); err != nil {
+			return err
+		}
+		return runAll(tx, then)
 	})
+}
+
+func runAll(tx pgx.Tx, fns []func(pgx.Tx) error) error {
+	for _, fn := range fns {
+		if err := fn(tx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // BeginWebAuthnLogin returns request options + session data for the MFA step.

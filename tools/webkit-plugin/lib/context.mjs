@@ -5,7 +5,7 @@ import path from 'node:path';
 import { CliError, yaml } from './util.mjs';
 
 const topics = {
-  ...Object.fromEntries('crud database directory permissions audit jobs events storage datasets notifications'
+  ...Object.fromEntries('crud database directory permissions audit jobs events storage datasets notifications plugin-lifecycle'
     .split(' ').map(id => [id, 'backend/' + id])),
   'frontend-list': 'frontend/list-page', 'frontend-detail': 'frontend/detail-page',
   'frontend-form': 'frontend/form-dialog', 'frontend-permissions': 'frontend/permissions',

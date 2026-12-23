@@ -1,0 +1,75 @@
+# Who owns each table of schema core, and who else writes it (ARC-12, level 1).
+# Every table created by go/internal/migrations/core needs an entry here (ownership_test.go).
+#   owner:   the Go component (directory under go/) that decides the table's schema and write rules.
+#   writers: the other writers: Go components, and database functions as "sql:<schema>.<function>".
+# writers is for review before a schema change; it is not checked against the queries (level 2 is not implemented).
+# How to use it: docs/architecture/core-table-ownership.md.
+tables:
+  anonymization_requests: {owner: internal/core/privacy, writers: []}
+  api_tokens: {owner: internal/core/auth, writers: [internal/core/iam, internal/core/privacy]}
+  audit_chain_head: {owner: internal/core/audit, writers: [sql:core_api.audit_append]}
+  audit_events: {owner: internal/core/audit, writers: [sql:core_api.audit_append]}
+  audit_hash_epoch: {owner: internal/core/audit, writers: []}
+  audit_pii: {owner: internal/core/audit, writers: [internal/core/privacy, sql:core_api.audit_append]}
+  audit_plugin_pending: {owner: internal/core/audit, writers: [internal/core/privacy, sql:core_api.audit_append]}
+  audit_plugin_quarantine: {owner: internal/core/audit, writers: [internal/core/privacy]}
+  auth_throttle: {owner: internal/core/auth, writers: [internal/core/jobs, internal/core/privacy]}
+  credentials: {owner: internal/core/auth, writers: [internal/core/iam, internal/core/privacy]}
+  email_changes: {owner: internal/core/auth, writers: [internal/core/iam, internal/core/jobs, internal/core/privacy]}
+  email_templates: {owner: internal/core/notify, writers: []}
+  event_deliveries: {owner: internal/core/jobs, writers: [internal/core/audit, internal/core/privacy, sql:core_api.audit_append, sql:core_api.publish_event]}
+  event_subscriptions: {owner: internal/platform/pluginiso, writers: []}
+  exports: {owner: internal/core/dataio, writers: [internal/core/privacy]}
+  exports_chunks: {owner: internal/core/dataio, writers: [internal/core/privacy]}
+  group_members: {owner: internal/core/iam, writers: [internal/core/sso]}
+  group_name_words: {owner: internal/core/iam, writers: [sql:core.group_name_words_sync]}
+  groups: {owner: internal/core/iam, writers: [internal/core/sso]}
+  human_tx_proofs: {owner: internal/core/auth, writers: [internal/core/privacy, sql:core_api.human_require]}
+  idempotency_keys: {owner: platform/idempotency, writers: [internal/core/jobs, internal/core/privacy]}
+  identities: {owner: internal/core/sso, writers: [internal/core/privacy]}
+  idp_group_mappings: {owner: internal/core/sso, writers: []}
+  import_rows: {owner: internal/core/dataio, writers: [internal/core/privacy]}
+  imports: {owner: internal/core/dataio, writers: [internal/core/privacy]}
+  invitations: {owner: internal/core/auth, writers: [internal/core/iam, internal/core/jobs, internal/core/privacy]}
+  job_schedules: {owner: internal/core/jobs, writers: []}
+  jobs: {owner: internal/core/jobs, writers: [internal/core/privacy, webkit, sql:core_api.enqueue_job, sql:core_api.notify_send]}
+  known_devices: {owner: internal/core/auth, writers: [internal/core/privacy]}
+  locks: {owner: internal/migrations, writers: [internal/core/privacy, internal/core/rbac, internal/platform/pluginiso, internal/plugins]}
+  login_events: {owner: internal/core/auth, writers: [internal/core/jobs, internal/core/privacy]}
+  machine_credentials: {owner: internal/core/auth, writers: [internal/core/privacy, sql:core_api.machine_require, sql:core.machine_retire]}
+  machine_tx_proofs: {owner: internal/core/auth, writers: [internal/core/privacy, sql:core_api.machine_require]}
+  mfa_factors: {owner: internal/core/auth, writers: [internal/core/iam, internal/core/privacy, webkit]}
+  notification_preferences: {owner: internal/core/notify, writers: []}
+  notifications: {owner: internal/core/notify, writers: [internal/core/privacy]}
+  outbox_events: {owner: internal/core/jobs, writers: [internal/core/audit, internal/core/privacy, sql:core_api.audit_append, sql:core_api.publish_event]}
+  password_resets: {owner: internal/core/auth, writers: [internal/core/iam, internal/core/jobs, internal/core/privacy]}
+  permissions: {owner: internal/core/rbac, writers: []}
+  plugin_grants: {owner: internal/platform/pluginiso, writers: []}
+  plugin_integrations: {owner: internal/plugins, writers: []}
+  plugin_migrating: {owner: internal/plugins, writers: [internal/platform/pluginiso]}
+  plugin_notify_rate: {owner: internal/plugins, writers: [sql:core_api.notify_send]}
+  plugin_read_grants: {owner: internal/platform/pluginiso, writers: []}
+  plugins: {owner: internal/plugins, writers: [webkit]}
+  privacy_acknowledgements: {owner: internal/core/privacy, writers: []}
+  privacy_notices: {owner: internal/core/privacy, writers: []}
+  rate_limits: {owner: internal/platform/ratelimit, writers: [internal/core/privacy]}
+  recovery_codes: {owner: internal/core/auth, writers: [internal/core/iam, internal/core/privacy]}
+  reports: {owner: internal/core/reports, writers: []}
+  role_bindings: {owner: internal/core/rbac, writers: [internal/core/iam, internal/core/sso, webkit]}
+  role_permissions: {owner: internal/core/rbac, writers: []}
+  roles: {owner: internal/core/rbac, writers: []}
+  saved_filters: {owner: internal/core/search, writers: []}
+  scim_tokens: {owner: internal/core/sso, writers: [internal/core/privacy]}
+  service_account_controllers: {owner: internal/core/iam, writers: []}
+  service_accounts: {owner: internal/core/iam, writers: []}
+  sessions: {owner: internal/core/auth, writers: [internal/core/iam, internal/core/jobs, internal/core/me, internal/core/privacy, internal/core/rbac, internal/core/sso]}
+  storage_chunks: {owner: internal/core/storage, writers: []}
+  storage_namespaces: {owner: internal/core/storage, writers: []}
+  storage_objects: {owner: internal/core/storage, writers: []}
+  system_settings: {owner: internal/core/settings, writers: [internal/core/privacy]}
+  system_settings_meta: {owner: internal/core/settings, writers: []}
+  user_name_words: {owner: internal/core/iam, writers: [sql:core.user_name_words_sync]}
+  user_preferences: {owner: internal/core/me, writers: []}
+  user_privacy_keys: {owner: internal/core/privacy, writers: []}
+  users: {owner: internal/core/iam, writers: [internal/core/auth, internal/core/me, internal/core/privacy, internal/core/rbac, internal/core/sso, webkit]}
+  webauthn_credentials: {owner: internal/core/auth, writers: []}

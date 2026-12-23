@@ -498,7 +498,7 @@ jobs:
         working-directory: web
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
-          npm test --if-present
+          npm test -- --coverage # TST-08: fails below the thresholds in web/vitest.config.ts
           npm run build --if-present
           npm run check:budget
           node --test scripts/api-surface.test.mjs
