@@ -36,4 +36,7 @@
 /go/webkit/                     @hieunyit
 /go/internal/migrations/        @hieunyit
 /.github/workflows/             @hieunyit
+# ARC-03: the signature snapshot of the public Go API and the classifier that gates it.
+/go/internal/apisurface/        @hieunyit
+/tools/apisurface/              @hieunyit
 /tools/go-skip-allowlist.txt @hieunyit

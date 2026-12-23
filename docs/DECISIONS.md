@@ -704,5 +704,13 @@ Chi tiết: plugin-contract.md mục R.
 
 ## 2026-12-23 (ARC-01, DOCP-05): một nguồn cho danh sách gói public và tầng
 - **Quyết định:** `public` trong `go/internal/apisurface/apisurface_test.go` là nguồn duy nhất (20 gói, mỗi gói có Tier); bảng ở `docs/guides/public-api.md` có cột Tier và phải khớp, README/COMPATIBILITY/module-authoring trỏ về bảng thay vì ghi số. Test `docs_test.go` làm drift thành lỗi. Phân tầng theo mặc định ARC-Q1 (chờ owner xác nhận): `platform/dataset`, `platform/upload` stable; `platform/twophase` experimental; `module/moduletest`, `testkit`, `testkit/contract` test-support. Các dòng cũ trong file này nói "15 gói" là ghi chép lịch sử, giữ nguyên.
+
+## 2026-12-23 (ARC-05): chính sách tiến hoá interface public
+- **Quyết định:** mỗi interface export của gói public là `impl:framework` (khung cài đặt, được thêm method ở MINOR) hoặc `impl:user` (downstream cài đặt, không thêm method trong một major) ([docs/adr/ADR-interface-evolution.md](adr/ADR-interface-evolution.md)). Bảng phân loại ở `go/internal/apisurface/kinds_test.go`; test `TestARC05_EveryPublicInterfaceHasAKind` làm interface chưa phân loại thành lỗi. Không đổi chữ ký nào.
+- **Lựa chọn phân loại:** khi không chắc chọn `impl:user` (`module.Clock`, `dataset.Querier`, `idempotency.Store`).
+
+## 2026-12-23 (ARC-03): gate chữ ký Go
+- **Quyết định:** snapshot chữ ký các gói public (`go/internal/apisurface/testdata/api/`, sinh bằng `make api-surface-update`, chỉ dùng thư viện chuẩn: export data của `go list` và `go/types`) và `tools/apisurface/classify.mjs` trong job `api-breaking`. Bỏ qua gate chỉ khi PR có nhãn `api-break-approved` và thêm mục mới vào file này (ARC-Q4, mặc định).
+- **Phạm vi:** `api_coreapi.txt` sinh từ OpenAPI; khi `api/core.openapi.yaml` đổi trong cùng PR (oasdiff đã gate trước đó) thì thay đổi chỉ được báo, không chặn. Snapshot lấy theo linux/amd64, không cgo, không build tag; không ghi tên tham số và comment.
 ## 2026-12-23 (ARC-07): chính sách trạng thái phát hành
 - **Quyết định (mặc định chờ owner xác nhận):** "đã phát hành X" khi và chỉ khi tag `vX` tồn tại trên origin; không tag thì `unreleased`. Giữ `1.0.0` làm version mục tiêu (ARC-Q2 phương án A); coi migration đã chạy ở môi trường nên cấm sửa migration tại chỗ (ARC-Q3). Chi tiết, hệ quả và điều kiện gắn tag: [docs/adr/ADR-release-state.md](adr/ADR-release-state.md) (Status: Proposed).
