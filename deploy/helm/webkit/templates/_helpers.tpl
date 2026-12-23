@@ -99,3 +99,15 @@ s3 backend every object being stored is one more: the upload itself, and what a 
 {{- printf "%dMi" $mb -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+PRF-01: profiles are served on the ops port, so the chart refuses to switch them on unless that port stays inside the
+cluster (ClusterIP) behind the NetworkPolicy.
+*/}}
+{{- define "webkit.pprofGuard" -}}
+{{- $on := eq (toString ((.Values.config.observability | default dict).pprof | default false)) "true" -}}
+{{- range .Values.extraEnv }}{{ if and (eq .name "WEBKIT_OBSERVABILITY_PPROF") (ne (lower (toString .value)) "false") }}{{ $on = true }}{{ end }}{{ end -}}
+{{- if and $on (or (ne .Values.service.type "ClusterIP") (not .Values.networkPolicy.enabled)) -}}
+{{- fail "observability.pprof needs service.type=ClusterIP and networkPolicy.enabled=true: otherwise the profiles on the ops port are reachable from outside the intended scrapers" -}}
+{{- end -}}
+{{- end }}
