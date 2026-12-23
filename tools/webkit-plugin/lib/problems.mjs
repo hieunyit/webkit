@@ -17,6 +17,7 @@ export const PROBLEMS = {
   'WEBKIT-ENV-002': { title: 'web dependencies not installed', docs: PLUGINS },
   'WEBKIT-ENV-003': { title: 'no Go toolchain', docs: PLUGINS },
   'WEBKIT-ENV-004': { title: 'git unavailable', docs: PLUGINS },
+  'WEBKIT-ENV-005': { title: 'go.mod lacks plugin dependencies', docs: PLUGINS },
   'WEBKIT-MANIFEST-001': { title: 'invalid manifest', docs: PLUGINS },
   'WEBKIT-MANIFEST-002': { title: 'manifest cannot be edited safely', docs: PLUGINS },
   'WEBKIT-GEN-001': { title: 'generated file out of date', docs: PLUGINS },
