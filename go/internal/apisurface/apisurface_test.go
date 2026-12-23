@@ -12,28 +12,46 @@ import (
 	"testing"
 )
 
-// public is the complete importable surface of github.com/hieunyit/webkit/go/... (paths relative to go/).
-var public = []string{
-	"api/coreapi",
-	"module",
-	"module/moduletest", // plan v2 A6: light fakes for plugin unit tests
-	"platform/batch",
-	"platform/config",
-	"platform/crud",
-	"platform/dataset", // R2
-	"platform/db",
-	"platform/errors",
-	"platform/etag",
-	"platform/httpx",
-	"platform/idempotency",
-	"platform/pagination",
-	"platform/query",
-	"platform/twophase", // R3
-	"platform/upload",   // R3
-	"platform/validate",
-	"testkit",
-	"testkit/contract",
-	"webkit",
+// Tier values of a public package (docs/adr/ADR-api-stability-tiers.md, ARC-02). stable is the default.
+const (
+	TierStable       = "stable"
+	TierExperimental = "experimental"
+	TierTestSupport  = "test-support"
+)
+
+// public is the complete importable surface of github.com/hieunyit/webkit/go/... (paths relative to go/), with the
+// stability tier of each package. It is the single source: the table in docs/guides/public-api.md and every prose
+// count of public packages are checked against it by docs_test.go.
+var public = []struct{ Path, Tier string }{
+	{"api/coreapi", TierStable},
+	{"module", TierStable},
+	{"module/moduletest", TierTestSupport}, // plan v2 A6: light fakes for plugin unit tests
+	{"platform/batch", TierStable},
+	{"platform/config", TierStable},
+	{"platform/crud", TierStable},
+	{"platform/dataset", TierStable}, // R2
+	{"platform/db", TierStable},
+	{"platform/errors", TierStable},
+	{"platform/etag", TierStable},
+	{"platform/httpx", TierStable},
+	{"platform/idempotency", TierStable},
+	{"platform/pagination", TierStable},
+	{"platform/query", TierStable},
+	{"platform/twophase", TierExperimental}, // R3: one consumer so far (plugins/inventory attachments)
+	{"platform/upload", TierStable},         // R3
+	{"platform/validate", TierStable},
+	{"testkit", TierTestSupport},
+	{"testkit/contract", TierTestSupport},
+	{"webkit", TierStable},
+}
+
+// publicPaths returns the paths of public, in list order.
+func publicPaths() []string {
+	out := make([]string, len(public))
+	for i, p := range public {
+		out[i] = p.Path
+	}
+	return out
 }
 
 // goPackages returns the directories under root (relative, slash-separated) holding at least one non-test .go file.
@@ -83,12 +101,12 @@ func TestL_X8_PublicPackagesAreAllowListed(t *testing.T) {
 		}
 	}
 	for _, p := range got {
-		if !slices.Contains(public, p) {
+		if !slices.Contains(publicPaths(), p) {
 			t.Errorf("go/%s is importable by downstream apps but not in the public allow-list: move it under go/internal/ "+
 				"or, if it is a deliberate public API, add it here, to docs/guides/public-api.md and docs/DECISIONS.md", p)
 		}
 	}
-	for _, p := range public {
+	for _, p := range publicPaths() {
 		if !slices.Contains(got, p) {
 			t.Errorf("allow-listed public package go/%s no longer exists: drop it from the list and the docs", p)
 		}

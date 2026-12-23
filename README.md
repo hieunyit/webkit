@@ -38,9 +38,8 @@ cmd/server (main của bạn)
 - **Hợp đồng module** nằm ở `go/module`: `Module` (nhúng `module.Base`), `Router` (mỗi route phải khai đúng một trong
   `module.Require(...)`, `module.Authenticated()`, `module.Public()`), `Deps` (DB, Tx, Authz, Audit, Jobs, Events,
   Notify, Settings, Config...), `Extensions`. Chi tiết: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Bề mặt API public** có 16 gói (`go/webkit`, `go/module`, `go/platform/{batch,config,db,errors,httpx,validate,crud,etag,query,pagination,idempotency}`,
-  `go/testkit`, `go/testkit/contract`, `go/api/coreapi`). Mọi thứ khác nằm trong `go/internal` và có thể đổi bất kỳ lúc nào.
-  Xem [docs/guides/public-api.md](docs/guides/public-api.md).
+- **Bề mặt API public** là các gói Go liệt kê trong bảng có cột tầng (Stable / Experimental / Test-support) ở
+  [docs/guides/public-api.md](docs/guides/public-api.md). Mọi thứ khác nằm trong `go/internal` và có thể đổi bất kỳ lúc nào.
 - API theo OpenAPI-first: `api/core.openapi.yaml` sinh model Go (`make gen-api`) và type TypeScript (`npm run gen:api`);
   spec của module được gộp vào `/api/docs`.
 

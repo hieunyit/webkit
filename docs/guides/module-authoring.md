@@ -6,7 +6,7 @@ Hướng dẫn này nói về các API dành cho người viết module (`go/mod
 
 ## Bề mặt API được phép import (X8)
 
-Module chỉ import các gói public liệt kê ở `docs/guides/public-api.md` (`go/module`, `go/webkit`, `go/testkit`, `go/platform/{config,crud,db,errors,etag,httpx,idempotency,pagination,query,validate}`, `go/api/coreapi`). Mọi thứ khác nằm trong `go/internal/...` và trình biên dịch Go chặn import từ ngoài `go/`. Hai thay thế thường gặp:
+Module chỉ import các gói public liệt kê trong bảng ở `docs/guides/public-api.md` (gồm cả `go/platform/{dataset,twophase,upload}` và `go/module/moduletest`; mỗi gói có tầng ổn định). Mọi thứ khác nằm trong `go/internal/...` và trình biên dịch Go chặn import từ ngoài `go/`. Hai thay thế thường gặp:
 
 - `system.OpenAPIProvider` → `module.OpenAPIProvider` (cùng một interface, xem mục OpenAPI bên dưới).
 - Test cần ghi audit thật mà không cài cả lõi: `webkit.New(cfg).UseCore(testkit.AuditCore()).Use(mod)` (thay cho `audit.New()`).

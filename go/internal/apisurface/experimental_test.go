@@ -142,7 +142,7 @@ func documentedExperimental(t *testing.T) []string {
 // handled separately; this test covers symbol-level markers.
 func TestARC02_ExperimentalMarkersMatchDocs(t *testing.T) {
 	var found []string
-	for _, p := range public {
+	for _, p := range publicPaths() {
 		found = append(found, markedSymbols(t, p, filepath.Join("../..", p))...)
 	}
 	slices.Sort(found)
