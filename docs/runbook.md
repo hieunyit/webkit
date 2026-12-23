@@ -174,11 +174,27 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
 |---|---|
 | Pod không Ready | `kubectl logs`, `/readyz` trên cổng 9090 (DB, migration), Job migrate có thành công không |
 | 503 `unavailable` ở API ghi | Chế độ bảo trì đang bật (super admin vẫn vào được) |
+| Nghi rò rỉ goroutine/bộ nhớ, CPU cao không rõ nguyên nhân | Lấy profile, xem "Lấy profile (pprof)" bên dưới |
 | Pod bị `OOMKilled`, hoặc CPU cao vì GC khi heap sát limit | Env `GOMEMLIMIT` của pod. Helm mặc định đặt 80% `resources.limits.memory` (chưa đo dưới tải), ghi đè bằng `runtime.goMemLimit`, `off` để tắt. Đây là ngưỡng mềm: nếu GC chạy liên tục thì tăng memory limit |
 | Backlog job | `webkit_job_queue_depth`, `webkit_jobs_running`; kiểm worker log, kết nối SMTP |
 | Request chậm, pool DB đầy | `webkit_db_pool_wait_*`, alert WebkitDBPoolWaiting; xem mục 10.1 |
 | Không tạo được admin đầu tiên | `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`; lệnh in liên kích hoạt dùng một lần |
 | Audit không xoá được dữ liệu cũ | CronJob `partitions` chưa chạy / thiếu quyền role migrate |
+
+### Lấy profile (pprof)
+
+Tắt mặc định ([ADR](adr/ADR-pprof-ops.md)). Profile không chứa nội dung bộ nhớ, nhưng có stack, kích thước cấp phát và đối số hàm dạng hex; có thể lộ thông tin qua pprof label, `trace.Log` (không được đưa PII vào đó) và tên đường mã/plugin trong stack. Chỉ bật trong lúc chẩn đoán, lưu file như dữ liệu nội bộ rồi xoá. Helm chỉ cho bật khi `service.type: ClusterIP` và `networkPolicy.enabled: true`; thu hẹp `networkPolicy.prometheus.podSelector` còn mỗi Prometheus trước khi bật.
+
+1. Bật: Helm `config.observability.pprof=true` (hoặc env `WEBKIT_OBSERVABILITY_PPROF=true`). Pod khởi động lại, nên trạng thái đang lỗi trong bộ nhớ sẽ mất.
+2. Mở đường tới đúng pod: `kubectl port-forward pod/<pod> 9090:9090`.
+3. Lấy dữ liệu:
+   - `go tool pprof http://127.0.0.1:9090/debug/pprof/heap`
+   - `curl -s 'http://127.0.0.1:9090/debug/pprof/goroutine?debug=2' > goroutines.txt`
+   - `go tool pprof 'http://127.0.0.1:9090/debug/pprof/profile?seconds=30'` (CPU; tốn thêm CPU khi đang chạy, tối đa 300 giây; `trace` tối đa 30 giây)
+   - Mỗi lúc chỉ một request pprof; request khác nhận 429.
+4. Tắt lại và triển khai.
+
+Chỉ có trên cổng ops riêng (`server.ops_addr`). Khi ops dùng chung cổng chính, production từ chối khởi động với `pprof=true`, môi trường khác bỏ qua và log `pprof_ignored_no_ops_listener`.
 
 ## 7. Quan sát và SIEM (SEC-27, SEC-29)
 - Log JSON stdout có `request_id`, `user_id`, `module`; thu thập bằng agent của cluster. Audit chuyển tiếp theo `audit.forward`.

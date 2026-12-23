@@ -18,7 +18,7 @@ field Config.Limits struct{ImportMaxMB int; ImportMaxRows int; PageSizeMax int; 
 field Config.Locales []string
 field Config.MachineCA struct{File string; KeyFile string}
 field Config.Migrate struct{OnStart bool}
-field Config.Observability struct{Tracing bool; OTLPEndpoint string; LogLevel string}
+field Config.Observability struct{Tracing bool; OTLPEndpoint string; LogLevel string; Pprof bool}
 field Config.Plugins struct{Integrations map[string]IntegrationConfig}
 field Config.Policies struct{MFARequired bool; SessionIdle time.Duration; SessionAbsolute time.Duration; PersonalTokenMaxDays int; SATokenMaxDays int; InactiveLockDays int; UnusedTokenDays int}
 field Config.Privacy struct{Notice bool}

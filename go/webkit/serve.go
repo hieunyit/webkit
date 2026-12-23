@@ -181,6 +181,7 @@ func (a *App) serve(ctx context.Context) error {
 	probes.Handle("/healthz", ops.HealthzHandler())
 	probes.Handle("/readyz", a.readyz())
 	probes.Handle("/metrics", mx.Handler())
+	a.mountPprof(probes, opsAddr)
 	if opsAddr == "" || opsAddr == "-" {
 		a.Mount("/healthz", ops.HealthzHandler())
 		a.Mount("/readyz", a.readyz())

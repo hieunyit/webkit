@@ -20,6 +20,9 @@ func TestR_1_SeverityByIsolation(t *testing.T) {
 		`import "github.com/pressly/goose/v3" is forbidden in plugins: goose opens databases`,
 		`net/http.DefaultClient is forbidden in plugins: use Deps.HTTP (egress allowlist)`,
 		`net.Dial is forbidden in plugins: use Deps.HTTP (egress allowlist)`,
+		`net/http.Handle is forbidden in plugins: register routes through module.Router`,
+		`net/http.HandleFunc is forbidden in plugins: register routes through module.Router`,
+		`net/http.DefaultServeMux is forbidden in plugins: register routes through module.Router`,
 		`constructing net/http.Client is forbidden in plugins: use Deps.HTTP`,
 		`net/http.ServerContextKey is forbidden in plugins: the request context's *http.Server belongs to the core`,
 		`import "reflect" is forbidden in plugins: reflection reaches unexported state of core values (C2)`,
@@ -43,7 +46,6 @@ func TestR_1_SeverityByIsolation(t *testing.T) {
 		`import "runtime/debug" is forbidden in plugins: runtime/debug changes runtime limits`,
 		`import "encoding/gob" is forbidden in plugins: gob decodes into arbitrary registered types`,
 		`import "debug/elf" is forbidden in plugins: debug/* reads binaries`,
-		`net/http.HandleFunc is forbidden in plugins: register routes through module.Router`,
 	}
 	for _, m := range dangerous {
 		if got := Severity("isolated", m); got != SeverityError {
