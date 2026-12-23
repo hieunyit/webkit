@@ -106,6 +106,21 @@ Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên b�
 5. Sau khi hết thời hạn của page token/phiên cũ (page token ký bằng khoá cũ hết hạn trong vài giờ) mới gỡ khoá cũ khỏi Secret và rollout lại. Không gỡ khoá cũ trước bước 4.
 6. Khoá ký `WEBKIT_KEYS_PAGE_TOKEN`, `WEBKIT_KEYS_CSRF`, `WEBKIT_KEYS_SSO_COOKIE`: chỉ thêm phiên bản mới và rollout; dữ liệu không lưu DB nên không cần `rotate-keys`, khoá cũ chỉ dùng để xác minh tới khi token/cookie hết hạn. `WEBKIT_KEYS_AUDIT_HMAC` không được đổi.
 
+### 2.3 Nén response và ingress (PRF-03)
+App không nén response API (không gzip on-the-fly; lý do BREACH, streaming export, CPU/RSS trong `docs/adr/ADR-response-compression.md`). Ingress/CDN phải làm việc này:
+1. Nén `text/html`, `text/css`, `application/javascript`, `application/json`, `image/svg+xml`. Mẫu ingress-nginx (ConfigMap của controller): `use-gzip: "true"`, `gzip-types`, `enable-brotli: "true"`. Mẫu comment nằm ở `ingress.annotations` trong `values.yaml`, không bật mặc định.
+2. KHÔNG nén route trả secret một lần hoặc `csrf_token`: `/api/v1/auth/*`, `POST /api/v1/me/api-tokens`, `/me/mfa-factors`, `/me/recovery-codes:regenerate`, `POST /api/v1/service-accounts/*/tokens`. Danh sách đầy đủ và lệnh tái sinh nằm trong ADR.
+3. App tự terminate TLS hoặc không có ingress: asset tĩnh dùng nén tĩnh (PRF-04, chưa có); API vẫn không nén.
+4. Cache proxy: asset nén phải có `Vary: Accept-Encoding`.
+
+Checklist xác minh (thay `<host>` và `<file>`):
+```
+curl -sI -H 'Accept-Encoding: gzip,br' https://<host>/assets/<file>.js | grep -iE 'content-encoding|vary'   # phải có content-encoding
+curl -sI -H 'Accept-Encoding: gzip,br' https://<host>/api/v1/auth/sessions/current                          # route trong danh sách không nén: KHÔNG có content-encoding
+curl -sI -H 'Accept-Encoding: gzip,br' https://<host>/api/v1/users                                          # theo chính sách của người vận hành (cần phiên)
+```
+Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-07).
+
 ## 3. SLO (OPS-08)
 - Khả dụng mặc định 99,5%/tháng (ngân sách lỗi ~3 giờ 36 phút/tháng); chỉnh qua `metrics.prometheusRule.slo.availability`.
 - Độ trễ p95: đọc một đối tượng <= 100 ms, danh sách và ghi <= 300 ms (spec 9.2).

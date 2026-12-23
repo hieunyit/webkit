@@ -3,6 +3,8 @@
 Đo trên một máy dev: Postgres 16 (docker compose), server `cmd/server` chạy trực tiếp, k6 0.54.0 cùng máy, pool 10 kết nối (mặc định `db.max_conns`).
 Dữ liệu: 50k users, 200k audit events, 50k jobs, 50k resources (200 customer scope), 200 nhóm. Số đo là điểm tham chiếu cùng-máy, không phải cam kết; spec 9.2 coi các ngưỡng là "đích đề xuất, chốt sau lần đo đầu".
 
+> Nén response: app **không** nén on-the-fly (kể cả API JSON); số đo bên dưới là không nén. Ingress/CDN nén, asset tĩnh tiền nén ở build. Xem `docs/adr/ADR-response-compression.md`.
+
 ## Chạy lại
 ```
 tools/perf/setup.sh          # tạo DB webkit_g6 (PERF_DB=...), migrate, seed, build server -> .orch/g6/

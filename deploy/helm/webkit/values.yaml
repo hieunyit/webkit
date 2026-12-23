@@ -61,6 +61,13 @@ ingress:
   annotations:
     nginx.ingress.kubernetes.io/ssl-protocols: "TLSv1.2 TLSv1.3"
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    # Response compression is done here, not in the app (docs/adr/ADR-response-compression.md).
+    # Example for ingress-nginx, set in the controller ConfigMap (not per Ingress):
+    #   use-gzip: "true"
+    #   gzip-types: "text/html text/css application/javascript application/json image/svg+xml"
+    #   enable-brotli: "true"
+    # Do NOT compress responses that carry one-time secrets (see the ADR route list):
+    # /api/v1/auth/*, POST /api/v1/me/api-tokens, /me/mfa-factors, /me/recovery-codes:regenerate.
   hosts:
     - host: webkit.example.internal
       paths:
