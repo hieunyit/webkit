@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { buildFiles, parseArgs, scaffoldApp } from './index.mjs';
+import { buildFiles, parseArgs, releaseGate, releasePublished, scaffoldApp } from './index.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const wsRoot = path.resolve(__dirname, '../..');
@@ -123,7 +123,7 @@ test('CLI entrypoint runs end-to-end and generated OpenAPI passes Spectral', () 
   const target = path.join(tmpRoot, 'cli-app');
   const out = execFileSync(
     process.execPath,
-    [path.join(__dirname, 'index.mjs'), 'cli-app', '--module', 'catalog', '--dir', target],
+    [path.join(__dirname, 'index.mjs'), 'cli-app', '--module', 'catalog', '--dir', target, '--webkit-path', wsRoot],
     { encoding: 'utf8' }
   );
   assert.match(out, /Created webkit app "cli-app"/);
@@ -158,8 +158,8 @@ test('generated project compiles against the real webkit API (go build) and its 
   } else if (hasCmd('docker')) {
     execFileSync(
       'docker',
-      ['run', '--rm', '--network', 'host', '-v', `${target}:/p`, '-v', `${wsRoot}:${wsRoot}:ro`, '-v', 'webkit-gomod:/go/pkg/mod',
-        '-e', 'GOFLAGS=-buildvcs=false', '-w', '/p', goImage, 'sh', '-c', goCmd],
+      ['run', '--rm', '--network', 'host', '-v', `${target}:${target}`, '-v', `${wsRoot}:${wsRoot}:ro`, '-v', 'webkit-gomod:/go/pkg/mod',
+        '-e', 'GOFLAGS=-buildvcs=false', '-w', target, goImage, 'sh', '-c', goCmd],
       { stdio: 'inherit' }
     );
   } else {
@@ -201,8 +201,8 @@ test('TestP_6_generated_project_with_plugin_syncs_and_builds', { timeout: 900000
   } else if (hasCmd('docker')) {
     execFileSync(
       'docker',
-      ['run', '--rm', '--network', 'host', '-v', `${target}:/p`, '-v', `${wsRoot}:${wsRoot}:ro`, '-v', 'webkit-gomod:/go/pkg/mod',
-        '-e', 'GOFLAGS=-buildvcs=false', '-w', '/p', goImage, 'sh', '-c', goCmd],
+      ['run', '--rm', '--network', 'host', '-v', `${target}:${target}`, '-v', `${wsRoot}:${wsRoot}:ro`, '-v', 'webkit-gomod:/go/pkg/mod',
+        '-e', 'GOFLAGS=-buildvcs=false', '-w', target, goImage, 'sh', '-c', goCmd],
       { stdio: 'inherit' }
     );
   } else {
@@ -221,4 +221,82 @@ test('TestP_6_generated_project_with_plugin_syncs_and_builds', { timeout: 900000
     assets.some((f) => f.endsWith('.js') && fs.readFileSync(path.join(target, 'web/dist/assets', f), 'utf8').includes('tickets')),
     'the plugin chunk is in the build'
   );
+});
+
+// A version no checkout has a tag for, so the "unpublished" tests do not depend on the release state of the repo.
+const NO_TAG = 'v0.0.0-no-such-tag';
+const cli = (args) => spawnSync(process.execPath, [path.join(__dirname, 'index.mjs'), ...args], { encoding: 'utf8' });
+
+test('CQ-07: without --webkit-path an unpublished release is refused with exit code 2 and creates nothing', () => {
+  const target = path.join(tmpRoot, 'refused');
+  const r = cli(['refused', '--dir', target, '--webkit-version', NO_TAG]);
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /not published/);
+  assert.match(r.stderr, /--webkit-path/);
+  assert.match(r.stderr, /--webkit-ref/);
+  assert.match(r.stderr, /--allow-unpublished/);
+  assert.equal(fs.existsSync(target), false);
+});
+
+test('CQ-07: --allow-unpublished generates with a warning', () => {
+  const target = path.join(tmpRoot, 'allowed');
+  const r = cli(['allowed', '--dir', target, '--webkit-version', NO_TAG, '--allow-unpublished']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /Warning: webkit .* is not published/);
+  assert.match(fs.readFileSync(path.join(target, 'go.mod'), 'utf8'), new RegExp(`require github.com/hieunyit/webkit ${NO_TAG}`));
+});
+
+test('CQ-07: --webkit-ref writes a go get hint and needs no tag', () => {
+  const target = path.join(tmpRoot, 'by-ref');
+  const r = cli(['by-ref', '--dir', target, '--webkit-version', NO_TAG, '--webkit-ref', 'abc1234']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(path.join(target, 'go.mod'), 'utf8'), /go get github.com\/hieunyit\/webkit@abc1234/);
+  assert.equal(cli(['x-app', '--webkit-ref', 'not-a-commit']).status, 1);
+  assert.equal(cli(['x-app', '--webkit-ref', 'abc1234', '--webkit-path', wsRoot]).status, 1);
+});
+
+test('CQ-07: --help lists the release and path flags and exits 0', () => {
+  const r = cli(['--help']);
+  assert.equal(r.status, 0);
+  for (const flag of ['--webkit-path', '--webkit-ref', '--allow-unpublished', '--absolute-paths', '--module', '--dir']) {
+    assert.ok(r.stdout.includes(flag), flag);
+  }
+});
+
+test('CQ-07: the release state follows a tag lookup, no tag lookup (installed package) means published', () => {
+  assert.equal(releasePublished('v1.0.0', () => true), true);
+  assert.equal(releasePublished('v1.0.0', () => false), false);
+  assert.equal(releasePublished('v1.0.0', () => null), true);
+  assert.equal(releaseGate(parseArgs(['a-app']), false).ok, false);
+  assert.equal(releaseGate(parseArgs(['a-app']), true).ok, true);
+  assert.equal(releaseGate(parseArgs(['a-app', '--webkit-path', wsRoot]), false).ok, true);
+});
+
+test('CQ-08: --webkit-path is written relative to go.mod, web/ and the Makefile', () => {
+  const nested = path.join(tmpRoot, 'a', 'b', 'c', 'deep-app'); // three levels inside the tree
+  const files = buildFiles(parseArgs(['deep-app', '--dir', nested, '--webkit-path', wsRoot]));
+  const up3 = path.relative(nested, wsRoot).split(path.sep).join('/');
+  assert.match(up3, /^(\.\.\/){5}/);
+  assert.match(files['go.mod'], new RegExp(`replace github.com/hieunyit/webkit => ${up3.replace(/[.]/g, '\\.')}\\n`));
+  const pkg = JSON.parse(files['web/package.json']);
+  assert.equal(pkg.dependencies['@hieunyit/webkit-ui'], `file:../${up3}/web/packages/webkit-ui`);
+  assert.ok(files.Makefile.includes(`PLUGIN_CLI ?= node $(CURDIR)/${up3}/tools/webkit-plugin/bin/webkit-plugin.mjs --root $(CURDIR)`));
+  for (const f of ['go.mod', 'web/package.json', 'Makefile']) assert.equal(files[f].includes(wsRoot), false, f);
+});
+
+test('CQ-08: a target outside the webkit tree and a sibling checkout resolve correctly', () => {
+  const root = path.join(tmpRoot, 'sib');
+  const files = buildFiles(parseArgs(['sib-app', '--dir', path.join(root, 'sib-app'), '--webkit-path', path.join(root, 'webkit')]));
+  assert.match(files['go.mod'], /replace github.com\/hieunyit\/webkit => \.\.\/webkit\n/);
+  assert.equal(JSON.parse(files['web/package.json']).dependencies['@hieunyit/webkit-core'], 'file:../../webkit/web/packages/webkit-core');
+  // a checkout inside the app gets ./
+  const inner = buildFiles(parseArgs(['sib-app', '--dir', path.join(root, 'sib-app'), '--webkit-path', path.join(root, 'sib-app', 'vendor', 'webkit')]));
+  assert.match(inner['go.mod'], /replace github.com\/hieunyit\/webkit => \.\/vendor\/webkit\n/);
+});
+
+test('CQ-08: --absolute-paths keeps the absolute path', () => {
+  const files = buildFiles(parseArgs(['abs-app', '--dir', path.join(tmpRoot, 'abs-app'), '--webkit-path', wsRoot, '--absolute-paths']));
+  assert.ok(files['go.mod'].includes(`replace github.com/hieunyit/webkit => ${wsRoot}\n`));
+  assert.ok(files['web/package.json'].includes(`file:${wsRoot}/web/packages/webkit-ui`));
+  assert.ok(files.Makefile.includes(`node ${wsRoot}/tools/webkit-plugin`));
 });
