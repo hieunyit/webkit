@@ -20,3 +20,11 @@ func TestSECREV_M7_WarnWhenNoTrustedProxies(t *testing.T) {
 		t.Fatal("configured proxies must not warn")
 	}
 }
+
+// CQ-10: a dev deployment in a cluster is not warned about trusted_proxies.
+func TestCQ10_NoTrustedProxiesWarningInDev(t *testing.T) {
+	t.Setenv("WEBKIT_APP_DEPLOY_ENV", "dev")
+	if warnNoTrustedProxies(mustLoad(t, "../../webkit.yaml"), true) {
+		t.Fatal("deploy_env=dev must not warn")
+	}
+}

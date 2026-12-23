@@ -466,7 +466,7 @@ func (s *Service) HandleSendEmail(ctx context.Context, j module.Job) error {
 		cfg.Guarded, cfg.AllowLoopback = guarded, !s.StrictTLS
 	}
 	if s.StrictTLS && cfg.TLSMode == "none" {
-		return errors.New("smtp tls_mode=none is only allowed when app.deploy_env=dev (SEC-18)")
+		return errors.New("smtp tls_mode=none is only allowed when app.deploy_env=dev: use starttls or tls")
 	}
 	return s.mailSender().SendMail(ctx, cfg, msg)
 }
