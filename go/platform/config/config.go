@@ -582,10 +582,10 @@ func (c *Config) Validate() error {
 			addErr("smtp.url", "tls=none (plaintext SMTP) is only allowed when app.deploy_env=dev (SEC-18)")
 		}
 	}
-	// COR-05 phase 1: a short page token key is only reported, in every environment, so a running deployment keeps
-	// starting. Phase 2 (a later release, or config.strict of COR-08) turns this into addErr.
-	if msg := c.weakPageToken(); msg != "" {
-		slog.Warn("config keys.page_token: "+msg, "key", "keys.page_token")
+	// COR-07: what is ignored is only reported, in every environment, so a running deployment keeps starting. COR-08
+	// (config.strict) turns this list, the short page token key of COR-05 included, into errors with addErr.
+	for _, w := range c.Warnings() {
+		slog.Warn("config "+w.Key+": "+w.Message, "key", w.Key)
 	}
 	if len(errs) > 0 {
 		return fmt.Errorf("invalid config: %s", strings.Join(errs, "; "))
@@ -783,6 +783,22 @@ func (c *Config) lookup(key string) (any, bool) {
 	return v, ok
 }
 
+// The parsers of the typed getters; Warnings uses the same ones to report what the getters ignore.
+func parseBool(v any) (bool, bool) {
+	b, err := strconv.ParseBool(fmt.Sprint(v))
+	return b, err == nil
+}
+
+func parseInt(v any) (int, bool) {
+	n, err := strconv.Atoi(fmt.Sprint(v))
+	return n, err == nil
+}
+
+func parseDuration(v any) (time.Duration, bool) {
+	d, err := time.ParseDuration(strings.TrimSpace(fmt.Sprint(v)))
+	return d, err == nil
+}
+
 func (c *Config) String(key, def string) string {
 	if v, ok := c.lookup(key); ok {
 		return fmt.Sprint(v)
@@ -792,8 +808,7 @@ func (c *Config) String(key, def string) string {
 
 func (c *Config) Bool(key string, def bool) bool {
 	if v, ok := c.lookup(key); ok {
-		b, err := strconv.ParseBool(fmt.Sprint(v))
-		if err == nil {
+		if b, ok := parseBool(v); ok {
 			return b
 		}
 	}
@@ -802,7 +817,7 @@ func (c *Config) Bool(key string, def bool) bool {
 
 func (c *Config) Int(key string, def int) int {
 	if v, ok := c.lookup(key); ok {
-		if n, err := strconv.Atoi(fmt.Sprint(v)); err == nil {
+		if n, ok := parseInt(v); ok {
 			return n
 		}
 	}
@@ -811,7 +826,7 @@ func (c *Config) Int(key string, def int) int {
 
 func (c *Config) Duration(key string, def time.Duration) time.Duration {
 	if v, ok := c.lookup(key); ok {
-		if d, err := time.ParseDuration(strings.TrimSpace(fmt.Sprint(v))); err == nil {
+		if d, ok := parseDuration(v); ok {
 			return d
 		}
 	}

@@ -6,6 +6,13 @@ const EnvLocal DeployEnv = "local"
 const EnvProduction DeployEnv = "production"
 const EnvStaging DeployEnv = "staging"
 const EnvTest DeployEnv = "test"
+const KeyActive untyped string = "active"
+const KeyDead untyped string = "dead"
+const KindBool untyped string = "bool"
+const KindDuration untyped string = "duration"
+const KindInt untyped string = "int"
+const KindList untyped string = "list"
+const KindString untyped string = "string"
 field Config.App struct{Name string; BaseURL string; DeployEnv string; TokenPrefix string}
 field Config.Audit struct{RetentionMonths int; Forward string; TamperEvidence string}
 field Config.Brand struct{Logo string; Primary string}
@@ -41,6 +48,11 @@ field IntegrationConfig.MaxResponseMB int "yaml:\"max_response_mb\""
 field IntegrationConfig.Timeout time.Duration "yaml:\"timeout\""
 field IntegrationHost.Host string "yaml:\"host\""
 field IntegrationHost.Ports []int "yaml:\"ports\""
+field KeySpec.Default string
+field KeySpec.Desc string
+field KeySpec.Key string
+field KeySpec.Kind string
+field KeySpec.Status string
 field SSOProviderConfig.AcceptACR []string "yaml:\"accept_acr\" json:\"accept_acr\""
 field SSOProviderConfig.AcceptAMR []string "yaml:\"accept_amr\" json:\"accept_amr\""
 field SSOProviderConfig.ClientAuth string "yaml:\"client_auth\" json:\"client_auth\""
@@ -52,10 +64,14 @@ field SSOProviderConfig.IPRanges []string "yaml:\"ip_ranges\" json:\"ip_ranges\"
 field SSOProviderConfig.Issuer string "yaml:\"issuer\" json:\"issuer\""
 field SSOProviderConfig.Name string "yaml:\"name\" json:\"name\""
 field SSOProviderConfig.Scopes []string "yaml:\"scopes\" json:\"scopes\""
+field Warning.Key string
+field Warning.Line int
+field Warning.Message string
 func IsProductionEnv(string) bool
 func Load(string) (*Config, error)
 func MustLoad() *Config
 func ParseDeployEnv(string) (DeployEnv, error)
+func Registry() []KeySpec
 func RequireVerifiedPostgresTLS(string) error
 func RootOf(any) *Config
 method (*Config) Bool(string, bool) bool
@@ -73,6 +89,7 @@ method (*Config) SSOClientKey(string) string
 method (*Config) Section(string) *Section
 method (*Config) String(string, string) string
 method (*Config) Validate() error
+method (*Config) Warnings() []Warning
 method (*Section) Bool(string, bool) bool
 method (*Section) Decode(any) error
 method (*Section) Int(string, int) int
@@ -80,11 +97,14 @@ method (*Section) Keys() []string
 method (*Section) Root() *Config
 method (*Section) String(string, string) string
 method (DeployEnv) AllowsDerivedSecrets() bool
+method (KeySpec) Env() string
 type Config struct
 type DeployEnv string
 type IntegrationAuth comparable struct
 type IntegrationConfig struct
 type IntegrationHost struct
+type KeySpec comparable struct
 type SSOProviderConfig struct
 type Section comparable struct
+type Warning comparable struct
 var DeployEnvs []DeployEnv
