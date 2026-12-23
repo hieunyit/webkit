@@ -30,8 +30,10 @@ core-api-compat: ; git show $(BASE):contracts/core-api/compatibility.yaml > .cor
 
 # Signature snapshot of the public Go packages (go/internal/apisurface/testdata/api, ARC-03). go test ./... fails when
 # it is stale; CI (api-breaking) refuses incompatible changes of it (tools/apisurface/classify.mjs).
-.PHONY: api-surface-update
+.PHONY: api-surface-update release-check
 api-surface-update: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e GOCACHE=/tmp/gocache -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false -e WEBKIT_API_UPDATE=1 $(GO_IMG) go test -count=1 -run TestAPISurface ./go/internal/apisurface
+# ARC-08: release-consistency gate. `make release-check TAG=vX.Y.Z` checks the tree a tag would publish.
+release-check: ; node --test tools/release/*.test.mjs && node tools/release/check-release-state.mjs $(if $(TAG),--tag $(TAG),--pr)
 
 # PrometheusRule: render the chart, promtool check rules + unit tests (deploy/helm/webkit/tests/prometheusrule.test.yaml).
 # helm runs from the pinned alpine/helm image unless HELM is set (e.g. HELM=helm); promtool from PATH or prom/prometheus (pinned in the script).

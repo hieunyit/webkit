@@ -153,6 +153,15 @@ jobs:
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: node tools/apisurface/classify.mjs --base "origin/$BASE_REF" --dir web/api-surface
 
+      # ARC-08 (docs/adr/ADR-release-state.md): one version everywhere and no release claimed without its git tag. It
+      # sits in this job because the job is required by ci-gate and has every tag (fetch-depth: 0). build-image runs
+      # the --tag mode on a tag push.
+      - name: Release consistency
+        if: "!cancelled()" # report it next to an API break instead of being skipped by it
+        run: |
+          node --test tools/release/*.test.mjs
+          node tools/release/check-release-state.mjs --pr
+
   # Plan v2 decision 3: the core_api catalog must stay compatible with the snapshot (contracts/core-api/compatibility.yaml)
   # of the PR base. A removed/changed/widened non-deprecated object fails the job (make core-api-compat).
   core-api-compat:
@@ -646,6 +655,12 @@ jobs:
     needs: [lint, test-go, test-web, test-contract, e2e-real, security-scan, contract-fuzz, plugins, rolling-upgrade]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # ARC-08: before anything is pushed or signed, the tag must be the version of the tree (Chart, npm packages,
+      # scaffold) with a dated CHANGELOG section. Check only; it changes no artifact.
+      - name: Release consistency of the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node tools/release/check-release-state.mjs --tag "$GITHUB_REF_NAME"
 
       # Use BuildKit bundled with the runner's Docker daemon. The docker-container driver pulls
       # moby/buildkit from Docker Hub and can fail on anonymous pull-rate limits (429).
