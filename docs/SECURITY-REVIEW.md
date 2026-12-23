@@ -1,6 +1,6 @@
 # Security review (G3), 2026-12-11
 
-Phạm vi: go/internal/core, go/platform, go/webkit, web/, deploy/helm. Đối chiếu với docs/spec.txt dòng 761-882 (SEC-xx) và 1480-1656.
+Phạm vi: go/internal/core, go/platform, go/webkit, web/, deploy/helm. Đối chiếu với docs/spec.md mục 6 "Chuẩn bảo mật bắt buộc" (SEC-xx, đến hết 6.1) và tab Chuẩn API mục 6 (Lỗi) đến bảng giới hạn tốc độ ở mục 7.
 Chỉ đọc code. Có một lần truy vấn quyền trên DB test sẵn có (webkit_f3). Không sửa code.
 Review logic và luồng, không review cách viết SQL (đang chuyển sang sqlc). Số dòng tính tại thời điểm review; các file đang được sửa song song có thể lệch vài dòng.
 

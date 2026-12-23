@@ -1,6 +1,6 @@
 # webkit - kiến trúc nền (A0)
 
-Module Go: `github.com/hieunyit/webkit` (go.mod ở gốc). Spec: `docs/spec.txt`. Build/test: `make build|test|lint` (Docker golang:1.26), DB: `make db`.
+Module Go: `github.com/hieunyit/webkit` (go.mod ở gốc). Spec: `docs/spec.md`. Build/test: `make build|test|lint` (Docker golang:1.26), DB: `make db`.
 
 ## Bản đồ gói
 | Gói | Vai trò | Chủ |
