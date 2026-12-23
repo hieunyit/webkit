@@ -438,14 +438,6 @@ jobs:
           npm run build --if-present
           npm run check:budget
 
-      - name: Check JS shell gzip budget (<= 200 KB, Spec 9.2)
-        run: |
-          if [ -d web/apps/demo/dist/assets ]; then
-            TOTAL=$(find web/apps/demo/dist/assets -name 'index-*.js' -exec gzip -c {} + | wc -c)
-            echo "Shell JS gzip bytes: ${TOTAL}"
-            test "${TOTAL}" -le 204800
-          fi
-
   test-contract:
     name: API Contract (Schemathesis) & E2E (Playwright + axe)
     runs-on: ubuntu-latest
