@@ -86,8 +86,13 @@ type rootRoute struct {
 	h       http.Handler
 }
 
+// New builds the App. Its redacting JSON logger also becomes slog's default: code that logs through
+// log.FromContext without a logger in the context (background jobs, best-effort steps) falls back to
+// slog.Default(), and must not bypass SEC-11 redaction.
 func New(cfg *config.Config) *App {
-	return &App{cfg: cfg, log: newLogger(os.Stdout, cfg)}
+	l := newLogger(os.Stdout, cfg)
+	slog.SetDefault(l)
+	return &App{cfg: cfg, log: l}
 }
 
 // newLogger builds the JSON logger with SEC-11 redaction and observability.log_level (W3). In production the
