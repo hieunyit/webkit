@@ -33,3 +33,4 @@
 /go/webkit/                     @hieunyit
 /go/internal/migrations/        @hieunyit
 /.github/workflows/             @hieunyit
+/tools/go-skip-allowlist.txt @hieunyit
