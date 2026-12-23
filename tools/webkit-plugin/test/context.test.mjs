@@ -99,6 +99,7 @@ test('developer MCP negotiates stdio, exposes only read-only lookups and enforce
   }
   const list = await client.callTool({ name: 'webkit_context', arguments: {} });
   assert.match(list.content[0].text, /frontend-list/);
+  assert.match(list.content[0].text, /plugin-lifecycle/);
 });
 
 test('capability lookup lists every dataset and logical capability of the generated catalog (DX2)', async () => {
