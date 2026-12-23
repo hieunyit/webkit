@@ -1,6 +1,6 @@
 # TASKS — Danh sách task cải tiến framework
 
-Phạm vi: HEAD `725e3a8` (= `origin/master`, gồm PR #89 machine_tx). Nguồn vấn đề: `docs/audit/12-reality-check.md` §4 (N-01…N-22).
+Phạm vi: HEAD `725e3a8` (= `origin/master`, gồm PR #89 machine_tx). Nguồn vấn đề: báo cáo reality-check §4 của audit lần 2 (N-01…N-22; báo cáo không công bố trong repo).
 
 File này có 2 phần:
 - **Phần A — bảng tổng hợp** sau điều phối liên team. Cột *Điều chỉnh* ghi chỗ priority/sprint khác bản nháp của team, kèm lý do. Khi bảng và Phần B khác nhau, **bảng thắng** (sprint đã cân theo năng lực, xem SPRINT_PLAN.md §1).

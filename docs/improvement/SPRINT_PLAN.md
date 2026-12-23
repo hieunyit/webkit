@@ -137,7 +137,7 @@ Cột **Tải** là tổng effort ước của team trong sprint, tính bằng n
 
 - **DoD của S6 (M4):**
   - mọi task P0/P1 đã merge;
-  - chạy lại audit rút gọn: Reality Checker kiểm từng N-ID trên HEAD mới và cập nhật `docs/audit/` thành lần chạy 3.
+  - chạy lại audit rút gọn: Reality Checker kiểm từng N-ID trên HEAD mới và ghi kết quả lần chạy 3 vào bản báo cáo riêng của owner (không đưa vào repo public).
 
 ## 4. Backlog sau S6 (P2/P3, xếp khi có năng lực)
 
