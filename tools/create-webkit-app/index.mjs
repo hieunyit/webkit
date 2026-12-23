@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,8 +24,12 @@ export function parseArgs(argv) {
     primary: '#2563eb',
     webkitVersion: 'v1.0.0',
     webkitPath: '',
+    webkitRef: '',
+    allowUnpublished: false,
+    absolutePaths: false,
     owner: '',
     help: false,
+    warnings: [],
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -41,6 +46,12 @@ export function parseArgs(argv) {
       opts.baseUrl = argv[++i];
     } else if (arg === '--webkit-path' && argv[i + 1]) {
       opts.webkitPath = path.resolve(argv[++i]); // local webkit checkout: go.mod replace + file: web deps (dev/CI)
+    } else if (arg === '--webkit-ref' && argv[i + 1]) {
+      opts.webkitRef = argv[++i]; // commit of a webkit that has no release tag yet (go get github.com/hieunyit/webkit@<ref>)
+    } else if (arg === '--allow-unpublished') {
+      opts.allowUnpublished = true;
+    } else if (arg === '--absolute-paths') {
+      opts.absolutePaths = true;
     } else if (arg === '--owner' && argv[i + 1]) {
       opts.owner = argv[++i];
     } else if (arg === '--webkit-version' && argv[i + 1]) {
@@ -72,6 +83,10 @@ export function parseArgs(argv) {
     if (opts.owner && !OWNER_RE.test(opts.owner)) {
       throw new Error(`Invalid owner "${opts.owner}" (expected @user, @org/team or an email)`);
     }
+    if (opts.webkitRef && !/^[0-9a-f]{7,40}$/i.test(opts.webkitRef)) {
+      throw new Error(`Invalid --webkit-ref "${opts.webkitRef}" (expected a commit hash of 7 to 40 hex digits)`);
+    }
+    if (opts.webkitRef && opts.webkitPath) throw new Error('--webkit-ref and --webkit-path are mutually exclusive');
     if (!opts.baseUrl) opts.baseUrl = `https://${opts.appName}.example.internal`;
   }
   return opts;
@@ -113,11 +128,40 @@ function genScript(name) {
   return fs.readFileSync(file, 'utf8');
 }
 
+/**
+ * Path of the local webkit checkout as written into generated files: relative to `base` (a directory of the new app,
+ * so the app can be moved together with the checkout), with forward slashes. Absolute when --absolute-paths is set or
+ * when no relative path exists (another drive on Windows); the latter adds a warning to opts.warnings.
+ */
+function webkitRel(opts, base) {
+  const abs = path.resolve(opts.webkitPath);
+  if (opts.absolutePaths) return abs;
+  const rel = path.relative(path.resolve(base), abs);
+  if (path.isAbsolute(rel)) {
+    opts.warnings = opts.warnings || [];
+    if (!opts.warnings.some((w) => w.includes(abs))) {
+      opts.warnings.push(`no relative path from ${base} to ${abs} (other drive?); wrote an absolute path`);
+    }
+    return abs;
+  }
+  return rel.split(path.sep).join('/') || '.';
+}
+
+/** go.mod `replace` needs a path starting with ./ or ../ (or absolute). */
+function goReplacePath(p) {
+  return path.isAbsolute(p) || p.startsWith('.') ? p : `./${p}`;
+}
+
 export function buildFiles(opts) {
+  const appDir = opts.targetDir || process.cwd();
   const pluginCli = opts.webkitPath
-    ? `node ${opts.webkitPath}/tools/webkit-plugin/bin/webkit-plugin.mjs --root $(CURDIR)`
+    ? `node ${path.isAbsolute(webkitRel(opts, appDir)) ? '' : '$(CURDIR)/'}${webkitRel(opts, appDir)}/tools/webkit-plugin/bin/webkit-plugin.mjs --root $(CURDIR)`
     : 'cd web && npx --yes @hieunyit/webkit-plugin@1 --root ..';
-  const webDep = (pkg) => (opts.webkitPath ? `file:${opts.webkitPath}/web/packages/${pkg}` : '^1.0.0');
+  const webDep = (pkg) => (opts.webkitPath ? `file:${webkitRel(opts, path.join(appDir, 'web'))}/web/packages/${pkg}` : '^1.0.0');
+  // No release tag yet: the commit is resolved by `go get`, the placeholder only keeps go.mod parseable.
+  const goRequire = opts.webkitRef
+    ? `require github.com/hieunyit/webkit v0.0.0-00010101000000-000000000000 // run: go get github.com/hieunyit/webkit@${opts.webkitRef}`
+    : `require github.com/hieunyit/webkit ${opts.webkitVersion}`;
   const mod = opts.moduleName;
   const modPascal = toPascal(mod);
   const resource = mod.replace(/_/g, '-');
@@ -128,8 +172,8 @@ export function buildFiles(opts) {
 
 go 1.26.0
 
-require github.com/hieunyit/webkit ${opts.webkitVersion}
-${opts.webkitPath ? `\nreplace github.com/hieunyit/webkit => ${opts.webkitPath}\n` : ''}`,
+${goRequire}
+${opts.webkitPath ? `\nreplace github.com/hieunyit/webkit => ${goReplacePath(webkitRel(opts, appDir))}\n` : ''}`,
 
     'cmd/server/main.go': `package main
 
@@ -822,6 +866,62 @@ export function scaffoldApp(opts) {
   return created;
 }
 
+/** Tag of the release in the webkit checkout this tool runs from; null when the tool is not inside a git checkout. */
+function localTagExists(tag) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  if (!fs.existsSync(path.join(root, '.git'))) return null;
+  const r = spawnSync('git', ['-C', root, 'tag', '--list', tag], { encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() === tag : null;
+}
+
+/**
+ * Is the webkit release this app would depend on published? There is no stored flag: it follows the git tag of the
+ * checkout (the state the release-consistency gate checks). A tool installed from the registry has no checkout and
+ * counts as published, because it only exists once a release was made.
+ */
+export function releasePublished(version, tagExists = localTagExists) {
+  const found = tagExists(version);
+  return found === null ? true : found;
+}
+
+/**
+ * Gate of the CLI (not of parseArgs/buildFiles): without --webkit-path or --webkit-ref the generated go.mod and
+ * package.json point at a release that must exist. Returns { ok, warnings, error }.
+ */
+export function releaseGate(opts, published = releasePublished(opts.webkitVersion)) {
+  if (opts.webkitPath || opts.webkitRef || published) return { ok: true, warnings: [] };
+  if (opts.allowUnpublished) {
+    return { ok: true, warnings: [`webkit ${opts.webkitVersion} is not published; the generated app may not resolve its dependencies (--allow-unpublished)`] };
+  }
+  return {
+    ok: false,
+    error:
+      `webkit ${opts.webkitVersion} is not published yet (no git tag ${opts.webkitVersion}), so the generated go.mod would not resolve.\n` +
+      '  Use --webkit-path <webkit checkout> to build against a local checkout,\n' +
+      '  --webkit-ref <commit> for a commit without a tag, or --allow-unpublished if you provide the release yourself.',
+  };
+}
+
+const HELP = `Usage: create-webkit-app <app-name> [options]
+
+Options:
+  --module <name>          first module of the app (default: items)
+  --dir <path>             target directory (default: ./<app-name>)
+  --go-module <path>       Go module path (default: github.com/hieunyit/<app-name>)
+  --base-url <url>         app.base_url (default: https://<app-name>.example.internal)
+  --primary <#rrggbb>      brand color (default: #2563eb)
+  --owner <@org/team>      CODEOWNERS owner (default: derived from --go-module)
+  --webkit-version <tag>   webkit release to depend on (default: v1.0.0)
+  --webkit-path <dir>      local webkit checkout: go.mod replace and file: web dependencies (dev/CI).
+                           Written relative to the generated files unless --absolute-paths is set.
+  --webkit-ref <commit>    webkit commit without a release tag (resolved with go get)
+  --allow-unpublished      generate even though the release tag does not exist
+  --absolute-paths         write the --webkit-path checkout as an absolute path
+  -h, --help               show this help
+
+Without --webkit-path or --webkit-ref the command exits with code 2 while the release is not published.
+`;
+
 const isDirectRun =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
@@ -829,12 +929,17 @@ if (isDirectRun) {
   try {
     const opts = parseArgs(process.argv.slice(2));
     if (opts.help) {
-      console.log(
-        'Usage: create-webkit-app <app-name> [--module <name>] [--dir <path>] [--go-module <path>] [--base-url <url>] [--primary <#rrggbb>] [--owner <@org/team>]'
-      );
+      console.log(HELP);
       process.exit(0);
     }
+    const gate = releaseGate(opts);
+    if (!gate.ok) {
+      console.error(`Error: ${gate.error}`);
+      process.exit(2);
+    }
+    for (const w of gate.warnings) console.error(`Warning: ${w}`);
     const created = scaffoldApp(opts);
+    for (const w of opts.warnings) console.error(`Warning: ${w}`);
     console.log(`Created webkit app "${opts.appName}" in ${opts.targetDir} (${created.length} files).`);
   } catch (err) {
     console.error(`Error: ${err.message}`);
