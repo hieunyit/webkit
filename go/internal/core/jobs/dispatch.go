@@ -4,6 +4,10 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/hieunyit/webkit/go/internal/core/jobs/store"
 )
 
 // COR-11: events.concurrency dispatchers per process. Ordered subscriptions (module.Subscription.Unordered false, the
@@ -51,6 +55,48 @@ func (s *Service) occupy(name string) func() {
 	}
 	add(1)
 	return func() { add(-1) }
+}
+
+// holdDeliveries renews the lease of claimed deliveries every lease/3 while their handler runs, also through shutdown,
+// like the job heartbeat. claimed is their started_at; the returned function ends the renewals and returns the last
+// started_at written, which the outcome must be recorded against.
+func (s *Service) holdDeliveries(ctx context.Context, subscription string, ids []uuid.UUID, claimed time.Time) func() time.Time {
+	ctx = context.WithoutCancel(ctx)
+	quit, done := make(chan struct{}), make(chan struct{})
+	held := claimed
+	go func() {
+		defer close(done)
+		t := time.NewTicker(max(s.deliveryLease()/3, minHeartbeatInterval))
+		defer t.Stop()
+		for {
+			select {
+			case <-quit:
+				return
+			case <-t.C:
+				now := s.now()
+				// not cancelled by quit: an update must not be interrupted between commit and reply
+				uctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				n, err := store.New(s.DB).ExtendDeliveryLeases(uctx, store.ExtendDeliveryLeasesParams{
+					Subscription: subscription, EventIds: ids, Now: now, StartedAt: held,
+				})
+				cancel()
+				switch {
+				case err != nil:
+					s.logger().Warn("event delivery lease renewal failed", "subscription", subscription, "err", err)
+				case n == 0:
+					s.logger().Warn("event delivery lease lost", "subscription", subscription, "events", len(ids))
+					return
+				default:
+					held = now
+				}
+			}
+		}
+	}()
+	return func() time.Time {
+		close(quit)
+		<-done
+		return held
+	}
 }
 
 // RunReclaim reclaims stuck event deliveries (ReclaimStuckDeliveries) at once and then every reclaimEvery until ctx

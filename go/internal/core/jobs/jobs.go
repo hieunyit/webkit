@@ -95,8 +95,9 @@ type Service struct {
 	unknownSchedMu  sync.Mutex
 	unknownSchedLog map[string]time.Time // schedule rows this build does not register -> when last logged
 	redisGroupReady atomic.Bool
-	// DeliveryLease bounds how long an event delivery may stay 'running' before the dispatcher reclaims it (N2,
-	// default 10m): the dispatcher was killed or the handler hangs. The attempt counts; backoff then applies.
+	// DeliveryLease is how long an event delivery may stay 'running' without a renewal before it is reclaimed (N2,
+	// default 10m). The dispatcher renews it every lease/3 while the handler runs, so only the deliveries of a
+	// dispatcher that is gone are reclaimed. The attempt counts.
 	DeliveryLease time.Duration
 	lanes         dispatchLanes
 	// EventConcurrency is events.concurrency (COR-11): event dispatchers per process, default 1.
@@ -738,6 +739,7 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	mod := s.subModules[subName]
 	s.mu.RUnlock()
 
+	held := s.holdDeliveries(ctx, subName, []uuid.UUID{ev.ID}, now)
 	var handleErr error
 	if !ok || sub.Handle == nil {
 		handleErr = fmt.Errorf("unknown subscription %q", subName)
@@ -745,6 +747,7 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 		handleErr = s.runBounded(ctx, sub.Timeout, mod, "event", func(ctx context.Context) error { return safeHandle(ctx, sub.Handle, ev) },
 			"event_id", ev.ID.String(), "subscription", subName, "attempt", attempt)
 	}
+	now = held() // the claim as last renewed
 
 	// Bookkeeping must survive shutdown so a completed delivery is not left 'running' for 10m and redelivered.
 	bookCtx, bookCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -798,12 +801,15 @@ func safeHandle(ctx context.Context, h func(context.Context, module.Event) error
 // ReclaimStuckDeliveries resets deliveries 'running' for longer than DeliveryLease (default 10m): retried now
 // when attempts remain, failed otherwise. DispatchEventsOnce calls it at most every reclaimEvery.
 func (s *Service) ReclaimStuckDeliveries(ctx context.Context) (int64, error) {
-	lease := s.DeliveryLease
-	if lease <= 0 {
-		lease = 10 * time.Minute
-	}
 	now := s.now()
-	return store.New(s.DB).ReclaimStuckDeliveries(ctx, store.ReclaimStuckDeliveriesParams{Now: now, Cutoff: now.Add(-lease)})
+	return store.New(s.DB).ReclaimStuckDeliveries(ctx, store.ReclaimStuckDeliveriesParams{Now: now, Cutoff: now.Add(-s.deliveryLease())})
+}
+
+func (s *Service) deliveryLease() time.Duration {
+	if s.DeliveryLease <= 0 {
+		return 10 * time.Minute
+	}
+	return s.DeliveryLease
 }
 
 // SyncSchedules ensures all registered cron jobs exist in core.job_schedules.

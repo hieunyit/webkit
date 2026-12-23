@@ -2,6 +2,7 @@ package jobs_test
 
 import (
 	"context"
+	"os"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -204,4 +205,88 @@ func TestCOR11_ReclaimRunsWhileHandlerHangs(t *testing.T) {
 	waitFor(t, "the reclaim", func() bool { st, _, _ := deliveryState(t, svc, "demo.lost"); return st == "failed" })
 	close(release)
 	stop()
+}
+
+// TestCOR11_RunningDeliveryKeepsItsLease: with the default settings a handler that runs past DeliveryLease keeps its
+// delivery (its dispatcher renews the lease), and loses it once that dispatcher is gone.
+func TestCOR11_RunningDeliveryKeepsItsLease(t *testing.T) {
+	for _, batch := range []bool{false, true} {
+		t.Run("batch="+strconv.FormatBool(batch), func(t *testing.T) {
+			defer jobs.SetReclaimEvery(100 * time.Millisecond)()
+			other := testPool(t) // another replica
+			own, err := db.Connect(context.Background(), os.Getenv("WEBKIT_TEST_DB"), 5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			closeOwn := sync.OnceFunc(own.Close)
+			release := make(chan struct{})
+			var started atomic.Int32
+			sub := hungSub("demo.long", "demo.long", false, &started, release)
+			svc, jm := buildJobs(t, own, demoMod{subs: []module.Subscription{sub}})
+			const lease = 3 * time.Second // renewed every second
+			svc.DeliveryLease = lease
+			if batch {
+				svc.SetBatchHandler("demo.long", 10, 0, func(ctx context.Context, evs []module.Event) error { return sub.Handle(ctx, evs[0]) })
+			}
+			publish(t, svc, "demo.long", "demo.long")
+			observer := timeoutApp(t, other, demoMod{subs: []module.Subscription{sub}})
+			observer.DeliveryLease = lease
+
+			ctx, cancel := context.WithCancel(context.Background())
+			finished := make(chan struct{})
+			go func() {
+				defer close(finished)
+				_ = jm.Run(ctx)
+			}()
+			stop := sync.OnceFunc(func() { cancel(); <-finished; closeOwn() })
+			defer stop()
+			waitFor(t, "the handler", func() bool { return started.Load() == 1 })
+			running := 1
+			if batch {
+				running = 2
+			}
+			count := func(where string) (n int) {
+				if err := other.QueryRow(context.Background(), `SELECT count(*) FROM core.event_deliveries WHERE `+where).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+
+			time.Sleep(2 * lease) // the age at which an unrenewed delivery is reclaimed, twice over
+			if n, err := observer.ReclaimStuckDeliveries(context.Background()); err != nil || n != 0 {
+				t.Fatalf("another replica reclaimed %d running deliveries (err %v)", n, err)
+			}
+			if n := count(`status='running' AND attempt=1`); n != running {
+				t.Fatalf("%d deliveries still on their first run, want %d", n, running)
+			}
+			close(release) // the outcome must still be recorded after the renewals
+			waitFor(t, "both deliveries", func() bool { return count(`status='delivered' AND attempt=1`) == 2 })
+
+			// a dispatcher that is gone (its database connections are closed) stops renewing
+			hang := make(chan struct{})
+			gone := hungSub("demo.long", "demo.long", false, &started, hang)
+			before := started.Load()
+			dead, err := db.Connect(context.Background(), os.Getenv("WEBKIT_TEST_DB"), 5)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stop()
+			deadSvc := timeoutApp(t, dead, demoMod{subs: []module.Subscription{gone}})
+			deadSvc.DeliveryLease = lease
+			publish(t, deadSvc, "demo.long")
+			returned := make(chan struct{})
+			go func() {
+				defer close(returned)
+				_, _ = deadSvc.DispatchEventsOnce(context.Background())
+			}()
+			waitFor(t, "the second handler", func() bool { return started.Load() == before+1 })
+			dead.Close()
+			waitFor(t, "the reclaim", func() bool {
+				_, err := observer.ReclaimStuckDeliveries(context.Background())
+				return err == nil && count(`status='pending' AND last_error='delivery_lease_expired'`) == 1
+			})
+			close(hang)
+			<-returned
+		})
+	}
 }
