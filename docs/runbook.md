@@ -8,8 +8,11 @@ Tham chiếu: spec mục 3.11 (OPS-01..10), 9.4, 9.5, SEC-27/29/30. Mọi lệnh
 | 8080 (`http`) | `/api/v1`, SPA, `/healthz`, `/api/docs` | Ingress |
 | 9090 (`ops`) | `/metrics`, `/readyz`, `/healthz` | Chỉ Prometheus + kubelet (NetworkPolicy); Ingress không route tới (OPS-01) |
 
-Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `routes`.
+Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `maintenance on|off|status`, `routes`.
 Đổi cổng ops bằng `WEBKIT_SERVER_OPS_ADDR` (`-` = gộp vào cổng chính, chỉ dùng khi dev).
+
+**Chế độ bảo trì (`core.maintenance`, OPS-05, COR-03):** khi bật, mọi request ghi trả 503 `is_maintenance: true`, trừ super admin đã đăng nhập. Request đọc (GET, HEAD, dataset query) **không** bị chặn, kể cả của user thường đang có phiên. Chỉ super admin đăng nhập được trong lúc bảo trì. Các bước đăng nhập và đăng xuất được middleware cho qua để super admin chưa có phiên đăng nhập được: `POST /auth/sessions`, `POST /auth/sessions/current:verifyMfa|enrollMfa|confirmMfa|webauthnChallenge`, `DELETE /auth/sessions/current`, `POST /auth/sso/{id}/backchannel-logout`. Danh sách so khớp đúng method và path đã escape, phân biệt hoa thường. Cách viết khác (mã hoá `%xx`, chữ hoa, `//`) không được miễn. Sau khi mật khẩu đúng, user không phải super admin nhận 503 `is_maintenance`. Sai mật khẩu vẫn trả 401 như thường, nên câu trả lời không lộ ai là super admin. User bị từ chối không được tạo phiên, không ghi `login_events`, `last_login_at` hay MFA factor. Các bước MFA kiểm cùng quy tắc. SSO callback (`GET /auth/sso/{id}/callback`) cũng chỉ cho super admin: user khác về `/login?error=unavailable`, không tạo tài khoản JIT, không tạo phiên hay liên kết danh tính. Mọi đường `/auth` khác vẫn bị chặn: đặt lại mật khẩu, lời mời, đổi email, reauthenticate, xác nhận liên kết SSO, machine enrollment/renewal.
+- Bật, tắt hoặc xem trạng thái mà không cần API: `webkit maintenance on|off|status`. Lệnh ghi thẳng vào DB bằng `WEBKIT_DB_URL`, tăng phiên bản settings và ghi audit `settings.update` (actor system, reason `cli: maintenance on|off (os_user=… host=…)` ghi user hệ điều hành và host chạy lệnh). Không có audit thì lệnh dừng và không đổi gì. Lệnh giữ nguyên thông điệp bảo trì. Instance đang chạy thấy thay đổi sau tối đa 5 giây (TTL cache settings). Lệnh exit khác 0 khi sai tham số, DB không kết nối được hoặc login DB không đủ quyền ghi.
 
 ## 2. Triển khai và rollback
 1. Argo CD áp values; Helm hook `pre-install,pre-upgrade` chạy Job `migrate` (role DDL, `WEBKIT_DB_MIGRATE_URL`). Chỉ migration mở rộng trong bản minor (spec 7).
@@ -144,7 +147,7 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
 - Postgres bật `archive_mode=on`, `archive_command` đẩy WAL lên kho đối tượng ngoài cluster (pgBackRest hoặc WAL-G; `archive_timeout=300`).
 - Base backup hằng ngày (CronJob/Operator): `pgbackrest --stanza=webkit --type=full backup` (hoặc incr).
 - Khôi phục tới thời điểm (PITR):
-  1. Scale Deployment về 0 (hoặc bật maintenance `core.maintenance`).
+  1. Scale Deployment về 0 (hoặc bật maintenance: `webkit maintenance on`).
   2. Dựng instance mới: `pgbackrest --stanza=webkit --type=time "--target=2026-01-01 10:00:00+07" --target-action=promote restore`.
   3. Trỏ `WEBKIT_DB_URL` và `WEBKIT_DB_MIGRATE_URL` về instance mới, chạy `migrate`, scale lên, kiểm `/readyz`.
   4. Kiểm chuỗi audit và số bản ghi quan trọng; ghi lại RPO/RTO thực tế.
@@ -161,7 +164,7 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
 - Partition audit: CronJob `<release>-partitions` hằng ngày chạy `partitions` bằng role migrate (tạo partition tháng tới, tách partition quá hạn lưu trữ). Theo dõi Job thất bại; nếu lỡ, chạy tay `kubectl create job --from=cronjob/<release>-partitions p-manual`.
 
 ## 5. Sự cố bảo mật (SEC-30)
-1. Cô lập: bật chế độ bảo trì (`core.maintenance`), chặn nguồn tấn công ở ingress/WAF.
+1. Cô lập: bật chế độ bảo trì (`webkit maintenance on`), chặn nguồn tấn công ở ingress/WAF. Bảo trì chỉ chặn thao tác ghi, không chặn đọc: user đang có phiên vẫn đọc được dữ liệu. Muốn cắt cả quyền đọc thì thu hồi phiên và token (bước 2) hoặc chặn ở ingress.
 2. Thu hồi: khoá user (IAM), thu hồi phiên và token; `reset-mfa EMAIL` để cấp lại MFA khi cần.
 3. Đổi khoá: xoay khoá ký/mã hoá (OPS-06, khoá có số phiên bản; khoá cũ chỉ để xác minh), đổi mật khẩu DB và `WEBKIT_SMTP_URL`, secret SSO.
 4. Giữ bằng chứng: xuất audit theo khoảng thời gian (AUD export), không sửa/xoá; sao snapshot DB.
@@ -174,11 +177,27 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
 |---|---|
 | Pod không Ready | `kubectl logs`, `/readyz` trên cổng 9090 (DB, migration), Job migrate có thành công không |
 | 503 `unavailable` ở API ghi | Chế độ bảo trì đang bật (super admin vẫn vào được) |
+| Nghi rò rỉ goroutine/bộ nhớ, CPU cao không rõ nguyên nhân | Lấy profile, xem "Lấy profile (pprof)" bên dưới |
 | Pod bị `OOMKilled`, hoặc CPU cao vì GC khi heap sát limit | Env `GOMEMLIMIT` của pod. Helm mặc định đặt 80% `resources.limits.memory` (chưa đo dưới tải), ghi đè bằng `runtime.goMemLimit`, `off` để tắt. Đây là ngưỡng mềm: nếu GC chạy liên tục thì tăng memory limit |
 | Backlog job | `webkit_job_queue_depth`, `webkit_jobs_running`; kiểm worker log, kết nối SMTP |
 | Request chậm, pool DB đầy | `webkit_db_pool_wait_*`, alert WebkitDBPoolWaiting; xem mục 10.1 |
 | Không tạo được admin đầu tiên | `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`; lệnh in liên kích hoạt dùng một lần |
 | Audit không xoá được dữ liệu cũ | CronJob `partitions` chưa chạy / thiếu quyền role migrate |
+
+### Lấy profile (pprof)
+
+Tắt mặc định ([ADR](adr/ADR-pprof-ops.md)). Profile không chứa nội dung bộ nhớ, nhưng có stack, kích thước cấp phát và đối số hàm dạng hex; có thể lộ thông tin qua pprof label, `trace.Log` (không được đưa PII vào đó) và tên đường mã/plugin trong stack. Chỉ bật trong lúc chẩn đoán, lưu file như dữ liệu nội bộ rồi xoá. Helm chỉ cho bật khi `service.type: ClusterIP` và `networkPolicy.enabled: true`; thu hẹp `networkPolicy.prometheus.podSelector` còn mỗi Prometheus trước khi bật.
+
+1. Bật: Helm `config.observability.pprof=true` (hoặc env `WEBKIT_OBSERVABILITY_PPROF=true`). Pod khởi động lại, nên trạng thái đang lỗi trong bộ nhớ sẽ mất.
+2. Mở đường tới đúng pod: `kubectl port-forward pod/<pod> 9090:9090`.
+3. Lấy dữ liệu:
+   - `go tool pprof http://127.0.0.1:9090/debug/pprof/heap`
+   - `curl -s 'http://127.0.0.1:9090/debug/pprof/goroutine?debug=2' > goroutines.txt`
+   - `go tool pprof 'http://127.0.0.1:9090/debug/pprof/profile?seconds=30'` (CPU; tốn thêm CPU khi đang chạy, tối đa 300 giây; `trace` tối đa 30 giây)
+   - Mỗi lúc chỉ một request pprof; request khác nhận 429.
+4. Tắt lại và triển khai.
+
+Chỉ có trên cổng ops riêng (`server.ops_addr`). Khi ops dùng chung cổng chính, production từ chối khởi động với `pprof=true`, môi trường khác bỏ qua và log `pprof_ignored_no_ops_listener`.
 
 ## 7. Quan sát và SIEM (SEC-27, SEC-29)
 - Log JSON stdout có `request_id`, `user_id`, `module`; thu thập bằng agent của cluster. Audit chuyển tiếp theo `audit.forward`.
