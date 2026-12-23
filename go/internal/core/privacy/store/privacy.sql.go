@@ -410,6 +410,17 @@ func (q *Queries) GetAcknowledgedAt(ctx context.Context, arg GetAcknowledgedAtPa
 	return acknowledged_at, err
 }
 
+const getAnonymizeCopyState = `-- name: GetAnonymizeCopyState :one
+SELECT COALESCE((SELECT value->>'state' FROM core.system_settings WHERE key = 'anonymize_copy.state'), '')::text AS state
+`
+
+func (q *Queries) GetAnonymizeCopyState(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, getAnonymizeCopyState)
+	var state string
+	err := row.Scan(&state)
+	return state, err
+}
+
 const getLatestNotice = `-- name: GetLatestNotice :one
 SELECT version, content, published_at FROM core.privacy_notices ORDER BY version DESC LIMIT 1
 `
@@ -900,4 +911,22 @@ func (q *Queries) ScrubAuditPIIRow(ctx context.Context, arg ScrubAuditPIIRowPara
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setAnonymizeCopyState = `-- name: SetAnonymizeCopyState :exec
+INSERT INTO core.system_settings (key, value, updated_at)
+VALUES ('anonymize_copy.state', jsonb_build_object('state', $1::text, 'at', $2::timestamptz), $2::timestamptz)
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = NULL, updated_at = EXCLUDED.updated_at
+`
+
+type SetAnonymizeCopyStateParams struct {
+	State string
+	Now   time.Time
+}
+
+// COR-01: anonymize-copy records how far it got in core.system_settings (no registered setting has this key, so the
+// settings API never lists it): 'partial' commits with the core step, 'complete' once every plugin provider succeeded.
+func (q *Queries) SetAnonymizeCopyState(ctx context.Context, arg SetAnonymizeCopyStateParams) error {
+	_, err := q.db.Exec(ctx, setAnonymizeCopyState, arg.State, arg.Now)
+	return err
 }

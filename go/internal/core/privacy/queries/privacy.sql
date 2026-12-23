@@ -204,3 +204,13 @@ WITH c AS (DELETE FROM core.credentials WHERE user_id = @user_id),
      kd AS (DELETE FROM core.known_devices WHERE user_id = @user_id)
 UPDATE core.api_tokens SET revoked_at = COALESCE(revoked_at, @now::timestamptz)
 WHERE owner_type = 'user' AND owner_id = @user_id;
+
+-- name: SetAnonymizeCopyState :exec
+-- COR-01: anonymize-copy records how far it got in core.system_settings (no registered setting has this key, so the
+-- settings API never lists it): 'partial' commits with the core step, 'complete' once every plugin provider succeeded.
+INSERT INTO core.system_settings (key, value, updated_at)
+VALUES ('anonymize_copy.state', jsonb_build_object('state', @state::text, 'at', @now::timestamptz), @now::timestamptz)
+ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = NULL, updated_at = EXCLUDED.updated_at;
+
+-- name: GetAnonymizeCopyState :one
+SELECT COALESCE((SELECT value->>'state' FROM core.system_settings WHERE key = 'anonymize_copy.state'), '')::text AS state;

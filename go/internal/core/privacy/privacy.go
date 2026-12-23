@@ -115,6 +115,9 @@ type AnonymizeCopyStats struct {
 	AuditQuarantineSkipped    int64 `json:"audit_quarantine_skipped,omitempty"` // rows left: the login may not delete them
 	ModuleAnonymizersRun      int64 `json:"module_anonymizers_run"`
 	PluginAnonymizersRun      int64 `json:"plugin_anonymizers_run"`
+	// State is the anonymize_copy.state marker left in core.system_settings: CopyStateComplete, or CopyStatePartial
+	// when a plugin provider failed after the core commit (re-run until complete).
+	State string `json:"state"`
 }
 
 // CopyAnonymizer is a module.AnonymizeProvider that AnonymizeCopyWith runs for every user of the copy (COR-01).
@@ -130,6 +133,9 @@ type CopyAnonymizer struct {
 // AnonymizeCopyOptions are the hooks of AnonymizeCopyWith.
 type AnonymizeCopyOptions struct {
 	Anonymizers []CopyAnonymizer
+	// AllowQuarantineLeft accepts a login that may not delete core.audit_plugin_quarantine (webkit_app): its rows,
+	// which hold actor names and emails, are then left and counted. Without it such a run fails before committing.
+	AllowQuarantineLeft bool
 }
 
 type Service struct {
@@ -224,6 +230,12 @@ func (s *Service) AnonymizeAuditPII(ctx context.Context, userID uuid.UUID) (int6
 	return updated, nil
 }
 
+// Values of the anonymize_copy.state marker (core.system_settings).
+const (
+	CopyStatePartial  = "partial"
+	CopyStateComplete = "complete"
+)
+
 // AnonymizeCopy anonymizes a non-production database copy for staging migration testing (PRIV-06) without module
 // hooks; see AnonymizeCopyWith.
 func AnonymizeCopy(ctx context.Context, pool *pgxpool.Pool) (*AnonymizeCopyStats, error) {
@@ -236,7 +248,9 @@ func AnonymizeCopy(ctx context.Context, pool *pgxpool.Pool) (*AnonymizeCopyStats
 // status (COR-Q1): a staging admin is created afterwards with create-admin. Every core step and the AnonymizeProvider
 // of every non-plugin module run in one transaction: a failure rolls everything back and is reported (B2.3). Plugin
 // providers then run on their own pools, one transaction per plugin; a failing plugin is named in the returned error
-// while the core changes stay committed. Running it again is harmless.
+// while the core changes stay committed. The anonymize_copy.state marker in core.system_settings says which:
+// 'partial' commits with the core step and turns 'complete' only once every plugin provider succeeded, so a copy
+// left partial is visible; running it again is harmless and is how a partial copy is finished.
 func AnonymizeCopyWith(ctx context.Context, pool *pgxpool.Pool, opts AnonymizeCopyOptions) (*AnonymizeCopyStats, error) {
 	var (
 		stats *AnonymizeCopyStats
@@ -244,21 +258,32 @@ func AnonymizeCopyWith(ctx context.Context, pool *pgxpool.Pool, opts AnonymizeCo
 	)
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		var err error
-		stats, users, err = anonymizeCopyTx(ctx, tx, opts.Anonymizers)
+		stats, users, err = anonymizeCopyTx(ctx, tx, opts)
 		return err
 	})
 	if err != nil {
 		return &AnonymizeCopyStats{}, fmt.Errorf("privacy: anonymize copy (rolled back): %w", err)
 	}
-	return stats, anonymizeCopyPlugins(ctx, users, opts.Anonymizers, stats)
+	stats.State = CopyStatePartial
+	if err := anonymizeCopyPlugins(ctx, users, opts.Anonymizers, stats); err != nil {
+		return stats, err
+	}
+	if err := store.New(pool).SetAnonymizeCopyState(ctx, store.SetAnonymizeCopyStateParams{State: CopyStateComplete, Now: time.Now().UTC()}); err != nil {
+		return stats, fmt.Errorf("privacy: anonymize copy: core and plugin data done, recording the complete state failed (re-run): %w", err)
+	}
+	stats.State = CopyStateComplete
+	return stats, nil
 }
 
 // anonymizeCopyTx is the core part of AnonymizeCopyWith, inside tx. It returns the users the plugin providers must
 // still scrub.
-func anonymizeCopyTx(ctx context.Context, tx pgx.Tx, anonymizers []CopyAnonymizer) (*AnonymizeCopyStats, []uuid.UUID, error) {
+func anonymizeCopyTx(ctx context.Context, tx pgx.Tx, opts AnonymizeCopyOptions) (*AnonymizeCopyStats, []uuid.UUID, error) {
 	stats := &AnonymizeCopyStats{}
 	now := time.Now().UTC()
 	q := store.New(tx)
+	if err := q.SetAnonymizeCopyState(ctx, store.SetAnonymizeCopyStateParams{State: CopyStatePartial, Now: now}); err != nil {
+		return nil, nil, fmt.Errorf("state marker: %w", err)
+	}
 	n, err := q.AnonymizeAllUsers(ctx, now)
 	if err != nil {
 		return nil, nil, fmt.Errorf("users: %w", err)
@@ -326,11 +351,14 @@ func anonymizeCopyTx(ctx context.Context, tx pgx.Tx, anonymizers []CopyAnonymize
 	if err != nil {
 		return nil, nil, fmt.Errorf("audit quarantine: %w", err)
 	}
+	if stats.AuditQuarantineSkipped > 0 && !opts.AllowQuarantineLeft {
+		return nil, nil, fmt.Errorf("audit quarantine: this login may not delete core.audit_plugin_quarantine (%d rows with actor PII): run as the database owner or accept them with --allow-quarantine-left", stats.AuditQuarantineSkipped)
+	}
 	users, err := q.ListAllUserIDs(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list users: %w", err)
 	}
-	for _, ca := range anonymizers {
+	for _, ca := range opts.Anonymizers {
 		if ca.Plugin {
 			continue
 		}

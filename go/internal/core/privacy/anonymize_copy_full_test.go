@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/hieunyit/webkit/go/internal/migrations"
@@ -26,16 +28,39 @@ var cor01Emptied = []string{
 	"notifications", "idempotency_keys", "rate_limits", "auth_throttle", "audit_plugin_pending", "audit_plugin_quarantine",
 }
 
-// cor01Tx opens a transaction on WEBKIT_TEST_DB that the test rolls back: anonymize-copy rewrites the whole database,
-// which other tests share, so nothing of it may be committed.
-func cor01Tx(t *testing.T) pgx.Tx {
+// cor01DB creates a database of its own next to WEBKIT_TEST_DB (<name>_<suffix>), migrated, and drops it after the
+// test: anonymize-copy rewrites every row of the database, which must not touch the rows other tests share.
+func cor01DB(t *testing.T, suffix string) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("WEBKIT_TEST_DB")
 	if dsn == "" {
 		t.Skip("WEBKIT_TEST_DB not set")
 	}
 	ctx := context.Background()
-	pool, err := db.Connect(ctx, dsn, 2)
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := pgx.Identifier{strings.TrimPrefix(u.Path, "/") + "_" + suffix}.Sanitize()
+	admin, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = admin.Close(ctx) }()
+	for _, s := range []string{`DROP DATABASE IF EXISTS ` + name + ` WITH (FORCE)`, `CREATE DATABASE ` + name} {
+		if _, err := admin.Exec(ctx, s); err != nil {
+			t.Fatalf("%s: %v", s, err)
+		}
+	}
+	t.Cleanup(func() {
+		c, err := pgx.Connect(context.Background(), dsn)
+		if err == nil {
+			_, _ = c.Exec(context.Background(), `DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`)
+			_ = c.Close(context.Background())
+		}
+	})
+	u.Path = "/" + strings.TrimPrefix(u.Path, "/") + "_" + suffix
+	pool, err := db.Connect(ctx, u.String(), 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,12 +71,7 @@ func cor01Tx(t *testing.T) pgx.Tx {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
-	return tx
+	return pool
 }
 
 // recordingAnonymizer is a module.AnonymizeProvider that records the users it was called for.
@@ -73,12 +93,17 @@ func (r *recordingAnonymizer) AnonymizeUser(_ context.Context, _ pgx.Tx, id uuid
 	return nil
 }
 
-// TestCOR01_AnonymizeCopyRemovesEveryCredentialAndPII seeds every table that holds a credential or personal data of
-// a user (catalog: migrations 202612010002_auth, 007_dataio, 202612111850, 202612290400, 202612290503..0505), runs the
-// core part of anonymize-copy twice, then checks that the tables are empty, the password no longer verifies, and that
-// the seeded marker (in the email and name) is found in no text, jsonb, array or bytea column of schema core.
-func TestCOR01_AnonymizeCopyRemovesEveryCredentialAndPII(t *testing.T) {
-	tx := cor01Tx(t)
+const origHash = "$argon2id$v=19$m=65536,t=1,p=4$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
+
+type cor01Fixture struct {
+	marker     string
+	uid, other uuid.UUID
+}
+
+// cor01Seed fills every table that holds a credential or personal data of a user (catalog: migrations
+// 202612010002_auth, 007_dataio, 202612111850, 202612290400, 202612290503..0505). The marker is in the email and name.
+func cor01Seed(t *testing.T, pool *pgxpool.Pool) cor01Fixture {
+	t.Helper()
 	ctx := context.Background()
 	marker := "cor01x" + strings.ReplaceAll(uuid.NewString()[:13], "-", "")
 	email := marker + "@example.com"
@@ -86,7 +111,7 @@ func TestCOR01_AnonymizeCopyRemovesEveryCredentialAndPII(t *testing.T) {
 	uid, other := uuid.New(), uuid.New()
 	exec := func(sql string, args ...any) {
 		t.Helper()
-		if _, err := tx.Exec(ctx, sql, args...); err != nil {
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
 			t.Fatalf("%s: %v", strings.Fields(sql)[2], err)
 		}
 	}
@@ -95,7 +120,6 @@ func TestCOR01_AnonymizeCopyRemovesEveryCredentialAndPII(t *testing.T) {
 	pluginID := "cor01p" + marker[6:14]
 	exec(`INSERT INTO core.users (id, email, name, status) VALUES ($1,$2,$3,'active'), ($4,$5,'Other','active')`,
 		uid, email, name, other, "other-"+marker+"@example.com")
-	const origHash = "$argon2id$v=19$m=65536,t=1,p=4$c2FsdHNhbHRzYWx0c2FsdA$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g"
 	exec(`INSERT INTO core.credentials (user_id, password_hash) VALUES ($1,$2)`, uid, origHash)
 	fid := uuid.New()
 	exec(`INSERT INTO core.mfa_factors (id,user_id,type,label,secret_enc,key_version) VALUES ($1,$2,'webauthn',$3,'\x01',1)`, fid, uid, email)
@@ -116,7 +140,7 @@ func TestCOR01_AnonymizeCopyRemovesEveryCredentialAndPII(t *testing.T) {
 	said := uuid.New()
 	exec(`INSERT INTO core.service_accounts (id,name,owner_user_id) VALUES ($1,'cor01-sa',$2)`, said, uid)
 	var gen int64
-	if err := tx.QueryRow(ctx, `SELECT nextval('core.machine_generation')`).Scan(&gen); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT nextval('core.machine_generation')`).Scan(&gen); err != nil {
 		t.Fatal(err)
 	}
 	exec(`INSERT INTO core.machine_credentials (plugin_id,runner_id,service_account_id,owner_user_id,scope_kind,scope_id,env,protocol,generation,token_hash,certificate_hash,expires_at)
@@ -145,18 +169,49 @@ func TestCOR01_AnonymizeCopyRemovesEveryCredentialAndPII(t *testing.T) {
 			VALUES ($1,$2,now(),'user','x.y','success','{}','\x00','203.0.113.9',$3,$4,$5)`, uuid.New(), pluginID, marker, name, email)
 	}
 
+	return cor01Fixture{marker: marker, uid: uid, other: other}
+}
+
+func cor01Count(t *testing.T, pool *pgxpool.Pool, table string) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM core.`+table).Scan(&n); err != nil {
+		t.Fatalf("%s: %v", table, err)
+	}
+	return n
+}
+
+func cor01State(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	var s string
+	if err := pool.QueryRow(context.Background(), `SELECT coalesce((SELECT value->>'state' FROM core.system_settings WHERE key='anonymize_copy.state'),'')`).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestCOR01_AnonymizeCopyRemovesEveryCredentialAndPII runs anonymize-copy twice on a seeded database of its own, then
+// checks that the tables are empty, the password no longer verifies, the status is kept, every provider ran for every
+// user, the state marker is complete, and that the seeded marker is found in no text, jsonb, array or bytea column
+// of schema core.
+func TestCOR01_AnonymizeCopyRemovesEveryCredentialAndPII(t *testing.T) {
+	pool := cor01DB(t, "cor01full")
+	ctx := context.Background()
+	fx := cor01Seed(t, pool)
 	core := &recordingAnonymizer{kind: "core_rows"}
 	plug := &recordingAnonymizer{kind: "plugin_rows"}
-	anons := []CopyAnonymizer{{Module: "app", Provider: core}, {Module: "plug", Provider: plug, Plugin: true}}
-	var users []uuid.UUID
+	ptx := &fakeTx{}
+	opts := AnonymizeCopyOptions{Anonymizers: []CopyAnonymizer{{Module: "app", Provider: core}, {Module: "plug", Provider: plug, Plugin: true, Tx: ptx}}}
 	for run := 1; run <= 2; run++ { // a second run is harmless
-		st, us, err := anonymizeCopyTx(ctx, tx, anons)
+		st, err := AnonymizeCopyWith(ctx, pool, opts)
 		if err != nil {
 			t.Fatalf("run %d: %v", run, err)
 		}
-		users = us
-		if run == 1 && (st.MachineCredentialsDeleted != 1 || st.TxProofsDeleted != 2 || st.PasswordsInvalidated < 1 ||
-			st.IdentitiesScrubbed < 1 || st.ImportRowsDeleted < 1 || st.ModuleAnonymizersRun != 1) {
+		if st.State != CopyStateComplete || cor01State(t, pool) != CopyStateComplete {
+			t.Fatalf("run %d: state %q / %q", run, st.State, cor01State(t, pool))
+		}
+		if run == 1 && (st.UsersAnonymized != 2 || st.MachineCredentialsDeleted != 1 || st.TxProofsDeleted != 2 || st.PasswordsInvalidated != 1 ||
+			st.IdentitiesScrubbed != 1 || st.ImportRowsDeleted != 1 || st.AuditQuarantineDeleted != 1 || st.ModuleAnonymizersRun != 1 || st.PluginAnonymizersRun != 1) {
 			t.Fatalf("stats %+v", *st)
 		}
 		if run == 2 && (st.MachineCredentialsDeleted != 0 || st.TokensDeleted != 0 || st.PasswordsInvalidated != 0) {
@@ -164,39 +219,129 @@ func TestCOR01_AnonymizeCopyRemovesEveryCredentialAndPII(t *testing.T) {
 		}
 	}
 	for _, tbl := range cor01Emptied {
-		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM core.`+tbl).Scan(&n); err != nil || n != 0 {
-			t.Errorf("core.%s: %d rows left (%v)", tbl, n, err)
+		if n := cor01Count(t, pool, tbl); n != 0 {
+			t.Errorf("core.%s: %d rows left", tbl, n)
 		}
 	}
 	var hash, status, subject, linkEmail string
-	if err := tx.QueryRow(ctx, `SELECT c.password_hash, u.status FROM core.credentials c JOIN core.users u ON u.id=c.user_id WHERE c.user_id=$1`, uid).Scan(&hash, &status); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT c.password_hash, u.status FROM core.credentials c JOIN core.users u ON u.id=c.user_id WHERE c.user_id=$1`, fx.uid).Scan(&hash, &status); err != nil {
 		t.Fatal(err)
 	}
 	if hash == origHash || strings.HasPrefix(hash, "$argon2id$") || status != "active" { // COR-Q1: status kept
 		t.Fatalf("password_hash=%q status=%q", hash, status)
 	}
-	if err := tx.QueryRow(ctx, `SELECT subject, email_at_link FROM core.identities WHERE user_id=$1`, uid).Scan(&subject, &linkEmail); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT subject, email_at_link FROM core.identities WHERE user_id=$1`, fx.uid).Scan(&subject, &linkEmail); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(subject, "staging-") || !strings.HasSuffix(linkEmail, "@staging.invalid") {
 		t.Fatalf("identity not scrubbed: %q %q", subject, linkEmail)
 	}
-	// Module providers ran for every user of the copy, the seeded ones included; plugin providers are left for
-	// anonymizeCopyPlugins.
-	if core.users[uid] != 2 || core.users[other] != 2 || len(core.users) != len(users) || len(plug.users) != 0 {
-		t.Fatalf("module anonymizer calls: %d users, %d listed, plugin %d", len(core.users), len(users), len(plug.users))
+	for _, r := range []*recordingAnonymizer{core, plug} {
+		if len(r.users) != 2 || r.users[fx.uid] != 2 || r.users[fx.other] != 2 {
+			t.Fatalf("%s provider calls: %v", r.kind, r.users)
+		}
 	}
-	if left := cor01Find(t, tx, marker); len(left) > 0 {
-		t.Fatalf("marker %s still in: %s", marker, strings.Join(left, ", "))
+	if ptx.calls != 2 {
+		t.Fatalf("plugin transactions: %d", ptx.calls)
+	}
+	if left := cor01Find(t, pool, fx.marker); len(left) > 0 {
+		t.Fatalf("marker %s still in: %s", fx.marker, strings.Join(left, ", "))
+	}
+}
+
+// B2.3 / COR-01: a failing module AnonymizeProvider rolls the whole core transaction back: every credential and
+// personal value is still there and no state marker is written.
+func TestCOR01_AnonymizeCopyProviderFailureRollsBackCore(t *testing.T) {
+	pool := cor01DB(t, "cor01rb")
+	fx := cor01Seed(t, pool)
+	before := map[string]int{}
+	for _, tbl := range cor01Emptied {
+		if before[tbl] = cor01Count(t, pool, tbl); before[tbl] == 0 {
+			t.Fatalf("seed left core.%s empty", tbl)
+		}
+	}
+	plug := &recordingAnonymizer{kind: "plugin_rows"}
+	opts := AnonymizeCopyOptions{Anonymizers: []CopyAnonymizer{
+		{Module: "app", Provider: &recordingAnonymizer{kind: "rows", fail: errors.New("provider broke")}},
+		{Module: "plug", Provider: plug, Plugin: true, Tx: &fakeTx{}},
+	}}
+	st, err := AnonymizeCopyWith(context.Background(), pool, opts)
+	if err == nil || !strings.Contains(err.Error(), "rolled back") || !strings.Contains(err.Error(), "app.rows") {
+		t.Fatalf("want a rolled back error naming the provider, got %v", err)
+	}
+	if st.State != "" || cor01State(t, pool) != "" || len(plug.users) != 0 {
+		t.Fatalf("state %q / %q, plugin calls %d", st.State, cor01State(t, pool), len(plug.users))
+	}
+	for tbl, n := range before {
+		if got := cor01Count(t, pool, tbl); got != n {
+			t.Errorf("core.%s: %d rows, want %d", tbl, got, n)
+		}
+	}
+	if left := cor01Find(t, pool, fx.marker); len(left) < 5 {
+		t.Fatalf("marker found in only %v: the core changes were not rolled back", left)
+	}
+}
+
+// COR-01 review: a plugin failure after the core commit leaves anonymize_copy.state=partial; a re-run that succeeds
+// turns it complete.
+func TestCOR01_AnonymizeCopyPartialUntilPluginsSucceed(t *testing.T) {
+	pool := cor01DB(t, "cor01part")
+	ctx := context.Background()
+	fx := cor01Seed(t, pool)
+	bad := &recordingAnonymizer{kind: "rows", fail: errors.New("plugin db down")}
+	opts := AnonymizeCopyOptions{Anonymizers: []CopyAnonymizer{{Module: "plug", Provider: bad, Plugin: true, Tx: &fakeTx{}}}}
+	st, err := AnonymizeCopyWith(ctx, pool, opts)
+	if err == nil || !strings.Contains(err.Error(), "plug") || st.State != CopyStatePartial || cor01State(t, pool) != CopyStatePartial {
+		t.Fatalf("want partial: err=%v state=%q/%q", err, st.State, cor01State(t, pool))
+	}
+	if n := cor01Count(t, pool, "machine_credentials"); n != 0 { // the core part is committed
+		t.Fatalf("core not committed: %d machine credentials", n)
+	}
+	bad.fail = nil
+	if st, err = AnonymizeCopyWith(ctx, pool, opts); err != nil || st.State != CopyStateComplete || cor01State(t, pool) != CopyStateComplete {
+		t.Fatalf("re-run: err=%v state=%q", err, cor01State(t, pool))
+	}
+	if bad.users[fx.uid] != 1 {
+		t.Fatalf("plugin provider calls: %v", bad.users)
+	}
+}
+
+// COR-01 review: a login that may not delete core.audit_plugin_quarantine (webkit_app) fails the run before anything
+// commits, unless AllowQuarantineLeft accepts the rows left.
+func TestCOR01_AnonymizeCopyQuarantineLeftNeedsConsent(t *testing.T) {
+	pool := cor01DB(t, "cor01q")
+	ctx := context.Background()
+	fx := cor01Seed(t, pool)
+	asApp := func(opts AnonymizeCopyOptions) (*AnonymizeCopyStats, error) {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `SET LOCAL ROLE webkit_app`); err != nil {
+			t.Skipf("webkit_app role unavailable: %v", err)
+		}
+		// webkit_app cannot scrub audit_pii (the privacy role does) and the seed wrote none; it must not reach it.
+		st, _, err := anonymizeCopyTx(ctx, tx, opts)
+		return st, err
+	}
+	if _, err := asApp(AnonymizeCopyOptions{}); err == nil || !strings.Contains(err.Error(), "--allow-quarantine-left") {
+		t.Fatalf("want a quarantine refusal, got %v", err)
+	}
+	st, err := asApp(AnonymizeCopyOptions{AllowQuarantineLeft: true})
+	if err != nil || st.AuditQuarantineSkipped != 1 || st.AuditQuarantineDeleted != 0 {
+		t.Fatalf("allowed run: %+v %v", st, err)
+	}
+	if left := cor01Find(t, pool, fx.marker); len(left) == 0 {
+		t.Fatal("both runs were rolled back: the marker must still be there")
 	}
 }
 
 // cor01Find returns the core columns (text-like, jsonb, arrays, bytea) holding needle.
-func cor01Find(t *testing.T, tx pgx.Tx, needle string) []string {
+func cor01Find(t *testing.T, q *pgxpool.Pool, needle string) []string {
 	t.Helper()
 	ctx := context.Background()
-	rows, err := tx.Query(ctx, `SELECT c.table_name, c.column_name, c.data_type FROM information_schema.columns c
+	rows, err := q.Query(ctx, `SELECT c.table_name, c.column_name, c.data_type FROM information_schema.columns c
 		JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
 		WHERE c.table_schema = 'core' AND t.table_type = 'BASE TABLE'
 		  AND (c.data_type IN ('text','character varying','character','jsonb','json','bytea','ARRAY') OR c.udt_name = 'citext')`)
@@ -223,8 +368,8 @@ func cor01Find(t *testing.T, tx pgx.Tx, needle string) []string {
 			expr = fmt.Sprintf(`position(convert_to($1, 'UTF8') in %s) > 0`, pgx.Identifier{c.column}.Sanitize())
 		}
 		var hit bool
-		q := fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM ONLY %s WHERE %s)`, pgx.Identifier{"core", c.table}.Sanitize(), expr)
-		if err := tx.QueryRow(ctx, q, needle).Scan(&hit); err != nil {
+		sql := fmt.Sprintf(`SELECT EXISTS (SELECT 1 FROM ONLY %s WHERE %s)`, pgx.Identifier{"core", c.table}.Sanitize(), expr)
+		if err := q.QueryRow(ctx, sql, needle).Scan(&hit); err != nil {
 			t.Fatalf("%s.%s: %v", c.table, c.column, err)
 		}
 		if hit {
