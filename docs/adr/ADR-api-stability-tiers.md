@@ -1,7 +1,7 @@
 # ADR: API stability tiers (Stable / Experimental / Test-support)
 
-- **Status: Proposed (2026-12-23)**; owner answers ARC-Q1 and ARC-Q5 are taken from the plan defaults
-  (docs/improvement/MASTER_PLAN.md section 6) until confirmed. Becomes Accepted when the owner confirms.
+- **Status: Accepted 2026-12-23 by the maintainer.** The owner accepted the plan defaults for ARC-Q1 and ARC-Q5
+  (docs/improvement/MASTER_PLAN.md section 6).
 - Date: 2026-12-23. Plan task: ARC-02 (ARC-01 adds the package-level Tier column). Depends on: ADR-release-state.
 
 ## Context
