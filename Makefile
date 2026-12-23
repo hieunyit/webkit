@@ -36,7 +36,7 @@ api-surface-update: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e
 release-check: ; node --test tools/release/*.test.mjs && node tools/release/check-release-state.mjs $(if $(TAG),--tag $(TAG),--pr)
 
 # PrometheusRule: render the chart, promtool check rules + unit tests (deploy/helm/webkit/tests/prometheusrule.test.yaml).
-# helm runs from the pinned alpine/helm image unless HELM is set (e.g. HELM=helm); promtool from PATH or prom/prometheus (pinned in the script).
+# helm runs from the pinned alpine/helm image unless HELM is set (e.g. HELM=helm); promtool from PATH or the official Prometheus GHCR image (pinned in the script).
 HELM_IMG ?= alpine/helm:3.16.3@sha256:ed9dfc49d43d034df3f9880eb777caf0183e5156508672478b80412c63f3db4f
 HELM ?= docker run --rm -v $(PWD)/deploy/helm:$(PWD)/deploy/helm:ro $(HELM_IMG)
 .PHONY: promtool

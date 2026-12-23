@@ -93,13 +93,13 @@ jobs:
           if grep -q -E 'WEBKIT_DB_MIGRATE_URL|envFrom|webkit-migrate-secrets' /tmp/dep.yaml; then exit 1; fi
           deploy/helm/check-secrev.sh
           deploy/helm/check-chart.sh
-          docker run --rm -v /tmp/out.yaml:/o.yaml ghcr.io/yannh/kubeconform -strict -summary -ignore-missing-schemas /o.yaml
+          docker run --rm -v /tmp/out.yaml:/o.yaml ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e -strict -summary -ignore-missing-schemas /o.yaml
       - name: PrometheusRule promtool (check + unit tests)
         # renders templates/prometheusrule.yaml with the setup-helm binary, then promtool check rules + test rules
-        # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the digest-pinned official Prometheus GHCR image
-        env:
-          PROMTOOL_IMAGE: ghcr.io/prometheus/prometheus:v3.16.0@sha256:a85a695dd2368d80b5ce4cbd3ac1e4591b2273fa4fcbe353ac8f24d58254bc1b
+        # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the official Prometheus GHCR image pinned in promtool.sh (not Docker Hub: pull limits)
         run: HELM=helm deploy/helm/promtool.sh
+      - name: CI tool images are pinned by digest (TST-09)
+        run: bash tools/ci/check-pins_test.sh && bash tools/ci/check-pins.sh
 
   actionlint:
     name: actionlint (workflow syntax)
