@@ -502,6 +502,15 @@ Other cross-pool paths (P5):
 
 `Get("API_KEY")` or `Get("WEBKIT_PLUGIN_<ID>_API_KEY")` returns the variable only when it is listed in `capabilities.secrets`. `_DB_PASSWORD` and `_DB_URL` are never returned.
 
+A plugin id may contain `_`, so the prefix `WEBKIT_PLUGIN_INV_` of plugin `inv` also covers `WEBKIT_PLUGIN_INV_X_*` of plugin `inv_x` (COR-06). A manifest may not declare any name ending in `_DB_PASSWORD` or `_DB_URL`. When both plugins are installed, a secret of `inv` inside `WEBKIT_PLUGIN_INV_X_` stops the start, naming both ids; `Get` refuses to read a variable that belongs to a longer plugin id. `plugins.strict_env_namespace: false` (env `WEBKIT_PLUGINS_STRICT_ENV_NAMESPACE`) only logs the conflict and starts, and reads stay refused.
+
+Names are upper case only (`^WEBKIT_PLUGIN_[A-Z0-9_]+$`): `os.Getenv` ignores case on Windows, so a lower-case spelling could otherwise read another plugin's variable.
+
+Residual risks of this check:
+
+- It knows only the plugins of the current build. When plugin `inv_x` is removed but its variables stay in the deployment (Secret, Helm values), a plugin `inv` may declare and read `WEBKIT_PLUGIN_INV_X_<NAME>` for any name other than `*_DB_PASSWORD`/`*_DB_URL`. Delete the variables of a plugin together with the plugin.
+- `SecretReader` only limits what a well-behaved plugin can ask for. Plugins run in the same process as the core and could read the whole environment directly; the boundary that stops that is `webkit-plugin check`, which refuses `os.Getenv`, `os.LookupEnv`, `os.Environ`, `os.ExpandEnv` and file access such as `/proc/self/environ` in plugin code (`tools/webkit-plugin/analyzer/pluginlint`). A plugin that skips the check is trusted with every variable of the process.
+
 ## Tests (real Postgres, `go/internal/platform/pluginiso`)
 
 | Test | What it covers |

@@ -445,6 +445,7 @@ func ClampLimit(int, int) int
 func Column(string, string, string) ColumnDef
 func GetScopes(context.Context, ScopeProvider, []github.com/google/uuid.UUID) (map[github.com/google/uuid.UUID]*ScopeInfo, error)
 func GetService[T any](Services, string) (T, error)
+func IsPluginDBCredentialEnv(string) bool
 func IsReservedPluginName(string) bool
 func LoadGroups(context.Context, DirectoryGroups, []github.com/google/uuid.UUID) (map[github.com/google/uuid.UUID]DirectoryGroup, error)
 func LoadUsers(context.Context, DirectoryUsers, []github.com/google/uuid.UUID) (map[github.com/google/uuid.UUID]DirectoryUser, error)

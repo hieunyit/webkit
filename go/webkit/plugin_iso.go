@@ -22,7 +22,7 @@ func (a *App) newPluginIso() *pluginiso.Builder {
 	b := pluginiso.New(pluginiso.Config{MainURL: a.cfg.DB.URL, DeployEnv: a.cfg.App.DeployEnv,
 		StatementTimeout: a.cfg.DB.StatementTimeout, QueryExecMode: mode,
 		MaxConnIdleTime: a.cfg.Duration("plugins.db_pool_idle_time", 2*time.Minute), MaxConnLifetime: a.cfg.DB.MaxConnLifetime,
-		Ceilings: a.pluginGuardCeilings(), Integrations: a.pm().Integration})
+		Ceilings: a.pluginGuardCeilings(), Integrations: a.pm().Integration, PluginIDs: a.pm().IDs})
 	metrics.SetPluginPoolSource(b.PoolStats)
 	return b
 }

@@ -283,6 +283,17 @@ jobs:
           # the DX fixture lives under plugins/_dxfix, which ./... (and _dxfix/...) skip: name the package
           go test -p 1 -count=1 -race ./plugins/_dxfix/backend
 
+      # PRF-08/11: every benchmark runs once, so one that no longer works fails the PR. No timing is checked here; the
+      # allocation gate is perf-bench.yml (nightly).
+      - name: Smoke-run the Go benchmarks
+        env:
+          WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
+          WEBKIT_TEST_ALLOW_DROP: "1"
+          WEBKIT_TEST_REQUIRE_DB: "1"
+        run: |
+          grep -rl --include='*_test.go' '^func Benchmark' go | xargs -n1 dirname | sort -u | sed 's|^|./|' |
+            xargs go test -p 1 -run '^$' -bench . -benchtime=1x
+
       # TST-03: fails the job when a test skipped because its env was missing (a broken Postgres/Redis must not leave
       # this job green). Tests that need infrastructure CI does not run are listed, with a reason, in the allowlist.
       - name: Fail on Go tests skipped for missing infrastructure
@@ -580,6 +591,7 @@ jobs:
         working-directory: web
         env:
           WEBKIT_DB_URL: postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable
+          WEBKIT_CONFIG_STRICT: "1" # COR-08: an unknown or ignored configuration key fails the start
         run: npm run test:e2e:real
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

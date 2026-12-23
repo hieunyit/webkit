@@ -163,6 +163,9 @@ type Config struct {
 		KeyFile string
 	}
 	Features map[string]bool
+	// Strict (config.strict, env WEBKIT_CONFIG_STRICT; default false) makes Validate fail on every Warning instead of
+	// logging it (COR-08), the short WEBKIT_KEYS_PAGE_TOKEN of COR-05 included.
+	Strict bool
 	// Plugins holds the structured part of plugins.* (the scalar keys are read with Int/Duration/String).
 	Plugins struct {
 		// Integrations are the integration profiles plugins may use (A4, plugins.integrations.<id>): operator-owned,
@@ -255,6 +258,8 @@ func (c *Config) populate() {
 	if c.App.TokenPrefix == "" && len(c.App.Name) >= 3 {
 		c.App.TokenPrefix = strings.ToLower(c.App.Name[:3])
 	}
+
+	c.Strict = c.Bool("config.strict", false)
 
 	c.Brand.Logo = c.String("brand.logo", "")
 	c.Brand.Primary = c.String("brand.primary", "")
@@ -434,7 +439,7 @@ func (c *Config) Validate() error {
 		addErr("sso.mfa_source", "must be one of app, idp")
 	}
 	if len(c.SSO.BreakGlassUsers) > 2 {
-		addErr("sso.break_glass_users", "at most 2 emergency emails allowed (SSO-11)")
+		addErr("sso.break_glass_users", "at most 2 emergency emails allowed")
 	}
 	for i, raw := range c.SSO.BreakGlassUsers {
 		if _, ok := validate.NormalizeEmail(raw); !ok {
@@ -549,16 +554,17 @@ func (c *Config) Validate() error {
 	}
 	// SEC-06: signing key of the audit hash chain / pii_digest comes only from env, never a default in code.
 	if c.Audit.TamperEvidence != "" && c.Audit.TamperEvidence != "none" && strings.TrimSpace(c.Keys.AuditHMAC) == "" {
-		addErr("audit.tamper_evidence", "requires env WEBKIT_KEYS_AUDIT_HMAC when not \"none\" (SEC-06)")
+		addErr("audit.tamper_evidence", "requires env WEBKIT_KEYS_AUDIT_HMAC when not \"none\": set it to a random secret, e.g. $(openssl rand -base64 32)")
 	}
-	// SECREV L1: without WEBKIT_KEYS_PAGE_TOKEN the page-token signing key is a constant in the source, so tokens are forgeable.
+	// SECREV L1: without WEBKIT_KEYS_PAGE_TOKEN the page-token signing key is a constant in the source, so tokens are
+	// forgeable. CQ-10: the messages name the key first and say what to do; ticket ids stay in these comments.
 	if c.IsProduction() && strings.TrimSpace(c.Keys.PageToken) == "" {
-		addErr("keys.page_token", "requires env WEBKIT_KEYS_PAGE_TOKEN when app.deploy_env=production (SECREV L1)")
+		addErr("keys.page_token", "requires env WEBKIT_KEYS_PAGE_TOKEN when app.deploy_env=production: set it to 32 random bytes, e.g. $(openssl rand -base64 32)"+devHint)
 	}
 	// SEC-18: Postgres must be verified TLS in production; SMTP must use STARTTLS/TLS (tls=none only in dev).
 	if c.IsProduction() {
 		if c.DB.PrivacyURL != "" && RequireVerifiedPostgresTLS(c.DB.PrivacyURL) != nil {
-			addErr("db.privacy_url", "WEBKIT_DB_PRIVACY_URL must use sslmode=verify-full on every host when app.deploy_env=production")
+			addErr("db.privacy_url", "WEBKIT_DB_PRIVACY_URL must use sslmode=verify-full on every host when app.deploy_env=production"+devHint)
 		}
 		for _, u := range []struct{ key, val string }{{"db.url", c.DB.URL}, {"db.migrate_url", c.DB.MigrateURL}, {"db.listen_url", c.DB.ListenURL}} {
 			if strings.TrimSpace(u.val) == "" {
@@ -567,7 +573,7 @@ func (c *Config) Validate() error {
 			// Check what pgx will actually use (last sslmode wins, a trailing ssl=true means require, every fallback
 			// host), not the first sslmode in the string.
 			if RequireVerifiedPostgresTLS(u.val) != nil {
-				addErr(u.key, fmt.Sprintf("sslmode must be verify-full on every host when app.deploy_env=production (got %q) (SEC-18)", sslMode(u.val)))
+				addErr(u.key, fmt.Sprintf("sslmode must be verify-full on every host when app.deploy_env=production (got %q)", sslMode(u.val))+devHint)
 			}
 		}
 	}
@@ -575,7 +581,7 @@ func (c *Config) Validate() error {
 		if u, err := url.Parse(c.Redis.URL); err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") || u.Hostname() == "" {
 			addErr("redis.url", "must be redis://[user:pass@]host[:port][/db] or rediss://... (TLS)")
 		} else if c.IsProduction() && u.Scheme != "rediss" {
-			addErr("redis.url", "must be rediss:// (TLS) when app.deploy_env=production (SEC-18)")
+			addErr("redis.url", "must be rediss:// (TLS) when app.deploy_env=production"+devHint)
 		}
 		if strings.TrimSpace(c.Redis.Prefix) == "" {
 			addErr("redis.prefix", "must not be empty")
@@ -585,13 +591,47 @@ func (c *Config) Validate() error {
 		if u, err := url.Parse(strings.TrimSpace(c.SMTP.URL)); err != nil || (u.Scheme != "smtp" && u.Scheme != "smtps") || u.Hostname() == "" {
 			addErr("smtp.url", "must be smtp://[user:pass@]host[:port] or smtps://...")
 		} else if u.Query().Get("tls") == "none" && !c.IsDev() {
-			addErr("smtp.url", "tls=none (plaintext SMTP) is only allowed when app.deploy_env=dev (SEC-18)")
+			addErr("smtp.url", "tls=none (plaintext SMTP) is only allowed when app.deploy_env=dev: use tls=starttls or smtps://"+devHint)
 		}
 	}
+	// COR-07: what is ignored is only reported, in every environment, so a running deployment keeps starting.
+	// COR-08: config.strict=true turns the whole list, the short page token key of COR-05 included, into errors. The
+	// message of a Warning already names its place (webkit.yaml line or env), so it is not passed through addErr.
+	for _, w := range c.Warnings() {
+		if c.Strict {
+			errs = append(errs, w.Key+": "+w.Message+" (config.strict)")
+			continue
+		}
+		slog.Warn("config "+w.Key+": "+w.Message, "key", w.Key)
+	}
 	if len(errs) > 0 {
-		return fmt.Errorf("invalid config: %s", strings.Join(errs, "; "))
+		return &ValidationError{Problems: errs}
 	}
 	return nil
+}
+
+// devHint ends the messages of checks that only production enforces.
+const devHint = "; for local development set WEBKIT_APP_DEPLOY_ENV=dev"
+
+// ValidationError is the error of Validate: every problem found, each "<key>: <what to do>", in a stable order. It never
+// contains a configured secret.
+type ValidationError struct {
+	Problems []string
+}
+
+func (e *ValidationError) Error() string { return "invalid config: " + strings.Join(e.Problems, "; ") }
+
+// minPageTokenBytes is the shortest WEBKIT_KEYS_PAGE_TOKEN that does not draw a warning (COR-05). The raw value is
+// the HMAC secret, so its own length counts; the base64 or hex form of 32 random bytes is longer still.
+const minPageTokenBytes = 32
+
+// weakPageToken describes a set but too short keys.page_token ("" when fine or unset). It never contains the value.
+func (c *Config) weakPageToken() string {
+	n := len(strings.TrimSpace(c.Keys.PageToken))
+	if n == 0 || n >= minPageTokenBytes {
+		return ""
+	}
+	return fmt.Sprintf("WEBKIT_KEYS_PAGE_TOKEN is %d bytes, use at least %d (openssl rand -base64 32); config.strict=true refuses to start, as a later release will", n, minPageTokenBytes)
 }
 
 // DeployEnv is the normalized app.deploy_env (B1). Load trims and lower-cases the value, maps the alias "prod" and an
@@ -771,6 +811,22 @@ func (c *Config) lookup(key string) (any, bool) {
 	return v, ok
 }
 
+// The parsers of the typed getters; Warnings uses the same ones to report what the getters ignore.
+func parseBool(v any) (bool, bool) {
+	b, err := strconv.ParseBool(fmt.Sprint(v))
+	return b, err == nil
+}
+
+func parseInt(v any) (int, bool) {
+	n, err := strconv.Atoi(fmt.Sprint(v))
+	return n, err == nil
+}
+
+func parseDuration(v any) (time.Duration, bool) {
+	d, err := time.ParseDuration(strings.TrimSpace(fmt.Sprint(v)))
+	return d, err == nil
+}
+
 func (c *Config) String(key, def string) string {
 	if v, ok := c.lookup(key); ok {
 		return fmt.Sprint(v)
@@ -780,8 +836,7 @@ func (c *Config) String(key, def string) string {
 
 func (c *Config) Bool(key string, def bool) bool {
 	if v, ok := c.lookup(key); ok {
-		b, err := strconv.ParseBool(fmt.Sprint(v))
-		if err == nil {
+		if b, ok := parseBool(v); ok {
 			return b
 		}
 	}
@@ -790,7 +845,7 @@ func (c *Config) Bool(key string, def bool) bool {
 
 func (c *Config) Int(key string, def int) int {
 	if v, ok := c.lookup(key); ok {
-		if n, err := strconv.Atoi(fmt.Sprint(v)); err == nil {
+		if n, ok := parseInt(v); ok {
 			return n
 		}
 	}
@@ -799,7 +854,7 @@ func (c *Config) Int(key string, def int) int {
 
 func (c *Config) Duration(key string, def time.Duration) time.Duration {
 	if v, ok := c.lookup(key); ok {
-		if d, err := time.ParseDuration(strings.TrimSpace(fmt.Sprint(v))); err == nil {
+		if d, ok := parseDuration(v); ok {
 			return d
 		}
 	}

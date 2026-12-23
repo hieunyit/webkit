@@ -22,11 +22,19 @@ import (
 // requireRedis refuses to serve without a Redis endpoint: it is a standard component of a deployment (docs/adr/ADR-redis.md).
 // Only the address is required, not a live Redis: an outage, at startup too, makes the app read PostgreSQL. The commands
 // (migrate, partitions, create-admin...) run without it.
+// When it is missing the rest of the configuration is validated too (CQ-10), so one run lists every problem.
 func requireRedis(cfg *config.Config) error {
-	if cfg.Redis.URL == "" {
-		return errors.New("invalid config: redis.url: required to serve, set WEBKIT_REDIS_URL (dev: docker compose up -d redis, then redis://localhost:6379/0)")
+	if cfg.Redis.URL != "" {
+		return nil
 	}
-	return nil
+	verr := &config.ValidationError{Problems: []string{"redis.url: required to serve, set WEBKIT_REDIS_URL (dev: docker compose up -d redis, then redis://localhost:6379/0)"}}
+	var rest *config.ValidationError
+	if err := cfg.Validate(); errors.As(err, &rest) {
+		verr.Problems = append(verr.Problems, rest.Problems...)
+	} else if err != nil {
+		return errors.Join(verr, err)
+	}
+	return verr
 }
 
 // redisLimiter counts in Redis and hands over to fallback (PostgreSQL) while Redis fails. The client exists after Connect.
