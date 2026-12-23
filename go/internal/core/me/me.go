@@ -604,11 +604,18 @@ func (m *Module) confirmFactor(w http.ResponseWriter, r *http.Request) {
 	}
 	a := actor(r)
 	s := m.s()
+	// Audit entry and security notice commit with the factor (CQ-03): no factor without its trace.
+	recorded := func(tx pgx.Tx) error {
+		if e := s.Auditf(r.Context(), tx, "auth.mfa_factor_added", "user", a.ID, map[string]any{"factor_id": fid}); e != nil {
+			return e
+		}
+		return s.SecurityNotice(r.Context(), tx, a.ID, "security.mfa_changed")
+	}
 	if len(in.Attestation) > 0 {
-		err = s.FinishWebAuthnRegistration(r.Context(), a.ID, fid, sess.Pending["webauthn_reg:"+fid.String()], in.Attestation)
+		err = s.FinishWebAuthnRegistration(r.Context(), a.ID, fid, sess.Pending["webauthn_reg:"+fid.String()], in.Attestation, recorded)
 	} else {
 		var ok bool
-		if ok, err = s.ConfirmTOTPFactor(r.Context(), a.ID, fid, in.Code); err == nil && !ok {
+		if ok, err = s.ConfirmTOTPFactor(r.Context(), a.ID, fid, in.Code, recorded); err == nil && !ok {
 			err = apierr.New("invalid_credentials")
 		}
 	}
@@ -616,12 +623,6 @@ func (m *Module) confirmFactor(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	_ = s.Do(r.Context(), func(tx pgx.Tx) error {
-		if e := s.Auditf(r.Context(), tx, "auth.mfa_factor_added", "user", a.ID, map[string]any{"factor_id": fid}); e != nil {
-			return e
-		}
-		return s.SecurityNotice(r.Context(), tx, a.ID, "security.mfa_changed")
-	})
 	fs, _ := s.ListFactors(r.Context(), a.ID)
 	for _, f := range fs {
 		if f.ID == fid {
