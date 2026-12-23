@@ -465,6 +465,9 @@ tools/perf/benchcmp.sh run tools/perf/bench/baseline.txt   # cập nhật baseli
 - **Chỉ tham khảo:** ns/op và CV của nó. Baseline đo trên máy dev đang tải cao nên ns/op trong đó không so được với runner. Chỉ đặt ngưỡng ns/op (PR riêng, kèm số đo) khi CV trên runner GitHub dưới 10% qua ít nhất 10 lần.
 - Baseline gắn với phiên bản Go: đổi Go (hoặc dependency trên đường request) mà gate đỏ thì xem diff rồi cập nhật baseline.
 
+- **Smoke trên PR:** job `test-go` chạy mọi benchmark đúng một lần (`-benchtime=1x`, gói nào có `func Benchmark` thì tự được gồm), chỉ để bắt benchmark không còn chạy được; không kiểm số.
+- **Chưa kiểm chứng (2026-12-23):** `perf-bench.yml` chưa có lượt chạy nào trên runner GitHub, nên chưa có CV của ns/op và chưa đếm được 10 lượt liên tiếp không báo động giả.
+
 ## PRF-07: đo lại end-to-end trên DB tạm (2026-12-23) - NHIỄU, CHỈ THAM KHẢO
 **Không dùng số nào ở mục này làm ngưỡng gate (R-O1).** Máy đang tải rất cao (load 1 phút 26–64 trên 16 lõi, trần của guard là 4) nên đo với `PERF_ALLOW_LOAD=1`.
 
