@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	goruntime "runtime"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -112,17 +113,22 @@ func TestTripAndRecoverInMemory(t *testing.T) {
 	if r := m.rows["x"]; r.TrippedUntil != nil || r.RecoveredAt == nil || r.TripStreak != 1 {
 		t.Fatalf("recovered row: %+v", r)
 	}
-	// the breaker is armed again with an empty window: it takes the full threshold to trip once more
+	// the breaker is armed again with an empty window: it takes the full threshold of failures to trip once more
+	// (nothing resets the runtime by hand: recovery itself must re-arm it)
+	clk.advance(time.Minute)
 	p.rt.fail("panic")
 	if m.State("x") != plugingate.Enabled {
 		t.Fatal("one failure must not trip")
 	}
-	p.rt.mu.Lock()
-	p.rt.failures, p.rt.tripping = nil, false
-	p.rt.mu.Unlock()
-	clk.advance(time.Minute)
-	if err := m.Trip(ctx, "x", "panic"); err != nil {
-		t.Fatal(err)
+	p.rt.fail("panic")
+	deadline := time.After(5 * time.Second)
+	for m.State("x") != plugingate.Tripped { // the trip is written by a goroutine: wait for the state, not for time
+		select {
+		case <-deadline:
+			t.Fatal("a recovered plugin never tripped again: the breaker was not re-armed")
+		default:
+			goruntime.Gosched()
+		}
 	}
 	if r := m.rows["x"]; r.TripStreak != 2 || !r.TrippedUntil.Equal(clk.now().Add(10*time.Minute)) {
 		t.Fatalf("re-trip must double the cooldown: %+v", r)

@@ -130,6 +130,17 @@ spec:
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }} bị ngắt và không tự phục hồi, cần quản trị viên bật lại, trên {{ include "webkit.fullname" . }}"
             runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+        # A breaker transition committed but the plugin_read/core_api grants could not be re-applied (phase trip: the
+        # tripped plugin's role may still hold grants; recover: it holds fewer than it should). Retried every few seconds;
+        # this fires while the database refuses the re-apply.
+        - alert: WebkitPluginGrantApplyFailed
+          expr: sum by (plugin, phase) (increase(webkit_plugin_grant_apply_failures_total[10m])) > 0
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Plugin {{ "{{ $labels.plugin }}" }}: không áp lại được quyền sau khi cầu dao đổi trạng thái ({{ "{{ $labels.phase }}" }}) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # P1: a plugin failed at startup (Init/DB error, capability violation, incompatible, missing dependency).
         - alert: WebkitPluginFailed
           expr: max by (plugin) (webkit_plugin_state{state="failed"}) > 0

@@ -56,7 +56,7 @@ func (c *Component) IsCore()      {}
 func (c *Component) AuditActions() []module.AuditAction {
 	return []module.AuditAction{
 		module.Action(ActionEnabled, "Bật plugin", "Plugin enabled").WithFields("plugin", "previous_state"),
-		module.Action(ActionDisabled, "Tắt plugin", "Plugin disabled").WithFields("plugin", "security_relevant"),
+		module.Action(ActionDisabled, "Tắt plugin", "Plugin disabled").WithFields("plugin", "security_relevant", "previous_state"),
 		module.Action(ActionSettingsUpdated, "Cập nhật cài đặt plugin", "Plugin settings updated").WithFields("plugin", "keys"),
 		module.Action(ActionCapabilitiesApproved, "Duyệt năng lực plugin", "Plugin capabilities approved").
 			WithFields("plugin", "capabilities_hash", "previous_hash", "approved_by", "file_sha256", "commit"),
@@ -518,7 +518,8 @@ func (c *Component) handleDisable(w http.ResponseWriter, r *http.Request) {
 			tripped_at=NULL, tripped_until=NULL, trip_streak=0, version=version+1 WHERE id=$1`, p.ID, actorID(ctx)); err != nil {
 			return err
 		}
-		return c.auditInTx(ctx, tx, ActionDisabled, map[string]any{"plugin": p.ID, "security_relevant": p.Manifest.SecurityRelevant})
+		return c.auditInTx(ctx, tx, ActionDisabled, map[string]any{"plugin": p.ID, "security_relevant": p.Manifest.SecurityRelevant,
+			"previous_state": c.m.stateFromRow(p, row, true)}) // tripped when the disable ended a breaker trip
 	})
 }
 

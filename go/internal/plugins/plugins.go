@@ -277,12 +277,14 @@ type Manager struct {
 	log *slog.Logger
 	db  *pgxpool.Pool
 	// listenURL is db.listen_url (Q2): the DSN of the LISTEN webkit_plugins connection ("" = the pool's).
-	listenURL string
-	hooks     Hooks
-	ws        Workspaces    // plan v2 A5: per-plugin scratch directories (nil = no Deps.Workspace)
-	git       *GitApprovals // R1: committed plugins.capabilities.json (nil = none)
-	now       func() time.Time
-	trip      func(ctx context.Context, id, cause string) error // nil = Trip; tests inject failures
+	listenURL   string
+	hooks       Hooks
+	ws          Workspaces    // plan v2 A5: per-plugin scratch directories (nil = no Deps.Workspace)
+	git         *GitApprovals // R1: committed plugins.capabilities.json (nil = none)
+	now         func() time.Time
+	clockSet    bool                                              // SetClock was called (tests): the breaker uses m.now instead of the database clock
+	grantsDirty atomic.Bool                                       // a breaker state change committed but its grants were not re-applied (retried by breakerLoop)
+	trip        func(ctx context.Context, id, cause string) error // nil = Trip; tests inject failures
 
 	plugins map[string]*Plugin
 	order   []string
@@ -337,7 +339,7 @@ func (m *Manager) SetLogger(l *slog.Logger) {
 }
 
 // SetClock overrides time (tests).
-func (m *Manager) SetClock(f func() time.Time) { m.now = f }
+func (m *Manager) SetClock(f func() time.Time) { m.now, m.clockSet = f, true }
 
 // Register parses and validates a plugin's manifest. A broken manifest or id != Name() is a startup error.
 func (m *Manager) Register(mod module.Plugin) (*Plugin, error) {
@@ -521,7 +523,8 @@ func (m *Manager) Refresh(ctx context.Context) error {
 	// rows is now m.rows: setRow may write it as soon as the lock is released, so pick the breakers to reset here.
 	var reset []*Plugin
 	for id, r := range rows {
-		if p := m.plugins[id]; p != nil && r.State != plugingate.Tripped && prev[id].State == plugingate.Tripped {
+		if p := m.plugins[id]; p != nil && r.State != plugingate.Tripped &&
+			(prev[id].State == plugingate.Tripped || !sameInstant(r.RecoveredAt, prev[id].RecoveredAt)) {
 			reset = append(reset, p)
 		}
 	}
@@ -691,10 +694,12 @@ func (m *Manager) reconcile(ctx context.Context, finalize bool) error {
 			switch {
 			case reason != "":
 				state, why = plugingate.Failed, reason
+			case r.ApprovedHash != p.Hash:
+				// Before the breaker state: a plugin whose capabilities changed while it was tripped waits for approval,
+				// and no pod (old or new) can recover it to active.
+				state = plugingate.PendingApproval
 			case r.State == plugingate.Tripped:
 				state, why = plugingate.Tripped, r.StateReason
-			case r.ApprovedHash != p.Hash:
-				state = plugingate.PendingApproval
 			}
 			if !ok || r.State != state || r.StateReason != why || r.VersionInstalled != p.Manifest.Version ||
 				!sameViolations(r.Violations, viol) {
@@ -702,7 +707,9 @@ func (m *Manager) reconcile(ctx context.Context, finalize bool) error {
 					m.log.Warn("plugin capabilities changed since the last approval; waiting for approval", "plugin", id)
 				}
 				if _, err := tx.Exec(ctx, `UPDATE core.plugins SET state=$2, state_reason=$3, violations=$4,
-					version_installed=$5, updated_at=$6, version=version+1 WHERE id=$1`,
+					version_installed=$5, updated_at=$6,
+					tripped_at=CASE WHEN $2='tripped' THEN tripped_at END, tripped_until=CASE WHEN $2='tripped' THEN tripped_until END,
+					version=version+1 WHERE id=$1`,
 					id, state, why, vj, p.Manifest.Version, now); err != nil {
 					return err
 				}
@@ -804,3 +811,10 @@ func (m *Manager) CheckRequires() {
 
 // errNoDB is returned by write operations when no database is attached.
 var errNoDB = errors.New("plugins: no database")
+
+func sameInstant(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}

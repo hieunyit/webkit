@@ -201,6 +201,11 @@ func TestBreaker_ManualDisableNeverAutoRecovers(t *testing.T) {
 	if e.audits("plugin.recovered", "p1fake") != 0 {
 		t.Fatal("no recovery audit expected")
 	}
+	var prev string
+	if err := e.app.Pool().QueryRow(ctx, `SELECT changes->>'previous_state' FROM core.audit_events
+		WHERE action='plugin.disabled' AND changes->>'plugin'='p1fake' AND occurred_at >= $1 ORDER BY occurred_at DESC LIMIT 1`, e.start).Scan(&prev); err != nil || prev != "tripped" {
+		t.Fatalf("plugin.disabled must record that it ended a trip: %q %v", prev, err)
+	}
 }
 
 // TestBreaker_ManualEnableDuringTrip: :enable returns the plugin at once, clears the deadline and the streak, and the
@@ -356,5 +361,154 @@ func TestBreaker_RecoveryKeepsApprovalGate(t *testing.T) {
 	}
 	if pm.State("p1fake") != plugingate.PendingApproval {
 		t.Fatalf("state %s", pm.State("p1fake"))
+	}
+}
+
+func failN(m *plugins.Manager, n int) {
+	for range n {
+		m.RecordPanic("p1fake", "http", "boom") // one breaker failure, like a recovered handler panic
+	}
+}
+
+func waitState(t *testing.T, what string, m *plugins.Manager, want string) {
+	t.Helper()
+	r10Wait(t, what, func() bool { return m.State("p1fake") == want })
+}
+
+// TestBreaker_FailuresTripAgainAfterRecovery: driven by failures (not by calling Trip), a recovered plugin must trip
+// again on the pod that recovered it and on a pod that only observed the recovery.
+func TestBreaker_FailuresTripAgainAfterRecovery(t *testing.T) {
+	e, clk, pm1 := breakerEnv(t)
+	ctx := context.Background()
+	cfg := pm1.Config()
+	cfg.BreakerThreshold = 3
+	pm1.Configure(cfg)
+	pod2 := plugins.New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	pod2.SetDB(e.app.Pool())
+	pod2.SetClock(clk.now)
+	if _, err := pod2.Register(newP1Fake()); err != nil {
+		t.Fatal(err)
+	}
+	if err := pod2.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// round 1: pod1 trips and recovers the plugin itself, then trips again from failures alone
+	failN(pm1, 3)
+	waitState(t, "pod1 trip", pm1, plugingate.Tripped)
+	clk.set(*e.tripRow("p1fake").until)
+	if recoverDue(t, pm1) != 1 {
+		t.Fatal("pod1 did not recover")
+	}
+	failN(pm1, 2)
+	if pm1.State("p1fake") != plugingate.Enabled {
+		t.Fatal("two failures must not trip a threshold of 3")
+	}
+	failN(pm1, 1)
+	waitState(t, "pod1 second trip (the recovering pod must be re-armed)", pm1, plugingate.Tripped)
+	if r := e.tripRow("p1fake"); r.streak != 2 {
+		t.Fatalf("streak %+v", r)
+	}
+	// round 2: pod2 only observed pod1's trips; it recovers, then pod1 (observer) and pod2 trip from failures
+	if err := pod2.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	clk.set(*e.tripRow("p1fake").until)
+	if recoverDue(t, pod2) != 1 {
+		t.Fatal("pod2 did not recover")
+	}
+	if err := pm1.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	failN(pm1, 3) // pod1 observed the recovery through Refresh
+	waitState(t, "observer pod trip", pm1, plugingate.Tripped)
+	if r := e.tripRow("p1fake"); r.streak != 3 {
+		t.Fatalf("streak %+v", r)
+	}
+	clk.set(*e.tripRow("p1fake").until)
+	if recoverDue(t, pod2) != 1 {
+		t.Fatal("pod2 did not recover again")
+	}
+	failN(pod2, 3)
+	waitState(t, "pod2 trip after its own recovery", pod2, plugingate.Tripped)
+}
+
+// TestBreaker_RecoveryNeverBypassesApproval: a plugin whose capabilities hash changed while it was tripped is put in
+// pending_approval by the next deploy (Prepare), and a pod of another version cannot recover the row at all.
+func TestBreaker_RecoveryNeverBypassesApproval(t *testing.T) {
+	e, clk, pm := breakerEnv(t)
+	ctx := context.Background()
+	if err := pm.Trip(ctx, "p1fake", "panic"); err != nil {
+		t.Fatal(err)
+	}
+	// an older build (another installed version) must not win the recovery, whatever its own hash says
+	if _, err := e.app.Pool().Exec(ctx, `UPDATE core.plugins SET version_installed='0.0.1-other' WHERE id='p1fake'`); err != nil {
+		t.Fatal(err)
+	}
+	clk.advance(time.Hour)
+	if recoverDue(t, pm) != 0 || e.tripRow("p1fake").state != "tripped" {
+		t.Fatal("a pod of another version recovered the plugin")
+	}
+	// the new deploy: hash differs from the approval -> pending_approval, the trip is dropped
+	if _, err := e.app.Pool().Exec(ctx, `UPDATE core.plugins SET approved_capabilities_hash='sha256:old' WHERE id='p1fake'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := pm.Prepare(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := pm.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if r := e.tripRow("p1fake"); r.state != "pending_approval" || r.until != nil {
+		t.Fatalf("row after the deploy: %+v", r)
+	}
+	if recoverDue(t, pm) != 0 {
+		t.Fatal("nothing to recover")
+	}
+}
+
+// TestBreaker_OldBinaryDisableIsNotARecovery: a plugin an older binary disabled while tripped keeps its deadline; the
+// deadline passing clears the trip silently (still disabled, no plugin.recovered).
+func TestBreaker_OldBinaryDisableIsNotARecovery(t *testing.T) {
+	e, clk, pm := breakerEnv(t)
+	ctx := context.Background()
+	if err := pm.Trip(ctx, "p1fake", "panic"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.app.Pool().Exec(ctx, `UPDATE core.plugins SET enabled=false WHERE id='p1fake'`); err != nil { // what the old :disable wrote
+		t.Fatal(err)
+	}
+	clk.advance(time.Hour)
+	if recoverDue(t, pm) != 0 {
+		t.Fatal("not a recovery")
+	}
+	if r := e.tripRow("p1fake"); r.state != "active" || r.enabled || r.until != nil {
+		t.Fatalf("row: %+v", r)
+	}
+	if e.audits("plugin.recovered", "p1fake") != 0 || pm.State("p1fake") != plugingate.Disabled {
+		t.Fatal("must stay disabled without a recovery audit")
+	}
+}
+
+// TestBreaker_DatabaseClockDecides: without an injected clock the deadline is written and compared with the database
+// clock, not the pod's.
+func TestBreaker_DatabaseClockDecides(t *testing.T) {
+	e := p1DBApp(t)
+	ctx := context.Background()
+	pm := e.app.pm() // real clock: no SetClock
+	if err := pm.Trip(ctx, "p1fake", "panic"); err != nil {
+		t.Fatal(err)
+	}
+	var secs float64
+	if err := e.app.Pool().QueryRow(ctx, `SELECT extract(epoch FROM tripped_until - clock_timestamp()) FROM core.plugins WHERE id='p1fake'`).Scan(&secs); err != nil || secs < 290 || secs > 300 {
+		t.Fatalf("deadline is %.0fs after the database time (%v), want ~300", secs, err)
+	}
+	if recoverDue(t, pm) != 0 {
+		t.Fatal("recovered before the database deadline")
+	}
+	if _, err := e.app.Pool().Exec(ctx, `UPDATE core.plugins SET tripped_until = clock_timestamp() - interval '1 second' WHERE id='p1fake'`); err != nil {
+		t.Fatal(err)
+	}
+	if recoverDue(t, pm) != 1 || pm.State("p1fake") != plugingate.Enabled {
+		t.Fatal("not recovered after the database deadline")
 	}
 }

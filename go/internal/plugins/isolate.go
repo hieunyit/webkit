@@ -139,6 +139,20 @@ func (m *Manager) planTrip(r Row, now time.Time) (TripInfo, *time.Time) {
 	return info, &until
 }
 
+// clockNow is the time the breaker compares deadlines with. Cooldowns are written and checked against the database
+// clock, so a pod with a skewed clock can neither trip with a wrong deadline nor recover early; only a test that
+// injected a clock (SetClock) uses that clock instead.
+func (m *Manager) clockNow(ctx context.Context) (time.Time, error) {
+	if m.db == nil || m.clockSet {
+		return m.now().UTC(), nil
+	}
+	var t time.Time
+	if err := m.db.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&t); err != nil {
+		return time.Time{}, err
+	}
+	return t.UTC(), nil
+}
+
 // Trip opens the circuit breaker: state tripped cluster-wide with a cooldown deadline (tripped_until), audit
 // plugin.tripped, alert via webkit_plugin_tripped. Only an active plugin trips (a plugin that is pending approval or
 // failed is already gated, and must not be returned to service by a recovery). The plugin returns to service by
@@ -149,7 +163,10 @@ func (m *Manager) Trip(ctx context.Context, id, cause string) error {
 	if p == nil {
 		return fmt.Errorf("unknown plugin %q", id)
 	}
-	now := m.now().UTC()
+	now, err := m.clockNow(ctx)
+	if err != nil {
+		return err
+	}
 	if m.db == nil {
 		m.mu.Lock()
 		r := m.rows[id]
@@ -171,7 +188,7 @@ func (m *Manager) Trip(ctx context.Context, id, cause string) error {
 	}
 	var row Row
 	var info TripInfo
-	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
 		cur, err := scanRow(tx.QueryRow(ctx, `SELECT `+rowCols+` FROM core.plugins WHERE id=$1 FOR UPDATE`, id))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -192,9 +209,10 @@ func (m *Manager) Trip(ctx context.Context, id, cause string) error {
 			return err
 		}
 		// Review of wave R: a tripped plugin loses its plugin_read grants (as reader and as target). In a savepoint: a
-		// failed REVOKE must not keep the plugin active.
+		// failed REVOKE must not keep the plugin active (the gate closes either way). The failure is counted, alerted
+		// (WebkitPluginGrantApplyFailed) and retried by breakerLoop until the grants follow the state.
 		if gerr := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { return m.applyPluginRead(ctx, sp) }); gerr != nil {
-			m.log.Error("plugin tripped but its plugin_read grants were not re-applied", "plugin", id, "err", gerr)
+			m.grantApplyFailed(id, "trip", gerr)
 		}
 		if m.hooks.OnTrip != nil {
 			return m.hooks.OnTrip(ctx, tx, id, info)
@@ -209,6 +227,26 @@ func (m *Manager) Trip(ctx context.Context, id, cause string) error {
 		m.setRow(row)
 	}
 	return m.Refresh(ctx)
+}
+
+// grantApplyFailed records that the plugin_read / core_api grants could not be reconciled with a state change that was
+// committed (the gate itself is already right). breakerLoop retries until it succeeds.
+func (m *Manager) grantApplyFailed(id, phase string, err error) {
+	metrics.PluginGrantApplyFailures.WithLabelValues(id, phase).Inc()
+	m.grantsDirty.Store(true)
+	m.log.Error("plugin breaker: grants were not re-applied; will retry", "plugin", id, "reason", phase, "err", err)
+}
+
+// retryGrants re-applies the grants after a failed attempt (until one succeeds).
+func (m *Manager) retryGrants(ctx context.Context) {
+	if m.db == nil || !m.grantsDirty.Load() {
+		return
+	}
+	if err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error { return m.applyPluginRead(ctx, tx) }); err != nil {
+		m.log.Error("plugin breaker: grant retry failed", "err", err)
+		return
+	}
+	m.grantsDirty.Store(false)
 }
 
 func tripReason(i TripInfo) string {
@@ -234,7 +272,10 @@ func (m *Manager) logTrip(id string, i TripInfo) {
 // "pending_approval" when its capabilities changed while it was tripped. A manually disabled plugin never reaches
 // here: :disable clears the trip and leaves the plugin disabled.
 func (m *Manager) RecoverDue(ctx context.Context) (int, error) {
-	now := m.now().UTC()
+	now, err := m.clockNow(ctx)
+	if err != nil {
+		return 0, err
+	}
 	if m.db == nil {
 		return m.recoverDueMemory(now), nil
 	}
@@ -289,8 +330,9 @@ func (m *Manager) recoverOne(ctx context.Context, p *Plugin, now time.Time) (boo
 		row, err = scanRow(tx.QueryRow(ctx, `UPDATE core.plugins SET
 			state = CASE WHEN approved_capabilities_hash = $3 THEN 'active' ELSE 'pending_approval' END,
 			state_reason='', tripped_at=NULL, tripped_until=NULL, recovered_at=$2, updated_at=$2, version=version+1
-			WHERE id=$1 AND state='tripped' AND tripped_until IS NOT NULL AND tripped_until <= $2 RETURNING `+rowCols,
-			p.ID, now, p.Hash))
+			WHERE id=$1 AND state='tripped' AND tripped_until IS NOT NULL AND tripped_until <= $2
+			AND version_installed = $4 RETURNING `+rowCols,
+			p.ID, now, p.Hash, p.Manifest.Version))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // another pod recovered it, or an operator changed it
 		}
@@ -299,7 +341,10 @@ func (m *Manager) recoverOne(ctx context.Context, p *Plugin, now time.Time) (boo
 		}
 		won = true
 		if gerr := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { return m.applyPluginRead(ctx, sp) }); gerr != nil {
-			m.log.Error("plugin recovered but its plugin_read grants were not re-applied", "plugin", p.ID, "err", gerr)
+			m.grantApplyFailed(p.ID, "recover", gerr) // fail closed: the plugin has fewer grants than it should
+		}
+		if !row.Enabled { // disabled by an operator while tripped (older binary): not a recovery, nothing to audit
+			return nil
 		}
 		if m.hooks.OnRecover != nil {
 			return m.hooks.OnRecover(ctx, tx, p.ID, TripInfo{Streak: row.TripStreak})
@@ -310,6 +355,10 @@ func (m *Manager) recoverOne(ctx context.Context, p *Plugin, now time.Time) (boo
 		return false, err
 	}
 	m.setRow(row)
+	p.rt.resetBreaker() // the breaker is armed again with an empty failure window (Refresh would see no tripped->active change: setRow wrote it)
+	if !row.Enabled {
+		return false, nil
+	}
 	m.logRecover(p.ID, row)
 	return true, nil
 }
@@ -353,6 +402,7 @@ func (m *Manager) breakerLoop(ctx context.Context) {
 		if _, err := m.RecoverDue(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			m.log.Warn("plugin breaker recovery check failed", "err", err)
 		}
+		m.retryGrants(ctx)
 		select {
 		case <-ctx.Done():
 			return
