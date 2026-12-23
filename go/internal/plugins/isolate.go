@@ -118,35 +118,76 @@ func (rt *runtime) tripWithRetry(cause string) {
 	rt.mu.Unlock()
 }
 
-// Trip opens the circuit breaker: state tripped cluster-wide, audit plugin.tripped, alert via webkit_plugin_tripped.
-// Only a manual :enable clears it.
+// planTrip decides the cooldown of a trip of row r at now: the first trip (or one more than BreakerResetAfter after the
+// last automatic recovery) lasts BreakerCooldown; each consecutive re-trip doubles it up to BreakerMaxCooldown. Past
+// BreakerMaxRecoveries consecutive trips, or with BreakerManual, there is no deadline: an operator must :enable.
+func (m *Manager) planTrip(r Row, now time.Time) (TripInfo, *time.Time) {
+	streak := 1
+	if r.TripStreak > 0 && r.RecoveredAt != nil && now.Sub(*r.RecoveredAt) < m.cfg.BreakerResetAfter {
+		streak = r.TripStreak + 1
+	}
+	info := TripInfo{Streak: streak}
+	if m.cfg.BreakerManual || streak > m.cfg.BreakerMaxRecoveries {
+		return info, nil
+	}
+	cd := m.cfg.BreakerCooldown
+	for i := 1; i < streak && cd < m.cfg.BreakerMaxCooldown; i++ {
+		cd *= 2
+	}
+	info.Cooldown, info.AutoRecovers = min(cd, m.cfg.BreakerMaxCooldown), true
+	until := now.Add(info.Cooldown)
+	return info, &until
+}
+
+// Trip opens the circuit breaker: state tripped cluster-wide with a cooldown deadline (tripped_until), audit
+// plugin.tripped, alert via webkit_plugin_tripped. Only an active plugin trips (a plugin that is pending approval or
+// failed is already gated, and must not be returned to service by a recovery). The plugin returns to service by
+// itself at the deadline (RecoverDue) or at once with a manual :enable; a trip past the recovery budget has no
+// deadline and only :enable clears it.
 func (m *Manager) Trip(ctx context.Context, id, cause string) error {
 	p := m.plugins[id]
 	if p == nil {
 		return fmt.Errorf("unknown plugin %q", id)
 	}
-	m.log.Error("plugin circuit breaker tripped", "plugin", id, "cause", cause)
 	now := m.now().UTC()
 	if m.db == nil {
 		m.mu.Lock()
 		r := m.rows[id]
-		r.ID, r.State, r.StateReason, r.TrippedAt = id, plugingate.Tripped, ReasonBreakerTripped, &now
+		if r.State != "" && r.State != dbActive {
+			m.mu.Unlock()
+			return nil
+		}
+		info, until := m.planTrip(r, now)
+		info.Cause = cause
+		m.logTrip(id, info)
+		r.ID, r.State, r.StateReason, r.TrippedAt, r.TrippedUntil, r.TripStreak = id, plugingate.Tripped, tripReason(info), &now, until, info.Streak
 		if r.Version == 0 {
 			r.Enabled, r.Version = p.Manifest.DefaultEnabled, 1
 		}
 		m.rows[id] = r
+		m.publishStateMetricsLocked()
 		m.mu.Unlock()
-		m.publishStateMetrics()
 		return nil
 	}
 	var row Row
+	var info TripInfo
 	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
-		var err error
-		row, err = scanRow(tx.QueryRow(ctx, `UPDATE core.plugins SET state='tripped', state_reason=$2, tripped_at=$3,
-			updated_at=$3, version=version+1 WHERE id=$1 AND state <> 'tripped' RETURNING `+rowCols, id, ReasonBreakerTripped, now))
+		cur, err := scanRow(tx.QueryRow(ctx, `SELECT `+rowCols+` FROM core.plugins WHERE id=$1 FOR UPDATE`, id))
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // already tripped by another pod
+			return nil
 		}
+		if err != nil {
+			return err
+		}
+		if cur.State != dbActive {
+			return nil // already tripped by another pod, or not serving
+		}
+		var until *time.Time
+		info, until = m.planTrip(cur, now)
+		info.Cause = cause
+		row, err = scanRow(tx.QueryRow(ctx, `UPDATE core.plugins SET state='tripped', state_reason=$2, tripped_at=$3,
+			tripped_until=$4, trip_streak=$5, updated_at=$3, version=version+1 WHERE id=$1 RETURNING `+rowCols,
+			id, tripReason(info), now, until, info.Streak))
 		if err != nil {
 			return err
 		}
@@ -156,7 +197,7 @@ func (m *Manager) Trip(ctx context.Context, id, cause string) error {
 			m.log.Error("plugin tripped but its plugin_read grants were not re-applied", "plugin", id, "err", gerr)
 		}
 		if m.hooks.OnTrip != nil {
-			return m.hooks.OnTrip(ctx, tx, id, cause)
+			return m.hooks.OnTrip(ctx, tx, id, info)
 		}
 		return nil
 	})
@@ -164,9 +205,161 @@ func (m *Manager) Trip(ctx context.Context, id, cause string) error {
 		return err
 	}
 	if row.ID != "" {
+		m.logTrip(id, info)
 		m.setRow(row)
 	}
 	return m.Refresh(ctx)
+}
+
+func tripReason(i TripInfo) string {
+	if i.AutoRecovers {
+		return ReasonBreakerTripped
+	}
+	return ReasonBreakerExhausted
+}
+
+func (m *Manager) logTrip(id string, i TripInfo) {
+	metrics.PluginBreakerEvents.WithLabelValues(id, "trip").Inc()
+	if !i.AutoRecovers {
+		metrics.PluginBreakerEvents.WithLabelValues(id, "exhausted").Inc()
+	}
+	m.log.Error("plugin circuit breaker tripped", "plugin", id, "cause", i.Cause, "trip_streak", i.Streak,
+		"cooldown", i.Cooldown.String(), "auto_recover", i.AutoRecovers)
+}
+
+// RecoverDue returns to service every compiled plugin whose cooldown ended, and returns how many this pod recovered.
+// Every pod runs it; the transition is one conditional UPDATE on the row (state='tripped' and tripped_until <= now),
+// so exactly one pod wins and the others see no row. The other pods learn of it through the usual NOTIFY refresh.
+// The plugin comes back "active" (half-open: full traffic, the breaker armed again with an empty failure window), or
+// "pending_approval" when its capabilities changed while it was tripped. A manually disabled plugin never reaches
+// here: :disable clears the trip and leaves the plugin disabled.
+func (m *Manager) RecoverDue(ctx context.Context) (int, error) {
+	now := m.now().UTC()
+	if m.db == nil {
+		return m.recoverDueMemory(now), nil
+	}
+	rs, err := m.db.Query(ctx, `SELECT id FROM core.plugins WHERE state='tripped' AND tripped_until IS NOT NULL
+		AND tripped_until <= $1`, now)
+	if err != nil {
+		return 0, err
+	}
+	var due []string
+	for rs.Next() {
+		var id string
+		if err := rs.Scan(&id); err != nil {
+			rs.Close()
+			return 0, err
+		}
+		if m.plugins[id] != nil { // a pod without the plugin cannot judge its approval
+			due = append(due, id)
+		}
+	}
+	rs.Close()
+	if err := rs.Err(); err != nil {
+		return 0, err
+	}
+	n := 0
+	var firstErr error
+	for _, id := range due {
+		ok, err := m.recoverOne(ctx, m.plugins[id], now)
+		if err != nil {
+			m.log.Error("plugin breaker recovery failed", "plugin", id, "err", err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if ok {
+			n++
+		}
+	}
+	if n > 0 {
+		if err := m.Refresh(ctx); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return n, firstErr
+}
+
+func (m *Manager) recoverOne(ctx context.Context, p *Plugin, now time.Time) (bool, error) {
+	var row Row
+	won := false
+	err := pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
+		var err error
+		row, err = scanRow(tx.QueryRow(ctx, `UPDATE core.plugins SET
+			state = CASE WHEN approved_capabilities_hash = $3 THEN 'active' ELSE 'pending_approval' END,
+			state_reason='', tripped_at=NULL, tripped_until=NULL, recovered_at=$2, updated_at=$2, version=version+1
+			WHERE id=$1 AND state='tripped' AND tripped_until IS NOT NULL AND tripped_until <= $2 RETURNING `+rowCols,
+			p.ID, now, p.Hash))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // another pod recovered it, or an operator changed it
+		}
+		if err != nil {
+			return err
+		}
+		won = true
+		if gerr := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { return m.applyPluginRead(ctx, sp) }); gerr != nil {
+			m.log.Error("plugin recovered but its plugin_read grants were not re-applied", "plugin", p.ID, "err", gerr)
+		}
+		if m.hooks.OnRecover != nil {
+			return m.hooks.OnRecover(ctx, tx, p.ID, TripInfo{Streak: row.TripStreak})
+		}
+		return nil
+	})
+	if err != nil || !won {
+		return false, err
+	}
+	m.setRow(row)
+	m.logRecover(p.ID, row)
+	return true, nil
+}
+
+func (m *Manager) logRecover(id string, r Row) {
+	metrics.PluginBreakerEvents.WithLabelValues(id, "recover").Inc()
+	m.log.Warn("plugin circuit breaker recovered: plugin returned to service", "plugin", id, "trip_streak", r.TripStreak,
+		"state", r.State)
+}
+
+// recoverDueMemory is RecoverDue without a database (test harness): the rows live in the manager.
+func (m *Manager) recoverDueMemory(now time.Time) int {
+	m.mu.Lock()
+	var out []Row
+	for id, r := range m.rows {
+		if r.State != plugingate.Tripped || r.TrippedUntil == nil || r.TrippedUntil.After(now) || m.plugins[id] == nil {
+			continue
+		}
+		r.State, r.StateReason, r.TrippedAt, r.TrippedUntil, r.RecoveredAt = dbActive, "", nil, nil, &now
+		r.Version++
+		m.rows[id] = r
+		out = append(out, r)
+	}
+	var reset []*Plugin
+	for _, r := range out {
+		reset = append(reset, m.plugins[r.ID])
+	}
+	m.publishStateMetricsLocked()
+	m.mu.Unlock()
+	for i, p := range reset {
+		p.rt.resetBreaker()
+		m.logRecover(p.ID, out[i])
+	}
+	return len(out)
+}
+
+// breakerLoop checks for expired cooldowns every BreakerRecoverEvery until ctx ends.
+func (m *Manager) breakerLoop(ctx context.Context) {
+	t := time.NewTicker(m.cfg.BreakerRecoverEvery)
+	defer t.Stop()
+	for {
+		if _, err := m.RecoverDue(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			m.log.Warn("plugin breaker recovery check failed", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // statusWriter records the status of a plugin response.

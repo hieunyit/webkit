@@ -304,10 +304,12 @@ Xử lý `WebkitDBPoolWaiting`:
 ### Plugin bị ngắt hoặc lỗi
 Trạng thái plugin xem ở trang Quản trị › Hệ thống › Plugin, hoặc gọi `GET /api/v1/plugins`. Metric nằm ở hàng "Plugin" của dashboard. Lõi luôn tiếp tục chạy; plugin chỉ bị chặn (route trả 404 `plugin_disabled`, job và event được giữ lại).
 
-- **WebkitPluginTripped:** quá `plugins.breaker.threshold` (mặc định 20) lần panic hoặc 5xx trong `plugins.breaker.window` (mặc định 1 phút). Audit `plugin.tripped` ghi nguyên nhân.
+- **WebkitPluginTripped:** (cũng cháy lại ở mỗi lần ngắt lại sau tự phục hồi) quá `plugins.breaker.threshold` (mặc định 20) lần panic hoặc 5xx trong `plugins.breaker.window` (mặc định 1 phút). Audit `plugin.tripped` ghi nguyên nhân.
   1. Tìm log có `plugin=<id>` (panic có kèm stack).
   2. Sửa lỗi hoặc rollback bản phát hành.
-  3. Bật lại bằng tay (`POST /plugins/{id}:enable`, cần phiên nâng cấp). Cầu dao không tự đóng.
+  3. Cầu dao tự đóng sau thời gian chờ (`GET /plugins/{id}` trả `tripped_until`; mặc định 5 phút, gấp đôi mỗi lần ngắt lại liên tiếp tới tối đa 1 giờ, audit `plugin.recovered`). Muốn dùng ngay: `POST /plugins/{id}:enable` (cần phiên nâng cấp). Muốn giữ tắt: `POST /plugins/{id}:disable` (không bao giờ tự bật lại).
+  4. Sau `plugins.breaker.max_recoveries` (mặc định 5) lần ngắt liên tiếp trong vòng `plugins.breaker.reset_after` (30 phút) kể từ lần tự phục hồi trước, `state_reason` là `breaker_exhausted`, `tripped_until` là null và chỉ `:enable` mới gỡ. Đặt `plugins.breaker.auto_recover: false` để quay về kiểu chỉ-bật-tay. Để báo plugin ngắt lại liên tiếp, dùng `increase(webkit_plugin_breaker_events_total{event="trip"}[1h])` (không có cảnh báo dựng sẵn).
+  5. Hai route khác nhau trong lúc ngắt: route admin/UI trả 404 `plugin_disabled` (kèm `state: tripped`). Runner `machine_tx` nhận 401: `authenticateMachine` (và `core_api.machine_require`) chỉ chấp nhận credential của plugin `active`. Credential không bị thu hồi (chỉ `:disable` hay mất duyệt mới thu hồi), nên dùng lại được ngay khi plugin tự phục hồi; client của runner nên thử lại có backoff khi plugin đang `tripped`, không enroll lại.
 - **WebkitPluginFailed:** lỗi lúc khởi động. `GET /plugins/{id}` trả `state_reason`:
   - `init_failed`, `deps_failed`: DB hoặc mật khẩu role plugin (mục 2.1b), hoặc cấu hình sai;
   - `capability_violation`: plugin đăng ký vượt khai báo, `violations[]` liệt kê;

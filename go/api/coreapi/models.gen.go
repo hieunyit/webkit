@@ -978,6 +978,7 @@ func (e PluginState) Valid() bool {
 
 // Defines values for PluginStateReason.
 const (
+	BreakerExhausted    PluginStateReason = "breaker_exhausted"
 	BreakerTripped      PluginStateReason = "breaker_tripped"
 	CapabilityViolation PluginStateReason = "capability_violation"
 	DependencyMissing   PluginStateReason = "dependency_missing"
@@ -989,6 +990,8 @@ const (
 // Valid indicates whether the value is a known member of the PluginStateReason enum.
 func (e PluginStateReason) Valid() bool {
 	switch e {
+	case BreakerExhausted:
+		return true
 	case BreakerTripped:
 		return true
 	case CapabilityViolation:
@@ -2871,6 +2874,9 @@ type Plugin struct {
 	// Tier R1: hạng tài nguyên, quyết định giới hạn mặc định
 	Tier      PluginTier `json:"tier"`
 	TrippedAt *time.Time `json:"tripped_at"`
+
+	// TrippedUntil Thời điểm plugin bị ngắt (state tripped) tự quay lại phục vụ; null khi không tự phục hồi (state_reason breaker_exhausted, hoặc plugins.breaker.auto_recover=false) hoặc khi plugin không bị ngắt.
+	TrippedUntil *time.Time `json:"tripped_until"`
 
 	// UpdatedAt RFC 3339 UTC có hậu tố Z
 	UpdatedAt        Timestamp `json:"updated_at"`

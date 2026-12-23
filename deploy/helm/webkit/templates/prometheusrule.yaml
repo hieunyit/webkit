@@ -100,7 +100,8 @@ spec:
             summary: "Kế hoạch kết nối Postgres chiếm {{ "{{ $value | humanizePercentage }}" }} max_connections trên {{ include "webkit.fullname" . }}"
             runbook: "docs/runbook.md#pool-db-chờ-kết-nối"
         # P1 (PLATFORM-EXT-PLAN §1.9.3): a plugin circuit breaker opened (N panics/5xx in the window). The plugin is
-        # gated like a disabled one until an admin re-enables it (POST /plugins/{id}:enable). Audit: plugin.tripped.
+        # gated like a disabled one until its cooldown ends (it then returns by itself, audit plugin.recovered) or an
+        # admin re-enables it (POST /plugins/{id}:enable). Fires on every trip. Audit: plugin.tripped.
         - alert: WebkitPluginTripped
           expr: max by (plugin) (webkit_plugin_tripped) > 0
           for: 0m

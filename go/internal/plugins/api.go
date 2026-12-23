@@ -29,6 +29,7 @@ const (
 	ActionSettingsUpdated      = "plugin.settings_updated"
 	ActionCapabilitiesApproved = "plugin.capabilities_approved"
 	ActionTripped              = "plugin.tripped"
+	ActionRecovered            = "plugin.recovered"
 )
 
 // Component is the core component serving /plugins (contract §6).
@@ -59,7 +60,10 @@ func (c *Component) AuditActions() []module.AuditAction {
 		module.Action(ActionSettingsUpdated, "Cập nhật cài đặt plugin", "Plugin settings updated").WithFields("plugin", "keys"),
 		module.Action(ActionCapabilitiesApproved, "Duyệt năng lực plugin", "Plugin capabilities approved").
 			WithFields("plugin", "capabilities_hash", "previous_hash", "approved_by", "file_sha256", "commit"),
-		module.Action(ActionTripped, "Plugin bị ngắt (cầu dao)", "Plugin tripped by the circuit breaker").WithFields("plugin", "cause"),
+		module.Action(ActionTripped, "Plugin bị ngắt (cầu dao)", "Plugin tripped by the circuit breaker").
+			WithFields("plugin", "cause", "trip_streak", "cooldown_seconds", "auto_recover"),
+		module.Action(ActionRecovered, "Plugin tự phục hồi sau cầu dao", "Plugin returned to service by the circuit breaker").
+			WithFields("plugin", "trip_streak"),
 		module.Action(ActionIntegrationPolicyApproved, "Duyệt chính sách tích hợp", "Integration policy approved").
 			WithFields("integration", "policy_hash", "previous_hash", "widened", "used_by"),
 	}
@@ -71,12 +75,19 @@ func (c *Component) SetRegistry(r module.Registry) error { c.reg = r; return nil
 // Init wires the transaction runner, audit and the plugin.tripped hook.
 func (c *Component) Init(_ context.Context, d module.Deps) error {
 	c.tx, c.audit = d.Tx, d.Audit
-	c.m.SetHooks(Hooks{OnTrip: func(ctx context.Context, tx pgx.Tx, id, cause string) error {
+	c.m.SetHooks(Hooks{OnTrip: func(ctx context.Context, tx pgx.Tx, id string, info TripInfo) error {
 		if c.audit == nil {
 			return nil
 		}
 		return c.audit.InTx(ctx, tx, module.AuditEntry{Action: ActionTripped, TargetType: "plugin",
-			Changes: map[string]any{"plugin": id, "cause": cause}})
+			Changes: map[string]any{"plugin": id, "cause": info.Cause, "trip_streak": info.Streak,
+				"cooldown_seconds": int(info.Cooldown.Seconds()), "auto_recover": info.AutoRecovers}})
+	}, OnRecover: func(ctx context.Context, tx pgx.Tx, id string, info TripInfo) error {
+		if c.audit == nil {
+			return nil
+		}
+		return c.audit.InTx(ctx, tx, module.AuditEntry{Action: ActionRecovered, TargetType: "plugin",
+			Changes: map[string]any{"plugin": id, "trip_streak": info.Streak}})
 	}, OnGitApprove: func(ctx context.Context, tx pgx.Tx, id, prev, hash, file, commit string) error {
 		if c.audit == nil {
 			return nil
@@ -160,6 +171,7 @@ type View struct {
 	RequiredBy               []string             `json:"required_by"`
 	Violations               []Violation          `json:"violations,omitempty"`
 	TrippedAt                *time.Time           `json:"tripped_at"`
+	TrippedUntil             *time.Time           `json:"tripped_until"`
 	Capabilities             module.Capabilities  `json:"capabilities"`
 	CapabilitiesHash         string               `json:"capabilities_hash"`
 	ApprovedCapabilities     *module.Capabilities `json:"approved_capabilities"`
@@ -207,6 +219,9 @@ func (c *Component) view(id string) (*View, bool) {
 	v.ApprovedCapabilities = &caps
 	if hasRow {
 		v.VersionInstalled, v.Enabled, v.TrippedAt = row.VersionInstalled, row.Enabled, row.TrippedAt
+		if row.State == plugingate.Tripped {
+			v.TrippedUntil = row.TrippedUntil
+		}
 		v.ApprovedCapabilitiesHash, v.ApprovedCapabilities = row.ApprovedHash, decodeCaps(row.Approved)
 		v.UpdatedBy, v.UpdatedAt, v.Version = row.UpdatedBy, row.UpdatedAt, row.Version
 		if row.State == plugingate.Tripped {
@@ -467,7 +482,7 @@ func (c *Component) handleEnable(w http.ResponseWriter, r *http.Request) {
 		}
 		prev := c.m.stateFromRow(p, row, true)
 		if _, err := tx.Exec(ctx, `UPDATE core.plugins SET enabled=true, state='active', state_reason='', tripped_at=NULL,
-			updated_by=$2, updated_at=now(), version=version+1 WHERE id=$1`, p.ID, actorID(ctx)); err != nil {
+			tripped_until=NULL, trip_streak=0, updated_by=$2, updated_at=now(), version=version+1 WHERE id=$1`, p.ID, actorID(ctx)); err != nil {
 			return err
 		}
 		return c.auditInTx(ctx, tx, ActionEnabled, map[string]any{"plugin": p.ID, "previous_state": prev})
@@ -495,8 +510,12 @@ func (c *Component) handleDisable(w http.ResponseWriter, r *http.Request) {
 		if len(users) > 0 {
 			return apierr.New(apierr.CodePluginRequiredBy).With("required_by", users)
 		}
+		// A manual disable ends a breaker trip (state back to active, enabled=false): the operator's decision is
+		// permanent and must never be undone by an automatic recovery.
 		if _, err := tx.Exec(ctx, `UPDATE core.plugins SET enabled=false, updated_by=$2, updated_at=now(),
-			version=version+1 WHERE id=$1`, p.ID, actorID(ctx)); err != nil {
+			state=CASE WHEN state='tripped' THEN 'active' ELSE state END,
+			state_reason=CASE WHEN state='tripped' THEN '' ELSE state_reason END,
+			tripped_at=NULL, tripped_until=NULL, trip_streak=0, version=version+1 WHERE id=$1`, p.ID, actorID(ctx)); err != nil {
 			return err
 		}
 		return c.auditInTx(ctx, tx, ActionDisabled, map[string]any{"plugin": p.ID, "security_relevant": p.Manifest.SecurityRelevant})

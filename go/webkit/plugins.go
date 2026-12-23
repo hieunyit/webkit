@@ -56,6 +56,12 @@ func (a *App) pluginConfig() plugins.Config {
 		c.MaxRateLimit = float64(a.cfg.Int("plugins.max_rate_limit", 5000))
 		c.BreakerThreshold = a.cfg.Int("plugins.breaker.threshold", 20)
 		c.BreakerWindow = a.cfg.Duration("plugins.breaker.window", time.Minute)
+		// A tripped plugin returns to service by itself (bounds are applied by plugins.Config: cooldown 30s..1h).
+		c.BreakerCooldown = a.cfg.Duration("plugins.breaker.cooldown", 5*time.Minute)
+		c.BreakerMaxCooldown = a.cfg.Duration("plugins.breaker.max_cooldown", time.Hour)
+		c.BreakerResetAfter = a.cfg.Duration("plugins.breaker.reset_after", 30*time.Minute)
+		c.BreakerMaxRecoveries = a.cfg.Int("plugins.breaker.max_recoveries", 5)
+		c.BreakerManual = !a.cfg.Bool("plugins.breaker.auto_recover", true)
 		c.CacheTTL = a.cfg.Duration("plugins.cache_ttl", 30*time.Second)
 		c.DevAutoApprove = a.cfg.Bool(devAutoApproveKey, false) && !a.cfg.IsProduction()
 	}
