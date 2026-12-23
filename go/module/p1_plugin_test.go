@@ -70,6 +70,7 @@ func TestP_P1_ManifestValidateRejects(t *testing.T) {
 		// COR-06: below WEBKIT_PLUGIN_DEMO_ these are the DB credentials of demo itself or of a plugin demo_x.
 		"own db password":    {"WEBKIT_PLUGIN_DEMO_TOKEN", "WEBKIT_PLUGIN_DEMO_DB_PASSWORD", "database credential"},
 		"nested db password": {"WEBKIT_PLUGIN_DEMO_TOKEN", "WEBKIT_PLUGIN_DEMO_X_DB_PASSWORD", "database credential"},
+		"lower-case secret":  {"WEBKIT_PLUGIN_DEMO_TOKEN", "WEBKIT_PLUGIN_DEMO_x_db_password", "must match"},
 		"nested db url":      {"WEBKIT_PLUGIN_DEMO_TOKEN", "WEBKIT_PLUGIN_DEMO_X_DB_URL", "database credential"},
 		"ip egress":          {"capabilities:\n", "capabilities:\n  egress: [{host: 169.254.169.254}]\n", "IP literal"},
 		"csv not declared":   {"capabilities:\n", "backend: {csv_lists: [/demo]}\ncapabilities:\n", "csv_lists"},

@@ -242,10 +242,12 @@ func IsPluginDBCredentialEnv(name string) bool {
 }
 
 var (
-	pluginIDRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
-	semverRe    = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
-	capNameRe   = regexp.MustCompile(`^[a-z][a-z0-9_]*([.:][a-z0-9_*]+)*([.:]\*)?$`)
-	routePathRe = regexp.MustCompile(`^(/[A-Za-z0-9_.{}:-]+)+$`)
+	pluginIDRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
+	// secretNameRe is the shape of a capabilities.secrets entry (as plugin.schema.json), COR-06.
+	secretNameRe = regexp.MustCompile(`^WEBKIT_PLUGIN_[A-Z0-9_]+$`)
+	semverRe     = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+	capNameRe    = regexp.MustCompile(`^[a-z][a-z0-9_]*([.:][a-z0-9_*]+)*([.:]\*)?$`)
+	routePathRe  = regexp.MustCompile(`^(/[A-Za-z0-9_.{}:-]+)+$`)
 	// objectNameRe: a table or view name of a plugin's <id>_api schema (plugin_read, exports).
 	objectNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 	// IntegrationIDRe is the form of an integration profile id (capabilities.integrations, plugins.integrations.<id>).
@@ -444,6 +446,10 @@ func (m *PluginManifest) Validate() error {
 	for _, s := range c.Secrets {
 		if !strings.HasPrefix(s, prefix) || len(s) == len(prefix) {
 			bad("capabilities.secrets: %q must start with %s", s, prefix)
+		} else if !secretNameRe.MatchString(s) {
+			// COR-06: os.Getenv is case-insensitive on Windows, so WEBKIT_PLUGIN_INV_x_db_password would read the
+			// WEBKIT_PLUGIN_INV_X_DB_PASSWORD of plugin inv_x past every upper-case check below.
+			bad("capabilities.secrets: %q must match %s", s, secretNameRe)
 		} else if IsPluginDBCredentialEnv(s) {
 			// COR-06 (N-11): WEBKIT_PLUGIN_INV_X_DB_PASSWORD of plugin inv is the database password of plugin inv_x.
 			bad("capabilities.secrets: %q names a plugin database credential (*_DB_PASSWORD, *_DB_URL), which only the core reads", s)
