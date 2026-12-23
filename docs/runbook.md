@@ -108,16 +108,17 @@ Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên b�
 
 ### 2.3 Nén response và ingress (PRF-03)
 App không nén response API (không gzip on-the-fly; lý do BREACH, streaming export, CPU/RSS trong `docs/adr/ADR-response-compression.md`). Ingress/CDN phải làm việc này:
-1. Nén `text/html`, `text/css`, `application/javascript`, `application/json`, `image/svg+xml`. Mẫu ingress-nginx (ConfigMap của controller): `use-gzip: "true"`, `gzip-types`, `enable-brotli: "true"`. Mẫu comment nằm ở `ingress.annotations` trong `values.yaml`, không bật mặc định.
-2. KHÔNG nén route trả secret một lần hoặc `csrf_token`: `/api/v1/auth/*`, `POST /api/v1/me/api-tokens`, `/me/mfa-factors`, `/me/recovery-codes:regenerate`, `POST /api/v1/service-accounts/*/tokens`. Danh sách đầy đủ và lệnh tái sinh nằm trong ADR.
+1. Chỉ nén asset tĩnh: `text/html`, `text/css`, `application/javascript`, `image/svg+xml`. KHÔNG thêm `application/json` vào `gzip-types` của ingress-nginx (nén theo MIME toàn cục, không loại trừ được theo path nếu không dùng snippet, mặc định tắt, CVE-2021-25742); nén API chỉ ở CDN/proxy có allow-list theo path. Mẫu ingress-nginx (ConfigMap của controller): `use-gzip: "true"`, `gzip-types`, `enable-brotli: "true"`. Mẫu comment nằm ở `ingress.annotations` trong `values.yaml`, không bật mặc định.
+2. KHÔNG nén route trả secret một lần hoặc `csrf_token`: `/api/v1/auth/*`, `POST /api/v1/me/api-tokens`, `/api/v1/me/mfa-factors`, `/api/v1/me/recovery-codes:regenerate`, `POST /api/v1/service-accounts/*/tokens`, `POST /api/v1/scim-tokens`. Danh sách đầy đủ và lệnh tái sinh nằm trong ADR.
 3. App tự terminate TLS hoặc không có ingress: asset tĩnh dùng nén tĩnh (PRF-04, chưa có); API vẫn không nén.
 4. Cache proxy: asset nén phải có `Vary: Accept-Encoding`.
 
 Checklist xác minh (thay `<host>` và `<file>`):
 ```
-curl -sI -H 'Accept-Encoding: gzip,br' https://<host>/assets/<file>.js | grep -iE 'content-encoding|vary'   # phải có content-encoding
-curl -sI -H 'Accept-Encoding: gzip,br' https://<host>/api/v1/auth/sessions/current                          # route trong danh sách không nén: KHÔNG có content-encoding
-curl -sI -H 'Accept-Encoding: gzip,br' https://<host>/api/v1/users                                          # theo chính sách của người vận hành (cần phiên)
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip,br' https://<host>/assets/<file>.js | grep -iE 'content-encoding|vary'   # phải có content-encoding
+# GET thật có phiên (HEAD không đại diện cho response thật). Cookie phiên lấy sau khi đăng nhập:
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip,br' -b '<cookie phiên>' https://<host>/api/v1/auth/sessions/current | grep -i content-encoding   # route trong danh sách: KHÔNG được có dòng nào
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip,br' -b '<cookie phiên>' https://<host>/api/v1/users | grep -i content-encoding               # mặc định ingress-nginx: không có (JSON không nén)
 ```
 Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-07).
 

@@ -64,10 +64,12 @@ ingress:
     # Response compression is done here, not in the app (docs/adr/ADR-response-compression.md).
     # Example for ingress-nginx, set in the controller ConfigMap (not per Ingress):
     #   use-gzip: "true"
-    #   gzip-types: "text/html text/css application/javascript application/json image/svg+xml"
+    #   gzip-types: "text/html text/css application/javascript image/svg+xml"
     #   enable-brotli: "true"
+    # Static assets only: ingress-nginx compresses by MIME globally and cannot exclude paths without snippets,
+    # so do not add application/json. Compressing the API needs a CDN/proxy with a per-path allow-list.
     # Do NOT compress responses that carry one-time secrets (see the ADR route list):
-    # /api/v1/auth/*, POST /api/v1/me/api-tokens, /me/mfa-factors, /me/recovery-codes:regenerate.
+    # /api/v1/auth/*, POST /api/v1/me/api-tokens, /api/v1/me/mfa-factors, /api/v1/me/recovery-codes:regenerate, /api/v1/scim-tokens.
   hosts:
     - host: webkit.example.internal
       paths:
