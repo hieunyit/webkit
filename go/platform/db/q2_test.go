@@ -2,10 +2,11 @@ package db
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hieunyit/webkit/go/internal/testdb"
 )
 
 // Q2: db.query_exec_mode maps to pgx; the pool uses it; ListenConnConfig prefers db.listen_url.
@@ -20,10 +21,7 @@ func TestQ2_QueryExecModeAndListenConfig(t *testing.T) {
 	if _, err := ParseQueryExecMode("prepared"); err == nil {
 		t.Error("unknown mode accepted")
 	}
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	p, err := ConnectWithOptions(ctx, dsn, Options{MaxConns: 2, QueryExecMode: pgx.QueryExecModeSimpleProtocol})
 	if err != nil {
