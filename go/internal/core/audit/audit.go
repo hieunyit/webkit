@@ -102,7 +102,7 @@ func (d *Deferred) Truncate(mark int) {
 }
 
 // Flush writes the buffered entries in tx, in order, with the context each was written with. Q1: every entry is
-// prepared (redaction, digests, outbox event) before the chain head is locked; the head is then locked once and all
+// prepared (redaction, digests) and the outbox events inserted before the chain head is locked; the head is then locked once and all
 // core entries go out in one pgx batch, so the lock is held for two round trips plus commit whatever the entry count.
 func (d *Deferred) Flush(tx pgx.Tx) error {
 	var run []prepared
@@ -122,7 +122,7 @@ func (d *Deferred) Flush(tx pgx.Tx) error {
 			}
 			svc = it.svc
 		}
-		p, err := it.svc.prepare(context.WithValue(it.ctx, deferKey{}, (*Deferred)(nil)), tx, it.e, it.plugin)
+		p, err := it.svc.prepare(context.WithValue(it.ctx, deferKey{}, (*Deferred)(nil)), it.e, it.plugin)
 		if err != nil {
 			return err
 		}
@@ -486,7 +486,7 @@ func (s *Service) inTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry, plug
 		d.items = append(d.items, deferred{ctx: ctx, e: e, svc: s, plugin: plugin})
 		return nil
 	}
-	p, err := s.prepare(ctx, tx, e, plugin)
+	p, err := s.prepare(ctx, e, plugin)
 	if err != nil {
 		return err
 	}
@@ -505,7 +505,7 @@ type prepared struct {
 
 // prepare validates e and builds its row: actor, scope, redaction, canonical changes, PII digest. For a core entry it
 // also builds the core.audit.recorded payload that appendPrepared publishes.
-func (s *Service) prepare(ctx context.Context, tx pgx.Tx, e module.AuditEntry, plugin string) (prepared, error) {
+func (s *Service) prepare(ctx context.Context, e module.AuditEntry, plugin string) (prepared, error) {
 	if e.Action == "" {
 		return prepared{}, errors.New("audit action is required")
 	}
