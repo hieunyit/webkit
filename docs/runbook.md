@@ -98,13 +98,21 @@ Migration `202612251200_reports_core` chép dashboard từ `reports.reports` san
 - **TLS trực tiếp và CA máy (`machine_tx`, thử nghiệm):** `tls.cert_file`, `tls.key_file`, `machine_ca.file` (CA kiểm chứng chứng chỉ client) và `machine_ca.key_file` (khoá ký của CA riêng cho runner), env `WEBKIT_TLS_CERT_FILE`, `WEBKIT_TLS_KEY_FILE`, `WEBKIT_MACHINE_CA_FILE`, `WEBKIT_MACHINE_CA_KEY_FILE`; chỉ là đường dẫn tệp, không đặt nội dung khoá. Bỏ trống cả bốn thì giữ listener HTTP như cũ. Đặt một phần hoặc trỏ tới tệp không đọc được thì app từ chối khởi động (`config.Validate`) thay vì hạ xuống HTTP. TLS tối thiểu 1.3, xác thực client là tuỳ chọn (`VerifyClientCertIfGiven`). Cùng CA ký trên mọi replica. Xem `docs/architecture/human-transaction-authorization.md`.
 
 ### 2.2 Xoay khoá (OPS-06)
-Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên bản cao nhất dùng để mã hoá/ký, phiên bản cũ vẫn giải mã/xác minh được. Áp dụng cho `WEBKIT_KEYS_TOTP` (secret TOTP trong `core.mfa_factors`, và khoá dẫn xuất cho payload job nếu không đặt `WEBKIT_KEYS_JOB_SEAL`) và `WEBKIT_KEYS_JOB_SEAL` (payload job email đã seal trong `core.jobs`).
+Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên bản cao nhất dùng để mã hoá/ký, phiên bản cũ vẫn giải mã/xác minh được. Mục này áp dụng cho các khoá theo keyring; `WEBKIT_KEYS_PAGE_TOKEN` là ngoại lệ (bước 6). Áp dụng cho `WEBKIT_KEYS_TOTP` (secret TOTP trong `core.mfa_factors`, và khoá dẫn xuất cho payload job nếu không đặt `WEBKIT_KEYS_JOB_SEAL`) và `WEBKIT_KEYS_JOB_SEAL` (payload job email đã seal trong `core.jobs`).
 1. Sinh khoá mới (`openssl rand -base64 32`), thêm vào Secret như phiên bản kế tiếp và GIỮ khoá cũ: `1:<cũ>,2:<mới>`. Rollout lại các pod: pod mới mã hoá bằng v2, vẫn mở được dữ liệu v1.
 2. Chạy thử: `webkit rotate-keys --dry-run` (cùng env với pod, ví dụ `kubectl exec` hoặc Job dùng cùng Secret). In số bản ghi theo từng khoá, ví dụ `totp:v1 found=120 rotated=0`.
 3. Chạy thật: `webkit rotate-keys [--batch 500]`. Lệnh xử lý theo lô keyset, mỗi UPDATE có điều kiện theo giá trị cũ nên an toàn khi app đang chạy; có thể chạy lại (idempotent), lần sau báo `rotated=0`. `failed>0` nghĩa là có bản ghi không mở được bằng khoá nào trong keyring (kiểm tra thiếu khoá cũ).
 4. Kiểm tra `rotate-keys --dry-run` không còn `found` dưới khoá cũ (trừ `job_seal:v<cũ>` của job đã xong chờ retention).
-5. Sau khi hết thời hạn của page token/phiên cũ (page token ký bằng khoá cũ hết hạn trong vài giờ) mới gỡ khoá cũ khỏi Secret và rollout lại. Không gỡ khoá cũ trước bước 4.
-6. Khoá ký `WEBKIT_KEYS_PAGE_TOKEN`, `WEBKIT_KEYS_CSRF`, `WEBKIT_KEYS_SSO_COOKIE`: chỉ thêm phiên bản mới và rollout; dữ liệu không lưu DB nên không cần `rotate-keys`, khoá cũ chỉ dùng để xác minh tới khi token/cookie hết hạn. `WEBKIT_KEYS_AUDIT_HMAC` không được đổi.
+5. Sau khi hết thời hạn của phiên cũ mới gỡ khoá cũ khỏi Secret và rollout lại. Không gỡ khoá cũ trước bước 4.
+
+   > **Cảnh báo, mã khôi phục MFA:** `rotate-keys` KHÔNG xử lý mã khôi phục (recovery code) và `--dry-run` không đếm chúng. Mỗi mã được lưu dưới dạng HMAC dẫn xuất từ phiên bản khoá `WEBKIT_KEYS_TOTP` lúc tạo, và server chỉ thử các phiên bản còn trong keyring. Gỡ một phiên bản TOTP cũ làm mất mã khôi phục (và secret TOTP chưa xoay) tạo bằng phiên bản đó. Đây là thiết kế có chủ đích ([DECISIONS: mã khôi phục MFA lưu bằng HMAC có khoá](DECISIONS.md#2026-12-22-review-4-mã-khôi-phục-mfa-lưu-bằng-hmac-có-khoá)). Chỉ gỡ phiên bản cũ sau khi người dùng đã tạo lại mã khôi phục, hoặc khi chấp nhận để họ mất mã.
+
+6. `WEBKIT_KEYS_PAGE_TOKEN` **không** theo keyring: giá trị là một chuỗi thô duy nhất (không có tiền tố phiên bản, không có danh sách), dùng nguyên văn làm secret ký cursor phân trang (`go/platform/pagination/offset.go`, `go/internal/core/{rbac,iam}/component.go`) và, qua dẫn xuất HMAC, khoá ký link tải xuống của storage (`go/webkit/storage.go`). Hiện chưa có kiểm tra độ dài tối thiểu (xem task COR-05 trong `docs/improvement/TASKS.md`); dùng `openssl rand -base64 32`. Đổi giá trị này không có giai đoạn chồng gối:
+   - mọi `page_token` đã phát ra bị từ chối `400 invalid_request`; client phải quay về trang đầu;
+   - mọi link tải xuống đã ký trước đó ngừng hợp lệ;
+   - khi rollout cuốn chiếu, pod cũ và pod mới không xác minh được token của nhau. Đổi trong giờ thấp điểm hoặc chấp nhận lỗi tạm thời.
+
+   Không có dữ liệu trong DB bị ảnh hưởng nên không cần `rotate-keys`. Các khoá `WEBKIT_KEYS_CSRF` và `WEBKIT_KEYS_SSO_COOKIE` thì theo keyring `<phiên bản>:<base64>`: chỉ thêm phiên bản mới và rollout, khoá cũ chỉ dùng để xác minh tới khi token/cookie hết hạn. `WEBKIT_KEYS_AUDIT_HMAC` không được đổi.
 
 ## 3. SLO (OPS-08)
 - Khả dụng mặc định 99,5%/tháng (ngân sách lỗi ~3 giờ 36 phút/tháng); chỉnh qua `metrics.prometheusRule.slo.availability`.
