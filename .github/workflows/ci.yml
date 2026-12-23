@@ -291,7 +291,7 @@ jobs:
 
       - name: Upload go test JSON on failure
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: go-test-json
           path: test.json
@@ -353,7 +353,7 @@ jobs:
           out=.bench/out/small
           { echo '### Performance smoke (Small)'; echo '```'; cat "$out/budgets.txt" 2>/dev/null || echo 'no budget report (the run failed before the check)'; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-smoke
           path: |
@@ -416,7 +416,7 @@ jobs:
           node tools/webkit-plugin/bin/webkit-plugin.mjs check --go local $base
 
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plugins-sbom
           path: dist/plugins.sbom.cdx.json
@@ -582,7 +582,7 @@ jobs:
           WEBKIT_DB_URL: postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable
         run: npm run test:e2e:real
       - if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-real-traces
           path: |
@@ -716,7 +716,7 @@ jobs:
           output-file: sbom.spdx.json
 
       - name: Upload SBOM artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-spdx
           path: sbom.spdx.json
@@ -865,7 +865,7 @@ jobs:
       - if: failure()
         run: tail -n 200 /tmp/server.log
       - if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: contract-fuzz-report
           path: .orch/contract
