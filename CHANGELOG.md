@@ -8,6 +8,9 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
 
 ## [Unreleased]
 
+### Bảo mật
+- `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte nay bị cảnh báo lúc khởi động (mọi `deploy_env`, không in giá trị). Bản này chưa từ chối khởi động; bản sau sẽ từ chối (COR-05). Đổi khoá theo `docs/runbook.md` mục 2.2.
+
 ### Sửa lỗi
 - `machine_tx` (review 0dd9b33): ghi danh runner chỉ gắn được vào service account do chính người ghi danh sở hữu (trước đây gắn được vào SA của người khác và chiếm slot `machine_sa`); `core_api.machine_require` kiểm proof người dùng (quyền `<plugin>:manage`, đúng scope, có nâng quyền) và tiêu thụ nó trước mọi INSERT/UPDATE, nên 409 không lộ trước khi xác thực người. Proof máy bị từ chối bị xoá ngay (SKIP LOCKED), `RequireInTx` kiểm mức cô lập giao dịch (`auth.ErrMachineTxIsolation`), job dọn proof chạy độc lập cho người và máy, từ chối ở cổng và trao đổi credential được log cảnh báo. Migration `202612290505` sửa tại chỗ vì chưa phát hành. Test `TestMachine*` trên PostgreSQL thật (đua gia hạn/thu hồi, trạng thái plugin, SA trùng 409).
 - Web client (review 4): `api.downloadBlob` dùng chung xử lý lỗi với `requestRaw` (tự gửi lại 429, hook xác thực lại, thông báo dữ liệu cá nhân và bảo trì, `requestId` trong lỗi 401) và nhận thêm `AbortSignal`; trường `null` trong thân lỗi (`requestRaw`, `upload`) không còn xoá `title`/`status`/`code`/`request_id` mặc định, thân JSON thiếu `code` nhận mã theo status; `setCachedEtag` trong `api` của plugin nay ném lỗi. `check:i18n` báo lỗi khi chỉ có một trong hai file vi/en và nhận `useTranslation("ns")` dùng nháy kép.

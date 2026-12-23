@@ -582,10 +582,28 @@ func (c *Config) Validate() error {
 			addErr("smtp.url", "tls=none (plaintext SMTP) is only allowed when app.deploy_env=dev (SEC-18)")
 		}
 	}
+	// COR-05 phase 1: a short page token key is only reported, in every environment, so a running deployment keeps
+	// starting. Phase 2 (a later release, or config.strict of COR-08) turns this into addErr.
+	if msg := c.weakPageToken(); msg != "" {
+		slog.Warn("config keys.page_token: "+msg, "key", "keys.page_token")
+	}
 	if len(errs) > 0 {
 		return fmt.Errorf("invalid config: %s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// minPageTokenBytes is the shortest WEBKIT_KEYS_PAGE_TOKEN that does not draw a warning (COR-05). The raw value is
+// the HMAC secret, so its own length counts; the base64 or hex form of 32 random bytes is longer still.
+const minPageTokenBytes = 32
+
+// weakPageToken describes a set but too short keys.page_token ("" when fine or unset). It never contains the value.
+func (c *Config) weakPageToken() string {
+	n := len(strings.TrimSpace(c.Keys.PageToken))
+	if n == 0 || n >= minPageTokenBytes {
+		return ""
+	}
+	return fmt.Sprintf("WEBKIT_KEYS_PAGE_TOKEN is %d bytes, use at least %d (openssl rand -base64 32); a later release will refuse to start", n, minPageTokenBytes)
 }
 
 // DeployEnv is the normalized app.deploy_env (B1). Load trims and lower-cases the value, maps the alias "prod" and an
