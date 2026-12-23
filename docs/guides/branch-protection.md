@@ -4,12 +4,13 @@ Cấu hình nguồn: [`.github/branch-protection.json`](../../.github/branch-pro
 
 ## Quyết định mặc định (TST-Q1..Q3)
 
-- 13 required check, tên đúng bằng `name:` của job trong `.github/workflows/ci.yml`: lint, actionlint, api-breaking, core-api-compat, rolling-upgrade, test-go, plugins, plugin-scaffold, test-web, test-contract, e2e-real, security-scan, contract-fuzz.
+- Một required check duy nhất: `ci-gate` (TST-05). Job này cần 13 job: lint, actionlint, api-breaking, core-api-compat, rolling-upgrade, test-go, plugins, plugin-scaffold, test-web, test-contract, e2e-real, security-scan, contract-fuzz. Logic ở `tools/ci/gate.sh`.
 - Bắt buộc đi qua PR, 0 approval (`required_approving_review_count: 0`, không bật code-owner review vì CODEOWNERS chỉ có một người). `required_conversation_resolution: true`, không force-push, không xoá nhánh.
-- `enforce_admins: false` giai đoạn đầu để chủ repo có đường thoát. Mỗi lần bypass ghi vào `docs/DECISIONS.md`. Đặt `true` khi có job gom `ci-gate` (TST-05).
+- `enforce_admins: false` giai đoạn đầu để chủ repo có đường thoát. Mỗi lần bypass ghi vào `docs/DECISIONS.md`. Đặt `true` là quyết định riêng của chủ repo, sau khi `ci-gate` đã chạy ổn.
 - `strict: false` (không bắt rebase lên master mới nhất trước khi merge). Không bật linear history vì repo dùng merge commit.
-- Không đặt `changesets`, `perf-smoke`, `build-image`, `dast` làm required (job có điều kiện hoặc chạy lâu).
-- `api-breaking` và `core-api-compat` chỉ chạy trên `pull_request`; trên push vào master chúng ở trạng thái skipped, điều đó chấp nhận được vì cổng nằm ở PR.
+- `changesets`, `perf-smoke`, `build-image`, `dast` không nằm trong `ci-gate` (job có điều kiện hoặc chạy lâu).
+- `ci-gate` đỏ khi một job cần thiết failure, cancelled hoặc skipped. Ngoại lệ duy nhất: `api-breaking` và `core-api-compat` (chỉ chạy trên `pull_request`) được skipped ở sự kiện khác.
+- Chỉ áp dụng JSON này **sau khi** job `ci-gate` đã có trên master. PR đang mở cần một run CI mới (push hoặc đóng/mở lại) thì check `ci-gate` mới xuất hiện.
 
 ## Áp dụng
 
@@ -28,7 +29,7 @@ gh api repos/hieunyit/webkit/branches/master/protection \
          force_push: .allow_force_pushes.enabled}'
 ```
 
-Nếu API trả 403 "Upgrade to GitHub Pro": không có cưỡng chế phía server, chỉ giảm thiểu (xem TST-05).
+Nếu API trả 403 "Upgrade to GitHub Pro": không có cưỡng chế phía server; `ci-gate` khi đó chỉ là một check để nhìn trước khi merge.
 
 ## Khôi phục (rollback)
 
@@ -41,9 +42,12 @@ gh api -X DELETE repos/hieunyit/webkit/branches/master/protection
 gh api -X DELETE repos/hieunyit/webkit/branches/master/protection/required_status_checks
 ```
 
-## Quy ước khi đổi tên job
+## Quy ước khi thêm, đổi tên hoặc bỏ job
 
-Đổi `name:` của một job nằm trong danh sách trên phải kèm cập nhật `.github/branch-protection.json` trong cùng PR, và chủ repo áp dụng lại (bước 2). Nếu không, check cũ treo ở "Expected" và khoá mọi PR.
+- Đổi `name:` của job (trừ `ci-gate`) không ảnh hưởng branch protection, vì required check chỉ là `ci-gate`.
+- Thêm job hoặc đổi **khoá** job trong `ci.yml`: cập nhật `needs` của `ci-gate` (viết trên một dòng), hoặc thêm vào `NOT_REQUIRED` trong `tools/ci/gate_test.sh` nếu job cố ý không chặn merge. Job `actionlint` chạy `bash tools/ci/gate_test.sh` và đỏ nếu job không nằm trong danh sách nào.
+- Job bắt buộc có `if:` chỉ được dùng điều kiện `github.event_name == 'pull_request'` và phải có trong `PR_ONLY` của `tools/ci/gate.sh`.
+- Không đổi tên `ci-gate`. Nếu bắt buộc phải đổi: áp dụng lại branch protection (bước 2) ngay sau khi merge, nếu không mọi PR treo ở "Expected".
 
 ## `concurrency`
 

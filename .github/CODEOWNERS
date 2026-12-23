@@ -40,3 +40,4 @@
 /go/internal/apisurface/        @hieunyit
 /tools/apisurface/              @hieunyit
 /tools/go-skip-allowlist.txt @hieunyit
+/tools/ci/                      @hieunyit
