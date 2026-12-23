@@ -451,6 +451,19 @@ Khi chạy với `--check`, runner mở một kết nối riêng tới database 
 
 Bộ đo [PR-15B](../tools/core-api-bench/baselines/search-audit-pr15b/report.md) trên 500.000 user và 10 triệu sự kiện ghi nhận p95 tìm cụm từ “Văn An” là 16,4 ms (ngưỡng 15 ms). Audit 366 ngày đạt 2.437 ms, còn 63 ms dự phòng. Khi chạy Large, đối chiếu lại cả hai với ngân sách hiện hành và lưu kết quả cùng thông tin máy chạy.
 
+## Gate microbench (PRF-08)
+`tools/perf/benchcmp.sh` chạy benchmark Go không cần DB (chuỗi pre-auth + rate limit memory, request bị 401, SecurityHeaders, AccessLog, JSON 200 dòng, cursor keyset, kiểm OpenAPI `BenchmarkM_8_Overhead`), mỗi cái 10 lần, rồi so với `tools/perf/bench/baseline.txt`. Workflow `perf-bench.yml` chạy hằng đêm và chạy tay; không chạy trên PR, không tự mở issue.
+
+```
+tools/perf/benchcmp.sh run /tmp/new.txt
+tools/perf/benchcmp.sh check tools/perf/bench/baseline.txt /tmp/new.txt
+tools/perf/benchcmp.sh run tools/perf/bench/baseline.txt   # cập nhật baseline sau khi chấp nhận thay đổi
+```
+
+- **Chặn:** trung vị allocs/op tăng quá 1% (số đếm này ổn định qua các lần chạy; dưới 100 allocs thì thêm một cũng hỏng) hoặc B/op tăng quá 10%; benchmark thiếu hoặc chưa có trong baseline.
+- **Chỉ tham khảo:** ns/op và CV của nó. Baseline đo trên máy dev đang tải cao nên ns/op trong đó không so được với runner. Chỉ đặt ngưỡng ns/op (PR riêng, kèm số đo) khi CV trên runner GitHub dưới 10% qua ít nhất 10 lần.
+- Baseline gắn với phiên bản Go: đổi Go (hoặc dependency trên đường request) mà gate đỏ thì xem diff rồi cập nhật baseline.
+
 ## PRF-07: đo lại end-to-end trên DB tạm (2026-12-23) - NHIỄU, CHỈ THAM KHẢO
 **Không dùng số nào ở mục này làm ngưỡng gate (R-O1).** Máy đang tải rất cao (load 1 phút 26–64 trên 16 lõi, trần của guard là 4) nên đo với `PERF_ALLOW_LOAD=1`.
 
