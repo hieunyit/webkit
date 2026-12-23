@@ -55,6 +55,8 @@ Script tạo PostgreSQL 16 và Redis 7.2 tạm, tách role migrate và app theo 
 ### 2.0c Cảnh báo cấu hình lúc khởi động (COR-07)
 Log `WARN` bắt đầu bằng `config <key>:` nghĩa là app đã bỏ qua thứ bạn đặt: key lạ trong `webkit.yaml` hoặc biến `WEBKIT_*` lạ (thường là gõ sai, xem gợi ý `did you mean`), giá trị không đúng kiểu (đang dùng mặc định), key không có tác dụng, hoặc khoá page token quá ngắn (mục 2.2). App vẫn khởi động. Sau mỗi lần triển khai nên rà các dòng này. Key của riêng dự án đặt dưới `modules.<name>` để không bị coi là lạ; nếu vẫn ồn thì đặt `config.warn_unknown: false`.
 
+Muốn các dòng này chặn khởi động (staging, CI) thì đặt `config.strict: true` (env `WEBKIT_CONFIG_STRICT=true`, COR-08): `Validate` trả một lỗi liệt kê mọi key kèm dòng `webkit.yaml` hoặc tên env, không in giá trị. Mặc định `false`. Với `config.warn_unknown: false`, key lạ không được kiểm cả ở chế độ strict.
+
 ### 2.1 Nâng cấp lên bản có Secret migrate riêng (SECREV H1/H2/M5)
 1. Trước `helm upgrade`, tạo Secret `webkit-migrate-secrets` (đổi tên bằng `secrets.migrateSecret`) chỉ có khoá `WEBKIT_DB_MIGRATE_URL` (URL role DDL): `kubectl -n <ns> create secret generic webkit-migrate-secrets --from-literal=WEBKIT_DB_MIGRATE_URL='postgres://...'`. Thiếu Secret này thì Job migrate không chạy được.
 2. Chạy `helm upgrade`. Chỉ Job migrate và CronJob partitions mount Secret này; pod app không dùng `envFrom` và không thấy URL migrate.

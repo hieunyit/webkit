@@ -34,6 +34,7 @@ field Config.SMTP struct{URL string; From string}
 field Config.SSO struct{Mode string; Providers []SSOProviderConfig; Provisioning string; AllowedDomains []string; MFASource string; BreakGlassUsers []string; RPLogout bool}
 field Config.Seed struct{Roles string}
 field Config.Server struct{TrustedProxies []string; TrustedProxyPrefixes []net/netip.Prefix}
+field Config.Strict bool
 field Config.TLS struct{CertFile string; KeyFile string}
 field IntegrationAuth.Header string "yaml:\"header\""
 field IntegrationAuth.SecretRef string "yaml:\"secret_ref\""

@@ -162,6 +162,9 @@ type Config struct {
 		KeyFile string
 	}
 	Features map[string]bool
+	// Strict (config.strict, env WEBKIT_CONFIG_STRICT; default false) makes Validate fail on every Warning instead of
+	// logging it (COR-08), the short WEBKIT_KEYS_PAGE_TOKEN of COR-05 included.
+	Strict bool
 	// Plugins holds the structured part of plugins.* (the scalar keys are read with Int/Duration/String).
 	Plugins struct {
 		// Integrations are the integration profiles plugins may use (A4, plugins.integrations.<id>): operator-owned,
@@ -254,6 +257,8 @@ func (c *Config) populate() {
 	if c.App.TokenPrefix == "" && len(c.App.Name) >= 3 {
 		c.App.TokenPrefix = strings.ToLower(c.App.Name[:3])
 	}
+
+	c.Strict = c.Bool("config.strict", false)
 
 	c.Brand.Logo = c.String("brand.logo", "")
 	c.Brand.Primary = c.String("brand.primary", "")
@@ -582,9 +587,14 @@ func (c *Config) Validate() error {
 			addErr("smtp.url", "tls=none (plaintext SMTP) is only allowed when app.deploy_env=dev (SEC-18)")
 		}
 	}
-	// COR-07: what is ignored is only reported, in every environment, so a running deployment keeps starting. COR-08
-	// (config.strict) turns this list, the short page token key of COR-05 included, into errors with addErr.
+	// COR-07: what is ignored is only reported, in every environment, so a running deployment keeps starting.
+	// COR-08: config.strict=true turns the whole list, the short page token key of COR-05 included, into errors. The
+	// message of a Warning already names its place (webkit.yaml line or env), so it is not passed through addErr.
 	for _, w := range c.Warnings() {
+		if c.Strict {
+			errs = append(errs, w.Key+": "+w.Message+" (config.strict)")
+			continue
+		}
 		slog.Warn("config "+w.Key+": "+w.Message, "key", w.Key)
 	}
 	if len(errs) > 0 {
@@ -603,7 +613,7 @@ func (c *Config) weakPageToken() string {
 	if n == 0 || n >= minPageTokenBytes {
 		return ""
 	}
-	return fmt.Sprintf("WEBKIT_KEYS_PAGE_TOKEN is %d bytes, use at least %d (openssl rand -base64 32); a later release will refuse to start", n, minPageTokenBytes)
+	return fmt.Sprintf("WEBKIT_KEYS_PAGE_TOKEN is %d bytes, use at least %d (openssl rand -base64 32); config.strict=true refuses to start, as a later release will", n, minPageTokenBytes)
 }
 
 // DeployEnv is the normalized app.deploy_env (B1). Load trims and lower-cases the value, maps the alias "prod" and an
