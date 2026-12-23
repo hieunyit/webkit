@@ -696,3 +696,7 @@ Chi tiết: plugin-contract.md mục R.
 ## 2026-12-23 (ARC-05): chính sách tiến hoá interface public
 - **Quyết định:** mỗi interface export của gói public là `impl:framework` (khung cài đặt, được thêm method ở MINOR) hoặc `impl:user` (downstream cài đặt, không thêm method trong một major) ([docs/adr/ADR-interface-evolution.md](adr/ADR-interface-evolution.md)). Bảng phân loại ở `go/internal/apisurface/kinds_test.go`; test `TestARC05_EveryPublicInterfaceHasAKind` làm interface chưa phân loại thành lỗi. Không đổi chữ ký nào.
 - **Lựa chọn phân loại:** khi không chắc chọn `impl:user` (`module.Clock`, `dataset.Querier`, `idempotency.Store`).
+
+## 2026-12-23 (ARC-03): gate chữ ký Go
+- **Quyết định:** snapshot chữ ký các gói public (`go/internal/apisurface/testdata/api/`, sinh bằng `make api-surface-update`, chỉ dùng thư viện chuẩn: export data của `go list` và `go/types`) và `tools/apisurface/classify.mjs` trong job `api-breaking`. Bỏ qua gate chỉ khi PR có nhãn `api-break-approved` và thêm mục mới vào file này (ARC-Q4, mặc định).
+- **Phạm vi:** `api_coreapi.txt` sinh từ OpenAPI; khi `api/core.openapi.yaml` đổi trong cùng PR (oasdiff đã gate trước đó) thì thay đổi chỉ được báo, không chặn. Snapshot lấy theo linux/amd64, không cgo, không build tag; không ghi tên tham số và comment.

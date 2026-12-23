@@ -95,6 +95,10 @@ Lõi được cài qua `webkit.New(...)`; module dùng lõi qua interface trong 
   một major, mở rộng bằng interface tuỳ chọn). Code downstream không tự cài interface `impl:framework`, trừ qua fake của
   `moduletest`/`testkit` hoặc bằng cách nhúng interface đó.
 - `go/internal/...` có thể đổi bất kỳ lúc nào, không báo trước.
+- Chữ ký export của mọi gói public được chụp ở `go/internal/apisurface/testdata/api/` (ARC-03). Đổi API thì chạy
+  `make api-surface-update` và commit snapshot (`go test` đỏ khi lệch). Job CI `api-breaking` so snapshot với nhánh
+  đích và từ chối xoá, đổi chữ ký, hoặc thêm method vào interface `impl:user`; ngoại lệ cần cả nhãn PR
+  `api-break-approved` lẫn mục mới trong `docs/DECISIONS.md`.
 - Thêm gói public mới là quyết định có chủ đích: cập nhật danh sách trong `go/internal/apisurface/apisurface_test.go`
   (kèm Tier; test `TestL_X8_PublicPackagesAreAllowListed` fail khi có gói ngoài `internal` chưa khai báo,
   `TestARC01_PublicTableMatchesAllowList` fail khi bảng ở file này lệch), file này và `docs/DECISIONS.md`.
