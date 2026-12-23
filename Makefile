@@ -35,6 +35,10 @@ api-surface-update: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e
 # ARC-08: release-consistency gate. `make release-check TAG=vX.Y.Z` checks the tree a tag would publish.
 release-check: ; node --test tools/release/*.test.mjs && node tools/release/check-release-state.mjs $(if $(TAG),--tag $(TAG),--pr)
 
+# DOCP-13: internal links and #anchors of the tracked Markdown files (runs in the CI lint job).
+.PHONY: docs-check
+docs-check: ; node --test tools/docs-check/docs-check.test.mjs && node tools/docs-check/docs-check.mjs
+
 # PrometheusRule: render the chart, promtool check rules + unit tests (deploy/helm/webkit/tests/prometheusrule.test.yaml).
 # helm runs from the pinned alpine/helm image unless HELM is set (e.g. HELM=helm); promtool from PATH or the official Prometheus GHCR image (pinned in the script).
 HELM_IMG ?= alpine/helm:3.16.3@sha256:ed9dfc49d43d034df3f9880eb777caf0183e5156508672478b80412c63f3db4f
