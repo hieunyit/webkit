@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"net/mail"
@@ -22,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/core/settings/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
@@ -103,7 +105,7 @@ func InitialFromConfig(c *config.Config) map[string]json.RawMessage {
 	if !c.Loaded() {
 		return nil
 	}
-	enc := func(v any) json.RawMessage { b, _ := json.Marshal(v); return b }
+	enc := func(v any) json.RawMessage { b, _ := json.Marshal(v); return b } //nolint:errcheck // maps of ints, bools and strings cannot fail to marshal
 	out := map[string]json.RawMessage{
 		"core.session": enc(map[string]any{
 			"idle_timeout_seconds":     int(c.Policies.SessionIdle / time.Second),
@@ -319,10 +321,7 @@ func (s *Service) snapshot(ctx context.Context) (*SettingsResponse, error) {
 		if ov, ok := overrides[key]; ok {
 			raw = ov
 		}
-		var val any
-		if len(raw) > 0 {
-			_ = json.Unmarshal(raw, &val)
-		}
+		val := besteffort.Decode[any](ctx, "setting.value", raw, "name", key) // shown only: unreadable is null
 		// Never expose SMTP password (SET-02).
 		if key == "core.smtp" {
 			if m, ok := val.(map[string]any); ok {
@@ -591,10 +590,10 @@ func (m *Module) handlePatch(w http.ResponseWriter, r *http.Request) {
 				ferrs = append(ferrs, apierr.Field("/"+sec+"/"+field, "secret_env_only", "Secrets are set through environment variables only"))
 				continue
 			}
-			curRaw, _ := m.svc.Get(r.Context(), key)
-			var curVal any
-			if len(curRaw) > 0 {
-				_ = json.Unmarshal(curRaw, &curVal)
+			curVal, err := m.svc.current(r.Context(), key)
+			if err != nil {
+				httpx.Fail(w, r, err)
+				return
 			}
 			if key == "core.smtp" {
 				if cm, ok := curVal.(map[string]any); ok {
@@ -758,27 +757,42 @@ func (s *Service) DefsWithPrefix(prefix string) []module.SettingDef {
 
 // MergeAndValidate merges patch (RFC 7396) into the current value of key and validates the result against the
 // SettingDef schema; pointer prefixes the field errors.
-func (s *Service) MergeAndValidate(ctx context.Context, pointer, key string, patch any) (json.RawMessage, []apierr.FieldError) {
+func (s *Service) MergeAndValidate(ctx context.Context, pointer, key string, patch any) (json.RawMessage, []apierr.FieldError, error) {
 	s.mu.RLock()
 	def, known := s.defs[key]
 	s.mu.RUnlock()
 	if !known {
-		return nil, []apierr.FieldError{apierr.Field(pointer, "unknown_field", "Unknown setting")}
+		return nil, []apierr.FieldError{apierr.Field(pointer, "unknown_field", "Unknown setting")}, nil
 	}
-	curRaw, _ := s.Get(ctx, key)
-	var cur any
-	if len(curRaw) > 0 {
-		_ = json.Unmarshal(curRaw, &cur)
+	cur, err := s.current(ctx, key)
+	if err != nil {
+		return nil, nil, err
 	}
 	next := mergeValue(cur, patch)
 	if errs := validateAgainstSchema(pointer, def.Schema, next); len(errs) > 0 {
-		return nil, errs
+		return nil, errs, nil
 	}
 	b, err := json.Marshal(next)
 	if err != nil {
-		return nil, []apierr.FieldError{apierr.Field(pointer, "invalid_format", "Invalid value")}
+		return nil, []apierr.FieldError{apierr.Field(pointer, "invalid_format", "Invalid value")}, nil
 	}
-	return b, nil
+	return b, nil, nil
+}
+
+// current is the value an update of key is merged into. A value that cannot be read is an error: merging into an
+// empty value would store only the fields of the request and drop the others.
+func (s *Service) current(ctx context.Context, key string) (any, error) {
+	raw, err := s.Get(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	var cur any
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &cur); err != nil {
+			return nil, apierr.Internal(fmt.Errorf("stored setting %s is unreadable: %w", key, err))
+		}
+	}
+	return cur, nil
 }
 
 // Store writes values (key -> JSON) under the settings version curVer (412 etag_mismatch when it moved) and runs

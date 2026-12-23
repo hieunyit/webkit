@@ -624,7 +624,11 @@ func (c *Component) handlePatchSettings(w http.ResponseWriter, r *http.Request) 
 			ferrs = append(ferrs, apierr.Field(ptr, "secret_env_only", "Secrets are set through environment variables only"))
 			continue
 		}
-		raw, errs := c.settings.MergeAndValidate(r.Context(), ptr, d.Key, v)
+		raw, errs, err := c.settings.MergeAndValidate(r.Context(), ptr, d.Key, v)
+		if err != nil {
+			httpx.Fail(w, r, err)
+			return
+		}
 		if len(errs) > 0 {
 			ferrs = append(ferrs, errs...)
 			continue

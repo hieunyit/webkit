@@ -22,8 +22,10 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/rbac"
 	"github.com/hieunyit/webkit/go/internal/core/sso/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	logx "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -245,7 +247,10 @@ func (m *Module) authorize(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *Module) setCookie(w http.ResponseWriter, sc stateCookie) error {
-	b, _ := json.Marshal(sc)
+	b, err := json.Marshal(sc)
+	if err != nil {
+		return err
+	}
 	ct, ver, err := m.keys.Seal(b, []byte(cookieName))
 	if err != nil {
 		return err
@@ -329,7 +334,10 @@ func (m *Module) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var raw json.RawMessage
-	_ = idt.Claims(&raw)
+	if err := idt.Claims(&raw); err != nil {
+		m.fail(w, r, "sso_invalid_token", err)
+		return
+	}
 	cl.Raw = raw
 	if err := CheckClaims(cl, idt.Audience, rt.p.ClientID, sc.Nonce, m.svc.Clock.Now()); err != nil {
 		m.fail(w, r, "sso_invalid_token", err)
@@ -533,10 +541,12 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 			}
 		}
 		if found {
-			_ = store.New(tx).IdentityTouchLogin(ctx, store.IdentityTouchLoginParams{Issuer: cl.Issuer, Subject: cl.Subject})
+			if e := store.New(tx).IdentityTouchLogin(ctx, store.IdentityTouchLoginParams{Issuer: cl.Issuer, Subject: cl.Subject}); e != nil {
+				return e
+			}
 		}
 		if !pendingLink && m.cfg.GroupMapping {
-			if e := m.syncGroups(ctx, tx, rt.p.ID, u.id, cl.groups(rt.p.GroupsClaim)); e != nil {
+			if e := m.syncGroups(ctx, tx, rt.p.ID, u.id, cl.groups(ctx, rt.p.GroupsClaim)); e != nil {
 				return e
 			}
 		}
@@ -641,7 +651,7 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, e)
 		return
 	} else if !active {
-		_ = s.DeleteSession(ctx, sess.IDHash)
+		besteffort.Do(ctx, besteffort.OpHousekeeping, s.DeleteSession(ctx, sess.IDHash), "kind", "session_delete")
 		s.ClearCookie(w)
 		httpx.Fail(w, r, apierr.New("account_locked"))
 		return
@@ -683,7 +693,12 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) {
 	s.MFAClear(ctx, sess.UserID)
 	var link struct{ ProviderID, Issuer, Subject, Email string }
 	var lm map[string]string
-	_ = json.Unmarshal(sess.Pending["link"], &lm)
+	if raw := sess.Pending["link"]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &lm); err != nil {
+			logx.FromContext(r.Context()).Warn("pending link is unreadable", "user_id", sess.UserID, "err", err)
+			lm = nil // nothing is linked from a partly read record
+		}
+	}
 	link.ProviderID, link.Issuer, link.Subject, link.Email = lm["provider_id"], lm["issuer"], lm["subject"], lm["email"]
 	if link.Issuer == "" || link.Subject == "" {
 		httpx.Fail(w, r, apierr.New("invalid_state_transition"))
@@ -701,7 +716,11 @@ func (m *Module) confirmLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// SEC-REV M3: a user without a factor must enrol when MFA is mandatory (unless the IdP vouched for MFA).
-	hasF, _ := s.HasConfirmedFactor(ctx, sess.UserID)
+	hasF, err := s.HasConfirmedFactor(ctx, sess.UserID)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	if !hasF && m.cfg.MFASource != "idp" && s.MFARequiredFor(ctx, sess.UserID) {
 		raw, ns, err := s.RotateSession(ctx, sess, auth.StateEnrollment, append(append([]string{}, sess.AMR...), "pwd"), meta)
 		if err != nil {
