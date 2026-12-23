@@ -16,6 +16,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/securepolicy"
 )
 
 // Argon2id parameters (AUTH-03): m = 19 MiB, t = 2, p = 1. They live inside the PHC string so they can change later.
@@ -130,7 +131,7 @@ type PolicyConfig struct {
 }
 
 func DefaultPolicy(system string) PolicyConfig {
-	return PolicyConfig{MinWithMFA: 8, MinWithoutMFA: 15, Max: 128, SystemName: system}
+	return PolicyConfig{MinWithMFA: securepolicy.MinWithMFA, MinWithoutMFA: securepolicy.MinWithoutMFA, Max: 128, SystemName: system}
 }
 
 // Check returns "" when ok, or a field error code: too_short, too_long, breached_password, weak_password.

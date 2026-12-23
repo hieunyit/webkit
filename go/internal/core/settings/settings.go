@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -28,6 +27,7 @@ import (
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
+	"github.com/hieunyit/webkit/go/internal/platform/securepolicy"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -322,7 +322,14 @@ func (s *Service) snapshot(ctx context.Context) (*SettingsResponse, error) {
 		if ov, ok := overrides[key]; ok {
 			raw = ov
 		}
-		val := besteffort.Decode[any](ctx, "setting.value", raw, "name", key) // shown only: unreadable is null
+		var val any
+		if len(raw) > 0 {
+			var err error
+			if val, err = decodeSetting(key, raw); err != nil {
+				s.recordUnreadable(ctx, key, err)
+				val = s.enforcedValue(key, raw, def)
+			}
+		}
 		// Never expose SMTP password (SET-02).
 		if key == "core.smtp" {
 			if m, ok := val.(map[string]any); ok {
@@ -791,52 +798,122 @@ func (s *Service) MergeAndValidate(ctx context.Context, pointer, key string, pat
 	return b, nil, nil
 }
 
-var errUnreadableSetting = errors.New("stored setting is unreadable")
-
 // mergeBase is the value patch is merged into. A patch that is not an object replaces the value (RFC 7396), so the
-// stored one is not read. A stored value that cannot be read is an error, unless patch names every property of the
-// schema: then nothing of the stored value would have survived anyway, and the update repairs it.
+// stored one is not read.
 func (s *Service) mergeBase(ctx context.Context, key string, def module.SettingDef, patch any) (any, error) {
-	fields, ok := patch.(map[string]any)
-	if !ok {
+	if _, ok := patch.(map[string]any); !ok {
 		return nil, nil
 	}
-	cur, err := s.current(ctx, key)
-	if errors.Is(err, errUnreadableSetting) && namesEveryProperty(def.Schema, fields) {
-		return nil, nil
-	}
-	return cur, err
+	return s.current(ctx, key, def)
 }
 
-func namesEveryProperty(schema []byte, fields map[string]any) bool {
-	var sch struct {
-		Properties map[string]json.RawMessage `json:"properties"`
-	}
-	if err := json.Unmarshal(schema, &sch); err != nil || len(sch.Properties) == 0 {
-		return false
-	}
-	for name := range sch.Properties {
-		if fields[name] == nil {
-			return false
-		}
-	}
-	return true
-}
-
-// current is the value an update of key is merged into. A value that cannot be read is an error: merging into an
-// empty value would store only the fields of the request and drop the others.
-func (s *Service) current(ctx context.Context, key string) (any, error) {
+// current is the value an update of key is merged into. A stored value that cannot be read counts as the default, so
+// an update repairs it: what is stored afterwards is the default with the fields of the request.
+func (s *Service) current(ctx context.Context, key string, def module.SettingDef) (any, error) {
 	raw, err := s.Get(ctx, key)
-	if err != nil {
+	if err != nil || len(raw) == 0 {
 		return nil, err
 	}
-	var cur any
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &cur); err != nil {
-			return nil, apierr.Internal(fmt.Errorf("%w: %s: %w", errUnreadableSetting, key, err))
+	cur, err := decodeSetting(key, raw)
+	if err == nil {
+		return cur, nil
+	}
+	s.recordUnreadable(ctx, key, err)
+	s.mu.RLock()
+	fallback := s.defaultFor(key, def)
+	s.mu.RUnlock()
+	var out any
+	if len(fallback) > 0 {
+		if err := json.Unmarshal(fallback, &out); err != nil {
+			return nil, apierr.Internal(fmt.Errorf("default of setting %s: %w", key, err))
 		}
 	}
-	return cur, nil
+	return out, nil
+}
+
+// The fields auth reads from the two policies it enforces: a value it cannot decode is unreadable here too.
+type storedSessionPolicy struct {
+	IdleSeconds     int  `json:"idle_timeout_seconds"`
+	AbsoluteSeconds int  `json:"absolute_timeout_seconds"`
+	MFARequired     bool `json:"mfa_required"`
+}
+
+type storedPasswordPolicy struct {
+	MinLength     int  `json:"min_length"`
+	CheckBreached bool `json:"check_breached"`
+}
+
+// decodeSetting decodes a stored setting.
+func decodeSetting(key string, raw []byte) (any, error) {
+	switch key {
+	case "core.session":
+		if err := json.Unmarshal(raw, &storedSessionPolicy{}); err != nil {
+			return nil, err
+		}
+	case "core.password_policy":
+		if err := json.Unmarshal(raw, &storedPasswordPolicy{}); err != nil {
+			return nil, err
+		}
+	}
+	var val any
+	if err := json.Unmarshal(raw, &val); err != nil {
+		return nil, err
+	}
+	return val, nil
+}
+
+func (s *Service) recordUnreadable(ctx context.Context, key string, err error) {
+	besteffort.Do(ctx, besteffort.OpStoredDecode, err, "kind", "setting.value", "name", key)
+}
+
+// enforcedValue is what is shown for a stored value that cannot be read: what the backend applies instead. For the
+// session and password policies that is what auth does with raw; every other key shows its default.
+func (s *Service) enforcedValue(key string, raw []byte, def module.SettingDef) any {
+	s.mu.RLock()
+	fallback := s.defaultFor(key, def)
+	s.mu.RUnlock()
+	var out map[string]any
+	if err := json.Unmarshal(fallback, &out); err != nil {
+		var val any // a default that is not an object
+		if json.Unmarshal(fallback, &val) != nil {
+			return nil
+		}
+		return val
+	}
+	switch key {
+	case "core.session":
+		var idle, abs time.Duration
+		mfa := true
+		if s.Cfg != nil {
+			idle, abs = s.Cfg.Policies.SessionIdle, s.Cfg.Policies.SessionAbsolute
+			mfa = s.Cfg.Policies.MFARequired || !s.Cfg.Loaded()
+		}
+		if idle <= 0 {
+			idle = securepolicy.IdleTimeout
+		}
+		if abs <= 0 {
+			abs = securepolicy.AbsTimeout
+		}
+		p := storedSessionPolicy{IdleSeconds: int(idle / time.Second), AbsoluteSeconds: int(abs / time.Second), MFARequired: mfa}
+		if json.Unmarshal(raw, &p) != nil {
+			p = storedSessionPolicy{
+				IdleSeconds:     int(securepolicy.Stricter(idle, securepolicy.IdleTimeout) / time.Second),
+				AbsoluteSeconds: int(securepolicy.Stricter(abs, securepolicy.AbsTimeout) / time.Second),
+				MFARequired:     true,
+			}
+		}
+		out["idle_timeout_seconds"], out["absolute_timeout_seconds"], out["mfa_required"] = p.IdleSeconds, p.AbsoluteSeconds, p.MFARequired
+	case "core.password_policy":
+		p := storedPasswordPolicy{CheckBreached: true}
+		if json.Unmarshal(raw, &p) != nil {
+			p = storedPasswordPolicy{CheckBreached: true}
+		}
+		if p.MinLength < securepolicy.MinWithMFA { // auth ignores it and keeps the built-in minimum
+			p.MinLength = securepolicy.MinWithoutMFA
+		}
+		out["min_length"], out["check_breached"] = p.MinLength, p.CheckBreached
+	}
+	return out
 }
 
 // Store writes values (key -> JSON) under the settings version curVer (412 etag_mismatch when it moved) and runs

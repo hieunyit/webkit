@@ -22,6 +22,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
+	"github.com/hieunyit/webkit/go/internal/platform/securepolicy"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -85,22 +86,16 @@ type Service struct {
 	wa         *webauthn.WebAuthn
 }
 
-// Built-in session limits, used when the config sets none.
-const (
-	defaultIdleTimeout = 30 * time.Minute
-	defaultAbsTimeout  = 12 * time.Hour
-)
-
 func NewService(db *pgxpool.Pool, tx module.TxRunner, cfg Config, log *slog.Logger) (*Service, error) {
 	dummyHash() // warm: the first unknown-account check must cost the same as any other (AUTH-05)
 	if cfg.CookieName == "" {
 		cfg.CookieName = "__Host-session"
 	}
 	if cfg.IdleTimeout == 0 {
-		cfg.IdleTimeout = defaultIdleTimeout
+		cfg.IdleTimeout = securepolicy.IdleTimeout
 	}
 	if cfg.AbsTimeout == 0 {
-		cfg.AbsTimeout = defaultAbsTimeout
+		cfg.AbsTimeout = securepolicy.AbsTimeout
 	}
 	if cfg.PersonalTokenMaxDays <= 0 {
 		cfg.PersonalTokenMaxDays = MaxUserTokenDays
@@ -218,8 +213,8 @@ func (s *Service) sessionPolicy(ctx context.Context) sessionPolicy {
 		case s.unreadableSetting(ctx, "core.session", err):
 			// What the administrator stored is unknown: take the secure side, not what yaml says.
 			p.MFARequired = true
-			p.IdleSeconds = min(p.IdleSeconds, int(defaultIdleTimeout/time.Second))
-			p.AbsoluteSeconds = min(p.AbsoluteSeconds, int(defaultAbsTimeout/time.Second))
+			p.IdleSeconds = int(securepolicy.Stricter(s.Cfg.IdleTimeout, securepolicy.IdleTimeout) / time.Second)
+			p.AbsoluteSeconds = int(securepolicy.Stricter(s.Cfg.AbsTimeout, securepolicy.AbsTimeout) / time.Second)
 		}
 	}
 	return p
