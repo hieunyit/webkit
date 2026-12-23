@@ -7,6 +7,11 @@ Dữ liệu: 50k users, 200k audit events, 50k jobs, 50k resources (200 customer
 ## Bundle budget (PRF-05)
 `npm run check:budget` (web/) là gate duy nhất: tổng gzip các file JS nạp ở `index.html`, ngưỡng 152 KB trong `web/scripts/check-budget.mjs`. CI ghi bảng chunk và headroom vào job summary. Đo trên `725e3a8`: 146,69 KB, headroom 5,31 KB (3,5%). Nâng ngưỡng cần mục trong `docs/DECISIONS.md`.
 
+## k6 nightly (PRF-10)
+Workflow `perf-http-nightly.yml` (nightly trên master, hoặc chạy tay) chạy `tools/perf/ci-run.sh`: DB tạm `webkit_perf_ci`, server `cmd/server`, k6 `users,user_get,write,login`, 3 lần mỗi kịch bản 60 s, lấy trung vị. Kết quả ở job summary và artifact `perf-http-<run id>` (30 ngày).
+
+Giai đoạn 1 (hiện tại): chỉ ghi nhận, không có ngưỡng và không chặn PR. Run đỏ nghĩa là phép đo hỏng (seed, server không lên, kịch bản không có số): xem log trong 3 ngày làm việc. Ngưỡng p95 chỉ đặt sau ít nhất 10 đêm có số, theo `max(2 x trung vị p95 của 10 lần, sàn theo spec)`, ghi kèm ID các run.
+
 ## Chạy lại
 ```
 tools/perf/setup.sh          # tạo DB webkit_g6 (PERF_DB=...), migrate, seed, build server -> .orch/g6/
