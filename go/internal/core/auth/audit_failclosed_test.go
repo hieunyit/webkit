@@ -80,6 +80,47 @@ func TestCQ03_PasskeyNotStoredWhenItsAuditFails(t *testing.T) {
 	}
 }
 
+type enrollAudit struct{ err error }
+
+func (a *enrollAudit) InTx(_ context.Context, _ pgx.Tx, e module.AuditEntry) error {
+	if e.Action == "auth.mfa_enrolled" {
+		return a.err
+	}
+	return nil
+}
+
+// CQ-03: enrollment at sign-in commits factor, recovery codes and audit entry together; a failed entry leaves the
+// factor pending and the same session can retry.
+func TestCQ03_SignInEnrollmentNeedsItsAudit(t *testing.T) {
+	f := newFixture(t)
+	uid := f.user(t, "enroll@x.vn", "active")
+	rec := &enrollAudit{err: errors.New("audit store down")}
+	f.s.Audit = rec
+	_, sess, err := f.s.Login(f.ctx, "enroll@x.vn", goodPW, meta)
+	if err != nil || sess.State != StateEnrollment {
+		t.Fatalf("login: %v %v", sess, err)
+	}
+	_, secret, err := f.s.EnrollMFA(f.ctx, sess)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := f.s.ConfirmMFA(f.ctx, sess, f.code(secret, 0), meta); !errors.Is(err, rec.err) {
+		t.Fatalf("confirm with audit down: %v", err)
+	}
+	var codes int
+	if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM core.recovery_codes WHERE user_id=$1`, uid).Scan(&codes); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := f.s.HasConfirmedFactor(f.ctx, uid); err != nil || ok || codes != 0 {
+		t.Fatalf("audit down: confirmed=%v codes=%d err=%v", ok, codes, err)
+	}
+	rec.err = nil
+	_, active, recovery, err := f.s.ConfirmMFA(f.ctx, sess, f.code(secret, 0), meta)
+	if err != nil || active.State != StateActive || len(recovery) != 10 {
+		t.Fatalf("retry: %v %v %d", active, err, len(recovery))
+	}
+}
+
 func bestEffortCount(t *testing.T, op string) float64 {
 	t.Helper()
 	var m dto.Metric

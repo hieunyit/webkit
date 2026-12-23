@@ -62,4 +62,15 @@ func TestCQ03_PersonalDataExportFailsClosedWithoutAudit(t *testing.T) {
 	if w := get(); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), email) {
 		t.Fatalf("audit up: %d %s", w.Code, w.Body.String())
 	}
+
+	// Without any audit writer the export is refused too.
+	app = webkit.New(&config.Config{}).UseCore(privacy.New()).SetDeps(func(d *module.Deps) {
+		d.DB, d.Tx, d.Authz = pool, db.Tx{Pool: pool}, allowAll{}
+	})
+	if err := app.Build(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if w := get(); w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), email) {
+		t.Fatalf("no audit writer: %d %s", w.Code, w.Body.String())
+	}
 }
