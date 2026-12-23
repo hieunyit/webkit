@@ -1,8 +1,7 @@
 # ADR: Release-state policy
 
-- **Status: Proposed (2026-12-23).** Options ARC-Q2 and ARC-Q3 below are **defaults pending owner confirmation**
-  (docs/improvement/MASTER_PLAN.md section 6). Change Status to "Accepted <date> by the maintainer" only after the owner
-  answers; if the answer differs, amend the Decision and supersede this text with a new ADR.
+- **Status: Accepted 2026-12-23 by the maintainer.** The owner accepted the plan defaults for ARC-Q2 (option A) and
+  ARC-Q3 (docs/improvement/MASTER_PLAN.md section 6). A different answer later needs a new ADR that supersedes this one.
 - Date: 2026-12-23. Author: Architecture lane, plan ARC-07. Feeds: ARC-08 (release-consistency gate), scaffold
   (Code Quality), CHANGELOG/README/COMPATIBILITY/RELEASING (Documentation), migration lint (N-12).
 
@@ -51,5 +50,5 @@ The first tag also freezes the SemVer promise for the public Go API and the ship
 - Harder: CHANGELOG loses its dated 1.0.0 section until the owner tags; readers see `[Unreleased]` only.
 - Harder: forbidding in-place migration edits (default of Q3) means a bad unreleased migration needs a corrective
   migration, adding history that a pre-tag squash would otherwise avoid. Reversible if the owner confirms no deployment.
-- Risk: while Status is Proposed, dependent tasks (ARC-08, CQ-07, DOCP-02) follow the defaults and may need rework if the
+- Risk (resolved on acceptance): while Status was Proposed, dependent tasks (ARC-08, CQ-07, DOCP-02) follow the defaults and may need rework if the
   owner picks option B.
