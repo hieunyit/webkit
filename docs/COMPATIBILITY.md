@@ -85,7 +85,9 @@ webkit dùng [SemVer 2.0](https://semver.org/). **Trạng thái hiện tại: ch
 
 ### Thế nào là thay đổi phá vỡ (cần MAJOR)
 
-- Đổi chữ ký hoặc xoá định danh export trong 16 gói Go public (`docs/guides/public-api.md`).
+- Đổi chữ ký hoặc xoá định danh export trong các gói Go public thuộc tầng Stable và Test-support (bảng ở `docs/guides/public-api.md`); symbol và gói Experimental ở cùng tài liệu được loại trừ (`docs/adr/ADR-api-stability-tiers.md`).
+- Thêm method vào interface Go mà downstream cài đặt (`impl:user`). Thêm method vào interface chỉ khung cài đặt
+  (`impl:framework`) là thay đổi MINOR; danh sách và quy tắc ở `docs/adr/ADR-interface-evolution.md`.
 - Đổi hoặc xoá endpoint, trường, mã lỗi trong `api/core.openapi.yaml` (CI chạy oasdiff `breaking` trên PR).
 - Đổi hoặc xoá export của `@hieunyit/webkit-*`, đổi props bắt buộc của component, bỏ hỗ trợ một major React.
 - Migration không chỉ mở rộng (xoá/đổi cột, bảng trong schema `core`). Bản MINOR chỉ có migration mở rộng để

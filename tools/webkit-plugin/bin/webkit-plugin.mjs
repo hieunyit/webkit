@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // webkit-plugin: new | sync | add | check | capabilities | explain | doctor | preflight | dev (docs/guides/plugins.md, section CLI).
 // Plugin management and local developer lookups (docs/ai/DEVELOPER-MCP.md).
-import { findRoot, CliError } from '../lib/util.mjs';
+import { findRoot, missingGoDeps, CliError } from '../lib/util.mjs';
+import { loadPlugins } from '../lib/manifest.mjs';
 import { newPlugin } from '../lib/new.mjs';
 import { sync, dbaSql } from '../lib/sync.mjs';
 import { add } from '../lib/add.mjs';
@@ -113,6 +114,12 @@ function parse(argv) {
   return o;
 }
 
+/** After sync / add: the plugins may declare Go modules the project does not require yet. */
+function tidyHint(root) {
+  const missing = [...new Set(loadPlugins(root).flatMap((p) => missingGoDeps(root, p.manifest?.dependencies)))];
+  if (missing.length) console.log(`next: go mod tidy (go.mod does not require ${missing.join(', ')})`);
+}
+
 try {
   const o = parse(process.argv.slice(2));
   const [cmd, arg] = o._;
@@ -163,7 +170,7 @@ try {
       const files = newPlugin(root, arg, { name: o.name, isolation: o.isolation, tier: o.tier, crud: o.crud, fields, profile: o.profile });
       console.log(`created plugins/${arg}:\n  ${files.join('\n  ')}`);
       sync(root, { genApi: !o.noGenApi });
-      console.log(`next: (cd web && npm install --no-audit --no-fund) to add the plugin to web/package-lock.json, or doctor reports WEBKIT-GEN-001; webkit-plugin doctor ${arg}; webkit-plugin add capability <bundle> --plugin ${arg}; webkit-plugin preflight ${arg}`);
+      console.log(`next: go mod tidy (adds the plugin's Go dependencies to go.mod); (cd web && npm install --no-audit --no-fund) to add the plugin to web/package-lock.json, or doctor reports WEBKIT-GEN-001; webkit-plugin doctor ${arg}; webkit-plugin add capability <bundle> --plugin ${arg}; webkit-plugin preflight ${arg}`);
       break;
     }
     case 'capabilities': {
@@ -205,6 +212,7 @@ try {
     }
     case 'sync':
       sync(root, { genApi: !o.noGenApi });
+      tidyHint(root);
       if (o.dbaSql) dbaSql(root, o.dbaSql, { goMode: o.go || 'docker' });
       break;
     case 'add':
@@ -216,6 +224,7 @@ try {
       }
       if (!arg) throw new CliError('usage: webkit-plugin add <git-url>@<tag|commit>');
       add(root, arg, { subdir: o.path || '', force: !!o.force, genApi: !o.noGenApi });
+      tidyHint(root);
       break;
     case 'check': {
       const skip = o.only.length ? STEPS.filter((s) => !o.only.includes(s)) : o.skip;

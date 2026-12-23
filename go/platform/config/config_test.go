@@ -142,6 +142,8 @@ sso:
 		{"bad_tamper", func(x *Config) { x.Audit.TamperEvidence = "magic" }},
 		{"bad_sso_mode", func(x *Config) { x.SSO.Mode = "always" }},
 		{"abs_lt_idle", func(x *Config) { x.Policies.SessionAbsolute = 10 * time.Minute }},
+		{"inactive_lock_days_1", func(x *Config) { x.Policies.InactiveLockDays = 1 }}, // COR-Q2: 0 or >= 8
+		{"inactive_lock_days_7", func(x *Config) { x.Policies.InactiveLockDays = 7 }},
 		// TestP_P4a: pool settings
 		{"max_conns_zero", func(x *Config) { x.DB.MaxConns = 0 }},
 		{"min_gt_max", func(x *Config) { x.DB.MinConns = x.DB.MaxConns + 1 }},

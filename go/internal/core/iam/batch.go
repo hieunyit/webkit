@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
@@ -80,7 +81,7 @@ func (s *Service) handleBatchResendInvitation(w http.ResponseWriter, r *http.Req
 				return nil, err
 			}
 			batch.AfterCommit(ctx, func() {
-				_ = s.auth().SendLink(context.WithoutCancel(ctx), email, "auth.invitation", "/invite", tok)
+				s.mailLink(context.WithoutCancel(ctx), besteffort.OpInviteMail, id, email, "auth.invitation", "/invite", tok)
 			})
 			return nil, nil
 		},

@@ -140,18 +140,27 @@ UPDATE core.service_accounts SET owner_user_id = @to_user_id, version = version 
 SELECT id FROM core.users WHERE disable_at IS NOT NULL AND disable_at <= @now::timestamptz AND status <> 'disabled';
 
 -- name: ListInactiveWarnCandidates :many
+-- COR-04: every active user idle since warn_cutoff (7 days before the lock) without a warning for this idle period,
+-- including users already past the lock cutoff: they are warned first and locked a full window later. A warning older
+-- than the last activity belongs to an earlier idle period (the user signed in since) and does not count.
 SELECT id, email FROM core.users
 WHERE status = 'active'
   -- GREATEST skips NULLs: never signed in, never reactivated = the creation time
   AND GREATEST(created_at, last_login_at, reactivated_at) <= @warn_cutoff::timestamptz
-  AND GREATEST(created_at, last_login_at, reactivated_at) > @cutoff::timestamptz
-  AND (inactive_warned_at IS NULL OR inactive_warned_at < @cutoff::timestamptz);
+  AND (inactive_warned_at IS NULL OR inactive_warned_at < GREATEST(created_at, last_login_at, reactivated_at));
 
--- name: MarkInactiveWarned :exec
-UPDATE core.users SET inactive_warned_at = @warned_at WHERE id = @id;
+-- name: MarkInactiveWarned :execrows
+-- COR-04: in the transaction of the warning notification; the user must still be active.
+UPDATE core.users SET inactive_warned_at = @warned_at WHERE id = @id AND status = 'active';
 
 -- name: ListInactiveLockCandidates :many
-SELECT id, email FROM core.users WHERE status = 'active' AND GREATEST(created_at, last_login_at, reactivated_at) <= @cutoff::timestamptz;
+-- COR-04: idle since cutoff AND warned for this idle period at least the warning window ago (warned_before).
+SELECT id, email FROM core.users
+WHERE status = 'active'
+  AND GREATEST(created_at, last_login_at, reactivated_at) <= @cutoff::timestamptz
+  AND inactive_warned_at IS NOT NULL
+  AND inactive_warned_at >= GREATEST(created_at, last_login_at, reactivated_at)
+  AND inactive_warned_at <= @warned_before::timestamptz;
 
 -- name: ListActiveSuperAdminsForUpdate :many
 SELECT u.id FROM core.users u

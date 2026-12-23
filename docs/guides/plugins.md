@@ -403,7 +403,7 @@ webkit-plugin: error WEBKIT-CAP-004: "iam.membership" is not in profile standard
 | Mã | Ý nghĩa |
 |---|---|
 | `WEBKIT-CLI-001/002/003` | plugin không có / không xác định được plugin / giá trị option sai |
-| `WEBKIT-ENV-001…004` | Node quá cũ / chưa `npm ci` trong `web/` / không có docker hay go / không phải git work tree |
+| `WEBKIT-ENV-001…005` | Node quá cũ / chưa `npm ci` trong `web/` / không có docker hay go / không phải git work tree / `go.mod` chưa `require` `dependencies` của plugin (chạy `go mod tidy`) |
 | `WEBKIT-MANIFEST-001/002` | manifest không hợp lệ / không sửa tự động an toàn được |
 | `WEBKIT-GEN-001`, `WEBKIT-LOCK-001` | file sinh, workspace lockfile hoặc `plugins.lock` chưa cập nhật: `webkit-plugin sync` |
 | `WEBKIT-CAP-001…005` | tên quyền không có / không phải bundle / bundle cần profile / bundle không thuộc profile / profile cho plugin không isolated |
