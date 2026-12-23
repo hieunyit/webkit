@@ -166,7 +166,8 @@ Lấy mẫu từ cổng ops (:29090/metrics) mỗi phút:
 - `BenchmarkP_P5_Argon2idVerify` (go/internal/core/auth/p1_perf_test.go), mỗi lần là một VerifyPassword thật:
   - `-cpu 1`: 39–45 ms CPU mỗi lần, tức khoảng 22–25 lần đăng nhập/giây trên mỗi vCPU.
   - `-cpu 4`: 15–16 ms mỗi lần, tức khoảng 65/giây trên 4 vCPU (16/vCPU). Băng thông bộ nhớ làm hiệu suất giảm khi chạy song song.
-- Mỗi lần verify cấp phát khoảng 20 MB. Với 20 lần đăng nhập đồng thời, heap cần khoảng 400 MB, sát limit 512Mi của Helm. Nên tăng memory limit theo số lần đăng nhập đồng thời dự kiến.
+- Mỗi lần verify cấp phát khoảng 20 MB. Số lần băm chạy đồng thời bị chặn ở 4 mỗi tiến trình (`go/internal/core/auth/password.go`), nên đỉnh do Argon2 khoảng 80 MB mỗi pod.
+- Helm đặt `GOMEMLIMIT` bằng 80% `resources.limits.memory` (409MiB với limit 512Mi; ghi đè hoặc tắt bằng `runtime.goMemLimit`). Tỷ lệ 80% **chưa đo** dưới tải; cần đối chiếu với RSS và heap thực tế rồi chỉnh.
 - Tài khoản không tồn tại vẫn tốn đúng một lần hash (AUTH-05), nên dò mật khẩu cũng tốn CPU như đăng nhập thật. Rate limit 20 lần/phút/IP là chặn chính.
 - Ví dụ ước lượng:
   - Pod mặc định (limit 1 vCPU) chịu khoảng 20 lần đăng nhập/giây, chưa tính phần việc khác.
