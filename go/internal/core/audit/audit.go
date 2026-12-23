@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"net/http"
 	"os"
@@ -896,6 +897,11 @@ func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymiz
 		}
 	}
 }
+
+var (
+	_ auditport.OutcomeRecorder = (*Service)(nil)
+	_ auditport.DeniedRecorder  = (*Service)(nil)
+)
 
 // RecordOutcome writes one audit entry in its own transaction for events that have no business tx to join:
 // failed logins, failed MFA, permission denials (AUD-02). result is ResultFailure or ResultDenied.

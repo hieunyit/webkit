@@ -11,6 +11,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/module"
@@ -68,9 +69,7 @@ func (m *Module) auditIDTokenInvalid(r *http.Request, provider, stage string, er
 	if m.svc == nil || !idTokenAuditAllowed(provider, time.Now()) {
 		return
 	}
-	rec, ok := m.svc.Audit.(interface {
-		RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-	})
+	rec, ok := auditport.Outcome(m.svc.Audit)
 	if !ok {
 		return
 	}

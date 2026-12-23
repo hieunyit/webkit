@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	"github.com/hieunyit/webkit/go/internal/platform/csvlist"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
@@ -79,9 +80,7 @@ func (a *App) serve(ctx context.Context) error {
 	csvRoutes := append([]csvlist.Route{{Path: "/users"}, {Path: "/audit-events", Permission: "audit:export"}}, a.csvRoutes...)
 	a.Middleware(func(next http.Handler) http.Handler {
 		return csvlist.Middleware(csvlist.Options{Routes: csvRoutes, Authz: lazyAuthz{a}, Audit: func(ctx context.Context, path string, rows int) {
-			if rec, ok := a.deps.Audit.(interface {
-				RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-			}); ok {
+			if rec, ok := auditport.Outcome(a.deps.Audit); ok {
 				_ = rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "dataio.export.sync", TargetType: "export_kind", Changes: map[string]any{"kind": path, "rows": rows, "format": "csv"}})
 			}
 		}})(next)
@@ -110,9 +109,7 @@ func (a *App) serve(ctx context.Context) error {
 	}
 	bulkAlert := func(ctx context.Context, actor, path string, total int) {
 		a.log.Warn("security alert: bulk read over 20000 records/hour", "actor", actor, "records", total, "path", path)
-		if rec, ok := a.deps.Audit.(interface {
-			RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-		}); ok {
+		if rec, ok := auditport.Outcome(a.deps.Audit); ok {
 			_ = rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "security.bulk_read", TargetType: "actor", Changes: map[string]any{"actor": actor, "records": total}})
 		}
 	}
@@ -181,6 +178,7 @@ func (a *App) serve(ctx context.Context) error {
 	probes.Handle("/healthz", ops.HealthzHandler())
 	probes.Handle("/readyz", a.readyz())
 	probes.Handle("/metrics", mx.Handler())
+	a.mountPprof(probes, opsAddr)
 	if opsAddr == "" || opsAddr == "-" {
 		a.Mount("/healthz", ops.HealthzHandler())
 		a.Mount("/readyz", a.readyz())
