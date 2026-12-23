@@ -24,12 +24,14 @@ type Router interface {
 
 // RouteSpec is the collected metadata of one route.
 type RouteSpec struct {
-	Perms         []string
-	Public        bool
-	Authenticated bool      // only a logged-in Actor is required, no permission
-	AnyScopeKind  string    // non-empty: pass when the actor holds the perms on any scope of this kind (list routes; the handler filters rows)
-	ScopeFn       ScopeFunc // nil = system-wide check at the router; handlers may re-check on the object's scope
-	Summary       string
+	TransactionalReplay bool // the handler owns duplicate processing inside its authorization transaction
+	Machine             bool // only a host-verified machine credential may enter this route
+	Perms               []string
+	Public              bool
+	Authenticated       bool      // only a logged-in Actor is required, no permission
+	AnyScopeKind        string    // non-empty: pass when the actor holds the perms on any scope of this kind (list routes; the handler filters rows)
+	ScopeFn             ScopeFunc // nil = system-wide check at the router; handlers may re-check on the object's scope
+	Summary             string
 
 	// Timeout is the request deadline of this route (WithTimeout); 0 = the app default (server.request_timeout, 30s).
 	Timeout time.Duration
@@ -69,6 +71,20 @@ type RouteInfo struct {
 // Require: caller needs ALL perms. The router enforces them via Authz.Check (system-wide, or on Scoped's scope).
 func Require(perms ...string) RouteOption {
 	return func(s *RouteSpec) { s.Perms = append(s.Perms, perms...) }
+}
+
+// TransactionalReplay bypasses HTTP idempotency storage. The handler must authorize
+// every attempt, including duplicate keys, and manage any replay inside its transaction.
+func TransactionalReplay() RouteOption { return func(s *RouteSpec) { s.TransactionalReplay = true } }
+
+// MachineOnly registers a POST restricted to a verified machine with the given permission.
+// The handler must call Machines.RequireInTx on the locked target before committing.
+func MachineOnly(permission string) RouteOption {
+	return func(s *RouteSpec) {
+		s.Machine = true
+		s.TransactionalReplay = true
+		s.Perms = append(s.Perms, permission)
+	}
 }
 
 // Public: no authentication or permission (login, health, ...). Use sparingly.

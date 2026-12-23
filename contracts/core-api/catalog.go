@@ -46,7 +46,7 @@ const (
 // A read function may also name "core_read:<view>" (ReadCapabilityPrefix): it returns the rows of that catalog view,
 // EXECUTE follows the approved capabilities.core_read entry of the view (no manifest field of its own), and it gates
 // its caller with core.plugin_may_read('<view>') like the view.
-var FunctionCapabilities = []string{"audit_actions", "events_publish", "human_tx", "jobs", "notify"}
+var FunctionCapabilities = []string{"audit_actions", "events_publish", "human_tx", "machine_tx", "jobs", "notify"}
 
 // ReadCapabilityPrefix is the capability prefix of a read function ("core_read:<view>").
 const ReadCapabilityPrefix = "core_read:"

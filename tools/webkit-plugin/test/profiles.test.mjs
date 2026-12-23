@@ -85,9 +85,11 @@ test('TestPR06_fixtures: CLI canonical form, snapshot and approval hash match th
   assert.deepEqual(got, JSON.parse(fs.readFileSync(EXPECTED, 'utf8')), 'run WEBKIT_PROFILE_FIXTURES_UPDATE=1 node --test tools/webkit-plugin/test/profiles.test.mjs and review the diff');
 });
 
-test('human_tx is omitted when false to keep legacy approval hashes stable', () => {
-  assert.equal(Object.hasOwn(canonicalCapabilities({}), 'human_tx'), false);
-  assert.equal(goJSON(canonicalCapabilities({ human_tx: true })).includes('"human_tx":true'), true);
+test('optional transaction capabilities preserve legacy approval hashes when disabled', () => {
+  for (const field of ['human_tx', 'machine_tx']) {
+    assert.equal(Object.hasOwn(canonicalCapabilities({ [field]: false }), field), false);
+    assert.equal(goJSON(canonicalCapabilities({ [field]: true })).includes(`"${field}":true`), true);
+  }
 });
 
 test('TestPR06_inventory_hash_unchanged: the reference plugin keeps its approved hashes', () => {

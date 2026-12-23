@@ -150,6 +150,17 @@ type Config struct {
 		JobSeal   string // secret: env only (WEBKIT_KEYS_JOB_SEAL), seals queued job payloads; unset = HKDF sub-key of TOTP
 		AuditHMAC string // secret: env only (WEBKIT_KEYS_AUDIT_HMAC), pii_digest / hash chain key (AUD-07)
 	}
+	// TLS is the direct HTTPS listener (env WEBKIT_TLS_CERT_FILE, WEBKIT_TLS_KEY_FILE); MachineCA configures machine_tx
+	// (env WEBKIT_MACHINE_CA_FILE: client CA bundle, WEBKIT_MACHINE_CA_KEY_FILE: the dedicated signing CA key). Paths
+	// only, never key material. All four unset keeps the plain HTTP listener; all four are required together (Validate).
+	TLS struct {
+		CertFile string
+		KeyFile  string
+	}
+	MachineCA struct {
+		File    string
+		KeyFile string
+	}
 	Features map[string]bool
 	// Plugins holds the structured part of plugins.* (the scalar keys are read with Int/Duration/String).
 	Plugins struct {
@@ -338,6 +349,11 @@ func (c *Config) populate() {
 	c.Keys.JobSeal = c.String("keys.job_seal", "")
 	c.Keys.AuditHMAC = c.String("keys.audit_hmac", "")
 
+	c.TLS.CertFile = strings.TrimSpace(c.String("tls.cert_file", ""))
+	c.TLS.KeyFile = strings.TrimSpace(c.String("tls.key_file", ""))
+	c.MachineCA.File = strings.TrimSpace(c.String("machine_ca.file", ""))
+	c.MachineCA.KeyFile = strings.TrimSpace(c.String("machine_ca.key_file", ""))
+
 	c.Features = map[string]bool{}
 	for name, def := range defaultFeatures {
 		c.Features[name] = c.Bool("features."+name, def)
@@ -522,6 +538,7 @@ func (c *Config) Validate() error {
 	if c.Policies.SATokenMaxDays < 0 {
 		addErr("policies.sa_token_max_days", "must be >= 0")
 	}
+	c.validateMachineTLS(addErr)
 	// SEC-06: signing key of the audit hash chain / pii_digest comes only from env, never a default in code.
 	if c.Audit.TamperEvidence != "" && c.Audit.TamperEvidence != "none" && strings.TrimSpace(c.Keys.AuditHMAC) == "" {
 		addErr("audit.tamper_evidence", "requires env WEBKIT_KEYS_AUDIT_HMAC when not \"none\" (SEC-06)")
@@ -1128,4 +1145,38 @@ func validHexColor(s string) bool {
 		}
 	}
 	return true
+}
+
+// MachineTLSConfigured reports whether any of the four machine TLS settings is set.
+func (c *Config) MachineTLSConfigured() bool {
+	return c.TLS.CertFile != "" || c.TLS.KeyFile != "" || c.MachineCA.File != "" || c.MachineCA.KeyFile != ""
+}
+
+// validateMachineTLS fails fast on a partial or unreadable machine TLS setup: the four paths are all or nothing, and
+// a configured path must be a readable file (a missing file must never silently downgrade the listener to HTTP).
+func (c *Config) validateMachineTLS(addErr func(key, msg string)) {
+	if !c.MachineTLSConfigured() {
+		return
+	}
+	for _, f := range []struct{ key, env, val string }{
+		{"tls.cert_file", "WEBKIT_TLS_CERT_FILE", c.TLS.CertFile},
+		{"tls.key_file", "WEBKIT_TLS_KEY_FILE", c.TLS.KeyFile},
+		{"machine_ca.file", "WEBKIT_MACHINE_CA_FILE", c.MachineCA.File},
+		{"machine_ca.key_file", "WEBKIT_MACHINE_CA_KEY_FILE", c.MachineCA.KeyFile},
+	} {
+		if f.val == "" {
+			addErr(f.key, "required when any of tls.cert_file, tls.key_file, machine_ca.file, machine_ca.key_file is set (env "+f.env+"); machine TLS is all or nothing")
+			continue
+		}
+		fh, err := os.Open(f.val)
+		if err != nil {
+			addErr(f.key, fmt.Sprintf("file not readable (env %s): %v", f.env, err))
+			continue
+		}
+		st, err := fh.Stat()
+		_ = fh.Close()
+		if err != nil || st.IsDir() {
+			addErr(f.key, fmt.Sprintf("must be a regular file (env %s)", f.env))
+		}
+	}
 }

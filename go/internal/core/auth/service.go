@@ -60,15 +60,16 @@ func (m noopMailer) Send(_ context.Context, to, template string, _ map[string]an
 
 // Service is the auth core. Construct with NewService.
 type Service struct {
-	DB     *pgxpool.Pool
-	Tx     module.TxRunner
-	Audit  module.Audit
-	Notify module.Notifier // security notices to the user themself (NTF-02); optional
-	Mailer Mailer
-	Log    *slog.Logger
-	Clock  module.Clock
-	Cfg    Config
-	Bloom  *Bloom
+	machineCA *machineCA
+	DB        *pgxpool.Pool
+	Tx        module.TxRunner
+	Audit     module.Audit
+	Notify    module.Notifier // security notices to the user themself (NTF-02); optional
+	Mailer    Mailer
+	Log       *slog.Logger
+	Clock     module.Clock
+	Cfg       Config
+	Bloom     *Bloom
 	// ServiceAccountActive reports whether a service account may still use tokens; nil = always active (iam sets it).
 	ServiceAccountActive func(ctx context.Context, id uuid.UUID) (bool, error)
 	// IsAdmin reports admin permissions (user:manage, ...) so MFA stays mandatory for them (SEC-05); nil = only is_super_admin.

@@ -305,6 +305,10 @@
           "type": "boolean",
           "description": "contract v1.2: may send notifications (Deps.Notify -> core_api.notify_send); notification codes start with <id>."
         },
+        "machine_tx": {
+          "type": "boolean",
+          "description": "CH05: allows transaction-bound machine credential and permission revalidation through Deps.Machines."
+        },
         "human_tx": {
           "type": "boolean",
           "description": "CH05: allows transaction-bound human session and permission revalidation for protected plugin writes through Deps.Human."

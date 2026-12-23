@@ -2,6 +2,23 @@
 // zod v4, mỗi schema một export (bọc /* @__PURE__ */ để tree-shake). Chỉ form nên import file này.
 import { z } from 'zod';
 
+export const MachineExchangeSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    plugin_id: z.string().min(1),
+    runner_id: z.uuid(),
+    csr_pem: z.string(),
+  }))();
+
+export const MachineCredentialSchema = /* @__PURE__ */ (() =>
+  z.strictObject({
+    certificate_pem: z.string(),
+    token: z.string(),
+    generation: z.int(),
+    expires_at: z.iso.datetime({ offset: true }),
+    scope_id: z.uuid(),
+    env: z.string(),
+  }))();
+
 export const NotificationPreferenceSchema = /* @__PURE__ */ (() =>
   z.object({
     type: z.string(),
@@ -915,6 +932,7 @@ export const PluginCapabilitiesSchema = /* @__PURE__ */ (() =>
     slots: z.array(z.string()),
     settings: z.array(z.string()),
     notify: z.boolean(),
+    machine_tx: z.boolean().optional(),
     human_tx: z.boolean().optional(),
     plugin_read: z.array(z.string()).optional(),
     exports: z.array(z.string()).optional(),

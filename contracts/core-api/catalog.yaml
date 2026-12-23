@@ -581,7 +581,25 @@ objects:
     requires_active: true
     lifecycle: {status: experimental}
     introduced_in: 202612290503_human_tx_authorization.sql
-    defined_in: 202612290503_human_tx_authorization.sql
+    defined_in: 202612290505_machine_tx_authorization.sql
+
+  - id: machine_require
+    kind: function
+    version: 1
+    summary: Revalidates a host-issued machine proof and locks the credential, service account, owner and permission rows until the caller transaction commits.
+    signature:
+      arguments:
+        - {name: proof, type: uuid}
+      returns: uuid
+    capability: machine_tx
+    grant: capability
+    guard: core.plugin_caller
+    risk: L3
+    personal_data: []
+    requires_active: true
+    lifecycle: {status: experimental}
+    introduced_in: 202612290505_machine_tx_authorization.sql
+    defined_in: 202612290505_machine_tx_authorization.sql
 
 # ---- datasets (plan v2 A8): the core datasets of go/internal/core/reporting/core_datasets.go. Not SQL objects: a plugin
 # ---- queries them through Deps.Datasets with capabilities.datasets_read (exact id, "core.*" or "*"; unchanged for

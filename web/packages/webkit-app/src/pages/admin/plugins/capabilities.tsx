@@ -38,6 +38,7 @@ const CAPABILITY_KINDS = [
   'settings',
   'mcp_tools',
   'human_tx',
+  'machine_tx',
 ] as const satisfies ReadonlyArray<keyof PluginCapabilities>;
 
 type CapabilityKind = (typeof CAPABILITY_KINDS)[number];
@@ -145,6 +146,7 @@ const SENSITIVE = new Set<CapabilityKind>([
   'datasets_read',
   'events_subscribe',
   'human_tx',
+  'machine_tx',
 ]);
 
 /** Giá trị năng lực dạng chuỗi so sánh được (diff giữa bản đã duyệt và bản hiện tại). */
