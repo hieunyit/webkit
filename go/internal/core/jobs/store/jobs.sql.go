@@ -196,19 +196,26 @@ func (q *Queries) ClaimDueJob(ctx context.Context, arg ClaimDueJobParams) (Claim
 
 const claimDueSchedule = `-- name: ClaimDueSchedule :one
 SELECT name, next_run_at FROM core.job_schedules
-WHERE next_run_at <= $1
+WHERE next_run_at <= $1 AND name = ANY($2::text[])
 ORDER BY next_run_at ASC
 FOR UPDATE SKIP LOCKED
 LIMIT 1
 `
+
+type ClaimDueScheduleParams struct {
+	Now   time.Time
+	Names []string
+}
 
 type ClaimDueScheduleRow struct {
 	Name      string
 	NextRunAt time.Time
 }
 
-func (q *Queries) ClaimDueSchedule(ctx context.Context, now time.Time) (ClaimDueScheduleRow, error) {
-	row := q.db.QueryRow(ctx, claimDueSchedule, now)
+// Only schedules this build registers: a row for a job it does not know (a newer build's, after a rollback) must not
+// be the "earliest due" row that every tick claims first and cannot run.
+func (q *Queries) ClaimDueSchedule(ctx context.Context, arg ClaimDueScheduleParams) (ClaimDueScheduleRow, error) {
+	row := q.db.QueryRow(ctx, claimDueSchedule, arg.Now, arg.Names)
 	var i ClaimDueScheduleRow
 	err := row.Scan(&i.Name, &i.NextRunAt)
 	return i, err
@@ -697,6 +704,37 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]ListJobsR
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnregisteredDueSchedules = `-- name: ListUnregisteredDueSchedules :many
+SELECT name FROM core.job_schedules
+WHERE next_run_at <= $1 AND NOT (name = ANY($2::text[]))
+ORDER BY name
+`
+
+type ListUnregisteredDueSchedulesParams struct {
+	Now   time.Time
+	Names []string
+}
+
+func (q *Queries) ListUnregisteredDueSchedules(ctx context.Context, arg ListUnregisteredDueSchedulesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUnregisteredDueSchedules, arg.Now, arg.Names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

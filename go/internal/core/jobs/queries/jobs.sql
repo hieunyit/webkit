@@ -158,11 +158,18 @@ VALUES (@name, @cron_expr, @next_run_at, @updated_at)
 ON CONFLICT (name) DO UPDATE SET cron_expr = EXCLUDED.cron_expr, updated_at = EXCLUDED.updated_at;
 
 -- name: ClaimDueSchedule :one
+-- Only schedules this build registers: a row for a job it does not know (a newer build's, after a rollback) must not
+-- be the "earliest due" row that every tick claims first and cannot run.
 SELECT name, next_run_at FROM core.job_schedules
-WHERE next_run_at <= @now
+WHERE next_run_at <= @now AND name = ANY(@names::text[])
 ORDER BY next_run_at ASC
 FOR UPDATE SKIP LOCKED
 LIMIT 1;
+
+-- name: ListUnregisteredDueSchedules :many
+SELECT name FROM core.job_schedules
+WHERE next_run_at <= @now AND NOT (name = ANY(@names::text[]))
+ORDER BY name;
 
 -- name: AdvanceSchedule :exec
 UPDATE core.job_schedules SET last_run_at = @now::timestamptz, next_run_at = @next_run_at, updated_at = @now::timestamptz WHERE name = @name;
