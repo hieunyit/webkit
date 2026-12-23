@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # PrometheusRule checks: render templates/prometheusrule.yaml, unwrap the CRD's spec into a plain rule file, then
 # `promtool check rules` + `promtool test rules webkit/tests/prometheusrule.test.yaml`.
-# Usage: deploy/helm/promtool.sh   (helm on PATH; promtool from PATH, else the pinned prom/prometheus image via docker)
+# Usage: deploy/helm/promtool.sh   (helm on PATH; promtool from PATH, else the pinned official Prometheus GHCR image via docker)
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-img="${PROMTOOL_IMAGE:-prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06}"
+img="${PROMTOOL_IMAGE:-ghcr.io/prometheus/prometheus:v3.16.0@sha256:a85a695dd2368d80b5ce4cbd3ac1e4591b2273fa4fcbe353ac8f24d58254bc1b}"
 helm="${HELM:-helm}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

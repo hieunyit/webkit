@@ -96,7 +96,7 @@ jobs:
           docker run --rm -v /tmp/out.yaml:/o.yaml ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e -strict -summary -ignore-missing-schemas /o.yaml
       - name: PrometheusRule promtool (check + unit tests)
         # renders templates/prometheusrule.yaml with the setup-helm binary, then promtool check rules + test rules
-        # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the prom/prometheus image pinned in promtool.sh
+        # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the official Prometheus GHCR image pinned in promtool.sh (not Docker Hub: pull limits)
         run: HELM=helm deploy/helm/promtool.sh
       - name: CI tool images are pinned by digest (TST-09)
         run: bash tools/ci/check-pins_test.sh && bash tools/ci/check-pins.sh
