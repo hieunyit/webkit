@@ -234,6 +234,9 @@ func (a *App) applyLimits() { pagination.SetMaxPageSize(a.cfg.Limits.PageSizeMax
 func (a *App) Close() {
 	a.closePrivacy()
 	defer a.closeRedis()
+	// The plugin pools (one per isolated plugin) are closed by Serve's shutdown; an App that was started but never
+	// served (tests, tools, a failed Serve) would keep them open for the life of the process. Idempotent.
+	a.closePlugins(context.Background())
 	if a.pool == nil {
 		return
 	}
