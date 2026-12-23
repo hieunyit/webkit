@@ -8,7 +8,7 @@ Tham chiếu: spec mục 3.11 (OPS-01..10), 9.4, 9.5, SEC-27/29/30. Mọi lệnh
 | 8080 (`http`) | `/api/v1`, SPA, `/healthz`, `/api/docs` | Ingress |
 | 9090 (`ops`) | `/metrics`, `/readyz`, `/healthz` | Chỉ Prometheus + kubelet (NetworkPolicy); Ingress không route tới (OPS-01) |
 
-Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy`, `routes`.
+Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `routes`.
 Đổi cổng ops bằng `WEBKIT_SERVER_OPS_ADDR` (`-` = gộp vào cổng chính, chỉ dùng khi dev).
 
 ## 2. Triển khai và rollback
@@ -98,13 +98,38 @@ Migration `202612251200_reports_core` chép dashboard từ `reports.reports` san
 - **TLS trực tiếp và CA máy (`machine_tx`, thử nghiệm):** `tls.cert_file`, `tls.key_file`, `machine_ca.file` (CA kiểm chứng chứng chỉ client) và `machine_ca.key_file` (khoá ký của CA riêng cho runner), env `WEBKIT_TLS_CERT_FILE`, `WEBKIT_TLS_KEY_FILE`, `WEBKIT_MACHINE_CA_FILE`, `WEBKIT_MACHINE_CA_KEY_FILE`; chỉ là đường dẫn tệp, không đặt nội dung khoá. Bỏ trống cả bốn thì giữ listener HTTP như cũ. Đặt một phần hoặc trỏ tới tệp không đọc được thì app từ chối khởi động (`config.Validate`) thay vì hạ xuống HTTP. TLS tối thiểu 1.3, xác thực client là tuỳ chọn (`VerifyClientCertIfGiven`). Cùng CA ký trên mọi replica. Xem `docs/architecture/human-transaction-authorization.md`.
 
 ### 2.2 Xoay khoá (OPS-06)
-Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên bản cao nhất dùng để mã hoá/ký, phiên bản cũ vẫn giải mã/xác minh được. Áp dụng cho `WEBKIT_KEYS_TOTP` (secret TOTP trong `core.mfa_factors`, và khoá dẫn xuất cho payload job nếu không đặt `WEBKIT_KEYS_JOB_SEAL`) và `WEBKIT_KEYS_JOB_SEAL` (payload job email đã seal trong `core.jobs`).
+Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên bản cao nhất dùng để mã hoá/ký, phiên bản cũ vẫn giải mã/xác minh được. Mục này áp dụng cho các khoá theo keyring; `WEBKIT_KEYS_PAGE_TOKEN` là ngoại lệ (bước 6). Áp dụng cho `WEBKIT_KEYS_TOTP` (secret TOTP trong `core.mfa_factors`, và khoá dẫn xuất cho payload job nếu không đặt `WEBKIT_KEYS_JOB_SEAL`) và `WEBKIT_KEYS_JOB_SEAL` (payload job email đã seal trong `core.jobs`).
 1. Sinh khoá mới (`openssl rand -base64 32`), thêm vào Secret như phiên bản kế tiếp và GIỮ khoá cũ: `1:<cũ>,2:<mới>`. Rollout lại các pod: pod mới mã hoá bằng v2, vẫn mở được dữ liệu v1.
 2. Chạy thử: `webkit rotate-keys --dry-run` (cùng env với pod, ví dụ `kubectl exec` hoặc Job dùng cùng Secret). In số bản ghi theo từng khoá, ví dụ `totp:v1 found=120 rotated=0`.
 3. Chạy thật: `webkit rotate-keys [--batch 500]`. Lệnh xử lý theo lô keyset, mỗi UPDATE có điều kiện theo giá trị cũ nên an toàn khi app đang chạy; có thể chạy lại (idempotent), lần sau báo `rotated=0`. `failed>0` nghĩa là có bản ghi không mở được bằng khoá nào trong keyring (kiểm tra thiếu khoá cũ).
 4. Kiểm tra `rotate-keys --dry-run` không còn `found` dưới khoá cũ (trừ `job_seal:v<cũ>` của job đã xong chờ retention).
-5. Sau khi hết thời hạn của page token/phiên cũ (page token ký bằng khoá cũ hết hạn trong vài giờ) mới gỡ khoá cũ khỏi Secret và rollout lại. Không gỡ khoá cũ trước bước 4.
-6. Khoá ký `WEBKIT_KEYS_PAGE_TOKEN`, `WEBKIT_KEYS_CSRF`, `WEBKIT_KEYS_SSO_COOKIE`: chỉ thêm phiên bản mới và rollout; dữ liệu không lưu DB nên không cần `rotate-keys`, khoá cũ chỉ dùng để xác minh tới khi token/cookie hết hạn. `WEBKIT_KEYS_AUDIT_HMAC` không được đổi.
+5. Sau khi hết thời hạn của phiên cũ mới gỡ khoá cũ khỏi Secret và rollout lại. Không gỡ khoá cũ trước bước 4.
+
+   > **Cảnh báo, mã khôi phục MFA:** `rotate-keys` KHÔNG xử lý mã khôi phục (recovery code) và `--dry-run` không đếm chúng. Mỗi mã được lưu dưới dạng HMAC dẫn xuất từ phiên bản khoá `WEBKIT_KEYS_TOTP` lúc tạo, và server chỉ thử các phiên bản còn trong keyring. Gỡ một phiên bản TOTP cũ làm mất mã khôi phục (và secret TOTP chưa xoay) tạo bằng phiên bản đó. Đây là thiết kế có chủ đích ([DECISIONS: mã khôi phục MFA lưu bằng HMAC có khoá](DECISIONS.md#2026-12-22-review-4-mã-khôi-phục-mfa-lưu-bằng-hmac-có-khoá)). Chỉ gỡ phiên bản cũ sau khi người dùng đã tạo lại mã khôi phục, hoặc khi chấp nhận để họ mất mã.
+
+6. `WEBKIT_KEYS_PAGE_TOKEN` **không** theo keyring: giá trị là một chuỗi thô duy nhất (không có tiền tố phiên bản, không có danh sách), dùng làm secret ký cursor phân trang, nối sau tiền tố tên module (`module:<giá trị>`, ví dụ `iam:` và `rbac:`; `go/platform/pagination/offset.go`, `go/internal/core/{rbac,iam}/component.go`) và cho `Deps.Pages` của module/plugin (`go/module/deps.go`) và, qua dẫn xuất HMAC, khoá ký link tải xuống của storage (`go/webkit/storage.go`). Hiện chưa có kiểm tra độ dài tối thiểu (xem task COR-05 trong [improvement/TASKS.md](improvement/TASKS.md)); dùng `openssl rand -base64 32`. Đổi giá trị này không có giai đoạn chồng gối:
+   - mọi `page_token` đã phát ra bị từ chối `400 invalid_request`; client phải quay về trang đầu;
+   - mọi link tải xuống đã ký trước đó ngừng hợp lệ;
+   - khi rollout cuốn chiếu, pod cũ và pod mới không xác minh được token của nhau. Đổi trong giờ thấp điểm hoặc chấp nhận lỗi tạm thời.
+   - **Nghi ngờ lộ khoá thì xoay NGAY và chấp nhận lỗi tạm thời, không chờ giờ thấp điểm.** Khoá lộ cho phép giả mạo link tải xuống tới bất kỳ object nào trong storage (`go/webkit/storage.go`) và giả mạo cursor phân trang.
+
+   Không có dữ liệu trong DB bị ảnh hưởng nên không cần `rotate-keys`. Các khoá `WEBKIT_KEYS_CSRF` và `WEBKIT_KEYS_SSO_COOKIE` thì theo keyring `<phiên bản>:<base64>`: chỉ thêm phiên bản mới và rollout, khoá cũ chỉ dùng để xác minh tới khi token/cookie hết hạn. `WEBKIT_KEYS_AUDIT_HMAC` không được đổi.
+
+### 2.3 Nén response và ingress (PRF-03)
+App không nén response API (không gzip on-the-fly; lý do BREACH, streaming export, CPU/RSS trong `docs/adr/ADR-response-compression.md`). Ingress/CDN phải làm việc này:
+1. Chỉ nén asset tĩnh: `text/html`, `text/css`, `application/javascript`, `image/svg+xml`. KHÔNG thêm `application/json` vào `gzip-types` của ingress-nginx (nén theo MIME toàn cục, không loại trừ được theo path nếu không dùng snippet, mặc định tắt, CVE-2021-25742); nén API chỉ ở CDN/proxy có allow-list theo path. Mẫu ingress-nginx (ConfigMap của controller): `use-gzip: "true"`, `gzip-types`, `enable-brotli: "true"`. Mẫu comment nằm ở `ingress.annotations` trong `values.yaml`, không bật mặc định.
+2. KHÔNG nén route trả secret một lần hoặc `csrf_token`: `/api/v1/auth/*`, `POST /api/v1/me/api-tokens`, `/api/v1/me/mfa-factors`, `/api/v1/me/recovery-codes:regenerate`, `POST /api/v1/service-accounts/*/tokens`, `POST /api/v1/scim-tokens`. Danh sách đầy đủ và lệnh tái sinh nằm trong ADR.
+3. App tự terminate TLS hoặc không có ingress: asset tĩnh dùng nén tĩnh (PRF-04, chưa có); API vẫn không nén.
+4. Cache proxy: asset nén phải có `Vary: Accept-Encoding`.
+
+Checklist xác minh (thay `<host>` và `<file>`):
+```
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip,br' https://<host>/assets/<file>.js | grep -iE 'content-encoding|vary'   # phải có content-encoding
+# GET thật có phiên (HEAD không đại diện cho response thật). Cookie phiên lấy sau khi đăng nhập:
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip,br' -b '<cookie phiên>' https://<host>/api/v1/auth/sessions/current | grep -i content-encoding   # route trong danh sách: KHÔNG được có dòng nào
+curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip,br' -b '<cookie phiên>' https://<host>/api/v1/users | grep -i content-encoding               # mặc định ingress-nginx: không có (JSON không nén)
+```
+Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-07).
 
 ## 3. SLO (OPS-08)
 - Khả dụng mặc định 99,5%/tháng (ngân sách lỗi ~3 giờ 36 phút/tháng); chỉnh qua `metrics.prometheusRule.slo.availability`.
@@ -123,7 +148,14 @@ Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên b�
   4. Kiểm chuỗi audit và số bản ghi quan trọng; ghi lại RPO/RTO thực tế.
   5. **Trước khi mở lại cho người dùng:** mọi thay đổi sau mốc khôi phục đã mất, kể cả việc khoá người dùng, thu hồi token, gỡ quyền và ẩn danh hoá. Đối chiếu bản audit đã chuyển ra ngoài (`audit.forward`) để làm lại các việc đó, và xoá phiên cũ: `DELETE FROM core.sessions;`.
 - Biên bản diễn tập: `docs/drills.md`.
-- Diễn tập khôi phục mỗi quý trên môi trường staging; lưu biên bản. Bản sao staging dùng `anonymize-copy` (từ chối chạy khi `app.deploy_env=production`).
+- Diễn tập khôi phục mỗi quý trên môi trường staging; lưu biên bản. Bản sao staging dùng `anonymize-copy` (từ chối chạy khi `app.deploy_env=production`). Cách chạy ở mục dưới.
+- **Ẩn danh hoá bản sao staging (`anonymize-copy`, PRIV-06, COR-01):**
+  1. Chỉ chạy trên bản sao đã tách khỏi production, với `app.deploy_env` khác production. Bắt buộc ghi tên DB: `anonymize-copy --confirm-database=<tên DB bản sao>`. Lệnh so tên này với `current_database()` trước khi ghi bất cứ gì; sai tên hoặc thiếu cờ thì dừng, exit khác 0, không đổi gì.
+  2. Lệnh dựng app như `serve` (`Start`, không migrate) để có hook ẩn danh của module và pool plugin. Hệ quả: đồng bộ plugin ghi vào `core.plugins`, và `Init` của module, plugin chạy trên dữ liệu thật **trước** khi ẩn danh hoá. Không trỏ SMTP, webhook hay dịch vụ ngoài thật vào môi trường chạy lệnh.
+  3. Lệnh vô hiệu mật khẩu (status user giữ nguyên), xoá MFA, recovery code, link một lần, token API/SCIM/machine, proof human_tx/machine_tx, import/export, hàng đợi job/event/notification, rồi ẩn danh hoá email, tên, liên kết SSO và audit PII. Sau đó tạo admin staging bằng `create-admin`.
+  4. Login không có quyền DELETE trên `core.audit_plugin_quarantine` (role `webkit_app`) làm lệnh dừng và rollback. Chạy bằng login chủ sở hữu DB, hoặc thêm `--allow-quarantine-left` nếu chấp nhận để lại các hàng đó (có tên và email người thao tác).
+  5. Trạng thái ghi ở `core.system_settings`, key `anonymize_copy.state`: `partial` khi phần lõi đã commit nhưng hook của plugin lỗi (thông báo nêu tên plugin), `complete` khi mọi bước xong. **Chạy lại cho tới khi lệnh exit 0** và `SELECT value FROM core.system_settings WHERE key = 'anonymize_copy.state'` trả `complete`; chưa `complete` thì không mở bản sao cho người dùng. Chạy lại không gây hại.
+  6. Không xoá: object ở storage ngoài DB, cột audit chỉ ghi thêm (`audit_events.changes`, `reason`), lý do khoá hoặc vô hiệu do admin gõ tay, bộ lọc và báo cáo đã lưu. Kiểm tay nếu chúng có dữ liệu cá nhân.
 - Partition audit: CronJob `<release>-partitions` hằng ngày chạy `partitions` bằng role migrate (tạo partition tháng tới, tách partition quá hạn lưu trữ). Theo dõi Job thất bại; nếu lỡ, chạy tay `kubectl create job --from=cronjob/<release>-partitions p-manual`.
 
 ## 5. Sự cố bảo mật (SEC-30)

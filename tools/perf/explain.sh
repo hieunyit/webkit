@@ -2,7 +2,9 @@
 # Usage: tools/perf/explain.sh <label>   -> $PERF_OUT (.orch/g6)/explain-<label>.txt + summary (query, ms, Seq Scan?, Sort?)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-L=${1:-run}; DB=${PERF_DB:-webkit_g6}; O=${PERF_OUT:-.orch/g6}/explain-$L.txt
+. tools/perf/guard.sh
+DB=${PERF_DB:-webkit_g6}; perf_guard_db "$DB"   # PRF-07: before any psql (ANALYZE writes)
+L=${1:-run}; O=${PERF_OUT:-.orch/g6}/explain-$L.txt
 docker compose exec -T db psql -U webkit "$DB" -q -c 'ANALYZE' >/dev/null
 docker compose exec -T db psql -U webkit "$DB" -q -f - < "${PERF_SQL:-tools/perf/explain.sql}" > "$O" 2>&1
 python3 - "$O" <<'PY'
