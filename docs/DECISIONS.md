@@ -692,6 +692,21 @@ Chi tiết: plugin-contract.md mục R.
 - **Audit của thao tác trả dữ liệu ra ngoài (export) phải fail-closed:** audit chưa ghi được thì không gửi dữ liệu. Nếu dữ liệu đã gửi rồi, log + metric mức Error.
 - **`_ =` chỉ hợp lệ** cho `Rollback` sau một lỗi khác, `Close`, và ghi vào `http.ResponseWriter`. Mọi `_ =` khác cần comment lý do (lint ép ở CQ-06).
 - **Spam log:** khi SMTP hoặc hàng đợi hỏng, mỗi lỗi là một dòng Warn; giới hạn tần suất làm ở pipeline log, không ở helper. Cảnh báo dựa vào counter.
+
+### Phân loại từng site ghi audit sau side-effect (CQ-03)
+
+| Site | Khi ghi audit lỗi |
+|---|---|
+| Export dữ liệu cá nhân (`/me/personal-data`) | Fail-closed: 500 `internal` (503 nếu DB quá tải), không gửi bundle |
+| CSV đồng bộ (`dataio.WriteSyncCSV`, `Accept: text/csv`) | Ngoại lệ của luật export ở trên, theo quyết định owner (CQ-Q1): vẫn trả file, log + metric `dataio.export_audit` |
+| Thêm yếu tố MFA (`/me/mfa-factors/{id}:confirm`) | Audit và thông báo bảo mật cùng transaction với yếu tố: lỗi thì yếu tố không được xác nhận |
+| Publish `core.audit.recorded` | Savepoint, dòng audit vẫn commit; `audit.publish_recorded` |
+| Từ chối quyền (guard, handler, batch) | Vẫn trả 403/422; `audit.permission_denied` |
+| Đọc hàng loạt (`security.bulk_read`) | `audit.bulk_read` |
+| Đăng nhập/MFA thất bại, đăng xuất | `auth.outcome_audit`, `auth.logout_audit` |
+| `sso.id_token_invalid` | `sso.id_token_audit` |
+| `human_tx` bị từ chối | Giữ log Error sẵn có |
+
 ## 2026-12-23: nén response (PRF-03)
 - Không dùng gzip middleware on-the-fly cho API (BREACH, export streaming, CPU/RSS); nén ở ingress/CDN, loại trừ route chứa secret; asset tĩnh tiền nén ở build (PRF-04). Chi tiết và danh sách route: `docs/adr/ADR-response-compression.md`.
 ## 2026-12-23: một nguồn cho bundle budget (PRF-05)

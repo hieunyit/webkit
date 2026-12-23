@@ -9,8 +9,10 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/hieunyit/webkit/go/api/coreapi"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -272,7 +274,10 @@ func (c *Module) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	if sess.State == StateActive {
 		ctx := asUser(r.Context(), sess.UserID, c.svc.Meta(r))
-		_ = c.svc.inTx(ctx, func(tx pgx.Tx) error { return c.svc.audit(ctx, tx, "auth.logout", "user", sess.UserID, nil) })
+		// The session is already gone: a failed entry cannot undo the logout.
+		besteffort.Do(wklog.WithLogger(ctx, c.svc.Log), besteffort.OpLogoutAudit,
+			c.svc.inTx(ctx, func(tx pgx.Tx) error { return c.svc.audit(ctx, tx, "auth.logout", "user", sess.UserID, nil) }),
+			"user_id", sess.UserID.String())
 	}
 	c.svc.ClearCookie(w)
 	httpx.NoContent(w)

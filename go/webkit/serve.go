@@ -18,8 +18,10 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	"github.com/hieunyit/webkit/go/internal/platform/csvlist"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/internal/platform/ops"
@@ -81,7 +83,8 @@ func (a *App) serve(ctx context.Context) error {
 	a.Middleware(func(next http.Handler) http.Handler {
 		return csvlist.Middleware(csvlist.Options{Routes: csvRoutes, Authz: lazyAuthz{a}, Audit: func(ctx context.Context, path string, rows int) {
 			if rec, ok := auditport.Outcome(a.deps.Audit); ok {
-				_ = rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "dataio.export.sync", TargetType: "export_kind", Changes: map[string]any{"kind": path, "rows": rows, "format": "csv"}})
+				besteffort.Do(wklog.WithLogger(ctx, a.log), besteffort.OpCSVExportAudit,
+					rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "dataio.export.sync", TargetType: "export_kind", Changes: map[string]any{"kind": path, "rows": rows, "format": "csv"}}), "kind", path)
 			}
 		}})(next)
 	})
@@ -110,7 +113,8 @@ func (a *App) serve(ctx context.Context) error {
 	bulkAlert := func(ctx context.Context, actor, path string, total int) {
 		a.log.Warn("security alert: bulk read over 20000 records/hour", "actor", actor, "records", total, "path", path)
 		if rec, ok := auditport.Outcome(a.deps.Audit); ok {
-			_ = rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "security.bulk_read", TargetType: "actor", Changes: map[string]any{"actor": actor, "records": total}})
+			besteffort.Do(wklog.WithLogger(ctx, a.log), besteffort.OpBulkReadAudit,
+				rec.RecordOutcome(ctx, audit.ResultSuccess, module.AuditEntry{Action: "security.bulk_read", TargetType: "actor", Changes: map[string]any{"actor": actor, "records": total}}), "path", path)
 		}
 	}
 	// A65 (gap #4): rows/hour counted in the route limiter's store (postgres: shared by every pod). Q2: with the

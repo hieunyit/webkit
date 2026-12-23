@@ -94,6 +94,7 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
 
 ### Changed
 
+- **Thay đổi hành vi:** `GET /me/personal-data` trả 500 `internal` và không gửi dữ liệu khi không ghi được audit hoặc không có nơi ghi audit (trước đây vẫn trả bundle). Bật MFA lúc đăng nhập và thêm yếu tố MFA trong `/me` chỉ xác nhận factor khi audit ghi được trong cùng transaction; trong `/me`, thông báo bảo mật lỗi cũng làm thao tác thất bại (CQ-03).
 - **Thay đổi hành vi:** app có component audit lõi mà `Deps.Audit` bị bọc bởi lớp không chuyển tiếp `RecordOutcome`/`RecordDenied` nay dừng ở `Build` với lỗi nêu tên method thiếu, thay vì chạy và âm thầm không ghi audit cho thao tác bị từ chối hay đăng nhập sai (ARC-06). App tự lắp không có component audit chỉ ghi một cảnh báo.
 - Experimental: các symbol `human_tx`, `machine_tx` và `CoreStats` được đánh dấu `// Experimental:`, không nằm trong cam kết SemVer và có thể đổi hoặc xoá ở bản MINOR (ARC-02, PR #106; danh sách trong `docs/guides/public-api.md`). Chỉ đổi comment và tài liệu.
 - `rotate-keys` (cả `--dry-run`) thoát khác 0 sau khi in báo cáo nếu còn dòng không giải mã được, để runbook dừng trước khi gỡ khoá cũ; `--allow-failures` giữ hành vi thoát 0 như trước (COR-09, PR #103).
@@ -136,6 +137,7 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
 
 ### Fixed
 
+- Lỗi ghi audit không còn bị nuốt (CSV đồng bộ, từ chối quyền, đăng nhập sai, đăng xuất, đọc hàng loạt, ID token không hợp lệ, forward `core.audit.recorded`): ghi log và tăng `webkit_best_effort_failures_total{op}`. Forward lỗi không còn làm hỏng transaction của thao tác; khi đó SIEM có thể thiếu sự kiện, theo dõi `op="audit.publish_recorded"` (CQ-03).
 - Khoá tài khoản do không hoạt động chỉ áp dụng cho người đã được cảnh báo ít nhất 7 ngày trước trong đợt không hoạt động hiện tại; người quá hạn chưa được cảnh báo sẽ được cảnh báo trước. Gửi cảnh báo lỗi thì không đánh dấu đã cảnh báo và được thử lại ở lần chạy sau (COR-04, PR #112).
 - Log ghi từ context không có logger nay cũng đi qua bộ che dữ liệu: `webkit.New` đặt logger của app làm `slog` mặc định (PR #109).
 - Lỗi gửi thư sau khi thay đổi đã commit (lời mời, reset MFA, đặt lại mật khẩu, thông báo đổi email, thông báo đăng nhập) được ghi log và đếm thay vì bị nuốt (CQ-02, PR #116).

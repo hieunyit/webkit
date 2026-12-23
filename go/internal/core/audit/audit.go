@@ -15,7 +15,10 @@ import (
 	"fmt"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"log/slog"
 	"net/http"
 	"os"
 	"slices"
@@ -398,6 +401,7 @@ type Service struct {
 	HMACKey        []byte
 	TamperEvidence bool
 	ForwardEvents  bool
+	Log            *slog.Logger // nil = slog.Default()
 	// OnForged is called (outside the transaction) with the plugin id of a queued plugin entry whose entry MAC does
 	// not verify (P7): the app feeds it to the plugin's breaker.
 	OnForged func(plugin string)
@@ -754,9 +758,13 @@ func (s *Service) appendPlugin(ctx context.Context, tx pgx.Tx, plugin string, r 
 
 func (s *Service) publishRecorded(ctx context.Context, tx pgx.Tx, id uuid.UUID, action string, at time.Time, res string) {
 	if s.ForwardEvents && s.Events != nil && action != "audit.forward" {
-		_ = s.Events.Publish(ctx, tx, "core.audit.recorded", map[string]any{
-			"id": id, "action": action, "occurred_at": at, "result": res,
-		})
+		// The audit row and its hash chain link must commit even when forwarding cannot be queued: the publish
+		// runs under a savepoint, so a SQL error does not abort tx.
+		besteffort.Tx(wklog.WithLogger(ctx, s.Log), besteffort.OpAuditPublish, tx, func(sp pgx.Tx) error {
+			return s.Events.Publish(ctx, sp, "core.audit.recorded", map[string]any{
+				"id": id, "action": action, "occurred_at": at, "result": res,
+			})
+		}, "action", action)
 	}
 }
 
@@ -1036,6 +1044,7 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	m.svc.Authz = d.Authz
 	m.svc.Users = d.Users
 	m.svc.Events = d.Events
+	m.svc.Log = d.Log
 	m.svc.Clock = d.Clock
 	var cfgKey string
 	if d.Config != nil {
