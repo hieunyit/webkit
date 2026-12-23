@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- Tham chiếu cấu hình `docs/reference/config.md` sinh từ registry key (`make gen-config-docs`); `go test` thất bại khi file lệch mã (DOCP-04).
 - CI: web test coverage (`@vitest/coverage-v8`) with minimum thresholds in `web/vitest.config.ts`; job `test-web` fails when coverage drops below them (TST-08).
 - Gate chữ ký API Go public (ARC-03, PR #115): snapshot mọi khai báo export của các gói public; job `api-breaking` từ chối xoá, đổi chữ ký và thêm method vào interface do người dùng cài đặt, trừ khi PR được duyệt bằng nhãn `api-break-approved`. Cập nhật snapshot: `make api-surface-update`. Mỗi interface public được phân loại `impl:framework` hoặc người dùng cài đặt (ARC-05); thêm method chỉ là additive với `impl:framework`.
 - Bảng gói public có cột Tier (`stable`, `experimental`, `test-support`) trong `docs/guides/public-api.md`, khớp bằng test với `go/internal/apisurface` (ARC-01/DOCP-05, PR #107); tài liệu khác trỏ về bảng thay vì ghi số gói.
@@ -286,7 +287,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 - Redis bắt buộc: trước khi nâng cấp, thêm `WEBKIT_REDIS_URL` vào Secret của app, sửa `networkPolicy.egress.redis` và cấp quyền cho tài khoản Redis (chi tiết ở mục Redis trong Breaking và `docs/guides/redis.md`).
 - Helm / Secret: với công cụ dùng `helm template` đặt `pluginDB.existingSecret` (`docs/runbook.md` 2.1b); release cũ còn giữ `WEBKIT_DB_MIGRATE_URL` trong Secret của app thì làm theo `NOTES.txt` của chart.
 - Role plugin: `pg_hba` phải cho role `webkit_plugin_<id>` đăng nhập từ Job migrate; chạy `webkit-plugin sync` sau khi nâng cấp.
-- Migration: chạy `migrate` (gồm `202612290505` cho `machine_tx`) trước khi triển khai binary mới. `202612290505` đã được sửa tại chỗ vì chưa phát hành; goose không chạy lại migration đã áp dụng. `202612290300` và `202612281310` khoá bảng trong lúc dựng index.
+- Migration: chạy `migrate` (gồm `202612290505` và `202612290506` cho `machine_tx`) trước khi triển khai binary mới. `202612290506` chỉ thay thân hàm `core_api.machine_require`, giữ nguyên chữ ký. Dùng `machine_tx` cần đủ bốn khoá `tls.*` và `machine_ca.*` ([tham chiếu cấu hình](docs/reference/config.md)). `202612290505` đã được sửa tại chỗ vì chưa phát hành; goose không chạy lại migration đã áp dụng. `202612290300` và `202612281310` khoá bảng trong lúc dựng index.
 - Cấu hình: kiểm tra `app.deploy_env` thuộc enum hợp lệ (`prod` nay là `production`, tiền tố Redis đổi theo) và `policies.inactive_lock_days` là `0` hoặc >= 8. Plugin `isolated` chưa có bản duyệt khớp sẽ ở `pending_approval`.
 - Script vận hành: thêm `--confirm-database` cho `anonymize-copy`; xử lý mã thoát khác 0 của `rotate-keys`.
 - Đổi public API Go / npm: `Deps.HTTP` là `module.HTTPClient` (dùng `StdClient()`), `batchTarget` thành `batchItems`, thao tác lô gửi `items: [{id, version}]`, npm scope `@hieunyit`, package inventory chuyển sang `plugins/inventory`.
