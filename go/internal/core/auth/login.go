@@ -13,7 +13,9 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/platform/validate"
@@ -751,7 +753,10 @@ func (s *Service) RequestEmailChange(ctx context.Context, userID uuid.UUID, newE
 	}); err != nil {
 		return err
 	}
-	_ = s.Mailer.Send(ctx, u.Email, "auth.email_change_notice", map[string]any{})
+	// The notice to the old address is secondary to the confirmation link below: logged and counted, not returned.
+	besteffort.Do(wklog.WithLogger(ctx, s.Log), besteffort.OpEmailChangeNotice,
+		s.Mailer.Send(ctx, u.Email, "auth.email_change_notice", map[string]any{}),
+		"user_id", userID.String(), "template", "auth.email_change_notice")
 	return s.SendLink(ctx, newEmail, "auth.email_change_confirm", "/email", tok)
 }
 
