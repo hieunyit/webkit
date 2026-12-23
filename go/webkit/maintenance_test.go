@@ -129,10 +129,11 @@ func cor03CLI(t *testing.T, args ...string) (string, error) {
 	return string(out), runErr
 }
 
-// COR-03: with maintenance on, a super admin without a session signs in (password, then first MFA enrollment) and
-// leaves maintenance through the API; a user who is not a super admin signs in too but every write stays 503
-// is_maintenance, and so do the /auth flows outside the allowlist. `webkit maintenance on|off|status` reads and
-// writes core.maintenance with an audit entry.
+// COR-03: with maintenance on, a super admin without a session signs in (password, then first MFA enrollment); a
+// user who is not a super admin is refused with 503 is_maintenance once the password is proven (401 before), with no
+// session or login history written; a user signed in before keeps reading but every write stays 503, and so do the
+// /auth flows outside the allowlist. `webkit maintenance on|off|status` reads and writes core.maintenance with an
+// audit entry naming the OS user and host.
 func TestCOR03_MaintenanceSignInAndCLI(t *testing.T) {
 	cor03DB(t)
 	ctx := context.Background()
@@ -140,19 +141,9 @@ func TestCOR03_MaintenanceSignInAndCLI(t *testing.T) {
 	if out, err := cor03CLI(t, "status"); err != nil || strings.TrimSpace(out) != "maintenance: off" {
 		t.Fatalf("status: %q %v", out, err)
 	}
-	if out, err := cor03CLI(t, "on"); err != nil || strings.TrimSpace(out) != "maintenance: on" {
-		t.Fatalf("on: %q %v", out, err)
-	}
-	if out, err := cor03CLI(t, "on"); err != nil || strings.TrimSpace(out) != "maintenance: already on" {
-		t.Fatalf("on again: %q %v", out, err)
-	}
-
 	base, app := cor03Serve(t)
 	pool := app.Pool()
-	var msg string
-	if err := pool.QueryRow(ctx, `SELECT value::text FROM core.system_settings WHERE key = 'core.maintenance'`).Scan(&msg); err != nil || !strings.Contains(msg, `"enabled": true`) || !strings.Contains(msg, `"message"`) {
-		t.Fatalf("core.maintenance after on: %s %v", msg, err)
-	}
+
 	const pw = "correct horse battery staple 42"
 	hash, err := auth.HashPassword(pw)
 	if err != nil {
@@ -206,6 +197,24 @@ func TestCOR03_MaintenanceSignInAndCLI(t *testing.T) {
 		}
 		return resp.StatusCode, v
 	}
+	// A user who is not a super admin signs in before maintenance starts.
+	usr := &client{}
+	if code, v := do(usr, "POST", "/api/v1/auth/sessions", `{"email":"`+mkUser(false)+`","password":"`+pw+`"}`); code != http.StatusCreated || v["status"] != auth.StateActive {
+		t.Fatalf("user login before maintenance: %d %v", code, v)
+	}
+
+	if out, err := cor03CLI(t, "on"); err != nil || strings.TrimSpace(out) != "maintenance: on" {
+		t.Fatalf("on: %q %v", out, err)
+	}
+	if out, err := cor03CLI(t, "on"); err != nil || strings.TrimSpace(out) != "maintenance: already on" {
+		t.Fatalf("on again: %q %v", out, err)
+	}
+	time.Sleep(5500 * time.Millisecond) // the server's settings cache (5s TTL)
+	var msg string
+	if err := pool.QueryRow(ctx, `SELECT value::text FROM core.system_settings WHERE key = 'core.maintenance'`).Scan(&msg); err != nil || !strings.Contains(msg, `"enabled": true`) || !strings.Contains(msg, `"message"`) {
+		t.Fatalf("core.maintenance after on: %s %v", msg, err)
+	}
+
 	login := func(c *client, email string) map[string]any {
 		t.Helper()
 		code, v := do(c, "POST", "/api/v1/auth/sessions", `{"email":"`+email+`","password":"`+pw+`"}`)
@@ -233,12 +242,25 @@ func TestCOR03_MaintenanceSignInAndCLI(t *testing.T) {
 		t.Fatalf("confirmMfa during maintenance: %d %v", code, v)
 	}
 
-	// Not a super admin: signs in (the allowlist does not tell users apart before authentication) but every write
-	// stays blocked, and so does every /auth flow outside the allowlist.
-	usr := &client{}
-	if v := login(usr, mkUser(false)); v["status"] != auth.StateActive {
-		t.Fatalf("user login: %v", v)
+	// Not a super admin, no session: a wrong password is 401 as always (nothing tells who is a super admin before the
+	// credentials are proven); the right one is 503 is_maintenance, and nothing is written for the user.
+	other := mkUser(false)
+	if code, v := do(&client{}, "POST", "/api/v1/auth/sessions", `{"email":"`+other+`","password":"wrong password 123"}`); code != http.StatusUnauthorized || v["code"] != "invalid_credentials" {
+		t.Errorf("wrong password during maintenance: %d %v", code, v)
 	}
+	oc := &client{}
+	if code, v := do(oc, "POST", "/api/v1/auth/sessions", `{"email":"`+other+`","password":"`+pw+`"}`); code != http.StatusServiceUnavailable || v["is_maintenance"] != true || oc.cookie != "" {
+		t.Errorf("user sign-in during maintenance: %d %v cookie=%q", code, v, oc.cookie)
+	}
+	var sessions, logins int
+	var lastLogin *time.Time
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM core.sessions s WHERE s.user_id = u.id), (SELECT count(*) FROM core.login_events l WHERE l.user_id = u.id), u.last_login_at
+		FROM core.users u WHERE u.email = $1`, other).Scan(&sessions, &logins, &lastLogin); err != nil || sessions != 0 || logins != 0 || lastLogin != nil {
+		t.Errorf("refused sign-in wrote: sessions=%d login_events=%d last_login_at=%v err=%v", sessions, logins, lastLogin, err)
+	}
+
+	// The user signed in before maintenance: every write stays blocked, and so does every /auth flow outside the
+	// allowlist; signing out works.
 	for _, c := range []struct{ method, path, body string }{
 		{"PATCH", "/api/v1/me", `{"name":"x"}`},
 		{"POST", "/api/v1/auth/sessions/current:reauthenticate", `{"code":"000000"}`},
@@ -265,7 +287,7 @@ func TestCOR03_MaintenanceSignInAndCLI(t *testing.T) {
 		t.Fatalf("status after off: %q %v", out, err)
 	}
 	var audits int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM core.audit_events WHERE action = 'settings.update' AND actor_type = 'system' AND reason LIKE 'cli: maintenance %' AND changes ? 'core.maintenance'`).Scan(&audits); err != nil || audits != 2 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM core.audit_events WHERE action = 'settings.update' AND actor_type = 'system' AND reason LIKE 'cli: maintenance %(os_user=% host=%)' AND changes ? 'core.maintenance'`).Scan(&audits); err != nil || audits != 2 {
 		var dump string
 		_ = pool.QueryRow(ctx, `SELECT coalesce(string_agg(actor_type || ' ' || coalesce(changes::text, ''), ' | '), '') FROM core.audit_events WHERE action = 'settings.update'`).Scan(&dump)
 		t.Fatalf("settings.update audit rows: %d %v (%s)", audits, err, dump)

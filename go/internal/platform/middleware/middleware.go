@@ -550,9 +550,13 @@ func Maintenance(active func(ctx context.Context) bool, retryAfterSeconds int) f
 // logout). The list is exact method + path, nothing else under /auth: password reset, invitation and email-change
 // links, reauthentication and the machine enrollment and renewal exchanges stay blocked, and so does every write a
 // signed-in user who is not a super admin makes afterwards. Each step still enforces its own checks (Origin, CSRF,
-// session state, throttling); this only lifts the maintenance block.
+// session state, throttling); this only lifts the maintenance block. Who may sign in is decided by the auth service
+// once the credentials are proven (auth.Service.MaintenanceDenied): super admins only.
+//
+// The match runs on the escaped path, case-sensitive: an encoded or differently cased spelling of an allowed path is
+// not exempt (fail closed), whatever the router later makes of it.
 func MaintenanceAuthExempt(r *http.Request) bool {
-	p, ok := strings.CutPrefix(r.URL.Path, "/api/v1/auth/")
+	p, ok := strings.CutPrefix(r.URL.EscapedPath(), "/api/v1/auth/")
 	if !ok {
 		return false
 	}
@@ -567,11 +571,24 @@ func MaintenanceAuthExempt(r *http.Request) bool {
 		if ok {
 			id, ok = strings.CutSuffix(id, "/backchannel-logout")
 		}
-		return ok && id != "" && id != "." && id != ".." && !strings.Contains(id, "/")
+		return ok && isProviderID(id)
 	case http.MethodDelete:
 		return p == "sessions/current"
 	}
 	return false
+}
+
+// isProviderID: one path segment of letters, digits, '.', '_' or '-' (no escapes), and not "." or "..".
+func isProviderID(id string) bool {
+	if id == "" || id == "." || id == ".." {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 func isDatasetQuery(r *http.Request) bool {
