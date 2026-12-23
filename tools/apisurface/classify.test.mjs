@@ -105,3 +105,17 @@ test('command line: compares the working tree with the merge base', (t) => {
   write('docs/DECISIONS.md', '# Decisions\n\n## removed Do\n');
   assert.equal(run(['api-break-approved']).status, 0);
 });
+
+test('TypeScript: a new required member of an existing type is breaking, an optional one is not', () => {
+  const base = 'interface Props\nmember Props label?: string\nfunction Go(_: {…}): void\nparams Go#0\n';
+  const add = (line) => classify(base, `${base}${line}\n`).map((b) => b.reason);
+  const required = ['required member added to an existing type'];
+  assert.deepEqual(add('member Props id: string'), required);
+  assert.deepEqual(add('member Props onClick(e: Event): void'), required);
+  assert.deepEqual(add('member Go#0 size: number'), required);
+  assert.deepEqual(add('member Props id?: string'), []);
+  assert.deepEqual(add('member Props [key: string]: unknown'), []);
+  assert.deepEqual(add('member Fresh id: string'), [], 'a type that did not exist');
+  assert.deepEqual(add('[exp] member Props young: string'), []);
+  assert.deepEqual(classify(base, base.replace('label?: string', 'label: string')).length, 2, 'optional to required');
+});

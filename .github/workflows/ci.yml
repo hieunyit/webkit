@@ -145,6 +145,14 @@ jobs:
           node tools/apisurface/classify.mjs --base "origin/$BASE_REF" \
             --dir go/internal/apisurface/testdata/api --generated api_coreapi.txt:api/core.openapi.yaml
 
+      # ARC-04: the same classifier and approval label over the TypeScript surface of the four npm packages. test-web
+      # fails when web/api-surface does not match the built declarations.
+      - name: Check TypeScript public API against base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node tools/apisurface/classify.mjs --base "origin/$BASE_REF" --dir web/api-surface
+
   # Plan v2 decision 3: the core_api catalog must stay compatible with the snapshot (contracts/core-api/compatibility.yaml)
   # of the PR base. A removed/changed/widened non-deprecated object fails the job (make core-api-compat).
   core-api-compat:
@@ -470,6 +478,8 @@ jobs:
           npm test --if-present
           npm run build --if-present
           npm run check:budget
+          node --test scripts/api-surface.test.mjs
+          npm run check:api-surface
 
   test-contract:
     name: API Contract (Schemathesis) & E2E (Playwright + axe)
