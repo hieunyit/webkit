@@ -692,6 +692,8 @@ Chi tiết: plugin-contract.md mục R.
 - **Audit của thao tác trả dữ liệu ra ngoài (export) phải fail-closed:** audit chưa ghi được thì không gửi dữ liệu. Nếu dữ liệu đã gửi rồi, log + metric mức Error.
 - **`_ =` chỉ hợp lệ** cho `Rollback` sau một lỗi khác, `Close`, và ghi vào `http.ResponseWriter`. Mọi `_ =` khác cần comment lý do (lint ép ở CQ-06).
 - **Spam log:** khi SMTP hoặc hàng đợi hỏng, mỗi lỗi là một dòng Warn; giới hạn tần suất làm ở pipeline log, không ở helper. Cảnh báo dựa vào counter.
+## 2026-12-23: nén response (PRF-03)
+- Không dùng gzip middleware on-the-fly cho API (BREACH, export streaming, CPU/RSS); nén ở ingress/CDN, loại trừ route chứa secret; asset tĩnh tiền nén ở build (PRF-04). Chi tiết và danh sách route: `docs/adr/ADR-response-compression.md`.
 ## 2026-12-23: một nguồn cho bundle budget (PRF-05)
 - Gate duy nhất là `web/scripts/check-budget.mjs` (`npm run check:budget`, hằng `BUDGET_KB = 152`, tổng gzip từng file JS trong `index.html`). Bỏ step CI "200 KB" (đo `index-*.js` bằng một gzip gộp, lỏng hơn và trùng lặp). 152 KB là ngưỡng nội bộ chặt hơn spec 9.2 (200 KB), không mâu thuẫn.
 - Nâng budget phải kèm mục giải trình trong file này (không đổi lặng lẽ trong CI). `BUNDLE_BUDGET_KB` chỉ để thử cục bộ và bị bỏ qua khi `CI` được đặt.
