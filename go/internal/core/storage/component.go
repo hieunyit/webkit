@@ -233,6 +233,9 @@ func (m *Module) Routes(r module.Router) {
 var inlineTypes = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true, "application/pdf": true}
 
 func (m *Module) handleDownload(w http.ResponseWriter, r *http.Request) {
+	// COR-13: the URL is the credential; a PDF or image opened from it must not send it on as Referer (error answers
+	// included, so it is set before the token is checked).
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	tok, ok := m.svc.verify(chi.URLParam(r, "token"))
 	if !ok {
 		apierr.Write(w, r, apierr.NotFound())

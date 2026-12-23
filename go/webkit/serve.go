@@ -49,7 +49,7 @@ func (a *App) serve(ctx context.Context) error {
 	}()
 
 	if warnNoTrustedProxies(cfg, os.Getenv("KUBERNETES_SERVICE_HOST") != "") {
-		a.log.Warn("server.trusted_proxies is empty while running behind a proxy/ingress: every client shares the proxy IP, so per-IP throttling becomes global and a single user can lock out others (SECREV-M7). Set server.trusted_proxies to the ingress controller CIDR")
+		a.log.Warn("server.trusted_proxies is empty while running behind a proxy/ingress: every client shares the proxy IP, so per-IP throttling becomes global and a single user can lock out others. Set server.trusted_proxies to the ingress controller CIDR")
 	}
 	mx := metrics.New()
 	ipFn := func(r *http.Request) string { return middleware.ClientIPFrom(r.Context()) }
@@ -289,9 +289,10 @@ func securityTxt(contact, baseURL string) http.Handler {
 }
 
 // warnNoTrustedProxies reports the unsafe combination: empty trusted_proxies while the process runs in a cluster
-// (or with an https base_url in production), i.e. almost certainly behind a reverse proxy (SECREV-M7).
+// (or with an https base_url in production), i.e. almost certainly behind a reverse proxy (SECREV-M7). A dev deployment
+// is not warned (CQ-10).
 func warnNoTrustedProxies(cfg *config.Config, inCluster bool) bool {
-	if len(cfg.Server.TrustedProxyPrefixes) > 0 {
+	if len(cfg.Server.TrustedProxyPrefixes) > 0 || cfg.IsDev() {
 		return false
 	}
 	return inCluster || (cfg.IsProduction() && strings.HasPrefix(cfg.App.BaseURL, "https://"))

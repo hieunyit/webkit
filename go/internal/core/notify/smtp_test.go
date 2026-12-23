@@ -62,7 +62,7 @@ func TestSEC18_SMTPPlaintextRefusedOutsideDev(t *testing.T) {
 	cs := &captureSender{}
 	svc := &notify.Service{Sender: cs, StrictTLS: true, DefaultSMTP: &notify.SMTPConfig{Host: "mailpit", Port: 1025, TLSMode: "none"}}
 	err := sendJob(t, svc)
-	if err == nil || !strings.Contains(err.Error(), "SEC-18") || cs.got != nil {
+	if err == nil || !strings.Contains(err.Error(), "tls_mode=none") || strings.Contains(err.Error(), "SEC-18") || cs.got != nil {
 		t.Fatalf("plaintext must be refused when StrictTLS, got err=%v sent=%v", err, cs.got)
 	}
 	svc.StrictTLS = false // app.deploy_env=dev
