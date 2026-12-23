@@ -39,5 +39,8 @@
 # ARC-03: the signature snapshot of the public Go API and the classifier that gates it.
 /go/internal/apisurface/        @hieunyit
 /tools/apisurface/              @hieunyit
+# ARC-04: the snapshot of the public TypeScript API and its generator.
+/web/api-surface/               @hieunyit
+/web/scripts/api-surface.mjs    @hieunyit
 /tools/go-skip-allowlist.txt @hieunyit
 /tools/ci/                      @hieunyit
