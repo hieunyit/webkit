@@ -1,6 +1,6 @@
 # ADR: Nén response (không gzip on-the-fly cho API)
 
-- **Trạng thái:** Đề xuất (PRF-03). Cần owner xác nhận (MASTER_PLAN PRF-Q1, mặc định "Đồng ý") và Security rà soát danh sách route bên dưới.
+- **Trạng thái:** Chấp nhận 2026-12-23 (owner giữ mặc định PRF-Q1). Danh sách route bên dưới vẫn cần Security rà soát trước khi merge.
 - **Ngày:** 2026-12-23
 
 ## Bối cảnh
