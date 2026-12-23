@@ -187,6 +187,18 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
 ## 7. Quan sát và SIEM (SEC-27, SEC-29)
 - Log JSON stdout có `request_id`, `user_id`, `module`; thu thập bằng agent của cluster. Audit chuyển tiếp theo `audit.forward`.
 - Cảnh báo bắt buộc gửi SIEM: gán super admin, dùng tài khoản khẩn cấp (break-glass), tắt MFA, xuất dữ liệu bất thường, đăng nhập thất bại tăng vọt. Có sẵn dưới dạng PrometheusRule (mục 10.2) và luật mẫu cho SIEM (docs/guides/siem.md).
+- Link tải file presigned (`/api/v1/files/<token>`) là credential cho tới khi hết hạn (tối đa 1 giờ). Log của app, span OTel và thân problem ghi `/api/v1/files/[redacted]` (COR-13), response tải file gửi `Referrer-Policy: no-referrer`. Access log của ingress/load balancer/CDN thì vẫn ghi đủ URI, nên cần che ở đó. Mẫu cho ingress-nginx (ConfigMap của controller; giữ các trường khác của `log-format-upstream` theo format bạn đang dùng):
+
+  ```yaml
+  http-snippet: |
+    map $request_uri $webkit_log_uri {
+      ~^/api/v1/files/  "/api/v1/files/[redacted]";
+      default           $request_uri;
+    }
+  log-format-upstream: '$remote_addr - $remote_user [$time_local] "$request_method $webkit_log_uri $server_protocol" $status $body_bytes_sent "$http_referer" "$http_user_agent" $request_length $request_time [$proxy_upstream_name] $upstream_addr $upstream_status $req_id'
+  ```
+
+  Kiểm tra: tải một file rồi `kubectl logs` controller, dòng tương ứng không còn token. Load balancer của cloud hay CDN có cấu hình che riêng; nếu không che được thì giới hạn quyền đọc và thời gian giữ access log đó.
 - CI chạy DAST (OWASP ZAP baseline) trên bản build, SAST/quét phụ thuộc/bí mật, SBOM SPDX gắn cosign.
 
 ## 8. Sao lưu và PITR bằng CloudNativePG hoặc DB managed (khuyến nghị)
