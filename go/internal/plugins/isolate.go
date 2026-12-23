@@ -223,8 +223,8 @@ func (m *Manager) logTrip(id string, i TripInfo) {
 	if !i.AutoRecovers {
 		metrics.PluginBreakerEvents.WithLabelValues(id, "exhausted").Inc()
 	}
-	m.log.Error("plugin circuit breaker tripped", "plugin", id, "cause", i.Cause, "trip_streak", i.Streak,
-		"cooldown", i.Cooldown.String(), "auto_recover", i.AutoRecovers)
+	m.log.Error("plugin circuit breaker tripped", "plugin", id, "cause", i.Cause, "count", i.Streak,
+		"duration", i.Cooldown.String()) // duration 0s: no automatic recovery follows
 }
 
 // RecoverDue returns to service every compiled plugin whose cooldown ended, and returns how many this pod recovered.
@@ -316,8 +316,7 @@ func (m *Manager) recoverOne(ctx context.Context, p *Plugin, now time.Time) (boo
 
 func (m *Manager) logRecover(id string, r Row) {
 	metrics.PluginBreakerEvents.WithLabelValues(id, "recover").Inc()
-	m.log.Warn("plugin circuit breaker recovered: plugin returned to service", "plugin", id, "trip_streak", r.TripStreak,
-		"state", r.State)
+	m.log.Warn("plugin circuit breaker recovered: plugin returned to service", "plugin", id, "count", r.TripStreak)
 }
 
 // recoverDueMemory is RecoverDue without a database (test harness): the rows live in the manager.

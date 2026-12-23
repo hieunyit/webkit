@@ -101,14 +101,34 @@ spec:
             runbook: "docs/runbook.md#pool-db-chờ-kết-nối"
         # P1 (PLATFORM-EXT-PLAN §1.9.3): a plugin circuit breaker opened (N panics/5xx in the window). The plugin is
         # gated like a disabled one until its cooldown ends (it then returns by itself, audit plugin.recovered) or an
-        # admin re-enables it (POST /plugins/{id}:enable). Fires on every trip. Audit: plugin.tripped.
+        # admin re-enables it (POST /plugins/{id}:enable). Warning on every trip; the two critical alerts below cover a
+        # plugin that keeps tripping and one that no longer recovers by itself. Audit: plugin.tripped.
         - alert: WebkitPluginTripped
           expr: max by (plugin) (webkit_plugin_tripped) > 0
           for: 0m
           labels:
-            severity: critical
+            severity: warning
           annotations:
             summary: "Plugin {{ "{{ $labels.plugin }}" }} bị ngắt (cầu dao) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+        # Three or more trips within the default backoff reset window (plugins.breaker.reset_after, 30 min): the plugin
+        # recovers and fails again, each time with a longer cooldown.
+        - alert: WebkitPluginTrippedRepeatedly
+          expr: sum by (plugin) (increase(webkit_plugin_breaker_events_total{event="trip"}[30m])) >= 3
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Plugin {{ "{{ $labels.plugin }}" }} bị ngắt lặp lại (từ 3 lần trong 30 phút) trên {{ include "webkit.fullname" . }}"
+            runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
+        # Tripped with no recovery deadline (breaker_exhausted, or plugins.breaker.auto_recover=false): only :enable helps.
+        - alert: WebkitPluginBreakerExhausted
+          expr: max by (plugin) (webkit_plugin_tripped) > 0 and max by (plugin) (webkit_plugin_tripped_until_timestamp_seconds) == 0
+          for: 0m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Plugin {{ "{{ $labels.plugin }}" }} bị ngắt và không tự phục hồi, cần quản trị viên bật lại, trên {{ include "webkit.fullname" . }}"
             runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"
         # P1: a plugin failed at startup (Init/DB error, capability violation, incompatible, missing dependency).
         - alert: WebkitPluginFailed

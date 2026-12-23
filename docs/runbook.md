@@ -265,7 +265,7 @@ Bật bằng `metrics.prometheusRule.enabled=true`.
 | WebkitDBPoolWaiting | warning | Một pod có request chờ kết nối DB (pool đầy) kéo dài 10 phút; nhãn `plugin` rỗng là pool core, có giá trị là pool của plugin đó. Xem mục 10.1. |
 | WebkitDBConnectionBudgetHigh | warning | (Q2) Kế hoạch kết nối (replica × (max_conns + LISTEN + pool privacy + Σ pool plugin) + dự phòng) vượt 80% `max_connections` hoặc CONNECTION LIMIT của role app. Trên 100% pod không khởi động (log "db connection budget exceeded"). Xem mục 10.1. |
 | WebkitRedisFailing | warning | Redis lỗi liên tục 10 phút. App vẫn chạy bằng PostgreSQL nhưng chậm hơn; khoá tài khoản hay thu hồi quyền có thể trễ tối đa 5 giây với request đọc. Xem docs/guides/redis.md. |
-| WebkitPluginTripped / WebkitPluginFailed / WebkitPluginBacklog | critical / warning / warning | Plugin bị ngắt cầu dao, lỗi lúc khởi động, hoặc tồn đọng event/job khi tắt. Xem mục "Plugin bị ngắt hoặc lỗi". |
+| WebkitPluginTripped (warning) / WebkitPluginTrippedRepeatedly, WebkitPluginBreakerExhausted (critical) / WebkitPluginFailed / WebkitPluginBacklog | critical / warning / warning | Plugin bị ngắt cầu dao, lỗi lúc khởi động, hoặc tồn đọng event/job khi tắt. Xem mục "Plugin bị ngắt hoặc lỗi". |
 | WebkitPluginWatchdogTerminations / WebkitAuditPluginForged | warning / critical | P7: watchdog ngắt phiên DB của plugin; audit plugin có MAC sai. Xem mục "Plugin bị ngắt hoặc lỗi". |
 | WebkitBreakGlassUsed | critical | Có người dùng tài khoản khẩn cấp. Xem mục 10.3. |
 | WebkitSuperAdminGranted | warning | Vừa gán vai trò super_admin. Xem mục 10.4. |
@@ -304,11 +304,11 @@ Xử lý `WebkitDBPoolWaiting`:
 ### Plugin bị ngắt hoặc lỗi
 Trạng thái plugin xem ở trang Quản trị › Hệ thống › Plugin, hoặc gọi `GET /api/v1/plugins`. Metric nằm ở hàng "Plugin" của dashboard. Lõi luôn tiếp tục chạy; plugin chỉ bị chặn (route trả 404 `plugin_disabled`, job và event được giữ lại).
 
-- **WebkitPluginTripped:** (cũng cháy lại ở mỗi lần ngắt lại sau tự phục hồi) quá `plugins.breaker.threshold` (mặc định 20) lần panic hoặc 5xx trong `plugins.breaker.window` (mặc định 1 phút). Audit `plugin.tripped` ghi nguyên nhân.
+- **WebkitPluginTripped / WebkitPluginTrippedRepeatedly / WebkitPluginBreakerExhausted:** (cháy lại ở mỗi lần ngắt lại sau tự phục hồi) quá `plugins.breaker.threshold` (mặc định 20) lần panic hoặc 5xx trong `plugins.breaker.window` (mặc định 1 phút). Audit `plugin.tripped` ghi nguyên nhân.
   1. Tìm log có `plugin=<id>` (panic có kèm stack).
   2. Sửa lỗi hoặc rollback bản phát hành.
   3. Cầu dao tự đóng sau thời gian chờ (`GET /plugins/{id}` trả `tripped_until`; mặc định 5 phút, gấp đôi mỗi lần ngắt lại liên tiếp tới tối đa 1 giờ, audit `plugin.recovered`). Muốn dùng ngay: `POST /plugins/{id}:enable` (cần phiên nâng cấp). Muốn giữ tắt: `POST /plugins/{id}:disable` (không bao giờ tự bật lại).
-  4. Sau `plugins.breaker.max_recoveries` (mặc định 5) lần ngắt liên tiếp trong vòng `plugins.breaker.reset_after` (30 phút) kể từ lần tự phục hồi trước, `state_reason` là `breaker_exhausted`, `tripped_until` là null và chỉ `:enable` mới gỡ. Đặt `plugins.breaker.auto_recover: false` để quay về kiểu chỉ-bật-tay. Để báo plugin ngắt lại liên tiếp, dùng `increase(webkit_plugin_breaker_events_total{event="trip"}[1h])` (không có cảnh báo dựng sẵn).
+  4. Sau `plugins.breaker.max_recoveries` (mặc định 5) lần ngắt liên tiếp trong vòng `plugins.breaker.reset_after` (30 phút) kể từ lần tự phục hồi trước, `state_reason` là `breaker_exhausted`, `tripped_until` là null và chỉ `:enable` mới gỡ. Đặt `plugins.breaker.auto_recover: false` để quay về kiểu chỉ-bật-tay. Cảnh báo: `WebkitPluginTripped` (warning) mỗi lần ngắt; `WebkitPluginTrippedRepeatedly` (critical) từ 3 lần ngắt trong 30 phút; `WebkitPluginBreakerExhausted` (critical) khi plugin bị ngắt mà không có hạn tự phục hồi.
   5. Hai route khác nhau trong lúc ngắt: route admin/UI trả 404 `plugin_disabled` (kèm `state: tripped`). Runner `machine_tx` nhận 401: `authenticateMachine` (và `core_api.machine_require`) chỉ chấp nhận credential của plugin `active`. Credential không bị thu hồi (chỉ `:disable` hay mất duyệt mới thu hồi), nên dùng lại được ngay khi plugin tự phục hồi; client của runner nên thử lại có backoff khi plugin đang `tripped`, không enroll lại.
 - **WebkitPluginFailed:** lỗi lúc khởi động. `GET /plugins/{id}` trả `state_reason`:
   - `init_failed`, `deps_failed`: DB hoặc mật khẩu role plugin (mục 2.1b), hoặc cấu hình sai;
