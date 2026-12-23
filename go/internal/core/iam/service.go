@@ -380,7 +380,7 @@ func (s *Service) runInactiveLock(ctx context.Context) error {
 		return nil
 	}
 	if days < minInactiveLockDays { // a value stored before COR-Q2 validation: never lock without the full warning window
-		s.Log.Warn("policies.inactive_lock_days below the minimum; using the minimum", "days", days, "minimum", minInactiveLockDays)
+		s.Log.Warn("policies.inactive_lock_days below the minimum; using the minimum", "value", days, "limit", minInactiveLockDays)
 		days = minInactiveLockDays
 	}
 	now := s.now()
