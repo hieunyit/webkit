@@ -103,12 +103,35 @@ var anonymizeCatalogByDesign = map[string]string{
 }
 
 // anonymizeSensitiveName matches column names that look like a credential or personal data (COR-02 patterns: hash,
-// token, secret, email, ip, phone, key_material, credential; plus password and user_agent).
-var anonymizeSensitiveName = regexp.MustCompile(`(^|_)(hash|token|secret|email|ip|phone|credential|password|agent)(_|s?$)|key_material`)
+// token, secret, email, ip, phone, key_material, credential; plus password, user_agent, names, IdP subjects,
+// encrypted or MAC'd values, one-time codes, addresses, URLs and free-text reasons).
+var anonymizeSensitiveName = regexp.MustCompile(`(^|_)(hash|token|secret|email|ip|phone|credential|password|agent|name|subject|enc|cipher|nonce|salt|mac|otp|addr|url|reason)(_|s?$)|key_material`)
 
 // anonymizeCatalogColumns: every sensitive-looking column of a table that is not emptied, with how it is handled
-// ("handled-by: <query>") or why it may stay ("reviewed-not-sensitive: <reason>").
+// ("handled-by: <query>", the query must name the column), why it may stay ("reviewed-not-sensitive: <reason>"), or
+// that it is kept but may hold personal data an admin typed ("manual-review: <reason>", listed in docs/runbook.md
+// under anonymize-copy as "check by hand").
 var anonymizeCatalogColumns = map[string]string{
+	"anonymization_requests.reason":            "manual-review: admin free text",
+	"audit_events.reason":                      "manual-review: append-only audit text (hash chain)",
+	"audit_pii.actor_name":                     "handled-by: ScrubAuditPIIRow",
+	"email_templates.subject":                  "reviewed-not-sensitive: product template text",
+	"groups.name":                              "reviewed-not-sensitive: group names are configuration",
+	"identities.subject":                       "handled-by: ScrubAllIdentities",
+	"job_schedules.name":                       "reviewed-not-sensitive: job name",
+	"locks.name":                               "reviewed-not-sensitive: advisory lock name",
+	"plugin_grants.role_name":                  "reviewed-not-sensitive: database role name",
+	"plugins.state_reason":                     "reviewed-not-sensitive: system state message",
+	"reports.name":                             "manual-review: saved report name, user typed",
+	"role_bindings.subject_id":                 "reviewed-not-sensitive: uuid of the bound user, group or service account",
+	"role_bindings.subject_type":               "reviewed-not-sensitive: enum",
+	"roles.name":                               "reviewed-not-sensitive: role names are configuration",
+	"saved_filters.name":                       "manual-review: saved filter name, user typed",
+	"service_accounts.disable_reason":          "manual-review: admin free text",
+	"service_accounts.name":                    "reviewed-not-sensitive: machine identity name",
+	"users.disable_reason":                     "manual-review: admin free text",
+	"users.lock_reason":                        "manual-review: system code or admin free text",
+	"users.name":                               "handled-by: AnonymizeAllUsers",
 	"audit_chain_head.last_hash":               "reviewed-not-sensitive: chain hash",
 	"audit_events.event_hash":                  "reviewed-not-sensitive: chain hash",
 	"audit_events.prev_hash":                   "reviewed-not-sensitive: chain hash",
@@ -126,6 +149,12 @@ var anonymizeCatalogColumns = map[string]string{
 	"plugins.approved_capabilities_hash":       "reviewed-not-sensitive: hash of a capability document",
 	"user_privacy_keys.key_material":           "handled-by: DestroyAllPrivacyKeys",
 	"users.email":                              "handled-by: AnonymizeAllUsers",
+}
+
+// hasNote reports whether note is prefix followed by a non-empty reason.
+func hasNote(note, prefix string) bool {
+	r, ok := strings.CutPrefix(note, prefix)
+	return ok && strings.TrimSpace(r) != ""
 }
 
 var anonymizeQueryName = regexp.MustCompile(`(?m)^-- name: (\w+) `)
@@ -212,8 +241,11 @@ func TestCOR02_AnonymizeCatalogStaticConsistency(t *testing.T) {
 			if !strings.Contains(queries[q], "core."+tbl) {
 				t.Errorf("%s: query %s does not exist or does not touch core.%s", col, q, tbl)
 			}
-		} else if !strings.HasPrefix(note, "reviewed-not-sensitive: ") || len(note) <= len("reviewed-not-sensitive: ") {
-			t.Errorf("%s: note must be 'handled-by: <query>' or 'reviewed-not-sensitive: <reason>', got %q", col, note)
+			if _, name, _ := strings.Cut(col, "."); !regexp.MustCompile(`\b` + regexp.QuoteMeta(name) + `\b`).MatchString(queries[q]) {
+				t.Errorf("%s: query %s does not name the column %s", col, q, name)
+			}
+		} else if !hasNote(note, "reviewed-not-sensitive: ") && !hasNote(note, "manual-review: ") {
+			t.Errorf("%s: note must be 'handled-by: <query>', 'reviewed-not-sensitive: <reason>' or 'manual-review: <reason>', got %q", col, note)
 		}
 	}
 }
