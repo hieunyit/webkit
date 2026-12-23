@@ -96,6 +96,8 @@ webkit dùng [SemVer 2.0](https://semver.org/). **Trạng thái hiện tại: ch
 
 ### Nâng cấp và rollback
 
+Các bước cho từng thay đổi phá vỡ: [hướng dẫn nâng cấp](guides/upgrading.md).
+
 | | Cam kết | Đã kiểm |
 |---|---|---|
 | Nâng cấp | Từ baseline nội bộ (chưa có tag; sẽ là schema tại tag `v1.0.0` khi gắn tag): mọi migration trước `202612201000_plugins.sql` lên bản hiện tại, một lần, giữ dữ liệu và bản duyệt plugin | `TestR10_UpgradeFromFirstRelease` (`go/internal/platform/pluginiso/r10_upgrade_test.go`) |
