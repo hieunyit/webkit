@@ -94,6 +94,7 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
 
 ### Changed
 
+- **Thay đổi hành vi:** app có component audit lõi mà `Deps.Audit` bị bọc bởi lớp không chuyển tiếp `RecordOutcome`/`RecordDenied` nay dừng ở `Build` với lỗi nêu tên method thiếu, thay vì chạy và âm thầm không ghi audit cho thao tác bị từ chối hay đăng nhập sai (ARC-06). App tự lắp không có component audit chỉ ghi một cảnh báo.
 - Experimental: các symbol `human_tx`, `machine_tx` và `CoreStats` được đánh dấu `// Experimental:`, không nằm trong cam kết SemVer và có thể đổi hoặc xoá ở bản MINOR (ARC-02, PR #106; danh sách trong `docs/guides/public-api.md`). Chỉ đổi comment và tài liệu.
 - `rotate-keys` (cả `--dry-run`) thoát khác 0 sau khi in báo cáo nếu còn dòng không giải mã được, để runbook dừng trước khi gỡ khoá cũ; `--allow-failures` giữ hành vi thoát 0 như trước (COR-09, PR #103).
 - `create-webkit-app` từ chối (mã thoát 2) khi bản phát hành chưa có tag và không có `--webkit-path` hay `--webkit-ref`, trừ khi truyền `--allow-unpublished`. `--webkit-path` được ghi dạng đường dẫn tương đối; `--absolute-paths` giữ cách cũ (CQ-07/CQ-08, PR #99).
