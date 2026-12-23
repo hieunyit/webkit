@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/core/notify/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	logx "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/mail"
@@ -544,8 +545,7 @@ func (s *Service) sendDigest(ctx context.Context, uid uuid.UUID, now time.Time) 
 		total := rows[0].Total
 		lines := make([]string, 0, len(rows)+1)
 		for _, r := range rows {
-			var title module.I18n
-			_ = json.Unmarshal(r.Title, &title)
+			title := besteffort.Decode[module.I18n](ctx, "notification.title", r.Title, "user_id", uid.String())
 			line := "- " + pickLocale(title, locale)
 			if r.Link != "" {
 				line += " (" + r.Link + ")"

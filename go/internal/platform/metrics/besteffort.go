@@ -12,10 +12,11 @@ const (
 	OpPasswordResetMail = "iam.password_reset_mail"
 	OpEmailChangeNotice = "auth.email_change_notice"
 	OpImportRowDecode   = "dataio.import_row_decode"
+	OpStoredDecode      = "stored.decode"
 	BestEffortOther     = "other"
 )
 
-var BestEffortOps = []string{OpNotifySend, OpInviteMail, OpMFAResetMail, OpPasswordResetMail, OpEmailChangeNotice, OpImportRowDecode, BestEffortOther}
+var BestEffortOps = []string{OpNotifySend, OpInviteMail, OpMFAResetMail, OpPasswordResetMail, OpEmailChangeNotice, OpImportRowDecode, OpStoredDecode, BestEffortOther}
 
 // BestEffortFailures counts steps that failed after their main side effect was already committed and were logged
 // instead of returned (docs/DECISIONS.md, "Chính sách lỗi sau side-effect").

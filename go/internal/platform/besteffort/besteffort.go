@@ -23,6 +23,7 @@ const (
 	OpPasswordResetMail = metrics.OpPasswordResetMail
 	OpEmailChangeNotice = metrics.OpEmailChangeNotice
 	OpImportRowDecode   = metrics.OpImportRowDecode
+	OpStoredDecode      = metrics.OpStoredDecode
 )
 
 var emailRe = regexp.MustCompile(`[^\s<>"'@]+@[^\s<>"'@]+`)

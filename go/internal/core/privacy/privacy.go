@@ -898,9 +898,7 @@ func (m *Module) handlePersonalData(w http.ResponseWriter, r *http.Request) {
 	if rows, err := q.ListPersonalSavedFilters(ctx, a.ID); err == nil {
 		list := make([]map[string]any, 0, len(rows))
 		for _, x := range rows {
-			var qm any
-			_ = json.Unmarshal(x.Query, &qm)
-			list = append(list, map[string]any{"id": x.ID, "name": x.Name, "target": x.Target, "query": qm, "is_shared": x.IsShared, "created_at": x.CreatedAt})
+			list = append(list, map[string]any{"id": x.ID, "name": x.Name, "target": x.Target, "query": json.RawMessage(x.Query), "is_shared": x.IsShared, "created_at": x.CreatedAt})
 		}
 		bundle["saved_filters"] = list
 	}
