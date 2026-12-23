@@ -178,6 +178,7 @@ var keyRows = []struct{ key, kind, def, desc string }{
 	{"plugins.watchdog.interval", KindDuration, "5s", "watchdog interval"},
 	{"plugins.watchdog.advisory_hold", KindDuration, "30s", "longest advisory lock"},
 	{"plugins.watchdog.max_transaction_age", KindDuration, "5m", "longest plugin transaction"},
+	{"plugins.strict_env_namespace", KindBool, "true", "refuse a plugin secret in the env namespace of another plugin"},
 	{"plugins.workspace.dir", KindString, "", "workspace directory"},
 	{"plugins.workspace.deployment", KindString, "", "deployment id of a shared workspace"},
 	{"plugins.workspace.quota_mb", KindInt, "256", "workspace quota per plugin"},

@@ -234,6 +234,13 @@ type SecretReader interface {
 // ErrSecretNotDeclared is returned by SecretReader.Get for a name outside capabilities.secrets.
 var ErrSecretNotDeclared = errors.New("secret not declared in plugin capabilities")
 
+// IsPluginDBCredentialEnv reports whether name has the form of a plugin database credential,
+// WEBKIT_PLUGIN_<ID>_DB_PASSWORD or WEBKIT_PLUGIN_<ID>_DB_URL. Because a plugin id may contain "_", such a name below
+// the prefix of plugin inv can be the credential of plugin inv_x, so no plugin may declare or read one (COR-06).
+func IsPluginDBCredentialEnv(name string) bool {
+	return strings.HasPrefix(name, "WEBKIT_PLUGIN_") && (strings.HasSuffix(name, "_DB_PASSWORD") || strings.HasSuffix(name, "_DB_URL"))
+}
+
 var (
 	pluginIDRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{1,30}$`)
 	semverRe    = regexp.MustCompile(`^v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
@@ -437,6 +444,9 @@ func (m *PluginManifest) Validate() error {
 	for _, s := range c.Secrets {
 		if !strings.HasPrefix(s, prefix) || len(s) == len(prefix) {
 			bad("capabilities.secrets: %q must start with %s", s, prefix)
+		} else if IsPluginDBCredentialEnv(s) {
+			// COR-06 (N-11): WEBKIT_PLUGIN_INV_X_DB_PASSWORD of plugin inv is the database password of plugin inv_x.
+			bad("capabilities.secrets: %q names a plugin database credential (*_DB_PASSWORD, *_DB_URL), which only the core reads", s)
 		}
 	}
 	for _, p := range m.Backend.CSVLists {

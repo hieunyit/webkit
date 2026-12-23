@@ -502,6 +502,8 @@ Other cross-pool paths (P5):
 
 `Get("API_KEY")` or `Get("WEBKIT_PLUGIN_<ID>_API_KEY")` returns the variable only when it is listed in `capabilities.secrets`. `_DB_PASSWORD` and `_DB_URL` are never returned.
 
+A plugin id may contain `_`, so the prefix `WEBKIT_PLUGIN_INV_` of plugin `inv` also covers `WEBKIT_PLUGIN_INV_X_*` of plugin `inv_x` (COR-06). A manifest may not declare any name ending in `_DB_PASSWORD` or `_DB_URL`. When both plugins are installed, a secret of `inv` inside `WEBKIT_PLUGIN_INV_X_` stops the start, naming both ids; `Get` refuses to read a variable that belongs to a longer plugin id. `plugins.strict_env_namespace: false` (env `WEBKIT_PLUGINS_STRICT_ENV_NAMESPACE`) only logs the conflict and starts, and reads stay refused.
+
 ## Tests (real Postgres, `go/internal/platform/pluginiso`)
 
 | Test | What it covers |

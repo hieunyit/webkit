@@ -9,6 +9,7 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
 ## [Unreleased]
 
 ### Bảo mật
+- Plugin (COR-06, N-11): id plugin được chứa `_`, nên prefix env của `inv` trùm biến của `inv_x`. Manifest khai tên kết thúc bằng `_DB_PASSWORD`/`_DB_URL` (mật khẩu, DSN DB của plugin khác hoặc của chính nó) nay bị từ chối, cả ở `webkit-plugin`. Khi cài cả `inv` và `inv_x`, secret của `inv` nằm trong `WEBKIT_PLUGIN_INV_X_` làm app dừng khởi động với thông điệp nêu cả hai id, và `Deps.Secrets.Get` từ chối đọc biến thuộc id dài hơn. Hạ thành log lỗi bằng `plugins.strict_env_namespace: false`, việc đọc vẫn bị chặn. Plugin trong repo không bị ảnh hưởng. API mới: `module.IsPluginDBCredentialEnv`.
 - `WEBKIT_KEYS_PAGE_TOKEN` ngắn hơn 32 byte nay bị cảnh báo lúc khởi động (mọi `deploy_env`, không in giá trị). Bản này chưa từ chối khởi động; bản sau sẽ từ chối (COR-05). Đổi khoá theo `docs/runbook.md` mục 2.2.
 
 ### Cấu hình

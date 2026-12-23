@@ -185,7 +185,8 @@ test('TestP_P3_sync_errors: schema, id, compat, requires (missing, cycle) are re
     write(root, y('aaa'), read(root, y('aaa')).replace('requires: []', 'requires: [bbb]'));
     write(root, y('bbb'), read(root, y('bbb')).replace('requires: []', 'requires: [aaa, ghost]'));
     write(root, y('ccc'), read(root, y('ccc')).replace(/webkit_compat: .*/, 'webkit_compat: ">=2.0.0"').replace('id: ccc', 'id: ccc\nbogus: true'));
-    write(root, y('ddd'), read(root, y('ddd')).replace(/webkit_compat: .*/, 'webkit_compat: ">=2.0.0"').replace('["ddd:*"]', '["core:*"]'));
+    write(root, y('ddd'), read(root, y('ddd')).replace(/webkit_compat: .*/, 'webkit_compat: ">=2.0.0"').replace('["ddd:*"]', '["core:*"]')
+      .replace('  permissions:', '  secrets: [WEBKIT_PLUGIN_DDD_X_DB_PASSWORD]\n  permissions:'));
     let msg = '';
     try {
       loadValid(root);
@@ -197,6 +198,7 @@ test('TestP_P3_sync_errors: schema, id, compat, requires (missing, cycle) are re
     assert.match(msg, /ccc\/plugin\.yaml \$: unknown key "bogus"/);
     assert.match(msg, /webkit_compat ">=2\.0\.0" does not accept the core version 1\.4\.0/);
     assert.match(msg, /capabilities\.permissions: "core:\*" must start with "ddd:"/);
+    assert.match(msg, /capabilities\.secrets: "WEBKIT_PLUGIN_DDD_X_DB_PASSWORD" names a plugin database credential/); // COR-06
     assert.throws(() => sync(root, { genApi: false, log: quiet }), /invalid plugins/);
     write(root, y('ddd'), read(root, y('ddd')).replace('id: ddd', 'id: other'));
     assert.throws(() => loadValid(root), /id "other" must equal the directory name "ddd"/);
