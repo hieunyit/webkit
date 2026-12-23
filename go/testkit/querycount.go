@@ -27,7 +27,7 @@ var backgroundSQL = []string{
 	"-- name: ClaimJobForRedisDispatch ", "-- name: ResetJobRedisDispatch ", "-- name: ClaimDueDeliveriesForSubscription ",
 	"-- name: StartDelivery ", "-- name: StartDeliveries ", "-- name: MarkDeliveryDelivered ", "-- name: MarkDeliveryFailed ",
 	"-- name: MarkDeliveriesDelivered ", "-- name: MarkDeliveriesFailed ", "-- name: RetryDelivery ", "-- name: RetryDeliveries ",
-	"-- name: ReclaimStuckDeliveries ", "-- name: ClaimDueSchedule ", "-- name: AdvanceSchedule ",
+	"-- name: ReclaimStuckDeliveries ", "-- name: ClaimDueSchedule ", "-- name: ListUnregisteredDueSchedules ", "-- name: AdvanceSchedule ",
 	"-- name: StartJob ", "-- name: MarkJobSucceeded ", "-- name: MarkJobFailed ", "-- name: RetryJob ", "-- name: ExtendJobLease ",
 }
 
