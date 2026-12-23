@@ -283,6 +283,17 @@ jobs:
           # the DX fixture lives under plugins/_dxfix, which ./... (and _dxfix/...) skip: name the package
           go test -p 1 -count=1 -race ./plugins/_dxfix/backend
 
+      # PRF-08/11: every benchmark runs once, so one that no longer works fails the PR. No timing is checked here; the
+      # allocation gate is perf-bench.yml (nightly).
+      - name: Smoke-run the Go benchmarks
+        env:
+          WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
+          WEBKIT_TEST_ALLOW_DROP: "1"
+          WEBKIT_TEST_REQUIRE_DB: "1"
+        run: |
+          grep -rl --include='*_test.go' '^func Benchmark' go | xargs -n1 dirname | sort -u | sed 's|^|./|' |
+            xargs go test -p 1 -run '^$' -bench . -benchtime=1x
+
       # TST-03: fails the job when a test skipped because its env was missing (a broken Postgres/Redis must not leave
       # this job green). Tests that need infrastructure CI does not run are listed, with a reason, in the allowlist.
       - name: Fail on Go tests skipped for missing infrastructure
@@ -484,7 +495,7 @@ jobs:
         working-directory: web
         run: |
           if [ -f package-lock.json ]; then npm ci; else npm install; fi
-          npm test --if-present
+          npm test -- --coverage # TST-08: fails below the thresholds in web/vitest.config.ts
           npm run build --if-present
           npm run check:budget
           node --test scripts/api-surface.test.mjs

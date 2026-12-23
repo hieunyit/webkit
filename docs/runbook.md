@@ -8,8 +8,11 @@ Tham chiếu: spec mục 3.11 (OPS-01..10), 9.4, 9.5, SEC-27/29/30. Mọi lệnh
 | 8080 (`http`) | `/api/v1`, SPA, `/healthz`, `/api/docs` | Ingress |
 | 9090 (`ops`) | `/metrics`, `/readyz`, `/healthz` | Chỉ Prometheus + kubelet (NetworkPolicy); Ingress không route tới (OPS-01) |
 
-Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `routes`.
+Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `maintenance on|off|status`, `routes`.
 Đổi cổng ops bằng `WEBKIT_SERVER_OPS_ADDR` (`-` = gộp vào cổng chính, chỉ dùng khi dev).
+
+**Chế độ bảo trì (`core.maintenance`, OPS-05, COR-03):** khi bật, mọi request ghi trả 503 `is_maintenance: true`, trừ super admin đã đăng nhập. Request đọc (GET, HEAD, dataset query) **không** bị chặn, kể cả của user thường đang có phiên. Chỉ super admin đăng nhập được trong lúc bảo trì. Các bước đăng nhập và đăng xuất được middleware cho qua để super admin chưa có phiên đăng nhập được: `POST /auth/sessions`, `POST /auth/sessions/current:verifyMfa|enrollMfa|confirmMfa|webauthnChallenge`, `DELETE /auth/sessions/current`, `POST /auth/sso/{id}/backchannel-logout`. Danh sách so khớp đúng method và path đã escape, phân biệt hoa thường. Cách viết khác (mã hoá `%xx`, chữ hoa, `//`) không được miễn. Sau khi mật khẩu đúng, user không phải super admin nhận 503 `is_maintenance`. Sai mật khẩu vẫn trả 401 như thường, nên câu trả lời không lộ ai là super admin. User bị từ chối không được tạo phiên, không ghi `login_events`, `last_login_at` hay MFA factor. Các bước MFA kiểm cùng quy tắc. SSO callback (`GET /auth/sso/{id}/callback`) cũng chỉ cho super admin: user khác về `/login?error=unavailable`, không tạo tài khoản JIT, không tạo phiên hay liên kết danh tính. Mọi đường `/auth` khác vẫn bị chặn: đặt lại mật khẩu, lời mời, đổi email, reauthenticate, xác nhận liên kết SSO, machine enrollment/renewal.
+- Bật, tắt hoặc xem trạng thái mà không cần API: `webkit maintenance on|off|status`. Lệnh ghi thẳng vào DB bằng `WEBKIT_DB_URL`, tăng phiên bản settings và ghi audit `settings.update` (actor system, reason `cli: maintenance on|off (os_user=… host=…)` ghi user hệ điều hành và host chạy lệnh). Không có audit thì lệnh dừng và không đổi gì. Lệnh giữ nguyên thông điệp bảo trì. Instance đang chạy thấy thay đổi sau tối đa 5 giây (TTL cache settings). Lệnh exit khác 0 khi sai tham số, DB không kết nối được hoặc login DB không đủ quyền ghi.
 
 ## 2. Triển khai và rollback
 1. Argo CD áp values; Helm hook `pre-install,pre-upgrade` chạy Job `migrate` (role DDL, `WEBKIT_DB_MIGRATE_URL`). Chỉ migration mở rộng trong bản minor (spec 7).
@@ -149,7 +152,7 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
 - Postgres bật `archive_mode=on`, `archive_command` đẩy WAL lên kho đối tượng ngoài cluster (pgBackRest hoặc WAL-G; `archive_timeout=300`).
 - Base backup hằng ngày (CronJob/Operator): `pgbackrest --stanza=webkit --type=full backup` (hoặc incr).
 - Khôi phục tới thời điểm (PITR):
-  1. Scale Deployment về 0 (hoặc bật maintenance `core.maintenance`).
+  1. Scale Deployment về 0 (hoặc bật maintenance: `webkit maintenance on`).
   2. Dựng instance mới: `pgbackrest --stanza=webkit --type=time "--target=2026-01-01 10:00:00+07" --target-action=promote restore`.
   3. Trỏ `WEBKIT_DB_URL` và `WEBKIT_DB_MIGRATE_URL` về instance mới, chạy `migrate`, scale lên, kiểm `/readyz`.
   4. Kiểm chuỗi audit và số bản ghi quan trọng; ghi lại RPO/RTO thực tế.
@@ -162,11 +165,16 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
   3. Lệnh vô hiệu mật khẩu (status user giữ nguyên), xoá MFA, recovery code, link một lần, token API/SCIM/machine, proof human_tx/machine_tx, import/export, hàng đợi job/event/notification, rồi ẩn danh hoá email, tên, liên kết SSO và audit PII. Sau đó tạo admin staging bằng `create-admin`.
   4. Login không có quyền DELETE trên `core.audit_plugin_quarantine` (role `webkit_app`) làm lệnh dừng và rollback. Chạy bằng login chủ sở hữu DB, hoặc thêm `--allow-quarantine-left` nếu chấp nhận để lại các hàng đó (có tên và email người thao tác).
   5. Trạng thái ghi ở `core.system_settings`, key `anonymize_copy.state`: `partial` khi phần lõi đã commit nhưng hook của plugin lỗi (thông báo nêu tên plugin), `complete` khi mọi bước xong. **Chạy lại cho tới khi lệnh exit 0** và `SELECT value FROM core.system_settings WHERE key = 'anonymize_copy.state'` trả `complete`; chưa `complete` thì không mở bản sao cho người dùng. Chạy lại không gây hại.
-  6. Không xoá: object ở storage ngoài DB, cột audit chỉ ghi thêm (`audit_events.changes`, `reason`), lý do khoá hoặc vô hiệu do admin gõ tay, bộ lọc và báo cáo đã lưu. Kiểm tay nếu chúng có dữ liệu cá nhân.
+  6. Không xoá, **phải kiểm tay** trước khi mở bản sao:
+     - Object ở storage ngoài DB.
+     - Cột audit chỉ ghi thêm (chuỗi hash): `audit_events.changes` và `audit_events.reason`. `changes` có thể chứa email cũ và mới (đổi email, sửa user) cùng các giá trị trước và sau khác.
+     - Lý do khoá hoặc vô hiệu do admin gõ tay: `users.lock_reason`, `users.disable_reason`, `service_accounts.disable_reason`, `anonymization_requests.reason`.
+     - Tên và nội dung bộ lọc, báo cáo đã lưu: `saved_filters`, `reports`.
+     Test `TestCOR02_AnonymizeCatalogCoversSchema` giữ danh sách này (ghi chú `manual-review`). Bảng hoặc cột nhạy cảm mới chưa phân loại làm test đỏ.
 - Partition audit: CronJob `<release>-partitions` hằng ngày chạy `partitions` bằng role migrate (tạo partition tháng tới, tách partition quá hạn lưu trữ). Theo dõi Job thất bại; nếu lỡ, chạy tay `kubectl create job --from=cronjob/<release>-partitions p-manual`.
 
 ## 5. Sự cố bảo mật (SEC-30)
-1. Cô lập: bật chế độ bảo trì (`core.maintenance`), chặn nguồn tấn công ở ingress/WAF.
+1. Cô lập: bật chế độ bảo trì (`webkit maintenance on`), chặn nguồn tấn công ở ingress/WAF. Bảo trì chỉ chặn thao tác ghi, không chặn đọc: user đang có phiên vẫn đọc được dữ liệu. Muốn cắt cả quyền đọc thì thu hồi phiên và token (bước 2) hoặc chặn ở ingress.
 2. Thu hồi: khoá user (IAM), thu hồi phiên và token; `reset-mfa EMAIL` để cấp lại MFA khi cần.
 3. Đổi khoá: xoay khoá ký/mã hoá (OPS-06, khoá có số phiên bản; khoá cũ chỉ để xác minh), đổi mật khẩu DB và `WEBKIT_SMTP_URL`, secret SSO.
 4. Giữ bằng chứng: xuất audit theo khoảng thời gian (AUD export), không sửa/xoá; sao snapshot DB.

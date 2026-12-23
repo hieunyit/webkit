@@ -64,7 +64,7 @@ check)
         }
         spread = cv(v[2, key, "ns/op"])
         printf "%-72s %12.0f %12.0f %14.0f %7.1f%%%s\n", key, median(v[2, key, "allocs/op"]), median(v[2, key, "B/op"]),
-          median(v[2, key, "ns/op"]), spread, spread >= 10 ? " noisy" : ""
+          median(v[2, key, "ns/op"]), spread, (spread >= 10 ? " noisy" : "")
       }
       if (!bad) print "ok: allocs/op within 1% and B/op within 10% of the baseline"
       exit bad

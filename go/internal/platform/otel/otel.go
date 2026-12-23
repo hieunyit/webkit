@@ -75,16 +75,16 @@ func Setup(ctx context.Context, cfg Config) (func(context.Context) error, error)
 	return tp.Shutdown, nil
 }
 
-// secretPathPrefix starts the paths whose rest is a credential: the presigned download token of
+// redactedPathPrefix starts the paths whose rest is a credential: the presigned download token of
 // GET /api/v1/files/{token} (core storage), which works for anyone who has it until it expires (COR-13).
-const secretPathPrefix = "/api/v1/files/"
+const redactedPathPrefix = "/api/v1/files/"
 
 // RedactPath returns p as access logs, panic logs and spans record it: the token after /api/v1/files/ is replaced by
 // [redacted] (any letter case, since the token would leak whether or not the request matched a route). Other paths
 // are returned unchanged.
 func RedactPath(p string) string {
-	if len(p) > len(secretPathPrefix) && strings.EqualFold(p[:len(secretPathPrefix)], secretPathPrefix) {
-		return p[:len(secretPathPrefix)] + "[redacted]"
+	if len(p) > len(redactedPathPrefix) && strings.EqualFold(p[:len(redactedPathPrefix)], redactedPathPrefix) {
+		return p[:len(redactedPathPrefix)] + "[redacted]"
 	}
 	return p
 }

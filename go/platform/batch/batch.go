@@ -42,6 +42,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -54,8 +55,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -595,7 +599,7 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 		return audits.Flush(tx)
 	})
 	module.RequestMemoFrom(ctx).Reset() // bindings or roles may have changed: drop memoized authz of this request
-	auditDenials(r, s.Deps().Audit, s.TargetType, batchID, denials)
+	auditDenials(r, s.Deps().Audit, s.Deps().Log, s.TargetType, batchID, denials)
 	switch {
 	case errors.Is(err, errRollback):
 		errs := make([]ItemError, 0, failed)
@@ -628,23 +632,21 @@ type denial struct {
 	err   *apierr.Error
 }
 
-// outcomeRecorder is implemented by the audit service: one entry in its own transaction (AUD-02).
-type outcomeRecorder interface {
-	RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-}
-
 // auditDenials records authz.permission_denied (result denied) for every object of the batch refused for lack of
 // right (AUD-02, COMPLIANCE v5 gap #1): actor from ctx, the batch_id, the object as target, its scope, and changes
 // {permission, route, code} like the router's own denial entry. It runs after the batch transaction ended, each
 // entry in its own transaction (RecordOutcome), so the entries survive an all_or_nothing rollback. A batch answers
 // 422 batch_failed or 200, never 403, so the router (serveAudited) never records these refusals a second time;
 // objects whose Apply already recorded its refusal (RecordOutcome marks the per-object Outcome) are skipped.
-func auditDenials(r *http.Request, a module.Audit, targetType string, batchID uuid.UUID, denials []denial) {
+func auditDenials(r *http.Request, a module.Audit, log *slog.Logger, targetType string, batchID uuid.UUID, denials []denial) {
 	if len(denials) == 0 {
 		return
 	}
-	rec, ok := a.(outcomeRecorder)
+	rec, ok := auditport.Outcome(a)
 	if !ok {
+		// The Deps.Audit of an isolated plugin forwards InTx only: the refusals are not audited, but not silently.
+		besteffort.Do(wklog.WithLogger(r.Context(), log), besteffort.OpDeniedAudit,
+			errors.New("Deps.Audit cannot record outcomes"), "target_type", targetType)
 		return
 	}
 	route := r.URL.Path
@@ -669,7 +671,9 @@ func auditDenials(r *http.Request, a module.Audit, targetType string, batchID uu
 		if p, ok := d.err.Extra["required_permission"].(string); ok && p != "" {
 			entry.Changes["permission"] = p
 		}
-		_ = rec.RecordOutcome(ctx, "denied", entry) // never masks the response
+		// Never masks the response.
+		besteffort.Do(wklog.WithLogger(ctx, log), besteffort.OpDeniedAudit,
+			rec.RecordOutcome(ctx, "denied", entry), "target_type", targetType)
 	}
 }
 

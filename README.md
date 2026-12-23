@@ -195,7 +195,8 @@ kubeconform, actionlint, gitleaks, govulncheck, gosec, OSV-Scanner, npm audit, g
 - Các quyết định thiết kế và đánh đổi (kể cả thay đổi phá vỡ API): [docs/DECISIONS.md](docs/DECISIONS.md).
 - Production (`app.deploy_env=production`, mặc định) bắt buộc `sslmode=verify-full`, SMTP STARTTLS và `WEBKIT_KEYS_PAGE_TOKEN`;
   khoá bí mật trong `webkit.yaml` làm app từ chối khởi động.
-- Báo lỗ hổng: theo `/.well-known/security.txt` do server phục vụ.
+- Báo lỗ hổng trong framework: theo [SECURITY.md](SECURITY.md) (báo cáo riêng tư trên GitHub, không mở issue công khai).
+  `/.well-known/security.txt` do server phục vụ là đầu mối của đơn vị vận hành một bản triển khai.
 
 ## Bố cục repo
 
@@ -216,6 +217,8 @@ Makefile             build/test/lint/gen-api qua Docker
 
 ## Tài liệu
 
+- [CONTRIBUTING.md](CONTRIBUTING.md): quy trình PR, kiểm tra trên máy và CI
+- [SECURITY.md](SECURITY.md): báo lỗ hổng, phiên bản được hỗ trợ
 - [Context CLI và Developer MCP](docs/ai/DEVELOPER-MCP.md) tra cứu cục bộ SDK, component, OpenAPI và capability theo yêu cầu.
 - [Hướng dẫn AI Agent](docs/ai/INDEX.md) giúp chọn tài liệu, mã mẫu và lệnh kiểm tra theo nhiệm vụ.
 
@@ -231,3 +234,8 @@ Makefile             build/test/lint/gen-api qua Docker
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): ma trận tương thích và chính sách version
 - [docs/RELEASING.md](docs/RELEASING.md): quy trình phát hành (chưa kích hoạt)
 - [CHANGELOG.md](CHANGELOG.md)
+
+## Giấy phép
+
+Repo này **chưa được cấp phép**: chưa có file `LICENSE`, và chủ dự án chưa chọn giấy phép. Việc mã nguồn đọc được
+không cấp cho bạn quyền sử dụng, sửa đổi hay phân phối lại.

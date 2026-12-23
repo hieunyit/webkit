@@ -11,7 +11,10 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/module"
 )
@@ -68,15 +71,13 @@ func (m *Module) auditIDTokenInvalid(r *http.Request, provider, stage string, er
 	if m.svc == nil || !idTokenAuditAllowed(provider, time.Now()) {
 		return
 	}
-	rec, ok := m.svc.Audit.(interface {
-		RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-	})
+	rec, ok := auditport.Outcome(m.svc.Audit)
 	if !ok {
 		return
 	}
 	ctx := r.Context()
 	actx := actorctx.With(context.WithoutCancel(ctx), module.Actor{SubjectType: "system", IP: m.svc.ClientIP(r), RequestID: apierr.RequestID(ctx)})
-	_ = rec.RecordOutcome(actx, "failure", module.AuditEntry{Action: "sso.id_token_invalid", TargetType: "idp", Changes: map[string]any{
+	besteffort.Do(wklog.WithLogger(actx, m.svc.Log), besteffort.OpSSOAudit, rec.RecordOutcome(actx, "failure", module.AuditEntry{Action: "sso.id_token_invalid", TargetType: "idp", Changes: map[string]any{
 		"provider": provider, "stage": stage, "reason": idTokenFailureReason(err),
-	}})
+	}}), "provider", provider)
 }

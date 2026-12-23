@@ -17,7 +17,10 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/module"
 )
@@ -345,10 +348,9 @@ func (c *collector) guard(spec module.RouteSpec, info module.RouteInfo, h http.H
 				}
 				if denied != "" { // AUD-02: record permission_denied for writes only (denied reads: log/metric)
 					err = apierr.PermissionDenied(denied)
-					if rd, ok := app.deps.Audit.(interface {
-						RecordDenied(context.Context, string, *module.ScopeRef) error
-					}); ok && auditDenied(r) {
-						_ = rd.RecordDenied(r.Context(), denied, scope)
+					if rd, ok := auditport.Denied(app.deps.Audit); ok && auditDenied(r) {
+						besteffort.Do(wklog.WithLogger(r.Context(), app.log), besteffort.OpDeniedAudit,
+							rd.RecordDenied(r.Context(), denied, scope), "permission", denied)
 					}
 				}
 				apierr.Write(w, r, err)
@@ -403,10 +405,9 @@ func (app *App) holdsAnywhere(ctx context.Context, perms []string, record bool) 
 	if len(perms) > 0 {
 		denied = perms[0]
 	}
-	if rd, ok := app.deps.Audit.(interface {
-		RecordDenied(context.Context, string, *module.ScopeRef) error
-	}); ok && denied != "" && record {
-		_ = rd.RecordDenied(ctx, denied, nil)
+	if rd, ok := auditport.Denied(app.deps.Audit); ok && denied != "" && record {
+		besteffort.Do(wklog.WithLogger(ctx, app.log), besteffort.OpDeniedAudit,
+			rd.RecordDenied(ctx, denied, nil), "permission", denied)
 	}
 	return apierr.PermissionDenied(denied)
 }
