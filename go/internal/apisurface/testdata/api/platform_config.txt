@@ -65,6 +65,7 @@ field SSOProviderConfig.IPRanges []string "yaml:\"ip_ranges\" json:\"ip_ranges\"
 field SSOProviderConfig.Issuer string "yaml:\"issuer\" json:\"issuer\""
 field SSOProviderConfig.Name string "yaml:\"name\" json:\"name\""
 field SSOProviderConfig.Scopes []string "yaml:\"scopes\" json:\"scopes\""
+field ValidationError.Problems []string
 field Warning.Key string
 field Warning.Line int
 field Warning.Message string
@@ -97,6 +98,7 @@ method (*Section) Int(string, int) int
 method (*Section) Keys() []string
 method (*Section) Root() *Config
 method (*Section) String(string, string) string
+method (*ValidationError) Error() string
 method (DeployEnv) AllowsDerivedSecrets() bool
 method (KeySpec) Env() string
 type Config struct
@@ -107,5 +109,6 @@ type IntegrationHost struct
 type KeySpec comparable struct
 type SSOProviderConfig struct
 type Section comparable struct
+type ValidationError struct
 type Warning comparable struct
 var DeployEnvs []DeployEnv
