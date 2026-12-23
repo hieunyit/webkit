@@ -5,7 +5,9 @@
 # Usage: PERF_DB=... PERF_OUT=... BASE=http://localhost:<port> tools/perf/chain-bench.sh <label>   (server running, hash_chain on)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-L=${1:-chain}; OUT=${PERF_OUT:-.orch/g6}; DB=${PERF_DB:-webkit_g6}; RUNS=${RUNS:-3}; DUR=${DUR:-20}
+. tools/perf/guard.sh
+DB=${PERF_DB:-webkit_g6}; perf_guard_db "$DB"   # PRF-07: before any psql or load
+L=${1:-chain}; OUT=${PERF_OUT:-.orch/g6}; RUNS=${RUNS:-3}; DUR=${DUR:-20}
 for v in ${VUS_LIST:-10 40 80}; do
   for i in $(seq 1 "$RUNS"); do
     ( for _ in $(seq 1 "$DUR"); do docker compose exec -T db psql -X -U webkit "$DB" -Atc \

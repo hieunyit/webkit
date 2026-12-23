@@ -1,9 +1,10 @@
 GO_IMG ?= golang:1.26
-DOCKER_GO = docker run --rm -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e WEBKIT_TEST_DB -e WEBKIT_TEST_REDIS $(GO_IMG)
+DOCKER_GO = docker run --rm -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e WEBKIT_TEST_DB -e WEBKIT_TEST_DB_URL -e WEBKIT_TEST_ALLOW_DROP -e WEBKIT_TEST_REQUIRE_DB -e WEBKIT_TEST_REDIS $(GO_IMG)
 
 .PHONY: build test lint tidy db
 build: ; $(DOCKER_GO) sh -c 'go build ./... && go vet ./...'
-test: ; $(DOCKER_GO) go test ./...
+# packages share one database, so they run one at a time when WEBKIT_TEST_DB is set
+test: ; $(DOCKER_GO) go test $(if $(or $(WEBKIT_TEST_DB),$(WEBKIT_TEST_DB_URL)),-p 1) ./...
 lint: ; $(DOCKER_GO) sh -c 'find . -type d \( -name .git -o -name .orch -o -name node_modules \) -prune -o -name "*.go" -print0 | xargs -0 gofmt -l | tee /dev/stderr | (! read -r _) && go vet ./...' && $(MAKE) golangci
 # golangci-lint v2 pinned, built with the repo's Go (the official image lags behind go 1.26); config: .golangci.yml
 GOLANGCI_VERSION ?= v2.6.2

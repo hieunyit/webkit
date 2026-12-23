@@ -1,0 +1,3 @@
+# Go tests allowed to skip for missing infrastructure in CI (checked by tools/go-skipcheck.py).
+# Format: <package import path>.<TestName>   # reason (mandatory). The module prefix github.com/hieunyit/webkit/ may
+# be omitted. Changes need owner review (CODEOWNERS).

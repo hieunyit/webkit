@@ -7,7 +7,7 @@
 
 ## Đầu vào
 - docs/review-ext/EXTERNAL-5.md: bản đánh giá, **chưa xác minh**.
-- Spec: docs/spec.txt.
+- Spec: docs/spec.md.
 - Mockup: "Mockup giao diện chuẩn webkit.html".
 - Các quyết định đã chốt: docs/DECISIONS.md.
 
