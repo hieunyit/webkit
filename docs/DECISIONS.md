@@ -277,7 +277,7 @@ Bảng đổi hash, dùng cho các tài liệu còn ghi hash cũ (COMPLIANCE v3�
   - Đã thêm cho POST /users/{id}:sendPasswordReset và PUT /privacy-notice.
   - Với PUT /privacy-notice, If-Match là version của thông báo hiện hành và được so dưới advisory lock. Lần phát hành đầu tiên (chưa có thông báo) không cần If-Match.
 - **Idempotency:** dấu vân tay gồm method, path và query thô (khi có query), cùng caller và body.
-- **ID sai định dạng trên path → 404 not_found** ở mọi handler và ở reqvalidate, ở mọi chế độ. Lý do: spec.txt không quy định, và một id không parse được cũng không trỏ tới đối tượng nào, giống id không tồn tại.
+- **ID sai định dạng trên path → 404 not_found** ở mọi handler và ở reqvalidate, ở mọi chế độ. Lý do: spec.md không quy định, và một id không parse được cũng không trỏ tới đối tượng nào, giống id không tồn tại.
 - **Vị trí `dry_run`.**
   - Custom method (POST `:verb`, ví dụ `:archive`) nhận `dry_run: true` trong body, theo spec 1.4.
   - PATCH nhận `?dry_run=true` trên query, vì body PATCH là merge patch của chính đối tượng nên không được chứa trường điều khiển (PATCH /roles).
@@ -286,7 +286,7 @@ Bảng đổi hash, dùng cho các tài liệu còn ghi hash cũ (COMPLIANCE v3�
 - **`:batchInvite` giữ 201 `{items}`.** Đây là thao tác tạo mới (x-batch-creates), không tác động lên đối tượng có sẵn theo id. Lỗi là 422 validation_failed với pointer `/items/<i>/...` như POST /users, và client cần các User vừa tạo (id, version). BatchResult (200, kết quả theo id có sẵn) không mô tả được việc này.
 - **PATCH /role-bindings/{id}:** `expires_at` có ba trạng thái: không gửi là giữ nguyên, `null` là bỏ hạn, thời điểm là đặt hạn mới. `{}` trả binding hiện tại (vẫn kiểm quyền và If-Match).
 - **GET /me/permissions:** `scope=<module>.<type>:<id>` như mọi endpoint, dạng cũ `module:type:id` vẫn nhận. Scope trả về là ScopeRef `{module, type, id, name, path?}`, trong đó `name` là `""` khi module không đặt tên.
-- **POST /users/{id}:disable không có `dry_run`** (B1; N5 đã gỡ khỏi spec, O1 giữ nguyên). spec.txt 1.4 chỉ bắt buộc `dry_run` cho thao tác có hậu quả rộng như `:move`, `:archive`. `:disable` tác động lên một người dùng: hậu quả (binding, nhóm, quyền sở hữu bị gỡ) xem trước được qua GET /users/{id}/effective-permissions. Handler từ chối trường lạ (422 unknown_field), nên spec và handler khớp nhau. Nếu sau này cần thì thêm `dry_run` vào body theo quy tắc vị trí ở trên.
+- **POST /users/{id}:disable không có `dry_run`** (B1; N5 đã gỡ khỏi spec, O1 giữ nguyên). spec.md 1.4 chỉ bắt buộc `dry_run` cho thao tác có hậu quả rộng như `:move`, `:archive`. `:disable` tác động lên một người dùng: hậu quả (binding, nhóm, quyền sở hữu bị gỡ) xem trước được qua GET /users/{id}/effective-permissions. Handler từ chối trường lạ (422 unknown_field), nên spec và handler khớp nhau. Nếu sau này cần thì thêm `dry_run` vào body theo quy tắc vị trí ở trên.
 
 ## 2026-12-20 (P2): Cách ly plugin ở tầng Postgres
 - **Role plugin sở hữu các object trong schema `<id>`, không sở hữu chính schema.** Thiết kế 1.9.2 ghi "role chỉ sở hữu schema `<id>`". P2 chọn mức chặt hơn:

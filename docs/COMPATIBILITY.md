@@ -9,7 +9,7 @@ Mọi giá trị dưới đây lấy từ file trong repo (cột "Nguồn"). Khi
 |---|---|---|---|
 | Go | ≥ 1.26.0 | 1.26 (`golang:1.26`, `golang:1.26-alpine`) | `go.mod` (`go 1.26.0`), `Makefile` (`GO_IMG`), `deploy/Dockerfile`, CI `GO_VERSION` |
 | golangci-lint | v2.6.2 | v2.6.2 | `Makefile` (`GOLANGCI_VERSION`), CI |
-| PostgreSQL | 16 trở lên | 16 (`postgres:16`, `postgres:16-alpine`) | `docker-compose.yml`, CI service, `docs/spec.txt` ("PostgreSQL 16+") |
+| PostgreSQL | 16 trở lên | 16 (`postgres:16`, `postgres:16-alpine`) | `docker-compose.yml`, CI service, `docs/spec.md` ("PostgreSQL 16+") |
 | Extension Postgres | `ltree`, `pg_trgm`, `citext` (contrib) | như trên | `go/internal/migrations/core/202612010000_init.sql` |
 | Driver / migration | pgx v5.13, goose v3.30 | | `go.mod` |
 | Kiến trúc image | `linux/amd64`, binary tĩnh (`CGO_ENABLED=0`), runtime `distroless/static-debian12:nonroot` | | `deploy/Dockerfile` |

@@ -1,7 +1,7 @@
 # Báo cáo tuân thủ thiết kế webkit 1.0 (C1)
 
 - Ngày kiểm: 2026-12-11.
-- Đối chiếu với `docs/spec.txt`: dòng 1–1209 là chuẩn khung, từ 1210 là tab Chuẩn API.
+- Đối chiếu với `docs/archive/spec-2026-12-12.txt` (bản lưu trữ lúc kiểm; nguồn hiện hành là `docs/spec.md`): dòng 1–1209 là chuẩn khung, từ 1210 là tab Chuẩn API.
 - Đây là kiểm toán **chỉ đọc**. Kết luận dựa trên code thật (grep, đọc file), kèm:
   - chạy `eslint`, `check-i18n` ở `web/`;
   - chạy Spectral trên `api/core.openapi.yaml`;
