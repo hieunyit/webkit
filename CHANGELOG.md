@@ -5,6 +5,7 @@ version theo [SemVer](https://semver.org/) (chính sách: [docs/COMPATIBILITY.md
 Go module `github.com/hieunyit/webkit` và các gói npm `@hieunyit/webkit-*` cùng version trong 1.x. **Trạng thái: chưa phát
 hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 1.0.0, changelog của gói npm sinh bằng changesets
 (`web/.changeset`); file này tổng hợp cho cả repo.
+Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/upgrading.md](docs/guides/upgrading.md).
 
 ## [Unreleased]
 
