@@ -52,7 +52,6 @@ type ctxKey int
 const (
 	uaKey ctxKey = iota + 1
 	scopeKey
-	batchKey
 	actorInfoKey
 )
 
@@ -67,72 +66,34 @@ func WithUserAgent(ctx context.Context, ua string) context.Context {
 func WithScope(ctx context.Context, s *module.ScopeRef) context.Context {
 	return context.WithValue(ctx, scopeKey, s)
 }
+
+// WithBatchID, Deferred and WithDeferred live in go/internal/platform/auditport, so go/platform/batch can use them
+// without importing this package (ARC-11). The names below keep the core callers unchanged.
 func WithBatchID(ctx context.Context, id uuid.UUID) context.Context {
-	return context.WithValue(ctx, batchKey, id)
+	return auditport.WithBatchID(ctx, id)
 }
 
-// Deferred buffers the audit entries written with a context from WithDeferred (J1, go/platform/batch): a batch
-// would otherwise take the chain head (FOR UPDATE) at its first object and hold it, blocking every audit write in
-// the system and deadlocking with single-object writes that lock their row first and the chain head last. The batch
-// drops the entries of objects that roll back (Truncate) and appends the rest at the end (Flush), in its
-// transaction: the chain head is held only for those last appends, one entry per object as before.
-type Deferred struct{ items []deferred }
-
-type deferred struct {
-	ctx    context.Context
-	e      module.AuditEntry
-	svc    *Service
-	plugin string
-}
-
-type deferKey struct{}
+// Deferred is auditport.Deferred.
+type Deferred = auditport.Deferred
 
 // WithDeferred makes audit.Service.InTx buffer entries into d instead of writing them.
 func WithDeferred(ctx context.Context, d *Deferred) context.Context {
-	return context.WithValue(ctx, deferKey{}, d)
+	return auditport.WithDeferred(ctx, d)
 }
 
-// Len is the number of buffered entries (a mark for Truncate).
-func (d *Deferred) Len() int { return len(d.items) }
-
-// Truncate drops the entries buffered after mark (an object rolled back to its savepoint).
-func (d *Deferred) Truncate(mark int) {
-	clear(d.items[mark:])
-	d.items = d.items[:mark]
-}
-
-// Flush writes the buffered entries in tx, in order, with the context each was written with. Q1: every entry is
-// prepared (redaction, digests) and the outbox events inserted before the chain head is locked; the head is then locked once and all
-// core entries go out in one pgx batch, so the lock is held for two round trips plus commit whatever the entry count.
-func (d *Deferred) Flush(tx pgx.Tx) error {
-	var run []prepared
-	var svc *Service
-	flush := func() error {
-		if len(run) == 0 {
-			return nil
-		}
-		err := svc.appendPrepared(context.WithValue(run[0].ctx, deferKey{}, (*Deferred)(nil)), tx, run)
-		run = run[:0]
-		return err
-	}
-	for _, it := range d.items {
-		if it.svc != svc {
-			if err := flush(); err != nil {
-				return err
-			}
-			svc = it.svc
-		}
-		p, err := it.svc.prepare(context.WithValue(it.ctx, deferKey{}, (*Deferred)(nil)), it.e, it.plugin)
+// WriteDeferred writes a run of buffered entries (Deferred.Flush). Q1: every entry is prepared (redaction, digests)
+// and the outbox events inserted before the chain head is locked; the head is then locked once and all core entries go
+// out in one pgx batch, so the lock is held for two round trips plus commit whatever the entry count.
+func (s *Service) WriteDeferred(tx pgx.Tx, entries []auditport.DeferredEntry) error {
+	run := make([]prepared, 0, len(entries))
+	for _, it := range entries {
+		p, err := s.prepare(it.Ctx, it.Entry, it.Plugin)
 		if err != nil {
 			return err
 		}
 		run = append(run, p)
 	}
-	if err := flush(); err != nil {
-		return err
-	}
-	d.items = nil
-	return nil
+	return s.appendPrepared(entries[0].Ctx, tx, run)
 }
 
 func WithActorInfo(ctx context.Context, name, email string) context.Context {
@@ -482,8 +443,8 @@ func (s *Service) inTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry, plug
 	if tx == nil {
 		return errors.New("audit.InTx requires an active transaction")
 	}
-	if d, ok := ctx.Value(deferKey{}).(*Deferred); ok && d != nil { // J1: appended at the end of the batch
-		d.items = append(d.items, deferred{ctx: ctx, e: e, svc: s, plugin: plugin})
+	if d := auditport.DeferredFrom(ctx); d != nil { // J1: appended at the end of the batch
+		d.Add(s, auditport.DeferredEntry{Ctx: ctx, Entry: e, Plugin: plugin})
 		return nil
 	}
 	p, err := s.prepare(ctx, e, plugin)
@@ -592,7 +553,7 @@ func (s *Service) prepare(ctx context.Context, e module.AuditEntry, plugin strin
 	}
 
 	var batchID *uuid.UUID
-	if bid, ok := ctx.Value(batchKey).(uuid.UUID); ok && bid != uuid.Nil {
+	if bid, ok := auditport.BatchID(ctx); ok && bid != uuid.Nil {
 		b := bid
 		batchID = &b
 	}
@@ -923,6 +884,7 @@ func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymiz
 var (
 	_ auditport.OutcomeRecorder = (*Service)(nil)
 	_ auditport.DeniedRecorder  = (*Service)(nil)
+	_ auditport.DeferredWriter  = (*Service)(nil)
 )
 
 // RecordOutcome writes one audit entry in its own transaction for events that have no business tx to join:
