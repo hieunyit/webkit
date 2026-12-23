@@ -907,14 +907,20 @@ func (m *Module) handlePersonalData(w http.ResponseWriter, r *http.Request) {
 		bundle["modules"] = m.modulePersonalData(ctx, a.ID)
 	}
 
-	if m.svc.Audit != nil && m.svc.Tx != nil {
-		_ = m.svc.Tx.WithTx(ctx, func(tx pgx.Tx) error {
-			return m.svc.Audit.InTx(ctx, tx, module.AuditEntry{
-				Action:     "privacy.personal_data.export",
-				TargetType: "user",
-				TargetID:   a.ID,
-			})
+	// Fail closed (CQ-03): personal data never leaves without its audit entry.
+	if m.svc.Audit == nil || m.svc.Tx == nil {
+		httpx.Fail(w, r, apierr.Internal(errors.New("privacy: no audit writer for the personal data export")))
+		return
+	}
+	if err := m.svc.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		return m.svc.Audit.InTx(ctx, tx, module.AuditEntry{
+			Action:     "privacy.personal_data.export",
+			TargetType: "user",
+			TargetID:   a.ID,
 		})
+	}); err != nil {
+		httpx.Fail(w, r, apierr.Internal(fmt.Errorf("privacy: audit personal data export: %w", err)))
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

@@ -15,7 +15,10 @@ import (
 	"fmt"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"log/slog"
 	"net/http"
 	"os"
 	"slices"
@@ -49,7 +52,6 @@ type ctxKey int
 const (
 	uaKey ctxKey = iota + 1
 	scopeKey
-	batchKey
 	actorInfoKey
 )
 
@@ -64,72 +66,34 @@ func WithUserAgent(ctx context.Context, ua string) context.Context {
 func WithScope(ctx context.Context, s *module.ScopeRef) context.Context {
 	return context.WithValue(ctx, scopeKey, s)
 }
+
+// WithBatchID, Deferred and WithDeferred live in go/internal/platform/auditport, so go/platform/batch can use them
+// without importing this package (ARC-11). The names below keep the core callers unchanged.
 func WithBatchID(ctx context.Context, id uuid.UUID) context.Context {
-	return context.WithValue(ctx, batchKey, id)
+	return auditport.WithBatchID(ctx, id)
 }
 
-// Deferred buffers the audit entries written with a context from WithDeferred (J1, go/platform/batch): a batch
-// would otherwise take the chain head (FOR UPDATE) at its first object and hold it, blocking every audit write in
-// the system and deadlocking with single-object writes that lock their row first and the chain head last. The batch
-// drops the entries of objects that roll back (Truncate) and appends the rest at the end (Flush), in its
-// transaction: the chain head is held only for those last appends, one entry per object as before.
-type Deferred struct{ items []deferred }
-
-type deferred struct {
-	ctx    context.Context
-	e      module.AuditEntry
-	svc    *Service
-	plugin string
-}
-
-type deferKey struct{}
+// Deferred is auditport.Deferred.
+type Deferred = auditport.Deferred
 
 // WithDeferred makes audit.Service.InTx buffer entries into d instead of writing them.
 func WithDeferred(ctx context.Context, d *Deferred) context.Context {
-	return context.WithValue(ctx, deferKey{}, d)
+	return auditport.WithDeferred(ctx, d)
 }
 
-// Len is the number of buffered entries (a mark for Truncate).
-func (d *Deferred) Len() int { return len(d.items) }
-
-// Truncate drops the entries buffered after mark (an object rolled back to its savepoint).
-func (d *Deferred) Truncate(mark int) {
-	clear(d.items[mark:])
-	d.items = d.items[:mark]
-}
-
-// Flush writes the buffered entries in tx, in order, with the context each was written with. Q1: every entry is
-// prepared (redaction, digests, outbox event) before the chain head is locked; the head is then locked once and all
-// core entries go out in one pgx batch, so the lock is held for two round trips plus commit whatever the entry count.
-func (d *Deferred) Flush(tx pgx.Tx) error {
-	var run []prepared
-	var svc *Service
-	flush := func() error {
-		if len(run) == 0 {
-			return nil
-		}
-		err := svc.appendPrepared(context.WithValue(run[0].ctx, deferKey{}, (*Deferred)(nil)), tx, run)
-		run = run[:0]
-		return err
-	}
-	for _, it := range d.items {
-		if it.svc != svc {
-			if err := flush(); err != nil {
-				return err
-			}
-			svc = it.svc
-		}
-		p, err := it.svc.prepare(context.WithValue(it.ctx, deferKey{}, (*Deferred)(nil)), tx, it.e, it.plugin)
+// WriteDeferred writes a run of buffered entries (Deferred.Flush). Q1: every entry is prepared (redaction, digests)
+// and the outbox events inserted before the chain head is locked; the head is then locked once and all core entries go
+// out in one pgx batch, so the lock is held for two round trips plus commit whatever the entry count.
+func (s *Service) WriteDeferred(tx pgx.Tx, entries []auditport.DeferredEntry) error {
+	run := make([]prepared, 0, len(entries))
+	for _, it := range entries {
+		p, err := s.prepare(it.Ctx, it.Entry, it.Plugin)
 		if err != nil {
 			return err
 		}
 		run = append(run, p)
 	}
-	if err := flush(); err != nil {
-		return err
-	}
-	d.items = nil
-	return nil
+	return s.appendPrepared(entries[0].Ctx, tx, run)
 }
 
 func WithActorInfo(ctx context.Context, name, email string) context.Context {
@@ -398,6 +362,7 @@ type Service struct {
 	HMACKey        []byte
 	TamperEvidence bool
 	ForwardEvents  bool
+	Log            *slog.Logger // nil = slog.Default()
 	// OnForged is called (outside the transaction) with the plugin id of a queued plugin entry whose entry MAC does
 	// not verify (P7): the app feeds it to the plugin's breaker.
 	OnForged func(plugin string)
@@ -478,11 +443,11 @@ func (s *Service) inTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry, plug
 	if tx == nil {
 		return errors.New("audit.InTx requires an active transaction")
 	}
-	if d, ok := ctx.Value(deferKey{}).(*Deferred); ok && d != nil { // J1: appended at the end of the batch
-		d.items = append(d.items, deferred{ctx: ctx, e: e, svc: s, plugin: plugin})
+	if d := auditport.DeferredFrom(ctx); d != nil { // J1: appended at the end of the batch
+		d.Add(s, auditport.DeferredEntry{Ctx: ctx, Entry: e, Plugin: plugin})
 		return nil
 	}
-	p, err := s.prepare(ctx, tx, e, plugin)
+	p, err := s.prepare(ctx, e, plugin)
 	if err != nil {
 		return err
 	}
@@ -496,11 +461,12 @@ type prepared struct {
 	plugin    string
 	row       store.AppendChainedEventParams
 	sanitized map[string]any
+	forward   map[string]any // core.audit.recorded payload; nil when the entry is not forwarded from here
 }
 
 // prepare validates e and builds its row: actor, scope, redaction, canonical changes, PII digest. For a core entry it
-// also publishes core.audit.recorded (outbox insert), so that statement is not inside the head lock either.
-func (s *Service) prepare(ctx context.Context, tx pgx.Tx, e module.AuditEntry, plugin string) (prepared, error) {
+// also builds the core.audit.recorded payload that appendPrepared publishes.
+func (s *Service) prepare(ctx context.Context, e module.AuditEntry, plugin string) (prepared, error) {
 	if e.Action == "" {
 		return prepared{}, errors.New("audit action is required")
 	}
@@ -587,7 +553,7 @@ func (s *Service) prepare(ctx context.Context, tx pgx.Tx, e module.AuditEntry, p
 	}
 
 	var batchID *uuid.UUID
-	if bid, ok := ctx.Value(batchKey).(uuid.UUID); ok && bid != uuid.Nil {
+	if bid, ok := auditport.BatchID(ctx); ok && bid != uuid.Nil {
 		b := bid
 		batchID = &b
 	}
@@ -615,10 +581,11 @@ func (s *Service) prepare(ctx context.Context, tx pgx.Tx, e module.AuditEntry, p
 		Reason: e.Reason, BatchID: batchID, RequestID: reqID, PiiDigest: piiDigest,
 		Ip: ip, UserAgent: ua, ActorName: actorName, ActorEmail: actorEmail,
 	}
-	if plugin == "" {
-		s.publishRecorded(ctx, tx, id, e.Action, now, res)
+	p := prepared{ctx: ctx, plugin: plugin, row: row, sanitized: sanitized}
+	if plugin == "" && s.ForwardEvents && s.Events != nil && e.Action != "audit.forward" {
+		p.forward = map[string]any{"id": id, "action": e.Action, "occurred_at": now, "result": res}
 	}
-	return prepared{ctx: ctx, plugin: plugin, row: row, sanitized: sanitized}, nil
+	return p, nil
 }
 
 // appendPrepared writes prepared entries in order. Plugin entries go through core_api one by one (it locks the head
@@ -626,6 +593,7 @@ func (s *Service) prepare(ctx context.Context, tx pgx.Tx, e module.AuditEntry, p
 // in Go and appended in one statement (one entry) or one pgx batch (several): the lock is held for those two round
 // trips plus the rest of the caller's transaction (S1, Q1).
 func (s *Service) appendPrepared(ctx context.Context, tx pgx.Tx, items []prepared) error {
+	s.publishRecorded(ctx, tx, items) // outbox inserts, before the head is locked
 	q := store.New(tx)
 	var core []prepared
 	for _, it := range items {
@@ -752,12 +720,27 @@ func (s *Service) appendPlugin(ctx context.Context, tx pgx.Tx, plugin string, r 
 	return nil
 }
 
-func (s *Service) publishRecorded(ctx context.Context, tx pgx.Tx, id uuid.UUID, action string, at time.Time, res string) {
-	if s.ForwardEvents && s.Events != nil && action != "audit.forward" {
-		_ = s.Events.Publish(ctx, tx, "core.audit.recorded", map[string]any{
-			"id": id, "action": action, "occurred_at": at, "result": res,
-		})
+// publishRecorded queues core.audit.recorded for the forwarded entries of items. A failure does not fail the write:
+// the audit rows and their chain links must commit. All publishes share one savepoint (a savepoint per entry would
+// overflow PostgreSQL's 64 subtransaction cache in a full batch), so one SQL error drops the events of all items.
+func (s *Service) publishRecorded(ctx context.Context, tx pgx.Tx, items []prepared) {
+	var events []map[string]any
+	for _, it := range items {
+		if it.forward != nil {
+			events = append(events, it.forward)
+		}
 	}
+	if len(events) == 0 {
+		return
+	}
+	besteffort.Tx(wklog.WithLogger(ctx, s.Log), besteffort.OpAuditPublish, tx, func(sp pgx.Tx) error {
+		for _, ev := range events {
+			if err := s.Events.Publish(ctx, sp, "core.audit.recorded", ev); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, "records", len(events))
 }
 
 // VerifyChain validates the hash chain and pii_digest consistency (AUD-07).
@@ -900,6 +883,7 @@ func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymiz
 var (
 	_ auditport.OutcomeRecorder = (*Service)(nil)
 	_ auditport.DeniedRecorder  = (*Service)(nil)
+	_ auditport.DeferredWriter  = (*Service)(nil)
 )
 
 // RecordOutcome writes one audit entry in its own transaction for events that have no business tx to join:
@@ -908,6 +892,8 @@ var (
 func (s *Service) RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error {
 	e.Result = result
 	if result == ResultDenied {
+		// Marked before the write: a failed write is not retried by the router; the caller's besteffort metric is the
+		// signal.
 		apierr.MarkDeniedAudited(ctx) // the router does not record this refusal again (AUD-02, M1 gap #1)
 	}
 	run := func(tx pgx.Tx) error { return s.InTx(ctx, tx, e) }
@@ -1035,6 +1021,7 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	m.svc.Authz = d.Authz
 	m.svc.Users = d.Users
 	m.svc.Events = d.Events
+	m.svc.Log = d.Log
 	m.svc.Clock = d.Clock
 	var cfgKey string
 	if d.Config != nil {

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
@@ -17,10 +18,7 @@ import (
 // while waiting show up in the webkit_db_pool_* wait counters; every pool metric the Helm dashboard and alerts use is
 // exported. Needs Postgres.
 func TestP_P4a_PoolWaitMetrics(t *testing.T) {
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := db.ConnectWithOptions(ctx, dsn, db.Options{MaxConns: 1, MaxConnLifetime: time.Hour, MaxConnIdleTime: time.Minute, HealthCheckPeriod: time.Minute})
 	if err != nil {
