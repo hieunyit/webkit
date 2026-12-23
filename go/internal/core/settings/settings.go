@@ -468,7 +468,7 @@ func (s *Service) checkSMTP(v any) *apierr.FieldError {
 		return &e
 	}
 	if mode, _ := mp["tls_mode"].(string); mode == "none" && (s.Cfg == nil || !s.Cfg.IsDev()) {
-		e := apierr.Field("/core/smtp/tls_mode", "forbidden", "tls_mode=none is only allowed when app.deploy_env=dev (SEC-18)")
+		e := apierr.Field("/core/smtp/tls_mode", "forbidden", "tls_mode=none is only allowed when app.deploy_env=dev")
 		return &e
 	}
 	return nil

@@ -10,7 +10,9 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -47,7 +49,9 @@ func (app *App) serveAudited(w http.ResponseWriter, r *http.Request, info module
 	entry.TargetType, entry.TargetID = pathTarget(r, info.Path)
 	actx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
-	_ = rec.RecordOutcome(actx, "denied", entry) // never masks the response already written
+	// Never masks the response already written.
+	besteffort.Do(wklog.WithLogger(actx, app.log), besteffort.OpDeniedAudit,
+		rec.RecordOutcome(actx, "denied", entry), "route", info.Path)
 }
 
 // pathTarget names the object of the request from the last {x_id} wildcard of the route pattern holding a UUID:

@@ -15,7 +15,10 @@ import (
 	"fmt"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"log/slog"
 	"net/http"
 	"os"
 	"slices"
@@ -78,13 +81,13 @@ func WithDeferred(ctx context.Context, d *Deferred) context.Context {
 	return auditport.WithDeferred(ctx, d)
 }
 
-// WriteDeferred writes a run of buffered entries (Deferred.Flush). Q1: every entry is prepared (redaction, digests,
-// outbox event) before the chain head is locked; the head is then locked once and all core entries go out in one pgx
-// batch, so the lock is held for two round trips plus commit whatever the entry count.
+// WriteDeferred writes a run of buffered entries (Deferred.Flush). Q1: every entry is prepared (redaction, digests)
+// and the outbox events inserted before the chain head is locked; the head is then locked once and all core entries go
+// out in one pgx batch, so the lock is held for two round trips plus commit whatever the entry count.
 func (s *Service) WriteDeferred(tx pgx.Tx, entries []auditport.DeferredEntry) error {
 	run := make([]prepared, 0, len(entries))
 	for _, it := range entries {
-		p, err := s.prepare(it.Ctx, tx, it.Entry, it.Plugin)
+		p, err := s.prepare(it.Ctx, it.Entry, it.Plugin)
 		if err != nil {
 			return err
 		}
@@ -359,6 +362,7 @@ type Service struct {
 	HMACKey        []byte
 	TamperEvidence bool
 	ForwardEvents  bool
+	Log            *slog.Logger // nil = slog.Default()
 	// OnForged is called (outside the transaction) with the plugin id of a queued plugin entry whose entry MAC does
 	// not verify (P7): the app feeds it to the plugin's breaker.
 	OnForged func(plugin string)
@@ -443,7 +447,7 @@ func (s *Service) inTx(ctx context.Context, tx pgx.Tx, e module.AuditEntry, plug
 		d.Add(s, auditport.DeferredEntry{Ctx: ctx, Entry: e, Plugin: plugin})
 		return nil
 	}
-	p, err := s.prepare(ctx, tx, e, plugin)
+	p, err := s.prepare(ctx, e, plugin)
 	if err != nil {
 		return err
 	}
@@ -457,11 +461,12 @@ type prepared struct {
 	plugin    string
 	row       store.AppendChainedEventParams
 	sanitized map[string]any
+	forward   map[string]any // core.audit.recorded payload; nil when the entry is not forwarded from here
 }
 
 // prepare validates e and builds its row: actor, scope, redaction, canonical changes, PII digest. For a core entry it
-// also publishes core.audit.recorded (outbox insert), so that statement is not inside the head lock either.
-func (s *Service) prepare(ctx context.Context, tx pgx.Tx, e module.AuditEntry, plugin string) (prepared, error) {
+// also builds the core.audit.recorded payload that appendPrepared publishes.
+func (s *Service) prepare(ctx context.Context, e module.AuditEntry, plugin string) (prepared, error) {
 	if e.Action == "" {
 		return prepared{}, errors.New("audit action is required")
 	}
@@ -576,10 +581,11 @@ func (s *Service) prepare(ctx context.Context, tx pgx.Tx, e module.AuditEntry, p
 		Reason: e.Reason, BatchID: batchID, RequestID: reqID, PiiDigest: piiDigest,
 		Ip: ip, UserAgent: ua, ActorName: actorName, ActorEmail: actorEmail,
 	}
-	if plugin == "" {
-		s.publishRecorded(ctx, tx, id, e.Action, now, res)
+	p := prepared{ctx: ctx, plugin: plugin, row: row, sanitized: sanitized}
+	if plugin == "" && s.ForwardEvents && s.Events != nil && e.Action != "audit.forward" {
+		p.forward = map[string]any{"id": id, "action": e.Action, "occurred_at": now, "result": res}
 	}
-	return prepared{ctx: ctx, plugin: plugin, row: row, sanitized: sanitized}, nil
+	return p, nil
 }
 
 // appendPrepared writes prepared entries in order. Plugin entries go through core_api one by one (it locks the head
@@ -587,6 +593,7 @@ func (s *Service) prepare(ctx context.Context, tx pgx.Tx, e module.AuditEntry, p
 // in Go and appended in one statement (one entry) or one pgx batch (several): the lock is held for those two round
 // trips plus the rest of the caller's transaction (S1, Q1).
 func (s *Service) appendPrepared(ctx context.Context, tx pgx.Tx, items []prepared) error {
+	s.publishRecorded(ctx, tx, items) // outbox inserts, before the head is locked
 	q := store.New(tx)
 	var core []prepared
 	for _, it := range items {
@@ -713,12 +720,27 @@ func (s *Service) appendPlugin(ctx context.Context, tx pgx.Tx, plugin string, r 
 	return nil
 }
 
-func (s *Service) publishRecorded(ctx context.Context, tx pgx.Tx, id uuid.UUID, action string, at time.Time, res string) {
-	if s.ForwardEvents && s.Events != nil && action != "audit.forward" {
-		_ = s.Events.Publish(ctx, tx, "core.audit.recorded", map[string]any{
-			"id": id, "action": action, "occurred_at": at, "result": res,
-		})
+// publishRecorded queues core.audit.recorded for the forwarded entries of items. A failure does not fail the write:
+// the audit rows and their chain links must commit. All publishes share one savepoint (a savepoint per entry would
+// overflow PostgreSQL's 64 subtransaction cache in a full batch), so one SQL error drops the events of all items.
+func (s *Service) publishRecorded(ctx context.Context, tx pgx.Tx, items []prepared) {
+	var events []map[string]any
+	for _, it := range items {
+		if it.forward != nil {
+			events = append(events, it.forward)
+		}
 	}
+	if len(events) == 0 {
+		return
+	}
+	besteffort.Tx(wklog.WithLogger(ctx, s.Log), besteffort.OpAuditPublish, tx, func(sp pgx.Tx) error {
+		for _, ev := range events {
+			if err := s.Events.Publish(ctx, sp, "core.audit.recorded", ev); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, "records", len(events))
 }
 
 // VerifyChain validates the hash chain and pii_digest consistency (AUD-07).
@@ -871,6 +893,8 @@ var (
 func (s *Service) RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error {
 	e.Result = result
 	if result == ResultDenied {
+		// Marked before the write: a failed write is not retried by the router; the caller's besteffort metric is the
+		// signal.
 		apierr.MarkDeniedAudited(ctx) // the router does not record this refusal again (AUD-02, M1 gap #1)
 	}
 	run := func(tx pgx.Tx) error { return s.InTx(ctx, tx, e) }
@@ -998,6 +1022,7 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	m.svc.Authz = d.Authz
 	m.svc.Users = d.Users
 	m.svc.Events = d.Events
+	m.svc.Log = d.Log
 	m.svc.Clock = d.Clock
 	var cfgKey string
 	if d.Config != nil {
