@@ -8,7 +8,9 @@
 # Data: tools/perf/setup.sh, optionally tools/perf/seed_scale.sql (2M audit events, hot tables).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-L=${1:-run}; DB=${PERF_DB:-webkit_g6}; OUT=${PERF_OUT:-.orch/g6}; mkdir -p "$OUT"
+. tools/perf/guard.sh
+DB=${PERF_DB:-webkit_g6}; perf_guard_db "$DB"   # PRF-07: before any psql
+L=${1:-run}; OUT=${PERF_OUT:-.orch/g6}; mkdir -p "$OUT"
 PSQL="docker compose exec -T db psql -X -U webkit $DB"
 BIG=$($PSQL -Atc "SELECT string_agg(c.relname, ',') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND c.relkind IN ('r','p') AND c.reltuples >= ${MIN_ROWS:-5000}")

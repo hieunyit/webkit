@@ -92,6 +92,8 @@ type Service struct {
 	wake atomic.Pointer[waker]
 
 	lastReclaim     atomic.Int64 // unix nanos of the last lease reclaim (throttled, S2)
+	unknownSchedMu  sync.Mutex
+	unknownSchedLog map[string]time.Time // schedule rows this build does not register -> when last logged
 	redisGroupReady atomic.Bool
 	// DeliveryLease bounds how long an event delivery may stay 'running' before the dispatcher reclaims it (N2,
 	// default 10m): the dispatcher was killed or the handler hangs. The attempt counts; backoff then applies.
@@ -767,15 +769,27 @@ func (s *Service) SyncSchedules(ctx context.Context) error {
 	return nil
 }
 
-// TickSchedules enqueues any due cron schedules safely across replicas via SKIP LOCKED.
+// unknownScheduleLogEvery bounds the log line about a schedule row whose job this build does not register.
+const unknownScheduleLogEvery = 10 * time.Minute
+
+// TickSchedules enqueues any due cron schedules safely across replicas via SKIP LOCKED. A row whose job this build
+// does not register (a newer build's job after a rollback) is neither run nor deleted nor allowed to block the other
+// rows: it is left as it is, so the newer build finds it again, and logged at most once per unknownScheduleLogEvery.
 func (s *Service) TickSchedules(ctx context.Context) (int, error) {
 	now := s.now()
 	count := 0
+	s.mu.RLock()
+	names := make([]string, 0, len(s.schedules))
+	for name := range s.schedules {
+		names = append(names, name)
+	}
+	s.mu.RUnlock()
+	s.logUnknownSchedules(ctx, now, names)
 	for {
 		enqueued := false
 		err := s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
 			q := store.New(tx)
-			due, err := q.ClaimDueSchedule(ctx, now)
+			due, err := q.ClaimDueSchedule(ctx, store.ClaimDueScheduleParams{Now: now, Names: names})
 			if db.IsNoRows(err) {
 				return nil
 			}
@@ -813,6 +827,36 @@ func (s *Service) TickSchedules(ctx context.Context) (int, error) {
 		count++
 	}
 	return count, nil
+}
+
+// logUnknownSchedules warns about due schedule rows outside names. It never fails the tick: it is diagnostics only.
+func (s *Service) logUnknownSchedules(ctx context.Context, now time.Time, names []string) {
+	unknown, err := store.New(s.DB).ListUnregisteredDueSchedules(ctx, store.ListUnregisteredDueSchedulesParams{Now: now, Names: names})
+	if err != nil {
+		if ctx.Err() == nil {
+			s.logger().Warn("list unregistered schedules failed", "err", err)
+		}
+		return
+	}
+	s.unknownSchedMu.Lock()
+	defer s.unknownSchedMu.Unlock()
+	if s.unknownSchedLog == nil {
+		s.unknownSchedLog = map[string]time.Time{}
+	}
+	seen := make(map[string]bool, len(unknown))
+	for _, name := range unknown {
+		seen[name] = true
+		if last, ok := s.unknownSchedLog[name]; ok && now.Sub(last) < unknownScheduleLogEvery {
+			continue
+		}
+		s.unknownSchedLog[name] = now
+		s.logger().Warn("schedule skipped: job is not registered by this build", "job", name, "reason", "unregistered_job")
+	}
+	for name := range s.unknownSchedLog { // a row that is gone or registered again logs afresh if it returns
+		if !seen[name] {
+			delete(s.unknownSchedLog, name)
+		}
+	}
 }
 
 // cronGated reports whether the scheduled job belongs to a plugin that is not enabled (obligation jobs still run).

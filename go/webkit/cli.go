@@ -3,6 +3,7 @@ package webkit
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"strings"
@@ -19,7 +20,7 @@ import (
 	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
-const commands = "serve|migrate|partitions|create-admin|reset-mfa|anonymize-copy|rotate-keys|routes"
+const commands = "serve|migrate|partitions|create-admin|reset-mfa|anonymize-copy|rotate-keys|maintenance|routes"
 
 // RunCommand executes one CLI command (see Run). Core components and the standard middleware are installed first.
 func (a *App) RunCommand(ctx context.Context, cmd string, args []string) error {
@@ -36,7 +37,9 @@ func (a *App) RunCommand(ctx context.Context, cmd string, args []string) error {
 	case "rotate-keys":
 		return a.cliRotateKeys(ctx, args)
 	case "anonymize-copy":
-		return a.cliAnonymize(ctx)
+		return a.cliAnonymize(ctx, args)
+	case "maintenance":
+		return a.cliMaintenance(ctx, args)
 	case "routes":
 		routes, err := a.Routes(ctx)
 		if err != nil {
@@ -157,19 +160,59 @@ func (a *App) cliAdmin(ctx context.Context, cmd string, args []string) error {
 	return nil
 }
 
-func (a *App) cliAnonymize(ctx context.Context) error {
+const anonymizeUsage = "usage: anonymize-copy --confirm-database=NAME [--allow-quarantine-left]"
+
+// cliAnonymize implements `anonymize-copy --confirm-database=NAME [--allow-quarantine-left]` (PRIV-06, COR-01). The
+// operator names the database the command is about to rewrite; it is compared with current_database() before anything
+// is written (Start, whose plugin sync writes, included), so a WEBKIT_DB_URL pointing at the wrong database stops here.
+func (a *App) cliAnonymize(ctx context.Context, args []string) error {
 	if config.IsProductionEnv(a.cfg.App.DeployEnv) { // fail closed: an unset or unknown value counts as production
 		return errors.New("anonymize-copy refuses to run with app.deploy_env=production (PRIV-06)")
+	}
+	fs := flag.NewFlagSet("anonymize-copy", flag.ContinueOnError)
+	confirm := fs.String("confirm-database", "", "name of the database copy to anonymize (must equal current_database())")
+	allowQuarantine := fs.Bool("allow-quarantine-left", false, "succeed even when the login may not delete core.audit_plugin_quarantine")
+	if err := fs.Parse(args); err != nil {
+		return fmt.Errorf("%w (%s)", err, anonymizeUsage)
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("unexpected argument %q (%s)", fs.Arg(0), anonymizeUsage)
+	}
+	want := strings.TrimSpace(*confirm)
+	if want == "" {
+		return fmt.Errorf("anonymize-copy rewrites the whole database: name it with --confirm-database (%s)", anonymizeUsage)
 	}
 	if err := a.Connect(ctx); err != nil {
 		return err
 	}
 	defer a.Close()
-	st, err := privacy.AnonymizeCopy(ctx, a.Pool())
-	if err != nil {
+	var got string
+	if err := a.Pool().QueryRow(ctx, `SELECT current_database()`).Scan(&got); err != nil {
+		return fmt.Errorf("anonymize-copy: reading current_database(): %w", err)
+	}
+	if got != want {
+		return fmt.Errorf("anonymize-copy refuses to run: connected to database %q but --confirm-database=%q; nothing was changed", got, want)
+	}
+	// COR-01: the app is built (not only connected) so the AnonymizeProvider of every module runs, and plugin providers
+	// get their own pools. Start reuses the pool checked above.
+	if err := a.Start(ctx, false); err != nil {
 		return err
 	}
-	fmt.Printf("%+v\n", *st)
+	opts := privacy.AnonymizeCopyOptions{AllowQuarantineLeft: *allowQuarantine}
+	if a.core != nil && a.core.privacy != nil {
+		opts.Anonymizers = a.core.privacy.CopyAnonymizers()
+	}
+	st, err := privacy.AnonymizeCopyWith(ctx, a.Pool(), opts)
+	if st != nil {
+		fmt.Printf("%+v\n", *st)
+	}
+	if err != nil {
+		if st != nil && st.State == privacy.CopyStatePartial {
+			return fmt.Errorf("anonymize-copy left the copy PARTIAL (anonymize_copy.state=partial): fix the cause and re-run until it exits 0: %w", err)
+		}
+		return err
+	}
+	fmt.Printf("anonymize-copy: database %q anonymized (anonymize_copy.state=%s)\n", got, st.State)
 	return nil
 }
 

@@ -60,6 +60,48 @@ app.kubernetes.io/component: web
 {{- default (printf "%s-plugin-db" (include "webkit.fullname" .)) .Values.pluginDB.existingSecret -}}
 {{- end -}}
 
+{{/*
+PRF-02: a memory quantity as a number of bytes. Kubernetes suffixes (Ki, Mi, Gi, Ti, K/k, M, G, T) and Go's (KiB, MiB,
+GiB, TiB, B); anything else (exponents, milli-units) returns "".
+*/}}
+{{- define "webkit.bytes" -}}
+{{- if kindIs "string" . -}}
+{{- if regexMatch "^[0-9]+(\\.[0-9]+)?((Ki|Mi|Gi|Ti)B?|[kKMGTB])?$" . -}}
+{{- $units := dict "" 1 "B" 1 "k" 1000 "K" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 -}}
+{{- $unit := regexFind "[A-Za-z]+$" . | toString -}}
+{{- if ne $unit "B" }}{{ $unit = trimSuffix "B" $unit }}{{ end -}}
+{{- mulf (float64 (regexFind "^[0-9.]+" .)) (float64 (get $units $unit)) | int64 -}}
+{{- end -}}
+{{- else -}}
+{{- . | int64 -}}
+{{- end -}}
+{{- end }}
+
+{{/* PRF-02: value of GOMEMLIMIT for the app pods; empty = do not set it. */}}
+{{- define "webkit.goMemLimit" -}}
+{{- $set := (.Values.runtime | default dict).goMemLimit | default "" -}}
+{{- $own := false -}}
+{{- range .Values.extraEnv }}{{ if eq .name "GOMEMLIMIT" }}{{ $own = true }}{{ end }}{{ end -}}
+{{- $limit := ((.Values.resources | default dict).limits | default dict).memory -}}
+{{- if and (not $own) (ne $set "off") -}}
+{{- $bytes := 0 -}}
+{{- if $limit -}}
+{{- $bytes = include "webkit.bytes" $limit | int64 -}}
+{{- end -}}
+{{- if $set -}}
+{{- if and (gt $bytes 0) (ge (include "webkit.bytes" $set | int64) $bytes) -}}
+{{- fail (printf "runtime.goMemLimit (%s) must be below resources.limits.memory (%v)" $set $limit) -}}
+{{- end -}}
+{{- $set -}}
+{{- else if $limit -}}
+{{- if lt $bytes 2097152 -}}
+{{- fail (printf "cannot derive GOMEMLIMIT from resources.limits.memory %v: set runtime.goMemLimit (or \"off\")" $limit) -}}
+{{- end -}}
+{{- printf "%dMiB" (divf (mulf $bytes 0.8) 1048576 | floor | int64) -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
 {{/* P2: env of the plugin DB passwords (app pods and the migrate Job). Indent with nindent. */}}
 {{- define "webkit.pluginDbEnv" -}}
 {{- $secret := include "webkit.pluginDbSecret" . -}}
@@ -99,3 +141,15 @@ s3 backend every object being stored is one more: the upload itself, and what a 
 {{- printf "%dMi" $mb -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+PRF-01: profiles are served on the ops port, so the chart refuses to switch them on unless that port stays inside the
+cluster (ClusterIP) behind the NetworkPolicy.
+*/}}
+{{- define "webkit.pprofGuard" -}}
+{{- $on := eq (toString ((.Values.config.observability | default dict).pprof | default false)) "true" -}}
+{{- range .Values.extraEnv }}{{ if and (eq .name "WEBKIT_OBSERVABILITY_PPROF") (ne (lower (toString .value)) "false") }}{{ $on = true }}{{ end }}{{ end -}}
+{{- if and $on (or (ne .Values.service.type "ClusterIP") (not .Values.networkPolicy.enabled)) -}}
+{{- fail "observability.pprof needs service.type=ClusterIP and networkPolicy.enabled=true: otherwise the profiles on the ops port are reachable from outside the intended scrapers" -}}
+{{- end -}}
+{{- end }}

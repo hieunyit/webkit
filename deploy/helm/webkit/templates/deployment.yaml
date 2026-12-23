@@ -1,3 +1,4 @@
+{{- include "webkit.pprofGuard" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -68,6 +69,10 @@ spec:
               value: "{{ int .Values.shutdownDelaySeconds }}s"
             - name: WEBKIT_MIGRATE_ON_START
               value: "false"
+            {{- with include "webkit.goMemLimit" . }}
+            - name: GOMEMLIMIT
+              value: {{ . | quote }}
+            {{- end }}
             {{- /* Q2: connection budget = pods (replicaCount + the rolling-update surge of 1) x per-pod connections */}}
             - name: WEBKIT_DB_EXPECTED_REPLICAS
               value: {{ .Values.config.db.expected_replicas | default (add (int .Values.replicaCount) 1) | quote }}

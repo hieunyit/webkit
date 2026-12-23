@@ -3,6 +3,7 @@
 Đo trên một máy dev: Postgres 16 (docker compose), server `cmd/server` chạy trực tiếp, k6 0.54.0 cùng máy, pool 10 kết nối (mặc định `db.max_conns`).
 Dữ liệu: 50k users, 200k audit events, 50k jobs, 50k resources (200 customer scope), 200 nhóm. Số đo là điểm tham chiếu cùng-máy, không phải cam kết; spec 9.2 coi các ngưỡng là "đích đề xuất, chốt sau lần đo đầu".
 
+> Nén response: app **không** nén on-the-fly (kể cả API JSON); số đo bên dưới là không nén. Ingress/CDN nén, asset tĩnh tiền nén ở build. Xem `docs/adr/ADR-response-compression.md`.
 ## Bundle budget (PRF-05)
 `npm run check:budget` (web/) là gate duy nhất: tổng gzip các file JS nạp ở `index.html`, ngưỡng 152 KB trong `web/scripts/check-budget.mjs`. CI ghi bảng chunk và headroom vào job summary. Đo trên `725e3a8`: 146,69 KB, headroom 5,31 KB (3,5%). Nâng ngưỡng cần mục trong `docs/DECISIONS.md`.
 
@@ -14,6 +15,7 @@ DUR=15 tools/perf/run.sh <nhãn>                      # k6 qua grafana/k6:0.54.0
 ONLY=user_get tools/perf/run.sh <nhãn>               # P5: GET /users/{id} (p95 <= 100 ms); PERF_DB/PERF_OUT chọn DB và thư mục khác
 SOAK_DUR=10m SOAK_RPS=100 tools/perf/soak.sh <nhãn>  # P5: soak, lấy mẫu go_goroutines/RSS mỗi phút -> $OUT/soak-<nhãn>.csv
 tools/perf/explain.sh <nhãn>                         # EXPLAIN (ANALYZE, BUFFERS) cho ~75 truy vấn danh sách/lọc/sắp xếp/keyset/tra cứu
+tools/perf/startup.sh <nhãn>                         # PRF-07: 10 lần khởi động lạnh (exec -> /readyz 200) + RSS; chạy khi server chưa bật
 ```
 Kịch bản k6 (`tools/perf/k6.js`, chạy lần lượt, mỗi kịch bản DUR giây): login (4 VU), users (tìm kiếm + lọc status, order_by=name, keyset mặc định, đi 2-3 trang), resources (lọc kind/status + keyset, order_by + total, label + expand), resources_scoped (token chỉ có quyền ở 5 customer), search, write (POST /resources). 10 VU, trừ search 25 VU.
 Giới hạn spec phải tôn trọng: search 60 req/phút mỗi actor (script dùng 25 actor, mỗi VU 1 req/1,05 s nên search tối đa ~24 RPS); đăng nhập 20/phút mỗi IP (server tin proxy 127.0.0.0/8, script đổi X-Forwarded-For).
@@ -164,7 +166,8 @@ Lấy mẫu từ cổng ops (:29090/metrics) mỗi phút:
 - `BenchmarkP_P5_Argon2idVerify` (go/internal/core/auth/p1_perf_test.go), mỗi lần là một VerifyPassword thật:
   - `-cpu 1`: 39–45 ms CPU mỗi lần, tức khoảng 22–25 lần đăng nhập/giây trên mỗi vCPU.
   - `-cpu 4`: 15–16 ms mỗi lần, tức khoảng 65/giây trên 4 vCPU (16/vCPU). Băng thông bộ nhớ làm hiệu suất giảm khi chạy song song.
-- Mỗi lần verify cấp phát khoảng 20 MB. Với 20 lần đăng nhập đồng thời, heap cần khoảng 400 MB, sát limit 512Mi của Helm. Nên tăng memory limit theo số lần đăng nhập đồng thời dự kiến.
+- Mỗi lần verify cấp phát khoảng 20 MB. Số lần băm chạy đồng thời bị chặn ở 4 mỗi tiến trình (`go/internal/core/auth/password.go`), nên đỉnh do Argon2 khoảng 80 MB mỗi pod.
+- Helm đặt `GOMEMLIMIT` bằng 80% `resources.limits.memory` (409MiB với limit 512Mi; ghi đè hoặc tắt bằng `runtime.goMemLimit`). Tỷ lệ 80% **chưa đo** dưới tải; cần đối chiếu với RSS và heap thực tế rồi chỉnh.
 - Tài khoản không tồn tại vẫn tốn đúng một lần hash (AUTH-05), nên dò mật khẩu cũng tốn CPU như đăng nhập thật. Rate limit 20 lần/phút/IP là chặn chính.
 - Ví dụ ước lượng:
   - Pod mặc định (limit 1 vCPU) chịu khoảng 20 lần đăng nhập/giây, chưa tính phần việc khác.
@@ -233,7 +236,7 @@ Máy chạy chung với các container khác và các agent khác chạy test so
 - **Goroutine** tăng một bậc lúc 05:54Z, từ khoảng 45 lên khoảng 58, rồi giữ phẳng trong suốt giờ thứ 3 mà không tăng tuyến tính.
 - Bậc tăng này trùng lúc máy chạy test nặng song song. Cách giải thích hợp lý: độ trễ tăng làm k6 mở thêm VU và kết nối keep-alive, mỗi kết nối giữ một goroutine. Đây không phải dấu hiệu rò rỉ.
 - Chưa xác nhận được nguyên nhân bằng goroutine dump, vì binary không mở pprof.
-- **Đề xuất:** thêm `/debug/pprof` trên cổng ops, sau cấu hình `observability.pprof` (mặc định tắt). Có pprof thì lần soak sau so được dump đầu và cuối.
+- **Đã thêm (PRF-01):** `/debug/pprof` trên cổng ops, sau cấu hình `observability.pprof` (mặc định tắt, [runbook](runbook.md)). Lần soak sau so dump đầu và cuối; nguyên nhân của lần đo này vẫn chưa được xác nhận.
 
 ## Q — DBA: Q2 (vận hành DB, ngân sách kết nối, PgBouncer, plugin)
 
@@ -448,3 +451,48 @@ Khi chạy với `--check`, runner mở một kết nối riêng tới database 
 ### Hai truy vấn cần theo dõi
 
 Bộ đo [PR-15B](../tools/core-api-bench/baselines/search-audit-pr15b/report.md) trên 500.000 user và 10 triệu sự kiện ghi nhận p95 tìm cụm từ “Văn An” là 16,4 ms (ngưỡng 15 ms). Audit 366 ngày đạt 2.437 ms, còn 63 ms dự phòng. Khi chạy Large, đối chiếu lại cả hai với ngân sách hiện hành và lưu kết quả cùng thông tin máy chạy.
+
+## Gate microbench (PRF-08)
+`tools/perf/benchcmp.sh` chạy benchmark Go không cần DB (chuỗi pre-auth + rate limit memory, request bị 401, SecurityHeaders, AccessLog, JSON 200 dòng, cursor keyset, kiểm OpenAPI `BenchmarkM_8_Overhead`), mỗi cái 10 lần, rồi so với `tools/perf/bench/baseline.txt`. Workflow `perf-bench.yml` chạy hằng đêm và chạy tay; không chạy trên PR, không tự mở issue.
+
+```
+tools/perf/benchcmp.sh run /tmp/new.txt
+tools/perf/benchcmp.sh check tools/perf/bench/baseline.txt /tmp/new.txt
+tools/perf/benchcmp.sh run tools/perf/bench/baseline.txt   # cập nhật baseline sau khi chấp nhận thay đổi
+```
+
+- **Chặn:** trung vị allocs/op tăng quá 1% (số đếm này ổn định qua các lần chạy; dưới 100 allocs thì thêm một cũng hỏng) hoặc B/op tăng quá 10%; benchmark thiếu hoặc chưa có trong baseline.
+- **Chỉ tham khảo:** ns/op và CV của nó. Baseline đo trên máy dev đang tải cao nên ns/op trong đó không so được với runner. Chỉ đặt ngưỡng ns/op (PR riêng, kèm số đo) khi CV trên runner GitHub dưới 10% qua ít nhất 10 lần.
+- Baseline gắn với phiên bản Go: đổi Go (hoặc dependency trên đường request) mà gate đỏ thì xem diff rồi cập nhật baseline.
+
+## PRF-07: đo lại end-to-end trên DB tạm (2026-12-23) - NHIỄU, CHỈ THAM KHẢO
+**Không dùng số nào ở mục này làm ngưỡng gate (R-O1).** Máy đang tải rất cao (load 1 phút 26–64 trên 16 lõi, trần của guard là 4) nên đo với `PERF_ALLOW_LOAD=1`.
+
+Môi trường: commit `6939195` (cây làm việc chỉ sửa `tools/perf`), Go 1.26.12, Linux 6.8.0-85, Xeon E5-2696 v4 2,2 GHz 16 vCPU, 32 GB RAM, governor không đọc được, Postgres 16.15 (`shared_buffers` 128MB, `max_connections` 100, `synchronous_commit` on) trong container dùng chung, k6 0.54.0 cùng máy, Redis có. Server: `webkit.yaml` như đã commit (`tamper_evidence: none`, `migrate.on_start: true`), pool 10, `api_per_minute` 100000. Dữ liệu `seed.sql` (50k users / 200k audit / 50k jobs / 50k resources), DB `webkit_perf_s2`, đã xoá sau khi đo.
+
+Cách đo: warm-up một lượt `DUR=5` (bỏ), rồi 3 lượt `DUR=15` (lượt 2 đảo thứ tự kịch bản). Ít hơn phương pháp đích của PRF-07 (5 lượt, `DUR>=60`, warm-up 30 s) do giới hạn 20 phút. Trong bảng: trung vị 3 lượt, CV = độ lệch chuẩn / trung bình.
+
+| API | RPS | p50 ms | p95 ms | p99 ms | CV p95 | p95 G6b / P1 | chênh p95 |
+|---|---|---|---|---|---|---|---|
+| POST /auth/sessions | 42 | 89,8 | 139,1 | 236,3 | 14% | 174 | -20% |
+| GET /users | 390 | 20,3 | 43,4 | 181,6 | 16% | 26,6 | +63% |
+| GET /resources | 417 | 21,3 | 47,6 | 60,6 | 7% | 28,2 | +69% |
+| GET /resources (token scope) | 504 | 18,0 | 33,7 | 45,0 | 7% | 22,1 | +52% |
+| GET /search | 23 (trần rate limit) | 30,8 | 171,3 | 265,9 | 10% | 126 | +36% |
+| POST /resources | 212 | 45,0 | 74,1 | 94,3 | 24% | 22,6 | +228% |
+| `badtoken` (401 là đúng) | 6130 | 0,7 | 4,2 | 8,1 | 19% | 2,0 | +110% |
+| GET /users/{id} | 734 | 12,3 | 23,1 | 31,3 | 9% | 11,4 (P1) | +103% |
+
+Lỗi 0% ở mọi kịch bản (trừ `badtoken`, cố ý 100%). p95 vẫn dưới SLO spec 9.2 (danh sách/ghi <= 300 ms, đọc một đối tượng <= 100 ms).
+
+Khởi động (`tools/perf/startup.sh`, 10 lần, load khoảng 58–64; PERF.md trước đây chưa có số): exec -> `/readyz` 200 trung vị 1964 ms (1604–2262, CV 10%), gồm kiểm migration lúc boot. RSS lúc ready trung vị 93,0 MiB (78,8–94,1, CV 5%); RSS idle sau 30 s (một mẫu) 92,8 MiB.
+
+Soak 5 phút, 100 RPS (`SOAK_DUR=5m`): lỗi 0%, p50 9,2 / p95 23,5 / p99 39,4 ms (P1, 10 phút: 8,6 / 13,7 / 16,3).
+
+| Thời điểm | go_goroutines | RSS MiB |
+|---|---|---|
+| trước tải | 30 | 82,3 |
+| phút 1 → 5 | 47–51 | 81,8–82,7 |
+| 5 s sau tải | 27 | 82,6 |
+
+Kết luận so với tiêu chí ±30% của PRF-07: **chưa kết luận được**. Chỉ login nằm trong khoảng. Độ trễ cao hơn không tách được khỏi tải máy (lần đo P1 có load 7–12). RSS (~51 -> ~82 MiB) và goroutine lúc rảnh (19 -> 27–30) cũng cao hơn P1; chưa điều tra nguyên nhân. Cần đo lại trên máy rảnh (load < 4, 5 lượt, `DUR>=60`, soak 1–2 giờ) trước khi cập nhật số chuẩn, mở issue hồi quy hoặc đặt ngưỡng cho PRF-08..PRF-10 và PRF-02.

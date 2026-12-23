@@ -38,9 +38,8 @@ cmd/server (main của bạn)
 - **Hợp đồng module** nằm ở `go/module`: `Module` (nhúng `module.Base`), `Router` (mỗi route phải khai đúng một trong
   `module.Require(...)`, `module.Authenticated()`, `module.Public()`), `Deps` (DB, Tx, Authz, Audit, Jobs, Events,
   Notify, Settings, Config...), `Extensions`. Chi tiết: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- **Bề mặt API public** có 16 gói (`go/webkit`, `go/module`, `go/platform/{batch,config,db,errors,httpx,validate,crud,etag,query,pagination,idempotency}`,
-  `go/testkit`, `go/testkit/contract`, `go/api/coreapi`). Mọi thứ khác nằm trong `go/internal` và có thể đổi bất kỳ lúc nào.
-  Xem [docs/guides/public-api.md](docs/guides/public-api.md).
+- **Bề mặt API public** là các gói Go liệt kê trong bảng có cột tầng (Stable / Experimental / Test-support) ở
+  [docs/guides/public-api.md](docs/guides/public-api.md). Mọi thứ khác nằm trong `go/internal` và có thể đổi bất kỳ lúc nào.
 - API theo OpenAPI-first: `api/core.openapi.yaml` sinh model Go (`make gen-api`) và type TypeScript (`npm run gen:api`);
   spec của module được gộp vào `/api/docs`.
 
@@ -171,7 +170,7 @@ helm upgrade --install webkit deploy/helm/webkit -n <ns> -f my-values.yaml
 ```
 
 Trước khi cài: tạo Secret ứng dụng (`secrets.existingSecret`) và Secret `webkit-migrate-secrets` chứa
-`WEBKIT_DB_MIGRATE_URL`. Vận hành, rollback, xoay khoá, backup/PITR, cảnh báo: [docs/runbook.md](docs/runbook.md).
+`WEBKIT_DB_MIGRATE_URL`. Đang nâng cấp bản đã cài: đọc [hướng dẫn nâng cấp](docs/guides/upgrading.md) trước. Vận hành, rollback, xoay khoá, backup/PITR, cảnh báo: [docs/runbook.md](docs/runbook.md).
 
 ## Kiểm thử
 
@@ -227,6 +226,7 @@ Makefile             build/test/lint/gen-api qua Docker
 - [docs/guides/module-authoring.md](docs/guides/module-authoring.md), [docs/guides/bulk-actions.md](docs/guides/bulk-actions.md), [docs/guides/public-api.md](docs/guides/public-api.md)
 - [docs/CONVENTIONS.md](docs/CONVENTIONS.md): quy ước code và API
 - [docs/runbook.md](docs/runbook.md): vận hành
+- [docs/guides/upgrading.md](docs/guides/upgrading.md): nâng cấp, thay đổi phá vỡ và rollback
 - [docs/PERF.md](docs/PERF.md): hiệu năng và sizing
 - [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md), [docs/DECISIONS.md](docs/DECISIONS.md)
 - [docs/COMPLIANCE.md](docs/COMPLIANCE.md): độ phủ so với spec (`docs/spec.md`)

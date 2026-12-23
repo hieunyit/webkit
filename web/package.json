@@ -24,9 +24,11 @@
     "storybook:build": "npm run storybook:build -w @hieunyit/webkit-ui",
     "test:storybook-a11y": "node e2e/storybook-axe.mjs",
     "knip": "knip",
+    "check:api-surface": "node scripts/api-surface.mjs --check",
+    "update:api-surface": "node scripts/api-surface.mjs",
     "gen:api": "node scripts/gen-api.mjs",
     "check:api": "node scripts/gen-api.mjs --check",
-    "verify": "npm run check:api && npm run lint && npm run typecheck && npm test && npm run build && npm run check:i18n && npm run check:contrast && npm run check:css-vars && npm run check:budget && npm run storybook:build && npm run knip",
+    "verify": "npm run check:api && npm run lint && npm run typecheck && npm test && npm run build && npm run check:api-surface && npm run check:i18n && npm run check:contrast && npm run check:css-vars && npm run check:budget && npm run storybook:build && npm run knip",
     "changeset": "changeset"
   },
   "engines": {
@@ -36,7 +38,7 @@
     "@axe-core/playwright": "4.14.1",
     "@changesets/cli": "3.2.0",
     "@eslint/js": "9.39.5",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@storybook/addon-a11y": "10.6.9",
     "@storybook/react": "10.6.9",
     "@storybook/react-vite": "10.6.9",

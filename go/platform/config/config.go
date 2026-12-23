@@ -123,6 +123,7 @@ type Config struct {
 		Tracing      bool
 		OTLPEndpoint string
 		LogLevel     string
+		Pprof        bool // /debug/pprof on the ops listener, off by default (PRF-01)
 	}
 	Seed struct {
 		Roles string
@@ -330,6 +331,7 @@ func (c *Config) populate() {
 		}
 	}
 	c.Observability.LogLevel = c.String("observability.log_level", "info")
+	c.Observability.Pprof = c.Bool("observability.pprof", false)
 
 	c.Seed.Roles = c.String("seed.roles", "")
 
@@ -528,6 +530,8 @@ func (c *Config) Validate() error {
 	}
 	if c.Policies.InactiveLockDays < 0 {
 		addErr("policies.inactive_lock_days", "must be >= 0")
+	} else if c.Policies.InactiveLockDays > 0 && c.Policies.InactiveLockDays < 8 { // COR-Q2: the 7-day warning comes first
+		addErr("policies.inactive_lock_days", "must be 0 (off) or >= 8")
 	}
 	if c.Policies.UnusedTokenDays < 0 {
 		addErr("policies.unused_token_days", "must be >= 0")
@@ -539,6 +543,10 @@ func (c *Config) Validate() error {
 		addErr("policies.sa_token_max_days", "must be >= 0")
 	}
 	c.validateMachineTLS(addErr)
+	// PRF-01: profiles expose process memory, so production never serves them on the port the ingress routes to.
+	if ops := c.String("server.ops_addr", ":9090"); c.Observability.Pprof && c.IsProduction() && (ops == "" || ops == "-") {
+		addErr("observability.pprof", "requires a separate ops listener (server.ops_addr) when app.deploy_env=production")
+	}
 	// SEC-06: signing key of the audit hash chain / pii_digest comes only from env, never a default in code.
 	if c.Audit.TamperEvidence != "" && c.Audit.TamperEvidence != "none" && strings.TrimSpace(c.Keys.AuditHMAC) == "" {
 		addErr("audit.tamper_evidence", "requires env WEBKIT_KEYS_AUDIT_HMAC when not \"none\" (SEC-06)")

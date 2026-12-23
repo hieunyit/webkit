@@ -16,7 +16,7 @@ if [[ ${1-} == --after ]]; then
 fi
 out=${1:?usage: env-capture.sh [--after] <env.txt>}
 
-psql_q() { docker compose exec -T db psql -U webkit -Atc "$1" 2>/dev/null || echo n/a; }
+psql_q() { docker compose exec -T db psql -U webkit -d postgres -Atc "$1" 2>/dev/null || echo n/a; }
 pgset() { psql_q "show $1" | head -n1; }
 K6_IMG=${K6_IMG:-grafana/k6:0.54.0}
 GO_IMG=${GO_IMG:-golang:1.26}

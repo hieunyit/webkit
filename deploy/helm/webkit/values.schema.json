@@ -9,6 +9,17 @@
     "secrets"
   ],
   "properties": {
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "goMemLimit": {
+          "type": "string",
+          "pattern": "^(off|[0-9]+(B|KiB|MiB|GiB|TiB)?)?$",
+          "description": "GOMEMLIMIT of the app pods. Empty: 80% of resources.limits.memory. off: not set."
+        }
+      }
+    },
     "replicaCount": {
       "type": "integer",
       "minimum": 2,
@@ -468,6 +479,9 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "pprof": {
+              "type": "boolean"
+            },
             "tracing": {
               "type": "object",
               "additionalProperties": false,

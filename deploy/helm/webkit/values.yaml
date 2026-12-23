@@ -61,6 +61,15 @@ ingress:
   annotations:
     nginx.ingress.kubernetes.io/ssl-protocols: "TLSv1.2 TLSv1.3"
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    # Response compression is done here, not in the app (docs/adr/ADR-response-compression.md).
+    # Example for ingress-nginx, set in the controller ConfigMap (not per Ingress):
+    #   use-gzip: "true"
+    #   gzip-types: "text/html text/css application/javascript image/svg+xml"
+    #   enable-brotli: "true"
+    # Static assets only: ingress-nginx compresses by MIME globally and cannot exclude paths without snippets,
+    # so do not add application/json. Compressing the API needs a CDN/proxy with a per-path allow-list.
+    # Do NOT compress responses that carry one-time secrets (see the ADR route list):
+    # /api/v1/auth/*, POST /api/v1/me/api-tokens, /api/v1/me/mfa-factors, /api/v1/me/recovery-codes:regenerate, /api/v1/scim-tokens.
   hosts:
     - host: webkit.example.internal
       paths:
@@ -75,6 +84,16 @@ resources:
   limits:
     cpu: 1000m
     memory: 512Mi
+
+# Go memory limit of the app pods (env GOMEMLIMIT). The Go runtime does not read the cgroup limit on its own, so without
+# it the GC lets the heap grow past resources.limits.memory and the pod is OOMKilled.
+#   ""       80% of resources.limits.memory, rounded down to MiB (not set when there is no memory limit)
+#   "600MiB" this value (B, KiB, MiB, GiB, TiB); must be below the limit
+#   "off"    do not set GOMEMLIMIT
+# A GOMEMLIMIT entry in extraEnv wins. The 80% ratio is a rule of thumb that has NOT been measured under load.
+# It is a soft limit: a heap that really needs more than this costs GC CPU instead of failing.
+runtime:
+  goMemLimit: ""
 
 pdb:
   enabled: true
@@ -406,6 +425,10 @@ config:
       - 192.168.0.0/16
       - fc00::/7
   observability:
+    # /debug/pprof on the ops port (never the application port): stacks, allocation sizes and argument values in hex,
+    # not memory contents. Switch it on only while diagnosing. Needs service.type ClusterIP and networkPolicy.enabled;
+    # narrow networkPolicy.prometheus.podSelector to Prometheus first. See docs/runbook.md.
+    pprof: false
     tracing:
       enabled: false
       endpoint: ""

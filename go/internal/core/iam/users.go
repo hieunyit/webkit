@@ -18,6 +18,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/iam/store"
 	"github.com/hieunyit/webkit/go/internal/core/rbac"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
@@ -489,7 +490,7 @@ func (s *Service) handleInviteUser(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	_ = s.auth().SendLink(r.Context(), in.Email, "auth.invitation", "/invite", tok)
+	s.mailLink(r.Context(), besteffort.OpInviteMail, uid, in.Email, "auth.invitation", "/invite", tok)
 	u, _, err := s.loadUser(r.Context(), uid)
 	if err != nil {
 		httpx.Fail(w, r, err)
@@ -566,8 +567,14 @@ func (s *Service) handleBatchInviteUsers(w http.ResponseWriter, r *http.Request)
 		httpx.Fail(w, r, err)
 		return
 	}
+	failed := 0
 	for i := range ids {
-		_ = s.auth().SendLink(r.Context(), in.Items[i].Email, "auth.invitation", "/invite", toks[i])
+		if s.mailLink(r.Context(), besteffort.OpInviteMail, ids[i], in.Items[i].Email, "auth.invitation", "/invite", toks[i]) {
+			failed++
+		}
+	}
+	if failed > 0 && s.Log != nil {
+		s.Log.Warn("invitation mail not queued for part of the batch", "count", failed, "total", len(ids))
 	}
 	users := make([]UserView, 0, len(ids))
 	if rows, err := store.New(s.DB).ListUserViewsByIDs(r.Context(), ids); err == nil {
@@ -867,7 +874,7 @@ func (s *Service) handleResendInvitation(w http.ResponseWriter, r *http.Request)
 		httpx.Fail(w, r, err)
 		return
 	}
-	_ = s.auth().SendLink(r.Context(), email, "auth.invitation", "/invite", tok)
+	s.mailLink(r.Context(), besteffort.OpInviteMail, id, email, "auth.invitation", "/invite", tok)
 	u, _, err := s.loadUser(r.Context(), id)
 	if err != nil {
 		httpx.Fail(w, r, err)
@@ -1363,7 +1370,7 @@ func (s *Service) handleResetMFA(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	_ = s.auth().SendLink(r.Context(), email, "auth.mfa_reset", "/reactivate", tok)
+	s.mailLink(r.Context(), besteffort.OpMFAResetMail, id, email, "auth.mfa_reset", "/reactivate", tok)
 	u, _, err := s.loadUser(r.Context(), id)
 	if err != nil {
 		httpx.Fail(w, r, err)
@@ -1417,7 +1424,7 @@ func (s *Service) handleSendPasswordReset(w http.ResponseWriter, r *http.Request
 		httpx.Fail(w, r, err)
 		return
 	}
-	_ = s.auth().SendLink(r.Context(), email, "auth.password_reset", "/reset", tok)
+	s.mailLink(r.Context(), besteffort.OpPasswordResetMail, id, email, "auth.password_reset", "/reset", tok)
 	w.WriteHeader(http.StatusAccepted)
 }
 

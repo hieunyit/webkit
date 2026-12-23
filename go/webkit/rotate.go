@@ -28,6 +28,19 @@ func newRotateReport() *RotateReport {
 	return &RotateReport{Found: map[string]int{}, Rotated: map[string]int{}, Failed: map[string]int{}}
 }
 
+// FailedTotal is the number of rows no key in the keyring could open, across every label.
+func (r *RotateReport) FailedTotal() int {
+	n := 0
+	for _, v := range r.Failed {
+		n += v
+	}
+	return n
+}
+
+// HasFailures reports whether any row could not be decrypted: removing an old key from the keyring would then lose
+// that data, so the CLI exits non-zero (CORE-08).
+func (r *RotateReport) HasFailures() bool { return r.FailedTotal() > 0 }
+
 func (r *RotateReport) Print(w io.Writer, dry bool) {
 	labels := map[string]bool{}
 	for _, m := range []map[string]int{r.Found, r.Rotated, r.Failed} {
@@ -202,11 +215,22 @@ func rotateJobs(ctx context.Context, pool *pgxpool.Pool, in RotateKeysInput, rep
 	}
 }
 
-// cliRotateKeys implements `rotate-keys [--dry-run] [--batch N]` (OPS-06).
+// rotateExitErr turns undecryptable rows into the command's error (CORE-08), so runbooks that gate key removal on
+// the exit status stop; allowFailures keeps the old exit-0 behaviour. The report is printed before this is called.
+func rotateExitErr(rep *RotateReport, allowFailures bool) error {
+	if rep == nil || allowFailures || !rep.HasFailures() {
+		return nil
+	}
+	return fmt.Errorf("rotate-keys: %d rows could not be decrypted (see report; --allow-failures to exit 0)", rep.FailedTotal())
+}
+
+// cliRotateKeys implements `rotate-keys [--dry-run] [--batch N] [--allow-failures]` (OPS-06). It exits non-zero when
+// any row could not be decrypted, in dry-run too, unless --allow-failures is given.
 func (a *App) cliRotateKeys(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("rotate-keys", flag.ContinueOnError)
 	dry := fs.Bool("dry-run", false, "count rows per key version without writing")
 	batch := fs.Int("batch", 500, "rows per batch")
+	allowFailures := fs.Bool("allow-failures", false, "exit 0 even when some rows could not be decrypted")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -227,5 +251,8 @@ func (a *App) cliRotateKeys(ctx context.Context, args []string) error {
 	if rep != nil {
 		rep.Print(os.Stdout, *dry)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return rotateExitErr(rep, *allowFailures)
 }

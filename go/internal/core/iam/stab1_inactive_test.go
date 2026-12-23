@@ -12,6 +12,7 @@ import (
 
 // IAM-11: the nightly job locks accounts idle for 90 days and ends their sessions. Recent users, break-glass accounts
 // and the last super admin are exempt, and an account an admin just unlocked or re-enabled gets a fresh 90 days.
+// COR-04: an account is locked only once it was warned at least 7 days before; the first night only warns.
 func TestSTAB_InactiveLock(t *testing.T) {
 	e := setupIAM(t)
 	ctx := context.Background()
@@ -46,7 +47,16 @@ func TestSTAB_InactiveLock(t *testing.T) {
 			}
 		}
 	}
-	run("first night", map[uuid.UUID]string{old: "locked", recent: "active", soon: "active", glass: "active", lastSuper: "active"})
+	// backdate moves the warnings of ids 8 days back, as if the job had warned them a week ago.
+	backdate := func(ids ...uuid.UUID) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, `UPDATE core.users SET inactive_warned_at = inactive_warned_at - interval '8 days' WHERE id = ANY($1) AND inactive_warned_at IS NOT NULL`, ids); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("first night: warn only", map[uuid.UUID]string{old: "active", recent: "active", soon: "active", glass: "active", lastSuper: "active"})
+	backdate(old, glass, lastSuper, soon)
+	run("a week after the warning", map[uuid.UUID]string{old: "locked", recent: "active", soon: "active", glass: "active", lastSuper: "active"})
 	if n, m := e.sessions(t, old), e.sessions(t, recent); n != 0 || m != 1 {
 		t.Errorf("sessions: locked user %d, active user %d", n, m)
 	}
@@ -70,8 +80,10 @@ func TestSTAB_InactiveLock(t *testing.T) {
 		t.Fatalf("enable: %d %s", rec.Code, rec.Body.String())
 	}
 	run("night after reactivation", map[uuid.UUID]string{old: "active", back: "active"})
-	if _, err := e.pool.Exec(ctx, `UPDATE core.users SET reactivated_at=now()-interval '91 days' WHERE id=$1`, old); err != nil {
+	if _, err := e.pool.Exec(ctx, `UPDATE core.users SET reactivated_at=now()-interval '91 days', inactive_warned_at=NULL WHERE id=$1`, old); err != nil {
 		t.Fatal(err)
 	}
-	run("91 days after reactivation", map[uuid.UUID]string{old: "locked", back: "active"})
+	run("91 days after reactivation: warned", map[uuid.UUID]string{old: "active", back: "active"})
+	backdate(old)
+	run("a week later", map[uuid.UUID]string{old: "locked", back: "active"})
 }

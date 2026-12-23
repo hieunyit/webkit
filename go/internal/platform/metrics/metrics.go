@@ -47,7 +47,7 @@ func New() *Collector {
 		}),
 	}
 	reg.MustRegister(c.requests, c.duration, c.inFlight, AuditEvents, LoginFailures, JobsFailed, JobDuration, ClientErrors,
-		SecurityEvents, AuditForwarded, AuditForwardFailures, RequestValidationFailures, DeprecatedCalls, ExportFileDeleteFailures, newAuditOutboxCollector())
+		SecurityEvents, AuditForwarded, AuditForwardFailures, RequestValidationFailures, DeprecatedCalls, ExportFileDeleteFailures, BestEffortFailures, newAuditOutboxCollector())
 	reg.MustRegister(pluginCollectors()...)
 	reg.MustRegister(pluginIsoCollectors()...) // P2: egress + plugin DB pools
 	reg.MustRegister(storageCollectors()...)   // R3: Deps.Storage, orphan GC

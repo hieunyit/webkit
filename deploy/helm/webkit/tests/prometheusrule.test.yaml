@@ -1,6 +1,7 @@
-# promtool unit tests for templates/prometheusrule.yaml (security + audit forward alerts, M2/M5).
-# Run: make promtool (renders the chart with metrics.prometheusRule.enabled=true into rules.rendered.yaml, then
-# promtool check rules + promtool test rules). CI: job "web" step "PrometheusRule promtool".
+# promtool unit tests for templates/prometheusrule.yaml (availability, latency, jobs, logins, SLO burn, certificates,
+# security + audit forward, plugins, database, Redis).
+# Run: make promtool (deploy/helm/promtool.sh renders the chart with pinned thresholds into rules.rendered.yaml, then
+# promtool check rules + promtool test rules). CI: job "lint" step "PrometheusRule promtool (check + unit tests)".
 rule_files: [rules.rendered.yaml]
 evaluation_interval: 1m
 tests:
@@ -232,3 +233,296 @@ tests:
         exp_alerts:
           - exp_labels: {namespace: n, pod: a, plugin: crm, severity: warning}
             exp_annotations: {runbook: "docs/runbook.md#pool-db-chờ-kết-nối", summary: "Pod a chờ kết nối DB kéo dài (pool đầy, plugin crm) trên w-webkit"}
+  # 5xx ratio just above 1% (100 req/s, 1.1% errors): fires once it has held for 5m
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+5934x20'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0+66x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: WebkitHigh5xxRate
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: WebkitHigh5xxRate
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Tỉ lệ HTTP 5xx vượt ngưỡng trên w-webkit"}
+  # 5xx ratio just below 1% (0.9%); 4xx do not count
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+4746x20'
+      - series: 'webkit_http_requests_total{status="404",pod="a"}'
+        values: '0+1200x20'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0+54x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: WebkitHigh5xxRate
+        exp_alerts: []
+  # 5xx: no traffic at all stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0x20'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: WebkitHigh5xxRate
+        exp_alerts: []
+  # 5xx: under 1 req/s the denominator is clamped to 1, so a few failures (0.005 req/s, all 5xx) do not page
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0+0.3x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: WebkitHigh5xxRate
+        exp_alerts: []
+  # p95 just above 300ms (6% of requests in 300-500ms, p95 = 333ms): fires after 10m
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_request_duration_seconds_bucket{le="0.25",pod="a"}'
+        values: '0+0x20'
+      - series: 'webkit_http_request_duration_seconds_bucket{le="0.3",pod="a"}'
+        values: '0+5640x20'
+      - series: 'webkit_http_request_duration_seconds_bucket{le="0.5",pod="a"}'
+        values: '0+6000x20'
+      - series: 'webkit_http_request_duration_seconds_bucket{le="+Inf",pod="a"}'
+        values: '0+6000x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WebkitHighP95Latency
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: WebkitHighP95Latency
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Độ trễ p95 vượt ngưỡng trên w-webkit"}
+  # p95 just below 300ms (4% of requests in 300-500ms, p95 = 299ms)
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_request_duration_seconds_bucket{le="0.25",pod="a"}'
+        values: '0+0x20'
+      - series: 'webkit_http_request_duration_seconds_bucket{le="0.3",pod="a"}'
+        values: '0+5760x20'
+      - series: 'webkit_http_request_duration_seconds_bucket{le="0.5",pod="a"}'
+        values: '0+6000x20'
+      - series: 'webkit_http_request_duration_seconds_bucket{le="+Inf",pod="a"}'
+        values: '0+6000x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: WebkitHighP95Latency
+        exp_alerts: []
+  # job backlog: above 500 queued for 10m, one alert per module; every pod reports the same table (max, not sum);
+  # exactly 500, two pods of 300 and running jobs do not fire
+  - interval: 1m
+    input_series:
+      - series: 'webkit_job_queue_depth{module="reports",state="queued",pod="a"}'
+        values: '501x20'
+      - series: 'webkit_job_queue_depth{module="reports",state="queued",pod="b"}'
+        values: '501x20'
+      - series: 'webkit_job_queue_depth{module="mail",state="queued",pod="a"}'
+        values: '500x20'
+      - series: 'webkit_job_queue_depth{module="dataio",state="queued",pod="a"}'
+        values: '300x20'
+      - series: 'webkit_job_queue_depth{module="dataio",state="queued",pod="b"}'
+        values: '300x20'
+      - series: 'webkit_job_queue_depth{module="auth",state="running",pod="a"}'
+        values: '9000x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: WebkitJobQueueBacklog
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: WebkitJobQueueBacklog
+        exp_alerts:
+          - exp_labels: {module: reports, severity: warning}
+            exp_annotations: {summary: "Hàng đợi job nền ứ đọng trên w-webkit"}
+  # failed logins: 55 per 5m summed over reasons (threshold 50): true from 5m, fires after another 5m
+  - interval: 1m
+    input_series:
+      - series: 'webkit_auth_login_failures_total{reason="invalid_credentials",pod="a"}'
+        values: '0+6x30'
+      - series: 'webkit_auth_login_failures_total{reason="mfa_failed",pod="a"}'
+        values: '0+5x30'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: WebkitFailedLoginSpike
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: WebkitFailedLoginSpike
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Đăng nhập thất bại tăng vọt trên w-webkit"}
+  # failed logins: 45 per 5m stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'webkit_auth_login_failures_total{reason="invalid_credentials",pod="a"}'
+        values: '0+5x30'
+      - series: 'webkit_auth_login_failures_total{reason="mfa_failed",pod="a"}'
+        values: '0+4x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: WebkitFailedLoginSpike
+        exp_alerts: []
+  # SLO fast burn: 8% errors in both 1h and 5m (threshold 14.4 x 0.5% = 7.2%), for 2m
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+5520x20'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0+480x20'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: WebkitSLOErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: WebkitSLOErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Ngân sách lỗi SLO cháy nhanh trên w-webkit"}
+  # SLO fast burn: 6.5% errors stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+5610x20'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0+390x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: WebkitSLOErrorBudgetFastBurn
+        exp_alerts: []
+  # SLO fast burn: only the 5m window is high (50% errors for 5m after 70m clean; 1h = 4%)
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+6000x70 423000+3000x4'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0x70 3000+3000x4'
+    alert_rule_test:
+      - eval_time: 75m
+        alertname: WebkitSLOErrorBudgetFastBurn
+        exp_alerts: []
+  # SLO fast burn: only the 1h window is high (30% errors for 30m, then 15m clean)
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+4200x30 132000+6000x14'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0+1800x30 54000x14'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: WebkitSLOErrorBudgetFastBurn
+        exp_alerts: []
+  # SLO slow burn: 3.5% errors over 6h (threshold 6 x 0.5% = 3%), for 30m.
+  # The 6h rate counts only what has been observed: below 1 req/s it is clamped, so the ratio passes 3% from 4m on.
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+5790x60'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0+210x60'
+    alert_rule_test:
+      - eval_time: 33m
+        alertname: WebkitSLOErrorBudgetSlowBurn
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: WebkitSLOErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Ngân sách lỗi SLO cháy chậm trên w-webkit"}
+  # SLO slow burn: 2.5% errors stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+5850x60'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0+150x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: WebkitSLOErrorBudgetSlowBurn
+        exp_alerts: []
+  # SLO slow burn: looks at 6h, so it keeps firing 3h after a 1h burst of 20% errors (6h ratio = 5%)
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+4800x60 294000+6000x179'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0+1200x60 72000x179'
+    alert_rule_test:
+      - eval_time: 240m
+        alertname: WebkitSLOErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Ngân sách lỗi SLO cháy chậm trên w-webkit"}
+  # SLO slow burn: a 20m burst of 20% errors after 6h clean is diluted to 1.1% over 6h
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+6000x360 2164800+4800x19'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0x360 1200+1200x19'
+    alert_rule_test:
+      - eval_time: 380m
+        alertname: WebkitSLOErrorBudgetSlowBurn
+        exp_alerts: []
+  # certificate expiring: under 21 days (1814400s) for 1h, release namespace only
+  - interval: 1m
+    input_series:
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="webkit-test",name="soon"}'
+        values: '1810000x90'
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="webkit-test",name="later"}'
+        values: '1830000x90'
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="other",name="foreign"}'
+        values: '1000x90'
+    alert_rule_test:
+      - eval_time: 59m
+        alertname: WebkitCertificateExpiringSoon
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: WebkitCertificateExpiringSoon
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, name: soon, severity: warning}
+            exp_annotations: {summary: "Chứng chỉ TLS soon hết hạn trong dưới 21 ngày"}
+  # certificate critical: under 7 days (604800s) for 10m, release namespace only
+  - interval: 1m
+    input_series:
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="webkit-test",name="urgent"}'
+        values: '600000x20'
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="webkit-test",name="later"}'
+        values: '620000x20'
+      - series: 'certmanager_certificate_expiration_timestamp_seconds{namespace="other",name="foreign"}'
+        values: '1000x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: WebkitCertificateExpiryCritical
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: WebkitCertificateExpiryCritical
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, name: urgent, severity: critical}
+            exp_annotations: {summary: "Chứng chỉ TLS urgent hết hạn trong dưới 7 ngày"}
+  # certificate not ready: condition="False" set to 1 for 15m, release namespace only
+  - interval: 1m
+    input_series:
+      - series: 'certmanager_certificate_ready_status{namespace="webkit-test",name="broken",condition="False"}'
+        values: '1x20'
+      - series: 'certmanager_certificate_ready_status{namespace="webkit-test",name="healthy",condition="True"}'
+        values: '1x20'
+      - series: 'certmanager_certificate_ready_status{namespace="webkit-test",name="healthy",condition="False"}'
+        values: '0x20'
+      - series: 'certmanager_certificate_ready_status{namespace="other",name="foreign",condition="False"}'
+        values: '1x20'
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: WebkitCertificateNotReady
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: WebkitCertificateNotReady
+        exp_alerts:
+          - exp_labels: {namespace: webkit-test, name: broken, condition: "False", severity: warning}
+            exp_annotations: {summary: "Chứng chỉ TLS broken không ở trạng thái Ready"}

@@ -24,14 +24,20 @@ type Router interface {
 
 // RouteSpec is the collected metadata of one route.
 type RouteSpec struct {
-	TransactionalReplay bool // the handler owns duplicate processing inside its authorization transaction
-	Machine             bool // only a host-verified machine credential may enter this route
-	Perms               []string
-	Public              bool
-	Authenticated       bool      // only a logged-in Actor is required, no permission
-	AnyScopeKind        string    // non-empty: pass when the actor holds the perms on any scope of this kind (list routes; the handler filters rows)
-	ScopeFn             ScopeFunc // nil = system-wide check at the router; handlers may re-check on the object's scope
-	Summary             string
+	// TransactionalReplay: the handler owns duplicate processing inside its authorization transaction.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+	TransactionalReplay bool
+	// Machine: only a host-verified machine credential may enter this route.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
+	Machine       bool
+	Perms         []string
+	Public        bool
+	Authenticated bool      // only a logged-in Actor is required, no permission
+	AnyScopeKind  string    // non-empty: pass when the actor holds the perms on any scope of this kind (list routes; the handler filters rows)
+	ScopeFn       ScopeFunc // nil = system-wide check at the router; handlers may re-check on the object's scope
+	Summary       string
 
 	// Timeout is the request deadline of this route (WithTimeout); 0 = the app default (server.request_timeout, 30s).
 	Timeout time.Duration
@@ -75,10 +81,14 @@ func Require(perms ...string) RouteOption {
 
 // TransactionalReplay bypasses HTTP idempotency storage. The handler must authorize
 // every attempt, including duplicate keys, and manage any replay inside its transaction.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 func TransactionalReplay() RouteOption { return func(s *RouteSpec) { s.TransactionalReplay = true } }
 
 // MachineOnly registers a POST restricted to a verified machine with the given permission.
 // The handler must call Machines.RequireInTx on the locked target before committing.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 func MachineOnly(permission string) RouteOption {
 	return func(s *RouteSpec) {
 		s.Machine = true
