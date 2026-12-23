@@ -2,19 +2,7 @@
   "required_status_checks": {
     "strict": false,
     "contexts": [
-      "Lint (Go, Web, OpenAPI Spectral, Helm)",
-      "actionlint (workflow syntax)",
-      "OpenAPI Breaking Change Check (oasdiff)",
-      "core_api catalog compatibility (make core-api-compat)",
-      "Rolling upgrade and image rollback",
-      "Go Unit & Integration Tests",
-      "Plugins (webkit-plugin check)",
-      "Plugins (generated CRUD sample)",
-      "Frontend Tests & Bundle Budget",
-      "API Contract (Schemathesis) & E2E (Playwright + axe)",
-      "E2E real (Playwright + Go binary + Postgres)",
-      "Security Scan (SEC-16 & SEC-24)",
-      "Contract fuzz (schemathesis)"
+      "ci-gate"
     ]
   },
   "enforce_admins": false,

@@ -113,6 +113,8 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
       - name: actionlint
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -color
+      - name: ci-gate logic and job list (TST-05)
+        run: bash tools/ci/gate_test.sh
 
   api-breaking:
     name: OpenAPI Breaking Change Check (oasdiff)
@@ -831,3 +833,21 @@ jobs:
         with:
           name: contract-fuzz-report
           path: .orch/contract
+
+  # TST-05: the only required status check of master (.github/branch-protection.json). Renaming or adding a job
+  # changes `needs` here, not the branch protection; tools/ci/gate_test.sh fails when a job is in neither list.
+  ci-gate:
+    name: ci-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    if: always() # a gate that is skipped counts as passed for a required check
+    needs: [lint, actionlint, api-breaking, core-api-compat, rolling-upgrade, test-go, plugins, plugin-scaffold, test-web, test-contract, e2e-real, security-scan, contract-fuzz]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Every required job succeeded
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash tools/ci/gate.sh

@@ -37,3 +37,4 @@
 /go/internal/migrations/        @hieunyit
 /.github/workflows/             @hieunyit
 /tools/go-skip-allowlist.txt @hieunyit
+/tools/ci/                      @hieunyit
