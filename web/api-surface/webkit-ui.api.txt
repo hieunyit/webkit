@@ -1,0 +1,597 @@
+# Public surface of @hieunyit/webkit-ui. Generated: npm run build:libs && npm run update:api-surface
+export-path "."
+export-path "./styles.css"
+function Alert(_: React.HTMLAttributes<HTMLDivElement> & {…}): React.JSX.Element
+params Alert#0
+member Alert#0 variant?: 'default' | 'info' | 'danger' | 'warning' | 'success'
+function BackButton(_: {…}): React.JSX.Element
+params BackButton#0
+member BackButton#0 label?: string
+member BackButton#0 onClick: () => void
+function Badge(_: BadgeProps): React.JSX.Element
+interface BadgeProps
+extends BadgeProps React.HTMLAttributes<HTMLSpanElement>
+extends BadgeProps VariantProps<typeof badgeVariants>
+member BadgeProps dot?: boolean
+interface BulkAction<T>
+member BulkAction disabledReason?: string
+member BulkAction icon?: React.ComponentType<{ className?: string; }>
+member BulkAction id: string
+member BulkAction label: string
+member BulkAction onAction: (rows: T[], ctx: BulkActionContext<T>) => void | Promise<void>
+member BulkAction supportsFilter?: boolean
+member BulkAction variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger'
+function BulkActionBar(_: BulkActionBarProps): React.JSX.Element | null
+interface BulkActionBarAction
+member BulkActionBarAction disabledReason?: string
+member BulkActionBarAction icon?: React.ComponentType<{ className?: string; }>
+member BulkActionBarAction id: string
+member BulkActionBarAction label: string
+member BulkActionBarAction onClick: () => void
+member BulkActionBarAction variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger'
+interface BulkActionBarProps
+member BulkActionBarProps actions: BulkActionBarAction[]
+member BulkActionBarProps className?: string
+member BulkActionBarProps count: number
+member BulkActionBarProps countLabel?: string
+member BulkActionBarProps onClear: () => void
+interface BulkActionContext<T>
+member BulkActionContext clear: () => void
+member BulkActionContext selection: TableSelection<T>
+const Button: React.ForwardRefExoticComponent<ButtonProps & React.RefAttributes<HTMLButtonElement>>
+interface ButtonProps
+extends ButtonProps React.ButtonHTMLAttributes<HTMLButtonElement>
+extends ButtonProps VariantProps<typeof buttonVariants>
+member ButtonProps disabledReason?: string
+member ButtonProps showDisabledReasonInline?: boolean
+function Card(_: React.HTMLAttributes<HTMLDivElement>): React.JSX.Element
+function CardContent(_: React.HTMLAttributes<HTMLDivElement>): React.JSX.Element
+function CardDescription(_: React.HTMLAttributes<HTMLParagraphElement>): React.JSX.Element
+function CardFooter(_: React.HTMLAttributes<HTMLDivElement>): React.JSX.Element
+function CardHeader(_: React.HTMLAttributes<HTMLDivElement> & {…}): React.JSX.Element
+params CardHeader#0
+member CardHeader#0 bordered?: boolean
+function CardTitle(_: React.HTMLAttributes<HTMLHeadingElement>): React.JSX.Element
+const Checkbox: React.ForwardRefExoticComponent<CheckboxProps & React.RefAttributes<HTMLInputElement>>
+type CheckboxProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>
+function ConfirmDialog(_: ConfirmDialogProps): React.JSX.Element
+interface ConfirmDialogProps
+member ConfirmDialogProps affectedCount?: number
+member ConfirmDialogProps affectedSummary?: string
+member ConfirmDialogProps cancelLabel?: string
+member ConfirmDialogProps confirmLabel?: string
+member ConfirmDialogProps danger?: boolean
+member ConfirmDialogProps description?: string
+member ConfirmDialogProps error?: string | null
+member ConfirmDialogProps loading?: boolean
+member ConfirmDialogProps onClose: () => void
+member ConfirmDialogProps onConfirm: () => void | Promise<void>
+member ConfirmDialogProps open: boolean
+member ConfirmDialogProps requireConfirmText?: string
+member ConfirmDialogProps title: string
+function Conflict412Banner(_: Conflict412BannerProps): React.JSX.Element
+interface Conflict412BannerProps
+member Conflict412BannerProps fieldLabels?: Record<string, string>
+member Conflict412BannerProps localValues: Record<string, unknown>
+member Conflict412BannerProps onReloadLatest: () => void
+member Conflict412BannerProps serverValues: Record<string, unknown>
+function Conflict412Dialog(_: Conflict412DialogProps): React.JSX.Element
+interface Conflict412DialogProps
+member Conflict412DialogProps children?: React.ReactNode
+member Conflict412DialogProps fieldLabels?: Record<string, string>
+member Conflict412DialogProps footer?: React.ReactNode
+member Conflict412DialogProps localValues: Record<string, unknown>
+member Conflict412DialogProps onClose: () => void
+member Conflict412DialogProps onReloadLatest: () => void
+member Conflict412DialogProps open: boolean
+member Conflict412DialogProps serverValues: Record<string, unknown>
+member Conflict412DialogProps title?: string
+interface Conflict412Guard
+member Conflict412Guard begin: (etag: string | undefined) => void
+member Conflict412Guard dialog: React.ReactNode
+member Conflict412Guard handle: (error: unknown, localValues?: unknown) => Promise<boolean>
+member Conflict412Guard ifMatch: string | undefined
+member Conflict412Guard open: boolean
+interface Conflict412Latest<TValues>
+member Conflict412Latest etag?: string
+member Conflict412Latest values: TValues
+function CopyableValue(_: {…}): React.JSX.Element
+params CopyableValue#0
+member CopyableValue#0 className?: string
+member CopyableValue#0 value: string
+function DataRegion(_: DataRegionProps): React.JSX.Element
+interface DataRegionProps
+member DataRegionProps children: React.ReactNode
+member DataRegionProps compact?: boolean
+member DataRegionProps createLabel?: string
+member DataRegionProps emptyDescription?: string
+member DataRegionProps emptyTitle?: string
+member DataRegionProps error?: unknown
+member DataRegionProps filtered?: boolean
+member DataRegionProps isEmpty?: boolean
+member DataRegionProps isForbidden?: boolean
+member DataRegionProps isLoading: boolean
+member DataRegionProps onClearFilters?: () => void
+member DataRegionProps onCreate?: () => void
+member DataRegionProps onRetry?: () => void
+member DataRegionProps requiredPermission?: string
+member DataRegionProps scope?: string | null
+function DataTable<T extends { id: string; }>(_: DataTableProps<T>): React.JSX.Element
+interface DataTableColumnMeta
+member DataTableColumnMeta defaultHidden?: boolean
+member DataTableColumnMeta editable?: boolean
+member DataTableColumnMeta hideOnMobile?: boolean
+member DataTableColumnMeta nowrap?: boolean
+interface DataTableProps<T extends { id: string; }>
+member DataTableProps bulkActions?: BulkAction<T>[]
+member DataTableProps clientSide?: boolean
+member DataTableProps columns: ColumnDef<T, any>[]
+member DataTableProps createLabel?: string
+member DataTableProps data: T[]
+member DataTableProps emptyDescription?: string
+member DataTableProps emptyTitle?: string
+member DataTableProps enableCsvExport?: boolean
+member DataTableProps enableSelection?: boolean
+member DataTableProps error?: unknown
+member DataTableProps filtered?: boolean
+member DataTableProps getRowLabel?: (row: T) => string
+member DataTableProps hasNextPage?: boolean
+member DataTableProps hasPrevPage?: boolean
+member DataTableProps initialPrefs?: TableColumnPrefs
+member DataTableProps isForbidden?: boolean
+member DataTableProps isLoading?: boolean
+member DataTableProps onClearFilters?: () => void
+member DataTableProps onCreate?: () => void
+member DataTableProps onExportCsv?: () => void | Promise<void>
+member DataTableProps onInlineEdit?: (row: T, columnId: string, value: string) => Promise<void>
+member DataTableProps onNextPage?: () => void
+member DataTableProps onOrderByChange?: (nextOrderBy: string) => void
+member DataTableProps onPageSizeChange?: (size: number) => void
+member DataTableProps onPrefsChange?: (tableId: string, prefs: TableColumnPrefs) => void
+member DataTableProps onPrevPage?: () => void
+member DataTableProps onRetry?: () => void
+member DataTableProps onRowClick?: (row: T) => void
+member DataTableProps orderBy?: string
+member DataTableProps pageSize?: number
+member DataTableProps requiredPermission?: string
+member DataTableProps scope?: string | null
+member DataTableProps searchValue?: string
+member DataTableProps selectionResetKey?: string
+member DataTableProps tableId: string
+member DataTableProps toolbarLeft?: React.ReactNode
+member DataTableProps toolbarRight?: React.ReactNode
+member DataTableProps totalSize?: number
+function DetailPage(_: DetailPageProps): React.JSX.Element
+function DetailPageFallback(_: {…}): React.JSX.Element
+params DetailPageFallback#0
+member DetailPageFallback#0 backLabel?: string
+member DetailPageFallback#0 error?: unknown
+member DetailPageFallback#0 isLoading: boolean
+member DetailPageFallback#0 onBack: () => void
+member DetailPageFallback#0 onRetry?: () => void
+interface DetailPageProps
+member DetailPageProps actions?: React.ReactNode
+member DetailPageProps activeTab?: string
+member DetailPageProps aside?: React.ReactNode
+member DetailPageProps avatar?: React.ReactNode
+member DetailPageProps backLabel?: string
+member DetailPageProps banner?: React.ReactNode
+member DetailPageProps children?: React.ReactNode
+member DetailPageProps copyableId?: string
+member DetailPageProps history?: { events: AuditEvent[]; isLoading?: boolean; error?: unknown; onRetry?: () => void; actionLabel?: (action: string) => string | undefined; }
+member DetailPageProps onBack?: () => void
+member DetailPageProps onTabChange?: (id: string) => void
+member DetailPageProps statusBadge?: React.ReactNode
+member DetailPageProps subtitle?: string
+member DetailPageProps tabs?: TabItem[]
+member DetailPageProps title: string
+function Dialog(_: DialogProps): React.JSX.Element
+interface DialogProps
+member DialogProps children: React.ReactNode
+member DialogProps description?: string
+member DialogProps footer?: React.ReactNode
+member DialogProps maxWidthClass?: string
+member DialogProps onClose: () => void
+member DialogProps onSubmit?: (e: React.FormEvent<HTMLFormElement>) => void
+member DialogProps open: boolean
+member DialogProps size?: DialogSize
+member DialogProps title: string
+type DialogSize = 'sm' | 'md' | 'lg' | 'xl' | 'full'
+function DropdownMenu(props: React.ComponentProps<typeof DropdownPrimitive.Root>): React.JSX.Element
+const DropdownMenuCheckboxItem: React.ForwardRefExoticComponent<Omit<DropdownPrimitive.DropdownMenuCheckboxItemProps & React.RefAttributes<HTMLDivElement>, "ref"> & React.RefAttributes<HTMLDivElement>>
+const DropdownMenuContent: React.ForwardRefExoticComponent<Omit<DropdownPrimitive.DropdownMenuContentProps & React.RefAttributes<HTMLDivElement>, "ref"> & React.RefAttributes<HTMLDivElement>>
+const DropdownMenuItem: React.ForwardRefExoticComponent<Omit<DropdownPrimitive.DropdownMenuItemProps & React.RefAttributes<HTMLDivElement>, "ref"> & React.RefAttributes<HTMLDivElement>>
+const DropdownMenuLabel: React.ForwardRefExoticComponent<Omit<DropdownPrimitive.DropdownMenuLabelProps & React.RefAttributes<HTMLDivElement>, "ref"> & React.RefAttributes<HTMLDivElement>>
+const DropdownMenuSeparator: React.ForwardRefExoticComponent<Omit<DropdownPrimitive.DropdownMenuSeparatorProps & React.RefAttributes<HTMLDivElement>, "ref"> & React.RefAttributes<HTMLDivElement>>
+const DropdownMenuTrigger: React.ForwardRefExoticComponent<DropdownPrimitive.DropdownMenuTriggerProps & React.RefAttributes<HTMLButtonElement>>
+function EmptyState(_: EmptyStateProps): React.JSX.Element
+interface EmptyStateProps
+member EmptyStateProps compact?: boolean
+member EmptyStateProps createLabel?: string
+member EmptyStateProps description?: string
+member EmptyStateProps filtered?: boolean
+member EmptyStateProps onClearFilters?: () => void
+member EmptyStateProps onCreate?: () => void
+member EmptyStateProps title?: string
+function EnvBadge(_: {…}): React.JSX.Element
+params EnvBadge#0
+member EnvBadge#0 className?: string
+member EnvBadge#0 env: TierEnvironment | string
+function ErrorState(_: ErrorStateProps): React.JSX.Element
+interface ErrorStateProps
+member ErrorStateProps compact?: boolean
+member ErrorStateProps error: unknown
+member ErrorStateProps onRetry?: () => void
+member ErrorStateProps title?: string
+interface FilterChip
+member FilterChip key: string
+member FilterChip label: string
+member FilterChip onRemove: () => void
+member FilterChip value: string
+function ForbiddenState(_: ForbiddenStateProps): React.JSX.Element
+interface ForbiddenStateProps
+member ForbiddenStateProps requiredPermission?: string
+member ForbiddenStateProps scope?: string | null
+function FormDialog(_: FormDialogProps): React.JSX.Element
+interface FormDialogProps
+member FormDialogProps children: React.ReactNode
+member FormDialogProps conflict?: Conflict412Guard
+member FormDialogProps description?: string
+member FormDialogProps footerHint?: React.ReactNode
+member FormDialogProps isDirty?: boolean
+member FormDialogProps isSubmitting?: boolean
+member FormDialogProps maxWidthClass?: string
+member FormDialogProps onClose: () => void
+member FormDialogProps onSubmit: (e: React.FormEvent<HTMLFormElement>) => void
+member FormDialogProps open: boolean
+member FormDialogProps size?: DialogSize
+member FormDialogProps submitDisabled?: boolean
+member FormDialogProps submitLabel?: string
+member FormDialogProps title: string
+function FormErrorSummary(_: {…}): React.JSX.Element | null
+params FormErrorSummary#0
+member FormErrorSummary#0 errors: string[]
+function FormField(_: FormFieldProps): React.JSX.Element
+interface FormFieldProps
+member FormFieldProps children: React.ReactElement
+member FormFieldProps description?: string
+member FormFieldProps error?: string
+member FormFieldProps htmlFor?: string
+member FormFieldProps inputSuffix?: React.ReactNode
+member FormFieldProps label: string
+member FormFieldProps labelRight?: React.ReactNode
+member FormFieldProps required?: boolean
+function FormPage(_: FormPageProps): React.JSX.Element
+interface FormPageProps
+member FormPageProps banner?: React.ReactNode
+member FormPageProps children: React.ReactNode
+member FormPageProps conflict?: Conflict412Guard
+member FormPageProps description?: string
+member FormPageProps footerStart?: React.ReactNode
+member FormPageProps headingLevel?: 1 | 2
+member FormPageProps isDirty?: boolean
+member FormPageProps isSubmitting?: boolean
+member FormPageProps onCancel?: () => void
+member FormPageProps onSubmit: (e: React.FormEvent<HTMLFormElement>) => void
+member FormPageProps submitDisabled?: boolean
+member FormPageProps submitLabel?: string
+member FormPageProps title: string
+function HiddenCountNote(_: HiddenCountNoteProps): React.JSX.Element | null
+interface HiddenCountNoteProps
+member HiddenCountNoteProps className?: string
+member HiddenCountNoteProps count?: number | null
+function HubPage(_: HubPageProps): React.JSX.Element
+interface HubPageProps
+member HubPageProps actions?: React.ReactNode
+member HubPageProps activeTab: string
+member HubPageProps description?: string
+member HubPageProps detail?: React.ReactNode
+member HubPageProps onTabChange: (id: string) => void
+member HubPageProps tabs: HubTab[]
+member HubPageProps title: string
+interface HubTab
+extends HubTab TabItem
+member HubTab actions?: React.ReactNode
+const Input: React.ForwardRefExoticComponent<React.InputHTMLAttributes<HTMLInputElement> & React.RefAttributes<HTMLInputElement>>
+interface JsonObjectSchema
+extends JsonObjectSchema JsonSchemaProp
+member JsonObjectSchema properties?: Record<string, JsonSchemaProp>
+member JsonObjectSchema required?: string[]
+interface JsonSchemaProp
+member JsonSchemaProp 'x-description'?: I18nText
+member JsonSchemaProp 'x-env'?: string
+member JsonSchemaProp 'x-label'?: I18nText
+member JsonSchemaProp 'x-secret'?: boolean
+member JsonSchemaProp default?: unknown
+member JsonSchemaProp description?: string
+member JsonSchemaProp enum?: Array<string | number>
+member JsonSchemaProp format?: string
+member JsonSchemaProp items?: JsonSchemaProp
+member JsonSchemaProp maxItems?: number
+member JsonSchemaProp maxLength?: number
+member JsonSchemaProp maximum?: number
+member JsonSchemaProp minItems?: number
+member JsonSchemaProp minLength?: number
+member JsonSchemaProp minimum?: number
+member JsonSchemaProp pattern?: string
+member JsonSchemaProp properties?: Record<string, JsonSchemaProp>
+member JsonSchemaProp readOnly?: boolean
+member JsonSchemaProp required?: string[]
+member JsonSchemaProp title?: string
+member JsonSchemaProp type?: 'string' | 'integer' | 'number' | 'boolean' | 'array' | 'object'
+member JsonSchemaProp writeOnly?: boolean
+const Label: React.ForwardRefExoticComponent<React.LabelHTMLAttributes<HTMLLabelElement> & React.RefAttributes<HTMLLabelElement>>
+interface ListFilter
+member ListFilter key: string
+member ListFilter label: string
+member ListFilter onChange: (value: string) => void
+member ListFilter options: ListFilterOption[]
+member ListFilter value: string
+member ListFilter valueLabel?: string
+interface ListFilterOption
+member ListFilterOption group?: string
+member ListFilterOption label: string
+member ListFilterOption value: string
+function ListPage<T extends { id: string; }>(_: ListPageProps<T>): React.JSX.Element
+interface ListPageProps<T extends { id: string; }>
+member ListPageProps clientSide?: boolean
+member ListPageProps description?: string
+member ListPageProps filterChips?: FilterChip[]
+member ListPageProps filterControls?: React.ReactNode
+member ListPageProps filters?: ListFilter[]
+member ListPageProps headingLevel?: 1 | 2
+member ListPageProps hiddenCount?: number | null
+member ListPageProps onApplySavedFilter?: (filter: SavedFilter) => void
+member ListPageProps onClearAllFilters?: () => void
+member ListPageProps onSaveFilter?: (name: string) => Promise<void> | void
+member ListPageProps onSearchChange?: (val: string) => void
+member ListPageProps primaryAction?: React.ReactNode
+member ListPageProps savedFilters?: SavedFilter[]
+member ListPageProps searchDebounceMs?: number
+member ListPageProps searchPlaceholder?: string
+member ListPageProps searchValue?: string
+member ListPageProps secondaryActions?: React.ReactNode
+member ListPageProps tableProps: DataTableProps<T>
+member ListPageProps title?: string
+function LoadingState(_: {…}): React.JSX.Element
+params LoadingState#0
+member LoadingState#0 rows?: number
+type NavigationGuardComponent = React.ComponentType<{ when: boolean; }>
+const NavigationGuardContext: React.Context<NavigationGuardComponent | null>
+function OtpField(_: OtpFieldProps): React.JSX.Element
+interface OtpFieldProps
+member OtpFieldProps autoFocus?: boolean
+member OtpFieldProps description?: string
+member OtpFieldProps disabled?: boolean
+member OtpFieldProps error?: string
+member OtpFieldProps label: string
+member OtpFieldProps length?: number
+member OtpFieldProps numeric?: boolean
+member OtpFieldProps onChange: (value: string) => void
+member OtpFieldProps value: string
+const PLUGIN_STATES: readonly PluginState[]
+function PageContainer(_: {…}): React.JSX.Element
+params PageContainer#0
+member PageContainer#0 children: React.ReactNode
+member PageContainer#0 className?: string
+function PageHeader(_: PageHeaderProps): React.JSX.Element
+interface PageHeaderProps
+member PageHeaderProps actions?: React.ReactNode
+member PageHeaderProps className?: string
+member PageHeaderProps description?: React.ReactNode
+member PageHeaderProps headingLevel?: 1 | 2 | 3
+member PageHeaderProps title: React.ReactNode
+type PluginState = 'enabled' | 'disabled' | 'failed' | 'tripped' | 'missing' | 'pending_approval'
+function PluginStateBadge(_: PluginStateBadgeProps): React.JSX.Element
+interface PluginStateBadgeProps
+member PluginStateBadgeProps className?: string
+member PluginStateBadgeProps label: string
+member PluginStateBadgeProps state: PluginState | string
+member PluginStateBadgeProps title?: string
+function RelativeTime(_: {…}): React.JSX.Element
+params RelativeTime#0
+member RelativeTime#0 className?: string
+member RelativeTime#0 locale?: string
+member RelativeTime#0 timeZone?: string
+member RelativeTime#0 value?: string | Date | null
+function SafeExternalLink(_: {…}): React.JSX.Element
+params SafeExternalLink#0
+member SafeExternalLink#0 children: React.ReactNode
+member SafeExternalLink#0 className?: string
+member SafeExternalLink#0 href: string
+function SchemaForm(_: SchemaFormProps): React.JSX.Element
+interface SchemaFormMessages
+member SchemaFormMessages emptyOption?: string
+member SchemaFormMessages listHint?: string
+member SchemaFormMessages secretEnv: string
+member SchemaFormMessages secretEnvVar?: (name: string) => string
+interface SchemaFormProps
+member SchemaFormProps banner?: React.ReactNode
+member SchemaFormProps conflict?: Conflict412Guard
+member SchemaFormProps description?: string
+member SchemaFormProps locale?: 'vi' | 'en'
+member SchemaFormProps messages: SchemaFormMessages
+member SchemaFormProps onSubmit: (patch: Record<string, unknown>) => Promise<void> | void
+member SchemaFormProps readOnly?: boolean
+member SchemaFormProps schema: JsonObjectSchema
+member SchemaFormProps submitLabel?: string
+member SchemaFormProps title: string
+member SchemaFormProps values?: Record<string, unknown>
+const Select: React.ForwardRefExoticComponent<React.SelectHTMLAttributes<HTMLSelectElement> & React.RefAttributes<HTMLSelectElement>>
+function Separator(_: {…}): React.JSX.Element
+params Separator#0
+member Separator#0 className?: string
+function SettingsLayout(_: {…}): React.JSX.Element
+params SettingsLayout#0
+member SettingsLayout#0 children: React.ReactNode
+member SettingsLayout#0 navItems: SettingsNavItem[]
+member SettingsLayout#0 title: string
+interface SettingsNavItem
+member SettingsNavItem active?: boolean
+member SettingsNavItem icon?: React.ReactNode
+member SettingsNavItem id: string
+member SettingsNavItem label: string
+member SettingsNavItem onClick?: () => void
+member SettingsNavItem to?: string
+function Skeleton(_: React.HTMLAttributes<HTMLDivElement>): React.JSX.Element
+function StatusDot(_: {…}): React.JSX.Element
+params StatusDot#0
+member StatusDot#0 children: React.ReactNode
+member StatusDot#0 className?: string
+member StatusDot#0 tone?: StatusDotTone
+type StatusDotTone = 'success' | 'primary' | 'warning' | 'danger' | 'muted'
+const Switch: React.ForwardRefExoticComponent<SwitchProps & React.RefAttributes<HTMLButtonElement>>
+interface SwitchProps
+extends SwitchProps Pick<React.AriaAttributes, 'aria-describedby' | 'aria-invalid'>
+member SwitchProps 'aria-label'?: string
+member SwitchProps checked: boolean
+member SwitchProps disabled?: boolean
+member SwitchProps id?: string
+member SwitchProps onCheckedChange: (checked: boolean) => void
+interface TabItem
+member TabItem badge?: string | number
+member TabItem content: React.ReactNode
+member TabItem id: string
+member TabItem label: string
+const Table: React.ForwardRefExoticComponent<React.TableHTMLAttributes<HTMLTableElement> & React.RefAttributes<HTMLTableElement>>
+const TableBody: (props: React.HTMLAttributes<HTMLTableSectionElement>) => React.JSX.Element
+const TableCell: ({ className, ...props }: React.TdHTMLAttributes<HTMLTableCellElement>) => React.JSX.Element
+interface TableColumnPrefs
+member TableColumnPrefs order?: ColumnOrderState
+member TableColumnPrefs pinning?: ColumnPinningState
+member TableColumnPrefs sizing?: ColumnSizingState
+member TableColumnPrefs visibility?: VisibilityState
+const TableHead: ({ className, ...props }: React.ThHTMLAttributes<HTMLTableCellElement>) => React.JSX.Element
+const TableHeader: (props: React.HTMLAttributes<HTMLTableSectionElement>) => React.JSX.Element
+const TableRow: ({ className, selected, ...props }: React.HTMLAttributes<HTMLTableRowElement> & { selected?: boolean; }) => React.JSX.Element
+type TableSelection<T> = { kind: 'ids'; rows: T[]; } | { kind: 'filter'; count: number; }
+function Tabs(_: {…}): React.JSX.Element
+params Tabs#0
+member Tabs#0 activeId?: string
+member Tabs#0 className?: string
+member Tabs#0 onChange?: (id: string) => void
+member Tabs#0 tabs: TabItem[]
+const Textarea: React.ForwardRefExoticComponent<React.TextareaHTMLAttributes<HTMLTextAreaElement> & React.RefAttributes<HTMLTextAreaElement>>
+type TierEnvironment = 'dev' | 'staging' | 'prod'
+interface ToastEntry
+extends ToastEntry ToastInput
+member ToastEntry id: number
+interface ToastInput
+member ToastInput description?: string
+member ToastInput duration?: number
+member ToastInput title: string
+member ToastInput tone?: ToastTone
+function ToastProvider(_: {…}): React.JSX.Element
+params ToastProvider#0
+member ToastProvider#0 children: React.ReactNode
+type ToastTone = 'default' | 'success' | 'danger' | 'warning'
+function Tooltip(_: {…}): React.JSX.Element
+params Tooltip#0
+member Tooltip#0 children: React.ReactElement
+member Tooltip#0 className?: string
+member Tooltip#0 content: React.ReactNode
+member Tooltip#0 side?: 'top' | 'right' | 'bottom' | 'left'
+const TooltipProvider: React.FC<TooltipPrimitive.TooltipProviderProps>
+function UnsavedChangesGuard(_: {…}): React.JSX.Element | null
+params UnsavedChangesGuard#0
+member UnsavedChangesGuard#0 when: boolean
+function UploadField<T>(props: UploadFieldProps<T>): React.JSX.Element
+interface UploadFieldProps<T>
+member UploadFieldProps accept?: string
+member UploadFieldProps className?: string
+member UploadFieldProps disabled?: boolean
+member UploadFieldProps hint?: string
+member UploadFieldProps label?: string
+member UploadFieldProps maxBytes?: number
+member UploadFieldProps multiple?: boolean
+member UploadFieldProps onUploaded?: (result: T, file: File) => void
+member UploadFieldProps upload: UploadFn<T>
+type UploadFn<T> = (file: File, options: { onProgress: (p: { percent: number; }) => void; signal: AbortSignal; idempotencyKey: string; }) => Promise<T>
+interface UseConflict412Options<TValues>
+member UseConflict412Options fieldLabels?: Record<string, string>
+member UseConflict412Options form?: { getValues: () => TValues; reset: (values: TValues) => void; }
+member UseConflict412Options initialIfMatch?: string
+member UseConflict412Options loadLatest: () => Promise<Conflict412Latest<TValues>>
+member UseConflict412Options onReloadLatest?: (latest: Conflict412Latest<TValues>) => void
+member UseConflict412Options title?: string
+const WEBKIT_TOKENS: {…}
+prop WEBKIT_TOKENS color: {…}
+prop WEBKIT_TOKENS readonly layout: { readonly sidebarWidth: string; readonly sidebarCollapsedWidth: string; readonly topbarHeight: string; readonly pagePadding: string; readonly pageMaxWidth: string; }
+prop WEBKIT_TOKENS readonly radius: { readonly sm: string; readonly md: string; readonly lg: string; readonly pill: string; }
+prop WEBKIT_TOKENS readonly shadow: { readonly sm: string; readonly md: string; readonly lg: string; }
+prop WEBKIT_TOKENS readonly spacing: { readonly 1: string; readonly 2: string; readonly 3: string; readonly 4: string; readonly 6: string; readonly 8: string; readonly 12: string; readonly 16: string; }
+prop WEBKIT_TOKENS typography: {…}
+prop WEBKIT_TOKENS.color readonly background: string
+prop WEBKIT_TOKENS.color readonly border: string
+prop WEBKIT_TOKENS.color readonly controlBorder: string
+prop WEBKIT_TOKENS.color readonly danger: string
+prop WEBKIT_TOKENS.color readonly dangerForeground: string
+prop WEBKIT_TOKENS.color readonly dangerSoft: string
+prop WEBKIT_TOKENS.color readonly emailCanvas: string
+prop WEBKIT_TOKENS.color readonly focus: string
+prop WEBKIT_TOKENS.color readonly foreground: string
+prop WEBKIT_TOKENS.color readonly mutedForeground: string
+prop WEBKIT_TOKENS.color readonly overlay: string
+prop WEBKIT_TOKENS.color readonly primary: string
+prop WEBKIT_TOKENS.color readonly primaryForeground: string
+prop WEBKIT_TOKENS.color readonly primarySoft: string
+prop WEBKIT_TOKENS.color readonly skeleton: string
+prop WEBKIT_TOKENS.color readonly subtle: string
+prop WEBKIT_TOKENS.color readonly success: string
+prop WEBKIT_TOKENS.color readonly successForeground: string
+prop WEBKIT_TOKENS.color readonly successSoft: string
+prop WEBKIT_TOKENS.color readonly surface: string
+prop WEBKIT_TOKENS.color readonly warning: string
+prop WEBKIT_TOKENS.color readonly warningForeground: string
+prop WEBKIT_TOKENS.color readonly warningSoft: string
+prop WEBKIT_TOKENS.typography readonly fontMono: string
+prop WEBKIT_TOKENS.typography readonly fontSans: string
+prop WEBKIT_TOKENS.typography readonly lineHeight: { readonly tight: string; readonly snug: string; readonly normal: string; readonly relaxed: string; readonly loose: string; }
+prop WEBKIT_TOKENS.typography readonly size: { readonly xs: string; readonly sm: string; readonly base: string; readonly md: string; readonly lg: string; readonly xl: string; readonly '2xl': string; readonly '3xl': string; }
+prop WEBKIT_TOKENS.typography readonly weight: { readonly normal: string; readonly medium: string; readonly semibold: string; readonly bold: string; }
+type WebkitTokenGroup = keyof typeof WEBKIT_TOKENS
+function Wizard(_: WizardProps): React.JSX.Element
+interface WizardProps
+member WizardProps description?: string
+member WizardProps headerAction?: React.ReactNode
+member WizardProps isFinishing?: boolean
+member WizardProps onCancel?: () => void
+member WizardProps onFinish: () => void | Promise<void>
+member WizardProps steps: WizardStep[]
+member WizardProps title?: string
+interface WizardStep
+member WizardStep bare?: boolean
+member WizardStep canProceed?: boolean
+member WizardStep content: React.ReactNode
+member WizardStep description?: string
+member WizardStep footerExtra?: React.ReactNode
+member WizardStep id: string
+member WizardStep nextLabel?: string
+member WizardStep title: string
+function applyProblemErrorsToForm<TFieldValues extends FieldValues>(error: unknown, setError: UseFormSetError<TFieldValues>, knownFields?: string[], translate?: ErrorTranslate): string[]
+function cn(...inputs: ClassValue[]): string
+function diffMergePatch(before: Record<string, unknown>, after: Record<string, unknown>): Record<string, unknown>
+function downloadBlob(blob: Blob, filename: string): void
+function flattenFormValues(values: unknown, prefix?: string): Record<string, unknown>
+function formDataOf(file: File, field?: string): FormData
+function isConflict412(error: unknown): boolean
+function isSafeHttpUrl(url: string): boolean
+function isSecretProp(p: JsonSchemaProp): boolean
+function jsonPointerToFieldPath(pointer: string): string
+function jsonSchemaToZod(schema: JsonObjectSchema): z.ZodObject<Record<string, ZodType>>
+function layoutToPrefs(layout: TableLayoutConfig, allIds: string[]): TableColumnPrefs
+function prefsToLayout(prefs: TableColumnPrefs, allIds: string[]): TableLayoutConfig
+function useConflict412<TValues = Record<string, unknown>>(opts: UseConflict412Options<TValues>): Conflict412Guard
+function useDiscardChangesGuard(dirty: boolean, onClose: () => void): { requestClose: () => void; element: React.JSX.Element; asking: boolean; }
+function useIdempotencyKey(resetTrigger?: unknown): { key: string; rotate: () => string; }
+function useToast(): { toast: (t: ToastInput) => void; }
+function useUnsavedChangesWarning(isDirty: boolean): void
+function useWebkitForm<TFieldValues extends FieldValues>(schema: ZodType<TFieldValues, any>, options?: {…}): UseFormReturn<TFieldValues>
+params useWebkitForm#1
+member useWebkitForm#1 defaultValues?: NoInfer<DefaultValues<TFieldValues>>
+function versionIfMatch(version: number | null | undefined): string | undefined
+type ~I18nText = {…}
+member ~I18nText en?: string
+member ~I18nText vi?: string
+const ~badgeVariants: (props?: ({ variant?: "primary" | "success" | "warning" | "danger" | "default" | null | undefined; } & import("class-variance-authority/types").ClassProp) | undefined) => string
+const ~buttonVariants: (props?: ({ variant?: "primary" | "danger" | "secondary" | "outline" | "ghost" | null | undefined; size?: "sm" | "md" | "lg" | "icon" | null | undefined; } & import("class-variance-authority/types").ClassProp) | undefined) => string

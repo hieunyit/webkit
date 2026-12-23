@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // ARC-03: classifies the difference between two API surface snapshots (one declaration per line, see
 // go/internal/apisurface/surface_test.go). Incompatible changes fail unless the PR has the label
-// api-break-approved AND adds a section to docs/DECISIONS.md. No dependencies; ARC-04 reuses it for TypeScript.
+// api-break-approved AND adds a section to docs/DECISIONS.md. No dependencies; also used for the TypeScript surface
+// (web/api-surface, ARC-04).
 //
 //   node classify.mjs --base <git ref> --dir <snapshot dir> [--generated <file>:<source>]...
 //
@@ -30,6 +31,12 @@ function parse(text) {
 }
 
 const interfaceName = (body) => /^type (\w+)(?:\[.*\])? interface$/.exec(body)?.[1];
+// TypeScript (web/scripts/api-surface.mjs): `member <owner> <text>` lines under `interface|type|params <owner>`.
+const objectName = (body) => /^(?:interface|type|params) ([^\s<=]+)/.exec(body)?.[1];
+const requiredMemberOf = (body) => {
+  const m = /^member (\S+) (?:readonly )?("[^"]*"|'[^']*'|[\w$]+)(?=[:(<])/.exec(body);
+  return m ? { owner: m[1], name: m[2] } : null;
+};
 const memberOf = (body) => /^(?:ifacemethod (\w+)\.|constraint (\w+) )/.exec(body)?.slice(1).find(Boolean);
 
 /** Returns the incompatible changes between two snapshots of one file, as { line, reason }. */
@@ -40,6 +47,11 @@ export function classify(baseText, headText) {
   for (const [body, entry] of base) {
     const name = interfaceName(body);
     if (name) interfaces.set(name, entry);
+  }
+  const objects = new Map();
+  for (const [body, entry] of base) {
+    const name = objectName(body);
+    if (name) objects.set(name, entry);
   }
   const breaking = [];
   for (const [body, was] of base) {
@@ -59,6 +71,12 @@ export function classify(baseText, headText) {
     const owner = interfaces.get(memberOf(body));
     if (owner && !owner.exp && owner.impl !== 'framework') {
       breaking.push({ line: body, reason: 'method added to an interface that downstream code implements' });
+    }
+    // A new required member (or prop) of an existing TypeScript object type breaks whoever builds that object.
+    const required = requiredMemberOf(body);
+    const object = required && objects.get(required.owner);
+    if (object && !object.exp && !head.get(body).exp) {
+      breaking.push({ line: body, reason: 'required member added to an existing type' });
     }
   }
   return breaking;
