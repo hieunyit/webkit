@@ -3,6 +3,9 @@
 Đo trên một máy dev: Postgres 16 (docker compose), server `cmd/server` chạy trực tiếp, k6 0.54.0 cùng máy, pool 10 kết nối (mặc định `db.max_conns`).
 Dữ liệu: 50k users, 200k audit events, 50k jobs, 50k resources (200 customer scope), 200 nhóm. Số đo là điểm tham chiếu cùng-máy, không phải cam kết; spec 9.2 coi các ngưỡng là "đích đề xuất, chốt sau lần đo đầu".
 
+## Bundle budget (PRF-05)
+`npm run check:budget` (web/) là gate duy nhất: tổng gzip các file JS nạp ở `index.html`, ngưỡng 152 KB trong `web/scripts/check-budget.mjs`. CI ghi bảng chunk và headroom vào job summary. Đo trên `725e3a8`: 146,69 KB, headroom 5,31 KB (3,5%). Nâng ngưỡng cần mục trong `docs/DECISIONS.md`.
+
 ## Chạy lại
 ```
 tools/perf/setup.sh          # tạo DB webkit_g6 (PERF_DB=...), migrate, seed, build server -> .orch/g6/

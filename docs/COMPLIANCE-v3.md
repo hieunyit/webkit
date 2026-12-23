@@ -102,7 +102,7 @@ v3 so với v2: **+6,6 điểm %** (+22 điểm); so với v1: **+18,7 điểm %
 | F1 | "SSO-11 đã sửa" | Code có (`login.go:122-143`) nhưng không có test nào (grep `_test.go` chỉ thấy `config_test.go`); F1 tự nhận |
 | G1b / G7c | Chuyển `GET /users/{id}`, `GET /role-bindings` sang `Require` | Đúng, nhưng làm mất nhánh tự xem do spec yêu cầu (B.1 #5); không được ghi là vi phạm spec |
 | G6/G6b | "Mỗi request <= 10 SQL, không N+1" | Đo tay cho login và POST /resources (`PERF.md`); không có test đếm SQL trong testkit như spec 9.2 yêu cầu |
-| G4 | Sửa nhiều chỗ OpenAPI "cho khớp server" (Settings, PermissionSource, PrivacyNotice, role-binding...) | Có thể đúng, nhưng làm đổi hợp đồng so với `docs/spec.txt`; tôi chỉ kiểm lại hai điểm ở B.1 #5, các điểm khác CXM |
+| G4 | Sửa nhiều chỗ OpenAPI "cho khớp server" (Settings, PermissionSource, PrivacyNotice, role-binding...) | Có thể đúng, nhưng làm đổi hợp đồng so với `docs/spec.md`; tôi chỉ kiểm lại hai điểm ở B.1 #5, các điểm khác CXM |
 | G5 | `golangci-lint` 0 issue | CXM: không chạy lại trong phiên này |
 | F2 | "Keyset SQL thật ... khoá WEBKIT_KEYS_PAGE_TOKEN" | Đúng; lưu ý `KeyFor` vẫn có hằng dự phòng khi thiếu env ở môi trường không production (`pagination/offset.go:28-33`) |
 
@@ -467,7 +467,7 @@ Số liệu từ `server routes` chạy lúc chấm v3 (DB `webkit_c3`):
 | Quyền route | 72 route `Require`, 51 `Authenticated` (đều khai `authenticated` trong OpenAPI, test khớp), 36 `Public` |
 | Code có, spec không | `GET /auth/sso/{id}/logout`, `GET, PATCH /me/notification-preferences`, `GET /email-templates`, `PUT /email-templates/{code}/{locale}` (như v2) |
 | Lối thoát Spectral | `x-no-if-match`: 0, `x-singleton`: 0, `x-no-location`: 4. Spectral 0 lỗi |
-| Lệch spec.txt do sửa OpenAPI theo server | `GET /users/{id}`, `GET /role-bindings` mất nhánh "chính mình" (xem B.1 #5) |
+| Lệch spec.md do sửa OpenAPI theo server | `GET /users/{id}`, `GET /role-bindings` mất nhánh "chính mình" (xem B.1 #5) |
 | Tài liệu | `/api/docs` chỉ phục vụ spec lõi (`serve.go:100-105`) |
 
 ---

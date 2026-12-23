@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/testkit/contract"
@@ -44,18 +45,14 @@ type env struct {
 }
 
 func setup(t *testing.T) *env {
-	url := os.Getenv("WEBKIT_TEST_DB_URL")
-	if url == "" {
-		t.Skip("WEBKIT_TEST_DB_URL not set")
-	}
+	url := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, url, 5)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	pool.Exec(ctx, `DROP SCHEMA IF EXISTS core CASCADE`)
-	t.Cleanup(func() { pool.Exec(context.Background(), `DROP SCHEMA IF EXISTS core CASCADE`) })
+	testdb.ResetCore(t, pool)
 	for _, p := range []string{"../../migrations/core/202612010000_init.sql", "../../migrations/core/202612010002_auth.sql", "../../migrations/core/202612010003_iam_rbac.sql", "../../migrations/core/202612111400_spec_contract_columns.sql"} {
 		b, _ := os.ReadFile(p)
 		s := string(b)

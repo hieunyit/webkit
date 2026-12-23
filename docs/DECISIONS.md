@@ -277,7 +277,7 @@ Bảng đổi hash, dùng cho các tài liệu còn ghi hash cũ (COMPLIANCE v3�
   - Đã thêm cho POST /users/{id}:sendPasswordReset và PUT /privacy-notice.
   - Với PUT /privacy-notice, If-Match là version của thông báo hiện hành và được so dưới advisory lock. Lần phát hành đầu tiên (chưa có thông báo) không cần If-Match.
 - **Idempotency:** dấu vân tay gồm method, path và query thô (khi có query), cùng caller và body.
-- **ID sai định dạng trên path → 404 not_found** ở mọi handler và ở reqvalidate, ở mọi chế độ. Lý do: spec.txt không quy định, và một id không parse được cũng không trỏ tới đối tượng nào, giống id không tồn tại.
+- **ID sai định dạng trên path → 404 not_found** ở mọi handler và ở reqvalidate, ở mọi chế độ. Lý do: spec.md không quy định, và một id không parse được cũng không trỏ tới đối tượng nào, giống id không tồn tại.
 - **Vị trí `dry_run`.**
   - Custom method (POST `:verb`, ví dụ `:archive`) nhận `dry_run: true` trong body, theo spec 1.4.
   - PATCH nhận `?dry_run=true` trên query, vì body PATCH là merge patch của chính đối tượng nên không được chứa trường điều khiển (PATCH /roles).
@@ -286,7 +286,7 @@ Bảng đổi hash, dùng cho các tài liệu còn ghi hash cũ (COMPLIANCE v3�
 - **`:batchInvite` giữ 201 `{items}`.** Đây là thao tác tạo mới (x-batch-creates), không tác động lên đối tượng có sẵn theo id. Lỗi là 422 validation_failed với pointer `/items/<i>/...` như POST /users, và client cần các User vừa tạo (id, version). BatchResult (200, kết quả theo id có sẵn) không mô tả được việc này.
 - **PATCH /role-bindings/{id}:** `expires_at` có ba trạng thái: không gửi là giữ nguyên, `null` là bỏ hạn, thời điểm là đặt hạn mới. `{}` trả binding hiện tại (vẫn kiểm quyền và If-Match).
 - **GET /me/permissions:** `scope=<module>.<type>:<id>` như mọi endpoint, dạng cũ `module:type:id` vẫn nhận. Scope trả về là ScopeRef `{module, type, id, name, path?}`, trong đó `name` là `""` khi module không đặt tên.
-- **POST /users/{id}:disable không có `dry_run`** (B1; N5 đã gỡ khỏi spec, O1 giữ nguyên). spec.txt 1.4 chỉ bắt buộc `dry_run` cho thao tác có hậu quả rộng như `:move`, `:archive`. `:disable` tác động lên một người dùng: hậu quả (binding, nhóm, quyền sở hữu bị gỡ) xem trước được qua GET /users/{id}/effective-permissions. Handler từ chối trường lạ (422 unknown_field), nên spec và handler khớp nhau. Nếu sau này cần thì thêm `dry_run` vào body theo quy tắc vị trí ở trên.
+- **POST /users/{id}:disable không có `dry_run`** (B1; N5 đã gỡ khỏi spec, O1 giữ nguyên). spec.md 1.4 chỉ bắt buộc `dry_run` cho thao tác có hậu quả rộng như `:move`, `:archive`. `:disable` tác động lên một người dùng: hậu quả (binding, nhóm, quyền sở hữu bị gỡ) xem trước được qua GET /users/{id}/effective-permissions. Handler từ chối trường lạ (422 unknown_field), nên spec và handler khớp nhau. Nếu sau này cần thì thêm `dry_run` vào body theo quy tắc vị trí ở trên.
 
 ## 2026-12-20 (P2): Cách ly plugin ở tầng Postgres
 - **Role plugin sở hữu các object trong schema `<id>`, không sở hữu chính schema.** Thiết kế 1.9.2 ghi "role chỉ sở hữu schema `<id>`". P2 chọn mức chặt hơn:
@@ -686,3 +686,12 @@ Chi tiết: plugin-contract.md mục R.
 - **Xoay khoá:** dòng không ghi phiên bản khoá (không cần migration). Khi kiểm tra, server tính ứng viên dưới mọi phiên bản còn trong keyring cộng sha256 kiểu cũ và gửi một `UPDATE ... WHERE id = (SELECT ... code_hash = ANY(...) LIMIT 1 FOR UPDATE)`, tiêu thụ đúng một dòng. Mã mới dùng phiên bản hiện tại. Bỏ một phiên bản khỏi keyring làm mất mã tạo dưới phiên bản đó, giống secret TOTP niêm phong dưới nó: chỉ bỏ phiên bản cũ sau khi người dùng đã tạo lại mã (hoặc chấp nhận mất).
 - **Mã cũ:** sha256 cũ vẫn được chấp nhận, mỗi mã một lần. Không "nâng cấp khi dùng" vì mã đã dùng là hết; không băm lại được các mã còn lại vì không có bản rõ. Dòng cũ biến mất khi được dùng, khi người dùng tạo lại mã, hoặc khi reset MFA. Có thể bỏ nhánh sha256 ở một bản phát hành sau, khi chấp nhận buộc người dùng còn mã cũ tạo lại.
 - **Không có keyring** (`TOTPKeys` nil, chỉ có trong test dựng `Config` tay): tạo mã trả lỗi (đóng khi lỗi); kiểm tra chỉ còn nhánh sha256 cũ.
+## 2026-12-23: một nguồn cho bundle budget (PRF-05)
+- Gate duy nhất là `web/scripts/check-budget.mjs` (`npm run check:budget`, hằng `BUDGET_KB = 152`, tổng gzip từng file JS trong `index.html`). Bỏ step CI "200 KB" (đo `index-*.js` bằng một gzip gộp, lỏng hơn và trùng lặp). 152 KB là ngưỡng nội bộ chặt hơn spec 9.2 (200 KB), không mâu thuẫn.
+- Nâng budget phải kèm mục giải trình trong file này (không đổi lặng lẽ trong CI). `BUNDLE_BUDGET_KB` chỉ để thử cục bộ và bị bỏ qua khi `CI` được đặt.
+- Đo lại trên `725e3a8`: 146,69 KB gzip, headroom 5,31 KB (3,5%). Giữ 152 KB (PRF-Q8); tăng headroom là việc của PRF-06.
+
+## 2026-12-23 (ARC-02): tầng ổn định API và đánh dấu Experimental
+- **Quyết định (mặc định chờ owner xác nhận, ARC-Q5):** thêm tầng `stable` / `experimental` / `test-support` ([docs/adr/ADR-api-stability-tiers.md](adr/ADR-api-stability-tiers.md)). Bề mặt `human_tx`, `machine_tx` (PR #89) và `CoreStats` mang dòng `// Experimental:` trong doc comment, được liệt kê ở mục "Experimental" của `docs/guides/public-api.md`; test `TestARC02_ExperimentalMarkersMatchDocs` giữ hai bên khớp. Chỉ comment và tài liệu, không đổi chữ ký.
+## 2026-12-23 (ARC-07): chính sách trạng thái phát hành
+- **Quyết định (mặc định chờ owner xác nhận):** "đã phát hành X" khi và chỉ khi tag `vX` tồn tại trên origin; không tag thì `unreleased`. Giữ `1.0.0` làm version mục tiêu (ARC-Q2 phương án A); coi migration đã chạy ở môi trường nên cấm sửa migration tại chỗ (ARC-Q3). Chi tiết, hệ quả và điều kiện gắn tag: [docs/adr/ADR-release-state.md](adr/ADR-release-state.md) (Status: Proposed).
