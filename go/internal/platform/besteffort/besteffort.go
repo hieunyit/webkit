@@ -29,6 +29,7 @@ const (
 	OpOutcomeAudit      = metrics.OpOutcomeAudit
 	OpLogoutAudit       = metrics.OpLogoutAudit
 	OpSSOAudit          = metrics.OpSSOAudit
+	OpImportRowDecode   = metrics.OpImportRowDecode
 )
 
 var emailRe = regexp.MustCompile(`[^\s<>"'@]+@[^\s<>"'@]+`)

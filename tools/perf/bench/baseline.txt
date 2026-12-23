@@ -1,0 +1,144 @@
+goos: linux
+goarch: amd64
+pkg: github.com/hieunyit/webkit/go/internal/platform/middleware
+cpu: Intel(R) Xeon(R) CPU E5-2696 v4 @ 2.20GHz
+BenchmarkChain_GetUsers-2          	   14720	     84289 ns/op	   11795 B/op	      90 allocs/op
+BenchmarkChain_GetUsers-2          	   16496	     76976 ns/op	   11794 B/op	      90 allocs/op
+BenchmarkChain_GetUsers-2          	   14850	     76960 ns/op	   11795 B/op	      90 allocs/op
+BenchmarkChain_GetUsers-2          	   16269	     75512 ns/op	   11795 B/op	      90 allocs/op
+BenchmarkChain_GetUsers-2          	   16258	     74477 ns/op	   11795 B/op	      90 allocs/op
+BenchmarkChain_GetUsers-2          	   16252	     74656 ns/op	   11795 B/op	      90 allocs/op
+BenchmarkChain_GetUsers-2          	   15272	     79615 ns/op	   11795 B/op	      90 allocs/op
+BenchmarkChain_GetUsers-2          	   17343	     69574 ns/op	   11795 B/op	      90 allocs/op
+BenchmarkChain_GetUsers-2          	   16840	     71916 ns/op	   11795 B/op	      90 allocs/op
+BenchmarkChain_GetUsers-2          	   17898	     66782 ns/op	   11795 B/op	      90 allocs/op
+BenchmarkChain_Unauthenticated-2   	   10000	    101241 ns/op	   13759 B/op	     138 allocs/op
+BenchmarkChain_Unauthenticated-2   	   10000	    100068 ns/op	   13758 B/op	     138 allocs/op
+BenchmarkChain_Unauthenticated-2   	   10000	    100930 ns/op	   13758 B/op	     138 allocs/op
+BenchmarkChain_Unauthenticated-2   	   10000	    114831 ns/op	   13758 B/op	     138 allocs/op
+BenchmarkChain_Unauthenticated-2   	   10000	    120600 ns/op	   13757 B/op	     138 allocs/op
+BenchmarkChain_Unauthenticated-2   	   10000	    110444 ns/op	   13757 B/op	     138 allocs/op
+BenchmarkChain_Unauthenticated-2   	   10000	    121731 ns/op	   13756 B/op	     138 allocs/op
+BenchmarkChain_Unauthenticated-2   	   10000	    121443 ns/op	   13757 B/op	     138 allocs/op
+BenchmarkChain_Unauthenticated-2   	   10000	    108012 ns/op	   13757 B/op	     138 allocs/op
+BenchmarkChain_Unauthenticated-2   	   10232	    124662 ns/op	   13757 B/op	     138 allocs/op
+BenchmarkChain_Bare-2              	   80236	     16202 ns/op	    6970 B/op	      26 allocs/op
+BenchmarkChain_Bare-2              	   95458	     14741 ns/op	    6970 B/op	      26 allocs/op
+BenchmarkChain_Bare-2              	   70472	     15128 ns/op	    6970 B/op	      26 allocs/op
+BenchmarkChain_Bare-2              	   86721	     15307 ns/op	    6970 B/op	      26 allocs/op
+BenchmarkChain_Bare-2              	   66176	     17251 ns/op	    6970 B/op	      26 allocs/op
+BenchmarkChain_Bare-2              	   72794	     15424 ns/op	    6970 B/op	      26 allocs/op
+BenchmarkChain_Bare-2              	   78985	     14923 ns/op	    6970 B/op	      26 allocs/op
+BenchmarkChain_Bare-2              	   75280	     16530 ns/op	    6970 B/op	      26 allocs/op
+BenchmarkChain_Bare-2              	   82825	     13682 ns/op	    6970 B/op	      26 allocs/op
+BenchmarkChain_Bare-2              	   94852	     15405 ns/op	    6971 B/op	      26 allocs/op
+BenchmarkSecurityHeaders-2         	   59726	     19468 ns/op	    7195 B/op	      33 allocs/op
+BenchmarkSecurityHeaders-2         	   56155	     19570 ns/op	    7195 B/op	      33 allocs/op
+BenchmarkSecurityHeaders-2         	   63265	     19235 ns/op	    7195 B/op	      33 allocs/op
+BenchmarkSecurityHeaders-2         	   52938	     20172 ns/op	    7195 B/op	      33 allocs/op
+BenchmarkSecurityHeaders-2         	   67744	     20660 ns/op	    7195 B/op	      33 allocs/op
+BenchmarkSecurityHeaders-2         	   56484	     20573 ns/op	    7195 B/op	      33 allocs/op
+BenchmarkSecurityHeaders-2         	   66024	     19391 ns/op	    7195 B/op	      33 allocs/op
+BenchmarkSecurityHeaders-2         	   68409	     18640 ns/op	    7195 B/op	      33 allocs/op
+BenchmarkSecurityHeaders-2         	   60916	     20427 ns/op	    7195 B/op	      33 allocs/op
+BenchmarkSecurityHeaders-2         	   59662	     20620 ns/op	    7195 B/op	      33 allocs/op
+BenchmarkAccessLog-2               	   45436	     28040 ns/op	    7646 B/op	      35 allocs/op
+BenchmarkAccessLog-2               	   41662	     29205 ns/op	    7646 B/op	      35 allocs/op
+BenchmarkAccessLog-2               	   43630	     28794 ns/op	    7645 B/op	      35 allocs/op
+BenchmarkAccessLog-2               	   41764	     29522 ns/op	    7646 B/op	      35 allocs/op
+BenchmarkAccessLog-2               	   48516	     27681 ns/op	    7645 B/op	      35 allocs/op
+BenchmarkAccessLog-2               	   41545	     27749 ns/op	    7646 B/op	      35 allocs/op
+BenchmarkAccessLog-2               	   49802	     25215 ns/op	    7646 B/op	      35 allocs/op
+BenchmarkAccessLog-2               	   55942	     20046 ns/op	    7646 B/op	      35 allocs/op
+BenchmarkAccessLog-2               	   54213	     25157 ns/op	    7646 B/op	      35 allocs/op
+BenchmarkAccessLog-2               	   51628	     27839 ns/op	    7646 B/op	      35 allocs/op
+PASS
+ok  	github.com/hieunyit/webkit/go/internal/platform/middleware	60.771s
+goos: linux
+goarch: amd64
+pkg: github.com/hieunyit/webkit/go/internal/platform/httpx
+cpu: Intel(R) Xeon(R) CPU E5-2696 v4 @ 2.20GHz
+BenchmarkJSON_List200-2   	    3954	    362909 ns/op	   43482 B/op	     214 allocs/op
+BenchmarkJSON_List200-2   	    2661	    446248 ns/op	   43513 B/op	     214 allocs/op
+BenchmarkJSON_List200-2   	    2798	    376299 ns/op	   43511 B/op	     214 allocs/op
+BenchmarkJSON_List200-2   	    3607	    325581 ns/op	   43537 B/op	     214 allocs/op
+BenchmarkJSON_List200-2   	    5689	    315931 ns/op	   43486 B/op	     214 allocs/op
+BenchmarkJSON_List200-2   	    3210	    391929 ns/op	   43484 B/op	     214 allocs/op
+BenchmarkJSON_List200-2   	    4926	    386443 ns/op	   43504 B/op	     214 allocs/op
+BenchmarkJSON_List200-2   	    3572	    392019 ns/op	   43482 B/op	     214 allocs/op
+BenchmarkJSON_List200-2   	    2871	    410560 ns/op	   43509 B/op	     214 allocs/op
+BenchmarkJSON_List200-2   	    2449	    507289 ns/op	   43517 B/op	     214 allocs/op
+PASS
+ok  	github.com/hieunyit/webkit/go/internal/platform/httpx	13.676s
+goos: linux
+goarch: amd64
+pkg: github.com/hieunyit/webkit/go/platform/pagination
+cpu: Intel(R) Xeon(R) CPU E5-2696 v4 @ 2.20GHz
+BenchmarkKeysetEncode-2   	  172230	      7733 ns/op	    1184 B/op	      13 allocs/op
+BenchmarkKeysetEncode-2   	  131533	      8326 ns/op	    1184 B/op	      13 allocs/op
+BenchmarkKeysetEncode-2   	  159378	      7909 ns/op	    1184 B/op	      13 allocs/op
+BenchmarkKeysetEncode-2   	  192469	      7084 ns/op	    1184 B/op	      13 allocs/op
+BenchmarkKeysetEncode-2   	  173985	      7267 ns/op	    1184 B/op	      13 allocs/op
+BenchmarkKeysetEncode-2   	  177220	      7442 ns/op	    1184 B/op	      13 allocs/op
+BenchmarkKeysetEncode-2   	  169941	      7426 ns/op	    1184 B/op	      13 allocs/op
+BenchmarkKeysetEncode-2   	  163513	      6966 ns/op	    1184 B/op	      13 allocs/op
+BenchmarkKeysetEncode-2   	  176016	      6552 ns/op	    1184 B/op	      13 allocs/op
+BenchmarkKeysetEncode-2   	  189597	      7700 ns/op	    1184 B/op	      13 allocs/op
+BenchmarkKeysetDecode-2   	   95630	     11539 ns/op	    1064 B/op	      21 allocs/op
+BenchmarkKeysetDecode-2   	  114145	     11966 ns/op	    1064 B/op	      21 allocs/op
+BenchmarkKeysetDecode-2   	  144760	      9104 ns/op	    1064 B/op	      21 allocs/op
+BenchmarkKeysetDecode-2   	   89986	     11922 ns/op	    1064 B/op	      21 allocs/op
+BenchmarkKeysetDecode-2   	  103520	     11589 ns/op	    1064 B/op	      21 allocs/op
+BenchmarkKeysetDecode-2   	  104908	      9597 ns/op	    1064 B/op	      21 allocs/op
+BenchmarkKeysetDecode-2   	  148659	      8731 ns/op	    1064 B/op	      21 allocs/op
+BenchmarkKeysetDecode-2   	  147789	     10917 ns/op	    1064 B/op	      21 allocs/op
+BenchmarkKeysetDecode-2   	   96654	     12312 ns/op	    1064 B/op	      21 allocs/op
+BenchmarkKeysetDecode-2   	   88504	     12755 ns/op	    1064 B/op	      21 allocs/op
+PASS
+ok  	github.com/hieunyit/webkit/go/platform/pagination	25.031s
+goos: linux
+goarch: amd64
+pkg: github.com/hieunyit/webkit/go/internal/platform/reqvalidate
+cpu: Intel(R) Xeon(R) CPU E5-2696 v4 @ 2.20GHz
+BenchmarkM_8_Overhead/POST_users/baseline-2         	  113096	     10405 ns/op	    6080 B/op	      18 allocs/op
+BenchmarkM_8_Overhead/POST_users/baseline-2         	  146718	     10979 ns/op	    6080 B/op	      18 allocs/op
+BenchmarkM_8_Overhead/POST_users/baseline-2         	  105616	     10168 ns/op	    6080 B/op	      18 allocs/op
+BenchmarkM_8_Overhead/POST_users/baseline-2         	  111610	     11251 ns/op	    6080 B/op	      18 allocs/op
+BenchmarkM_8_Overhead/POST_users/baseline-2         	  116324	     10865 ns/op	    6080 B/op	      18 allocs/op
+BenchmarkM_8_Overhead/POST_users/baseline-2         	   95256	     12301 ns/op	    6080 B/op	      18 allocs/op
+BenchmarkM_8_Overhead/POST_users/baseline-2         	  125895	      9065 ns/op	    6080 B/op	      18 allocs/op
+BenchmarkM_8_Overhead/POST_users/baseline-2         	  108080	     11174 ns/op	    6080 B/op	      18 allocs/op
+BenchmarkM_8_Overhead/POST_users/baseline-2         	  117598	      9524 ns/op	    6080 B/op	      18 allocs/op
+BenchmarkM_8_Overhead/POST_users/baseline-2         	  162602	     10157 ns/op	    6080 B/op	      18 allocs/op
+BenchmarkM_8_Overhead/POST_users/validated-2        	   21327	     57616 ns/op	   11131 B/op	      94 allocs/op
+BenchmarkM_8_Overhead/POST_users/validated-2        	   20551	     56438 ns/op	   11125 B/op	      94 allocs/op
+BenchmarkM_8_Overhead/POST_users/validated-2        	   23410	     55523 ns/op	   11133 B/op	      94 allocs/op
+BenchmarkM_8_Overhead/POST_users/validated-2        	   21430	     55774 ns/op	   11117 B/op	      94 allocs/op
+BenchmarkM_8_Overhead/POST_users/validated-2        	   27421	     48938 ns/op	   11125 B/op	      94 allocs/op
+BenchmarkM_8_Overhead/POST_users/validated-2        	   25749	     54750 ns/op	   11123 B/op	      94 allocs/op
+BenchmarkM_8_Overhead/POST_users/validated-2        	   21778	     51404 ns/op	   11128 B/op	      94 allocs/op
+BenchmarkM_8_Overhead/POST_users/validated-2        	   24180	     52537 ns/op	   11117 B/op	      94 allocs/op
+BenchmarkM_8_Overhead/POST_users/validated-2        	   24840	     53323 ns/op	   11121 B/op	      94 allocs/op
+BenchmarkM_8_Overhead/POST_users/validated-2        	   22868	     54446 ns/op	   11125 B/op	      94 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/baseline-2   	  153376	     10155 ns/op	    5824 B/op	      16 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/baseline-2   	   94908	     11895 ns/op	    5824 B/op	      16 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/baseline-2   	  114798	     10483 ns/op	    5824 B/op	      16 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/baseline-2   	  116578	     11094 ns/op	    5824 B/op	      16 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/baseline-2   	  107816	     11191 ns/op	    5824 B/op	      16 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/baseline-2   	  103336	     12402 ns/op	    5824 B/op	      16 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/baseline-2   	   96890	     14088 ns/op	    5824 B/op	      16 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/baseline-2   	   76386	     13287 ns/op	    5824 B/op	      16 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/baseline-2   	  128553	      9328 ns/op	    5824 B/op	      16 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/baseline-2   	   86546	     12175 ns/op	    5824 B/op	      16 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/validated-2  	   24807	     44559 ns/op	    9365 B/op	      99 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/validated-2  	   31821	     37630 ns/op	    9363 B/op	      99 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/validated-2  	   31552	     34836 ns/op	    9363 B/op	      99 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/validated-2  	   32086	     38930 ns/op	    9363 B/op	      99 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/validated-2  	   33889	     37708 ns/op	    9363 B/op	      99 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/validated-2  	   35353	     35521 ns/op	    9363 B/op	      99 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/validated-2  	   26353	     39682 ns/op	    9363 B/op	      99 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/validated-2  	   41694	     34865 ns/op	    9363 B/op	      99 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/validated-2  	   28562	     39978 ns/op	    9363 B/op	      99 allocs/op
+BenchmarkM_8_Overhead/GET_audit_events/validated-2  	   32965	     40263 ns/op	    9363 B/op	      99 allocs/op
+PASS
+ok  	github.com/hieunyit/webkit/go/internal/platform/reqvalidate	50.324s

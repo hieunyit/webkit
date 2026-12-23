@@ -213,6 +213,10 @@ func (c *Module) webauthnChallenge(w http.ResponseWriter, r *http.Request) {
 	}
 	var opts any
 	if sess.State == StateActive { // reauthentication with a passkey
+		if err := c.svc.MaintenanceDeniedFor(r.Context(), sess.UserID); err != nil { // COR-03: the route is exempt for sign-in only
+			httpx.Fail(w, r, err)
+			return
+		}
 		o, sd, e := c.svc.BeginWebAuthnLogin(r.Context(), sess.UserID)
 		if e == nil {
 			e = c.svc.SetPending(r.Context(), sess, map[string]any{"webauthn_login": json.RawMessage(sd)})

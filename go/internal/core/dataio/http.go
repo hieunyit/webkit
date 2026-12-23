@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/dataio/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
@@ -426,8 +427,11 @@ func (m *Module) handleListImportRows(w http.ResponseWriter, r *http.Request) {
 	items := make([]ImportRowRecord, 0, len(rows))
 	for _, row := range rows {
 		rr := ImportRowRecord{Line: int(row.Line), Status: row.Status, TargetID: row.TargetID}
-		_ = json.Unmarshal(row.Changes, &rr.Changes)
-		_ = json.Unmarshal(row.Errors, &rr.Errors)
+		// Display only: a damaged field is left out, logged and counted; the list still answers.
+		rr.Changes, err = decodeStored[[]map[string]any](row.Changes, "stored row changes are unreadable")
+		besteffort.Do(r.Context(), besteffort.OpImportRowDecode, err, "id", id, "kind", "changes")
+		rr.Errors, err = decodeStored[[]map[string]any](row.Errors, "stored row errors are unreadable")
+		besteffort.Do(r.Context(), besteffort.OpImportRowDecode, err, "id", id, "kind", "errors")
 		items = append(items, rr)
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -506,8 +510,11 @@ func (m *Module) handleCommitImport(w http.ResponseWriter, r *http.Request) {
 				if rec.ScopeID != nil {
 					sc = &module.ScopeRef{Module: rec.ScopeModule, Kind: rec.ScopeKind, ID: *rec.ScopeID}
 				}
-				params := map[string]any{}
-				_ = json.Unmarshal(paramsRaw, &params)
+				params, err := decodeStored[map[string]any](paramsRaw, unreadableParams)
+				if err != nil {
+					httpx.Fail(w, r, err) // 500 internal: the stored record is damaged, nothing is queued
+					return
+				}
 				if cur, err := sn.SnapshotHash(r.Context(), sc, params); err == nil && cur != snapHash {
 					httpx.Fail(w, r, apierr.New("etag_mismatch").WithDetail("Data changed between validation and commit"))
 					return
