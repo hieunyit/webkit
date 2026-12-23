@@ -686,6 +686,12 @@ Chi tiết: plugin-contract.md mục R.
 - **Xoay khoá:** dòng không ghi phiên bản khoá (không cần migration). Khi kiểm tra, server tính ứng viên dưới mọi phiên bản còn trong keyring cộng sha256 kiểu cũ và gửi một `UPDATE ... WHERE id = (SELECT ... code_hash = ANY(...) LIMIT 1 FOR UPDATE)`, tiêu thụ đúng một dòng. Mã mới dùng phiên bản hiện tại. Bỏ một phiên bản khỏi keyring làm mất mã tạo dưới phiên bản đó, giống secret TOTP niêm phong dưới nó: chỉ bỏ phiên bản cũ sau khi người dùng đã tạo lại mã (hoặc chấp nhận mất).
 - **Mã cũ:** sha256 cũ vẫn được chấp nhận, mỗi mã một lần. Không "nâng cấp khi dùng" vì mã đã dùng là hết; không băm lại được các mã còn lại vì không có bản rõ. Dòng cũ biến mất khi được dùng, khi người dùng tạo lại mã, hoặc khi reset MFA. Có thể bỏ nhánh sha256 ở một bản phát hành sau, khi chấp nhận buộc người dùng còn mã cũ tạo lại.
 - **Không có keyring** (`TOTPKeys` nil, chỉ có trong test dựng `Config` tay): tạo mã trả lỗi (đóng khi lỗi); kiểm tra chỉ còn nhánh sha256 cũ.
+## 2026-12-23 (CQ-01): chính sách lỗi sau side-effect
+- **Mặc định là trả lỗi.** Một bước sau side-effect chính cũng trả lỗi cho caller, trừ khi đủ cả ba điều ở mục 2.
+- **Được log + metric (không trả lỗi) khi đồng thời:** bước phụ không đổi kết quả nghiệp vụ; side-effect chính đã commit và không hoàn tác được; có đường phục hồi (gửi lại, reconcile). Dùng `besteffort.Do` hoặc `besteffort.Tx` (`go/internal/platform/besteffort`): một dòng Warn (`op`, `err`, thuộc tính) và `webkit_best_effort_failures_total{op}` tăng một lần mỗi lỗi. `op` là hằng trong `platform/metrics/besteffort.go`, không bao giờ lấy từ dữ liệu người dùng (tránh cardinality); op lạ vào nhãn `other`. Thuộc tính chỉ là `user_id`/`kind`, không email, token, tên; helper che địa chỉ email trong nội dung lỗi.
+- **Audit của thao tác trả dữ liệu ra ngoài (export) phải fail-closed:** audit chưa ghi được thì không gửi dữ liệu. Nếu dữ liệu đã gửi rồi, log + metric mức Error.
+- **`_ =` chỉ hợp lệ** cho `Rollback` sau một lỗi khác, `Close`, và ghi vào `http.ResponseWriter`. Mọi `_ =` khác cần comment lý do (lint ép ở CQ-06).
+- **Spam log:** khi SMTP hoặc hàng đợi hỏng, mỗi lỗi là một dòng Warn; giới hạn tần suất làm ở pipeline log, không ở helper. Cảnh báo dựa vào counter.
 ## 2026-12-23: nén response (PRF-03)
 - Không dùng gzip middleware on-the-fly cho API (BREACH, export streaming, CPU/RSS); nén ở ingress/CDN, loại trừ route chứa secret; asset tĩnh tiền nén ở build (PRF-04). Chi tiết và danh sách route: `docs/adr/ADR-response-compression.md`.
 ## 2026-12-23: một nguồn cho bundle budget (PRF-05)
@@ -698,5 +704,13 @@ Chi tiết: plugin-contract.md mục R.
 
 ## 2026-12-23 (ARC-01, DOCP-05): một nguồn cho danh sách gói public và tầng
 - **Quyết định:** `public` trong `go/internal/apisurface/apisurface_test.go` là nguồn duy nhất (20 gói, mỗi gói có Tier); bảng ở `docs/guides/public-api.md` có cột Tier và phải khớp, README/COMPATIBILITY/module-authoring trỏ về bảng thay vì ghi số. Test `docs_test.go` làm drift thành lỗi. Phân tầng theo mặc định ARC-Q1 (chờ owner xác nhận): `platform/dataset`, `platform/upload` stable; `platform/twophase` experimental; `module/moduletest`, `testkit`, `testkit/contract` test-support. Các dòng cũ trong file này nói "15 gói" là ghi chép lịch sử, giữ nguyên.
+
+## 2026-12-23 (ARC-05): chính sách tiến hoá interface public
+- **Quyết định:** mỗi interface export của gói public là `impl:framework` (khung cài đặt, được thêm method ở MINOR) hoặc `impl:user` (downstream cài đặt, không thêm method trong một major) ([docs/adr/ADR-interface-evolution.md](adr/ADR-interface-evolution.md)). Bảng phân loại ở `go/internal/apisurface/kinds_test.go`; test `TestARC05_EveryPublicInterfaceHasAKind` làm interface chưa phân loại thành lỗi. Không đổi chữ ký nào.
+- **Lựa chọn phân loại:** khi không chắc chọn `impl:user` (`module.Clock`, `dataset.Querier`, `idempotency.Store`).
+
+## 2026-12-23 (ARC-03): gate chữ ký Go
+- **Quyết định:** snapshot chữ ký các gói public (`go/internal/apisurface/testdata/api/`, sinh bằng `make api-surface-update`, chỉ dùng thư viện chuẩn: export data của `go list` và `go/types`) và `tools/apisurface/classify.mjs` trong job `api-breaking`. Bỏ qua gate chỉ khi PR có nhãn `api-break-approved` và thêm mục mới vào file này (ARC-Q4, mặc định).
+- **Phạm vi:** `api_coreapi.txt` sinh từ OpenAPI; khi `api/core.openapi.yaml` đổi trong cùng PR (oasdiff đã gate trước đó) thì thay đổi chỉ được báo, không chặn. Snapshot lấy theo linux/amd64, không cgo, không build tag; không ghi tên tham số và comment.
 ## 2026-12-23 (ARC-07): chính sách trạng thái phát hành
 - **Quyết định (mặc định chờ owner xác nhận):** "đã phát hành X" khi và chỉ khi tag `vX` tồn tại trên origin; không tag thì `unreleased`. Giữ `1.0.0` làm version mục tiêu (ARC-Q2 phương án A); coi migration đã chạy ở môi trường nên cấm sửa migration tại chỗ (ARC-Q3). Chi tiết, hệ quả và điều kiện gắn tag: [docs/adr/ADR-release-state.md](adr/ADR-release-state.md) (Status: Proposed).

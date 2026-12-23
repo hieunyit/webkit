@@ -33,6 +33,8 @@ Nội dung dưới đây do test chạy trong CI kiểm (tên test ghi cạnh t�
 
 Script tạo PostgreSQL 16 và Redis 7.2 tạm, tách role migrate và app theo `deploy/db-roles.sql`. Server cũ ghi nhóm trước khi nâng cấp và tiếp tục chạy khi binary mới migrate. Script kiểm bảng trên xuất hiện, server mới đọc được nhóm cũ và hai server đọc được nhóm do nhau tạo qua HTTP. Sau khi dừng cả hai, script chỉ khởi động lại server cũ, đọc nhóm của bản mới rồi tạo và đọc nhóm khác trên schema đã nâng cấp. Kết quả chỉ áp dụng cho cặp bản này và luồng tạo/đọc nhóm bằng token quản trị. Chưa kiểm lưu lượng trong lúc DDL, các API khác, worker hay dữ liệu riêng của plugin.
 
+**Lint expand-only.** `go test ./go/internal/migrations` từ chối phần Up của migration `core` mới nếu có: xoá bảng, schema, cột hoặc ràng buộc; đổi tên; đổi kiểu cột; `SET NOT NULL` không backfill; `ADD COLUMN NOT NULL` không `DEFAULT`; `TRUNCATE`; `DELETE` không `WHERE`; `DROP` hàm hoặc view của `core_api`. Các file trong `expand_baseline.txt` được miễn và danh sách này không thêm được. Ngoại lệ có chủ đích: dòng đầu file là `-- expand-exception: <lý do>`, cần chủ repo duyệt (CODEOWNERS), và bản có migration đó không rollback bằng image. Lint không thấy ràng buộc hay unique index mới mà binary cũ có thể vi phạm: tự kiểm phần đó.
+
 **Không hỗ trợ.**
 - `goose down` (hay file `-- +goose Down`) trên database đã phát hành: các file Down chỉ để dev; không được kiểm, không có cam kết, và webkit không viết Down mới cho migration đã phát hành. Cần quay về trạng thái cũ thì khôi phục từ bản sao lưu hoặc PITR (mục 8).
 - Rollback image qua bản có migration **không** chỉ mở rộng (xoá/đổi bảng, cột trong `core`): dùng khôi phục dữ liệu, không rollback image. Bản MINOR không được chứa loại migration này.

@@ -123,9 +123,10 @@ func (m *Module) Extensions() module.Extensions {
 func (m *Module) Settings() []module.SettingDef {
 	return []module.SettingDef{
 		{
-			Key:     "policies.inactive_lock_days",
-			Label:   module.I18n{"vi": "Số ngày không đăng nhập tự khoá", "en": "Inactive auto-lock days"},
-			Schema:  []byte(`{"type":"integer","minimum":0,"maximum":3650}`),
+			Key:   "policies.inactive_lock_days",
+			Label: module.I18n{"vi": "Số ngày không đăng nhập tự khoá", "en": "Inactive auto-lock days"},
+			// COR-Q2: 0 (off) or at least minInactiveLockDays, so the 7-day warning always comes first.
+			Schema:  []byte(`{"type":"integer","maximum":3650,"anyOf":[{"minimum":8},{"enum":[0]}]}`),
 			Default: []byte(`90`),
 		},
 	}

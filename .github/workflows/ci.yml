@@ -134,6 +134,17 @@ jobs:
           revision: api/core.openapi.yaml
           fail-on-diff: true
 
+      # ARC-03: Go signature gate over go/internal/apisurface/testdata/api. Labels come from the event payload: after
+      # adding api-break-approved, push again (re-running the job keeps the old labels).
+      - name: Check Go public API signatures against base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          node --test tools/apisurface/classify.test.mjs
+          node tools/apisurface/classify.mjs --base "origin/$BASE_REF" \
+            --dir go/internal/apisurface/testdata/api --generated api_coreapi.txt:api/core.openapi.yaml
+
   # Plan v2 decision 3: the core_api catalog must stay compatible with the snapshot (contracts/core-api/compatibility.yaml)
   # of the PR base. A removed/changed/widened non-deprecated object fails the job (make core-api-compat).
   core-api-compat:
