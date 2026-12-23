@@ -70,6 +70,27 @@ not by parsing the permission code; plugin permissions such as `resource:write` 
 record in the same transaction. Row-lock ordering can deadlock against concurrent IAM/RBAC operations; the database
 will abort one transaction, so callers must return the failure and let the client retry safely.
 
+### Go vs SQL decision table
+
+The host pre-check (`rbac.Service.Check`) and the SQL gates decide the same request separately. The SQL gate is the
+authority and may be narrower than Go, never wider. `go/internal/platform/pluginiso/authz_parity_test.go` (ARC-09)
+runs each cell on both sides and fails when SQL allows what Go denies. Every cell not listed below gets the same
+decision on both sides: global, exact-scope, other-scope, expired and deleted bindings; group bindings and
+expired or deleted memberships; super_admin, global or scoped; a role without the permission. In the cells below,
+Go allows and SQL refuses on purpose:
+
+| Gate | Cell | Why SQL refuses |
+|------|------|-----------------|
+| both | binding on the same `(module, id)` but another `scope_kind` | Go matches `scope_module` and `scope_id`; SQL matches the exact `(module, kind, id)` |
+| both | permission `is_global_only` requested with a scope | Go enforces global-only only when a binding is created |
+| human | permission of another module, or unknown code under super_admin | SQL requires `core.permissions.module` = the calling plugin |
+| human | user not active, session not active | not RBAC inputs; the auth middleware checks them, SQL re-checks |
+| machine | global binding of the service account | SQL accepts only a binding on exactly the credential scope |
+| machine | credential revoked or expired, service account disabled, owner not active | not RBAC inputs; the machine middleware checks them, SQL re-checks |
+
+Plugin state (disabled, `tripped`, `pending_approval`, capability not approved or not granted) is not an RBAC
+input. Both functions refuse in each of these states.
+
 This is an in-process trusted-code contract, not a sandbox. It must remain experimental until tests exercise both
 revocation orderings, session revocation, transaction rollback, and route binding on the deployed migration set. No
 CronHub write or runner endpoint is enabled by this contract alone.
