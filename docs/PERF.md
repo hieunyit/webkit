@@ -535,3 +535,32 @@ Môi trường: mã sản phẩm ở `76cd015` (đã gồm #128, đổi `TickSch
 - Chỉ có một dispatcher event, nên trần là 1 / (chi phí ghi sổ + thời gian handler): handler 10 ms cho khoảng 54 event/s (~19 ms mỗi event), và một handler treo chặn mọi subscription. COR-11 với `events.concurrency` >= 2 phải đưa `first-fast-ms` từ ~1000 xuống cỡ độ trễ rảnh, và với mặc định 1 phải giữ thông lượng, 3 SQL/event.
 - COR-10 không được thêm câu SQL nào trên đường thành công (đang là 3/mục). Kịch bản treo dùng handler tôn trọng `ctx`, nên khi có timeout ngắn hơn 1 s thì `first-fast-ms` giảm theo; handler bỏ qua `ctx` thì không bench nào ở đây bao phủ.
 - Bench chưa đo phân bố thời gian handler thực tế; để chọn timeout mặc định (Phần C6) phải lấy `webkit_job_duration_seconds` ở môi trường chạy thật. Subscriber event hiện chưa có metric thời gian.
+
+## PRF-09: đường ghi có audit (2026-12-24) - ns/op và ghi/s NHIỄU, CHỈ THAM KHẢO
+`go/testkit/bench_write_test.go` (`BenchmarkPRF09_AuditedWrite`): một `POST /api/v1/groups` (phiên cookie, CSRF, `Idempotency-Key`, người ghi là super admin) qua toàn bộ chuỗi middleware của server thật, gọi handler trong cùng tiến trình (không tính HTTP client và socket), `audit.tamper_evidence` tắt và bật, 1/4/10 goroutine ghi, pool 10, không Redis. Mỗi chế độ tự tạo DB `webkit_perf_write_<ngẫu nhiên>` trên Postgres của `WEBKIT_TEST_DB` (cần quyền `CREATEDB`, host local) và xoá sau khi đo; không có biến này thì bỏ qua.
+
+```
+export WEBKIT_TEST_DB='postgres://webkit:webkit@localhost:5432/postgres?sslmode=disable'
+BENCH_SET=write tools/perf/benchcmp.sh run /tmp/write.txt                              # 10 lượt, -cpu=2, -benchtime=200x
+BENCH_SET=write tools/perf/benchcmp.sh check tools/perf/bench/baseline-write.txt /tmp/write.txt
+go test -p 1 -run '^$' -bench PRF09 -benchmem -benchtime=1000x -count=5 ./go/testkit   # thông lượng, mọi lõi
+```
+
+**Số xác định (được gate)** - baseline `tools/perf/bench/baseline-write.txt`, lượt thứ hai cho cùng trung vị (lệch tối đa 1 alloc):
+
+| Chế độ | SQL/request | allocs/op | B/op |
+|---|---|---|---|
+| chain tắt | 8 | ~755 | ~54,0 KB |
+| chain bật | 8 | ~774 | ~55,7 KB |
+
+SQL/request không tính BEGIN/COMMIT và câu của worker nền; đếm trên 5 lượt ghi sau khi làm nóng. allocs/op tính cả việc nền của server trong lúc đo, nên gate là **10%** (không phải 1% như gate microbench); B/op và sql/op cũng 10%. Job `write-path` của `perf-bench.yml` chạy hằng đêm và chạy tay, **chưa có lượt nào trên runner GitHub**. Đổi Go hoặc dependency trên đường ghi mà gate đỏ thì xem diff rồi ghi lại baseline.
+
+**Thông lượng (tham khảo)**: ghi/s, trung vị 5 lượt `-benchtime=1000x` (khoảng min–max), 16 vCPU Xeon E5-2696 v4, Go 1.26, Postgres 16 trong container dùng chung, **load 1 phút 69–79**:
+
+| goroutine ghi | chain tắt | chain bật |
+|---|---|---|
+| 1 | 65 (53–67) | 65 (53–72) |
+| 4 | 161 (130–184) | 141 (106–178) |
+| 10 | 313 (250–389) | 137 (122–159) |
+
+Đọc số: khi tắt chain thông lượng tăng theo số goroutine; khi bật, từ 4 lên 10 goroutine không tăng nữa vì mọi lần ghi xếp hàng trên khoá dòng đầu chuỗi (PERF-07). Số tuyệt đối thấp hơn trần 200–245 ghi/s ở mục "Hash chain" nhưng hai phép đo khác tải máy và cách đo, nên **không kết luận hồi quy và không cập nhật sizing từ đây**; cần đo lại trên máy rảnh. ns/op có CV tới 22%, không đặt ngưỡng.

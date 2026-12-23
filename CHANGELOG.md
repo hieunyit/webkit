@@ -10,6 +10,7 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
 
 ### Added
 
+- Benchmark đường ghi có audit qua toàn server, hash chain tắt và bật (PRF-09), và gate hằng đêm cho allocs/op, B/op, SQL/request (`BENCH_SET=write tools/perf/benchcmp.sh`).
 - Gate chữ ký API Go public (ARC-03, PR #115): snapshot mọi khai báo export của các gói public; job `api-breaking` từ chối xoá, đổi chữ ký và thêm method vào interface do người dùng cài đặt, trừ khi PR được duyệt bằng nhãn `api-break-approved`. Cập nhật snapshot: `make api-surface-update`. Mỗi interface public được phân loại `impl:framework` hoặc người dùng cài đặt (ARC-05); thêm method chỉ là additive với `impl:framework`.
 - Bảng gói public có cột Tier (`stable`, `experimental`, `test-support`) trong `docs/guides/public-api.md`, khớp bằng test với `go/internal/apisurface` (ARC-01/DOCP-05, PR #107); tài liệu khác trỏ về bảng thay vì ghi số gói.
 - `webkit.RotateReport` có thêm `HasFailures()` và `FailedTotal()` (COR-09, PR #103).
