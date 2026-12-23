@@ -93,13 +93,13 @@ jobs:
           if grep -q -E 'WEBKIT_DB_MIGRATE_URL|envFrom|webkit-migrate-secrets' /tmp/dep.yaml; then exit 1; fi
           deploy/helm/check-secrev.sh
           deploy/helm/check-chart.sh
-          docker run --rm -v /tmp/out.yaml:/o.yaml ghcr.io/yannh/kubeconform -strict -summary -ignore-missing-schemas /o.yaml
+          docker run --rm -v /tmp/out.yaml:/o.yaml ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e -strict -summary -ignore-missing-schemas /o.yaml
       - name: PrometheusRule promtool (check + unit tests)
         # renders templates/prometheusrule.yaml with the setup-helm binary, then promtool check rules + test rules
-        # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the digest-pinned official Prometheus GHCR image
-        env:
-          PROMTOOL_IMAGE: ghcr.io/prometheus/prometheus:v3.16.0@sha256:a85a695dd2368d80b5ce4cbd3ac1e4591b2273fa4fcbe353ac8f24d58254bc1b
+        # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the official Prometheus GHCR image pinned in promtool.sh (not Docker Hub: pull limits)
         run: HELM=helm deploy/helm/promtool.sh
+      - name: CI tool images are pinned by digest (TST-09)
+        run: bash tools/ci/check-pins_test.sh && bash tools/ci/check-pins.sh
 
   actionlint:
     name: actionlint (workflow syntax)
@@ -144,6 +144,23 @@ jobs:
           node --test tools/apisurface/classify.test.mjs
           node tools/apisurface/classify.mjs --base "origin/$BASE_REF" \
             --dir go/internal/apisurface/testdata/api --generated api_coreapi.txt:api/core.openapi.yaml
+
+      # ARC-04: the same classifier and approval label over the TypeScript surface of the four npm packages. test-web
+      # fails when web/api-surface does not match the built declarations.
+      - name: Check TypeScript public API against base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node tools/apisurface/classify.mjs --base "origin/$BASE_REF" --dir web/api-surface
+
+      # ARC-08 (docs/adr/ADR-release-state.md): one version everywhere and no release claimed without its git tag. It
+      # sits in this job because the job is required by ci-gate and has every tag (fetch-depth: 0). build-image runs
+      # the --tag mode on a tag push.
+      - name: Release consistency
+        if: "!cancelled()" # report it next to an API break instead of being skipped by it
+        run: |
+          node --test tools/release/*.test.mjs
+          node tools/release/check-release-state.mjs --pr
 
   # Plan v2 decision 3: the core_api catalog must stay compatible with the snapshot (contracts/core-api/compatibility.yaml)
   # of the PR base. A removed/changed/widened non-deprecated object fails the job (make core-api-compat).
@@ -470,6 +487,8 @@ jobs:
           npm test --if-present
           npm run build --if-present
           npm run check:budget
+          node --test scripts/api-surface.test.mjs
+          npm run check:api-surface
 
   test-contract:
     name: API Contract (Schemathesis) & E2E (Playwright + axe)
@@ -637,6 +656,12 @@ jobs:
     needs: [lint, test-go, test-web, test-contract, e2e-real, security-scan, contract-fuzz, plugins, rolling-upgrade]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # ARC-08: before anything is pushed or signed, the tag must be the version of the tree (Chart, npm packages,
+      # scaffold) with a dated CHANGELOG section. Check only; it changes no artifact.
+      - name: Release consistency of the tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node tools/release/check-release-state.mjs --tag "$GITHUB_REF_NAME"
 
       # Use BuildKit bundled with the runner's Docker daemon. The docker-container driver pulls
       # moby/buildkit from Docker Hub and can fail on anonymous pull-rate limits (429).

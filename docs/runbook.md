@@ -179,6 +179,7 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
 |---|---|
 | Pod không Ready | `kubectl logs`, `/readyz` trên cổng 9090 (DB, migration), Job migrate có thành công không |
 | 503 `unavailable` ở API ghi | Chế độ bảo trì đang bật (super admin vẫn vào được) |
+| Pod bị `OOMKilled`, hoặc CPU cao vì GC khi heap sát limit | Env `GOMEMLIMIT` của pod. Helm mặc định đặt 80% `resources.limits.memory` (chưa đo dưới tải), ghi đè bằng `runtime.goMemLimit`, `off` để tắt. Đây là ngưỡng mềm: nếu GC chạy liên tục thì tăng memory limit |
 | Backlog job | `webkit_job_queue_depth`, `webkit_jobs_running`; kiểm worker log, kết nối SMTP |
 | Request chậm, pool DB đầy | `webkit_db_pool_wait_*`, alert WebkitDBPoolWaiting; xem mục 10.1 |
 | Không tạo được admin đầu tiên | `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`; lệnh in liên kích hoạt dùng một lần |

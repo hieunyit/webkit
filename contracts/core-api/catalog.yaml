@@ -599,7 +599,7 @@ objects:
     requires_active: true
     lifecycle: {status: experimental}
     introduced_in: 202612290505_machine_tx_authorization.sql
-    defined_in: 202612290505_machine_tx_authorization.sql
+    defined_in: 202612290506_machine_require_keyed_lookups.sql
 
 # ---- datasets (plan v2 A8): the core datasets of go/internal/core/reporting/core_datasets.go. Not SQL objects: a plugin
 # ---- queries them through Deps.Datasets with capabilities.datasets_read (exact id, "core.*" or "*"; unchanged for

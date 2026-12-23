@@ -1,0 +1,162 @@
+# Public surface of @hieunyit/webkit-app. Generated: npm run build:libs && npm run update:api-surface
+export-path "."
+function AppShell(_: {…}): React.JSX.Element
+params AppShell#0
+member AppShell#0 children: React.ReactNode
+member AppShell#0 modules: WebkitModule[]
+member AppShell#0 overlays?: AppShellOverlays
+interface AppShellOverlays
+member AppShellOverlays onPrivacyAcknowledge: () => Promise<void>
+member AppShellOverlays onReauthCancel: () => void
+member AppShellOverlays onReauthSubmit: (code: string) => Promise<void>
+member AppShellOverlays privacyNotice: PrivacyNotice | null
+member AppShellOverlays rateLimitSeconds: number | null
+member AppShellOverlays reauthOpen: boolean
+interface CreateAppOptions
+member CreateAppOptions apiBaseUrl?: string
+member CreateAppOptions apiClient?: WebkitApiClient
+member CreateAppOptions appVersion?: string
+member CreateAppOptions brand: BrandConfig
+member CreateAppOptions defaultLocale?: SupportedLocale
+member CreateAppOptions history?: RouterHistory
+member CreateAppOptions initialAuth?: { session?: SessionSeed | null; user?: UserSeed | null; meta?: MetaSeed | null; preferences?: PreferencesSeed | null; permissions?: string[]; skipInitialFetch?: boolean; }
+member CreateAppOptions modules: WebkitModule[]
+member CreateAppOptions plugins?: WebkitModule[]
+class CsvTooLargeError extends Error
+classmember CsvTooLargeError constructor()
+class CsvUnsupportedError extends Error
+classmember CsvUnsupportedError constructor(contentType: string)
+classmember CsvUnsupportedError contentType: string
+function ErrorShell(_: {…}): React.JSX.Element
+params ErrorShell#0
+member ErrorShell#0 action?: React.ReactNode
+member ErrorShell#0 description: string
+member ErrorShell#0 extra?: React.ReactNode
+member ErrorShell#0 icon: React.ReactNode
+member ErrorShell#0 iconToneClass: string
+member ErrorShell#0 requestId?: string
+member ErrorShell#0 testId: string
+member ErrorShell#0 title: string
+function ExportDialog(_: ExportDialogProps): React.JSX.Element
+interface ExportDialogProps
+member ExportDialogProps filter?: Record<string, unknown>
+member ExportDialogProps kind: string
+member ExportDialogProps onClose: () => void
+member ExportDialogProps open: boolean
+member ExportDialogProps title: string
+type ExportStatus = ExportJob['status']
+function ForbiddenPage(_: {…}): React.JSX.Element
+params ForbiddenPage#0
+member ForbiddenPage#0 onGoHome?: () => void
+member ForbiddenPage#0 requiredPermission?: string
+member ForbiddenPage#0 scope?: string | null
+function GlobalSearchModal(_: {…}): React.JSX.Element
+params GlobalSearchModal#0
+member GlobalSearchModal#0 modules: WebkitModule[]
+member GlobalSearchModal#0 onClose: () => void
+member GlobalSearchModal#0 open: boolean
+type ImportStatus = ImportSession['status']
+function ImportWizard(_: ImportWizardProps): React.JSX.Element
+interface ImportWizardProps
+member ImportWizardProps kind: string
+member ImportWizardProps onClose: () => void
+member ImportWizardProps onDone?: (result: ImportSession) => void
+member ImportWizardProps params?: Record<string, unknown>
+member ImportWizardProps scope?: string | null
+member ImportWizardProps title?: string
+function MaintenancePage(_: {…}): React.JSX.Element
+params MaintenancePage#0
+member MaintenancePage#0 message?: string
+member MaintenancePage#0 onRetry?: () => void
+function NotFoundPage(_: {…}): React.JSX.Element
+params NotFoundPage#0
+member NotFoundPage#0 onGoHome?: () => void
+function OfflinePage(_: {…}): React.JSX.Element
+params OfflinePage#0
+member OfflinePage#0 onRetry?: () => void
+const PAGE_SIZES: readonly [ "20", "50", "100", "200" ]
+const PAGE_SIZE_FIELD: UrlStateField
+const PAGE_TOKEN_FIELD: UrlStateField
+interface PendingBulk<T>
+member PendingBulk action: BulkActionDefinition<T>
+member PendingBulk clear: () => void
+member PendingBulk label: string
+member PendingBulk loadAll?: (max: number) => Promise<BulkLoadResult<T>>
+member PendingBulk reloadRows?: (rows: T[]) => Promise<T[]>
+member PendingBulk rows: T[]
+member PendingBulk selection: TableSelection<T>
+interface PollOptions<T>
+member PollOptions delaysMs?: number[]
+member PollOptions onUpdate?: (v: T) => void
+member PollOptions signal?: AbortSignal
+function ServerErrorPage(_: {…}): React.JSX.Element
+params ServerErrorPage#0
+member ServerErrorPage#0 onGoHome?: () => void
+member ServerErrorPage#0 onRetry?: () => void
+member ServerErrorPage#0 plugin?: string
+member ServerErrorPage#0 requestId?: string
+function SessionExpiredPage(_: {…}): React.JSX.Element
+params SessionExpiredPage#0
+member SessionExpiredPage#0 onSignIn?: () => void
+type UrlState<S extends UrlStateSpec> = { [K in keyof S]: string; }
+interface UrlStateField
+member UrlStateField default: string
+member UrlStateField oneOf?: readonly string[]
+type UrlStateSpec = Record<string, UrlStateField>
+interface UseBulkTableOptions<T extends { id: string; }>
+member UseBulkTableOptions actions?: BulkActionDefinition<T>[]
+member UseBulkTableOptions getRowLabel?: (row: T) => string
+member UseBulkTableOptions loadAll?: (max: number) => Promise<BulkLoadResult<T>>
+member UseBulkTableOptions onDone?: () => void
+member UseBulkTableOptions reloadRows?: (rows: T[]) => Promise<T[]>
+member UseBulkTableOptions scope?: string | null
+member UseBulkTableOptions tableId: string
+function autoMap(sourceHeaders: string[], targetFields: string[]): Record<string, number>
+function commitImport(api: WebkitApiClient, id: string, skipErrors: boolean): Promise<ImportSession>
+function createApp(options: CreateAppOptions): {…}
+prop createApp#return App: () => React.JSX.Element
+prop createApp#return api: WebkitApiClient
+prop createApp#return i18n: import("i18next").i18n
+prop createApp#return mount: (selector: string | HTMLElement) => import("react-dom/client").Root
+prop createApp#return queryClient: QueryClient
+prop createApp#return router: import("@tanstack/router-core").RouterCore<…>
+function createExport(api: WebkitApiClient, args: {…}): Promise<ExportJob>
+params createExport#1
+member createExport#1 filter?: Record<string, unknown>
+member createExport#1 format: 'csv' | 'json'
+member createExport#1 kind: string
+function downloadExport(api: WebkitApiClient, job: ExportJob): Promise<void>
+function downloadListCsv(api: WebkitApiClient, path: string, query: Record<string, string | undefined>, filename: string): Promise<void>
+function fetchTemplateFields(api: WebkitApiClient, kind: string): Promise<string[]>
+function installGlobalErrorReporting(api: WebkitApiClient, appVersion: string, getPathname?: () => string): () => void
+function listImportRows(api: WebkitApiClient, id: string, status?: ImportRow['status'], pageSize?: number): Promise<ImportRow[]>
+function pageSizeProps(value: string, setUrl: (patch: { page_size: string; }) => void): { pageSize: number; onPageSizeChange: (size: number) => void; }
+function pagerProps(p: ReturnType<typeof useUrlPagination>): { hasPrevPage: boolean; hasNextPage: boolean; onNextPage: () => void; onPrevPage: () => void; }
+function parseCsv(text: string): string[][]
+function parseUrlState<S extends UrlStateSpec>(spec: S, raw: Record<string, unknown>): UrlState<S>
+function readText(blob: Blob): Promise<string>
+function remapCsv(rows: string[][], mapping: Record<string, number>, targetFields: string[]): string
+function reportUncaught(api: WebkitApiClient, err: unknown, opts: {…}): void
+params reportUncaught#2
+member reportUncaught#2 appVersion: string
+member reportUncaught#2 pathname?: string
+function sanitizeSearch(raw: Record<string, unknown>): Record<string, string | number>
+function saveBlob(blob: Blob, filename: string): void
+function serializeCsv(rows: string[][]): string
+function uploadImport(api: WebkitApiClient, args: {…}): Promise<ImportSession>
+params uploadImport#1
+member uploadImport#1 csv: string
+member uploadImport#1 filename: string
+member uploadImport#1 kind: string
+member uploadImport#1 mode: 'create_only' | 'upsert'
+member uploadImport#1 params?: Record<string, unknown>
+member uploadImport#1 scope?: string | null
+function useBulkTable<T extends { id: string; }>(opts: UseBulkTableOptions<T>): { bulkActions: BulkAction<T>[]; element: React.ReactNode; start: (action: BulkActionDefinition<T>, rows: T[]) => void; }
+function useLocalPagination(token: string, setToken: (t: string) => void, nextPageToken?: string): { hasPrevPage: boolean; hasNextPage: boolean; onNextPage: () => void; onPrevPage: () => void; }
+function useOnlineStatus(): boolean
+function useScopeUrlSync(): void
+function useUrlPagination(pageToken: string, setUrl: (patch: Record<string, string>, opts?: { reset?: boolean; replace?: boolean; }) => void, nextPageToken?: string): { pageToken: string | undefined; hasPrevPage: boolean; hasNextPage: boolean; onNextPage: () => void; onPrevPage: () => void; }
+function useUrlState<S extends UrlStateSpec>(spec: S): readonly [ UrlState<S>, (patch: Partial<UrlState<S>>, opts?: { reset?: boolean; replace?: boolean; }) => void ]
+const waitExport: (api: WebkitApiClient, id: string, opts?: PollOptions<ExportJob>) => Promise<{ readonly id: import("@hieunyit/webkit-core").components["schemas"]["Id"]; readonly kind: string; readonly format: "csv" | "json"; readonly status: import("@hieunyit/webkit-core").components["schemas"]["JobStatus"]; readonly row_count?: number; readonly created_by: import("@hieunyit/webkit-core").components["schemas"]["Id"]; readonly created_at: import("@hieunyit/webkit-core").components["schemas"]["Timestamp"]; readonly expires_at: import("@hieunyit/webkit-core").components["schemas"]["Timestamp"]; }>
+const waitImport: (api: WebkitApiClient, id: string, opts?: PollOptions<ImportSession>) => Promise<{ readonly version: number; readonly id: import("@hieunyit/webkit-core").components["schemas"]["Id"]; readonly kind: string; readonly scope?: import("@hieunyit/webkit-core").components["schemas"]["ScopeRef"]; readonly mode: "create_only" | "upsert"; readonly status: "validating" | "ready" | "committing" | "succeeded" | "failed" | "cancelled" | "expired"; readonly summary?: { to_create: number; to_update: number; unchanged: number; errors: number; }; readonly created_by: import("@hieunyit/webkit-core").components["schemas"]["Id"]; readonly created_at: import("@hieunyit/webkit-core").components["schemas"]["Timestamp"]; readonly expires_at: import("@hieunyit/webkit-core").components["schemas"]["Timestamp"]; }>
+const waitImportCommit: (api: WebkitApiClient, id: string, opts?: PollOptions<ImportSession>) => Promise<{ readonly version: number; readonly id: import("@hieunyit/webkit-core").components["schemas"]["Id"]; readonly kind: string; readonly scope?: import("@hieunyit/webkit-core").components["schemas"]["ScopeRef"]; readonly mode: "create_only" | "upsert"; readonly status: "validating" | "ready" | "committing" | "succeeded" | "failed" | "cancelled" | "expired"; readonly summary?: { to_create: number; to_update: number; unchanged: number; errors: number; }; readonly created_by: import("@hieunyit/webkit-core").components["schemas"]["Id"]; readonly created_at: import("@hieunyit/webkit-core").components["schemas"]["Timestamp"]; readonly expires_at: import("@hieunyit/webkit-core").components["schemas"]["Timestamp"]; }>

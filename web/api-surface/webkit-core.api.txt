@@ -1,0 +1,777 @@
+# Public surface of @hieunyit/webkit-core. Generated: npm run build:libs && npm run update:api-surface
+export-path "."
+const AcceptInvitationBodySchema: z.ZodObject<{ token: z.ZodString; password: z.ZodString; name: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const AcknowledgePrivacyNoticeBodySchema: z.ZodObject<{ version: z.ZodInt; }, z.core.$strict>
+const AddGroupMemberBodySchema: z.ZodObject<{ user_id: z.ZodUUID; expires_at: z.ZodOptional<z.ZodISODateTime>; }, z.core.$strict>
+const AnonymizeUserBodySchema: z.ZodObject<{ reason: z.ZodString; }, z.core.$strict>
+interface ApiClientHooks
+member ApiClientHooks getLocale?: () => string
+member ApiClientHooks onMaintenance?: (error: ApiError) => void
+member ApiClientHooks onPrivacyNoticeRequired?: (error: ApiError) => Promise<boolean>
+member ApiClientHooks onRateLimitWait?: (retryAfterSeconds: number, info: { attempt: number; maxAttempts: number; }) => void
+member ApiClientHooks onRateLimited?: (error: ApiError, retryAfterSeconds: number) => void
+member ApiClientHooks onReauthRequired?: (error: ApiError) => Promise<boolean>
+member ApiClientHooks onUnauthenticated?: (error: ApiError) => void
+class ApiError extends Error
+classmember ApiError constructor(options: { status: number; problem: ApiProblem; requestId?: string; retryAfterSeconds?: number; etag?: string; isNetworkError?: boolean; })
+classmember ApiError readonly code: string
+classmember ApiError readonly etag?: string
+classmember ApiError readonly isNetworkError: boolean
+classmember ApiError readonly problem: ApiProblem
+classmember ApiError readonly requestId?: string
+classmember ApiError readonly retryAfterSeconds?: number
+classmember ApiError readonly status: number
+type ApiProblem = Partial<S['Problem']> & Pick<S['Problem'], 'type' | 'title' | 'status' | 'code'>
+interface ApiRequestOptions
+member ApiRequestOptions accept?: string
+member ApiRequestOptions autoIdempotency?: boolean
+member ApiRequestOptions background?: boolean
+member ApiRequestOptions body?: unknown
+member ApiRequestOptions headers?: Record<string, string>
+member ApiRequestOptions idempotencyKey?: string
+member ApiRequestOptions ifMatch?: string
+member ApiRequestOptions ifNoneMatch?: string
+member ApiRequestOptions method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
+member ApiRequestOptions query?: ListQueryParams
+member ApiRequestOptions rateLimitState?: { attempts: number; waitedMs: number; }
+member ApiRequestOptions retryOn429?: boolean
+member ApiRequestOptions signal?: AbortSignal
+member ApiRequestOptions skipErrorHooks?: boolean
+member ApiRequestOptions skipPrivacyHook?: boolean
+member ApiRequestOptions skipReauthHook?: boolean
+interface ApiResult<T>
+member ApiResult data: T
+member ApiResult etag?: string
+member ApiResult location?: string
+member ApiResult replayed?: boolean
+member ApiResult requestId?: string
+member ApiResult status: number
+type ApiToken = S['ApiToken']
+type ApiTokenCreated = S['ApiTokenCreated']
+const ApiTokenCreatedSchema: z.ZodObject<…>
+const ApiTokenInputSchema: z.ZodObject<…>
+const ApiTokenSchema: z.ZodObject<…>
+type AppMeta = S['Meta']
+const ApproveIntegrationPolicyBodySchema: z.ZodObject<{ policy_hash: z.ZodString; }, z.core.$strict>
+const ApprovePluginCapabilitiesBodySchema: z.ZodObject<{ capabilities_hash: z.ZodString; }, z.core.$strict>
+const AuditActorSchema: z.ZodObject<{ type: z.ZodEnum<{ user: "user"; system: "system"; service_account: "service_account"; }>; id: z.ZodOptional<z.ZodUUID>; name: z.ZodString; email: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const AuditChangeSchema: z.ZodObject<{ field: z.ZodString; before: z.ZodOptional<z.ZodUnknown>; after: z.ZodOptional<z.ZodUnknown>; }, z.core.$strip>
+type AuditEvent = S['AuditEvent']
+const AuditEventPageSchema: z.ZodObject<…>
+const AuditEventSchema: z.ZodObject<…>
+const AuditTargetSchema: z.ZodObject<{ type: z.ZodString; id: z.ZodUUID; name: z.ZodString; }, z.core.$strict>
+const AuthContext: React.Context<AuthContextValue | null>
+interface AuthContextValue
+member AuthContextValue api: WebkitApiClient
+member AuthContextValue confirmLink: (password: string, code?: string) => Promise<SessionInfo>
+member AuthContextValue confirmMfa: (code: string) => Promise<{ session: SessionInfo; recovery_codes: string[]; }>
+member AuthContextValue enrollMfa: () => Promise<{ otpauth_uri: string; secret: string; }>
+member AuthContextValue login: (email: string, password: string) => Promise<SessionInfo>
+member AuthContextValue logout: () => Promise<void>
+member AuthContextValue meta: AppMeta | null
+member AuthContextValue preferences: UserPreferences | null
+member AuthContextValue reauthenticate: (code: string) => Promise<{ elevated_until: string; }>
+member AuthContextValue refreshMeta: () => Promise<void>
+member AuthContextValue refreshSession: () => Promise<void>
+member AuthContextValue scope: string | null
+member AuthContextValue session: SessionInfo | null
+member AuthContextValue sessionError: Error | null
+member AuthContextValue setScope: (scope: string | null) => void
+member AuthContextValue status: AuthStatus
+member AuthContextValue updatePreferences: (patch: Partial<UserPreferences>) => Promise<UserPreferences>
+member AuthContextValue user: User | null
+member AuthContextValue verifyMfa: (payload: { code?: string; recovery_code?: string; webauthn_assertion?: Record<string, unknown>; }) => Promise<SessionInfo>
+function AuthProvider(_: AuthProviderProps): React.JSX.Element
+interface AuthProviderProps
+member AuthProviderProps api: WebkitApiClient
+member AuthProviderProps children: React.ReactNode
+member AuthProviderProps clearAuthRef?: { current: (() => void) | null; }
+member AuthProviderProps initialMeta?: MetaSeed | null
+member AuthProviderProps initialPreferences?: PreferencesSeed | null
+member AuthProviderProps initialSession?: SessionSeed | null
+member AuthProviderProps initialUser?: UserSeed | null
+member AuthProviderProps onLogout?: () => void
+member AuthProviderProps onSessionClear?: () => void
+member AuthProviderProps skipInitialFetch?: boolean
+type AuthStatus = 'loading' | 'unauthenticated' | SessionState
+const BULK_ACTIONS_SLOT: "list.bulkActions"
+const BULK_CHUNK_SIZE: 200
+const BULK_RESOLVE_MAX: 1000
+const BatchAddGroupMembersBodySchema: z.ZodObject<{ ids: z.ZodArray<z.ZodUUID>; expires_at: z.ZodOptional<z.ZodISODateTime>; }, z.core.$strict>
+const BatchCancelJobsBodySchema: z.ZodObject<{ items: z.ZodArray<z.ZodObject<{ id: z.ZodUUID; version: z.ZodInt; }, z.core.$strict>>; }, z.core.$strict>
+const BatchDeleteRoleBindingsBodySchema: z.ZodObject<{ items: z.ZodArray<z.ZodObject<{ id: z.ZodUUID; version: z.ZodInt; }, z.core.$strict>>; }, z.core.$strict>
+const BatchDisableUsersBodySchema: z.ZodObject<{ items: z.ZodArray<z.ZodObject<{ id: z.ZodUUID; version: z.ZodInt; }, z.core.$strict>>; reason: z.ZodString; }, z.core.$strict>
+const BatchEnableUsersBodySchema: z.ZodObject<{ items: z.ZodArray<z.ZodObject<{ id: z.ZodUUID; version: z.ZodInt; }, z.core.$strict>>; }, z.core.$strict>
+const BatchFailedProblemSchema: z.ZodObject<…>
+const BatchIdsSchema: z.ZodArray<z.ZodUUID>
+const BatchInviteUsersBodySchema: z.ZodObject<…>
+const BatchItemErrorSchema: z.ZodObject<{ id: z.ZodUUID; code: z.ZodString; message: z.ZodString; }, z.core.$strict>
+const BatchItemResultSchema: z.ZodObject<{ id: z.ZodUUID; status: z.ZodEnum<{ error: "error"; ok: "ok"; }>; code: z.ZodOptional<z.ZodString>; message: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const BatchItemSchema: z.ZodObject<{ id: z.ZodUUID; version: z.ZodInt; }, z.core.$strict>
+const BatchItemsSchema: z.ZodArray<z.ZodObject<{ id: z.ZodUUID; version: z.ZodInt; }, z.core.$strict>>
+const BatchRemoveGroupMembersBodySchema: z.ZodObject<{ ids: z.ZodArray<z.ZodUUID>; }, z.core.$strict>
+const BatchResendUserInvitationsBodySchema: z.ZodObject<{ items: z.ZodArray<z.ZodObject<{ id: z.ZodUUID; version: z.ZodInt; }, z.core.$strict>>; }, z.core.$strict>
+const BatchResultSchema: z.ZodObject<…>
+const BatchRetryJobsBodySchema: z.ZodObject<{ items: z.ZodArray<z.ZodObject<{ id: z.ZodUUID; version: z.ZodInt; }, z.core.$strict>>; }, z.core.$strict>
+interface BrandConfig
+member BrandConfig logo?: string
+member BrandConfig name: string
+member BrandConfig primaryColor?: string
+member BrandConfig primaryForegroundColor?: string
+member BrandConfig privacyPolicyUrl?: string
+const BrandSchema: z.ZodObject<{ name: z.ZodOptional<z.ZodString>; logo: z.ZodOptional<z.ZodString>; primary: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+interface BulkActionContribution<T = any, P = any>
+extends BulkActionContribution BulkActionDefinition<T, P>
+member BulkActionContribution tables: string[]
+interface BulkActionDefinition<T = any, P = any>
+member BulkActionDefinition appliesTo?: (row: T) => boolean
+member BulkActionDefinition confirm?: boolean | BulkConfirmOptions
+member BulkActionDefinition icon?: ComponentType<{ className?: string; }>
+member BulkActionDefinition id: string
+member BulkActionDefinition initialParams?: P
+member BulkActionDefinition label: string
+member BulkActionDefinition mode?: BulkMode
+member BulkActionDefinition paramsForm?: (props: BulkParamsFormProps<P>) => ReactNode
+member BulkActionDefinition permission?: string
+member BulkActionDefinition run: (ctx: BulkRunContext<T, P>) => Promise<unknown>
+member BulkActionDefinition supportsFilter?: boolean
+member BulkActionDefinition validateParams?: (params: P) => string | undefined
+member BulkActionDefinition variant?: 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger'
+member BulkActionDefinition versioned?: boolean
+interface BulkConfirmOptions
+member BulkConfirmOptions danger?: boolean
+member BulkConfirmOptions description?: string
+member BulkConfirmOptions requireText?: string
+member BulkConfirmOptions title?: string
+interface BulkItemRef
+member BulkItemRef id: string
+member BulkItemRef version: number
+interface BulkItemResult
+member BulkItemResult code?: string
+member BulkItemResult id: string
+member BulkItemResult message?: string
+member BulkItemResult status: BulkItemStatus
+type BulkItemStatus = 'ok' | 'error' | 'skipped'
+interface BulkLoadResult<T>
+member BulkLoadResult rows: T[]
+member BulkLoadResult total: number
+type BulkMode = 'all_or_nothing' | 'per_item'
+interface BulkPage<T>
+member BulkPage items: T[]
+member BulkPage next_page_token?: string | null
+member BulkPage total_size?: number | null
+interface BulkParamsFormProps<P>
+member BulkParamsFormProps onChange: (next: P) => void
+member BulkParamsFormProps value: P
+interface BulkProgress
+member BulkProgress done: number
+member BulkProgress total: number
+interface BulkRunContext<T = unknown, P = unknown>
+member BulkRunContext api: WebkitApiClient
+member BulkRunContext idempotencyKey: string
+member BulkRunContext ids: string[]
+member BulkRunContext items: BulkItemRef[]
+member BulkRunContext params: P
+member BulkRunContext rows: T[]
+interface BulkRunSummary
+member BulkRunSummary error?: { code: string; message?: string; count?: number; max?: number; }
+member BulkRunSummary failed: number
+member BulkRunSummary items: BulkItemResult[]
+member BulkRunSummary ok: number
+member BulkRunSummary skipped: number
+const CORE_NAMESPACE: "core"
+function Can(_: CanProps): React.JSX.Element
+interface CanProps
+member CanProps children: React.ReactNode
+member CanProps fallback?: React.ReactNode
+member CanProps permission: string
+member CanProps scope?: string | null
+const ChangeMyPasswordBodySchema: z.ZodObject<{ current_password: z.ZodString; new_password: z.ZodString; }, z.core.$strict>
+const ChartTypeSchema: z.ZodEnum<{ line: "line"; table: "table"; bar: "bar"; area: "area"; donut: "donut"; kpi: "kpi"; }>
+const CommitImportBodySchema: z.ZodObject<{ skip_errors: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const ConfirmEmailChangeBodySchema: z.ZodObject<{ token: z.ZodString; }, z.core.$strict>
+const ConfirmMyMfaFactorBodySchema: z.ZodObject<{ code: z.ZodOptional<z.ZodString>; attestation: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>; }, z.core.$strict>
+const ConfirmSessionMfaBodySchema: z.ZodObject<{ code: z.ZodString; }, z.core.$strict>
+const ConfirmSsoLinkBodySchema: z.ZodObject<{ password: z.ZodString; code: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const CreateExportBodySchema: z.ZodObject<{ kind: z.ZodString; format: z.ZodEnum<{ csv: "csv"; json: "json"; }>; filter: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>; }, z.core.$strict>
+const CreateGroupBodySchema: z.ZodObject<{ name: z.ZodString; description: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const CreateMyApiTokenBodySchema: z.ZodObject<{ name: z.ZodString; permissions: z.ZodArray<z.ZodString>; scope: z.ZodOptional<z.ZodString>; expires_at: z.ZodISODateTime; }, z.core.$strict>
+const CreateMyMfaFactorBodySchema: z.ZodObject<{ type: z.ZodEnum<{ totp: "totp"; webauthn: "webauthn"; }>; label: z.ZodString; }, z.core.$strict>
+const CreateMySavedFilterBodySchema: z.ZodObject<{ name: z.ZodString; target: z.ZodString; query: z.ZodString; is_shared: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const CreateRoleBindingBodySchema: z.ZodObject<…>
+const CreateRoleBodySchema: z.ZodObject<{ name: z.ZodString; description: z.ZodOptional<z.ZodString>; permissions: z.ZodArray<z.ZodString>; }, z.core.$strict>
+const CreateScimTokenBodySchema: z.ZodObject<{ name: z.ZodString; expires_at: z.ZodISODateTime; }, z.core.$strict>
+const CreateServiceAccountBodySchema: z.ZodObject<{ name: z.ZodString; description: z.ZodOptional<z.ZodString>; owner_user_id: z.ZodUUID; }, z.core.$strict>
+const CreateServiceAccountTokenBodySchema: z.ZodObject<{ name: z.ZodString; permissions: z.ZodOptional<z.ZodArray<z.ZodString>>; expires_at: z.ZodISODateTime; }, z.core.$strict>
+const CreateSessionBodySchema: z.ZodObject<{ email: z.ZodEmail; password: z.ZodString; }, z.core.$strict>
+const CreateSsoGroupMappingBodySchema: z.ZodObject<{ provider_id: z.ZodString; idp_group: z.ZodString; group_id: z.ZodUUID; }, z.core.$strict>
+const DashboardFilterSchema: z.ZodObject<{ field: z.ZodString; values: z.ZodArray<z.ZodString>; }, z.core.$strict>
+const DatasetDrillDownSchema: z.ZodObject<…>
+const DatasetFieldTypeSchema: z.ZodEnum<{ string: "string"; number: "number"; boolean: "boolean"; uuid: "uuid"; date: "date"; integer: "integer"; }>
+const DatasetInputSchema: z.ZodObject<…>
+const DatasetQuerySchema: z.ZodObject<…>
+const DatasetResultSchema: z.ZodObject<…>
+const DatasetSchema: z.ZodObject<…>
+type DensityMode = 'comfortable' | 'compact'
+interface DescribedError
+member DescribedError code?: string
+member DescribedError detail?: string
+member DescribedError message: string
+member DescribedError requestId?: string
+const DisableServiceAccountBodySchema: z.ZodObject<{ reason: z.ZodString; }, z.core.$strict>
+const DisableUserBodySchema: z.ZodObject<{ reason: z.ZodString; transfer_to_user_id: z.ZodOptional<z.ZodUUID>; }, z.core.$strict>
+interface DownloadOptions
+member DownloadOptions retryOn429?: boolean
+member DownloadOptions signal?: AbortSignal
+member DownloadOptions skipErrorHooks?: boolean
+const ERROR_CODES: {…}
+prop ERROR_CODES readonly ACCOUNT_LOCKED: "account_locked"
+prop ERROR_CODES readonly ALREADY_EXISTS: "already_exists"
+prop ERROR_CODES readonly BATCH_FAILED: "batch_failed"
+prop ERROR_CODES readonly BATCH_TOO_LARGE: "batch_too_large"
+prop ERROR_CODES readonly CSRF_FAILED: "csrf_failed"
+prop ERROR_CODES readonly ETAG_MISMATCH: "etag_mismatch"
+prop ERROR_CODES readonly FILE_INFECTED: "file_infected"
+prop ERROR_CODES readonly FILE_TYPE_NOT_ALLOWED: "file_type_not_allowed"
+prop ERROR_CODES readonly IDEMPOTENCY_IN_PROGRESS: "idempotency_key_in_progress"
+prop ERROR_CODES readonly IDEMPOTENCY_REUSED: "idempotency_key_reused"
+prop ERROR_CODES readonly IDP_MANAGED: "idp_managed"
+prop ERROR_CODES readonly IF_MATCH_REQUIRED: "if_match_required"
+prop ERROR_CODES readonly IMMUTABLE: "immutable"
+prop ERROR_CODES readonly INTERNAL: "internal"
+prop ERROR_CODES readonly INVALID_CREDENTIALS: "invalid_credentials"
+prop ERROR_CODES readonly INVALID_REQUEST: "invalid_request"
+prop ERROR_CODES readonly INVALID_STATE_TRANSITION: "invalid_state_transition"
+prop ERROR_CODES readonly IN_USE: "in_use"
+prop ERROR_CODES readonly LAST_SUPER_ADMIN: "last_super_admin"
+prop ERROR_CODES readonly LOCAL_LOGIN_DISABLED: "local_login_disabled"
+prop ERROR_CODES readonly METHOD_NOT_ALLOWED: "method_not_allowed"
+prop ERROR_CODES readonly MFA_REQUIRED: "mfa_required"
+prop ERROR_CODES readonly NETWORK_ERROR: "network_error"
+prop ERROR_CODES readonly NOT_FOUND: "not_found"
+prop ERROR_CODES readonly NOT_READY: "not_ready"
+prop ERROR_CODES readonly PAYLOAD_TOO_LARGE: "payload_too_large"
+prop ERROR_CODES readonly PERMISSION_DENIED: "permission_denied"
+prop ERROR_CODES readonly PLUGIN_DISABLED: "plugin_disabled"
+prop ERROR_CODES readonly PLUGIN_UNAVAILABLE: "plugin_unavailable"
+prop ERROR_CODES readonly PRIVACY_NOTICE_REQUIRED: "privacy_notice_required"
+prop ERROR_CODES readonly RATE_LIMITED: "rate_limited"
+prop ERROR_CODES readonly REAUTH_REQUIRED: "reauthentication_required"
+prop ERROR_CODES readonly SELF_ACTION_FORBIDDEN: "self_action_forbidden"
+prop ERROR_CODES readonly SESSION_EXPIRED: "session_expired"
+prop ERROR_CODES readonly STORAGE_QUOTA_EXCEEDED: "storage_quota_exceeded"
+prop ERROR_CODES readonly UNAUTHENTICATED: "unauthenticated"
+prop ERROR_CODES readonly UNAVAILABLE: "unavailable"
+prop ERROR_CODES readonly UNSUPPORTED_MEDIA_TYPE: "unsupported_media_type"
+prop ERROR_CODES readonly VALIDATION_FAILED: "validation_failed"
+type EffectivePermissionsResponse = operations['getMyPermissions']['responses'][200]['content']['application/json']
+const EmailTemplateInputSchema: z.ZodObject<{ subject: z.ZodOptional<z.ZodString>; body_text: z.ZodOptional<z.ZodString>; body_html: z.ZodOptional<z.ZodString>; }, z.core.$strip>
+const EmailTemplateSchema: z.ZodObject<{ code: z.ZodOptional<z.ZodString>; locale: z.ZodOptional<z.ZodString>; subject: z.ZodOptional<z.ZodString>; body_text: z.ZodOptional<z.ZodString>; body_html: z.ZodOptional<z.ZodString>; }, z.core.$strip>
+type ErrorCode = S['ErrorCode']
+const ErrorCodeSchema: z.ZodEnum<…>
+type ErrorTranslate = (key: string, options?: Record<string, unknown>) => string
+type ExportJob = S['Export']
+const ExportSchema: z.ZodObject<…>
+interface FieldErrorLike
+member FieldErrorLike [extra: string]: unknown
+member FieldErrorLike code?: string
+member FieldErrorLike message?: string
+member FieldErrorLike parameter?: string
+member FieldErrorLike pointer?: string
+const FieldErrorSchema: z.ZodObject<…>
+type Group = S['Group']
+const GroupInputSchema: z.ZodObject<{ name: z.ZodString; description: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+type GroupMember = S['GroupMember']
+const GroupMemberInputSchema: z.ZodObject<{ expires_at: z.ZodOptional<z.ZodISODateTime>; }, z.core.$strict>
+const GroupMemberSchema: z.ZodObject<…>
+const GroupSchema: z.ZodObject<…>
+type HttpMethod = 'get' | 'post' | 'put' | 'patch' | 'delete'
+const I18nSchema: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>
+const IdSchema: z.ZodUUID
+const IdentitySchema: z.ZodObject<…>
+type IdpGroupMapping = S['IdpGroupMapping']
+const IdpGroupMappingInputSchema: z.ZodObject<{ group_id: z.ZodUUID; provider_id: z.ZodString; idp_group: z.ZodString; }, z.core.$strict>
+const IdpGroupMappingSchema: z.ZodObject<{ version: z.ZodOptional<z.ZodInt>; id: z.ZodUUID; provider_id: z.ZodString; idp_group: z.ZodString; group_id: z.ZodUUID; created_by: z.ZodUUID; created_at: z.ZodISODateTime; }, z.core.$strict>
+type ImportRow = S['ImportRow']
+const ImportRowSchema: z.ZodObject<…>
+const ImportSchema: z.ZodObject<…>
+type ImportSession = S['Import']
+const IntegrationPolicyChangeSchema: z.ZodObject<…>
+const IntegrationPolicySchema: z.ZodObject<…>
+const IntegrationPolicyStatusSchema: z.ZodObject<…>
+type JobItem = S['Job']
+const JobSchema: z.ZodObject<…>
+const JobStatusSchema: z.ZodEnum<{ succeeded: "succeeded"; failed: "failed"; queued: "queued"; running: "running"; cancelled: "cancelled"; expired: "expired"; }>
+const LabelsSchema: z.ZodRecord<z.ZodString, z.ZodString>
+type LazyComponentLoader<P = Record<string, unknown>> = () => Promise<{ default: ComponentType<P>; }>
+interface ListQueryParams
+member ListQueryParams [key: string]: string | number | boolean | string[] | Record<string, string> | undefined
+member ListQueryParams attrs?: Record<string, string>
+member ListQueryParams expand?: string
+member ListQueryParams fields?: string
+member ListQueryParams include_total?: boolean
+member ListQueryParams label?: string[]
+member ListQueryParams order_by?: string
+member ListQueryParams page_size?: number
+member ListQueryParams page_token?: string
+member ListQueryParams q?: string
+member ListQueryParams recursive?: boolean
+member ListQueryParams scope?: string
+type ListResponse<T> = Omit<Page, 'items'> & {…}
+member ListResponse items: T[]
+const LockUserBodySchema: z.ZodObject<{ reason: z.ZodString; }, z.core.$strict>
+const LoginEventSchema: z.ZodObject<{ occurred_at: z.ZodISODateTime; ip: z.ZodString; user_agent: z.ZodString; method: z.ZodString; }, z.core.$strict>
+const MachineCredentialSchema: z.ZodObject<{ certificate_pem: z.ZodString; token: z.ZodString; generation: z.ZodInt; expires_at: z.ZodISODateTime; scope_id: z.ZodUUID; env: z.ZodString; }, z.core.$strict>
+const MachineExchangeSchema: z.ZodObject<{ plugin_id: z.ZodString; runner_id: z.ZodUUID; csr_pem: z.ZodString; }, z.core.$strict>
+const MarkMyNotificationsReadBodySchema: z.ZodObject<{ ids: z.ZodOptional<z.ZodArray<z.ZodUUID>>; all: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const MeInputSchema: z.ZodObject<{ name: z.ZodString; locale: z.ZodEnum<{ vi: "vi"; en: "en"; }>; disable_at: z.ZodOptional<z.ZodISODateTime>; }, z.core.$strict>
+const MeSchema: z.ZodObject<…>
+type MetaBanners = S['MetaBanners']
+const MetaBannersSchema: z.ZodObject<…>
+const MetaKindSchema: z.ZodObject<{ kind: z.ZodString; label: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>; permission: z.ZodString; }, z.core.$strict>
+const MetaModuleSchema: z.ZodObject<{ name: z.ZodString; version: z.ZodString; }, z.core.$strict>
+const MetaSchema: z.ZodObject<…>
+type MetaSeed = Partial<AppMeta>
+type MfaFactor = S['MfaFactor']
+const MfaFactorInputSchema: z.ZodObject<{ type: z.ZodEnum<{ totp: "totp"; webauthn: "webauthn"; }>; label: z.ZodString; }, z.core.$strict>
+const MfaFactorSchema: z.ZodObject<…>
+interface ModuleI18nLoaders
+member ModuleI18nLoaders en?: () => Promise<{ default: Record<string, unknown>; }>
+member ModuleI18nLoaders vi?: () => Promise<{ default: Record<string, unknown>; }>
+interface ModuleI18nResource
+member ModuleI18nResource read(): void
+member ModuleI18nResource readonly promise: Promise<void>
+type ModuleNavItem = {…} & PermissionDeclaration
+member ModuleNavItem icon?: string
+member ModuleNavItem label: string
+member ModuleNavItem order?: number
+member ModuleNavItem section: 'main' | 'admin'
+member ModuleNavItem to: string
+type ModuleRouteDefinition = {…} & PermissionDeclaration
+member ModuleRouteDefinition page: LazyComponentLoader<any>
+member ModuleRouteDefinition path: string
+member ModuleRouteDefinition title?: string
+type ModuleSlotsMap = Partial<Record<PublicSlotName, SlotContribution[]>> & {…}
+member ModuleSlotsMap 'list.bulkActions'?: BulkActionContribution[]
+class ModuleValidationError extends Error
+classmember ModuleValidationError constructor(message: string)
+interface NavigationPreference
+member NavigationPreference hidden: string[]
+member NavigationPreference order: string[]
+type NotificationItem = S['Notification']
+const NotificationPreferenceInputSchema: z.ZodObject<{ type: z.ZodString; is_in_app_enabled: z.ZodOptional<z.ZodBoolean>; is_email_enabled: z.ZodOptional<z.ZodBoolean>; is_digest_enabled: z.ZodOptional<z.ZodBoolean>; }, z.core.$strip>
+const NotificationPreferenceSchema: z.ZodObject<…>
+const NotificationSchema: z.ZodObject<{ id: z.ZodUUID; type: z.ZodString; title: z.ZodString; body: z.ZodOptional<z.ZodString>; link_path: z.ZodOptional<z.ZodString>; is_read: z.ZodBoolean; created_at: z.ZodISODateTime; }, z.core.$strict>
+const PREF_CACHE_KEYS: {…}
+prop PREF_CACHE_KEYS readonly density: "wk.density"
+prop PREF_CACHE_KEYS readonly locale: "wk.locale"
+prop PREF_CACHE_KEYS readonly navigation: "wk.navigation"
+prop PREF_CACHE_KEYS readonly sidebarCollapsed: "wk.sidebar.collapsed"
+prop PREF_CACHE_KEYS readonly theme: "wk.theme"
+prop PREF_CACHE_KEYS readonly timezone: "wk.timezone"
+const PUBLIC_SLOTS: readonly [ "topbar.actions", "topbar.context", "home.widgets", "user.detail.tabs", "settings.personal.tabs", "settings.system.sections" ]
+type Page = S['Page']
+const PageSchema: z.ZodObject<{ items: z.ZodArray<z.ZodUnknown>; next_page_token: z.ZodOptional<z.ZodString>; total_size: z.ZodOptional<z.ZodInt>; hidden_count: z.ZodOptional<z.ZodInt>; }, z.core.$strip>
+const PatchMyNotificationPreferencesBodySchema: z.ZodObject<…>
+type PathsFor<M extends HttpMethod, Paths = paths> = { [P in keyof Paths]: Paths[P] extends Record<M, infer O> ? ([ O ] extends [ never ] ? never : P) : never; }[keyof Paths]
+interface PermissionCheckResult
+member PermissionCheckResult allowed: boolean
+member PermissionCheckResult isLoading: boolean
+member PermissionCheckResult missingPermission?: string
+member PermissionCheckResult scope?: string | null
+interface PermissionContextValue
+member PermissionContextValue hasPermission: (permission?: string, scope?: string | null) => boolean
+member PermissionContextValue isError: boolean
+member PermissionContextValue isLoading: boolean
+member PermissionContextValue permissions: Set<string>
+member PermissionContextValue refreshPermissions: (scope?: string | null) => Promise<void>
+member PermissionContextValue scopedPermissions: Record<string, Set<string>>
+type PermissionDeclaration = { permission: string; public?: false; } | { public: true; permission?: undefined; }
+type PermissionEntry = S['Permission']
+function PermissionProvider(_: PermissionProviderProps): React.JSX.Element
+interface PermissionProviderProps
+member PermissionProviderProps children: React.ReactNode
+member PermissionProviderProps initialPermissions?: string[]
+member PermissionProviderProps initialScopedPermissions?: Record<string, string[]>
+member PermissionProviderProps skipInitialFetch?: boolean
+const PermissionSchema: z.ZodObject<…>
+type PermissionSource = S['PermissionSource']
+const PermissionSourceSchema: z.ZodObject<…>
+const PluginCapabilitiesSchema: z.ZodObject<…>
+interface PluginCrashInfo
+member PluginCrashInfo pluginId: string
+member PluginCrashInfo requestId?: string
+member PluginCrashInfo retry: () => void
+function PluginCrashNotice(_: PluginCrashInfo): React.JSX.Element
+class PluginErrorBoundary extends React.Component<PluginErrorBoundaryProps, { failed?: boolean; error?: unknown; }>
+classmember PluginErrorBoundary componentDidCatch(error: unknown): void
+classmember PluginErrorBoundary render(): string | number | boolean | Iterable<React.ReactNode> | React.JSX.Element | null | undefined
+classmember PluginErrorBoundary state: { failed?: boolean; error?: unknown; }
+static classmember PluginErrorBoundary static getDerivedStateFromError(error: unknown): { failed: boolean; error: unknown; }
+interface PluginErrorBoundaryProps
+member PluginErrorBoundaryProps children: React.ReactNode
+member PluginErrorBoundaryProps fallback?: React.ComponentType<PluginCrashInfo>
+member PluginErrorBoundaryProps onError?: (error: unknown, pluginId: string) => void
+member PluginErrorBoundaryProps onRetry?: () => void
+member PluginErrorBoundaryProps pluginId: string
+const PluginInputSchema: z.ZodObject<…>
+type PluginLoader = () => Promise<{ default: WebkitModule; }>
+const PluginSchema: z.ZodObject<…>
+function PluginScope(_: {…}): React.JSX.Element
+params PluginScope#0
+member PluginScope#0 children: React.ReactNode
+member PluginScope#0 pluginId: string
+const PluginScopeContext: React.Context<PluginScopeValue | null>
+interface PluginScopeValue
+member PluginScopeValue Wrapper: React.ComponentType<{ pluginId: string; children: React.ReactNode; }>
+member PluginScopeValue isPlugin: (id: string) => boolean
+const PluginSettingsSchema: z.ZodObject<{ values: z.ZodRecord<z.ZodString, z.ZodUnknown>; version: z.ZodInt; }, z.core.$strict>
+function PluginSurface(_: {…}): React.JSX.Element
+params PluginSurface#0
+member PluginSurface#0 crash?: PluginErrorBoundaryProps['fallback']
+member PluginSurface#0 fallback?: React.ReactNode
+member PluginSurface#0 loader: LazyComponentLoader<any>
+member PluginSurface#0 onError?: PluginErrorBoundaryProps['onError']
+member PluginSurface#0 pluginId: string
+member PluginSurface#0 props?: Record<string, unknown>
+type PreferencesSeed = Partial<UserPreferences>
+function PreferencesSync(): null
+const PreviewReportBodySchema: z.ZodObject<…>
+type PrivacyNotice = S['PrivacyNotice']
+const PrivacyNoticeInputSchema: z.ZodObject<{ content: z.ZodString; }, z.core.$strict>
+const PrivacyNoticeSchema: z.ZodObject<{ version: z.ZodInt; content: z.ZodString; published_at: z.ZodISODateTime; }, z.core.$strict>
+type ProblemFieldError = S['FieldError']
+const ProblemSchema: z.ZodObject<…>
+const PublicKeyCredentialCreationOptionsSchema: z.ZodRecord<z.ZodString, z.ZodUnknown>
+const PublicKeyCredentialRequestOptionsSchema: z.ZodRecord<z.ZodString, z.ZodUnknown>
+type PublicSlotName = (typeof PUBLIC_SLOTS)[number]
+const PublishPrivacyNoticeBodySchema: z.ZodObject<{ content: z.ZodString; }, z.core.$strict>
+const RATE_LIMIT_MAX_RETRIES: 2
+const RATE_LIMIT_MAX_TOTAL_WAIT_MS: 30000
+const RESERVED_ROUTE_PREFIXES: readonly [ "/login", "/settings", "/admin", "/inbox", "/forgot", "/reset", "/invite", "/reactivate", "/email", "/session-expired" ]
+const ReauthenticateSessionBodySchema: z.ZodObject<{ code: z.ZodOptional<z.ZodString>; recovery_code: z.ZodOptional<z.ZodString>; password: z.ZodOptional<z.ZodString>; webauthn_assertion: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>; }, z.core.$strict>
+type RegisteredBulkAction = BulkActionContribution & {…}
+member RegisteredBulkAction moduleId: string
+interface RegisteredSlotEntry
+extends RegisteredSlotEntry SlotContribution
+member RegisteredSlotEntry moduleId: string
+const ReportClientErrorBodySchema: z.ZodObject<{ message: z.ZodString; stack: z.ZodOptional<z.ZodString>; url_path: z.ZodString; app_version: z.ZodString; }, z.core.$strict>
+const ReportCreateSchema: z.ZodObject<…>
+const ReportDefinitionSchema: z.ZodObject<…>
+const ReportInputSchema: z.ZodObject<…>
+const ReportRunSchema: z.ZodObject<…>
+const ReportSchema: z.ZodObject<…>
+const ReportSourceResultSchema: z.ZodObject<…>
+const ReportSourceSchema: z.ZodObject<…>
+const RequestEmailChangeBodySchema: z.ZodObject<{ new_email: z.ZodEmail; }, z.core.$strict>
+const RequestPasswordResetBodySchema: z.ZodObject<{ email: z.ZodEmail; }, z.core.$strict>
+const ResetPasswordBodySchema: z.ZodObject<{ token: z.ZodString; new_password: z.ZodString; }, z.core.$strict>
+const ResetUserMfaBodySchema: z.ZodObject<{ reason: z.ZodString; }, z.core.$strict>
+type Role = S['Role']
+type RoleBinding = S['RoleBinding']
+const RoleBindingInputSchema: z.ZodObject<…>
+const RoleBindingSchema: z.ZodObject<…>
+const RoleDryRunSchema: z.ZodObject<…>
+const RoleInputSchema: z.ZodObject<{ name: z.ZodString; permissions: z.ZodArray<z.ZodString>; description: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const RoleSchema: z.ZodObject<…>
+interface RunBulkOptions<T, P>
+member RunBulkOptions action: BulkActionDefinition<T, P>
+member RunBulkOptions api: WebkitApiClient
+member RunBulkOptions chunkSize?: number
+member RunBulkOptions getId: (row: T) => string
+member RunBulkOptions onProgress?: (p: BulkProgress) => void
+member RunBulkOptions params: P
+member RunBulkOptions rows: T[]
+member RunBulkOptions signal?: AbortSignal
+const SSO_ERROR_CODES: readonly [ "sso_state_mismatch", "sso_invalid_token", "sso_email_not_verified", "sso_not_provisioned", "sso_domain_not_allowed", "sso_mfa_not_satisfied", "sso_link_failed", "sso_idp_error" ]
+const SUPPORTED_LOCALES: readonly [ "vi", "en" ]
+type SavedFilter = S['SavedFilter']
+const SavedFilterInputSchema: z.ZodObject<{ name: z.ZodString; target: z.ZodString; query: z.ZodString; is_shared: z.ZodBoolean; }, z.core.$strict>
+const SavedFilterSchema: z.ZodObject<{ version: z.ZodInt; id: z.ZodUUID; name: z.ZodString; target: z.ZodString; query: z.ZodString; is_shared: z.ZodBoolean; owner_user_id: z.ZodUUID; }, z.core.$strict>
+const ScimErrorSchema: z.ZodObject<{ schemas: z.ZodArray<z.ZodString>; status: z.ZodString; scimType: z.ZodOptional<z.ZodString>; detail: z.ZodOptional<z.ZodString>; }, z.core.$strip>
+type ScimToken = S['ScimToken']
+type ScimTokenCreated = operations['createScimToken']['responses'][201]['content']['application/json']
+const ScimTokenInputSchema: z.ZodObject<{ expires_at: z.ZodISODateTime; name: z.ZodString; }, z.core.$strict>
+const ScimTokenSchema: z.ZodObject<{ id: z.ZodUUID; name: z.ZodString; prefix: z.ZodString; expires_at: z.ZodISODateTime; last_used_at: z.ZodOptional<z.ZodISODateTime>; created_at: z.ZodISODateTime; }, z.core.$strict>
+const ScopeInputSchema: z.ZodObject<{ module: z.ZodString; type: z.ZodString; id: z.ZodUUID; }, z.core.$strict>
+type ScopeRef = S['ScopeRef']
+const ScopeRefSchema: z.ZodObject<{ module: z.ZodString; type: z.ZodString; id: z.ZodString; name: z.ZodString; path: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+type SearchResultItem = S['SearchResult']
+interface SearchResultRenderProps
+member SearchResultRenderProps item: SearchResultItem
+member SearchResultRenderProps onSelect: () => void
+const SearchResultSchema: z.ZodObject<…>
+const SendTestEmailBodySchema: z.ZodObject<{ to: z.ZodEmail; }, z.core.$strict>
+type ServiceAccount = S['ServiceAccount']
+const ServiceAccountInputSchema: z.ZodObject<{ name: z.ZodString; owner_user_id: z.ZodUUID; description: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const ServiceAccountSchema: z.ZodObject<…>
+type SessionInfo = S['Session']
+const SessionItemSchema: z.ZodObject<{ id: z.ZodUUID; created_at: z.ZodISODateTime; last_seen_at: z.ZodISODateTime; ip: z.ZodString; user_agent: z.ZodString; auth_method: z.ZodOptional<z.ZodString>; is_current: z.ZodBoolean; }, z.core.$strict>
+const SessionSchema: z.ZodObject<…>
+type SessionSeed = Pick<SessionInfo, 'id' | 'status' | 'csrf_token'> & Partial<SessionInfo>
+type SessionState = SessionInfo['status']
+const SettingsAuditPatchSchema: z.ZodObject<{ retention_months: z.ZodOptional<z.ZodInt>; tamper_evidence: z.ZodOptional<z.ZodBoolean>; forward: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const SettingsAuditSchema: z.ZodObject<{ retention_months: z.ZodInt; tamper_evidence: z.ZodBoolean; forward: z.ZodBoolean; }, z.core.$strict>
+const SettingsBannerPatchSchema: z.ZodObject<…>
+const SettingsBannerSchema: z.ZodObject<{ enabled: z.ZodBoolean; level: z.ZodEnum<{ info: "info"; warning: "warning"; critical: "critical"; }>; message: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>; }, z.core.$strict>
+const SettingsBrandPatchSchema: z.ZodObject<{ name: z.ZodOptional<z.ZodString>; logo: z.ZodOptional<z.ZodString>; primary: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const SettingsBrandSchema: z.ZodObject<{ name: z.ZodString; logo: z.ZodString; primary: z.ZodString; }, z.core.$strict>
+const SettingsCorePatchSchema: z.ZodObject<…>
+const SettingsCoreSchema: z.ZodObject<…>
+const SettingsMaintenancePatchSchema: z.ZodObject<{ enabled: z.ZodOptional<z.ZodBoolean>; message: z.ZodOptional<z.ZodObject<{ vi: z.ZodOptional<z.ZodString>; en: z.ZodOptional<z.ZodString>; }, z.core.$strict>>; }, z.core.$strict>
+const SettingsMaintenanceSchema: z.ZodObject<{ enabled: z.ZodBoolean; message: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>; }, z.core.$strict>
+const SettingsMcpPatchSchema: z.ZodObject<{ is_enabled: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const SettingsMcpSchema: z.ZodObject<{ is_enabled: z.ZodBoolean; }, z.core.$strict>
+const SettingsMessagePatchSchema: z.ZodObject<{ vi: z.ZodOptional<z.ZodString>; en: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const SettingsMessageSchema: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>
+const SettingsPasswordPolicyPatchSchema: z.ZodObject<{ min_length: z.ZodOptional<z.ZodInt>; check_breached: z.ZodOptional<z.ZodBoolean>; max_age_days: z.ZodOptional<z.ZodInt>; }, z.core.$strict>
+const SettingsPasswordPolicySchema: z.ZodObject<{ min_length: z.ZodInt; check_breached: z.ZodBoolean; max_age_days: z.ZodInt; }, z.core.$strict>
+const SettingsPatchSchema: z.ZodObject<…>
+const SettingsPoliciesPatchSchema: z.ZodObject<{ inactive_lock_days: z.ZodOptional<z.ZodInt>; }, z.core.$strict>
+const SettingsPoliciesSchema: z.ZodObject<{ inactive_lock_days: z.ZodInt; }, z.core.$strict>
+const SettingsPrivacyPatchSchema: z.ZodObject<{ notice_enabled: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const SettingsPrivacySchema: z.ZodObject<{ notice_enabled: z.ZodBoolean; }, z.core.$strict>
+const SettingsSchema: z.ZodObject<…>
+const SettingsSessionPatchSchema: z.ZodObject<{ idle_timeout_seconds: z.ZodOptional<z.ZodInt>; absolute_timeout_seconds: z.ZodOptional<z.ZodInt>; mfa_required: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const SettingsSessionSchema: z.ZodObject<{ idle_timeout_seconds: z.ZodInt; absolute_timeout_seconds: z.ZodInt; mfa_required: z.ZodBoolean; }, z.core.$strict>
+const SettingsSmtpInputSchema: z.ZodObject<{ host: z.ZodString; username: z.ZodString; port: z.ZodInt; from: z.ZodUnion<readonly [ z.ZodEmail, z.ZodString ]>; tls_mode: z.ZodEnum<{ starttls: "starttls"; tls: "tls"; none: "none"; }>; }, z.core.$strict>
+const SettingsSmtpPatchSchema: z.ZodObject<…>
+const SettingsSmtpSchema: z.ZodObject<…>
+function Slot(_: SlotProps): React.JSX.Element | null
+interface SlotContribution
+member SlotContribution component: LazyComponentLoader<any>
+member SlotContribution id: string
+member SlotContribution order?: number
+member SlotContribution permission?: string
+member SlotContribution title?: string
+interface SlotProps
+member SlotProps className?: string
+member SlotProps fallback?: React.ReactNode
+member SlotProps name: PublicSlotName
+member SlotProps onlyId?: string
+member SlotProps slotProps?: Record<string, unknown>
+function SlotProvider(_: {…}): React.JSX.Element
+params SlotProvider#0
+member SlotProvider#0 children: React.ReactNode
+member SlotProvider#0 modules: WebkitModule[]
+type SsoErrorCode = (typeof SSO_ERROR_CODES)[number]
+type SsoProviderAdmin = S['SsoProvider']
+const SsoProviderSchema: z.ZodObject<…>
+type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
+type SystemSettings = S['Settings']
+type SystemSettingsPatch = S['SettingsPatch']
+const TableColumnIdSchema: z.ZodString
+type TableLayoutConfig = components['schemas']['TableLayoutConfig']
+const TableLayoutConfigSchema: z.ZodObject<{ columns: z.ZodArray<z.ZodString>; widths: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodInt>>; pinned: z.ZodOptional<z.ZodArray<z.ZodString>>; hidden: z.ZodOptional<z.ZodArray<z.ZodString>>; }, z.core.$strict>
+interface TableLayoutStore
+member TableLayoutStore layout: TableLayoutConfig | undefined
+member TableLayoutStore ready: boolean
+member TableLayoutStore save: (layout: TableLayoutConfig | null) => Promise<void>
+interface ThemeContextValue
+member ThemeContextValue brand: BrandConfig
+member ThemeContextValue density: DensityMode
+member ThemeContextValue resolvedTheme: 'light' | 'dark'
+member ThemeContextValue setDensity: (density: DensityMode) => void
+member ThemeContextValue setTheme: (mode: ThemeMode) => void
+member ThemeContextValue theme: ThemeMode
+type ThemeMode = 'light' | 'dark' | 'system'
+function ThemeProvider(_: {…}): React.JSX.Element
+params ThemeProvider#0
+member ThemeProvider#0 brand: BrandConfig
+member ThemeProvider#0 children: React.ReactNode
+member ThemeProvider#0 initialDensity?: DensityMode
+member ThemeProvider#0 initialTheme?: ThemeMode
+const TimestampSchema: z.ZodISODateTime
+const TotpEnrollmentSchema: z.ZodObject<{ otpauth_uri: z.ZodString; secret: z.ZodString; }, z.core.$strict>
+interface TypedClient<Paths>
+member TypedClient DELETE<P extends PathsFor<'delete', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'delete', Paths>): Promise<TypedResponse<P, 'delete', Paths>>
+member TypedClient GET<P extends PathsFor<'get', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'get', Paths>): Promise<TypedResponse<P, 'get', Paths>>
+member TypedClient PATCH<P extends PathsFor<'patch', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'patch', Paths>): Promise<TypedResponse<P, 'patch', Paths>>
+member TypedClient POST<P extends PathsFor<'post', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'post', Paths>): Promise<TypedResponse<P, 'post', Paths>>
+member TypedClient PUT<P extends PathsFor<'put', Paths> & keyof Paths>(path: P, init?: TypedInitFor<P, 'put', Paths>): Promise<TypedResponse<P, 'put', Paths>>
+type TypedInit<O> = Omit<ApiRequestOptions, 'method' | 'body' | 'query'> & [ PathParams<O> ] extends [ never ] ? { path?: undefined; } : { path: PathParams<O>; } & [ QueryParams<O> ] extends [ never ] ? { query?: undefined; } : { query?: QueryParams<O>; } & [ BodyOf<O> ] extends [ never ] ? { body?: undefined; } : { body?: BodyOf<O>; }
+type TypedInitFor<P extends keyof Paths, M extends HttpMethod, Paths = paths> = TypedInit<Op<P, M, Paths>>
+type TypedResponse<P extends keyof Paths, M extends HttpMethod, Paths = paths> = OkData<Op<P, M, Paths>>
+const UnusedApiTokenInputSchema: z.ZodObject<{ expires_at: z.ZodISODateTime; name: z.ZodString; owner_type: z.ZodEnum<{ user: "user"; service_account: "service_account"; }>; owner_id: z.ZodUUID; owner_name: z.ZodString; }, z.core.$strict>
+const UnusedApiTokenSchema: z.ZodObject<…>
+const UpdateGroupBodySchema: z.ZodObject<{ name: z.ZodOptional<z.ZodString>; description: z.ZodOptional<z.ZodNullable<z.ZodString>>; }, z.core.$strict>
+const UpdateGroupMemberBodySchema: z.ZodObject<{ expires_at: z.ZodOptional<z.ZodNullable<z.ZodISODateTime>>; }, z.core.$strict>
+const UpdateMeBodySchema: z.ZodObject<{ name: z.ZodOptional<z.ZodString>; locale: z.ZodOptional<z.ZodEnum<{ vi: "vi"; en: "en"; }>>; }, z.core.$strict>
+const UpdateMySavedFilterBodySchema: z.ZodObject<{ name: z.ZodOptional<z.ZodString>; query: z.ZodOptional<z.ZodString>; is_shared: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const UpdatePluginSettingsBodySchema: z.ZodRecord<z.ZodString, z.ZodUnknown>
+const UpdateReportBodySchema: z.ZodObject<…>
+const UpdateRoleBindingBodySchema: z.ZodObject<{ expires_at: z.ZodOptional<z.ZodNullable<z.ZodISODateTime>>; }, z.core.$strict>
+const UpdateRoleBodySchema: z.ZodObject<{ name: z.ZodOptional<z.ZodString>; description: z.ZodOptional<z.ZodNullable<z.ZodString>>; permissions: z.ZodOptional<z.ZodArray<z.ZodString>>; }, z.core.$strict>
+const UpdateServiceAccountBodySchema: z.ZodObject<{ name: z.ZodOptional<z.ZodString>; description: z.ZodOptional<z.ZodNullable<z.ZodString>>; owner_user_id: z.ZodOptional<z.ZodUUID>; }, z.core.$strict>
+const UpdateUserBodySchema: z.ZodObject<{ name: z.ZodOptional<z.ZodString>; locale: z.ZodOptional<z.ZodEnum<{ vi: "vi"; en: "en"; }>>; disable_at: z.ZodOptional<z.ZodNullable<z.ZodISODateTime>>; }, z.core.$strict>
+interface UploadOptions
+member UploadOptions idempotencyKey?: string
+member UploadOptions method?: 'POST' | 'PUT'
+member UploadOptions onProgress?: (progress: UploadProgress) => void
+member UploadOptions rateLimitState?: { attempts: number; waitedMs: number; }
+member UploadOptions retryOn429?: boolean
+member UploadOptions signal?: AbortSignal
+member UploadOptions skipErrorHooks?: boolean
+member UploadOptions skipPrivacyHook?: boolean
+member UploadOptions skipReauthHook?: boolean
+member UploadOptions timeoutMs?: number
+interface UploadProgress
+member UploadProgress loaded: number
+member UploadProgress percent: number
+member UploadProgress total: number
+const UrlSchema: z.ZodURL
+type User = S['User']
+type UserApiToken = S['UserApiToken']
+const UserApiTokenInputSchema: z.ZodObject<{ expires_at: z.ZodISODateTime; name: z.ZodString; scope_id: z.ZodOptional<z.ZodUUID>; permissions: z.ZodArray<z.ZodString>; scope_module: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const UserApiTokenSchema: z.ZodObject<…>
+type UserIdentity = S['Identity']
+const UserInputSchema: z.ZodObject<{ name: z.ZodString; locale: z.ZodEnum<{ vi: "vi"; en: "en"; }>; disable_at: z.ZodOptional<z.ZodISODateTime>; }, z.core.$strict>
+const UserInviteRequestSchema: z.ZodObject<…>
+type UserPreferences = S['UserPreferences']
+const UserPreferencesInputSchema: z.ZodObject<…>
+type UserPreferencesPatch = S['UserPreferencesPatch']
+const UserPreferencesPatchSchema: z.ZodObject<…>
+const UserPreferencesSchema: z.ZodObject<…>
+type UserRef = S['UserRef']
+const UserRefSchema: z.ZodObject<{ id: z.ZodUUID; name: z.ZodString; email: z.ZodEmail; }, z.core.$strict>
+const UserSchema: z.ZodObject<…>
+type UserSeed = Pick<User, 'id' | 'email' | 'name' | 'status'> & Partial<User>
+const VerifySessionMfaBodySchema: z.ZodObject<{ code: z.ZodOptional<z.ZodString>; recovery_code: z.ZodOptional<z.ZodString>; webauthn_assertion: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>; }, z.core.$strict>
+class WebkitApiClient
+classmember WebkitApiClient DELETE<P extends PathsFor<'delete'>>(path: P, init?: TypedInitFor<P, 'delete'>): Promise<[ (import(".").paths[P]["delete" & keyof import(".").paths[P]] extends infer T ? T extends import(".").paths[P]["delete" & keyof import(".").paths[P]] … #32a12ba6e2bc
+classmember WebkitApiClient GET<P extends PathsFor<'get'>>(path: P, init?: TypedInitFor<P, 'get'>): Promise<[ (import(".").paths[P]["get" & keyof import(".").paths[P]] extends infer T ? T extends import(".").paths[P]["get" & keyof import(".").paths[P]] ? T extends { r… #8ecef015ce21
+classmember WebkitApiClient PATCH<P extends PathsFor<'patch'>>(path: P, init?: TypedInitFor<P, 'patch'>): Promise<[ (import(".").paths[P]["patch" & keyof import(".").paths[P]] extends infer T ? T extends import(".").paths[P]["patch" & keyof import(".").paths[P]] ? T e… #8fadf362d52c
+classmember WebkitApiClient POST<P extends PathsFor<'post'>>(path: P, init?: TypedInitFor<P, 'post'>): Promise<[ (import(".").paths[P]["post" & keyof import(".").paths[P]] extends infer T ? T extends import(".").paths[P]["post" & keyof import(".").paths[P]] ? T extend… #b08177bb8c3b
+classmember WebkitApiClient PUT<P extends PathsFor<'put'>>(path: P, init?: TypedInitFor<P, 'put'>): Promise<[ (import(".").paths[P]["put" & keyof import(".").paths[P]] extends infer T ? T extends import(".").paths[P]["put" & keyof import(".").paths[P]] ? T extends { r… #152b6ae91d59
+classmember WebkitApiClient clearEtagCache(): void
+classmember WebkitApiClient constructor(options?: { baseUrl?: string; fetchImpl?: typeof fetch; hooks?: ApiClientHooks; xhrImpl?: () => XMLHttpRequest; })
+classmember WebkitApiClient delete<T = void>(path: string, options?: Omit<ApiRequestOptions, 'method'>): Promise<T>
+classmember WebkitApiClient downloadBlob(path: string, accept?: string, options?: DownloadOptions): Promise<{ blob: Blob; filename?: string; }>
+classmember WebkitApiClient exportCsv(path: string, query?: ListQueryParams): Promise<string>
+classmember WebkitApiClient get<T>(path: string, query?: ListQueryParams, options?: Omit<ApiRequestOptions, 'method' | 'query'>): Promise<T>
+classmember WebkitApiClient getBaseUrl(): string
+classmember WebkitApiClient getCachedEtag(path: string): string | undefined
+classmember WebkitApiClient getCsrfToken(): string | null
+classmember WebkitApiClient patch<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>): Promise<T>
+classmember WebkitApiClient pollOperation<T extends { status: string; } = JobItem>(locationPath: string, options?: { onUpdate?: (item: T) => void; signal?: AbortSignal; delaysMs?: number[]; }): Promise<T>
+classmember WebkitApiClient post<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>): Promise<T>
+classmember WebkitApiClient put<T>(path: string, body?: unknown, options?: Omit<ApiRequestOptions, 'method' | 'body'>): Promise<T>
+classmember WebkitApiClient reportClientError(payload: { message: string; stack?: string; url_path: string; app_version: string; }): Promise<void>
+classmember WebkitApiClient requestRaw<T>(path: string, options?: ApiRequestOptions): Promise<ApiResult<T>>
+classmember WebkitApiClient setCachedEtag(path: string, etag: string): void
+classmember WebkitApiClient setCsrfToken(token: string | null): void
+classmember WebkitApiClient setHooks(hooks: ApiClientHooks): void
+classmember WebkitApiClient upload<T = unknown>(path: string, formData: FormData, options?: UploadOptions): Promise<T>
+interface WebkitModule
+extends WebkitModule WebkitModuleDefinition
+member WebkitModule nav: ModuleNavItem[]
+member WebkitModule readonly __webkitModule: true
+member WebkitModule routes: ModuleRouteDefinition[]
+member WebkitModule slots: ModuleSlotsMap
+interface WebkitModuleDefinition
+member WebkitModuleDefinition contextSwitcher?: LazyComponentLoader<any>
+member WebkitModuleDefinition i18n?: ModuleI18nLoaders
+member WebkitModuleDefinition icons?: Record<string, ComponentType<{ className?: string; }>>
+member WebkitModuleDefinition id: string
+member WebkitModuleDefinition nav?: ModuleNavItem[]
+member WebkitModuleDefinition routes?: ModuleRouteDefinition[]
+member WebkitModuleDefinition search?: { renderResult: ComponentType<SearchResultRenderProps>; }
+member WebkitModuleDefinition slots?: ModuleSlotsMap
+const WidgetLayoutSchema: z.ZodObject<{ col: z.ZodInt; row: z.ZodInt; w: z.ZodInt; h: z.ZodInt; }, z.core.$strict>
+function applyBrandTokens(brand: BrandConfig, root?: HTMLElement, resolvedTheme?: 'light' | 'dark'): void
+function assertModulePermissions(mod: WebkitModuleDefinition): void
+function batchItems(ctx: Pick<BulkRunContext, 'items'>): { items: BulkItemRef[]; }
+function browserTimeZone(): string
+function canonicalErrorCode(code: string): string
+function chunkIds<X>(items: X[], size?: number): X[][]
+function collectBulkActions(modules: WebkitModule[]): Array<BulkActionContribution & { moduleId: string; }>
+function collectPages<T>(fetchPage: (pageToken?: string) => Promise<BulkPage<T>>, max?: number): Promise<BulkLoadResult<T>>
+function collectSlots(modules: WebkitModule[]): Record<PublicSlotName, Array<{ moduleId: string; } & NonNullable<WebkitModule['slots'][PublicSlotName]>[number]>>
+generated components
+function contrastRatio(hexA: string, hexB: string): number
+function createApiClient(options?: {…}): WebkitApiClient
+params createApiClient#0
+member createApiClient#0 baseUrl?: string
+member createApiClient#0 fetchImpl?: typeof fetch
+member createApiClient#0 hooks?: ApiClientHooks
+member createApiClient#0 xhrImpl?: () => XMLHttpRequest
+function createModuleI18nResource(instance: I18nInstance, modules: WebkitModule[]): ModuleI18nResource
+function createTypedClient<Paths>(client: Pick<WebkitApiClient, 'requestRaw'>): TypedClient<Paths>
+function createWebkitI18n(defaultLocale?: SupportedLocale): I18nInstance
+function defineBulkAction<T = any, P = any>(def: BulkActionContribution<T, P>): BulkActionContribution<T, P>
+function defineBulkAction<T = any, P = any>(def: BulkActionDefinition<T, P>): BulkActionDefinition<T, P>
+function defineModule(def: WebkitModuleDefinition): WebkitModule
+function describeError(error: unknown, t?: ErrorTranslate): DescribedError
+function describeFieldError(fe: FieldErrorLike, t?: ErrorTranslate): string
+function errorText(error: unknown, t?: ErrorTranslate): string
+function fillPath(template: string, path?: Record<string, unknown>): string
+function formatDateTime(value: string | Date, options?: {…}): string
+params formatDateTime#1
+member formatDateTime#1 locale?: string
+member formatDateTime#1 timeZone?: string
+function formatNumber(value: number, locale?: string): string
+function formatRelativeTime(value: string | Date, options?: {…}): string
+params formatRelativeTime#1
+member formatRelativeTime#1 locale?: string
+member formatRelativeTime#1 now?: Date
+function generateIdempotencyKey(): string
+function getWebkitI18n(): I18nInstance
+function isApiError(value: unknown): value is ApiError
+function isHexColor(v: unknown): v is string
+function isSupportedLocale(v: unknown): v is SupportedLocale
+function loadPlugins(loaders: readonly PluginLoader[]): Promise<WebkitModule[]>
+function meetsWCAGAA(foregroundHex: string, backgroundHex: string, largeText?: boolean): boolean
+function normalizeBulkError(ids: string[], err: unknown): BulkItemResult[]
+function normalizeBulkSuccess(ids: string[], data: unknown): BulkItemResult[]
+generated operations
+function parseRetryAfter(header: string | null): number | undefined
+generated paths
+function pluginApi(client: WebkitApiClient): WebkitApiClient
+function readNavigationPreference(): NavigationPreference
+function readPrefCache(key: keyof typeof PREF_CACHE_KEYS): string | null
+function readTableLayoutCache<X>(key: string): X | undefined
+function registerModuleI18n(instance: I18nInstance, modules: WebkitModule[]): Promise<void>
+function resolveTimeZone(preferred?: string | null): string
+function routeConflictKey(path: string): string
+function rowVersion(row: unknown): number | undefined
+function runBulk<T, P>(opts: RunBulkOptions<T, P>): Promise<BulkRunSummary>
+function serializeQuery(query?: ListQueryParams): string
+function setErrorTranslator(t: ErrorTranslate | null): void
+function summarize(items: BulkItemResult[]): BulkRunSummary
+function translateErrorCode(code: string, params?: Record<string, unknown>, t?: ErrorTranslate): string | undefined
+function useAuth(): AuthContextValue
+function useBulkActionSlot(tableId: string): RegisteredBulkAction[]
+function useDensityPreference(): { density: DensityMode; setDensity: (mode: DensityMode) => Promise<void>; } | null
+function useFormatDateTime(): (value: string | Date) => string
+function useHasAllPermissions(perms: string[], scope?: string | null): boolean
+function useHasAnyPermission(perms: string[], scope?: string | null): boolean
+function useOptionalAuth(): AuthContextValue | null
+function useOptionalTheme(): ThemeContextValue | null
+function usePermission(permission?: string, scope?: string | null): PermissionCheckResult
+function usePermissions(): PermissionContextValue
+function usePreferenceActions(): {…}
+prop usePreferenceActions#return setDensity: (mode: DensityMode) => Promise<void>
+prop usePreferenceActions#return setLocale: (locale: SupportedLocale) => Promise<void>
+prop usePreferenceActions#return setSidebarCollapsed: (collapsed: boolean) => Promise<void>
+prop usePreferenceActions#return setTheme: (mode: ThemeMode) => Promise<void>
+prop usePreferenceActions#return setTimezone: (tz: string) => Promise<void>
+function useSlot(name: PublicSlotName): RegisteredSlotEntry[]
+function useTableLayoutStore(key: string): TableLayoutStore | null
+function useTheme(): ThemeContextValue
+function useUserTimeZone(): string
+function validateModules(modules: WebkitModule[]): void
+function writeNavigationPreference(preference: NavigationPreference): void
+function writePrefCache(key: keyof typeof PREF_CACHE_KEYS, value: string | null | undefined): void
+function writeTableLayoutCache(key: string, value: unknown): void
+type ~BodyOf<O> = O extends { requestBody?: infer RB; } ? NonNullable<RB> extends { content: infer C; } ? C[keyof C] | FormData : never : never
+type ~FixPage<D> = 'items' extends keyof D ? { [K in keyof D]: K extends 'items' ? ItemOf<NonNullable<D[K]>>[] : D[K]; } : D
+type ~ItemOf<I> = I extends readonly unknown[] ? I[number] : never
+type ~JsonOf<X> = X extends { content: { 'application/json': infer D; }; } ? D : undefined
+type ~OkCodes = 200 | 201 | 202
+type ~OkData<O> = [ Responses<O>[OkCodes & keyof Responses<O>] ] extends [ never ] ? void : FixPage<JsonOf<Responses<O>[OkCodes & keyof Responses<O>]>>
+type ~Op<P extends keyof Paths, M extends HttpMethod, Paths = paths> = Paths[P][M & keyof Paths[P]]
+type ~ParamsOf<O> = O extends { parameters: infer P; } ? P : never
+type ~PathParams<O> = ParamsOf<O> extends { path: infer X; } ? X : never
+type ~QueryParams<O> = ParamsOf<O> extends { query?: infer X; } ? NonNullable<X> : never
+type ~Responses<O> = O extends { responses: infer R; } ? R : never
+type ~S = components['schemas']
