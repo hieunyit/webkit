@@ -113,6 +113,7 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 | Key | Env | Kiểu | Mặc định | Bắt buộc | Mô tả |
 |---|---|---|---|---|---|
 | `jobs.concurrency` | `WEBKIT_JOBS_CONCURRENCY` | int | `4` |  | job workers per pod |
+| `jobs.handler_timeout` | `WEBKIT_JOBS_HANDLER_TIMEOUT` | duration | `0` |  | default timeout of job and event handlers; 0 = none (handlers may set their own) |
 
 ### keys
 
