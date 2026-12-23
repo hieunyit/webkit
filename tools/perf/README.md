@@ -12,3 +12,5 @@ Guards (PRF-07), all in `guard.sh`:
 - A failed `setup.sh` drops the half-built DB (`KEEP=1` keeps it); after success remove it with `PERF_DB=<name> tools/perf/teardown.sh`.
 
 Test the guards (no DB, no docker needed): `tools/perf/guard_test.sh`.
+
+Go microbenchmarks against a committed allocation baseline (no DB): `tools/perf/benchcmp.sh`, self-test `tools/perf/benchcmp_test.sh`; see docs/PERF.md "Gate microbench".

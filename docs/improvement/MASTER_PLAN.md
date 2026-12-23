@@ -2,7 +2,7 @@
 
 - **Trạng thái:** Kế hoạch, **chưa thực hiện**. Không có thay đổi mã nguồn nào đi kèm tài liệu này.
 - **Phạm vi mã:** HEAD `725e3a8` (= `origin/master`, 2026-12-23), gồm PR #89 machine_tx.
-- **Đầu vào:** audit lần 2 trong [`docs/audit/`](../audit/README.md), chạy trên `2a0e09e`; danh sách vấn đề đã xác minh N-01…N-22 ở [12-reality-check.md](../audit/12-reality-check.md) §4.
+- **Đầu vào:** audit lần 2 (chạy trên `2a0e09e`; báo cáo không công bố trong repo public, owner giữ bản riêng); danh sách vấn đề N-01…N-22 lấy từ báo cáo reality-check §4.
 - **Cách lập:** 6 agent team lập bản nháp song song. Mỗi team kiểm lại từng `path:line` trên HEAD mới. Điều phối hợp nhất, cân năng lực và phân tích xung đột liên team. Cuối cùng, một reviewer độc lập rà toàn bộ (1 blocker, 10 should-fix, 7 nit), và mọi lỗi đã được sửa trong bộ tài liệu (TASKS Phần C).
 
 ## Bộ tài liệu
@@ -244,4 +244,4 @@ Cập nhật cuối mỗi sprint (SPRINT_PLAN §5). Trạng thái: `open` / `in-
    - cập nhật §8;
    - ghi số đo theo TEST_STRATEGY §F;
    - rà lại task nếu master có thay đổi lớn ngoài kế hoạch (R-P5).
-5. Cuối S6: chạy audit rút gọn theo N-ID và cập nhật `docs/audit/`.
+5. Cuối S6: chạy audit rút gọn theo N-ID và cập nhật báo cáo audit (bản riêng của owner, không đưa vào repo public).
