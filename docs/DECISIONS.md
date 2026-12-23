@@ -691,5 +691,7 @@ Chi tiết: plugin-contract.md mục R.
 - Nâng budget phải kèm mục giải trình trong file này (không đổi lặng lẽ trong CI). `BUNDLE_BUDGET_KB` chỉ để thử cục bộ và bị bỏ qua khi `CI` được đặt.
 - Đo lại trên `725e3a8`: 146,69 KB gzip, headroom 5,31 KB (3,5%). Giữ 152 KB (PRF-Q8); tăng headroom là việc của PRF-06.
 
+## 2026-12-23 (ARC-02): tầng ổn định API và đánh dấu Experimental
+- **Quyết định (mặc định chờ owner xác nhận, ARC-Q5):** thêm tầng `stable` / `experimental` / `test-support` ([docs/adr/ADR-api-stability-tiers.md](adr/ADR-api-stability-tiers.md)). Bề mặt `human_tx`, `machine_tx` (PR #89) và `CoreStats` mang dòng `// Experimental:` trong doc comment, được liệt kê ở mục "Experimental" của `docs/guides/public-api.md`; test `TestARC02_ExperimentalMarkersMatchDocs` giữ hai bên khớp. Chỉ comment và tài liệu, không đổi chữ ký.
 ## 2026-12-23 (ARC-07): chính sách trạng thái phát hành
 - **Quyết định (mặc định chờ owner xác nhận):** "đã phát hành X" khi và chỉ khi tag `vX` tồn tại trên origin; không tag thì `unreleased`. Giữ `1.0.0` làm version mục tiêu (ARC-Q2 phương án A); coi migration đã chạy ở môi trường nên cấm sửa migration tại chỗ (ARC-Q3). Chi tiết, hệ quả và điều kiện gắn tag: [docs/adr/ADR-release-state.md](adr/ADR-release-state.md) (Status: Proposed).

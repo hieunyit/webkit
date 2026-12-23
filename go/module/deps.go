@@ -83,11 +83,17 @@ type Deps struct {
 	Capabilities CapabilitySet
 	// Human authorizes an elevated human write in the same plugin-owned transaction (PR-CH05).
 	// It is nil unless the host, plugin manifest and capability approval all enable human_tx.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 	Human Human
 	// Machines verifies host-authenticated credentials on isolated MachineOnly routes.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 	Machines Machines
 	// CoreStats reads core_api.stats_audit_range / stats_logins_range with the SDK's default range (PR-10). nil outside
 	// isolated plugins (the functions refuse a core role; a trusted plugin uses Deps.Datasets).
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 	CoreStats CoreStats
 	// Workspace is the plugin's private scratch directory with a quota, a TTL and cleanup (plan v2 A5, workspace.go).
 	// nil for core components and plain modules (use os.MkdirTemp or Storage there). Plugins may still use
@@ -123,12 +129,17 @@ type TxRunner interface {
 }
 
 // HumanIntent is the exact permission check attached to one protected write. Scope nil means a global permission.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 type HumanIntent struct {
 	Permission      string
 	Scope           *ScopeRef
 	RequireElevated bool
 }
 
+// HumanRef identifies the user and session that Human.RequireInTx authorized.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 type HumanRef struct {
 	UserID    uuid.UUID
 	SessionID uuid.UUID
@@ -148,6 +159,8 @@ func PluginRequestFrom(ctx context.Context) (string, bool) {
 }
 
 // Human revalidates a cookie-authenticated user and effective permission under locks held by tx until commit.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 type Human interface {
 	// RequireInTx must be the final authorization gate in the write callback, after domain and audit writes and
 	// immediately before the callback returns to commit. Its SQL locks the current permission and session rows until
@@ -156,6 +169,9 @@ type Human interface {
 	RequireInTx(ctx context.Context, tx pgx.Tx, intent HumanIntent) (HumanRef, error)
 }
 
+// HumanFunc adapts a function to Human.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 type HumanFunc func(context.Context, pgx.Tx, HumanIntent) (HumanRef, error)
 
 func (f HumanFunc) RequireInTx(ctx context.Context, tx pgx.Tx, intent HumanIntent) (HumanRef, error) {
