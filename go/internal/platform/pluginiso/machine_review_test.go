@@ -173,6 +173,8 @@ func TestMachineRequireChecksHumanProof(t *testing.T) {
 type machineHarness struct {
 	g   *gateEnv
 	srv *httptest.Server
+	// between, when set, runs after the request authenticated and before the plugin transaction asks machine_require.
+	between func()
 }
 
 type credential struct {
@@ -187,11 +189,15 @@ func newMachineHarness(t *testing.T) *machineHarness {
 	g := newGate(t)
 	roots := clientCA(t, g)
 	intent := module.MachineIntent{Permission: pid + ":runner", RunnerID: g.intent.RunnerID, Scope: *g.intent.Human.Scope, Env: g.intent.Env, Protocol: g.intent.Protocol}
+	m := &machineHarness{g: g}
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r, _, err := auth.MachineRoute(r, pid, pid+":runner")
 		if err != nil {
 			w.WriteHeader(403)
 			return
+		}
+		if m.between != nil {
+			m.between()
 		}
 		if err := g.deps.Tx.WithTx(r.Context(), func(tx pgx.Tx) error {
 			_, err := g.deps.Machines.RequireInTx(r.Context(), tx, intent)
@@ -208,7 +214,8 @@ func newMachineHarness(t *testing.T) *machineHarness {
 	srv.TLS = &tls.Config{ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven, MinVersion: tls.VersionTLS13}
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	return &machineHarness{g: g, srv: srv}
+	m.srv = srv
+	return m
 }
 
 // do posts and returns the status and the decoded credential material (safe to call from goroutines).
@@ -531,5 +538,86 @@ func TestMachineEnrollmentDuplicateServiceAccountIs409(t *testing.T) {
 	}
 	if e := apierr.From(err); e.Status != 409 {
 		t.Fatalf("status %d (%v), want 409", e.Status, err)
+	}
+}
+
+// Every condition of the per-request credential check (authenticateMachine) and of core_api.machine_require applies
+// on the very next request, and the ones that do not retire the credential recover when restored: nothing is cached.
+func TestMachineAuthorizationConditionsAreRevalidatedPerRequest(t *testing.T) {
+	const run = "p2iso/claim"
+	sa := func(g *gateEnv) uuid.UUID { return g.intent.ServiceAccountID }
+	cases := []struct {
+		name        string
+		break_, fix string
+		args        func(g *gateEnv) []any
+		retires     bool // a trigger revokes the credential, so there is nothing to restore
+	}{
+		{"binding deleted", `DELETE FROM core.role_bindings WHERE subject_type='service_account' AND subject_id=$1`, "", func(g *gateEnv) []any { return []any{sa(g)} }, true},
+		{"binding expired", `UPDATE core.role_bindings SET expires_at=now()-interval '1 second' WHERE subject_type='service_account' AND subject_id=$1`,
+			`UPDATE core.role_bindings SET expires_at=NULL WHERE subject_type='service_account' AND subject_id=$1`, func(g *gateEnv) []any { return []any{sa(g)} }, false},
+		{"role lost the runner permission", `DELETE FROM core.role_permissions WHERE role_id=$1 AND permission_code=$2`,
+			`INSERT INTO core.role_permissions(role_id,permission_code) VALUES($1,$2)`, func(g *gateEnv) []any { return []any{g.role, pid + ":runner"} }, false},
+		{"permission became global only", `UPDATE core.permissions SET is_global_only=true WHERE code=$1`,
+			`UPDATE core.permissions SET is_global_only=false WHERE code=$1`, func(g *gateEnv) []any { return []any{pid + ":runner"} }, false},
+		{"service account disabled", `UPDATE core.service_accounts SET status='disabled' WHERE id=$1`, "", func(g *gateEnv) []any { return []any{sa(g)} }, true},
+		{"owner disabled", `UPDATE core.users SET status='disabled' WHERE id=(SELECT owner_user_id FROM core.service_accounts WHERE id=$1)`, "", func(g *gateEnv) []any { return []any{sa(g)} }, true},
+		{"machine_tx grant removed", `UPDATE core.plugin_grants SET machine_tx=false WHERE plugin_id=$1`, "", func(g *gateEnv) []any { return []any{pid} }, true},
+		{"plugin disabled", `UPDATE core.plugins SET enabled=false WHERE id=$1`, "", func(g *gateEnv) []any { return []any{pid} }, true},
+		{"credential revoked", `UPDATE core.machine_credentials SET revoked_at=now() WHERE service_account_id=$1`, "", func(g *gateEnv) []any { return []any{sa(g)} }, true},
+		{"credential expired", `UPDATE core.machine_credentials SET expires_at=now()-interval '1 second' WHERE service_account_id=$1`, "", func(g *gateEnv) []any { return []any{sa(g)} }, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMachineHarness(t)
+			cred := m.exchange(t, false)
+			if code := m.status(t, run, cred.token, &cred.cert, nil); code != 200 {
+				t.Fatalf("baseline: %d", code)
+			}
+			m.g.exec(t, c.break_, c.args(m.g)...)
+			if code := m.status(t, run, cred.token, &cred.cert, nil); code == 200 {
+				t.Fatal("credential still accepted on the next request")
+			}
+			if c.fix != "" {
+				m.g.exec(t, c.fix, c.args(m.g)...)
+				if code := m.status(t, run, cred.token, &cred.cert, nil); code != 200 {
+					t.Fatalf("credential did not recover once the condition was restored: %d", code)
+				}
+			}
+		})
+	}
+}
+
+// The transaction check (core_api.machine_require) revalidates the credential binding by itself: the request passed
+// authentication, then the binding changes before the plugin transaction asks, and the transaction is refused.
+func TestMachineRequireRevalidatesBindingInTransaction(t *testing.T) {
+	const run = "p2iso/claim"
+	sa := func(g *gateEnv) []any { return []any{g.intent.ServiceAccountID} }
+	cases := []struct {
+		name, query string
+		args        func(g *gateEnv) []any
+	}{
+		{"binding deleted", `DELETE FROM core.role_bindings WHERE subject_type='service_account' AND subject_id=$1`, sa},
+		{"binding expired", `UPDATE core.role_bindings SET expires_at=now()-interval '1 second' WHERE subject_type='service_account' AND subject_id=$1`, sa},
+		{"role lost the runner permission", `DELETE FROM core.role_permissions WHERE role_id=$1 AND permission_code=$2`, func(g *gateEnv) []any { return []any{g.role, pid + ":runner"} }},
+		{"service account disabled", `UPDATE core.service_accounts SET status='disabled' WHERE id=$1`, sa},
+		{"owner disabled", `UPDATE core.users SET status='disabled' WHERE id=(SELECT owner_user_id FROM core.service_accounts WHERE id=$1)`, sa},
+		{"credential revoked", `UPDATE core.machine_credentials SET revoked_at=now() WHERE service_account_id=$1`, sa},
+		{"permission became global only", `UPDATE core.permissions SET is_global_only=true WHERE code=$1`, func(*gateEnv) []any { return []any{pid + ":runner"} }},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMachineHarness(t)
+			t.Cleanup(func() {
+				_, _ = m.g.core.Exec(context.Background(), `UPDATE core.permissions SET is_global_only=false WHERE code=$1`, pid+":runner")
+			})
+			cred := m.exchange(t, false)
+			if code := m.status(t, run, cred.token, &cred.cert, nil); code != 200 {
+				t.Fatalf("baseline: %d", code)
+			}
+			m.between = func() { m.g.exec(t, c.query, c.args(m.g)...) }
+			if code := m.status(t, run, cred.token, &cred.cert, nil); code != 403 {
+				t.Fatalf("transaction accepted a credential whose binding changed after authentication: %d", code)
+			}
+		})
 	}
 }
