@@ -84,13 +84,32 @@ const machineBindingSQL = `
  WHERE c.token_hash=$1 AND c.certificate_hash IS NOT DISTINCT FROM $2::bytea
  AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp()`
 
+// machineAuthSQL is the per-request form of machineBindingSQL: the same conditions, but each group of tables is an
+// EXISTS subquery fenced by OFFSET 0 (not pulled up into the parent). With the 8-table join the planner explored every
+// join order (80-140 ms of planning per request under load); here it plans one keyed lookup plus three small ones.
+// The exchange (rotation) query keeps machineBindingSQL because it also locks those rows and reads rb.expires_at.
+// TestMachineAuthSQLMatchesBinding keeps the two in step.
+const machineAuthSQL = `
+ FROM core.machine_credentials c
+ WHERE c.token_hash=$1 AND c.certificate_hash IS NOT DISTINCT FROM $2::bytea
+ AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp()
+ AND EXISTS (SELECT 1 FROM core.plugins pl JOIN core.plugin_grants gr ON gr.plugin_id=pl.id AND gr.machine_tx
+   WHERE pl.id=c.plugin_id AND pl.enabled AND pl.state='active' AND pl.approved_capabilities->'machine_tx'='true'::jsonb OFFSET 0)
+ AND EXISTS (SELECT 1 FROM core.service_accounts sa JOIN core.users u ON u.id=sa.owner_user_id AND u.status='active'
+   WHERE sa.id=c.service_account_id AND sa.owner_user_id=c.owner_user_id AND sa.status='active' OFFSET 0)
+ AND EXISTS (SELECT 1 FROM core.role_bindings rb
+   JOIN core.role_permissions rp ON rp.role_id=rb.role_id AND rp.permission_code=c.plugin_id||':runner'
+   JOIN core.permissions pm ON pm.code=rp.permission_code AND pm.module=c.plugin_id AND NOT pm.is_global_only
+   WHERE rb.subject_type='service_account' AND rb.subject_id=c.service_account_id AND rb.scope_module=c.plugin_id
+   AND rb.scope_kind=c.scope_kind AND rb.scope_id=c.scope_id AND (rb.expires_at IS NULL OR rb.expires_at>clock_timestamp()) OFFSET 0)`
+
 func (s *Service) authenticateMachine(r *http.Request, raw string) (machineRequest, error) {
 	var m machineRequest
 	leaf := s.machineLeaf(r)
 	if s.DB == nil || leaf == nil || r.Method != http.MethodPost || len(raw) != len(machinePrefix)+43 || len(r.Header.Values("Authorization")) != 1 {
 		return m, module.ErrPermissionDenied
 	}
-	err := s.DB.QueryRow(r.Context(), `SELECT c.plugin_id,c.runner_id,c.service_account_id,c.scope_kind,c.scope_id,c.env,c.protocol,c.generation`+machineBindingSQL,
+	err := s.DB.QueryRow(r.Context(), `SELECT c.plugin_id,c.runner_id,c.service_account_id,c.scope_kind,c.scope_id,c.env,c.protocol,c.generation`+machineAuthSQL,
 		sha([]byte(raw)), leaf).Scan(&m.Scope.Module, &m.RunnerID, &m.ServiceAccountID, &m.Scope.Kind, &m.Scope.ID, &m.Env, &m.Protocol, &m.Generation)
 	return m, err
 }

@@ -44,3 +44,4 @@
 /web/scripts/api-surface.mjs    @hieunyit
 /tools/go-skip-allowlist.txt @hieunyit
 /tools/ci/                      @hieunyit
+/tools/release/                 @hieunyit

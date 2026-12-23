@@ -1,0 +1,58 @@
+name: Perf bench (Go microbenchmarks)
+
+# PRF-08: allocation gate of the HTTP chain, nightly only (PRF-Q5/Q6: not on pull requests, no issue is opened; a red run
+# notifies the repository watchers). allocs/op and B/op block; ns/op is reported only. See docs/PERF.md "Gate microbench".
+
+on:
+  schedule:
+    - cron: "47 19 * * *" # 19:47 UTC (02:47 UTC+7), before perf-nightly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-bench
+  cancel-in-progress: false
+
+env:
+  GO_VERSION: "1.26" # as in ci.yml
+  # benchstat only renders the comparison table; it is not a dependency of the module (go run pkg@version leaves go.mod
+  # alone, and the checksum database verifies the download). Update the pin by hand.
+  BENCHSTAT: golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+
+jobs:
+  bench:
+    name: Go microbenchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - name: Self-test of the gate
+        run: bash tools/perf/benchcmp_test.sh
+      - name: Run every benchmark 10 times
+        run: tools/perf/benchcmp.sh run bench-new.txt
+      - name: Gate allocs/op and B/op (ns/op advisory)
+        run: |
+          set -o pipefail
+          tools/perf/benchcmp.sh check tools/perf/bench/baseline.txt bench-new.txt | tee bench-gate.txt
+      - name: benchstat
+        if: always()
+        run: |
+          go run "$BENCHSTAT" -ignore cpu baseline=tools/perf/bench/baseline.txt new=bench-new.txt > benchstat.txt
+          { echo '### Gate'; echo '```'; cat bench-gate.txt 2>/dev/null || echo 'the run failed before the gate'; echo '```'
+            echo '### benchstat (ns/op of the baseline comes from another machine: not comparable)'; echo '```'; cat benchstat.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: perf-bench-${{ github.run_id }}
+          path: |
+            bench-new.txt
+            bench-gate.txt
+            benchstat.txt
+          retention-days: 30
+          if-no-files-found: ignore
