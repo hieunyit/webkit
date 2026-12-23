@@ -1,5 +1,5 @@
 # Luật chung đợt F (sửa vi phạm còn lại sau C2, mức 75,8%)
-- Repo: /home/sysadmin/webkit. Đặc tả docs/spec.txt (đọc theo dòng bằng sed -n/grep). Báo cáo vi phạm: docs/COMPLIANCE.md (C2, v2). Tìm mục của bạn bằng grep. Mỗi vi phạm có file:dòng và đề xuất sửa.
+- Repo: /home/sysadmin/webkit. Đặc tả docs/spec.md (đọc theo dòng bằng sed -n/grep). Báo cáo vi phạm: docs/COMPLIANCE.md (C2, v2). Tìm mục của bạn bằng grep. Mỗi vi phạm có file:dòng và đề xuất sửa.
 - Go module: github.com/hieunyit/webkit; npm scope @hieunyit/webkit-*. Go 1.26. Build/test qua `docker run --rm --network host -v "$PWD":/src -w /src -v webkit-gomod:/go/pkg/mod golang:1.26 ...`.
 - DB test riêng: `docker compose exec -T db createdb -U webkit <db_của_bạn>` (F1=webkit_f1, F2=webkit_f2, F3=webkit_f3, F4=webkit_f4). Đặt env WEBKIT_TEST_DB và WEBKIT_TEST_DB_URL = postgres://webkit:webkit@localhost:5432/<db>?sslmode=disable. Mailpit: WEBKIT_TEST_MAILPIT=http://localhost:8025, WEBKIT_TEST_SMTP=localhost:1025. Chạy `-p 1 -count=1`.
 - 4 agent chạy SONG SONG, mỗi agent chỉ sửa trong vùng của mình:

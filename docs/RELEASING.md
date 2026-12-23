@@ -2,7 +2,7 @@
 
 > **TRẠNG THÁI: CHƯA KÍCH HOẠT.** Đóng gói và publish đang tạm dừng theo quyết định của chủ dự án. Tài liệu này chỉ mô tả
 > quy trình tương lai. Chưa có workflow publish trong `.github/workflows`, chưa push tag, chưa tạo GitHub release, chưa
-> publish gói npm hay chart. Không chạy các lệnh `publish`/`push` bên dưới cho tới khi có quyết định kích hoạt.
+> publish gói npm hay chart. Trạng thái hiện tại: **chưa phát hành bản nào, `git tag` rỗng**; 1.0.0 là version mục tiêu. Không chạy các lệnh `publish`/`push` bên dưới cho tới khi có quyết định kích hoạt.
 
 Đích dự kiến:
 
