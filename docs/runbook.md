@@ -8,8 +8,11 @@ Tham chiếu: spec mục 3.11 (OPS-01..10), 9.4, 9.5, SEC-27/29/30. Mọi lệnh
 | 8080 (`http`) | `/api/v1`, SPA, `/healthz`, `/api/docs` | Ingress |
 | 9090 (`ops`) | `/metrics`, `/readyz`, `/healthz` | Chỉ Prometheus + kubelet (NetworkPolicy); Ingress không route tới (OPS-01) |
 
-Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `routes`.
+Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `maintenance on|off|status`, `routes`.
 Đổi cổng ops bằng `WEBKIT_SERVER_OPS_ADDR` (`-` = gộp vào cổng chính, chỉ dùng khi dev).
+
+**Chế độ bảo trì (`core.maintenance`, OPS-05, COR-03):** khi bật, mọi request ghi trả 503 `is_maintenance: true`, trừ super admin đã đăng nhập. Các bước đăng nhập và đăng xuất vẫn mở cho mọi người để super admin chưa có phiên đăng nhập được: `POST /auth/sessions`, `POST /auth/sessions/current:verifyMfa|enrollMfa|confirmMfa|webauthnChallenge`, `DELETE /auth/sessions/current`, `POST /auth/sso/{id}/backchannel-logout`. Danh sách so khớp đúng method và path. Mọi đường `/auth` khác vẫn bị chặn: đặt lại mật khẩu, lời mời, đổi email, reauthenticate, machine enrollment/renewal. User không phải super admin vẫn đăng nhập được, nhưng mọi thao tác ghi sau đó trả 503. Đăng nhập trong lúc bảo trì vẫn tạo phiên và ghi `login_events`.
+- Bật, tắt hoặc xem trạng thái mà không cần API: `webkit maintenance on|off|status`. Lệnh ghi thẳng vào DB bằng `WEBKIT_DB_URL`, tăng phiên bản settings và ghi audit `settings.update` (actor system, reason `cli: maintenance on|off`). Lệnh giữ nguyên thông điệp bảo trì. Instance đang chạy thấy thay đổi sau tối đa 5 giây (TTL cache settings). Lệnh exit khác 0 khi sai tham số, DB không kết nối được hoặc login DB không đủ quyền ghi.
 
 ## 2. Triển khai và rollback
 1. Argo CD áp values; Helm hook `pre-install,pre-upgrade` chạy Job `migrate` (role DDL, `WEBKIT_DB_MIGRATE_URL`). Chỉ migration mở rộng trong bản minor (spec 7).
@@ -142,7 +145,7 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
 - Postgres bật `archive_mode=on`, `archive_command` đẩy WAL lên kho đối tượng ngoài cluster (pgBackRest hoặc WAL-G; `archive_timeout=300`).
 - Base backup hằng ngày (CronJob/Operator): `pgbackrest --stanza=webkit --type=full backup` (hoặc incr).
 - Khôi phục tới thời điểm (PITR):
-  1. Scale Deployment về 0 (hoặc bật maintenance `core.maintenance`).
+  1. Scale Deployment về 0 (hoặc bật maintenance: `webkit maintenance on`).
   2. Dựng instance mới: `pgbackrest --stanza=webkit --type=time "--target=2026-01-01 10:00:00+07" --target-action=promote restore`.
   3. Trỏ `WEBKIT_DB_URL` và `WEBKIT_DB_MIGRATE_URL` về instance mới, chạy `migrate`, scale lên, kiểm `/readyz`.
   4. Kiểm chuỗi audit và số bản ghi quan trọng; ghi lại RPO/RTO thực tế.
@@ -159,7 +162,7 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
 - Partition audit: CronJob `<release>-partitions` hằng ngày chạy `partitions` bằng role migrate (tạo partition tháng tới, tách partition quá hạn lưu trữ). Theo dõi Job thất bại; nếu lỡ, chạy tay `kubectl create job --from=cronjob/<release>-partitions p-manual`.
 
 ## 5. Sự cố bảo mật (SEC-30)
-1. Cô lập: bật chế độ bảo trì (`core.maintenance`), chặn nguồn tấn công ở ingress/WAF.
+1. Cô lập: bật chế độ bảo trì (`webkit maintenance on`), chặn nguồn tấn công ở ingress/WAF.
 2. Thu hồi: khoá user (IAM), thu hồi phiên và token; `reset-mfa EMAIL` để cấp lại MFA khi cần.
 3. Đổi khoá: xoay khoá ký/mã hoá (OPS-06, khoá có số phiên bản; khoá cũ chỉ để xác minh), đổi mật khẩu DB và `WEBKIT_SMTP_URL`, secret SSO.
 4. Giữ bằng chứng: xuất audit theo khoảng thời gian (AUD export), không sửa/xoá; sao snapshot DB.

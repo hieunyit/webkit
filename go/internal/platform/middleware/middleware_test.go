@@ -207,6 +207,99 @@ func TestOPS05_MaintenanceMode(t *testing.T) {
 	}
 }
 
+// COR-03: during maintenance the sign-in and sign-out steps stay open for everyone (a super admin without a session
+// must be able to sign in), nothing else under /auth does, and every other write is still refused unless the actor
+// is a super admin.
+func TestCOR03_MaintenanceExemptsSignInOnly(t *testing.T) {
+	h := Maintenance(func(context.Context) bool { return true }, 30)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	type actor int
+	const (
+		anonymous actor = iota
+		user
+		super
+	)
+	open := []struct{ method, path string }{
+		{"POST", "/api/v1/auth/sessions"},
+		{"POST", "/api/v1/auth/sessions/current:verifyMfa"},
+		{"POST", "/api/v1/auth/sessions/current:enrollMfa"},
+		{"POST", "/api/v1/auth/sessions/current:confirmMfa"},
+		{"POST", "/api/v1/auth/sessions/current:webauthnChallenge"},
+		{"DELETE", "/api/v1/auth/sessions/current"},
+		{"POST", "/api/v1/auth/sso/corp/backchannel-logout"},
+	}
+	blocked := []struct{ method, path string }{
+		{"POST", "/api/v1/auth/sessions/current:reauthenticate"},
+		{"POST", "/api/v1/auth/sessions/current:confirmLink"},
+		{"POST", "/api/v1/auth/password-reset-requests"},
+		{"POST", "/api/v1/auth/password-resets"},
+		{"POST", "/api/v1/auth/invitation-acceptances"},
+		{"POST", "/api/v1/auth/email-change-confirmations"},
+		{"POST", "/api/v1/auth/machine-enrollments"},
+		{"POST", "/api/v1/auth/machine-renewals"},
+		{"DELETE", "/api/v1/auth/sessions"},
+		{"PUT", "/api/v1/auth/sessions"},
+		{"PATCH", "/api/v1/auth/sessions/current"},
+		{"POST", "/api/v1/auth/sessions/"},
+		{"POST", "/api/v1/auth/sessions/current:verifyMfa/x"},
+		{"POST", "/api/v1/auth/sso//backchannel-logout"},
+		{"POST", "/api/v1/auth/sso/../backchannel-logout"},
+		{"POST", "/api/v1/auth/sso/a/b/backchannel-logout"},
+		{"POST", "/api/v1/auth/sso/corp/logout"},
+		{"POST", "/auth/sessions"},
+		{"POST", "/api/v2/auth/sessions"},
+		{"POST", "/api/v1/users"},
+		{"DELETE", "/api/v1/users/x"},
+		{"PATCH", "/api/v1/settings"},
+	}
+	run := func(method, path string, a actor) int {
+		r := httptest.NewRequest(method, path, nil)
+		switch a {
+		case user:
+			r = r.WithContext(module.WithActor(r.Context(), module.Actor{ID: uuid.New()}))
+		case super:
+			r = r.WithContext(module.WithActor(r.Context(), module.Actor{ID: uuid.New(), Super: true}))
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code == 503 {
+			var prob map[string]any
+			_ = json.Unmarshal(w.Body.Bytes(), &prob)
+			if prob["is_maintenance"] != true {
+				t.Errorf("%s %s: 503 without is_maintenance: %v", method, path, prob)
+			}
+		}
+		return w.Code
+	}
+	for _, c := range open {
+		for _, a := range []actor{anonymous, user, super} {
+			if got := run(c.method, c.path, a); got != 200 {
+				t.Errorf("%s %s (actor %d) during maintenance: %d, want 200", c.method, c.path, a, got)
+			}
+		}
+	}
+	for _, c := range blocked {
+		for _, a := range []actor{anonymous, user} {
+			if got := run(c.method, c.path, a); got != 503 {
+				t.Errorf("%s %s (actor %d) during maintenance: %d, want 503", c.method, c.path, a, got)
+			}
+		}
+		if got := run(c.method, c.path, super); got != 200 {
+			t.Errorf("%s %s (super) during maintenance: %d, want 200", c.method, c.path, got)
+		}
+	}
+	// Maintenance off: the allowlist changes nothing.
+	off := Maintenance(func(context.Context) bool { return false }, 30)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	w := httptest.NewRecorder()
+	off.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/auth/password-resets", nil))
+	if w.Code != 200 {
+		t.Fatalf("maintenance off: %d", w.Code)
+	}
+}
+
 func TestSEC20_BodyLimitByContentTypeAndStandardChain(t *testing.T) {
 	h := BodyLimitByContentType(16, 64)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

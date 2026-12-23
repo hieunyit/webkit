@@ -522,14 +522,16 @@ func Timeout(d time.Duration) func(http.Handler) http.Handler {
 
 // Maintenance blocks unsafe API writes with 503 unavailable when active, while allowing super admins (OPS-05). The
 // problem carries is_maintenance: true, which tells it apart from the 503s of a busy or timed-out dependency. Dataset
-// queries are POST requests that only read, so they keep working like every other read.
+// queries are POST requests that only read, so they keep working like every other read. The sign-in steps of
+// MaintenanceAuthExempt pass too (COR-03): without them a super admin with no session could never sign in to turn
+// maintenance off.
 func Maintenance(active func(ctx context.Context) bool, retryAfterSeconds int) func(http.Handler) http.Handler {
 	if retryAfterSeconds <= 0 {
 		retryAfterSeconds = 60
 	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if isSafeMethod(r.Method) || isDatasetQuery(r) || active == nil || !active(r.Context()) {
+			if isSafeMethod(r.Method) || isDatasetQuery(r) || MaintenanceAuthExempt(r) || active == nil || !active(r.Context()) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -540,6 +542,36 @@ func Maintenance(active func(ctx context.Context) bool, retryAfterSeconds int) f
 			apierr.Write(w, r, apierr.Unavailable(retryAfterSeconds).With("is_maintenance", true))
 		})
 	}
+}
+
+// MaintenanceAuthExempt reports whether r is one of the sign-in and sign-out steps that stay open during maintenance
+// (COR-03, owner default COR-Q3): sign in (POST /auth/sessions), the second factor of that sign-in (verify, first
+// enrollment and confirmation, passkey challenge) and sign out (DELETE /auth/sessions/current, the IdP back-channel
+// logout). The list is exact method + path, nothing else under /auth: password reset, invitation and email-change
+// links, reauthentication and the machine enrollment and renewal exchanges stay blocked, and so does every write a
+// signed-in user who is not a super admin makes afterwards. Each step still enforces its own checks (Origin, CSRF,
+// session state, throttling); this only lifts the maintenance block.
+func MaintenanceAuthExempt(r *http.Request) bool {
+	p, ok := strings.CutPrefix(r.URL.Path, "/api/v1/auth/")
+	if !ok {
+		return false
+	}
+	switch r.Method {
+	case http.MethodPost:
+		switch p {
+		case "sessions", "sessions/current:verifyMfa", "sessions/current:enrollMfa", "sessions/current:confirmMfa", "sessions/current:webauthnChallenge":
+			return true
+		}
+		// /auth/sso/{provider_id}/backchannel-logout: the IdP ends sessions; blocking it would keep them alive.
+		id, ok := strings.CutPrefix(p, "sso/")
+		if ok {
+			id, ok = strings.CutSuffix(id, "/backchannel-logout")
+		}
+		return ok && id != "" && id != "." && id != ".." && !strings.Contains(id, "/")
+	case http.MethodDelete:
+		return p == "sessions/current"
+	}
+	return false
 }
 
 func isDatasetQuery(r *http.Request) bool {
