@@ -18,16 +18,14 @@ import (
 	"github.com/hieunyit/webkit/go/testkit"
 	"github.com/hieunyit/webkit/go/webkit"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	inventory "github.com/hieunyit/webkit/plugins/inventory/backend"
 )
 
 // RBAC-07: every route in the OpenAPI documents has a matching x-permission in the router, and vice versa.
 // Needs Postgres (WEBKIT_TEST_DB), like the `routes` command.
 func TestRBAC07_XPermissionMatchesRouter(t *testing.T) {
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ring := "1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 	for _, k := range []string{"TOTP", "CSRF", "SSO_COOKIE", "PAGE_TOKEN"} {
 		t.Setenv("WEBKIT_KEYS_"+k, ring)

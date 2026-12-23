@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/hieunyit/webkit/go/internal/migrations"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -24,7 +25,7 @@ import (
 func t1Stores(t *testing.T) map[string]Store {
 	t.Helper()
 	out := map[string]Store{"memory": NewMemoryStore()}
-	if dsn := os.Getenv("WEBKIT_TEST_DB"); dsn != "" {
+	if dsn, _ := testdb.ResolveURL(os.Getenv); dsn != "" {
 		pool, err := db.Connect(context.Background(), dsn, 4)
 		if err != nil {
 			t.Fatal(err)

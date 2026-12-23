@@ -11,6 +11,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- Tham chiếu cấu hình `docs/reference/config.md` sinh từ registry key (`make gen-config-docs`); `go test` thất bại khi file lệch mã (DOCP-04).
+- CI: web test coverage (`@vitest/coverage-v8`) with minimum thresholds in `web/vitest.config.ts`; job `test-web` fails when coverage drops below them (TST-08).
 - Gate chữ ký API Go public (ARC-03, PR #115): snapshot mọi khai báo export của các gói public; job `api-breaking` từ chối xoá, đổi chữ ký và thêm method vào interface do người dùng cài đặt, trừ khi PR được duyệt bằng nhãn `api-break-approved`. Cập nhật snapshot: `make api-surface-update`. Mỗi interface public được phân loại `impl:framework` hoặc người dùng cài đặt (ARC-05); thêm method chỉ là additive với `impl:framework`.
 - Bảng gói public có cột Tier (`stable`, `experimental`, `test-support`) trong `docs/guides/public-api.md`, khớp bằng test với `go/internal/apisurface` (ARC-01/DOCP-05, PR #107); tài liệu khác trỏ về bảng thay vì ghi số gói.
 - `webkit.RotateReport` có thêm `HasFailures()` và `FailedTotal()` (COR-09, PR #103).
@@ -96,6 +98,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Defence in depth: `core_api.human_require` also checks that the proof scope belongs to the calling plugin (migration `202612290701`, same signature, errors and grants; the host already enforced this).
+- **Thay đổi hành vi:** `GET /me/personal-data` trả 500 `internal` và không gửi dữ liệu khi không ghi được audit hoặc không có nơi ghi audit (trước đây vẫn trả bundle). Bật MFA lúc đăng nhập và thêm yếu tố MFA trong `/me` chỉ xác nhận factor khi audit ghi được trong cùng transaction; trong `/me`, thông báo bảo mật lỗi cũng làm thao tác thất bại (CQ-03).
 - **Thay đổi hành vi:** app có component audit lõi mà `Deps.Audit` bị bọc bởi lớp không chuyển tiếp `RecordOutcome`/`RecordDenied` nay dừng ở `Build` với lỗi nêu tên method thiếu, thay vì chạy và âm thầm không ghi audit cho thao tác bị từ chối hay đăng nhập sai (ARC-06). App tự lắp không có component audit chỉ ghi một cảnh báo.
 - `webkit-plugin check`: plugin isolated dùng `http.Handle`, `http.HandleFunc` hoặc `http.DefaultServeMux` giờ là **lỗi** (trước là cảnh báo), vì mux mặc định mang route `/debug` của `expvar` và `x/net/trace`. Đăng ký route qua `module.Router`.
 - Handler job và subscriber event có thể có timeout (N-08, COR-10): field mới `module.JobHandler.Timeout`, `module.Subscription.Timeout` và cấu hình `jobs.handler_timeout` (env `WEBKIT_JOBS_HANDLER_TIMEOUT`). **Mặc định không đổi: không timeout.** Khi bật, handler quá hạn bị huỷ context; nếu trả lỗi thì tính một lần thử thất bại với mã `handler_timeout`. Metric `webkit_handler_timeouts_total{module,kind}`. Trước khi đặt cấu hình chung khi nâng cấp, kiểm thời gian chạy của các job dài (export, import, dọn dữ liệu), xem `docs/guides/module-authoring.md`.
@@ -151,6 +155,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 - Chi phí DB của xác thực máy (CronHub CH14, F3): mỗi request của runner lập kế hoạch (planning) cho join 8 bảng của truy vấn xác thực credential (80-140 ms mỗi lần, đo trên 1000 máy) và join 6 bảng trong `core_api.machine_require`. `authenticateMachine` nay dùng cùng các điều kiện dưới dạng ba `EXISTS ... OFFSET 0` quanh một lần tra khoá `token_hash` (planning còn ~2 ms), migration mới `202612290506` thay nhánh `require` của `machine_require` bằng các tra cứu theo khoá (cùng khoá `FOR SHARE`, cùng lỗi `insufficient_privilege`, cùng chữ ký). Không cache: thu hồi, đổi trạng thái SA/owner/binding/quyền vẫn có hiệu lực ở request kế tiếp (test `TestMachineAuthorizationConditionsAreRevalidatedPerRequest`, `TestMachineRequireRevalidatesBindingInTransaction`). Truy vấn trao đổi/gia hạn credential giữ nguyên (hiếm, và khoá hàng).
 - `TickSchedules` không còn dừng ở dòng `core.job_schedules` của job mà bản đang chạy không đăng ký (F5): sau khi rollback plugin, dòng của job bản mới (vd `cronhub.incidents`) là dòng đến hạn sớm nhất, bị claim trước ở mọi tick rồi bỏ cuộc nên MỌI cron job nền tảng đứng cho tới khi gỡ tay. `ClaimDueSchedule` chỉ claim các tên đã đăng ký, dòng lạ được giữ nguyên (không xoá, không đẩy `next_run_at`, bản mới quay lại vẫn thấy) và được log cảnh báo (`job`, `reason=unregistered_job`) tối đa một lần mỗi 10 phút cho mỗi tên. Test `TestTickSchedulesSkipsUnregisteredJobRows`.
 
+- Lỗi ghi audit không còn bị nuốt (CSV đồng bộ, từ chối quyền, đăng nhập sai, đăng xuất, đọc hàng loạt, ID token không hợp lệ, forward `core.audit.recorded`): ghi log và tăng `webkit_best_effort_failures_total{op}`. Forward lỗi không còn làm hỏng transaction của thao tác; khi đó SIEM có thể thiếu sự kiện, theo dõi `op="audit.publish_recorded"` (CQ-03).
 - Khoá tài khoản do không hoạt động chỉ áp dụng cho người đã được cảnh báo ít nhất 7 ngày trước trong đợt không hoạt động hiện tại; người quá hạn chưa được cảnh báo sẽ được cảnh báo trước. Gửi cảnh báo lỗi thì không đánh dấu đã cảnh báo và được thử lại ở lần chạy sau (COR-04, PR #112).
 - Log ghi từ context không có logger nay cũng đi qua bộ che dữ liệu: `webkit.New` đặt logger của app làm `slog` mặc định (PR #109).
 - Lỗi gửi thư sau khi thay đổi đã commit (lời mời, reset MFA, đặt lại mật khẩu, thông báo đổi email, thông báo đăng nhập) được ghi log và đếm thay vì bị nuốt (CQ-02, PR #116).
@@ -284,10 +289,11 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 - Redis bắt buộc: trước khi nâng cấp, thêm `WEBKIT_REDIS_URL` vào Secret của app, sửa `networkPolicy.egress.redis` và cấp quyền cho tài khoản Redis (chi tiết ở mục Redis trong Breaking và `docs/guides/redis.md`).
 - Helm / Secret: với công cụ dùng `helm template` đặt `pluginDB.existingSecret` (`docs/runbook.md` 2.1b); release cũ còn giữ `WEBKIT_DB_MIGRATE_URL` trong Secret của app thì làm theo `NOTES.txt` của chart.
 - Role plugin: `pg_hba` phải cho role `webkit_plugin_<id>` đăng nhập từ Job migrate; chạy `webkit-plugin sync` sau khi nâng cấp.
-- Migration: chạy `migrate` (gồm `202612290505` cho `machine_tx`) trước khi triển khai binary mới. `202612290505` đã được sửa tại chỗ vì chưa phát hành; goose không chạy lại migration đã áp dụng. `202612290300` và `202612281310` khoá bảng trong lúc dựng index.
+- Migration: chạy `migrate` (gồm `202612290505` và `202612290506` cho `machine_tx`) trước khi triển khai binary mới. `202612290506` chỉ thay thân hàm `core_api.machine_require`, giữ nguyên chữ ký. Dùng `machine_tx` cần đủ bốn khoá `tls.*` và `machine_ca.*` ([tham chiếu cấu hình](docs/reference/config.md)). `202612290505` đã được sửa tại chỗ vì chưa phát hành; goose không chạy lại migration đã áp dụng. `202612290300` và `202612281310` khoá bảng trong lúc dựng index.
 - Cấu hình: kiểm tra `app.deploy_env` thuộc enum hợp lệ (`prod` nay là `production`, tiền tố Redis đổi theo) và `policies.inactive_lock_days` là `0` hoặc >= 8. Plugin `isolated` chưa có bản duyệt khớp sẽ ở `pending_approval`.
 - Script vận hành: thêm `--confirm-database` cho `anonymize-copy`; xử lý mã thoát khác 0 của `rotate-keys`.
 - Đổi public API Go / npm: `Deps.HTTP` là `module.HTTPClient` (dùng `StdClient()`), `batchTarget` thành `batchItems`, thao tác lô gửi `items: [{id, version}]`, npm scope `@hieunyit`, package inventory chuyển sang `plugins/inventory`.
+- `202612290701` replaces the body of `core_api.human_require` only (same signature and grants); it is safe for a rolling deploy and its Down is a no-op.
 
 ### Nền tảng ban đầu (dự kiến 1.0.0, chưa phát hành)
 

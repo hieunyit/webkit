@@ -49,6 +49,7 @@
     "@types/react": "18.3.32",
     "@types/react-dom": "18.3.7",
     "@vitejs/plugin-react": "4.7.0",
+    "@vitest/coverage-v8": "4.1.12",
     "autoprefixer": "10.7.1",
     "eslint": "9.39.5",
     "eslint-import-resolver-typescript": "4.4.6",

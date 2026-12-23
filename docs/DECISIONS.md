@@ -692,6 +692,24 @@ Chi tiết: plugin-contract.md mục R.
 - **Audit của thao tác trả dữ liệu ra ngoài (export) phải fail-closed:** audit chưa ghi được thì không gửi dữ liệu. Nếu dữ liệu đã gửi rồi, log + metric mức Error.
 - **`_ =` chỉ hợp lệ** cho `Rollback` sau một lỗi khác, `Close`, và ghi vào `http.ResponseWriter`. Mọi `_ =` khác cần comment lý do (lint ép ở CQ-06).
 - **Spam log:** khi SMTP hoặc hàng đợi hỏng, mỗi lỗi là một dòng Warn; giới hạn tần suất làm ở pipeline log, không ở helper. Cảnh báo dựa vào counter.
+
+### Phân loại từng site ghi audit sau side-effect (CQ-03)
+
+| Site | Khi ghi audit lỗi |
+|---|---|
+| Export dữ liệu cá nhân (`/me/personal-data`) | Fail-closed: 500 `internal` (503 nếu DB quá tải), không gửi bundle |
+| CSV đồng bộ (`dataio.WriteSyncCSV`, `Accept: text/csv`) | Ngoại lệ của luật export ở trên, theo quyết định owner (CQ-Q1): vẫn trả file, log + metric `dataio.export_audit` |
+| Bật MFA lúc đăng nhập (`ConfirmMFA`) | Factor, mã khôi phục và audit `auth.mfa_enrolled` cùng transaction: lỗi thì factor vẫn chờ, thử lại được |
+| Thêm yếu tố MFA (`/me/mfa-factors/{id}:confirm`) | Audit và thông báo bảo mật cùng transaction với yếu tố: lỗi thì yếu tố không được xác nhận |
+| Publish `core.audit.recorded` | Một savepoint cho mọi publish của một lần ghi (cả lô), dòng audit vẫn commit; `audit.publish_recorded` |
+| Từ chối quyền (guard, handler, batch) | Vẫn trả 403/422; `audit.permission_denied` |
+| Đọc hàng loạt (`security.bulk_read`) | `audit.bulk_read` |
+| Đăng nhập/MFA thất bại, đăng xuất | `auth.outcome_audit`, `auth.logout_audit` |
+| `sso.id_token_invalid` | `sso.id_token_audit` |
+| `human_tx` bị từ chối | Giữ log Error sẵn có |
+
+Đánh đổi của forward: lỗi publish **không còn rollback thao tác nghiệp vụ**. SIEM có thể thiếu sự kiện (một lỗi SQL làm mất sự kiện của cả lô trong lần ghi đó), tín hiệu duy nhất là `webkit_best_effort_failures_total{op="audit.publish_recorded"}` (kèm một dòng Warn). Cần đối soát với `core.audit_events` khi counter tăng.
+
 ## 2026-12-23: nén response (PRF-03)
 - Không dùng gzip middleware on-the-fly cho API (BREACH, export streaming, CPU/RSS); nén ở ingress/CDN, loại trừ route chứa secret; asset tĩnh tiền nén ở build (PRF-04). Chi tiết và danh sách route: `docs/adr/ADR-response-compression.md`.
 ## 2026-12-23: một nguồn cho bundle budget (PRF-05)
@@ -722,3 +740,7 @@ Chi tiết: plugin-contract.md mục R.
 ## 2026-12-23 (PRF-01): `config.Config.Observability` gains `Pprof`
 - **Decision (owner-delegated merge authority):** accept the signature change flagged by the Go API gate. `Observability` is an anonymous struct, so adding the `Pprof bool` field changes the field's type in the snapshot. In practice it is additive: code reading `cfg.Observability.*` keeps compiling; only a composite literal of the anonymous struct type itself would break, and no caller writes one. PR labelled `api-break-approved`.
 - **Follow-up:** give `Observability` a named type before the first tag, so later fields are additive for the gate.
+
+## 2026-12-24 (S6, owner): thu hồi runner theo quyền manage trên scope
+- **Quyết định owner:** giữ nguyên hành vi revoke runner: ai có `<plugin>:manage` trên scope thì thu hồi được mọi runner trong scope đó, không kiểm người sở hữu runner. Lý do: gỡ ngay máy bị lộ hoặc máy của người nghỉ việc mà không cần chủ sở hữu.
+- **Cùng đợt:** `core_api.human_require` kiểm thêm `scope_module` của proof bằng plugin gọi (defence in depth, migration `202612290701`, giữ chữ ký).

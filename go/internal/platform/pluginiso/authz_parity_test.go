@@ -169,7 +169,9 @@ type parityCell struct {
 	name   string
 	perm   string // default <plugin>:manage (human) or <plugin>:runner (machine)
 	global bool   // the request carries no scope
-	setup  func(t *testing.T, p *parityEnv, subject uuid.UUID, extra any)
+	// request, when set, is the request scope instead of p.scope (human cells only).
+	request func(p *parityEnv) *module.ScopeRef
+	setup   func(t *testing.T, p *parityEnv, subject uuid.UUID, extra any)
 	// goAllow and sqlAllow are the expected decisions. same: only assert that both sides agree (the fixture does not
 	// fix the answer, e.g. the permissions the shared database gave super_admin).
 	goAllow, sqlAllow, same bool
@@ -201,6 +203,9 @@ func TestARC09_HumanRequireMatchesGoRBAC(t *testing.T) {
 	scoped := func(p *parityEnv) *module.ScopeRef { s := p.scope; return &s }
 	other := func() *module.ScopeRef {
 		return &module.ScopeRef{Module: pid, Kind: "group", ID: uuid.New()}
+	}
+	foreignScope := func(p *parityEnv) *module.ScopeRef {
+		return &module.ScopeRef{Module: parityForeignMod, Kind: p.scope.Kind, ID: p.scope.ID}
 	}
 	cells := []parityCell{
 		{name: "no binding", setup: func(*testing.T, *parityEnv, uuid.UUID, any) {}},
@@ -289,6 +294,21 @@ func TestARC09_HumanRequireMatchesGoRBAC(t *testing.T) {
 		{name: "unknown permission, super_admin", perm: pid + ":arc09_unknown", global: true, goAllow: true,
 			why:   "Go super_admin passes every code; SQL requires the permission to exist in core.permissions for the plugin",
 			setup: func(t *testing.T, p *parityEnv, u uuid.UUID, _ any) { p.bind(t, "user", u, p.superAdmin(), nil, false) }},
+		// 202612290701: a scoped proof must name a scope of the calling plugin. The host refuses such an intent
+		// before its RBAC check; SQL re-checks it whatever bindings exist.
+		{name: "proof scope of another module, global binding", request: foreignScope, goAllow: true,
+			why:   "Go RBAC does not know the calling plugin; SQL requires the proof scope module = plugin",
+			setup: func(t *testing.T, p *parityEnv, u uuid.UUID, _ any) { p.bind(t, "user", u, p.manage, nil, false) }},
+		{name: "proof scope of another module, binding on that scope", request: foreignScope, goAllow: true,
+			why: "Go RBAC does not know the calling plugin; SQL requires the proof scope module = plugin",
+			setup: func(t *testing.T, p *parityEnv, u uuid.UUID, _ any) {
+				p.bind(t, "user", u, p.manage, foreignScope(p), false)
+			}},
+		{name: "proof scope of another module, super_admin", request: foreignScope, goAllow: true,
+			why:   "SQL requires the proof scope module = plugin before it looks at bindings, super_admin included",
+			setup: func(t *testing.T, p *parityEnv, u uuid.UUID, _ any) { p.bind(t, "user", u, p.superAdmin(), nil, false) }},
+		{name: "proof scope of the plugin, binding on that scope", request: scoped, goAllow: true, sqlAllow: true,
+			setup: func(t *testing.T, p *parityEnv, u uuid.UUID, _ any) { p.bind(t, "user", u, p.manage, scoped(p), false) }},
 		{name: "user not active", goAllow: true,
 			why: "Go RBAC does not read users.status (the auth middleware refuses an inactive user); SQL re-checks it",
 			setup: func(t *testing.T, p *parityEnv, u uuid.UUID, _ any) {
@@ -312,7 +332,10 @@ func TestARC09_HumanRequireMatchesGoRBAC(t *testing.T) {
 				perm = pid + ":manage"
 			}
 			var scope *module.ScopeRef
-			if !c.global {
+			switch {
+			case c.request != nil:
+				scope = c.request(p)
+			case !c.global:
 				scope = scoped(p)
 			}
 			checkCell(t, c, p.goAllows(t, "user", s.user, perm, scope), p.humanSQL(t, s.user, s.session, perm, scope))

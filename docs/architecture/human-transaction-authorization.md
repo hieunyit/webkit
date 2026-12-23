@@ -73,7 +73,7 @@ will abort one transaction, so callers must return the failure and let the clien
 ### Go vs SQL decision table
 
 The host pre-check (`rbac.Service.Check`) and the SQL gates decide the same request separately. The SQL gate is the
-authority and may be narrower than Go, never wider. `go/internal/platform/pluginiso/authz_parity_test.go` (ARC-09)
+authority and may be narrower than Go, never wider. `go/internal/platform/pluginiso/authz_parity_test.go` and `authz_parity2_test.go` (ARC-09)
 runs each cell on both sides and fails when SQL allows what Go denies. Every cell not listed below gets the same
 decision on both sides: global, exact-scope, other-scope, expired and deleted bindings; group bindings and
 expired or deleted memberships; super_admin, global or scoped; a role without the permission. In the cells below,
@@ -84,9 +84,25 @@ Go allows and SQL refuses on purpose:
 | both | binding on the same `(module, id)` but another `scope_kind` | Go matches `scope_module` and `scope_id`; SQL matches the exact `(module, kind, id)` |
 | both | permission `is_global_only` requested with a scope | Go enforces global-only only when a binding is created |
 | human | permission of another module, or unknown code under super_admin | SQL requires `core.permissions.module` = the calling plugin |
+| human | proof scoped to another module (host refuses such an intent before its RBAC check) | SQL requires the proof `scope_module` = the calling plugin |
 | human | user not active, session not active | not RBAC inputs; the auth middleware checks them, SQL re-checks |
 | machine | global binding of the service account | SQL accepts only a binding on exactly the credential scope |
 | machine | credential revoked or expired, service account disabled, owner not active | not RBAC inputs; the machine middleware checks them, SQL re-checks |
+| both | binding on an ancestor of the requested scope (`ScopeProvider` parent) | Go resolves ancestors; SQL matches the exact scope |
+| human | elevation ended or session went idle after the request read the session | the host decides on the session read at request start; SQL re-reads it in the transaction |
+| machine | revocation with no matching credential | the host does not read `machine_credentials`; SQL refuses when nothing matches |
+| machine | credential rotated between authentication and `machine_require` | the proof is bound to the authenticated generation |
+| plugin | capability not granted in `core.plugin_grants`; approval hash equal to the manifest's while `approved_capabilities` lacks the capability; row changed but cache not refreshed | `plugins.Manager` does not read the grants, uses the manifest for its own hash and answers from its cache until NOTIFY or `CacheTTL` |
+
+The host refuses and SQL would allow in two cells, both on state the database gate does not hold; the host writes no
+proof there: a plugin failed on this pod only (pod-local), and a session that is idle when the proof carries no
+`idle_seconds` (proofs written before `202612290505`; the middleware checks idleness). Elsewhere both sides refuse:
+an elevated intent on a session that is not elevated gives reauthentication (`WK401`) on both, permission is checked
+before elevation on both, a service account has no `super_admin` shortcut on either side, and the enroll and revoke
+branches agree with the host on RBAC, elevation and ownership (enrollment only). `machineAuthSQL` (per-request machine
+authentication) and the `require` branch of `machine_require` agree on every credential, plugin, account, owner,
+binding and permission condition; they differ only on the rotation row above
+(`go/internal/core/auth/machine_require_parity_test.go`).
 
 Plugin state (disabled, `tripped`, `pending_approval`, capability not approved or not granted) is not an RBAC
 input. Both functions refuse in each of these states.

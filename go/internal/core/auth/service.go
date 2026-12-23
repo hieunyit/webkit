@@ -18,6 +18,8 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -153,7 +155,9 @@ func (s *Service) auditOutcome(ctx context.Context, result, action string, userI
 	if email != "" {
 		ctx = audit.WithActorInfo(ctx, "", email)
 	}
-	_ = rec.RecordOutcome(ctx, result, module.AuditEntry{Action: action, TargetType: "user", TargetID: userID, Changes: changes})
+	besteffort.Do(wklog.WithLogger(ctx, s.Log), besteffort.OpOutcomeAudit,
+		rec.RecordOutcome(ctx, result, module.AuditEntry{Action: action, TargetType: "user", TargetID: userID, Changes: changes}),
+		"action", action, "user_id", userID.String())
 }
 
 // inTx runs fn in a transaction with an audit entry attributed to userID (for flows before an Actor exists).
