@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/migrations"
 	"github.com/hieunyit/webkit/go/internal/platform/listrows"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -33,10 +33,7 @@ func readRows(chain func(http.Handler) http.Handler, actor uuid.UUID, n int) {
 // serving 15,000 rows to one actor raise exactly one alert (on the read that crosses 20,000, total 30,000 counted
 // over both); per-pod memory counters (the fallback) see 15,000 each and never alert. A new window restarts at 0.
 func TestN_4_BulkReadCountedAcrossPods(t *testing.T) {
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, dsn, 4)
 	if err != nil {
