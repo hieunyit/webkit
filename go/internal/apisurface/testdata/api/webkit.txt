@@ -47,6 +47,8 @@ method (*App) Start(context.Context, bool) error
 method (*App) Use(...module.Module) *App
 method (*App) UseCore(...module.Module) *App
 method (*App) UsePlugin(...module.Plugin) *App
+method (*RotateReport) FailedTotal() int
+method (*RotateReport) HasFailures() bool
 method (*RotateReport) Print(io.Writer, bool)
 method (ConnBudget) Check(bool) (string, error)
 method (ConnBudget) PerPod() int

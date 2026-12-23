@@ -1,6 +1,6 @@
 # ADR: evolving public interfaces (framework-implemented vs user-implemented)
 
-- **Status: Proposed** (accepted when the maintainer merges it).
+- **Status: Accepted 2026-12-23 by the maintainer** (plan defaults ARC-Q4 kept).
 - Date: 2026-12-23. Plan task: ARC-05. Depends on: ADR-api-stability-tiers, the public package list (ARC-01).
 
 ## Context
