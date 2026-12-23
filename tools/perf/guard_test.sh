@@ -36,4 +36,16 @@ for s in setup teardown; do
   rm -f "$tmp/docker.calls"
   if PATH="$tmp/bin:$PATH" PERF_DB=webkit_perf_t PERF_DB_HOST=db.example.com PERF_OUT="$tmp/out" tools/perf/$s.sh >/dev/null 2>&1 || [[ -e $tmp/docker.calls ]]; then bad "$s.sh remote host should be refused"; else ok "$s.sh refuses remote host before docker"; fi
 done
+# The psql-based tools (PRF-07): same refusal, before any docker call.
+for s in explain explain-all explain-median chain-bench startup; do
+  for n in webkit postgres webkit_test_perf; do
+    rm -f "$tmp/docker.calls"
+    if PATH="$tmp/bin:$PATH" PERF_DB=$n PERF_OUT="$tmp/out" PERF_LOAD_WAIT=0 VUS_LIST=10 RUNS=1 DUR=1 tools/perf/$s.sh A10 >/dev/null 2>&1; then bad "$s.sh PERF_DB=$n should be refused"
+    elif [[ -e $tmp/docker.calls ]]; then bad "$s.sh PERF_DB=$n reached docker"
+    else ok "$s.sh refuses PERF_DB=$n before docker"; fi
+  done
+done
+# env-capture must never connect to the dev DB: every psql call names the maintenance DB.
+rm -f "$tmp/docker.calls"; PATH="$tmp/bin:$PATH" tools/perf/env-capture.sh "$tmp/env.txt" >/dev/null 2>&1
+if grep psql "$tmp/docker.calls" | grep -vq -- '-d postgres'; then bad "env-capture.sh psql without -d postgres"; else ok "env-capture.sh connects to -d postgres only"; fi
 exit $fail
