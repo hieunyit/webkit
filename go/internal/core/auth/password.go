@@ -113,7 +113,13 @@ func VerifyPassword(pw, encoded string) bool {
 
 // dummyHash is verified when the account does not exist so timing matches a real check (AUTH-05).
 // NewService computes it, so no request pays for the first evaluation; a process without the service never does.
-var dummyHash = sync.OnceValue(func() string { h, _ := HashPassword("dummy-password-for-timing"); return h })
+var dummyHash = sync.OnceValue(func() string {
+	h, err := HashPassword("dummy-password-for-timing")
+	if err != nil {
+		panic("auth: dummy password hash: " + err.Error()) // an empty hash would make unknown accounts answer faster
+	}
+	return h
+})
 
 // PolicyConfig are the password rules of AUTH-03 (limits editable on the System page).
 type PolicyConfig struct {

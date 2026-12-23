@@ -246,7 +246,10 @@ func (s *Service) ValidateImport(ctx context.Context, importID uuid.UUID) error 
 				for col, msg := range ferrs {
 					errArr = append(errArr, map[string]any{"column": col, "message": msg})
 				}
-				eb, _ := json.Marshal(errArr)
+				eb, err := json.Marshal(errArr)
+				if err != nil {
+					return err
+				}
 				upd.Lines, upd.Statuses, upd.Errors = append(upd.Lines, int32(r.line)), append(upd.Statuses, "error"), append(upd.Errors, string(eb))
 				continue
 			}
@@ -461,7 +464,7 @@ func failure(ctx context.Context, what string, id uuid.UUID, cause error) []byte
 		detail = fmt.Sprintf("row %d", re.line)
 	}
 	logx.FromContext(ctx).Error("dataio job failed", what+"_id", id.String(), "error", cause)
-	eb, _ := json.Marshal(map[string]any{"code": code, "detail": detail})
+	eb, _ := json.Marshal(map[string]any{"code": code, "detail": detail}) //nolint:errcheck // a map of strings cannot fail to marshal
 	return eb
 }
 
@@ -617,7 +620,7 @@ func (s *Service) fileStore() FileStore {
 }
 
 func (s *Service) failExport(ctx context.Context, id uuid.UUID, cause error) error {
-	_ = s.fileStore().Delete(ctx, id)
+	besteffort.Do(ctx, besteffort.OpHousekeeping, s.fileStore().Delete(ctx, id), "kind", "export_file_delete")
 	return store.New(s.DB).MarkExportFailed(ctx, store.MarkExportFailedParams{ID: id, LastError: failure(ctx, "export", id, cause), Now: s.now()})
 }
 

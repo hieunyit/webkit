@@ -740,3 +740,9 @@ Chi tiết: plugin-contract.md mục R.
 ## 2026-12-23 (PRF-01): `config.Config.Observability` gains `Pprof`
 - **Decision (owner-delegated merge authority):** accept the signature change flagged by the Go API gate. `Observability` is an anonymous struct, so adding the `Pprof bool` field changes the field's type in the snapshot. In practice it is additive: code reading `cfg.Observability.*` keeps compiling; only a composite literal of the anonymous struct type itself would break, and no caller writes one. PR labelled `api-break-approved`.
 - **Follow-up:** give `Observability` a named type before the first tag, so later fields are additive for the gate.
+
+## 2026-12-24 (CQ-04 phần còn lại, CQ-06): errcheck `check-blank` ở gói nhạy cảm
+- **Phạm vi (mặc định CQ-Q4: siết):** `go/internal/core/(iam|auth|sso|privacy|dataio|me|audit|settings|notify|jobs)/`. `_ =` trên lỗi bị golangci-lint chặn, trừ `Rollback`, `Close` và ghi response. Ngoài phạm vi giữ như trước; lời gọi không kiểm lỗi vẫn bị báo ở mọi nơi. Không dùng `exclude-functions` vì nó bỏ qua cả lời gọi không gán. Ngoại lệ còn lại là `//nolint:errcheck` kèm lý do (không dùng trong `core/auth`).
+- **Dữ liệu đã lưu không đọc được:** giá trị dùng để quyết định thì từ chối (phiên: coi như không hợp lệ; liên kết SSO đang chờ: `invalid_state_transition`; cập nhật một phần cài đặt: 500 `internal`); giá trị chỉ hiển thị thì để trống, ghi log và đếm `stored.decode`.
+- **Claim nhóm của IdP sai dạng** (không phải mảng chuỗi): không cấp nhóm nào, không lấy phần giải mã được; đăng nhập vẫn tiếp tục như trước để IdP gửi một chuỗi đơn không khoá người dùng.
+

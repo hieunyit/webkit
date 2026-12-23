@@ -21,6 +21,9 @@ linters:
     - errorlint
     - nolintlint
   settings:
+    errcheck:
+      # CQ-06: also report `_ =` on an error. The exclusion rules below limit that to the sensitive packages.
+      check-blank: true
     gosec:
       excludes:
         - G104  # duplicates errcheck
@@ -55,6 +58,15 @@ linters:
     rules:
       - path: go/(internal/)?platform/errors/errors\.go
         text: "G101"  # error code names, not credentials
+      # CQ-06: check-blank applies to the sensitive packages only. Elsewhere a line with a blank assignment stays as
+      # before (unchecked calls are still reported everywhere). Widen this list, never shrink it.
+      - path-except: go/internal/core/(iam|auth|sso|privacy|dataio|me|audit|settings|notify|jobs)/
+        source: '(^|[\s{;,])_(\s*,\s*[\w.\[\]]+)*\s*:?=[^=]'
+        linters: [errcheck]
+      # CQ-06: the discards the policy allows (docs/DECISIONS.md): Rollback after an error, Close, and writing a
+      # response. Only lines with a blank assignment match, so an unchecked call is still reported.
+      - source: '\b_(, _)? :?= (([\w.]+\.)?(Rollback|Close)\(|w\.Write\(|io\.Copy\(|json\.NewEncoder\(w\)\.Encode\()'
+        linters: [errcheck]
       - path: _test\.go
         linters: [gosec, errcheck, unparam, bodyclose]
 formatters:

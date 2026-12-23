@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -83,5 +84,5 @@ func (s *Service) take(ctx context.Context, scope, key string, p throttlePolicy)
 }
 
 func (s *Service) Clear(ctx context.Context, scope, key string) {
-	_ = s.q().ThrottleClear(ctx, store.ThrottleClearParams{Scope: scope, Key: key})
+	besteffort.Do(ctx, besteffort.OpHousekeeping, s.q().ThrottleClear(ctx, store.ThrottleClearParams{Scope: scope, Key: key}), "kind", "throttle_clear")
 }

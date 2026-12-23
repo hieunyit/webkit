@@ -26,7 +26,7 @@ func snapshotToken(ctx context.Context) []byte {
 	if !ok || t == nil {
 		return nil
 	}
-	b, _ := json.Marshal(tokenRestriction{TokenID: t.ID, Permissions: t.Permissions, ScopeModule: t.ScopeModule, ScopeID: t.ScopeID, OwnerType: t.OwnerType})
+	b, _ := json.Marshal(tokenRestriction{TokenID: t.ID, Permissions: t.Permissions, ScopeModule: t.ScopeModule, ScopeID: t.ScopeID, OwnerType: t.OwnerType}) //nolint:errcheck // strings and UUIDs cannot fail to marshal
 	return b
 }
 
@@ -34,7 +34,9 @@ func snapshotToken(ctx context.Context) []byte {
 // tokens authenticate service accounts, so the snapshot tells which kind of subject createdBy is.
 func jobActor(ctx context.Context, createdBy uuid.UUID, raw []byte) context.Context {
 	var r tokenRestriction
-	_ = json.Unmarshal(raw, &r) // decode-ignored: unreadable input makes withTokenRestriction fail closed
+	if len(raw) > 0 && json.Unmarshal(raw, &r) != nil {
+		r = tokenRestriction{} // unreadable: withTokenRestriction below fails closed
+	}
 	a := module.Actor{SubjectType: "user", ID: createdBy}
 	if r.OwnerType == auth.OwnerServiceAccount {
 		a.SubjectType = auth.OwnerServiceAccount

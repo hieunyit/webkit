@@ -108,10 +108,13 @@ var errReauthentication = fmt.Errorf("%w (%w)", module.ErrReauthenticationRequir
 
 // humanGrant is an issued, not yet consumed human proof and the hooks that log and audit its outcome.
 type humanGrant struct {
-	id     uuid.UUID
-	ref    module.HumanRef
-	refuse func(reason string) error
-	accept func()
+	id  uuid.UUID
+	ref module.HumanRef
+	// noteRefusal logs a refusal and queues its audit entry; refuse does the same and returns ErrPermissionDenied.
+	// A caller that answers with another error uses noteRefusal.
+	noteRefusal func(reason string)
+	refuse      func(reason string) error
+	accept      func()
 }
 
 func (s *Service) requireHumanInTx(ctx context.Context, tx pgx.Tx, pluginID string, authz module.Authz, intent module.HumanIntent) (module.HumanRef, error) {
@@ -139,7 +142,7 @@ func (g humanGrant) denied(err error) error {
 	case errors.Is(err, pgx.ErrNoRows):
 		return g.refuse("database")
 	case errors.Is(e, module.ErrReauthenticationRequired):
-		_ = g.refuse("not_elevated")
+		g.noteRefusal("not_elevated")
 		return errReauthentication
 	case errors.Is(e, module.ErrPermissionDenied):
 		return g.refuse("database")
@@ -171,9 +174,12 @@ func (s *Service) humanProof(ctx context.Context, tx pgx.Tx, pluginID string, au
 	}
 	// From here the caller is an identified cookie-session user: every refusal is logged and audited.
 	g := humanGrant{ref: module.HumanRef{UserID: actor.ID, SessionID: actor.SessionID}}
-	g.refuse = func(reason string) error {
+	g.noteRefusal = func(reason string) {
 		s.Log.Warn("human_tx denied", "plugin", pluginID, "permission", intent.Permission, "user_id", actor.ID, "reason", reason)
 		request.human.add("denied", humanAudit(AuditHumanTxDenied, pluginID, intent, reason))
+	}
+	g.refuse = func(reason string) error {
+		g.noteRefusal(reason)
 		return module.ErrPermissionDenied
 	}
 	g.accept = func() {
@@ -192,7 +198,7 @@ func (s *Service) humanProof(ctx context.Context, tx pgx.Tx, pluginID string, au
 		return humanGrant{}, err
 	}
 	if intent.RequireElevated && !session.Elevated(s.now()) {
-		_ = g.refuse("not_elevated")
+		g.noteRefusal("not_elevated")
 		return humanGrant{}, errReauthentication
 	}
 

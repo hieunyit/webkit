@@ -28,8 +28,8 @@ func (j JobRecord) MarshalJSON() ([]byte, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
-	m["module"], _ = json.Marshal(j.Module)
-	m["progress"], _ = json.Marshal(map[string]int{"total": 100, "processed": j.Progress})
+	m["module"], _ = json.Marshal(j.Module)                                                //nolint:errcheck // strings, ints and maps of them cannot fail to marshal
+	m["progress"], _ = json.Marshal(map[string]int{"total": 100, "processed": j.Progress}) //nolint:errcheck // strings, ints and maps of them cannot fail to marshal
 	delete(m, "error")
 	if len(j.Error) > 0 && string(j.Error) != "null" {
 		e := besteffort.Decode[struct {
@@ -39,7 +39,7 @@ func (j JobRecord) MarshalJSON() ([]byte, error) {
 		if e.Code == "" {
 			e.Code = "internal"
 		}
-		m["error"], _ = json.Marshal(map[string]any{"type": apierr.TypeURI(e.Code), "title": "Job failed", "status": 500, "code": e.Code, "detail": e.Detail, "request_id": ""})
+		m["error"], _ = json.Marshal(map[string]any{"type": apierr.TypeURI(e.Code), "title": "Job failed", "status": 500, "code": e.Code, "detail": e.Detail, "request_id": ""}) //nolint:errcheck // strings, ints and maps of them cannot fail to marshal
 	}
 	return json.Marshal(m)
 }

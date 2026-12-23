@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -130,7 +131,7 @@ func (s *Service) VerifyToken(ctx context.Context, raw string) (*TokenInfo, erro
 		}
 	}
 	if last == nil || s.now().Sub(*last) > time.Minute {
-		_ = s.q().TokenTouch(ctx, t.ID)
+		besteffort.Do(ctx, besteffort.OpHousekeeping, s.q().TokenTouch(ctx, t.ID), "kind", "token_touch")
 	}
 	return &t, nil
 }

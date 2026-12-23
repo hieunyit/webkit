@@ -60,11 +60,14 @@ func TruncateIP(raw string) string {
 		return ""
 	}
 	addr = addr.Unmap()
+	bits := 48
 	if addr.Is4() {
-		p, _ := addr.Prefix(24)
-		return p.Masked().String()
+		bits = 24
 	}
-	p, _ := addr.Prefix(48)
+	p, err := addr.Prefix(bits)
+	if err != nil {
+		return ""
+	}
 	return p.Masked().String()
 }
 
@@ -656,7 +659,11 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 		opts.MaxConnLifetime = root.DB.MaxConnLifetime
 		opts.MaxConnIdleTime = root.DB.MaxConnIdleTime
 		opts.HealthCheckPeriod = root.DB.HealthCheckPeriod
-		opts.QueryExecMode, _ = db.ParseQueryExecMode(root.DB.QueryExecMode)
+		mode, err := db.ParseQueryExecMode(root.DB.QueryExecMode)
+		if err != nil {
+			return fmt.Errorf("privacy: db.query_exec_mode: %w", err)
+		}
+		opts.QueryExecMode = mode
 	}
 	if dsn == "" || m.pool != nil {
 		return nil
@@ -998,7 +1005,10 @@ func (m *Module) handleAnonymizeUser(w http.ResponseWriter, r *http.Request) {
 		if err := q.ClearUserLoginEventPII(r.Context(), targetID); err != nil {
 			return fmt.Errorf("clear login event PII: %w", err)
 		}
-		reqID, _ := uuid.NewV7()
+		reqID, err := uuid.NewV7()
+		if err != nil {
+			reqID = uuid.New()
+		}
 		for _, na := range m.anonymize { // L1: module rows about the user, same tx (an error aborts everything)
 			if m.isPlugin(na.module) { // P2: the plugin's rows are scrubbed on its own pool, via the outbox
 				if m.svc.Jobs == nil {

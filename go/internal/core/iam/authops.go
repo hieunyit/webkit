@@ -272,7 +272,7 @@ func (d *defaultAuthOps) RevokeServiceAccountToken(ctx context.Context, tx pgx.T
 func randAlnum32() string {
 	const alpha = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	b := make([]byte, 32)
-	_, _ = rand.Read(b)
+	_, _ = rand.Read(b) //nolint:errcheck // crypto/rand.Read never returns an error (Go 1.24+)
 	for i := range b {
 		b[i] = alpha[int(b[i])%len(alpha)]
 	}

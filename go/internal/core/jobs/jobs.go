@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/hieunyit/webkit/go/internal/core/jobs/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/ratelimit"
 	"github.com/hieunyit/webkit/go/internal/platform/rediskit"
@@ -428,7 +429,7 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 		code, detail = codeHandlerTimeout, handlerTimeoutDetail
 	}
 	s.logger().Error("job failed", "job_id", rec.ID.String(), "job", rec.Name, "attempt", rec.Attempt, "error", runErr)
-	errObj, _ := json.Marshal(map[string]any{"code": code, "detail": detail})
+	errObj, _ := json.Marshal(map[string]any{"code": code, "detail": detail}) //nolint:errcheck // a map of strings cannot fail to marshal
 	if rec.Attempt < rec.MaxAttempts {
 		nextAt := doneAt.Add(s.backoff(int(rec.Attempt)))
 		err = dbq.RequeueJob(bookCtx, store.RequeueJobParams{ID: rec.ID, WorkerID: claim, Attempt: rec.Attempt, RunAt: nextAt, LastError: errObj, Now: doneAt})
@@ -448,7 +449,7 @@ const leaseExpiredDetail = "The worker stopped while running the job, and no att
 // ReclaimLeases requeues the jobs whose worker is gone and fails those that used their last attempt, with the same
 // metric, log and notification as a job whose handler returned an error. ProcessOnce calls it at most every reclaimEvery.
 func (s *Service) ReclaimLeases(ctx context.Context) error {
-	lastErr, _ := json.Marshal(map[string]any{"code": "lease_expired", "detail": leaseExpiredDetail})
+	lastErr, _ := json.Marshal(map[string]any{"code": "lease_expired", "detail": leaseExpiredDetail}) //nolint:errcheck // a map of strings cannot fail to marshal
 	rows, err := store.New(s.DB).ReclaimExpiredLeases(ctx, store.ReclaimExpiredLeasesParams{Now: s.now(), LastError: lastErr})
 	if err != nil {
 		return err
@@ -485,7 +486,8 @@ func (s *Service) DispatchRedisOnce(ctx context.Context) (bool, error) {
 	if err := s.Redis.PublishJob(ctx, id.String()); err != nil {
 		resetCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
-		_, _ = store.New(s.DB).ResetJobRedisDispatch(resetCtx, store.ResetJobRedisDispatchParams{ID: id, AttemptAt: now})
+		_, resetErr := store.New(s.DB).ResetJobRedisDispatch(resetCtx, store.ResetJobRedisDispatchParams{ID: id, AttemptAt: now})
+		besteffort.Do(resetCtx, besteffort.OpHousekeeping, resetErr, "kind", "job_dispatch_reset", "job_id", id.String())
 		// worked=false: the loop waits for the next poll instead of claiming and resetting the same job in a hot loop.
 		// An outage is reported by the Redis metrics and alert; the workers keep running the job from PostgreSQL.
 		if errors.Is(err, rediskit.ErrUnavailable) {
@@ -675,7 +677,7 @@ func (s *Service) notifyFinished(ctx context.Context, jobID uuid.UUID, kind stri
 			body = module.I18n{"vi": errMsg, "en": errMsg}
 		}
 	}
-	_ = s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+	besteffort.Do(ctx, besteffort.OpNotifySend, s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
 		return s.Notify.Send(ctx, tx, module.Notification{
 			UserID: *userID,
 			Type:   "core.job_finished",
@@ -684,7 +686,7 @@ func (s *Service) notifyFinished(ctx context.Context, jobID uuid.UUID, kind stri
 			Link:   "/jobs/" + jobID.String(),
 			Data:   map[string]any{"job_id": jobID.String(), "kind": kind, "status": status},
 		})
-	})
+	}), "job_id", jobID.String())
 }
 
 // DispatchEventsOnce claims and delivers at most one pending outbox event subscription (JOB-02).
@@ -1278,7 +1280,7 @@ func (j *JobRecord) UnmarshalJSON(b []byte) error {
 		Detail string `json:"detail"`
 	}
 	if len(aux.Error) > 0 && json.Unmarshal(aux.Error, &e) == nil {
-		j.Error, _ = json.Marshal(e)
+		j.Error, _ = json.Marshal(e) //nolint:errcheck // a struct of two strings cannot fail to marshal
 	}
 	return nil
 }

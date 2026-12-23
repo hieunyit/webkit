@@ -120,7 +120,10 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		}
 		ctx := module.WithRequestMemo(r.Context()) // per-request authz memo (PERF G6b); never shared across requests
 		authz := r.Header.Get("Authorization")
-		ck, _ := r.Cookie(s.Cfg.CookieName)
+		ck, err := r.Cookie(s.Cfg.CookieName)
+		if err != nil {
+			ck = nil // http.ErrNoCookie: the request carries no session
+		}
 		meta := s.Meta(r)
 		switch {
 		case authz != "" && ck != nil:
