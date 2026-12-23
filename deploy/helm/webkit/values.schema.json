@@ -468,6 +468,9 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "pprof": {
+              "type": "boolean"
+            },
             "tracing": {
               "type": "object",
               "additionalProperties": false,

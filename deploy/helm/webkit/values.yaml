@@ -415,6 +415,9 @@ config:
       - 192.168.0.0/16
       - fc00::/7
   observability:
+    # /debug/pprof on the ops port (never the application port). Profiles contain process memory (secrets, PII): switch
+    # it on only while diagnosing. See docs/runbook.md.
+    pprof: false
     tracing:
       enabled: false
       endpoint: ""
