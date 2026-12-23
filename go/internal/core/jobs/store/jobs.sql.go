@@ -715,6 +715,7 @@ const listUnregisteredDueSchedules = `-- name: ListUnregisteredDueSchedules :man
 SELECT name FROM core.job_schedules
 WHERE next_run_at <= $1 AND NOT (name = ANY($2::text[]))
 ORDER BY name
+LIMIT 100
 `
 
 type ListUnregisteredDueSchedulesParams struct {

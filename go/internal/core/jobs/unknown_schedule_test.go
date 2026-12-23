@@ -55,7 +55,7 @@ func TestTickSchedulesSkipsUnregisteredJobRows(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE core.job_schedules SET next_run_at=$1 WHERE name IN ('demo.hourly','demo.daily')`, now.Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	before := scheduleRows(t, pool, ctx)
+	before := scheduleRows(ctx, t, pool)
 
 	n, err := svc.TickSchedules(ctx)
 	if err != nil {
@@ -71,7 +71,7 @@ func TestTickSchedulesSkipsUnregisteredJobRows(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM core.jobs WHERE name LIKE 'cronhub.%'`).Scan(&queued); err != nil || queued != 0 {
 		t.Fatalf("a job of the unregistered rows was enqueued: %d %v", queued, err)
 	}
-	after := scheduleRows(t, pool, ctx)
+	after := scheduleRows(ctx, t, pool)
 	for _, name := range []string{"cronhub.incidents", "cronhub.other"} {
 		if after[name] == "" || after[name] != before[name] {
 			t.Fatalf("row %s must stay as it was: %q -> %q", name, before[name], after[name])
@@ -97,12 +97,12 @@ func TestTickSchedulesSkipsUnregisteredJobRows(t *testing.T) {
 	if strings.Count(logs.String(), "job=cronhub.incidents") != 2 {
 		t.Fatalf("warning must return after the interval:\n%s", logs.String())
 	}
-	if after = scheduleRows(t, pool, ctx); after["cronhub.incidents"] != before["cronhub.incidents"] || after["cronhub.other"] != before["cronhub.other"] {
+	if after = scheduleRows(ctx, t, pool); after["cronhub.incidents"] != before["cronhub.incidents"] || after["cronhub.other"] != before["cronhub.other"] {
 		t.Fatal("an unregistered row was modified")
 	}
 }
 
-func scheduleRows(t *testing.T, pool *pgxpool.Pool, ctx context.Context) map[string]string {
+func scheduleRows(ctx context.Context, t *testing.T, pool *pgxpool.Pool) map[string]string {
 	t.Helper()
 	rows, err := pool.Query(ctx, `SELECT name, cron_expr||'@'||next_run_at::text||'/'||coalesce(last_run_at::text,'') FROM core.job_schedules`)
 	if err != nil {

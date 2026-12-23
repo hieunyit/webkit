@@ -169,7 +169,8 @@ LIMIT 1;
 -- name: ListUnregisteredDueSchedules :many
 SELECT name FROM core.job_schedules
 WHERE next_run_at <= @now AND NOT (name = ANY(@names::text[]))
-ORDER BY name;
+ORDER BY name
+LIMIT 100;
 
 -- name: AdvanceSchedule :exec
 UPDATE core.job_schedules SET last_run_at = @now::timestamptz, next_run_at = @next_run_at, updated_at = @now::timestamptz WHERE name = @name;
