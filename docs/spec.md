@@ -1,3 +1,5 @@
+> Nguồn chuẩn duy nhất của webkit. Bản `.txt` cũ đã chuyển sang `docs/archive/spec-2026-12-12.txt` (OBSOLETE). Trích dẫn theo số mục/tiêu đề, không theo số dòng.
+
 Bộ chuẩn khung
 Bộ chuẩn khung web webkit
 Dec 11, 2026 · @FCI SRE
