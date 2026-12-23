@@ -151,6 +151,8 @@ Có thể ký chart bằng cosign giống image: `cosign sign ghcr.io/hieunyit/c
 
 ## 4. Thứ tự một lần phát hành
 
+Mọi PR thêm mục `### Breaking` vào CHANGELOG phải cập nhật [guides/upgrading.md](guides/upgrading.md) trong cùng PR (trước, sau, việc cần làm, rollback).
+
 1. Nhánh `master` xanh trên CI; `CHANGELOG.md` có mục version mới (chuyển `[Unreleased]` thành `[X.Y.Z] - <ngày>`).
    **Bắt buộc:** đã chạy `Perf large (pre-release)` trên đúng commit sẽ gắn tag và mọi ngân sách đạt (xem dưới).
    Gate release-consistency (`make release-check`, [ADR-release-state](adr/ADR-release-state.md)) đỏ trên PR có mục ghi ngày

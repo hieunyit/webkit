@@ -34,7 +34,7 @@ func snapshotToken(ctx context.Context) []byte {
 // tokens authenticate service accounts, so the snapshot tells which kind of subject createdBy is.
 func jobActor(ctx context.Context, createdBy uuid.UUID, raw []byte) context.Context {
 	var r tokenRestriction
-	_ = json.Unmarshal(raw, &r) // unreadable: withTokenRestriction fails closed
+	_ = json.Unmarshal(raw, &r) // decode-ignored: unreadable input makes withTokenRestriction fail closed
 	a := module.Actor{SubjectType: "user", ID: createdBy}
 	if r.OwnerType == auth.OwnerServiceAccount {
 		a.SubjectType = auth.OwnerServiceAccount

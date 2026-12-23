@@ -20,7 +20,7 @@ import (
 	"github.com/hieunyit/webkit/go/platform/validate"
 )
 
-const commands = "serve|migrate|partitions|create-admin|reset-mfa|anonymize-copy|rotate-keys|routes"
+const commands = "serve|migrate|partitions|create-admin|reset-mfa|anonymize-copy|rotate-keys|maintenance|routes"
 
 // RunCommand executes one CLI command (see Run). Core components and the standard middleware are installed first.
 func (a *App) RunCommand(ctx context.Context, cmd string, args []string) error {
@@ -38,6 +38,8 @@ func (a *App) RunCommand(ctx context.Context, cmd string, args []string) error {
 		return a.cliRotateKeys(ctx, args)
 	case "anonymize-copy":
 		return a.cliAnonymize(ctx, args)
+	case "maintenance":
+		return a.cliMaintenance(ctx, args)
 	case "routes":
 		routes, err := a.Routes(ctx)
 		if err != nil {

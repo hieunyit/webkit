@@ -54,6 +54,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
@@ -628,11 +629,6 @@ type denial struct {
 	err   *apierr.Error
 }
 
-// outcomeRecorder is implemented by the audit service: one entry in its own transaction (AUD-02).
-type outcomeRecorder interface {
-	RecordOutcome(ctx context.Context, result string, e module.AuditEntry) error
-}
-
 // auditDenials records authz.permission_denied (result denied) for every object of the batch refused for lack of
 // right (AUD-02, COMPLIANCE v5 gap #1): actor from ctx, the batch_id, the object as target, its scope, and changes
 // {permission, route, code} like the router's own denial entry. It runs after the batch transaction ended, each
@@ -643,7 +639,7 @@ func auditDenials(r *http.Request, a module.Audit, targetType string, batchID uu
 	if len(denials) == 0 {
 		return
 	}
-	rec, ok := a.(outcomeRecorder)
+	rec, ok := auditport.Outcome(a)
 	if !ok {
 		return
 	}

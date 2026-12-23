@@ -467,6 +467,19 @@ func (m *Module) login(w http.ResponseWriter, r *http.Request, rt *runtime, cl C
 			state = auth.StateEnrollment
 		}
 	}
+	// COR-03: during maintenance the callback (a GET, so the Maintenance middleware lets it through) signs in super
+	// admins only: no session, JIT account, identity link or group sync for anyone else. The IdP already proved the
+	// identity here, so the answer reveals nothing a failed password would hide.
+	gateID := u.id
+	if isNew {
+		gateID = uuid.Nil
+	}
+	if err := s.MaintenanceDeniedFor(ctx, gateID); err != nil {
+		if isCode(err, apierr.CodeUnavailable) {
+			return "", apierr.CodeUnavailable, nil
+		}
+		return "", "sso_idp_error", err
+	}
 	idp := map[string]any{"provider_id": rt.p.ID, "issuer": cl.Issuer, "subject": cl.Subject, "email": email}
 	if pendingLink {
 		state = auth.StatePendingLink

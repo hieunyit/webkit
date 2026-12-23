@@ -5,6 +5,7 @@ version theo [SemVer](https://semver.org/) (chính sách: [docs/COMPATIBILITY.md
 Go module `github.com/hieunyit/webkit` và các gói npm `@hieunyit/webkit-*` cùng version trong 1.x. **Trạng thái: chưa phát
 hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 1.0.0, changelog của gói npm sinh bằng changesets
 (`web/.changeset`); file này tổng hợp cho cả repo.
+Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/upgrading.md](docs/guides/upgrading.md).
 
 ## [Unreleased]
 
@@ -95,6 +96,7 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
 
 ### Changed
 
+- **Thay đổi hành vi:** app có component audit lõi mà `Deps.Audit` bị bọc bởi lớp không chuyển tiếp `RecordOutcome`/`RecordDenied` nay dừng ở `Build` với lỗi nêu tên method thiếu, thay vì chạy và âm thầm không ghi audit cho thao tác bị từ chối hay đăng nhập sai (ARC-06). App tự lắp không có component audit chỉ ghi một cảnh báo.
 - `webkit-plugin check`: plugin isolated dùng `http.Handle`, `http.HandleFunc` hoặc `http.DefaultServeMux` giờ là **lỗi** (trước là cảnh báo), vì mux mặc định mang route `/debug` của `expvar` và `x/net/trace`. Đăng ký route qua `module.Router`.
 - Access log, log panic (cả của plugin), span OTel (`url.path`) và `instance` của problem không còn ghi token presigned của `GET /api/v1/files/{token}`: path ghi là `/api/v1/files/[redacted]`, trường `route` vẫn là `/api/v1/files/{token}`. Response tải file (cả khi lỗi) gửi `Referrer-Policy: no-referrer`. Access log của ingress vẫn ghi đủ URI: xem mẫu che ở `docs/runbook.md` mục 7. Dashboard hay alert lọc theo `path` của route này cần đổi sang `route` (COR-13).
 - Plugin (COR-06, N-11): id plugin được chứa `_`, nên prefix env của `inv` trùm biến của `inv_x`. Manifest khai tên kết thúc bằng `_DB_PASSWORD`/`_DB_URL` (mật khẩu, DSN DB của plugin khác hoặc của chính nó) nay bị từ chối, cả ở `webkit-plugin`; tên secret phải khớp `^WEBKIT_PLUGIN_[A-Z0-9_]+$` (chữ thường bị từ chối như schema của CLI). Khi cài cả `inv` và `inv_x`, secret của `inv` nằm trong `WEBKIT_PLUGIN_INV_X_` làm app dừng khởi động với thông điệp nêu cả hai id, và `Deps.Secrets.Get` từ chối đọc biến thuộc id dài hơn. Hạ thành log lỗi bằng `plugins.strict_env_namespace: false`, việc đọc vẫn bị chặn. Plugin trong repo không bị ảnh hưởng. API mới: `module.IsPluginDBCredentialEnv`.
@@ -143,6 +145,7 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
   đặt `db.allow_overcommit: true`.
 
 ### Fixed
+- Import/export không còn chạy với tham số rỗng khi JSONB đã lưu bị hỏng (CQ-04). Trước đây lỗi giải mã bị bỏ qua: export với `filter` hỏng xuất **toàn bộ** dòng, import với `params` hoặc `raw_data` hỏng vẫn validate/commit. Nay job chuyển sang `failed` (`last_error.code` = `internal`, `detail` như `stored export filter is unreadable`), nguyên nhân giải mã ghi vào log; `:commit` của kind có snapshot trả 500 `internal` và không xếp job. Danh sách dòng import vẫn trả 200, bỏ trường hỏng, log Warn và tăng `webkit_best_effort_failures_total{op="dataio.import_row_decode"}`.
 - Chi phí DB của xác thực máy (CronHub CH14, F3): mỗi request của runner lập kế hoạch (planning) cho join 8 bảng của truy vấn xác thực credential (80-140 ms mỗi lần, đo trên 1000 máy) và join 6 bảng trong `core_api.machine_require`. `authenticateMachine` nay dùng cùng các điều kiện dưới dạng ba `EXISTS ... OFFSET 0` quanh một lần tra khoá `token_hash` (planning còn ~2 ms), migration mới `202612290506` thay nhánh `require` của `machine_require` bằng các tra cứu theo khoá (cùng khoá `FOR SHARE`, cùng lỗi `insufficient_privilege`, cùng chữ ký). Không cache: thu hồi, đổi trạng thái SA/owner/binding/quyền vẫn có hiệu lực ở request kế tiếp (test `TestMachineAuthorizationConditionsAreRevalidatedPerRequest`, `TestMachineRequireRevalidatesBindingInTransaction`). Truy vấn trao đổi/gia hạn credential giữ nguyên (hiếm, và khoá hàng).
 - `TickSchedules` không còn dừng ở dòng `core.job_schedules` của job mà bản đang chạy không đăng ký (F5): sau khi rollback plugin, dòng của job bản mới (vd `cronhub.incidents`) là dòng đến hạn sớm nhất, bị claim trước ở mọi tick rồi bỏ cuộc nên MỌI cron job nền tảng đứng cho tới khi gỡ tay. `ClaimDueSchedule` chỉ claim các tên đã đăng ký, dòng lạ được giữ nguyên (không xoá, không đẩy `next_run_at`, bản mới quay lại vẫn thấy) và được log cảnh báo (`job`, `reason=unregistered_job`) tối đa một lần mỗi 10 phút cho mỗi tên. Test `TestTickSchedulesSkipsUnregisteredJobRows`.
 
