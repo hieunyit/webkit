@@ -10,6 +10,8 @@ import (
 
 // MachineIntent names the locked target. The host derives identity from the
 // dedicated credential and verified client certificate on a MachineOnly POST.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 type MachineIntent struct {
 	Permission    string
 	RunnerID      uuid.UUID
@@ -17,6 +19,9 @@ type MachineIntent struct {
 	Env, Protocol string
 }
 
+// MachineRef is the verified machine identity that Machines.RequireInTx returns.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 type MachineRef struct {
 	RunnerID, ServiceAccountID uuid.UUID
 	Scope                      ScopeRef
@@ -26,12 +31,17 @@ type MachineRef struct {
 
 // EnrollmentIntent requires an elevated cookie session with <plugin>:manage
 // on the exact scope. The account must already exist in IAM.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 type EnrollmentIntent struct {
 	Human                      HumanIntent
 	RunnerID, ServiceAccountID uuid.UUID
 	Env, Protocol              string
 }
 
+// EnrollmentRef is the one-time enrollment result of Machines.CreateEnrollmentInTx.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 type EnrollmentRef struct {
 	Token      string // disclose once after commit, never log or persist
 	ExpiresAt  time.Time
@@ -40,6 +50,8 @@ type EnrollmentRef struct {
 
 // Machines provides transaction-bound checks for isolated plugins. Call the
 // relevant method as the final gate in Deps.Tx.WithTx and propagate any error.
+//
+// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 type Machines interface {
 	RequireInTx(context.Context, pgx.Tx, MachineIntent) (MachineRef, error)
 	CreateEnrollmentInTx(context.Context, pgx.Tx, EnrollmentIntent) (EnrollmentRef, error)

@@ -1,0 +1,11 @@
+# Go tests allowed to skip for missing infrastructure in CI (checked by tools/go-skipcheck.py).
+# Format: <package import path>.<TestName>   # reason (mandatory). The module prefix github.com/hieunyit/webkit/ may
+# be omitted. Changes need owner review (CODEOWNERS).
+
+# Infrastructure the test-go job does not run (measured on the CI run of PR #102: 6 skips).
+contracts/core-api.TestCoreAPICompatibleWithBase                    # needs a base snapshot; the core-api-compat job runs it on every PR
+go/internal/core/auth.TestSSO11_BreakGlassLoginAuditsAndAlertsSuperAdmins  # needs Mailpit (WEBKIT_TEST_MAILPIT/SMTP)
+go/webkit.TestNTF01_MailpitPasswordResetRetryAndLink                # needs Mailpit (WEBKIT_TEST_MAILPIT/SMTP)
+go/webkit.TestNTF02_SecurityNoticeSMTPOptional                      # needs Mailpit (WEBKIT_TEST_MAILPIT/SMTP)
+go/internal/core/jobs.TestQ2_ListenURLBypassesPooler                # needs PgBouncer in front of Postgres (WEBKIT_TEST_LISTEN_DB)
+go/internal/core/storage.TestR_3_S3RealBucket                       # needs an S3-compatible server (WEBKIT_TEST_S3)

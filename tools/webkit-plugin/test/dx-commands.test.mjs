@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { makeRepo, read, write, rm } from './helpers.mjs';
+import { missingGoDeps } from '../lib/util.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bin = path.join(here, '..', 'bin', 'webkit-plugin.mjs');
@@ -206,6 +207,45 @@ test('preflight skips (never passes) the steps without their tool; dev --once sy
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.match(r.stdout, /dev assets: ok/);
     assert.doesNotMatch(read(root, 'plugins/assets/manifest.go'), /edited/);
+  } finally {
+    rm(root);
+  }
+});
+
+// CQ-09 (DX-03): the generated plugin needs Go modules the project does not require yet; new, sync and doctor say so.
+test('CQ-09: new and sync print go mod tidy; doctor warns until go.mod requires the plugin dependencies', () => {
+  const root = makeRepo();
+  try {
+    let r = run(root, ['new', 'tickets', '--crud', '--no-gen-api']);
+    assert.equal(r.status, 0, r.stderr + r.stdout);
+    assert.match(r.stdout, /^next: go mod tidy /m);
+    r = run(root, ['sync', '--no-gen-api']);
+    assert.match(r.stdout, /^next: go mod tidy \(go\.mod does not require .*github\.com\/jackc\/pgx\/v5/m);
+    r = run(root, ['doctor', 'tickets']);
+    assert.equal(r.status, 0, r.stdout + r.stderr); // a warning, so existing CI runs of doctor do not start failing
+    assert.match(r.stdout, /warn {2}WEBKIT-ENV-005: go\.mod does not require github\.com\/go-chi\/chi\/v5, github\.com\/google\/uuid, github\.com\/jackc\/pgx\/v5 /);
+    assert.match(r.stdout, /hint: go mod tidy/);
+
+    // What go mod tidy leaves behind: a require block, an // indirect mark and a single-line require.
+    write(root, 'go.mod', 'module example.com/app\n\ngo 1.26.0\n\nrequire (\n\tgithub.com/go-chi/chi/v5 v5.2.0\n\tgithub.com/google/uuid v1.6.0 // indirect\n)\n\nrequire github.com/jackc/pgx/v5 v5.7.0\n\nreplace github.com/hieunyit/webkit => ../webkit\n');
+    r = run(root, ['doctor', 'tickets']);
+    assert.doesNotMatch(r.stdout, /WEBKIT-ENV-005/);
+    assert.match(r.stdout, /ok {4}go\.mod requires the plugin dependencies/);
+    assert.doesNotMatch(run(root, ['sync', '--no-gen-api']).stdout, /go mod tidy/);
+  } finally {
+    rm(root);
+  }
+});
+
+test('CQ-09: missingGoDeps parses go.mod text; no go.mod or no dependencies is not reported', () => {
+  const root = makeRepo();
+  try {
+    write(root, 'go.mod', 'module example.com/app\n\nrequire (\n\t// github.com/commented/out v1.0.0\n\tgithub.com/jackc/pgx/v5 v5.7.0\n\tgithub.com/x/y v1.0.0\n)\nreplace github.com/only/replaced => ../r\n');
+    const deps = ['github.com/jackc/pgx/v5/pgxpool', 'github.com/x/y/v2', 'github.com/commented/out', 'github.com/only/replaced', 'example.com/app/internal/x'];
+    assert.deepEqual(missingGoDeps(root, deps), ['github.com/x/y/v2', 'github.com/commented/out', 'github.com/only/replaced']);
+    assert.deepEqual(missingGoDeps(root, undefined), []);
+    fs.rmSync(path.join(root, 'go.mod'));
+    assert.deepEqual(missingGoDeps(root, deps), []);
   } finally {
     rm(root);
   }

@@ -1,9 +1,10 @@
 GO_IMG ?= golang:1.26
-DOCKER_GO = docker run --rm -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e WEBKIT_TEST_DB -e WEBKIT_TEST_REDIS $(GO_IMG)
+DOCKER_GO = docker run --rm -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e WEBKIT_TEST_DB -e WEBKIT_TEST_DB_URL -e WEBKIT_TEST_ALLOW_DROP -e WEBKIT_TEST_REQUIRE_DB -e WEBKIT_TEST_REDIS $(GO_IMG)
 
 .PHONY: build test lint tidy db
 build: ; $(DOCKER_GO) sh -c 'go build ./... && go vet ./...'
-test: ; $(DOCKER_GO) go test ./...
+# packages share one database, so they run one at a time when WEBKIT_TEST_DB is set
+test: ; $(DOCKER_GO) go test $(if $(or $(WEBKIT_TEST_DB),$(WEBKIT_TEST_DB_URL)),-p 1) ./...
 lint: ; $(DOCKER_GO) sh -c 'find . -type d \( -name .git -o -name .orch -o -name node_modules \) -prune -o -name "*.go" -print0 | xargs -0 gofmt -l | tee /dev/stderr | (! read -r _) && go vet ./...' && $(MAKE) golangci
 # golangci-lint v2 pinned, built with the repo's Go (the official image lags behind go 1.26); config: .golangci.yml
 GOLANGCI_VERSION ?= v2.6.2
@@ -26,6 +27,11 @@ check-gen-api: ; $(DOCKER_GO) sh -c 'set -e; (cd go/api/coreapi && sh gen.sh /tm
 core-api-gen: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e GOCACHE=/tmp/gocache -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e WEBKIT_TEST_DB -e WEBKIT_TEST_REDIS $(GO_IMG) sh -c 'WEBKIT_CORE_API_UPDATE=1 WEBKIT_CORE_API_ALLOW_BREAKING=$(WEBKIT_CORE_API_ALLOW_BREAKING) go test -count=1 -run TestCoreAPIGeneratedFiles ./contracts/core-api'
 core-api-check: ; $(DOCKER_GO) go test -count=1 ./contracts/core-api
 core-api-compat: ; git show $(BASE):contracts/core-api/compatibility.yaml > .core-api-base.yaml && $(DOCKER_GO) sh -c 'WEBKIT_CORE_API_BASE_SNAPSHOT=/src/.core-api-base.yaml go test -count=1 -run TestCoreAPICompatibleWithBase -v ./contracts/core-api'; s=$$?; rm -f .core-api-base.yaml; exit $$s
+
+# Signature snapshot of the public Go packages (go/internal/apisurface/testdata/api, ARC-03). go test ./... fails when
+# it is stale; CI (api-breaking) refuses incompatible changes of it (tools/apisurface/classify.mjs).
+.PHONY: api-surface-update
+api-surface-update: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e GOCACHE=/tmp/gocache -v "$(PWD)":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false -e WEBKIT_API_UPDATE=1 $(GO_IMG) go test -count=1 -run TestAPISurface ./go/internal/apisurface
 
 # PrometheusRule: render the chart, promtool check rules + unit tests (deploy/helm/webkit/tests/prometheusrule.test.yaml).
 # helm runs from the pinned alpine/helm image unless HELM is set (e.g. HELM=helm); promtool from PATH or prom/prometheus (pinned in the script).

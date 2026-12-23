@@ -60,6 +60,33 @@ export function goModulePath(root) {
 }
 
 /**
+ * The `dependencies` of a plugin.yaml that <root>/go.mod does not require (text parse, no `go` run): [] when there is
+ * no go.mod. A dependency may be a package path inside a required module; `/vN` is a different module.
+ */
+export function missingGoDeps(root, dependencies = []) {
+  const file = path.join(root, 'go.mod');
+  if (!Array.isArray(dependencies) || !dependencies.length || !fs.existsSync(file)) return [];
+  const have = [];
+  let block = false;
+  for (const raw of fs.readFileSync(file, 'utf8').split('\n')) {
+    const line = raw.replace(/\/\/.*$/, '').trim();
+    if (block) {
+      if (line === ')') block = false;
+      else if (line) have.push(line.split(/\s+/)[0]);
+    } else if (/^require\s*\($/.test(line)) block = true;
+    else {
+      const m = /^require\s+(\S+)\s+\S+$/.exec(line);
+      if (m) have.push(m[1]);
+    }
+  }
+  const mods = have.map((m) => m.replace(/^"|"$/g, ''));
+  const own = /^module\s+(\S+)/m.exec(fs.readFileSync(file, 'utf8'))?.[1];
+  if (own) mods.push(own);
+  const provides = (mod, dep) => dep === mod || (dep.startsWith(`${mod}/`) && !/^v\d+(\/|$)/.test(dep.slice(mod.length + 1)));
+  return dependencies.filter((d) => !mods.some((m) => provides(m, String(d))));
+}
+
+/**
  * Core version for webkit_compat (Go and npm share the version in 1.x), first found of:
  *   1. $WEBKIT_CORE_VERSION;
  *   2. web/packages/webkit-core/package.json (the webkit checkout itself);

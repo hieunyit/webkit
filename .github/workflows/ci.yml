@@ -132,6 +132,17 @@ jobs:
           revision: api/core.openapi.yaml
           fail-on-diff: true
 
+      # ARC-03: Go signature gate over go/internal/apisurface/testdata/api. Labels come from the event payload: after
+      # adding api-break-approved, push again (re-running the job keeps the old labels).
+      - name: Check Go public API signatures against base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          node --test tools/apisurface/classify.test.mjs
+          node tools/apisurface/classify.mjs --base "origin/$BASE_REF" \
+            --dir go/internal/apisurface/testdata/api --generated api_coreapi.txt:api/core.openapi.yaml
+
   # Plan v2 decision 3: the core_api catalog must stay compatible with the snapshot (contracts/core-api/compatibility.yaml)
   # of the PR base. A removed/changed/widened non-deprecated object fails the job (make core-api-compat).
   core-api-compat:
@@ -242,11 +253,30 @@ jobs:
           WEBKIT_TEST_REDIS: redis://localhost:6379/0
           WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
           WEBKIT_TEST_DB_URL: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
+          # TST-02: the service-container database is called "webkit" but is disposable; without this flag the
+          # testdb guard refuses DROP SCHEMA on any database whose name does not match (^|_)test($|_).
+          WEBKIT_TEST_ALLOW_DROP: "1"
+          WEBKIT_TEST_REQUIRE_DB: "1" # TST-03: in this job a missing database URL fails instead of skipping
+        shell: bash # explicit shell: bash -eo pipefail, so a failing `go test` is not hidden by `tee`
         run: |
-          go test -p 1 -count=1 -race -coverpkg=./... -coverprofile=coverage.out ./...
+          go test -json -p 1 -count=1 -race -coverpkg=./... -coverprofile=coverage.out ./... | tee test.json
           python3 tools/go-coverage.py coverage.out 75
           # the DX fixture lives under plugins/_dxfix, which ./... (and _dxfix/...) skip: name the package
           go test -p 1 -count=1 -race ./plugins/_dxfix/backend
+
+      # TST-03: fails the job when a test skipped because its env was missing (a broken Postgres/Redis must not leave
+      # this job green). Tests that need infrastructure CI does not run are listed, with a reason, in the allowlist.
+      - name: Fail on Go tests skipped for missing infrastructure
+        if: always()
+        run: python3 tools/go-skipcheck.py test.json --allowlist tools/go-skip-allowlist.txt
+
+      - name: Upload go test JSON on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: go-test-json
+          path: test.json
+          retention-days: 7
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -261,6 +291,7 @@ jobs:
       - name: Run create-webkit-app & Spectral rule tests
         run: |
           node --test tools/create-webkit-app/test.mjs api/spectral/rules.test.mjs
+          python3 -m unittest tools/go-skipcheck_test.py
 
   # R-09 layer 1: performance smoke. The Small dataset (5,000 users, 100,000 audit events) through tools/core-api-bench
   # under the real plugin roles; fails when a budgeted query breaks its p95 budget, errors, or returns a different
@@ -437,14 +468,6 @@ jobs:
           npm test --if-present
           npm run build --if-present
           npm run check:budget
-
-      - name: Check JS shell gzip budget (<= 200 KB, Spec 9.2)
-        run: |
-          if [ -d web/apps/demo/dist/assets ]; then
-            TOTAL=$(find web/apps/demo/dist/assets -name 'index-*.js' -exec gzip -c {} + | wc -c)
-            echo "Shell JS gzip bytes: ${TOTAL}"
-            test "${TOTAL}" -le 204800
-          fi
 
   test-contract:
     name: API Contract (Schemathesis) & E2E (Playwright + axe)
