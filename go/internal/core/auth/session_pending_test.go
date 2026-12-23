@@ -22,4 +22,8 @@ func TestSessionWithUnreadablePendingIsRefused(t *testing.T) {
 	if sess, err := f.s.LookupSession(f.ctx, raw, false); !errors.Is(err, ErrSessionInvalid) {
 		t.Fatalf("unreadable pending: session=%v err=%v, want ErrSessionInvalid", sess != nil, err)
 	}
+	var n int
+	if err := f.pool.QueryRow(f.ctx, `SELECT count(*) FROM core.sessions WHERE user_id=$1`, id).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("refused session still stored: rows=%d err=%v", n, err)
+	}
 }

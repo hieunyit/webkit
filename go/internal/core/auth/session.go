@@ -183,6 +183,7 @@ func (s *Service) loadSession(ctx context.Context, q dbq, h []byte) (*Session, e
 	if len(r.Pending) > 0 {
 		if err := json.Unmarshal(r.Pending, &x.Pending); err != nil {
 			s.Log.Warn("session refused: stored pending data is unreadable", "user_id", r.UserID, "err", err)
+			s.dropInvalidSession(ctx, h) // it can never be used again
 			return nil, ErrSessionInvalid
 		}
 	}

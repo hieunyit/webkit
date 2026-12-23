@@ -336,7 +336,7 @@ func (m *Module) applyUser(ctx context.Context, id uuid.UUID, name *string, emai
 func (m *Module) stripAccess(ctx context.Context, tx pgx.Tx, id uuid.UUID, cause string) error {
 	q := store.New(tx)
 	// A failed check must not read as "no tables": that would skip removing the access.
-	if ok, err := store.New(m.svc.DB).HasGroupTables(ctx); err != nil {
+	if ok, err := q.HasGroupTables(ctx); err != nil {
 		return err
 	} else if !ok { // iam/rbac tables not migrated (partial test schemas)
 		return nil
