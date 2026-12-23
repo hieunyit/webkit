@@ -259,6 +259,10 @@ func spaHandler(dir string) http.Handler {
 			apierr.Write(w, r, apierr.New("not_found"))
 			return
 		}
+		if ext := path.Ext(p); ext == ".br" || ext == ".gz" { // variants are reached by Accept-Encoding only
+			apierr.Write(w, r, apierr.New("not_found"))
+			return
+		}
 		if st, err := os.Stat(dir + p); err != nil || st.IsDir() { // #nosec G703 -- p is path.Clean of an absolute path
 			w.Header().Set("Cache-Control", "no-cache")
 			if servePrecompressed(w, r, root, "/index.html") {

@@ -3,11 +3,14 @@ package webkit
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,18 +38,29 @@ func TestPRF04_PrecompressedStatic(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	sum := func(name, source string) {
+		h := sha256.Sum256([]byte(source))
+		write(name+".sha256", hex.EncodeToString(h[:]))
+	}
 	write("index.html", "<!doctype html>INDEX")
+	sum("index.html", "<!doctype html>INDEX")
+	sum("assets/app.js", js)
 	write("index.html.gz", gz("<!doctype html>INDEX"))
 	write("assets/app.js", js)
 	write("assets/app.js.gz", gz(js))
 	write("assets/app.js.br", "BROTLI") // opaque to the server
 	write("assets/plain.css", "body{}")
-	write("assets/stale.js", js)
-	write("assets/stale.js.gz", gz("old"))
-	past := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(filepath.Join(dir, "assets/stale.js.gz"), past, past); err != nil {
+	// Stale: the source was replaced after the build, same size, and the variant is the newer file.
+	edited := strings.Replace(js, "x", "y", 1)
+	write("assets/stale.js", edited)
+	write("assets/stale.js.gz", gz(js))
+	sum("assets/stale.js", js)
+	future := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(dir, "assets/stale.js.gz"), future, future); err != nil {
 		t.Fatal(err)
 	}
+	write("assets/unrecorded.js", js) // no .sha256: nothing proves the variant belongs to it
+	write("assets/unrecorded.js.gz", gz(js))
 	write("favicon.svg", "<svg/>")
 	write("favicon.svg.gz", gz("<svg/>"))
 
@@ -84,7 +98,10 @@ func TestPRF04_PrecompressedStatic(t *testing.T) {
 		{"no header", "/assets/app.js", "", "", jsType, js},
 		{"unknown coding", "/assets/app.js", "zstd", "", jsType, js},
 		{"no variant", "/assets/plain.css", "gzip, br", "", "text/css; charset=utf-8", "body{}"},
-		{"stale variant", "/assets/stale.js", "gzip", "", jsType, js},
+		{"stale variant", "/assets/stale.js", "gzip", "", jsType, edited},
+		{"unrecorded variant", "/assets/unrecorded.js", "gzip", "", jsType, js},
+		{"q=0 after another parameter", "/assets/app.js", "br;x=1;q=0, gzip", "gzip", jsType, js},
+		{"upper-case Q", "/assets/app.js", "br; Q=0 , gzip;q=0.5", "gzip", jsType, js},
 		{"index", "/", "gzip", "gzip", "text/html; charset=utf-8", "<!doctype html>INDEX"},
 		{"client route", "/resources/42", "gzip", "gzip", "text/html; charset=utf-8", "<!doctype html>INDEX"},
 		{"outside assets", "/favicon.svg", "gzip", "", "image/svg+xml", "<svg/>"},
@@ -105,6 +122,23 @@ func TestPRF04_PrecompressedStatic(t *testing.T) {
 		}
 		if got := plain(w); got != c.body {
 			t.Errorf("%s: body %q", c.name, got)
+		}
+	}
+
+	// A variant has a length and offers no ranges.
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		v := do(method, "/assets/app.js", map[string]string{"Accept-Encoding": "gzip"})
+		if got := v.Header().Get("Accept-Ranges"); got != "none" {
+			t.Errorf("%s variant: Accept-Ranges %q", method, got)
+		}
+		if got := v.Header().Get("Content-Length"); got != strconv.Itoa(len(gz(js))) {
+			t.Errorf("%s variant: Content-Length %q", method, got)
+		}
+	}
+	// The variants and their neighbours are not addressable by name.
+	for _, p := range []string{"/assets/app.js.gz", "/assets/app.js.br", "/index.html.gz", "/favicon.svg.gz", "/missing.br", "/assets/app.js.gz/"} {
+		if got := do(http.MethodGet, p, map[string]string{"Accept-Encoding": "gzip"}); got.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d", p, got.Code)
 		}
 	}
 

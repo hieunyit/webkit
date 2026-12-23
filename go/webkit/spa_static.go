@@ -1,6 +1,9 @@
 package webkit
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"mime"
 	"net/http"
 	"path"
@@ -14,7 +17,8 @@ var precompressed = []struct{ encoding, suffix string }{{"br", ".br"}, {"gzip", 
 
 // servePrecompressed writes the variant of the static file name (a cleaned absolute path below root) that the client
 // accepts and reports whether it did. Otherwise the caller serves the file as is; only Vary has been set then.
-// A variant older than its source is ignored, so a file edited after the build is not shadowed by stale bytes.
+// Variants are used only while the source still has the SHA-256 the build recorded in name+".sha256", so a file edited or
+// replaced after the build is not shadowed by stale bytes, whatever its timestamps say. Ranges are not offered on a variant.
 func servePrecompressed(w http.ResponseWriter, r *http.Request, root http.FileSystem, name string) bool {
 	w.Header().Add("Vary", "Accept-Encoding")
 	ctype := mime.TypeByExtension(path.Ext(name))
@@ -27,7 +31,7 @@ func servePrecompressed(w http.ResponseWriter, r *http.Request, root http.FileSy
 	}
 	defer func() { _ = src.Close() }()
 	orig, err := src.Stat()
-	if err != nil || orig.IsDir() {
+	if err != nil || orig.IsDir() || !matchesBuild(root, name, src) {
 		return false
 	}
 	accept := strings.Join(r.Header.Values("Accept-Encoding"), ",")
@@ -40,19 +44,52 @@ func servePrecompressed(w http.ResponseWriter, r *http.Request, root http.FileSy
 			continue
 		}
 		st, err := f.Stat()
-		if err != nil || st.IsDir() || st.ModTime().Before(orig.ModTime()) {
+		if err != nil || st.IsDir() {
 			_ = f.Close()
 			continue
 		}
 		w.Header().Set("Content-Type", ctype)
 		w.Header().Set("Content-Encoding", v.encoding)
 		r2 := r.Clone(r.Context())
-		r2.Header.Del("Range")                            // a range of compressed bytes is useless to most clients: always the whole variant
-		http.ServeContent(w, r2, name, orig.ModTime(), f) // the source's time: the same validator for every variant
+		r2.Header.Del("Range")                                                       // a range of compressed bytes is useless to most clients: always the whole variant
+		http.ServeContent(&variantWriter{w, st.Size()}, r2, name, orig.ModTime(), f) // the source's time: one validator
 		_ = f.Close()
 		return true
 	}
 	return false
+}
+
+// matchesBuild reports whether the source file is the one its variants were compressed from.
+func matchesBuild(root http.FileSystem, name string, src io.Reader) bool {
+	f, err := root.Open(name + ".sha256")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	want, err := io.ReadAll(io.LimitReader(f, 2*sha256.Size))
+	if err != nil {
+		return false
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, src); err != nil {
+		return false
+	}
+	return hex.EncodeToString(h.Sum(nil)) == string(want)
+}
+
+// variantWriter fixes the headers ServeContent decides on its own: it always advertises byte ranges and leaves out the
+// length of an encoded body (which would then be chunked).
+type variantWriter struct {
+	http.ResponseWriter
+	size int64
+}
+
+func (v *variantWriter) WriteHeader(status int) {
+	v.Header().Set("Accept-Ranges", "none")
+	if status == http.StatusOK {
+		v.Header().Set("Content-Length", strconv.FormatInt(v.size, 10))
+	}
+	v.ResponseWriter.WriteHeader(status)
 }
 
 // acceptsEncoding reports whether Accept-Encoding allows the coding: listed (or covered by "*") with a non-zero q.
@@ -62,9 +99,12 @@ func acceptsEncoding(header, coding string) bool {
 		token, params, _ := strings.Cut(part, ";")
 		token = strings.TrimSpace(token)
 		ok := true
-		if q, found := strings.CutPrefix(strings.TrimSpace(params), "q="); found {
-			f, err := strconv.ParseFloat(q, 64)
-			ok = err == nil && f > 0
+		for _, param := range strings.Split(params, ";") {
+			key, value, _ := strings.Cut(param, "=")
+			if strings.EqualFold(strings.TrimSpace(key), "q") {
+				f, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+				ok = ok && err == nil && f > 0
+			}
 		}
 		switch {
 		case strings.EqualFold(token, coding):
