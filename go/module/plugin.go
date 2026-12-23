@@ -127,8 +127,12 @@ type Capabilities struct {
 	Notify bool `yaml:"notify" json:"notify"`
 	// HumanTx allows the plugin to request transaction-bound human authorization through Deps.Human.
 	// This is a separate reviewed capability from route permissions and audit writes.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 	HumanTx bool `yaml:"human_tx" json:"human_tx,omitempty"`
 	// MachineTx enables the separately approved machine credential adapter for isolated plugins.
+	//
+	// Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 	MachineTx bool `yaml:"machine_tx" json:"machine_tx,omitempty"`
 	// Storage is the plugin's object-store quota (R3, Deps.Storage); nil = no storage. A pointer with omitempty so the
 	// approval hash of a plugin without storage is unchanged.

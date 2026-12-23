@@ -45,6 +45,34 @@ Module vẫn nhận các lỗi đó qua `apierr.As/HasCode` vì kiểu là một
 - Fixture `plugins/_evil` và `plugins/_e2edep` (thư mục bắt đầu bằng `_`) không bao giờ nằm trong bản build: chỉ file
   `*_test.go` hoặc file có build tag `e2e` import chúng (`TestP_5_EvilNeverInProductionBuild`).
 
+## Experimental
+
+Chính sách tầng: [docs/adr/ADR-api-stability-tiers.md](../adr/ADR-api-stability-tiers.md). Symbol dưới đây có dòng
+`// Experimental:` trong doc comment, **không** nằm trong cam kết SemVer bên dưới: có thể đổi hoặc xoá ở bản MINOR và phải
+ghi vào mục "Experimental" của CHANGELOG. Cho đến khi có tag `v1.0.0` (ADR-release-state) việc thu hẹp cam kết này là
+hợp lệ; sau tag, thêm marker mới vào symbol đã stable là thay đổi phá vỡ. Test `TestARC02_ExperimentalMarkersMatchDocs`
+(`go/internal/apisurface/experimental_test.go`) giữ danh sách này khớp với marker trong mã.
+
+- `module.Human`: xác thực lại người dùng cookie trong giao dịch của plugin (`human_tx`, PR-CH05)
+- `module.HumanFunc`
+- `module.HumanIntent`
+- `module.HumanRef`
+- `module.Deps.Human`
+- `module.Capabilities.HumanTx`
+- `module.Machines`: kiểm tra credential máy trong giao dịch (`machine_tx`, PR #89)
+- `module.MachineIntent`
+- `module.MachineRef`
+- `module.EnrollmentIntent`
+- `module.EnrollmentRef`
+- `module.Deps.Machines`
+- `module.Capabilities.MachineTx`
+- `module.MachineOnly`
+- `module.TransactionalReplay`
+- `module.RouteSpec.Machine`
+- `module.RouteSpec.TransactionalReplay`
+- `module.CoreStats`: thống kê hệ thống không có actor (catalog đã đánh dấu `experimental`)
+- `module.Deps.CoreStats`
+
 ## Bên trong (`go/internal`, không ổn định)
 
 `go/internal/core/*` (auth, iam, rbac, audit, notify, jobs, dataio, search, settings, privacy, sso, me, system và
