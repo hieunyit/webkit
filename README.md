@@ -4,10 +4,10 @@ webkit là khung (framework) dựng ứng dụng web quản trị nội bộ the
 (`github.com/hieunyit/webkit`) chứa sẵn lõi (đăng nhập, IAM, RBAC, audit, jobs, import/export, privacy...) và
 nạp các module nghiệp vụ của bạn, cộng một shell React (`@hieunyit/webkit-*`) dựng sẵn giao diện quản trị theo mockup
 chuẩn. Dự án mới viết module nghiệp vụ (schema Postgres riêng, route, quyền, trang UI) mà không phải sửa lõi.
-Phiên bản hiện tại: **1.0.0** ([CHANGELOG](CHANGELOG.md)).
+Trạng thái: **chưa phát hành** (pre-release, chưa có git tag). 1.0.0 là version mục tiêu ([CHANGELOG](CHANGELOG.md)).
 
-> Đóng gói và publish (Go module private, npm GitHub Packages, Helm OCI) **đang tạm dừng**. Hướng dẫn hiện tại
-> dùng repo này trực tiếp. Quy trình tương lai: [docs/RELEASING.md](docs/RELEASING.md) (chưa kích hoạt).
+> Chưa có bản phát hành nào: Go module, npm GitHub Packages và Helm OCI **chưa publish** và đang tạm dừng. Chỉ dùng nội bộ,
+> qua checkout repo này (`--webkit-path` cho `create-webkit-app`). Quy trình tương lai: [docs/RELEASING.md](docs/RELEASING.md) (chưa kích hoạt).
 
 ## Tính năng
 
@@ -113,7 +113,7 @@ node tools/create-webkit-app/index.mjs my-app --module orders [--dir ../my-app] 
 ```
 
 Sinh repo theo spec mục 2: `cmd/`, `modules/orders`, `web/`, `deploy/`, `api/`, `webkit.yaml`, `README.md`.
-`go.mod` require `github.com/hieunyit/webkit v1.0.0`; khi gói chưa publish, dùng `--webkit-path` trỏ tới checkout này
+`go.mod` require `github.com/hieunyit/webkit v1.0.0`, nhưng tag `v1.0.0` **chưa tồn tại**: hiện phải dùng `--webkit-path` trỏ tới checkout này
 (sinh `replace` cho Go và dependency `file:` cho npm; chạy `npm run build:libs` trong `web/` của checkout trước).
 Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` của dự án sinh ra (`make env db migrate`, `make admin`, `make dev-server`, `make dev-web`).
 
