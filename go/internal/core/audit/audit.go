@@ -875,10 +875,9 @@ func (s *Service) verifyKeys() [][]byte {
 }
 
 func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymizedUsers map[uuid.UUID]bool, res *VerifyResult) {
+	// Changes that cannot be decoded cannot be checked against the hash: they are a mismatch.
 	var chMap any
-	if len(r.Changes) > 0 {
-		_ = json.Unmarshal(r.Changes, &chMap)
-	}
+	readable := len(r.Changes) == 0 || json.Unmarshal(r.Changes, &chMap) == nil
 	canon, _ := CanonicalJSON(chMap)
 	keys := s.verifyKeys()
 	hashMatched := false
@@ -899,7 +898,7 @@ func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymiz
 		wantHash := ComputeEventHash(r.PrevHash, r.Seq, r.OccurredAt, r.ActorType, r.ActorID, r.Action, r.TargetType, r.TargetID, r.Result, canon, r.PiiDigest)
 		hashMatched = bytes.Equal(wantHash, r.EventHash)
 	}
-	if !hashMatched {
+	if !hashMatched || !readable {
 		res.Valid = false
 		res.Mismatches = append(res.Mismatches, VerifyMismatch{Seq: r.Seq, EventID: r.ID, Reason: "event_hash_mismatch"})
 	}
