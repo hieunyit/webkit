@@ -3,12 +3,15 @@
 # Usage: tools/perf/run.sh [label]   -> .orch/g6/k6-<label>.json + table (p50/p95/p99/RPS per API) on stdout.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-L=${1:-run}; OUT=${PERF_OUT:-.orch/g6}; set -a; . $OUT/tokens.env; set +a
+. tools/perf/guard.sh
+perf_check_load   # PRF-07: no measuring on a busy machine (PERF_ALLOW_LOAD=1 overrides, recorded in env-<label>.txt)
+L=${1:-run}; OUT=${PERF_OUT:-.orch/g6}; tools/perf/env-capture.sh "$OUT/env-$L.txt" || true; set -a; . $OUT/tokens.env; set +a
 K6_IMG=grafana/k6:0.54.0
 docker run --rm --user "$(id -u):$(id -g)" --network host -v "$PWD/tools/perf":/s -v "$PWD/$OUT":/o \
   -e BASE=${BASE:-http://localhost:28080} -e TOKEN_ADMIN -e TOKEN_SCOPED -e LOGIN_EMAIL -e LOGIN_PASSWORD -e DUR=${DUR:-20} -e VUS=${VUS:-10} -e ONLY=${ONLY:-login,users,resources,resources_scoped,search,write,badtoken,user_get} \
   -e SOAK_DUR=${SOAK_DUR:-10m} -e SOAK_RPS=${SOAK_RPS:-100} \
   $K6_IMG run --quiet --summary-export=/o/k6-$L.json /s/k6.js > $OUT/k6-$L.log 2>&1 || true
+tools/perf/env-capture.sh --after "$OUT/env-$L.txt" || true
 DUR=${DUR:-20} SOAK_DUR=${SOAK_DUR:-10m} python3 - "$OUT/k6-$L.json" <<'PY'
 import json,sys
 import os
