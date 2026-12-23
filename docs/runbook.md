@@ -8,7 +8,7 @@ Tham chiếu: spec mục 3.11 (OPS-01..10), 9.4, 9.5, SEC-27/29/30. Mọi lệnh
 | 8080 (`http`) | `/api/v1`, SPA, `/healthz`, `/api/docs` | Ingress |
 | 9090 (`ops`) | `/metrics`, `/readyz`, `/healthz` | Chỉ Prometheus + kubelet (NetworkPolicy); Ingress không route tới (OPS-01) |
 
-Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy`, `routes`.
+Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `routes`.
 Đổi cổng ops bằng `WEBKIT_SERVER_OPS_ADDR` (`-` = gộp vào cổng chính, chỉ dùng khi dev).
 
 ## 2. Triển khai và rollback
@@ -132,7 +132,14 @@ Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên b�
   4. Kiểm chuỗi audit và số bản ghi quan trọng; ghi lại RPO/RTO thực tế.
   5. **Trước khi mở lại cho người dùng:** mọi thay đổi sau mốc khôi phục đã mất, kể cả việc khoá người dùng, thu hồi token, gỡ quyền và ẩn danh hoá. Đối chiếu bản audit đã chuyển ra ngoài (`audit.forward`) để làm lại các việc đó, và xoá phiên cũ: `DELETE FROM core.sessions;`.
 - Biên bản diễn tập: `docs/drills.md`.
-- Diễn tập khôi phục mỗi quý trên môi trường staging; lưu biên bản. Bản sao staging dùng `anonymize-copy` (từ chối chạy khi `app.deploy_env=production`).
+- Diễn tập khôi phục mỗi quý trên môi trường staging; lưu biên bản. Bản sao staging dùng `anonymize-copy` (từ chối chạy khi `app.deploy_env=production`). Cách chạy ở mục dưới.
+- **Ẩn danh hoá bản sao staging (`anonymize-copy`, PRIV-06, COR-01):**
+  1. Chỉ chạy trên bản sao đã tách khỏi production, với `app.deploy_env` khác production. Bắt buộc ghi tên DB: `anonymize-copy --confirm-database=<tên DB bản sao>`. Lệnh so tên này với `current_database()` trước khi ghi bất cứ gì; sai tên hoặc thiếu cờ thì dừng, exit khác 0, không đổi gì.
+  2. Lệnh dựng app như `serve` (`Start`, không migrate) để có hook ẩn danh của module và pool plugin. Hệ quả: đồng bộ plugin ghi vào `core.plugins`, và `Init` của module, plugin chạy trên dữ liệu thật **trước** khi ẩn danh hoá. Không trỏ SMTP, webhook hay dịch vụ ngoài thật vào môi trường chạy lệnh.
+  3. Lệnh vô hiệu mật khẩu (status user giữ nguyên), xoá MFA, recovery code, link một lần, token API/SCIM/machine, proof human_tx/machine_tx, import/export, hàng đợi job/event/notification, rồi ẩn danh hoá email, tên, liên kết SSO và audit PII. Sau đó tạo admin staging bằng `create-admin`.
+  4. Login không có quyền DELETE trên `core.audit_plugin_quarantine` (role `webkit_app`) làm lệnh dừng và rollback. Chạy bằng login chủ sở hữu DB, hoặc thêm `--allow-quarantine-left` nếu chấp nhận để lại các hàng đó (có tên và email người thao tác).
+  5. Trạng thái ghi ở `core.system_settings`, key `anonymize_copy.state`: `partial` khi phần lõi đã commit nhưng hook của plugin lỗi (thông báo nêu tên plugin), `complete` khi mọi bước xong. **Chạy lại cho tới khi lệnh exit 0** và `SELECT value FROM core.system_settings WHERE key = 'anonymize_copy.state'` trả `complete`; chưa `complete` thì không mở bản sao cho người dùng. Chạy lại không gây hại.
+  6. Không xoá: object ở storage ngoài DB, cột audit chỉ ghi thêm (`audit_events.changes`, `reason`), lý do khoá hoặc vô hiệu do admin gõ tay, bộ lọc và báo cáo đã lưu. Kiểm tay nếu chúng có dữ liệu cá nhân.
 - Partition audit: CronJob `<release>-partitions` hằng ngày chạy `partitions` bằng role migrate (tạo partition tháng tới, tách partition quá hạn lưu trữ). Theo dõi Job thất bại; nếu lỡ, chạy tay `kubectl create job --from=cronjob/<release>-partitions p-manual`.
 
 ## 5. Sự cố bảo mật (SEC-30)
