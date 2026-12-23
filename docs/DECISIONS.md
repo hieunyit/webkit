@@ -695,5 +695,8 @@ Chi tiết: plugin-contract.md mục R.
 
 ## 2026-12-23 (ARC-02): tầng ổn định API và đánh dấu Experimental
 - **Quyết định (mặc định chờ owner xác nhận, ARC-Q5):** thêm tầng `stable` / `experimental` / `test-support` ([docs/adr/ADR-api-stability-tiers.md](adr/ADR-api-stability-tiers.md)). Bề mặt `human_tx`, `machine_tx` (PR #89) và `CoreStats` mang dòng `// Experimental:` trong doc comment, được liệt kê ở mục "Experimental" của `docs/guides/public-api.md`; test `TestARC02_ExperimentalMarkersMatchDocs` giữ hai bên khớp. Chỉ comment và tài liệu, không đổi chữ ký.
+
+## 2026-12-23 (ARC-01, DOCP-05): một nguồn cho danh sách gói public và tầng
+- **Quyết định:** `public` trong `go/internal/apisurface/apisurface_test.go` là nguồn duy nhất (20 gói, mỗi gói có Tier); bảng ở `docs/guides/public-api.md` có cột Tier và phải khớp, README/COMPATIBILITY/module-authoring trỏ về bảng thay vì ghi số. Test `docs_test.go` làm drift thành lỗi. Phân tầng theo mặc định ARC-Q1 (chờ owner xác nhận): `platform/dataset`, `platform/upload` stable; `platform/twophase` experimental; `module/moduletest`, `testkit`, `testkit/contract` test-support. Các dòng cũ trong file này nói "15 gói" là ghi chép lịch sử, giữ nguyên.
 ## 2026-12-23 (ARC-07): chính sách trạng thái phát hành
 - **Quyết định (mặc định chờ owner xác nhận):** "đã phát hành X" khi và chỉ khi tag `vX` tồn tại trên origin; không tag thì `unreleased`. Giữ `1.0.0` làm version mục tiêu (ARC-Q2 phương án A); coi migration đã chạy ở môi trường nên cấm sửa migration tại chỗ (ARC-Q3). Chi tiết, hệ quả và điều kiện gắn tag: [docs/adr/ADR-release-state.md](adr/ADR-release-state.md) (Status: Proposed).
