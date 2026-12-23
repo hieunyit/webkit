@@ -506,16 +506,27 @@ func (q *Queries) ListActiveSuperAdminsForUpdate(ctx context.Context) ([]uuid.UU
 }
 
 const listInactiveLockCandidates = `-- name: ListInactiveLockCandidates :many
-SELECT id, email FROM core.users WHERE status = 'active' AND GREATEST(created_at, last_login_at, reactivated_at) <= $1::timestamptz
+SELECT id, email FROM core.users
+WHERE status = 'active'
+  AND GREATEST(created_at, last_login_at, reactivated_at) <= $1::timestamptz
+  AND inactive_warned_at IS NOT NULL
+  AND inactive_warned_at >= GREATEST(created_at, last_login_at, reactivated_at)
+  AND inactive_warned_at <= $2::timestamptz
 `
+
+type ListInactiveLockCandidatesParams struct {
+	Cutoff       time.Time
+	WarnedBefore time.Time
+}
 
 type ListInactiveLockCandidatesRow struct {
 	ID    uuid.UUID
 	Email string
 }
 
-func (q *Queries) ListInactiveLockCandidates(ctx context.Context, cutoff time.Time) ([]ListInactiveLockCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listInactiveLockCandidates, cutoff)
+// COR-04: idle since cutoff AND warned for this idle period at least the warning window ago (warned_before).
+func (q *Queries) ListInactiveLockCandidates(ctx context.Context, arg ListInactiveLockCandidatesParams) ([]ListInactiveLockCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listInactiveLockCandidates, arg.Cutoff, arg.WarnedBefore)
 	if err != nil {
 		return nil, err
 	}
@@ -539,22 +550,19 @@ SELECT id, email FROM core.users
 WHERE status = 'active'
   -- GREATEST skips NULLs: never signed in, never reactivated = the creation time
   AND GREATEST(created_at, last_login_at, reactivated_at) <= $1::timestamptz
-  AND GREATEST(created_at, last_login_at, reactivated_at) > $2::timestamptz
-  AND (inactive_warned_at IS NULL OR inactive_warned_at < $2::timestamptz)
+  AND (inactive_warned_at IS NULL OR inactive_warned_at < GREATEST(created_at, last_login_at, reactivated_at))
 `
-
-type ListInactiveWarnCandidatesParams struct {
-	WarnCutoff time.Time
-	Cutoff     time.Time
-}
 
 type ListInactiveWarnCandidatesRow struct {
 	ID    uuid.UUID
 	Email string
 }
 
-func (q *Queries) ListInactiveWarnCandidates(ctx context.Context, arg ListInactiveWarnCandidatesParams) ([]ListInactiveWarnCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, listInactiveWarnCandidates, arg.WarnCutoff, arg.Cutoff)
+// COR-04: every active user idle since warn_cutoff (7 days before the lock) without a warning for this idle period,
+// including users already past the lock cutoff: they are warned first and locked a full window later. A warning older
+// than the last activity belongs to an earlier idle period (the user signed in since) and does not count.
+func (q *Queries) ListInactiveWarnCandidates(ctx context.Context, warnCutoff time.Time) ([]ListInactiveWarnCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listInactiveWarnCandidates, warnCutoff)
 	if err != nil {
 		return nil, err
 	}
@@ -818,8 +826,8 @@ func (q *Queries) LockUserStatus(ctx context.Context, id uuid.UUID) (string, err
 	return status, err
 }
 
-const markInactiveWarned = `-- name: MarkInactiveWarned :exec
-UPDATE core.users SET inactive_warned_at = $1 WHERE id = $2
+const markInactiveWarned = `-- name: MarkInactiveWarned :execrows
+UPDATE core.users SET inactive_warned_at = $1 WHERE id = $2 AND status = 'active'
 `
 
 type MarkInactiveWarnedParams struct {
@@ -827,9 +835,13 @@ type MarkInactiveWarnedParams struct {
 	ID       uuid.UUID
 }
 
-func (q *Queries) MarkInactiveWarned(ctx context.Context, arg MarkInactiveWarnedParams) error {
-	_, err := q.db.Exec(ctx, markInactiveWarned, arg.WarnedAt, arg.ID)
-	return err
+// COR-04: in the transaction of the warning notification; the user must still be active.
+func (q *Queries) MarkInactiveWarned(ctx context.Context, arg MarkInactiveWarnedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markInactiveWarned, arg.WarnedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const markInvitationRevokedUser = `-- name: MarkInvitationRevokedUser :exec

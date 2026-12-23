@@ -528,6 +528,8 @@ func (c *Config) Validate() error {
 	}
 	if c.Policies.InactiveLockDays < 0 {
 		addErr("policies.inactive_lock_days", "must be >= 0")
+	} else if c.Policies.InactiveLockDays > 0 && c.Policies.InactiveLockDays < 8 { // COR-Q2: the 7-day warning comes first
+		addErr("policies.inactive_lock_days", "must be 0 (off) or >= 8")
 	}
 	if c.Policies.UnusedTokenDays < 0 {
 		addErr("policies.unused_token_days", "must be >= 0")

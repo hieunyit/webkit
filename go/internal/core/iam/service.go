@@ -360,6 +360,14 @@ func (s *Service) isBreakGlass(email string) bool {
 	return false
 }
 
+// inactiveWarnDays is the warning window of the inactivity lock (IAM-11, COR-04): a user is warned when idle for
+// policies.inactive_lock_days minus this, and locked no earlier than this many days after the warning.
+const inactiveWarnDays = 7
+
+// minInactiveLockDays is the smallest non-zero policies.inactive_lock_days (COR-Q2): a shorter policy leaves no idle
+// day before the warning. 0 turns the lock off.
+const minInactiveLockDays = inactiveWarnDays + 1
+
 func (s *Service) runInactiveLock(ctx context.Context) error {
 	days := 90
 	if s.Settings != nil {
@@ -371,33 +379,48 @@ func (s *Service) runInactiveLock(ctx context.Context) error {
 	if days <= 0 {
 		return nil
 	}
+	if days < minInactiveLockDays { // a value stored before COR-Q2 validation: never lock without the full warning window
+		s.Log.Warn("policies.inactive_lock_days below the minimum; using the minimum", "value", days, "limit", minInactiveLockDays)
+		days = minInactiveLockDays
+	}
 	now := s.now()
 	cutoff := now.AddDate(0, 0, -days)
-	warnCutoff := now.AddDate(0, 0, -(days - 7))
+	warnCutoff := now.AddDate(0, 0, -(days - inactiveWarnDays))
+	warnedBefore := now.AddDate(0, 0, -inactiveWarnDays)
 
 	q := store.New(s.DB)
-	// 1. Warn users 7 days before lock.
-	if days > 7 {
-		if warn, err := q.ListInactiveWarnCandidates(ctx, store.ListInactiveWarnCandidatesParams{WarnCutoff: warnCutoff, Cutoff: cutoff}); err == nil {
-			for _, w := range warn {
-				id := w.ID
-				_ = q.MarkInactiveWarned(ctx, store.MarkInactiveWarnedParams{ID: id, WarnedAt: &now})
-				if s.Notify != nil {
-					_ = s.withTx(ctx, func(tx pgx.Tx) error {
-						return s.Notify.Send(ctx, tx, module.Notification{
-							UserID: id,
-							Type:   "core.inactive_warning",
-							Title:  module.I18n{"vi": "Tài khoản sắp bị khoá do không hoạt động", "en": "Account will be locked due to inactivity"},
-							Body:   module.I18n{"vi": "Vui lòng đăng nhập trong vòng 7 ngày để giữ tài khoản hoạt động.", "en": "Please sign in within 7 days to keep your account active."},
-						})
-					})
-				}
+	// 1. Warn users inactiveWarnDays before the lock (COR-04): the notification and the inactive_warned_at mark commit
+	// together. A failed send rolls the mark back and is logged; the next run tries again. Users already past the lock
+	// cutoff without a warning are warned now and locked a full window later.
+	warn, err := q.ListInactiveWarnCandidates(ctx, warnCutoff)
+	if err != nil {
+		s.Log.Warn("inactive warning: listing candidates failed", "err", err)
+	}
+	for _, w := range warn {
+		id := w.ID
+		err := s.withTx(ctx, func(tx pgx.Tx) error {
+			n, err := store.New(tx).MarkInactiveWarned(ctx, store.MarkInactiveWarnedParams{ID: id, WarnedAt: &now})
+			if err != nil || n == 0 { // n == 0: no longer active
+				return err
 			}
+			if s.Notify == nil { // no notifier wired (tests, minimal apps): the mark alone opens the window
+				return nil
+			}
+			return s.Notify.Send(ctx, tx, module.Notification{
+				UserID: id,
+				Type:   "core.inactive_warning",
+				Title:  module.I18n{"vi": "Tài khoản sắp bị khoá do không hoạt động", "en": "Account will be locked due to inactivity"},
+				Body:   module.I18n{"vi": "Vui lòng đăng nhập trong vòng 7 ngày để giữ tài khoản hoạt động.", "en": "Please sign in within 7 days to keep your account active."},
+			})
+		})
+		if err != nil {
+			s.Log.Warn("inactive warning not sent; retried on the next run", "user_id", id, "err", err)
 		}
 	}
 
 	// 2. Lock inactive users (exempt break-glass and last super admin per IAM-11).
-	cands, err := q.ListInactiveLockCandidates(ctx, cutoff)
+	// Only users warned for this idle period at least inactiveWarnDays ago (COR-04).
+	cands, err := q.ListInactiveLockCandidates(ctx, store.ListInactiveLockCandidatesParams{Cutoff: cutoff, WarnedBefore: warnedBefore})
 	if err != nil {
 		return err
 	}
