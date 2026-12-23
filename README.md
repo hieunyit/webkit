@@ -27,9 +27,9 @@ Trạng thái: **chưa phát hành** (pre-release, chưa có git tag). 1.0.0 là
 
 ```
 cmd/server (main của bạn)
-  webkit.New(webkit.MustLoadConfig()).Use(inventory.Module()).Run()
+  webkit.New(webkit.MustLoadConfig()) + registerPlugins(app) + app.Run()   // plugin: plugins/*, sinh bởi make plugin-sync
       │
-      ├── lõi (go/internal/core/*): auth, sso, me, iam, rbac, audit, notify, jobs, dataio, search, settings, privacy, system
+      ├── lõi (go/internal/core/*, go/internal/plugins): danh sách đầy đủ ở docs/ARCHITECTURE.md, mục "Component lõi"
       │      ▲ implement interface của go/module
       └── module nghiệp vụ ──► chỉ import go/module + go/platform/* (bề mặt public)
              mỗi module: schema Postgres riêng, migration goose riêng, route /api/v1/..., quyền, audit action, extension
