@@ -160,7 +160,12 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
   3. Lệnh vô hiệu mật khẩu (status user giữ nguyên), xoá MFA, recovery code, link một lần, token API/SCIM/machine, proof human_tx/machine_tx, import/export, hàng đợi job/event/notification, rồi ẩn danh hoá email, tên, liên kết SSO và audit PII. Sau đó tạo admin staging bằng `create-admin`.
   4. Login không có quyền DELETE trên `core.audit_plugin_quarantine` (role `webkit_app`) làm lệnh dừng và rollback. Chạy bằng login chủ sở hữu DB, hoặc thêm `--allow-quarantine-left` nếu chấp nhận để lại các hàng đó (có tên và email người thao tác).
   5. Trạng thái ghi ở `core.system_settings`, key `anonymize_copy.state`: `partial` khi phần lõi đã commit nhưng hook của plugin lỗi (thông báo nêu tên plugin), `complete` khi mọi bước xong. **Chạy lại cho tới khi lệnh exit 0** và `SELECT value FROM core.system_settings WHERE key = 'anonymize_copy.state'` trả `complete`; chưa `complete` thì không mở bản sao cho người dùng. Chạy lại không gây hại.
-  6. Không xoá: object ở storage ngoài DB, cột audit chỉ ghi thêm (`audit_events.changes`, `reason`), lý do khoá hoặc vô hiệu do admin gõ tay, bộ lọc và báo cáo đã lưu. Kiểm tay nếu chúng có dữ liệu cá nhân.
+  6. Không xoá, **phải kiểm tay** trước khi mở bản sao:
+     - Object ở storage ngoài DB.
+     - Cột audit chỉ ghi thêm (chuỗi hash): `audit_events.changes` và `audit_events.reason`. `changes` có thể chứa email cũ và mới (đổi email, sửa user) cùng các giá trị trước và sau khác.
+     - Lý do khoá hoặc vô hiệu do admin gõ tay: `users.lock_reason`, `users.disable_reason`, `service_accounts.disable_reason`, `anonymization_requests.reason`.
+     - Tên và nội dung bộ lọc, báo cáo đã lưu: `saved_filters`, `reports`.
+     Test `TestCOR02_AnonymizeCatalogCoversSchema` giữ danh sách này (ghi chú `manual-review`). Bảng hoặc cột nhạy cảm mới chưa phân loại làm test đỏ.
 - Partition audit: CronJob `<release>-partitions` hằng ngày chạy `partitions` bằng role migrate (tạo partition tháng tới, tách partition quá hạn lưu trữ). Theo dõi Job thất bại; nếu lỡ, chạy tay `kubectl create job --from=cronjob/<release>-partitions p-manual`.
 
 ## 5. Sự cố bảo mật (SEC-30)
