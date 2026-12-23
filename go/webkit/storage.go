@@ -30,7 +30,7 @@ func storageConfig(cfg *config.Config) storage.Config {
 			MaxObjects: int64(cfg.Int("storage.max_objects", 100000))},
 		ClamAVAddr:     cfg.String("storage.scan.clamav_addr", ""),
 		ScanTimeout:    cfg.Duration("storage.scan.timeout", time.Minute),
-		DownloadKey:    downloadKey(),
+		DownloadKey:    downloadKey(cfg.String("keys.page_token", "")), // env WEBKIT_KEYS_PAGE_TOKEN, as Config.Keys
 		PendingTTL:     cfg.Duration("storage.pending_ttl", time.Hour),
 		OrphanLimit:    cfg.Int("storage.orphan_gc.limit", 500),
 		OrphanTimeout:  cfg.Duration("storage.orphan_gc.timeout", 2*time.Minute),
@@ -47,10 +47,9 @@ var randomDownloadKey = sync.OnceValue(func() []byte {
 	return k
 })
 
-// downloadKey signs presigned downloads: derived from WEBKIT_KEYS_PAGE_TOKEN with its own label, so a page token
-// never verifies as a download token and the other way round.
-func downloadKey() []byte {
-	secret := os.Getenv("WEBKIT_KEYS_PAGE_TOKEN")
+// downloadKey signs presigned downloads: derived from secret (WEBKIT_KEYS_PAGE_TOKEN) with its own label, so a page
+// token never verifies as a download token and the other way round.
+func downloadKey(secret string) []byte {
 	if secret == "" {
 		return randomDownloadKey()
 	}

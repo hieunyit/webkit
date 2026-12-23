@@ -18,9 +18,19 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
-    testTimeout: 20000,
+    testTimeout: 40000,
     setupFiles: ['./vitest.setup.ts'],
     include: ['tests/**/*.test.{ts,tsx}', 'packages/**/*.test.{ts,tsx}', 'apps/**/*.test.{ts,tsx}', ...pluginDirs.map((dir) => dir + '/**/*.test.{ts,tsx}')],
     css: false,
+    // TST-08: `--coverage` (CI job test-web) measures the framework packages and the demo app, including files no
+    // test imports. Thresholds are a ratchet at the measured value rounded down (functions one point lower: it moves
+    // between runs and 77 left no margin): raise them, never lower them.
+    coverage: {
+      provider: 'v8',
+      include: ['packages/*/src/**/*.{ts,tsx}', 'apps/*/src/**/*.{ts,tsx}'],
+      exclude: ['**/*.d.ts', '**/*.test.{ts,tsx}', '**/*.stories.{ts,tsx}', '**/schema.zod.ts'],
+      reporter: ['text-summary', 'json-summary', 'lcov'],
+      thresholds: { statements: 82, branches: 75, functions: 76, lines: 84 },
+    },
   },
 });

@@ -117,6 +117,10 @@ type Config struct {
 	// plugin is approved by the deploy, as before R-04, for local development and test harnesses. Trusted plugins
 	// still need the committed snapshot.
 	DevAutoApprove bool
+	// LenientEnvNamespace (plugins.strict_env_namespace=false) only logs a declared secret inside the env namespace of
+	// another plugin (inv declaring WEBKIT_PLUGIN_INV_X_* while inv_x is registered) instead of refusing the start;
+	// Deps.Secrets refuses to read it either way (COR-06).
+	LenientEnvNamespace bool
 }
 
 func (c *Config) defaults() {
@@ -353,11 +357,46 @@ func (m *Manager) Register(mod module.Plugin) (*Plugin, error) {
 	if _, dup := m.plugins[man.ID]; dup {
 		return nil, fmt.Errorf("plugin %s registered twice", man.ID)
 	}
+	if err := m.checkEnvNamespace(man); err != nil {
+		return nil, err
+	}
 	p := &Plugin{ID: man.ID, Manifest: man, Module: mod, Limits: m.cfg.effective(man.Limits, man.EffectiveTier()), Hash: man.ApprovalHash()}
 	p.rt = newRuntime(m, p)
 	m.plugins[p.ID] = p
 	m.order = append(m.order, p.ID)
 	return p, nil
+}
+
+// IDs returns the ids of the registered plugins in registration order.
+func (m *Manager) IDs() []string { return slices.Clone(m.order) }
+
+// checkEnvNamespace compares man with every registered plugin (COR-06, N-11). Plugin ids may contain "_", so the
+// WEBKIT_PLUGIN_INV_ prefix of plugin inv also covers WEBKIT_PLUGIN_INV_X_*, the variables of plugin inv_x. A secret
+// of the shorter id inside the longer id's prefix is refused (logged with plugins.strict_env_namespace=false).
+func (m *Manager) checkEnvNamespace(man *module.PluginManifest) error {
+	for _, id := range m.order {
+		short, long := m.plugins[id].Manifest, man
+		if len(man.ID) < len(id) {
+			short, long = man, m.plugins[id].Manifest
+		}
+		if !strings.HasPrefix(long.ID, short.ID+"_") {
+			continue
+		}
+		m.log.Warn("plugin ids are prefix-ambiguous for env secrets", "plugin", short.ID, "name", long.ID)
+		longPrefix := "WEBKIT_PLUGIN_" + strings.ToUpper(long.ID) + "_"
+		for _, s := range short.Capabilities.Secrets {
+			if !strings.HasPrefix(s, longPrefix) {
+				continue
+			}
+			err := fmt.Errorf("plugin %s: capabilities.secrets: %s is in the env namespace of plugin %s (%s*); rename the secret, or set plugins.strict_env_namespace=false to start while refusing to read it",
+				short.ID, s, long.ID, longPrefix)
+			if !m.cfg.LenientEnvNamespace {
+				return err
+			}
+			m.log.Error("plugin secret in another plugin's env namespace, reads refused", "plugin", short.ID, "name", s, "detail", long.ID)
+		}
+	}
+	return nil
 }
 
 // Plugins returns the compiled plugins in registration order.

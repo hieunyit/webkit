@@ -16,6 +16,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	platotel "github.com/hieunyit/webkit/go/internal/platform/otel"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
 )
@@ -481,7 +482,7 @@ func (m *Manager) WrapHTTP(id string, streaming bool, h http.Handler) http.Handl
 					panic(v)
 				}
 				metrics.PluginPanics.WithLabelValues(id, "http").Inc()
-				m.log.Error("plugin handler panicked", "plugin", id, "method", r.Method, "path", r.URL.Path,
+				m.log.Error("plugin handler panicked", "plugin", id, "method", r.Method, "path", platotel.RedactPath(r.URL.Path),
 					"panic", fmt.Sprint(v), "stack", string(debug.Stack()))
 				if sw.status == 0 {
 					apierr.Write(sw, r, apierr.Internal(fmt.Errorf("plugin %s panicked", id)))

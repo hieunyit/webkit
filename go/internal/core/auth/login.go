@@ -330,25 +330,23 @@ func (s *Service) ConfirmMFA(ctx context.Context, sess *Session, code string, me
 	if err := s.TakeMFAAttempt(ctx, sess); err != nil {
 		return "", nil, nil, err
 	}
-	ok, err := s.ConfirmTOTPFactor(ctx, sess.UserID, fid, code)
+	// The factor, its recovery codes and the audit entry commit together: a failure leaves the factor pending.
+	actx := asUser(ctx, sess.UserID, meta)
+	var codes []string
+	ok, err := s.ConfirmTOTPFactor(actx, sess.UserID, fid, code, func(tx pgx.Tx) error {
+		var e error
+		if codes, e = s.GenerateRecoveryCodes(actx, tx, sess.UserID); e != nil {
+			return e
+		}
+		return s.audit(actx, tx, "auth.mfa_enrolled", "user", sess.UserID, map[string]any{"type": "totp"})
+	})
 	if err != nil {
 		return "", nil, nil, err
 	}
 	if !ok {
 		return "", nil, nil, s.FailMFAAttempt(ctx, sess)
 	}
-	var codes []string
-	ctx = asUser(ctx, sess.UserID, meta)
-	if err := s.inTx(ctx, func(tx pgx.Tx) error {
-		var e error
-		if codes, e = s.GenerateRecoveryCodes(ctx, tx, sess.UserID); e != nil {
-			return e
-		}
-		return s.audit(ctx, tx, "auth.mfa_enrolled", "user", sess.UserID, map[string]any{"type": "totp"})
-	}); err != nil {
-		return "", nil, nil, err
-	}
-	raw, ns, err := s.activate(ctx, sess, append(append([]string{}, sess.AMR...), "otp", "mfa"), meta)
+	raw, ns, err := s.activate(actx, sess, append(append([]string{}, sess.AMR...), "otp", "mfa"), meta)
 	return raw, ns, codes, err
 }
 

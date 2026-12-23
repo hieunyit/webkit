@@ -35,6 +35,9 @@ type Config struct {
 	MaxConnLifetime time.Duration // default 30m (+ jitter)
 	// Ceilings bound the per-plugin session guards (Guards); the pool sends the plugin's statement_timeout.
 	Ceilings GuardCeilings
+	// PluginIDs returns the ids of every plugin of the build: Deps.Secrets refuses a name in the env namespace of a
+	// plugin whose id extends the reader's (COR-06). nil = only the reader's own namespace is checked.
+	PluginIDs func() []string
 }
 
 // Builder builds plugin-scoped module.Deps (plugin-contract §4) and owns the plugin pools. Pools stay open while a
@@ -129,7 +132,7 @@ func (b *Builder) BuildWith(ctx context.Context, id string, m *module.PluginMani
 	}
 	eo.Allow = func(host string, port int) bool { return egressAllowed(caps().Egress, host, port) }
 	d.HTTP = module.NewHTTPClient(NewHTTPClient(id, eo))
-	d.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv}
+	d.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv, PluginIDs: b.cfg.PluginIDs}
 	d.Integrations = b.integrations(id, m)
 	return d, nil
 }
@@ -160,7 +163,7 @@ func (b *Builder) BuildTrusted(ctx context.Context, id string, m *module.PluginM
 	}
 	eo.Allow = func(host string, port int) bool { return egressAllowed(caps().Egress, host, port) }
 	base.HTTP = module.NewHTTPClient(NewHTTPClient(id, eo))
-	base.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv}
+	base.Secrets = Secrets{ID: id, DeclaredFn: func() []string { return caps().Secrets }, Getenv: b.cfg.Getenv, PluginIDs: b.cfg.PluginIDs}
 	base.Integrations = b.integrations(id, m)
 	return base, nil
 }
