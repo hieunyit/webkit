@@ -235,6 +235,27 @@ observability:
 
 Test: `TestN_11_LogAllowlist`, `TestN_11_AppLoggerAllowlistInProduction`.
 
+## Timeout cho job và subscriber (N-08)
+Ở 1.x handler job và subscriber event mặc định **không có timeout**. Bật theo từng handler bằng `Timeout`, hoặc cho mọi handler chưa khai bằng cấu hình `jobs.handler_timeout` (env `WEBKIT_JOBS_HANDLER_TIMEOUT`, ví dụ `5m`):
+
+```go
+{Name: "inventory.refresh", Timeout: 2 * time.Minute, Handle: m.refresh}                             // module.JobHandler
+{Name: "inventory.on_user_disabled", Event: "user.disabled", Timeout: 10 * time.Second, Handle: h} // module.Subscription
+```
+
+- `Timeout` khác 0 thắng cấu hình. Số âm: không timeout kể cả khi cấu hình có đặt. Với subscription giao theo lô, `Timeout` áp cho cả lô.
+- Quá hạn thì context bị huỷ. Handler trả lỗi sau đó tính là một lần thử thất bại (mã `handler_timeout`, retry và backoff như thường). Handler vẫn trả `nil` thì tính là thành công, để không lặp lại tác động đã làm. Cả hai trường hợp đều ghi log và tăng `webkit_handler_timeouts_total{module, kind}` (`kind`: `job` hoặc `event`).
+- Go không dừng được goroutine: handler phải truyền `ctx` xuống mọi lời gọi I/O. Handler bỏ qua `ctx` vẫn giữ worker (và lease của job) cho tới khi tự trả về.
+- Huỷ giữa chừng có thể để lại tác động dở dang; handler phải idempotent.
+- `jobs.handler_timeout` áp cả cho job dài của lõi (export, import, dọn dữ liệu). Đặt nó lớn hơn job dài nhất đang chạy thật.
+
+Cách chọn giá trị:
+
+- **Job:** lấy p99 và giá trị lớn nhất của `webkit_job_handler_duration_seconds` (theo `module`) ở môi trường thật, rồi chừa dư vài lần. Histogram này dừng ở 300 s; job dài hơn thì đo từ log hoặc bảng `core.jobs`.
+- **Subscriber event:** mỗi pod chỉ có một dispatcher, nên trần thông lượng là 1 / (ghi sổ + thời gian handler), và một handler chậm làm mọi subscription khác phải chờ. Số đo PRF-11 (máy đang tải nặng, chỉ tham khảo): handler rỗng khoảng 148 event/s, handler 10 ms khoảng 54 event/s; một subscriber ngủ 1 s làm event kế tiếp của subscriber khác chờ hơn 1 s. Vì vậy đặt timeout subscriber ở mức giây; việc lâu hơn thì enqueue job trong subscriber.
+- Giữ timeout subscriber dưới 10 phút: sau mốc đó delivery bị coi là kẹt và replica khác có thể nhận lại.
+- Subscriber chưa có metric thời gian chạy; đo bằng metric hoặc trace của chính handler trước khi đặt giá trị sát.
+
 ## Tiền điều kiện của route: `module.MergePatch()`, `module.RequireIfMatch()` (L4)
 
 ```go
