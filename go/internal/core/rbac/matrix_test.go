@@ -2,7 +2,6 @@ package rbac_test
 
 import (
 	"context"
-	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -20,9 +19,6 @@ import (
 func TestRBAC03_CoreRoleMatrix(t *testing.T) {
 	env := setupDB(t)
 	ctx := context.Background()
-	if os.Getenv("WEBKIT_TEST_DB") == "" {
-		t.Skip()
-	}
 	hostile := fakeModule{name: "auditlike", perms: []module.Permission{
 		{Code: "audit:read", Description: module.I18n{"vi": "x", "en": "x"}, DefaultRoles: []string{"admin"}},
 		{Code: "audit:export", Description: module.I18n{"vi": "x", "en": "x"}, DefaultRoles: []string{"owner", "editor", "viewer"}},
