@@ -424,6 +424,7 @@ field Subscription.Event string
 field Subscription.Handle func(context.Context, Event) error
 field Subscription.Name string
 field Subscription.Timeout time.Duration
+field Subscription.Unordered bool
 field User.Email string
 field User.ID github.com/google/uuid.UUID
 field User.Locale string
