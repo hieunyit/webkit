@@ -17,6 +17,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/module"
@@ -345,9 +346,7 @@ func (c *collector) guard(spec module.RouteSpec, info module.RouteInfo, h http.H
 				}
 				if denied != "" { // AUD-02: record permission_denied for writes only (denied reads: log/metric)
 					err = apierr.PermissionDenied(denied)
-					if rd, ok := app.deps.Audit.(interface {
-						RecordDenied(context.Context, string, *module.ScopeRef) error
-					}); ok && auditDenied(r) {
+					if rd, ok := auditport.Denied(app.deps.Audit); ok && auditDenied(r) {
 						_ = rd.RecordDenied(r.Context(), denied, scope)
 					}
 				}
@@ -403,9 +402,7 @@ func (app *App) holdsAnywhere(ctx context.Context, perms []string, record bool) 
 	if len(perms) > 0 {
 		denied = perms[0]
 	}
-	if rd, ok := app.deps.Audit.(interface {
-		RecordDenied(context.Context, string, *module.ScopeRef) error
-	}); ok && denied != "" && record {
+	if rd, ok := auditport.Denied(app.deps.Audit); ok && denied != "" && record {
 		_ = rd.RecordDenied(ctx, denied, nil)
 	}
 	return apierr.PermissionDenied(denied)

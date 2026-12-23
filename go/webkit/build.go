@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/system"
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/internal/platform/reqvalidate"
 	"github.com/hieunyit/webkit/go/internal/plugins"
@@ -57,6 +58,9 @@ func (a *App) Build(ctx context.Context) (err error) {
 				return fmt.Errorf("%s: registry: %w", c.mod.Name(), err)
 			}
 		}
+	}
+	if err := a.checkAuditRecorder(); err != nil {
+		return err
 	}
 	a.wirePluginAudit()
 	if err := a.wirePluginWorkspace(); err != nil {
@@ -118,6 +122,25 @@ func (a *App) Build(ctx context.Context) (err error) {
 	}
 	a.validator = v
 	a.h = a.handler()
+	return nil
+}
+
+// checkAuditRecorder: denials and failed attempts are written through the auditport interfaces. With the core audit
+// component present, a Deps.Audit that lacks them (a decorator forwarding InTx only) fails Build; an app assembled
+// without that component (tests) starts, with one warning.
+func (a *App) checkAuditRecorder() error {
+	missing := auditport.Missing(a.deps.Audit)
+	if len(missing) == 0 {
+		return nil
+	}
+	for _, c := range a.comps {
+		if c.core && c.mod.Name() == "audit" {
+			return fmt.Errorf("audit: Deps.Audit (%T) does not implement %s: a wrapper of the core audit service must forward it",
+				a.deps.Audit, strings.Join(missing, ", "))
+		}
+	}
+	a.log.Warn("audit cannot record denied or failed outcomes: Deps.Audit lacks the recorder methods",
+		"err", "missing "+strings.Join(missing, ", "))
 	return nil
 }
 
