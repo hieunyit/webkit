@@ -3,12 +3,13 @@ package db
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/hieunyit/webkit/go/internal/testdb"
 )
 
 func TestDB_NewIDUUIDv7(t *testing.T) {
@@ -24,10 +25,7 @@ func TestDB_NewIDUUIDv7(t *testing.T) {
 }
 
 func TestSEC20_ConnectStatementTimeoutAndWithTx(t *testing.T) {
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := Connect(ctx, dsn, 4)
 	if err != nil {
