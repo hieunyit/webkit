@@ -201,7 +201,7 @@ func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
 							"panic", rec,
 							"request_id", apierr.RequestID(r.Context()),
 							"method", r.Method,
-							"path", r.URL.Path,
+							"path", platotel.RedactPath(r.URL.Path), // COR-13: no presigned token in the log
 							"stack", string(debug.Stack()),
 						)
 					}
@@ -237,7 +237,7 @@ func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 			attrs := []any{
 				"request_id", apierr.RequestID(r.Context()),
 				"method", r.Method,
-				"path", r.URL.Path,
+				"path", platotel.RedactPath(r.URL.Path), // COR-13: no presigned token in the log
 				"route", route,
 				"status", rw.status,
 				"bytes", rw.bytes,

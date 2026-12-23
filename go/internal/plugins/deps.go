@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -190,8 +191,15 @@ func (j capJobs) Enqueue(ctx context.Context, tx pgx.Tx, r module.EnqueueRequest
 type envSecrets struct{ s Spec }
 
 func (s envSecrets) Get(name string) (string, error) {
-	if !slices.Contains(s.s.Capabilities().Secrets, name) {
+	if !slices.Contains(s.s.Capabilities().Secrets, name) || module.IsPluginDBCredentialEnv(name) {
 		return "", module.ErrSecretNotDeclared
+	}
+	if m, ok := s.s.Gate.(*Manager); ok { // COR-06: a name in the env namespace of a longer plugin id is not ours
+		for _, id := range m.order {
+			if id != s.s.ID && strings.HasPrefix(id, s.s.ID+"_") && strings.HasPrefix(name, "WEBKIT_PLUGIN_"+strings.ToUpper(id)+"_") {
+				return "", module.ErrSecretNotDeclared
+			}
+		}
 	}
 	return os.Getenv(name), nil
 }

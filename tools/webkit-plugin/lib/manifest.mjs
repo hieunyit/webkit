@@ -120,7 +120,11 @@ function semanticErrors(root, p) {
   own('jobs', '.', c.jobs);
   own('settings', '.', c.settings);
   const secretPrefix = `WEBKIT_PLUGIN_${m.id.toUpperCase()}_`;
-  for (const s of c.secrets || []) if (!s.startsWith(secretPrefix)) errs.push(`${at}: capabilities.secrets: "${s}" must start with ${secretPrefix}`);
+  for (const s of c.secrets || []) {
+    if (!s.startsWith(secretPrefix)) errs.push(`${at}: capabilities.secrets: "${s}" must start with ${secretPrefix}`);
+    // COR-06, as module.IsPluginDBCredentialEnv: below the prefix of plugin inv it can be the DB credential of inv_x.
+    else if (/_DB_(PASSWORD|URL)$/.test(s)) errs.push(`${at}: capabilities.secrets: "${s}" names a plugin database credential (*_DB_PASSWORD, *_DB_URL), which only the core reads`);
+  }
   // R1 (plugin-contract §R.1), as module.PluginManifest.Validate
   const iso = m.isolation || 'isolated';
   const mode = m.approval_mode || (iso === 'remote' ? 'ui' : 'git');

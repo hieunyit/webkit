@@ -170,11 +170,27 @@ func (a *App) Run() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := a.RunCommand(ctx, cmd, args); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		a.log.Error("webkit stopped", "err", err)
+		reportStop(os.Stderr, a.log, err)
 		stop()
 		os.Exit(1)
 	}
+}
+
+// reportStop tells why the process stops. A configuration error is printed once, one problem per line, for the person
+// at the terminal; the log line only marks it (kind=config) so the problems are not repeated in JSON (CQ-10). Other
+// errors keep their stderr line and the full log line that log collectors read.
+func reportStop(stderr io.Writer, log *slog.Logger, err error) {
+	var verr *config.ValidationError
+	if errors.As(err, &verr) {
+		_, _ = fmt.Fprintln(stderr, "error: invalid config:")
+		for _, p := range verr.Problems {
+			_, _ = fmt.Fprintln(stderr, "  - "+p)
+		}
+		log.Error("webkit stopped: invalid config", "kind", "config", "count", len(verr.Problems))
+		return
+	}
+	_, _ = fmt.Fprintln(stderr, "error:", err)
+	log.Error("webkit stopped", "err", err)
 }
 
 // Start validates config, connects the DB, migrates (if migrate.on_start) and builds the app without serving.

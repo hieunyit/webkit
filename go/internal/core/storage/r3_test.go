@@ -290,8 +290,11 @@ func TestR_3_PresignedDownload(t *testing.T) {
 	if d := get(inl).Header().Get("Content-Disposition"); !strings.HasPrefix(d, "inline") {
 		t.Fatalf("inline pdf: %q", d)
 	}
-	if w := get(u[:len(u)-2] + "xx"); w.Code != 404 {
-		t.Fatalf("tampered token: %d", w.Code)
+	if h.Get("Referrer-Policy") != "no-referrer" { // COR-13
+		t.Fatalf("Referrer-Policy %q", h.Get("Referrer-Policy"))
+	}
+	if w := get(u[:len(u)-2] + "xx"); w.Code != 404 || w.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("tampered token: %d %v", w.Code, w.Header())
 	}
 	now = now.Add(2 * time.Minute)
 	if w := get(u); w.Code != 404 {

@@ -75,6 +75,20 @@ func Setup(ctx context.Context, cfg Config) (func(context.Context) error, error)
 	return tp.Shutdown, nil
 }
 
+// secretPathPrefix starts the paths whose rest is a credential: the presigned download token of
+// GET /api/v1/files/{token} (core storage), which works for anyone who has it until it expires (COR-13).
+const secretPathPrefix = "/api/v1/files/"
+
+// RedactPath returns p as access logs, panic logs and spans record it: the token after /api/v1/files/ is replaced by
+// [redacted] (any letter case, since the token would leak whether or not the request matched a route). Other paths
+// are returned unchanged.
+func RedactPath(p string) string {
+	if len(p) > len(secretPathPrefix) && strings.EqualFold(p[:len(secretPathPrefix)], secretPathPrefix) {
+		return p[:len(secretPathPrefix)] + "[redacted]"
+	}
+	return p
+}
+
 // Middleware extracts W3C trace context, starts a server span named by route pattern, and records status.
 func Middleware(serviceName string) func(http.Handler) http.Handler {
 	if serviceName == "" {
@@ -89,7 +103,7 @@ func Middleware(serviceName string) func(http.Handler) http.Handler {
 				trace.WithSpanKind(trace.SpanKindServer),
 				trace.WithAttributes(
 					semconv.HTTPRequestMethodKey.String(r.Method),
-					semconv.URLPath(r.URL.Path),
+					semconv.URLPath(RedactPath(r.URL.Path)),
 				),
 			)
 			defer span.End()

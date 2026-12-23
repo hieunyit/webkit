@@ -52,6 +52,11 @@ Script tạo PostgreSQL 16 và Redis 7.2 tạm, tách role migrate và app theo 
 3. Redis là bắt buộc: đặt `WEBKIT_REDIS_URL` (`rediss://`) trong `webkit-secrets` và sửa `networkPolicy.egress.redis` cho đúng máy chủ (docs/guides/redis.md).
 4. Tạo `webkit-secrets` và `webkit-migrate-secrets`, `helm install ... --wait`, rồi tạo quản trị viên: `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`.
 
+### 2.0c Cảnh báo cấu hình lúc khởi động (COR-07)
+Log `WARN` bắt đầu bằng `config <key>:` nghĩa là app đã bỏ qua thứ bạn đặt: key lạ trong `webkit.yaml` hoặc biến `WEBKIT_*` lạ (thường là gõ sai, xem gợi ý `did you mean`), giá trị không đúng kiểu (đang dùng mặc định), key không có tác dụng, hoặc khoá page token quá ngắn (mục 2.2). App vẫn khởi động. Sau mỗi lần triển khai nên rà các dòng này. Key của riêng dự án đặt dưới `modules.<name>` để không bị coi là lạ; nếu vẫn ồn thì đặt `config.warn_unknown: false`.
+
+Muốn các dòng này chặn khởi động (staging, CI) thì đặt `config.strict: true` (env `WEBKIT_CONFIG_STRICT=true`, COR-08): `Validate` trả một lỗi liệt kê mọi key kèm dòng `webkit.yaml` hoặc tên env, không in giá trị. Mặc định `false`. Với `config.warn_unknown: false`, key lạ không được kiểm cả ở chế độ strict.
+
 ### 2.1 Nâng cấp lên bản có Secret migrate riêng (SECREV H1/H2/M5)
 1. Trước `helm upgrade`, tạo Secret `webkit-migrate-secrets` (đổi tên bằng `secrets.migrateSecret`) chỉ có khoá `WEBKIT_DB_MIGRATE_URL` (URL role DDL): `kubectl -n <ns> create secret generic webkit-migrate-secrets --from-literal=WEBKIT_DB_MIGRATE_URL='postgres://...'`. Thiếu Secret này thì Job migrate không chạy được.
 2. Chạy `helm upgrade`. Chỉ Job migrate và CronJob partitions mount Secret này; pod app không dùng `envFrom` và không thấy URL migrate.
@@ -109,7 +114,7 @@ Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên b�
 
    > **Cảnh báo, mã khôi phục MFA:** `rotate-keys` KHÔNG xử lý mã khôi phục (recovery code) và `--dry-run` không đếm chúng. Mỗi mã được lưu dưới dạng HMAC dẫn xuất từ phiên bản khoá `WEBKIT_KEYS_TOTP` lúc tạo, và server chỉ thử các phiên bản còn trong keyring. Gỡ một phiên bản TOTP cũ làm mất mã khôi phục (và secret TOTP chưa xoay) tạo bằng phiên bản đó. Đây là thiết kế có chủ đích ([DECISIONS: mã khôi phục MFA lưu bằng HMAC có khoá](DECISIONS.md#2026-12-22-review-4-mã-khôi-phục-mfa-lưu-bằng-hmac-có-khoá)). Chỉ gỡ phiên bản cũ sau khi người dùng đã tạo lại mã khôi phục, hoặc khi chấp nhận để họ mất mã.
 
-6. `WEBKIT_KEYS_PAGE_TOKEN` **không** theo keyring: giá trị là một chuỗi thô duy nhất (không có tiền tố phiên bản, không có danh sách), dùng làm secret ký cursor phân trang, nối sau tiền tố tên module (`module:<giá trị>`, ví dụ `iam:` và `rbac:`; `go/platform/pagination/offset.go`, `go/internal/core/{rbac,iam}/component.go`) và cho `Deps.Pages` của module/plugin (`go/module/deps.go`) và, qua dẫn xuất HMAC, khoá ký link tải xuống của storage (`go/webkit/storage.go`). Hiện chưa có kiểm tra độ dài tối thiểu (xem task COR-05 trong [improvement/TASKS.md](improvement/TASKS.md)); dùng `openssl rand -base64 32`. Đổi giá trị này không có giai đoạn chồng gối:
+6. `WEBKIT_KEYS_PAGE_TOKEN` **không** theo keyring: giá trị là một chuỗi thô duy nhất (không có tiền tố phiên bản, không có danh sách), dùng làm secret ký cursor phân trang, nối sau tiền tố tên module (`module:<giá trị>`, ví dụ `iam:` và `rbac:`; `go/platform/pagination/offset.go`, `go/internal/core/{rbac,iam}/component.go`) và cho `Deps.Pages` của module/plugin (`go/module/deps.go`) và, qua dẫn xuất HMAC, khoá ký link tải xuống của storage (`go/webkit/storage.go`). Giá trị phải dài tối thiểu 32 byte; dùng `openssl rand -base64 32`. Ngắn hơn thì ở bản này app vẫn khởi động (kể cả production) và chỉ ghi cảnh báo `config keys.page_token` kèm độ dài, không kèm giá trị; bản sau sẽ từ chối khởi động, nên đổi khoá ngắn ngay trong bản này (theo đúng các hệ quả dưới đây). Đổi giá trị này không có giai đoạn chồng gối:
    - mọi `page_token` đã phát ra bị từ chối `400 invalid_request`; client phải quay về trang đầu;
    - mọi link tải xuống đã ký trước đó ngừng hợp lệ;
    - khi rollout cuốn chiếu, pod cũ và pod mới không xác minh được token của nhau. Đổi trong giờ thấp điểm hoặc chấp nhận lỗi tạm thời.
@@ -199,6 +204,18 @@ Chỉ có trên cổng ops riêng (`server.ops_addr`). Khi ops dùng chung cổn
 ## 7. Quan sát và SIEM (SEC-27, SEC-29)
 - Log JSON stdout có `request_id`, `user_id`, `module`; thu thập bằng agent của cluster. Audit chuyển tiếp theo `audit.forward`.
 - Cảnh báo bắt buộc gửi SIEM: gán super admin, dùng tài khoản khẩn cấp (break-glass), tắt MFA, xuất dữ liệu bất thường, đăng nhập thất bại tăng vọt. Có sẵn dưới dạng PrometheusRule (mục 10.2) và luật mẫu cho SIEM (docs/guides/siem.md).
+- Link tải file presigned (`/api/v1/files/<token>`) là credential cho tới khi hết hạn (tối đa 1 giờ). Log của app, span OTel và thân problem ghi `/api/v1/files/[redacted]` (COR-13), response tải file gửi `Referrer-Policy: no-referrer`. Access log của ingress/load balancer/CDN thì vẫn ghi đủ URI, nên cần che ở đó. Mẫu cho ingress-nginx (ConfigMap của controller; giữ các trường khác của `log-format-upstream` theo format bạn đang dùng):
+
+  ```yaml
+  http-snippet: |
+    map $request_uri $webkit_log_uri {
+      ~^/api/v1/files/  "/api/v1/files/[redacted]";
+      default           $request_uri;
+    }
+  log-format-upstream: '$remote_addr - $remote_user [$time_local] "$request_method $webkit_log_uri $server_protocol" $status $body_bytes_sent "$http_referer" "$http_user_agent" $request_length $request_time [$proxy_upstream_name] $upstream_addr $upstream_status $req_id'
+  ```
+
+  Kiểm tra: tải một file rồi `kubectl logs` controller, dòng tương ứng không còn token. Load balancer của cloud hay CDN có cấu hình che riêng; nếu không che được thì giới hạn quyền đọc và thời gian giữ access log đó.
 - CI chạy DAST (OWASP ZAP baseline) trên bản build, SAST/quét phụ thuộc/bí mật, SBOM SPDX gắn cosign.
 
 ## 8. Sao lưu và PITR bằng CloudNativePG hoặc DB managed (khuyến nghị)

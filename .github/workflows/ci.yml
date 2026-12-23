@@ -580,6 +580,7 @@ jobs:
         working-directory: web
         env:
           WEBKIT_DB_URL: postgres://webkit:webkit@localhost:5432/webkit_e2e?sslmode=disable
+          WEBKIT_CONFIG_STRICT: "1" # COR-08: an unknown or ignored configuration key fails the start
         run: npm run test:e2e:real
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

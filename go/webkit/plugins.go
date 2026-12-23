@@ -58,6 +58,7 @@ func (a *App) pluginConfig() plugins.Config {
 		c.BreakerWindow = a.cfg.Duration("plugins.breaker.window", time.Minute)
 		c.CacheTTL = a.cfg.Duration("plugins.cache_ttl", 30*time.Second)
 		c.DevAutoApprove = a.cfg.Bool(devAutoApproveKey, false) && !a.cfg.IsProduction()
+		c.LenientEnvNamespace = !a.cfg.Bool("plugins.strict_env_namespace", true)
 	}
 	return c
 }
