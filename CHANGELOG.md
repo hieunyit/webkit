@@ -95,6 +95,7 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
 
 ### Changed
 
+- `webkit-plugin check`: plugin isolated dùng `http.Handle`, `http.HandleFunc` hoặc `http.DefaultServeMux` giờ là **lỗi** (trước là cảnh báo), vì mux mặc định mang route `/debug` của `expvar` và `x/net/trace`. Đăng ký route qua `module.Router`.
 - Experimental: các symbol `human_tx`, `machine_tx` và `CoreStats` được đánh dấu `// Experimental:`, không nằm trong cam kết SemVer và có thể đổi hoặc xoá ở bản MINOR (ARC-02, PR #106; danh sách trong `docs/guides/public-api.md`). Chỉ đổi comment và tài liệu.
 - `rotate-keys` (cả `--dry-run`) thoát khác 0 sau khi in báo cáo nếu còn dòng không giải mã được, để runbook dừng trước khi gỡ khoá cũ; `--allow-failures` giữ hành vi thoát 0 như trước (COR-09, PR #103).
 - `create-webkit-app` từ chối (mã thoát 2) khi bản phát hành chưa có tag và không có `--webkit-path` hay `--webkit-ref`, trừ khi truyền `--allow-unpublished`. `--webkit-path` được ghi dạng đường dẫn tương đối; `--absolute-paths` giữ cách cũ (CQ-07/CQ-08, PR #99).
