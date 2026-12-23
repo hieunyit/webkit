@@ -693,3 +693,8 @@ Chi tiết: plugin-contract.md mục R.
 
 ## 2026-12-23 (ARC-07): chính sách trạng thái phát hành
 - **Quyết định (mặc định chờ owner xác nhận):** "đã phát hành X" khi và chỉ khi tag `vX` tồn tại trên origin; không tag thì `unreleased`. Giữ `1.0.0` làm version mục tiêu (ARC-Q2 phương án A); coi migration đã chạy ở môi trường nên cấm sửa migration tại chỗ (ARC-Q3). Chi tiết, hệ quả và điều kiện gắn tag: [docs/adr/ADR-release-state.md](adr/ADR-release-state.md) (Status: Proposed).
+
+## 2026-12-23 (DOCP-08): file quản trị dự án và giấy phép
+- **LICENSE chờ owner.** Chưa chọn giấy phép, nên không tạo file `LICENSE` (kể cả bản giữ chỗ); README ghi "chưa được cấp phép". `web/packages/*/package.json` giữ `UNLICENSED`. `CODE_OF_CONDUCT.md` chờ quyết định mở mã.
+- **Kênh báo lỗ hổng (mặc định chờ owner xác nhận):** GitHub private vulnerability reporting của repo, không dùng email cá nhân. Owner phải bật tính năng này trong Settings → Code security; tại thời điểm viết nó đang tắt.
+- **Chưa cam kết SLA** phản hồi hay sửa lỗ hổng; chỉ `master` nhận bản sửa vì chưa có bản phát hành.
