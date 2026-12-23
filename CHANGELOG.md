@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- The SPA build writes Brotli and gzip variants of `index.html` and `assets/*`, and the server picks one by `Accept-Encoding` (PRF-04). API responses are still never compressed.
 - Gate chữ ký API Go public (ARC-03, PR #115): snapshot mọi khai báo export của các gói public; job `api-breaking` từ chối xoá, đổi chữ ký và thêm method vào interface do người dùng cài đặt, trừ khi PR được duyệt bằng nhãn `api-break-approved`. Cập nhật snapshot: `make api-surface-update`. Mỗi interface public được phân loại `impl:framework` hoặc người dùng cài đặt (ARC-05); thêm method chỉ là additive với `impl:framework`.
 - Bảng gói public có cột Tier (`stable`, `experimental`, `test-support`) trong `docs/guides/public-api.md`, khớp bằng test với `go/internal/apisurface` (ARC-01/DOCP-05, PR #107); tài liệu khác trỏ về bảng thay vì ghi số gói.
 - `webkit.RotateReport` có thêm `HasFailures()` và `FailedTotal()` (COR-09, PR #103).
