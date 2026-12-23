@@ -96,6 +96,7 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
 ### Changed
 
 - `webkit-plugin check`: plugin isolated dùng `http.Handle`, `http.HandleFunc` hoặc `http.DefaultServeMux` giờ là **lỗi** (trước là cảnh báo), vì mux mặc định mang route `/debug` của `expvar` và `x/net/trace`. Đăng ký route qua `module.Router`.
+- Helm: pod app nhận `GOMEMLIMIT` bằng 80% `resources.limits.memory` (409MiB với mặc định 512Mi) để GC biết giới hạn của container. Ghi đè hoặc tắt (`off`) bằng `runtime.goMemLimit`; `GOMEMLIMIT` đặt trong `extraEnv` được giữ. Tỷ lệ 80% chưa đo dưới tải (PRF-02).
 - Experimental: các symbol `human_tx`, `machine_tx` và `CoreStats` được đánh dấu `// Experimental:`, không nằm trong cam kết SemVer và có thể đổi hoặc xoá ở bản MINOR (ARC-02, PR #106; danh sách trong `docs/guides/public-api.md`). Chỉ đổi comment và tài liệu.
 - `rotate-keys` (cả `--dry-run`) thoát khác 0 sau khi in báo cáo nếu còn dòng không giải mã được, để runbook dừng trước khi gỡ khoá cũ; `--allow-failures` giữ hành vi thoát 0 như trước (COR-09, PR #103).
 - `create-webkit-app` từ chối (mã thoát 2) khi bản phát hành chưa có tag và không có `--webkit-path` hay `--webkit-ref`, trừ khi truyền `--allow-unpublished`. `--webkit-path` được ghi dạng đường dẫn tương đối; `--absolute-paths` giữ cách cũ (CQ-07/CQ-08, PR #99).
@@ -136,6 +137,8 @@ hành bản nào** (chưa có git tag); 1.0.0 là version mục tiêu. Từ sau 
   đặt `db.allow_overcommit: true`.
 
 ### Fixed
+- Chi phí DB của xác thực máy (CronHub CH14, F3): mỗi request của runner lập kế hoạch (planning) cho join 8 bảng của truy vấn xác thực credential (80-140 ms mỗi lần, đo trên 1000 máy) và join 6 bảng trong `core_api.machine_require`. `authenticateMachine` nay dùng cùng các điều kiện dưới dạng ba `EXISTS ... OFFSET 0` quanh một lần tra khoá `token_hash` (planning còn ~2 ms), migration mới `202612290506` thay nhánh `require` của `machine_require` bằng các tra cứu theo khoá (cùng khoá `FOR SHARE`, cùng lỗi `insufficient_privilege`, cùng chữ ký). Không cache: thu hồi, đổi trạng thái SA/owner/binding/quyền vẫn có hiệu lực ở request kế tiếp (test `TestMachineAuthorizationConditionsAreRevalidatedPerRequest`, `TestMachineRequireRevalidatesBindingInTransaction`). Truy vấn trao đổi/gia hạn credential giữ nguyên (hiếm, và khoá hàng).
+- `TickSchedules` không còn dừng ở dòng `core.job_schedules` của job mà bản đang chạy không đăng ký (F5): sau khi rollback plugin, dòng của job bản mới (vd `cronhub.incidents`) là dòng đến hạn sớm nhất, bị claim trước ở mọi tick rồi bỏ cuộc nên MỌI cron job nền tảng đứng cho tới khi gỡ tay. `ClaimDueSchedule` chỉ claim các tên đã đăng ký, dòng lạ được giữ nguyên (không xoá, không đẩy `next_run_at`, bản mới quay lại vẫn thấy) và được log cảnh báo (`job`, `reason=unregistered_job`) tối đa một lần mỗi 10 phút cho mỗi tên. Test `TestTickSchedulesSkipsUnregisteredJobRows`.
 
 - Khoá tài khoản do không hoạt động chỉ áp dụng cho người đã được cảnh báo ít nhất 7 ngày trước trong đợt không hoạt động hiện tại; người quá hạn chưa được cảnh báo sẽ được cảnh báo trước. Gửi cảnh báo lỗi thì không đánh dấu đã cảnh báo và được thử lại ở lần chạy sau (COR-04, PR #112).
 - Log ghi từ context không có logger nay cũng đi qua bộ che dữ liệu: `webkit.New` đặt logger của app làm `slog` mặc định (PR #109).

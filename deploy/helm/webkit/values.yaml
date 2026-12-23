@@ -85,6 +85,16 @@ resources:
     cpu: 1000m
     memory: 512Mi
 
+# Go memory limit of the app pods (env GOMEMLIMIT). The Go runtime does not read the cgroup limit on its own, so without
+# it the GC lets the heap grow past resources.limits.memory and the pod is OOMKilled.
+#   ""       80% of resources.limits.memory, rounded down to MiB (not set when there is no memory limit)
+#   "600MiB" this value (B, KiB, MiB, GiB, TiB); must be below the limit
+#   "off"    do not set GOMEMLIMIT
+# A GOMEMLIMIT entry in extraEnv wins. The 80% ratio is a rule of thumb that has NOT been measured under load.
+# It is a soft limit: a heap that really needs more than this costs GC CPU instead of failing.
+runtime:
+  goMemLimit: ""
+
 pdb:
   enabled: true
   minAvailable: 1

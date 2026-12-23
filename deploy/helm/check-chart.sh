@@ -83,4 +83,20 @@ eq "$(tmp)" 192Mi                                                               
 eq "$(tmp --set config.limits.upload_max_mb=50 --set tmp.concurrentUploads=4)" 220Mi      # 16 + 4 x 51
 eq "$(tmp --set config.storage.backend=s3 --set config.storage.max_object_mb=50)" 568Mi   # 16 + 2 x 176 + 4 x 50
 eq "$(tmp --set tmp.sizeLimit=1Gi)" 1Gi
+# GOMEMLIMIT follows the memory limit (PRF-02).
+mem() { doc "$(t "$@")" Deployment w-webkit | grep -A1 'name: GOMEMLIMIT' | sed -n 's/.*value: //p'; }
+eqm() { [ "$1" = "$2" ] || die "GOMEMLIMIT is $1, want $2"; }
+eqm "$(mem)" '"409MiB"' # 80% of 512Mi
+eqm "$(mem --set resources.limits.memory=2Gi)" '"1638MiB"'
+eqm "$(mem --set resources.limits.memory=1.5Gi)" '"1228MiB"'
+eqm "$(mem --set resources.limits.memory=1G)" '"762MiB"'
+eqm "$(mem --set resources.limits.memory=536870912)" '"409MiB"'
+eqm "$(mem --set runtime.goMemLimit=300MiB)" '"300MiB"'
+eqm "$(mem --set runtime.goMemLimit=off)" ''
+eqm "$(mem --set resources.limits.memory=null)" ''
+eqm "$(mem --set 'extraEnv[0].name=GOMEMLIMIT' --set-string 'extraEnv[0].value=1GiB')" '1GiB' # extraEnv wins
+[ "$(t --set 'extraEnv[0].name=GOMEMLIMIT' --set 'extraEnv[0].value=1GiB' | grep -c 'name: GOMEMLIMIT')" = 1 ] || die "duplicate GOMEMLIMIT"
+refused 'must be below resources.limits.memory' --set pluginDB.existingSecret=p --set runtime.goMemLimit=512MiB
+refused 'goMemLimit' --set pluginDB.existingSecret=p --set runtime.goMemLimit=400Mi
+refused 'cannot derive GOMEMLIMIT' --set pluginDB.existingSecret=p --set-string resources.limits.memory=1e9
 echo ok
