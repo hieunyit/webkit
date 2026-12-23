@@ -722,3 +722,7 @@ Chi tiết: plugin-contract.md mục R.
 ## 2026-12-23 (PRF-01): `config.Config.Observability` gains `Pprof`
 - **Decision (owner-delegated merge authority):** accept the signature change flagged by the Go API gate. `Observability` is an anonymous struct, so adding the `Pprof bool` field changes the field's type in the snapshot. In practice it is additive: code reading `cfg.Observability.*` keeps compiling; only a composite literal of the anonymous struct type itself would break, and no caller writes one. PR labelled `api-break-approved`.
 - **Follow-up:** give `Observability` a named type before the first tag, so later fields are additive for the gate.
+
+## 2026-12-24 (S6, owner): thu hồi runner theo quyền manage trên scope
+- **Quyết định owner:** giữ nguyên hành vi revoke runner: ai có `<plugin>:manage` trên scope thì thu hồi được mọi runner trong scope đó, không kiểm người sở hữu runner. Lý do: gỡ ngay máy bị lộ hoặc máy của người nghỉ việc mà không cần chủ sở hữu.
+- **Cùng đợt:** `core_api.human_require` kiểm thêm `scope_module` của proof bằng plugin gọi (defence in depth, migration `202612290701`, giữ chữ ký).

@@ -96,6 +96,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Defence in depth: `core_api.human_require` also checks that the proof scope belongs to the calling plugin (migration `202612290701`, same signature, errors and grants; the host already enforced this).
 - **Thay đổi hành vi:** app có component audit lõi mà `Deps.Audit` bị bọc bởi lớp không chuyển tiếp `RecordOutcome`/`RecordDenied` nay dừng ở `Build` với lỗi nêu tên method thiếu, thay vì chạy và âm thầm không ghi audit cho thao tác bị từ chối hay đăng nhập sai (ARC-06). App tự lắp không có component audit chỉ ghi một cảnh báo.
 - `webkit-plugin check`: plugin isolated dùng `http.Handle`, `http.HandleFunc` hoặc `http.DefaultServeMux` giờ là **lỗi** (trước là cảnh báo), vì mux mặc định mang route `/debug` của `expvar` và `x/net/trace`. Đăng ký route qua `module.Router`.
 - Access log, log panic (cả của plugin), span OTel (`url.path`) và `instance` của problem không còn ghi token presigned của `GET /api/v1/files/{token}`: path ghi là `/api/v1/files/[redacted]`, trường `route` vẫn là `/api/v1/files/{token}`. Response tải file (cả khi lỗi) gửi `Referrer-Policy: no-referrer`. Access log của ingress vẫn ghi đủ URI: xem mẫu che ở `docs/runbook.md` mục 7. Dashboard hay alert lọc theo `path` của route này cần đổi sang `route` (COR-13).
@@ -286,6 +287,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 - Cấu hình: kiểm tra `app.deploy_env` thuộc enum hợp lệ (`prod` nay là `production`, tiền tố Redis đổi theo) và `policies.inactive_lock_days` là `0` hoặc >= 8. Plugin `isolated` chưa có bản duyệt khớp sẽ ở `pending_approval`.
 - Script vận hành: thêm `--confirm-database` cho `anonymize-copy`; xử lý mã thoát khác 0 của `rotate-keys`.
 - Đổi public API Go / npm: `Deps.HTTP` là `module.HTTPClient` (dùng `StdClient()`), `batchTarget` thành `batchItems`, thao tác lô gửi `items: [{id, version}]`, npm scope `@hieunyit`, package inventory chuyển sang `plugins/inventory`.
+- `202612290701` replaces the body of `core_api.human_require` only (same signature and grants); it is safe for a rolling deploy and its Down is a no-op.
 
 ### Nền tảng ban đầu (dự kiến 1.0.0, chưa phát hành)
 
