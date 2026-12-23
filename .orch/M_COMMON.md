@@ -8,7 +8,7 @@
 
 ## Đầu vào
 - Đọc docs/COMPLIANCE.md (v4), mục "lỗ hổng" có đánh số 1–8. Đây là danh sách việc cần làm.
-- Spec gốc ở docs/spec.txt.
+- Spec gốc ở docs/spec.md.
 - Các quyết định đã chốt ghi trong docs/DECISIONS.md.
 
 ## Bảng phân công

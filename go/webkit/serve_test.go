@@ -67,7 +67,7 @@ func TestPRIV06_AnonymizeCopyRefusesProduction(t *testing.T) {
 		}
 		app := New(&config.Config{})
 		app.cfg.App.DeployEnv = env
-		if err := app.cliAnonymize(t.Context()); err == nil || !strings.Contains(err.Error(), "PRIV-06") {
+		if err := app.cliAnonymize(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "PRIV-06") {
 			t.Errorf("anonymize-copy with deploy_env %q: got %v", env, err)
 		}
 	}
