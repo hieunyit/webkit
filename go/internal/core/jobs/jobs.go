@@ -99,6 +99,9 @@ type Service struct {
 	// default 10m): the dispatcher was killed or the handler hangs. The attempt counts; backoff then applies.
 	DeliveryLease       time.Duration
 	lastDeliveryReclaim atomic.Int64
+	// HandlerTimeout is jobs.handler_timeout: the timeout of job handlers and subscribers that declare none
+	// (module.JobHandler.Timeout, module.Subscription.Timeout). 0 = none.
+	HandlerTimeout time.Duration
 
 	mu          sync.RWMutex
 	handlers    map[string]module.JobHandler
@@ -421,6 +424,9 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 
 	// SEC-10: handler errors may carry driver/table names; store and notify only the public part, log the rest.
 	code, detail := apierr.Public(runErr)
+	if errors.Is(runErr, errHandlerTimeout) {
+		code, detail = codeHandlerTimeout, handlerTimeoutDetail
+	}
 	s.logger().Error("job failed", "job_id", rec.ID.String(), "job", rec.Name, "attempt", rec.Attempt, "error", runErr)
 	errObj, _ := json.Marshal(map[string]any{"code": code, "detail": detail})
 	if rec.Attempt < rec.MaxAttempts {
@@ -567,6 +573,8 @@ var minHeartbeatInterval = time.Second
 // runHandler runs one job handler with panic recovery (a panicking job fails instead of crashing the server) and a
 // heartbeat that extends the lease every lease/3 while the handler runs (S2). If the lease is lost (ExtendJobLease
 // affects 0 rows because another worker reclaimed or cancelled the job), the handler's context is cancelled at once.
+// The handler timeout (runBounded) cancels it too; the heartbeat keeps the lease until the handler returns, so a
+// handler that ignores its context is never run a second time next to itself.
 func (s *Service) runHandler(ctx context.Context, h module.JobHandler, claim string, job module.Job, lease time.Duration) (err error) {
 	id := job.ID
 	runCtx, cancelRun := context.WithCancel(context.WithValue(ctx, claimKey{}, jobClaim{id: id, token: claim}))
@@ -605,7 +613,43 @@ func (s *Service) runHandler(ctx context.Context, h module.JobHandler, claim str
 			err = fmt.Errorf("job panicked: %v", p)
 		}
 	}()
-	return h.Handle(runCtx, job)
+	s.mu.RLock()
+	mod := s.jobModules[job.Name]
+	s.mu.RUnlock()
+	return s.runBounded(runCtx, h.Timeout, mod, "job", func(ctx context.Context) error { return h.Handle(ctx, job) },
+		"job_id", id.String(), "job", job.Name, "attempt", job.Attempt)
+}
+
+const (
+	codeHandlerTimeout   = "handler_timeout"
+	handlerTimeoutDetail = "The handler exceeded its time limit"
+)
+
+var errHandlerTimeout = errors.New("jobs: handler timeout")
+
+// runBounded runs fn with the handler timeout: own, or HandlerTimeout when own is 0; none when the result is <= 0.
+// A run that outlives it is logged and counted; if it then fails, its error matches errHandlerTimeout. A run that
+// finishes its work anyway stays a success, so the side effect is not repeated.
+func (s *Service) runBounded(ctx context.Context, own time.Duration, mod, kind string, fn func(context.Context) error, attrs ...any) error {
+	limit := own
+	if limit == 0 {
+		limit = s.HandlerTimeout
+	}
+	if limit <= 0 {
+		return fn(ctx)
+	}
+	tctx, cancel := context.WithTimeoutCause(ctx, limit, errHandlerTimeout)
+	defer cancel()
+	err := fn(tctx)
+	if !errors.Is(context.Cause(tctx), errHandlerTimeout) { // in time, or cancelled first by shutdown or a lost claim
+		return err
+	}
+	metrics.HandlerTimeouts.WithLabelValues(mod, kind).Inc()
+	s.logger().Warn("handler exceeded its timeout", append([]any{"module", mod, "kind", kind, "limit", limit.String()}, attrs...)...)
+	if err != nil {
+		return fmt.Errorf("%w after %s: %w", errHandlerTimeout, limit, err)
+	}
+	return nil
 }
 
 func (s *Service) logger() *slog.Logger {
@@ -683,13 +727,15 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 
 	s.mu.RLock()
 	sub, ok := s.subsByName[subName]
+	mod := s.subModules[subName]
 	s.mu.RUnlock()
 
 	var handleErr error
 	if !ok || sub.Handle == nil {
 		handleErr = fmt.Errorf("unknown subscription %q", subName)
 	} else {
-		handleErr = safeHandle(ctx, sub.Handle, ev)
+		handleErr = s.runBounded(ctx, sub.Timeout, mod, "event", func(ctx context.Context) error { return safeHandle(ctx, sub.Handle, ev) },
+			"event_id", ev.ID.String(), "subscription", subName, "attempt", attempt)
 	}
 
 	// Bookkeeping must survive shutdown so a completed delivery is not left 'running' for 10m and redelivered.
@@ -701,7 +747,7 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 		n, err := dbq.MarkDeliveryDelivered(bookCtx, store.MarkDeliveryDeliveredParams{EventID: ev.ID, Subscription: subName, DeliveredAt: doneAt, StartedAt: now})
 		return true, s.deliveryBooked(subName, 1, n, err)
 	}
-	code, _ := apierr.Public(handleErr)
+	code := deliveryCode(handleErr)
 	s.logger().Error("event delivery failed", "event_id", ev.ID.String(), "subscription", subName, "attempt", attempt, "error", handleErr)
 	if attempt < maxAttempts {
 		n, err := dbq.RetryDelivery(bookCtx, store.RetryDeliveryParams{
@@ -711,6 +757,15 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	}
 	n, err := dbq.MarkDeliveryFailed(bookCtx, store.MarkDeliveryFailedParams{EventID: ev.ID, Subscription: subName, LastError: code, StartedAt: now})
 	return true, s.deliveryBooked(subName, 1, n, err)
+}
+
+// deliveryCode is the last_error stored on a failed delivery.
+func deliveryCode(err error) string {
+	if errors.Is(err, errHandlerTimeout) {
+		return codeHandlerTimeout
+	}
+	code, _ := apierr.Public(err)
+	return code
 }
 
 // deliveryBooked logs outcomes that were not recorded because the delivery was reclaimed while its handler ran.
@@ -1074,6 +1129,7 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	m.svc.Log = d.Log
 	if root := config.RootOf(d.Config); root != nil { // root key jobs.concurrency (not modules.jobs.*)
 		m.svc.Concurrency = root.Int("jobs.concurrency", 4)
+		m.svc.HandlerTimeout = root.Duration("jobs.handler_timeout", 0)
 		m.svc.ListenURL = root.DB.ListenURL
 	}
 	if d.DB != nil {

@@ -176,6 +176,7 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 | Metric `webkit_db_pool_*` có thêm nhãn `plugin`. | Lọc `{plugin=""}` trong truy vấn chỉ muốn pool lõi. |
 | `plugins.workspace.dir` chứa dữ liệu không do webkit tạo làm app từ chối khởi động. | Trỏ tới thư mục riêng. |
 | Helm đặt `GOMEMLIMIT` bằng 80% `resources.limits.memory` (409MiB với 512Mi). Tỷ lệ chưa đo dưới tải. | Theo dõi CPU do GC. Đổi bằng `runtime.goMemLimit`, tắt bằng `off`; `GOMEMLIMIT` trong `extraEnv` được giữ. Rollback chart bỏ biến này. |
+| Handler job và subscriber event có thể đặt timeout. Mặc định vẫn không có. `jobs.handler_timeout` áp cho mọi handler không tự khai, kể cả job dài của lõi (export, import, dọn dữ liệu); quá hạn thì handler bị huỷ context. | Trước khi đặt, kiểm thời gian chạy thật của các job ([cách chọn](module-authoring.md#timeout-cho-job-và-subscriber-n-08)). Bỏ cấu hình để về hành vi cũ. |
 | `human_tx`, `machine_tx`, `CoreStats` là Experimental. | Không dựa vào chúng ổn định qua các bản MINOR ([public-api.md](public-api.md)). |
 | Test tích hợp từ chối xoá schema `core` trên database có tên không giống DB test. | Đổi tên DB test, hoặc đặt `WEBKIT_TEST_ALLOW_DROP=1`. Dùng `WEBKIT_TEST_DB`. |
 
