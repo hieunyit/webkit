@@ -125,6 +125,18 @@ func (q *Queries) AnonymizeUser(ctx context.Context, arg AnonymizeUserParams) (A
 	return i, err
 }
 
+const canDeleteAuditQuarantine = `-- name: CanDeleteAuditQuarantine :one
+SELECT has_table_privilege('core.audit_plugin_quarantine', 'DELETE')::boolean AS allowed
+`
+
+// webkit_app has no DELETE on the quarantine (p7); a login that lacks it skips the step instead of failing the copy.
+func (q *Queries) CanDeleteAuditQuarantine(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, canDeleteAuditQuarantine)
+	var allowed bool
+	err := row.Scan(&allowed)
+	return allowed, err
+}
+
 const clearAllLoginEventPII = `-- name: ClearAllLoginEventPII :exec
 UPDATE core.login_events SET ip = '', user_agent = ''
 `
@@ -155,6 +167,153 @@ type CompleteAnonymizationRequestsParams struct {
 func (q *Queries) CompleteAnonymizationRequests(ctx context.Context, arg CompleteAnonymizationRequestsParams) error {
 	_, err := q.db.Exec(ctx, completeAnonymizationRequests, arg.Now, arg.UserID)
 	return err
+}
+
+const countAuditQuarantine = `-- name: CountAuditQuarantine :one
+SELECT count(*)::bigint AS n FROM core.audit_plugin_quarantine
+`
+
+func (q *Queries) CountAuditQuarantine(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countAuditQuarantine)
+	var n int64
+	err := row.Scan(&n)
+	return n, err
+}
+
+const deleteAllAuditQuarantine = `-- name: DeleteAllAuditQuarantine :execrows
+DELETE FROM core.audit_plugin_quarantine
+`
+
+func (q *Queries) DeleteAllAuditQuarantine(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAllAuditQuarantine)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteAllAuthSecrets = `-- name: DeleteAllAuthSecrets :one
+WITH f AS (DELETE FROM core.mfa_factors RETURNING 1),
+     rc AS (DELETE FROM core.recovery_codes RETURNING 1),
+     kd AS (DELETE FROM core.known_devices RETURNING 1),
+     pr AS (DELETE FROM core.password_resets RETURNING 1),
+     inv AS (DELETE FROM core.invitations RETURNING 1),
+     ec AS (DELETE FROM core.email_changes RETURNING 1)
+SELECT (SELECT count(*) FROM f)::bigint AS mfa_factors,
+       (SELECT count(*) FROM rc)::bigint AS recovery_codes,
+       (SELECT count(*) FROM kd)::bigint AS known_devices,
+       ((SELECT count(*) FROM pr) + (SELECT count(*) FROM inv) + (SELECT count(*) FROM ec))::bigint AS one_time_links
+`
+
+type DeleteAllAuthSecretsRow struct {
+	MfaFactors    int64
+	RecoveryCodes int64
+	KnownDevices  int64
+	OneTimeLinks  int64
+}
+
+// COR-01: every second factor (webauthn_credentials cascade from mfa_factors), recovery code, known device and pending
+// one-time link (reset, invitation, email change).
+func (q *Queries) DeleteAllAuthSecrets(ctx context.Context) (DeleteAllAuthSecretsRow, error) {
+	row := q.db.QueryRow(ctx, deleteAllAuthSecrets)
+	var i DeleteAllAuthSecretsRow
+	err := row.Scan(
+		&i.MfaFactors,
+		&i.RecoveryCodes,
+		&i.KnownDevices,
+		&i.OneTimeLinks,
+	)
+	return i, err
+}
+
+const deleteAllDataIO = `-- name: DeleteAllDataIO :one
+WITH ir AS (DELETE FROM core.import_rows RETURNING 1),
+     im AS (DELETE FROM core.imports RETURNING 1),
+     ch AS (DELETE FROM core.exports_chunks RETURNING 1),
+     ex AS (DELETE FROM core.exports RETURNING 1)
+SELECT (SELECT count(*) FROM ir)::bigint AS import_rows,
+       (SELECT count(*) FROM im)::bigint AS imports,
+       ((SELECT count(*) FROM ch) + (SELECT count(*) FROM ex))::bigint AS exports
+`
+
+type DeleteAllDataIORow struct {
+	ImportRows int64
+	Imports    int64
+	Exports    int64
+}
+
+// COR-01: import rows hold the raw CSV lines (emails, names), export files the rendered data.
+func (q *Queries) DeleteAllDataIO(ctx context.Context) (DeleteAllDataIORow, error) {
+	row := q.db.QueryRow(ctx, deleteAllDataIO)
+	var i DeleteAllDataIORow
+	err := row.Scan(&i.ImportRows, &i.Imports, &i.Exports)
+	return i, err
+}
+
+const deleteAllMachineSecrets = `-- name: DeleteAllMachineSecrets :one
+WITH at AS (DELETE FROM core.api_tokens RETURNING 1),
+     st AS (DELETE FROM core.scim_tokens RETURNING 1),
+     mc AS (DELETE FROM core.machine_credentials RETURNING 1),
+     mp AS (DELETE FROM core.machine_tx_proofs RETURNING 1),
+     hp AS (DELETE FROM core.human_tx_proofs RETURNING 1)
+SELECT ((SELECT count(*) FROM at) + (SELECT count(*) FROM st))::bigint AS tokens,
+       (SELECT count(*) FROM mc)::bigint AS machine_credentials,
+       ((SELECT count(*) FROM mp) + (SELECT count(*) FROM hp))::bigint AS tx_proofs
+`
+
+type DeleteAllMachineSecretsRow struct {
+	Tokens             int64
+	MachineCredentials int64
+	TxProofs           int64
+}
+
+// COR-01: API, SCIM and service-account tokens, machine_tx credentials (token_hash / certificate_hash are NOT NULL or
+// UNIQUE, so the rows go) and the single-use human_tx / machine_tx proofs.
+func (q *Queries) DeleteAllMachineSecrets(ctx context.Context) (DeleteAllMachineSecretsRow, error) {
+	row := q.db.QueryRow(ctx, deleteAllMachineSecrets)
+	var i DeleteAllMachineSecretsRow
+	err := row.Scan(&i.Tokens, &i.MachineCredentials, &i.TxProofs)
+	return i, err
+}
+
+const deleteAllQueuedPII = `-- name: DeleteAllQueuedPII :one
+WITH j AS (DELETE FROM core.jobs RETURNING 1),
+     ed AS (DELETE FROM core.event_deliveries RETURNING 1),
+     oe AS (DELETE FROM core.outbox_events RETURNING 1),
+     n AS (DELETE FROM core.notifications RETURNING 1),
+     ik AS (DELETE FROM core.idempotency_keys RETURNING 1),
+     rl AS (DELETE FROM core.rate_limits RETURNING 1),
+     th AS (DELETE FROM core.auth_throttle RETURNING 1),
+     ap AS (DELETE FROM core.audit_plugin_pending RETURNING 1)
+SELECT (SELECT count(*) FROM j)::bigint AS jobs,
+       ((SELECT count(*) FROM ed) + (SELECT count(*) FROM oe))::bigint AS events,
+       (SELECT count(*) FROM n)::bigint AS notifications,
+       ((SELECT count(*) FROM ik) + (SELECT count(*) FROM rl) + (SELECT count(*) FROM th))::bigint AS caches,
+       (SELECT count(*) FROM ap)::bigint AS audit_plugin_pending
+`
+
+type DeleteAllQueuedPIIRow struct {
+	Jobs               int64
+	Events             int64
+	Notifications      int64
+	Caches             int64
+	AuditPluginPending int64
+}
+
+// COR-01: queues and caches that copy personal data or would act on it in staging: jobs (sealed email payloads with
+// recipients, results), outbox events and their deliveries, notifications, cached idempotent responses, throttle and
+// rate-limit keys (emails, IPs), and plugin audit entries not yet drained (ip, user agent, actor name and email).
+func (q *Queries) DeleteAllQueuedPII(ctx context.Context) (DeleteAllQueuedPIIRow, error) {
+	row := q.db.QueryRow(ctx, deleteAllQueuedPII)
+	var i DeleteAllQueuedPIIRow
+	err := row.Scan(
+		&i.Jobs,
+		&i.Events,
+		&i.Notifications,
+		&i.Caches,
+		&i.AuditPluginPending,
+	)
+	return i, err
 }
 
 const deleteAllSessions = `-- name: DeleteAllSessions :execrows
@@ -353,6 +512,20 @@ func (q *Queries) InsertAnonymizationRequest(ctx context.Context, arg InsertAnon
 	return err
 }
 
+const invalidateAllPasswords = `-- name: InvalidateAllPasswords :execrows
+UPDATE core.credentials SET password_hash = '!anonymized-copy' WHERE password_hash <> '!anonymized-copy'
+`
+
+// COR-01 / COR-Q1: the account keeps its status, but no original password works: '!' never parses as an argon2id hash
+// (auth.VerifyPassword returns false). A staging admin is created afterwards with create-admin.
+func (q *Queries) InvalidateAllPasswords(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, invalidateAllPasswords)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listAllUnanonymizedAuditPII = `-- name: ListAllUnanonymizedAuditPII :many
 SELECT audit_event_id, occurred_at, ip FROM core.audit_pii WHERE anonymized_at IS NULL
 `
@@ -376,6 +549,31 @@ func (q *Queries) ListAllUnanonymizedAuditPII(ctx context.Context) ([]ListAllUna
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllUserIDs = `-- name: ListAllUserIDs :many
+SELECT id FROM core.users ORDER BY id
+`
+
+// COR-01: every user of the copy, for the modules' AnonymizeProvider.
+func (q *Queries) ListAllUserIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAllUserIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -660,6 +858,23 @@ func (q *Queries) PublishNotice(ctx context.Context, arg PublishNoticeParams) (P
 	var i PublishNoticeRow
 	err := row.Scan(&i.Version, &i.Content, &i.PublishedAt)
 	return i, err
+}
+
+const scrubAllIdentities = `-- name: ScrubAllIdentities :execrows
+UPDATE core.identities i
+SET subject = 'staging-' || i.id::text, email_at_link = u.email::text, version = i.version + 1
+FROM core.users u
+WHERE u.id = i.user_id AND (i.subject <> 'staging-' || i.id::text OR i.email_at_link <> u.email::text)
+`
+
+// COR-01: SSO links stay (user_id, provider) but no longer carry the IdP subject or the email seen at link time.
+// Runs after AnonymizeAllUsers: email_at_link takes the staging address.
+func (q *Queries) ScrubAllIdentities(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, scrubAllIdentities)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const scrubAuditPIIRow = `-- name: ScrubAuditPIIRow :execrows

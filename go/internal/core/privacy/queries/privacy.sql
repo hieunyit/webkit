@@ -20,6 +20,87 @@ SET name = 'Staging User ' || left(id::text, 8),
     anonymized_at = COALESCE(anonymized_at, @now::timestamptz),
     updated_at = @now::timestamptz;
 
+-- name: ListAllUserIDs :many
+-- COR-01: every user of the copy, for the modules' AnonymizeProvider.
+SELECT id FROM core.users ORDER BY id;
+
+-- name: InvalidateAllPasswords :execrows
+-- COR-01 / COR-Q1: the account keeps its status, but no original password works: '!' never parses as an argon2id hash
+-- (auth.VerifyPassword returns false). A staging admin is created afterwards with create-admin.
+UPDATE core.credentials SET password_hash = '!anonymized-copy' WHERE password_hash <> '!anonymized-copy';
+
+-- name: DeleteAllAuthSecrets :one
+-- COR-01: every second factor (webauthn_credentials cascade from mfa_factors), recovery code, known device and pending
+-- one-time link (reset, invitation, email change).
+WITH f AS (DELETE FROM core.mfa_factors RETURNING 1),
+     rc AS (DELETE FROM core.recovery_codes RETURNING 1),
+     kd AS (DELETE FROM core.known_devices RETURNING 1),
+     pr AS (DELETE FROM core.password_resets RETURNING 1),
+     inv AS (DELETE FROM core.invitations RETURNING 1),
+     ec AS (DELETE FROM core.email_changes RETURNING 1)
+SELECT (SELECT count(*) FROM f)::bigint AS mfa_factors,
+       (SELECT count(*) FROM rc)::bigint AS recovery_codes,
+       (SELECT count(*) FROM kd)::bigint AS known_devices,
+       ((SELECT count(*) FROM pr) + (SELECT count(*) FROM inv) + (SELECT count(*) FROM ec))::bigint AS one_time_links;
+
+-- name: DeleteAllMachineSecrets :one
+-- COR-01: API, SCIM and service-account tokens, machine_tx credentials (token_hash / certificate_hash are NOT NULL or
+-- UNIQUE, so the rows go) and the single-use human_tx / machine_tx proofs.
+WITH at AS (DELETE FROM core.api_tokens RETURNING 1),
+     st AS (DELETE FROM core.scim_tokens RETURNING 1),
+     mc AS (DELETE FROM core.machine_credentials RETURNING 1),
+     mp AS (DELETE FROM core.machine_tx_proofs RETURNING 1),
+     hp AS (DELETE FROM core.human_tx_proofs RETURNING 1)
+SELECT ((SELECT count(*) FROM at) + (SELECT count(*) FROM st))::bigint AS tokens,
+       (SELECT count(*) FROM mc)::bigint AS machine_credentials,
+       ((SELECT count(*) FROM mp) + (SELECT count(*) FROM hp))::bigint AS tx_proofs;
+
+-- name: ScrubAllIdentities :execrows
+-- COR-01: SSO links stay (user_id, provider) but no longer carry the IdP subject or the email seen at link time.
+-- Runs after AnonymizeAllUsers: email_at_link takes the staging address.
+UPDATE core.identities i
+SET subject = 'staging-' || i.id::text, email_at_link = u.email::text, version = i.version + 1
+FROM core.users u
+WHERE u.id = i.user_id AND (i.subject <> 'staging-' || i.id::text OR i.email_at_link <> u.email::text);
+
+-- name: DeleteAllDataIO :one
+-- COR-01: import rows hold the raw CSV lines (emails, names), export files the rendered data.
+WITH ir AS (DELETE FROM core.import_rows RETURNING 1),
+     im AS (DELETE FROM core.imports RETURNING 1),
+     ch AS (DELETE FROM core.exports_chunks RETURNING 1),
+     ex AS (DELETE FROM core.exports RETURNING 1)
+SELECT (SELECT count(*) FROM ir)::bigint AS import_rows,
+       (SELECT count(*) FROM im)::bigint AS imports,
+       ((SELECT count(*) FROM ch) + (SELECT count(*) FROM ex))::bigint AS exports;
+
+-- name: DeleteAllQueuedPII :one
+-- COR-01: queues and caches that copy personal data or would act on it in staging: jobs (sealed email payloads with
+-- recipients, results), outbox events and their deliveries, notifications, cached idempotent responses, throttle and
+-- rate-limit keys (emails, IPs), and plugin audit entries not yet drained (ip, user agent, actor name and email).
+WITH j AS (DELETE FROM core.jobs RETURNING 1),
+     ed AS (DELETE FROM core.event_deliveries RETURNING 1),
+     oe AS (DELETE FROM core.outbox_events RETURNING 1),
+     n AS (DELETE FROM core.notifications RETURNING 1),
+     ik AS (DELETE FROM core.idempotency_keys RETURNING 1),
+     rl AS (DELETE FROM core.rate_limits RETURNING 1),
+     th AS (DELETE FROM core.auth_throttle RETURNING 1),
+     ap AS (DELETE FROM core.audit_plugin_pending RETURNING 1)
+SELECT (SELECT count(*) FROM j)::bigint AS jobs,
+       ((SELECT count(*) FROM ed) + (SELECT count(*) FROM oe))::bigint AS events,
+       (SELECT count(*) FROM n)::bigint AS notifications,
+       ((SELECT count(*) FROM ik) + (SELECT count(*) FROM rl) + (SELECT count(*) FROM th))::bigint AS caches,
+       (SELECT count(*) FROM ap)::bigint AS audit_plugin_pending;
+
+-- name: CanDeleteAuditQuarantine :one
+-- webkit_app has no DELETE on the quarantine (p7); a login that lacks it skips the step instead of failing the copy.
+SELECT has_table_privilege('core.audit_plugin_quarantine', 'DELETE')::boolean AS allowed;
+
+-- name: DeleteAllAuditQuarantine :execrows
+DELETE FROM core.audit_plugin_quarantine;
+
+-- name: CountAuditQuarantine :one
+SELECT count(*)::bigint AS n FROM core.audit_plugin_quarantine;
+
 -- name: ListAllUnanonymizedAuditPII :many
 SELECT audit_event_id, occurred_at, ip FROM core.audit_pii WHERE anonymized_at IS NULL;
 

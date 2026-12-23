@@ -161,16 +161,21 @@ func (a *App) cliAnonymize(ctx context.Context) error {
 	if config.IsProductionEnv(a.cfg.App.DeployEnv) { // fail closed: an unset or unknown value counts as production
 		return errors.New("anonymize-copy refuses to run with app.deploy_env=production (PRIV-06)")
 	}
-	if err := a.Connect(ctx); err != nil {
+	// COR-01: the app is built (not only connected) so the AnonymizeProvider of every module runs, and plugin providers
+	// get their own pools.
+	if err := a.Start(ctx, false); err != nil {
 		return err
 	}
 	defer a.Close()
-	st, err := privacy.AnonymizeCopy(ctx, a.Pool())
-	if err != nil {
-		return err
+	var opts privacy.AnonymizeCopyOptions
+	if a.core != nil && a.core.privacy != nil {
+		opts.Anonymizers = a.core.privacy.CopyAnonymizers()
 	}
-	fmt.Printf("%+v\n", *st)
-	return nil
+	st, err := privacy.AnonymizeCopyWith(ctx, a.Pool(), opts)
+	if st != nil {
+		fmt.Printf("%+v\n", *st)
+	}
+	return err
 }
 
 // DefaultMigrateLockTimeout is the default of db.migrate_lock_timeout.
