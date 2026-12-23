@@ -8,7 +8,7 @@
 
 ## Đầu vào
 - Bảng gap: docs/COMPLIANCE.md (v5), mục (b), lỗ hổng #1–#14. Mục #15 object_lock bị hoãn: không làm.
-- Spec: docs/spec.txt.
+- Spec: docs/spec.md.
 - Các quyết định đã chốt: docs/DECISIONS.md.
 - Lưu ý: commit `aa0a721` đã khai kiểu cho phần cài đặt hệ thống. Form cài đặt hệ thống đã dùng zod sinh ra.
 
