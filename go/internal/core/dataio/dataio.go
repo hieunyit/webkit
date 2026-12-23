@@ -25,6 +25,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/core/dataio/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	logx "github.com/hieunyit/webkit/go/internal/platform/log"
@@ -660,13 +661,14 @@ func (s *Service) WriteSyncCSV(ctx context.Context, w http.ResponseWriter, kind 
 		return err
 	}
 	if s.Audit != nil && s.Tx != nil {
-		_ = s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
+		// Best effort by owner decision (CQ-Q1): the export is served, the missing entry is logged and counted.
+		besteffort.Do(logx.WithLogger(ctx, s.logger()), besteffort.OpCSVExportAudit, s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
 			return s.Audit.InTx(ctx, tx, module.AuditEntry{
 				Action:     "dataio.export.sync",
 				TargetType: "export_kind",
 				Changes:    map[string]any{"kind": kind.Code(), "rows": rows, "format": "csv"},
 			})
-		})
+		}), "kind", kind.Code())
 	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.csv"`, sanitizeFilename(kind.Code())))
