@@ -65,5 +65,6 @@ var interfaceKind = map[string]string{
 	"module.ServiceExporter":      kindImplUser,
 	"module.ServiceProvider":      kindImplUser,
 	"platform/dataset.Querier":    kindImplUser, // satisfied by pgx pools, conns and caller wrappers
+	"platform/db.Querier":         kindImplUser, // satisfied by pgx pools, conns, transactions and caller wrappers
 	"platform/idempotency.Store":  kindImplUser,
 }

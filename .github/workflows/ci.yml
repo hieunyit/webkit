@@ -98,6 +98,9 @@ jobs:
         # renders templates/prometheusrule.yaml with the setup-helm binary, then promtool check rules + test rules
         # (deploy/helm/webkit/tests/prometheusrule.test.yaml) in the official Prometheus GHCR image pinned in promtool.sh (not Docker Hub: pull limits)
         run: HELM=helm deploy/helm/promtool.sh
+      - name: Docs internal links and anchors (DOCP-13)
+        run: node --test tools/docs-check/docs-check.test.mjs && node tools/docs-check/docs-check.mjs
+
       - name: CI tool images are pinned by digest (TST-09)
         run: bash tools/ci/check-pins_test.sh && bash tools/ci/check-pins.sh
 

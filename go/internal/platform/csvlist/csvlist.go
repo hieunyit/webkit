@@ -206,7 +206,7 @@ func flatten(raw json.RawMessage) ([]string, map[string]string, error) {
 		var s string
 		switch {
 		case len(v) > 0 && v[0] == '"':
-			_ = json.Unmarshal(v, &s)
+			_ = json.Unmarshal(v, &s) // decode-ignored: v is a string token the decoder already accepted
 		case string(v) == "null":
 		default:
 			s = string(v)

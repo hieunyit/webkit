@@ -264,7 +264,7 @@ func sameJSON(a, b map[string]json.RawMessage) bool {
 		v := map[string]any{}
 		for k, raw := range m {
 			var x any
-			_ = json.Unmarshal(raw, &x) // values were validated
+			_ = json.Unmarshal(raw, &x) // decode-ignored: values were validated
 			v[k] = x
 		}
 		out, _ := json.Marshal(v) // map keys are sorted

@@ -165,7 +165,7 @@ func (m *Module) scimListUsers(w http.ResponseWriter, r *http.Request) {
 		v := strings.ToLower(strings.Trim(parts[2], `"`))
 		email = &v
 	}
-	qs := store.New(m.svc.DB)
+	qs := store.New(db.CustomPlans(m.svc.DB)) // catch-all filter: custom plans (G6)
 	total, err := qs.ScimUsersCount(r.Context(), email)
 	if err != nil {
 		scimErr(w, 500, "", "internal")
@@ -433,11 +433,11 @@ func (m *Module) scimPatchUser(w http.ResponseWriter, r *http.Request) {
 			setBool(op.Value)
 		case "displayName", "name.formatted":
 			var s string
-			_ = json.Unmarshal(op.Value, &s)
+			_ = json.Unmarshal(op.Value, &s) // decode-ignored: a non-string leaves "", which applyUser treats as unchanged
 			name = &s
 		case "userName":
 			var s string
-			_ = json.Unmarshal(op.Value, &s)
+			_ = json.Unmarshal(op.Value, &s) // decode-ignored: a non-string leaves "", which applyUser treats as unchanged
 			s = strings.ToLower(strings.TrimSpace(s))
 			email = &s
 		case "":
@@ -553,7 +553,7 @@ func (m *Module) scimListGroups(w http.ResponseWriter, r *http.Request) {
 		name = &v
 	}
 	ctx := r.Context()
-	qs := store.New(m.svc.DB)
+	qs := store.New(db.CustomPlans(m.svc.DB)) // catch-all filter: custom plans (G6)
 	total, err := qs.ScimGroupsCount(ctx, name)
 	if err != nil {
 		scimErr(w, 500, "", "internal")

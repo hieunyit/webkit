@@ -32,9 +32,19 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 | `202612281310` | Index audit: giữ `SHARE` lock trên các partition khoảng 20 giây ở 10 triệu sự kiện. Header của file có cách dựng trước không khoá. |
 | `202612281400` | Migrate job báo lỗi nếu có hàm `core_api` nạp chồng chưa khai báo. |
 | `202612290505` (`machine_tx`, thử nghiệm) | Phải chạy trước binary mới. File này đã được sửa tại chỗ khi chưa phát hành, và goose không chạy lại migration đã áp dụng: database dev hoặc staging đã chạy bản cũ của file thì tạo lại từ đầu. |
-| `202612290506` | Thay thân hàm `core_api.machine_require`, giữ nguyên chữ ký. |
+| `202612290506` | Thay thân hàm `core_api.machine_require`, giữ nguyên chữ ký, khoá và lỗi trả về. Chạy sau `202612290505` trong cùng lần `migrate`; không cần thao tác gì thêm. |
 
 Migration dài: tăng `helm upgrade --timeout` (mặc định 5 phút) và xem `migrate.activeDeadlineSeconds` ([runbook mục 2](../runbook.md#2-triển-khai-và-rollback)).
+
+### `machine_tx` (thử nghiệm): `202612290505` và `202612290506`
+
+Hai migration chạy cùng các migration khác, kể cả khi bạn không dùng `machine_tx`.
+
+- `202612290505` thêm bảng `core.machine_credentials` và `core.machine_tx_proofs`, hàm `core_api.machine_require` và các trigger thu hồi credential. Nó cũng cập nhật `core_api.human_require`: thêm kiểm idle timeout và SQLSTATE `WK401` khi thiếu nâng quyền.
+- Binary cũ hơn migration này không tạo credential máy.
+- **Không dùng `machine_tx`:** không đặt khoá `tls.*`, `machine_ca.*`; app giữ listener HTTP như trước.
+- **Dùng `machine_tx`:** đặt đủ cả bốn khoá `tls.cert_file`, `tls.key_file`, `machine_ca.file`, `machine_ca.key_file` ([tham chiếu cấu hình](../reference/config.md#tls-trực-tiếp-và-ca-máy-thử-nghiệm)), dùng cùng CA ký trên mọi replica, và duyệt capability `machine_tx` cho plugin. Xem [human-transaction-authorization.md](../architecture/human-transaction-authorization.md#machine-enrollment-and-authorization).
+- **Hạ cấp schema** qua `202612290505` xoá mọi credential máy; sau khi nâng lại phải ghi danh runner từ đầu.
 
 ## Rollback
 
@@ -176,6 +186,7 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 | Metric `webkit_db_pool_*` có thêm nhãn `plugin`. | Lọc `{plugin=""}` trong truy vấn chỉ muốn pool lõi. |
 | `plugins.workspace.dir` chứa dữ liệu không do webkit tạo làm app từ chối khởi động. | Trỏ tới thư mục riêng. |
 | Helm đặt `GOMEMLIMIT` bằng 80% `resources.limits.memory` (409MiB với 512Mi). Tỷ lệ chưa đo dưới tải. | Theo dõi CPU do GC. Đổi bằng `runtime.goMemLimit`, tắt bằng `off`; `GOMEMLIMIT` trong `extraEnv` được giữ. Rollback chart bỏ biến này. |
+| Handler job và subscriber event có thể đặt timeout. Mặc định vẫn không có. `jobs.handler_timeout` áp cho mọi handler không tự khai, kể cả job dài của lõi (export, import, dọn dữ liệu); quá hạn thì handler bị huỷ context. | Trước khi đặt, kiểm thời gian chạy thật của các job ([cách chọn](module-authoring.md#timeout-cho-job-và-subscriber-n-08)). Bỏ cấu hình để về hành vi cũ. |
 | `human_tx`, `machine_tx`, `CoreStats` là Experimental. | Không dựa vào chúng ổn định qua các bản MINOR ([public-api.md](public-api.md)). |
 | Test tích hợp từ chối xoá schema `core` trên database có tên không giống DB test. | Đổi tên DB test, hoặc đặt `WEBKIT_TEST_ALLOW_DROP=1`. Dùng `WEBKIT_TEST_DB`. |
 

@@ -320,7 +320,7 @@ func (m *Module) handleListImports(w http.ResponseWriter, r *http.Request) {
 	}
 	arg.MaxRows = int32(pageSize + 1)
 
-	rows, err := store.New(m.svc.DB).ListImports(r.Context(), arg)
+	rows, err := store.New(db.CustomPlans(m.svc.DB)).ListImports(r.Context(), arg)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -413,7 +413,7 @@ func (m *Module) handleListImportRows(w http.ResponseWriter, r *http.Request) {
 		}
 		arg.AfterLine = int32(line)
 	}
-	rows, err := store.New(m.svc.DB).ListImportRows(r.Context(), arg)
+	rows, err := store.New(db.CustomPlans(m.svc.DB)).ListImportRows(r.Context(), arg)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -783,7 +783,7 @@ func (m *Module) handleListExports(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, perr)
 		return
 	}
-	rows, err := store.New(m.svc.DB).ListExports(r.Context(), arg)
+	rows, err := store.New(db.CustomPlans(m.svc.DB)).ListExports(r.Context(), arg)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return

@@ -163,15 +163,16 @@ func (a *App) checkConnBudget(ctx context.Context, export func(planned, limit, r
 	return nil
 }
 
-// checkSessionParams warns when the pool's sessions do not run with db.statement_timeout (SEC-20) or the G6 planner
-// settings: a transaction pooler (PgBouncer) drops startup parameters (ignore_startup_parameters), so behind one they
-// must be set on the app role instead (ALTER ROLE ... SET, docs/guides/pgbouncer.md).
+// checkSessionParams warns when the pool's sessions do not run with db.statement_timeout (SEC-20) or jit=off (G6): a
+// transaction pooler (PgBouncer) drops startup parameters (ignore_startup_parameters), so behind one they must be set
+// on the app role instead (ALTER ROLE ... SET, docs/guides/pgbouncer.md). plan_cache_mode is not checked: Webkit no
+// longer sets it (the queries that need custom plans ask for them, db.CustomPlans).
 func (a *App) checkSessionParams(ctx context.Context) {
 	if a.pool == nil {
 		return
 	}
-	var st, jit, pcm string
-	if err := a.pool.QueryRow(ctx, `SELECT current_setting('statement_timeout'), current_setting('jit'), current_setting('plan_cache_mode')`).Scan(&st, &jit, &pcm); err != nil {
+	var st, jit string
+	if err := a.pool.QueryRow(ctx, `SELECT current_setting('statement_timeout'), current_setting('jit')`).Scan(&st, &jit); err != nil {
 		return
 	}
 	want := a.cfg.DB.StatementTimeout
@@ -179,10 +180,10 @@ func (a *App) checkSessionParams(ctx context.Context) {
 		want = 10 * time.Second
 	}
 	got, err := time.ParseDuration(pgDuration(st))
-	if err != nil || got != want || jit != "off" || pcm != "force_custom_plan" {
+	if err != nil || got != want || jit != "off" {
 		a.log.Error("db sessions do not carry the configured settings (startup parameters dropped by a connection pooler?): "+
-			"set them on the app role, e.g. ALTER ROLE <app role> SET statement_timeout = '10s'; SET jit = off; SET plan_cache_mode = force_custom_plan "+
-			"(docs/guides/pgbouncer.md)", "statement_timeout", st, "want", want.String(), "jit", jit, "plan_cache_mode", pcm)
+			"set them on the app role, e.g. ALTER ROLE <app role> SET statement_timeout = '10s'; SET jit = off "+
+			"(docs/guides/pgbouncer.md)", "statement_timeout", st, "want", want.String(), "jit", jit)
 	}
 }
 

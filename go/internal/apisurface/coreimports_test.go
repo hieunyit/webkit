@@ -38,10 +38,7 @@ var allowedCoreEdges = map[string][]string{
 var coreCompositionRoots = []string{"webkit", "testkit"}
 
 // allowedPublicToCore lists the other public packages (relative to go/) that still import a core component.
-var allowedPublicToCore = map[string][]string{
-	// TODO(ARC-11): platform/batch uses audit.Deferred / WithBatchID; remove this exception with ARC-11.
-	"platform/batch": {"audit"},
-}
+var allowedPublicToCore = map[string][]string{}
 
 // importsOf calls fn for every non-test .go file under root (relative to root: the file's directory) and each of its
 // import paths.

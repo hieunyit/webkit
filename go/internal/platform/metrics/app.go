@@ -16,6 +16,8 @@ var (
 	LoginFailures = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "webkit_auth_login_failures_total", Help: "Failed login steps, by reason (invalid_credentials, mfa_failed)."}, []string{"reason"})
 	JobsFailed    = prometheus.NewCounter(prometheus.CounterOpts{Name: "webkit_jobs_failed_total", Help: "Jobs that exhausted their attempts and failed."})
 	JobDuration   = prometheus.NewHistogramVec(prometheus.HistogramOpts{Namespace: "webkit", Name: "job_handler_duration_seconds", Help: "Background job handler duration partitioned by module and outcome.", Buckets: []float64{0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300}}, []string{"module", "outcome"})
+	// HandlerTimeouts counts job handler and subscriber runs that outlived their timeout (kind: job|event).
+	HandlerTimeouts = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "webkit_handler_timeouts_total", Help: "Job handler and event subscriber runs that exceeded their timeout, by module and kind."}, []string{"module", "kind"})
 	// ExportFileDeleteFailures counts stored export files the retention job could not delete (P6): the export stays
 	// unexpired and is retried on the next run.
 	ExportFileDeleteFailures = prometheus.NewCounter(prometheus.CounterOpts{Name: "webkit_export_file_delete_failures_total", Help: "Expired export files whose deletion failed (retried on the next retention run)."})

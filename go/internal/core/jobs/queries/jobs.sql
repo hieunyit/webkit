@@ -112,8 +112,15 @@ WHERE event_id = @event_id AND subscription = @subscription;
 UPDATE core.event_deliveries SET status = 'running', attempt = attempt + 1, started_at = @now::timestamptz
 WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[]);
 
+-- name: ExtendDeliveryLeases :execrows
+-- The dispatcher renews the lease of the deliveries whose handler is still running: started_at moves to @now. Only
+-- rows still held under @started_at are touched, so a delivery that was reclaimed meanwhile is not taken back.
+UPDATE core.event_deliveries SET started_at = @now::timestamptz
+WHERE subscription = @subscription AND event_id = ANY(@event_ids::uuid[])
+  AND status = 'running' AND started_at = @started_at::timestamptz;
+
 -- name: ReclaimStuckDeliveries :execrows
--- N2: a delivery 'running' since before @cutoff lost its dispatcher (crash, kill, hung handler). The attempt it
+-- N2: a delivery 'running' whose lease was not renewed since @cutoff lost its dispatcher (crash, kill). The attempt it
 -- used counts: retry now when attempts remain, dead-letter (failed) otherwise.
 UPDATE core.event_deliveries
 SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'pending' END,
@@ -121,7 +128,7 @@ SET status = CASE WHEN attempt >= max_attempts THEN 'failed' ELSE 'pending' END,
 WHERE status = 'running' AND (started_at IS NULL OR started_at < @cutoff::timestamptz);
 
 -- name: MarkDeliveryDelivered :execrows
--- started_at is the claim: a dispatcher that was presumed dead (ReclaimStuckDeliveries) and reports late writes nothing.
+-- started_at is the claim (as last renewed): a dispatcher that was presumed dead (ReclaimStuckDeliveries) and reports late writes nothing.
 -- Same for the five below.
 UPDATE core.event_deliveries SET status = 'delivered', delivered_at = @delivered_at::timestamptz, last_error = ''
 WHERE event_id = @event_id AND subscription = @subscription

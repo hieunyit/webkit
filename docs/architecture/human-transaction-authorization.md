@@ -84,6 +84,7 @@ Go allows and SQL refuses on purpose:
 | both | binding on the same `(module, id)` but another `scope_kind` | Go matches `scope_module` and `scope_id`; SQL matches the exact `(module, kind, id)` |
 | both | permission `is_global_only` requested with a scope | Go enforces global-only only when a binding is created |
 | human | permission of another module, or unknown code under super_admin | SQL requires `core.permissions.module` = the calling plugin |
+| human | proof scoped to another module (host refuses such an intent before its RBAC check) | SQL requires the proof `scope_module` = the calling plugin |
 | human | user not active, session not active | not RBAC inputs; the auth middleware checks them, SQL re-checks |
 | machine | global binding of the service account | SQL accepts only a binding on exactly the credential scope |
 | machine | credential revoked or expired, service account disabled, owner not active | not RBAC inputs; the machine middleware checks them, SQL re-checks |
