@@ -144,7 +144,7 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
 ## 3. SLO (OPS-08)
 - Khả dụng mặc định 99,5%/tháng (ngân sách lỗi ~3 giờ 36 phút/tháng); chỉnh qua `metrics.prometheusRule.slo.availability`.
 - Độ trễ p95: đọc một đối tượng <= 100 ms, danh sách và ghi <= 300 ms (spec 9.2).
-- Cảnh báo (PrometheusRule): `WebkitSLOErrorBudgetFastBurn` (đốt 14,4x trong 1 giờ và 5 phút, trực ngay), `WebkitSLOErrorBudgetSlowBurn` (6x trong 6 giờ), cùng 5xx, p95, backlog job, đăng nhập thất bại tăng vọt.
+- Cảnh báo (PrometheusRule): `WebkitSLOErrorBudgetFastBurn` (đốt 14,4x trong 1 giờ và 5 phút, trực ngay), `WebkitSLOErrorBudgetSlowBurn` (6x trong 6 giờ), cùng 5xx, p95, backlog job, đăng nhập thất bại tăng vọt. Ba cảnh báo theo tỉ lệ 5xx còn đòi ít nhất `thresholds.error5xxMinCount` (mặc định 5) request lỗi trong cửa sổ (1 giờ với FastBurn, 6 giờ với SlowBurn), để một lỗi đơn lẻ lúc vắng tải không gọi người trực.
 - Khi ngân sách lỗi cạn: đóng băng phát hành tính năng, chỉ nhận bản sửa lỗi.
 
 ## 4. Sao lưu và khôi phục (OPS-07, OPS-09)

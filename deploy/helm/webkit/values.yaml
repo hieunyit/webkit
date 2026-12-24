@@ -290,6 +290,8 @@ metrics:
       availability: 0.995 # OPS-08: monthly availability objective; projects adjust
     thresholds:
       error5xxRate: 0.01
+      # Failed (5xx) requests a window needs before WebkitHigh5xxRate and the SLO burn alerts can fire.
+      error5xxMinCount: 5
       p95LatencySeconds: 0.3
       jobQueueBacklog: 500
       jobQueueAgeSeconds: 900
