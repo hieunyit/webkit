@@ -85,10 +85,11 @@ WHERE id = @id AND status = 'queued' AND redis_published_at = @claimed_at::times
 
 -- name: ReleaseJobRedisDispatch :execrows
 -- A worker that received the job's stream entry could not claim it (plugin gate or worker cap on that replica, or not
--- due by its clock): the entry is acknowledged and the job made publishable again at once, instead of after the
--- redispatch window.
-UPDATE core.jobs SET redis_published_at = NULL
-WHERE id = @id AND status = 'queued' AND redis_published_at IS NOT NULL;
+-- due by its clock): the entry is acknowledged and the job made publishable again after a short backoff (@retry_at is
+-- now - redispatch + backoff), instead of after the redispatch window. The stamp only moves earlier, so a job is
+-- published at most once per backoff even while replicas disagree on whether it can be claimed.
+UPDATE core.jobs SET redis_published_at = @retry_at::timestamptz
+WHERE id = @id AND status = 'queued' AND redis_published_at > @retry_at::timestamptz;
 
 -- name: ResetJobRedisDispatch :execrows
 UPDATE core.jobs SET redis_published_at = NULL

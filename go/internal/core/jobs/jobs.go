@@ -640,20 +640,22 @@ func (s *Service) ProcessRedisOnce(ctx context.Context, consumer string) (bool, 
 	return true, nil
 }
 
-// releaseRedisDispatch makes a job whose stream entry this worker could not claim publishable again at once. The entry
-// is acknowledged either way; without the release a job still queued (gated or at its worker cap on this replica, or
-// not yet due by this replica's clock) waited the whole redispatch window for its next publish. A job that ran, or
-// is running elsewhere, is not queued and is left alone.
-func (s *Service) releaseRedisDispatch(ctx context.Context, id uuid.UUID) {
+// redisReleaseBackoff is how soon a job whose stream entry a worker could not claim may be published again.
+const redisReleaseBackoff = time.Second
+
+// releaseRedisDispatch makes a job whose stream entry this worker could not claim publishable again after
+// redisReleaseBackoff. The entry is acknowledged either way; without the release a job still queued (gated or at its
+// worker cap on this replica, or not yet due by this replica's clock) waited the whole redispatch window for its next
+// publish. A job that ran, or is running elsewhere, is not queued and is left alone. Returns the rows released; an
+// error is logged and counted as best effort.
+func (s *Service) releaseRedisDispatch(ctx context.Context, id uuid.UUID) int64 {
 	relCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
-	n, err := store.New(s.DB).ReleaseJobRedisDispatch(relCtx, id)
+	redispatch, _ := s.redisDispatchWindows()
+	retryAt := s.now().UTC().Add(redisReleaseBackoff - redispatch).Truncate(time.Microsecond)
+	n, err := store.New(s.DB).ReleaseJobRedisDispatch(relCtx, store.ReleaseJobRedisDispatchParams{ID: id, RetryAt: retryAt})
 	besteffort.Do(relCtx, besteffort.OpHousekeeping, err, "kind", "job_dispatch_release", "job_id", id.String())
-	if n > 0 {
-		if w := s.wake.Load(); w != nil {
-			w.jobs.Broadcast()
-		}
-	}
+	return n
 }
 
 // redisStepErr drops an outage from the step error: the step fell back to PostgreSQL, and logging the outage on every

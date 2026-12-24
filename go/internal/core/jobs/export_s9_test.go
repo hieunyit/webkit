@@ -29,3 +29,8 @@ func NextScheduleTick(now time.Time, failed bool) time.Duration { return nextSch
 
 // WarnRedisDispatchConfig runs the Init check of the Redis dispatch windows (tests).
 func WarnRedisDispatchConfig(s *Service) { s.warnRedisDispatchConfig() }
+
+// ReleaseRedisDispatch runs the release a worker does for a stream entry it could not claim (tests).
+func ReleaseRedisDispatch(ctx context.Context, s *Service, id uuid.UUID) int64 {
+	return s.releaseRedisDispatch(ctx, id)
+}

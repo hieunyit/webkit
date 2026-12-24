@@ -41,6 +41,25 @@ func s11Service(t *testing.T, name string, handle func(context.Context, module.J
 	return jm.Service()
 }
 
+// waitForClaimLockWait returns once a ClaimDueJobByID statement is waiting for a row lock, so the test releases the
+// lock only after the worker has reached it.
+func waitForClaimLockWait(t *testing.T, svc *jobs.Service) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var n int
+		if err := svc.DB.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%name: ClaimDueJobByID %'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n > 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the worker never waited for the row lock")
+}
+
 // A worker given a job id by a Redis stream entry skipped the row while it was locked (the dispatcher confirming its
 // publish holds it for a commit), returned "nothing to do", and the entry was acknowledged: the job waited the whole
 // redispatch window. The worker now waits for the short lock and runs the job.
@@ -66,7 +85,7 @@ func TestS11_ProcessJobWaitsForALockedRow(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() { w, err := svc.ProcessJob(ctx, id); done <- result{w, err} }()
-	time.Sleep(50 * time.Millisecond)
+	waitForClaimLockWait(t, svc)
 	if err := holder.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +126,7 @@ func TestS11_ProcessJobAfterWaitSkipsAJobStartedElsewhere(t *testing.T) {
 	done := make(chan bool, 1)
 	errc := make(chan error, 1)
 	go func() { w, err := svc.ProcessJob(ctx, id); done <- w; errc <- err }()
-	time.Sleep(50 * time.Millisecond)
+	waitForClaimLockWait(t, svc)
 	if err := other.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -123,8 +142,8 @@ func TestS11_ProcessJobAfterWaitSkipsAJobStartedElsewhere(t *testing.T) {
 
 // A worker that receives a stream entry it cannot claim (its replica has the plugin at its worker cap) acknowledged
 // the entry and left the job marked as published: the next publish came only after the redispatch window (1 min).
-// The job is now publishable again at once, and runs on the next delivery.
-func TestS11_UnclaimableStreamEntryIsRepublishedAtOnce(t *testing.T) {
+// The job is now publishable again after a short backoff, and runs on the next delivery.
+func TestS11_UnclaimableStreamEntryIsRepublishedSoon(t *testing.T) {
 	clock := newFakeClock(time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC))
 	var ran atomic.Int32
 	svc := redisJobsService(t, clock, func(context.Context, module.Job) error { ran.Add(1); return nil })
@@ -135,7 +154,8 @@ func TestS11_UnclaimableStreamEntryIsRepublishedAtOnce(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = svc.DB.Exec(context.Background(), `DELETE FROM core.jobs WHERE name = 'demo.redis_recovery'`)
 	})
-	id, err := svc.EnqueueID(ctx, nil, module.EnqueueRequest{Name: "demo.redis_recovery"})
+	// The earliest due job of the shared DB, so the dispatcher publishes this one first.
+	id, err := svc.EnqueueID(ctx, nil, module.EnqueueRequest{Name: "demo.redis_recovery", RunAt: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,23 +166,46 @@ func TestS11_UnclaimableStreamEntryIsRepublishedAtOnce(t *testing.T) {
 	if _, err := svc.ProcessRedisOnce(ctx, "s11-worker"); err != nil {
 		t.Fatal(err)
 	}
-	var published *time.Time
+	var published time.Time
 	var status string
 	if err := svc.DB.QueryRow(ctx, `SELECT status, redis_published_at FROM core.jobs WHERE id = $1`, id).Scan(&status, &published); err != nil {
 		t.Fatal(err)
 	}
-	if status != "queued" || published != nil || ran.Load() != 0 {
-		t.Fatalf("status %s, redis_published_at %v, runs %d: want queued, released and not run", status, published, ran.Load())
+	// Publishable again one second from now (stamp = now - redispatch window + 1 s), not after the whole window.
+	if want := clock.Now().Add(time.Second - time.Minute); status != "queued" || !published.Equal(want) || ran.Load() != 0 {
+		t.Fatalf("status %s, redis_published_at %v (want %v), runs %d", status, published, want, ran.Load())
 	}
 	open.Store(true)
-	// No clock advance: the job is published again on the next dispatch.
+	clock.Add(time.Second)
 	if ok, err := svc.DispatchRedisOnce(ctx); err != nil || !ok {
-		t.Fatalf("second publish without waiting the redispatch window: ok=%v err=%v", ok, err)
+		t.Fatalf("second publish after the backoff: ok=%v err=%v", ok, err)
 	}
 	if _, err := svc.ProcessRedisOnce(ctx, "s11-worker"); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.DB.QueryRow(ctx, `SELECT status FROM core.jobs WHERE id = $1`, id).Scan(&status); err != nil || status != "succeeded" || ran.Load() != 1 {
 		t.Fatalf("status %q err %v runs %d, want succeeded once", status, err, ran.Load())
+	}
+}
+
+// The release only moves the publish stamp earlier: a second release (another worker, another duplicate entry) does
+// not push the next publish later, and a job published long ago keeps its earlier stamp.
+func TestS11_ReleaseOnlyMovesThePublishStampEarlier(t *testing.T) {
+	clock := newFakeClock(time.Date(2026, 12, 25, 11, 0, 0, 0, time.UTC))
+	svc := redisJobsService(t, clock, func(context.Context, module.Job) error { return nil })
+	ctx := context.Background()
+	t.Cleanup(func() {
+		_, _ = svc.DB.Exec(context.Background(), `DELETE FROM core.jobs WHERE name = 'demo.redis_recovery'`)
+	})
+	id, err := svc.EnqueueID(ctx, nil, module.EnqueueRequest{Name: "demo.redis_recovery"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := clock.Now().Add(-time.Hour)
+	if _, err := svc.DB.Exec(ctx, `UPDATE core.jobs SET redis_published_at = $2 WHERE id = $1`, id, old); err != nil {
+		t.Fatal(err)
+	}
+	if n := jobs.ReleaseRedisDispatch(ctx, svc, id); n != 0 {
+		t.Fatalf("release of an older stamp: rows %d, want 0", n)
 	}
 }

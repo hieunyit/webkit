@@ -1101,15 +1101,21 @@ func (q *Queries) ReclaimStuckDeliveries(ctx context.Context, arg ReclaimStuckDe
 }
 
 const releaseJobRedisDispatch = `-- name: ReleaseJobRedisDispatch :execrows
-UPDATE core.jobs SET redis_published_at = NULL
-WHERE id = $1 AND status = 'queued' AND redis_published_at IS NOT NULL
+UPDATE core.jobs SET redis_published_at = $1::timestamptz
+WHERE id = $2 AND status = 'queued' AND redis_published_at > $1::timestamptz
 `
 
+type ReleaseJobRedisDispatchParams struct {
+	RetryAt time.Time
+	ID      uuid.UUID
+}
+
 // A worker that received the job's stream entry could not claim it (plugin gate or worker cap on that replica, or not
-// due by its clock): the entry is acknowledged and the job made publishable again at once, instead of after the
-// redispatch window.
-func (q *Queries) ReleaseJobRedisDispatch(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, releaseJobRedisDispatch, id)
+// due by its clock): the entry is acknowledged and the job made publishable again after a short backoff (@retry_at is
+// now - redispatch + backoff), instead of after the redispatch window. The stamp only moves earlier, so a job is
+// published at most once per backoff even while replicas disagree on whether it can be claimed.
+func (q *Queries) ReleaseJobRedisDispatch(ctx context.Context, arg ReleaseJobRedisDispatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseJobRedisDispatch, arg.RetryAt, arg.ID)
 	if err != nil {
 		return 0, err
 	}
