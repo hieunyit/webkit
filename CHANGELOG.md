@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- Guide `docs/guides/dev-loop.md`: the daily development loop (dependencies, server, web, code generation, tests, gates, new plugin).
 - Guide `docs/guides/module-vs-plugin.md`: when to write a plain module and when a plugin.
 - `make docs-check` (CI) now fails when reader-facing docs (README, SECURITY, ARCHITECTURE, runbook, `docs/guides`, `docs/ai`, `docs/reference`) carry internal task, batch or review IDs; the remaining ones were removed.
 - `batch.Spec.Reapplicable` (opt-in): past 48 objects, the batch shares at most 12 group savepoints so its transaction keeps under PostgreSQL's 64 cached subtransactions; when an object of a group fails, the group's successful objects are applied again, so `Apply` must change state only through `tx` (or `batch.AfterCommit`) and be deterministic under `Spec.Lock`. Set on the core user, role binding and job batches and on the inventory plugin (B7-L).
@@ -108,6 +109,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Advance notice: the next major release will default `config.strict` to `true` (it stays `false` for now). Set `WEBKIT_CONFIG_STRICT=true` today to find unknown, dead or weak configuration keys early.
+- `testkit.ResetModuleSchema` (and so `NewWithDB`/`NewWithDBContract`) now applies the same guard as the other destructive test resets: it drops a module schema only on a database whose name contains `test` as a whole word, or with `WEBKIT_TEST_ALLOW_DROP=1`.
 - `POST /groups/{group_id}/members:batchAdd` sets `batch.Spec.Reapplicable`, so a batch of up to 200 members, its manager notifications included, no longer overflows PostgreSQL's subtransaction cache. Its `Spec.Lock` now locks the group, the users (`FOR SHARE`) and their existing memberships in id order, and the per-user checks (active user, anti-escalation, term cap) read through the batch transaction under those locks: a user disabled concurrently is either refused or disabled after the batch, never left as a member. A group deleted after the request started now answers 404 before any member is added. The summary notification to member managers is sent under one savepoint (one per manager only when a send fails). `POST /groups/{group_id}/members` runs the same checks in its insert transaction after locking the group and the user. Results, audit entries and denials are unchanged.
 - Page-token signing keys of core lists (pagination, roles, users, groups) and storage download links now read one source, `keys.page_token` of the loaded configuration (set from env `WEBKIT_KEYS_PAGE_TOKEN`), so its startup validation and length warning cover all of them; no behaviour change (B7-P).
 - `testkit.ConnectDB` also accepts the deprecated `WEBKIT_TEST_DB_URL` alias, and fails instead of skipping when `WEBKIT_TEST_REQUIRE_DB=1` and no database URL is set.
@@ -321,6 +324,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Migration notes
 
+- Tests using `testkit` on a database whose name lacks `test`: rename the database or set `WEBKIT_TEST_ALLOW_DROP=1`.
 - `202612290800` only runs `ALTER FUNCTION ... SET plan_cache_mode = force_custom_plan` on `core_api.stats_logins_range` and `core_api.stats_audit_range` (no table lock, signature and grants unchanged); an older binary works with it.
 - Helm: if your values already set `config.observability.tracing.enabled: true`, the upgrade starts exporting traces. Use an OTLP/HTTP endpoint and open `networkPolicy.egress.otel`; a port you set there explicitly (for example 4317) is kept.
 - `202612290702` chỉ thay thân `core.plugin_approved_list`; `202612290703` chạy `ALTER TABLE core.machine_tx_proofs SET UNLOGGED`: bảng nhỏ nên viết lại tức thì, nhưng cần khoá ACCESS EXCLUSIVE; thời gian chờ khoá bị chặn bởi `db.migrate_lock_timeout` (mặc định 5s), sau một transaction dài trên bảng migration lỗi 55P03 và chạy lại được, không làm request máy xếp hàng. Đừng tắt timeout này khi chạy. Cả hai an toàn khi rolling deploy. Sau crash hoặc failover bảng proof rỗng: request máy đang chạy lúc đó bị từ chối, request sau bình thường.
