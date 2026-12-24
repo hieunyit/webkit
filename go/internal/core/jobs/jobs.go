@@ -907,6 +907,48 @@ func (s *Service) TickSchedules(ctx context.Context) (int, error) {
 	return count, nil
 }
 
+// scheduleTickOffset is how long after a minute boundary the cron loop ticks: cron slots are whole minutes, and the
+// offset absorbs timer wake-up jitter and small clock differences between replicas (a replica whose clock is behind
+// by more than this finds the slot already claimed by another, or at its next tick).
+const scheduleTickOffset = 250 * time.Millisecond
+
+// scheduleRetryAfter is how soon a failed tick is retried instead of waiting for the next minute.
+const scheduleRetryAfter = 5 * time.Second
+
+// nextScheduleTick returns how long to wait from now until the next tick: the next minute boundary plus
+// scheduleTickOffset, or at most scheduleRetryAfter after a failed tick. The wait never exceeds one minute, so a slot
+// a tick missed (clock jump, suspended process, failed tick) is caught by the next one: ClaimDueSchedule takes every
+// row due at or before now.
+func nextScheduleTick(now time.Time, failed bool) time.Duration {
+	next := now.Truncate(time.Minute).Add(scheduleTickOffset)
+	if !next.After(now) {
+		next = next.Add(time.Minute)
+	}
+	wait := next.Sub(now)
+	if failed {
+		wait = min(wait, scheduleRetryAfter)
+	}
+	return wait
+}
+
+// runSchedules is the cron loop: one TickSchedules at start (catch-up after downtime) and then one just after every
+// minute boundary, so a slot is queued scheduleTickOffset after it is due on every replica, whatever the process start
+// time. One tick per minute per replica (the loop used to tick every 15 s); concurrent replicas still claim each
+// schedule row once (SKIP LOCKED) and the slot key dedupes the job. after is time.After (tests pass a fake).
+func (s *Service) runSchedules(ctx context.Context, after func(time.Duration) <-chan time.Time) {
+	for ctx.Err() == nil {
+		_, err := s.TickSchedules(ctx)
+		if err != nil && ctx.Err() == nil {
+			s.logger().Error("tick schedules failed", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-after(nextScheduleTick(s.now(), err != nil)):
+		}
+	}
+}
+
 // logUnknownSchedules warns about due schedule rows outside names. It never fails the tick: it is diagnostics only.
 func (s *Service) logUnknownSchedules(ctx context.Context, now time.Time, names []string) {
 	unknown, err := store.New(s.DB).ListUnregisteredDueSchedules(ctx, store.ListUnregisteredDueSchedulesParams{Now: now, Names: names})
@@ -1247,21 +1289,7 @@ func (m *Module) Run(ctx context.Context) error {
 	wg.Add(1)
 	go func() { defer wg.Done(); m.svc.RunReclaim(ctx) }()
 	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		t := time.NewTicker(15 * time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if _, err := m.svc.TickSchedules(ctx); err != nil && ctx.Err() == nil {
-					m.svc.logger().Error("tick schedules failed", "err", err)
-				}
-			}
-		}
-	}()
+	go func() { defer wg.Done(); m.svc.runSchedules(ctx, time.After) }()
 	wg.Wait()
 	return nil
 }
