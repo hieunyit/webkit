@@ -19,6 +19,12 @@ import (
 
 func timeoutApp(t *testing.T, pool *pgxpool.Pool, m demoMod) *jobs.Service {
 	t.Helper()
+	svc, _ := buildJobs(t, pool, m)
+	return svc
+}
+
+func buildJobs(t *testing.T, pool *pgxpool.Pool, m demoMod) (*jobs.Service, *jobs.Module) {
+	t.Helper()
 	jm := jobs.New()
 	app := webkit.New(&config.Config{}).UseCore(jm).Use(m).SetDeps(func(d *module.Deps) {
 		d.DB, d.Tx = pool, db.Tx{Pool: pool}
@@ -27,7 +33,7 @@ func timeoutApp(t *testing.T, pool *pgxpool.Pool, m demoMod) *jobs.Service {
 	if err := app.Build(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	return jm.Service()
+	return jm.Service(), jm
 }
 
 // hang blocks until the context is cancelled; after 3s it gives up and succeeds, so a missing timeout shows up as a

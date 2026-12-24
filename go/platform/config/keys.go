@@ -143,6 +143,7 @@ var keyRows = []struct{ key, kind, def, desc string }{
 
 	{"jobs.concurrency", KindInt, "4", "job workers per pod"},
 	{"jobs.handler_timeout", KindDuration, "0", "default timeout of job and event handlers; 0 = none (handlers may set their own)"},
+	{"events.concurrency", KindInt, "1", "event dispatchers per pod; only unordered subscriptions run in parallel with each other"},
 
 	{"storage.backend", KindString, "db", "db or s3"},
 	{"storage.s3.endpoint", KindString, "", "S3 endpoint"},
