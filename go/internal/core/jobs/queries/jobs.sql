@@ -51,6 +51,9 @@ LIMIT 1;
 -- name: ClaimJobForRedisDispatch :one
 -- The job row is the durable outbox. Timestamp leases prevent pods from repeatedly publishing the same due job;
 -- stale timestamps are re-published after Redis restart/data loss. Duplicate messages are fenced by ClaimDueJob.
+-- @claimed_at is the claim's stamp: back-dated so that a claim whose publish is never confirmed (the dispatcher died
+-- between claim and publish) goes stale after the short claim timeout; ConfirmJobRedisDispatch moves it to the publish
+-- time, which keeps the long redispatch window for a job that is on the stream.
 WITH candidate AS (
     SELECT jobs.id FROM core.jobs AS jobs
     WHERE jobs.status = 'queued' AND jobs.run_at <= @now
@@ -60,9 +63,15 @@ WITH candidate AS (
     FOR UPDATE SKIP LOCKED
     LIMIT 1
 )
-UPDATE core.jobs AS j SET redis_published_at = @now::timestamptz
+UPDATE core.jobs AS j SET redis_published_at = @claimed_at::timestamptz
 FROM candidate AS c WHERE j.id = c.id
 RETURNING j.id;
+
+-- name: ConfirmJobRedisDispatch :execrows
+-- The publish of the claim stamped @claimed_at succeeded: the job is on the stream until @published_at plus the
+-- redispatch window. A claim taken over meanwhile (another stamp) or a job no longer queued is left alone.
+UPDATE core.jobs SET redis_published_at = @published_at::timestamptz
+WHERE id = @id AND status = 'queued' AND redis_published_at = @claimed_at::timestamptz;
 
 -- name: ResetJobRedisDispatch :execrows
 UPDATE core.jobs SET redis_published_at = NULL

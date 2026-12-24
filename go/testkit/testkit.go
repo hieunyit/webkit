@@ -22,6 +22,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/reporting"
 	"github.com/hieunyit/webkit/go/internal/migrations"
 	"github.com/hieunyit/webkit/go/internal/testdb"
+	"github.com/hieunyit/webkit/go/internal/webkithook"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -214,9 +215,11 @@ func newWithDB(t *testing.T, authz Authz, specs []string, mods []module.Module) 
 					next.ServeHTTP(w, r)
 				})
 			},
-			idempotency.Middleware(idempotency.NewPGStore(pool)),
 		).
 		SetDeps(func(d *module.Deps) { d.DB, d.Tx, d.Authz = pool, db.Tx{Pool: pool}, authz })
+	// Idempotency-Key per route, inside the permission guard, as Serve installs it: route options such as
+	// module.NoReplayStore and TransactionalReplay behave as in production.
+	webkithook.SetRouteIdempotency(app, idempotency.Middleware(idempotency.NewPGStore(pool)))
 	if err := app.Build(context.Background()); err != nil {
 		t.Fatalf("testkit build: %v", err)
 	}

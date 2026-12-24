@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
@@ -37,6 +38,8 @@ const (
 
 	// headerBodyOmitted marks a stored record whose response exceeded Options.MaxResponse (never sent to a client).
 	headerBodyOmitted = "X-Idempotency-Body-Omitted"
+	// headerNotStored marks the completion of a module.NoReplayStore route: no response was kept (never sent to a client).
+	headerNotStored = "X-Idempotency-Not-Stored"
 )
 
 type Status string
@@ -298,7 +301,8 @@ func (m *MemoryStore) Cleanup(_ context.Context, now time.Time) (int64, error) {
 	return n, nil
 }
 
-// secretPathSuffixes are the routes whose 2xx responses contain one-time secrets (SECREV-M1).
+// secretPathSuffixes are the routes whose 2xx responses contain one-time secrets (SECREV-M1). The core routes also set
+// module.NoReplayStore (COR-12), which takes precedence; the list stays as defence in depth for routes without it.
 var secretPathSuffixes = []string{"/api-tokens", "/scim-tokens", "/tokens", "/mfa-factors", "/recovery-codes:regenerate"}
 
 // carriesSecret reports whether the response must not be stored: only the known secret-issuing routes (W4: a bare
@@ -431,6 +435,11 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 					apierr.Write(w, r, apierr.IdempotencyKeyInProgress())
 					return
 				}
+				if existing.ResponseHeaders.Get(headerNotStored) != "" {
+					apierr.Write(w, r, apierr.IdempotencyKeyReused().
+						WithDetail("The request with this key already completed; its response is not stored for replay. Use a new key to run it again"))
+					return
+				}
 				if existing.ResponseHeaders.Get(headerBodyOmitted) != "" {
 					apierr.Write(w, r, apierr.IdempotencyKeyReused().
 						WithDetail("The request with this key already completed; its response was too large to be replayed"))
@@ -487,11 +496,24 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			finCtx, finCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 			defer finCancel()
 			completed = true
+			noStore := actorctx.NoReplayStore(r.Context())
+			// The markers are the middleware's own: a handler setting them must not change how its key replays.
+			rec.header.Del(headerBodyOmitted)
+			rec.header.Del(headerNotStored)
 			switch {
 			case status >= 500 || status == http.StatusUnauthorized || status == http.StatusForbidden ||
-				status == http.StatusTooManyRequests || carriesSecret(r, rec.header):
-				// SECREV-M1: never persist responses that carry one-time secrets (API tokens, TOTP secrets, recovery
-				// codes). The in-progress marker is dropped, so a retry re-executes instead of replaying a stored secret.
+				status == http.StatusTooManyRequests:
+				_ = abort(finCtx, caller, key)
+			case noStore && status >= 200 && status < 300:
+				// COR-12: a module.NoReplayStore route records only that the key completed and its status, never the
+				// response headers or body, so a retry with this key answers 422 instead of replaying a secret or
+				// minting another one.
+				_ = complete(finCtx, caller, key, status, http.Header{headerNotStored: {"1"}}, nil, now.Add(cfg.TTL))
+			case noStore || carriesSecret(r, rec.header):
+				// A failed NoReplayStore request ran nothing worth guarding: drop the key so a retry runs again.
+				// SECREV-M1 (defence in depth for routes without the option): never persist responses that carry
+				// one-time secrets (API tokens, TOTP secrets, recovery codes). The in-progress marker is dropped, so a
+				// retry re-executes instead of replaying a stored secret.
 				_ = abort(finCtx, caller, key)
 			case rec.streamed:
 				_ = complete(finCtx, caller, key, status, http.Header{headerBodyOmitted: {"1"}}, nil, now.Add(cfg.TTL))
@@ -656,7 +678,8 @@ func cloneReplayHeaders(h http.Header) http.Header {
 	for k, vals := range h {
 		lk := strings.ToLower(k)
 		switch lk {
-		case "content-type", "location", "etag", "cache-control", "allow", "retry-after", "www-authenticate", strings.ToLower(headerBodyOmitted):
+		case "content-type", "location", "etag", "cache-control", "allow", "retry-after", "www-authenticate",
+			strings.ToLower(headerBodyOmitted), strings.ToLower(headerNotStored):
 			cp := make([]string, len(vals))
 			copy(cp, vals)
 			out[k] = cp

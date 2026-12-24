@@ -89,6 +89,12 @@ type Service struct {
 	ListenURL string
 	// Redis is an at-least-once worker transport. PostgreSQL remains the transactional producer and canonical status store.
 	Redis *rediskit.Client
+	// RedisRedispatchAfter is jobs.redis_redispatch_after: a job published to Redis and still queued after this long is
+	// published again (Redis lost the entry). Default 1m.
+	RedisRedispatchAfter time.Duration
+	// RedisClaimTimeout is jobs.redis_dispatch_claim_timeout: a publish claim not confirmed within this long (the
+	// dispatcher stopped between claim and publish) is taken over by another dispatcher. Default 5s.
+	RedisClaimTimeout time.Duration
 
 	wake atomic.Pointer[waker]
 
@@ -474,29 +480,57 @@ func (s *Service) ReclaimLeases(ctx context.Context) error {
 	return nil
 }
 
-const redisDispatchRecovery = time.Minute
+const (
+	defaultRedisRedispatchAfter = time.Minute
+	defaultRedisClaimTimeout    = 5 * time.Second
+)
+
+// redisDispatchWindows returns the redispatch window of a published job and the (shorter) timeout of a publish claim.
+func (s *Service) redisDispatchWindows() (redispatch, claim time.Duration) {
+	redispatch, claim = s.RedisRedispatchAfter, s.RedisClaimTimeout
+	if redispatch <= 0 {
+		redispatch = defaultRedisRedispatchAfter
+	}
+	if claim <= 0 {
+		claim = defaultRedisClaimTimeout
+	}
+	return redispatch, min(claim, redispatch)
+}
+
+// warnRedisDispatchConfig logs the Redis dispatch windows that redisDispatchWindows replaces: a value <= 0 (the default
+// is used) and a claim timeout longer than the redispatch window (capped to it).
+func (s *Service) warnRedisDispatchConfig() {
+	if s.RedisRedispatchAfter <= 0 {
+		s.logger().Warn("jobs.redis_redispatch_after must be positive; using the default", "value", s.RedisRedispatchAfter, "duration", defaultRedisRedispatchAfter)
+	}
+	if s.RedisClaimTimeout <= 0 {
+		s.logger().Warn("jobs.redis_dispatch_claim_timeout must be positive; using the default", "value", s.RedisClaimTimeout, "duration", defaultRedisClaimTimeout)
+	}
+	if redispatch, claim := s.redisDispatchWindows(); s.RedisClaimTimeout > redispatch {
+		s.logger().Warn("jobs.redis_dispatch_claim_timeout exceeds jobs.redis_redispatch_after; capped to it", "value", s.RedisClaimTimeout, "limit", claim)
+	}
+}
 
 // DispatchRedisOnce publishes one due PostgreSQL job to Redis. The jobs row is the durable outbox: a stale publish
 // timestamp is retried after Redis loss, while the PostgreSQL claim token prevents duplicate execution.
+//
+// The publish is claimed, then confirmed. A claim that is never confirmed (the dispatcher was killed between claim and
+// publish) is taken over after RedisClaimTimeout; a confirmed publish is retried only after RedisRedispatchAfter, so a
+// backlog on the stream is not published again and again. Either way a second stream entry is harmless: a worker runs
+// a job only through ClaimDueJob (queued -> running under a row lock, fenced by worker and attempt), so the job runs at
+// most once per claim and the extra entry is acknowledged without running anything.
 func (s *Service) DispatchRedisOnce(ctx context.Context) (bool, error) {
 	if s.Redis == nil {
 		return false, nil
 	}
-	now := s.now().UTC().Truncate(time.Microsecond)
-	skipJobs, _ := s.skipLists()
-	id, err := store.New(s.DB).ClaimJobForRedisDispatch(ctx, store.ClaimJobForRedisDispatchParams{
-		Now: now, RetryBefore: now.Add(-redisDispatchRecovery), SkipNames: skipJobs,
-	})
-	if db.IsNoRows(err) {
-		return false, nil
-	}
-	if err != nil {
+	id, claimedAt, ok, err := s.claimRedisDispatch(ctx)
+	if !ok || err != nil {
 		return false, err
 	}
 	if err := s.Redis.PublishJob(ctx, id.String()); err != nil {
 		resetCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
-		_, resetErr := store.New(s.DB).ResetJobRedisDispatch(resetCtx, store.ResetJobRedisDispatchParams{ID: id, AttemptAt: now})
+		_, resetErr := store.New(s.DB).ResetJobRedisDispatch(resetCtx, store.ResetJobRedisDispatchParams{ID: id, AttemptAt: claimedAt})
 		besteffort.Do(resetCtx, besteffort.OpHousekeeping, resetErr, "kind", "job_dispatch_reset", "job_id", id.String())
 		// worked=false: the loop waits for the next poll instead of claiming and resetting the same job in a hot loop.
 		// An outage is reported by the Redis metrics and alert; the workers keep running the job from PostgreSQL.
@@ -505,10 +539,37 @@ func (s *Service) DispatchRedisOnce(ctx context.Context) (bool, error) {
 		}
 		return false, err
 	}
+	// Not cancelled with ctx: an entry on the stream whose confirmation is lost is only published again (harmless).
+	confirmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	_, confirmErr := store.New(s.DB).ConfirmJobRedisDispatch(confirmCtx, store.ConfirmJobRedisDispatchParams{
+		ID: id, ClaimedAt: claimedAt, PublishedAt: s.now().UTC().Truncate(time.Microsecond),
+	})
+	besteffort.Do(confirmCtx, besteffort.OpHousekeeping, confirmErr, "kind", "job_dispatch_confirm", "job_id", id.String())
 	if w := s.wake.Load(); w != nil {
 		w.jobs.Broadcast()
 	}
 	return true, nil
+}
+
+// claimRedisDispatch takes the publish claim of one due job and returns its stamp. ok=false: nothing to publish.
+// A row is claimable when its stamp is at or before now-redispatch; the claim stamp is back-dated by
+// redispatch-claim, so an unconfirmed claim is claimable again claim after it was taken.
+func (s *Service) claimRedisDispatch(ctx context.Context) (id uuid.UUID, claimedAt time.Time, ok bool, err error) {
+	now := s.now().UTC().Truncate(time.Microsecond)
+	redispatch, claim := s.redisDispatchWindows()
+	claimedAt = now.Add(claim - redispatch).Truncate(time.Microsecond)
+	skipJobs, _ := s.skipLists()
+	id, err = store.New(s.DB).ClaimJobForRedisDispatch(ctx, store.ClaimJobForRedisDispatchParams{
+		Now: now, RetryBefore: now.Add(-redispatch), ClaimedAt: claimedAt, SkipNames: skipJobs,
+	})
+	if db.IsNoRows(err) {
+		return uuid.Nil, claimedAt, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, claimedAt, false, err
+	}
+	return id, claimedAt, true, nil
 }
 
 // ProcessRedisOnce consumes at most one Redis stream entry. On Redis failure it falls back to PostgreSQL polling;
@@ -907,6 +968,48 @@ func (s *Service) TickSchedules(ctx context.Context) (int, error) {
 	return count, nil
 }
 
+// scheduleTickOffset is how long after a minute boundary the cron loop ticks: cron slots are whole minutes, and the
+// offset absorbs timer wake-up jitter and small clock differences between replicas (a replica whose clock is behind
+// by more than this finds the slot already claimed by another, or at its next tick).
+const scheduleTickOffset = 250 * time.Millisecond
+
+// scheduleRetryAfter is how soon a failed tick is retried instead of waiting for the next minute.
+const scheduleRetryAfter = 5 * time.Second
+
+// nextScheduleTick returns how long to wait from now until the next tick: the next minute boundary plus
+// scheduleTickOffset, or at most scheduleRetryAfter after a failed tick. The wait never exceeds one minute, so a slot
+// a tick missed (clock jump, suspended process, failed tick) is caught by the next one: ClaimDueSchedule takes every
+// row due at or before now.
+func nextScheduleTick(now time.Time, failed bool) time.Duration {
+	next := now.Truncate(time.Minute).Add(scheduleTickOffset)
+	if !next.After(now) {
+		next = next.Add(time.Minute)
+	}
+	wait := next.Sub(now)
+	if failed {
+		wait = min(wait, scheduleRetryAfter)
+	}
+	return wait
+}
+
+// runSchedules is the cron loop: one TickSchedules at start (catch-up after downtime) and then one just after every
+// minute boundary, so a slot is queued scheduleTickOffset after it is due on every replica, whatever the process start
+// time. One tick per minute per replica (the loop used to tick every 15 s); concurrent replicas still claim each
+// schedule row once (SKIP LOCKED) and the slot key dedupes the job. after is time.After (tests pass a fake).
+func (s *Service) runSchedules(ctx context.Context, after func(time.Duration) <-chan time.Time) {
+	for ctx.Err() == nil {
+		_, err := s.TickSchedules(ctx)
+		if err != nil && ctx.Err() == nil {
+			s.logger().Error("tick schedules failed", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-after(nextScheduleTick(s.now(), err != nil)):
+		}
+	}
+}
+
 // logUnknownSchedules warns about due schedule rows outside names. It never fails the tick: it is diagnostics only.
 func (s *Service) logUnknownSchedules(ctx context.Context, now time.Time, names []string) {
 	unknown, err := store.New(s.DB).ListUnregisteredDueSchedules(ctx, store.ListUnregisteredDueSchedulesParams{Now: now, Names: names})
@@ -1155,6 +1258,9 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 		m.svc.HandlerTimeout = root.Duration("jobs.handler_timeout", 0)
 		m.svc.EventConcurrency = root.Int("events.concurrency", 1)
 		m.svc.ListenURL = root.DB.ListenURL
+		m.svc.RedisRedispatchAfter = root.Duration("jobs.redis_redispatch_after", defaultRedisRedispatchAfter)
+		m.svc.RedisClaimTimeout = root.Duration("jobs.redis_dispatch_claim_timeout", defaultRedisClaimTimeout)
+		m.svc.warnRedisDispatchConfig()
 	}
 	if d.DB != nil {
 		if err := m.svc.SyncSchedules(ctx); err != nil {
@@ -1247,21 +1353,7 @@ func (m *Module) Run(ctx context.Context) error {
 	wg.Add(1)
 	go func() { defer wg.Done(); m.svc.RunReclaim(ctx) }()
 	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		t := time.NewTicker(15 * time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if _, err := m.svc.TickSchedules(ctx); err != nil && ctx.Err() == nil {
-					m.svc.logger().Error("tick schedules failed", "err", err)
-				}
-			}
-		}
-	}()
+	go func() { defer wg.Done(); m.svc.runSchedules(ctx, time.After) }()
 	wg.Wait()
 	return nil
 }

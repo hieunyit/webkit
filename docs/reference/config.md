@@ -120,6 +120,8 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 |---|---|---|---|---|---|
 | `jobs.concurrency` | `WEBKIT_JOBS_CONCURRENCY` | int | `4` |  | job workers per pod |
 | `jobs.handler_timeout` | `WEBKIT_JOBS_HANDLER_TIMEOUT` | duration | `0` |  | default timeout of job and event handlers; 0 = none (handlers may set their own) |
+| `jobs.redis_dispatch_claim_timeout` | `WEBKIT_JOBS_REDIS_DISPATCH_CLAIM_TIMEOUT` | duration | `5s` |  | Redis transport: a publish claim not confirmed within this long (dispatcher stopped) is taken over by another pod; capped to jobs.redis_redispatch_after; pod clocks must agree within it, otherwise a job may be published twice (it still runs once) |
+| `jobs.redis_redispatch_after` | `WEBKIT_JOBS_REDIS_REDISPATCH_AFTER` | duration | `1m` |  | Redis transport: a job published to the stream and still queued after this long is published again |
 
 ### keys
 

@@ -37,6 +37,20 @@ func TransactionalReplay(ctx context.Context) bool {
 	return enabled
 }
 
+type noReplayStoreKey struct{}
+
+// WithNoReplayStore marks a request of a module.NoReplayStore route: the idempotency middleware keeps the key but never
+// the response. Only the router sets it.
+func WithNoReplayStore(ctx context.Context) context.Context {
+	return context.WithValue(ctx, noReplayStoreKey{}, true)
+}
+
+// NoReplayStore reports whether the route of the request opted out of storing its response (module.NoReplayStore).
+func NoReplayStore(ctx context.Context) bool {
+	enabled, _ := ctx.Value(noReplayStoreKey{}).(bool)
+	return enabled
+}
+
 func WithPlugin(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, routeKey{}, id)
 }
