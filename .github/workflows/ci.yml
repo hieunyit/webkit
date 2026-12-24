@@ -274,7 +274,6 @@ jobs:
         env:
           WEBKIT_TEST_REDIS: redis://localhost:6379/0
           WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
-          WEBKIT_TEST_DB_URL: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
           # TST-02: the service-container database is called "webkit" but is disposable; without this flag the
           # testdb guard refuses DROP SCHEMA on any database whose name does not match (^|_)test($|_).
           WEBKIT_TEST_ALLOW_DROP: "1"

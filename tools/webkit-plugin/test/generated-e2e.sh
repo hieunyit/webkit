@@ -28,7 +28,7 @@ npx --yes @stoplight/spectral-cli lint --ruleset api/.spectral.yaml "plugins/$id
 
 echo "== go vet + tests (Postgres, responses checked against the plugin spec)"
 go vet "./plugins/$id/..." "./plugins/${id}_dir/..."
-WEBKIT_TEST_DB_URL=$WEBKIT_TEST_DB go test -count=1 -p 1 "./plugins/$id/..." "./plugins/${id}_dir/..."
+go test -count=1 -p 1 "./plugins/$id/..." "./plugins/${id}_dir/..."
 go build -o /dev/null ./cmd/server
 
 echo "== webkit-plugin check"
