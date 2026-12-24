@@ -4,9 +4,9 @@ package iam
 
 import (
 	"context"
-	"os"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/internal/platform/keys"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
@@ -205,7 +205,7 @@ func (m *Module) Init(_ context.Context, d module.Deps) error {
 	if len(m.breakGlass) > 0 {
 		m.svc.BreakGlass = m.breakGlass
 	}
-	if k := os.Getenv("WEBKIT_KEYS_PAGE_TOKEN"); k != "" {
+	if k := keys.PageToken(); k != "" { // keys.page_token (B7-P)
 		m.svc.PageKey = []byte("iam:" + k)
 	}
 	return nil

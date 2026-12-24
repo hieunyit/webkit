@@ -7,12 +7,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	"github.com/hieunyit/webkit/go/internal/platform/keys"
 	"github.com/hieunyit/webkit/go/internal/platform/listrows"
 )
 
@@ -25,9 +25,10 @@ type offsetCursor struct {
 	Filter string `json:"f"`
 }
 
-// KeyFor derives the signing key of a module's page tokens from WEBKIT_KEYS_PAGE_TOKEN (a dev-only constant when unset).
+// KeyFor derives the signing key of a module's page tokens from keys.page_token (env WEBKIT_KEYS_PAGE_TOKEN; a
+// dev-only constant when unset).
 func KeyFor(module string) []byte {
-	if k := os.Getenv("WEBKIT_KEYS_PAGE_TOKEN"); k != "" {
+	if k := keys.PageToken(); k != "" {
 		return []byte(module + ":" + k)
 	}
 	return []byte("webkit-" + module + "-page-key")
