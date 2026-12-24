@@ -175,6 +175,10 @@ type machineHarness struct {
 	srv *httptest.Server
 	// between, when set, runs after the request authenticated and before the plugin transaction asks machine_require.
 	between func()
+	// inTx, when set, runs in the plugin transaction before RequireInTx (the domain work of a runner endpoint).
+	inTx func(context.Context, pgx.Tx) error
+	// held, when set, runs in the plugin transaction after RequireInTx succeeded, before the commit.
+	held func()
 }
 
 type credential struct {
@@ -200,8 +204,18 @@ func newMachineHarness(t *testing.T) *machineHarness {
 			m.between()
 		}
 		if err := g.deps.Tx.WithTx(r.Context(), func(tx pgx.Tx) error {
-			_, err := g.deps.Machines.RequireInTx(r.Context(), tx, intent)
-			return err
+			if m.inTx != nil {
+				if err := m.inTx(r.Context(), tx); err != nil {
+					return err
+				}
+			}
+			if _, err := g.deps.Machines.RequireInTx(r.Context(), tx, intent); err != nil {
+				return err
+			}
+			if m.held != nil {
+				m.held()
+			}
+			return nil
 		}); err != nil {
 			w.WriteHeader(403)
 		}

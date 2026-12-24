@@ -135,8 +135,11 @@ certificate and matching `wkmt_` bearer as one generation before using it.
 
 Register machine POSTs with `module.MachineOnly("<plugin>:runner")`. After locking the target records and
 writing the domain audit entry, call `Deps.Machines.RequireInTx` with the exact runner, scope, environment and
-protocol as the final gate. The host checks the TLS leaf and bearer together and holds credential, IAM and
-permission locks through commit. A machine endpoint always processes duplicates through its transaction.
+protocol as the final gate. The host checks the TLS leaf and bearer together. `core_api.machine_require` locks the
+credential row through commit and reads the plugin, IAM and permission rows after taking that lock; every change that
+would refuse the credential (revocation, disabled account or owner, binding, role permission, permission, grant or
+plugin state) locks or revokes that credential row through a trigger, so it waits for the open transaction, or the
+transaction sees it. A machine endpoint always processes duplicates through its transaction.
 
 After twelve hours, renew the 24-hour credential using a fresh local key and the same request shape at
 `POST /api/v1/auth/machine-renewals`, presenting the current client certificate and bearer. A committed exchange
