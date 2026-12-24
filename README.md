@@ -237,5 +237,4 @@ Makefile             build/test/lint/gen-api qua Docker
 
 ## Giấy phép
 
-Repo này **chưa được cấp phép**: chưa có file `LICENSE`, và chủ dự án chưa chọn giấy phép. Việc mã nguồn đọc được
-không cấp cho bạn quyền sử dụng, sửa đổi hay phân phối lại.
+Phát hành theo giấy phép [MIT](LICENSE).

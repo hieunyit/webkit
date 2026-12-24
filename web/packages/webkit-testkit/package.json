@@ -2,7 +2,7 @@
   "name": "@hieunyit/webkit-testkit",
   "version": "1.0.0",
   "description": "webkit test helpers for React apps built on @hieunyit/webkit-app",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hieunyit/webkit.git",

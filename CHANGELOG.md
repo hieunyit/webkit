@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- MIT license (`LICENSE`); the npm packages and the two CLIs declare `"license": "MIT"`.
 - `PATCH /settings` accepts `null` for a `core` or `policies` key: the stored value is removed and the key returns to its default.
 - The SPA build writes Brotli and gzip variants of `index.html` and `assets/*`, and the server picks one by `Accept-Encoding` (PRF-04). API responses are still never compressed.
 - Nightly k6 HTTP measurement (`perf-http-nightly.yml`), recording only, with no latency gate (PRF-10).
