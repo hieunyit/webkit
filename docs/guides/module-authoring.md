@@ -252,9 +252,23 @@ Test: `TestN_11_LogAllowlist`, `TestN_11_AppLoggerAllowlistInProduction`.
 Cách chọn giá trị:
 
 - **Job:** lấy p99 và giá trị lớn nhất của `webkit_job_handler_duration_seconds` (theo `module`) ở môi trường thật, rồi chừa dư vài lần. Histogram này dừng ở 300 s; job dài hơn thì đo từ log hoặc bảng `core.jobs`.
-- **Subscriber event:** mỗi pod chỉ có một dispatcher, nên trần thông lượng là 1 / (ghi sổ + thời gian handler), và một handler chậm làm mọi subscription khác phải chờ. Số đo PRF-11 (máy đang tải nặng, chỉ tham khảo): handler rỗng khoảng 148 event/s, handler 10 ms khoảng 54 event/s; một subscriber ngủ 1 s làm event kế tiếp của subscriber khác chờ hơn 1 s. Vì vậy đặt timeout subscriber ở mức giây; việc lâu hơn thì enqueue job trong subscriber.
-- Giữ timeout subscriber dưới 10 phút: sau mốc đó delivery bị coi là kẹt và replica khác có thể nhận lại.
+- **Subscriber event:** mặc định mỗi pod chỉ có một dispatcher (xem mục dưới), nên trần thông lượng là 1 / (ghi sổ + thời gian handler), và một handler chậm làm mọi subscription khác phải chờ. Số đo PRF-11 (máy đang tải nặng, chỉ tham khảo): handler rỗng khoảng 148 event/s, handler 10 ms khoảng 54 event/s; một subscriber ngủ 1 s làm event kế tiếp của subscriber khác chờ hơn 1 s. Vì vậy đặt timeout subscriber ở mức giây; việc lâu hơn thì enqueue job trong subscriber.
+- Khi handler còn chạy, dispatcher gia hạn lease của delivery, nên replica khác không nhận lại nó; lease 10 phút chỉ áp cho delivery của process đã dừng hoặc mất kết nối DB. Handler treo và bỏ qua `ctx` giữ delivery tới khi process khởi động lại.
+- Handler của plugin phải chờ slot worker của plugin (`limits.job_workers`) khi các slot đã bận. Thời gian chờ này tính vào timeout.
 - Subscriber chưa có metric thời gian chạy; đo bằng metric hoặc trace của chính handler trước khi đặt giá trị sát.
+
+## Nhiều dispatcher event (COR-11)
+
+`events.concurrency` (env `WEBKIT_EVENTS_CONCURRENCY`, mặc định `1`) là số dispatcher mỗi pod. Chỉ tăng nó thôi thì chưa đủ để chạy song song: subscription phải khai thêm `Unordered`.
+
+```go
+{Name: "inventory.index_resource", Event: "inventory.resource.created", Unordered: true, Handle: h} // module.Subscription
+```
+
+- Subscription không khai `Unordered` dùng chung một làn: mỗi process chạy nhiều nhất một delivery loại này tại một thời điểm, theo thứ tự `next_attempt_at` như khi chỉ có một dispatcher. Giữa nhiều replica (và khi delivery bị retry) vốn không có bảo đảm thứ tự.
+- Subscription `Unordered` chạy song song với subscription khác và với chính nó, tối đa `events.concurrency - 1` delivery, để một subscriber treo không chiếm hết dispatcher. Với `events.concurrency: 2`, một subscription `Unordered` vẫn chỉ chạy một delivery mỗi lúc. Handler phải idempotent và không phụ thuộc thứ tự.
+- Giới hạn trên là cho một subscription. Nhiều subscriber treo cùng lúc vẫn có thể chiếm hết dispatcher, nên giữ timeout.
+- Mỗi dispatcher đang chạy handler có thể dùng kết nối DB: `db.max_conns` phải đủ cho `jobs.concurrency`, `events.concurrency` và request.
 
 ## Tiền điều kiện của route: `module.MergePatch()`, `module.RequireIfMatch()` (L4)
 

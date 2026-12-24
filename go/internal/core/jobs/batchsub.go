@@ -81,8 +81,10 @@ func (s *Service) dispatchBatch(ctx context.Context, tx pgx.Tx, subName string, 
 	if gate != nil && gate.IsPlugin(mod) { // P5: a plugin's batch handler runs isolated like its single subscriptions
 		fn = gate.WrapBatch(mod, fn)
 	}
+	held := s.holdDeliveries(ctx, subName, allIDs, now)
 	handleErr := s.runBounded(ctx, timeout, mod, "event", func(ctx context.Context) error { return s.safeBatch(ctx, fn, evs) },
 		"subscription", subName, "events", len(items), "attempt", first.attempt)
+	now = held() // the claim as last renewed
 	// Bookkeeping must survive shutdown so delivered batches are not stuck 'running' for 10m and redelivered.
 	bookCtx, bookCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer bookCancel()

@@ -54,7 +54,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
@@ -448,9 +447,9 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 		batchID = uuid.New()
 	}
 	var hooks []func()
-	audits := &audit.Deferred{} // appended at the end: the audit chain head is taken once, last
-	bctx := context.WithValue(context.WithValue(audit.WithBatchID(ctx, batchID), idKey{}, batchID), afterKey{}, &hooks)
-	bctx = audit.WithDeferred(bctx, audits)
+	audits := &auditport.Deferred{} // appended at the end: the audit chain head is taken once, last
+	bctx := context.WithValue(context.WithValue(auditport.WithBatchID(ctx, batchID), idKey{}, batchID), afterKey{}, &hooks)
+	bctx = auditport.WithDeferred(bctx, audits)
 	perms := []string{}
 	if s.Permission != "" {
 		perms = append(perms, s.Permission)
@@ -657,7 +656,7 @@ func auditDenials(r *http.Request, a module.Audit, log *slog.Logger, targetType 
 		targetType = targetTypeOf(route)
 	}
 	// Not the batch ctx: that one defers audit writes into the (finished) batch transaction.
-	ctx, cancel := context.WithTimeout(audit.WithBatchID(context.WithoutCancel(r.Context()), batchID), 10*time.Second)
+	ctx, cancel := context.WithTimeout(auditport.WithBatchID(context.WithoutCancel(r.Context()), batchID), 10*time.Second)
 	defer cancel()
 	for _, d := range denials {
 		entry := module.AuditEntry{

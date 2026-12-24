@@ -748,3 +748,6 @@ Chi tiết: plugin-contract.md mục R.
 - **Sửa qua API:** patch object được gộp lên đúng giá trị GET đang trả khi giá trị lưu không đọc được (phiên/mật khẩu: phía chặt; khoá khác: mặc định), nên patch một phần từ trang System không ghi ra chính sách lỏng hơn; patch không phải object thay thế giá trị; `null` xoá override.
 - **Claim nhóm của IdP sai dạng** (không phải mảng chuỗi): không cấp nhóm nào, không lấy phần giải mã được; đăng nhập vẫn tiếp tục như trước để IdP gửi một chuỗi đơn không khoá người dùng.
 
+## 2026-12-24 (S6, owner): thu hồi runner theo quyền manage trên scope
+- **Quyết định owner:** giữ nguyên hành vi revoke runner: ai có `<plugin>:manage` trên scope thì thu hồi được mọi runner trong scope đó, không kiểm người sở hữu runner. Lý do: gỡ ngay máy bị lộ hoặc máy của người nghỉ việc mà không cần chủ sở hữu.
+- **Cùng đợt:** `core_api.human_require` kiểm thêm `scope_module` của proof bằng plugin gọi (defence in depth, migration `202612290701`, giữ chữ ký).

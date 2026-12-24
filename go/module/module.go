@@ -108,6 +108,9 @@ type Subscription struct {
 	Handle func(ctx context.Context, e Event) error
 	// Timeout bounds one delivery (or one batch), with the same rules as JobHandler.Timeout.
 	Timeout time.Duration
+	// Unordered allows deliveries of this subscription to run in parallel with each other and with other
+	// subscriptions when events.concurrency > 1. Without it a process runs one ordered delivery at a time.
+	Unordered bool
 }
 
 // Registry is the snapshot of everything contributed by all components, handed to RegistryAware components.

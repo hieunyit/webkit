@@ -40,7 +40,11 @@ describe('R3 UploadField', () => {
       }
       return {};
     };
-    render(withI18n(<UploadField upload={upload} />));
+    // The English core bundle loads lazily and the error text is resolved once, when the upload fails: wait for the
+    // bundle first, otherwise a slow import leaves the Vietnamese fallback on screen.
+    const i18n = createWebkitI18n('en');
+    await waitFor(() => expect(i18n.hasResourceBundle('en', 'core')).toBe(true));
+    render(<I18nextProvider i18n={i18n}><UploadField upload={upload} /></I18nextProvider>);
     await choose(file());
     expect(await screen.findByRole('alert')).toHaveTextContent('This file type is not allowed.');
     fireEvent.click(screen.getByRole('button', { name: 'Retry upload of a.png' }));

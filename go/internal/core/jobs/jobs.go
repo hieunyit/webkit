@@ -96,10 +96,13 @@ type Service struct {
 	unknownSchedMu  sync.Mutex
 	unknownSchedLog map[string]time.Time // schedule rows this build does not register -> when last logged
 	redisGroupReady atomic.Bool
-	// DeliveryLease bounds how long an event delivery may stay 'running' before the dispatcher reclaims it (N2,
-	// default 10m): the dispatcher was killed or the handler hangs. The attempt counts; backoff then applies.
-	DeliveryLease       time.Duration
-	lastDeliveryReclaim atomic.Int64
+	// DeliveryLease is how long an event delivery may stay 'running' without a renewal before it is reclaimed (N2,
+	// default 10m). The dispatcher renews it every lease/3 while the handler runs, so only the deliveries of a
+	// dispatcher that is gone are reclaimed. The attempt counts.
+	DeliveryLease time.Duration
+	lanes         dispatchLanes
+	// EventConcurrency is events.concurrency (COR-11): event dispatchers per process, default 1.
+	EventConcurrency int
 	// HandlerTimeout is jobs.handler_timeout: the timeout of job handlers and subscribers that declare none
 	// (module.JobHandler.Timeout, module.Subscription.Timeout). 0 = none.
 	HandlerTimeout time.Duration
@@ -568,7 +571,7 @@ func redisStepErr(err error) error {
 	return err
 }
 
-const reclaimEvery = 15 * time.Second
+var reclaimEvery = 15 * time.Second
 
 var minHeartbeatInterval = time.Second
 
@@ -692,11 +695,6 @@ func (s *Service) notifyFinished(ctx context.Context, jobID uuid.UUID, kind stri
 // DispatchEventsOnce claims and delivers at most one pending outbox event subscription (JOB-02).
 func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	now := s.now()
-	if last := s.lastDeliveryReclaim.Load(); now.UnixNano()-last >= int64(reclaimEvery) && s.lastDeliveryReclaim.CompareAndSwap(last, now.UnixNano()) {
-		if _, err := s.ReclaimStuckDeliveries(ctx); err != nil {
-			s.logger().Warn("reclaim stuck event deliveries failed", "err", err)
-		}
-	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -704,6 +702,13 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	_, skipSubs := s.skipLists()
+	unlock := func() {}
+	if s.EventConcurrency > 1 {
+		s.lanes.claim.Lock()
+		unlock = sync.OnceFunc(s.lanes.claim.Unlock)
+		defer unlock()
+		skipSubs = append(skipSubs, s.busySubscriptions()...)
+	}
 	row, err := store.New(tx).ClaimDueDelivery(ctx, store.ClaimDueDeliveryParams{Now: now, SkipSubscriptions: skipSubs})
 	if db.IsNoRows(err) {
 		return false, nil
@@ -716,6 +721,10 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	attempt := row.Attempt + 1
 	if err := store.New(tx).StartDelivery(ctx, store.StartDeliveryParams{EventID: ev.ID, Subscription: subName, Attempt: attempt, Now: now}); err != nil {
 		return false, err
+	}
+	if s.EventConcurrency > 1 {
+		defer s.occupy(subName)() // until the outcome is recorded
+		unlock()
 	}
 	s.mu.RLock()
 	bs, isBatch := s.batchSubs[subName]
@@ -732,6 +741,7 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 	mod := s.subModules[subName]
 	s.mu.RUnlock()
 
+	held := s.holdDeliveries(ctx, subName, []uuid.UUID{ev.ID}, now)
 	var handleErr error
 	if !ok || sub.Handle == nil {
 		handleErr = fmt.Errorf("unknown subscription %q", subName)
@@ -739,6 +749,7 @@ func (s *Service) DispatchEventsOnce(ctx context.Context) (bool, error) {
 		handleErr = s.runBounded(ctx, sub.Timeout, mod, "event", func(ctx context.Context) error { return safeHandle(ctx, sub.Handle, ev) },
 			"event_id", ev.ID.String(), "subscription", subName, "attempt", attempt)
 	}
+	now = held() // the claim as last renewed
 
 	// Bookkeeping must survive shutdown so a completed delivery is not left 'running' for 10m and redelivered.
 	bookCtx, bookCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -792,12 +803,15 @@ func safeHandle(ctx context.Context, h func(context.Context, module.Event) error
 // ReclaimStuckDeliveries resets deliveries 'running' for longer than DeliveryLease (default 10m): retried now
 // when attempts remain, failed otherwise. DispatchEventsOnce calls it at most every reclaimEvery.
 func (s *Service) ReclaimStuckDeliveries(ctx context.Context) (int64, error) {
-	lease := s.DeliveryLease
-	if lease <= 0 {
-		lease = 10 * time.Minute
-	}
 	now := s.now()
-	return store.New(s.DB).ReclaimStuckDeliveries(ctx, store.ReclaimStuckDeliveriesParams{Now: now, Cutoff: now.Add(-lease)})
+	return store.New(s.DB).ReclaimStuckDeliveries(ctx, store.ReclaimStuckDeliveriesParams{Now: now, Cutoff: now.Add(-s.deliveryLease())})
+}
+
+func (s *Service) deliveryLease() time.Duration {
+	if s.DeliveryLease <= 0 {
+		return 10 * time.Minute
+	}
+	return s.DeliveryLease
 }
 
 // SyncSchedules ensures all registered cron jobs exist in core.job_schedules.
@@ -1132,6 +1146,7 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	if root := config.RootOf(d.Config); root != nil { // root key jobs.concurrency (not modules.jobs.*)
 		m.svc.Concurrency = root.Int("jobs.concurrency", 4)
 		m.svc.HandlerTimeout = root.Duration("jobs.handler_timeout", 0)
+		m.svc.EventConcurrency = root.Int("events.concurrency", 1)
 		m.svc.ListenURL = root.DB.ListenURL
 	}
 	if d.DB != nil {
@@ -1142,7 +1157,8 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	return nil
 }
 
-// Run implements module.Runner: a pool of job workers (jobs.concurrency), one event dispatcher and a cron/reclaim loop.
+// Run implements module.Runner: a pool of job workers (jobs.concurrency), events.concurrency event dispatchers, the
+// delivery reclaim loop and the cron loop.
 // Idle loops back off exponentially (poll interval up to IdleMax) so an empty queue costs few queries. Run returns after
 // every loop has stopped (W5: the caller closes the DB pool only after that).
 func (m *Module) Run(ctx context.Context) error {
@@ -1217,8 +1233,12 @@ func (m *Module) Run(ctx context.Context) error {
 			})
 		}
 	}
+	for range max(m.svc.EventConcurrency, 1) {
+		wg.Add(1)
+		go loop("event dispatch", chanEvents, m.svc.DispatchEventsOnce)
+	}
 	wg.Add(1)
-	go loop("event dispatch", chanEvents, m.svc.DispatchEventsOnce)
+	go func() { defer wg.Done(); m.svc.RunReclaim(ctx) }()
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
