@@ -162,6 +162,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
   đặt `db.allow_overcommit: true`.
 
 ### Fixed
+
+- `deploy/db-roles.sql` lets the app login switch to `webkit_privacy` (without inheriting it), so the audit anonymisation job works when `WEBKIT_DB_PRIVACY_URL` is unset. Existing databases: run `GRANT webkit_privacy TO webkit_login WITH INHERIT FALSE, SET TRUE;`.
 - Stored data that cannot be read is no longer ignored (CQ-04). A session with unreadable pending data is treated as invalid; confirming an SSO link with an unreadable pending record returns `invalid_state_transition`; an unreadable setting is shown as the value in force (the secure side for the session and password policies, the default otherwise) and user preferences as defaults, logged and counted (`op="stored.decode"`). An IdP groups claim that is not a list of strings now grants no group.
 - An unreadable stored `core.session` or `core.password_policy` no longer falls back to a looser `webkit.yaml` value: MFA is required and the stricter of the configured and built-in limits applies. A session with unreadable pending data is also deleted.
 - `PATCH /settings` repairs an unreadable stored setting: the patch is merged onto the value `GET` shows for the key, so it never stores a looser session or password policy than the one in force (`null` removes the stored value).
