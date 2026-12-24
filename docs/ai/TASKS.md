@@ -27,6 +27,8 @@ Khi đang sửa, chỉ chạy kiểm tra sát thay đổi. Gate đầy đủ đ�
 | Bước chốt, nền tảng | `make lint`, test các package bị ảnh hưởng, `npm --prefix web run verify` khi đổi web |
 | Hoàn tất | PR xanh trên CI. Kiểm tra local không thay CI |
 
+`make test-ci` chạy các lệnh Go của CI (`-race`, độ phủ, benchmark chạy một lần) và cần `WEBKIT_TEST_DB`, `WEBKIT_TEST_REDIS`. Tệp test mới đặt tên theo hành vi ([go/AGENTS.md](../../go/AGENTS.md)).
+
 ## Kiểm tra plugin tại máy
 
 Sau khi [cài dependency CLI](DEVELOPER-MCP.md), chạy lần lượt khi cần chẩn đoán, kiểm tra nhanh hoặc kiểm tra đầy đủ một plugin. Thay `inventory` bằng ID trong manifest.
