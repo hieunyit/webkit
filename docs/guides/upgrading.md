@@ -8,7 +8,7 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 
 ## Checklist trước khi nâng cấp
 
-- [ ] Đã sao lưu database và biết cách khôi phục tới thời điểm ([runbook mục 4](../runbook.md#4-sao-lưu-và-khôi-phục-ops-07-ops-09)).
+- [ ] Đã sao lưu database và biết cách khôi phục tới thời điểm ([runbook mục 4](../runbook.md#4-sao-lưu-và-khôi-phục)).
 - [ ] Đã có Redis, `WEBKIT_REDIS_URL` trong Secret của app và đường mạng tới Redis ([mục 1](#1-redis-là-bắt-buộc)).
 - [ ] Helm: đã có Secret migrate riêng, và `pluginDB.existingSecret` nếu bạn render bằng `helm template` hoặc Argo CD ([mục 2](#2-helm-secret-và-configmap)).
 - [ ] `app.deploy_env` là một giá trị hợp lệ; `policies.inactive_lock_days` là `0` hoặc từ `8` ([mục 3](#3-appdeploy_env-chỉ-nhận-giá-trị-trong-danh-sách), [mục 4](#4-policiesinactive_lock_days-là-0-hoặc-từ-8)).
@@ -69,8 +69,8 @@ Mỗi mục tương ứng với một gạch đầu dòng trong `### Breaking` c
 - **Trước:** `WEBKIT_DB_MIGRATE_URL` có thể nằm trong Secret của app; chart tự sinh mật khẩu plugin kể cả khi không đọc được cluster.
 - **Sau:** URL migrate nằm trong Secret riêng (`secrets.migrateSecret`, mặc định `webkit-migrate-secrets`). Với `helm template` và Argo CD, chart từ chối render nếu không đặt `pluginDB.existingSecret`. Pod app và CronJob mount ConfigMap `<fullname>-app-config`; `<fullname>-config` chỉ còn cho Job migrate.
 - **Việc cần làm:**
-  1. Tạo Secret migrate **trước** `helm upgrade` ([runbook mục 2.1](../runbook.md#21-nâng-cấp-lên-bản-có-secret-migrate-riêng-secrev-h1h2m5)), rollout xong mới xoá khoá cũ.
-  2. Với `helm template`, đặt `pluginDB.existingSecret` bằng tên Secret mật khẩu plugin đang dùng ([runbook mục 2.1b](../runbook.md#21b-plugin-login-role-riêng-cho-từng-plugin-p2-platform-ext-plan-192)). Đừng tạo mật khẩu mới.
+  1. Tạo Secret migrate **trước** `helm upgrade` ([runbook mục 2.1](../runbook.md#21-nâng-cấp-lên-bản-có-secret-migrate-riêng)), rollout xong mới xoá khoá cũ.
+  2. Với `helm template`, đặt `pluginDB.existingSecret` bằng tên Secret mật khẩu plugin đang dùng ([runbook mục 2.1b](../runbook.md#21b-plugin-login-role-riêng-cho-từng-plugin)). Đừng tạo mật khẩu mới.
   3. Sửa công cụ hoặc policy đang tham chiếu `<fullname>-config` cho pod app.
 - **Rollback:** `helm rollback` khôi phục chart và values cũ. Nếu đã xoá `WEBKIT_DB_MIGRATE_URL` khỏi Secret cũ mà chart cũ đọc nó ở đó, thêm lại trước.
 
@@ -122,7 +122,7 @@ Mỗi mục tương ứng với một gạch đầu dòng trong `### Breaking` c
   ```
 
   Tên phải trùng `current_database()`; thiếu hoặc sai thì lệnh thoát khác 0 và không đổi gì. Lệnh cũng thất bại khi login không xoá được `core.audit_plugin_quarantine`, trừ khi có `--allow-quarantine-left`. Khi hook của plugin lỗi, bản sao ở trạng thái `partial` và lệnh thoát khác 0.
-- **Việc cần làm:** sửa script; chỉ mở bản sao cho người dùng sau khi lệnh thoát 0 ([runbook mục 4](../runbook.md#4-sao-lưu-và-khôi-phục-ops-07-ops-09)).
+- **Việc cần làm:** sửa script; chỉ mở bản sao cho người dùng sau khi lệnh thoát 0 ([runbook mục 4](../runbook.md#4-sao-lưu-và-khôi-phục)).
 - **Rollback:** dữ liệu đã ẩn danh không khôi phục được; tạo lại bản sao.
 
 ### 8. `rotate-keys` thoát khác 0 khi còn dòng không giải mã được
@@ -131,7 +131,7 @@ CHANGELOG ghi mục này dưới `### Changed`, nhưng nó làm hỏng script c�
 
 - **Trước:** luôn thoát 0 sau khi in báo cáo.
 - **Sau:** thoát khác 0 nếu có dòng không giải mã được, kể cả với `--dry-run`.
-- **Việc cần làm:** để script dừng trước bước gỡ khoá cũ. Lỗi thường là do keyring thiếu một phiên bản. Chỉ dùng `--allow-failures` khi bạn đã xem báo cáo và chấp nhận mất các dòng đó. Đọc thêm cảnh báo về mã khôi phục MFA ở [runbook mục 2.2](../runbook.md#22-xoay-khoá-ops-06).
+- **Việc cần làm:** để script dừng trước bước gỡ khoá cũ. Lỗi thường là do keyring thiếu một phiên bản. Chỉ dùng `--allow-failures` khi bạn đã xem báo cáo và chấp nhận mất các dòng đó. Đọc thêm cảnh báo về mã khôi phục MFA ở [runbook mục 2.2](../runbook.md#22-xoay-khoá).
 - **Rollback:** bản cũ không có cờ `--allow-failures`; bỏ cờ khỏi script.
 
 ### 9. `create-webkit-app` từ chối khi chưa có bản phát hành
@@ -187,13 +187,13 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 | Metric `webkit_db_pool_*` có thêm nhãn `plugin`. | Lọc `{plugin=""}` trong truy vấn chỉ muốn pool lõi. |
 | `plugins.workspace.dir` chứa dữ liệu không do webkit tạo làm app từ chối khởi động. | Trỏ tới thư mục riêng. |
 | Helm đặt `GOMEMLIMIT` bằng 80% `resources.limits.memory` (409MiB với 512Mi). Tỷ lệ chưa đo dưới tải. | Theo dõi CPU do GC. Đổi bằng `runtime.goMemLimit`, tắt bằng `off`; `GOMEMLIMIT` trong `extraEnv` được giữ. Rollback chart bỏ biến này. |
-| Handler job và subscriber event có thể đặt timeout. Mặc định vẫn không có. `jobs.handler_timeout` áp cho mọi handler không tự khai, kể cả job dài của lõi (export, import, dọn dữ liệu); quá hạn thì handler bị huỷ context. | Trước khi đặt, kiểm thời gian chạy thật của các job ([cách chọn](module-authoring.md#timeout-cho-job-và-subscriber-n-08)). Bỏ cấu hình để về hành vi cũ. |
+| Handler job và subscriber event có thể đặt timeout. Mặc định vẫn không có. `jobs.handler_timeout` áp cho mọi handler không tự khai, kể cả job dài của lõi (export, import, dọn dữ liệu); quá hạn thì handler bị huỷ context. | Trước khi đặt, kiểm thời gian chạy thật của các job ([cách chọn](module-authoring.md#timeout-cho-job-và-subscriber)). Bỏ cấu hình để về hành vi cũ. |
 | `human_tx`, `machine_tx`, `CoreStats` là Experimental. | Không dựa vào chúng ổn định qua các bản MINOR ([public-api.md](public-api.md)). |
 | Test tích hợp từ chối xoá schema `core` trên database có tên không giống DB test. | Đổi tên DB test, hoặc đặt `WEBKIT_TEST_ALLOW_DROP=1`. Dùng `WEBKIT_TEST_DB`. |
 
 ## Cấu hình khoá và page token
 
-Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`. Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá-ops-06).
+Bản hiện tại không đổi định dạng khoá. Production bắt buộc `WEBKIT_KEYS_PAGE_TOKEN`. Khoá này không theo keyring: đổi nó làm cursor phân trang và link tải đã ký hết hiệu lực. Cách xoay: [runbook mục 2.2](../runbook.md#22-xoay-khoá).
 
 ## Đang mở PR
 

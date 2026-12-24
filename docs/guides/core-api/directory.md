@@ -1,4 +1,4 @@
-# core_api directory functions: search and pagination (PR-07, PR-08)
+# core_api directory functions: search and pagination
 
 Plan v2 §4.2. Seven read functions in schema `core_api` for user pickers, directories and group membership, added by
 `go/internal/migrations/core/202612271000_core_api_directory.sql` (functions) and `202612271001_directory_indexes.sql`
@@ -24,11 +24,11 @@ No new manifest field. Each function returns the rows of one `core_read` view an
 
 - **Grant**: `EXECUTE` only for a plugin role whose provisioned `core_read` lists the view **and** whose approval covers
   it (`core.core_api_function_grants` maps each function to `core_read:<view>`; `pluginiso.Provision` and
-  `core.plugin_core_api_apply` grant it, PR-04 rules). A plugin with `users_public` only gets neither users function:
+  `core.plugin_core_api_apply` grant it). A plugin with `users_public` only gets neither users function:
   enumerating or searching the directory is `users_directory`.
 - **Gate**: the function checks its caller with `core.plugin_may_read('<view>')`, exactly like the view, and raises
   `42501` instead of answering. The four views are data obligations, so a disabled or tripped plugin keeps these
-  functions within its approval (the PR-05 lifecycle matrix covers every function).
+  functions within its approval (the lifecycle matrix test covers every function).
 - **Data**: never an e-mail (`users_contact` stays the only source; a search never looks at e-mails), never an expired
   membership (`expires_at <= now()`), nothing but the view's columns. The caller passes values only: no SQL
   expression, no order, no user id to act as.
@@ -120,7 +120,7 @@ Do not search or sort by name through the views (`ILIKE`, `ORDER BY name` on `us
 `security_barrier` keeps PostgreSQL from using an index there (sequential scan of `core.users`, see
 `docs/guides/plugin-isolation.md`).
 
-## Go SDK: `Deps.Directory` (PR-10)
+## Go SDK: `Deps.Directory`
 
 Plan v2 §5.2. `go/module/directory.go` (public; no internal import) wraps the functions above for an isolated plugin.
 Raw SQL on `core_api` keeps working: the SDK runs the same statements on the same pool.
@@ -172,29 +172,29 @@ Plan names: `Users.List` = `Users.Page`, `Memberships.ListByGroup` / `ListByUser
   no cache.
 
 **Where it runs.** Isolated plugin: `pluginiso.Builder` wires it on the plugin's own pool, as `webkit_plugin_<id>`;
-`plugins.Manager.Seal` wraps it in closures (P7). Before each query the SDK checks the plugin's effective `core_read`
+`plugins.Manager.Seal` wraps it in closures. Before each query the SDK checks the plugin's effective `core_read`
 (manifest narrowed to the approval, re-read on every call: an approval applies without a restart) and returns the
-`PermissionError` without a query; the database then decides again (EXECUTE of PR-04, `core.plugin_may_read`), so a
-wrong Go-level list could never read more (`TestPR10_DirectorySDKAsPluginRole` runs every call with a list that claims
+`PermissionError` without a query; the database then decides again (EXECUTE grant, `core.plugin_may_read`), so a
+wrong Go-level list could never read more (a `go/internal/platform/pluginiso` test runs every call with a list that claims
 every view: functions answer 42501, view reads answer no row). A plugin that is not approved for a view never gets an
 empty result for it: an empty page always means the directory has no such row.
 
-**Trusted plugin** (plan v2 A3): `Builder.BuildTrusted` wires the same interface with `DirectorySDK{Direct: true}` on the
+**Trusted plugin:** `Builder.BuildTrusted` wires the same interface with `DirectorySDK{Direct: true}` on the
 plugin's pool, which is the core role. It reads `core.users`, `core.groups` and `core.group_members` with the statements
 of the functions (same folding, order, keyset, limits 100 / 200, expired memberships dropped, a uuid finds that row) and
 needs **no** `EXECUTE` on `core_api` (the functions belong to the migrate role and stay that way: no migration, no new
 grant). The row gate is the approved `core_read` checked in Go, the counterpart of `core.plugin_may_read`; without it the
-calls return the same `*PermissionError` as an isolated plugin. `TestA3_TrustedDirectoryParity` runs one contract on both
+calls return the same `*PermissionError` as an isolated plugin. One contract test runs on both
 adapters (same items, cursors and error classes). `Deps.CoreStats` stays nil for a trusted plugin (the statistics
 functions refuse a core role; use `Deps.Datasets` with an actor). Core components and plain modules keep `Directory`
 zero and read `core.*` with SQL.
 
-**Ask before you sync** (plan v2 A1): `deps.Capabilities.Has(module.CapUsersDirectory)` and
+**Ask before you sync:** `deps.Capabilities.Has(module.CapUsersDirectory)` and
 `deps.Capabilities.Require(module.CapUsersDirectory)` (a `*PermissionError`) answer from the same effective capabilities.
 A job that mirrors the directory must `Require` first, or treat `ErrPermissionDenied` as "stop", and never read an empty
 list as "everyone was deleted".
 
-**Enrichment two-step** (plan §4.3): a page of the plugin's rows, then one `UserNames` / `LoadUsers` for their owner
+**Enrichment two-step**: a page of the plugin's rows, then one `UserNames` / `LoadUsers` for their owner
 ids (deduplicated, `uuid.Nil` skipped, 500 per query). Never a query per row, never a JOIN with the views.
 
 ```go
@@ -218,18 +218,18 @@ same folding, order, limits and errors, and `moduletest.CoreStats` (`testkit.New
   directory order, keyset, prefix range. `COLLATE "C"` lets `LIKE 'x%'` become a range and keeps the order stable
   across glibc/ICU upgrades; the INCLUDE makes every scan index-only, so the folded key is read from the index instead
   of recomputed (~7 µs a row).
-- `core.user_name_words` / `core.group_name_words` (B1, migration `202612281300`): one row per word after the first of a
+- `core.user_name_words` / `core.group_name_words` (migration `202612281300`): one row per word after the first of a
   folded name (its suffix from that word, `(suffix, key, id)` index, kept by triggers on `core.users.name` /
   `core.groups.name`). A term is a prefix range of that index: exact, index-only, no recheck. A rare term is answered by
   it; a common one by an in-order walk of `users_name_fold_idx` that stops at the first `limit` matches (the function
   counts the index entries of the term first, up to 1,500 for users / 600 for groups, to choose). `users_name_last_idx`
-  of PR-07 is dropped (its range is a special case).
+  of the earlier migration is dropped (its range is a special case).
 - `groups_name_fold_idx` on `core.groups ((core.name_fold(name) COLLATE "C"), id) INCLUDE (name, source)`.
 - Memberships use the existing `group_members_pkey (group_id, user_id)` and `group_members_user_idx (user_id)`.
 
 Not used: the existing `users_name_sort_idx (lower(name), id)` (database collation: no prefix range, no diacritics
 folding) and trigram / full-text GIN indexes (smaller, but they recheck every candidate by recomputing the folded name
-from the heap, 7-27 us a row: a few thousand candidates of a middle-word term cost 120-160 ms at 500,000 users; B1
+from the heap, 7-27 us a row: a few thousand candidates of a middle-word term cost 120-160 ms at 500,000 users; the word tables
 benchmark in `docs/architecture/v2-open-decisions.md`). The search functions run with
 `enable_seqscan` and `enable_bitmapscan` off (function-level `SET`): both would recompute the key per row, which the
 planner does not cost. The inner plans were captured with `auto_explain.log_nested_statements` (a Function Scan
@@ -239,7 +239,7 @@ alone says nothing).
 
 `tools/core-api-bench` (query files `16*`-`19*`, each with a `ref.*` twin on the base tables that returned the same
 rows; outputs in `tools/core-api-bench/baselines/standard-directory/`), PostgreSQL 16.15, plugin role `webkit_plugin_corebench`, client wall time in ms, warm. "Before" is the same
-need through the views on the base branch (same host, same day). Budgets: plan v2 §8.1 (p95).
+need through the views on the base branch (same host, same day).
 
 | Need | Before (view) p50 / p95 | After (function) p50 / p95 / p99 | Budget p95 |
 |---|---:|---:|---:|

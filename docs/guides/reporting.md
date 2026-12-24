@@ -1,4 +1,4 @@
-# Reporting data: datasets, exported views, event-built tables (R2)
+# Reporting data: datasets, exported views, event-built tables
 
 Three ways for a module or plugin to put numbers on a report. Pick by **who reads** and **how much data**:
 
@@ -85,7 +85,7 @@ func (d resourcesDataset) Query(ctx context.Context, q module.DatasetQuery) (*mo
    at least one scope. `GET /datasets` lists only datasets that pass this check.
 3. A `Scoped` provider **must** narrow rows to the viewer's scopes itself (`Authz.ScopeFilter`); rows without a scope
    are for system-wide holders only. The registry cannot know which row lies in which scope. `core.audit_daily` does
-   this for `audit:read` (AUD-06): a scoped auditor counts only the events of its scopes, and buckets of fewer than
+   this for `audit:read`: a scoped auditor counts only the events of its scopes, and buckets of fewer than
    5 events are dropped for it (`dataset.Source.MinCount`, SQL `HAVING count(*) >= n`); a system-wide holder sees
    every bucket. The threshold applies per bucket: it hides single events in a result, it does not stop someone from
    comparing the totals of two overlapping queries.
@@ -153,7 +153,7 @@ The same counts exist as `core_api.stats_*` views (migrations 202612231100, 2026
 whoever the viewer is. `stats_audit_daily` is `(day, module, action, result, n)`: it has no scope columns, so a plugin
 cannot follow one customer's activity through it. Prefer `datasets_read` + `Deps.Datasets` for anything shown to people.
 
-### Global or actor-scoped (PR-09, plan v2 §4.4)
+### Global or actor-scoped
 
 Every `core_api.stats_*` view is a **global** statistic: it has no actor, no scope column and counts every module.
 Approving one is a system-level decision about the plugin's code, like a system-wide permission. Numbers that depend
@@ -164,7 +164,7 @@ on who is looking (**actor-scoped**: permission, scope, small-bucket suppression
 | `stats_users_by_status` | the view | `core.users_by_status` (`user:manage`) | keep: a full aggregate, the view costs what the base table costs (same Index Only Scan, 58 vs 44 buffers; 19 vs 15 ms p50) |
 | `stats_logins_daily` | `stats_logins_range(p_from, p_to)` | `core.logins_daily` (`audit:read`, system-wide) | superseded: no partition pruning through the view (17/17 partitions, 789 ms p50; the function 56 ms); deprecation PR-16 |
 | `stats_audit_daily` | `stats_audit_range(p_from, p_to)` | `core.audit_daily` (`audit:read`, scoped, buckets < 5 dropped for scoped holders) | superseded: no partition pruning through the view (17/17 partitions, 646 ms p50; the function 96 ms); deprecation PR-16 |
-| `stats_jobs` | the view | `core.jobs` (`system:manage`) | keep: full aggregate of a write-hot table, view = base table (same Seq Scan + HashAggregate, 1154 vs 1140 buffers; 51 vs 42 ms p50, 35 vs 38 in the PR-02 baseline); a range would need an index on `core.jobs` that every state change pays for |
+| `stats_jobs` | the view | `core.jobs` (`system:manage`) | keep: full aggregate of a write-hot table, view = base table (same Seq Scan + HashAggregate, 1154 vs 1140 buffers; 51 vs 42 ms p50, 35 vs 38 in the earlier baseline); a range would need an index on `core.jobs` that every state change pays for |
 | `stats_plugins` | the view | `core.plugins` (`system:manage`) | keep: a dozen rows; the only cost is the `core.plugin_may_read` gate (2.0 vs 0.6 ms p50) |
 
 Benchmark: `tools/core-api-bench` Standard (50k users, 1M audit events over 12 monthly partitions, 50k jobs),
@@ -199,7 +199,7 @@ SELECT day, result, n                FROM core_api.stats_logins_range(DATE '2026
   (approved, plugin enabled and active), else 42501. A core role is refused: the core uses the datasets.
 - **Range**: UTC days, `[p_from, p_to)`, both required, `p_from < p_to`, at most 366 days (22023 otherwise). The raw
   `occurred_at` is filtered before grouping, so only the partitions of the range are read; there is no way to ask for
-  the whole history. The default range (30 days) belongs to the SDK (plan v2 Agent 07), not to SQL.
+  the whole history. The default range (30 days) belongs to the SDK , not to SQL.
 - **Columns**: exactly the view's. No scope, actor or target column.
 - **Privacy**: `stats_audit_range` drops buckets of fewer than 5 events (`reporting.AuditMinCount`): a plugin role is
   not an actor, and whoever sees the plugin's output may hold less than system-wide `audit:read`, the only case in
@@ -224,22 +224,22 @@ No plugin in the repository reads a `stats_*` view today (only tests). When one 
    `stats_plugins`).
 3. The plugin's own numbers: SQL on its own schema.
 
-Go: `Deps.CoreStats` (PR-10, `AuditRange` / `LoginsRange`, default 30 days, typed rows; isolated plugins only):
+Go: `Deps.CoreStats` (`AuditRange` / `LoginsRange`, default 30 days, typed rows; isolated plugins only):
 docs/guides/core-api/directory.md, section "Go SDK".
 
-### Deprecation plan of stats_audit_daily and stats_logins_daily (PR-16)
+### Deprecation plan of stats_audit_daily and stats_logins_daily
 
 - **Consumers**: none in the repository (`grep stats_`: tests only). Outside it, a consumer is any manifest whose
   `capabilities.core_read` lists the view: `core.plugin_grants.core_read` of an installation shows them.
 - **Migration path** (no new approval): `SELECT ... FROM core_api.stats_audit_daily WHERE day >= $1` becomes
   `SELECT ... FROM core_api.stats_audit_range($1, $2)` (an upper bound is now required, at most 366 days;
   buckets of fewer than 5 events are no longer returned). `stats_logins_daily` -> `stats_logins_range`, same rows.
-- **Timeline** (plan v2 §10, at least two minor versions):
-  1. this release (PR-09): functions `experimental`, views `stable`, catalog summaries say "superseded by";
-  2. PR-16, next minor: functions `stable`; views `lifecycle: {status: deprecated, replacement: stats_*_range}`;
+- **Timeline** (at least two minor versions):
+  1. this release: functions `experimental`, views `stable`, catalog summaries say "superseded by";
+  2. next minor: functions `stable`; views `lifecycle: {status: deprecated, replacement: stats_*_range}`;
      `webkit-plugin check` warns on these two `core_read` entries;
   3. removal not before two minor versions after step 2, and only when no approved manifest still declares them.
-- **Open point for PR-16**: the functions are granted through the view's `core_read` name. Removing the view also
+- **Open point**: the functions are granted through the view's `core_read` name. Removing the view also
   removes that name from the catalog (and `module.PluginManifest.Validate` would refuse it), so the removal must
   either keep the name as a capability without a view or move the functions to their own capability with an approval
   migration. Keeping the two views deprecated (they cost nothing unless queried) is the cheaper option.

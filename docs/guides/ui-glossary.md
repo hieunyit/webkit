@@ -5,7 +5,7 @@ Bảng này áp dụng cho mọi chuỗi trong bundle i18n:
 - `web/packages/webkit-app/src/i18n/*.{vi,en}.json`
 - bundle của module mẫu.
 
-Thêm chuỗi mới thì dùng đúng từ trong bảng. Test `TestO_C4_glossaryAppliedInViBundles` chặn các từ cũ đã bỏ.
+Thêm chuỗi mới thì dùng đúng từ trong bảng. Một test web chặn các từ cũ đã bỏ.
 
 ## Phân quyền (RBAC)
 | Khái niệm | Tiếng Việt | English | Không dùng |
@@ -28,7 +28,7 @@ Thêm chuỗi mới thì dùng đúng từ trong bảng. Test `TestO_C4_glossary
 | Passkey | **Passkey** | Passkey | |
 | MFA | **Xác thực hai bước** (tiêu đề), "MFA" khi chật chỗ | Two-step verification / MFA | |
 
-## Thông điệp lỗi (O2)
+## Thông điệp lỗi
 - API chỉ trả tiếng Anh. UI dịch theo `code`:
   - `errors.<code>` cho lỗi cấp problem;
   - `validation.<code>` cho `errors[].code`;

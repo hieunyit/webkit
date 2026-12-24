@@ -105,6 +105,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- `docs/guides/module-authoring.md` is reorganised by task (create, declare, migrate, test, ship), followed by per-API reference sections.
+- Guides, the runbook and the architecture overview no longer carry internal batch, task or test IDs; some headings (and therefore their anchors) changed accordingly.
 - `create-webkit-app --webkit-ref` exits with code 2 while the `@hieunyit/webkit-*` npm packages are not published (the flag pins `go.mod` only; `web/package.json` would ask npm for `^1.0.0`). `--allow-unpublished` keeps the old behaviour with a warning.
 - `anonymize-copy` refuses to run when the app has no core privacy module (custom core set), instead of anonymizing without the module and plugin `AnonymizeProvider` hooks and reporting success.
 - Hiệu năng: pool pgx không còn gửi `plan_cache_mode=force_custom_plan` (G6); mặc định server (`auto`) áp dụng, `jit=off` giữ nguyên, `plan_cache_mode` trong `db.url` vẫn ghi đè cho mọi pool. Truy vấn catch-all của core (jobs, notifications, imports/exports, saved filters, SCIM) xin custom plan qua `db.CustomPlans`. Pool của plugin cũng không còn `force_custom_plan`: plugin có truy vấn catch-all `(@x IS NULL OR …)` kèm cursor keyset nên bọc pool bằng `store.New(db.CustomPlans(pool))` (docs/guides/plugins.md). Cảnh báo khởi động về tham số phiên chỉ còn kiểm `statement_timeout` và `jit`. Cùng hai migration bên dưới, request máy của `machine_tx` nhanh hơn khoảng một nửa trên máy dev (16 -> 8 ms); danh sách trang sâu không hồi quy (docs/PERF.md "plan_cache_mode và xác thực máy").
