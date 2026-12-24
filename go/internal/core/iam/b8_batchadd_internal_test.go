@@ -279,6 +279,12 @@ func TestB8_BatchAddReapplicable(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO core.roles(id, code, name) VALUES ($1, $2, 'b8 mm')`, mmRole, "b8mm_"+tag); err != nil {
 		t.Fatal(err)
 	}
+	// A fresh test database has no permission catalog yet (it is synced at app start): add the row as rbac declares it.
+	if _, err := pool.Exec(ctx, `INSERT INTO core.permissions(code, module, description)
+		VALUES ('member:manage', 'rbac', '{"en": "Manage role bindings and members", "vi": "Quản lý phân quyền và thành viên"}')
+		ON CONFLICT (code) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := pool.Exec(ctx, `INSERT INTO core.role_permissions(role_id, permission_code) VALUES ($1, 'member:manage')`, mmRole); err != nil {
 		t.Fatal(err)
 	}
