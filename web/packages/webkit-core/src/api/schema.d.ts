@@ -3798,7 +3798,7 @@ export interface components {
             /** @description IAM-11; 0 là tắt (nới, SET-03) */
             inactive_lock_days: number;
         };
-        /** @description Merge-patch của core.password_policy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        /** @description Merge-patch của core.password_policy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
         SettingsPasswordPolicyPatch: {
             /** @description Độ dài mật khẩu tối thiểu */
             min_length?: number;
@@ -3807,14 +3807,14 @@ export interface components {
             /** @description Số ngày hết hạn mật khẩu (0 = không hết hạn) */
             max_age_days?: number;
         } | null;
-        /** @description Merge-patch của core.session (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        /** @description Merge-patch của core.session (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
         SettingsSessionPatch: {
             idle_timeout_seconds?: number;
             absolute_timeout_seconds?: number;
             /** @description Tắt là nới mặc định bảo mật (SET-03) */
             mfa_required?: boolean;
         } | null;
-        /** @description Merge-patch của core.smtp (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        /** @description Merge-patch của core.smtp (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
         SettingsSmtpPatch: {
             /** @description Tên máy hoặc IPv4; rỗng = dùng WEBKIT_SMTP_URL */
             host?: string;
@@ -3828,26 +3828,26 @@ export interface components {
              */
             tls_mode?: "starttls" | "tls" | "none";
         } | null;
-        /** @description Merge-patch của core.banner (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        /** @description Merge-patch của core.banner (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
         SettingsBannerPatch: {
             enabled?: boolean;
             /** @enum {string} */
             level?: "info" | "warning" | "critical";
             message?: components["schemas"]["SettingsMessagePatch"];
         } | null;
-        /** @description Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        /** @description Merge-patch của core.maintenance (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
         SettingsMaintenancePatch: {
             enabled?: boolean;
             message?: components["schemas"]["SettingsMessagePatch"];
         } | null;
-        /** @description Merge-patch của core.audit (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        /** @description Merge-patch của core.audit (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
         SettingsAuditPatch: {
             retention_months?: number;
             tamper_evidence?: boolean;
             /** @description Chuyển bản sao sự kiện sang SIEM */
             forward?: boolean;
         } | null;
-        /** @description Merge-patch của core.privacy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        /** @description Merge-patch của core.privacy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
         SettingsPrivacyPatch: {
             notice_enabled?: boolean;
         } | null;
@@ -3856,7 +3856,7 @@ export interface components {
             vi?: string;
             en?: string;
         };
-        /** @description Merge-patch của core.brand (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc). */
+        /** @description Merge-patch của core.brand (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định). */
         SettingsBrandPatch: {
             name?: string;
             logo?: string;

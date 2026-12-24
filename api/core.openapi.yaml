@@ -10603,7 +10603,7 @@ components:
 
     SettingsPasswordPolicyPatch:
       description: >-
-        Merge-patch của core.password_policy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+        Merge-patch của core.password_policy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10625,7 +10625,7 @@ components:
 
     SettingsSessionPatch:
       description: >-
-        Merge-patch của core.session (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+        Merge-patch của core.session (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10645,7 +10645,7 @@ components:
 
     SettingsSmtpPatch:
       description: >-
-        Merge-patch của core.smtp (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+        Merge-patch của core.smtp (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10678,7 +10678,7 @@ components:
 
     SettingsBannerPatch:
       description: >-
-        Merge-patch của core.banner (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+        Merge-patch của core.banner (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10694,7 +10694,7 @@ components:
 
     SettingsMaintenancePatch:
       description: >-
-        Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+        Merge-patch của core.maintenance (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10707,7 +10707,7 @@ components:
 
     SettingsAuditPatch:
       description: >-
-        Merge-patch của core.audit (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+        Merge-patch của core.audit (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10725,7 +10725,7 @@ components:
 
     SettingsPrivacyPatch:
       description: >-
-        Merge-patch của core.privacy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+        Merge-patch của core.privacy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
@@ -10750,7 +10750,7 @@ components:
 
     SettingsBrandPatch:
       description: >-
-        Merge-patch của core.brand (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+        Merge-patch của core.brand (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
       type: [object, 'null']
       x-not-resource: true
       x-config-keys: true
