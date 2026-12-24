@@ -435,6 +435,12 @@ func (m *Module) handleListImportRows(w http.ResponseWriter, r *http.Request) {
 		besteffort.Do(r.Context(), besteffort.OpImportRowDecode, err, "id", id, "kind", "changes")
 		rr.Errors, err = decodeStored[[]map[string]any](row.Errors, "stored row errors are unreadable")
 		besteffort.Do(r.Context(), besteffort.OpImportRowDecode, err, "id", id, "kind", "errors")
+		if rr.Changes == nil { // a stored null or a damaged value: the contract requires the arrays
+			rr.Changes = []map[string]any{}
+		}
+		if rr.Errors == nil {
+			rr.Errors = []map[string]any{}
+		}
 		items = append(items, rr)
 	}
 	w.Header().Set("Cache-Control", "no-store")

@@ -90,8 +90,8 @@ type ImportRowRecord struct {
 	Line     int               `json:"line"`
 	Status   string            `json:"status"`
 	TargetID *uuid.UUID        `json:"target_id,omitempty"`
-	Changes  []map[string]any  `json:"changes,omitempty"`
-	Errors   []map[string]any  `json:"errors,omitempty"`
+	Changes  []map[string]any  `json:"changes"` // required by the contract (ImportRow): [] when none (B7-I)
+	Errors   []map[string]any  `json:"errors"`
 	RawData  map[string]string `json:"-"`
 }
 
