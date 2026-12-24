@@ -91,7 +91,7 @@ func TestQ2_ListenURLBypassesPooler(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	time.Sleep(500 * time.Millisecond)
+	waitDBQuiet(t, pool)
 	start := time.Now()
 	if _, err := svc.EnqueueID(module.WithActor(ctx, module.Actor{SubjectType: "user", ID: uuid.New()}), nil, module.EnqueueRequest{Name: "demo.q2wake"}); err != nil {
 		t.Fatal(err)

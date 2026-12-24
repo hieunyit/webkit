@@ -434,8 +434,10 @@ func TestT_1_FactorConfirmedWhileLoginWaits(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() { _, s, err := f.s.Login(f.ctx, "ann@corp.vn", goodPW, t1Meta); done <- result{s, err} }()
-	for f.count(t, `SELECT count(*) FROM core.auth_throttle WHERE scope='ip'`) == 0 {
-		time.Sleep(5 * time.Millisecond) // the login has started
+	for deadline := time.Now().Add(10 * time.Second); f.count(t, `SELECT count(*) FROM core.auth_throttle WHERE scope='ip'`) == 0; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the login has not started")
+		}
 	}
 	time.Sleep(50 * time.Millisecond)
 	f.withTOTP(t, id, "ann@corp.vn")

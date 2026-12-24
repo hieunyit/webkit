@@ -370,7 +370,16 @@ func TestT_2_ListenDetectsDeadConnection(t *testing.T) {
 		}
 	}
 	waitFor("first connect", svc.ListenerConnected)
-	time.Sleep(time.Second) // several keepalives
+	// several keepalives: each one is a new statement on the listener's backend
+	keepalives := map[time.Time]bool{}
+	waitFor("several keepalives", func() bool {
+		var at time.Time
+		if err := svc.DB.QueryRow(ctx, `SELECT query_start FROM pg_stat_activity
+			WHERE application_name='webkit-listener' AND datname=current_database()`).Scan(&at); err == nil {
+			keepalives[at] = true
+		}
+		return len(keepalives) >= 5
+	})
 	wake("healthy")
 	if n := svc.ListenerConnects(); n != 1 {
 		t.Fatalf("the keepalive reconnected a healthy listener: connects=%d", n)

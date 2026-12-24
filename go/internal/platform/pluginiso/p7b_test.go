@@ -192,10 +192,7 @@ func TestP_7_WatchdogTransactionAge(t *testing.T) {
 		}
 		done <- err
 	}()
-	time.Sleep(900 * time.Millisecond)
-	if _, err := wd.Check(ctx); err != nil {
-		t.Fatal(err)
-	}
+	checkUntilTerminated(t, wd, &killed)
 	if err := <-done; err == nil || len(killed) == 0 || killed[0] != plugins.WatchdogXactAge {
 		t.Fatalf("long transaction survived: %v %v", err, killed)
 	}
@@ -219,6 +216,8 @@ func TestP_7_WatchdogLockPassedBetweenConnections(t *testing.T) {
 	})
 	m := plugins.New(plugins.Config{}, slog.Default())
 	m.SetDB(e.core)
+	now := time.Now() // the watchdog measures advisory holds with the manager's clock
+	m.SetClock(func() time.Time { return now })
 	var killed []string
 	wd := m.NewWatchdog(plugins.WatchdogConfig{AdvisoryHold: 400 * time.Millisecond,
 		OnTermination: func(_, reason string) { killed = append(killed, reason) }})
@@ -247,7 +246,7 @@ func TestP_7_WatchdogLockPassedBetweenConnections(t *testing.T) {
 	if _, err := wd.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(250 * time.Millisecond)
+	now = now.Add(250 * time.Millisecond)
 	if _, err := a.Exec(ctx, `SELECT pg_advisory_unlock(7007)`); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +256,7 @@ func TestP_7_WatchdogLockPassedBetweenConnections(t *testing.T) {
 	if _, err := wd.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(250 * time.Millisecond)
+	now = now.Add(250 * time.Millisecond)
 	if _, err := wd.Check(ctx); err != nil {
 		t.Fatal(err)
 	}

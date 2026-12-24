@@ -271,11 +271,7 @@ func TestP_7_WatchdogTerminatesIdleTransaction(t *testing.T) {
 	if _, err := conn.Exec(ctx, `SELECT count(*) FROM items`); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(600 * time.Millisecond)
-	n, err := wd.Check(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	n := checkUntilTerminated(t, wd, &killed)
 	if n < 1 || len(killed) == 0 || !strings.HasSuffix(killed[0], ":"+plugins.WatchdogIdleInTx) {
 		t.Fatalf("watchdog: terminated %d %v", n, killed)
 	}
@@ -303,13 +299,15 @@ func TestP_7_AdvisoryLocksAreNotAPluginTool(t *testing.T) {
 	}
 	m := plugins.New(plugins.Config{}, slog.Default())
 	m.SetDB(e.core)
+	now := time.Now() // the watchdog measures advisory holds with the manager's clock
+	m.SetClock(func() time.Time { return now })
 	var killed []string
 	wd := m.NewWatchdog(plugins.WatchdogConfig{AdvisoryHold: 200 * time.Millisecond,
 		OnTermination: func(p, reason string) { killed = append(killed, reason) }})
 	if _, err := wd.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(400 * time.Millisecond)
+	now = now.Add(400 * time.Millisecond)
 	if _, err := wd.Check(ctx); err != nil {
 		t.Fatal(err)
 	}
