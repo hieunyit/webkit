@@ -42,11 +42,21 @@ RETURNING id, name, status, attempt, created_by;
 SELECT id, name, module, payload, attempt, max_attempts, created_by
 FROM core.jobs
 WHERE status = 'queued' AND run_at <= @now
-  AND (sqlc.narg('job_id')::uuid IS NULL OR id = sqlc.narg('job_id')::uuid)
   AND NOT (name = ANY(@skip_names::text[]))
 ORDER BY run_at ASC, id ASC
 FOR UPDATE SKIP LOCKED
 LIMIT 1;
+
+-- name: ClaimDueJobByID :one
+-- A worker given a job id (a Redis stream entry) waits for the row lock instead of skipping it: the row is locked only
+-- briefly (the dispatcher confirming its publish, or another worker starting the job), and a skipped row would drop
+-- the entry. After the wait the conditions are checked again on the current row, so a job another worker started is
+-- not returned.
+SELECT id, name, module, payload, attempt, max_attempts, created_by
+FROM core.jobs
+WHERE id = @id AND status = 'queued' AND run_at <= @now
+  AND NOT (name = ANY(@skip_names::text[]))
+FOR UPDATE;
 
 -- name: ClaimJobForRedisDispatch :one
 -- The job row is the durable outbox. Timestamp leases prevent pods from repeatedly publishing the same due job;
@@ -72,6 +82,13 @@ RETURNING j.id;
 -- redispatch window. A claim taken over meanwhile (another stamp) or a job no longer queued is left alone.
 UPDATE core.jobs SET redis_published_at = @published_at::timestamptz
 WHERE id = @id AND status = 'queued' AND redis_published_at = @claimed_at::timestamptz;
+
+-- name: ReleaseJobRedisDispatch :execrows
+-- A worker that received the job's stream entry could not claim it (plugin gate or worker cap on that replica, or not
+-- due by its clock): the entry is acknowledged and the job made publishable again at once, instead of after the
+-- redispatch window.
+UPDATE core.jobs SET redis_published_at = NULL
+WHERE id = @id AND status = 'queued' AND redis_published_at IS NOT NULL;
 
 -- name: ResetJobRedisDispatch :execrows
 UPDATE core.jobs SET redis_published_at = NULL

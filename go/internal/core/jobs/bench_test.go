@@ -67,7 +67,7 @@ func (p *perfTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, d pgx.Trace
 	defer p.mu.Unlock()
 	p.sql++
 	switch {
-	case (is("ClaimDueJob") || is("ClaimDueDelivery")) && d.Err == nil && d.CommandTag.RowsAffected() > 0:
+	case (is("ClaimDueJob") || is("ClaimDueJobByID") || is("ClaimDueDelivery")) && d.Err == nil && d.CommandTag.RowsAffected() > 0:
 		p.claims = append(p.claims, time.Since(s.start))
 	case is("MarkJobSucceeded") || is("MarkDeliveryDelivered") || is("MarkDeliveriesDelivered"):
 		p.book(int(d.CommandTag.RowsAffected()))

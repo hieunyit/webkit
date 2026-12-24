@@ -155,8 +155,7 @@ const claimDueJob = `-- name: ClaimDueJob :one
 SELECT id, name, module, payload, attempt, max_attempts, created_by
 FROM core.jobs
 WHERE status = 'queued' AND run_at <= $1
-  AND ($2::uuid IS NULL OR id = $2::uuid)
-  AND NOT (name = ANY($3::text[]))
+  AND NOT (name = ANY($2::text[]))
 ORDER BY run_at ASC, id ASC
 FOR UPDATE SKIP LOCKED
 LIMIT 1
@@ -164,7 +163,6 @@ LIMIT 1
 
 type ClaimDueJobParams struct {
 	Now       time.Time
-	JobID     *uuid.UUID
 	SkipNames []string
 }
 
@@ -180,8 +178,51 @@ type ClaimDueJobRow struct {
 
 // skip_names: jobs of plugins that are not enabled (or at their worker cap) stay queued (plugin gate, P1).
 func (q *Queries) ClaimDueJob(ctx context.Context, arg ClaimDueJobParams) (ClaimDueJobRow, error) {
-	row := q.db.QueryRow(ctx, claimDueJob, arg.Now, arg.JobID, arg.SkipNames)
+	row := q.db.QueryRow(ctx, claimDueJob, arg.Now, arg.SkipNames)
 	var i ClaimDueJobRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Module,
+		&i.Payload,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.CreatedBy,
+	)
+	return i, err
+}
+
+const claimDueJobByID = `-- name: ClaimDueJobByID :one
+SELECT id, name, module, payload, attempt, max_attempts, created_by
+FROM core.jobs
+WHERE id = $1 AND status = 'queued' AND run_at <= $2
+  AND NOT (name = ANY($3::text[]))
+FOR UPDATE
+`
+
+type ClaimDueJobByIDParams struct {
+	ID        uuid.UUID
+	Now       time.Time
+	SkipNames []string
+}
+
+type ClaimDueJobByIDRow struct {
+	ID          uuid.UUID
+	Name        string
+	Module      string
+	Payload     []byte
+	Attempt     int32
+	MaxAttempts int32
+	CreatedBy   *uuid.UUID
+}
+
+// A worker given a job id (a Redis stream entry) waits for the row lock instead of skipping it: the row is locked only
+// briefly (the dispatcher confirming its publish, or another worker starting the job), and a skipped row would drop
+// the entry. After the wait the conditions are checked again on the current row, so a job another worker started is
+// not returned.
+func (q *Queries) ClaimDueJobByID(ctx context.Context, arg ClaimDueJobByIDParams) (ClaimDueJobByIDRow, error) {
+	row := q.db.QueryRow(ctx, claimDueJobByID, arg.ID, arg.Now, arg.SkipNames)
+	var i ClaimDueJobByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.Name,
@@ -1053,6 +1094,22 @@ type ReclaimStuckDeliveriesParams struct {
 // used counts: retry now when attempts remain, dead-letter (failed) otherwise.
 func (q *Queries) ReclaimStuckDeliveries(ctx context.Context, arg ReclaimStuckDeliveriesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, reclaimStuckDeliveries, arg.Now, arg.Cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseJobRedisDispatch = `-- name: ReleaseJobRedisDispatch :execrows
+UPDATE core.jobs SET redis_published_at = NULL
+WHERE id = $1 AND status = 'queued' AND redis_published_at IS NOT NULL
+`
+
+// A worker that received the job's stream entry could not claim it (plugin gate or worker cap on that replica, or not
+// due by its clock): the entry is acknowledged and the job made publishable again at once, instead of after the
+// redispatch window.
+func (q *Queries) ReleaseJobRedisDispatch(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseJobRedisDispatch, id)
 	if err != nil {
 		return 0, err
 	}
