@@ -38,7 +38,7 @@ Ngoài phạm vi:
 - fixture cố ý không an toàn phục vụ test (`plugins/_evil`, `plugins/_e2edep`), không nằm trong bản build;
 - thông tin đăng nhập mẫu trong `docker-compose.yml`, chỉ dùng cho môi trường dev;
 - hành vi của một plugin chạy cùng process mà vượt qua phân tích tĩnh: plugin là mã được tin cậy, **không phải
-  sandbox** (xem [mô hình tin cậy](docs/guides/plugin-isolation.md#trust-model-read-this-first-p7)). Lỗ hổng trong các
+  sandbox** (xem [mô hình tin cậy](docs/guides/plugin-isolation.md#trust-model-read-this-first)). Lỗ hổng trong các
   lớp phòng thủ (role database, `core_api`, egress, `webkit-plugin check`) vẫn nằm trong phạm vi.
 
 ## Báo lỗ hổng của một ứng dụng đã triển khai
@@ -50,4 +50,4 @@ hãy đặt giá trị này hoặc bảo đảm hộp thư đó tồn tại. L�
 ## Tài liệu liên quan
 
 - [docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md): kết quả review và trạng thái từng phát hiện
-- [docs/runbook.md](docs/runbook.md#5-sự-cố-bảo-mật-sec-30): xử lý sự cố khi vận hành
+- [docs/runbook.md](docs/runbook.md#5-sự-cố-bảo-mật): xử lý sự cố khi vận hành

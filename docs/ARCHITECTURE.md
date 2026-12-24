@@ -1,16 +1,16 @@
-# webkit - kiến trúc nền (A0)
+# webkit - kiến trúc nền
 
 Module Go: `github.com/hieunyit/webkit` (go.mod ở gốc). Spec: `docs/spec.md`. Build/test: `make build|test|lint` (Docker golang:1.26), DB: `make db`.
 
 ## Bản đồ gói
-| Gói | Vai trò | Chủ |
-|---|---|---|
-| `go/module` | Hợp đồng: Module, Router, Require/Public, Permission, Deps + interface dịch vụ, Extensions | A0 |
-| `go/webkit` | App: `New(cfg).UseCore(...).Use(...).Run()`; kiểm tra khởi động, migrate, HTTP, dừng êm | A0/A7 |
-| `go/platform/{config,crud,db,errors,etag,httpx,idempotency,pagination,query,validate}` | API public cho module (errors/httpx là facade của bản trong `go/internal/platform`) | A0 khung, A1 mở rộng |
-| `go/internal/platform/*` (middleware, log, metrics, otel, keys, mail, ratelimit, ops...) | nền tảng kỹ thuật, chỉ khung dùng | A1 |
-| `go/internal/core/*`, `go/internal/plugins`, `coreExports` | gói lõi, xem [Component lõi](#component-lõi) | A2 / A3 / A4 |
-| `go/internal/migrations` | `embed` cho `core/*.sql` (`migrations.Core()`) | A0 |
+| Gói | Vai trò |
+|---|---|
+| `go/module` | Hợp đồng: Module, Router, Require/Public, Permission, Deps + interface dịch vụ, Extensions |
+| `go/webkit` | App: `New(cfg).UseCore(...).Use(...).Run()`; kiểm tra khởi động, migrate, HTTP, dừng êm |
+| `go/platform/{config,crud,db,errors,etag,httpx,idempotency,pagination,query,validate}` | API public cho module (errors/httpx là facade của bản trong `go/internal/platform`) |
+| `go/internal/platform/*` (middleware, log, metrics, otel, keys, mail, ratelimit, ops...) | nền tảng kỹ thuật, chỉ khung dùng |
+| `go/internal/core/*`, `go/internal/plugins`, `coreExports` | gói lõi, xem [Component lõi](#component-lõi) |
+| `go/internal/migrations` | `embed` cho `core/*.sql` (`migrations.Core()`) |
 
 Phụ thuộc một chiều: module -> `go/module` + `go/platform/*` (bề mặt public: `docs/guides/public-api.md`; mọi thứ khác nằm trong `go/internal`); core implement interface của `go/module`; `go/module` không import core. Module KHÔNG import module khác. Gói `go/platform/errors` import bằng bí danh `apierr`.
 
@@ -18,7 +18,7 @@ Phụ thuộc một chiều: module -> `go/module` + `go/platform/*` (bề mặt
 - `Module`: Name, Permissions, Migrations, Routes, Jobs, Events, AuditActions, Settings, Extensions, Init(ctx, Deps). Nhúng `module.Base` để có sẵn rỗng.
 - `Router`: GET/POST/PUT/PATCH/DELETE/Handle/Group; mỗi route PHẢI có đúng một trong `module.Require(perms...)`, `module.Authenticated()` (chỉ cần đăng nhập, vd. /me/*; quyền theo phạm vi kiểm trong handler) hoặc `module.Public()`; tuỳ chọn `module.Scoped(func(r)(*ScopeRef,error))`. Khung tự gọi `Authz.Check` cho Require (cần `Actor` trong ctx, nếu không trả 401).
 - `Deps`: `DB *pgxpool.Pool`, `Tx TxRunner`(WithTx), `Authz`(Check, ScopeFilter), `Audit`(InTx), `Users`(Get, GetMany), `Jobs`(Enqueue(ctx, tx, req)), `Events`(Publish(ctx, tx, type, data)), `Notify`(Send(ctx, tx, n)), `Settings`(Get, GetInto), `Config`, `Log`, `Clock`.
-- Context: `module.WithActor(ctx, Actor)` / `ActorFrom(ctx)` do middleware xác thực (A2) đặt. `*PermissionError` (errors.Is `ErrPermissionDenied`).
+- Context: `module.WithActor(ctx, Actor)` / `ActorFrom(ctx)` do middleware xác thực đặt. `*PermissionError` (errors.Is `ErrPermissionDenied`).
 - `Extensions`: Search, Ownership, Scope, ImportKinds, ExportKinds, Notifications, SavedFilters (interface/struct trong `ext.go`).
 - Tuỳ chọn cho component: `ServiceProvider.Provide(*Deps)`, `RegistryAware.SetRegistry(Registry)`, `Runner.Run(ctx)`, `CoreComponent`.
 
@@ -69,7 +69,7 @@ Goose, file SQL `NNNNN_mo_ta.sql` (có `-- +goose Up/Down`). Lõi dùng tên `YY
 - Test đặt tên theo mã tính năng (`TestAUTH01_...`).
 
 ## Cấu hình
-`webkit.yaml` < env `WEBKIT_<KHOÁ>` (dấu chấm -> `_`, hoa). Khoá bí mật (`*secret`, `*password`, `db.url`...) trong file -> từ chối khởi động; đặt qua env (`WEBKIT_DB_URL`). Khoá chính đã có: app.name, app.base_url, app.deploy_env, app.token_prefix, locales, default_locale, http.addr, db.url, db.max_conns, features.*, migrate.on_start; module đọc `modules.<name>.*` qua `Deps.Config`. A1 mở rộng `config.Config`.
+`webkit.yaml` < env `WEBKIT_<KHOÁ>` (dấu chấm -> `_`, hoa). Khoá bí mật (`*secret`, `*password`, `db.url`...) trong file -> từ chối khởi động; đặt qua env (`WEBKIT_DB_URL`). Khoá chính đã có: app.name, app.base_url, app.deploy_env, app.token_prefix, locales, default_locale, http.addr, db.url, db.max_conns, features.*, migrate.on_start; module đọc `modules.<name>.*` qua `Deps.Config`.
 
-## Wiring (A7)
-`cmd/server/main.go` chỉ có `app := webkit.New(webkit.MustLoadConfig()); registerPlugins(app); app.UsePlugin(extraPlugins...); app.Run()` (`registerPlugins` nằm trong `plugins_gen.go`, sinh bằng `make plugin-sync` từ manifest `plugins/*/plugin.yaml`; dự án sinh bằng `create-webkit-app` dùng `app.Use(<module>.Module())` theo spec 4.1). Toàn bộ wiring lõi nằm trong `go/webkit`: `defaults.go` (các component lõi trong [bảng trên](#component-lõi), UseCore theo thứ tự Provide/SetRegistry/Init, tự cài khi `Run`/`RunCommand` nếu dự án chưa tự gọi `UseCore`), `serve.go` (chuỗi middleware chuẩn, mount `/healthz`, `/api/docs`, SPA với CSP chặt và header SEC-02/21, `/.well-known/security.txt`, cổng ops riêng 9090 cho `/metrics` và `/readyz` theo OPS-01), `cli.go` (lệnh `serve|migrate|partitions|create-admin|reset-mfa|anonymize-copy|routes`). Phiên bản build gắn bằng `-X github.com/hieunyit/webkit/go/webkit.Version=...`. `App.Start` (validate+connect+migrate+Build) rồi `App.Serve`; `migrations.Up` dùng chung cho app và test. Dự án thật sinh bằng `tools/create-webkit-app` (go.mod `require github.com/hieunyit/webkit`, không chứa mã khung; `--webkit-path` để trỏ checkout cục bộ khi dev/CI). Vận hành: `docs/runbook.md`.
+## Wiring
+`cmd/server/main.go` chỉ có `app := webkit.New(webkit.MustLoadConfig()); registerPlugins(app); app.UsePlugin(extraPlugins...); app.Run()` (`registerPlugins` nằm trong `plugins_gen.go`, sinh bằng `make plugin-sync` từ manifest `plugins/*/plugin.yaml`; dự án sinh bằng `create-webkit-app` dùng `app.Use(<module>.Module())` theo spec 4.1). Toàn bộ wiring lõi nằm trong `go/webkit`: `defaults.go` (các component lõi trong [bảng trên](#component-lõi), UseCore theo thứ tự Provide/SetRegistry/Init, tự cài khi `Run`/`RunCommand` nếu dự án chưa tự gọi `UseCore`), `serve.go` (chuỗi middleware chuẩn, mount `/healthz`, `/api/docs`, SPA với CSP chặt và header bảo mật, `/.well-known/security.txt`, cổng ops riêng 9090 cho `/metrics` và `/readyz`), `cli.go` (lệnh `serve|migrate|partitions|create-admin|reset-mfa|anonymize-copy|routes`). Phiên bản build gắn bằng `-X github.com/hieunyit/webkit/go/webkit.Version=...`. `App.Start` (validate+connect+migrate+Build) rồi `App.Serve`; `migrations.Up` dùng chung cho app và test. Dự án thật sinh bằng `tools/create-webkit-app` (go.mod `require github.com/hieunyit/webkit`, không chứa mã khung; `--webkit-path` để trỏ checkout cục bộ khi dev/CI). Vận hành: `docs/runbook.md`.

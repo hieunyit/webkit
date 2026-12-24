@@ -1,8 +1,8 @@
 # Thao tác hàng loạt (bulk actions)
 
 Chọn nhiều dòng trong bảng rồi làm một việc cho tất cả: vô hiệu hoá người dùng, gỡ thành viên, xoá phân quyền,
-huỷ/chạy lại job, gắn nhãn hoặc lưu trữ tài nguyên. Backend: `go/platform/batch` + `module.Router.Batch` (J1).
-Frontend: `BulkActionBar`, `defineBulkAction`, slot `list.bulkActions` (J2, phần cuối).
+huỷ/chạy lại job, gắn nhãn hoặc lưu trữ tài nguyên. Backend: `go/platform/batch` + `module.Router.Batch`.
+Frontend: `BulkActionBar`, `defineBulkAction`, slot `list.bulkActions` (phần cuối).
 
 ## Hợp đồng HTTP
 
@@ -17,7 +17,7 @@ Frontend: `BulkActionBar`, `defineBulkAction`, slot `list.bulkActions` (J2, ph�
 
 Gửi hai trong `items`/`ids`/`filter`, hoặc không gửi cái nào, là 422 `validation_failed`.
 
-**If-Match theo từng đối tượng (spec 5.1, M3).** Lô sửa đối tượng đã có phải mang version của từng đối tượng:
+**If-Match theo từng đối tượng (spec 5.1).** Lô sửa đối tượng đã có phải mang version của từng đối tượng:
 
 - Gửi `ids` hoặc `filter`, hoặc một mục thiếu `version`, là **428 `if_match_required`** cho cả request (cả hai chế độ).
 - Version được so trên dòng đã khoá (`Spec.Lock`), sau kiểm quyền của đối tượng, trước `Apply`. Version không còn
@@ -25,7 +25,7 @@ Gửi hai trong `items`/`ids`/`filter`, hoặc không gửi cái nào, là 422 `
   `all_or_nothing` rollback cả lô (422 `batch_failed`), `per_item` chỉ mục đó lỗi.
 - Client đọc lại dòng (version mới) rồi gửi lại; `useBulkTable` làm việc này khi bấm "Thử lại".
 - Không có chế độ filter: "chọn tất cả N kết quả" tải các dòng khớp (kèm version) qua endpoint danh sách rồi gửi
-  `items` theo lô 200 (luồng hai bước, DECISIONS 2026-12-15 M3).
+  `items` theo lô 200 (luồng hai bước, DECISIONS 2026-12-15).
 
 **Giới hạn 200.** Quá 200 mục trả 422 `batch_too_large` kèm `count` (số mục gửi lên) và `max` (200). Client chia
 lô và gửi từng lô ≤ 200.
@@ -72,7 +72,7 @@ thao tác, super admin) giữ nguyên.
 - Version được so sau kiểm quyền: người không được tác động lên một đối tượng nhận `permission_denied`/`not_found`,
   không bao giờ `etag_mismatch`, nên version cũ không tiết lộ đối tượng. Action tự kiểm quyền trong `Apply`
   (`Permission ""`) gọi `batch.CheckVersion` ở đúng chỗ endpoint đơn lẻ so If-Match.
-- Audit từ chối (AUD-02, N1): mỗi đối tượng bị từ chối với `permission_denied` hoặc `self_action_forbidden` (do gói
+- Audit từ chối: mỗi đối tượng bị từ chối với `permission_denied` hoặc `self_action_forbidden` (do gói
   kiểm quyền, hoặc do `Apply` trả về) được ghi một `authz.permission_denied`, kết quả `denied`. Entry có `batch_id`,
   target là đối tượng, scope của nó và `{permission, route, code}`. Entry được ghi trong tx riêng sau khi tx lô kết
   thúc, nên vẫn còn khi lô all_or_nothing rollback. `Spec.TargetType` đặt tên loại đối tượng; nếu để trống, tên suy

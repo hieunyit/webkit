@@ -1,19 +1,15 @@
 # Viết module nghiệp vụ
 
-Hướng dẫn này nói về các API dành cho người viết module (`go/module`). Mọi API ở đây đều opt-in: module cũ vẫn chạy như trước. Mỗi mục liệt kê test tương ứng.
+Hướng dẫn này nói về các API dành cho người viết module (`go/module`). Mọi API ở đây đều opt-in: module cũ vẫn chạy như trước.
 
-<!-- Các agent khác (L2, L3) thêm mục của mình bên dưới, mỗi mục một tiêu đề ##. -->
-
-## Bề mặt API được phép import (X8)
+## Bề mặt API được phép import
 
 Module chỉ import các gói public liệt kê trong bảng ở `docs/guides/public-api.md` (gồm cả `go/platform/{dataset,twophase,upload}` và `go/module/moduletest`; mỗi gói có tầng ổn định). Mọi thứ khác nằm trong `go/internal/...` và trình biên dịch Go chặn import từ ngoài `go/`. Hai thay thế thường gặp:
 
 - `system.OpenAPIProvider` → `module.OpenAPIProvider` (cùng một interface, xem mục OpenAPI bên dưới).
 - Test cần ghi audit thật mà không cài cả lõi: `webkit.New(cfg).UseCore(testkit.AuditCore()).Use(mod)` (thay cho `audit.New()`).
 
-Test: `TestL_X8_*` trong `go/internal/apisurface`, `go/platform/errors`, `go/platform/httpx`.
-
-## Danh sách có phân trang: `Deps.Pages` và `pagination.ServeList` (L1)
+## Danh sách có phân trang: `Deps.Pages` và `pagination.ServeList`
 
 Trong `Init`, mỗi module nhận `Deps.Pages` (kiểu `module.PageCodec`). Codec này ký page token bằng khoá `WEBKIT_KEYS_PAGE_TOKEN`, tách riêng theo tên module. Nhờ vậy module không còn phải tự mã hoá cursor.
 
@@ -46,18 +42,14 @@ func (m *Mod) list(w http.ResponseWriter, r *http.Request) {
 - Cột sort phải là NOT NULL. Cột id đóng vai trò tie-breaker.
 - Muốn tự điều khiển từng bước thì dùng `ParseList`, `l.Where()`, `l.CountWhere()` và `ListPage`.
 
-Test: `TestL_D1_ListSpecUnit`, `TestL_D1_ServeListDB`, `TestL_D1_DepsPages`.
-
-## ScopeProvider.BatchGet (L1)
+## ScopeProvider.BatchGet
 
 Nếu ScopeProvider của module cài thêm `module.ScopeBatchGetter`, thì `BatchGet(ctx, ids)` trả về `map[id]*ScopeInfo` sau một truy vấn.
 
 - RBAC dùng nó khi đặt tên scope cho một trang role binding và cho danh sách quyền hiệu lực. Mỗi loại scope chỉ tốn một lời gọi, thay vì một `Get` cho mỗi binding (N+1).
 - Không cài thì framework tự gọi `Get` cho từng id khác nhau, qua `module.GetScopes`.
 
-Test: `TestL_D1_GetScopesBatchAndFallback`, `TestL_D1_NameScopesUsesBatchGet`.
-
-## Dữ liệu cá nhân: PersonalDataProvider và AnonymizeProvider (L1)
+## Dữ liệu cá nhân: PersonalDataProvider và AnonymizeProvider
 
 Hai provider này khai trong `Extensions`:
 
@@ -68,9 +60,7 @@ module.Extensions{PersonalData: []module.PersonalDataProvider{p}, Anonymize: []m
 - `ExportPersonalData(ctx, userID)` cung cấp dữ liệu cho `GET /me/personal-data` (DSAR). Kết quả nằm ở `modules.<module>.<Kind()>`. Provider nào lỗi thì mục của nó ghi `{"error":"unavailable"}`, phần còn lại vẫn được xuất.
 - `AnonymizeUser(ctx, tx, userID)` chạy trong transaction của `POST /users/{id}:anonymize`. Nếu nó lỗi, toàn bộ thao tác ẩn danh hoá bị huỷ. Hàm này phải idempotent.
 
-Test: `TestL_D1_PersonalDataAndAnonymizeProviders`.
-
-## Gọi đồng bộ giữa các module: service registry (L1)
+## Gọi đồng bộ giữa các module: service registry
 
 Module cung cấp service cài `module.ServiceExporter`:
 
@@ -96,9 +86,7 @@ inv := module.MustService[billing.Invoices](m.deps.Services, "billing.invoices")
 
 Service chỉ được resolve sau khi mọi `Init` đã chạy xong, vì vậy phải tra cứu trong handler, job hoặc Runner. Nếu gọi trong `Init`, `GetService` trả `ErrServicesNotReady`.
 
-Test: `TestL_X1_ServiceRegistry`, `TestL_X1_GetServiceNilRegistry`.
-
-## ImportKindV2: mode, scope, params (L1)
+## ImportKindV2: mode, scope, params
 
 Nếu ImportKind cài thêm `module.ImportKindV2`, nó nhận được `module.ImportRequest{Mode, Scope, Params}`.
 
@@ -107,9 +95,7 @@ Nếu ImportKind cài thêm `module.ImportKindV2`, nó nhận được `module.I
 - Mode không có trong `Modes()` bị từ chối ngay ở `POST /imports` (422).
 - Kind cũ, chỉ có `ValidateRow` và `CommitRow`, vẫn chạy như trước và chấp nhận mọi mode.
 
-Test: `TestL_X2_ImportKindV2Dispatch`.
-
-## Tuỳ chọn route: WithTimeout, Streaming, WithMiddleware (L1)
+## Tuỳ chọn route: WithTimeout, Streaming, WithMiddleware
 
 Không còn timeout 30s cứng ở chuỗi middleware chung. Deadline giờ được đặt theo từng route:
 
@@ -121,9 +107,7 @@ Không còn timeout 30s cứng ở chuỗi middleware chung. Deadline giờ đư
   - Không dùng chung với `WithTimeout`.
 - **`module.WithMiddleware(mw...)`:** middleware riêng của route, xếp ngoài cùng trước. Nó chạy sau bước xác thực và kiểm quyền, nên request bị từ chối không bao giờ tới middleware này.
 
-Test: `TestL_X3_RouteTimeoutStreamingMiddleware`, `TestL_X3_PreAuthChainDropsTimeout`.
-
-## Lấy scope từ body: ScopeFromBody (L1)
+## Lấy scope từ body: ScopeFromBody
 
 ```go
 r.POST("/resources", m.create, module.Require("resource:write"), module.ScopeFromBody("scope_id", "inventory", "customer"))
@@ -135,9 +119,7 @@ r.POST("/resources", m.create, module.Require("resource:write"), module.ScopeFro
 - Handler nhận lại body nguyên vẹn và đọc lại được. Module không cần tự đọc rồi nạp lại `r.Body`.
 - Không dùng chung với `Scoped`.
 
-Test: `TestL_X6_ScopeFromBody`.
-
-## Cấu hình module chỉ khai trong env (L1)
+## Cấu hình module chỉ khai trong env
 
 `Deps.Config.Decode(&cfg)` lấy key theo hai nguồn: các key có trong YAML, và các json tag của struct đích. Vì vậy một key chỉ đặt trong env, ví dụ `WEBKIT_MODULES_BILLING_GATEWAY_URL`, vẫn được đọc mà không cần placeholder trong `webkit.yaml`.
 
@@ -146,13 +128,9 @@ Test: `TestL_X6_ScopeFromBody`.
 - Key YAML không có trong struct vẫn bị báo lỗi (strict).
 - `Section.Keys()` liệt kê các key đang có trong YAML.
 
-Test: `TestL_X4_SectionDecodeEnvOnly`.
-
-## Phát hiện route trùng (L1)
+## Phát hiện route trùng
 
 Lúc khởi động, hai route có cùng method và cùng path đều bị phát hiện, kể cả khi chúng nằm ở hai module khác nhau hoặc tên tham số khác nhau (`/items/{id}` và `/items/{item_id}`). `Build` khi đó trả lỗi nêu tên cả hai module, ví dụ: `duplicate route "GET /api/v1/items/{}" in modules "first" and "second"`.
-
-Test: `TestL_D9_DuplicateRouteNamesBothModules`.
 
 ## Dọn dẹp khi tắt: module.Closer
 
@@ -163,7 +141,7 @@ Module có thể cài thêm `Close(ctx context.Context) error`. Hàm này đư�
 
 Ctx của hàm có hạn 30s. Nếu hàm trả lỗi, lỗi chỉ được ghi log, không chặn các module khác. Dùng để flush buffer, đóng kết nối ra ngoài hoặc pool riêng của module.
 
-## Ghi + audit + event trong một tx: `module.Write` (L4)
+## Ghi + audit + event trong một tx: `module.Write`
 
 ```go
 res, err := module.Write(ctx, m.deps, func(tx pgx.Tx) (Item, *module.Change, error) {
@@ -184,9 +162,7 @@ res, err := module.Write(ctx, m.deps, func(tx pgx.Tx) (Item, *module.Change, err
 
 Khai báo metadata ngắn: `module.Perm(code, vi, en, roles...)`, `module.Action(code, vi, en)`, `module.Column(key, vi, en)`.
 
-Test: `TestL4_WriteTxAuditEvent`, `TestL4_WriteRealRollback`, `TestL4_ShortDeclarations`.
-
-## Allowlist các trường audit: `AuditAction.WithFields`, `AuditEntry.Fields` (M1, AUD-04/SEC-11)
+## Allowlist các trường audit: `AuditAction.WithFields`, `AuditEntry.Fields`
 Khai báo những khoá của `AuditEntry.Changes` mà action được ghi vào audit. Khoá nằm ngoài danh sách sẽ bị bỏ.
 
 ```go
@@ -203,12 +179,10 @@ func (*Module) AuditActions() []module.AuditAction {
 - Action không khai báo allowlist thì dùng mặc định tương thích ngược: giữ giá trị vô hướng, danh sách giá trị vô hướng và cặp before/after của chúng. Object lồng tự do bị bỏ, và log cảnh báo một lần cho mỗi action.
 - Allowlist của các action lõi nằm ở `go/internal/core/audit/redact.go` (`coreAuditFields`).
 
-Test: `TestM_6_RedactChangesAllowlist`, `TestM_6_RedactChangesDefault`, `TestM_6_InTxAppliesAllowlists`.
-
-## Thao tác ghi bị handler từ chối được audit tự động (M1, AUD-02)
+## Thao tác ghi bị handler từ chối được audit tự động
 Module không cần tự ghi audit khi từ chối một thao tác ghi. Handler chỉ cần trả `apierr.PermissionDenied(perm)` (hoặc `module.ErrPermissionDenied`, `self_action_forbidden`) qua `httpx.Fail`.
 
-Thông điệp lỗi (O1):
+Thông điệp lỗi:
 - `title`, `detail`, `message` viết bằng tiếng Anh, ngắn gọn. UI dịch theo `code` cùng `pointer`/`parameter`.
 - Không đưa `err.Error()` vào thông điệp; dùng `.WithCause(err)`.
 - Lỗi tham số query dùng `apierr.Param`; lỗi ở gốc body dùng `apierr.Field("", …)`.
@@ -217,11 +191,9 @@ Thông điệp lỗi (O1):
 
 Router sẽ ghi `authz.permission_denied` một lần, sau khi handler trả về và trong transaction riêng. Entry có actor, `route`, `permission`, và target lấy từ `{x_id}` cuối cùng trong path. Lần đọc bị từ chối thì không ghi audit.
 
-Test: `TestM_1_HandlerDeniedWritesAudited`.
-
 Thao tác hàng loạt (`platform/batch`) cũng được audit theo cách này, cho từng đối tượng bị từ chối, kèm `batch_id`. Xem docs/guides/bulk-actions.md. Test: `TestN_1_BatchDeniedObjectsAudited`.
 
-## Allowlist khoá log ở production (N1, SEC-11)
+## Allowlist khoá log ở production
 Ở production, logger của app (`Deps.Log`) chỉ in giá trị của các khoá thuộc tính nằm trong allowlist. Khoá ngoài allowlist vẫn được in nhưng giá trị bị đổi thành `"[FILTERED]"`. Allowlist mặc định gồm các khoá của framework (`request_id`, `err`, `user_id`, `module`, `id`, `name`, `count`... xem `wklog.DefaultAllowedKeys()`). Module log khoá riêng thì người vận hành khai thêm:
 
 ```yaml
@@ -233,9 +205,7 @@ observability:
 - Không log dữ liệu cá nhân (email, tên) dưới khoá đã cho phép.
 - Denylist (`password`, `token`, `secret`...) luôn áp, kể cả ngoài production.
 
-Test: `TestN_11_LogAllowlist`, `TestN_11_AppLoggerAllowlistInProduction`.
-
-## Timeout cho job và subscriber (N-08)
+## Timeout cho job và subscriber
 Ở 1.x handler job và subscriber event mặc định **không có timeout**. Bật theo từng handler bằng `Timeout`, hoặc cho mọi handler chưa khai bằng cấu hình `jobs.handler_timeout` (env `WEBKIT_JOBS_HANDLER_TIMEOUT`, ví dụ `5m`):
 
 ```go
@@ -257,7 +227,7 @@ Cách chọn giá trị:
 - Handler của plugin phải chờ slot worker của plugin (`limits.job_workers`) khi các slot đã bận. Thời gian chờ này tính vào timeout.
 - Subscriber chưa có metric thời gian chạy; đo bằng metric hoặc trace của chính handler trước khi đặt giá trị sát.
 
-## Nhiều dispatcher event (COR-11)
+## Nhiều dispatcher event
 
 `events.concurrency` (env `WEBKIT_EVENTS_CONCURRENCY`, mặc định `1`) là số dispatcher mỗi pod. Chỉ tăng nó thôi thì chưa đủ để chạy song song: subscription phải khai thêm `Unordered`.
 
@@ -270,7 +240,7 @@ Cách chọn giá trị:
 - Giới hạn trên là cho một subscription. Nhiều subscriber treo cùng lúc vẫn có thể chiếm hết dispatcher, nên giữ timeout.
 - Mỗi dispatcher đang chạy handler có thể dùng kết nối DB: `db.max_conns` phải đủ cho `jobs.concurrency`, `events.concurrency` và request.
 
-## Tiền điều kiện của route: `module.MergePatch()`, `module.RequireIfMatch()` (L4)
+## Tiền điều kiện của route: `module.MergePatch()`, `module.RequireIfMatch()`
 
 ```go
 r.PATCH("/items/{id}", m.patch, module.Require("item:write"), byID, module.MergePatch(), module.RequireIfMatch())
@@ -280,9 +250,7 @@ r.PATCH("/items/{id}", m.patch, module.Require("item:write"), byID, module.Merge
 - `RequireIfMatch()`: 428 `if_match_required` nếu thiếu header `If-Match`. So sánh với version (412) vẫn do handler làm, xem `crud.Rows`.
 - Thứ tự: xác thực → kiểm quyền (401/403) → 415 → 428 → `WithMiddleware` → handler. Request bị từ chối không chạm tới handler.
 
-Test: `TestL4_RouteMergePatchAndRequireIfMatch`.
-
-## Validator khai báo: `platform/validate` (L4)
+## Validator khai báo: `platform/validate`
 
 Không thêm dependency. Khai rule bằng tag trên struct request:
 
@@ -311,9 +279,7 @@ if err := validate.Decode(r, &body); err != nil { httpx.Fail(w, r, err); return 
 - Import dùng lại cùng struct: `validate.Columns(validate.Fields(&in))` cho ra map lỗi theo cột.
 - Tag sai là lỗi lập trình: `Fields` panic (recoverer trả 500), nên mỗi route cần ít nhất một test.
 
-Test: `TestL4_ValidateRules`, `TestL4_ValidateDecode`, `TestL4_ValidateBadTagPanics`.
-
-## PATCH có khoá dòng, If-Match và diff tự động: `platform/crud` (L4)
+## PATCH có khoá dòng, If-Match và diff tự động: `platform/crud`
 
 ```go
 rows := crud.Rows[Item]{
@@ -336,9 +302,7 @@ return res, changeOrNil(diff), err
 - `crud.Diff(before, after, fields...)` trả `{"before": {...}, "after": {...}}` theo tên JSON. Field `json:"-"` (version, secret) không bao giờ vào audit.
 - `edit` phải thay map/slice thay vì sửa tại chỗ (`Apply` đã làm vậy), nếu không diff sẽ không thấy thay đổi.
 
-Test: `TestL4_Diff`, `TestL4_ApplyMergePatch`, `TestL4_RowsLockedUpdate`.
-
-## Import theo khoá tự nhiên: `crud.ImportKind` (L4)
+## Import theo khoá tự nhiên: `crud.ImportKind`
 
 `crud.ImportKind(crud.ImportSpec[T]{...})` trả về một `module.ImportKindV2` (`create_only`, `upsert`). Module khai:
 
@@ -349,9 +313,7 @@ Test: `TestL4_Diff`, `TestL4_ApplyMergePatch`, `TestL4_RowsLockedUpdate`.
 
 Adapter quyết định `create` / `update` / `unchanged` (diff rỗng), báo `KeyColumn` = `ExistsMessage` khi trùng khoá ở `create_only`, plan lại từng dòng trong tx commit, và cài `ValidateRow`/`CommitRow` cũ như `create_only`.
 
-Test: `TestL4_ImportKindByKey`.
-
-## Danh sách: `ListSource.Expand` và sort key tự đọc từ tag (L4)
+## Danh sách: `ListSource.Expand` và sort key tự đọc từ tag
 
 ```go
 pagination.ServeList(w, r, m.deps.Pages, schema, pagination.ListSource[Item]{
@@ -363,9 +325,7 @@ pagination.ServeList(w, r, m.deps.Pages, schema, pagination.ListSource[Item]{
 - `Expand`: giá trị `?expand=` không có trong map bị trả 400 `invalid_request` trước khi truy vấn. Hook của mỗi giá trị được gọi một lần trên trang kết quả; hook lỗi thì request lỗi. Map nil giữ hành vi cũ.
 - `Key` nil: sort key đọc bằng reflection từ field có tag `db` (rồi tới `json`) bằng tên cột bỏ alias (`r.created_at` → `created_at`), tìm cả trong struct nhúng. Cột không có field thì trả 500 trước khi truy vấn, không ra cursor hỏng. Dùng trực tiếp: `pagination.RowKey[T](sorts)`.
 
-Test: `TestL4_RowKeyFromTags`, `TestL4_ServeListExpandAndDefaultKey`.
-
-## Đếm dòng bị ẩn do phạm vi: `hidden_count` (M4, RBAC-06/SEC-09)
+## Đếm dòng bị ẩn do phạm vi: `hidden_count`
 
 Danh sách lọc theo phạm vi quyền phải cho biết có bao nhiêu dòng khớp bộ lọc nhưng nằm ngoài phạm vi, và chỉ trả con số đó. Không bao giờ trả id hay nội dung của dòng bị ẩn.
 
@@ -376,9 +336,7 @@ Danh sách lọc theo phạm vi quyền phải cho biết có bao nhiêu dòng k
 - OpenAPI: thêm `$ref: core.openapi.yaml#/components/parameters/IncludeHiddenCount` vào GET danh sách. `hidden_count` đã có trong schema `Page`.
 - Web: `<ListPage hiddenCount={data?.hidden_count} />` hoặc `<HiddenCountNote count={...} />` hiện "N mục bị ẩn do giới hạn phạm vi quyền".
 
-Test: `TestM_7_HiddenWhere`, `TestM_7_RunListHiddenCount`, `TestM_7_InventoryHiddenCount`.
-
-## Thao tác hàng loạt: `r.Batch` + `platform/batch` (J1)
+## Thao tác hàng loạt: `r.Batch` + `platform/batch`
 
 `POST /<collection>:batch<Action>` với body `{ids: [...]}` hoặc `{filter: {...}}`, tối đa 200 mục. Viết hàm làm trên
 MỘT đối tượng trong tx (tách từ handler đơn lẻ để hai nơi dùng chung), rồi:
@@ -398,7 +356,7 @@ r.Batch("/resources:batchDelete", batch.Handler(batch.Spec[batch.None]{
 `Mode: batch.PerItem` cho action mà từng mục độc lập; email/việc ngoài DB đặt trong `batch.AfterCommit`. Chi tiết,
 hợp đồng HTTP và OpenAPI mẫu: [bulk-actions.md](bulk-actions.md). Ví dụ đầy đủ: `plugins/inventory/backend/batch.go`.
 
-## Worked example: inventory (L3, L4)
+## Worked example: inventory
 
 `plugins/inventory` là plugin mẫu dùng các API trên (Go ở `backend/`, giao diện ở `frontend/`). Nên chép từ đây khi viết
 module hoặc plugin mới. Code module không đổi khi đóng gói thành plugin; phần riêng của plugin (manifest, năng lực, cách
@@ -435,9 +393,7 @@ Kết quả đo (Go viết tay, bỏ `*_test.go` và `store/`; "dòng code" là 
 
 "Cùng tính năng" bỏ ra các phần thêm sau baseline: service `Resources` (interface + `Get`), PersonalData, Config env-only, OpenAPI embed và import. Cách đếm và script ở `docs/progress/L4.md`.
 
-Test: `TestL_L3_*` trong `plugins/inventory/backend/l3_test.go`, `TestL4_InventoryValidationAndPatchDiff` trong `l4_test.go`, cùng các test INV hiện có (contract OpenAPI). Chạy như plugin cách ly (role và pool riêng): `TestP_5_InventoryPluginIsolated` (go/webkit).
-
-## Lưu trữ file: `Deps.Storage` (R3)
+## Lưu trữ file: `Deps.Storage`
 
 `Deps.Storage` (`module.Storage`) là kho object của module. Mỗi key nằm trong namespace riêng (tên module hoặc id
 plugin), nên hai plugin dùng cùng key cũng không thấy object của nhau. Byte được lưu ở nơi người vận hành cấu hình:
@@ -553,7 +509,7 @@ Sidecar (ffmpeg, Chrome PDF, ClamAV): [plugin-sidecars.md](plugin-sidecars.md).
 
 # Frontend & API docs
 
-## OpenAPI của module trong /api/docs (L2, X5)
+## OpenAPI của module trong /api/docs
 Module cài `module.OpenAPIProvider` (interface tuỳ chọn, `go/module/openapi.go`) để spec của mình được gộp vào tài liệu API:
 
 ```go
@@ -569,7 +525,7 @@ func (m *Module) OpenAPI() []byte { return openAPISpec }
 - Luật gộp: `$ref` tới `core.openapi.yaml#...` thành ref nội bộ; component của module đổi tên thành `<module>.<Tên>` (vd. `inventory.Resource`), nên hai module cùng có `Item` vẫn không đụng nhau. Path được thêm tiền tố mount: `servers[0].url` của module trừ `/api/v1` (vd. `/api/v1/billing` → `/billing/...`).
 - Lỗi khi gộp làm `SetRegistry` trả lỗi, server không khởi động. Các lỗi gồm: path+method trùng với lõi hoặc module khác (tên tham số khác nhau vẫn tính là trùng), `operationId` trùng, `$ref` tới file khác, `$ref` treo, `servers` nằm ngoài `/api/v1`. Có thể kiểm trong test: `system.MergeOpenAPI(api.CoreSpec, []system.ModuleSpec{{Module: "inventory", Spec: spec}})`.
 
-### Kiểm request theo spec lúc chạy và changelog (M5, PLT-01, A69)
+### Kiểm request theo spec lúc chạy và changelog
 - Spec gộp ở trên cũng là spec mà server dùng để kiểm request (`api.validate_requests`: `off` | `log` | `enforce`; mặc định `log` khi `app.deploy_env=production`, `enforce` ở môi trường khác và trong test). Bước kiểm nằm sau kiểm quyền, trước `WithMiddleware` và handler. Module không phải viết gì thêm: route nào có operation trùng METHOD + path trong spec thì được kiểm.
 - Được kiểm: body JSON (`application/json`, `*+json`), tham số query và path. Không kiểm: header/cookie (If-Match, Idempotency-Key giữ 428/400 của handler), body multipart và các body không phải JSON, route `Streaming()`, SCIM, body của `r.Batch` (gói `batch` tự kiểm và trả `batch_too_large`/428). `format` (uuid, email...) không được kiểm ở bước này; handler vẫn parse id như cũ.
 - Vi phạm là 422 `validation_failed` với mỗi lỗi một mục: `pointer` (JSON pointer, vd. `/labels/Bad`) hoặc `parameter`, `code` (`required`, `too_long`, `not_in_enum`, `unknown_field`...). Content-Type sai, JSON hỏng, body quá lớn, thiếu body vẫn do handler trả (415/400/413). Route không có trong spec không bị chặn, nên spec thiếu operation thì không có lớp kiểm này: giữ spec đầy đủ.
@@ -577,7 +533,7 @@ func (m *Module) OpenAPI() []byte { return openAPISpec }
 - Changelog: thêm `info.x-changelog` (mới nhất trước, `{version, date, changes[]}`, mục đầu khớp `info.version`; Spectral `wk-changelog` bắt buộc). `/api/docs` hiển thị mục "Changelog" gồm changelog lõi và của từng module.
 - Zod cho form: `npm run gen:api` sinh `api/schema.zod.ts` cạnh `schema.d.ts` (mỗi component một export `XSchema`, `XInputSchema` bỏ trường readOnly, `<OperationId>BodySchema` cho body inline). Form dùng `.pick/.extend/.refine` trên schema sinh thay vì viết tay.
 
-## Client có kiểu cho module (L2, D2)
+## Client có kiểu cho module
 `npm run gen:api` sinh `schema.d.ts` cho lõi và cho từng spec module:
 - `examples/<mod>/api/*.openapi.yaml` → `examples/<mod>/web/api/` và `apps/demo/src/modules/<mod>/api/`;
 - `api/<mod>.openapi.yaml` của dự án → `src/modules/<mod>/api/` (hoặc `apps/*/src/modules/<mod>/api/`) nếu thư mục module đã tồn tại.
@@ -600,23 +556,23 @@ await inv.POST('/resources', { body: { name, kind, labels }, idempotencyKey }); 
 
 Ví dụ đầy đủ ở `plugins/inventory/frontend/pages/ResourceList.tsx`.
 
-## i18n của module và route trùng (L2, X7)
+## i18n của module và route trùng
 - Bundle `i18n.vi/en` của mọi module được nạp song song ngay khi gọi `createApp`. Shell chỉ vẽ sau khi nạp xong: nó chờ trong `<Suspense>` qua `createModuleI18nResource`, nên không còn nháy key thô. Nếu một bundle lỗi, app không bị chặn (lỗi ghi ra console, giao diện hiện key).
 - `validateModules` (gọi trong `createApp`) ném `ModuleValidationError` khi hai route cùng khớp một URL. So khớp qua `routeConflictKey`: bỏ `/` cuối, coi `$id`, `:id`, `{id}` là như nhau. Ví dụ thông báo: `Duplicate route path "/items/$itemId" declared by modules "a" ("/items/$id") and "b"`. Module không được khai `/` hay các tiền tố của shell: `/login`, `/settings`, `/admin`, `/inbox`, `/forgot`, `/reset`, `/invite`, `/reactivate`, `/email`, `/session-expired`.
 - Muốn bắt lỗi ngay lúc CI thay vì lúc mở app: thêm một test `validateModules([inventory, billing, ...])`.
 
-## Slot dạng tab, icon và breadcrumb (L2, D4)
+## Slot dạng tab, icon và breadcrumb
 - `user.detail.tabs` và `settings.personal.tabs`: chỉ entry của tab đang mở được mount và tải lười (`<Slot onlyId>`), các tab khác không tải chunk.
 - Icon: khai `icons: { box: BoxIcon }` trong `defineModule`, rồi dùng `nav[].icon: 'box'`. Icon của module bổ sung hoặc ghi đè bộ icon mặc định của shell.
 - Breadcrumb: `routes[].title` là key i18n trong namespace của module (`title: 'title.detail'` → `inventory:title.detail`) hoặc chữ thường. Route có tham số (`/resources/$id`) cũng nhận nhãn này. Nhãn cập nhật khi đổi ngôn ngữ.
 
-## Chọn nhiều dòng và thao tác hàng loạt trên giao diện (J2)
+## Chọn nhiều dòng và thao tác hàng loạt trên giao diện
 - Bảng: `enableSelection` + `bulkActions` trên `DataTable` (Shift+click chọn dải, Esc bỏ chọn, banner "chọn tất cả N kết quả"). Bố cục cột tự lưu vào `preferences.table_layouts[tableId]`.
 - Action: `defineBulkAction({ id, label, icon, permission, mode, confirm, supportsFilter, appliesTo, paramsForm, run })` trong trang, rồi `useBulkTable({ tableId, actions, filter })` (webkit-app). Hook này lo kiểm quyền, xác nhận, chia lô ≤200, tiến độ, kết quả từng dòng và thử lại.
 - Module góp action vào bảng bất kỳ qua slot `list.bulkActions`: `defineBulkAction({ tables: ['inventory.resources'], permission, ... })`. Bắt buộc khai `permission` và `tables`.
 - Chi tiết và ví dụ: [bulk-actions.md › Frontend](bulk-actions.md#frontend). Ví dụ đầy đủ: `plugins/inventory/frontend/bulk.ts` và `pages/ResourceList.tsx`.
 
-## Dataset báo cáo: `module.DatasetProvider` (R2)
+## Dataset báo cáo: `module.DatasetProvider`
 
 Module khai dataset (chỉ số, chiều, bộ lọc có kiểu, quyền, trần dòng) bằng `Extensions.Datasets`. Registry của lõi
 kiểm quyền cho người xem hiện tại, kiểm truy vấn theo allowlist, chạy provider với timeout và chỉ trả dữ liệu đã gộp

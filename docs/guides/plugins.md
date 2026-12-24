@@ -1,6 +1,6 @@
 # Plugins
 
-Plugins are drop-in modules under `plugins/<id>/` with a `plugin.yaml` manifest. Design: docs/plans/PLATFORM-EXT-PLAN.md §1;
+Plugins are drop-in modules under `plugins/<id>/` with a `plugin.yaml` manifest. Design: docs/plans/PLATFORM-EXT-PLAN.md;
 contract: docs/plans/plugin-contract.md.
 
 Related guides: [plugin-isolation.md](plugin-isolation.md) (database role, core_api, egress, secrets),
@@ -61,7 +61,7 @@ Directories starting with `_` are fixtures (`plugins/_evil`, `plugins/_e2edep`):
    `fetch`/XHR, `eval`, `dangerouslySetInnerHTML`, external navigation, `localStorage` outside `wk:<id>:`.
    `webkit-plugin check` refuses all of them in CI.
 4. **Fail small, survive being switched off.** Keep requests and transactions short (the core watchdog terminates a
-   plugin DB session idle in a transaction or holding locks past the ceilings, P7),
+   plugin DB session idle in a transaction or holding locks past the ceilings),
    make obligation handlers (anonymize, ownership transfer, retention) idempotent, and expect to be disabled or tripped
    at any time: events wait as `pending`, jobs stay `queued`, data is untouched.
 
@@ -71,22 +71,21 @@ A plugin is compiled into the server binary and runs **in the same process** as 
 defence in depth that limit the damage of a bug; they are not a sandbox, and installing a plugin means trusting its
 code like the core's. Review it (CODEOWNERS), pin it (`plugins.lock`), and keep `check` green.
 
-Said plainly (P7, docs/review-ext/PLUGIN-SECURITY-REVIEW.md): an in-process plugin that bypasses static analysis
+Said plainly: an in-process plugin that bypasses static analysis
 (`unsafe`, `//go:linkname`, cgo, a malicious or compromised dependency, an analyzer gap) **can read and write the
 memory of the whole process**: the core DB pool, the audit HMAC key, session and token keys, other plugins. The
 database checks below protect the **data paths** a well-behaved plugin uses; they do not protect the process. The real
 boundary for untrusted code is **out of process** (a separate process or container with its own credentials, talking
-to the core over an authenticated API); that mode is approved and planned after P7 (DECISIONS 2026-12-12,
-PLATFORM-EXT-PLAN §10). Until then, do not install a plugin you would not merge into the core.
+to the core over an authenticated API); that mode is approved and planned (DECISIONS 2026-12-12). Until then, do not install a plugin you would not merge into the core.
 
 What the layers do guarantee to a plugin that stays within `check` (tested by the anti-exploit suite and the
-`TestP_7_*` regression tests, on a real database):
-- `Deps` holds only closures: no field reaches a core service, the core pool, a key or the configuration (P7);
+`go/internal/platform/pluginiso/p7_test.go`, on a real database):
+- `Deps` holds only closures: no field reaches a core service, the core pool, a key or the configuration;
 - migrations run logged in as the plugin's own role; `DO`, `EXECUTE`, dollar quoting, `SECURITY DEFINER`,
-  `GRANT`/`REVOKE`, role switching are refused by `check` and by the migrate job (P7);
+  `GRANT`/`REVOKE`, role switching are refused by `check` and by the migrate job;
 - capabilities added by an update are unusable until approved (Go and database), Deps.Go runs only while the plugin
-  is active, Init has a deadline (`plugins.init_timeout`, 30s) (P7);
-- a plugin never holds the audit chain head; its audit rows carry the actor the core authenticated (P7);
+  is active, Init has a deadline (`plugins.init_timeout`, 30s);
+- a plugin never holds the audit chain head; its audit rows carry the actor the core authenticated;
 - the database role cannot read or write `core.*`, change role, or forge audit/event/job/notification names;
 - the egress client cannot reach metadata, private addresses, undeclared hosts or redirect targets;
 - `Deps.Secrets` returns only declared plugin variables, never the core's or its own DB password;
@@ -98,13 +97,13 @@ Residual risks (accepted, documented):
    core DSN) or open sockets, and then the database checks do not apply. Mitigation only: `check` (analyzer with the
    webkit import allowlist, gosec, govulncheck, the third-party dependency diff) is mandatory in CI, dependencies are
    pinned and licensed, `go.mod`/`go.sum`/`go/platform/**`/`go/module/**`/plugin `go.mod` are CODEOWNERS-reviewed,
-   and the review covers the whole plugin tree. Untrusted code needs the out-of-process mode (planned, PLATFORM-EXT-PLAN §10).
+   and the review covers the whole plugin tree. Untrusted code needs the out-of-process mode (planned).
 2. **Shared CPU and memory.** Concurrency, timeouts, pool size and worker caps bound a plugin's share, but a busy
    loop that ignores its context or a memory leak affects the pod. Mitigation: breaker, per-plugin metrics and alerts,
    pod limits; disable the plugin from the UI.
 3. **Goroutines cannot be killed.** A handler that ignores its context keeps its semaphore slot until it returns
    (callers get 503 `plugin_unavailable`, the core is unaffected).
-4. **Audit attribution.** Fixed in P7: the core chains plugin entries only when their entry MAC (computed by the core
+4. **Audit attribution.** The core chains plugin entries only when their entry MAC (computed by the core
    audit service) verifies, and the actor is the one the core authenticated. Residual: only the same-address-space
    escape of point 1.
 5. **Cross-pool operations are not atomic.** A plugin's rows and the core bookkeeping are two transactions on two
@@ -112,9 +111,9 @@ Residual risks (accepted, documented):
    and anonymize run as obligation jobs after the core transaction. A crash in between leaves a retriable state, never
    a half-written plugin transaction.
 6. **Frontend.** A plugin bundle runs in the app origin: ESLint and the CSP block the obvious paths, the
-   ErrorBoundary contains crashes, each plugin has its own React Query cache (T4), but a malicious bundle could still call the API as the user. Same trust as backend.
+   ErrorBoundary contains crashes, each plugin has its own React Query cache, but a malicious bundle could still call the API as the user. Same trust as backend.
 
-## Isolation levels, tiers and approval (R1)
+## Isolation levels, tiers and approval
 
 Every manifest picks one level (`isolation:`, DECISIONS 2026-12-12 "Ba mức cách ly plugin", contract §R). Recover,
 breaker, limits and timeouts, the gate with its data obligations, audit, CSP and the egress SSRF block apply to all.
@@ -148,7 +147,7 @@ Until then a plugin whose `plugin.yaml` says `trusted` runs isolated: own role, 
 the pull request review, so branch protection must require the `plugins` CI job and code-owner review
 (docs/guides/plugin-isolation.md, "Who decides that a plugin is trusted").
 
-**First install (R-04).** A plugin installed for the first time is approved only by a matching committed entry in
+**First install.** A plugin installed for the first time is approved only by a matching committed entry in
 `plugins.capabilities.json` (`approval_mode: git`). Without one (no entry, a different manifest, or `approval_mode:
 ui`) it starts in `pending_approval` with nothing approved (no routes, jobs, events or `core_api`), whatever its
 isolation, until a super admin approves an isolated plugin in System › Plugins or a deploy brings the matching entry
@@ -167,7 +166,7 @@ approval hash needs nothing, a changed one waits in `pending_approval` as before
 | heavy | `plugins.max_db_pool` | `plugins.max_concurrency` | `jobs.concurrency` | 2000 | 4000 |
 
 `plugins.max_rate_limit` now defaults to 5000 (was 1000); the old default of 50 req/s per plugin throttled inventory
-in the Q1 load test (PERF.md). A burst is at most twice `plugins.max_rate_limit`. A pending plugin runs with the standard tier.
+in the load test (docs/PERF.md). A burst is at most twice `plugins.max_rate_limit`. A pending plugin runs with the standard tier.
 
 **Provisioning** `plugins.provisioning: managed | external` (webkit.yaml): with `external` the migrate job creates no
 role and grants nothing on core/core_api; `server migrate --plugin-sql <file|->` (or `webkit-plugin sync --dba-sql
@@ -192,19 +191,19 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
 - Pickers, directories, groups and memberships (isolated plugins): `Deps.Directory` (`Users`, `Groups`,
   `Memberships`: search, keyset pages, batch `GetMany`, `module.LoadUsers` / `module.UserNames` for the names of a page
   of your rows) and `Deps.CoreStats` (audit / login statistics, 30 days by default); fakes for unit tests:
-  `moduletest.NewDirectory`, `moduletest.CoreStats` (`go/module/moduletest`). Guide: [core-api/directory.md § Go SDK](core-api/directory.md#go-sdk-depsdirectory-pr-10).
+  `moduletest.NewDirectory`, `moduletest.CoreStats` (`go/module/moduletest`). Guide: [core-api/directory.md § Go SDK](core-api/directory.md#go-sdk-depsdirectory).
 - Frontend: `frontend/index.ts` exports `defineModule({ id: '<id>', ... })`. `plugins_gen.ts` lists every plugin as a
   lazy chunk (`() => import('@webkit-plugin/<id>')`); the app entry calls `loadPlugins(plugins)` (webkit-core) before
   `createApp`, so adding a plugin does not grow the initial bundle. Still lazy-load pages, slots and heavy renderers.
 - ESLint runs with `noInlineConfig`: `/* eslint-disable */` comments do not switch the plugin rules off.
-- Files (R3): `Deps.Storage` needs `capabilities.storage: {quota_mb, max_object_mb, max_objects}` (clamped by
+- Files: `Deps.Storage` needs `capabilities.storage: {quota_mb, max_object_mb, max_objects}` (clamped by
   `storage.max_*`, shown in the approval diff; without it every call is `ErrStorageNotDeclared`). Objects live in the
   plugin's namespace, the core owns the bucket client and credentials (no `egress` entry). Uploads: `go/platform/upload`
   on the server, `api.upload` + `UploadField` on the web (raw `fetch`/`XMLHttpRequest` stay banned); crash-safe
   multi-step writes: `go/platform/twophase`; leftovers: `Extensions.OrphanCollectors` (names `<id>.*`). Heavy work
   (ffmpeg, PDF, antivirus) runs in a sidecar: [plugin-sidecars.md](plugin-sidecars.md). Reference:
   `plugins/inventory/backend/attachments.go`, module-authoring.md › "Lưu trữ file".
-- DB limits (Q2): `limits.db_pool` sizes the plugin's own pool (default 2, core ceiling `plugins.max_db_pool` 8; the
+- DB limits: `limits.db_pool` sizes the plugin's own pool (default 2, core ceiling `plugins.max_db_pool` 8; the
   pool keeps no idle connection and closes idle ones after 2 minutes). `limits.statement_timeout`,
   `limits.lock_timeout` and `limits.idle_in_transaction_timeout` (durations, e.g. `2s`) are set on the plugin's login
   role at migrate time (`ALTER ROLE webkit_plugin_<id> SET ...`), clamped to the core ceilings (`db.statement_timeout`
@@ -212,7 +211,7 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
   unset they default to the statement ceiling, 5s and 30s. A query waiting on a lock longer than `lock_timeout`
   fails (SQLSTATE 55P03) instead of piling up behind a core transaction; a transaction left open is killed by the
   server. Keep transactions short and raise `db_pool` only when `webkit_db_pool_wait_*{plugin="<id>"}` shows waits.
-  Load-test template: `tools/perf/plugins-lt.sh` (5 generated plugins, docs/PERF.md "Q — DBA: Q2").
+  Load-test template: `tools/perf/plugins-lt.sh` (5 generated plugins, docs/PERF.md).
 - Query plans: the plugin pool leaves `plan_cache_mode` to the server (`auto`), so after five executions PostgreSQL may
   reuse a generic plan of a prepared statement. A catch-all filter `(@x IS NULL OR col = @x)` combined with a keyset
   cursor cannot use its index bounds in a generic plan, and deep pages then read every earlier row. Run such queries
@@ -220,7 +219,7 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
   values. It only works on a pool, connection or transaction: a wrapper type of your own (a tracing pool) is passed
   through unchanged and gets no custom plans, so wrap the pool first and put your wrapper around the result.
 
-## Scratch files: `Deps.Workspace` (plan v2 A5)
+## Scratch files: `Deps.Workspace`
 
 New plugins should not call `os.MkdirTemp` / `os.CreateTemp` directly: the analyzer reports `workspace/prefer-deps-workspace` (a warning, never an error; silence it with `//webkit:allow workspace/prefer-deps-workspace <reason>`). A worked example of every v2 SDK surface with its unit tests: [plugin-dx-verification.md](plugin-dx-verification.md).
 
@@ -252,7 +251,7 @@ for the Workspace API only; a hard disk limit for all plugin code needs the oper
 dedicated volume or `ephemeral-storage` limit for `plugins.workspace.dir`). Workspace is nil for core components and
 plain modules.
 
-## Unit tests without a database: `go/module/moduletest` (plan v2 A6)
+## Unit tests without a database: `go/module/moduletest`
 
 `moduletest` is a light public package (imports only `go/module` and the workspace implementation, not the core) with
 fakes of the SDK in `Deps`. `go/testkit` stays for integration tests (real database, application lifecycle).
@@ -281,8 +280,7 @@ deps := k.Deps() // module.Deps with those fakes, a discarding logger, empty con
 - Anti-exploit suite (§1.9.7): `plugins/_evil` (test-only) tries SQL on `core.users`/`core.role_bindings`, role
   switching, forged audit/event/job/notification names, metadata/private/undeclared egress and redirects, core env
   through `Deps.Secrets`, undeclared and core-colliding registrations, a panic loop, a held pool, stuck and hanging
-  requests, and a throwing widget: `TestP_5_EvilPluginBlocked`, `TestP_5_EvilNeverInProductionBuild`,
-  `TestP_5_EvilWidgetThrowsIsContained` (web), `TestP_5_evil_check` (`webkit-plugin check` on a copy of the fixture).
+  requests, and a throwing widget: `go/webkit/p5_evil_test.go`, the production-build and widget-crash web tests, and `webkit-plugin check` run on a copy of the fixture.
 - Real e2e (`web/e2e/real/run.sh`, server built with `-tags e2e`): disable inventory in the Plugin UI (blocked first
   by `plugins/_e2edep`, which requires it), menu gone, `/api/v1/resources` 404 `plugin_disabled`, re-enable, data intact.
 
@@ -295,7 +293,7 @@ deps := k.Deps() // module.Deps with those fakes, a discarding logger, empty con
    pre-existing plugin role needs `GRANT webkit_plugin_<id> TO <migrate> WITH ADMIN OPTION` once, the migrate Job
    prints the exact statement).
 3. Add the role's connections to the sizing table: `CONNECTION LIMIT = db_pool × plugins.max_pods + 2`. The server
-   checks the whole budget at start (`db.expected_replicas` × per-pod connections, docs/PERF.md "Q — DBA: Q2") and
+   checks the whole budget at start (`db.expected_replicas` × per-pod connections, docs/PERF.md) and
    warns when `db.expected_replicas` exceeds `plugins.max_pods`.
 4. After the rollout, check Admin › System › Plugins (state, capabilities) and the "Plugin" row of the Grafana
    dashboard; alerts `WebkitPluginFailed`, `WebkitPluginTripped`, `WebkitPluginBacklog` are in the PrometheusRule.
@@ -315,7 +313,7 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs <command>   # or: make plugin-syn
 | `sync [--no-gen-api]` | Validates, checks and regenerates everything derived from the manifests. Run it after every manifest or spec change and commit the result. |
 | `add <git-url>@<tag\|commit> [--path <subdir>] [--force]` | Fetches a **pinned** plugin into `plugins/<id>/`, records it in `plugins.lock`, runs `sync`. Sources: `https://`, `ssh://`, `git@host:path` only (`file://`, `ext::`, `git://`, `http://`, local paths refused); `--path` must stay inside the checkout after resolving symlinks. `plugins.lock` is CODEOWNERS-owned. |
 | `check [--skip s,…] [--only s,…] [--go docker\|local] [--base <ref>] [--sbom <file>]` | The CI gate. Exits non-zero when any step fails. |
-| `new <id> --profile standard\|internal[@<n>]` | Ghi `profile: <id>@<phiên bản>` (luôn ghim phiên bản) và `capabilities.use`. Chỉ cho plugin `isolated`. Với `--crud`: `use: [iam.directory]` và bản mẫu lưu người tạo, hiển thị tên qua Directory SDK. Xem [Phát triển plugin với CLI](#phát-triển-plugin-với-cli-pr-11-pr-12). |
+| `new <id> --profile standard\|internal[@<n>]` | Ghi `profile: <id>@<phiên bản>` (luôn ghim phiên bản) và `capabilities.use`. Chỉ cho plugin `isolated`. Với `--crud`: `use: [iam.directory]` và bản mẫu lưu người tạo, hiển thị tên qua Directory SDK. Xem [Phát triển plugin với CLI](#phát-triển-plugin-với-cli). |
 | `capabilities list \| describe <tên>` | Tra cứu profile, bundle, view `core_read`, hàm `core_api`: rủi ro, dữ liệu cá nhân, mở rộng thành gì, SQL/SDK nào dùng. |
 | `add capability <tên>… [--plugin <id>] [--profile <ref>]` | Khai báo quyền trong `plugin.yaml` (giữ comment), chạy `sync`, in diff quyền và có cần duyệt lại không. |
 | `explain [<id>] [--base <ref>]` | Tập quyền hiệu lực, hash duyệt, so với snapshot đã review trong git. |
@@ -330,9 +328,9 @@ demo build already exists) the bundle budget. The budget step is reported as ski
 needs a production build; use `npm run build` before preflight when you need a fresh measurement. This target does not
 replace `make plugin-check` or CI.
 
-### Phát triển plugin với CLI (PR-11, PR-12)
+### Phát triển plugin với CLI
 
-Quy trình chuẩn cho một plugin nghiệp vụ mới (plan v2 §7):
+Quy trình chuẩn cho một plugin nghiệp vụ mới :
 
 ```sh
 webkit-plugin new assets --crud --profile internal   # plugins/assets, profile internal@1, use: [iam.directory]
@@ -528,10 +526,10 @@ change its `source` to `local`. Replace a pin with `add … --force`.
 | Step | Fails on |
 |---|---|
 | `generated` | invalid manifest, compat, requires; any generated file, `plugins.lock`, the node_modules link, the plugin API types or the web lockfile workspace entry out of date |
-| `sql` | `U&'…'`/`U&"…"` (refused) and `E'…'` escapes (decoded before scanning) included, every `*.sql` file of the plugin (T4) with a goose annotation other than `Up`, `Down`, `StatementBegin`, `StatementEnd` and `NO TRANSACTION` (`ENVSUB` would expand the migrate job's environment; the Go guard has the same rule), `query_to_xml*`, or referencing `core.*`, `SET/RESET ROLE`, `SET SESSION AUTHORIZATION`, `RESET ALL`, `search_path`, `SECURITY DEFINER`, `DO`, `EXECUTE`, any dollar-quoted text (`$$`, `$tag$`), `ALTER DEFAULT PRIVILEGES`, `LISTEN/NOTIFY`, advisory locks, gọi hàm `lo_*(…)`, `COPY … PROGRAM`, server file functions, `dblink`, `GRANT/REVOKE`, `CREATE/ALTER ROLE/SCHEMA/EXTENSION`. Function bodies and dollar-quoted text are scanned as code (P7). A plain `CREATE FUNCTION` in `LANGUAGE sql`/`plpgsql` with a `'...'` body is allowed: it is `SECURITY INVOKER` and owned by the plugin role, which also runs the migrations |
-| `analyzer` | go/analysis checker (below); a bare `go` statement is an error (P7: use `Deps.Go`, which recovers panics) |
+| `sql` | `U&'…'`/`U&"…"` (refused) and `E'…'` escapes (decoded before scanning) included, every `*.sql` file of the plugin with a goose annotation other than `Up`, `Down`, `StatementBegin`, `StatementEnd` and `NO TRANSACTION` (`ENVSUB` would expand the migrate job's environment; the Go guard has the same rule), `query_to_xml*`, or referencing `core.*`, `SET/RESET ROLE`, `SET SESSION AUTHORIZATION`, `RESET ALL`, `search_path`, `SECURITY DEFINER`, `DO`, `EXECUTE`, any dollar-quoted text (`$$`, `$tag$`), `ALTER DEFAULT PRIVILEGES`, `LISTEN/NOTIFY`, advisory locks, gọi hàm `lo_*(…)`, `COPY … PROGRAM`, server file functions, `dblink`, `GRANT/REVOKE`, `CREATE/ALTER ROLE/SCHEMA/EXTENSION`. Function bodies and dollar-quoted text are scanned as code. A plain `CREATE FUNCTION` in `LANGUAGE sql`/`plpgsql` with a `'...'` body is allowed: it is `SECURITY INVOKER` and owned by the plugin role, which also runs the migrations |
+| `analyzer` | go/analysis checker (below); a bare `go` statement is an error (use `Deps.Go`, which recovers panics) |
 | `go` | `go vet`, `gosec` (v2.22.10), `govulncheck` (v1.1.4) on `./plugins/<id>/...` |
-| `eslint` | plugin frontend rules (below); warnings are printed and do not fail. Also refuses symbolic links, file types no rule reads, CSS loading from another origin and `package.json` entries outside the sources (T4) |
+| `eslint` | plugin frontend rules (below); warnings are printed and do not fail. Also refuses symbolic links, file types no rule reads, CSS loading from another origin and `package.json` entries outside the sources |
 | `audit` | `npm audit --audit-level=high` for each `@webkit-plugin/<id>` workspace |
 | `licenses` | an npm dependency of a plugin workspace, or a Go module used by plugin packages, whose license is not in `tools/webkit-plugin/license-allowlist.json` |
 | `capabilities` | never fails: prints the diff of `plugins.capabilities.json` against `--base` (default `origin/$GITHUB_BASE_REF`), also to the GitHub step summary. The file is owned in `.github/CODEOWNERS`, so a capability change (or a new plugin) needs a code-owner review |
@@ -550,11 +548,11 @@ GOARCH=amd64`, the configuration of the production image (`go vet` too). `_test.
 **What it can and cannot do.** The analyzer catches mistakes and the obvious escape routes of a plugin written in good
 faith. It **cannot stop a deliberately malicious author**: a dependency can hide the same calls, a new API can reach the
 same state, and `unsafe`-free Go still offers ways around a static checker. That is what the out-of-process plugin mode
-is for (PLATFORM-EXT-PLAN §10); until it exists, install only plugins you would merge into the core.
+is for; until it exists, install only plugins you would merge into the core.
 
 Refused in plugin packages:
 
-- build constraints (P7 re-review): any `//go:build` / `// +build` line or `_<goos>`/`_<goarch>` file-name suffix in a
+- build constraints: any `//go:build` / `// +build` line or `_<goos>`/`_<goarch>` file-name suffix in a
   non-test file, and any file the production configuration excludes (a `//go:build !cgo` file used to reach the image
   unchecked);
 - third-party modules not listed in the manifest's top-level `dependencies:` (deny by default; the list is part of the
@@ -567,21 +565,21 @@ Refused in plugin packages:
 - imports: `os/exec`, `syscall`, `golang.org/x/sys/{unix,windows,execabs}`, `unsafe`, `plugin`, cgo (`import "C"`),
   `os/signal`, `database/sql[/driver]`, `pgx/v5/stdlib`, `lib/pq`, pgx v4, `net/http/pprof`, `net/smtp`, `net/rpc`,
   `log/syslog`, `reflect`, `net/http/httputil`, `net/http/httptest`, `runtime/debug`, `runtime/pprof`,
-  `runtime/trace`, `debug/*`, `encoding/gob`, `expvar`, and another plugin's packages (P7);
+  `runtime/trace`, `debug/*`, `encoding/gob`, `expvar`, and another plugin's packages;
 - webkit packages: **only** `go/module`, `go/platform/{errors,httpx,validate,crud,pagination,query,batch,etag,
   idempotency}` and the pure helpers of `go/platform/db` (`NewID`, `IsNoRows`, `NotFound`, `IsUniqueViolation`, `Tx`,
   `WithTx`, `DefaultStatementTimeout`, `CustomPlans`, `CustomPlanQuerier`, `Querier`; not
   `Connect*`/`Options`/`ListenConnConfig`). Everything else, including
-  `go/platform/config`, `go/webkit`, `go/testkit` and `go/internal/...`, is refused (P7). In the allowed packages
+  `go/platform/config`, `go/webkit`, `go/testkit` and `go/internal/...`, is refused. In the allowed packages
   `pagination.KeyFor`/`SetMaxPageSize` and `errors.SetBaseURL` are refused, and `errors.Register`/`RegisterI18n`
   accept only a constant `<id>.` code;
-- `net.FileConn`, `net.FileListener`, `net.FilePacketConn`, `os.NewFile` (P7);
+- `net.FileConn`, `net.FileListener`, `net.FilePacketConn`, `os.NewFile`;
 - environment: `os.Getenv/LookupEnv/Setenv/Unsetenv/Clearenv/Environ/ExpandEnv` (use `Deps.Secrets`);
 - network: `net.Dial*`, `(*net.Dialer).Dial*`, `net.Listen*`, `net.Lookup*`, `tls.Dial*`, `http.DefaultClient`,
   `http.DefaultTransport`, `http.Get/Post/PostForm/Head`, `http.ListenAndServe*`/`Serve*`/`Handle*`, and
   constructing `http.Client`, `http.Transport`, `http.Server`, `net.Dialer`, `net.Resolver`, `tls.Dialer` (use `Deps.HTTP`),
   also as a zero value (`var c http.Client`), a struct field or embedded field, or a slice/map/array element held by
-  value (P6; a pointer such as the result of `Deps.HTTP.StdClient()` is fine, changing its `Transport` is not); `net.DefaultResolver` and `(*net.Resolver).Lookup*`;
+  value (a pointer such as the result of `Deps.HTTP.StdClient()` is fine, changing its `Transport` is not); `net.DefaultResolver` and `(*net.Resolver).Lookup*`;
   `http.Dir(<host path>)` and `http.ServeFile` (serve an `embed.FS` with `http.FileServerFS`);
 - direct pgx: `pgx.Connect/ConnectConfig/ParseConfig`, `pgxpool.New/NewWithConfig/ParseConfig`, `pgconn.Connect*`
   (types such as `pgx.Rows`, `pgtype.*`, `*pgxpool.Pool` from `Deps.DB` are fine, so sqlc code works);
@@ -589,14 +587,14 @@ Refused in plugin packages:
   unless the path is provably in the temp dir (`os.TempDir()`, `os.MkdirTemp`/`os.CreateTemp` with dir `""`, variables
   assigned from them and never reassigned, `filepath.Join(<temp>, "const", …)` / `<temp> + "const"` with constants
   only and no `..`). Using such a function as a value (`f := os.ReadFile`), `template.ParseFiles/ParseGlob`,
-  `tls.LoadX509KeyPair` and `zip.OpenReader` follow the same rule (T4).
+  `tls.LoadX509KeyPair` and `zip.OpenReader` follow the same rule.
   Both paths of `Rename`/`Symlink`/`Link` count. A name known only at run time goes through `os.OpenRoot(<temp>)`
   (`root.Create(name)`, `root.Open(name)`), which confines `..`, absolute paths and symlinks. Ship static files with
   `go:embed`;
 - process/runtime: `os.Exit`, `os.Chdir`, `os.StartProcess/FindProcess`, `log.Fatal*`, `runtime.GOMAXPROCS`,
   `runtime/debug.Set*`/`WriteHeapDump`, `reflect.NewAt`, `reflect.Value.UnsafeAddr/UnsafePointer/Pointer`;
 - `//go:linkname`, `//go:cgo_*`, and non-Go sources (`.s`, `.c`, `.syso`, …) in a plugin package;
-- every `go` statement (use `Deps.Go`; an error since P7).
+- every `go` statement (use `Deps.Go`; an error).
 
 Install the CLI test dependencies once with `npm ci --prefix tools/webkit-plugin --ignore-scripts` (includes the [Developer MCP client](../ai/DEVELOPER-MCP.md)). Run its table tests (good/bad fixtures under `analyzer/pluginlint/testdata`) with `make plugin-test`.
 
@@ -618,16 +616,16 @@ Install the CLI test dependencies once with `npm ci --prefix tools/webkit-plugin
   `window.open(…)` only with a same-origin path literal (`"/…"`, not `"//host"`); `location.host` etc. never;
 - `webkit-plugin/storage-namespace`: `localStorage`/`sessionStorage` only via `getItem/setItem/removeItem` with a
   literal key starting with `wk:<id>:`; `clear()`, computed access and aliasing the storage object are refused;
-- `webkit-plugin/no-computed-global`, `webkit-plugin/no-global-alias` (P7): `window`/`globalThis`/`self`/`document`/
+- `webkit-plugin/no-computed-global`, `webkit-plugin/no-global-alias`: `window`/`globalThis`/`self`/`document`/
   `top`/`parent`/`frames` only as `window.<static member>` (or under `typeof`): no `window[…]`, `Reflect.get(window, …)`,
   `const w = window`, `const { fetch } = window`, `x = globalThis` or passing them to a function;
-- `webkit-plugin/no-beacon-element` (P7): an `Image` `src` must be a same-origin path literal (`"/…"`), and
+- `webkit-plugin/no-beacon-element`: an `Image` `src` must be a same-origin path literal (`"/…"`), and
   `createElement` of `script`, `iframe`, `link`, `object`, `embed`, `frame`, `base`, `meta` (or of a non-literal tag) is
-  refused; in JSX too (T4), as are `<form action>` and media `src` literals on another origin;
-- T4: `Worker`, `RTCPeerConnection`, `WebTransport`, `indexedDB`, `caches`, `BroadcastChannel`, `serviceWorker`,
+  refused; in JSX too, as are `<form action>` and media `src` literals on another origin;
+- `Worker`, `RTCPeerConnection`, `WebTransport`, `indexedDB`, `caches`, `BroadcastChannel`, `serviceWorker`,
   `ownerDocument`, `contentWindow`, `.constructor`, `setHTMLUnsafe` and `srcdoc` are refused; imports with a bundler suffix
   (`?raw`, `?url`, `?worker`) or through `dist/` and `node_modules/` paths are refused; no file of the plugin is ignored;
-- `webkit-plugin/discouraged` (T4) only warns: links to another site, `createPortal`, `createRoot`.
+- `webkit-plugin/discouraged` only warns: links to another site, `createPortal`, `createRoot`.
 
 `useQueryClient()` in a plugin returns the plugin's own client, shared by its pages, slots and search results. It cannot
 invalidate core queries; after changing core data, reload it through the plugin's own queries.
