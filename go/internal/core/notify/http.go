@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 	"github.com/hieunyit/webkit/go/api/coreapi"
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/notify/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
@@ -100,9 +100,8 @@ func (m *Module) handleList(w http.ResponseWriter, r *http.Request) {
 	locale := apierr.LocaleFromRequest(r)
 	items := make([]coreapi.Notification, 0, len(rows))
 	for _, row := range rows {
-		var title, body module.I18n
-		_ = json.Unmarshal(row.Title, &title)
-		_ = json.Unmarshal(row.Body, &body)
+		title := besteffort.Decode[module.I18n](r.Context(), "notification.title", row.Title, "id", row.ID.String())
+		body := besteffort.Decode[module.I18n](r.Context(), "notification.body", row.Body, "id", row.ID.String())
 		rec := coreapi.Notification{
 			Id: row.ID, Type: row.Type, Title: pickLocale(title, locale), IsRead: row.IsRead, CreatedAt: row.CreatedAt.UTC(),
 		}

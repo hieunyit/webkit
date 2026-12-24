@@ -225,7 +225,7 @@ type Resp struct{ *httptest.ResponseRecorder }
 // JSON decodes the body into a map (nil on failure).
 func (r Resp) JSON() map[string]any {
 	var m map[string]any
-	_ = json.Unmarshal(r.Body.Bytes(), &m)
+	_ = json.Unmarshal(r.Body.Bytes(), &m) // decode-ignored: documented as nil on failure
 	return m
 }
 

@@ -85,6 +85,12 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 | `db.statement_timeout` | `WEBKIT_DB_STATEMENT_TIMEOUT` | duration | `10s` |  | statement timeout |
 | `db.url` | `WEBKIT_DB_URL` | string |  | luôn | PostgreSQL DSN (env only) |
 
+### events
+
+| Key | Env | Kiểu | Mặc định | Bắt buộc | Mô tả |
+|---|---|---|---|---|---|
+| `events.concurrency` | `WEBKIT_EVENTS_CONCURRENCY` | int | `1` |  | event dispatchers per pod; only unordered subscriptions run in parallel with each other |
+
 ### features
 
 | Key | Env | Kiểu | Mặc định | Bắt buộc | Mô tả |
@@ -113,6 +119,7 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 | Key | Env | Kiểu | Mặc định | Bắt buộc | Mô tả |
 |---|---|---|---|---|---|
 | `jobs.concurrency` | `WEBKIT_JOBS_CONCURRENCY` | int | `4` |  | job workers per pod |
+| `jobs.handler_timeout` | `WEBKIT_JOBS_HANDLER_TIMEOUT` | duration | `0` |  | default timeout of job and event handlers; 0 = none (handlers may set their own) |
 
 ### keys
 

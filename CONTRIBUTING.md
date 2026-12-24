@@ -50,8 +50,8 @@ Không trỏ `WEBKIT_TEST_DB` vào database `webkit` (dữ liệu dev). Test c�
 
 - Một PR giải quyết một việc. Mô tả lý do, cách đã kiểm và phần chưa kiểm.
 - Commit message ngắn, nói rõ thay đổi (tiếng Anh hoặc tiếng Việt).
-- Thay đổi người dùng nhìn thấy: thêm một dòng vào `CHANGELOG.md`, dưới `## [Unreleased]`, mục `### Sửa lỗi`,
-  `### Thêm` hoặc `### Thay đổi`.
+- Thay đổi người dùng nhìn thấy: thêm một dòng tiếng Anh vào `CHANGELOG.md`, dưới `## [Unreleased]`, mục `### Added`,
+  `### Changed`, `### Fixed`, `### Breaking` hoặc `### Migration notes`.
 - Sửa `web/packages/**`: thêm changeset (`cd web && npm run changeset`, xem
   [docs/RELEASING.md](docs/RELEASING.md#2-gói-npm-bằng-changesets)).
 - Sửa OpenAPI: thêm mục `x-changelog`.

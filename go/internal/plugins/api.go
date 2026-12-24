@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/settings"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
@@ -288,7 +289,7 @@ func settingsSchema(id string, defs []module.SettingDef) map[string]any {
 	for _, d := range defs {
 		var s map[string]any
 		if len(d.Schema) > 0 {
-			_ = json.Unmarshal(d.Schema, &s)
+			_ = json.Unmarshal(d.Schema, &s) // decode-ignored: schema declared in code; an invalid one renders as empty
 		}
 		if s == nil {
 			s = map[string]any{}
@@ -585,9 +586,7 @@ func (c *Component) settingsBody(ctx context.Context, p *Plugin, defs []module.S
 		if err != nil {
 			return nil, err
 		}
-		var v any
-		_ = json.Unmarshal(raw, &v)
-		values[strings.TrimPrefix(d.Key, p.ID+".")] = v
+		values[strings.TrimPrefix(d.Key, p.ID+".")] = besteffort.Decode[any](ctx, "plugin.setting", raw, "plugin", p.ID)
 	}
 	return values, nil
 }

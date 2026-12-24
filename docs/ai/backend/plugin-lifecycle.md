@@ -4,13 +4,17 @@ Mỗi plugin có một dòng trong `core.plugins` (`state`: `active`, `pending_a
 
 ## Duyệt khi cài và khi nâng cấp
 
-- **Cài lần đầu, plugin `isolated`**: chỉ duyệt tự động khi `plugins.capabilities.json` có mục khớp (snapshot Git). Không khớp thì `pending_approval`, tập được duyệt rỗng, chờ super admin duyệt trong UI (quyết định A2.1, 2026-12-18).
-- **Cài lần đầu, plugin `trusted`**: chỉ snapshot Git khớp (`plugins.capabilities.json`, CODEOWNERS) mới duyệt. Không có thì `pending_approval`, tập được duyệt rỗng, plugin chạy tách biệt cho tới khi deploy mang snapshot khớp. Admin không duyệt trusted qua UI (`409 capability_not_approved`).
-- **Nâng cấp** đổi hash capability: `pending_approval`, quyền hiệu lực là giao của bản duyệt cũ và manifest mới, cho tới khi duyệt (UI với isolated, hoặc snapshot Git khớp).
-- Dòng `core.plugins` thiếu nghĩa là bản duyệt rỗng; DB không cấp gì cho role plugin đó.
+- **Cài lần đầu, plugin `isolated`**: duyệt tự động với `approval_mode: git` và mục khớp trong `plugins.capabilities.json`, hoặc qua công tắc dev bên dưới. Nếu chưa được duyệt thì `pending_approval`, tập được duyệt rỗng, chờ super admin duyệt trong phiên đã xác thực nâng cao.
+- **Cài lần đầu, plugin `trusted`**: chỉ snapshot Git khớp (`plugins.capabilities.json`, CODEOWNERS) mới duyệt. Không có thì `pending_approval`, tập được duyệt rỗng. Chỉ bản deploy mang snapshot khớp mới phê duyệt được. API duyệt qua UI trả `409 capability_not_approved`.
+- **Nâng cấp** đổi hash duyệt (gồm capability và các trường bảo mật của manifest): plugin chờ duyệt vào `pending_approval`. Tập capability hiệu lực là giao của bản duyệt cũ và manifest mới. Một số đường truy cập yêu cầu trạng thái `active`, như `plugin_read` bên dưới.
+- Dòng `core.plugins` thiếu nghĩa là bản duyệt rỗng. Core chặn quyền đọc qua `core_api` và `plugin_read` của role đó.
 - Công tắc dev `plugins.approval.dev_auto_approve` (hoặc `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE`), mặc định tắt: bản deploy duyệt lần cài đầu của plugin `isolated`; không áp dụng cho `trusted`; Build bị từ chối nếu bật cùng `deploy_env: production`. Nguồn: [go/webkit/plugins.go](../../../go/webkit/plugins.go), `Manager.firstInstallUnapproved` trong [caps.go](../../../go/internal/plugins/caps.go).
 
-Chi tiết: [hướng dẫn plugin](../../guides/plugins.md) mục Approval mode, [quyết định A2](../../DECISIONS.md) và `TestA2_*`, `TestR04_*` trong [go/webkit](../../../go/webkit/a2_bootstrap_test.go).
+Chi tiết: [hướng dẫn plugin](../../guides/plugins.md) mục Approval mode, [quyết định R-04](../../DECISIONS.md), [API duyệt](../../../go/internal/plugins/api.go) và `TestA2_*`, `TestR04_*` trong [go/webkit](../../../go/webkit/a2_bootstrap_test.go).
+
+## Đọc dữ liệu giữa các plugin
+
+Plugin đọc khai báo `requires: [target]` và `capabilities.plugin_read: [target.summary]`. Plugin đích khai báo `capabilities.exports: [summary]` và tạo đối tượng trong schema `target_api` bằng migration. Core cấp `SELECT` cho role plugin đọc khi cả hai plugin đều `active`, `enabled` và mục tương ứng đã được duyệt ở cả hai phía. Đọc qua pool của plugin đọc. Khi trạng thái hoặc bản duyệt thay đổi, core đối chiếu lại grant, kể cả khi plugin đọc đã rời bản build. [Kiểm tra manifest](../../../go/webkit/plugins.go), [áp quyền SQL](../../../go/internal/migrations/core/202612231204_plugin_read_active.sql), [test thu hồi grant](../../../go/webkit/r1_security_test.go).
 
 ## Nhiều replica
 

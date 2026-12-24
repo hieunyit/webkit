@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
@@ -126,9 +127,7 @@ func (s *PGStore) Begin(ctx context.Context, callerKey, key string, fingerprint 
 		if respStatus != nil {
 			rec.ResponseStatus = *respStatus
 		}
-		if len(hdrJSON) > 0 {
-			_ = json.Unmarshal(hdrJSON, &rec.ResponseHeaders)
-		}
+		rec.ResponseHeaders = besteffort.Decode[http.Header](ctx, "idempotency.response_headers", hdrJSON)
 		return &rec, false, nil
 	}
 	return nil, false, errors.New("idempotency key acquisition contention")

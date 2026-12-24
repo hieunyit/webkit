@@ -535,3 +535,8 @@ Môi trường: mã sản phẩm ở `76cd015` (đã gồm #128, đổi `TickSch
 - Chỉ có một dispatcher event, nên trần là 1 / (chi phí ghi sổ + thời gian handler): handler 10 ms cho khoảng 54 event/s (~19 ms mỗi event), và một handler treo chặn mọi subscription. COR-11 với `events.concurrency` >= 2 phải đưa `first-fast-ms` từ ~1000 xuống cỡ độ trễ rảnh, và với mặc định 1 phải giữ thông lượng, 3 SQL/event.
 - COR-10 không được thêm câu SQL nào trên đường thành công (đang là 3/mục). Kịch bản treo dùng handler tôn trọng `ctx`, nên khi có timeout ngắn hơn 1 s thì `first-fast-ms` giảm theo; handler bỏ qua `ctx` thì không bench nào ở đây bao phủ.
 - Bench chưa đo phân bố thời gian handler thực tế; để chọn timeout mặc định (Phần C6) phải lấy `webkit_job_duration_seconds` ở môi trường chạy thật. Subscriber event hiện chưa có metric thời gian.
+
+### Sau COR-11 (2026-12-24, cùng điều kiện nhiễu)
+
+`EventsBehindStalled`, `-benchtime=50x -count=3`: `dispatchers=1` cho `first-fast-ms` 1050-1095; `dispatchers=2/unordered` (`events.concurrency=2`, subscriber nhanh khai `Unordered`) cho 71-140. Với mặc định 1, một handler treo vẫn chặn mọi subscription như trước.
+
