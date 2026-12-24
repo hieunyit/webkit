@@ -37,7 +37,7 @@ const catchAll = `SELECT g FROM generate_series(1, 100) g WHERE ($1::int IS NULL
 
 // preparedFor reports whether the session holds a named prepared statement for sql (what PostgreSQL may give a cached
 // generic plan), and its plan counts.
-func preparedFor(t *testing.T, ctx context.Context, q Querier, sql string) (named bool, generic, custom int64) {
+func preparedFor(ctx context.Context, t *testing.T, q Querier, sql string) (named bool, generic, custom int64) {
 	t.Helper()
 	err := q.QueryRow(ctx, `SELECT count(*) > 0, coalesce(sum(generic_plans), 0), coalesce(sum(custom_plans), 0)
  FROM pg_prepared_statements WHERE statement = $1`, sql).Scan(&named, &generic, &custom)
@@ -89,14 +89,14 @@ func TestCustomPlansUsesUnnamedStatements(t *testing.T) {
 	if tag, err := cp.Exec(ctx, `SELECT $1::int`, 1); err != nil || !strings.HasPrefix(tag.String(), "SELECT") {
 		t.Fatalf("Exec = %v, %v", tag, err)
 	}
-	if named, _, _ := preparedFor(t, ctx, pool, catchAll); named {
+	if named, _, _ := preparedFor(ctx, t, pool, catchAll); named {
 		t.Fatal("CustomPlans left a named prepared statement: its plan could be cached as a generic plan")
 	}
 	// Contrast: the plain pool prepares the statement by name, and the server counts its plans.
 	for i := 0; i < 8; i++ {
 		run(pool, nil)
 	}
-	if named, generic, custom := preparedFor(t, ctx, pool, catchAll); !named || generic+custom != 8 {
+	if named, generic, custom := preparedFor(ctx, t, pool, catchAll); !named || generic+custom != 8 {
 		t.Fatalf("plain pool: named=%v generic=%d custom=%d, want a named statement planned 8 times", named, generic, custom)
 	}
 
@@ -161,7 +161,7 @@ func TestCustomPlansWithoutDescriptionCache(t *testing.T) {
 			t.Fatalf("query = %v, %v", got, err)
 		}
 	}
-	if named, _, _ := preparedFor(t, ctx, pool, catchAll); named {
+	if named, _, _ := preparedFor(ctx, t, pool, catchAll); named {
 		t.Fatal("CustomPlans left a named prepared statement")
 	}
 }
