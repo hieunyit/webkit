@@ -99,6 +99,18 @@ tests:
         values: '0 0 1x40'
       - series: 'webkit_plugin_tripped{plugin="hello",pod="a"}'
         values: '0x40'
+      - series: 'webkit_plugin_tripped_until_timestamp_seconds{plugin="inventory",pod="a"}'
+        values: '0 0 1900000000x40'
+      - series: 'webkit_plugin_tripped{plugin="stuck",pod="a"}'
+        values: '0 0 1x40'
+      - series: 'webkit_plugin_tripped_until_timestamp_seconds{plugin="stuck",pod="a"}'
+        values: '0x40'
+      - series: 'webkit_plugin_breaker_events_total{plugin="flappy",event="trip",pod="a"}'
+        values: '0 0 1 1 1 2 2 2 2 3 3 3 3x30'
+      - series: 'webkit_plugin_breaker_events_total{plugin="inventory",event="trip",pod="a"}'
+        values: '0 0 1x40'
+      - series: 'webkit_plugin_grant_apply_failures_total{plugin="inventory",phase="trip",pod="a"}'
+        values: '0 0 0 1x40'
       - series: 'webkit_plugin_state{plugin="hello",state="failed",pod="a"}'
         values: '1x40'
       - series: 'webkit_plugin_backlog{plugin="inventory",pod="a"}'
@@ -110,8 +122,31 @@ tests:
       - eval_time: 3m
         alertname: WebkitPluginTripped
         exp_alerts:
-          - exp_labels: {plugin: inventory, severity: critical}
+          - exp_labels: {plugin: inventory, severity: warning}
             exp_annotations: {summary: "Plugin inventory bị ngắt (cầu dao) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+          - exp_labels: {plugin: stuck, severity: warning}
+            exp_annotations: {summary: "Plugin stuck bị ngắt (cầu dao) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+      - eval_time: 2m
+        alertname: WebkitPluginGrantApplyFailed
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: WebkitPluginGrantApplyFailed
+        exp_alerts:
+          - exp_labels: {plugin: inventory, phase: trip, severity: critical}
+            exp_annotations: {summary: "Plugin inventory: không áp lại được quyền sau khi cầu dao đổi trạng thái (trip) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+      - eval_time: 3m
+        alertname: WebkitPluginBreakerExhausted
+        exp_alerts:
+          - exp_labels: {plugin: stuck, severity: critical}
+            exp_annotations: {summary: "Plugin stuck bị ngắt và không tự phục hồi, cần quản trị viên bật lại, trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
+      - eval_time: 3m
+        alertname: WebkitPluginTrippedRepeatedly
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: WebkitPluginTrippedRepeatedly
+        exp_alerts:
+          - exp_labels: {plugin: flappy, severity: critical}
+            exp_annotations: {summary: "Plugin flappy bị ngắt lặp lại (từ 3 lần trong 30 phút) trên w-webkit", runbook: "docs/runbook.md#plugin-bị-ngắt-hoặc-lỗi"}
       - eval_time: 3m
         alertname: WebkitPluginFailed
         exp_alerts: []

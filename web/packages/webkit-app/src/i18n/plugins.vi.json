@@ -32,7 +32,8 @@
       "capability_violation": "Plugin đăng ký vượt năng lực đã khai báo.",
       "incompatible": "Phiên bản plugin không tương thích với lõi.",
       "dependency_missing": "Thiếu plugin phụ thuộc.",
-      "breaker_tripped": "Plugin lỗi quá nhiều lần nên đã bị ngắt tự động. Bật lại để thử lại."
+      "breaker_tripped": "Plugin lỗi quá nhiều lần nên đã bị ngắt tự động. Plugin tự quay lại phục vụ khi hết thời gian chờ; bật lại để dùng ngay.",
+      "breaker_exhausted": "Plugin vẫn lỗi sau nhiều lần tự phục hồi nên bị ngắt hẳn. Xử lý nguyên nhân rồi bật lại."
     },
     "none": "—",
     "noneRequired": "Không phụ thuộc plugin nào",
@@ -87,6 +88,7 @@
       "defaultEnabled": "Bật mặc định",
       "updatedAt": "Cập nhật",
       "trippedAt": "Ngắt lúc",
+      "trippedUntil": "Tự quay lại lúc",
       "limits": "Giới hạn tài nguyên",
       "violations": "Đăng ký vượt khai báo",
       "yes": "Có",

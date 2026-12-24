@@ -78,12 +78,17 @@ func (m *Manager) Listening() bool { return m.listening.Load() }
 // (all pods within ~1 s); the cache TTL (30 s) covers lost notifications. It also refreshes the backlog gauge.
 // It returns when ctx is done.
 func (m *Manager) Run(ctx context.Context) error {
-	if m.db == nil || len(m.plugins) == 0 {
+	if len(m.plugins) == 0 {
 		<-ctx.Done()
 		return nil
 	}
+	if m.db == nil { // harness without a database: only the breaker's cooldown needs a loop
+		m.breakerLoop(ctx)
+		return nil
+	}
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(4)
+	go func() { defer wg.Done(); m.breakerLoop(ctx) }()
 	go func() { defer wg.Done(); m.backlogLoop(ctx) }()
 	go func() { defer wg.Done(); m.auditLoop(ctx) }()
 	go func() { defer wg.Done(); _ = m.NewWatchdog(m.watchdog).Run(ctx) }()

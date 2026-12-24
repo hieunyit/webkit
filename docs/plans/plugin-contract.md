@@ -132,7 +132,7 @@ DB column `core.plugins.state` + `enabled` → API `state`:
 | `disabled` | `enabled=false` | 404 `plugin_disabled` | not claimed, events kept `pending` | `:disable`, or first install with `default_enabled: false` |
 | `pending_approval` | capabilities hash ≠ approved hash | 404 `plugin_disabled` | gated | startup; cleared by `:approveCapabilities` (keeps `enabled`) |
 | `failed` | Init error, Deps (DB) error, capability violation, `webkit_compat` mismatch, unmet `requires` at startup | 404 `plugin_disabled` | gated | startup (per build); re-evaluated on every start; `state_reason` + `violations[]` explain |
-| `tripped` | circuit breaker opened (N panics/5xx in window) | 404 `plugin_disabled` | gated | runtime, cluster-wide (NOTIFY); cleared only by `:enable` (elevated) |
+| `tripped` | circuit breaker opened (N panics/5xx in window) | 404 `plugin_disabled` | gated | runtime, cluster-wide (NOTIFY); returns to `enabled` by itself at `tripped_until` (cooldown, exponential backoff), or at once with `:enable` (elevated). `state_reason` `breaker_exhausted` (no deadline): only `:enable` |
 | `missing` | row in DB, not in this build | n/a (no routes) | n/a | startup; row and data kept |
 
 Only `enabled` is **active**. Everything else is gated exactly like `disabled` (§5). First install: the deploy (CI +
@@ -231,6 +231,11 @@ recover (500 + log `plugin=<id>`), semaphore `Limits.Concurrency`, deadline `min
 `Limits.JobWorkers`, token bucket `Limits.RateLimit/Burst` → **503 `plugin_unavailable` + `Retry-After`**.
 Breaker: `plugins.breaker.threshold` (default 20) panics or 5xx within `plugins.breaker.window` (default 60 s) →
 `tripped`, audit `plugin.tripped`, metric `webkit_plugin_tripped{plugin}=1`, alert `WebkitPluginTripped`.
+The trip carries a cooldown deadline (`tripped_until`, `plugins.breaker.cooldown`, default 5 min): at the deadline one pod
+returns the plugin to service (audit `plugin.recovered`); a re-trip within `plugins.breaker.reset_after` (30 min) of the
+recovery doubles the cooldown up to `plugins.breaker.max_cooldown` (1 h), and after `plugins.breaker.max_recoveries` (5)
+consecutive trips there is no deadline (`state_reason: breaker_exhausted`, operator `:enable`). `:disable` ends a trip and
+keeps the plugin off for good. See docs/DECISIONS.md "2026-12-23: cầu dao plugin tự phục hồi".
 
 ## 6. API (api/core.openapi.yaml, tag `plugins`, all `x-permission: system:manage`)
 
@@ -238,7 +243,7 @@ Breaker: `plugins.breaker.threshold` (default 20) panics or 5xx within `plugins.
 |---|---|
 | `GET /plugins` → `Page` of `Plugin` (`{items, next_page_token: null}`) | single page (small set) |
 | `GET /plugins/{plugin_id}` → `Plugin` + `ETag: "v<version>"` | same item shape |
-| `POST /plugins/{plugin_id}:enable` | If-Match, elevated; 409 `dependency_disabled` {missing[]}, 409 `plugin_failed`, 409 `capability_not_approved`; clears `tripped`; audit `plugin.enabled`; returns `Plugin` + ETag |
+| `POST /plugins/{plugin_id}:enable` | If-Match, elevated; 409 `dependency_disabled` {missing[]}, 409 `plugin_failed`, 409 `capability_not_approved`; clears `tripped` at once (deadline and backoff reset); audit `plugin.enabled`; returns `Plugin` + ETag |
 | `POST /plugins/{plugin_id}:disable` | If-Match, elevated; 409 `plugin_cannot_disable`, 409 `plugin_required_by` {required_by[]}; audit `plugin.disabled` (+ security warning when `security_relevant`); returns `Plugin` + ETag |
 | `POST /plugins/{plugin_id}:approveCapabilities` | If-Match, elevated; body `{capabilities_hash}` must equal the current hash (409 `capability_hash_mismatch` otherwise, the UI reloads the diff); audit `plugin.capabilities_approved`; returns `Plugin` + ETag |
 | `GET /plugins/{plugin_id}/settings` → `PluginSettings` `{values, version}` + ETag | |
@@ -258,7 +263,7 @@ Plugin:
     plugin_version: string           # compiled manifest version ('' when missing)
     version_installed: string        # last version recorded in core.plugins
     state: enum [enabled, disabled, failed, tripped, missing, pending_approval]
-    state_reason: string             # '' | init_failed | deps_failed | capability_violation | incompatible | dependency_missing | breaker_tripped
+    state_reason: string             # '' | init_failed | deps_failed | capability_violation | incompatible | dependency_missing | breaker_tripped | breaker_exhausted
     enabled: boolean                 # admin intent (state may still be failed/tripped/pending_approval)
     can_disable, critical, security_relevant, default_enabled: boolean
     requires: string[]; required_by: string[]   # required_by = compiled plugins whose `requires` lists this one
@@ -266,6 +271,7 @@ Plugin:
                                      # audit_action, event_publish, event_subscribe, job, csv_export, search, saved_filter,
                                      # personal_data, setting, slot (v1.5)
     tripped_at: date-time|null
+    tripped_until: date-time|null    # when a tripped plugin returns by itself; null = operator only
     capabilities: PluginCapabilities; capabilities_hash: string
     approved_capabilities: PluginCapabilities|null   # last approved set (diff source when pending_approval)
     approved_capabilities_hash: string

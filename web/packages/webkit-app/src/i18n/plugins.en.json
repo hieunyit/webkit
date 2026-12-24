@@ -32,7 +32,8 @@
       "capability_violation": "The plugin registered more than its declared capabilities.",
       "incompatible": "The plugin version is not compatible with the core.",
       "dependency_missing": "A required plugin is missing.",
-      "breaker_tripped": "The plugin failed too often and was tripped automatically. Enable it to try again."
+      "breaker_tripped": "The plugin failed too often and was tripped automatically. It returns to service by itself when the cooldown ends; enable it to bring it back now.",
+      "breaker_exhausted": "The plugin kept failing after repeated automatic recoveries and stays tripped. Fix the cause, then enable it."
     },
     "none": "—",
     "noneRequired": "No plugin dependencies",
@@ -87,6 +88,7 @@
       "defaultEnabled": "Enabled by default",
       "updatedAt": "Updated",
       "trippedAt": "Tripped at",
+      "trippedUntil": "Returns to service at",
       "limits": "Resource limits",
       "violations": "Registrations beyond the declaration",
       "yes": "Yes",

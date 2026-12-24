@@ -175,6 +175,11 @@ Các key mà framework đọc từ `webkit.yaml` và từ biến môi trường.
 |---|---|---|---|---|---|
 | `plugins.approval.dev_auto_approve` | `WEBKIT_PLUGINS_APPROVAL_DEV_AUTO_APPROVE` | bool | `false` |  | approve plugins on first install (never production) |
 | `plugins.audit_max_pending` | `WEBKIT_PLUGINS_AUDIT_MAX_PENDING` | int | `10000` |  | queued audit entries per plugin |
+| `plugins.breaker.auto_recover` | `WEBKIT_PLUGINS_BREAKER_AUTO_RECOVER` | bool | `true` |  | recover tripped plugins automatically; false keeps them tripped until enabled |
+| `plugins.breaker.cooldown` | `WEBKIT_PLUGINS_BREAKER_COOLDOWN` | duration | `5m` |  | first cooldown of a tripped plugin before it recovers |
+| `plugins.breaker.max_cooldown` | `WEBKIT_PLUGINS_BREAKER_MAX_COOLDOWN` | duration | `1h` |  | ceiling of the doubling cooldown |
+| `plugins.breaker.max_recoveries` | `WEBKIT_PLUGINS_BREAKER_MAX_RECOVERIES` | int | `5` |  | trips in a streak before the plugin needs an operator |
+| `plugins.breaker.reset_after` | `WEBKIT_PLUGINS_BREAKER_RESET_AFTER` | duration | `30m` |  | healthy time after which the trip streak resets |
 | `plugins.breaker.threshold` | `WEBKIT_PLUGINS_BREAKER_THRESHOLD` | int | `20` |  | failures that trip the breaker |
 | `plugins.breaker.window` | `WEBKIT_PLUGINS_BREAKER_WINDOW` | duration | `1m` |  | breaker window |
 | `plugins.cache_ttl` | `WEBKIT_PLUGINS_CACHE_TTL` | duration | `30s` |  | plugin state cache |
