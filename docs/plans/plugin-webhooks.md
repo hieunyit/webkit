@@ -464,4 +464,4 @@ Tuân thủ chuẩn **Webkit UI Templates** (`HubPage` / `ListPage` / `DetailPag
 - `node api/spectral/rules.test.mjs` & Spectral lint trên `plugins/webhooks/api/webhooks.openapi.yaml` 0 lỗi.
 - `cd web && npm run verify` PASS (bundle ≤ **152 KB gzip**).
 - Test bảo mật bắt buộc PASS: chặn `127.0.0.1`, `169.254.169.254`, `10.0.0.1`, redirect sang `127.0.0.1`, DNS rebinding; test dual-secret rotation; test inbound reject chữ ký sai / timestamp quá 5 phút / replay cùng `external_id`.
-- Cập nhật `docs/progress/T1.md`..`T3.md` và `CHANGELOG.md`.
+- Cập nhật `docs/internal/progress/T1.md`..`T3.md` và `CHANGELOG.md`.

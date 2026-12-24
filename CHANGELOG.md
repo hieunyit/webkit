@@ -111,6 +111,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 - Advance notice: the next major release will default `config.strict` to `true` (it stays `false` for now). Set `WEBKIT_CONFIG_STRICT=true` today to find unknown, dead or weak configuration keys early.
 - `testkit.ResetModuleSchema` (and so `NewWithDB`/`NewWithDBContract`) now applies the same guard as the other destructive test resets: it drops a module schema only on a database whose name contains `test` as a whole word, or with `WEBKIT_TEST_ALLOW_DROP=1`.
+- Internal history (`docs/progress`, `docs/review-ext`) moved to `docs/internal/`. OpenAPI descriptions of the auth, me, users, audit and batch operations and the shared problem responses are in English, with examples; no contract change.
 - `POST /groups/{group_id}/members:batchAdd` sets `batch.Spec.Reapplicable`, so a batch of up to 200 members, its manager notifications included, no longer overflows PostgreSQL's subtransaction cache. Its `Spec.Lock` now locks the group, the users (`FOR SHARE`) and their existing memberships in id order, and the per-user checks (active user, anti-escalation, term cap) read through the batch transaction under those locks: a user disabled concurrently is either refused or disabled after the batch, never left as a member. A group deleted after the request started now answers 404 before any member is added. The summary notification to member managers is sent under one savepoint (one per manager only when a send fails). `POST /groups/{group_id}/members` runs the same checks in its insert transaction after locking the group and the user. Results, audit entries and denials are unchanged.
 - Page-token signing keys of core lists (pagination, roles, users, groups) and storage download links now read one source, `keys.page_token` of the loaded configuration (set from env `WEBKIT_KEYS_PAGE_TOKEN`), so its startup validation and length warning cover all of them; no behaviour change (B7-P).
 - `testkit.ConnectDB` also accepts the deprecated `WEBKIT_TEST_DB_URL` alias, and fails instead of skipping when `WEBKIT_TEST_REQUIRE_DB=1` and no database URL is set.
@@ -314,7 +315,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
   `core_api.audit_chain_head` bị xoá; `capabilities_hash` thành `sha256v2:` (bản duyệt cũ cùng năng lực tự chuyển);
   pluginlint cấm `reflect`, `go/platform/config`, `go/webkit`, `httputil`, `httptest`, `go` trần (lỗi, không còn cảnh
   báo) và chỉ cho import danh sách gói webkit an toàn. Trong lúc rolling upgrade, pod bản cũ ghi audit của plugin sẽ lỗi
-  (hàm cũ đã bị xoá vì chính nó là lỗ H1) cho tới khi được thay. Xem docs/review-ext/PLUGIN-SECURITY-REVIEW.md.
+  (hàm cũ đã bị xoá vì chính nó là lỗ H1) cho tới khi được thay. Xem docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md.
 - Thao tác lô nhận `items: [{id, version}]`; gửi `ids` hoặc `filter` → 428. `batchTarget` (webkit-core) đổi thành `batchItems`.
 - npm scope đổi từ `@hieuny` sang `@hieunyit`.
 - `migrate.on_start` mặc định `false` (OPS-03): bật bằng `WEBKIT_MIGRATE_ON_START=true` hoặc chạy lệnh `migrate`; Helm vẫn migrate qua Job.

@@ -18,7 +18,7 @@ type coreFK struct {
 	Cols                []int16
 }
 
-// verifyCoreDeletes (R-H2, docs/review-ext/PLUGIN-SECURITY-REVIEW.md, wave R) reads the real catalog after the
+// verifyCoreDeletes (R-H2, docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md, wave R) reads the real catalog after the
 // plugin's migrations and refuses a plugin whose constraints could make a DELETE on core.users or core.groups fail (an
 // admin or SCIM removing a group). Starting from the plugin's foreign keys onto core it follows every ON DELETE CASCADE:
 //

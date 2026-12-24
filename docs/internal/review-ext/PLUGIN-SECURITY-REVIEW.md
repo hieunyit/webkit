@@ -94,7 +94,7 @@ Sửa tiếp theo: M1 và M3.
 
 ## Trạng thái sửa (P7, 2026-12-22)
 
-Mỗi mục có test hồi quy tái hiện PoC và nay thất bại khi khai thác. Chi tiết: docs/progress/P7.md, DECISIONS.md "2026-12-22 (P7)".
+Mỗi mục có test hồi quy tái hiện PoC và nay thất bại khi khai thác. Chi tiết: docs/internal/progress/P7.md, DECISIONS.md "2026-12-22 (P7)".
 
 | Mục | Trạng thái | Cách sửa | Test hồi quy |
 |---|---|---|---|

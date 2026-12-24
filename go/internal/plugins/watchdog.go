@@ -11,7 +11,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 )
 
-// WatchdogConfig bounds what a plugin DB session may hold (P7, docs/review-ext/PLUGIN-SECURITY-REVIEW.md H1/H2). The
+// WatchdogConfig bounds what a plugin DB session may hold (P7, docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md H1/H2). The
 // per-role guards (statement_timeout, lock_timeout, idle_in_transaction_session_timeout) are set with ALTER ROLE, but
 // a plugin can lift them with SET in its own session (Postgres cannot forbid it): the watchdog enforces the ceilings
 // from outside, with pg_terminate_backend.

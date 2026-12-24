@@ -204,3 +204,13 @@ rules:
     given: $
     then:
       function: checkDeprecation
+
+  wk-operation-has-example:
+    description: Operation with a JSON body should have a request or success response example
+    severity: warn
+    resolved: false
+    given: $
+    then:
+      function: checkOperationRules
+      functionOptions:
+        mode: example

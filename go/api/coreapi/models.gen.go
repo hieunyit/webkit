@@ -1959,16 +1959,16 @@ func (e UpdateUserApplicationMergePatchPlusJSONBodyLocale) Valid() bool {
 
 // ApiToken defines model for ApiToken.
 type ApiToken struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt  *Timestamp `json:"last_used_at,omitempty"`
 	Name        string     `json:"name"`
 	Permissions []string   `json:"permissions"`
@@ -1978,16 +1978,16 @@ type ApiToken struct {
 
 // ApiTokenCreated defines model for ApiTokenCreated.
 type ApiTokenCreated struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt  *Timestamp `json:"last_used_at,omitempty"`
 	Name        string     `json:"name"`
 	Permissions []string   `json:"permissions"`
@@ -1998,10 +1998,10 @@ type ApiTokenCreated struct {
 
 // AuditActor defines model for AuditActor.
 type AuditActor struct {
-	// Email Chỉ trả cho người có audit:read (dữ liệu cá nhân)
+	// Email Returned only to callers with audit:read (personal data)
 	Email *string `json:"email,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id   *Id            `json:"id,omitempty"`
 	Name string         `json:"name"`
 	Type AuditActorType `json:"type"`
@@ -2022,29 +2022,29 @@ type AuditEvent struct {
 	Action string     `json:"action"`
 	Actor  AuditActor `json:"actor"`
 
-	// AnonymizedAt RFC 3339 UTC có hậu tố Z
+	// AnonymizedAt RFC 3339 UTC with a Z suffix
 	AnonymizedAt *Timestamp `json:"anonymized_at,omitempty"`
 
-	// BatchId Chuỗi UUIDv7
+	// BatchId UUIDv7 string
 	BatchId *Id            `json:"batch_id,omitempty"`
 	Changes *[]AuditChange `json:"changes,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id     Id     `json:"id"`
 	Ip     string `json:"ip"`
 	Module string `json:"module"`
 
-	// OccurredAt RFC 3339 UTC có hậu tố Z
+	// OccurredAt RFC 3339 UTC with a Z suffix
 	OccurredAt Timestamp        `json:"occurred_at"`
 	Reason     *string          `json:"reason,omitempty"`
 	RequestId  string           `json:"request_id"`
 	Result     AuditEventResult `json:"result"`
 	Scope      *ScopeRef        `json:"scope,omitempty"`
 
-	// Seq Số thứ tự trong chuỗi băm của audit
+	// Seq Sequence number in the audit hash chain
 	Seq *int64 `json:"seq,omitempty"`
 
-	// Target Vắng khi sự kiện không có đối tượng (ví dụ đăng nhập thất bại với email lạ)
+	// Target Absent when the event has no target (for example a failed sign-in with an unknown email)
 	Target    *AuditTarget `json:"target,omitempty"`
 	UserAgent string       `json:"user_agent"`
 }
@@ -2054,7 +2054,7 @@ type AuditEventResult string
 
 // AuditEventPage defines model for AuditEventPage.
 type AuditEventPage struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int         `json:"hidden_count,omitempty"`
 	Items         []AuditEvent `json:"items"`
 	NextPageToken *string      `json:"next_page_token,omitempty"`
@@ -2063,13 +2063,13 @@ type AuditEventPage struct {
 
 // AuditTarget defines model for AuditTarget.
 type AuditTarget struct {
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
 	Type string `json:"type"`
 }
 
-// BatchFailedProblem 422 batch_failed của lô all_or_nothing (đã rollback toàn bộ): errors[] theo từng id lỗi {id, code, message}. Các lỗi khác của endpoint lô (validation_failed, batch_too_large kèm count và max) là Problem thường.
+// BatchFailedProblem 422 batch_failed of an all_or_nothing batch (everything was rolled back): errors[] has one {id, code, message} per failed id. Other errors of a batch endpoint (validation_failed, batch_too_large with count and max) are a regular Problem.
 type BatchFailedProblem struct {
 	Code                 BatchFailedProblemCode   `json:"code"`
 	Count                *int                     `json:"count,omitempty"`
@@ -2089,32 +2089,32 @@ type BatchFailedProblemCode string
 // BatchFailedProblemStatus defines model for BatchFailedProblem.Status.
 type BatchFailedProblemStatus int
 
-// BatchIds Danh sách id cần thao tác (1-200, không trùng)
+// BatchIds Ids to act on (1-200, unique)
 type BatchIds = []Id
 
-// BatchItem Một đối tượng của lô sửa đối tượng đã có, kèm phiên bản client đã đọc (spec 5.1: If-Match theo từng đối tượng). `version` là trường version của đối tượng (ETag "v<version>").
+// BatchItem One object of a batch that modifies existing objects, with the version the client read (If-Match per object). `version` is the object's version field (ETag "v<version>").
 type BatchItem struct {
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id      Id    `json:"id"`
 	Version int64 `json:"version"`
 }
 
 // BatchItemError defines model for BatchItemError.
 type BatchItemError struct {
-	// Code Mã lỗi ổn định như endpoint đơn lẻ; etag_mismatch khi version không còn hiện hành
+	// Code Stable error code as on the single-object endpoint; etag_mismatch when the version is no longer current
 	Code string `json:"code"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id      Id     `json:"id"`
 	Message string `json:"message"`
 }
 
 // BatchItemResult defines model for BatchItemResult.
 type BatchItemResult struct {
-	// Code Mã lỗi ổn định (như problem+json code) khi status = error; etag_mismatch khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match)
+	// Code Stable error code (like the problem+json code) when status = error; etag_mismatch when the version sent is no longer current (the 412 semantics of If-Match)
 	Code *string `json:"code,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id      Id                    `json:"id"`
 	Message *string               `json:"message,omitempty"`
 	Status  BatchItemResultStatus `json:"status"`
@@ -2123,12 +2123,12 @@ type BatchItemResult struct {
 // BatchItemResultStatus defines model for BatchItemResult.Status.
 type BatchItemResultStatus string
 
-// BatchItems Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+// BatchItems Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 type BatchItems = []BatchItem
 
 // BatchResult defines model for BatchResult.
 type BatchResult struct {
-	// BatchId Id lô; mọi sự kiện audit của lô mang cùng batch_id (GET /audit-events?batch_id=)
+	// BatchId Batch id; every audit event of the batch carries the same batch_id (GET /audit-events?batch_id=)
 	BatchId   Id                `json:"batch_id"`
 	Failed    int               `json:"failed"`
 	Mode      BatchResultMode   `json:"mode"`
@@ -2299,17 +2299,17 @@ type ErrorCode string
 
 // Export defines model for Export.
 type Export struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// CreatedBy Chuỗi UUIDv7
+	// CreatedBy UUIDv7 string
 	CreatedBy Id `json:"created_by"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp    `json:"expires_at"`
 	Format    ExportFormat `json:"format"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id       Id        `json:"id"`
 	Kind     string    `json:"kind"`
 	RowCount *int      `json:"row_count,omitempty"`
@@ -2332,11 +2332,11 @@ type FieldErrorCode string
 
 // Group defines model for Group.
 type Group struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt   Timestamp `json:"created_at"`
 	Description *string   `json:"description,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id          Id     `json:"id"`
 	MemberCount int    `json:"member_count"`
 	Name        string `json:"name"`
@@ -2344,10 +2344,10 @@ type Group struct {
 	// Source Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
 	Source GroupSource `json:"source"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// Version Phiên bản bản ghi (nguồn của ETag/If-Match)
+	// Version Record version (source of ETag/If-Match)
 	Version *int64 `json:"version,omitempty"`
 }
 
@@ -2356,13 +2356,13 @@ type GroupSource string
 
 // GroupMember defines model for GroupMember.
 type GroupMember struct {
-	// AddedAt RFC 3339 UTC có hậu tố Z
+	// AddedAt RFC 3339 UTC with a Z suffix
 	AddedAt Timestamp `json:"added_at"`
 
-	// AddedBy Chuỗi UUIDv7
+	// AddedBy UUIDv7 string
 	AddedBy Id `json:"added_by"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt *Timestamp        `json:"expires_at,omitempty"`
 	Source    GroupMemberSource `json:"source"`
 	User      UserRef           `json:"user"`
@@ -2377,61 +2377,61 @@ type I18n struct {
 	Vi string `json:"vi"`
 }
 
-// Id Chuỗi UUIDv7
+// Id UUIDv7 string
 type Id = openapi_types.UUID
 
 // Identity defines model for Identity.
 type Identity struct {
 	EmailAtLink openapi_types.Email `json:"email_at_link"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id     Id  `json:"id"`
 	Issuer Url `json:"issuer"`
 
-	// LastLoginAt RFC 3339 UTC có hậu tố Z
+	// LastLoginAt RFC 3339 UTC with a Z suffix
 	LastLoginAt *Timestamp `json:"last_login_at,omitempty"`
 
-	// LinkedAt RFC 3339 UTC có hậu tố Z
+	// LinkedAt RFC 3339 UTC with a Z suffix
 	LinkedAt   Timestamp `json:"linked_at"`
 	ProviderId string    `json:"provider_id"`
 	Subject    string    `json:"subject"`
 
-	// Version Dùng làm ETag cho If-Match của DELETE
+	// Version Used as the ETag for If-Match of DELETE
 	Version *int64 `json:"version,omitempty"`
 }
 
 // IdpGroupMapping defines model for IdpGroupMapping.
 type IdpGroupMapping struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// CreatedBy Chuỗi UUIDv7
+	// CreatedBy UUIDv7 string
 	CreatedBy Id `json:"created_by"`
 
-	// GroupId Chuỗi UUIDv7
+	// GroupId UUIDv7 string
 	GroupId Id `json:"group_id"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id         Id     `json:"id"`
 	IdpGroup   string `json:"idp_group"`
 	ProviderId string `json:"provider_id"`
 
-	// Version Dùng làm ETag cho If-Match của DELETE
+	// Version Used as the ETag for If-Match of DELETE
 	Version *int64 `json:"version,omitempty"`
 }
 
 // Import defines model for Import.
 type Import struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// CreatedBy Chuỗi UUIDv7
+	// CreatedBy UUIDv7 string
 	CreatedBy Id `json:"created_by"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id      Id           `json:"id"`
 	Kind    string       `json:"kind"`
 	Mode    ImportMode   `json:"mode"`
@@ -2444,7 +2444,7 @@ type Import struct {
 		Unchanged int `json:"unchanged"`
 	} `json:"summary,omitempty"`
 
-	// Version Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+	// Version Row version, the source of the ETag "v<version>" (If-Match)
 	Version int64 `json:"version"`
 }
 
@@ -2465,7 +2465,7 @@ type ImportRow struct {
 	Line   int             `json:"line"`
 	Status ImportRowStatus `json:"status"`
 
-	// TargetId Chuỗi UUIDv7
+	// TargetId UUIDv7 string
 	TargetId *Id `json:"target_id,omitempty"`
 }
 
@@ -2536,17 +2536,17 @@ type IntegrationPolicyStatusStatus string
 type Job struct {
 	Attempt *int `json:"attempt,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// CreatedBy Chuỗi UUIDv7
+	// CreatedBy UUIDv7 string
 	CreatedBy *Id      `json:"created_by,omitempty"`
 	Error     *Problem `json:"error,omitempty"`
 
-	// FinishedAt RFC 3339 UTC có hậu tố Z
+	// FinishedAt RFC 3339 UTC with a Z suffix
 	FinishedAt *Timestamp `json:"finished_at,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id            Id     `json:"id"`
 	IsCancellable *bool  `json:"is_cancellable,omitempty"`
 	Kind          string `json:"kind"`
@@ -2562,17 +2562,17 @@ type Job struct {
 	ProgressMessage *string `json:"progress_message,omitempty"`
 	Result          any     `json:"result,omitempty"`
 
-	// RunAt RFC 3339 UTC có hậu tố Z
+	// RunAt RFC 3339 UTC with a Z suffix
 	RunAt *Timestamp `json:"run_at,omitempty"`
 
-	// StartedAt RFC 3339 UTC có hậu tố Z
+	// StartedAt RFC 3339 UTC with a Z suffix
 	StartedAt *Timestamp `json:"started_at,omitempty"`
 	Status    JobStatus  `json:"status"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt *Timestamp `json:"updated_at,omitempty"`
 
-	// Version Phiên bản bản ghi (nguồn của ETag/If-Match)
+	// Version Record version (source of ETag/If-Match)
 	Version *int64 `json:"version,omitempty"`
 }
 
@@ -2586,10 +2586,10 @@ type Labels map[string]string
 type LoginEvent struct {
 	Ip string `json:"ip"`
 
-	// Method Cách đăng nhập (password, sso, ...)
+	// Method Sign-in method (password, sso, ...)
 	Method string `json:"method"`
 
-	// OccurredAt RFC 3339 UTC có hậu tố Z
+	// OccurredAt RFC 3339 UTC with a Z suffix
 	OccurredAt Timestamp `json:"occurred_at"`
 	UserAgent  string    `json:"user_agent"`
 }
@@ -2612,33 +2612,33 @@ type MachineExchange struct {
 	RunnerId openapi_types.UUID `json:"runner_id"`
 }
 
-// Me Hồ sơ của chính người dùng hiện tại (User kèm is_super_admin và version)
+// Me Profile of the current user (User with is_super_admin and version)
 type Me struct {
-	// AnonymizedAt RFC 3339 UTC có hậu tố Z
+	// AnonymizedAt RFC 3339 UTC with a Z suffix
 	AnonymizedAt *Timestamp `json:"anonymized_at,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// DisableAt RFC 3339 UTC có hậu tố Z
+	// DisableAt RFC 3339 UTC with a Z suffix
 	DisableAt *Timestamp          `json:"disable_at,omitempty"`
 	Email     openapi_types.Email `json:"email"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id            Id   `json:"id"`
 	IsMfaEnrolled bool `json:"is_mfa_enrolled"`
 	IsSuperAdmin  bool `json:"is_super_admin"`
 
-	// LastLoginAt RFC 3339 UTC có hậu tố Z
+	// LastLoginAt RFC 3339 UTC with a Z suffix
 	LastLoginAt *Timestamp `json:"last_login_at,omitempty"`
 	Locale      MeLocale   `json:"locale"`
 	Name        string     `json:"name"`
 	Status      MeStatus   `json:"status"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// Version Phiên bản cho If-Match của PATCH /me
+	// Version Version for If-Match of PATCH /me
 	Version int64 `json:"version"`
 }
 
@@ -2654,7 +2654,7 @@ type Meta struct {
 	Banners *MetaBanners `json:"banners,omitempty"`
 	Brand   *Brand       `json:"brand,omitempty"`
 
-	// BuiltAt RFC 3339 UTC có hậu tố Z
+	// BuiltAt RFC 3339 UTC with a Z suffix
 	BuiltAt   Timestamp `json:"built_at"`
 	Commit    string    `json:"commit"`
 	DeployEnv string    `json:"deploy_env"`
@@ -2702,17 +2702,17 @@ type MetaModule struct {
 
 // MfaFactor defines model for MfaFactor.
 type MfaFactor struct {
-	// ConfirmedAt RFC 3339 UTC có hậu tố Z
+	// ConfirmedAt RFC 3339 UTC with a Z suffix
 	ConfirmedAt *Timestamp `json:"confirmed_at,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id    Id     `json:"id"`
 	Label string `json:"label"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt *Timestamp    `json:"last_used_at,omitempty"`
 	Type       MfaFactorType `json:"type"`
 }
@@ -2724,10 +2724,10 @@ type MfaFactorType string
 type Notification struct {
 	Body *string `json:"body,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id       Id      `json:"id"`
 	IsRead   bool    `json:"is_read"`
 	LinkPath *string `json:"link_path,omitempty"`
@@ -2747,7 +2747,7 @@ type NotificationPreference struct {
 
 // Page defines model for Page.
 type Page struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int    `json:"hidden_count,omitempty"`
 	Items         []any   `json:"items"`
 	NextPageToken *string `json:"next_page_token,omitempty"`
@@ -2768,34 +2768,34 @@ type Permission struct {
 	Plugin *string `json:"plugin,omitempty"`
 }
 
-// PermissionSource Một nguồn cấp quyền (vai trò gán trực tiếp hoặc qua nhóm), kèm phạm vi và các quyền hiệu lực của nguồn đó
+// PermissionSource One permission source (a role assigned directly or through a group), with its scope and the effective permissions of that source
 type PermissionSource struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt   *Timestamp `json:"expires_at,omitempty"`
 	Permissions []string   `json:"permissions"`
 	Role        struct {
 		Code *string `json:"code,omitempty"`
 
-		// Id Chuỗi UUIDv7
+		// Id UUIDv7 string
 		Id       Id     `json:"id"`
 		IsSystem bool   `json:"is_system"`
 		Name     string `json:"name"`
 	} `json:"role"`
 	Scope *ScopeRef `json:"scope,omitempty"`
 
-	// Via Cách quyền đến được người dùng; có thể kèm cờ phụ như inherited khi nguồn là phạm vi cha
+	// Via How the permission reaches the user; may carry an extra flag such as inherited when the source is a parent scope
 	Via PermissionSource_Via `json:"via"`
 }
 
 // PermissionSourceViaType defines model for PermissionSource.Via.Type.
 type PermissionSourceViaType string
 
-// PermissionSource_Via Cách quyền đến được người dùng; có thể kèm cờ phụ như inherited khi nguồn là phạm vi cha
+// PermissionSource_Via How the permission reaches the user; may carry an extra flag such as inherited when the source is a parent scope
 type PermissionSource_Via struct {
-	// BindingId Chuỗi UUIDv7
+	// BindingId UUIDv7 string
 	BindingId Id `json:"binding_id"`
 
-	// GroupId Chuỗi UUIDv7
+	// GroupId UUIDv7 string
 	GroupId              *Id                     `json:"group_id,omitempty"`
 	GroupName            *string                 `json:"group_name,omitempty"`
 	Type                 PermissionSourceViaType `json:"type"`
@@ -2878,7 +2878,7 @@ type Plugin struct {
 	// TrippedUntil Thời điểm plugin bị ngắt (state tripped) tự quay lại phục vụ; null khi không tự phục hồi (state_reason breaker_exhausted, hoặc plugins.breaker.auto_recover=false) hoặc khi plugin không bị ngắt.
 	TrippedUntil *time.Time `json:"tripped_until"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt        Timestamp `json:"updated_at"`
 	UpdatedBy        *Id       `json:"updated_by"`
 	Version          int64     `json:"version"`
@@ -2984,7 +2984,7 @@ type PluginSettings struct {
 type PrivacyNotice struct {
 	Content string `json:"content"`
 
-	// PublishedAt RFC 3339 UTC có hậu tố Z
+	// PublishedAt RFC 3339 UTC with a Z suffix
 	PublishedAt Timestamp `json:"published_at"`
 	Version     int       `json:"version"`
 }
@@ -2993,41 +2993,41 @@ type PrivacyNotice struct {
 type Problem struct {
 	Code string `json:"code"`
 
-	// ConflictingId Chuỗi UUIDv7
+	// ConflictingId UUIDv7 string
 	ConflictingId *Id `json:"conflicting_id,omitempty"`
 
-	// Count batch_too_large - số mục khớp (filter) hoặc số id gửi lên
+	// Count batch_too_large - number of items matched (filter) or number of ids sent
 	Count    *int          `json:"count,omitempty"`
 	Detail   *string       `json:"detail,omitempty"`
 	Errors   *[]FieldError `json:"errors,omitempty"`
 	Instance *string       `json:"instance,omitempty"`
 
-	// IsMaintenance 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác
+	// IsMaintenance 503 unavailable - true when the request is blocked by maintenance mode; absent for other, temporary 503 errors
 	IsMaintenance *bool `json:"is_maintenance,omitempty"`
 
-	// Max batch_too_large - số mục tối đa của một lô
+	// Max batch_too_large - maximum number of items in one batch
 	Max *int `json:"max,omitempty"`
 
-	// MaxRows 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv)
+	// MaxRows 413 payload_too_large - maximum number of rows of a direct CSV export (Accept text/csv)
 	MaxRows *int `json:"max_rows,omitempty"`
 
-	// Missing dependency_disabled - các plugin trong requires chưa bật
+	// Missing dependency_disabled - plugins listed in requires that are not enabled
 	Missing *[]string `json:"missing,omitempty"`
 
 	// Plugin plugin_disabled, plugin_unavailable, plugin_failed, plugin_cannot_disable - id plugin
 	Plugin    *string `json:"plugin,omitempty"`
 	RequestId string  `json:"request_id"`
 
-	// RequiredBy plugin_required_by - các plugin đang bật phụ thuộc plugin này
+	// RequiredBy plugin_required_by - enabled plugins that depend on this plugin
 	RequiredBy *[]string `json:"required_by,omitempty"`
 
-	// RequiredPermission 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò)
+	// RequiredPermission 403 permission_denied - the missing permission code (always a permission, never a role code)
 	RequiredPermission *string `json:"required_permission,omitempty"`
 
-	// RequiredRole 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin)
+	// RequiredRole 403 permission_denied - the required role code when the operation demands a role rather than a permission (currently only super_admin)
 	RequiredRole *string `json:"required_role,omitempty"`
 
-	// State plugin_disabled - trạng thái plugin (disabled, failed, tripped, missing, pending_approval)
+	// State plugin_disabled - plugin state (disabled, failed, tripped, missing, pending_approval)
 	State                *string        `json:"state,omitempty"`
 	Status               int            `json:"status"`
 	Title                string         `json:"title"`
@@ -3044,12 +3044,12 @@ type PublicKeyCredentialRequestOptions map[string]any
 
 // Report defines model for Report.
 type Report struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt   Timestamp        `json:"created_at"`
 	Definition  ReportDefinition `json:"definition"`
 	Description string           `json:"description"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id          Id                  `json:"id"`
 	IsBuiltin   bool                `json:"is_builtin"`
 	IsMine      bool                `json:"is_mine"`
@@ -3057,7 +3057,7 @@ type Report struct {
 	Name        string              `json:"name"`
 	OwnerUserId *openapi_types.UUID `json:"owner_user_id"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 	Version   int       `json:"version"`
 }
@@ -3083,7 +3083,7 @@ type ReportDefinition struct {
 type ReportRun struct {
 	Chart ChartType `json:"chart"`
 
-	// ReportId Chuỗi UUIDv7
+	// ReportId UUIDv7 string
 	ReportId *Id                  `json:"report_id,omitempty"`
 	Sources  []ReportSourceResult `json:"sources"`
 }
@@ -3155,17 +3155,17 @@ type Role struct {
 	// Code Mã ổn định của vai trò hệ thống (rỗng với vai trò tuỳ chỉnh)
 	Code *string `json:"code,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt   *Timestamp `json:"created_at,omitempty"`
 	Description *string    `json:"description,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id          Id       `json:"id"`
 	IsSystem    bool     `json:"is_system"`
 	Name        string   `json:"name"`
 	Permissions []string `json:"permissions"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt *Timestamp `json:"updated_at,omitempty"`
 
 	// Version Phiên bản cho If-Match
@@ -3174,23 +3174,23 @@ type Role struct {
 
 // RoleBinding defines model for RoleBinding.
 type RoleBinding struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// CreatedBy Chuỗi UUIDv7
+	// CreatedBy UUIDv7 string
 	CreatedBy *Id `json:"created_by,omitempty"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// RoleId Chuỗi UUIDv7
+	// RoleId UUIDv7 string
 	RoleId Id        `json:"role_id"`
 	Scope  *ScopeRef `json:"scope,omitempty"`
 
-	// SubjectId Chuỗi UUIDv7
+	// SubjectId UUIDv7 string
 	SubjectId Id `json:"subject_id"`
 
 	// SubjectName Tên hiển thị của chủ thể; vắng mặt khi chủ thể không còn tồn tại
@@ -3216,17 +3216,17 @@ type RoleDryRun struct {
 
 // SavedFilter defines model for SavedFilter.
 type SavedFilter struct {
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id       Id     `json:"id"`
 	IsShared bool   `json:"is_shared"`
 	Name     string `json:"name"`
 
-	// OwnerUserId Chuỗi UUIDv7
+	// OwnerUserId UUIDv7 string
 	OwnerUserId Id     `json:"owner_user_id"`
 	Query       string `json:"query"`
 	Target      string `json:"target"`
 
-	// Version Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+	// Version Row version, the source of the ETag "v<version>" (If-Match)
 	Version int64 `json:"version"`
 }
 
@@ -3240,16 +3240,16 @@ type ScimError struct {
 
 // ScimToken defines model for ScimToken.
 type ScimToken struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt *Timestamp `json:"last_used_at,omitempty"`
 	Name       string     `json:"name"`
 	Prefix     string     `json:"prefix"`
@@ -3257,7 +3257,7 @@ type ScimToken struct {
 
 // ScopeInput Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống
 type ScopeInput struct {
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id     Id     `json:"id"`
 	Module string `json:"module"`
 	Type   string `json:"type"`
@@ -3274,7 +3274,7 @@ type ScopeRef struct {
 
 // SearchResult defines model for SearchResult.
 type SearchResult struct {
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id       Id        `json:"id"`
 	LinkPath string    `json:"link_path"`
 	Module   string    `json:"module"`
@@ -3286,25 +3286,25 @@ type SearchResult struct {
 
 // ServiceAccount defines model for ServiceAccount.
 type ServiceAccount struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt   Timestamp `json:"created_at"`
 	Description *string   `json:"description,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
 
 	// OwnerName Tên hiển thị của chủ sở hữu
 	OwnerName *string `json:"owner_name,omitempty"`
 
-	// OwnerUserId Chuỗi UUIDv7
+	// OwnerUserId UUIDv7 string
 	OwnerUserId Id                   `json:"owner_user_id"`
 	Status      ServiceAccountStatus `json:"status"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// Version Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+	// Version Row version, the source of the ETag "v<version>" (If-Match)
 	Version int64 `json:"version"`
 }
 
@@ -3313,31 +3313,31 @@ type ServiceAccountStatus string
 
 // Session defines model for Session.
 type Session struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 	CsrfToken string    `json:"csrf_token"`
 
-	// ElevatedUntil RFC 3339 UTC có hậu tố Z
+	// ElevatedUntil RFC 3339 UTC with a Z suffix
 	ElevatedUntil *Timestamp `json:"elevated_until,omitempty"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// IdleExpiresAt RFC 3339 UTC có hậu tố Z
+	// IdleExpiresAt RFC 3339 UTC with a Z suffix
 	IdleExpiresAt Timestamp `json:"idle_expires_at"`
 	Ip            *string   `json:"ip,omitempty"`
 	IsCurrent     *bool     `json:"is_current,omitempty"`
 
-	// LastSeenAt RFC 3339 UTC có hậu tố Z
+	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt *Timestamp `json:"last_seen_at,omitempty"`
 
-	// MfaTypes Loại yếu tố MFA đã xác nhận của người dùng; chỉ có khi status là pending_mfa
+	// MfaTypes Types of the user's confirmed MFA factors; present only when status is pending_mfa
 	MfaTypes *[]SessionMfaTypes `json:"mfa_types,omitempty"`
 
-	// RecoveryCodes 10 mã khôi phục, chỉ có trong phản hồi của :confirmMfa
+	// RecoveryCodes 10 recovery codes, returned only by :confirmMfa
 	RecoveryCodes *[]string     `json:"recovery_codes,omitempty"`
 	Status        SessionStatus `json:"status"`
 	User          *UserRef      `json:"user,omitempty"`
@@ -3350,19 +3350,19 @@ type SessionMfaTypes string
 // SessionStatus defines model for Session.Status.
 type SessionStatus string
 
-// SessionItem Phiên trong danh sách phiên (không mang csrf_token)
+// SessionItem A session in the session list (carries no csrf_token)
 type SessionItem struct {
 	AuthMethod *string `json:"auth_method,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id        Id     `json:"id"`
 	Ip        string `json:"ip"`
 	IsCurrent bool   `json:"is_current"`
 
-	// LastSeenAt RFC 3339 UTC có hậu tố Z
+	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt Timestamp `json:"last_seen_at"`
 	UserAgent  string    `json:"user_agent"`
 }
@@ -3680,10 +3680,10 @@ type SsoProvider struct {
 	Id     string `json:"id"`
 	Issuer Url    `json:"issuer"`
 
-	// LastCheckedAt RFC 3339 UTC có hậu tố Z
+	// LastCheckedAt RFC 3339 UTC with a Z suffix
 	LastCheckedAt *Timestamp `json:"last_checked_at,omitempty"`
 
-	// LastLoginAt RFC 3339 UTC có hậu tố Z
+	// LastLoginAt RFC 3339 UTC with a Z suffix
 	LastLoginAt *Timestamp        `json:"last_login_at,omitempty"`
 	Name        string            `json:"name"`
 	Status      SsoProviderStatus `json:"status"`
@@ -3695,19 +3695,19 @@ type SsoProviderStatus string
 // TableColumnId defines model for TableColumnId.
 type TableColumnId = string
 
-// TableLayoutConfig Bố cục một bảng (thứ tự mọi cột, cột ẩn, độ rộng, cột ghim), lưu theo user trong preferences.table_layouts[<khoá bảng>]. Server kiểm tra: tối đa 50 bảng, mỗi bảng tối đa 100 cột, id cột ^[A-Za-z0-9_.:-]{1,64}$ không trùng, độ rộng 40-2000; toàn bộ table_layouts tối đa 32 KB.
+// TableLayoutConfig Layout of one table (order of all columns, hidden columns, widths, pinned columns), stored per user in preferences.table_layouts[<table key>]. The server checks: at most 50 tables, at most 100 columns per table, column ids match ^[A-Za-z0-9_.:-]{1,64}$ without duplicates, width 40-2000; table_layouts as a whole is at most 32 KB.
 type TableLayoutConfig struct {
 	Columns []TableColumnId `json:"columns"`
 
-	// Hidden Cột người dùng ẩn; phải nằm trong columns. columns là thứ tự của MỌI cột biết lúc lưu; cột có trong code nhưng không có trong columns (thêm sau) hiện mặc định. Vắng hidden = mọi cột trong columns đều hiện (payload cũ).
+	// Hidden Columns hidden by the user; must be listed in columns. columns is the order of ALL columns known when saving; a column that exists in code but not in columns (added later) is shown by default. No hidden means every column in columns is shown (older payloads).
 	Hidden *[]TableColumnId `json:"hidden,omitempty"`
 
-	// Pinned Cột ghim; phải nằm trong columns
+	// Pinned Pinned columns; must be listed in columns
 	Pinned *[]TableColumnId `json:"pinned,omitempty"`
 	Widths *map[string]int  `json:"widths,omitempty"`
 }
 
-// Timestamp RFC 3339 UTC có hậu tố Z
+// Timestamp RFC 3339 UTC with a Z suffix
 type Timestamp = time.Time
 
 // TotpEnrollment defines model for TotpEnrollment.
@@ -3716,28 +3716,28 @@ type TotpEnrollment struct {
 	Secret     string `json:"secret"`
 }
 
-// UnusedApiToken API token lâu không dùng (IAM-11), dưới góc nhìn quản trị; không bao giờ có bí mật hay hash
+// UnusedApiToken A long-unused API token as seen by an administrator; never contains the secret or its hash
 type UnusedApiToken struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// IdleDays Số ngày kể từ lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng)
+	// IdleDays Days since the last use (or since creation if never used)
 	IdleDays int `json:"idle_days"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt *Timestamp `json:"last_used_at,omitempty"`
 	Name       string     `json:"name"`
 
-	// OwnerId Chuỗi UUIDv7
+	// OwnerId UUIDv7 string
 	OwnerId Id `json:"owner_id"`
 
-	// OwnerName Tên người dùng hoặc service account sở hữu token
+	// OwnerName Name of the user or service account that owns the token
 	OwnerName string                  `json:"owner_name"`
 	OwnerType UnusedApiTokenOwnerType `json:"owner_type"`
 	Prefix    string                  `json:"prefix"`
@@ -3751,40 +3751,40 @@ type Url = string
 
 // User defines model for User.
 type User struct {
-	// AnonymizedAt RFC 3339 UTC có hậu tố Z
+	// AnonymizedAt RFC 3339 UTC with a Z suffix
 	AnonymizedAt *Timestamp `json:"anonymized_at,omitempty"`
 
-	// AuthMethods Cách đăng nhập: password, sso:<provider_id>, mfa:<totp|webauthn> (chỉ yếu tố đã xác nhận); chỉ có ở GET /users và GET /users/{user_id}
+	// AuthMethods Sign-in methods: password, sso:<provider_id>, mfa:<totp|webauthn> (confirmed factors only); only on GET /users and GET /users/{user_id}
 	AuthMethods *[]string `json:"auth_methods,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// DisableAt RFC 3339 UTC có hậu tố Z
+	// DisableAt RFC 3339 UTC with a Z suffix
 	DisableAt *Timestamp          `json:"disable_at,omitempty"`
 	Email     openapi_types.Email `json:"email"`
 
-	// Groups Nhóm đang là thành viên (chưa hết hạn); chỉ có ở GET /users và GET /users/{user_id}
+	// Groups Groups the user is currently a member of (not expired); only on GET /users and GET /users/{user_id}
 	Groups *[]struct {
-		// Id Chuỗi UUIDv7
+		// Id UUIDv7 string
 		Id   Id     `json:"id"`
 		Name string `json:"name"`
 	} `json:"groups,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id            Id   `json:"id"`
 	IsMfaEnrolled bool `json:"is_mfa_enrolled"`
 
-	// LastLoginAt RFC 3339 UTC có hậu tố Z
+	// LastLoginAt RFC 3339 UTC with a Z suffix
 	LastLoginAt *Timestamp `json:"last_login_at,omitempty"`
 	Locale      UserLocale `json:"locale"`
 	Name        string     `json:"name"`
 	Status      UserStatus `json:"status"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// Version Phiên bản bản ghi (nguồn của ETag/If-Match)
+	// Version Record version (source of ETag/If-Match)
 	Version *int64 `json:"version,omitempty"`
 }
 
@@ -3794,28 +3794,28 @@ type UserLocale string
 // UserStatus defines model for User.Status.
 type UserStatus string
 
-// UserApiToken Metadata API token cá nhân dưới góc nhìn quản trị; không bao giờ có bí mật hay hash
+// UserApiToken Personal API token metadata as seen by an administrator; never contains the secret or its hash
 type UserApiToken struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt  *Timestamp `json:"last_used_at,omitempty"`
 	Name        string     `json:"name"`
 	Permissions []string   `json:"permissions"`
 	Prefix      string     `json:"prefix"`
 
-	// ScopeId Chuỗi UUIDv7
+	// ScopeId UUIDv7 string
 	ScopeId     *Id     `json:"scope_id,omitempty"`
 	ScopeModule *string `json:"scope_module,omitempty"`
 
-	// Version Giá trị cho If-Match của DELETE, dạng "v<version>"
+	// Version Value for If-Match of DELETE, in the form "v<version>"
 	Version int64 `json:"version"`
 }
 
@@ -3826,7 +3826,7 @@ type UserInviteRequest struct {
 	Locale       *UserInviteRequestLocale `json:"locale,omitempty"`
 	Name         string                   `json:"name"`
 	RoleBindings *[]struct {
-		// RoleId Chuỗi UUIDv7
+		// RoleId UUIDv7 string
 		RoleId Id      `json:"role_id"`
 		Scope  *string `json:"scope,omitempty"`
 	} `json:"role_bindings,omitempty"`
@@ -3840,7 +3840,7 @@ type UserPreferences struct {
 	DateFormat    UserPreferencesDateFormat `json:"date_format"`
 	HiddenReports []Id                      `json:"hidden_reports"`
 
-	// IsSidebarCollapsed Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
+	// IsSidebarCollapsed Sidebar is collapsed; the web app's localStorage is only a cache
 	IsSidebarCollapsed bool                                                          `json:"is_sidebar_collapsed"`
 	LandingPage        string                                                        `json:"landing_page"`
 	Notifications      map[string]UserPreferences_Notifications_AdditionalProperties `json:"notifications"`
@@ -3849,7 +3849,7 @@ type UserPreferences struct {
 	Theme              UserPreferencesTheme                                          `json:"theme"`
 	Timezone           string                                                        `json:"timezone"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
@@ -3878,13 +3878,13 @@ type UserPreferencesPatch struct {
 	DateFormat    *UserPreferencesPatchDateFormat `json:"date_format,omitempty"`
 	HiddenReports *[]Id                           `json:"hidden_reports,omitempty"`
 
-	// IsSidebarCollapsed Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
+	// IsSidebarCollapsed Sidebar is collapsed; the web app's localStorage is only a cache
 	IsSidebarCollapsed *bool                                                               `json:"is_sidebar_collapsed,omitempty"`
 	LandingPage        *string                                                             `json:"landing_page,omitempty"`
 	Notifications      *map[string]UserPreferencesPatch_Notifications_AdditionalProperties `json:"notifications,omitempty"`
 	TableDensity       *UserPreferencesPatchTableDensity                                   `json:"table_density,omitempty"`
 
-	// TableLayouts JSON merge patch theo khoá bảng; null xoá bố cục của bảng đó
+	// TableLayouts JSON merge patch keyed by table; null removes that table's layout
 	TableLayouts *map[string]*TableLayoutConfig `json:"table_layouts,omitempty"`
 	Theme        *UserPreferencesPatchTheme     `json:"theme,omitempty"`
 	Timezone     *string                        `json:"timezone,omitempty"`
@@ -3914,7 +3914,7 @@ type UserPreferencesPatchTheme string
 type UserRef struct {
 	Email openapi_types.Email `json:"email"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
 }
@@ -3930,13 +3930,13 @@ type WidgetLayout struct {
 // BackgroundRequest defines model for BackgroundRequest.
 type BackgroundRequest string
 
-// ExportId Chuỗi UUIDv7
+// ExportId UUIDv7 string
 type ExportId = Id
 
 // Fields defines model for Fields.
 type Fields = string
 
-// GroupId Chuỗi UUIDv7
+// GroupId UUIDv7 string
 type GroupId = Id
 
 // IdempotencyKey defines model for IdempotencyKey.
@@ -3948,7 +3948,7 @@ type IfMatch = string
 // IfNoneMatch defines model for IfNoneMatch.
 type IfNoneMatch = string
 
-// ImportId Chuỗi UUIDv7
+// ImportId UUIDv7 string
 type ImportId = Id
 
 // IncludeHiddenCount defines model for IncludeHiddenCount.
@@ -3960,7 +3960,7 @@ type IncludeTotal = bool
 // IntegrationId defines model for IntegrationId.
 type IntegrationId = string
 
-// JobId Chuỗi UUIDv7
+// JobId UUIDv7 string
 type JobId = Id
 
 // OrderBy defines model for OrderBy.
@@ -3975,16 +3975,16 @@ type PageToken = string
 // PluginId defines model for PluginId.
 type PluginId = string
 
-// RoleId Chuỗi UUIDv7
+// RoleId UUIDv7 string
 type RoleId = Id
 
 // ScopeQuery defines model for ScopeQuery.
 type ScopeQuery = string
 
-// ServiceAccountId Chuỗi UUIDv7
+// ServiceAccountId UUIDv7 string
 type ServiceAccountId = Id
 
-// UserId Chuỗi UUIDv7
+// UserId UUIDv7 string
 type UserId = Id
 
 // BadRequest defines model for BadRequest.
@@ -4030,19 +4030,19 @@ type ValidationFailed = Problem
 
 // ListAuditActionsParams defines parameters for ListAuditActions.
 type ListAuditActionsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListAuditEventsParams defines parameters for ListAuditEvents.
 type ListAuditEventsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken     *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 	OccurredAfter *Timestamp `form:"occurred_after,omitempty" json:"occurred_after,omitempty"`
 
@@ -4057,16 +4057,16 @@ type ListAuditEventsParams struct {
 	TargetType    *string    `form:"target_type,omitempty" json:"target_type,omitempty"`
 	TargetId      *Id        `form:"target_id,omitempty" json:"target_id,omitempty"`
 
-	// Scope Phạm vi dạng <module>.<type>:<id> hoặc global
+	// Scope Scope as <module>.<type>:<id> or global
 	Scope *ScopeQuery `form:"scope,omitempty" json:"scope,omitempty"`
 
-	// Result failure = thất bại (giá trị lưu trong DB); failed là tên cũ, vẫn nhận và hiểu là failure.
+	// Result failure = failed (the value stored in the database); failed is the old name, still accepted and read as failure.
 	Result    *ListAuditEventsParamsResult `form:"result,omitempty" json:"result,omitempty"`
 	BatchId   *Id                          `form:"batch_id,omitempty" json:"batch_id,omitempty"`
 	RequestId *string                      `form:"request_id,omitempty" json:"request_id,omitempty"`
 	OrderBy   *string                      `form:"order_by,omitempty" json:"order_by,omitempty"`
 
-	// IncludeHiddenCount Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu)
+	// IncludeHiddenCount Send true to return hidden_count, the number of rows that match the filter but are hidden by permission scope (costs one extra count query, so it is computed only on request)
 	IncludeHiddenCount *IncludeHiddenCount `form:"include_hidden_count,omitempty" json:"include_hidden_count,omitempty"`
 }
 
@@ -4104,7 +4104,7 @@ type CreateSessionJSONBody struct {
 
 // ConfirmSsoLinkJSONBody defines body for ConfirmSsoLink for application/json ContentType.
 type ConfirmSsoLinkJSONBody struct {
-	// Code Mã MFA local (SSO-05). Bắt buộc khi tài khoản có MFA đã kích hoạt; server trả 401 nếu thiếu hoặc sai. Bỏ trống khi tài khoản chưa có MFA.
+	// Code Local MFA code. Required when the account has active MFA; the server returns 401 when it is missing or wrong. Leave empty when the account has no MFA.
 	Code     *string `json:"code,omitempty"`
 	Password string  `json:"password"`
 }
@@ -4127,7 +4127,7 @@ type EnrollSessionMfaJSONBody = map[string]any
 type ReauthenticateSessionJSONBody struct {
 	Code *string `json:"code,omitempty"`
 
-	// Password Chỉ cho tài khoản chưa có yếu tố MFA nào
+	// Password Only for accounts without any MFA factor
 	Password          *string         `json:"password,omitempty"`
 	RecoveryCode      *string         `json:"recovery_code,omitempty"`
 	WebauthnAssertion *map[string]any `json:"webauthn_assertion,omitempty"`
@@ -4173,25 +4173,25 @@ type ReportClientErrorJSONBody struct {
 
 // ListDatasetsParams defines parameters for ListDatasets.
 type ListDatasetsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListEmailTemplatesParams defines parameters for ListEmailTemplates.
 type ListEmailTemplatesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // PutEmailTemplateParams defines parameters for PutEmailTemplate.
 type PutEmailTemplateParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4200,10 +4200,10 @@ type PutEmailTemplateParamsLocale string
 
 // ListExportsParams defines parameters for ListExports.
 type ListExportsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4216,7 +4216,7 @@ type CreateExportJSONBody struct {
 
 // CreateExportParams defines parameters for CreateExport.
 type CreateExportParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4225,7 +4225,7 @@ type CreateExportJSONBodyFormat string
 
 // GetExportParams defines parameters for GetExport.
 type GetExportParams struct {
-	// BackgroundRequest Đặt true cho request tự động (polling) để không gia hạn phiên
+	// BackgroundRequest Set to true for automatic requests (polling) so that they do not extend the session
 	BackgroundRequest *GetExportParamsBackgroundRequest `json:"Background-Request,omitempty"`
 }
 
@@ -4234,13 +4234,13 @@ type GetExportParamsBackgroundRequest string
 
 // ListGroupsParams defines parameters for ListGroups.
 type ListGroupsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 
-	// IncludeTotal Gửi true để tính và trả về total_size
+	// IncludeTotal Send true to compute and return total_size
 	IncludeTotal *IncludeTotal `form:"include_total,omitempty" json:"include_total,omitempty"`
 	Q            *string       `form:"q,omitempty" json:"q,omitempty"`
 	MemberUserId *Id           `form:"member_user_id,omitempty" json:"member_user_id,omitempty"`
@@ -4254,19 +4254,19 @@ type CreateGroupJSONBody struct {
 
 // CreateGroupParams defines parameters for CreateGroup.
 type CreateGroupParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // DeleteGroupParams defines parameters for DeleteGroup.
 type DeleteGroupParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // GetGroupParams defines parameters for GetGroup.
 type GetGroupParams struct {
-	// IfNoneMatch ETag để nhận 304 Not Modified nếu chưa thay đổi
+	// IfNoneMatch ETag used to get 304 Not Modified when unchanged
 	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
 }
 
@@ -4278,46 +4278,46 @@ type UpdateGroupApplicationMergePatchPlusJSONBody struct {
 
 // UpdateGroupParams defines parameters for UpdateGroup.
 type UpdateGroupParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListGroupHistoryParams defines parameters for ListGroupHistory.
 type ListGroupHistoryParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListGroupMembersParams defines parameters for ListGroupMembers.
 type ListGroupMembersParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // AddGroupMemberJSONBody defines body for AddGroupMember for application/json ContentType.
 type AddGroupMemberJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
 
-	// UserId Chuỗi UUIDv7
+	// UserId UUIDv7 string
 	UserId Id `json:"user_id"`
 }
 
 // AddGroupMemberParams defines parameters for AddGroupMember.
 type AddGroupMemberParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // RemoveGroupMemberParams defines parameters for RemoveGroupMember.
 type RemoveGroupMemberParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4328,37 +4328,37 @@ type UpdateGroupMemberApplicationMergePatchPlusJSONBody struct {
 
 // UpdateGroupMemberParams defines parameters for UpdateGroupMember.
 type UpdateGroupMemberParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // BatchAddGroupMembersJSONBody defines body for BatchAddGroupMembers for application/json ContentType.
 type BatchAddGroupMembersJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
 
-	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	// Ids Ids to act on (1-200, unique)
 	Ids BatchIds `json:"ids"`
 }
 
 // BatchAddGroupMembersParams defines parameters for BatchAddGroupMembers.
 type BatchAddGroupMembersParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // BatchRemoveGroupMembersJSONBody defines body for BatchRemoveGroupMembers for application/json ContentType.
 type BatchRemoveGroupMembersJSONBody struct {
-	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	// Ids Ids to act on (1-200, unique)
 	Ids BatchIds `json:"ids"`
 }
 
 // BatchRemoveGroupMembersParams defines parameters for BatchRemoveGroupMembers.
 type BatchRemoveGroupMembersParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4367,10 +4367,10 @@ type GetHealthz200JSONResponseBodyStatus string
 
 // ListImportsParams defines parameters for ListImports.
 type ListImportsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken               `form:"page_token,omitempty" json:"page_token,omitempty"`
 	CreatedBy *Id                      `form:"created_by,omitempty" json:"created_by,omitempty"`
 	Status    *ListImportsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
@@ -4391,7 +4391,7 @@ type CreateImportMultipartBody struct {
 
 // CreateImportParams defines parameters for CreateImport.
 type CreateImportParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4400,7 +4400,7 @@ type CreateImportMultipartBodyMode string
 
 // GetImportParams defines parameters for GetImport.
 type GetImportParams struct {
-	// BackgroundRequest Đặt true cho request tự động (polling) để không gia hạn phiên
+	// BackgroundRequest Set to true for automatic requests (polling) so that they do not extend the session
 	BackgroundRequest *GetImportParamsBackgroundRequest `json:"Background-Request,omitempty"`
 }
 
@@ -4409,10 +4409,10 @@ type GetImportParamsBackgroundRequest string
 
 // ListImportRowsParams defines parameters for ListImportRows.
 type ListImportRowsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken                  `form:"page_token,omitempty" json:"page_token,omitempty"`
 	Status    *ListImportRowsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 }
@@ -4425,7 +4425,7 @@ type CancelImportJSONBody = map[string]any
 
 // CancelImportParams defines parameters for CancelImport.
 type CancelImportParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4436,19 +4436,19 @@ type CommitImportJSONBody struct {
 
 // CommitImportParams defines parameters for CommitImport.
 type CommitImportParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // ListIntegrationPoliciesParams defines parameters for ListIntegrationPolicies.
 type ListIntegrationPoliciesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4459,10 +4459,10 @@ type ApproveIntegrationPolicyJSONBody struct {
 
 // ListJobsParams defines parameters for ListJobs.
 type ListJobsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 	Kind      *string    `form:"kind,omitempty" json:"kind,omitempty"`
 	Status    *JobStatus `form:"status,omitempty" json:"status,omitempty"`
@@ -4471,7 +4471,7 @@ type ListJobsParams struct {
 
 // GetJobParams defines parameters for GetJob.
 type GetJobParams struct {
-	// BackgroundRequest Đặt true cho request tự động (polling) để không gia hạn phiên
+	// BackgroundRequest Set to true for automatic requests (polling) so that they do not extend the session
 	BackgroundRequest *GetJobParamsBackgroundRequest `json:"Background-Request,omitempty"`
 }
 
@@ -4483,7 +4483,7 @@ type CancelJobJSONBody = map[string]any
 
 // CancelJobParams defines parameters for CancelJob.
 type CancelJobParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4492,31 +4492,31 @@ type RetryJobJSONBody = map[string]any
 
 // RetryJobParams defines parameters for RetryJob.
 type RetryJobParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // BatchCancelJobsJSONBody defines body for BatchCancelJobs for application/json ContentType.
 type BatchCancelJobsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items BatchItems `json:"items"`
 }
 
 // BatchCancelJobsParams defines parameters for BatchCancelJobs.
 type BatchCancelJobsParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // BatchRetryJobsJSONBody defines body for BatchRetryJobs for application/json ContentType.
 type BatchRetryJobsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items BatchItems `json:"items"`
 }
 
 // BatchRetryJobsParams defines parameters for BatchRetryJobs.
 type BatchRetryJobsParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4528,7 +4528,7 @@ type UpdateMeApplicationMergePatchPlusJSONBody struct {
 
 // UpdateMeParams defines parameters for UpdateMe.
 type UpdateMeParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4537,16 +4537,16 @@ type UpdateMeApplicationMergePatchPlusJSONBodyLocale string
 
 // ListMyApiTokensParams defines parameters for ListMyApiTokens.
 type ListMyApiTokensParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // CreateMyApiTokenJSONBody defines body for CreateMyApiToken for application/json ContentType.
 type CreateMyApiTokenJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt   Timestamp `json:"expires_at"`
 	Name        string    `json:"name"`
 	Permissions []string  `json:"permissions"`
@@ -4555,7 +4555,7 @@ type CreateMyApiTokenJSONBody struct {
 
 // CreateMyApiTokenParams defines parameters for CreateMyApiToken.
 type CreateMyApiTokenParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4566,28 +4566,28 @@ type RequestEmailChangeJSONBody struct {
 
 // ListMyIdentitiesParams defines parameters for ListMyIdentities.
 type ListMyIdentitiesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListMyLoginHistoryParams defines parameters for ListMyLoginHistory.
 type ListMyLoginHistoryParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListMyMfaFactorsParams defines parameters for ListMyMfaFactors.
 type ListMyMfaFactorsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4599,7 +4599,7 @@ type CreateMyMfaFactorJSONBody struct {
 
 // CreateMyMfaFactorParams defines parameters for CreateMyMfaFactor.
 type CreateMyMfaFactorParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4614,10 +4614,10 @@ type ConfirmMyMfaFactorJSONBody struct {
 
 // GetMyNotificationPreferencesParams defines parameters for GetMyNotificationPreferences.
 type GetMyNotificationPreferencesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4628,10 +4628,10 @@ type PatchMyNotificationPreferencesApplicationMergePatchPlusJSONBody struct {
 
 // ListMyNotificationsParams defines parameters for ListMyNotifications.
 type ListMyNotificationsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 	IsRead    *bool      `form:"is_read,omitempty" json:"is_read,omitempty"`
 	Type      *string    `form:"type,omitempty" json:"type,omitempty"`
@@ -4639,7 +4639,7 @@ type ListMyNotificationsParams struct {
 
 // CountMyUnreadNotificationsParams defines parameters for CountMyUnreadNotifications.
 type CountMyUnreadNotificationsParams struct {
-	// BackgroundRequest Đặt true cho request tự động (polling) để không gia hạn phiên
+	// BackgroundRequest Set to true for automatic requests (polling) so that they do not extend the session
 	BackgroundRequest *CountMyUnreadNotificationsParamsBackgroundRequest `json:"Background-Request,omitempty"`
 }
 
@@ -4660,13 +4660,13 @@ type ChangeMyPasswordJSONBody struct {
 
 // GetMyPermissionsParams defines parameters for GetMyPermissions.
 type GetMyPermissionsParams struct {
-	// Scope Phạm vi dạng <module>.<type>:<id> hoặc global
+	// Scope Scope as <module>.<type>:<id> or global
 	Scope *ScopeQuery `form:"scope,omitempty" json:"scope,omitempty"`
 }
 
 // UpdateMyPreferencesParams defines parameters for UpdateMyPreferences.
 type UpdateMyPreferencesParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4680,10 +4680,10 @@ type RegenerateMyRecoveryCodesJSONBody = map[string]any
 
 // ListMySavedFiltersParams defines parameters for ListMySavedFilters.
 type ListMySavedFiltersParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 	Target    *string    `form:"target,omitempty" json:"target,omitempty"`
 }
@@ -4698,13 +4698,13 @@ type CreateMySavedFilterJSONBody struct {
 
 // CreateMySavedFilterParams defines parameters for CreateMySavedFilter.
 type CreateMySavedFilterParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // DeleteMySavedFilterParams defines parameters for DeleteMySavedFilter.
 type DeleteMySavedFilterParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4717,16 +4717,16 @@ type UpdateMySavedFilterApplicationMergePatchPlusJSONBody struct {
 
 // UpdateMySavedFilterParams defines parameters for UpdateMySavedFilter.
 type UpdateMySavedFilterParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListMySessionsParams defines parameters for ListMySessions.
 type ListMySessionsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4735,19 +4735,19 @@ type RevokeOtherMySessionsJSONBody = map[string]any
 
 // ListPermissionsParams defines parameters for ListPermissions.
 type ListPermissionsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListPluginsParams defines parameters for ListPlugins.
 type ListPluginsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4756,7 +4756,7 @@ type UpdatePluginSettingsApplicationMergePatchPlusJSONBody map[string]any
 
 // UpdatePluginSettingsParams defines parameters for UpdatePluginSettings.
 type UpdatePluginSettingsParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4767,19 +4767,19 @@ type ApprovePluginCapabilitiesJSONBody struct {
 
 // ApprovePluginCapabilitiesParams defines parameters for ApprovePluginCapabilities.
 type ApprovePluginCapabilitiesParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // DisablePluginParams defines parameters for DisablePlugin.
 type DisablePluginParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // EnablePluginParams defines parameters for EnablePlugin.
 type EnablePluginParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4799,31 +4799,31 @@ type GetReadyz200JSONResponseBodyStatus string
 
 // ListReportsParams defines parameters for ListReports.
 type ListReportsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // CreateReportParams defines parameters for CreateReport.
 type CreateReportParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // ListReportDatasetsParams defines parameters for ListReportDatasets.
 type ListReportDatasetsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // DeleteReportParams defines parameters for DeleteReport.
 type DeleteReportParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4837,7 +4837,7 @@ type UpdateReportApplicationMergePatchPlusJSONBody struct {
 
 // UpdateReportParams defines parameters for UpdateReport.
 type UpdateReportParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4860,16 +4860,16 @@ type PreviewReportJSONBody struct {
 
 // ListRoleBindingsParams defines parameters for ListRoleBindings.
 type ListRoleBindingsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 
-	// Scope Phạm vi dạng <module>.<type>:<id> hoặc global
+	// Scope Scope as <module>.<type>:<id> or global
 	Scope *ScopeQuery `form:"scope,omitempty" json:"scope,omitempty"`
 
-	// IncludeHiddenCount Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu)
+	// IncludeHiddenCount Send true to return hidden_count, the number of rows that match the filter but are hidden by permission scope (costs one extra count query, so it is computed only on request)
 	IncludeHiddenCount *IncludeHiddenCount                `form:"include_hidden_count,omitempty" json:"include_hidden_count,omitempty"`
 	IncludeInherited   *bool                              `form:"include_inherited,omitempty" json:"include_inherited,omitempty"`
 	SubjectType        *ListRoleBindingsParamsSubjectType `form:"subject_type,omitempty" json:"subject_type,omitempty"`
@@ -4883,23 +4883,23 @@ type ListRoleBindingsParamsSubjectType string
 
 // CreateRoleBindingJSONBody defines body for CreateRoleBinding for application/json ContentType.
 type CreateRoleBindingJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
 
-	// RoleId Chuỗi UUIDv7
+	// RoleId UUIDv7 string
 	RoleId Id `json:"role_id"`
 
 	// Scope Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống
 	Scope *ScopeInput `json:"scope,omitempty"`
 
-	// SubjectId Chuỗi UUIDv7
+	// SubjectId UUIDv7 string
 	SubjectId   Id                                   `json:"subject_id"`
 	SubjectType CreateRoleBindingJSONBodySubjectType `json:"subject_type"`
 }
 
 // CreateRoleBindingParams defines parameters for CreateRoleBinding.
 type CreateRoleBindingParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4908,7 +4908,7 @@ type CreateRoleBindingJSONBodySubjectType string
 
 // DeleteRoleBindingParams defines parameters for DeleteRoleBinding.
 type DeleteRoleBindingParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4920,28 +4920,28 @@ type UpdateRoleBindingApplicationMergePatchPlusJSONBody struct {
 
 // UpdateRoleBindingParams defines parameters for UpdateRoleBinding.
 type UpdateRoleBindingParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // BatchDeleteRoleBindingsJSONBody defines body for BatchDeleteRoleBindings for application/json ContentType.
 type BatchDeleteRoleBindingsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items BatchItems `json:"items"`
 }
 
 // BatchDeleteRoleBindingsParams defines parameters for BatchDeleteRoleBindings.
 type BatchDeleteRoleBindingsParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // ListRolesParams defines parameters for ListRoles.
 type ListRolesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4954,19 +4954,19 @@ type CreateRoleJSONBody struct {
 
 // CreateRoleParams defines parameters for CreateRole.
 type CreateRoleParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // DeleteRoleParams defines parameters for DeleteRole.
 type DeleteRoleParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // GetRoleParams defines parameters for GetRole.
 type GetRoleParams struct {
-	// IfNoneMatch ETag để nhận 304 Not Modified nếu chưa thay đổi
+	// IfNoneMatch ETag used to get 304 Not Modified when unchanged
 	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
 }
 
@@ -4993,32 +4993,32 @@ type UpdateRole200JSONResponseBody struct {
 
 // ListRoleHistoryParams defines parameters for ListRoleHistory.
 type ListRoleHistoryParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListScimTokensParams defines parameters for ListScimTokens.
 type ListScimTokensParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // CreateScimTokenJSONBody defines body for CreateScimToken for application/json ContentType.
 type CreateScimTokenJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 	Name      string    `json:"name"`
 }
 
 // CreateScimTokenParams defines parameters for CreateScimToken.
 type CreateScimTokenParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -5056,10 +5056,10 @@ type ReplaceScimUserApplicationScimPlusJSONBody map[string]any
 
 // GlobalSearchParams defines parameters for GlobalSearch.
 type GlobalSearchParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 	Q         string     `form:"q" json:"q"`
 	Types     *string    `form:"types,omitempty" json:"types,omitempty"`
@@ -5070,13 +5070,13 @@ type GlobalSearchParams struct {
 
 // ListServiceAccountsParams defines parameters for ListServiceAccounts.
 type ListServiceAccountsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 
-	// IncludeTotal Gửi true để tính và trả về total_size
+	// IncludeTotal Send true to compute and return total_size
 	IncludeTotal *IncludeTotal                    `form:"include_total,omitempty" json:"include_total,omitempty"`
 	Status       *ListServiceAccountsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 	OwnerUserId  *Id                              `form:"owner_user_id,omitempty" json:"owner_user_id,omitempty"`
@@ -5090,19 +5090,19 @@ type CreateServiceAccountJSONBody struct {
 	Description *string `json:"description,omitempty"`
 	Name        string  `json:"name"`
 
-	// OwnerUserId Chuỗi UUIDv7
+	// OwnerUserId UUIDv7 string
 	OwnerUserId Id `json:"owner_user_id"`
 }
 
 // CreateServiceAccountParams defines parameters for CreateServiceAccount.
 type CreateServiceAccountParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // GetServiceAccountParams defines parameters for GetServiceAccount.
 type GetServiceAccountParams struct {
-	// IfNoneMatch ETag để nhận 304 Not Modified nếu chưa thay đổi
+	// IfNoneMatch ETag used to get 304 Not Modified when unchanged
 	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
 }
 
@@ -5111,37 +5111,37 @@ type UpdateServiceAccountApplicationMergePatchPlusJSONBody struct {
 	Description *string `json:"description"`
 	Name        *string `json:"name,omitempty"`
 
-	// OwnerUserId Chuỗi UUIDv7
+	// OwnerUserId UUIDv7 string
 	OwnerUserId *Id `json:"owner_user_id,omitempty"`
 }
 
 // UpdateServiceAccountParams defines parameters for UpdateServiceAccount.
 type UpdateServiceAccountParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListServiceAccountHistoryParams defines parameters for ListServiceAccountHistory.
 type ListServiceAccountHistoryParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListServiceAccountTokensParams defines parameters for ListServiceAccountTokens.
 type ListServiceAccountTokensParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // CreateServiceAccountTokenJSONBody defines body for CreateServiceAccountToken for application/json ContentType.
 type CreateServiceAccountTokenJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt   Timestamp `json:"expires_at"`
 	Name        string    `json:"name"`
 	Permissions *[]string `json:"permissions,omitempty"`
@@ -5149,7 +5149,7 @@ type CreateServiceAccountTokenJSONBody struct {
 
 // CreateServiceAccountTokenParams defines parameters for CreateServiceAccountToken.
 type CreateServiceAccountTokenParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -5160,7 +5160,7 @@ type DisableServiceAccountJSONBody struct {
 
 // DisableServiceAccountParams defines parameters for DisableServiceAccount.
 type DisableServiceAccountParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5169,13 +5169,13 @@ type EnableServiceAccountJSONBody = map[string]any
 
 // EnableServiceAccountParams defines parameters for EnableServiceAccount.
 type EnableServiceAccountParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdateSettingsParams defines parameters for UpdateSettings.
 type UpdateSettingsParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5186,16 +5186,16 @@ type SendTestEmailJSONBody struct {
 
 // ListSsoGroupMappingsParams defines parameters for ListSsoGroupMappings.
 type ListSsoGroupMappingsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // CreateSsoGroupMappingJSONBody defines body for CreateSsoGroupMapping for application/json ContentType.
 type CreateSsoGroupMappingJSONBody struct {
-	// GroupId Chuỗi UUIDv7
+	// GroupId UUIDv7 string
 	GroupId    Id     `json:"group_id"`
 	IdpGroup   string `json:"idp_group"`
 	ProviderId string `json:"provider_id"`
@@ -5203,22 +5203,22 @@ type CreateSsoGroupMappingJSONBody struct {
 
 // CreateSsoGroupMappingParams defines parameters for CreateSsoGroupMapping.
 type CreateSsoGroupMappingParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // DeleteSsoGroupMappingParams defines parameters for DeleteSsoGroupMapping.
 type DeleteSsoGroupMappingParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListSsoProvidersParams defines parameters for ListSsoProviders.
 type ListSsoProvidersParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -5230,28 +5230,28 @@ type TestSsoProvider200JSONResponseBodyChecksStatus string
 
 // ListUnusedApiTokensParams defines parameters for ListUnusedApiTokens.
 type ListUnusedApiTokensParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 
-	// IncludeTotal Gửi true để tính và trả về total_size
+	// IncludeTotal Send true to compute and return total_size
 	IncludeTotal *IncludeTotal `form:"include_total,omitempty" json:"include_total,omitempty"`
 
-	// OrderBy Danh sách trường sắp xếp, tiền tố '-' là giảm dần
+	// OrderBy Comma-separated sort fields; a '-' prefix means descending
 	OrderBy *OrderBy `form:"order_by,omitempty" json:"order_by,omitempty"`
 
-	// Fields Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có)
+	// Fields Comma-separated fields to return (id is always included)
 	Fields       *Fields `form:"fields,omitempty" json:"fields,omitempty"`
 	Status       *string `form:"status,omitempty" json:"status,omitempty"`
 	GroupId      *Id     `form:"group_id,omitempty" json:"group_id,omitempty"`
@@ -5267,13 +5267,13 @@ type ListUsers200JSONResponseBody_Items_Item struct {
 
 // InviteUserParams defines parameters for InviteUser.
 type InviteUserParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // GetUserParams defines parameters for GetUser.
 type GetUserParams struct {
-	// IfNoneMatch ETag để nhận 304 Not Modified nếu chưa thay đổi
+	// IfNoneMatch ETag used to get 304 Not Modified when unchanged
 	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
 }
 
@@ -5286,7 +5286,7 @@ type UpdateUserApplicationMergePatchPlusJSONBody struct {
 
 // UpdateUserParams defines parameters for UpdateUser.
 type UpdateUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5295,70 +5295,70 @@ type UpdateUserApplicationMergePatchPlusJSONBodyLocale string
 
 // ListUserApiTokensParams defines parameters for ListUserApiTokens.
 type ListUserApiTokensParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // RevokeUserApiTokenParams defines parameters for RevokeUserApiToken.
 type RevokeUserApiTokenParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // GetUserEffectivePermissionsParams defines parameters for GetUserEffectivePermissions.
 type GetUserEffectivePermissionsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 
-	// Scope Phạm vi dạng <module>.<type>:<id> hoặc global
+	// Scope Scope as <module>.<type>:<id> or global
 	Scope *ScopeQuery `form:"scope,omitempty" json:"scope,omitempty"`
 }
 
 // ListUserHistoryParams defines parameters for ListUserHistory.
 type ListUserHistoryParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListUserIdentitiesParams defines parameters for ListUserIdentities.
 type ListUserIdentitiesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // UnlinkUserIdentityParams defines parameters for UnlinkUserIdentity.
 type UnlinkUserIdentityParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListUserOwnershipsParams defines parameters for ListUserOwnerships.
 type ListUserOwnershipsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListUserSessionsParams defines parameters for ListUserSessions.
 type ListUserSessionsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -5372,7 +5372,7 @@ type AnonymizeUserJSONBody struct {
 
 // AnonymizeUserParams defines parameters for AnonymizeUser.
 type AnonymizeUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5380,13 +5380,13 @@ type AnonymizeUserParams struct {
 type DisableUserJSONBody struct {
 	Reason string `json:"reason"`
 
-	// TransferToUserId Chuỗi UUIDv7
+	// TransferToUserId UUIDv7 string
 	TransferToUserId *Id `json:"transfer_to_user_id,omitempty"`
 }
 
 // DisableUserParams defines parameters for DisableUser.
 type DisableUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5395,7 +5395,7 @@ type EnableUserJSONBody = map[string]any
 
 // EnableUserParams defines parameters for EnableUser.
 type EnableUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5406,7 +5406,7 @@ type LockUserJSONBody struct {
 
 // LockUserParams defines parameters for LockUser.
 type LockUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5415,10 +5415,10 @@ type ResendUserInvitationJSONBody = map[string]any
 
 // ResendUserInvitationParams defines parameters for ResendUserInvitation.
 type ResendUserInvitationParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -5429,7 +5429,7 @@ type ResetUserMfaJSONBody struct {
 
 // ResetUserMfaParams defines parameters for ResetUserMfa.
 type ResetUserMfaParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5438,7 +5438,7 @@ type RevokeUserInvitationJSONBody = map[string]any
 
 // RevokeUserInvitationParams defines parameters for RevokeUserInvitation.
 type RevokeUserInvitationParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5447,10 +5447,10 @@ type SendUserPasswordResetJSONBody = map[string]any
 
 // SendUserPasswordResetParams defines parameters for SendUserPasswordReset.
 type SendUserPasswordResetParams struct {
-	// IfMatch Không bắt buộc, server không kiểm (gửi link đặt lại mật khẩu không đổi bản ghi người dùng)
+	// IfMatch Optional and not checked by the server (sending a password reset link does not change the user record)
 	IfMatch *string `json:"If-Match,omitempty"`
 
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -5459,32 +5459,32 @@ type UnlockUserJSONBody = map[string]any
 
 // UnlockUserParams defines parameters for UnlockUser.
 type UnlockUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // BatchDisableUsersJSONBody defines body for BatchDisableUsers for application/json ContentType.
 type BatchDisableUsersJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items  BatchItems `json:"items"`
 	Reason string     `json:"reason"`
 }
 
 // BatchDisableUsersParams defines parameters for BatchDisableUsers.
 type BatchDisableUsersParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // BatchEnableUsersJSONBody defines body for BatchEnableUsers for application/json ContentType.
 type BatchEnableUsersJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items BatchItems `json:"items"`
 }
 
 // BatchEnableUsersParams defines parameters for BatchEnableUsers.
 type BatchEnableUsersParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -5495,19 +5495,19 @@ type BatchInviteUsersJSONBody struct {
 
 // BatchInviteUsersParams defines parameters for BatchInviteUsers.
 type BatchInviteUsersParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // BatchResendUserInvitationsJSONBody defines body for BatchResendUserInvitations for application/json ContentType.
 type BatchResendUserInvitationsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items BatchItems `json:"items"`
 }
 
 // BatchResendUserInvitationsParams defines parameters for BatchResendUserInvitations.
 type BatchResendUserInvitationsParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 

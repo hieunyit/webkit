@@ -1,4 +1,4 @@
-// E2E (9.1): chạy trong docker mcr.microsoft.com/playwright:v1.65.1-noble, --network host. Xem e2e/README ở docs/progress/D5.md.
+// E2E (9.1): chạy trong docker mcr.microsoft.com/playwright:v1.65.1-noble, --network host. Xem e2e/README ở docs/internal/progress/D5.md.
 import { defineConfig } from '@playwright/test';
 
 const PORT = Number(process.env.E2E_PORT ?? 4173);

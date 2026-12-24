@@ -551,4 +551,4 @@ Toàn bộ các cổng sau phải **PASS 100%**:
 - `make plugin-check` & `cd tools/webkit-plugin && npm test` (sạch `pluginlint`, SQL check, ESLint `noInlineConfig`, `capabilities.slots`)
 - `cd web && npm run verify` (`check:api`, `lint`, `typecheck`, Vitest, `build`, `check:i18n`, `check:contrast`, `check:css-vars`, `check:budget` **≤ 152 KB gzip**, `storybook:build`, `knip`)
 - E2E thật (`docker-compose.ansible.yml` + Playwright) kiểm chứng cả: đồng bộ Inventory `manual`/`auto`, sửa Vault + MFA, chạy Playbook với `hosts`/`groups`/`all`, hủy job, log DB, Audit & RBAC (Viewer/Editor/Owner/Scoped).
-- Cập nhật `docs/progress/S1.md`..`S4.md` và `CHANGELOG.md`.
+- Cập nhật `docs/internal/progress/S1.md`..`S4.md` và `CHANGELOG.md`.

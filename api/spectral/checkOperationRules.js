@@ -189,6 +189,18 @@ module.exports = function checkOperationRules(doc, opts) {
       if (!op || typeof op !== 'object') continue;
       const opPath = ['paths', pathKey, method];
 
+      if (mode === 'example') {
+        // Warn only: an operation with a JSON request or success body should show an example of at least one of them.
+        const media = [op.requestBody, ...Object.entries(op.responses || {}).filter(([s]) => s.startsWith('2')).map(([, r]) => r)]
+          .flatMap((h) => Object.entries((h && h.content) || {}))
+          .filter(([type]) => type.includes('json'))
+          .map(([, m]) => m);
+        if (media.length > 0 && !media.some((m) => m && (m.example !== undefined || m.examples !== undefined))) {
+          results.push({ message: `Operation ${method.toUpperCase()} ${pathKey} has no request or response example`, path: opPath });
+        }
+        continue;
+      }
+
       if (mode === 'operation-id') {
         const id = op.operationId;
         if (!id || typeof id !== 'string') {

@@ -14,7 +14,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Cấp chứng thư cho runner
+         * Issue a runner certificate
          * @description Exchange the one-use enrollment token over direct TLS for a client certificate and dedicated bearer.
          */
         post: operations["enrollMachine"];
@@ -34,7 +34,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Gia hạn chứng thư runner
+         * Renew a runner certificate
          * @description During the last 12 hours of the credential lifetime, rotate the current client certificate and matching bearer atomically.
          */
         post: operations["renewMachine"];
@@ -53,7 +53,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Đăng nhập bước 1 (email và mật khẩu) */
+        /** Sign in, step 1 (email and password) */
         post: operations["createSession"];
         delete?: never;
         options?: never;
@@ -68,11 +68,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lấy phiên hiện tại kèm csrf_token */
+        /** Get the current session with its csrf_token */
         get: operations["getCurrentSession"];
         put?: never;
         post?: never;
-        /** Đăng xuất và xoá cookie phiên */
+        /** Sign out and clear the session cookie */
         delete: operations["deleteCurrentSession"];
         options?: never;
         head?: never;
@@ -88,7 +88,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Xác thực bước 2 (TOTP, recovery code hoặc WebAuthn assertion) */
+        /** Second-factor verification (TOTP, recovery code or WebAuthn assertion) */
         post: operations["verifySessionMfa"];
         delete?: never;
         options?: never;
@@ -105,7 +105,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sinh secret TOTP cho lần đăng ký MFA đầu tiên */
+        /** Generate the TOTP secret for the first MFA enrollment */
         post: operations["enrollSessionMfa"];
         delete?: never;
         options?: never;
@@ -122,7 +122,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Xác nhận mã TOTP lần đầu và trả mã khôi phục một lần duy nhất */
+        /** Confirm the first TOTP code and return the recovery codes once */
         post: operations["confirmSessionMfa"];
         delete?: never;
         options?: never;
@@ -140,8 +140,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Mở phiên nâng cấp 15 phút bằng mã MFA
-         * @description Gửi đúng một trong code (TOTP), recovery_code, webauthn_assertion. Tài khoản chưa có yếu tố MFA nào thì gửi password; tài khoản đã có MFA gửi password nhận 401 invalid_credentials. Không gửi gì là 400 invalid_request.
+         * Open a 15-minute step-up session with an MFA code
+         * @description Send exactly one of code (TOTP), recovery_code or webauthn_assertion. An account without any MFA factor sends password; an account with MFA that sends password gets 401 invalid_credentials. Sending nothing is 400 invalid_request.
          */
         post: operations["reauthenticateSession"];
         delete?: never;
@@ -159,7 +159,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Xác nhận liên kết danh tính SSO với tài khoản local sẵn có */
+        /** Confirm linking an SSO identity to an existing local account */
         post: operations["confirmSsoLink"];
         delete?: never;
         options?: never;
@@ -176,7 +176,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Lấy challenge WebAuthn cho bước MFA bằng passkey */
+        /** Get a WebAuthn challenge for the passkey MFA step */
         post: operations["createWebauthnChallenge"];
         delete?: never;
         options?: never;
@@ -193,7 +193,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Yêu cầu đặt lại mật khẩu */
+        /** Request a password reset */
         post: operations["requestPasswordReset"];
         delete?: never;
         options?: never;
@@ -210,7 +210,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Đặt mật khẩu mới bằng token đặt lại hoặc kích hoạt lại */
+        /** Set a new password with a reset or reactivation token */
         post: operations["resetPassword"];
         delete?: never;
         options?: never;
@@ -227,7 +227,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Chấp nhận lời mời và đặt mật khẩu ban đầu */
+        /** Accept an invitation and set the initial password */
         post: operations["acceptInvitation"];
         delete?: never;
         options?: never;
@@ -244,7 +244,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Xác nhận thay đổi email */
+        /** Confirm an email change */
         post: operations["confirmEmailChange"];
         delete?: never;
         options?: never;
@@ -259,7 +259,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách IdP đang bật và chế độ SSO cho trang đăng nhập */
+        /** Enabled identity providers and SSO mode for the sign-in page */
         get: operations["getPublicSsoConfig"];
         put?: never;
         post?: never;
@@ -276,7 +276,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Chuyển hướng tới IdP theo OIDC Authorization Code + PKCE */
+        /** Redirect to the identity provider using OIDC Authorization Code + PKCE */
         get: operations["authorizeSso"];
         put?: never;
         post?: never;
@@ -293,7 +293,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tiếp nhận callback từ IdP và khởi tạo phiên */
+        /** Receive the identity provider callback and create the session */
         get: operations["callbackSso"];
         put?: never;
         post?: never;
@@ -310,7 +310,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Đăng xuất phía RP (huỷ phiên rồi chuyển tới end_session_endpoint của IdP khi bật sso.rp_logout) */
+        /** RP-initiated sign-out (revokes the session, then redirects to the identity provider's end_session_endpoint when sso.rp_logout is on) */
         get: operations["logoutSsoRp"];
         put?: never;
         post?: never;
@@ -329,7 +329,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Tiếp nhận OIDC Back-Channel Logout token từ IdP */
+        /** Receive an OIDC Back-Channel Logout token from the identity provider */
         post: operations["backchannelLogoutSso"];
         delete?: never;
         options?: never;
@@ -344,14 +344,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Hồ sơ người dùng hiện tại */
+        /** Current user's profile */
         get: operations["getMe"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Cập nhật tên hoặc ngôn ngữ cá nhân */
+        /** Update your own name or language */
         patch: operations["updateMe"];
         trace?: never;
     };
@@ -364,7 +364,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Yêu cầu đổi email cá nhân (cần phiên nâng cấp) */
+        /** Request a change of your own email (step-up session required) */
         post: operations["requestEmailChange"];
         delete?: never;
         options?: never;
@@ -379,14 +379,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lấy cài đặt cá nhân */
+        /** Get personal preferences */
         get: operations["getMyPreferences"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Cập nhật cài đặt cá nhân */
+        /** Update personal preferences */
         patch: operations["updateMyPreferences"];
         trace?: never;
     };
@@ -397,7 +397,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lấy danh sách quyền hiệu lực của bản thân */
+        /** Get your own effective permissions */
         get: operations["getMyPermissions"];
         put?: never;
         post?: never;
@@ -414,7 +414,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách phiên đang hoạt động của bản thân */
+        /** List your own active sessions */
         get: operations["listMySessions"];
         put?: never;
         post?: never;
@@ -434,7 +434,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Đăng xuất một thiết bị khác */
+        /** Sign out another device */
         delete: operations["revokeMySession"];
         options?: never;
         head?: never;
@@ -450,7 +450,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Thu hồi toàn bộ phiên trên các thiết bị khác */
+        /** Revoke all sessions on other devices */
         post: operations["revokeOtherMySessions"];
         delete?: never;
         options?: never;
@@ -465,7 +465,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lịch sử đăng nhập 30 ngày gần nhất */
+        /** Sign-in history of the last 30 days */
         get: operations["listMyLoginHistory"];
         put?: never;
         post?: never;
@@ -483,7 +483,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Đổi mật khẩu và huỷ các phiên khác */
+        /** Change the password and revoke other sessions */
         put: operations["changeMyPassword"];
         post?: never;
         delete?: never;
@@ -499,10 +499,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách thiết bị MFA của bản thân */
+        /** List your own MFA devices */
         get: operations["listMyMfaFactors"];
         put?: never;
-        /** Bắt đầu đăng ký thiết bị MFA (totp hoặc webauthn) */
+        /** Start enrolling an MFA device (totp or webauthn) */
         post: operations["createMyMfaFactor"];
         delete?: never;
         options?: never;
@@ -519,7 +519,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Xác nhận kích hoạt thiết bị MFA (code TOTP hoặc attestation WebAuthn) */
+        /** Confirm activation of an MFA device (TOTP code or WebAuthn attestation) */
         post: operations["confirmMyMfaFactor"];
         delete?: never;
         options?: never;
@@ -537,7 +537,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Gỡ thiết bị MFA (cần phiên nâng cấp) */
+        /** Remove an MFA device (step-up session required) */
         delete: operations["deleteMyMfaFactor"];
         options?: never;
         head?: never;
@@ -553,7 +553,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sinh bộ 10 mã khôi phục mới (mã cũ hết hiệu lực) */
+        /** Generate a new set of 10 recovery codes (old codes stop working) */
         post: operations["regenerateMyRecoveryCodes"];
         delete?: never;
         options?: never;
@@ -568,10 +568,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách API token cá nhân */
+        /** List personal API tokens */
         get: operations["listMyApiTokens"];
         put?: never;
-        /** Tạo API token cá nhân (hạn tối đa 90 ngày, cần phiên nâng cấp) */
+        /** Create a personal API token (lifetime at most 90 days, step-up session required) */
         post: operations["createMyApiToken"];
         delete?: never;
         options?: never;
@@ -589,7 +589,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Thu hồi API token cá nhân */
+        /** Revoke a personal API token */
         delete: operations["revokeMyApiToken"];
         options?: never;
         head?: never;
@@ -603,10 +603,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách bộ lọc đã lưu (của mình và được chia sẻ) */
+        /** List saved filters (your own and shared ones) */
         get: operations["listMySavedFilters"];
         put?: never;
-        /** Lưu bộ lọc mới */
+        /** Save a new filter */
         post: operations["createMySavedFilter"];
         delete?: never;
         options?: never;
@@ -624,11 +624,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Xoá bộ lọc đã lưu */
+        /** Delete a saved filter */
         delete: operations["deleteMySavedFilter"];
         options?: never;
         head?: never;
-        /** Cập nhật bộ lọc đã lưu (chỉ chủ sở hữu) */
+        /** Update a saved filter (owner only) */
         patch: operations["updateMySavedFilter"];
         trace?: never;
     };
@@ -639,7 +639,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách thông báo trong ứng dụng */
+        /** List in-app notifications */
         get: operations["listMyNotifications"];
         put?: never;
         post?: never;
@@ -656,7 +656,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Đếm số thông báo chưa đọc */
+        /** Count unread notifications */
         get: operations["countMyUnreadNotifications"];
         put?: never;
         post?: never;
@@ -675,7 +675,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Đánh dấu thông báo đã đọc */
+        /** Mark notifications as read */
         post: operations["markMyNotificationsRead"];
         delete?: never;
         options?: never;
@@ -690,14 +690,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tuỳ chọn kênh nhận thông báo theo loại (NTF-02); tập nhỏ cố định theo loại đã đăng ký nên không phân trang */
+        /** Notification channel preferences per type; a small set fixed by the registered types, so not paginated */
         get: operations["getMyNotificationPreferences"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Sửa tuỳ chọn kênh nhận thông báo (loại security.* không tắt được); upsert theo người dùng nên không cần If-Match */
+        /** Change notification channel preferences (security.* types cannot be turned off); upsert per user, so no If-Match is needed */
         patch: operations["patchMyNotificationPreferences"];
         trace?: never;
     };
@@ -708,7 +708,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh tính SSO đã liên kết với tài khoản hiện tại */
+        /** SSO identities linked to the current account */
         get: operations["listMyIdentities"];
         put?: never;
         post?: never;
@@ -727,7 +727,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Xác nhận đã đọc thông báo xử lý dữ liệu cá nhân */
+        /** Acknowledge that the personal data processing notice was read */
         post: operations["acknowledgePrivacyNotice"];
         delete?: never;
         options?: never;
@@ -742,7 +742,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tải xuống toàn bộ dữ liệu cá nhân khung lưu trữ về bản thân */
+        /** Download all personal data that the framework stores about you */
         get: operations["exportMyPersonalData"];
         put?: never;
         post?: never;
@@ -759,10 +759,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách người dùng (hoặc tìm kiếm UserRef tối đa 20 mục khi không có user:manage) */
+        /** List users (or search UserRef, at most 20 items, without user:manage) */
         get: operations["listUsers"];
         put?: never;
-        /** Mời người dùng mới (email hạn 72 giờ) */
+        /** Invite a new user (the email expires after 72 hours) */
         post: operations["inviteUser"];
         delete?: never;
         options?: never;
@@ -779,7 +779,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mời hàng loạt tối đa 200 người dùng (tất cả hoặc không gì) */
+        /** Invite up to 200 users at once (all or nothing) */
         post: operations["batchInviteUsers"];
         delete?: never;
         options?: never;
@@ -797,8 +797,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Vô hiệu hoá hàng loạt người dùng
-         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter: "chọn tất cả N" lấy dòng (kèm version) qua GET /users rồi gửi items. Mỗi mục chạy đúng logic của POST /users/{user_id}:disable (chặn tự vô hiệu hoá, super admin cần super admin).
+         * Disable users in bulk
+         * @description all_or_nothing mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag "v<version>") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (the whole batch is rolled back, 422 batch_failed). There is no filter mode: to "select all N", read the rows (with version) through GET /users and send items. Each item runs exactly the logic of POST /users/{user_id}:disable (you cannot disable yourself; a super admin requires a super admin).
          */
         post: operations["batchDisableUsers"];
         delete?: never;
@@ -817,8 +817,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Kích hoạt lại hàng loạt người dùng
-         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback, 422 batch_failed). Không có chế độ filter (xem batchDisable).
+         * Reactivate users in bulk
+         * @description all_or_nothing mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag "v<version>") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (the whole batch is rolled back, 422 batch_failed). There is no filter mode (see batchDisable).
          */
         post: operations["batchEnableUsers"];
         delete?: never;
@@ -837,8 +837,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Gửi lại lời mời hàng loạt
-         * @description Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (chỉ mục đó lỗi). Mỗi mục chạy và commit riêng; trả 200 với kết quả từng id.
+         * Resend invitations in bulk
+         * @description per_item mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag "v<version>") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (only that item fails). Each item runs and commits on its own; the response is 200 with a result per id.
          */
         post: operations["batchResendUserInvitations"];
         delete?: never;
@@ -856,14 +856,14 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Chi tiết người dùng */
+        /** User details */
         get: operations["getUser"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        /** Cập nhật hồ sơ người dùng hoặc lịch vô hiệu hoá */
+        /** Update a user's profile or scheduled disable */
         patch: operations["updateUser"];
         trace?: never;
     };
@@ -876,7 +876,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Gửi lại lời mời (liên kết cũ hết hiệu lực) */
+        /** Resend the invitation (the old link stops working) */
         post: operations["resendUserInvitation"];
         delete?: never;
         options?: never;
@@ -893,7 +893,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Thu hồi lời mời và chuyển người dùng sang disabled */
+        /** Revoke the invitation and move the user to disabled */
         post: operations["revokeUserInvitation"];
         delete?: never;
         options?: never;
@@ -910,7 +910,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Khoá người dùng (huỷ phiên, từ chối token, giữ quyền) */
+        /** Lock a user (revokes sessions, rejects tokens, keeps permissions) */
         post: operations["lockUser"];
         delete?: never;
         options?: never;
@@ -927,7 +927,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mở khoá người dùng */
+        /** Unlock a user */
         post: operations["unlockUser"];
         delete?: never;
         options?: never;
@@ -944,7 +944,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Vô hiệu hoá người dùng, chuyển quyền sở hữu và gỡ quyền/nhóm */
+        /** Disable a user, transfer ownership and remove permissions and groups */
         post: operations["disableUser"];
         delete?: never;
         options?: never;
@@ -961,7 +961,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Kích hoạt lại người dùng (không có vai trò nào) */
+        /** Reactivate a user (with no roles) */
         post: operations["enableUser"];
         delete?: never;
         options?: never;
@@ -978,7 +978,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Đặt lại MFA và gửi liên kết kích hoạt lại 24 giờ (cần phiên nâng cấp) */
+        /** Reset MFA and send a 24-hour reactivation link (step-up session required) */
         post: operations["resetUserMfa"];
         delete?: never;
         options?: never;
@@ -995,7 +995,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Gửi email đặt lại mật khẩu cho người dùng */
+        /** Send a password reset email to a user */
         post: operations["sendUserPasswordReset"];
         delete?: never;
         options?: never;
@@ -1012,7 +1012,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Ẩn danh hoá dữ liệu cá nhân của người dùng đã disabled (không hoàn tác) */
+        /** Anonymize the personal data of a disabled user (irreversible) */
         post: operations["anonymizeUser"];
         delete?: never;
         options?: never;
@@ -1027,7 +1027,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Quyền hiệu lực của người dùng kèm nguồn cấp quyền */
+        /** A user's effective permissions with their sources */
         get: operations["getUserEffectivePermissions"];
         put?: never;
         post?: never;
@@ -1044,7 +1044,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh sách phiên đang hoạt động của người dùng */
+        /** List a user's active sessions */
         get: operations["listUserSessions"];
         put?: never;
         post?: never;
@@ -1063,7 +1063,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Thu hồi toàn bộ phiên của người dùng */
+        /** Revoke all sessions of a user */
         post: operations["revokeAllUserSessions"];
         delete?: never;
         options?: never;
@@ -1078,7 +1078,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tài nguyên người dùng đang sở hữu (lõi và các module) */
+        /** Resources the user owns (core and modules) */
         get: operations["listUserOwnerships"];
         put?: never;
         post?: never;
@@ -1097,7 +1097,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** API token cá nhân đang hiệu lực của người dùng (chỉ metadata, không có bí mật) */
+        /** A user's active personal API tokens (metadata only, no secrets) */
         get: operations["listUserApiTokens"];
         put?: never;
         post?: never;
@@ -1117,7 +1117,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Thu hồi API token của người dùng (ghi audit user.api_token_revoked) */
+        /** Revoke a user's API token (writes audit user.api_token_revoked) */
         delete: operations["revokeUserApiToken"];
         options?: never;
         head?: never;
@@ -1132,8 +1132,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * API token (cá nhân và service account) không dùng quá policies.unused_token_days ngày (IAM-11)
-         * @description Danh sách cần xử lý của IAM-11: token còn hiệu lực có lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng) cũ hơn threshold_days. Chỉ metadata, không có bí mật. Job hằng ngày iam.unused_tokens gửi thông báo security.unused_api_tokens cho chủ token (chủ service account) và super admin. threshold_days = 0 là tắt (danh sách rỗng).
+         * API tokens (personal and service account) unused for more than policies.unused_token_days days
+         * @description Tokens that need attention: active tokens whose last use (or creation time if never used) is older than threshold_days. Metadata only, no secrets. The daily job iam.unused_tokens sends a security.unused_api_tokens notification to the token owner (the service account owner) and to super admins. threshold_days = 0 turns this off (empty list).
          */
         get: operations["listUnusedApiTokens"];
         put?: never;
@@ -1151,7 +1151,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh tính SSO đã liên kết của người dùng */
+        /** A user's linked SSO identities */
         get: operations["listUserIdentities"];
         put?: never;
         post?: never;
@@ -1171,7 +1171,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Gỡ liên kết danh tính SSO và huỷ phiên người dùng (cần phiên nâng cấp) */
+        /** Unlink an SSO identity and revoke the user's sessions (step-up session required) */
         delete: operations["unlinkUserIdentity"];
         options?: never;
         head?: never;
@@ -1185,7 +1185,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lịch sử thay đổi (audit) của người dùng */
+        /** Change history (audit) of a user */
         get: operations["listUserHistory"];
         put?: never;
         post?: never;
@@ -1266,8 +1266,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Thêm hàng loạt thành viên vào nhóm
-         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id. Tạo thành viên mới (như POST /groups/{group_id}/members), không sửa đối tượng đã có nên không có version/If-Match.
+         * Add members to a group in bulk
+         * @description all_or_nothing mode. Takes `ids` (1-200). `ids` are user_id values. Creates new memberships (like POST /groups/{group_id}/members) and does not modify existing objects, so there is no version or If-Match.
          */
         post: operations["batchAddGroupMembers"];
         delete?: never;
@@ -1288,8 +1288,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Gỡ hàng loạt thành viên khỏi nhóm
-         * @description Chế độ all_or_nothing. Nhận `ids` (1-200). `ids` là user_id. Cần If-Match là ETag của nhóm, giống DELETE /groups/{group_id}/members/{user_id} (thành viên không có version riêng): thiếu là 428, cũ là 412 cho cả request.
+         * Remove members from a group in bulk
+         * @description all_or_nothing mode. Takes `ids` (1-200). `ids` are user_id values. Requires If-Match with the group's ETag, like DELETE /groups/{group_id}/members/{user_id} (memberships have no version of their own): missing is 428, stale is 412 for the whole request.
          */
         post: operations["batchRemoveGroupMembers"];
         delete?: never;
@@ -1326,7 +1326,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lịch sử thay đổi (audit) của nhóm */
+        /** Change history (audit) of a group */
         get: operations["listGroupHistory"];
         put?: never;
         post?: never;
@@ -1452,7 +1452,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lịch sử thay đổi (audit) của service account */
+        /** Change history (audit) of a service account */
         get: operations["listServiceAccountHistory"];
         put?: never;
         post?: never;
@@ -1525,7 +1525,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lịch sử thay đổi (audit) của vai trò */
+        /** Change history (audit) of a role */
         get: operations["listRoleHistory"];
         put?: never;
         post?: never;
@@ -1563,8 +1563,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Xoá hàng loạt phân quyền
-         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback). Quyền member:manage được kiểm tra trên phạm vi của từng binding trước khi so version; gỡ super admin cần super admin trong phiên step-up.
+         * Delete role bindings in bulk
+         * @description all_or_nothing mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag "v<version>") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (the whole batch is rolled back). The member:manage permission is checked on the scope of each binding before the version is compared; removing a super admin requires a super admin in a step-up session.
          */
         post: operations["batchDeleteRoleBindings"];
         delete?: never;
@@ -1600,7 +1600,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Tra cứu nhật ký kiểm toán (mặc định 7 ngày, tối đa 92 ngày) */
+        /** Query the audit log (default 7 days, at most 92 days) */
         get: operations["listAuditEvents"];
         put?: never;
         post?: never;
@@ -1617,7 +1617,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Chi tiết bản ghi audit kèm changes */
+        /** Audit record details with changes */
         get: operations["getAuditEvent"];
         put?: never;
         post?: never;
@@ -1634,7 +1634,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Danh mục hành động audit của lõi và module */
+        /** Catalog of core and module audit actions */
         get: operations["listAuditActions"];
         put?: never;
         post?: never;
@@ -1846,8 +1846,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Huỷ hàng loạt job
-         * @description Chế độ all_or_nothing. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (cả lô rollback). Mỗi job: người tạo hoặc system:manage, giống POST /jobs/{job_id}:cancel; version so sau bước kiểm quyền.
+         * Cancel jobs in bulk
+         * @description all_or_nothing mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag "v<version>") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (the whole batch is rolled back). Each job: its creator or system:manage, like POST /jobs/{job_id}:cancel; the version is compared after the permission check.
          */
         post: operations["batchCancelJobs"];
         delete?: never;
@@ -1866,8 +1866,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Chạy lại hàng loạt job thất bại
-         * @description Chế độ per_item. Nhận `items` [{id, version}] (1-200): `version` là phiên bản (ETag "v<version>") của đối tượng đọc từ danh sách hoặc GET, so sánh như If-Match của endpoint đơn lẻ trên dòng đã khoá. Gửi `ids`/`filter` hoặc thiếu version là 428 if_match_required cho cả request; version cũ là lỗi `etag_mismatch` của mục đó (chỉ job đó lỗi).
+         * Retry failed jobs in bulk
+         * @description per_item mode. Takes `items` [{id, version}] (1-200): `version` is the object's version (ETag "v<version>") as read from the list or a GET, compared like the If-Match of the single-object endpoint on the locked row. Sending `ids`/`filter` or omitting version is 428 if_match_required for the whole request; a stale version is an `etag_mismatch` error of that item (only that job fails).
          */
         post: operations["batchRetryJobs"];
         delete?: never;
@@ -2702,12 +2702,12 @@ export interface components {
         };
         /**
          * Format: uuid
-         * @description Chuỗi UUIDv7
+         * @description UUIDv7 string
          */
         Id: string;
         /**
          * Format: date-time
-         * @description RFC 3339 UTC có hậu tố Z
+         * @description RFC 3339 UTC with a Z suffix
          */
         Timestamp: string;
         /** Format: uri */
@@ -2723,7 +2723,7 @@ export interface components {
             items: unknown[];
             next_page_token?: string;
             total_size?: number;
-            /** @description Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0. */
+            /** @description Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0. */
             hidden_count?: number;
         };
         /** @enum {string} */
@@ -2745,51 +2745,51 @@ export interface components {
             code: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
-            /** @description 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò) */
+            /** @description 403 permission_denied - the missing permission code (always a permission, never a role code) */
             required_permission?: string;
-            /** @description 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin) */
+            /** @description 403 permission_denied - the required role code when the operation demands a role rather than a permission (currently only super_admin) */
             required_role?: string;
             conflicting_id?: components["schemas"]["Id"];
             /** @description plugin_disabled, plugin_unavailable, plugin_failed, plugin_cannot_disable - id plugin */
             plugin?: string;
-            /** @description plugin_disabled - trạng thái plugin (disabled, failed, tripped, missing, pending_approval) */
+            /** @description plugin_disabled - plugin state (disabled, failed, tripped, missing, pending_approval) */
             state?: string;
-            /** @description dependency_disabled - các plugin trong requires chưa bật */
+            /** @description dependency_disabled - plugins listed in requires that are not enabled */
             missing?: string[];
-            /** @description plugin_required_by - các plugin đang bật phụ thuộc plugin này */
+            /** @description plugin_required_by - enabled plugins that depend on this plugin */
             required_by?: string[];
-            /** @description 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác */
+            /** @description 503 unavailable - true when the request is blocked by maintenance mode; absent for other, temporary 503 errors */
             is_maintenance?: boolean;
             violating_count?: number;
-            /** @description batch_too_large - số mục khớp (filter) hoặc số id gửi lên */
+            /** @description batch_too_large - number of items matched (filter) or number of ids sent */
             count?: number;
-            /** @description batch_too_large - số mục tối đa của một lô */
+            /** @description batch_too_large - maximum number of items in one batch */
             max?: number;
-            /** @description 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv) */
+            /** @description 413 payload_too_large - maximum number of rows of a direct CSV export (Accept text/csv) */
             max_rows?: number;
         } & {
             [key: string]: unknown;
         };
-        /** @description Danh sách id cần thao tác (1-200, không trùng) */
+        /** @description Ids to act on (1-200, unique) */
         BatchIds: components["schemas"]["Id"][];
-        /** @description Một đối tượng của lô sửa đối tượng đã có, kèm phiên bản client đã đọc (spec 5.1: If-Match theo từng đối tượng). `version` là trường version của đối tượng (ETag "v<version>"). */
+        /** @description One object of a batch that modifies existing objects, with the version the client read (If-Match per object). `version` is the object's version field (ETag "v<version>"). */
         BatchItem: {
             id: components["schemas"]["Id"];
             /** Format: int64 */
             version: number;
         };
-        /** @description Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô). */
+        /** @description Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back). */
         BatchItems: components["schemas"]["BatchItem"][];
         BatchItemResult: {
             id: components["schemas"]["Id"];
             /** @enum {string} */
             status: "ok" | "error";
-            /** @description Mã lỗi ổn định (như problem+json code) khi status = error; etag_mismatch khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match) */
+            /** @description Stable error code (like the problem+json code) when status = error; etag_mismatch when the version sent is no longer current (the 412 semantics of If-Match) */
             code?: string;
             message?: string;
         };
         BatchResult: {
-            /** @description Id lô; mọi sự kiện audit của lô mang cùng batch_id (GET /audit-events?batch_id=) */
+            /** @description Batch id; every audit event of the batch carries the same batch_id (GET /audit-events?batch_id=) */
             batch_id: components["schemas"]["Id"];
             /** @enum {string} */
             mode: "all_or_nothing" | "per_item";
@@ -2800,11 +2800,11 @@ export interface components {
         };
         BatchItemError: {
             id: components["schemas"]["Id"];
-            /** @description Mã lỗi ổn định như endpoint đơn lẻ; etag_mismatch khi version không còn hiện hành */
+            /** @description Stable error code as on the single-object endpoint; etag_mismatch when the version is no longer current */
             code: string;
             message: string;
         };
-        /** @description 422 batch_failed của lô all_or_nothing (đã rollback toàn bộ): errors[] theo từng id lỗi {id, code, message}. Các lỗi khác của endpoint lô (validation_failed, batch_too_large kèm count và max) là Problem thường. */
+        /** @description 422 batch_failed of an all_or_nothing batch (everything was rolled back): errors[] has one {id, code, message} per failed id. Other errors of a batch endpoint (validation_failed, batch_too_large with count and max) are a regular Problem. */
         BatchFailedProblem: {
             /** Format: uri */
             type: string;
@@ -2854,12 +2854,12 @@ export interface components {
             readonly ip?: string;
             readonly user_agent?: string;
             readonly last_seen_at?: components["schemas"]["Timestamp"];
-            /** @description Loại yếu tố MFA đã xác nhận của người dùng; chỉ có khi status là pending_mfa */
+            /** @description Types of the user's confirmed MFA factors; present only when status is pending_mfa */
             readonly mfa_types?: ("totp" | "webauthn")[];
-            /** @description 10 mã khôi phục, chỉ có trong phản hồi của :confirmMfa */
+            /** @description 10 recovery codes, returned only by :confirmMfa */
             readonly recovery_codes?: string[];
         };
-        /** @description Phiên trong danh sách phiên (không mang csrf_token) */
+        /** @description A session in the session list (carries no csrf_token) */
         SessionItem: {
             readonly id: components["schemas"]["Id"];
             readonly created_at: components["schemas"]["Timestamp"];
@@ -2882,7 +2882,7 @@ export interface components {
         User: {
             /**
              * Format: int64
-             * @description Phiên bản bản ghi (nguồn của ETag/If-Match)
+             * @description Record version (source of ETag/If-Match)
              */
             readonly version?: number;
             readonly id: components["schemas"]["Id"];
@@ -2897,17 +2897,17 @@ export interface components {
             disable_at?: components["schemas"]["Timestamp"];
             readonly last_login_at?: components["schemas"]["Timestamp"];
             readonly anonymized_at?: components["schemas"]["Timestamp"];
-            /** @description Nhóm đang là thành viên (chưa hết hạn); chỉ có ở GET /users và GET /users/{user_id} */
+            /** @description Groups the user is currently a member of (not expired); only on GET /users and GET /users/{user_id} */
             readonly groups?: {
                 id: components["schemas"]["Id"];
                 name: string;
             }[];
-            /** @description Cách đăng nhập: password, sso:<provider_id>, mfa:<totp|webauthn> (chỉ yếu tố đã xác nhận); chỉ có ở GET /users và GET /users/{user_id} */
+            /** @description Sign-in methods: password, sso:<provider_id>, mfa:<totp|webauthn> (confirmed factors only); only on GET /users and GET /users/{user_id} */
             readonly auth_methods?: string[];
             readonly created_at: components["schemas"]["Timestamp"];
             readonly updated_at: components["schemas"]["Timestamp"];
         };
-        /** @description Hồ sơ của chính người dùng hiện tại (User kèm is_super_admin và version) */
+        /** @description Profile of the current user (User with is_super_admin and version) */
         Me: {
             readonly id: components["schemas"]["Id"];
             /** Format: email */
@@ -2926,7 +2926,7 @@ export interface components {
             readonly is_super_admin: boolean;
             /**
              * Format: int64
-             * @description Phiên bản cho If-Match của PATCH /me
+             * @description Version for If-Match of PATCH /me
              */
             readonly version: number;
         };
@@ -2942,15 +2942,15 @@ export interface components {
                 scope?: string;
             }[];
         };
-        /** @description Bố cục một bảng (thứ tự mọi cột, cột ẩn, độ rộng, cột ghim), lưu theo user trong preferences.table_layouts[<khoá bảng>]. Server kiểm tra: tối đa 50 bảng, mỗi bảng tối đa 100 cột, id cột ^[A-Za-z0-9_.:-]{1,64}$ không trùng, độ rộng 40-2000; toàn bộ table_layouts tối đa 32 KB. */
+        /** @description Layout of one table (order of all columns, hidden columns, widths, pinned columns), stored per user in preferences.table_layouts[<table key>]. The server checks: at most 50 tables, at most 100 columns per table, column ids match ^[A-Za-z0-9_.:-]{1,64}$ without duplicates, width 40-2000; table_layouts as a whole is at most 32 KB. */
         TableLayoutConfig: {
             columns: components["schemas"]["TableColumnId"][];
             widths?: {
                 [key: string]: number;
             };
-            /** @description Cột ghim; phải nằm trong columns */
+            /** @description Pinned columns; must be listed in columns */
             pinned?: components["schemas"]["TableColumnId"][];
-            /** @description Cột người dùng ẩn; phải nằm trong columns. columns là thứ tự của MỌI cột biết lúc lưu; cột có trong code nhưng không có trong columns (thêm sau) hiện mặc định. Vắng hidden = mọi cột trong columns đều hiện (payload cũ). */
+            /** @description Columns hidden by the user; must be listed in columns. columns is the order of ALL columns known when saving; a column that exists in code but not in columns (added later) is shown by default. No hidden means every column in columns is shown (older payloads). */
             hidden?: components["schemas"]["TableColumnId"][];
         };
         TableColumnId: string;
@@ -2964,7 +2964,7 @@ export interface components {
             /** @enum {string} */
             table_density: "comfortable" | "compact";
             landing_page: string;
-            /** @description Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache */
+            /** @description Sidebar is collapsed; the web app's localStorage is only a cache */
             is_sidebar_collapsed: boolean;
             table_layouts: {
                 [key: string]: components["schemas"]["TableLayoutConfig"];
@@ -2984,9 +2984,9 @@ export interface components {
             /** @enum {string} */
             table_density?: "comfortable" | "compact";
             landing_page?: string;
-            /** @description Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache */
+            /** @description Sidebar is collapsed; the web app's localStorage is only a cache */
             is_sidebar_collapsed?: boolean;
-            /** @description JSON merge patch theo khoá bảng; null xoá bố cục của bảng đó */
+            /** @description JSON merge patch keyed by table; null removes that table's layout */
             table_layouts?: {
                 [key: string]: components["schemas"]["TableLayoutConfig"] | null;
             };
@@ -3014,23 +3014,23 @@ export interface components {
             readonly last_used_at?: components["schemas"]["Timestamp"];
             readonly created_at: components["schemas"]["Timestamp"];
         };
-        /** @description API token lâu không dùng (IAM-11), dưới góc nhìn quản trị; không bao giờ có bí mật hay hash */
+        /** @description A long-unused API token as seen by an administrator; never contains the secret or its hash */
         UnusedApiToken: {
             readonly id: components["schemas"]["Id"];
             /** @enum {string} */
             owner_type: "user" | "service_account";
             owner_id: components["schemas"]["Id"];
-            /** @description Tên người dùng hoặc service account sở hữu token */
+            /** @description Name of the user or service account that owns the token */
             owner_name: string;
             name: string;
             readonly prefix: string;
             expires_at: components["schemas"]["Timestamp"];
             readonly last_used_at?: components["schemas"]["Timestamp"];
             readonly created_at: components["schemas"]["Timestamp"];
-            /** @description Số ngày kể từ lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng) */
+            /** @description Days since the last use (or since creation if never used) */
             readonly idle_days: number;
         };
-        /** @description Metadata API token cá nhân dưới góc nhìn quản trị; không bao giờ có bí mật hay hash */
+        /** @description Personal API token metadata as seen by an administrator; never contains the secret or its hash */
         UserApiToken: {
             readonly id: components["schemas"]["Id"];
             name: string;
@@ -3043,7 +3043,7 @@ export interface components {
             readonly created_at: components["schemas"]["Timestamp"];
             /**
              * Format: int64
-             * @description Giá trị cho If-Match của DELETE, dạng "v<version>"
+             * @description Value for If-Match of DELETE, in the form "v<version>"
              */
             readonly version: number;
         };
@@ -3053,7 +3053,7 @@ export interface components {
         SavedFilter: {
             /**
              * Format: int64
-             * @description Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+             * @description Row version, the source of the ETag "v<version>" (If-Match)
              */
             readonly version: number;
             readonly id: components["schemas"]["Id"];
@@ -3075,7 +3075,7 @@ export interface components {
         Group: {
             /**
              * Format: int64
-             * @description Phiên bản bản ghi (nguồn của ETag/If-Match)
+             * @description Record version (source of ETag/If-Match)
              */
             readonly version?: number;
             readonly id: components["schemas"]["Id"];
@@ -3101,7 +3101,7 @@ export interface components {
         ServiceAccount: {
             /**
              * Format: int64
-             * @description Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+             * @description Row version, the source of the ETag "v<version>" (If-Match)
              */
             readonly version: number;
             readonly id: components["schemas"]["Id"];
@@ -3125,7 +3125,7 @@ export interface components {
             /** @description true khi plugin sở hữu đang không bật; quyền vẫn nằm trong vai trò */
             is_plugin_disabled?: boolean;
         };
-        /** @description Một nguồn cấp quyền (vai trò gán trực tiếp hoặc qua nhóm), kèm phạm vi và các quyền hiệu lực của nguồn đó */
+        /** @description One permission source (a role assigned directly or through a group), with its scope and the effective permissions of that source */
         PermissionSource: {
             role: {
                 id: components["schemas"]["Id"];
@@ -3135,7 +3135,7 @@ export interface components {
             };
             permissions: string[];
             scope?: components["schemas"]["ScopeRef"];
-            /** @description Cách quyền đến được người dùng; có thể kèm cờ phụ như inherited khi nguồn là phạm vi cha */
+            /** @description How the permission reaches the user; may carry an extra flag such as inherited when the source is a parent scope */
             via: {
                 /** @enum {string} */
                 type: "direct" | "group";
@@ -3194,7 +3194,7 @@ export interface components {
             occurred_at: components["schemas"]["Timestamp"];
             ip: string;
             user_agent: string;
-            /** @description Cách đăng nhập (password, sso, ...) */
+            /** @description Sign-in method (password, sso, ...) */
             method: string;
         };
         AuditActor: {
@@ -3202,7 +3202,7 @@ export interface components {
             type: "user" | "service_account" | "system";
             id?: components["schemas"]["Id"];
             name: string;
-            /** @description Chỉ trả cho người có audit:read (dữ liệu cá nhân) */
+            /** @description Returned only to callers with audit:read (personal data) */
             email?: string;
         };
         AuditTarget: {
@@ -3219,14 +3219,14 @@ export interface components {
             readonly id: components["schemas"]["Id"];
             /**
              * Format: int64
-             * @description Số thứ tự trong chuỗi băm của audit
+             * @description Sequence number in the audit hash chain
              */
             readonly seq?: number;
             readonly occurred_at: components["schemas"]["Timestamp"];
             readonly actor: components["schemas"]["AuditActor"];
             readonly action: string;
             readonly module: string;
-            /** @description Vắng khi sự kiện không có đối tượng (ví dụ đăng nhập thất bại với email lạ) */
+            /** @description Absent when the event has no target (for example a failed sign-in with an unknown email) */
             readonly target?: components["schemas"]["AuditTarget"];
             readonly scope?: components["schemas"]["ScopeRef"];
             /** @enum {string} */
@@ -3247,7 +3247,7 @@ export interface components {
         Job: {
             /**
              * Format: int64
-             * @description Phiên bản bản ghi (nguồn của ETag/If-Match)
+             * @description Record version (source of ETag/If-Match)
              */
             readonly version?: number;
             readonly id: components["schemas"]["Id"];
@@ -3276,7 +3276,7 @@ export interface components {
         Import: {
             /**
              * Format: int64
-             * @description Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+             * @description Row version, the source of the ETag "v<version>" (If-Match)
              */
             readonly version: number;
             readonly id: components["schemas"]["Id"];
@@ -3905,7 +3905,7 @@ export interface components {
         Identity: {
             /**
              * Format: int64
-             * @description Dùng làm ETag cho If-Match của DELETE
+             * @description Used as the ETag for If-Match of DELETE
              */
             readonly version?: number;
             readonly id: components["schemas"]["Id"];
@@ -3920,7 +3920,7 @@ export interface components {
         IdpGroupMapping: {
             /**
              * Format: int64
-             * @description Dùng làm ETag cho If-Match của DELETE
+             * @description Used as the ETag for If-Match of DELETE
              */
             readonly version?: number;
             readonly id: components["schemas"]["Id"];
@@ -4052,7 +4052,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Yêu cầu không hợp lệ (400). Lỗi của ứng dụng luôn là application/problem+json; text/plain chỉ xuất hiện khi máy chủ HTTP từ chối request sai cú pháp (ví dụ ký tự điều khiển trong header Authorization/Cookie/Csrf-Token) trước khi tới handler. */
+        /** @description Invalid request (400). Application errors are always application/problem+json; text/plain appears only when the HTTP server rejects a syntactically invalid request (for example a control character in the Authorization, Cookie or Csrf-Token header) before it reaches the handler. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -4062,7 +4062,7 @@ export interface components {
                 "text/plain": string;
             };
         };
-        /** @description Chưa xác thực hoặc phiên hết hạn (401) */
+        /** @description Not authenticated or session expired (401) */
         Unauthorized: {
             headers: {
                 "WWW-Authenticate"?: string;
@@ -4072,7 +4072,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Không đủ quyền, sai CSRF hoặc cần phiên nâng cấp (403) */
+        /** @description Insufficient permission, CSRF failure or step-up session required (403) */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -4090,7 +4090,7 @@ export interface components {
                 "application/scim+json": components["schemas"]["ScimError"];
             };
         };
-        /** @description Không tìm thấy hoặc không có quyền xem (404) */
+        /** @description Not found or no permission to view (404) */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -4099,7 +4099,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Xung đột dữ liệu hoặc trạng thái (409) */
+        /** @description Data or state conflict (409) */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -4108,7 +4108,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description If-Match không khớp (412) */
+        /** @description If-Match does not match (412) */
         PreconditionFailed: {
             headers: {
                 [name: string]: unknown;
@@ -4117,7 +4117,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Tệp hoặc payload vượt giới hạn (413) */
+        /** @description File or payload exceeds the limit (413) */
         PayloadTooLarge: {
             headers: {
                 [name: string]: unknown;
@@ -4126,7 +4126,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Dữ liệu không hợp lệ (422) */
+        /** @description Invalid data (422) */
         ValidationFailed: {
             headers: {
                 [name: string]: unknown;
@@ -4135,7 +4135,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Kết quả lô (all_or_nothing đã commit tất cả; per_item có thể có dòng status=error) */
+        /** @description Batch result (all_or_nothing committed everything; per_item may contain rows with status=error) */
         BatchOk: {
             headers: {
                 [name: string]: unknown;
@@ -4144,7 +4144,7 @@ export interface components {
                 "application/json": components["schemas"]["BatchResult"];
             };
         };
-        /** @description Lô bị từ chối (422) - batch_failed, batch_too_large hoặc validation_failed */
+        /** @description Batch rejected (422) - batch_failed, batch_too_large or validation_failed */
         BatchFailed: {
             headers: {
                 [name: string]: unknown;
@@ -4153,7 +4153,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"] | components["schemas"]["BatchFailedProblem"];
             };
         };
-        /** @description Thiếu header If-Match (428) */
+        /** @description Missing If-Match header (428) */
         PreconditionRequired: {
             headers: {
                 [name: string]: unknown;
@@ -4162,7 +4162,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Vượt giới hạn tần suất (429) */
+        /** @description Rate limit exceeded (429) */
         RateLimited: {
             headers: {
                 "Retry-After": components["headers"]["RetryAfter"];
@@ -4174,29 +4174,29 @@ export interface components {
         };
     };
     parameters: {
-        /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+        /** @description Items per page (default 50, at most 200) */
         PageSize: number;
-        /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+        /** @description Opaque HMAC-signed pagination cursor from next_page_token */
         PageToken: string;
-        /** @description Gửi true để tính và trả về total_size */
+        /** @description Send true to compute and return total_size */
         IncludeTotal: boolean;
-        /** @description Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu) */
+        /** @description Send true to return hidden_count, the number of rows that match the filter but are hidden by permission scope (costs one extra count query, so it is computed only on request) */
         IncludeHiddenCount: boolean;
-        /** @description Danh sách trường sắp xếp, tiền tố '-' là giảm dần */
+        /** @description Comma-separated sort fields; a '-' prefix means descending */
         OrderBy: string;
-        /** @description Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có) */
+        /** @description Comma-separated fields to return (id is always included) */
         Fields: string;
-        /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
+        /** @description Scope as <module>.<type>:<id> or global */
         ScopeQuery: string;
         PluginId: string;
         IntegrationId: string;
-        /** @description ETag phiên bản hiện tại để chống ghi đè */
+        /** @description Current version ETag, to prevent overwriting */
         IfMatch: string;
-        /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */
+        /** @description ETag used to get 304 Not Modified when unchanged */
         IfNoneMatch: string;
-        /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+        /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
         IdempotencyKey: string;
-        /** @description Đặt true cho request tự động (polling) để không gia hạn phiên */
+        /** @description Set to true for automatic requests (polling) so that they do not extend the session */
         BackgroundRequest: "true";
         UserId: components["schemas"]["Id"];
         GroupId: components["schemas"]["Id"];
@@ -4208,13 +4208,13 @@ export interface components {
     };
     requestBodies: never;
     headers: {
-        /** @description Mã định danh request dùng để nối log và Problem.request_id */
+        /** @description Request identifier used to correlate logs and Problem.request_id */
         RequestId: string;
-        /** @description Phiên bản tài nguyên theo cột version (ví dụ "v12") */
+        /** @description Resource version taken from the version column (for example "v12") */
         ETag: string;
-        /** @description Đường dẫn tài nguyên mới tạo hoặc tài nguyên theo dõi tác vụ nền */
+        /** @description Path of the newly created resource, or of the resource that tracks the background task */
         Location: string;
-        /** @description Số giây cần chờ trước khi gửi lại request */
+        /** @description Seconds to wait before sending the request again */
         RetryAfter: number;
     };
     pathItems: never;
@@ -4304,6 +4304,12 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "email": "an@example.com",
+                 *       "password": "correct-horse-battery-staple"
+                 *     }
+                 */
                 "application/json": {
                     /** Format: email */
                     email: string;
@@ -4313,7 +4319,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Phiên chờ MFA hoặc đăng ký MFA đã được tạo */
+            /** @description A session waiting for MFA or MFA enrollment was created */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -4321,6 +4327,21 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e70",
+                     *       "status": "active",
+                     *       "user": {
+                     *         "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f",
+                     *         "name": "An Nguyen",
+                     *         "email": "an@example.com"
+                     *       },
+                     *       "csrf_token": "example-csrf-token",
+                     *       "created_at": "2026-12-01T08:30:00Z",
+                     *       "idle_expires_at": "2026-12-01T09:00:00Z",
+                     *       "expires_at": "2026-12-01T20:30:00Z"
+                     *     }
+                     */
                     "application/json": components["schemas"]["Session"];
                 };
             };
@@ -4340,12 +4361,27 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Thông tin phiên hiện tại */
+            /** @description Current session information */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e70",
+                     *       "status": "active",
+                     *       "user": {
+                     *         "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f",
+                     *         "name": "An Nguyen",
+                     *         "email": "an@example.com"
+                     *       },
+                     *       "csrf_token": "example-csrf-token",
+                     *       "created_at": "2026-12-01T08:30:00Z",
+                     *       "idle_expires_at": "2026-12-01T09:00:00Z",
+                     *       "expires_at": "2026-12-01T20:30:00Z"
+                     *     }
+                     */
                     "application/json": components["schemas"]["Session"];
                 };
             };
@@ -4364,7 +4400,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã đăng xuất */
+            /** @description Signed out */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4396,7 +4432,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Phiên đã được kích hoạt */
+            /** @description The session has been activated */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4425,7 +4461,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Thông tin khởi tạo TOTP */
+            /** @description TOTP enrollment data */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4456,7 +4492,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Phiên hoạt động kèm 10 mã khôi phục */
+            /** @description Active session with 10 recovery codes */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4488,7 +4524,7 @@ export interface operations {
                     recovery_code?: string;
                     /**
                      * Format: password
-                     * @description Chỉ cho tài khoản chưa có yếu tố MFA nào
+                     * @description Only for accounts without any MFA factor
                      */
                     password?: string;
                     webauthn_assertion?: {
@@ -4498,7 +4534,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Thời hạn phiên nâng cấp */
+            /** @description Step-up session expiry */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4528,13 +4564,13 @@ export interface operations {
                 "application/json": {
                     /** Format: password */
                     password: string;
-                    /** @description Mã MFA local (SSO-05). Bắt buộc khi tài khoản có MFA đã kích hoạt; server trả 401 nếu thiếu hoặc sai. Bỏ trống khi tài khoản chưa có MFA. */
+                    /** @description Local MFA code. Required when the account has active MFA; the server returns 401 when it is missing or wrong. Leave empty when the account has no MFA. */
                     code?: string;
                 };
             };
         };
         responses: {
-            /** @description Đã liên kết và kích hoạt phiên */
+            /** @description Linked and session activated */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4595,7 +4631,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Yêu cầu đã được tiếp nhận */
+            /** @description The request has been accepted */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -4625,7 +4661,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Phiên chờ đăng ký MFA (với token reactivate) */
+            /** @description Session waiting for MFA enrollment (with a reactivate token) */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -4635,7 +4671,7 @@ export interface operations {
                     "application/json": components["schemas"]["Session"];
                 };
             };
-            /** @description Đã đặt lại mật khẩu và huỷ mọi phiên cũ */
+            /** @description Password reset and all old sessions revoked */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4666,7 +4702,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Phiên chờ đăng ký MFA */
+            /** @description Session waiting for MFA enrollment */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -4697,7 +4733,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Email đã được cập nhật */
+            /** @description The email has been updated */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4719,7 +4755,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Chế độ SSO và danh sách IdP */
+            /** @description SSO mode and identity provider list */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4728,7 +4764,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {string} */
                         mode: "off" | "optional" | "enforced";
-                        /** @description Nhãn môi trường triển khai cho trang đăng nhập (GET /meta cần đăng nhập) */
+                        /** @description Deployment environment label for the sign-in page (GET /meta requires authentication) */
                         deploy_env?: string;
                         brand?: components["schemas"]["Brand"];
                         providers: {
@@ -4756,7 +4792,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Chuyển hướng tới IdP */
+            /** @description Redirect to the identity provider */
             302: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -4786,7 +4822,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Chuyển hướng về return_to, /login/link, /login/mfa hoặc /login?error= */
+            /** @description Redirect to return_to, /login/link, /login/mfa or /login?error= */
             302: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -4812,7 +4848,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Chuyển hướng tới end_session_endpoint của IdP hoặc /login */
+            /** @description Redirect to the identity provider's end_session_endpoint or to /login */
             302: {
                 headers: {
                     [name: string]: unknown;
@@ -4842,14 +4878,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Đã huỷ phiên theo sid hoặc sub */
+            /** @description Sessions revoked by sid or sub */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Token đăng xuất không hợp lệ */
+            /** @description Invalid logout token */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4871,13 +4907,28 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Hồ sơ cá nhân */
+            /** @description Own profile */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f",
+                     *       "email": "an@example.com",
+                     *       "name": "An Nguyen",
+                     *       "locale": "en",
+                     *       "status": "active",
+                     *       "is_mfa_enrolled": true,
+                     *       "is_super_admin": false,
+                     *       "version": 3,
+                     *       "created_at": "2026-12-01T08:30:00Z",
+                     *       "updated_at": "2026-12-01T08:30:00Z",
+                     *       "last_login_at": "2026-12-01T08:30:00Z"
+                     *     }
+                     */
                     "application/json": components["schemas"]["Me"];
                 };
             };
@@ -4891,7 +4942,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path?: never;
@@ -4899,6 +4950,12 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "name": "An Nguyen",
+                 *       "locale": "en"
+                 *     }
+                 */
                 "application/merge-patch+json": {
                     name?: string;
                     /** @enum {string} */
@@ -4907,7 +4964,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Hồ sơ đã cập nhật */
+            /** @description Profile updated */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -4942,7 +4999,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Đã gửi liên kết xác nhận tới email mới */
+            /** @description Confirmation link sent to the new email */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -4966,7 +5023,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Cài đặt cá nhân */
+            /** @description Personal preferences */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -4986,7 +5043,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path?: never;
@@ -4998,7 +5055,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Cài đặt cá nhân sau cập nhật */
+            /** @description Personal preferences after the update */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -5020,7 +5077,7 @@ export interface operations {
     getMyPermissions: {
         parameters: {
             query?: {
-                /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
+                /** @description Scope as <module>.<type>:<id> or global */
                 scope?: components["parameters"]["ScopeQuery"];
             };
             header?: never;
@@ -5029,7 +5086,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Quyền hiệu lực và nguồn cấp quyền */
+            /** @description Effective permissions and their sources */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5052,9 +5109,9 @@ export interface operations {
     listMySessions: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -5063,7 +5120,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Trang danh sách phiên */
+            /** @description One page of sessions */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5092,7 +5149,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã thu hồi phiên */
+            /** @description Session revoked */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5120,7 +5177,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Số phiên đã thu hồi */
+            /** @description Number of sessions revoked */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5141,9 +5198,9 @@ export interface operations {
     listMyLoginHistory: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -5152,7 +5209,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách sự kiện đăng nhập */
+            /** @description List of sign-in events */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5188,7 +5245,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Đã đổi mật khẩu */
+            /** @description Password changed */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5205,9 +5262,9 @@ export interface operations {
     listMyMfaFactors: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -5216,7 +5273,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách MfaFactor */
+            /** @description List of MfaFactor */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5238,7 +5295,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -5254,7 +5311,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Khởi tạo TOTP hoặc WebAuthn passkey */
+            /** @description TOTP or WebAuthn passkey enrollment data */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -5296,7 +5353,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Thiết bị MFA đã xác nhận */
+            /** @description MFA device confirmed */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5324,7 +5381,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã gỡ thiết bị MFA */
+            /** @description MFA device removed */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5352,7 +5409,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Danh sách 10 mã khôi phục mới */
+            /** @description List of 10 new recovery codes */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5373,9 +5430,9 @@ export interface operations {
     listMyApiTokens: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -5384,7 +5441,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách ApiToken */
+            /** @description List of ApiToken */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5406,7 +5463,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -5423,7 +5480,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Token đã tạo (giá trị token chỉ trả về một lần) */
+            /** @description Token created (the token value is returned only once) */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -5451,7 +5508,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã thu hồi token */
+            /** @description Token revoked */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5468,9 +5525,9 @@ export interface operations {
     listMySavedFilters: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
                 target?: string;
             };
@@ -5480,7 +5537,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách SavedFilter */
+            /** @description List of SavedFilter */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5502,7 +5559,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -5519,7 +5576,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Bộ lọc đã lưu */
+            /** @description Filter saved */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -5541,7 +5598,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -5551,7 +5608,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã xoá bộ lọc */
+            /** @description Filter deleted */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5571,7 +5628,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -5589,7 +5646,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Bộ lọc sau cập nhật */
+            /** @description Filter after the update */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -5612,9 +5669,9 @@ export interface operations {
     listMyNotifications: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
                 is_read?: boolean;
                 type?: string;
@@ -5625,7 +5682,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách Notification */
+            /** @description List of Notification */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5647,7 +5704,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Đặt true cho request tự động (polling) để không gia hạn phiên */
+                /** @description Set to true for automatic requests (polling) so that they do not extend the session */
                 "Background-Request"?: components["parameters"]["BackgroundRequest"];
             };
             path?: never;
@@ -5655,7 +5712,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Số lượng thông báo chưa đọc */
+            /** @description Number of unread notifications */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5688,7 +5745,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Số thông báo đã cập nhật */
+            /** @description Number of notifications updated */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5709,9 +5766,9 @@ export interface operations {
     getMyNotificationPreferences: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -5720,7 +5777,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách tuỳ chọn theo loại thông báo */
+            /** @description Preferences per notification type */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5755,7 +5812,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Tuỳ chọn sau khi sửa */
+            /** @description Preferences after the change */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5776,9 +5833,9 @@ export interface operations {
     listMyIdentities: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -5787,7 +5844,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách Identity */
+            /** @description List of Identity */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5822,7 +5879,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Thời điểm xác nhận */
+            /** @description Time of acknowledgement */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5849,7 +5906,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Bản sao dữ liệu cá nhân dạng JSON */
+            /** @description Copy of the personal data as JSON */
             200: {
                 headers: {
                     "Content-Disposition"?: string;
@@ -5870,15 +5927,15 @@ export interface operations {
     listUsers: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
-                /** @description Gửi true để tính và trả về total_size */
+                /** @description Send true to compute and return total_size */
                 include_total?: components["parameters"]["IncludeTotal"];
-                /** @description Danh sách trường sắp xếp, tiền tố '-' là giảm dần */
+                /** @description Comma-separated sort fields; a '-' prefix means descending */
                 order_by?: components["parameters"]["OrderBy"];
-                /** @description Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có) */
+                /** @description Comma-separated fields to return (id is always included) */
                 fields?: components["parameters"]["Fields"];
                 status?: string;
                 group_id?: components["schemas"]["Id"];
@@ -5892,13 +5949,42 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách người dùng */
+            /** @description List of users */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/csv": string;
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f",
+                     *           "email": "an@example.com",
+                     *           "name": "An Nguyen",
+                     *           "locale": "en",
+                     *           "status": "active",
+                     *           "is_mfa_enrolled": true,
+                     *           "version": 3,
+                     *           "created_at": "2026-12-01T08:30:00Z",
+                     *           "updated_at": "2026-12-01T08:30:00Z",
+                     *           "groups": [
+                     *             {
+                     *               "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e71",
+                     *               "name": "Operations"
+                     *             }
+                     *           ],
+                     *           "auth_methods": [
+                     *             "password",
+                     *             "mfa:totp"
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "next_page_token": "example-page-token",
+                     *       "total_size": 42
+                     *     }
+                     */
                     "application/json": components["schemas"]["Page"] & {
                         items?: (components["schemas"]["User"] | components["schemas"]["UserRef"])[];
                     };
@@ -5916,7 +6002,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -5924,11 +6010,21 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "email": "an@example.com",
+                 *       "name": "An Nguyen",
+                 *       "locale": "en",
+                 *       "group_ids": [
+                 *         "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e71"
+                 *       ]
+                 *     }
+                 */
                 "application/json": components["schemas"]["UserInviteRequest"];
             };
         };
         responses: {
-            /** @description Người dùng ở trạng thái invited */
+            /** @description User in invited state */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -5936,6 +6032,19 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f",
+                     *       "email": "an@example.com",
+                     *       "name": "An Nguyen",
+                     *       "locale": "en",
+                     *       "status": "invited",
+                     *       "is_mfa_enrolled": false,
+                     *       "version": 1,
+                     *       "created_at": "2026-12-01T08:30:00Z",
+                     *       "updated_at": "2026-12-01T08:30:00Z"
+                     *     }
+                     */
                     "application/json": components["schemas"]["User"];
                 };
             };
@@ -5951,7 +6060,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -5965,7 +6074,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Danh sách người dùng đã mời */
+            /** @description List of invited users */
             201: {
                 headers: {
                     Location: components["headers"]["Location"];
@@ -5989,7 +6098,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -5997,6 +6106,17 @@ export interface operations {
         };
         requestBody: {
             content: {
+                /**
+                 * @example {
+                 *       "items": [
+                 *         {
+                 *           "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f",
+                 *           "version": 3
+                 *         }
+                 *       ],
+                 *       "reason": "Left the company"
+                 *     }
+                 */
                 "application/json": {
                     items: components["schemas"]["BatchItems"];
                     reason: string;
@@ -6017,7 +6137,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -6044,7 +6164,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -6071,7 +6191,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */
+                /** @description ETag used to get 304 Not Modified when unchanged */
                 "If-None-Match"?: components["parameters"]["IfNoneMatch"];
             };
             path: {
@@ -6081,17 +6201,40 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Thông tin người dùng */
+            /** @description User information */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f",
+                     *       "email": "an@example.com",
+                     *       "name": "An Nguyen",
+                     *       "locale": "en",
+                     *       "status": "active",
+                     *       "is_mfa_enrolled": true,
+                     *       "version": 3,
+                     *       "created_at": "2026-12-01T08:30:00Z",
+                     *       "updated_at": "2026-12-01T08:30:00Z",
+                     *       "groups": [
+                     *         {
+                     *           "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e71",
+                     *           "name": "Operations"
+                     *         }
+                     *       ],
+                     *       "auth_methods": [
+                     *         "password",
+                     *         "mfa:totp"
+                     *       ]
+                     *     }
+                     */
                     "application/json": components["schemas"]["User"];
                 };
             };
-            /** @description Không thay đổi */
+            /** @description Not modified */
             304: {
                 headers: {
                     [name: string]: unknown;
@@ -6109,7 +6252,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -6128,7 +6271,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Người dùng sau cập nhật */
+            /** @description User after the update */
             200: {
                 headers: {
                     ETag: components["headers"]["ETag"];
@@ -6153,9 +6296,9 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -6169,7 +6312,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Người dùng sau khi gửi lại lời mời */
+            /** @description User after the invitation was resent */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6193,7 +6336,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -6207,7 +6350,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Người dùng đã chuyển sang disabled */
+            /** @description User moved to disabled */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6231,7 +6374,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -6247,7 +6390,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Người dùng đã bị khoá */
+            /** @description User locked */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6271,7 +6414,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -6285,7 +6428,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Người dùng đã được mở khoá */
+            /** @description User unlocked */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6309,7 +6452,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -6326,7 +6469,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Người dùng đã vô hiệu hoá */
+            /** @description User disabled */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6350,7 +6493,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -6364,7 +6507,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Người dùng đã kích hoạt lại */
+            /** @description User reactivated */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6388,7 +6531,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -6404,7 +6547,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Đã đặt lại MFA của người dùng */
+            /** @description The user's MFA was reset */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6427,9 +6570,9 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Không bắt buộc, server không kiểm (gửi link đặt lại mật khẩu không đổi bản ghi người dùng) */
+                /** @description Optional and not checked by the server (sending a password reset link does not change the user record) */
                 "If-Match"?: string;
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -6443,7 +6586,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Đã đưa email đặt lại mật khẩu vào hàng đợi */
+            /** @description Password reset email queued */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -6464,7 +6607,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -6480,7 +6623,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Người dùng đã được ẩn danh hoá */
+            /** @description User anonymized */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6503,11 +6646,11 @@ export interface operations {
     getUserEffectivePermissions: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
-                /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
+                /** @description Scope as <module>.<type>:<id> or global */
                 scope?: components["parameters"]["ScopeQuery"];
             };
             header?: never;
@@ -6518,7 +6661,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách nguồn quyền hiệu lực */
+            /** @description List of effective permission sources */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6528,7 +6671,7 @@ export interface operations {
                         items: components["schemas"]["PermissionSource"][];
                         next_page_token?: string;
                         total_size?: number;
-                        /** @description Số nguồn quyền nằm ở phạm vi mà người gọi không có member:manage (chỉ đếm, không lộ tên); luôn trả khi hệ thống dùng RBAC chuẩn */
+                        /** @description Number of permission sources in scopes where the caller lacks member:manage (a count only, no names); always returned when the system uses standard RBAC */
                         hidden_count?: number;
                     };
                 };
@@ -6544,9 +6687,9 @@ export interface operations {
     listUserSessions: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -6557,7 +6700,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách Session */
+            /** @description List of Session */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6591,7 +6734,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Số phiên đã thu hồi */
+            /** @description Number of sessions revoked */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6613,9 +6756,9 @@ export interface operations {
     listUserOwnerships: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -6626,7 +6769,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách tài nguyên sở hữu */
+            /** @description List of owned resources */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6656,9 +6799,9 @@ export interface operations {
     listUserApiTokens: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -6669,7 +6812,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách UserApiToken */
+            /** @description List of UserApiToken */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6694,7 +6837,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -6705,7 +6848,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã thu hồi token */
+            /** @description Token revoked */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -6724,9 +6867,9 @@ export interface operations {
     listUnusedApiTokens: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -6735,7 +6878,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách UnusedApiToken */
+            /** @description List of UnusedApiToken */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6745,7 +6888,7 @@ export interface operations {
                         items: components["schemas"]["UnusedApiToken"][];
                         next_page_token?: string;
                         total_size?: number;
-                        /** @description Giá trị policies.unused_token_days đang áp dụng (0 = tắt) */
+                        /** @description Value of policies.unused_token_days in effect (0 = off) */
                         threshold_days: number;
                     };
                 };
@@ -6760,9 +6903,9 @@ export interface operations {
     listUserIdentities: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -6773,7 +6916,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách Identity */
+            /** @description List of Identity */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6798,7 +6941,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -6809,7 +6952,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã gỡ liên kết danh tính SSO */
+            /** @description SSO identity unlinked */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -6828,9 +6971,9 @@ export interface operations {
     listUserHistory: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -6841,7 +6984,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách AuditEvent */
+            /** @description List of AuditEvent */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6861,11 +7004,11 @@ export interface operations {
     listGroups: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
-                /** @description Gửi true để tính và trả về total_size */
+                /** @description Send true to compute and return total_size */
                 include_total?: components["parameters"]["IncludeTotal"];
                 q?: string;
                 member_user_id?: components["schemas"]["Id"];
@@ -6898,7 +7041,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -6936,7 +7079,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */
+                /** @description ETag used to get 304 Not Modified when unchanged */
                 "If-None-Match"?: components["parameters"]["IfNoneMatch"];
             };
             path: {
@@ -6956,7 +7099,7 @@ export interface operations {
                     "application/json": components["schemas"]["Group"];
                 };
             };
-            /** @description Không thay đổi */
+            /** @description Not modified */
             304: {
                 headers: {
                     [name: string]: unknown;
@@ -6974,7 +7117,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -7005,7 +7148,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -7046,9 +7189,9 @@ export interface operations {
     listGroupMembers: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -7082,7 +7225,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -7122,7 +7265,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -7152,9 +7295,9 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -7185,7 +7328,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -7217,7 +7360,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -7257,9 +7400,9 @@ export interface operations {
     listGroupHistory: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -7270,7 +7413,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách AuditEvent */
+            /** @description List of AuditEvent */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7290,11 +7433,11 @@ export interface operations {
     listServiceAccounts: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
-                /** @description Gửi true để tính và trả về total_size */
+                /** @description Send true to compute and return total_size */
                 include_total?: components["parameters"]["IncludeTotal"];
                 status?: "active" | "disabled";
                 owner_user_id?: components["schemas"]["Id"];
@@ -7328,7 +7471,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -7367,7 +7510,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */
+                /** @description ETag used to get 304 Not Modified when unchanged */
                 "If-None-Match"?: components["parameters"]["IfNoneMatch"];
             };
             path: {
@@ -7387,7 +7530,7 @@ export interface operations {
                     "application/json": components["schemas"]["ServiceAccount"];
                 };
             };
-            /** @description Không thay đổi */
+            /** @description Not modified */
             304: {
                 headers: {
                     [name: string]: unknown;
@@ -7405,7 +7548,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -7447,7 +7590,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -7486,7 +7629,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -7522,9 +7665,9 @@ export interface operations {
     listServiceAccountTokens: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -7535,7 +7678,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách ApiToken */
+            /** @description List of ApiToken */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7558,7 +7701,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -7606,7 +7749,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Đã thu hồi token */
+            /** @description Token revoked */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -7623,9 +7766,9 @@ export interface operations {
     listServiceAccountHistory: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -7636,7 +7779,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách AuditEvent */
+            /** @description List of AuditEvent */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7656,9 +7799,9 @@ export interface operations {
     listPermissions: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -7690,9 +7833,9 @@ export interface operations {
     listRoles: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -7723,7 +7866,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -7762,7 +7905,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */
+                /** @description ETag used to get 304 Not Modified when unchanged */
                 "If-None-Match"?: components["parameters"]["IfNoneMatch"];
             };
             path: {
@@ -7782,7 +7925,7 @@ export interface operations {
                     "application/json": components["schemas"]["Role"];
                 };
             };
-            /** @description Không thay đổi */
+            /** @description Not modified */
             304: {
                 headers: {
                     [name: string]: unknown;
@@ -7800,7 +7943,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -7876,9 +8019,9 @@ export interface operations {
     listRoleHistory: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -7889,7 +8032,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách AuditEvent */
+            /** @description List of AuditEvent */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7909,13 +8052,13 @@ export interface operations {
     listRoleBindings: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
-                /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
+                /** @description Scope as <module>.<type>:<id> or global */
                 scope?: components["parameters"]["ScopeQuery"];
-                /** @description Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu) */
+                /** @description Send true to return hidden_count, the number of rows that match the filter but are hidden by permission scope (costs one extra count query, so it is computed only on request) */
                 include_hidden_count?: components["parameters"]["IncludeHiddenCount"];
                 include_inherited?: boolean;
                 subject_type?: "user" | "group" | "service_account";
@@ -7951,7 +8094,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -7993,7 +8136,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -8020,7 +8163,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -8051,7 +8194,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -8092,9 +8235,9 @@ export interface operations {
     listAuditEvents: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
                 occurred_after?: components["schemas"]["Timestamp"];
                 /** @description Inclusive upper bound. Prefer occurred_until. */
@@ -8106,14 +8249,14 @@ export interface operations {
                 module?: string;
                 target_type?: string;
                 target_id?: components["schemas"]["Id"];
-                /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
+                /** @description Scope as <module>.<type>:<id> or global */
                 scope?: components["parameters"]["ScopeQuery"];
-                /** @description failure = thất bại (giá trị lưu trong DB); failed là tên cũ, vẫn nhận và hiểu là failure. */
+                /** @description failure = failed (the value stored in the database); failed is the old name, still accepted and read as failure. */
                 result?: "success" | "denied" | "failure" | "failed";
                 batch_id?: components["schemas"]["Id"];
                 request_id?: string;
                 order_by?: string;
-                /** @description Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu) */
+                /** @description Send true to return hidden_count, the number of rows that match the filter but are hidden by permission scope (costs one extra count query, so it is computed only on request) */
                 include_hidden_count?: components["parameters"]["IncludeHiddenCount"];
             };
             header?: never;
@@ -8122,13 +8265,41 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách AuditEvent */
+            /** @description List of AuditEvent */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/csv": string;
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e70",
+                     *           "seq": 1042,
+                     *           "occurred_at": "2026-12-01T08:30:00Z",
+                     *           "actor": {
+                     *             "type": "user",
+                     *             "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f",
+                     *             "name": "An Nguyen"
+                     *           },
+                     *           "action": "user.invited",
+                     *           "module": "core",
+                     *           "target": {
+                     *             "type": "user",
+                     *             "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e71",
+                     *             "name": "Binh Tran"
+                     *           },
+                     *           "result": "success",
+                     *           "request_id": "0192f1a0-9d11-7a02-b1c4-6a7e2f0d9b33",
+                     *           "ip": "203.0.113.10",
+                     *           "user_agent": "Mozilla/5.0"
+                     *         }
+                     *       ],
+                     *       "next_page_token": "example-page-token"
+                     *     }
+                     */
                     "application/json": components["schemas"]["AuditEventPage"];
                 };
             };
@@ -8151,12 +8322,35 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Chi tiết AuditEvent */
+            /** @description AuditEvent details */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
+                    /**
+                     * @example {
+                     *       "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e70",
+                     *       "seq": 1042,
+                     *       "occurred_at": "2026-12-01T08:30:00Z",
+                     *       "actor": {
+                     *         "type": "user",
+                     *         "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e6f",
+                     *         "name": "An Nguyen"
+                     *       },
+                     *       "action": "user.invited",
+                     *       "module": "core",
+                     *       "target": {
+                     *         "type": "user",
+                     *         "id": "0192f1a0-7c3e-7b21-9a4d-3f2b8c1d5e71",
+                     *         "name": "Binh Tran"
+                     *       },
+                     *       "result": "success",
+                     *       "request_id": "0192f1a0-9d11-7a02-b1c4-6a7e2f0d9b33",
+                     *       "ip": "203.0.113.10",
+                     *       "user_agent": "Mozilla/5.0"
+                     *     }
+                     */
                     "application/json": components["schemas"]["AuditEvent"];
                 };
             };
@@ -8170,9 +8364,9 @@ export interface operations {
     listAuditActions: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -8181,7 +8375,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Danh sách hành động audit */
+            /** @description List of audit actions */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8208,9 +8402,9 @@ export interface operations {
     listImports: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
                 created_by?: components["schemas"]["Id"];
                 status?: "validating" | "ready" | "committing" | "succeeded" | "failed" | "cancelled" | "expired";
@@ -8244,7 +8438,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -8286,7 +8480,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Đặt true cho request tự động (polling) để không gia hạn phiên */
+                /** @description Set to true for automatic requests (polling) so that they do not extend the session */
                 "Background-Request"?: components["parameters"]["BackgroundRequest"];
             };
             path: {
@@ -8316,9 +8510,9 @@ export interface operations {
     listImportRows: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
                 status?: "create" | "update" | "unchanged" | "error";
             };
@@ -8353,9 +8547,9 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -8396,7 +8590,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -8460,9 +8654,9 @@ export interface operations {
     listExports: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -8493,7 +8687,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -8533,7 +8727,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Đặt true cho request tự động (polling) để không gia hạn phiên */
+                /** @description Set to true for automatic requests (polling) so that they do not extend the session */
                 "Background-Request"?: components["parameters"]["BackgroundRequest"];
             };
             path: {
@@ -8621,9 +8815,9 @@ export interface operations {
     listJobs: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
                 kind?: string;
                 status?: components["schemas"]["JobStatus"];
@@ -8657,7 +8851,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -8684,7 +8878,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -8711,7 +8905,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description Đặt true cho request tự động (polling) để không gia hạn phiên */
+                /** @description Set to true for automatic requests (polling) so that they do not extend the session */
                 "Background-Request"?: components["parameters"]["BackgroundRequest"];
             };
             path: {
@@ -8741,7 +8935,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -8779,7 +8973,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -8816,9 +9010,9 @@ export interface operations {
     globalSearch: {
         parameters: {
             query: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
                 q: string;
                 types?: string;
@@ -8854,9 +9048,9 @@ export interface operations {
     listDatasets: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -8978,7 +9172,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path?: never;
@@ -9012,9 +9206,9 @@ export interface operations {
     listPlugins: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -9073,7 +9267,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -9107,7 +9301,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -9141,7 +9335,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -9181,9 +9375,9 @@ export interface operations {
     listIntegrationPolicies: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -9277,7 +9471,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -9316,9 +9510,9 @@ export interface operations {
     listEmailTemplates: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -9351,7 +9545,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -9514,9 +9708,9 @@ export interface operations {
     listSsoProviders: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -9587,9 +9781,9 @@ export interface operations {
     listSsoGroupMappings: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -9620,7 +9814,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -9658,7 +9852,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -9687,9 +9881,9 @@ export interface operations {
     listScimTokens: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -9720,7 +9914,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -10305,9 +10499,9 @@ export interface operations {
     listReports: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -10340,7 +10534,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -10383,9 +10577,9 @@ export interface operations {
     listReportDatasets: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -10478,7 +10672,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -10507,7 +10701,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {

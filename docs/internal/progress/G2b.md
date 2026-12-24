@@ -8,7 +8,7 @@
 - axe cho Storybook: `npm run test:storybook-a11y` (web/e2e/storybook-axe.mjs: phục vụ storybook-static, mở từng story sáng+tối, axe WCAG2 A/AA gồm tương phản). 39 story x 2 theme: 0 vi phạm.
   Gắn CI: `npm run storybook:build` rồi `docker run --rm --ipc=host -v $PWD:/repo -w /repo mcr.microsoft.com/playwright:v1.49.1-jammy npm run test:storybook-a11y` (mã thoát 1 nếu vi phạm).
 - Test mới: webkit-app/src/admin.g2b.test.tsx (3). Tổng 71 pass. e2e axe 5/5 trong docker. lint, typecheck, build, check:i18n, check:budget, storybook:build, knip đều pass.
-- Ảnh: docs/screenshots/app-g2b (62 ảnh sáng/tối, thêm users-filtered, user-locked). Chụp lại: xem docs/progress/B4.md (PW env + e2e/screenshots.mjs, OUT=...).
+- Ảnh: docs/screenshots/app-g2b (62 ảnh sáng/tối, thêm users-filtered, user-locked). Chụp lại: xem docs/internal/progress/B4.md (PW env + e2e/screenshots.mjs, OUT=...).
 So sánh mockup (khớp / lệch):
 | Màn | Khớp | Còn lệch |
 |---|---|---|

@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const HISTORICAL = ['docs/progress/', 'docs/review-ext/', 'docs/archive/', 'docs/audit/'];
+export const HISTORICAL = ['docs/internal/', 'docs/archive/', 'docs/audit/'];
 
 // Docs written for readers of the framework. Planning, decision and compliance records keep their IDs.
 export function isUserFacing(rel) {

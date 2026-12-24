@@ -1,7 +1,7 @@
 # Báo cáo tuân thủ thiết kế webkit 1.0 — lần 4 (C4)
 
 - Ngày kiểm: 2026-12-12, trên commit `86c6ccd` (sau các đợt I, K, L, J, P1). Bản trước: `docs/COMPLIANCE-v3.md` (82,4 %), `COMPLIANCE-v2.md` (75,8 %), `COMPLIANCE-v1.md` (63,7 %).
-- Kiểm toán **chỉ đọc**, độc lập. `docs/progress/*.md`, `docs/review-ext/*.md`, `DECISIONS.md` chỉ dùng để biết agent tuyên bố gì. Mọi mục đổi điểm đều đã đối chiếu lại bằng file:dòng hoặc tên test.
+- Kiểm toán **chỉ đọc**, độc lập. `docs/internal/progress/*.md`, `docs/internal/review-ext/*.md`, `DECISIONS.md` chỉ dùng để biết agent tuyên bố gì. Mọi mục đổi điểm đều đã đối chiếu lại bằng file:dòng hoặc tên test.
 - Phương pháp **giữ nguyên v3**: cùng 333 hạng mục, cùng cách gộp hàng, cùng ký hiệu. **Đ** = ĐẠT (1), **MP** = MỘT PHẦN (0,5), **T** = CHƯA ĐẠT/thiếu, **S** = sai (0). CXM = chưa xác minh, không chấm (KHÔNG ÁP DỤNG). Một mục chỉ Đ khi đáp ứng đủ đặc tả.
 - Khi `DECISIONS.md` cố ý lệch spec (SCIM không khoá tài khoản cục bộ, `object_lock` hoãn, `tamper_evidence` mặc định `none`, lô không có If-Match), mục đó **chấm theo spec**; quyết định được ghi chú bên cạnh.
 - Lúc chấm có file **chưa commit** do agent khác đang làm: `README.md`, `CHANGELOG.md`, `docs/COMPATIBILITY.md`, `web/.changeset/`, sửa `web/package.json`. **Không tính** vào v4, vì chỉ chấm HEAD.

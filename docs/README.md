@@ -19,6 +19,6 @@ Bắt đầu từ [README của repo](../README.md). Viết code bằng agent: [
 
 Không phải tài liệu sản phẩm, có thể lỗi thời và không được dùng làm mô tả hành vi hiện tại.
 
-- [progress](progress/README.md), [review-ext](review-ext/README.md), [archive](archive/README.md)
+- [progress](internal/progress/README.md), [review-ext](internal/review-ext/README.md), [archive](archive/README.md)
 - [plans](plans/README.md), [improvement](improvement/README.md)
 - `COMPLIANCE*.md`, `SECURITY-REVIEW.md`, `ui-mockup-*.md`: báo cáo đối chiếu tại một thời điểm
