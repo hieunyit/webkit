@@ -175,7 +175,7 @@ func (c *Catalog) Docs(doc []byte) ([]byte, error) {
 func (c *Catalog) docsTable() string {
 	var b strings.Builder
 	views, funcs := c.Views(), c.Functions()
-	fmt.Fprintf(&b, "\n%d views and %d functions (source: `contracts/core-api/catalog.yaml`; risk levels: plan v2 §3.3).\n\n",
+	fmt.Fprintf(&b, "\n%d views and %d functions (source: `contracts/core-api/catalog.yaml`; risk levels L1 (lowest) to L3).\n\n",
 		len(views), len(funcs))
 	b.WriteString("**Views** (all `security_barrier`, revoked from PUBLIC, `SELECT` granted only when listed in `core_read`, rows\n")
 	b.WriteString("gated by `core.plugin_may_read('<view>')`):\n\n")

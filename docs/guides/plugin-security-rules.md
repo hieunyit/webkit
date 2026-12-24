@@ -1,19 +1,19 @@
 # Plugin security rules: inventory, severities, exceptions
 
 Every rule that `webkit-plugin check` (CI) and the plugin runtime apply to a plugin, with its severity, what it
-protects and the false positives known so far. Plan v2 §6.1 (PR-13). Related: [plugins.md](plugins.md) (CLI, analyzer
+protects and the false positives known so far. Plan v2 §6.1. Related: [plugins.md](plugins.md) (CLI, analyzer
 list), [plugin-isolation.md](plugin-isolation.md) (runtime), [core-api/directory.md](core-api/directory.md) (SDK).
 
 The lint is not a sandbox: an in-process Go plugin can still do harm a static check does not see. The rules catch
 mistakes and the obvious ways out; the database role, the egress transport and the approval are the controls that hold
-against a plugin that tries (plan §6.3).
+against a plugin that tries.
 
 ## Severity model
 
 | Severity | Meaning | Who |
 |---|---|---|
 | **Error** | Fails `check` (CI) or refuses at run time. Data protection: core data, privileges, secrets, egress, process integrity. | isolated plugins (the default) |
-| **Warning** | Printed, never fails. Performance and convention hints, and every finding of a `trusted` plugin (R1: it runs on the core role and is CODEOWNERS-reviewed like core code). | everyone |
+| **Warning** | Printed, never fails. Performance and convention hints, and every finding of a `trusted` plugin (it runs on the core role and is CODEOWNERS-reviewed like core code). | everyone |
 | **Not blocked** | No rule. Using raw SQL on `core_api` instead of the SDK, not using the CRUD template, a different directory layout. | everyone |
 
 **Exceptions.** Only Warning rules can be silenced, one rule on one line, with a reason, and the silenced finding is
@@ -38,37 +38,37 @@ result line of a skipped step reads `skipped`.
 
 ## Inventory
 
-"Before" is the severity for an isolated plugin before PR-13; "After" is the current one. Unchanged rows say so.
+"Before" is the severity for an isolated plugin before the rule tightening; "After" is the current one. Unchanged rows say so.
 Evidence = the test that pins the behaviour.
 
 ### `sql` step (`tools/webkit-plugin/lib/check.mjs`: `scanSql`, `lintSql`)
 
 Every `.sql` file of the plugin. Kind: `backend/sqlc/**` = prelude (read by sqlc only), `backend/queries/**` and the
-`queries:` paths of `backend/sqlc.yaml` (unless also a `schema:` path) = query, anything else = migration (T4:
+`queries:` paths of `backend/sqlc.yaml` (unless also a `schema:` path) = query, anything else = migration (
 `Module.Migrations` may embed from any directory).
 
 | Rule id | Before → After | Protects | False positives / evidence |
 |---|---|---|---|
-| `sql/forbidden`: `core.*` (except `REFERENCES core.users/groups(id) ON DELETE CASCADE/SET NULL`) | Error, unchanged | direct core access | alias named `core` (`FROM t core`) is refused here and by the migrate guard: rename the alias. `p6.test.mjs` TestP_P3_sql |
+| `sql/forbidden`: `core.*` (except `REFERENCES core.users/groups(id) ON DELETE CASCADE/SET NULL`) | Error, unchanged | direct core access | alias named `core` (`FROM t core`) is refused here and by the migrate guard: rename the alias. `p6.test.mjs` |
 | `sql/forbidden`: SET/RESET ROLE, SESSION AUTHORIZATION, RESET ALL, `search_path`, `set_config()`, string-reading settings | Error, unchanged | role change | `t4.test.mjs`, `p7.test.mjs` |
-| `sql/forbidden`: GRANT/REVOKE, ALTER DEFAULT PRIVILEGES, CREATE/ALTER ROLE/USER/SCHEMA/EXTENSION/LANGUAGE/EVENT TRIGGER, ALTER SYSTEM, role catalogs | Error, unchanged | privileges | `cli.test.mjs` TestP_P3_sql |
-| `sql/forbidden`: DO, EXECUTE, dollar quoting, `U&` strings, `query_to_xml`/`ts_stat`, non-sql/plpgsql LANGUAGE, SECURITY DEFINER, ENVSUB goose annotations | Error, unchanged | SQL hidden from review, injection through dynamic SQL | `t4.test.mjs` TestT_4_sql_bypasses |
+| `sql/forbidden`: GRANT/REVOKE, ALTER DEFAULT PRIVILEGES, CREATE/ALTER ROLE/USER/SCHEMA/EXTENSION/LANGUAGE/EVENT TRIGGER, ALTER SYSTEM, role catalogs | Error, unchanged | privileges | `cli.test.mjs` |
+| `sql/forbidden`: DO, EXECUTE, dollar quoting, `U&` strings, `query_to_xml`/`ts_stat`, non-sql/plpgsql LANGUAGE, SECURITY DEFINER, ENVSUB goose annotations | Error, unchanged | SQL hidden from review, injection through dynamic SQL | `t4.test.mjs` |
 | `sql/forbidden`: COPY PROGRAM, `pg_read_file` & co., `dblink`, advisory locks, `pg_notify`, LISTEN/NOTIFY | Error, unchanged | server files, connections, core channels | `cli.test.mjs` |
-| `sql/forbidden`: large objects `lo_*` | **Error on any `lo_*` identifier → Error on a `lo_*(…)` call** (like the migrate guard) | server files via large objects | a column `lo_limit` / `lo_price` was refused. `pr13-policy.test.mjs` TestPR13_loColumn (before/after + `lo_import(`, `"lo_export"(`, `pg_catalog.lo_import /**/ (`, `lo_creat` in a function body) |
-| `sql/forbidden`: `CREATE SCHEMA core_api` | **Error everywhere → allowed in a sqlc prelude only** | — (a prelude never runs; a migration still may not, and the migrate guard refuses it) | sqlc needs the schema to type `core_api` reads. TestPR13_preludeCoreApi (before/after + `CREATE SCHEMA core`, `GRANT` in the prelude, `core.*` in a prelude view, the same file as a migration) |
-| `core-api/in-migration` | **new, Error** | a migration that `server migrate` would refuse (gap G10: check was green, migrate failed) | TestPR13_coreApiCatalogSql, TestPR13_checkSql |
-| `core-api/unknown-object` | **new, Error** | a typo / non-contract object (names from `contracts/core-api/catalog.yaml`) | TestPR13_coreApiCatalogSql |
-| `core-api/not-declared` | **new, Error** | access beyond the manifest ("quyền vượt manifest"); e.g. `users_contact` (the only e-mail) without `core_read: [users_contact]`. Same rule as `pluginiso.Provision`: `core_read:<view>` for views and the directory functions, a non-empty capability for `publish_event` / `enqueue_job` / `audit_append` / `notify_send` | before, the database refused it at run time only. TestPR13_coreApiCatalogSql: every catalog view **and** function passes when declared and fails when not |
-| `perf/users-name-scan` | **new, Warning** | LIKE/ILIKE/regex or ORDER BY on `name` of `core_api.users_public` / `users_directory` (scans every user) → `users_search` / `users_page` | joins are matched by alias; the plugin's own `name` columns are not flagged. TestPR13_hints |
-| `perf/offset-pagination` | **new, Warning** | `OFFSET` with a parameter or ≥ 1000 → keyset | TestPR13_hints |
-| `policy/suppression` / `policy/unused-suppression` | **new, Error / Warning** | see Exceptions | TestPR13_suppression |
+| `sql/forbidden`: large objects `lo_*` | **Error on any `lo_*` identifier → Error on a `lo_*(…)` call** (like the migrate guard) | server files via large objects | a column `lo_limit` / `lo_price` was refused. `pr13-policy.test.mjs` (before/after + `lo_import(`, `"lo_export"(`, `pg_catalog.lo_import /**/ (`, `lo_creat` in a function body) |
+| `sql/forbidden`: `CREATE SCHEMA core_api` | **Error everywhere → allowed in a sqlc prelude only** | — (a prelude never runs; a migration still may not, and the migrate guard refuses it) | sqlc needs the schema to type `core_api` reads. `pr13-policy.test.mjs` (before/after + `CREATE SCHEMA core`, `GRANT` in the prelude, `core.*` in a prelude view, the same file as a migration) |
+| `core-api/in-migration` | **new, Error** | a migration that `server migrate` would refuse (check was green, migrate failed) | `pr13-policy.test.mjs` |
+| `core-api/unknown-object` | **new, Error** | a typo / non-contract object (names from `contracts/core-api/catalog.yaml`) | `pr13-policy.test.mjs` |
+| `core-api/not-declared` | **new, Error** | access beyond the manifest ("quyền vượt manifest"); e.g. `users_contact` (the only e-mail) without `core_read: [users_contact]`. Same rule as `pluginiso.Provision`: `core_read:<view>` for views and the directory functions, a non-empty capability for `publish_event` / `enqueue_job` / `audit_append` / `notify_send` | before, the database refused it at run time only. `pr13-policy.test.mjs`: every catalog view **and** function passes when declared and fails when not |
+| `perf/users-name-scan` | **new, Warning** | LIKE/ILIKE/regex or ORDER BY on `name` of `core_api.users_public` / `users_directory` (scans every user) → `users_search` / `users_page` | joins are matched by alias; the plugin's own `name` columns are not flagged. `pr13-policy.test.mjs` |
+| `perf/offset-pagination` | **new, Warning** | `OFFSET` with a parameter or ≥ 1000 → keyset | `pr13-policy.test.mjs` |
+| `policy/suppression` / `policy/unused-suppression` | **new, Error / Warning** | see Exceptions | `pr13-policy.test.mjs` |
 
-Trusted plugins: every row is a Warning (R1, `r1.test.mjs`). The migrate guard (`go/internal/migrations/guard_plugin.go`)
-runs the same construct rules at migrate time; it is not changed by PR-13.
+Trusted plugins: every row is a Warning (`r1.test.mjs`). The migrate guard (`go/internal/migrations/guard_plugin.go`)
+runs the same construct rules at migrate time; the rule tightening did not change it.
 
 ### `analyzer` step (`tools/webkit-plugin/analyzer/pluginlint`)
 
-Severity for an isolated plugin is `pluginlint.Severity` (R1). Nothing in this table changed severity in PR-13.
+Severity for an isolated plugin is `pluginlint.Severity`. Nothing in this table changed severity in the rule tightening.
 
 | Rule | Severity | Protects |
 |---|---|---|
@@ -82,7 +82,7 @@ Severity for an isolated plugin is `pluginlint.Severity` (R1). Nothing in this t
 | undeclared third-party module | Warning (+ capability report lists new modules; go.mod/go.sum are CODEOWNERS) | dependency review ("Dependency Go mới thông thường") |
 | other public webkit packages outside the plugin-safe list, import of another isolated plugin, `runtime/debug`/`pprof`/`trace`, `encoding/gob`, `expvar`, `debug/*`, `http.Handle*`, `SetMaxPageSize`, `errors.SetBaseURL` | Warning | conventions (reviewed, no data path) |
 | `perf/n-plus-one`: `Directory.Users.Get`, `Directory.Groups.Get`, `Directory.Memberships.HasMember`, `Deps.Users.Get` inside a `for`/`range` body | **new, Warning** | N+1 → `module.LoadUsers` / `LoadGroups` / `GetMany` / `MembersPage`. `pr13_hints_test.go`, fixture `plugins/hints` |
-| `workspace/prefer-deps-workspace`: a direct `os.MkdirTemp` / `os.CreateTemp` in non-test code | **new (PR-16C, A5), Warning** | still allowed (compatibility), never an error; new plugins use `Deps.Workspace` (quota, TTL, cleanup). Silence with `//webkit:allow workspace/prefer-deps-workspace <reason>`. `TestPR16C_WorkspaceHint`, fixture `plugins/wshint` |
+| `workspace/prefer-deps-workspace`: a direct `os.MkdirTemp` / `os.CreateTemp` in non-test code | **new, Warning** | still allowed (compatibility), never an error; new plugins use `Deps.Workspace` (quota, TTL, cleanup). Silence with `//webkit:allow workspace/prefer-deps-workspace <reason>`. `TestPR16C_WorkspaceHint`, fixture `plugins/wshint` |
 | `webkit:allow` naming a non-hint rule, without a reason, or unused | **new, Error / Warning** | see Exceptions. `pr13_hints_test.go` (an allow on `os.Getenv` is an error and the `os.Getenv` finding stays) |
 
 ### `go` step
@@ -101,7 +101,7 @@ All Error for an isolated plugin, Warning for a trusted one; `webkit-plugin/disc
 | `no-external-navigation`, `no-beacon-element` | navigation and elements that send data to another origin |
 | `no-computed-global`, `no-global-alias`, restricted globals/properties | raw network (`fetch`, XHR, WebSocket, EventSource, WebRTC, beacons), workers, shared storage, cookies, eval/Function |
 | restricted syntax | `dangerouslySetInnerHTML`, `innerHTML`, `insertAdjacentHTML`, `.constructor` |
-| `discouraged` (Warning) | external links, `createPortal`/`createRoot` (reviewable patterns, `t4.test.mjs` TestT_4_eslint_legitimate) |
+| `discouraged` (Warning) | external links, `createPortal`/`createRoot` (reviewable patterns, `t4.test.mjs`) |
 | `scanFrontend` (check.mjs) | symlinks, file types no rule reads, CSS from another origin, `package.json` entries outside the sources |
 
 ### Other steps
@@ -111,7 +111,7 @@ All Error for an isolated plugin, Warning for a trusted one; `webkit-plugin/disc
 
 ### Runtime (`go/internal/platform/pluginiso`)
 
-Not lint: these hold whatever the lint says, and PR-13 does not change them.
+Not lint: these hold whatever the lint says, and the rule tightening does not change them.
 
 | Control | File | Behaviour |
 |---|---|---|
@@ -121,7 +121,7 @@ Not lint: these hold whatever the lint says, and PR-13 does not change them.
 | Routes | `go/module/router.go` | every route needs `Require`, `Authenticated` or `Public`, else the app refuses to start ("route thiếu authorization") |
 | Audit | `go/module/write.go` | `Deps.Write` / `Record` commit the audit entry in the write's transaction; `audit_actions` allowlist |
 
-## Plan §6.1 mapping
+## Threat coverage
 
 | Plan check | Plan severity | Where |
 |---|---|---|
@@ -134,10 +134,10 @@ Not lint: these hold whatever the lint says, and PR-13 does not change them.
 | Rights beyond the approved manifest | Error | `core-api/not-declared` (new), schema `core_read` enum, runtime approval |
 | Forbidden internal package import | Error | analyzer imports |
 | Ordinary new Go dependency | Warning + review | analyzer "not declared" Warning, capability report |
-| Possibly slow JOIN | Warning | not linted (needs EXPLAIN: perf CI, PR-14) |
+| Possibly slow JOIN | Warning | not linted (needs EXPLAIN: perf CI) |
 | Large offset pagination | Warning | `perf/offset-pagination` (new) |
 | No batch loader / N+1 risk | Warning | `perf/n-plus-one` (new) |
-| Raw SQL on `core_api` instead of the SDK | Not blocked | TestPR13_coreApiCatalogSql |
+| Raw SQL on `core_api` instead of the SDK | Not blocked | `pr13-policy.test.mjs` |
 | No CRUD template / other layout | Not blocked | no rule exists |
 
 ## Third-party libraries
@@ -159,10 +159,10 @@ Not lint: these hold whatever the lint says, and PR-13 does not change them.
 
 ## Designs that need a decision (not implemented)
 
-Both change a trust boundary (new egress / filesystem capability), so PR-13 stopped at the design; integration profiles
-are implemented since PR-16A (A4).
+Both change a trust boundary (new egress / filesystem capability), so only integration profiles have been
+implemented so far.
 
-### Integration profiles (plan §6.2, implemented in PR-16A, decision A4)
+### Integration profiles
 
 ```yaml
 # plugin.yaml
@@ -204,13 +204,13 @@ plugins:
   dropped when the effective policy changes.
 - The CLI validates the id format only (profiles are infrastructure-defined).
 
-### Plugin workspace (plan §6.3)
+### Plugin workspace
 
 - `capabilities.workspace: {quota_mb: 256, ttl: 1h}` → `Deps.Workspace` = an `*os.Root` on
   `<data>/plugin-workspace/<id>/<random>` (created by the core, mode 0700), with `Create`/`Open`/`Remove` counting bytes
   against the quota and a janitor removing directories older than the TTL and everything at start-up.
 - The analyzer would accept `Deps.Workspace` paths the way it accepts `os.MkdirTemp` today (no new host-path rule).
-- Not a sandbox (plan §6.3): any in-process plugin can already write under the temp dir; the workspace adds quota,
+- Not a sandbox: any in-process plugin can already write under the temp dir; the workspace adds quota,
   cleanup and per-plugin separation. **Decision needed**: whether to keep the temp-dir allowance once the workspace
   exists (tightening that would break plugins that use `os.MkdirTemp` today).
 
@@ -220,4 +220,4 @@ plugins:
   every own-table write that is legitimately unaudited; needs a design with the audit owners.
 - SQL inside Go strings (`Deps.DB.Query("…")`) is not scanned by `check`; the database role is the control. A lint over
   constant query strings is possible later with the same `lintSql`.
-- "Possibly slow JOIN" needs EXPLAIN on a seeded database (PR-14 performance CI), not a static rule.
+- "Possibly slow JOIN" needs EXPLAIN on a seeded database (performance CI), not a static rule.
