@@ -51,7 +51,7 @@ Yêu cầu: Docker, Node.js ≥ 20 (CI dùng 24), Go 1.26 (hoặc dùng image `g
 ### 1. Hạ tầng dev
 
 ```sh
-docker compose up -d          # Postgres 16 (localhost:5432, user/pass/db = webkit) + Mailpit (SMTP :1025, UI http://localhost:8025) + Redis 7.2 (localhost:6379)
+docker compose up -d db redis mailpit   # Postgres 16 (localhost:5432, user/pass/db = webkit) + Mailpit (SMTP :1025, UI http://localhost:8025) + Redis 7.2 (localhost:6379)
 make db                       # chỉ Postgres (chạy server cần thêm Redis: docker compose up -d redis)
 ```
 
@@ -60,10 +60,20 @@ make db                       # chỉ Postgres (chạy server cần thêm Redis:
 | Lệnh | Việc |
 |---|---|
 | `make build` | `go build ./... && go vet ./...` |
-| `make test` | `go test ./...` (test cần DB chạy khi có `WEBKIT_TEST_DB`) |
+| `make test` | `go test ./...`, hoặc chỉ `PKG=...` (test cần DB chạy khi có `WEBKIT_TEST_DB`) |
 | `make lint` | gofmt + go vet + `make golangci` (golangci-lint v2.6.2, `.golangci.yml`) |
 | `make gen-api` / `make check-gen-api` | sinh lại / kiểm tra `go/api/coreapi/models.gen.go` |
 | `make tidy` | `go mod tidy` |
+
+Test cần database, chạy với Postgres của compose (dùng database riêng, không dùng `webkit`):
+
+```sh
+docker compose exec -T db createdb -U webkit webkit_test   # một lần
+WEBKIT_TEST_DB='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disable' make test
+```
+
+`make` dùng `--network host` cho container (`DOCKER_NET`). Trên Docker Desktop (macOS/Windows) truyền `DOCKER_NET=` và
+dùng `host.docker.internal` thay cho `localhost`.
 
 ### 3. Chạy server demo (lõi + plugin `plugins/inventory`)
 
@@ -118,7 +128,7 @@ Chạy lần đầu: làm theo mục "Chạy lần đầu" trong `README.md` c�
 
 ## Viết module
 
-Đọc [docs/guides/module-authoring.md](docs/guides/module-authoring.md) (hợp đồng, pagination, `module.Write`,
+Vòng lặp hằng ngày (chạy, sinh lại mã, test, gate): [docs/guides/dev-loop.md](docs/guides/dev-loop.md). Đọc [docs/guides/module-authoring.md](docs/guides/module-authoring.md) (hợp đồng, pagination, `module.Write`,
 validate, crud, import, service, OpenAPI, frontend) và [docs/guides/bulk-actions.md](docs/guides/bulk-actions.md).
 Plugin mẫu để chép: `plugins/inventory` (module đóng gói thành plugin: `plugin.yaml` khai năng lực, role DB và pool
 riêng, bật/tắt trên UI; xem [docs/guides/plugins.md](docs/guides/plugins.md)); module nhỏ nhất: `examples/hello`.

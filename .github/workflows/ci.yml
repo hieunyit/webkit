@@ -478,6 +478,7 @@ jobs:
       - name: Generate a CRUD plugin and run the gates on it
         env:
           WEBKIT_TEST_DB: postgres://webkit:webkit@localhost:5432/webkit?sslmode=disable
+          WEBKIT_TEST_ALLOW_DROP: "1" # disposable service container; testkit resets module schemas
         run: tools/webkit-plugin/test/generated-e2e.sh
 
   test-web:
