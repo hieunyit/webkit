@@ -52,7 +52,7 @@ func TestP_P4b_NotifyWakesWorkersAndListenerReconnects(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		time.Sleep(500 * time.Millisecond) // let every loop go idle (they now sleep up to 1 minute)
+		waitDBQuiet(t, pool) // every loop has gone idle (they now sleep up to 1 minute)
 	}
 	actx := module.WithActor(ctx, module.Actor{SubjectType: "user", ID: uuid.New()})
 	expectWake := func(label string, ran chan struct{}, do func() error) {

@@ -87,9 +87,13 @@ func TestEXT_S2_HeartbeatAndPool(t *testing.T) {
 	}
 	var l1 time.Time
 	_ = pool.QueryRow(ctx, `SELECT min(lease_until) FROM core.jobs WHERE status='running'`).Scan(&l1)
-	time.Sleep(2500 * time.Millisecond)
 	var l2 time.Time
-	_ = pool.QueryRow(ctx, `SELECT min(lease_until) FROM core.jobs WHERE status='running'`).Scan(&l2)
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		_ = pool.QueryRow(ctx, `SELECT min(lease_until) FROM core.jobs WHERE status='running'`).Scan(&l2)
+		if l2.After(l1) || time.Now().After(end) {
+			break
+		}
+	}
 	if !l2.After(l1) {
 		t.Fatalf("lease not extended by heartbeat: %v -> %v", l1, l2)
 	}

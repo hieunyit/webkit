@@ -11,6 +11,9 @@ build: ; $(DOCKER_GO) sh -c 'go build ./... && go vet ./...'
 # packages share one database, so they run one at a time when WEBKIT_TEST_DB is set
 test: ; $(DOCKER_GO) go test $(if $(or $(WEBKIT_TEST_DB),$(WEBKIT_TEST_DB_URL)),-p 1) $(PKG)
 lint: ; $(DOCKER_GO) sh -c 'find . -type d \( -name .git -o -name .orch -o -name node_modules \) -prune -o -name "*.go" -print0 | xargs -0 gofmt -l | tee /dev/stderr | (! read -r _) && go vet ./...' && $(MAKE) golangci
+# the Go commands of the CI test job (tools/ci/test-go.sh); needs WEBKIT_TEST_DB and WEBKIT_TEST_REDIS
+.PHONY: test-ci
+test-ci: ; $(DOCKER_GO) bash tools/ci/test-go.sh
 # golangci-lint v2 pinned, built with the repo's Go (the official image lags behind go 1.26); config: .golangci.yml
 GOLANGCI_VERSION ?= v2.6.2
 .PHONY: golangci
@@ -66,4 +69,7 @@ PLUGIN_CLI = node tools/webkit-plugin/bin/webkit-plugin.mjs
 plugin-sync: ; $(PLUGIN_CLI) sync
 plugin-check: ; WEBKIT_GO_IMAGE=$(GO_IMG) $(PLUGIN_CLI) check $(if $(PLUGIN_BASE),--base $(PLUGIN_BASE)) $(PLUGIN_CHECK_ARGS)
 plugin-preflight: ; $(PLUGIN_CLI) check --only generated && cd web && npm run check:api && npm run check:i18n && if test -f apps/demo/dist/index.html; then npm run check:budget; else echo 'SKIP check:budget: run npm run build first to create apps/demo/dist'; fi
-plugin-test: ; node --test tools/webkit-plugin/test/*.test.mjs && docker run --rm -v "$(PWD)":/src -w /src/tools/webkit-plugin/analyzer -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMG) sh -c 'go vet ./... && go test -count=1 ./...'
+plugin-test:
+	@test -d tools/webkit-plugin/node_modules || npm ci --prefix tools/webkit-plugin --ignore-scripts
+	@test -d web/node_modules || { cd web && npm ci; } # some CLI tests run ESLint and tsc from the web workspace
+	node --test tools/webkit-plugin/test/*.test.mjs && docker run --rm -v "$(PWD)":/src -w /src/tools/webkit-plugin/analyzer -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false $(GO_IMG) sh -c 'go vet ./... && go test -count=1 ./...'

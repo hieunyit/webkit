@@ -206,9 +206,10 @@ Lấy mẫu từ cổng ops (:29090/metrics) mỗi phút:
 
 | Request | Không kiểm | Có kiểm | Thêm mỗi request |
 |---|---|---|---|
-| POST /users (body JSON 3 trường) | 12–14 µs, 18 alloc, 6,1 KB | 39–44 µs, 66 alloc, 10,2 KB | ≈ 28 µs, 48 alloc, 4 KB |
-| GET /audit-events (3 tham số query) | 11–12 µs, 16 alloc, 5,8 KB | 38–44 µs, 97 alloc, 9,4 KB | ≈ 29 µs, 81 alloc, 3,5 KB |
+| POST /users (body JSON 3 trường) | 12–14 µs, 18 alloc, 6,1 KB | 39–44 µs, 94 alloc, 11,4 KB | ≈ 28 µs, 76 alloc, 5,3 KB |
+| GET /audit-events (3 tham số query) | 11–12 µs, 16 alloc, 5,8 KB | 38–44 µs, 99 alloc, 9,4 KB | ≈ 29 µs, 83 alloc, 3,6 KB |
 
+- Số alloc và KB đo lại ngày 2026-12-25 tại commit `3433d0d` (cùng máy, khớp `tools/perf/bench/baseline.txt`). Cột thời gian là số của lần đo đầu: lần đo lại chạy trên máy đang tải (40–65 µs) nên không thay.
 - Phần "không kiểm" đã gồm httptest + chi, nên chi phí riêng của bước kiểm là khoảng 25–30 µs CPU mỗi request. So với thời gian một request API thật (1–15 ms, phần lớn là DB), đây là dưới 3%; ở 1.200 RPS mỗi pod là khoảng 3–4% một vCPU.
 - Hai điều làm chi phí nhỏ: (1) validator JSON Schema 2020-12 (spec 3.1) được biên dịch một lần mỗi schema nhờ `openapi3.JSONSchema2020Cache`; thiếu cache, kin-openapi biên dịch lại schema body ở mỗi request (đắt hơn nhiều lần). (2) Bỏ phần kiểm security của kin-openapi (đã xác thực ở middleware trước; phần đó đọc lại toàn bộ body vào bộ nhớ).
 - Tài liệu spec được nạp một lần lúc Build (vài chục ms) và dùng chung theo hash giữa các app trong cùng process (test dựng nhiều app).
@@ -456,6 +457,9 @@ Khi chạy với `--check`, runner mở một kết nối riêng tới database 
 ### Hai truy vấn cần theo dõi
 
 Bộ đo [PR-15B](../tools/core-api-bench/baselines/search-audit-pr15b/report.md) trên 500.000 user và 10 triệu sự kiện ghi nhận p95 tìm cụm từ “Văn An” là 16,4 ms (ngưỡng 15 ms). Audit 366 ngày đạt 2.437 ms, còn 63 ms dự phòng. Khi chạy Large, đối chiếu lại cả hai với ngân sách hiện hành và lưu kết quả cùng thông tin máy chạy.
+
+## Kích thước binary (PRF-13)
+`tools/perf/binary-size.sh` build `cmd/server` như `deploy/Dockerfile` (linux/amd64, `CGO_ENABLED=0`, `-trimpath -ldflags="-s -w"`) và so với số ghi trong `tools/perf/bench/binary-size.txt`. Ngày 2026-12-25, commit `3433d0d`, Go 1.26, Xeon E5-2696 v4: 51.843.234 byte (49,4 MiB). Job `bench` của `perf-bench.yml` chạy hằng đêm, ghi vào job summary và cảnh báo khi tăng quá 10%; không làm job đỏ, không chạy trên PR. Chấp nhận kích thước mới bằng `tools/perf/binary-size.sh --record`.
 
 ## Gate microbench (PRF-08)
 `tools/perf/benchcmp.sh` chạy benchmark Go không cần DB (chuỗi pre-auth + rate limit memory, request bị 401, SecurityHeaders, AccessLog, JSON 200 dòng, cursor keyset, kiểm OpenAPI `BenchmarkM_8_Overhead`), mỗi cái 10 lần, rồi so với `tools/perf/bench/baseline.txt`. Workflow `perf-bench.yml` chạy hằng đêm và chạy tay; không chạy trên PR, không tự mở issue.

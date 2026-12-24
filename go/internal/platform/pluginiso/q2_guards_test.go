@@ -103,7 +103,16 @@ func TestQ2_ProvisionSetsGuardsAndConnectionLimit(t *testing.T) {
 	if _, err := ptx.Exec(ctx, `SELECT 1`); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(2500 * time.Millisecond)
+	// poll from another session: a statement on ptx would reset its idle timer
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		var n int
+		if err := e.core.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE pid = $1`, ptx.Conn().PgConn().PID()).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 || time.Now().After(deadline) {
+			break
+		}
+	}
 	if _, err := ptx.Exec(ctx, `SELECT 1`); err == nil {
 		t.Fatal("idle transaction survived idle_in_transaction_session_timeout")
 	}

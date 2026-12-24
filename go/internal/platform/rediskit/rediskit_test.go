@@ -122,8 +122,13 @@ func TestRedis_LimitSharedAcrossPods(t *testing.T) {
 	if d, err := pods[0].Allow(ctx, "s", "other", 20, win); err != nil || !d.Allowed || d.Remaining != 19 {
 		t.Fatalf("other key: %+v %v", d, err)
 	}
-	time.Sleep(win + 100*time.Millisecond)
-	if d, err := pods[1].Allow(ctx, "s", "k", 20, win); err != nil || !d.Allowed || d.Remaining != 19 {
+	// refused calls do not extend the window: ask until it has expired
+	d, err := pods[1].Allow(ctx, "s", "k", 20, win)
+	for deadline := time.Now().Add(10 * time.Second); err == nil && !d.Allowed && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+		d, err = pods[1].Allow(ctx, "s", "k", 20, win)
+	}
+	if err != nil || !d.Allowed || d.Remaining != 19 {
 		t.Fatalf("new window: %+v %v", d, err)
 	}
 }

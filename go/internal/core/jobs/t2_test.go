@@ -276,9 +276,25 @@ func newBlackhole(t *testing.T, target string) *blackhole {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = l.Close() })
 	b := &blackhole{addr: l.Addr().String()}
+	var (
+		wg    sync.WaitGroup // the accept loop and the pipes
+		mu    sync.Mutex
+		conns []net.Conn
+	)
+	// a muted connection is never closed by the proxy: close both ends here, or its pipes outlive the test (goleak)
+	t.Cleanup(func() {
+		_ = l.Close()
+		mu.Lock()
+		for _, c := range conns {
+			_ = c.Close()
+		}
+		mu.Unlock()
+		wg.Wait()
+	})
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		for {
 			c, err := l.Accept()
 			if err != nil {
@@ -289,8 +305,12 @@ func newBlackhole(t *testing.T, target string) *blackhole {
 				_ = c.Close()
 				continue
 			}
+			mu.Lock()
+			conns = append(conns, c, up)
+			mu.Unlock()
 			mute := &atomic.Bool{} // a connection muted once stays so; later connections work
 			pipe := func(dst io.Writer, src io.Reader) {
+				defer wg.Done()
 				buf := make([]byte, 32<<10)
 				for {
 					n, err := src.Read(buf)
@@ -307,6 +327,7 @@ func newBlackhole(t *testing.T, target string) *blackhole {
 					}
 				}
 			}
+			wg.Add(2)
 			go pipe(up, c)
 			go pipe(c, up)
 		}
@@ -349,7 +370,16 @@ func TestT_2_ListenDetectsDeadConnection(t *testing.T) {
 		}
 	}
 	waitFor("first connect", svc.ListenerConnected)
-	time.Sleep(time.Second) // several keepalives
+	// several keepalives: each one is a new statement on the listener's backend
+	keepalives := map[time.Time]bool{}
+	waitFor("several keepalives", func() bool {
+		var at time.Time
+		if err := svc.DB.QueryRow(ctx, `SELECT query_start FROM pg_stat_activity
+			WHERE application_name='webkit-listener' AND datname=current_database()`).Scan(&at); err == nil {
+			keepalives[at] = true
+		}
+		return len(keepalives) >= 5
+	})
 	wake("healthy")
 	if n := svc.ListenerConnects(); n != 1 {
 		t.Fatalf("the keepalive reconnected a healthy listener: connects=%d", n)
