@@ -514,7 +514,7 @@ func Write(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	m := map[string]any{}
 	b, _ := json.Marshal(p)
-	_ = json.Unmarshal(b, &m)
+	_ = json.Unmarshal(b, &m) // decode-ignored: b was marshalled from p just above
 	for k, v := range e.Extra {
 		m[k] = v
 	}

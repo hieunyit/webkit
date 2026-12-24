@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
@@ -740,8 +741,8 @@ func scanRow(s pgx.Row) (Row, error) {
 	var viol []byte
 	err := s.Scan(&r.ID, &r.Enabled, &r.State, &r.StateReason, &viol, &r.VersionInstalled, &r.ApprovedHash,
 		&r.Approved, &r.TrippedAt, &r.UpdatedBy, &r.UpdatedAt, &r.Version)
-	if err == nil && len(viol) > 0 {
-		_ = json.Unmarshal(viol, &r.Violations)
+	if err == nil {
+		r.Violations = besteffort.Decode[[]Violation](context.Background(), "plugin.violations", viol, "plugin", r.ID)
 	}
 	return r, err
 }

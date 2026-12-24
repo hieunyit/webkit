@@ -604,3 +604,7 @@ có quyền ghi `core.machine_tx_proofs`, và mọi hàm gọi được trong tr
 
 Rủi ro còn lại: hàm plpgsql `core_api.*` khác (`human_require`, đọc directory) nay có thể dùng generic plan sau 5 lần gọi
 trong một phiên; chưa đo dưới tải. Builder động có thể chậm hơn ~0,5-1 ms mỗi trang ở vài dạng (đo trên DB dùng chung, nhiễu).
+### Sau COR-11 (2026-12-24, cùng điều kiện nhiễu)
+
+`EventsBehindStalled`, `-benchtime=50x -count=3`: `dispatchers=1` cho `first-fast-ms` 1050-1095; `dispatchers=2/unordered` (`events.concurrency=2`, subscriber nhanh khai `Unordered`) cho 71-140. Với mặc định 1, một handler treo vẫn chặn mọi subscription như trước.
+

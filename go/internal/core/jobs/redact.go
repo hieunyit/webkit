@@ -1,8 +1,10 @@
 package jobs
 
 import (
+	"context"
 	"encoding/json"
 
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 )
 
@@ -30,11 +32,10 @@ func (j JobRecord) MarshalJSON() ([]byte, error) {
 	m["progress"], _ = json.Marshal(map[string]int{"total": 100, "processed": j.Progress})
 	delete(m, "error")
 	if len(j.Error) > 0 && string(j.Error) != "null" {
-		var e struct {
+		e := besteffort.Decode[struct {
 			Code   string `json:"code"`
 			Detail string `json:"detail"`
-		}
-		_ = json.Unmarshal(j.Error, &e)
+		}](context.Background(), "job.last_error", j.Error, "job_id", j.ID.String())
 		if e.Code == "" {
 			e.Code = "internal"
 		}

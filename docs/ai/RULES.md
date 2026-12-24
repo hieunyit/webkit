@@ -14,7 +14,7 @@
 | Nới scanner (gitleaks, gosec, osv, govulncheck, `npm audit`): allowlist, `\|\| true`, `continue-on-error` | Sửa nguồn lỗi hoặc nâng dependency; cần nới thì hỏi người duyệt |
 | Nâng plugin lên trusted hay thêm grant để qua lỗi quyền | Khai báo đúng capability, phân biệt thiếu grant, chưa duyệt và thiếu quyền người dùng |
 | Chép nguyên plugin Inventory | `webkit-plugin new <id> --crud`, tra Inventory theo từng chức năng ([plugins/AGENTS.md](../../plugins/AGENTS.md)) |
-| Ghi CHANGELOG ở cuối file hay mục phiên bản cũ | Ghi dưới `## [Unreleased]`, mục `### Sửa lỗi` / `### Thêm` / `### Thay đổi` |
+| Ghi CHANGELOG ở cuối file hay mục phiên bản cũ | Ghi dưới `## [Unreleased]`, viết tiếng Anh trong mục `### Added` / `### Changed` / `### Fixed` / `### Breaking` / `### Migration notes` |
 | Gọi `make gen` | Không có target này; xem [lệnh theo phạm vi](TASKS.md) |
 
 Test Go cần DB chạy với Postgres test riêng: đặt `WEBKIT_TEST_DB`; test của `core/auth` và `core/sso` đọc thêm `WEBKIT_TEST_DB_URL` (cùng giá trị). Test thiếu DB thì skip, dùng `go test -v` để thấy.

@@ -6,12 +6,12 @@ package rbac
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/pagination"
 )
@@ -85,7 +85,7 @@ func (s *Service) queryPermissions(ctx context.Context, modFilter, search string
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
-		_ = json.Unmarshal(desc, &p.Description)
+		p.Description = besteffort.Decode[module.I18n](ctx, "permission.description", desc, "permission", p.Code)
 		if p.Description == nil {
 			p.Description = module.I18n{}
 		}

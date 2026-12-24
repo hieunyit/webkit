@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/jobs/store"
-	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -77,11 +76,15 @@ func (s *Service) dispatchBatch(ctx context.Context, tx pgx.Tx, subName string, 
 	fn := bs.fn
 	s.mu.RLock()
 	mod, gate := s.subModules[subName], s.Plugins
+	timeout := s.subsByName[subName].Timeout
 	s.mu.RUnlock()
 	if gate != nil && gate.IsPlugin(mod) { // P5: a plugin's batch handler runs isolated like its single subscriptions
 		fn = gate.WrapBatch(mod, fn)
 	}
-	handleErr := s.safeBatch(ctx, fn, evs)
+	held := s.holdDeliveries(ctx, subName, allIDs, now)
+	handleErr := s.runBounded(ctx, timeout, mod, "event", func(ctx context.Context) error { return s.safeBatch(ctx, fn, evs) },
+		"subscription", subName, "events", len(items), "attempt", first.attempt)
+	now = held() // the claim as last renewed
 	// Bookkeeping must survive shutdown so delivered batches are not stuck 'running' for 10m and redelivered.
 	bookCtx, bookCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer bookCancel()
@@ -93,7 +96,7 @@ func (s *Service) dispatchBatch(ctx context.Context, tx pgx.Tx, subName string, 
 		})
 		return true, s.deliveryBooked(subName, len(allIDs), n, err)
 	}
-	code, _ := apierr.Public(handleErr)
+	code := deliveryCode(handleErr)
 	s.logger().Error("event batch delivery failed", "subscription", subName, "events", len(items), "attempt", first.attempt, "error", handleErr)
 	retryByDelay := map[time.Duration][]uuid.UUID{}
 	var failedIDs []uuid.UUID

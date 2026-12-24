@@ -15,3 +15,10 @@ func SetRetentionBatch(n int) func() {
 	retentionBatchSize = n
 	return func() { retentionBatchSize = old }
 }
+
+// SetReclaimEvery shortens the lease reclaim interval (tests); it returns the restore func.
+func SetReclaimEvery(d time.Duration) func() {
+	old := reclaimEvery
+	reclaimEvery = d
+	return func() { reclaimEvery = old }
+}

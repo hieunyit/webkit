@@ -433,11 +433,11 @@ func (m *Module) scimPatchUser(w http.ResponseWriter, r *http.Request) {
 			setBool(op.Value)
 		case "displayName", "name.formatted":
 			var s string
-			_ = json.Unmarshal(op.Value, &s)
+			_ = json.Unmarshal(op.Value, &s) // decode-ignored: a non-string leaves "", which applyUser treats as unchanged
 			name = &s
 		case "userName":
 			var s string
-			_ = json.Unmarshal(op.Value, &s)
+			_ = json.Unmarshal(op.Value, &s) // decode-ignored: a non-string leaves "", which applyUser treats as unchanged
 			s = strings.ToLower(strings.TrimSpace(s))
 			email = &s
 		case "":

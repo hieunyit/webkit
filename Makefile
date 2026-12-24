@@ -35,6 +35,10 @@ api-surface-update: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e
 # ARC-08: release-consistency gate. `make release-check TAG=vX.Y.Z` checks the tree a tag would publish.
 release-check: ; node --test tools/release/*.test.mjs && node tools/release/check-release-state.mjs $(if $(TAG),--tag $(TAG),--pr)
 
+# DOCP-13: internal links and #anchors of the tracked Markdown files (runs in the CI lint job).
+.PHONY: docs-check
+docs-check: ; node --test tools/docs-check/docs-check.test.mjs && node tools/docs-check/docs-check.mjs
+
 # Config reference docs/reference/config.md, generated from go/platform/config/keys.go (DOCP-04). go test ./... fails
 # when it is stale.
 .PHONY: gen-config-docs check-gen-config-docs
