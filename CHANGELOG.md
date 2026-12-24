@@ -105,6 +105,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- `docs/guides/module-authoring.md` is reorganised by task (create, declare, migrate, test, ship), followed by per-API reference sections.
 - Guides, the runbook and the architecture overview no longer carry internal batch, task or test IDs; some headings (and therefore their anchors) changed accordingly.
 - `create-webkit-app --webkit-ref` exits with code 2 while the `@hieunyit/webkit-*` npm packages are not published (the flag pins `go.mod` only; `web/package.json` would ask npm for `^1.0.0`). `--allow-unpublished` keeps the old behaviour with a warning.
 - `anonymize-copy` refuses to run when the app has no core privacy module (custom core set), instead of anonymizing without the module and plugin `AnonymizeProvider` hooks and reporting success.

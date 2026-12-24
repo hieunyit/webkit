@@ -334,6 +334,7 @@ Quy trình chuẩn cho một plugin nghiệp vụ mới :
 
 ```sh
 webkit-plugin new assets --crud --profile internal   # plugins/assets, profile internal@1, use: [iam.directory]
+go mod tidy                                          # thêm dependency Go của plugin vào go.mod
 (cd web && npm install)                              # thêm workspace của plugin vào web/package-lock.json
 cd plugins/assets
 webkit-plugin add capability iam.groups              # thêm bundle, sync, in diff quyền
