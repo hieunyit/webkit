@@ -5,12 +5,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hieunyit/webkit/go/internal/plugins"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
@@ -153,10 +153,7 @@ func TestP_7_PendingApprovalNarrowsDeps(t *testing.T) {
 // TestP_7_UnapprovedCriticalDoesNotStopStartup (re-review, M1): `critical: true` and the limits of an update take
 // effect only once approved. An unapproved update that sets critical and fails in Init is failed, the server starts.
 func TestP_7_UnapprovedCriticalDoesNotStopStartup(t *testing.T) {
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ring := "1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 	for _, k := range []string{"TOTP", "CSRF", "SSO_COOKIE", "PAGE_TOKEN"} {
 		t.Setenv("WEBKIT_KEYS_"+k, ring)

@@ -2,9 +2,9 @@
 
 Cấu hình nguồn: [`.github/branch-protection.json`](../../.github/branch-protection.json). Tệp này **chưa được áp dụng tự động**: chủ repo chạy lệnh dưới đây (cần quyền admin trên repo, plan GitHub hỗ trợ branch protection cho repo private).
 
-## Quyết định mặc định (TST-Q1..Q3)
+## Quyết định mặc định
 
-- Một required check duy nhất: `ci-gate` (TST-05). Job này cần 13 job: lint, actionlint, api-breaking, core-api-compat, rolling-upgrade, test-go, plugins, plugin-scaffold, test-web, test-contract, e2e-real, security-scan, contract-fuzz. Logic ở `tools/ci/gate.sh`.
+- Một required check duy nhất: `ci-gate`. Job này cần 13 job: lint, actionlint, api-breaking, core-api-compat, rolling-upgrade, test-go, plugins, plugin-scaffold, test-web, test-contract, e2e-real, security-scan, contract-fuzz. Logic ở `tools/ci/gate.sh`.
 - Bắt buộc đi qua PR, 0 approval (`required_approving_review_count: 0`, không bật code-owner review vì CODEOWNERS chỉ có một người). `required_conversation_resolution: true`, không force-push, không xoá nhánh.
 - `enforce_admins: false` giai đoạn đầu để chủ repo có đường thoát. Mỗi lần bypass ghi vào `docs/DECISIONS.md`. Đặt `true` là quyết định riêng của chủ repo, sau khi `ci-gate` đã chạy ổn.
 - `strict: false` (không bắt rebase lên master mới nhất trước khi merge). Không bật linear history vì repo dùng merge commit.

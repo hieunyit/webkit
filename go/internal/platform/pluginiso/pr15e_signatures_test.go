@@ -4,7 +4,6 @@ import (
 	"context"
 	"io/fs"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	corecatalog "github.com/hieunyit/webkit/contracts/core-api"
 	"github.com/hieunyit/webkit/go/internal/migrations"
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
@@ -244,10 +244,7 @@ func pr15eDump(ctx context.Context, t *testing.T, conn *pgx.Conn, roles []string
 // PUBLIC on core and core_api) after migration 202612281400 and after another core.plugin_core_api_apply: no approval
 // lost, nothing widened. Runs in its own database <test database>_pr15e (dropped afterwards).
 func TestPR15E_UpgradeKeepsPrivileges(t *testing.T) {
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	u, err := url.Parse(dsn)
 	if err != nil {

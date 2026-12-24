@@ -1,4 +1,4 @@
-# Đẩy audit ra kho log ngoài (`audit.forward`, AUD-05)
+# Đẩy audit ra kho log ngoài (`audit.forward`)
 
 Mỗi bản ghi audit, trong cùng transaction, sinh một event outbox `core.audit.recorded`. Subscription `audit.forward` (của component audit) đọc lại bản ghi đó rồi đẩy ra đích được cấu hình.
 
@@ -46,9 +46,9 @@ Với đích HTTP:
 - `webkit_audit_forward_failures_total{reason}`: reason gồm `network`, `timeout`, `http_4xx`, `http_5xx`, `disabled`, `load`.
 - `webkit_audit_forwarded_total`.
 
-Luật cảnh báo nằm trong `deploy/helm/webkit/templates/prometheusrule.yaml` (M2).
+Luật cảnh báo nằm trong `deploy/helm/webkit/templates/prometheusrule.yaml`.
 
-## Sự kiện bảo mật (SEC-27)
+## Sự kiện bảo mật
 `webkit_security_events_total{action}` tăng khi ghi audit các action sau:
 
 | Label | Action audit |

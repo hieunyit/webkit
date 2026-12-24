@@ -2,13 +2,13 @@ package pluginiso_test
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -18,7 +18,7 @@ func TestSTAB_PluginAuditDrainsAsAppRole(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	_, _ = e.core.Exec(ctx, `DELETE FROM core.audit_plugin_pending`)
-	cfg, err := pgxpool.ParseConfig(os.Getenv("WEBKIT_TEST_DB"))
+	cfg, err := pgxpool.ParseConfig(testdb.URL(t))
 	if err != nil {
 		t.Fatal(err)
 	}

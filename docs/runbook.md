@@ -1,24 +1,24 @@
 # Runbook vận hành webkit
 
-Tham chiếu: spec mục 3.11 (OPS-01..10), 9.4, 9.5, SEC-27/29/30. Mọi lệnh dưới đây dùng binary của image (`/webkit <lệnh>`).
+Tham chiếu: spec mục 3.11, 9.4, 9.5. Mọi lệnh dưới đây dùng binary của image (`/webkit <lệnh>`).
 
 ## 1. Thành phần và cổng
 | Cổng | Dùng cho | Ai vào được |
 |---|---|---|
 | 8080 (`http`) | `/api/v1`, SPA, `/healthz`, `/api/docs` | Ingress |
-| 9090 (`ops`) | `/metrics`, `/readyz`, `/healthz` | Chỉ Prometheus + kubelet (NetworkPolicy); Ingress không route tới (OPS-01) |
+| 9090 (`ops`) | `/metrics`, `/readyz`, `/healthz` | Chỉ Prometheus + kubelet (NetworkPolicy); Ingress không route tới |
 
 Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-admin EMAIL [TÊN]` (hoặc `--name TÊN`), `reset-mfa EMAIL`, `anonymize-copy --confirm-database=TÊN_DB [--allow-quarantine-left]`, `maintenance on|off|status`, `routes`.
 Đổi cổng ops bằng `WEBKIT_SERVER_OPS_ADDR` (`-` = gộp vào cổng chính, chỉ dùng khi dev).
 
-**Chế độ bảo trì (`core.maintenance`, OPS-05, COR-03):** khi bật, mọi request ghi trả 503 `is_maintenance: true`, trừ super admin đã đăng nhập. Request đọc (GET, HEAD, dataset query) **không** bị chặn, kể cả của user thường đang có phiên. Chỉ super admin đăng nhập được trong lúc bảo trì. Các bước đăng nhập và đăng xuất được middleware cho qua để super admin chưa có phiên đăng nhập được: `POST /auth/sessions`, `POST /auth/sessions/current:verifyMfa|enrollMfa|confirmMfa|webauthnChallenge`, `DELETE /auth/sessions/current`, `POST /auth/sso/{id}/backchannel-logout`. Danh sách so khớp đúng method và path đã escape, phân biệt hoa thường. Cách viết khác (mã hoá `%xx`, chữ hoa, `//`) không được miễn. Sau khi mật khẩu đúng, user không phải super admin nhận 503 `is_maintenance`. Sai mật khẩu vẫn trả 401 như thường, nên câu trả lời không lộ ai là super admin. User bị từ chối không được tạo phiên, không ghi `login_events`, `last_login_at` hay MFA factor. Các bước MFA kiểm cùng quy tắc. SSO callback (`GET /auth/sso/{id}/callback`) cũng chỉ cho super admin: user khác về `/login?error=unavailable`, không tạo tài khoản JIT, không tạo phiên hay liên kết danh tính. Mọi đường `/auth` khác vẫn bị chặn: đặt lại mật khẩu, lời mời, đổi email, reauthenticate, xác nhận liên kết SSO, machine enrollment/renewal.
+**Chế độ bảo trì (`core.maintenance`):** khi bật, mọi request ghi trả 503 `is_maintenance: true`, trừ super admin đã đăng nhập. Request đọc (GET, HEAD, dataset query) **không** bị chặn, kể cả của user thường đang có phiên. Chỉ super admin đăng nhập được trong lúc bảo trì. Các bước đăng nhập và đăng xuất được middleware cho qua để super admin chưa có phiên đăng nhập được: `POST /auth/sessions`, `POST /auth/sessions/current:verifyMfa|enrollMfa|confirmMfa|webauthnChallenge`, `DELETE /auth/sessions/current`, `POST /auth/sso/{id}/backchannel-logout`. Danh sách so khớp đúng method và path đã escape, phân biệt hoa thường. Cách viết khác (mã hoá `%xx`, chữ hoa, `//`) không được miễn. Sau khi mật khẩu đúng, user không phải super admin nhận 503 `is_maintenance`. Sai mật khẩu vẫn trả 401 như thường, nên câu trả lời không lộ ai là super admin. User bị từ chối không được tạo phiên, không ghi `login_events`, `last_login_at` hay MFA factor. Các bước MFA kiểm cùng quy tắc. SSO callback (`GET /auth/sso/{id}/callback`) cũng chỉ cho super admin: user khác về `/login?error=unavailable`, không tạo tài khoản JIT, không tạo phiên hay liên kết danh tính. Mọi đường `/auth` khác vẫn bị chặn: đặt lại mật khẩu, lời mời, đổi email, reauthenticate, xác nhận liên kết SSO, machine enrollment/renewal.
 - Bật, tắt hoặc xem trạng thái mà không cần API: `webkit maintenance on|off|status`. Lệnh ghi thẳng vào DB bằng `WEBKIT_DB_URL`, tăng phiên bản settings và ghi audit `settings.update` (actor system, reason `cli: maintenance on|off (os_user=… host=…)` ghi user hệ điều hành và host chạy lệnh). Không có audit thì lệnh dừng và không đổi gì. Lệnh giữ nguyên thông điệp bảo trì. Instance đang chạy thấy thay đổi sau tối đa 5 giây (TTL cache settings). Lệnh exit khác 0 khi sai tham số, DB không kết nối được hoặc login DB không đủ quyền ghi.
 
 ## 2. Triển khai và rollback
 1. Argo CD áp values; Helm hook `pre-install,pre-upgrade` chạy Job `migrate` (role DDL, `WEBKIT_DB_MIGRATE_URL`). Chỉ migration mở rộng trong bản minor (spec 7).
 2. Deployment rolling `maxUnavailable: 0`, tối thiểu 2 replica, PDB `minAvailable: 1`.
 3. Rollback: đưa `image.tag` về bản trước (`helm rollback` hoặc đổi tag); schema được giữ nguyên. Không chạy `goose down` trên production. Phạm vi hỗ trợ và giới hạn: mục 2.0b.
-4. Dừng êm (OPS-04): sau SIGTERM, `/readyz` trả 503 nhưng pod vẫn phục vụ thêm `server.shutdown_delay` (Helm `shutdownDelaySeconds`, 5 s) để Service và ingress kịp bỏ pod. Sau đó: chờ request tối đa 15 s (quá hạn thì cắt), worker 15 s, rồi ghi bộ đếm, đóng pool, đóng trace (mỗi bước tối đa 5 s). `terminationGracePeriodSeconds` (60) phải >= `shutdownDelaySeconds` + 45, chart tự kiểm.
+4. Dừng êm: sau SIGTERM, `/readyz` trả 503 nhưng pod vẫn phục vụ thêm `server.shutdown_delay` (Helm `shutdownDelaySeconds`, 5 s) để Service và ingress kịp bỏ pod. Sau đó: chờ request tối đa 15 s (quá hạn thì cắt), worker 15 s, rồi ghi bộ đếm, đóng pool, đóng trace (mỗi bước tối đa 5 s). `terminationGracePeriodSeconds` (60) phải >= `shutdownDelaySeconds` + 45, chart tự kiểm.
 5. Migration chạy không có `statement_timeout`; DDL chờ khoá tối đa `db.migrate_lock_timeout` (5 s) rồi lỗi, Job tự chạy lại (`backoffLimit` 3). Giới hạn duy nhất là `migrate.activeDeadlineSeconds` (1800). Bản có migration dài thì tăng cả `helm upgrade --timeout` (mặc định 5 phút). Job bị giết giữa `CREATE INDEX CONCURRENTLY` để lại index INVALID: `DROP INDEX CONCURRENTLY` rồi chạy lại.
 6. `/tmp` của pod app chứa file spool của upload; vượt `sizeLimit` thì kubelet **đuổi pod**. Chart tính từ config (MiB):
    - `storage.backend: db`: `16 + tmp.concurrentUploads × (upload_max_mb + 1)`. Mặc định 16 + 16 × 11 = 192.
@@ -28,9 +28,9 @@ Lệnh CLI: `serve` (mặc định), `migrate`, `partitions [--drop]`, `create-a
 ### 2.0b Nâng cấp, rollback và nhiều replica
 Nội dung dưới đây do test chạy trong CI kiểm (tên test ghi cạnh từng điểm); chỗ nào chưa kiểm thì nói rõ.
 
-**Nâng cấp.** Đường được cam kết là từ schema của bản 1.0 (mọi migration trước `202612201000_plugins.sql`; repo chưa có tag phát hành nên đây là "bản đầu") lên bản hiện tại. `TestR10_UpgradeFromFirstRelease` dựng schema 1.0, ghi người dùng, nhóm, thành viên, cấu hình hệ thống, rồi thêm plugin với ba tình huống duyệt (đủ, một phần, đang chờ duyệt), nâng lên bản hiện tại và kiểm: dữ liệu, các dòng `core.plugins` (bản duyệt, trạng thái, hash), `core.plugin_grants` và quyền của role plugin trên `core_api` giữ nguyên; chạy lại lần hai không đổi gì. Bản duyệt plugin không bị mất khi nâng cấp. Chưa kiểm: dữ liệu cỡ production, schema riêng của plugin (migration của plugin chạy bằng role plugin, được kiểm ở test của `pluginiso`).
+**Nâng cấp.** Đường được cam kết là từ schema của bản 1.0 (mọi migration trước `202612201000_plugins.sql`; repo chưa có tag phát hành nên đây là "bản đầu") lên bản hiện tại. Test nâng cấp (`go/webkit`) dựng schema 1.0, ghi người dùng, nhóm, thành viên, cấu hình hệ thống, rồi thêm plugin với ba tình huống duyệt (đủ, một phần, đang chờ duyệt), nâng lên bản hiện tại và kiểm: dữ liệu, các dòng `core.plugins` (bản duyệt, trạng thái, hash), `core.plugin_grants` và quyền của role plugin trên `core_api` giữ nguyên; chạy lại lần hai không đổi gì. Bản duyệt plugin không bị mất khi nâng cấp. Chưa kiểm: dữ liệu cỡ production, schema riêng của plugin (migration của plugin chạy bằng role plugin, được kiểm ở test của `pluginiso`).
 
-**Rollback được hỗ trợ.** Chỉ rollback **image** (`helm rollback`, hoặc đặt lại `image.tag`), khi bản mới chỉ có migration mở rộng (`docs/COMPATIBILITY.md`, "Thế nào là thay đổi phá vỡ"). Schema ở lại bản mới. Job `migrate` của bản cũ (hook `pre-upgrade` của `helm rollback`) thấy database đã đi trước nó và không làm gì, không lỗi, không đổi dữ liệu, bản duyệt hay quyền (`TestR10_UpgradeFromFirstRelease`, bước cuối).
+**Rollback được hỗ trợ.** Chỉ rollback **image** (`helm rollback`, hoặc đặt lại `image.tag`), khi bản mới chỉ có migration mở rộng (`docs/COMPATIBILITY.md`, "Thế nào là thay đổi phá vỡ"). Schema ở lại bản mới. Job `migrate` của bản cũ (hook `pre-upgrade` của `helm rollback`) thấy database đã đi trước nó và không làm gì, không lỗi, không đổi dữ liệu, bản duyệt hay quyền (test nâng cấp, bước cuối).
 
 **Kiểm tra binary cũ trên schema mới.** Chạy `tools/contract/rolling-upgrade.sh` từ gốc repo với lịch sử Git đầy đủ, Go theo go.mod, Docker, Bash, jq, curl, OpenSSL và hai cổng trống 18081, 18082. Job CI `rolling-upgrade` dùng cùng lệnh. Vì chưa có tag phát hành, script cố định commit master sau PR #58 (`3b6dd133d6ba1a5da1ff028e3e667b37096d525d`), trước khi thêm `core.service_account_controllers`. Khi chọn mốc mới, cập nhật cả commit và phép kiểm tra thay đổi schema giữa hai bản.
 
@@ -44,23 +44,23 @@ Script tạo PostgreSQL 16 và Redis 7.2 tạm, tách role migrate và app theo 
 - Với các cặp bản khác, cần kiểm riêng. Các migration từ bản 1.0 đến nay chỉ thêm bảng, cột, hàm, view và đổi index (có bỏ vài index, ví dụ `users_name_last_idx` ở `202612281300`: bản cũ vẫn chạy nhưng truy vấn danh bạ chậm hơn), và `202612251200_reports_core` chép dashboard sang lõi: dashboard sửa sau nâng cấp không quay lại plugin `reports` cũ (mục 2.1d). Đọc danh sách migration giữa hai bản trước khi rollback.
 
 **Nhiều replica trên một database** (mọi điểm dưới đây có test, trong `go/webkit/r10_replicas_test.go` và `go/internal/platform/workspace/r10_test.go`):
-- *Migrate đồng thời*: hai migrator (Job và pod có `migrate.on_start`, hay Job chạy lại) lấy cùng khoá dòng `core.locks`; chỉ một chạy, bên kia chờ rồi thấy mọi thứ đã áp (`TestR10_TwoAppsMigrateConcurrently`). Lỗi đã sửa ở đây: migrator chờ khoá giữ một câu lệnh có snapshot, còn `CREATE INDEX CONCURRENTLY` của migrator đang giữ khoá chờ mọi snapshot cũ kết thúc, nên cả hai treo tới hạn Job (Postgres không thấy vòng chờ vì là hai session). Nay bên chờ thử khoá theo từng lần ngắn (`lock_timeout` 200 ms) và không giữ snapshot cũ (`TestR10_WaitingMigratorDoesNotBlockConcurrentIndex`).
-- *Trạng thái plugin giữa các pod*: đổi trạng thái ở một pod tới pod khác qua `LISTEN webkit_plugins` (không phải TTL 30 s; test đặt TTL một giờ). Khởi động đồng thời chỉ ghi và audit duyệt một lần (`TestR10_PluginStateNotifyReachesOtherReplica`, `TestA2_ConcurrentPrepare`).
-- *Plugin thiếu trên một pod* (rolling update, hoặc rollback sang bản không có plugin): pod thiếu plugin đánh dấu dòng `core.plugins` của nó là `missing` cho cả cụm, giữ nguyên dòng và bản duyệt. Pod còn plugin vẫn coi nó chạy (trạng thái theo kiểm tra khi khởi động của chính pod đó); pod thiếu báo `missing`. Pod bản mới khởi động lại thì dòng về `active` (`TestR10_PluginMissingOnOneReplica`). Lưu ý: trong lúc dòng ở `missing`, hàm DB `core.plugin_may_read` (định nghĩa ở `202612281000`) chỉ cho đọc các view danh bạ với dòng không `active`, nên một plugin đọc view thống kê qua `core_api` bị từ chối ở phía DB cho tới khi một pod bản mới khởi động lại. Rolling update xong thì hết; rollback sang bản thiếu plugin thì dòng giữ `missing` cho tới khi nâng lại.
-- *Workspace trên volume dùng chung*: mặc định `plugins.workspace.dir` nằm trong `/tmp` của từng pod nên không chia sẻ gì. Nếu gắn một volume dùng chung (RWX) cho nhiều pod cùng `plugins.workspace.deployment`, các pod chấp nhận file đánh dấu của nhau và **dùng chung thư mục plugin**: một lần dọn hay xoá của pod này (plugin bị tắt ở đó, hoặc pod chạy bản build không có plugin đó) xoá file mà pod kia đang dùng (`TestR10_SharedVolumeTwoPods`). Khuyến nghị: **một volume cho mỗi pod** (emptyDir, hay PVC theo pod của StatefulSet) (`TestR10_VolumePerPodIsolated`). Quota tính theo từng pod, không theo cả volume.
+- *Migrate đồng thời*: hai migrator (Job và pod có `migrate.on_start`, hay Job chạy lại) lấy cùng khoá dòng `core.locks`; chỉ một chạy, bên kia chờ rồi thấy mọi thứ đã áp. Lỗi đã sửa ở đây: migrator chờ khoá giữ một câu lệnh có snapshot, còn `CREATE INDEX CONCURRENTLY` của migrator đang giữ khoá chờ mọi snapshot cũ kết thúc, nên cả hai treo tới hạn Job (Postgres không thấy vòng chờ vì là hai session). Nay bên chờ thử khoá theo từng lần ngắn (`lock_timeout` 200 ms) và không giữ snapshot cũ.
+- *Trạng thái plugin giữa các pod*: đổi trạng thái ở một pod tới pod khác qua `LISTEN webkit_plugins` (không phải TTL 30 s; test đặt TTL một giờ). Khởi động đồng thời chỉ ghi và audit duyệt một lần.
+- *Plugin thiếu trên một pod* (rolling update, hoặc rollback sang bản không có plugin): pod thiếu plugin đánh dấu dòng `core.plugins` của nó là `missing` cho cả cụm, giữ nguyên dòng và bản duyệt. Pod còn plugin vẫn coi nó chạy (trạng thái theo kiểm tra khi khởi động của chính pod đó); pod thiếu báo `missing`. Pod bản mới khởi động lại thì dòng về `active`. Lưu ý: trong lúc dòng ở `missing`, hàm DB `core.plugin_may_read` (định nghĩa ở `202612281000`) chỉ cho đọc các view danh bạ với dòng không `active`, nên một plugin đọc view thống kê qua `core_api` bị từ chối ở phía DB cho tới khi một pod bản mới khởi động lại. Rolling update xong thì hết; rollback sang bản thiếu plugin thì dòng giữ `missing` cho tới khi nâng lại.
+- *Workspace trên volume dùng chung*: mặc định `plugins.workspace.dir` nằm trong `/tmp` của từng pod nên không chia sẻ gì. Nếu gắn một volume dùng chung (RWX) cho nhiều pod cùng `plugins.workspace.deployment`, các pod chấp nhận file đánh dấu của nhau và **dùng chung thư mục plugin**: một lần dọn hay xoá của pod này (plugin bị tắt ở đó, hoặc pod chạy bản build không có plugin đó) xoá file mà pod kia đang dùng. Khuyến nghị: **một volume cho mỗi pod** (emptyDir, hay PVC theo pod của StatefulSet). Quota tính theo từng pod, không theo cả volume.
 
 ### 2.0 Cài lần đầu
-1. Tạo database rỗng `webkit`, rồi tạo hai login ít quyền bằng `deploy/db-roles.sql` (chạy một lần bằng superuser). `WEBKIT_DB_MIGRATE_URL` dùng `webkit_migrate` (DDL), `WEBKIT_DB_URL` dùng `webkit_login` (chỉ đọc/ghi dữ liệu, không sửa hay xoá được audit). Không cho app chạy bằng superuser.
+1. Tạo database rỗng `webkit`, rồi tạo hai login ít quyền bằng `deploy/db-roles.sql` (chạy một lần bằng superuser). `WEBKIT_DB_MIGRATE_URL` dùng `webkit_migrate` (DDL), `WEBKIT_DB_URL` dùng `webkit_login` (chỉ đọc/ghi dữ liệu, không sửa hay xoá được audit). Script cũng cho `webkit_login` chuyển sang role `webkit_privacy` (không kế thừa quyền) để chạy job ẩn danh audit khi không đặt `WEBKIT_DB_PRIVACY_URL`; database cài bằng bản script cũ thì DBA chạy `GRANT webkit_privacy TO webkit_login WITH INHERIT FALSE, SET TRUE;`. Không cho app chạy bằng superuser.
 2. Production bắt buộc `sslmode=verify-full`. Nếu Postgres dùng CA riêng (CloudNativePG: Secret `<cluster>-ca`, khoá `ca.crt`; RDS: bundle của AWS), gắn CA bằng `extraVolumes`/`extraVolumeMounts` và thêm `&sslrootcert=/etc/webkit-db-ca/ca.crt` vào cả hai URL (mẫu trong `values.yaml`). Secret CA phải có trước `helm install` vì Job migrate là hook.
 3. Redis là bắt buộc: đặt `WEBKIT_REDIS_URL` (`rediss://`) trong `webkit-secrets` và sửa `networkPolicy.egress.redis` cho đúng máy chủ (docs/guides/redis.md).
 4. Tạo `webkit-secrets` và `webkit-migrate-secrets`, `helm install ... --wait`, rồi tạo quản trị viên: `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`.
 
-### 2.0c Cảnh báo cấu hình lúc khởi động (COR-07)
+### 2.0c Cảnh báo cấu hình lúc khởi động
 Log `WARN` bắt đầu bằng `config <key>:` nghĩa là app đã bỏ qua thứ bạn đặt: key lạ trong `webkit.yaml` hoặc biến `WEBKIT_*` lạ (thường là gõ sai, xem gợi ý `did you mean`), giá trị không đúng kiểu (đang dùng mặc định), key không có tác dụng, hoặc khoá page token quá ngắn (mục 2.2). App vẫn khởi động. Sau mỗi lần triển khai nên rà các dòng này. Key của riêng dự án đặt dưới `modules.<name>` để không bị coi là lạ; nếu vẫn ồn thì đặt `config.warn_unknown: false`.
 
-Muốn các dòng này chặn khởi động (staging, CI) thì đặt `config.strict: true` (env `WEBKIT_CONFIG_STRICT=true`, COR-08): `Validate` trả một lỗi liệt kê mọi key kèm dòng `webkit.yaml` hoặc tên env, không in giá trị. Mặc định `false`. Với `config.warn_unknown: false`, key lạ không được kiểm cả ở chế độ strict.
+Muốn các dòng này chặn khởi động (staging, CI) thì đặt `config.strict: true` (env `WEBKIT_CONFIG_STRICT=true`): `Validate` trả một lỗi liệt kê mọi key kèm dòng `webkit.yaml` hoặc tên env, không in giá trị. Mặc định `false`. Với `config.warn_unknown: false`, key lạ không được kiểm cả ở chế độ strict.
 
-### 2.1 Nâng cấp lên bản có Secret migrate riêng (SECREV H1/H2/M5)
+### 2.1 Nâng cấp lên bản có Secret migrate riêng
 1. Trước `helm upgrade`, tạo Secret `webkit-migrate-secrets` (đổi tên bằng `secrets.migrateSecret`) chỉ có khoá `WEBKIT_DB_MIGRATE_URL` (URL role DDL): `kubectl -n <ns> create secret generic webkit-migrate-secrets --from-literal=WEBKIT_DB_MIGRATE_URL='postgres://...'`. Thiếu Secret này thì Job migrate không chạy được.
 2. Chạy `helm upgrade`. Chỉ Job migrate và CronJob partitions mount Secret này; pod app không dùng `envFrom` và không thấy URL migrate.
 3. Sau khi rollout xong, xoá khoá `WEBKIT_DB_MIGRATE_URL` khỏi Secret `webkit-secrets` cũ.
@@ -69,9 +69,9 @@ Muốn các dòng này chặn khởi động (staging, CI) thì đặt `config.s
 6. Chuỗi hash audit: từ migration `202612111300` mỗi sự kiện mới có `event_hash` là HMAC bằng `WEBKIT_KEYS_AUDIT_HMAC` và phủ mọi cột; sự kiện cũ vẫn kiểm theo SHA-256 cũ. Không đổi khoá này sau khi đã dùng. Kết quả verify có `head_seq/head_hash`: định kỳ ghi ra SIEM hoặc kho object lock để phát hiện sửa cả đuôi chuỗi lẫn bảng chain head.
 7. SMTP: mật khẩu chỉ ở `WEBKIT_SMTP_URL`. Nếu `core.smtp` (host, port hoặc username) khác URL này thì app gửi không xác thực, không dùng mật khẩu env. Muốn đổi máy chủ SMTP có xác thực, đổi `WEBKIT_SMTP_URL` rồi để `core.smtp.host` rỗng hoặc trùng.
 
-### 2.1b Plugin: login role riêng cho từng plugin (P2, PLATFORM-EXT-PLAN 1.9.2)
+### 2.1b Plugin: login role riêng cho từng plugin
 Mỗi plugin biên dịch vào image đăng nhập Postgres bằng role riêng `webkit_plugin_<id>`, có pool riêng và không có quyền gì trên `core.*`. Chi tiết mô hình ở docs/guides/plugin-isolation.md.
-1. **Role migrate cần `CREATEROLE`** và là chủ (owner) của database; **không cần superuser** (đã kiểm bằng `TestP_5_ProvisionNonSuperuserMigrate` trên PG16). Lý do: Job migrate tạo và cập nhật role, đặt mật khẩu, cấp quyền trên `core_api`, và giao quyền sở hữu object trong schema `<id>` cho role plugin. Ví dụ: `ALTER ROLE webkit_migrate CREATEROLE; ALTER DATABASE webkit OWNER TO webkit_migrate;`. Pod app vẫn không có DDL (SEC-14) và không bao giờ tạo role. Trên PG16+, role migrate tự thành thành viên (INHERIT, SET) của role plugin để migration sau còn ALTER được bảng của plugin. Chiều ngược lại không có: role plugin không là thành viên của role nào.
+1. **Role migrate cần `CREATEROLE`** và là chủ (owner) của database; **không cần superuser** (đã kiểm trên PG16). Lý do: Job migrate tạo và cập nhật role, đặt mật khẩu, cấp quyền trên `core_api`, và giao quyền sở hữu object trong schema `<id>` cho role plugin. Ví dụ: `ALTER ROLE webkit_migrate CREATEROLE; ALTER DATABASE webkit OWNER TO webkit_migrate;`. Pod app vẫn không có DDL và không bao giờ tạo role. Trên PG16+, role migrate tự thành thành viên (INHERIT, SET) của role plugin để migration sau còn ALTER được bảng của plugin. Chiều ngược lại không có: role plugin không là thành viên của role nào.
    - **Role plugin đã có sẵn** (do DBA hoặc role migrate cũ tạo): trên PG16+, `CREATEROLE` chỉ quản lý được role mà nó có ADMIN OPTION. Job migrate dừng và in đúng lệnh cần chạy một lần bằng superuser: `GRANT webkit_plugin_<id> TO <role migrate> WITH ADMIN OPTION;`.
    - Role migrate không phải superuser thì không đặt lại `SUPERUSER/REPLICATION/BYPASSRLS/CREATEDB` (PG từ chối cả khi chỉ bỏ); bước tự kiểm (mục 5) vẫn làm Job lỗi nếu role plugin có một trong các thuộc tính đó.
    - Lúc giao object cho role plugin, Job cấp tạm `CREATE` trên schema `<id>` và thu hồi trước khi commit (cùng transaction), nên role plugin không bao giờ giữ quyền này.
@@ -83,11 +83,11 @@ Mỗi plugin biên dịch vào image đăng nhập Postgres bằng role riêng `
    - Dev (`app.deploy_env` là dev, development, local, test hoặc ci): không có biến thì mật khẩu dẫn xuất từ id plugin. Mật khẩu này không bí mật, chỉ dùng cho DB local.
    - Production (kể cả khi deploy_env rỗng): thiếu biến thì migrate báo lỗi. Ở pod app, plugin chuyển sang `failed` (deps_failed), còn lõi vẫn chạy.
 3. **Xoay mật khẩu:** đổi giá trị trong Secret, chạy lại Job migrate (`helm upgrade`, Job này ALTER ROLE ... PASSWORD), rồi rollout pod. Kết nối cũ vẫn sống tới khi pool tái tạo (`max_conn_lifetime`).
-4. **Kết nối:** mỗi pod mở tối đa `min(limits.db_pool, plugins.max_db_pool)` kết nối cho mỗi plugin. Role có `CONNECTION LIMIT = db_pool × plugins.max_pods + 2`. Cộng số này vào bảng sizing (10.1). Metric: `webkit_plugin_db_pool_{acquired,idle,max}{plugin}` và (Q2) `webkit_db_pool_*{plugin="<id>"}`. Q2: pool plugin mặc định 2, trần `plugins.max_db_pool` 8; role plugin có thêm `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout` đặt lúc migrate.
+4. **Kết nối:** mỗi pod mở tối đa `min(limits.db_pool, plugins.max_db_pool)` kết nối cho mỗi plugin. Role có `CONNECTION LIMIT = db_pool × plugins.max_pods + 2`. Cộng số này vào bảng sizing (10.1). Metric: `webkit_plugin_db_pool_{acquired,idle,max}{plugin}` và `webkit_db_pool_*{plugin="<id>"}`. Pool plugin mặc định 2, trần `plugins.max_db_pool` 8; role plugin có thêm `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout` đặt lúc migrate.
 5. **Kiểm tra cách ly:** mỗi lần provision đều tự kiểm. Nếu role plugin có thuộc tính đặc quyền, là thành viên role khác, hoặc có quyền trên `core` thì migrate lỗi. Pool plugin cũng tự kiểm lúc mở. Kiểm tay: `SELECT has_schema_privilege('webkit_plugin_<id>','core','USAGE')` phải trả `f`.
 6. **Gỡ plugin:** gỡ khỏi build không xoá role, schema hay dữ liệu (trạng thái `missing`). Muốn xoá hẳn thì xử lý tay sau khi đã xuất hoặc xoá dữ liệu theo chính sách: `DROP SCHEMA <id> CASCADE; DELETE FROM core.plugin_grants WHERE plugin_id='<id>'; DROP ROLE webkit_plugin_<id>;`.
-7. **Nghĩa vụ dữ liệu qua pool plugin** (P5): chuyển người phụ trách khi vô hiệu hoá user (`iam.transfer_plugin_ownership`) và ẩn danh (`privacy.anonymize_plugin`) là job nghĩa vụ chạy trên pool của plugin, kể cả khi plugin tắt hoặc ngắt; job tự thử lại khi pool chưa có. Job tồn đọng lâu: kiểm role/mật khẩu plugin (`deps_failed`).
-8. **Migration của plugin chạy bằng role plugin** (P7): Job migrate tạo role và schema, cấp tạm `CREATE` trên schema `<id>` và quyền ghi bảng `goose_db_version`, rồi **đăng nhập bằng `webkit_plugin_<id>`** (mật khẩu ở mục 2) để chạy migration; xong thì thu hồi. pg_hba phải cho role plugin đăng nhập từ Job migrate (giống pod app). Migration plugin bị từ chối nếu có `DO`, `EXECUTE`, `$$`, `SECURITY DEFINER`, `GRANT/REVOKE`, `SET/RESET ROLE`, tham chiếu `core.*`.
+7. **Nghĩa vụ dữ liệu qua pool plugin**: chuyển người phụ trách khi vô hiệu hoá user (`iam.transfer_plugin_ownership`) và ẩn danh (`privacy.anonymize_plugin`) là job nghĩa vụ chạy trên pool của plugin, kể cả khi plugin tắt hoặc ngắt; job tự thử lại khi pool chưa có. Job tồn đọng lâu: kiểm role/mật khẩu plugin (`deps_failed`).
+8. **Migration của plugin chạy bằng role plugin**: Job migrate tạo role và schema, cấp tạm `CREATE` trên schema `<id>` và quyền ghi bảng `goose_db_version`, rồi **đăng nhập bằng `webkit_plugin_<id>`** (mật khẩu ở mục 2) để chạy migration; xong thì thu hồi. pg_hba phải cho role plugin đăng nhập từ Job migrate (giống pod app). Migration plugin bị từ chối nếu có `DO`, `EXECUTE`, `$$`, `SECURITY DEFINER`, `GRANT/REVOKE`, `SET/RESET ROLE`, tham chiếu `core.*`.
 9. **Bí mật của plugin** (`Deps.Secrets`): thêm `WEBKIT_PLUGIN_<ID>_<TÊN>` qua `extraEnv` hoặc `secrets.appKeys`, và khai tên trong `capabilities.secrets`. Plugin không đọc được `_DB_PASSWORD`/`_DB_URL` của chính nó.
 
 ### 2.1d Nâng cấp lên bản có Báo cáo trong lõi
@@ -95,7 +95,7 @@ Migration `202612251200_reports_core` chép dashboard từ `reports.reports` san
 - Nếu role migrate không có ADMIN OPTION trên `webkit_plugin_reports` (role do DBA tạo), migration vẫn chạy xong và ghi cảnh báo `cannot disable the login of the retired role`. Khi đó DBA chạy bằng superuser: `ALTER ROLE webkit_plugin_reports NOLOGIN;`
 - Xoá hẳn schema và role sau khi chắc không rollback: `DROP SCHEMA reports CASCADE; DROP ROLE webkit_plugin_reports;`
 
-### 2.1c Plugin: quyền PUBLIC mặc định và watchdog (P7)
+### 2.1c Plugin: quyền PUBLIC mặc định và watchdog
 - Role migrate là **superuser**: provision tự thu hồi khỏi PUBLIC quyền `TEMPORARY` trên database, các hàm advisory lock (`pg_advisory_*`, `pg_try_advisory_*`) và tạo large object (`lo_create`, `lo_creat`, `lo_from_bytea`), rồi cấp lại cho `webkit_app`, `webkit_privacy` và role migrate. Role đăng nhập khác cần các quyền này thì cấp thêm bằng tay.
 - Role migrate **không phải superuser** nhưng là owner database: chỉ thu hồi được `TEMPORARY`. Muốn thu hồi nốt phần hàm, DBA chạy một lần bằng superuser: `REVOKE EXECUTE ON FUNCTION pg_advisory_lock(bigint), pg_try_advisory_lock(bigint), lo_create(oid), lo_from_bytea(oid, bytea) /* ... danh sách trong pluginiso.publicFuncs */ FROM PUBLIC;` rồi `GRANT EXECUTE ... TO webkit_app, <role migrate>;`. Không làm thì watchdog vẫn ngắt phiên plugin giữ advisory lock quá `plugins.watchdog.advisory_hold` (mặc định 30s).
 - **Watchdog** (`plugins.watchdog.enabled`, mặc định bật; `interval` 5s): mỗi pod gọi `core.plugin_backends()` và `pg_terminate_backend` phiên của role `webkit_plugin_*` khi idle trong transaction quá `plugins.max_idle_in_transaction_timeout`, một câu lệnh chạy quá `max(2 × db.statement_timeout, 30s)`, chặn phiên của lõi quá `plugins.max_lock_timeout`, hoặc giữ advisory lock quá `plugins.watchdog.advisory_hold`. Hai hàm này thuộc role migrate (là thành viên của mọi role plugin) và chỉ cấp EXECUTE cho `webkit_app`.
@@ -104,10 +104,10 @@ Migration `202612251200_reports_core` chép dashboard từ `reports.reports` san
 - Watchdog còn ngắt transaction plugin mở quá `plugins.watchdog.max_transaction_age` (5m), và tính thời gian giữ advisory lock/chặn lõi theo **role** plugin (không lách được bằng hai kết nối thay nhau giữ).
 - Migration lõi và module khoá bằng hàng `core.locks` (`migrate.<schema>`), không dùng advisory lock của goose, nên plugin không chặn được migration kể cả khi role migrate không phải superuser.
 - `plugins.init_timeout` (mặc định 30s): Init của plugin quá hạn thì plugin `failed` (`init_failed`), lõi vẫn khởi động.
-- `plugins.approval.dev_auto_approve` (mặc định false, R-04): chỉ cho dev/test; bật thì lần cài đầu của plugin `isolated` không có mục trong `plugins.capabilities.json` được duyệt từ manifest. Production từ chối khởi động khi bật. Không bật thì plugin mới không có mục khớp ở `pending_approval` tới khi super admin duyệt (System › Plugin).
+- `plugins.approval.dev_auto_approve` (mặc định false): chỉ cho dev/test; bật thì lần cài đầu của plugin `isolated` không có mục trong `plugins.capabilities.json` được duyệt từ manifest. Production từ chối khởi động khi bật. Không bật thì plugin mới không có mục khớp ở `pending_approval` tới khi super admin duyệt (System › Plugin).
 - **TLS trực tiếp và CA máy (`machine_tx`, thử nghiệm):** `tls.cert_file`, `tls.key_file`, `machine_ca.file` (CA kiểm chứng chứng chỉ client) và `machine_ca.key_file` (khoá ký của CA riêng cho runner), env `WEBKIT_TLS_CERT_FILE`, `WEBKIT_TLS_KEY_FILE`, `WEBKIT_MACHINE_CA_FILE`, `WEBKIT_MACHINE_CA_KEY_FILE`; chỉ là đường dẫn tệp, không đặt nội dung khoá. Bỏ trống cả bốn thì giữ listener HTTP như cũ. Đặt một phần hoặc trỏ tới tệp không đọc được thì app từ chối khởi động (`config.Validate`) thay vì hạ xuống HTTP. TLS tối thiểu 1.3, xác thực client là tuỳ chọn (`VerifyClientCertIfGiven`). Cùng CA ký trên mọi replica. Xem `docs/architecture/human-transaction-authorization.md`.
 
-### 2.2 Xoay khoá (OPS-06)
+### 2.2 Xoay khoá
 Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên bản cao nhất dùng để mã hoá/ký, phiên bản cũ vẫn giải mã/xác minh được. Mục này áp dụng cho các khoá theo keyring; `WEBKIT_KEYS_PAGE_TOKEN` là ngoại lệ (bước 6). Áp dụng cho `WEBKIT_KEYS_TOTP` (secret TOTP trong `core.mfa_factors`, và khoá dẫn xuất cho payload job nếu không đặt `WEBKIT_KEYS_JOB_SEAL`) và `WEBKIT_KEYS_JOB_SEAL` (payload job email đã seal trong `core.jobs`).
 1. Sinh khoá mới (`openssl rand -base64 32`), thêm vào Secret như phiên bản kế tiếp và GIỮ khoá cũ: `1:<cũ>,2:<mới>`. Rollout lại các pod: pod mới mã hoá bằng v2, vẫn mở được dữ liệu v1.
 2. Chạy thử: `webkit rotate-keys --dry-run` (cùng env với pod, ví dụ `kubectl exec` hoặc Job dùng cùng Secret). In số bản ghi theo từng khoá, ví dụ `totp:v1 found=120 rotated=0`.
@@ -125,11 +125,11 @@ Khoá nằm trong env dạng `<phiên bản>:<base64 32 byte>[,...]`; phiên b�
 
    Không có dữ liệu trong DB bị ảnh hưởng nên không cần `rotate-keys`. Các khoá `WEBKIT_KEYS_CSRF` và `WEBKIT_KEYS_SSO_COOKIE` thì theo keyring `<phiên bản>:<base64>`: chỉ thêm phiên bản mới và rollout, khoá cũ chỉ dùng để xác minh tới khi token/cookie hết hạn. `WEBKIT_KEYS_AUDIT_HMAC` không được đổi.
 
-### 2.3 Nén response và ingress (PRF-03)
+### 2.3 Nén response và ingress
 App không nén response API (không gzip on-the-fly; lý do BREACH, streaming export, CPU/RSS trong `docs/adr/ADR-response-compression.md`). Ingress/CDN phải làm việc này:
 1. Chỉ nén asset tĩnh: `text/html`, `text/css`, `application/javascript`, `image/svg+xml`. KHÔNG thêm `application/json` vào `gzip-types` của ingress-nginx (nén theo MIME toàn cục, không loại trừ được theo path nếu không dùng snippet, mặc định tắt, CVE-2021-25742); nén API chỉ ở CDN/proxy có allow-list theo path. Mẫu ingress-nginx (ConfigMap của controller): `use-gzip: "true"`, `gzip-types`, `enable-brotli: "true"`. Mẫu comment nằm ở `ingress.annotations` trong `values.yaml`, không bật mặc định.
 2. KHÔNG nén route trả secret một lần hoặc `csrf_token`: `/api/v1/auth/*`, `POST /api/v1/me/api-tokens`, `/api/v1/me/mfa-factors`, `/api/v1/me/recovery-codes:regenerate`, `POST /api/v1/service-accounts/*/tokens`, `POST /api/v1/scim-tokens`. Danh sách đầy đủ và lệnh tái sinh nằm trong ADR.
-3. App tự terminate TLS hoặc không có ingress: build web sinh sẵn `.br`/`.gz` cho `index.html` và `/assets/*` (`web/scripts/precompress.mjs`, PRF-04), app chọn theo `Accept-Encoding`; thiếu biến thể thì trả file gốc. API vẫn không nén. Mỗi file có biến thể kèm `.sha256`; sửa hoặc thay file sau build thì biến thể bị bỏ qua (trả file gốc). Đường dẫn kết thúc bằng `.br`/`.gz` trả 404.
+3. App tự terminate TLS hoặc không có ingress: build web sinh sẵn `.br`/`.gz` cho `index.html` và `/assets/*` (`web/scripts/precompress.mjs`), app chọn theo `Accept-Encoding`; thiếu biến thể thì trả file gốc. API vẫn không nén. Mỗi file có biến thể kèm `.sha256`; sửa hoặc thay file sau build thì biến thể bị bỏ qua (trả file gốc). Đường dẫn kết thúc bằng `.br`/`.gz` trả 404.
 4. Cache proxy: asset nén phải có `Vary: Accept-Encoding`.
 
 Checklist xác minh (thay `<host>` và `<file>`):
@@ -139,15 +139,15 @@ curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip,br' https://<host>/assets/<f
 curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip,br' -b '<cookie phiên>' https://<host>/api/v1/auth/sessions/current | grep -i content-encoding   # route trong danh sách: KHÔNG được có dòng nào
 curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip,br' -b '<cookie phiên>' https://<host>/api/v1/users | grep -i content-encoding               # mặc định ingress-nginx: không có (JSON không nén)
 ```
-Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-07).
+Chưa chạy trên môi trường thật (ghi vào bước xác minh của việc nén).
 
-## 3. SLO (OPS-08)
+## 3. SLO
 - Khả dụng mặc định 99,5%/tháng (ngân sách lỗi ~3 giờ 36 phút/tháng); chỉnh qua `metrics.prometheusRule.slo.availability`.
 - Độ trễ p95: đọc một đối tượng <= 100 ms, danh sách và ghi <= 300 ms (spec 9.2).
-- Cảnh báo (PrometheusRule): `WebkitSLOErrorBudgetFastBurn` (đốt 14,4x trong 1 giờ và 5 phút, trực ngay), `WebkitSLOErrorBudgetSlowBurn` (6x trong 6 giờ), cùng 5xx, p95, backlog job, đăng nhập thất bại tăng vọt.
+- Cảnh báo (PrometheusRule): `WebkitSLOErrorBudgetFastBurn` (đốt 14,4x trong 1 giờ và 5 phút, trực ngay), `WebkitSLOErrorBudgetSlowBurn` (6x trong 6 giờ), cùng 5xx, p95, backlog job, đăng nhập thất bại tăng vọt. Ba cảnh báo theo tỉ lệ 5xx còn đòi ít nhất `thresholds.error5xxMinCount` (mặc định 5) request lỗi trong cửa sổ (1 giờ với FastBurn, 6 giờ với SlowBurn), để một lỗi đơn lẻ lúc vắng tải không gọi người trực.
 - Khi ngân sách lỗi cạn: đóng băng phát hành tính năng, chỉ nhận bản sửa lỗi.
 
-## 4. Sao lưu và khôi phục (OPS-07, OPS-09)
+## 4. Sao lưu và khôi phục
 - Mục tiêu: RPO <= 15 phút, RTO <= 4 giờ. Bản sao lưu mã hoá, nằm ngoài cluster.
 - Postgres bật `archive_mode=on`, `archive_command` đẩy WAL lên kho đối tượng ngoài cluster (pgBackRest hoặc WAL-G; `archive_timeout=300`).
 - Base backup hằng ngày (CronJob/Operator): `pgbackrest --stanza=webkit --type=full backup` (hoặc incr).
@@ -159,7 +159,7 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
   5. **Trước khi mở lại cho người dùng:** mọi thay đổi sau mốc khôi phục đã mất, kể cả việc khoá người dùng, thu hồi token, gỡ quyền và ẩn danh hoá. Đối chiếu bản audit đã chuyển ra ngoài (`audit.forward`) để làm lại các việc đó, và xoá phiên cũ: `DELETE FROM core.sessions;`.
 - Biên bản diễn tập: `docs/drills.md`.
 - Diễn tập khôi phục mỗi quý trên môi trường staging; lưu biên bản. Bản sao staging dùng `anonymize-copy` (từ chối chạy khi `app.deploy_env=production`). Cách chạy ở mục dưới.
-- **Ẩn danh hoá bản sao staging (`anonymize-copy`, PRIV-06, COR-01):**
+- **Ẩn danh hoá bản sao staging (`anonymize-copy`):**
   1. Chỉ chạy trên bản sao đã tách khỏi production, với `app.deploy_env` khác production. Bắt buộc ghi tên DB: `anonymize-copy --confirm-database=<tên DB bản sao>`. Lệnh so tên này với `current_database()` trước khi ghi bất cứ gì; sai tên hoặc thiếu cờ thì dừng, exit khác 0, không đổi gì.
   2. Lệnh dựng app như `serve` (`Start`, không migrate) để có hook ẩn danh của module và pool plugin. Hệ quả: đồng bộ plugin ghi vào `core.plugins`, và `Init` của module, plugin chạy trên dữ liệu thật **trước** khi ẩn danh hoá. Không trỏ SMTP, webhook hay dịch vụ ngoài thật vào môi trường chạy lệnh.
   3. Lệnh vô hiệu mật khẩu (status user giữ nguyên), xoá MFA, recovery code, link một lần, token API/SCIM/machine, proof human_tx/machine_tx, import/export, hàng đợi job/event/notification, rồi ẩn danh hoá email, tên, liên kết SSO và audit PII. Sau đó tạo admin staging bằng `create-admin`.
@@ -170,13 +170,13 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của PRF-0
      - Cột audit chỉ ghi thêm (chuỗi hash): `audit_events.changes` và `audit_events.reason`. `changes` có thể chứa email cũ và mới (đổi email, sửa user) cùng các giá trị trước và sau khác.
      - Lý do khoá hoặc vô hiệu do admin gõ tay: `users.lock_reason`, `users.disable_reason`, `service_accounts.disable_reason`, `anonymization_requests.reason`.
      - Tên và nội dung bộ lọc, báo cáo đã lưu: `saved_filters`, `reports`.
-     Test `TestCOR02_AnonymizeCatalogCoversSchema` giữ danh sách này (ghi chú `manual-review`). Bảng hoặc cột nhạy cảm mới chưa phân loại làm test đỏ.
+     Test `go/internal/platform/ops` giữ danh sách này (ghi chú `manual-review`). Bảng hoặc cột nhạy cảm mới chưa phân loại làm test đỏ.
 - Partition audit: CronJob `<release>-partitions` hằng ngày chạy `partitions` bằng role migrate (tạo partition tháng tới, tách partition quá hạn lưu trữ). Theo dõi Job thất bại; nếu lỡ, chạy tay `kubectl create job --from=cronjob/<release>-partitions p-manual`.
 
-## 5. Sự cố bảo mật (SEC-30)
+## 5. Sự cố bảo mật
 1. Cô lập: bật chế độ bảo trì (`webkit maintenance on`), chặn nguồn tấn công ở ingress/WAF. Bảo trì chỉ chặn thao tác ghi, không chặn đọc: user đang có phiên vẫn đọc được dữ liệu. Muốn cắt cả quyền đọc thì thu hồi phiên và token (bước 2) hoặc chặn ở ingress.
 2. Thu hồi: khoá user (IAM), thu hồi phiên và token; `reset-mfa EMAIL` để cấp lại MFA khi cần.
-3. Đổi khoá: xoay khoá ký/mã hoá (OPS-06, khoá có số phiên bản; khoá cũ chỉ để xác minh), đổi mật khẩu DB và `WEBKIT_SMTP_URL`, secret SSO.
+3. Đổi khoá: xoay khoá ký/mã hoá (mục 2.2, khoá có số phiên bản; khoá cũ chỉ để xác minh), đổi mật khẩu DB và `WEBKIT_SMTP_URL`, secret SSO.
 4. Giữ bằng chứng: xuất audit theo khoảng thời gian (AUD export), không sửa/xoá; sao snapshot DB.
 5. Báo cáo theo quy định (72 giờ với dữ liệu cá nhân) và họp rút kinh nghiệm trong 5 ngày làm việc.
 6. Thời hạn vá: nghiêm trọng 48 giờ, cao 7 ngày, trung bình 30 ngày.
@@ -209,10 +209,10 @@ Tắt mặc định ([ADR](adr/ADR-pprof-ops.md)). Profile không chứa nội d
 
 Chỉ có trên cổng ops riêng (`server.ops_addr`). Khi ops dùng chung cổng chính, production từ chối khởi động với `pprof=true`, môi trường khác bỏ qua và log `pprof_ignored_no_ops_listener`.
 
-## 7. Quan sát và SIEM (SEC-27, SEC-29)
+## 7. Quan sát và SIEM
 - Log JSON stdout có `request_id`, `user_id`, `module`; thu thập bằng agent của cluster. Audit chuyển tiếp theo `audit.forward`.
 - Cảnh báo bắt buộc gửi SIEM: gán super admin, dùng tài khoản khẩn cấp (break-glass), tắt MFA, xuất dữ liệu bất thường, đăng nhập thất bại tăng vọt. Có sẵn dưới dạng PrometheusRule (mục 10.2) và luật mẫu cho SIEM (docs/guides/siem.md).
-- Link tải file presigned (`/api/v1/files/<token>`) là credential cho tới khi hết hạn (tối đa 1 giờ). Log của app, span OTel và thân problem ghi `/api/v1/files/[redacted]` (COR-13), response tải file gửi `Referrer-Policy: no-referrer`. Access log của ingress/load balancer/CDN thì vẫn ghi đủ URI, nên cần che ở đó. Mẫu cho ingress-nginx (ConfigMap của controller; giữ các trường khác của `log-format-upstream` theo format bạn đang dùng):
+- Link tải file presigned (`/api/v1/files/<token>`) là credential cho tới khi hết hạn (tối đa 1 giờ). Log của app, span OTel và thân problem ghi `/api/v1/files/[redacted]`, response tải file gửi `Referrer-Policy: no-referrer`. Access log của ingress/load balancer/CDN thì vẫn ghi đủ URI, nên cần che ở đó. Mẫu cho ingress-nginx (ConfigMap của controller; giữ các trường khác của `log-format-upstream` theo format bạn đang dùng):
 
   ```yaml
   http-snippet: |
@@ -305,10 +305,10 @@ Bật bằng `metrics.prometheusRule.enabled=true`.
 | WebkitSLOErrorBudgetFastBurn | critical | Đốt ngân sách lỗi 14,4x (1 giờ và 5 phút). Trực ngay. |
 | WebkitSLOErrorBudgetSlowBurn | warning | Đốt 6x trong 6 giờ. Xử lý trong giờ làm việc, cân nhắc đóng băng phát hành. |
 | WebkitDBPoolWaiting | warning | Một pod có request chờ kết nối DB (pool đầy) kéo dài 10 phút; nhãn `plugin` rỗng là pool core, có giá trị là pool của plugin đó. Xem mục 10.1. |
-| WebkitDBConnectionBudgetHigh | warning | (Q2) Kế hoạch kết nối (replica × (max_conns + LISTEN + pool privacy + Σ pool plugin) + dự phòng) vượt 80% `max_connections` hoặc CONNECTION LIMIT của role app. Trên 100% pod không khởi động (log "db connection budget exceeded"). Xem mục 10.1. |
+| WebkitDBConnectionBudgetHigh | warning | Kế hoạch kết nối (replica × (max_conns + LISTEN + pool privacy + Σ pool plugin) + dự phòng) vượt 80% `max_connections` hoặc CONNECTION LIMIT của role app. Trên 100% pod không khởi động (log "db connection budget exceeded"). Xem mục 10.1. |
 | WebkitRedisFailing | warning | Redis lỗi liên tục 10 phút. App vẫn chạy bằng PostgreSQL nhưng chậm hơn; khoá tài khoản hay thu hồi quyền có thể trễ tối đa 5 giây với request đọc. Xem docs/guides/redis.md. |
 | WebkitPluginTripped (warning) / WebkitPluginTrippedRepeatedly, WebkitPluginBreakerExhausted (critical) / WebkitPluginFailed / WebkitPluginBacklog | critical / warning / warning | Plugin bị ngắt cầu dao, lỗi lúc khởi động, hoặc tồn đọng event/job khi tắt. Xem mục "Plugin bị ngắt hoặc lỗi". |
-| WebkitPluginWatchdogTerminations / WebkitAuditPluginForged | warning / critical | P7: watchdog ngắt phiên DB của plugin; audit plugin có MAC sai. Xem mục "Plugin bị ngắt hoặc lỗi". |
+| WebkitPluginWatchdogTerminations / WebkitAuditPluginForged | warning / critical | Watchdog ngắt phiên DB của plugin; audit plugin có MAC sai. Xem mục "Plugin bị ngắt hoặc lỗi". |
 | WebkitBreakGlassUsed | critical | Có người dùng tài khoản khẩn cấp. Xem mục 10.3. |
 | WebkitSuperAdminGranted | warning | Vừa gán vai trò super_admin. Xem mục 10.4. |
 | WebkitMFADisabled | warning | MFA của một tài khoản bị tắt hoặc reset. Xem mục 10.5. |
@@ -326,7 +326,7 @@ Bật bằng `metrics.prometheusRule.enabled=true`.
 4. Job pending có thể xử lý lại sau khi worker khởi động. Job failed cần xem `last_error`, rồi retry qua giao diện quản trị sau khi xử lý nguyên nhân.
 
 ### 10.1 Pool DB chờ kết nối
-Metric (P4a, lấy từ pgxpool Stat, cộng dồn từ lúc pod chạy):
+Metric (lấy từ pgxpool Stat, cộng dồn từ lúc pod chạy):
 - `webkit_db_pool_wait_count_total`: số lần lấy kết nối phải chờ vì pool rỗng (thành công sau khi chờ cộng bị huỷ khi đang chờ).
 - `webkit_db_pool_wait_duration_seconds_total`: tổng thời gian chờ. `rate(...)` bằng số request chờ trung bình.
 - `webkit_db_pool_canceled_acquire_total`: request hết hạn hoặc client ngắt khi đang chờ. Tăng đều nghĩa là người dùng đã thấy lỗi.
@@ -338,8 +338,8 @@ Xử lý `WebkitDBPoolWaiting`:
    - truy vấn chậm hoặc khoá: `pg_stat_activity` (`state`, `wait_event`, `now()-xact_start`);
    - job nền: `jobs.concurrency` chiếm tối đa bấy nhiêu kết nối mỗi pod;
    - export/import lớn;
-   - migration hoặc ANALYZE đang chạy (xem H3 trong docs/PERF.md).
-3. Nếu tải thật sự tăng: tăng `config.db.max_conns` hoặc `replicaCount`. Tổng kết nối là `(replicaCount + 1) x (max_conns + LISTEN + pool privacy + Σ pool plugin) + db.reserved_conns`, phải nhỏ hơn `max_connections` của Postgres (hoặc pool PgBouncer), chừa khoảng 20%. Server tự tính lúc khởi động (`webkit_db_connection_budget_ratio`, alert WebkitDBConnectionBudgetHigh) và từ chối chạy khi vượt 100% trừ khi `db.allow_overcommit`. Xem docs/PERF.md mục "Sizing" và "Q — DBA: Q2"; quá trần thì dùng PgBouncer (docs/guides/pgbouncer.md).
+   - migration hoặc ANALYZE đang chạy (xem docs/PERF.md).
+3. Nếu tải thật sự tăng: tăng `config.db.max_conns` hoặc `replicaCount`. Tổng kết nối là `(replicaCount + 1) x (max_conns + LISTEN + pool privacy + Σ pool plugin) + db.reserved_conns`, phải nhỏ hơn `max_connections` của Postgres (hoặc pool PgBouncer), chừa khoảng 20%. Server tự tính lúc khởi động (`webkit_db_connection_budget_ratio`, alert WebkitDBConnectionBudgetHigh) và từ chối chạy khi vượt 100% trừ khi `db.allow_overcommit`. Xem docs/PERF.md mục "Sizing"; quá trần thì dùng PgBouncer (docs/guides/pgbouncer.md).
 4. Nếu chỉ pool của một plugin chờ (`webkit_db_pool_wait_*{plugin="<id>"}`): tăng `limits.db_pool` trong plugin.yaml (trần `plugins.max_db_pool`) hoặc tối ưu truy vấn của plugin; tải DB theo role xem trong `pg_stat_statements` (docs/guides/pgbouncer.md mục Observability).
 5. `canceled_acquire` tăng mà DB vẫn rảnh: kiểm `statement_timeout` và mạng tới DB (health check `db.health_check_period`).
 
@@ -359,13 +359,13 @@ Trạng thái plugin xem ở trang Quản trị › Hệ thống › Plugin, ho�
   - `dependency_missing`: thiếu plugin trong `requires`.
   
   Sửa rồi deploy lại; trạng thái được tính lại mỗi lần khởi động. Plugin có `critical: true` thì server dừng thay vì chuyển `failed`.
-- **WebkitPluginWatchdogTerminations** (P7): watchdog đã ngắt phiên DB của plugin; nhãn `reason` là `idle_in_transaction`, `statement_timeout`, `advisory_lock` hoặc `blocking_core`. Mỗi lần ngắt cũng tính vào cầu dao. Tìm log `plugin watchdog terminated a DB backend` với `plugin=<id>`; lặp lại thì tắt plugin và báo tác giả (giữ transaction mở, tự gỡ guard bằng `SET`).
-- **WebkitAuditPluginQuarantined** (P7): dòng audit plugin bị cách ly vì trùng id (replay/gửi hai lần) hoặc ghi lỗi. Xem `SELECT quarantine_reason, count(*) FROM core.audit_plugin_quarantine GROUP BY 1`; replay là dấu hiệu plugin cố ý, xử lý như sự cố bảo mật.
-- **WebkitAuditPluginForged** (P7, critical): có dòng audit của plugin xếp hàng bằng SQL thô với MAC sai (không qua `Deps.Audit`). Dòng đó bị cách ly ở `core.audit_plugin_quarantine`, không vào chuỗi. Nếu đang xoay khoá mà pod chưa có `WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS` thì đây là báo động giả: thêm khoá cũ. Coi là sự cố bảo mật (mục 5): tắt plugin, rà soát code và dependency của nó.
+- **WebkitPluginWatchdogTerminations**: watchdog đã ngắt phiên DB của plugin; nhãn `reason` là `idle_in_transaction`, `statement_timeout`, `advisory_lock` hoặc `blocking_core`. Mỗi lần ngắt cũng tính vào cầu dao. Tìm log `plugin watchdog terminated a DB backend` với `plugin=<id>`; lặp lại thì tắt plugin và báo tác giả (giữ transaction mở, tự gỡ guard bằng `SET`).
+- **WebkitAuditPluginQuarantined**: dòng audit plugin bị cách ly vì trùng id (replay/gửi hai lần) hoặc ghi lỗi. Xem `SELECT quarantine_reason, count(*) FROM core.audit_plugin_quarantine GROUP BY 1`; replay là dấu hiệu plugin cố ý, xử lý như sự cố bảo mật.
+- **WebkitAuditPluginForged** (critical): có dòng audit của plugin xếp hàng bằng SQL thô với MAC sai (không qua `Deps.Audit`). Dòng đó bị cách ly ở `core.audit_plugin_quarantine`, không vào chuỗi. Nếu đang xoay khoá mà pod chưa có `WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS` thì đây là báo động giả: thêm khoá cũ. Coi là sự cố bảo mật (mục 5): tắt plugin, rà soát code và dependency của nó.
 - **WebkitPluginBacklog:** event và job của plugin đang tắt vượt `thresholds.pluginBacklog`. Bật lại plugin để xử lý hết. Nếu muốn bỏ hẳn plugin thì dọn các delivery `pending` của subscription đó.
 - **pending_approval:** năng lực trong manifest đổi so với lần duyệt trước. Super admin xem phần khác biệt trên trang Plugin rồi duyệt (`:approveCapabilities`).
 
-### 10.2 Cảnh báo bảo mật (SEC-27)
+### 10.2 Cảnh báo bảo mật
 Nhóm `webkit.security` dựa trên counter `webkit_security_events_total{action}`. Counter này tăng cùng lúc ghi audit, nên mỗi cảnh báo luôn có bản ghi audit tương ứng (trang Audit, lọc theo action và thời điểm).
 - Bật hoặc tắt bằng `metrics.prometheusRule.securityAlerts.enabled`, mặc định bật khi PrometheusRule bật.
 - Cảnh báo theo sự kiện có `for: 0m`: chỉ một sự kiện là đã kêu. Cảnh báo giữ trạng thái firing trong `eventWindow` (mặc định 10m), sau đó tự hết.
@@ -438,7 +438,7 @@ Xử lý:
 2. Backlog tăng nhưng không có lỗi: worker job đang dừng hoặc quá tải. Xem `webkit_job_queue_depth` và mục 10.1.
 3. Có dead-letter: audit vẫn còn đủ trong DB (`core.audit_events`); chỉ SIEM bị thiếu. Sau khi sửa đích, xuất lại khoảng thời gian bị thiếu (Audit, export) rồi nạp tay vào SIEM. Ghi lại vào phiếu sự cố, vì SIEM đã bị mù trong khoảng đó.
 
-Giới hạn tần suất (PLT-06/A64): `limits.rate_limit_store` mặc định `redis`. Các giới hạn cho search, nhập/xuất, client-errors và SSO dùng chung giữa các pod. Redis lỗi thì đếm trong `core.rate_limits` (log `redis rate limiter failed`); DB cũng lỗi thì đếm theo từng pod (log `pg rate limiter failed`) thay vì chặn request. `memory` chỉ dùng khi chạy một pod.
+Giới hạn tần suất: `limits.rate_limit_store` mặc định `redis`. Các giới hạn cho search, nhập/xuất, client-errors và SSO dùng chung giữa các pod. Redis lỗi thì đếm trong `core.rate_limits` (log `redis rate limiter failed`); DB cũng lỗi thì đếm theo từng pod (log `pg rate limiter failed`) thay vì chặn request. `memory` chỉ dùng khi chạy một pod.
 
 Cảnh báo chứng chỉ TLS (cần cert-manager, bật `metrics.prometheusRule.enabled=true` và `monitoring.certManagerAlerts.enabled=true`; ngưỡng `warnDays` 21, `criticalDays` 7):
 | Alert | Mức | Ý nghĩa và hành động |

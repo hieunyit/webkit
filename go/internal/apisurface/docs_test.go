@@ -1,6 +1,7 @@
 package apisurface
 
 import (
+	"io/fs"
 	"os"
 	"regexp"
 	"slices"
@@ -14,10 +15,11 @@ import (
 // prose must not state a package count that disagrees with len(public).
 
 const (
+	repoRoot        = "../../.."
 	publicAPIDoc    = "../../../docs/guides/public-api.md"
 	tableAnchor     = "## Danh sách gói public"
 	tableFixHint    = "edit the table in docs/guides/public-api.md (or the public list in go/internal/apisurface/apisurface_test.go) so both agree"
-	countFixHint    = "do not hard-code the number: link to docs/guides/public-api.md, or use len(public)"
+	countFixHint    = "do not hard-code the number: link to the source instead (docs/guides/public-api.md for Go packages)"
 	tableRowPattern = "^\\| `go/([^`]+)`[^|]*\\| *([a-z-]+) *\\|"
 )
 
@@ -82,17 +84,84 @@ func TestARC01_PublicTableMatchesAllowList(t *testing.T) {
 	}
 }
 
-var countPhrase = regexp.MustCompile(`(\d+) gói (?:Go )?public`)
+// Count phrases in prose, Vietnamese and English. The number must be the first capture group.
+var (
+	goCountPhrases = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)(\d+)\**\s+gói\s+(?:Go\s+)?public`),
+		regexp.MustCompile(`(?i)(\d+)\**\s+(?:stable\s+)?public\s+(?:Go\s+)?packages?`),
+	}
+	npmCountPhrases = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)(\d+)\**\s+(?:gói\s+npm|npm\s+packages?)`),
+	}
+	componentCountPhrase = regexp.MustCompile(`(?i)(\d+)\**\s+(?:core\s+components?|components?\s+lõi)`)
+)
 
-// TestARC01_NoStaleHardCodedCount: a "N gói (Go )?public" phrase in the docs that quote the count must equal len(public).
+// Dated records keep the numbers that were true when they were written.
+var historicalDocs = []string{
+	"CHANGELOG.md", "docs/DECISIONS.md", "docs/COMPLIANCE", "docs/progress/", "docs/improvement/", "docs/plans/",
+	"docs/audit/", "docs/review-ext/", "docs/archive/",
+}
+
+// livingDocs lists every Markdown file of the repository that describes the current state.
+func livingDocs(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	err := fs.WalkDir(os.DirFS(repoRoot), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", ".claude", ".orch", "node_modules", "dist":
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if strings.HasSuffix(p, ".md") && !slices.ContainsFunc(historicalDocs, func(h string) bool { return strings.HasPrefix(p, h) }) {
+			out = append(out, p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestARC01_NoStaleHardCodedCount: a package count stated in any living Markdown file must match its source, and the
+// number of core components is not written anywhere (docs/ARCHITECTURE.md lists them).
 func TestARC01_NoStaleHardCodedCount(t *testing.T) {
-	for _, f := range []string{"../../../README.md", "../../../docs/COMPATIBILITY.md", publicAPIDoc} {
-		for i, line := range strings.Split(readFile(t, f), "\n") {
-			for _, m := range countPhrase.FindAllStringSubmatch(line, -1) {
-				n, _ := strconv.Atoi(m[1])
-				if n != len(public) {
-					t.Errorf("%s:%d says %q but the allow-list has %d public packages: %s", strings.TrimPrefix(f, "../../../"), i+1, m[0], len(public), countFixHint)
+	entries, err := os.ReadDir(repoRoot + "/web/packages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	npm := 0
+	for _, e := range entries {
+		if e.IsDir() {
+			npm++
+		}
+	}
+	docs := livingDocs(t)
+	for _, want := range []string{"README.md", "docs/COMPATIBILITY.md", "docs/ARCHITECTURE.md", "docs/guides/public-api.md"} {
+		if !slices.Contains(docs, want) {
+			t.Fatalf("%s was not scanned: the Markdown walk is broken", want)
+		}
+	}
+	for _, f := range docs {
+		for i, line := range strings.Split(readFile(t, repoRoot+"/"+f), "\n") {
+			check := func(phrases []*regexp.Regexp, want int, source string) {
+				for _, re := range phrases {
+					for _, m := range re.FindAllStringSubmatch(line, -1) {
+						if n, _ := strconv.Atoi(m[1]); n != want {
+							t.Errorf("%s:%d says %q but %s has %d: %s", f, i+1, m[0], source, want, countFixHint)
+						}
+					}
 				}
+			}
+			check(goCountPhrases, len(public), "the public allow-list")
+			check(npmCountPhrases, npm, "web/packages")
+			if m := componentCountPhrase.FindString(line); m != "" {
+				t.Errorf("%s:%d says %q: do not hard-code the number of core components, link to docs/ARCHITECTURE.md", f, i+1, m)
 			}
 		}
 	}

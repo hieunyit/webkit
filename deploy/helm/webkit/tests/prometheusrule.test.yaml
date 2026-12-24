@@ -308,7 +308,7 @@ tests:
       - eval_time: 15m
         alertname: WebkitHigh5xxRate
         exp_alerts: []
-  # 5xx: under 1 req/s the denominator is clamped to 1, so a few failures (0.005 req/s, all 5xx) do not page
+  # 5xx: fewer than error5xxMinCount failures in the window do not page, whatever their share (0.3/min, all 5xx)
   - interval: 1m
     input_series:
       - series: 'webkit_http_requests_total{status="500",pod="a"}'
@@ -453,8 +453,47 @@ tests:
       - eval_time: 45m
         alertname: WebkitSLOErrorBudgetFastBurn
         exp_alerts: []
-  # SLO slow burn: 3.5% errors over 6h (threshold 6 x 0.5% = 3%), for 30m.
-  # The 6h rate counts only what has been observed: below 1 req/s it is clamped, so the ratio passes 3% from 4m on.
+  # low traffic (10 req/min, 20% of them 5xx): the ratio alerts still fire
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+8x60'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0+2x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WebkitHigh5xxRate
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Tỉ lệ HTTP 5xx vượt ngưỡng trên w-webkit"}
+      - eval_time: 10m
+        alertname: WebkitSLOErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: "Ngân sách lỗi SLO cháy nhanh trên w-webkit"}
+      - eval_time: 40m
+        alertname: WebkitSLOErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations: {summary: "Ngân sách lỗi SLO cháy chậm trên w-webkit"}
+  # low traffic: a single failure among very few requests stays quiet
+  - interval: 1m
+    input_series:
+      - series: 'webkit_http_requests_total{status="200",pod="a"}'
+        values: '0+1x60'
+      - series: 'webkit_http_requests_total{status="500",pod="a"}'
+        values: '0x5 1x55'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: WebkitHigh5xxRate
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: WebkitSLOErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: WebkitSLOErrorBudgetSlowBurn
+        exp_alerts: []
+  # SLO slow burn: 3.5% errors over 6h (threshold 6 x 0.5% = 3%), for 30m
   - interval: 1m
     input_series:
       - series: 'webkit_http_requests_total{status="200",pod="a"}'
@@ -462,10 +501,10 @@ tests:
       - series: 'webkit_http_requests_total{status="500",pod="a"}'
         values: '0+210x60'
     alert_rule_test:
-      - eval_time: 33m
+      - eval_time: 30m
         alertname: WebkitSLOErrorBudgetSlowBurn
         exp_alerts: []
-      - eval_time: 35m
+      - eval_time: 33m
         alertname: WebkitSLOErrorBudgetSlowBurn
         exp_alerts:
           - exp_labels: {severity: warning}

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -60,10 +60,7 @@ func (s *outcomeSpy) RecordOutcome(_ context.Context, result string, e module.Au
 // target, its scope and {permission, route, code}, written after the batch tx (kept on all_or_nothing rollback).
 // Objects failing for other reasons, and objects whose Apply already recorded its refusal, add nothing.
 func TestN_1_BatchDeniedObjectsAudited(t *testing.T) {
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	pool, err := pgxpool.New(context.Background(), dsn)
 	if err != nil {
 		t.Fatal(err)

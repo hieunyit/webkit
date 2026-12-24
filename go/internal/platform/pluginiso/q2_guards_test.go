@@ -2,12 +2,12 @@ package pluginiso_test
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -66,7 +66,7 @@ func TestQ2_ProvisionSetsGuardsAndConnectionLimit(t *testing.T) {
 		}
 	}
 	// a fresh session of the plugin role (not the startup-parameter statement_timeout of the pool) sees the guards
-	b := pluginiso.New(pluginiso.Config{MainURL: os.Getenv("WEBKIT_TEST_DB"), DeployEnv: "test", Getenv: e.getenv})
+	b := pluginiso.New(pluginiso.Config{MainURL: testdb.URL(t), DeployEnv: "test", Getenv: e.getenv})
 	defer func() { _ = b.Close(ctx) }()
 	d, err := b.Build(ctx, pid, manifest(), 2, module.Deps{DB: e.core, Audit: e.audit,
 		Events: subs{pid + ".item.created": {"p2iso.listener"}, "core.audit.recorded": {"audit.forward"}}})

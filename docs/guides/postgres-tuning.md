@@ -2,7 +2,7 @@
 
 webkit does not ship or manage the database: the operator runs Postgres 16 (managed service or self-hosted). This
 guide lists the server settings webkit was measured with and why, the per-session settings the app already sets, and
-what to turn on to see slow queries. Numbers come from the Q1 review (docs/PERF.md, section "Q — DBA").
+what to turn on to see slow queries. Numbers come from a performance review (docs/PERF.md).
 
 ## What the app sets on its own connections
 
@@ -10,8 +10,8 @@ Every pgx pool connection (`platform/db.ConnectWithOptions`) starts with these, 
 
 | Setting | Value | Why |
 |---|---|---|
-| `statement_timeout` | `db.statement_timeout` (10 s) | SEC-20 / spec 8.4. A timed-out statement returns 503 + Retry-After, not 500. |
-| `jit` | `off` | JIT compilation cost 100-400 ms per list query and never paid back on OLTP queries (G6). |
+| `statement_timeout` | `db.statement_timeout` (10 s) | Spec 8.4. A timed-out statement returns 503 + Retry-After, not 500. |
+| `jit` | `off` | JIT compilation cost 100-400 ms per list query and never paid back on OLTP queries. |
 
 So `jit` needs no server change for webkit itself. Setting it server-wide as well (below) also covers ad-hoc sessions,
 the migrate Job and plugin pools that pass their own URL.
@@ -63,11 +63,11 @@ replicas x (db.max_conns + 1 LISTEN connection + sum over plugins of min(limits.
 Examples with the Helm defaults (`max_conns: 10`, one plugin with `db_pool: 4`): 2 replicas = 2 x 15 + 5 = 35;
 8 replicas = 125, which is above the default `max_connections = 100`. Either raise `max_connections` (and RAM), lower
 `db.max_conns`, or put PgBouncer in **transaction** mode in front of the app pools. The LISTEN connection
-(`jobs` wake-ups, P4b) needs session semantics: point it straight at Postgres or at a session-mode pool. Plugin pools
+(`jobs` wake-ups) needs session semantics: point it straight at Postgres or at a session-mode pool. Plugin pools
 are separate login roles with their own `CONNECTION LIMIT` (set at migrate time) and count towards `max_connections`.
-Since Q2 the plugin pool default is 2 (ceiling `plugins.max_db_pool` 8) and the server computes this budget at start
+The plugin pool default is 2 (ceiling `plugins.max_db_pool` 8) and the server computes this budget at start
 (warns above 80% of `max_connections`, refuses above 100% unless `db.allow_overcommit`); sizing table in
-docs/PERF.md "Q — DBA: Q2", PgBouncer setup (`db.query_exec_mode`, `db.listen_url`) in docs/guides/pgbouncer.md.
+docs/PERF.md, PgBouncer setup (`db.query_exec_mode`, `db.listen_url`) in docs/guides/pgbouncer.md.
 
 Size `db.max_conns` from load, not from the limit: connections needed ~= RPS x average DB time per request (Little's
 law). 1200 RPS of `GET /users/{id}` ran on 10 connections without waiting (docs/PERF.md). Raise it when
@@ -189,7 +189,7 @@ plans with `docker compose logs -f db`. The file ships at the repo root as `dock
   event_deliveries, auth_throttle, rate_limits, notifications, audit_chain_head, and the audit partitions
   (insert-triggered vacuum so index-only `count(*)` stays cheap).
 - Retention jobs delete expired rows daily (spec 7.4): finished jobs and delivered outbox events after 30 days,
-  sessions/idempotency keys 24 h after expiry, notifications after 90 days, imports/exports after expiry, and (Q1)
+  sessions/idempotency keys 24 h after expiry, notifications after 90 days, imports/exports after expiry, and
   login events after 90 days, stale auth_throttle rows, expired one-time tokens (invitations, password resets, e-mail
   changes). Audit partitions are detached by `webkit partitions` after `audit.retention_months`.
 - After a large retention delete autovacuum reclaims the space for reuse; the table file does not shrink. Do not run

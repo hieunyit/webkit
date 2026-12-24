@@ -1,4 +1,4 @@
-# Running webkit behind PgBouncer (Q2)
+# Running webkit behind PgBouncer
 
 Why: every pod opens `db.max_conns` + 1-2 LISTEN connections + one pool per plugin (docs/PERF.md "Sizing: replicas ×
 plugins"). With many replicas or plugins that exceeds Postgres `max_connections`; the server warns above 80% of it and
@@ -7,7 +7,7 @@ refuses to start above 100% (`webkit_db_connection_budget_ratio`, alert `WebkitD
 
 Tested with PgBouncer 1.25.2 (`edoburu/pgbouncer:v1.25.2-p0@sha256:7d7a27d9e90985cab5cf42256f5c13a3120baa4b055b69df37beb272b89b2340`),
 Postgres 16, pool_mode=transaction: Go integration subset (auth, rbac, jobs, iam, plugin isolation, webkit app,
-plugins/inventory) and a k6 run with 5 plugins. Results: docs/PERF.md "Q — DBA: Q2".
+plugins/inventory) and a k6 run with 5 plugins. Results: docs/PERF.md.
 
 ## What the app needs from the pooler
 
@@ -15,7 +15,7 @@ plugins/inventory) and a k6 run with 5 plugins. Results: docs/PERF.md "Q — DBA
 |---|---|---|
 | Query protocol | `db.query_exec_mode: cache_describe`, **or** PgBouncer >= 1.21 with `max_prepared_statements > 0` (default 200 since 1.22) and the default `cache_statement` | pgx's default caches named prepared statements per connection; in transaction mode the next query may land on another server connection (`prepared statement "stmtcache_..." does not exist`). |
 | LISTEN/NOTIFY | `db.listen_url` (env `WEBKIT_DB_LISTEN_URL`) = Postgres directly, or a **session**-mode PgBouncer database | LISTEN registers on a server session; in transaction mode it is lost after the statement and NOTIFYs never arrive (job/event wake-up, plugin state). 1 connection per pod, 2 with plugins. |
-| Startup parameters | `ignore_startup_parameters = extra_float_digits, statement_timeout, jit, plan_cache_mode` in PgBouncer **and** `ALTER ROLE <app role> SET ...` in Postgres (below) | pgx sends `statement_timeout` (SEC-20) and `jit=off` as startup parameters (and `plan_cache_mode` when `db.url` sets one). PgBouncer rejects unknown ones, and with `ignore_startup_parameters` (or `track_extra_parameters`) they are not applied to the server session: measured `statement_timeout = 0`. The server logs an ERROR at start when its sessions do not carry these values. |
+| Startup parameters | `ignore_startup_parameters = extra_float_digits, statement_timeout, jit, plan_cache_mode` in PgBouncer **and** `ALTER ROLE <app role> SET ...` in Postgres (below) | pgx sends `statement_timeout` and `jit=off` as startup parameters (and `plan_cache_mode` when `db.url` sets one). PgBouncer rejects unknown ones, and with `ignore_startup_parameters` (or `track_extra_parameters`) they are not applied to the server session: measured `statement_timeout = 0`. The server logs an ERROR at start when its sessions do not carry these values. |
 | Migrations | `db.migrate_url` (migrate Job, partitions CronJob) = Postgres directly | goose takes a session advisory lock; DDL with `CREATE INDEX CONCURRENTLY` must not be split across server connections. |
 | Connection budget check | `db.allow_overcommit: true` | The startup check compares pods × client pool sizes with `max_connections`; behind PgBouncer the server side is bounded by PgBouncer's `max_db_connections` instead. Size that one with the formula of docs/PERF.md. |
 | Plugin roles | `auth_user` + `auth_query` (or each `webkit_plugin_<id>` in `auth_file`) | Plugin pools log in as their own roles through the same PgBouncer (their DSN is derived from `db.url`). Their `statement_timeout` / `lock_timeout` / `idle_in_transaction_session_timeout` are role settings set at migrate time, so they survive the pooler. |
@@ -75,7 +75,7 @@ ignore_startup_parameters = extra_float_digits, statement_timeout, jit, plan_cac
 server_reset_query_always = 0
 server_lifetime = 3600
 server_idle_timeout = 600
-client_tls_sslmode = require                      ; SEC-18: TLS on both legs in production
+client_tls_sslmode = require                      ; TLS on both legs in production
 client_tls_key_file = /etc/pgbouncer/tls/tls.key
 client_tls_cert_file = /etc/pgbouncer/tls/tls.crt
 server_tls_sslmode = verify-full
@@ -127,8 +127,8 @@ WEBKIT_TEST_LISTEN_DB='postgres://webkit:webkit@127.0.0.1:5432/webkit_test?sslmo
   go test -p 1 -count=1 ./internal/core/auth/ ./internal/core/rbac/ ./internal/core/jobs/ ./webkit/ ../plugins/inventory/...
 ```
 
-Expected failures through a transaction pooler, by design: `TestP_P4b_NotifyWakesWorkersAndListenerReconnects` and
-`TestP_P1_DBNotifyAcrossPods` (they LISTEN on the pool's DSN; `TestQ2_ListenURLBypassesPooler` covers
+Expected failures through a transaction pooler, by design: the tests for NOTIFY worker wake-up and cross-pod DB
+notification (they LISTEN on the pool's DSN; a separate test covers
 `db.listen_url`) and `TestDBStatementTimeoutWired` (startup parameter dropped; set it on the role as above).
 
 ## Observability
@@ -139,7 +139,7 @@ Expected failures through a transaction pooler, by design: `TestP_P4b_NotifyWake
 - Per-plugin DB load: each plugin logs in as `webkit_plugin_<id>`, so `pg_stat_statements` and `pg_stat_activity`
   group by role. Enable `pg_stat_statements` (docs/guides/postgres-tuning.md "Seeing slow queries"), run
   postgres_exporter (>= 0.15) with `--collector.stat_statements`, and use the Grafana row "Kết nối DB theo pool và
-  role (Q2)" of the webkit dashboard (`pg_stat_statements_seconds_total` by `user`, `pg_stat_activity_count` by
+  role" of the webkit dashboard (`pg_stat_statements_seconds_total` by `user`, `pg_stat_activity_count` by
   `usename`/`state`). Ad hoc:
 
 ```sql

@@ -5,13 +5,13 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/config"
 	inventory "github.com/hieunyit/webkit/plugins/inventory/backend"
 )
@@ -25,10 +25,7 @@ import (
 // Then the app (as the app role) serves the plugin through its own login role: CRUD with audit, CSV import commit,
 // ownership transfer on disable, while the app role itself cannot read the plugin's tables.
 func TestP_5_ProvisionNonSuperuserMigrate(t *testing.T) {
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, dsn) // superuser of the test cluster: plays the DBA
 	if err != nil {

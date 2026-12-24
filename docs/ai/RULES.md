@@ -17,7 +17,7 @@
 | Ghi CHANGELOG ở cuối file hay mục phiên bản cũ | Ghi dưới `## [Unreleased]`, viết tiếng Anh trong mục `### Added` / `### Changed` / `### Fixed` / `### Breaking` / `### Migration notes` |
 | Gọi `make gen` | Không có target này; xem [lệnh theo phạm vi](TASKS.md) |
 
-Test Go cần DB chạy với Postgres test riêng: đặt `WEBKIT_TEST_DB`; test của `core/auth` và `core/sso` đọc thêm `WEBKIT_TEST_DB_URL` (cùng giá trị). Test thiếu DB thì skip, dùng `go test -v` để thấy.
+Test Go cần DB chạy với Postgres test riêng: đặt `WEBKIT_TEST_DB` (`WEBKIT_TEST_DB_URL` là bí danh cũ, chỉ dùng khi biến chuẩn trống). Test thiếu DB thì skip, dùng `go test -v` để thấy.
 
 ## Bằng chứng theo loại thay đổi
 

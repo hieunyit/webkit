@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +19,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/audit"
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
 	"github.com/hieunyit/webkit/go/internal/plugins"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -80,7 +80,7 @@ func sdkSetup(t *testing.T) *sdkEnv {
 	}
 	e.svc = am.Service()
 	e.svc.DB, e.svc.HMACKey, e.svc.TamperEvidence = core, []byte("testkit-audit-hmac-key-0123456789abcdef"), true
-	e.b = pluginiso.New(pluginiso.Config{MainURL: os.Getenv("WEBKIT_TEST_DB"), DeployEnv: "test", Getenv: getenv})
+	e.b = pluginiso.New(pluginiso.Config{MainURL: testdb.URL(t), DeployEnv: "test", Getenv: getenv})
 	t.Cleanup(func() { _ = e.b.Close(ctx); clean() })
 	return e
 }

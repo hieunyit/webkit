@@ -1,6 +1,6 @@
-# Profile năng lực của plugin (PR-06)
+# Profile năng lực của plugin
 
-Thiết kế: plan v2 §2.1–2.2, §3.3, §9, §10. Nguồn: `contracts/core-api/profiles.yaml` (gói quyền),
+Nguồn: `contracts/core-api/profiles.yaml` (gói quyền),
 `contracts/core-api/catalog.yaml` (mức rủi ro). Mã: `go/module/plugin.go` (`ExpandProfile`, `Canonical`,
 `ApprovalHash`), `tools/webkit-plugin/lib/profiles.mjs` và `capabilities.mjs`. Liên quan:
 [plugins.md](plugins.md), [plugin-isolation.md](plugin-isolation.md).
@@ -29,7 +29,7 @@ snapshot và cùng một hash duyệt**.
 
 ## Các profile hiện có
 
-Profile tự nó không cấp quyền gì: nó là "bộ từ vựng" của `use`. Mức rủi ro lấy từ catalog (plan §3.3).
+Profile tự nó không cấp quyền gì: nó là "bộ từ vựng" của `use`. Mức rủi ro lấy từ catalog.
 
 | Gói (`use`) | Mở rộng thành | Rủi ro | `standard@1` | `internal@1` |
 |---|---|---|---|---|
@@ -38,7 +38,7 @@ Profile tự nó không cấp quyền gì: nó là "bộ từ vựng" của `use
 | `notify.send` | `notify: true` | L2 | có | có |
 | `iam.membership` | `core_read: [group_members_public, group_member_counts]` | L2 | không | có |
 
-`internal@2` (PR-15C, A8) = `internal@1` giữ nguyên + ba gói dataset lõi (chỉ có trong `internal@2`; `standard@2` không được cung cấp vì `standard` là plugin thường, còn các dataset này là số liệu bảo mật/vận hành L2):
+`internal@2` = `internal@1` giữ nguyên + ba gói dataset lõi (chỉ có trong `internal@2`; `standard@2` không được cung cấp vì `standard` là plugin thường, còn các dataset này là số liệu bảo mật/vận hành L2):
 
 | Gói (`use`) | Mở rộng thành | Rủi ro | Quyền của người dùng hiện tại |
 |---|---|---|---|
@@ -48,7 +48,7 @@ Profile tự nó không cấp quyền gì: nó là "bộ từ vựng" của `use
 
 Gói chỉ cho plugin quyền **hỏi** dataset. Ba lớp kiểm tra áp dụng mỗi lần truy vấn: `datasets_read` đã duyệt của plugin, rồi quyền của **người dùng hiện tại**, rồi scope của provider. Plugin không bao giờ đọc được thứ người dùng đó không được đọc (xem `TestPluginDatasetsReadNeverExceedsActor`). Không có gói cấp cả năm dataset. Mỗi dataset có mục `datasets:` trong `contracts/core-api/catalog.yaml` (rủi ro, quyền, scope), khớp với provider qua `TestCoreDatasetsMatchCatalog`. Manifest `datasets_read` viết tay hoạt động như cũ.
 
-## Logical capability (A7, chuẩn bị chuyển đổi)
+## Logical capability (chuẩn bị chuyển đổi)
 
 `logical_capabilities` trong catalog là tên theo nhu cầu nghiệp vụ, tách khỏi tên SQL object: `reporting.audit.aggregate`, `reporting.logins.aggregate`, `reporting.users.aggregate`, `reporting.jobs.aggregate`, `reporting.plugins.aggregate`. Mỗi alias khai `maps_to` (view `stats_*` hiện tại, kèm hàm đọc đi cùng view như `stats_audit_range`) và `scope` bằng lời cho người duyệt. Quy tắc:
 
@@ -85,12 +85,11 @@ Những tên sau **bị từ chối** (có thông báo hướng dẫn), vì chư
 
 ## Hash duyệt và snapshot
 
-- Hash duyệt (`sha256v2:`) **vẫn bao trùm đúng những gì trước đây** (review M1): tập năng lực, `limits`, `tier`,
+- Hash duyệt (`sha256v2:`) **vẫn bao trùm đúng những gì trước đây**: tập năng lực, `limits`, `tier`,
   `isolation`, `approval_mode`, phụ thuộc, các cờ... Chỉ khác là phần năng lực được tính trên tập đã mở rộng. `profile`
   và `use` không nằm trong hash (chỉ là cách viết).
-- Không đổi hash của plugin hiện có: `plugins/inventory` vẫn là `sha256v2:1422d4a9…cba4` (test
-  `TestPR03_InventoryApprovalHashUnchanged`, `TestPR06_inventory_hash_unchanged`).
-- Chuẩn hoá thêm (gap G8), không ảnh hưởng plugin nào trong repo: `mcp_tools` được sắp xếp như mọi danh sách khác;
+- Không đổi hash của plugin hiện có: `plugins/inventory` vẫn là `sha256v2:1422d4a9…cba4`.
+- Chuẩn hoá thêm, không ảnh hưởng plugin nào trong repo: `mcp_tools` được sắp xếp như mọi danh sách khác;
   hai luật `egress` cùng host hoặc hai `public_routes` cùng method+path được sắp theo cổng/lý do. Một plugin ngoài repo
   từng khai `mcp_tools` không theo thứ tự sẽ phải duyệt lại một lần; trước đây nó cũng không bao giờ khớp snapshot git.
 - `plugins.capabilities.json`: khối `capabilities` được chuẩn hoá (sắp xếp, bỏ trùng, bỏ danh sách rỗng và cờ `false`,

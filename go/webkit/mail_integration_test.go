@@ -18,15 +18,17 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/notify"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/config"
 )
 
 // Needs Postgres (WEBKIT_TEST_DB) and Mailpit (WEBKIT_TEST_MAILPIT=http://localhost:8025, WEBKIT_TEST_SMTP=localhost:1025).
 func TestNTF01_MailpitPasswordResetRetryAndLink(t *testing.T) {
-	dsn, api, smtpAddr := os.Getenv("WEBKIT_TEST_DB"), os.Getenv("WEBKIT_TEST_MAILPIT"), os.Getenv("WEBKIT_TEST_SMTP")
-	if dsn == "" || api == "" || smtpAddr == "" {
-		t.Skip("WEBKIT_TEST_DB / WEBKIT_TEST_MAILPIT / WEBKIT_TEST_SMTP not set")
+	api, smtpAddr := os.Getenv("WEBKIT_TEST_MAILPIT"), os.Getenv("WEBKIT_TEST_SMTP")
+	if api == "" || smtpAddr == "" {
+		t.Skip("WEBKIT_TEST_MAILPIT / WEBKIT_TEST_SMTP not set")
 	}
+	dsn := testdb.URL(t)
 	ring := "1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 	for _, k := range []string{"TOTP", "CSRF", "SSO_COOKIE", "PAGE_TOKEN"} {
 		t.Setenv("WEBKIT_KEYS_"+k, ring)

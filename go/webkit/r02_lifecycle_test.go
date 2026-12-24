@@ -4,10 +4,10 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/config"
 
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
@@ -63,10 +63,7 @@ func TestR02_L1_CriticalPluginWithCoreHookStopsBuild(t *testing.T) {
 // r02DBApp starts an app on WEBKIT_TEST_DB with the given plugins (none = a deploy without plugins).
 func r02DBApp(t *testing.T, reset bool, ps ...module.Plugin) *App {
 	t.Helper()
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ring := "1:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 	for _, k := range []string{"TOTP", "CSRF", "SSO_COOKIE", "PAGE_TOKEN"} {
 		t.Setenv("WEBKIT_KEYS_"+k, ring)

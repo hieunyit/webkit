@@ -15,6 +15,7 @@ import (
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
@@ -36,7 +37,7 @@ func redisApp(t *testing.T, url string) *redisEnv {
 	t.Setenv("WEBKIT_REDIS_PREFIX", "wktest:"+uuid.NewString()+":")
 	e := &redisEnv{p5Env: p5DBAppWith(t, func(a *App) { a.Middleware(a.core.auth.Middleware) }, nil)}
 	e.app.deps.Authz = e.app.core.rbac.Service()
-	raw, err := db.Connect(context.Background(), os.Getenv("WEBKIT_TEST_DB"), 2)
+	raw, err := db.Connect(context.Background(), testdb.URL(t), 2)
 	if err != nil {
 		t.Fatal(err)
 	}

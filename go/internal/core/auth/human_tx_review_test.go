@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -21,6 +20,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/migrations"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -85,10 +85,7 @@ type htxEnv struct {
 
 func newHTXEnv(t *testing.T) *htxEnv {
 	t.Helper()
-	dsn := os.Getenv("WEBKIT_TEST_DB")
-	if dsn == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	dsn := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, dsn, 8)
 	if err != nil {
@@ -104,11 +101,11 @@ func newHTXEnv(t *testing.T) *htxEnv {
 	pw := "htx-review-plugin-password-0123456789"
 	clean := func() {
 		c := context.Background()
+		testdb.DropSchemas(t, pool, htxPlugin, htxPlugin+"_api")
 		for _, q := range []string{`DELETE FROM core.human_tx_proofs WHERE plugin_id = '` + htxPlugin + `'`,
 			`DELETE FROM core.role_bindings WHERE role_id IN (SELECT id FROM core.roles WHERE code = 'zzhtx_role')`,
 			`DELETE FROM core.roles WHERE code = 'zzhtx_role'`, `DELETE FROM core.permissions WHERE module = '` + htxPlugin + `'`,
-			`DELETE FROM core.plugin_grants WHERE plugin_id = '` + htxPlugin + `'`, `DELETE FROM core.plugins WHERE id = '` + htxPlugin + `'`,
-			`DROP SCHEMA IF EXISTS ` + htxPlugin + ` CASCADE`, `DROP SCHEMA IF EXISTS ` + htxPlugin + `_api CASCADE`} {
+			`DELETE FROM core.plugin_grants WHERE plugin_id = '` + htxPlugin + `'`, `DELETE FROM core.plugins WHERE id = '` + htxPlugin + `'`} {
 			_, _ = pool.Exec(c, q)
 		}
 		var exists bool

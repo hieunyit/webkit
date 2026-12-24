@@ -2,18 +2,15 @@ package webkit
 
 import (
 	"context"
-	"os"
 	"testing"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/config"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
 func TestMigrateCore(t *testing.T) {
-	url := os.Getenv("WEBKIT_TEST_DB")
-	if url == "" {
-		t.Skip("WEBKIT_TEST_DB not set")
-	}
+	url := testdb.URL(t)
 	ctx := context.Background()
 	pool, err := db.Connect(ctx, url, 2)
 	if err != nil {
