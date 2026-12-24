@@ -76,7 +76,9 @@ func TestPLT06_PGRateLimitIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if err := migrations.Up(ctx, stdlib.OpenDBFromPool(pool), "core", migrations.Core()); err != nil {
+	sdb := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = sdb.Close() }()
+	if err := migrations.Up(ctx, sdb, "core", migrations.Core()); err != nil {
 		t.Fatal(err)
 	}
 
