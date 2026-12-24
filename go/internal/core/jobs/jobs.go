@@ -349,12 +349,7 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 	if lease <= 0 {
 		lease = 5 * time.Minute
 	}
-	// Reclaim expired running leases, at most every reclaimEvery (not on every idle poll).
-	if last := s.lastReclaim.Load(); now.UnixNano()-last >= int64(reclaimEvery) && s.lastReclaim.CompareAndSwap(last, now.UnixNano()) {
-		if err := s.ReclaimLeases(ctx); err != nil {
-			s.logger().Warn("reclaim of expired job leases failed", "err", err)
-		}
-	}
+	s.reclaimLeasesThrottled(ctx, now)
 
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -449,8 +444,20 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 // leaseExpiredDetail is stored on, and notified for, a job whose last attempt ended with its worker gone.
 const leaseExpiredDetail = "The worker stopped while running the job, and no attempts are left"
 
+// reclaimLeasesThrottled reclaims expired running leases at most every reclaimEvery (not on every idle poll). Both
+// processOne and RunReclaim call it: RunReclaim keeps reclaiming while every worker is busy in a long or stuck handler
+// (B7-N08), processOne keeps it for callers that drive ProcessOnce without Run.
+func (s *Service) reclaimLeasesThrottled(ctx context.Context, now time.Time) {
+	if last := s.lastReclaim.Load(); now.UnixNano()-last >= int64(reclaimEvery) && s.lastReclaim.CompareAndSwap(last, now.UnixNano()) {
+		if err := s.ReclaimLeases(ctx); err != nil && ctx.Err() == nil {
+			s.logger().Warn("reclaim of expired job leases failed", "err", err)
+		}
+	}
+}
+
 // ReclaimLeases requeues the jobs whose worker is gone and fails those that used their last attempt, with the same
-// metric, log and notification as a job whose handler returned an error. ProcessOnce calls it at most every reclaimEvery.
+// metric, log and notification as a job whose handler returned an error. RunReclaim and ProcessOnce call it at most every
+// reclaimEvery.
 func (s *Service) ReclaimLeases(ctx context.Context) error {
 	lastErr, _ := json.Marshal(map[string]any{"code": "lease_expired", "detail": leaseExpiredDetail}) //nolint:errcheck // a map of strings cannot fail to marshal
 	rows, err := store.New(s.DB).ReclaimExpiredLeases(ctx, store.ReclaimExpiredLeasesParams{Now: s.now(), LastError: lastErr})

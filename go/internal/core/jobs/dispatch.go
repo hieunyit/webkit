@@ -99,13 +99,15 @@ func (s *Service) holdDeliveries(ctx context.Context, subscription string, ids [
 	}
 }
 
-// RunReclaim reclaims stuck event deliveries (ReclaimStuckDeliveries) at once and then every reclaimEvery until ctx
-// ends. It has its own goroutine so that a dispatcher busy in a long handler does not delay it.
+// RunReclaim reclaims stuck event deliveries (ReclaimStuckDeliveries) and expired job leases (ReclaimLeases) at once
+// and then every reclaimEvery until ctx ends. It has its own goroutine so that a dispatcher or every job worker busy in
+// a long handler does not delay it (B7-N08).
 func (s *Service) RunReclaim(ctx context.Context) {
 	t := time.NewTicker(reclaimEvery)
 	defer t.Stop()
 	for {
 		_, err := s.safeStep(ctx, func(ctx context.Context) (bool, error) {
+			s.reclaimLeasesThrottled(ctx, s.now())
 			_, err := s.ReclaimStuckDeliveries(ctx)
 			return false, err
 		})
