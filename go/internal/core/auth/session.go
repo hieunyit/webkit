@@ -7,12 +7,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -117,7 +119,15 @@ func (s *Service) CreateSession(ctx context.Context, q dbq, n NewSession, meta R
 	if n.Pending == nil {
 		n.Pending = map[string]any{}
 	}
-	pj, _ := json.Marshal(n.Pending)
+	pj, err := json.Marshal(n.Pending)
+	if err != nil {
+		return "", nil, fmt.Errorf("session pending: %w", err)
+	}
+	// Decoded before the insert: the returned session holds the pending data exactly as it is stored.
+	var pending map[string]json.RawMessage
+	if err := json.Unmarshal(pj, &pending); err != nil {
+		return "", nil, fmt.Errorf("session pending: %w", err)
+	}
 	exp := created.Add(s.absTimeout(ctx))
 	seen := s.now()
 	amr := n.AMR
@@ -141,8 +151,7 @@ func (s *Service) CreateSession(ctx context.Context, q dbq, n NewSession, meta R
 	// Built from what was just inserted instead of re-reading the row (one query less per login, PERF G6b).
 	us := func(t time.Time) time.Time { return t.Truncate(time.Microsecond) } // Postgres timestamptz precision
 	sess := &Session{IDHash: h, UserID: n.UserID, State: n.State, CreatedAt: us(created), LastSeenAt: us(seen), ExpiresAt: us(exp),
-		IP: meta.IP, UserAgent: trunc(meta.UserAgent, 300), AuthMethod: n.AuthMethod, AMR: amr, SSOIssuer: n.SSOIssuer, SSOSid: n.SSOSid}
-	_ = json.Unmarshal(pj, &sess.Pending)
+		IP: meta.IP, UserAgent: trunc(meta.UserAgent, 300), AuthMethod: n.AuthMethod, AMR: amr, SSOIssuer: n.SSOIssuer, SSOSid: n.SSOSid, Pending: pending}
 	return raw, sess, nil
 }
 
@@ -170,7 +179,14 @@ func (s *Service) loadSession(ctx context.Context, q dbq, h []byte) (*Session, e
 	if r.SsoSid != nil {
 		x.SSOSid = *r.SsoSid
 	}
-	_ = json.Unmarshal(r.Pending, &x.Pending)
+	// Pending holds the state of an unfinished sign-in step: a session whose pending data cannot be read is not usable.
+	if len(r.Pending) > 0 {
+		if err := json.Unmarshal(r.Pending, &x.Pending); err != nil {
+			s.Log.Warn("session refused: stored pending data is unreadable", "user_id", r.UserID, "err", err)
+			s.dropInvalidSession(ctx, h) // it can never be used again
+			return nil, ErrSessionInvalid
+		}
+	}
 	return &x, nil
 }
 
@@ -211,20 +227,26 @@ func (s *Service) LookupSession(ctx context.Context, raw string, background bool
 		return nil, err
 	}
 	if sess.userStatus != "active" {
-		_, _ = s.q().SessionDelete(ctx, h)
+		s.dropInvalidSession(ctx, h)
 		return nil, ErrSessionInvalid
 	}
 	now := s.now()
 	idle := s.idleTimeout(ctx)
 	if !now.Before(sess.ExpiresAt) || now.Sub(sess.LastSeenAt) > idle {
-		_, _ = s.q().SessionDelete(ctx, h)
+		s.dropInvalidSession(ctx, h)
 		return nil, ErrSessionInvalid
 	}
 	if !background && now.Sub(sess.LastSeenAt) > time.Minute {
-		_ = s.q().SessionTouch(ctx, store.SessionTouchParams{IDHash: h, LastSeenAt: now})
+		besteffort.Do(ctx, besteffort.OpHousekeeping, s.q().SessionTouch(ctx, store.SessionTouchParams{IDHash: h, LastSeenAt: now}), "kind", "session_touch")
 		sess.LastSeenAt = now
 	}
 	return sess, nil
+}
+
+// dropInvalidSession removes a session that was just refused. The refusal stands either way.
+func (s *Service) dropInvalidSession(ctx context.Context, h []byte) {
+	_, err := s.q().SessionDelete(ctx, h)
+	besteffort.Do(ctx, besteffort.OpHousekeeping, err, "kind", "session_delete")
 }
 
 func (s *Service) idleTimeout(ctx context.Context) time.Duration {

@@ -1181,21 +1181,21 @@ export const SettingsBrandPatchSchema = /* @__PURE__ */ (() =>
     name: z.string().min(1).max(80).optional(),
     logo: z.string().max(262144).optional(),
     primary: z.string().max(7).regex(new RegExp('^$|^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$')).optional(),
-  }))();
+  }).nullable())();
 
 export const SettingsPasswordPolicyPatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     min_length: z.int().min(8).max(128).optional(),
     check_breached: z.boolean().optional(),
     max_age_days: z.int().min(0).max(3650).optional(),
-  }))();
+  }).nullable())();
 
 export const SettingsSessionPatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     idle_timeout_seconds: z.int().min(60).max(86400).optional(),
     absolute_timeout_seconds: z.int().min(300).max(604800).optional(),
     mfa_required: z.boolean().optional(),
-  }))();
+  }).nullable())();
 
 export const SettingsSmtpPatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
@@ -1204,7 +1204,7 @@ export const SettingsSmtpPatchSchema = /* @__PURE__ */ (() =>
     username: z.string().max(256).optional(),
     from: z.union([z.email().max(254), z.string().max(0)]).optional(),
     tls_mode: z.enum(['starttls', 'tls', 'none']).optional(),
-  }))();
+  }).nullable())();
 
 export const SettingsMessagePatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
@@ -1217,30 +1217,30 @@ export const SettingsBannerPatchSchema = /* @__PURE__ */ (() =>
     enabled: z.boolean().optional(),
     level: z.enum(['info', 'warning', 'critical']).optional(),
     message: SettingsMessagePatchSchema.optional(),
-  }))();
+  }).nullable())();
 
 export const SettingsMaintenancePatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     enabled: z.boolean().optional(),
     message: SettingsMessagePatchSchema.optional(),
-  }))();
+  }).nullable())();
 
 export const SettingsAuditPatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     retention_months: z.int().min(1).max(120).optional(),
     tamper_evidence: z.boolean().optional(),
     forward: z.boolean().optional(),
-  }))();
+  }).nullable())();
 
 export const SettingsPrivacyPatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     notice_enabled: z.boolean().optional(),
-  }))();
+  }).nullable())();
 
 export const SettingsMcpPatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
     is_enabled: z.boolean().optional(),
-  }))();
+  }).nullable())();
 
 export const SettingsCorePatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
@@ -1257,7 +1257,7 @@ export const SettingsCorePatchSchema = /* @__PURE__ */ (() =>
 
 export const SettingsPoliciesPatchSchema = /* @__PURE__ */ (() =>
   z.strictObject({
-    inactive_lock_days: z.int().min(0).max(3650).optional(),
+    inactive_lock_days: z.int().min(0).max(3650).nullable().optional(),
   }))();
 
 export const SettingsPatchSchema = /* @__PURE__ */ (() =>

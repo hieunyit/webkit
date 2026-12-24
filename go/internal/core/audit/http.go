@@ -88,7 +88,7 @@ func filterHash(f Filter) string {
 }
 
 func (s *Service) signCursor(p cursorPayload) string {
-	b, _ := json.Marshal(p)
+	b, _ := json.Marshal(p) //nolint:errcheck // the cursor payload (strings, ids, a database timestamp) always marshals
 	mac := hmac.New(sha256.New, pagination.KeyFor("audit"))
 	mac.Write(b)
 	sig := mac.Sum(nil)[:16]

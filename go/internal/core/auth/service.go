@@ -4,6 +4,8 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/netip"
 	"net/url"
@@ -20,6 +22,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
+	"github.com/hieunyit/webkit/go/internal/platform/securepolicy"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
@@ -89,10 +92,10 @@ func NewService(db *pgxpool.Pool, tx module.TxRunner, cfg Config, log *slog.Logg
 		cfg.CookieName = "__Host-session"
 	}
 	if cfg.IdleTimeout == 0 {
-		cfg.IdleTimeout = 30 * time.Minute
+		cfg.IdleTimeout = securepolicy.IdleTimeout
 	}
 	if cfg.AbsTimeout == 0 {
-		cfg.AbsTimeout = 12 * time.Hour
+		cfg.AbsTimeout = securepolicy.AbsTimeout
 	}
 	if cfg.PersonalTokenMaxDays <= 0 {
 		cfg.PersonalTokenMaxDays = MaxUserTokenDays
@@ -182,6 +185,16 @@ type ReqMeta struct {
 	RequestID string
 }
 
+// unreadableSetting reports whether err means the stored value of key cannot be decoded, and records it if so.
+func (s *Service) unreadableSetting(ctx context.Context, key string, err error) bool {
+	var typeErr *json.UnmarshalTypeError
+	var syntaxErr *json.SyntaxError
+	if !errors.As(err, &typeErr) && !errors.As(err, &syntaxErr) {
+		return false
+	}
+	return besteffort.Do(wklog.WithLogger(ctx, s.Log), besteffort.OpStoredDecode, err, "kind", key)
+}
+
 // sessionPolicy is the effective core.session setting: DB override (System page) > webkit.yaml policies.* > default.
 type sessionPolicy struct {
 	IdleSeconds     int  `json:"idle_timeout_seconds"`
@@ -193,8 +206,15 @@ func (s *Service) sessionPolicy(ctx context.Context) sessionPolicy {
 	p := sessionPolicy{IdleSeconds: int(s.Cfg.IdleTimeout / time.Second), AbsoluteSeconds: int(s.Cfg.AbsTimeout / time.Second), MFARequired: s.Cfg.MFARequired}
 	if s.Settings != nil {
 		v := p // fields missing in the stored JSON keep the yaml value
-		if err := s.Settings.GetInto(ctx, "core.session", &v); err == nil {
+		err := s.Settings.GetInto(ctx, "core.session", &v)
+		switch {
+		case err == nil:
 			p = v
+		case s.unreadableSetting(ctx, "core.session", err):
+			// What the administrator stored is unknown: take the secure side, not what yaml says.
+			p.MFARequired = true
+			p.IdleSeconds = int(securepolicy.Stricter(s.Cfg.IdleTimeout, securepolicy.IdleTimeout) / time.Second)
+			p.AbsoluteSeconds = int(securepolicy.Stricter(s.Cfg.AbsTimeout, securepolicy.AbsTimeout) / time.Second)
 		}
 	}
 	return p
@@ -212,7 +232,9 @@ func (s *Service) passwordPolicy(ctx context.Context) (PolicyConfig, *Bloom) {
 			CheckBreached bool `json:"check_breached"`
 		}
 		v.CheckBreached = true
-		if err := s.Settings.GetInto(ctx, "core.password_policy", &v); err == nil {
+		err := s.Settings.GetInto(ctx, "core.password_policy", &v)
+		switch {
+		case err == nil:
 			if v.MinLength >= 8 {
 				pol.MinWithoutMFA = v.MinLength
 				if pol.MinWithMFA > v.MinLength {
@@ -222,6 +244,11 @@ func (s *Service) passwordPolicy(ctx context.Context) (PolicyConfig, *Bloom) {
 			if !v.CheckBreached {
 				bloom = nil
 			}
+		case s.unreadableSetting(ctx, "core.password_policy", err):
+			// The stricter of yaml and the built-in rules; the breached-password check stays on.
+			def := DefaultPolicy(pol.SystemName)
+			pol.MinWithMFA = max(pol.MinWithMFA, def.MinWithMFA)
+			pol.MinWithoutMFA = max(pol.MinWithoutMFA, def.MinWithoutMFA)
 		}
 	}
 	return pol, bloom

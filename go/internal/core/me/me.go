@@ -17,6 +17,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/auth"
 	"github.com/hieunyit/webkit/go/internal/core/me/store"
 	"github.com/hieunyit/webkit/go/internal/core/rbac"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
 	"github.com/hieunyit/webkit/go/module"
@@ -239,8 +240,7 @@ func (m *Module) prefs(ctx context.Context, id uuid.UUID) (map[string]any, int64
 	}
 	d := map[string]any{"timezone": "Asia/Ho_Chi_Minh", "date_format": "dd/mm/yyyy", "theme": "system", "table_density": "comfortable",
 		"landing_page": "/", "is_sidebar_collapsed": false, "table_layouts": map[string]any{}, "hidden_reports": []any{}, "notifications": map[string]any{}}
-	stored := map[string]any{}
-	_ = json.Unmarshal(r.Data, &stored)
+	stored := besteffort.Decode[map[string]any](ctx, "user_preferences.data", r.Data, "user_id", id.String())
 	for k, v := range stored {
 		d[k] = v
 	}
@@ -307,7 +307,11 @@ func (m *Module) patchPrefs(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	b, _ := json.Marshal(next)
+	b, err := json.Marshal(next)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	if len(b) > 64<<10 {
 		httpx.Fail(w, r, apierr.New("payload_too_large"))
 		return
@@ -623,7 +627,11 @@ func (m *Module) confirmFactor(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, err)
 		return
 	}
-	fs, _ := s.ListFactors(r.Context(), a.ID)
+	fs, err := s.ListFactors(r.Context(), a.ID)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	for _, f := range fs {
 		if f.ID == fid {
 			httpx.JSON(w, 200, f)

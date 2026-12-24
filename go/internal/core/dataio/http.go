@@ -204,7 +204,10 @@ func (m *Module) handleCreateImport(w http.ResponseWriter, r *http.Request) {
 				}
 				rowMap[colName] = val
 			}
-			rb, _ := json.Marshal(rowMap)
+			rb, err := json.Marshal(rowMap)
+			if err != nil {
+				return err
+			}
 			rows = append(rows, store.InsertImportRowsParams{ImportID: id, Line: int32(i + 2), Status: "unchanged", RawData: rb})
 		}
 		if len(rows) > 0 {
@@ -486,7 +489,11 @@ func (m *Module) handleCommitImport(w http.ResponseWriter, r *http.Request) {
 		if rec.ScopeID != nil {
 			sc = &module.ScopeRef{Module: rec.ScopeModule, Kind: rec.ScopeKind, ID: *rec.ScopeID}
 		}
-		restr, _ := store.New(m.svc.DB).GetImportTokenRestriction(r.Context(), id)
+		restr, err := store.New(m.svc.DB).GetImportTokenRestriction(r.Context(), id)
+		if err != nil { // without the restriction the re-check would be wider than the creating token
+			httpx.Fail(w, r, err)
+			return
+		}
 		if err := m.svc.recheckAuthority(r.Context(), a.ID, restr, kind.Permission(), sc); err != nil {
 			httpx.Fail(w, r, err)
 			return
@@ -503,7 +510,11 @@ func (m *Module) handleCommitImport(w http.ResponseWriter, r *http.Request) {
 	// Pre-check snapshot hash if kind supports Snapshotter -> 412 etag_mismatch immediately!
 	if kind, ok := m.svc.ImportKind(rec.Kind); ok {
 		if sn, ok := kind.(Snapshotter); ok {
-			snap, _ := store.New(m.svc.DB).GetImportSnapshot(r.Context(), id)
+			snap, err := store.New(m.svc.DB).GetImportSnapshot(r.Context(), id)
+			if err != nil {
+				httpx.Fail(w, r, err)
+				return
+			}
 			snapHash, paramsRaw := snap.SnapshotHash, snap.Params
 			if snapHash != "" {
 				var sc *module.ScopeRef
@@ -592,7 +603,11 @@ func (m *Module) handleCancelImport(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.New("invalid_state_transition"))
 		return
 	}
-	updated, _ := m.loadImport(r.Context(), id)
+	updated, err := m.loadImport(r.Context(), id)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	w.Header().Set("ETag", etag.Format(updated.Version))
 	w.Header().Set("Cache-Control", "no-store")
 	httpx.JSON(w, http.StatusOK, updated)
@@ -620,7 +635,10 @@ func (m *Module) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	var buf bytes.Buffer
 	cw := csv.NewWriter(&buf)
-	_ = cw.Write(hdr)
+	if err := cw.Write(hdr); err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	cw.Flush()
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-template.csv"`, sanitizeFilename(kindCode)))
@@ -678,7 +696,11 @@ func (m *Module) handleCreateExport(w http.ResponseWriter, r *http.Request) {
 	if body.EscapeFormulas != nil {
 		escape = *body.EscapeFormulas
 	}
-	filterB, _ := json.Marshal(body.Filter)
+	filterB, err := json.Marshal(body.Filter)
+	if err != nil {
+		httpx.Fail(w, r, err)
+		return
+	}
 	if len(filterB) == 0 || string(filterB) == "null" {
 		filterB = []byte("{}")
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/rbac"
 	"github.com/hieunyit/webkit/go/internal/core/sso/store"
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
+	logx "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/internal/platform/middleware"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/db"
@@ -237,7 +238,11 @@ func (m *Module) scimCreateUser(w http.ResponseWriter, r *http.Request) {
 		scimErr(w, 500, "", "internal")
 		return
 	}
-	res, _ := m.scimGetUserRes(r.Context(), id)
+	res, err := m.scimGetUserRes(r.Context(), id)
+	if err != nil {
+		m.scimUserErr(w, err)
+		return
+	}
 	w.Header().Set("Location", "/api/v1/scim/v2/Users/"+id.String())
 	scimJSON(w, 201, res)
 }
@@ -330,7 +335,10 @@ func (m *Module) applyUser(ctx context.Context, id uuid.UUID, name *string, emai
 // stripAccess deletes a user's role bindings and group memberships, auditing each (IAM-03).
 func (m *Module) stripAccess(ctx context.Context, tx pgx.Tx, id uuid.UUID, cause string) error {
 	q := store.New(tx)
-	if ok, _ := store.New(m.svc.DB).HasGroupTables(ctx); !ok { // iam/rbac tables not migrated (partial test schemas)
+	// A failed check must not read as "no tables": that would skip removing the access.
+	if ok, err := q.HasGroupTables(ctx); err != nil {
+		return err
+	} else if !ok { // iam/rbac tables not migrated (partial test schemas)
 		return nil
 	}
 	bs, err := q.ScimUserBindingsDelete(ctx, id)
@@ -370,7 +378,11 @@ func (m *Module) scimReplaceUser(w http.ResponseWriter, r *http.Request) {
 		m.scimUserErr(w, err)
 		return
 	}
-	res, _ := m.scimGetUserRes(r.Context(), id)
+	res, err := m.scimGetUserRes(r.Context(), id)
+	if err != nil {
+		m.scimUserErr(w, err)
+		return
+	}
 	scimJSON(w, 200, res)
 }
 
@@ -433,11 +445,15 @@ func (m *Module) scimPatchUser(w http.ResponseWriter, r *http.Request) {
 			setBool(op.Value)
 		case "displayName", "name.formatted":
 			var s string
-			_ = json.Unmarshal(op.Value, &s) // decode-ignored: a non-string leaves "", which applyUser treats as unchanged
+			if err := json.Unmarshal(op.Value, &s); err != nil {
+				s = "" // a non-string is "", which applyUser treats as unchanged
+			}
 			name = &s
 		case "userName":
 			var s string
-			_ = json.Unmarshal(op.Value, &s) // decode-ignored: a non-string leaves "", which applyUser treats as unchanged
+			if err := json.Unmarshal(op.Value, &s); err != nil {
+				s = "" // a non-string is "", which applyUser treats as unchanged
+			}
 			s = strings.ToLower(strings.TrimSpace(s))
 			email = &s
 		case "":
@@ -459,7 +475,11 @@ func (m *Module) scimPatchUser(w http.ResponseWriter, r *http.Request) {
 		m.scimUserErr(w, err)
 		return
 	}
-	res, _ := m.scimGetUserRes(r.Context(), id)
+	res, err := m.scimGetUserRes(r.Context(), id)
+	if err != nil {
+		m.scimUserErr(w, err)
+		return
+	}
 	scimJSON(w, 200, res)
 }
 
@@ -490,7 +510,11 @@ type scimFail struct {
 func (e *scimFail) Error() string { return e.msg }
 
 func (m *Module) groupsAvailable(ctx context.Context) bool {
-	ok, _ := store.New(m.svc.DB).HasGroupTables(ctx)
+	ok, err := store.New(m.svc.DB).HasGroupTables(ctx)
+	if err != nil {
+		logx.FromContext(ctx).Error("scim: cannot check the group tables", "err", err)
+		return false
+	}
 	return ok
 }
 
@@ -705,7 +729,11 @@ func (m *Module) scimCreateGroup(w http.ResponseWriter, r *http.Request) {
 		m.groupErr(w, err)
 		return
 	}
-	g, _ := groupRes(ctx, m.svc.DB, id)
+	g, err := groupRes(ctx, m.svc.DB, id)
+	if err != nil {
+		m.groupErr(w, err)
+		return
+	}
 	w.Header().Set("Location", "/api/v1/scim/v2/Groups/"+id.String())
 	scimJSON(w, 201, g)
 }
@@ -750,7 +778,11 @@ func (m *Module) scimReplaceGroup(w http.ResponseWriter, r *http.Request) {
 		m.groupErr(w, err)
 		return
 	}
-	g, _ := groupRes(ctx, m.svc.DB, id)
+	g, err := groupRes(ctx, m.svc.DB, id)
+	if err != nil {
+		m.groupErr(w, err)
+		return
+	}
 	scimJSON(w, 200, g)
 }
 
@@ -969,9 +1001,12 @@ func newID() uuid.UUID {
 
 // scimPage reads startIndex (1-based, clamped to int32 for the OFFSET) and count (default 100, max 200).
 func scimPage(q url.Values) (start, count int) {
-	start, _ = strconv.Atoi(q.Get("startIndex"))
+	start, err := strconv.Atoi(q.Get("startIndex"))
+	if err != nil {
+		start = 1
+	}
 	start = min(max(start, 1), math.MaxInt32)
-	count, err := strconv.Atoi(q.Get("count"))
+	count, err = strconv.Atoi(q.Get("count"))
 	if err != nil || count < 0 || count > 200 {
 		count = 100
 	}

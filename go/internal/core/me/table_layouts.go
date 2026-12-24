@@ -58,7 +58,11 @@ func validateTableLayouts(v any) error {
 	if !ok {
 		return apierr.Validation(apierr.Field("/table_layouts", apierr.FieldInvalidFormat, "table_layouts must be an object"))
 	}
-	if b, _ := json.Marshal(m); len(b) > maxTableLayoutsBytes {
+	b, err := json.Marshal(m)
+	if err != nil {
+		return apierr.Internal(err)
+	}
+	if len(b) > maxTableLayoutsBytes {
 		return apierr.PayloadTooLarge().WithDetail(fmt.Sprintf("table_layouts must be at most %d KB", maxTableLayoutsBytes>>10))
 	}
 	if len(m) > maxTableLayouts {

@@ -47,7 +47,11 @@ func (m *Module) elevated(w http.ResponseWriter, r *http.Request) bool {
 func (m *Module) listProviders(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for _, p := range m.cfg.Providers {
-		last, _ := store.New(m.svc.DB).IdentityLastLogin(r.Context(), p.ID)
+		last, err := store.New(m.svc.DB).IdentityLastLogin(r.Context(), p.ID)
+		if err != nil && !db.IsNoRows(err) {
+			httpx.Fail(w, r, err)
+			return
+		}
 		status := "ok"
 		if _, err := m.rt[p.ID].connect(r.Context()); err != nil {
 			status = "discovery_failed"

@@ -305,17 +305,17 @@ func (s *Service) Send(ctx context.Context, tx pgx.Tx, n module.Notification) er
 		if err != nil {
 			id = uuid.New()
 		}
-		titleB, _ := json.Marshal(n.Title)
-		bodyB, _ := json.Marshal(n.Body)
-		dataB, _ := json.Marshal(n.Data)
-		if len(titleB) == 0 {
-			titleB = []byte("{}")
+		titleB, err := json.Marshal(n.Title)
+		if err != nil {
+			return fmt.Errorf("notification title: %w", err)
 		}
-		if len(bodyB) == 0 {
-			bodyB = []byte("{}")
+		bodyB, err := json.Marshal(n.Body)
+		if err != nil {
+			return fmt.Errorf("notification body: %w", err)
 		}
-		if len(dataB) == 0 {
-			dataB = []byte("{}")
+		dataB, err := json.Marshal(n.Data)
+		if err != nil {
+			return fmt.Errorf("notification data: %w", err)
 		}
 		if err := store.New(q).InsertNotification(ctx, store.InsertNotificationParams{
 			ID: id, UserID: n.UserID, Type: n.Type, Title: titleB, Body: bodyB, Link: n.Link, Data: dataB, InApp: inApp, CreatedAt: now,
@@ -452,7 +452,10 @@ func (s *Service) HandleSendEmail(ctx context.Context, j module.Job) error {
 	}
 	var cfg SMTPConfig
 	if s.Settings != nil {
-		_ = s.Settings.GetInto(ctx, "core.smtp", &cfg)
+		// An unreadable setting must not send mail through a partly read or the fallback server.
+		if err := s.Settings.GetInto(ctx, "core.smtp", &cfg); err != nil && !errors.Is(err, module.ErrNotFound) {
+			return fmt.Errorf("smtp settings: %w", err)
+		}
 	}
 	if cfg.Host == "" && s.DefaultSMTP != nil { // setting not configured: fall back to WEBKIT_SMTP_URL
 		cfg = *s.DefaultSMTP

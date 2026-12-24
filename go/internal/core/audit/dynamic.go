@@ -196,8 +196,11 @@ func (s *Service) RunRetention(ctx context.Context, db *pgxpool.Pool, retentionM
 		if len(parts) != 4 {
 			continue
 		}
-		y, _ := strconv.Atoi(parts[2])
-		m, _ := strconv.Atoi(parts[3])
+		y, yErr := strconv.Atoi(parts[2])
+		m, mErr := strconv.Atoi(parts[3])
+		if yErr != nil || mErr != nil {
+			continue // not a monthly partition: never treat it as year 0 and drop it
+		}
 		start := time.Date(y, time.Month(m), 1, 0, 0, 0, 0, time.UTC)
 		if end := start.AddDate(0, 1, 0); !end.After(cutoff) {
 			olds = append(olds, old{name, start, end})

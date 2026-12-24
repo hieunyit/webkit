@@ -412,7 +412,11 @@ func (s *Service) notifyGroupMembersAdded(ctx context.Context, tx pgx.Tx, actor 
 		return nil
 	}
 	q := store.New(tx)
-	if hasBindings, _ := q.GroupHasActiveBindings(ctx, store.GroupHasActiveBindingsParams{GroupID: groupID, Now: s.now()}); !hasBindings {
+	hasBindings, err := q.GroupHasActiveBindings(ctx, store.GroupHasActiveBindingsParams{GroupID: groupID, Now: s.now()})
+	if err != nil {
+		return err // a failed query has aborted tx
+	}
+	if !hasBindings {
 		return nil
 	}
 	managers, err := q.ListMemberManagers(ctx, store.ListMemberManagersParams{Now: s.now(), ExceptUserID: actor.ID})

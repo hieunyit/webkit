@@ -753,6 +753,14 @@ Chi tiết: plugin-contract.md mục R.
 - **Decision (owner-delegated merge authority):** accept the signature change flagged by the Go API gate. `Observability` is an anonymous struct, so adding the `Pprof bool` field changes the field's type in the snapshot. In practice it is additive: code reading `cfg.Observability.*` keeps compiling; only a composite literal of the anonymous struct type itself would break, and no caller writes one. PR labelled `api-break-approved`.
 - **Follow-up:** give `Observability` a named type before the first tag, so later fields are additive for the gate.
 
+## 2026-12-24 (CQ-04 phần còn lại, CQ-06): errcheck `check-blank` ở gói nhạy cảm
+- **Phạm vi (mặc định CQ-Q4: siết):** `go/internal/core/(iam|auth|sso|privacy|dataio|me|audit|settings|notify|jobs)/`. `_ =` trên lỗi bị golangci-lint chặn, trừ `Rollback`, `Close` và ghi response. Ngoài phạm vi giữ như trước; lời gọi không kiểm lỗi vẫn bị báo ở mọi nơi. Không dùng `exclude-functions` vì nó bỏ qua cả lời gọi không gán. Ngoại lệ còn lại là `//nolint:errcheck` kèm lý do (không dùng trong `core/auth`).
+- **Dữ liệu đã lưu không đọc được:** giá trị dùng để quyết định thì từ chối (phiên: coi như không hợp lệ; liên kết SSO đang chờ: `invalid_state_transition`); GET cài đặt trả giá trị đang được áp dụng (phiên/mật khẩu: phía chặt; khoá khác: mặc định), ghi log và đếm `stored.decode`.
+- **Chính sách phiên/mật khẩu không đọc được:** bắt buộc MFA; thời hạn và luật mật khẩu lấy giá trị chặt hơn giữa yaml và mặc định trong mã (idle 30 phút, tuyệt đối 12 giờ, tối thiểu 8/15, giữ kiểm mật khẩu lộ lọt).
+- **Sửa qua API:** patch object được gộp lên đúng giá trị GET đang trả khi giá trị lưu không đọc được (phiên/mật khẩu: phía chặt; khoá khác: mặc định), nên patch một phần từ trang System không ghi ra chính sách lỏng hơn; patch không phải object thay thế giá trị; `null` xoá override.
+- **Hợp đồng API (api-break-approved):** các schema `Settings*Patch` nhận `null` (xoá giá trị đã lưu). Phía TypeScript, `Settings*PatchSchema` của `@hieunyit/webkit-core` đổi từ `ZodObject` sang `ZodNullable<ZodObject>` (`inactive_lock_days` thành nullable): mã gọi `.shape` cần `.unwrap().shape`. Phía HTTP là nới rộng, không phá vỡ client.
+- **Claim nhóm của IdP sai dạng** (không phải mảng chuỗi): không cấp nhóm nào, không lấy phần giải mã được; đăng nhập vẫn tiếp tục như trước để IdP gửi một chuỗi đơn không khoá người dùng.
+
 ## 2026-12-24 (S6, owner): thu hồi runner theo quyền manage trên scope
 - **Quyết định owner:** giữ nguyên hành vi revoke runner: ai có `<plugin>:manage` trên scope thì thu hồi được mọi runner trong scope đó, không kiểm người sở hữu runner. Lý do: gỡ ngay máy bị lộ hoặc máy của người nghỉ việc mà không cần chủ sở hữu.
 - **Cùng đợt:** `core_api.human_require` kiểm thêm `scope_module` của proof bằng plugin gọi (defence in depth, migration `202612290701`, giữ chữ ký).

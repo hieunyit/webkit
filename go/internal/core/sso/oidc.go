@@ -15,6 +15,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
+
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 )
 
 var allowedAlgs = []string{oidc.RS256, oidc.ES256, oidc.PS256} // none and HS* are rejected (SSO-03)
@@ -50,7 +52,9 @@ func (r *runtime) connect(ctx context.Context) (*oidc.Provider, error) {
 		JWKS       string `json:"jwks_uri"`
 		ISSParam   bool   `json:"authorization_response_iss_parameter_supported"`
 	}
-	_ = p.Claims(&d)
+	if err := p.Claims(&d); err != nil {
+		return nil, fmt.Errorf("OIDC discovery document: %w", err)
+	}
 	endpoint := p.Endpoint()
 	for name, raw := range map[string]string{"authorization": endpoint.AuthURL, "token": endpoint.TokenURL, "jwks": d.JWKS} {
 		if err := validateOIDCEndpoint(raw, r.p.AllowInsecure); err != nil {
@@ -156,13 +160,22 @@ type Claims struct {
 	Raw           json.RawMessage `json:"-"`
 }
 
-func (c Claims) groups(claim string) []string {
+// groups reads the groups claim. A claim that is not a list of strings grants no group at all: the part of it that
+// happened to decode is not used.
+func (c Claims) groups(ctx context.Context, claim string) []string {
 	var m map[string]json.RawMessage
 	if json.Unmarshal(c.Raw, &m) != nil {
 		return nil
 	}
+	raw, ok := m[claim]
+	if !ok {
+		return nil
+	}
 	var g []string
-	_ = json.Unmarshal(m[claim], &g)
+	if err := json.Unmarshal(raw, &g); err != nil {
+		besteffort.Do(ctx, besteffort.OpStoredDecode, err, "kind", "sso.groups_claim")
+		return nil
+	}
 	return g
 }
 

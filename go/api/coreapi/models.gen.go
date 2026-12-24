@@ -3397,7 +3397,7 @@ type SettingsAudit struct {
 	TamperEvidence  bool `json:"tamper_evidence"`
 }
 
-// SettingsAuditPatch Merge-patch của core.audit (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+// SettingsAuditPatch Merge-patch của core.audit (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 type SettingsAuditPatch struct {
 	// Forward Chuyển bản sao sự kiện sang SIEM
 	Forward         *bool `json:"forward,omitempty"`
@@ -3417,7 +3417,7 @@ type SettingsBanner struct {
 // SettingsBannerLevel defines model for SettingsBanner.Level.
 type SettingsBannerLevel string
 
-// SettingsBannerPatch Merge-patch của core.banner (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+// SettingsBannerPatch Merge-patch của core.banner (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 type SettingsBannerPatch struct {
 	Enabled *bool                     `json:"enabled,omitempty"`
 	Level   *SettingsBannerPatchLevel `json:"level,omitempty"`
@@ -3436,7 +3436,7 @@ type SettingsBrand struct {
 	Primary string `json:"primary"`
 }
 
-// SettingsBrandPatch Merge-patch của core.brand (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+// SettingsBrandPatch Merge-patch của core.brand (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 type SettingsBrandPatch struct {
 	Logo    *string `json:"logo,omitempty"`
 	Name    *string `json:"name,omitempty"`
@@ -3473,33 +3473,33 @@ type SettingsCore struct {
 	Smtp SettingsSmtp `json:"smtp"`
 }
 
-// SettingsCorePatch Merge-patch của mục core: chỉ gửi khoá cần đổi.
+// SettingsCorePatch Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định.
 type SettingsCorePatch struct {
-	// Audit Merge-patch của core.audit (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	// Audit Merge-patch của core.audit (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 	Audit *SettingsAuditPatch `json:"audit,omitempty"`
 
-	// Banner Merge-patch của core.banner (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	// Banner Merge-patch của core.banner (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 	Banner *SettingsBannerPatch `json:"banner,omitempty"`
 
-	// Brand Merge-patch của core.brand (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	// Brand Merge-patch của core.brand (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 	Brand *SettingsBrandPatch `json:"brand,omitempty"`
 
-	// Maintenance Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	// Maintenance Merge-patch của core.maintenance (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 	Maintenance *SettingsMaintenancePatch `json:"maintenance,omitempty"`
 
 	// Mcp Merge-patch của core.mcp.
 	Mcp *SettingsMcpPatch `json:"mcp,omitempty"`
 
-	// PasswordPolicy Merge-patch của core.password_policy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	// PasswordPolicy Merge-patch của core.password_policy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 	PasswordPolicy *SettingsPasswordPolicyPatch `json:"password_policy,omitempty"`
 
-	// Privacy Merge-patch của core.privacy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	// Privacy Merge-patch của core.privacy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 	Privacy *SettingsPrivacyPatch `json:"privacy,omitempty"`
 
-	// Session Merge-patch của core.session (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	// Session Merge-patch của core.session (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 	Session *SettingsSessionPatch `json:"session,omitempty"`
 
-	// Smtp Merge-patch của core.smtp (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+	// Smtp Merge-patch của core.smtp (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 	Smtp *SettingsSmtpPatch `json:"smtp,omitempty"`
 }
 
@@ -3511,7 +3511,7 @@ type SettingsMaintenance struct {
 	Message SettingsMessage `json:"message"`
 }
 
-// SettingsMaintenancePatch Merge-patch của core.maintenance (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+// SettingsMaintenancePatch Merge-patch của core.maintenance (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 type SettingsMaintenancePatch struct {
 	Enabled *bool `json:"enabled,omitempty"`
 
@@ -3554,7 +3554,7 @@ type SettingsPasswordPolicy struct {
 	MinLength int `json:"min_length"`
 }
 
-// SettingsPasswordPolicyPatch Merge-patch của core.password_policy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+// SettingsPasswordPolicyPatch Merge-patch của core.password_policy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 type SettingsPasswordPolicyPatch struct {
 	// CheckBreached Kiểm mật khẩu lộ lọt
 	CheckBreached *bool `json:"check_breached,omitempty"`
@@ -3568,10 +3568,10 @@ type SettingsPasswordPolicyPatch struct {
 
 // SettingsPatch Merge-patch theo mục, ví dụ {"core": {"session": {"idle_timeout_seconds": 900}}}. Khoá của core và policies kiểm theo schema dưới đây; mục của module kiểm ở server theo JSON Schema của SettingDef (422 kèm pointer).
 type SettingsPatch struct {
-	// Core Merge-patch của mục core: chỉ gửi khoá cần đổi.
+	// Core Merge-patch của mục core: chỉ gửi khoá cần đổi; null xoá giá trị đã lưu, khoá trở về mặc định.
 	Core *SettingsCorePatch `json:"core,omitempty"`
 
-	// Policies Merge-patch của mục policies.
+	// Policies Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định.
 	Policies             *SettingsPoliciesPatch    `json:"policies,omitempty"`
 	AdditionalProperties map[string]map[string]any `json:"-"`
 }
@@ -3582,7 +3582,7 @@ type SettingsPolicies struct {
 	InactiveLockDays int `json:"inactive_lock_days"`
 }
 
-// SettingsPoliciesPatch Merge-patch của mục policies.
+// SettingsPoliciesPatch Merge-patch của mục policies; null xoá giá trị đã lưu, khoá trở về mặc định.
 type SettingsPoliciesPatch struct {
 	// InactiveLockDays IAM-11; 0 là tắt (nới, SET-03)
 	InactiveLockDays *int `json:"inactive_lock_days,omitempty"`
@@ -3593,7 +3593,7 @@ type SettingsPrivacy struct {
 	NoticeEnabled bool `json:"notice_enabled"`
 }
 
-// SettingsPrivacyPatch Merge-patch của core.privacy (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+// SettingsPrivacyPatch Merge-patch của core.privacy (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 type SettingsPrivacyPatch struct {
 	NoticeEnabled *bool `json:"notice_enabled,omitempty"`
 }
@@ -3607,7 +3607,7 @@ type SettingsSession struct {
 	MfaRequired bool `json:"mfa_required"`
 }
 
-// SettingsSessionPatch Merge-patch của core.session (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+// SettingsSessionPatch Merge-patch của core.session (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 type SettingsSessionPatch struct {
 	AbsoluteTimeoutSeconds *int `json:"absolute_timeout_seconds,omitempty"`
 	IdleTimeoutSeconds     *int `json:"idle_timeout_seconds,omitempty"`
@@ -3647,7 +3647,7 @@ type SettingsSmtp_From struct {
 // SettingsSmtpTlsMode none chỉ được khi app.deploy_env=dev (SEC-18)
 type SettingsSmtpTlsMode string
 
-// SettingsSmtpPatch Merge-patch của core.smtp (mọi trường tuỳ chọn; null không được nhận vì sau khi gộp mọi trường đều bắt buộc).
+// SettingsSmtpPatch Merge-patch của core.smtp (mọi trường tuỳ chọn; gửi null cho cả khoá thì xoá giá trị đã lưu và khoá về mặc định).
 type SettingsSmtpPatch struct {
 	// From Địa chỉ gửi (chỉ địa chỉ, không kèm tên hiển thị); rỗng = mặc định
 	From *SettingsSmtpPatch_From `json:"from,omitempty"`

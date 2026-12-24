@@ -16,6 +16,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	"github.com/hieunyit/webkit/go/internal/platform/securepolicy"
 )
 
 // Argon2id parameters (AUTH-03): m = 19 MiB, t = 2, p = 1. They live inside the PHC string so they can change later.
@@ -113,7 +114,13 @@ func VerifyPassword(pw, encoded string) bool {
 
 // dummyHash is verified when the account does not exist so timing matches a real check (AUTH-05).
 // NewService computes it, so no request pays for the first evaluation; a process without the service never does.
-var dummyHash = sync.OnceValue(func() string { h, _ := HashPassword("dummy-password-for-timing"); return h })
+var dummyHash = sync.OnceValue(func() string {
+	h, err := HashPassword("dummy-password-for-timing")
+	if err != nil {
+		panic("auth: dummy password hash: " + err.Error()) // an empty hash would make unknown accounts answer faster
+	}
+	return h
+})
 
 // PolicyConfig are the password rules of AUTH-03 (limits editable on the System page).
 type PolicyConfig struct {
@@ -124,7 +131,7 @@ type PolicyConfig struct {
 }
 
 func DefaultPolicy(system string) PolicyConfig {
-	return PolicyConfig{MinWithMFA: 8, MinWithoutMFA: 15, Max: 128, SystemName: system}
+	return PolicyConfig{MinWithMFA: securepolicy.MinWithMFA, MinWithoutMFA: securepolicy.MinWithoutMFA, Max: 128, SystemName: system}
 }
 
 // Check returns "" when ok, or a field error code: too_short, too_long, breached_password, weak_password.

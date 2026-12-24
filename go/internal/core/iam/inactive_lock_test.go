@@ -195,7 +195,10 @@ func TestCOR04_InactiveLockDaysValidation(t *testing.T) {
 	}
 	svc := smod.Service()
 	for v, ok := range map[float64]bool{0: true, 8: true, 90: true, 3650: true, -1: false, 1: false, 7: false, 3651: false} {
-		_, errs := svc.MergeAndValidate(context.Background(), "/policies/inactive_lock_days", "policies.inactive_lock_days", v)
+		_, errs, err := svc.MergeAndValidate(context.Background(), "/policies/inactive_lock_days", "policies.inactive_lock_days", v)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if (len(errs) == 0) != ok {
 			t.Errorf("inactive_lock_days=%v: errors %v, want ok=%v", v, errs, ok)
 		}

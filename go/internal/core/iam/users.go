@@ -398,7 +398,11 @@ func (s *Service) insertInvitedUserTx(ctx context.Context, tx pgx.Tx, actor modu
 	q := store.New(tx)
 	isSuper := false
 	for _, rb := range in.RoleBindings {
-		if code, _ := q.GetRoleCode(ctx, rb.RoleID); code == rbac.RoleSuperAdmin {
+		code, err := q.GetRoleCode(ctx, rb.RoleID)
+		if err != nil && !db.IsNoRows(err) { // an unknown role is refused by the binding's foreign key
+			return uuid.Nil, "", err
+		}
+		if code == rbac.RoleSuperAdmin {
 			isSuper = true
 		}
 	}
@@ -622,7 +626,11 @@ func (s *Service) insertInvitedUsersTx(ctx context.Context, tx pgx.Tx, actor mod
 		for _, rb := range in.RoleBindings {
 			code, ok := roleCodes[rb.RoleID]
 			if !ok {
-				code, _ = q.GetRoleCode(ctx, rb.RoleID)
+				var err error
+				code, err = q.GetRoleCode(ctx, rb.RoleID)
+				if err != nil && !db.IsNoRows(err) {
+					return nil, nil, err
+				}
 				roleCodes[rb.RoleID] = code
 			}
 			if code == rbac.RoleSuperAdmin {

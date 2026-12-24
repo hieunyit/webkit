@@ -326,7 +326,10 @@ func (s *Service) BeginWebAuthnRegistration(ctx context.Context, userID uuid.UUI
 	if err = s.q().FactorInsertWebAuthn(ctx, store.FactorInsertWebAuthnParams{ID: id, UserID: userID, Label: label}); err != nil {
 		return uuid.Nil, nil, nil, err
 	}
-	b, _ := json.Marshal(sd)
+	b, err := json.Marshal(sd)
+	if err != nil {
+		return uuid.Nil, nil, nil, err
+	}
 	return id, opts, b, nil
 }
 
@@ -351,7 +354,10 @@ func (s *Service) FinishWebAuthnRegistration(ctx context.Context, userID, factor
 	if err != nil {
 		return apierr.InvalidRequest("Invalid attestation")
 	}
-	cj, _ := json.Marshal(cred)
+	cj, err := json.Marshal(cred)
+	if err != nil {
+		return err
+	}
 	return s.Tx.WithTx(ctx, func(tx pgx.Tx) error {
 		q := store.New(tx)
 		// First, so a factor that is gone or belongs to someone else never gets a credential.
@@ -394,7 +400,10 @@ func (s *Service) BeginWebAuthnLogin(ctx context.Context, userID uuid.UUID) (*pr
 	if err != nil {
 		return nil, nil, err
 	}
-	b, _ := json.Marshal(sd)
+	b, err := json.Marshal(sd)
+	if err != nil {
+		return nil, nil, err
+	}
 	return opts, b, nil
 }
 
@@ -424,7 +433,10 @@ func (s *Service) VerifyWebAuthn(ctx context.Context, userID uuid.UUID, sessionD
 		s.Log.Warn("passkey refused: signature counter went backwards, the authenticator may be cloned", "user_id", userID)
 		return false, nil
 	}
-	cj, _ := json.Marshal(cred)
+	cj, err := json.Marshal(cred)
+	if err != nil {
+		return false, err
+	}
 	err = s.q().WebAuthnCredentialUpdate(ctx, store.WebAuthnCredentialUpdateParams{CredentialID: cred.ID, Credential: cj})
 	return err == nil, err
 }

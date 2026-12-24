@@ -116,7 +116,9 @@ func NewForwarder(cfg ForwardConfig, dbtx store.DBTX) (*Forwarder, error) {
 		return nil, err
 	}
 	f := &Forwarder{cfg: cfg, db: dbtx, out: os.Stdout, sleep: sleepCtx}
-	f.host, _ = os.Hostname()
+	if h, err := os.Hostname(); err == nil {
+		f.host = h
+	}
 	if cfg.Destination != "stdout" {
 		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: !cfg.TLSVerify} // #nosec G402 -- opt-out documented, default verifies
 		if cfg.CAFile != "" {
@@ -124,8 +126,8 @@ func NewForwarder(cfg ForwardConfig, dbtx store.DBTX) (*Forwarder, error) {
 			if err != nil {
 				return nil, fmt.Errorf("audit.forward_ca_file: %w", err)
 			}
-			pool, _ := x509.SystemCertPool()
-			if pool == nil {
+			pool, err := x509.SystemCertPool()
+			if err != nil || pool == nil {
 				pool = x509.NewCertPool()
 			}
 			if !pool.AppendCertsFromPEM(pem) {

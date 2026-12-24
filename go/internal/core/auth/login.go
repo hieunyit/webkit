@@ -255,7 +255,7 @@ func (s *Service) activate(ctx context.Context, sess *Session, amr []string, met
 		return "", nil, err
 	}
 	if u.Status != "active" {
-		_ = s.DeleteSession(ctx, sess.IDHash)
+		besteffort.Do(ctx, besteffort.OpHousekeeping, s.DeleteSession(ctx, sess.IDHash), "kind", "session_delete")
 		return "", nil, apierr.New("account_locked")
 	}
 	raw, ns, err := s.RotateSession(ctx, sess, StateActive, amr, meta)
@@ -290,13 +290,19 @@ func (s *Service) StartWebAuthnChallenge(ctx context.Context, sess *Session) (an
 	if err != nil {
 		return nil, err
 	}
-	b, _ := json.Marshal(map[string]json.RawMessage{"webauthn_login": sd})
+	b, err := json.Marshal(map[string]json.RawMessage{"webauthn_login": sd})
+	if err != nil {
+		return nil, err
+	}
 	return opts, s.q().SessionMergePending(ctx, store.SessionMergePendingParams{IDHash: sess.IDHash, Patch: b})
 }
 
 // SetPending merges keys into the session's pending data.
 func (s *Service) SetPending(ctx context.Context, sess *Session, kv map[string]any) error {
-	b, _ := json.Marshal(kv)
+	b, err := json.Marshal(kv)
+	if err != nil {
+		return err
+	}
 	return s.q().SessionMergePending(ctx, store.SessionMergePendingParams{IDHash: sess.IDHash, Patch: b})
 }
 
@@ -311,7 +317,9 @@ func (s *Service) EnrollMFA(ctx context.Context, sess *Session) (uri, secret str
 	if err != nil {
 		return "", "", err
 	}
-	_ = s.q().FactorDeletePendingTOTP(ctx, u.ID)
+	if err := s.q().FactorDeletePendingTOTP(ctx, u.ID); err != nil {
+		return "", "", err
+	}
 	_, uri, secret, err = s.CreateTOTPFactor(ctx, s.DB, u.ID, u.Email, "Authenticator")
 	return
 }
@@ -366,7 +374,9 @@ func (s *Service) Reauthenticate(ctx context.Context, sess *Session, in MFAInput
 	case len(in.WebAuthn) > 0:
 		ok, err = s.VerifyWebAuthn(ctx, sess.UserID, sess.Pending["webauthn_login"], in.WebAuthn)
 		// SEC-REV L4: the challenge is single-use whatever the outcome.
-		_ = s.SetPending(ctx, sess, map[string]any{"webauthn_login": nil})
+		if e := s.SetPending(ctx, sess, map[string]any{"webauthn_login": nil}); e != nil {
+			return time.Time{}, e // the challenge could not be spent: nothing is granted on it
+		}
 	case in.RecoveryCode != "":
 		ok, err = s.VerifyRecovery(ctx, sess.UserID, in.RecoveryCode)
 	case in.Code != "":

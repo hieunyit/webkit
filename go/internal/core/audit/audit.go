@@ -839,7 +839,8 @@ func (s *Service) verifyRow(r store.ChainForVerifyPageRow, epoch int64, anonymiz
 	// Changes that cannot be decoded cannot be checked against the hash: they are a mismatch.
 	var chMap any
 	readable := len(r.Changes) == 0 || json.Unmarshal(r.Changes, &chMap) == nil
-	canon, _ := CanonicalJSON(chMap)
+	canon, err := CanonicalJSON(chMap)
+	readable = readable && err == nil
 	keys := s.verifyKeys()
 	hashMatched := false
 	if r.Seq >= epoch { // keyed hash over every column; the epoch is fixed by migration, read-only for the app

@@ -510,32 +510,32 @@ const SessionItemSchema: z.ZodObject<{ id: z.ZodUUID; created_at: z.ZodISODateTi
 const SessionSchema: z.ZodObject<…>
 type SessionSeed = Pick<SessionInfo, 'id' | 'status' | 'csrf_token'> & Partial<SessionInfo>
 type SessionState = SessionInfo['status']
-const SettingsAuditPatchSchema: z.ZodObject<{ retention_months: z.ZodOptional<z.ZodInt>; tamper_evidence: z.ZodOptional<z.ZodBoolean>; forward: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const SettingsAuditPatchSchema: z.ZodNullable<z.ZodObject<{ retention_months: z.ZodOptional<z.ZodInt>; tamper_evidence: z.ZodOptional<z.ZodBoolean>; forward: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>>
 const SettingsAuditSchema: z.ZodObject<{ retention_months: z.ZodInt; tamper_evidence: z.ZodBoolean; forward: z.ZodBoolean; }, z.core.$strict>
-const SettingsBannerPatchSchema: z.ZodObject<…>
+const SettingsBannerPatchSchema: z.ZodNullable<…>
 const SettingsBannerSchema: z.ZodObject<{ enabled: z.ZodBoolean; level: z.ZodEnum<{ info: "info"; warning: "warning"; critical: "critical"; }>; message: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>; }, z.core.$strict>
-const SettingsBrandPatchSchema: z.ZodObject<{ name: z.ZodOptional<z.ZodString>; logo: z.ZodOptional<z.ZodString>; primary: z.ZodOptional<z.ZodString>; }, z.core.$strict>
+const SettingsBrandPatchSchema: z.ZodNullable<z.ZodObject<{ name: z.ZodOptional<z.ZodString>; logo: z.ZodOptional<z.ZodString>; primary: z.ZodOptional<z.ZodString>; }, z.core.$strict>>
 const SettingsBrandSchema: z.ZodObject<{ name: z.ZodString; logo: z.ZodString; primary: z.ZodString; }, z.core.$strict>
 const SettingsCorePatchSchema: z.ZodObject<…>
 const SettingsCoreSchema: z.ZodObject<…>
-const SettingsMaintenancePatchSchema: z.ZodObject<{ enabled: z.ZodOptional<z.ZodBoolean>; message: z.ZodOptional<z.ZodObject<{ vi: z.ZodOptional<z.ZodString>; en: z.ZodOptional<z.ZodString>; }, z.core.$strict>>; }, z.core.$strict>
+const SettingsMaintenancePatchSchema: z.ZodNullable<z.ZodObject<{ enabled: z.ZodOptional<z.ZodBoolean>; message: z.ZodOptional<z.ZodObject<{ vi: z.ZodOptional<z.ZodString>; en: z.ZodOptional<z.ZodString>; }, z.core.$strict>>; }, z.core.$strict>>
 const SettingsMaintenanceSchema: z.ZodObject<{ enabled: z.ZodBoolean; message: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>; }, z.core.$strict>
-const SettingsMcpPatchSchema: z.ZodObject<{ is_enabled: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const SettingsMcpPatchSchema: z.ZodNullable<z.ZodObject<{ is_enabled: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>>
 const SettingsMcpSchema: z.ZodObject<{ is_enabled: z.ZodBoolean; }, z.core.$strict>
 const SettingsMessagePatchSchema: z.ZodObject<{ vi: z.ZodOptional<z.ZodString>; en: z.ZodOptional<z.ZodString>; }, z.core.$strict>
 const SettingsMessageSchema: z.ZodObject<{ vi: z.ZodString; en: z.ZodString; }, z.core.$strict>
-const SettingsPasswordPolicyPatchSchema: z.ZodObject<{ min_length: z.ZodOptional<z.ZodInt>; check_breached: z.ZodOptional<z.ZodBoolean>; max_age_days: z.ZodOptional<z.ZodInt>; }, z.core.$strict>
+const SettingsPasswordPolicyPatchSchema: z.ZodNullable<z.ZodObject<{ min_length: z.ZodOptional<z.ZodInt>; check_breached: z.ZodOptional<z.ZodBoolean>; max_age_days: z.ZodOptional<z.ZodInt>; }, z.core.$strict>>
 const SettingsPasswordPolicySchema: z.ZodObject<{ min_length: z.ZodInt; check_breached: z.ZodBoolean; max_age_days: z.ZodInt; }, z.core.$strict>
 const SettingsPatchSchema: z.ZodObject<…>
-const SettingsPoliciesPatchSchema: z.ZodObject<{ inactive_lock_days: z.ZodOptional<z.ZodInt>; }, z.core.$strict>
+const SettingsPoliciesPatchSchema: z.ZodObject<{ inactive_lock_days: z.ZodOptional<z.ZodNullable<z.ZodInt>>; }, z.core.$strict>
 const SettingsPoliciesSchema: z.ZodObject<{ inactive_lock_days: z.ZodInt; }, z.core.$strict>
-const SettingsPrivacyPatchSchema: z.ZodObject<{ notice_enabled: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const SettingsPrivacyPatchSchema: z.ZodNullable<z.ZodObject<{ notice_enabled: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>>
 const SettingsPrivacySchema: z.ZodObject<{ notice_enabled: z.ZodBoolean; }, z.core.$strict>
 const SettingsSchema: z.ZodObject<…>
-const SettingsSessionPatchSchema: z.ZodObject<{ idle_timeout_seconds: z.ZodOptional<z.ZodInt>; absolute_timeout_seconds: z.ZodOptional<z.ZodInt>; mfa_required: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>
+const SettingsSessionPatchSchema: z.ZodNullable<z.ZodObject<{ idle_timeout_seconds: z.ZodOptional<z.ZodInt>; absolute_timeout_seconds: z.ZodOptional<z.ZodInt>; mfa_required: z.ZodOptional<z.ZodBoolean>; }, z.core.$strict>>
 const SettingsSessionSchema: z.ZodObject<{ idle_timeout_seconds: z.ZodInt; absolute_timeout_seconds: z.ZodInt; mfa_required: z.ZodBoolean; }, z.core.$strict>
 const SettingsSmtpInputSchema: z.ZodObject<{ host: z.ZodString; username: z.ZodString; port: z.ZodInt; from: z.ZodUnion<readonly [ z.ZodEmail, z.ZodString ]>; tls_mode: z.ZodEnum<{ starttls: "starttls"; tls: "tls"; none: "none"; }>; }, z.core.$strict>
-const SettingsSmtpPatchSchema: z.ZodObject<…>
+const SettingsSmtpPatchSchema: z.ZodNullable<…>
 const SettingsSmtpSchema: z.ZodObject<…>
 function Slot(_: SlotProps): React.JSX.Element | null
 interface SlotContribution
