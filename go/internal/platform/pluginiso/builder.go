@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/internal/plugins"
 	"github.com/hieunyit/webkit/go/module"
@@ -106,6 +107,7 @@ func (b *Builder) BuildWith(ctx context.Context, id string, m *module.PluginMani
 	d.DB, d.Tx = pool, db.Tx{Pool: pool}
 	// P7 (review C2): the core audit service is captured by a closure, never stored in a field a plugin can reach.
 	d.Audit = auditFunc(func(ctx context.Context, tx pgx.Tx, e module.AuditEntry) error {
+		auditport.NoteQueued(tx) // DrainingTx chains it after the commit
 		return auditor.InTxPlugin(ctx, tx, id, e)
 	})
 	ev := Events{ID: id, Pool: pool}

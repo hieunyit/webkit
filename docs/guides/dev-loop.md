@@ -61,21 +61,20 @@ Migration đã phát hành không được sửa: tạo file mới có timestamp
 
 ```sh
 make test                                          # mọi package Go; test cần DB bị skip
+make test PKG=./go/module/...                      # chỉ package đang sửa
 npm --prefix web test -- <file test đang sửa>
 node tools/webkit-plugin/bin/webkit-plugin.mjs preflight <id> --fast
 ```
 
-`make test` không nối được Postgres trên máy vì container không dùng mạng của host. Test cần database: tạo DB riêng có tên chứa từ `test` (test xoá schema trong đó), không dùng DB `webkit`.
+Test cần database: tạo DB riêng có tên chứa từ `test` (test xoá schema trong đó), không dùng DB `webkit`. `make` chạy container với `--network host` (biến `DOCKER_NET`), nên `localhost` trỏ tới Postgres và Redis của compose.
 
 ```sh
 docker compose exec -T db createdb -U webkit webkit_test   # một lần
-docker run --rm --network host -v "$PWD":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false \
-  -e WEBKIT_TEST_DB='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disable' \
-  -e WEBKIT_TEST_REDIS='redis://localhost:6379/0' \
-  golang:1.26 go test -p 1 -count=1 ./go/module/...   # đổi thành package đang sửa
+WEBKIT_TEST_DB='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disable' \
+  WEBKIT_TEST_REDIS='redis://localhost:6379/0' make test PKG=./go/module/...
 ```
 
-`-p 1` vì các package dùng chung một database. Thêm `-v` để thấy test bị skip.
+Trên Docker Desktop (macOS/Windows) thêm `DOCKER_NET=` và dùng `host.docker.internal` thay cho `localhost`. `-p 1` vì các package dùng chung một database. Thêm `-v` để thấy test bị skip.
 
 ## 6. Gate đầy đủ trước khi mở PR
 

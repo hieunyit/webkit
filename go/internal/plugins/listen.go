@@ -16,13 +16,14 @@ import (
 // Channel is the NOTIFY channel of core.plugins changes (trigger plugins_notify).
 const Channel = "webkit_plugins"
 
-// AuditChannel is NOTIFYed by core_api.audit_append when a plugin queues an audit entry (P7): the drain loop chains
-// it right after the plugin's commit instead of waiting for its next tick. A notification carries no data; a plugin
-// can only make the core look at the queue sooner.
+// AuditChannel wakes the drain loop (P7). core_api.audit_append sent it for every queued entry until migration
+// 202612290931 (a NOTIFY serializes commits on a cluster-wide lock); the host still listens, for databases where an
+// older function body runs. A notification carries no data; a plugin can only make the core look at the queue sooner.
 const AuditChannel = "webkit_audit_pending"
 
 // SetAuditDrain wires the core audit service's DrainPlugin (P7): called after every committed Deps.Tx transaction of
-// a plugin (read-your-writes for the audit trail), on each AuditChannel notification and every second by Run.
+// a plugin that queued an entry (read-your-writes for the audit trail, see DrainingTx), on each AuditChannel
+// notification and every second by Run.
 func (m *Manager) SetAuditDrain(drain func(context.Context) (int, error)) {
 	m.auditMu.Lock()
 	m.auditDrain = drain
