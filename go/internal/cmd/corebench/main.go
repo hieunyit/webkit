@@ -561,6 +561,8 @@ type queryResult struct {
 	EquivNote  string        `json:"equivalence_note,omitempty"`
 	Plans      []planSummary `json:"plans"`
 	Error      string        `json:"error,omitempty"`
+
+	day string // UTC date of the database when Rows/ResultHash were taken; "" if it changed meanwhile
 }
 
 type concResult struct {
@@ -754,6 +756,18 @@ func runCmd(args []string) error {
 			}
 		}
 	}
+	today := func() (string, error) { return utcDay(ctx, admin) }
+	rerun := func(r *queryResult) error {
+		res, err := execQuery(ctx, warmConns[r.Role], r.query, params)
+		if err != nil {
+			return fmt.Errorf("%s: %w", r.Name, err)
+		}
+		r.Rows, r.ResultHash = fingerprint(res, r.Compare)
+		return nil
+	}
+	if err := alignDays(rep.Queries, today, rerun); err != nil {
+		return err
+	}
 	mismatches := checkEquivalence(rep.Queries)
 	var loadFailures []error
 	if o.concDur > 0 {
@@ -820,6 +834,12 @@ func measure(ctx context.Context, q *query, dsn string, warm *pgx.Conn, params m
 		r.Error = err.Error()
 		return r
 	}
+	day, err := utcDay(ctx, warm)
+	if err != nil {
+		_ = c.Close(ctx)
+		r.Error = err.Error()
+		return r
+	}
 	t := time.Now()
 	res, err := execQuery(ctx, c, q, params)
 	r.ColdMs = float64(time.Since(t).Microseconds()) / 1000
@@ -829,6 +849,12 @@ func measure(ctx context.Context, q *query, dsn string, warm *pgx.Conn, params m
 		return r
 	}
 	r.Rows, r.ResultHash = fingerprint(res, q.Compare)
+	if after, err := utcDay(ctx, warm); err != nil {
+		r.Error = err.Error()
+		return r
+	} else if after == day {
+		r.day = day
+	}
 	for range o.warmup {
 		if _, err := execQuery(ctx, warm, q, params); err != nil {
 			r.Error = err.Error()
@@ -847,13 +873,76 @@ func measure(ctx context.Context, q *query, dsn string, warm *pgx.Conn, params m
 		}
 		if i == 0 {
 			if n, h := fingerprint(res, q.Compare); n != r.Rows || h != r.ResultHash {
-				r.Error = "result changed between the cold and the warm run"
-				return r
+				now, err := utcDay(ctx, warm)
+				if err != nil || now == r.day {
+					r.Error = "result changed between the cold and the warm run"
+					return r
+				}
+				r.Rows, r.ResultHash, r.day = n, h, "" // the windows moved at midnight UTC: alignDays compares again
 			}
 		}
 	}
 	r.Warm = stats(ds)
 	return r
+}
+
+// utcDay is the database's current UTC date, which the "last N days" windows of the queries are relative to.
+func utcDay(ctx context.Context, c *pgx.Conn) (day string, err error) {
+	err = c.QueryRow(ctx, `SELECT (now() AT TIME ZONE 'UTC')::date::text`).Scan(&day)
+	return day, err
+}
+
+// alignDays makes the results checkEquivalence compares come from one UTC day: a run that crosses midnight measures a
+// query and its reference over different windows. Such a reference and every query compared with it are run again,
+// back to back. Pairs already taken on one day are left as measured, so a real mismatch is reported.
+func alignDays(qs []*queryResult, today func() (string, error), rerun func(*queryResult) error) error {
+	by := map[string]*queryResult{}
+	for _, q := range qs {
+		by[q.Name] = q
+	}
+	groups := map[string][]*queryResult{}
+	var order []string
+	for _, q := range qs {
+		ref, ok := by[q.SameAs]
+		if !ok || q.Error != "" || ref.Error != "" {
+			continue
+		}
+		if groups[ref.Name] == nil {
+			groups[ref.Name] = []*queryResult{ref}
+			order = append(order, ref.Name)
+		}
+		groups[ref.Name] = append(groups[ref.Name], q)
+	}
+next:
+	for _, name := range order {
+		g := groups[name]
+		if !slices.ContainsFunc(g, func(r *queryResult) bool { return r.day == "" || r.day != g[0].day }) {
+			continue
+		}
+		for range 2 { // the second attempt is for a midnight that falls inside the first
+			before, err := today()
+			if err != nil {
+				return err
+			}
+			for _, r := range g {
+				if err := rerun(r); err != nil {
+					return err
+				}
+			}
+			after, err := today()
+			if err != nil {
+				return err
+			}
+			if before == after {
+				for _, r := range g {
+					r.day = before
+				}
+				continue next
+			}
+		}
+		return fmt.Errorf("%s: the UTC date changed during both comparisons", name)
+	}
+	return nil
 }
 
 // checkEquivalence compares every query with its same-as reference: same row count and hash, before any speed

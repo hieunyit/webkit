@@ -94,3 +94,26 @@ func TestAuditPruningRejectsOutOfWindowPartitions(t *testing.T) {
 		delete(scanned, partition)
 	}
 }
+
+// A run that crosses midnight UTC measures a "last N days" query and its reference over different windows (B7-R).
+func TestAlignDaysAcrossMidnight(t *testing.T) {
+	mk := func(name, sameAs, day, hash string) *queryResult {
+		return &queryResult{query: &query{Name: name, SameAs: sameAs}, ResultHash: hash, day: day}
+	}
+	qs := []*queryResult{
+		mk("ref", "", "d1", "old"), mk("a", "ref", "d1", "old"), mk("b", "ref", "d2", "new"), // shared reference
+		mk("ref2", "", "d1", "x"), mk("wrong", "ref2", "d1", "y"), // same day: a real mismatch, never re-run
+	}
+	var ran []string
+	err := alignDays(qs, func() (string, error) { return "d2", nil }, func(r *queryResult) error {
+		ran = append(ran, r.Name)
+		r.ResultHash = "new"
+		return nil
+	})
+	if err != nil || strings.Join(ran, ",") != "ref,a,b" {
+		t.Fatalf("re-ran %v, err %v", ran, err)
+	}
+	if bad := checkEquivalence(qs); bad != 1 || *qs[4].Equivalent {
+		t.Fatalf("mismatches %d", bad)
+	}
+}
