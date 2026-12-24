@@ -30,18 +30,20 @@ Phiên bản đầy đủ: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Dựn
 | Web | `cd web && npm ci && npm run verify` |
 | Plugin | `make plugin-sync`, `make plugin-preflight`, `make plugin-check` (tính năng plugin mới đang tạm dừng) |
 
-`make test` không nối được tới Postgres trên máy, vì container không dùng mạng của host. Để chạy test cần database, tạo
-một database riêng cho test (tên phải chứa từ `test`, test sẽ xoá schema `core` trong đó) rồi chạy Docker trực tiếp (Linux):
+Để chạy test cần database, tạo một database riêng cho test (tên phải chứa từ `test`, test sẽ xoá schema `core` trong đó).
+`make` chạy container với `--network host` (biến `DOCKER_NET`), nên `localhost` trỏ tới Postgres và Redis của compose:
 
 ```sh
 docker compose up -d db redis
 docker compose exec -T db createdb -U webkit webkit_test   # một lần
-docker run --rm -v "$PWD":/src -w /src -v webkit-gomod:/go/pkg/mod -e GOFLAGS=-buildvcs=false --network host \
-  -e WEBKIT_TEST_DB='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disable' \
-  -e WEBKIT_TEST_DB_URL='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disable' \
-  -e WEBKIT_TEST_REDIS='redis://localhost:6379/0' \
-  golang:1.26 go test -p 1 -count=1 ./...
+WEBKIT_TEST_DB='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disable' \
+  WEBKIT_TEST_DB_URL='postgres://webkit:webkit@localhost:5432/webkit_test?sslmode=disable' \
+  WEBKIT_TEST_REDIS='redis://localhost:6379/0' \
+  make test                          # một phần: thêm PKG=./go/module/...
 ```
+
+Trên Docker Desktop (macOS/Windows), mạng host hoạt động khác Linux: thêm `DOCKER_NET=` vào lệnh `make` và thay
+`localhost` trong các URL trên bằng `host.docker.internal`.
 
 Không trỏ `WEBKIT_TEST_DB` vào database `webkit` (dữ liệu dev). Test cần database bị skip khi thiếu biến này; thêm `-v`
 để thấy.
