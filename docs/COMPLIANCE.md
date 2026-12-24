@@ -1,7 +1,7 @@
 # Báo cáo tuân thủ thiết kế webkit 1.0 — lần 5 (C5)
 
 - Ngày kiểm: 2026-12-12, trên commit **`b397392`** (sau đợt M: `5310d86` + `b397392`; giữa v4 và đợt M còn `f9e254c` docs và `68a5e58` đổi scope npm). Bản trước: `docs/COMPLIANCE-v4.md` (85,9 %), v3 82,4 %, v2 75,8 %, v1 63,7 %. (Lịch sử git đã viết lại; bảng đổi hash xem docs/DECISIONS.md mục 2026-12-12 "Viết lại lịch sử git". b397392 = d768b35.)
-- Kiểm toán **chỉ đọc**, độc lập. `docs/progress/M1..M5.md` và `DECISIONS.md` chỉ dùng để biết agent tuyên bố gì. Mọi mục đổi điểm đều đã đối chiếu bằng file:dòng, tên test, hoặc chạy thử.
+- Kiểm toán **chỉ đọc**, độc lập. `docs/internal/progress/M1..M5.md` và `DECISIONS.md` chỉ dùng để biết agent tuyên bố gì. Mọi mục đổi điểm đều đã đối chiếu bằng file:dòng, tên test, hoặc chạy thử.
 - Mọi lệnh chạy trên **bản xuất `git archive b397392`** (scratchpad `c5/src`), không chạy trên working tree. Lý do: lúc chấm, S1 đang sửa `api/core.openapi.yaml`, `go/internal/core/settings/*`, `schema.d.ts`, `schema.zod.ts` (chưa commit). Các thay đổi đó **không tính**.
 - Phương pháp **giữ nguyên v4**: cùng 333 hạng mục, cùng cách gộp hàng, cùng ký hiệu. **Đ** = ĐẠT (1), **MP** = MỘT PHẦN (0,5), **T** = CHƯA ĐẠT, **S** = sai (0). CXM = chưa xác minh, không chấm. Một mục chỉ Đ khi đáp ứng đủ đặc tả.
 - Quyết định cố ý lệch spec trong `DECISIONS.md` vẫn **chấm theo spec**; quyết định được ghi chú bên cạnh điểm.
@@ -116,7 +116,7 @@ Ghi chú về quyết định có chủ đích (chấm theo spec):
 | Giới hạn tần suất | `rateLimitStore` (`go/webkit/serve.go:221-229`): production → postgres, có fallback fail-open về memory (`:231-245`); Helm render `postgres`; API thường (600/phút) vẫn memory như v4 | PLT-06/A64 lên Đ. A65 còn đếm theo pod (gap #4) |
 
 ### Phát hiện nhỏ (không đổi điểm)
-- **Tài liệu agent sai so với code:** `docs/progress/M5.md` mục 1.5 nói "spec giữ `required: [password, code]`… không đổi". Thực tế commit `b397392` đã bỏ `code` khỏi `required` (`api/core.openapi.yaml`, `x-changelog` dòng 13). Hành vi handler không đổi, nên SSO-05 vẫn Đ.
+- **Tài liệu agent sai so với code:** `docs/internal/progress/M5.md` mục 1.5 nói "spec giữ `required: [password, code]`… không đổi". Thực tế commit `b397392` đã bỏ `code` khỏi `required` (`api/core.openapi.yaml`, `x-changelog` dòng 13). Hành vi handler không đổi, nên SSO-05 vẫn Đ.
 - `CHANGELOG.md:53` (gốc repo) còn mô tả chế độ filter của lô đã bị bỏ; đợt M không thêm changeset.
 - Mã mục lô `precondition_failed` chỉ có trong mô tả OpenAPI và gói `batch`, chưa có trong bảng mã lỗi của spec/`apierr`. Spec cho phép thêm mã (§11), nên nên ghi vào danh mục mã.
 - `webkit_security_events_total` tăng lúc ghi trong tx, nên có thể đếm dư khi tx rollback. DECISIONS chấp nhận đánh đổi này; ổn.

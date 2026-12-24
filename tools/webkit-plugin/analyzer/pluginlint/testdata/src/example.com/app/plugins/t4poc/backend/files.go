@@ -1,4 +1,4 @@
-// Package backend reproduces the bypasses of docs/review-ext/EXTERNAL-7.md §3.2: every escape must be reported.
+// Package backend reproduces the bypasses of docs/internal/review-ext/EXTERNAL-7.md §3.2: every escape must be reported.
 package backend
 
 import (

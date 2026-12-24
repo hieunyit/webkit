@@ -546,4 +546,4 @@ Tuân thủ thiết kế trực quan kiểu **phpIPAM + NetBox** trên nền Des
   - Overlap test: 2 VRF khác nhau được tạo cùng `10.10.0.0/24`; trong cùng 1 VRF tạo subnet chồng chéo bị `409 Conflict`.
   - IPv6 test: tạo `2001:db8:abcd::/64`, cấp phát IP không tràn `int64`, `/grid` từ chối lịch sự `400`.
   - Scanner security test: từ chối quét IP public (`8.8.8.8/32`, `1.1.1.0/24`).
-- Cập nhật `docs/progress/V1.md`..`V4.md` và `CHANGELOG.md`.
+- Cập nhật `docs/internal/progress/V1.md`..`V4.md` và `CHANGELOG.md`.

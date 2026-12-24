@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Chart checks of EXTERNAL-7 4.3: migrate hook ordering, plugin DB passwords without a cluster, shutdown budget, /tmp.
 # Usage: deploy/helm/check-chart.sh  (needs `helm` on PATH). What needs a live cluster (lookup: the passwords survive an
-# upgrade) is described in docs/review-ext/EXTERNAL-7-T2.md.
+# upgrade) is described in docs/internal/review-ext/EXTERNAL-7-T2.md.
 set -euo pipefail
 c="$(dirname "$0")/webkit"
 t() { helm template w "$c" --set pluginDB.existingSecret=p "$@"; }

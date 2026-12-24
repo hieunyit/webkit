@@ -16,7 +16,7 @@ import (
 )
 
 // Module is the core auth module. Register with App.UseCore(auth.Component(cfg)) and add
-// comp.Middleware to App.Middleware after request-id/logging (see docs/progress/A2.md).
+// comp.Middleware to App.Middleware after request-id/logging (see docs/internal/progress/A2.md).
 type Module struct {
 	module.Base
 	cfg *config.Config

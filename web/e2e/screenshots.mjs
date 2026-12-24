@@ -1,5 +1,5 @@
 // Chụp giao diện app (demo build, vite preview) với API mock -> docs/screenshots/app-g2/{light,dark}-*.png (OUT=... để đổi)
-// Chạy: xem docs/progress/B4.md. Env: BASE (mặc định http://localhost:4173), ROOT=/repo, PW_ENV=/pw/
+// Chạy: xem docs/internal/progress/B4.md. Env: BASE (mặc định http://localhost:4173), ROOT=/repo, PW_ENV=/pw/
 import { createRequire } from 'module';
 const require = createRequire(process.env.PW_ENV || '/pw/');
 const { chromium } = require('playwright-core');

@@ -22,7 +22,7 @@ type MigrateFuncs struct {
 }
 
 // MigrateAsPlugin runs the migrations of plugin g.ID logged in as its own role webkit_plugin_<id> (P7,
-// docs/review-ext/PLUGIN-SECURITY-REVIEW.md C1), never with the migrate role's privileges:
+// docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md C1), never with the migrate role's privileges:
 //
 //  1. as the migrate role (core, one transaction): create/update the login role (ensureRole: no membership, the migrate
 //     role becomes a member of it), create schema <id>, its goose version table, and grant the plugin role CREATE on the

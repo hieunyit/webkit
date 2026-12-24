@@ -1,4 +1,4 @@
-// T4 (docs/review-ext/EXTERNAL-7.md §3.4 check.mjs part, §3.5 ESLint part): SQL that slipped past scanSql. Each case hid SQL from the
+// T4 (docs/internal/review-ext/EXTERNAL-7.md §3.4 check.mjs part, §3.5 ESLint part): SQL that slipped past scanSql. Each case hid SQL from the
 // scanner while Postgres (or goose) runs it, and must stay refused.
 import test from 'node:test';
 import assert from 'node:assert/strict';

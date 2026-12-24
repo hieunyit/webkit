@@ -6,7 +6,7 @@
   - chạy `eslint`, `check-i18n` ở `web/`;
   - chạy Spectral trên `api/core.openapi.yaml`;
   - trích route tĩnh từ các lệnh `r.GET/POST/...` trong `go/core`.
-- Các báo cáo `docs/progress/*.md` chỉ dùng để định hướng, không dùng làm bằng chứng.
+- Các báo cáo `docs/internal/progress/*.md` chỉ dùng để định hướng, không dùng làm bằng chứng.
 - Không chạy `server routes`, vì `app.Start(ctx, true)` sẽ migrate DB. Hành vi lúc chạy ghi rõ "chưa xác minh runtime".
 - Ký hiệu: **Đ** = Đạt, **MP** = Một phần, **T** = Thiếu, **S** = Sai, **CXM** = chưa xác minh.
 - Vùng đang có agent khác sửa (chỉ đánh giá thiết kế, chưa kết luận cuối):

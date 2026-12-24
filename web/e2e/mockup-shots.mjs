@@ -1,5 +1,5 @@
 // Chụp 16 màn hình mockup (8 sáng + 8 tối) vào docs/screenshots/mockup/.
-// Chạy: scripts trong web/e2e/README ở docs/progress/B4.md (docker playwright v1.49.1, mount /repo và /pw).
+// Chạy: scripts trong web/e2e/README ở docs/internal/progress/B4.md (docker playwright v1.49.1, mount /repo và /pw).
 import { createRequire } from 'module';
 const require = createRequire(process.env.PW_ENV || '/pw/');
 const { chromium } = require('playwright-core');

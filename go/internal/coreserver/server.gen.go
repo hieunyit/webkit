@@ -1965,16 +1965,16 @@ func (e UpdateUserApplicationMergePatchPlusJSONBodyLocale) Valid() bool {
 
 // ApiToken defines model for ApiToken.
 type ApiToken struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt  *Timestamp `json:"last_used_at,omitempty"`
 	Name        string     `json:"name"`
 	Permissions []string   `json:"permissions"`
@@ -1984,16 +1984,16 @@ type ApiToken struct {
 
 // ApiTokenCreated defines model for ApiTokenCreated.
 type ApiTokenCreated struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt  *Timestamp `json:"last_used_at,omitempty"`
 	Name        string     `json:"name"`
 	Permissions []string   `json:"permissions"`
@@ -2004,10 +2004,10 @@ type ApiTokenCreated struct {
 
 // AuditActor defines model for AuditActor.
 type AuditActor struct {
-	// Email Chỉ trả cho người có audit:read (dữ liệu cá nhân)
+	// Email Returned only to callers with audit:read (personal data)
 	Email *string `json:"email,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id   *Id            `json:"id,omitempty"`
 	Name string         `json:"name"`
 	Type AuditActorType `json:"type"`
@@ -2028,29 +2028,29 @@ type AuditEvent struct {
 	Action string     `json:"action"`
 	Actor  AuditActor `json:"actor"`
 
-	// AnonymizedAt RFC 3339 UTC có hậu tố Z
+	// AnonymizedAt RFC 3339 UTC with a Z suffix
 	AnonymizedAt *Timestamp `json:"anonymized_at,omitempty"`
 
-	// BatchId Chuỗi UUIDv7
+	// BatchId UUIDv7 string
 	BatchId *Id            `json:"batch_id,omitempty"`
 	Changes *[]AuditChange `json:"changes,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id     Id     `json:"id"`
 	Ip     string `json:"ip"`
 	Module string `json:"module"`
 
-	// OccurredAt RFC 3339 UTC có hậu tố Z
+	// OccurredAt RFC 3339 UTC with a Z suffix
 	OccurredAt Timestamp        `json:"occurred_at"`
 	Reason     *string          `json:"reason,omitempty"`
 	RequestId  string           `json:"request_id"`
 	Result     AuditEventResult `json:"result"`
 	Scope      *ScopeRef        `json:"scope,omitempty"`
 
-	// Seq Số thứ tự trong chuỗi băm của audit
+	// Seq Sequence number in the audit hash chain
 	Seq *int64 `json:"seq,omitempty"`
 
-	// Target Vắng khi sự kiện không có đối tượng (ví dụ đăng nhập thất bại với email lạ)
+	// Target Absent when the event has no target (for example a failed sign-in with an unknown email)
 	Target    *AuditTarget `json:"target,omitempty"`
 	UserAgent string       `json:"user_agent"`
 }
@@ -2060,7 +2060,7 @@ type AuditEventResult string
 
 // AuditEventPage defines model for AuditEventPage.
 type AuditEventPage struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int         `json:"hidden_count,omitempty"`
 	Items         []AuditEvent `json:"items"`
 	NextPageToken *string      `json:"next_page_token,omitempty"`
@@ -2069,13 +2069,13 @@ type AuditEventPage struct {
 
 // AuditTarget defines model for AuditTarget.
 type AuditTarget struct {
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
 	Type string `json:"type"`
 }
 
-// BatchFailedProblem 422 batch_failed của lô all_or_nothing (đã rollback toàn bộ): errors[] theo từng id lỗi {id, code, message}. Các lỗi khác của endpoint lô (validation_failed, batch_too_large kèm count và max) là Problem thường.
+// BatchFailedProblem 422 batch_failed of an all_or_nothing batch (everything was rolled back): errors[] has one {id, code, message} per failed id. Other errors of a batch endpoint (validation_failed, batch_too_large with count and max) are a regular Problem.
 type BatchFailedProblem struct {
 	Code                 BatchFailedProblemCode   `json:"code"`
 	Count                *int                     `json:"count,omitempty"`
@@ -2095,32 +2095,32 @@ type BatchFailedProblemCode string
 // BatchFailedProblemStatus defines model for BatchFailedProblem.Status.
 type BatchFailedProblemStatus int
 
-// BatchIds Danh sách id cần thao tác (1-200, không trùng)
+// BatchIds Ids to act on (1-200, unique)
 type BatchIds = []Id
 
-// BatchItem Một đối tượng của lô sửa đối tượng đã có, kèm phiên bản client đã đọc (spec 5.1: If-Match theo từng đối tượng). `version` là trường version của đối tượng (ETag "v<version>").
+// BatchItem One object of a batch that modifies existing objects, with the version the client read (If-Match per object). `version` is the object's version field (ETag "v<version>").
 type BatchItem struct {
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id      Id    `json:"id"`
 	Version int64 `json:"version"`
 }
 
 // BatchItemError defines model for BatchItemError.
 type BatchItemError struct {
-	// Code Mã lỗi ổn định như endpoint đơn lẻ; etag_mismatch khi version không còn hiện hành
+	// Code Stable error code as on the single-object endpoint; etag_mismatch when the version is no longer current
 	Code string `json:"code"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id      Id     `json:"id"`
 	Message string `json:"message"`
 }
 
 // BatchItemResult defines model for BatchItemResult.
 type BatchItemResult struct {
-	// Code Mã lỗi ổn định (như problem+json code) khi status = error; etag_mismatch khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match)
+	// Code Stable error code (like the problem+json code) when status = error; etag_mismatch when the version sent is no longer current (the 412 semantics of If-Match)
 	Code *string `json:"code,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id      Id                    `json:"id"`
 	Message *string               `json:"message,omitempty"`
 	Status  BatchItemResultStatus `json:"status"`
@@ -2129,12 +2129,12 @@ type BatchItemResult struct {
 // BatchItemResultStatus defines model for BatchItemResult.Status.
 type BatchItemResultStatus string
 
-// BatchItems Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+// BatchItems Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 type BatchItems = []BatchItem
 
 // BatchResult defines model for BatchResult.
 type BatchResult struct {
-	// BatchId Id lô; mọi sự kiện audit của lô mang cùng batch_id (GET /audit-events?batch_id=)
+	// BatchId Batch id; every audit event of the batch carries the same batch_id (GET /audit-events?batch_id=)
 	BatchId   Id                `json:"batch_id"`
 	Failed    int               `json:"failed"`
 	Mode      BatchResultMode   `json:"mode"`
@@ -2305,17 +2305,17 @@ type ErrorCode string
 
 // Export defines model for Export.
 type Export struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// CreatedBy Chuỗi UUIDv7
+	// CreatedBy UUIDv7 string
 	CreatedBy Id `json:"created_by"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp    `json:"expires_at"`
 	Format    ExportFormat `json:"format"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id       Id        `json:"id"`
 	Kind     string    `json:"kind"`
 	RowCount *int      `json:"row_count,omitempty"`
@@ -2338,11 +2338,11 @@ type FieldErrorCode string
 
 // Group defines model for Group.
 type Group struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt   Timestamp `json:"created_at"`
 	Description *string   `json:"description,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id          Id     `json:"id"`
 	MemberCount int    `json:"member_count"`
 	Name        string `json:"name"`
@@ -2350,10 +2350,10 @@ type Group struct {
 	// Source Nguồn tạo nhóm (manual = admin tạo, scim = IdP tạo qua SCIM, idp dành cho đồng bộ IdP)
 	Source GroupSource `json:"source"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// Version Phiên bản bản ghi (nguồn của ETag/If-Match)
+	// Version Record version (source of ETag/If-Match)
 	Version *int64 `json:"version,omitempty"`
 }
 
@@ -2362,13 +2362,13 @@ type GroupSource string
 
 // GroupMember defines model for GroupMember.
 type GroupMember struct {
-	// AddedAt RFC 3339 UTC có hậu tố Z
+	// AddedAt RFC 3339 UTC with a Z suffix
 	AddedAt Timestamp `json:"added_at"`
 
-	// AddedBy Chuỗi UUIDv7
+	// AddedBy UUIDv7 string
 	AddedBy Id `json:"added_by"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt *Timestamp        `json:"expires_at,omitempty"`
 	Source    GroupMemberSource `json:"source"`
 	User      UserRef           `json:"user"`
@@ -2383,61 +2383,61 @@ type I18n struct {
 	Vi string `json:"vi"`
 }
 
-// Id Chuỗi UUIDv7
+// Id UUIDv7 string
 type Id = openapi_types.UUID
 
 // Identity defines model for Identity.
 type Identity struct {
 	EmailAtLink openapi_types.Email `json:"email_at_link"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id     Id  `json:"id"`
 	Issuer Url `json:"issuer"`
 
-	// LastLoginAt RFC 3339 UTC có hậu tố Z
+	// LastLoginAt RFC 3339 UTC with a Z suffix
 	LastLoginAt *Timestamp `json:"last_login_at,omitempty"`
 
-	// LinkedAt RFC 3339 UTC có hậu tố Z
+	// LinkedAt RFC 3339 UTC with a Z suffix
 	LinkedAt   Timestamp `json:"linked_at"`
 	ProviderId string    `json:"provider_id"`
 	Subject    string    `json:"subject"`
 
-	// Version Dùng làm ETag cho If-Match của DELETE
+	// Version Used as the ETag for If-Match of DELETE
 	Version *int64 `json:"version,omitempty"`
 }
 
 // IdpGroupMapping defines model for IdpGroupMapping.
 type IdpGroupMapping struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// CreatedBy Chuỗi UUIDv7
+	// CreatedBy UUIDv7 string
 	CreatedBy Id `json:"created_by"`
 
-	// GroupId Chuỗi UUIDv7
+	// GroupId UUIDv7 string
 	GroupId Id `json:"group_id"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id         Id     `json:"id"`
 	IdpGroup   string `json:"idp_group"`
 	ProviderId string `json:"provider_id"`
 
-	// Version Dùng làm ETag cho If-Match của DELETE
+	// Version Used as the ETag for If-Match of DELETE
 	Version *int64 `json:"version,omitempty"`
 }
 
 // Import defines model for Import.
 type Import struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// CreatedBy Chuỗi UUIDv7
+	// CreatedBy UUIDv7 string
 	CreatedBy Id `json:"created_by"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id      Id           `json:"id"`
 	Kind    string       `json:"kind"`
 	Mode    ImportMode   `json:"mode"`
@@ -2450,7 +2450,7 @@ type Import struct {
 		Unchanged int `json:"unchanged"`
 	} `json:"summary,omitempty"`
 
-	// Version Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+	// Version Row version, the source of the ETag "v<version>" (If-Match)
 	Version int64 `json:"version"`
 }
 
@@ -2471,7 +2471,7 @@ type ImportRow struct {
 	Line   int             `json:"line"`
 	Status ImportRowStatus `json:"status"`
 
-	// TargetId Chuỗi UUIDv7
+	// TargetId UUIDv7 string
 	TargetId *Id `json:"target_id,omitempty"`
 }
 
@@ -2542,17 +2542,17 @@ type IntegrationPolicyStatusStatus string
 type Job struct {
 	Attempt *int `json:"attempt,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// CreatedBy Chuỗi UUIDv7
+	// CreatedBy UUIDv7 string
 	CreatedBy *Id      `json:"created_by,omitempty"`
 	Error     *Problem `json:"error,omitempty"`
 
-	// FinishedAt RFC 3339 UTC có hậu tố Z
+	// FinishedAt RFC 3339 UTC with a Z suffix
 	FinishedAt *Timestamp `json:"finished_at,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id            Id     `json:"id"`
 	IsCancellable *bool  `json:"is_cancellable,omitempty"`
 	Kind          string `json:"kind"`
@@ -2568,17 +2568,17 @@ type Job struct {
 	ProgressMessage *string `json:"progress_message,omitempty"`
 	Result          any     `json:"result,omitempty"`
 
-	// RunAt RFC 3339 UTC có hậu tố Z
+	// RunAt RFC 3339 UTC with a Z suffix
 	RunAt *Timestamp `json:"run_at,omitempty"`
 
-	// StartedAt RFC 3339 UTC có hậu tố Z
+	// StartedAt RFC 3339 UTC with a Z suffix
 	StartedAt *Timestamp `json:"started_at,omitempty"`
 	Status    JobStatus  `json:"status"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt *Timestamp `json:"updated_at,omitempty"`
 
-	// Version Phiên bản bản ghi (nguồn của ETag/If-Match)
+	// Version Record version (source of ETag/If-Match)
 	Version *int64 `json:"version,omitempty"`
 }
 
@@ -2592,10 +2592,10 @@ type Labels map[string]string
 type LoginEvent struct {
 	Ip string `json:"ip"`
 
-	// Method Cách đăng nhập (password, sso, ...)
+	// Method Sign-in method (password, sso, ...)
 	Method string `json:"method"`
 
-	// OccurredAt RFC 3339 UTC có hậu tố Z
+	// OccurredAt RFC 3339 UTC with a Z suffix
 	OccurredAt Timestamp `json:"occurred_at"`
 	UserAgent  string    `json:"user_agent"`
 }
@@ -2618,33 +2618,33 @@ type MachineExchange struct {
 	RunnerId openapi_types.UUID `json:"runner_id"`
 }
 
-// Me Hồ sơ của chính người dùng hiện tại (User kèm is_super_admin và version)
+// Me Profile of the current user (User with is_super_admin and version)
 type Me struct {
-	// AnonymizedAt RFC 3339 UTC có hậu tố Z
+	// AnonymizedAt RFC 3339 UTC with a Z suffix
 	AnonymizedAt *Timestamp `json:"anonymized_at,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// DisableAt RFC 3339 UTC có hậu tố Z
+	// DisableAt RFC 3339 UTC with a Z suffix
 	DisableAt *Timestamp          `json:"disable_at,omitempty"`
 	Email     openapi_types.Email `json:"email"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id            Id   `json:"id"`
 	IsMfaEnrolled bool `json:"is_mfa_enrolled"`
 	IsSuperAdmin  bool `json:"is_super_admin"`
 
-	// LastLoginAt RFC 3339 UTC có hậu tố Z
+	// LastLoginAt RFC 3339 UTC with a Z suffix
 	LastLoginAt *Timestamp `json:"last_login_at,omitempty"`
 	Locale      MeLocale   `json:"locale"`
 	Name        string     `json:"name"`
 	Status      MeStatus   `json:"status"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// Version Phiên bản cho If-Match của PATCH /me
+	// Version Version for If-Match of PATCH /me
 	Version int64 `json:"version"`
 }
 
@@ -2660,7 +2660,7 @@ type Meta struct {
 	Banners *MetaBanners `json:"banners,omitempty"`
 	Brand   *Brand       `json:"brand,omitempty"`
 
-	// BuiltAt RFC 3339 UTC có hậu tố Z
+	// BuiltAt RFC 3339 UTC with a Z suffix
 	BuiltAt   Timestamp `json:"built_at"`
 	Commit    string    `json:"commit"`
 	DeployEnv string    `json:"deploy_env"`
@@ -2708,17 +2708,17 @@ type MetaModule struct {
 
 // MfaFactor defines model for MfaFactor.
 type MfaFactor struct {
-	// ConfirmedAt RFC 3339 UTC có hậu tố Z
+	// ConfirmedAt RFC 3339 UTC with a Z suffix
 	ConfirmedAt *Timestamp `json:"confirmed_at,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id    Id     `json:"id"`
 	Label string `json:"label"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt *Timestamp    `json:"last_used_at,omitempty"`
 	Type       MfaFactorType `json:"type"`
 }
@@ -2730,10 +2730,10 @@ type MfaFactorType string
 type Notification struct {
 	Body *string `json:"body,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id       Id      `json:"id"`
 	IsRead   bool    `json:"is_read"`
 	LinkPath *string `json:"link_path,omitempty"`
@@ -2753,7 +2753,7 @@ type NotificationPreference struct {
 
 // Page defines model for Page.
 type Page struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int    `json:"hidden_count,omitempty"`
 	Items         []any   `json:"items"`
 	NextPageToken *string `json:"next_page_token,omitempty"`
@@ -2774,34 +2774,34 @@ type Permission struct {
 	Plugin *string `json:"plugin,omitempty"`
 }
 
-// PermissionSource Một nguồn cấp quyền (vai trò gán trực tiếp hoặc qua nhóm), kèm phạm vi và các quyền hiệu lực của nguồn đó
+// PermissionSource One permission source (a role assigned directly or through a group), with its scope and the effective permissions of that source
 type PermissionSource struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt   *Timestamp `json:"expires_at,omitempty"`
 	Permissions []string   `json:"permissions"`
 	Role        struct {
 		Code *string `json:"code,omitempty"`
 
-		// Id Chuỗi UUIDv7
+		// Id UUIDv7 string
 		Id       Id     `json:"id"`
 		IsSystem bool   `json:"is_system"`
 		Name     string `json:"name"`
 	} `json:"role"`
 	Scope *ScopeRef `json:"scope,omitempty"`
 
-	// Via Cách quyền đến được người dùng; có thể kèm cờ phụ như inherited khi nguồn là phạm vi cha
+	// Via How the permission reaches the user; may carry an extra flag such as inherited when the source is a parent scope
 	Via PermissionSource_Via `json:"via"`
 }
 
 // PermissionSourceViaType defines model for PermissionSource.Via.Type.
 type PermissionSourceViaType string
 
-// PermissionSource_Via Cách quyền đến được người dùng; có thể kèm cờ phụ như inherited khi nguồn là phạm vi cha
+// PermissionSource_Via How the permission reaches the user; may carry an extra flag such as inherited when the source is a parent scope
 type PermissionSource_Via struct {
-	// BindingId Chuỗi UUIDv7
+	// BindingId UUIDv7 string
 	BindingId Id `json:"binding_id"`
 
-	// GroupId Chuỗi UUIDv7
+	// GroupId UUIDv7 string
 	GroupId              *Id                     `json:"group_id,omitempty"`
 	GroupName            *string                 `json:"group_name,omitempty"`
 	Type                 PermissionSourceViaType `json:"type"`
@@ -2884,7 +2884,7 @@ type Plugin struct {
 	// TrippedUntil Thời điểm plugin bị ngắt (state tripped) tự quay lại phục vụ; null khi không tự phục hồi (state_reason breaker_exhausted, hoặc plugins.breaker.auto_recover=false) hoặc khi plugin không bị ngắt.
 	TrippedUntil *time.Time `json:"tripped_until"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt        Timestamp `json:"updated_at"`
 	UpdatedBy        *Id       `json:"updated_by"`
 	Version          int64     `json:"version"`
@@ -2990,7 +2990,7 @@ type PluginSettings struct {
 type PrivacyNotice struct {
 	Content string `json:"content"`
 
-	// PublishedAt RFC 3339 UTC có hậu tố Z
+	// PublishedAt RFC 3339 UTC with a Z suffix
 	PublishedAt Timestamp `json:"published_at"`
 	Version     int       `json:"version"`
 }
@@ -2999,41 +2999,41 @@ type PrivacyNotice struct {
 type Problem struct {
 	Code string `json:"code"`
 
-	// ConflictingId Chuỗi UUIDv7
+	// ConflictingId UUIDv7 string
 	ConflictingId *Id `json:"conflicting_id,omitempty"`
 
-	// Count batch_too_large - số mục khớp (filter) hoặc số id gửi lên
+	// Count batch_too_large - number of items matched (filter) or number of ids sent
 	Count    *int          `json:"count,omitempty"`
 	Detail   *string       `json:"detail,omitempty"`
 	Errors   *[]FieldError `json:"errors,omitempty"`
 	Instance *string       `json:"instance,omitempty"`
 
-	// IsMaintenance 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác
+	// IsMaintenance 503 unavailable - true when the request is blocked by maintenance mode; absent for other, temporary 503 errors
 	IsMaintenance *bool `json:"is_maintenance,omitempty"`
 
-	// Max batch_too_large - số mục tối đa của một lô
+	// Max batch_too_large - maximum number of items in one batch
 	Max *int `json:"max,omitempty"`
 
-	// MaxRows 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv)
+	// MaxRows 413 payload_too_large - maximum number of rows of a direct CSV export (Accept text/csv)
 	MaxRows *int `json:"max_rows,omitempty"`
 
-	// Missing dependency_disabled - các plugin trong requires chưa bật
+	// Missing dependency_disabled - plugins listed in requires that are not enabled
 	Missing *[]string `json:"missing,omitempty"`
 
 	// Plugin plugin_disabled, plugin_unavailable, plugin_failed, plugin_cannot_disable - id plugin
 	Plugin    *string `json:"plugin,omitempty"`
 	RequestId string  `json:"request_id"`
 
-	// RequiredBy plugin_required_by - các plugin đang bật phụ thuộc plugin này
+	// RequiredBy plugin_required_by - enabled plugins that depend on this plugin
 	RequiredBy *[]string `json:"required_by,omitempty"`
 
-	// RequiredPermission 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò)
+	// RequiredPermission 403 permission_denied - the missing permission code (always a permission, never a role code)
 	RequiredPermission *string `json:"required_permission,omitempty"`
 
-	// RequiredRole 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin)
+	// RequiredRole 403 permission_denied - the required role code when the operation demands a role rather than a permission (currently only super_admin)
 	RequiredRole *string `json:"required_role,omitempty"`
 
-	// State plugin_disabled - trạng thái plugin (disabled, failed, tripped, missing, pending_approval)
+	// State plugin_disabled - plugin state (disabled, failed, tripped, missing, pending_approval)
 	State                *string        `json:"state,omitempty"`
 	Status               int            `json:"status"`
 	Title                string         `json:"title"`
@@ -3050,12 +3050,12 @@ type PublicKeyCredentialRequestOptions map[string]any
 
 // Report defines model for Report.
 type Report struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt   Timestamp        `json:"created_at"`
 	Definition  ReportDefinition `json:"definition"`
 	Description string           `json:"description"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id          Id                  `json:"id"`
 	IsBuiltin   bool                `json:"is_builtin"`
 	IsMine      bool                `json:"is_mine"`
@@ -3063,7 +3063,7 @@ type Report struct {
 	Name        string              `json:"name"`
 	OwnerUserId *openapi_types.UUID `json:"owner_user_id"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 	Version   int       `json:"version"`
 }
@@ -3089,7 +3089,7 @@ type ReportDefinition struct {
 type ReportRun struct {
 	Chart ChartType `json:"chart"`
 
-	// ReportId Chuỗi UUIDv7
+	// ReportId UUIDv7 string
 	ReportId *Id                  `json:"report_id,omitempty"`
 	Sources  []ReportSourceResult `json:"sources"`
 }
@@ -3161,17 +3161,17 @@ type Role struct {
 	// Code Mã ổn định của vai trò hệ thống (rỗng với vai trò tuỳ chỉnh)
 	Code *string `json:"code,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt   *Timestamp `json:"created_at,omitempty"`
 	Description *string    `json:"description,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id          Id       `json:"id"`
 	IsSystem    bool     `json:"is_system"`
 	Name        string   `json:"name"`
 	Permissions []string `json:"permissions"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt *Timestamp `json:"updated_at,omitempty"`
 
 	// Version Phiên bản cho If-Match
@@ -3180,23 +3180,23 @@ type Role struct {
 
 // RoleBinding defines model for RoleBinding.
 type RoleBinding struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// CreatedBy Chuỗi UUIDv7
+	// CreatedBy UUIDv7 string
 	CreatedBy *Id `json:"created_by,omitempty"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// RoleId Chuỗi UUIDv7
+	// RoleId UUIDv7 string
 	RoleId Id        `json:"role_id"`
 	Scope  *ScopeRef `json:"scope,omitempty"`
 
-	// SubjectId Chuỗi UUIDv7
+	// SubjectId UUIDv7 string
 	SubjectId Id `json:"subject_id"`
 
 	// SubjectName Tên hiển thị của chủ thể; vắng mặt khi chủ thể không còn tồn tại
@@ -3222,17 +3222,17 @@ type RoleDryRun struct {
 
 // SavedFilter defines model for SavedFilter.
 type SavedFilter struct {
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id       Id     `json:"id"`
 	IsShared bool   `json:"is_shared"`
 	Name     string `json:"name"`
 
-	// OwnerUserId Chuỗi UUIDv7
+	// OwnerUserId UUIDv7 string
 	OwnerUserId Id     `json:"owner_user_id"`
 	Query       string `json:"query"`
 	Target      string `json:"target"`
 
-	// Version Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+	// Version Row version, the source of the ETag "v<version>" (If-Match)
 	Version int64 `json:"version"`
 }
 
@@ -3246,16 +3246,16 @@ type ScimError struct {
 
 // ScimToken defines model for ScimToken.
 type ScimToken struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt *Timestamp `json:"last_used_at,omitempty"`
 	Name       string     `json:"name"`
 	Prefix     string     `json:"prefix"`
@@ -3263,7 +3263,7 @@ type ScimToken struct {
 
 // ScopeInput Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống
 type ScopeInput struct {
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id     Id     `json:"id"`
 	Module string `json:"module"`
 	Type   string `json:"type"`
@@ -3280,7 +3280,7 @@ type ScopeRef struct {
 
 // SearchResult defines model for SearchResult.
 type SearchResult struct {
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id       Id        `json:"id"`
 	LinkPath string    `json:"link_path"`
 	Module   string    `json:"module"`
@@ -3292,25 +3292,25 @@ type SearchResult struct {
 
 // ServiceAccount defines model for ServiceAccount.
 type ServiceAccount struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt   Timestamp `json:"created_at"`
 	Description *string   `json:"description,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
 
 	// OwnerName Tên hiển thị của chủ sở hữu
 	OwnerName *string `json:"owner_name,omitempty"`
 
-	// OwnerUserId Chuỗi UUIDv7
+	// OwnerUserId UUIDv7 string
 	OwnerUserId Id                   `json:"owner_user_id"`
 	Status      ServiceAccountStatus `json:"status"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// Version Phiên bản dòng, nguồn của ETag "v<version>" (If-Match)
+	// Version Row version, the source of the ETag "v<version>" (If-Match)
 	Version int64 `json:"version"`
 }
 
@@ -3319,31 +3319,31 @@ type ServiceAccountStatus string
 
 // Session defines model for Session.
 type Session struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 	CsrfToken string    `json:"csrf_token"`
 
-	// ElevatedUntil RFC 3339 UTC có hậu tố Z
+	// ElevatedUntil RFC 3339 UTC with a Z suffix
 	ElevatedUntil *Timestamp `json:"elevated_until,omitempty"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// IdleExpiresAt RFC 3339 UTC có hậu tố Z
+	// IdleExpiresAt RFC 3339 UTC with a Z suffix
 	IdleExpiresAt Timestamp `json:"idle_expires_at"`
 	Ip            *string   `json:"ip,omitempty"`
 	IsCurrent     *bool     `json:"is_current,omitempty"`
 
-	// LastSeenAt RFC 3339 UTC có hậu tố Z
+	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt *Timestamp `json:"last_seen_at,omitempty"`
 
-	// MfaTypes Loại yếu tố MFA đã xác nhận của người dùng; chỉ có khi status là pending_mfa
+	// MfaTypes Types of the user's confirmed MFA factors; present only when status is pending_mfa
 	MfaTypes *[]SessionMfaTypes `json:"mfa_types,omitempty"`
 
-	// RecoveryCodes 10 mã khôi phục, chỉ có trong phản hồi của :confirmMfa
+	// RecoveryCodes 10 recovery codes, returned only by :confirmMfa
 	RecoveryCodes *[]string     `json:"recovery_codes,omitempty"`
 	Status        SessionStatus `json:"status"`
 	User          *UserRef      `json:"user,omitempty"`
@@ -3356,19 +3356,19 @@ type SessionMfaTypes string
 // SessionStatus defines model for Session.Status.
 type SessionStatus string
 
-// SessionItem Phiên trong danh sách phiên (không mang csrf_token)
+// SessionItem A session in the session list (carries no csrf_token)
 type SessionItem struct {
 	AuthMethod *string `json:"auth_method,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id        Id     `json:"id"`
 	Ip        string `json:"ip"`
 	IsCurrent bool   `json:"is_current"`
 
-	// LastSeenAt RFC 3339 UTC có hậu tố Z
+	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt Timestamp `json:"last_seen_at"`
 	UserAgent  string    `json:"user_agent"`
 }
@@ -3686,10 +3686,10 @@ type SsoProvider struct {
 	Id     string `json:"id"`
 	Issuer Url    `json:"issuer"`
 
-	// LastCheckedAt RFC 3339 UTC có hậu tố Z
+	// LastCheckedAt RFC 3339 UTC with a Z suffix
 	LastCheckedAt *Timestamp `json:"last_checked_at,omitempty"`
 
-	// LastLoginAt RFC 3339 UTC có hậu tố Z
+	// LastLoginAt RFC 3339 UTC with a Z suffix
 	LastLoginAt *Timestamp        `json:"last_login_at,omitempty"`
 	Name        string            `json:"name"`
 	Status      SsoProviderStatus `json:"status"`
@@ -3701,19 +3701,19 @@ type SsoProviderStatus string
 // TableColumnId defines model for TableColumnId.
 type TableColumnId = string
 
-// TableLayoutConfig Bố cục một bảng (thứ tự mọi cột, cột ẩn, độ rộng, cột ghim), lưu theo user trong preferences.table_layouts[<khoá bảng>]. Server kiểm tra: tối đa 50 bảng, mỗi bảng tối đa 100 cột, id cột ^[A-Za-z0-9_.:-]{1,64}$ không trùng, độ rộng 40-2000; toàn bộ table_layouts tối đa 32 KB.
+// TableLayoutConfig Layout of one table (order of all columns, hidden columns, widths, pinned columns), stored per user in preferences.table_layouts[<table key>]. The server checks: at most 50 tables, at most 100 columns per table, column ids match ^[A-Za-z0-9_.:-]{1,64}$ without duplicates, width 40-2000; table_layouts as a whole is at most 32 KB.
 type TableLayoutConfig struct {
 	Columns []TableColumnId `json:"columns"`
 
-	// Hidden Cột người dùng ẩn; phải nằm trong columns. columns là thứ tự của MỌI cột biết lúc lưu; cột có trong code nhưng không có trong columns (thêm sau) hiện mặc định. Vắng hidden = mọi cột trong columns đều hiện (payload cũ).
+	// Hidden Columns hidden by the user; must be listed in columns. columns is the order of ALL columns known when saving; a column that exists in code but not in columns (added later) is shown by default. No hidden means every column in columns is shown (older payloads).
 	Hidden *[]TableColumnId `json:"hidden,omitempty"`
 
-	// Pinned Cột ghim; phải nằm trong columns
+	// Pinned Pinned columns; must be listed in columns
 	Pinned *[]TableColumnId `json:"pinned,omitempty"`
 	Widths *map[string]int  `json:"widths,omitempty"`
 }
 
-// Timestamp RFC 3339 UTC có hậu tố Z
+// Timestamp RFC 3339 UTC with a Z suffix
 type Timestamp = time.Time
 
 // TotpEnrollment defines model for TotpEnrollment.
@@ -3722,28 +3722,28 @@ type TotpEnrollment struct {
 	Secret     string `json:"secret"`
 }
 
-// UnusedApiToken API token lâu không dùng (IAM-11), dưới góc nhìn quản trị; không bao giờ có bí mật hay hash
+// UnusedApiToken A long-unused API token as seen by an administrator; never contains the secret or its hash
 type UnusedApiToken struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// IdleDays Số ngày kể từ lần dùng gần nhất (hoặc ngày tạo nếu chưa dùng)
+	// IdleDays Days since the last use (or since creation if never used)
 	IdleDays int `json:"idle_days"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt *Timestamp `json:"last_used_at,omitempty"`
 	Name       string     `json:"name"`
 
-	// OwnerId Chuỗi UUIDv7
+	// OwnerId UUIDv7 string
 	OwnerId Id `json:"owner_id"`
 
-	// OwnerName Tên người dùng hoặc service account sở hữu token
+	// OwnerName Name of the user or service account that owns the token
 	OwnerName string                  `json:"owner_name"`
 	OwnerType UnusedApiTokenOwnerType `json:"owner_type"`
 	Prefix    string                  `json:"prefix"`
@@ -3757,40 +3757,40 @@ type Url = string
 
 // User defines model for User.
 type User struct {
-	// AnonymizedAt RFC 3339 UTC có hậu tố Z
+	// AnonymizedAt RFC 3339 UTC with a Z suffix
 	AnonymizedAt *Timestamp `json:"anonymized_at,omitempty"`
 
-	// AuthMethods Cách đăng nhập: password, sso:<provider_id>, mfa:<totp|webauthn> (chỉ yếu tố đã xác nhận); chỉ có ở GET /users và GET /users/{user_id}
+	// AuthMethods Sign-in methods: password, sso:<provider_id>, mfa:<totp|webauthn> (confirmed factors only); only on GET /users and GET /users/{user_id}
 	AuthMethods *[]string `json:"auth_methods,omitempty"`
 
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// DisableAt RFC 3339 UTC có hậu tố Z
+	// DisableAt RFC 3339 UTC with a Z suffix
 	DisableAt *Timestamp          `json:"disable_at,omitempty"`
 	Email     openapi_types.Email `json:"email"`
 
-	// Groups Nhóm đang là thành viên (chưa hết hạn); chỉ có ở GET /users và GET /users/{user_id}
+	// Groups Groups the user is currently a member of (not expired); only on GET /users and GET /users/{user_id}
 	Groups *[]struct {
-		// Id Chuỗi UUIDv7
+		// Id UUIDv7 string
 		Id   Id     `json:"id"`
 		Name string `json:"name"`
 	} `json:"groups,omitempty"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id            Id   `json:"id"`
 	IsMfaEnrolled bool `json:"is_mfa_enrolled"`
 
-	// LastLoginAt RFC 3339 UTC có hậu tố Z
+	// LastLoginAt RFC 3339 UTC with a Z suffix
 	LastLoginAt *Timestamp `json:"last_login_at,omitempty"`
 	Locale      UserLocale `json:"locale"`
 	Name        string     `json:"name"`
 	Status      UserStatus `json:"status"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 
-	// Version Phiên bản bản ghi (nguồn của ETag/If-Match)
+	// Version Record version (source of ETag/If-Match)
 	Version *int64 `json:"version,omitempty"`
 }
 
@@ -3800,28 +3800,28 @@ type UserLocale string
 // UserStatus defines model for User.Status.
 type UserStatus string
 
-// UserApiToken Metadata API token cá nhân dưới góc nhìn quản trị; không bao giờ có bí mật hay hash
+// UserApiToken Personal API token metadata as seen by an administrator; never contains the secret or its hash
 type UserApiToken struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// LastUsedAt RFC 3339 UTC có hậu tố Z
+	// LastUsedAt RFC 3339 UTC with a Z suffix
 	LastUsedAt  *Timestamp `json:"last_used_at,omitempty"`
 	Name        string     `json:"name"`
 	Permissions []string   `json:"permissions"`
 	Prefix      string     `json:"prefix"`
 
-	// ScopeId Chuỗi UUIDv7
+	// ScopeId UUIDv7 string
 	ScopeId     *Id     `json:"scope_id,omitempty"`
 	ScopeModule *string `json:"scope_module,omitempty"`
 
-	// Version Giá trị cho If-Match của DELETE, dạng "v<version>"
+	// Version Value for If-Match of DELETE, in the form "v<version>"
 	Version int64 `json:"version"`
 }
 
@@ -3832,7 +3832,7 @@ type UserInviteRequest struct {
 	Locale       *UserInviteRequestLocale `json:"locale,omitempty"`
 	Name         string                   `json:"name"`
 	RoleBindings *[]struct {
-		// RoleId Chuỗi UUIDv7
+		// RoleId UUIDv7 string
 		RoleId Id      `json:"role_id"`
 		Scope  *string `json:"scope,omitempty"`
 	} `json:"role_bindings,omitempty"`
@@ -3846,7 +3846,7 @@ type UserPreferences struct {
 	DateFormat    UserPreferencesDateFormat `json:"date_format"`
 	HiddenReports []Id                      `json:"hidden_reports"`
 
-	// IsSidebarCollapsed Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
+	// IsSidebarCollapsed Sidebar is collapsed; the web app's localStorage is only a cache
 	IsSidebarCollapsed bool                                                          `json:"is_sidebar_collapsed"`
 	LandingPage        string                                                        `json:"landing_page"`
 	Notifications      map[string]UserPreferences_Notifications_AdditionalProperties `json:"notifications"`
@@ -3855,7 +3855,7 @@ type UserPreferences struct {
 	Theme              UserPreferencesTheme                                          `json:"theme"`
 	Timezone           string                                                        `json:"timezone"`
 
-	// UpdatedAt RFC 3339 UTC có hậu tố Z
+	// UpdatedAt RFC 3339 UTC with a Z suffix
 	UpdatedAt Timestamp `json:"updated_at"`
 }
 
@@ -3884,13 +3884,13 @@ type UserPreferencesPatch struct {
 	DateFormat    *UserPreferencesPatchDateFormat `json:"date_format,omitempty"`
 	HiddenReports *[]Id                           `json:"hidden_reports,omitempty"`
 
-	// IsSidebarCollapsed Sidebar đang thu gọn (UI-01); localStorage của web chỉ là cache
+	// IsSidebarCollapsed Sidebar is collapsed; the web app's localStorage is only a cache
 	IsSidebarCollapsed *bool                                                               `json:"is_sidebar_collapsed,omitempty"`
 	LandingPage        *string                                                             `json:"landing_page,omitempty"`
 	Notifications      *map[string]UserPreferencesPatch_Notifications_AdditionalProperties `json:"notifications,omitempty"`
 	TableDensity       *UserPreferencesPatchTableDensity                                   `json:"table_density,omitempty"`
 
-	// TableLayouts JSON merge patch theo khoá bảng; null xoá bố cục của bảng đó
+	// TableLayouts JSON merge patch keyed by table; null removes that table's layout
 	TableLayouts *map[string]*TableLayoutConfig `json:"table_layouts,omitempty"`
 	Theme        *UserPreferencesPatchTheme     `json:"theme,omitempty"`
 	Timezone     *string                        `json:"timezone,omitempty"`
@@ -3920,7 +3920,7 @@ type UserPreferencesPatchTheme string
 type UserRef struct {
 	Email openapi_types.Email `json:"email"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id   Id     `json:"id"`
 	Name string `json:"name"`
 }
@@ -3936,13 +3936,13 @@ type WidgetLayout struct {
 // BackgroundRequest defines model for BackgroundRequest.
 type BackgroundRequest string
 
-// ExportId Chuỗi UUIDv7
+// ExportId UUIDv7 string
 type ExportId = Id
 
 // Fields defines model for Fields.
 type Fields = string
 
-// GroupId Chuỗi UUIDv7
+// GroupId UUIDv7 string
 type GroupId = Id
 
 // IdempotencyKey defines model for IdempotencyKey.
@@ -3954,7 +3954,7 @@ type IfMatch = string
 // IfNoneMatch defines model for IfNoneMatch.
 type IfNoneMatch = string
 
-// ImportId Chuỗi UUIDv7
+// ImportId UUIDv7 string
 type ImportId = Id
 
 // IncludeHiddenCount defines model for IncludeHiddenCount.
@@ -3966,7 +3966,7 @@ type IncludeTotal = bool
 // IntegrationId defines model for IntegrationId.
 type IntegrationId = string
 
-// JobId Chuỗi UUIDv7
+// JobId UUIDv7 string
 type JobId = Id
 
 // OrderBy defines model for OrderBy.
@@ -3981,16 +3981,16 @@ type PageToken = string
 // PluginId defines model for PluginId.
 type PluginId = string
 
-// RoleId Chuỗi UUIDv7
+// RoleId UUIDv7 string
 type RoleId = Id
 
 // ScopeQuery defines model for ScopeQuery.
 type ScopeQuery = string
 
-// ServiceAccountId Chuỗi UUIDv7
+// ServiceAccountId UUIDv7 string
 type ServiceAccountId = Id
 
-// UserId Chuỗi UUIDv7
+// UserId UUIDv7 string
 type UserId = Id
 
 // BadRequest defines model for BadRequest.
@@ -4036,19 +4036,19 @@ type ValidationFailed = Problem
 
 // ListAuditActionsParams defines parameters for ListAuditActions.
 type ListAuditActionsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListAuditEventsParams defines parameters for ListAuditEvents.
 type ListAuditEventsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken     *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 	OccurredAfter *Timestamp `form:"occurred_after,omitempty" json:"occurred_after,omitempty"`
 
@@ -4063,16 +4063,16 @@ type ListAuditEventsParams struct {
 	TargetType    *string    `form:"target_type,omitempty" json:"target_type,omitempty"`
 	TargetId      *Id        `form:"target_id,omitempty" json:"target_id,omitempty"`
 
-	// Scope Phạm vi dạng <module>.<type>:<id> hoặc global
+	// Scope Scope as <module>.<type>:<id> or global
 	Scope *ScopeQuery `form:"scope,omitempty" json:"scope,omitempty"`
 
-	// Result failure = thất bại (giá trị lưu trong DB); failed là tên cũ, vẫn nhận và hiểu là failure.
+	// Result failure = failed (the value stored in the database); failed is the old name, still accepted and read as failure.
 	Result    *ListAuditEventsParamsResult `form:"result,omitempty" json:"result,omitempty"`
 	BatchId   *Id                          `form:"batch_id,omitempty" json:"batch_id,omitempty"`
 	RequestId *string                      `form:"request_id,omitempty" json:"request_id,omitempty"`
 	OrderBy   *string                      `form:"order_by,omitempty" json:"order_by,omitempty"`
 
-	// IncludeHiddenCount Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu)
+	// IncludeHiddenCount Send true to return hidden_count, the number of rows that match the filter but are hidden by permission scope (costs one extra count query, so it is computed only on request)
 	IncludeHiddenCount *IncludeHiddenCount `form:"include_hidden_count,omitempty" json:"include_hidden_count,omitempty"`
 }
 
@@ -4110,7 +4110,7 @@ type CreateSessionJSONBody struct {
 
 // ConfirmSsoLinkJSONBody defines body for ConfirmSsoLink for application/json ContentType.
 type ConfirmSsoLinkJSONBody struct {
-	// Code Mã MFA local (SSO-05). Bắt buộc khi tài khoản có MFA đã kích hoạt; server trả 401 nếu thiếu hoặc sai. Bỏ trống khi tài khoản chưa có MFA.
+	// Code Local MFA code. Required when the account has active MFA; the server returns 401 when it is missing or wrong. Leave empty when the account has no MFA.
 	Code     *string `json:"code,omitempty"`
 	Password string  `json:"password"`
 }
@@ -4133,7 +4133,7 @@ type EnrollSessionMfaJSONBody = map[string]any
 type ReauthenticateSessionJSONBody struct {
 	Code *string `json:"code,omitempty"`
 
-	// Password Chỉ cho tài khoản chưa có yếu tố MFA nào
+	// Password Only for accounts without any MFA factor
 	Password          *string         `json:"password,omitempty"`
 	RecoveryCode      *string         `json:"recovery_code,omitempty"`
 	WebauthnAssertion *map[string]any `json:"webauthn_assertion,omitempty"`
@@ -4179,25 +4179,25 @@ type ReportClientErrorJSONBody struct {
 
 // ListDatasetsParams defines parameters for ListDatasets.
 type ListDatasetsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListEmailTemplatesParams defines parameters for ListEmailTemplates.
 type ListEmailTemplatesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // PutEmailTemplateParams defines parameters for PutEmailTemplate.
 type PutEmailTemplateParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4206,10 +4206,10 @@ type PutEmailTemplateParamsLocale string
 
 // ListExportsParams defines parameters for ListExports.
 type ListExportsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4222,7 +4222,7 @@ type CreateExportJSONBody struct {
 
 // CreateExportParams defines parameters for CreateExport.
 type CreateExportParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4231,7 +4231,7 @@ type CreateExportJSONBodyFormat string
 
 // GetExportParams defines parameters for GetExport.
 type GetExportParams struct {
-	// BackgroundRequest Đặt true cho request tự động (polling) để không gia hạn phiên
+	// BackgroundRequest Set to true for automatic requests (polling) so that they do not extend the session
 	BackgroundRequest *GetExportParamsBackgroundRequest `json:"Background-Request,omitempty"`
 }
 
@@ -4240,13 +4240,13 @@ type GetExportParamsBackgroundRequest string
 
 // ListGroupsParams defines parameters for ListGroups.
 type ListGroupsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 
-	// IncludeTotal Gửi true để tính và trả về total_size
+	// IncludeTotal Send true to compute and return total_size
 	IncludeTotal *IncludeTotal `form:"include_total,omitempty" json:"include_total,omitempty"`
 	Q            *string       `form:"q,omitempty" json:"q,omitempty"`
 	MemberUserId *Id           `form:"member_user_id,omitempty" json:"member_user_id,omitempty"`
@@ -4260,19 +4260,19 @@ type CreateGroupJSONBody struct {
 
 // CreateGroupParams defines parameters for CreateGroup.
 type CreateGroupParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // DeleteGroupParams defines parameters for DeleteGroup.
 type DeleteGroupParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // GetGroupParams defines parameters for GetGroup.
 type GetGroupParams struct {
-	// IfNoneMatch ETag để nhận 304 Not Modified nếu chưa thay đổi
+	// IfNoneMatch ETag used to get 304 Not Modified when unchanged
 	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
 }
 
@@ -4284,46 +4284,46 @@ type UpdateGroupApplicationMergePatchPlusJSONBody struct {
 
 // UpdateGroupParams defines parameters for UpdateGroup.
 type UpdateGroupParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListGroupHistoryParams defines parameters for ListGroupHistory.
 type ListGroupHistoryParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListGroupMembersParams defines parameters for ListGroupMembers.
 type ListGroupMembersParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // AddGroupMemberJSONBody defines body for AddGroupMember for application/json ContentType.
 type AddGroupMemberJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
 
-	// UserId Chuỗi UUIDv7
+	// UserId UUIDv7 string
 	UserId Id `json:"user_id"`
 }
 
 // AddGroupMemberParams defines parameters for AddGroupMember.
 type AddGroupMemberParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // RemoveGroupMemberParams defines parameters for RemoveGroupMember.
 type RemoveGroupMemberParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4334,37 +4334,37 @@ type UpdateGroupMemberApplicationMergePatchPlusJSONBody struct {
 
 // UpdateGroupMemberParams defines parameters for UpdateGroupMember.
 type UpdateGroupMemberParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // BatchAddGroupMembersJSONBody defines body for BatchAddGroupMembers for application/json ContentType.
 type BatchAddGroupMembersJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
 
-	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	// Ids Ids to act on (1-200, unique)
 	Ids BatchIds `json:"ids"`
 }
 
 // BatchAddGroupMembersParams defines parameters for BatchAddGroupMembers.
 type BatchAddGroupMembersParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // BatchRemoveGroupMembersJSONBody defines body for BatchRemoveGroupMembers for application/json ContentType.
 type BatchRemoveGroupMembersJSONBody struct {
-	// Ids Danh sách id cần thao tác (1-200, không trùng)
+	// Ids Ids to act on (1-200, unique)
 	Ids BatchIds `json:"ids"`
 }
 
 // BatchRemoveGroupMembersParams defines parameters for BatchRemoveGroupMembers.
 type BatchRemoveGroupMembersParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4373,10 +4373,10 @@ type GetHealthz200JSONResponseBodyStatus string
 
 // ListImportsParams defines parameters for ListImports.
 type ListImportsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken               `form:"page_token,omitempty" json:"page_token,omitempty"`
 	CreatedBy *Id                      `form:"created_by,omitempty" json:"created_by,omitempty"`
 	Status    *ListImportsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
@@ -4397,7 +4397,7 @@ type CreateImportMultipartBody struct {
 
 // CreateImportParams defines parameters for CreateImport.
 type CreateImportParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4406,7 +4406,7 @@ type CreateImportMultipartBodyMode string
 
 // GetImportParams defines parameters for GetImport.
 type GetImportParams struct {
-	// BackgroundRequest Đặt true cho request tự động (polling) để không gia hạn phiên
+	// BackgroundRequest Set to true for automatic requests (polling) so that they do not extend the session
 	BackgroundRequest *GetImportParamsBackgroundRequest `json:"Background-Request,omitempty"`
 }
 
@@ -4415,10 +4415,10 @@ type GetImportParamsBackgroundRequest string
 
 // ListImportRowsParams defines parameters for ListImportRows.
 type ListImportRowsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken                  `form:"page_token,omitempty" json:"page_token,omitempty"`
 	Status    *ListImportRowsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 }
@@ -4431,7 +4431,7 @@ type CancelImportJSONBody = map[string]any
 
 // CancelImportParams defines parameters for CancelImport.
 type CancelImportParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4442,19 +4442,19 @@ type CommitImportJSONBody struct {
 
 // CommitImportParams defines parameters for CommitImport.
 type CommitImportParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // ListIntegrationPoliciesParams defines parameters for ListIntegrationPolicies.
 type ListIntegrationPoliciesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4465,10 +4465,10 @@ type ApproveIntegrationPolicyJSONBody struct {
 
 // ListJobsParams defines parameters for ListJobs.
 type ListJobsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 	Kind      *string    `form:"kind,omitempty" json:"kind,omitempty"`
 	Status    *JobStatus `form:"status,omitempty" json:"status,omitempty"`
@@ -4477,7 +4477,7 @@ type ListJobsParams struct {
 
 // GetJobParams defines parameters for GetJob.
 type GetJobParams struct {
-	// BackgroundRequest Đặt true cho request tự động (polling) để không gia hạn phiên
+	// BackgroundRequest Set to true for automatic requests (polling) so that they do not extend the session
 	BackgroundRequest *GetJobParamsBackgroundRequest `json:"Background-Request,omitempty"`
 }
 
@@ -4489,7 +4489,7 @@ type CancelJobJSONBody = map[string]any
 
 // CancelJobParams defines parameters for CancelJob.
 type CancelJobParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4498,31 +4498,31 @@ type RetryJobJSONBody = map[string]any
 
 // RetryJobParams defines parameters for RetryJob.
 type RetryJobParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // BatchCancelJobsJSONBody defines body for BatchCancelJobs for application/json ContentType.
 type BatchCancelJobsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items BatchItems `json:"items"`
 }
 
 // BatchCancelJobsParams defines parameters for BatchCancelJobs.
 type BatchCancelJobsParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // BatchRetryJobsJSONBody defines body for BatchRetryJobs for application/json ContentType.
 type BatchRetryJobsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items BatchItems `json:"items"`
 }
 
 // BatchRetryJobsParams defines parameters for BatchRetryJobs.
 type BatchRetryJobsParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4534,7 +4534,7 @@ type UpdateMeApplicationMergePatchPlusJSONBody struct {
 
 // UpdateMeParams defines parameters for UpdateMe.
 type UpdateMeParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4543,16 +4543,16 @@ type UpdateMeApplicationMergePatchPlusJSONBodyLocale string
 
 // ListMyApiTokensParams defines parameters for ListMyApiTokens.
 type ListMyApiTokensParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // CreateMyApiTokenJSONBody defines body for CreateMyApiToken for application/json ContentType.
 type CreateMyApiTokenJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt   Timestamp `json:"expires_at"`
 	Name        string    `json:"name"`
 	Permissions []string  `json:"permissions"`
@@ -4561,7 +4561,7 @@ type CreateMyApiTokenJSONBody struct {
 
 // CreateMyApiTokenParams defines parameters for CreateMyApiToken.
 type CreateMyApiTokenParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4572,28 +4572,28 @@ type RequestEmailChangeJSONBody struct {
 
 // ListMyIdentitiesParams defines parameters for ListMyIdentities.
 type ListMyIdentitiesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListMyLoginHistoryParams defines parameters for ListMyLoginHistory.
 type ListMyLoginHistoryParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListMyMfaFactorsParams defines parameters for ListMyMfaFactors.
 type ListMyMfaFactorsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4605,7 +4605,7 @@ type CreateMyMfaFactorJSONBody struct {
 
 // CreateMyMfaFactorParams defines parameters for CreateMyMfaFactor.
 type CreateMyMfaFactorParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4620,10 +4620,10 @@ type ConfirmMyMfaFactorJSONBody struct {
 
 // GetMyNotificationPreferencesParams defines parameters for GetMyNotificationPreferences.
 type GetMyNotificationPreferencesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4634,10 +4634,10 @@ type PatchMyNotificationPreferencesApplicationMergePatchPlusJSONBody struct {
 
 // ListMyNotificationsParams defines parameters for ListMyNotifications.
 type ListMyNotificationsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 	IsRead    *bool      `form:"is_read,omitempty" json:"is_read,omitempty"`
 	Type      *string    `form:"type,omitempty" json:"type,omitempty"`
@@ -4645,7 +4645,7 @@ type ListMyNotificationsParams struct {
 
 // CountMyUnreadNotificationsParams defines parameters for CountMyUnreadNotifications.
 type CountMyUnreadNotificationsParams struct {
-	// BackgroundRequest Đặt true cho request tự động (polling) để không gia hạn phiên
+	// BackgroundRequest Set to true for automatic requests (polling) so that they do not extend the session
 	BackgroundRequest *CountMyUnreadNotificationsParamsBackgroundRequest `json:"Background-Request,omitempty"`
 }
 
@@ -4666,13 +4666,13 @@ type ChangeMyPasswordJSONBody struct {
 
 // GetMyPermissionsParams defines parameters for GetMyPermissions.
 type GetMyPermissionsParams struct {
-	// Scope Phạm vi dạng <module>.<type>:<id> hoặc global
+	// Scope Scope as <module>.<type>:<id> or global
 	Scope *ScopeQuery `form:"scope,omitempty" json:"scope,omitempty"`
 }
 
 // UpdateMyPreferencesParams defines parameters for UpdateMyPreferences.
 type UpdateMyPreferencesParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4686,10 +4686,10 @@ type RegenerateMyRecoveryCodesJSONBody = map[string]any
 
 // ListMySavedFiltersParams defines parameters for ListMySavedFilters.
 type ListMySavedFiltersParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 	Target    *string    `form:"target,omitempty" json:"target,omitempty"`
 }
@@ -4704,13 +4704,13 @@ type CreateMySavedFilterJSONBody struct {
 
 // CreateMySavedFilterParams defines parameters for CreateMySavedFilter.
 type CreateMySavedFilterParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // DeleteMySavedFilterParams defines parameters for DeleteMySavedFilter.
 type DeleteMySavedFilterParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4723,16 +4723,16 @@ type UpdateMySavedFilterApplicationMergePatchPlusJSONBody struct {
 
 // UpdateMySavedFilterParams defines parameters for UpdateMySavedFilter.
 type UpdateMySavedFilterParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListMySessionsParams defines parameters for ListMySessions.
 type ListMySessionsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4741,19 +4741,19 @@ type RevokeOtherMySessionsJSONBody = map[string]any
 
 // ListPermissionsParams defines parameters for ListPermissions.
 type ListPermissionsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListPluginsParams defines parameters for ListPlugins.
 type ListPluginsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4762,7 +4762,7 @@ type UpdatePluginSettingsApplicationMergePatchPlusJSONBody map[string]any
 
 // UpdatePluginSettingsParams defines parameters for UpdatePluginSettings.
 type UpdatePluginSettingsParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4773,19 +4773,19 @@ type ApprovePluginCapabilitiesJSONBody struct {
 
 // ApprovePluginCapabilitiesParams defines parameters for ApprovePluginCapabilities.
 type ApprovePluginCapabilitiesParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // DisablePluginParams defines parameters for DisablePlugin.
 type DisablePluginParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // EnablePluginParams defines parameters for EnablePlugin.
 type EnablePluginParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4805,31 +4805,31 @@ type GetReadyz200JSONResponseBodyStatus string
 
 // ListReportsParams defines parameters for ListReports.
 type ListReportsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // CreateReportParams defines parameters for CreateReport.
 type CreateReportParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // ListReportDatasetsParams defines parameters for ListReportDatasets.
 type ListReportDatasetsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // DeleteReportParams defines parameters for DeleteReport.
 type DeleteReportParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4843,7 +4843,7 @@ type UpdateReportApplicationMergePatchPlusJSONBody struct {
 
 // UpdateReportParams defines parameters for UpdateReport.
 type UpdateReportParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4866,16 +4866,16 @@ type PreviewReportJSONBody struct {
 
 // ListRoleBindingsParams defines parameters for ListRoleBindings.
 type ListRoleBindingsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 
-	// Scope Phạm vi dạng <module>.<type>:<id> hoặc global
+	// Scope Scope as <module>.<type>:<id> or global
 	Scope *ScopeQuery `form:"scope,omitempty" json:"scope,omitempty"`
 
-	// IncludeHiddenCount Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu)
+	// IncludeHiddenCount Send true to return hidden_count, the number of rows that match the filter but are hidden by permission scope (costs one extra count query, so it is computed only on request)
 	IncludeHiddenCount *IncludeHiddenCount                `form:"include_hidden_count,omitempty" json:"include_hidden_count,omitempty"`
 	IncludeInherited   *bool                              `form:"include_inherited,omitempty" json:"include_inherited,omitempty"`
 	SubjectType        *ListRoleBindingsParamsSubjectType `form:"subject_type,omitempty" json:"subject_type,omitempty"`
@@ -4889,23 +4889,23 @@ type ListRoleBindingsParamsSubjectType string
 
 // CreateRoleBindingJSONBody defines body for CreateRoleBinding for application/json ContentType.
 type CreateRoleBindingJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt *Timestamp `json:"expires_at,omitempty"`
 
-	// RoleId Chuỗi UUIDv7
+	// RoleId UUIDv7 string
 	RoleId Id `json:"role_id"`
 
 	// Scope Phạm vi khi gán vai trò; vắng nghĩa là toàn hệ thống
 	Scope *ScopeInput `json:"scope,omitempty"`
 
-	// SubjectId Chuỗi UUIDv7
+	// SubjectId UUIDv7 string
 	SubjectId   Id                                   `json:"subject_id"`
 	SubjectType CreateRoleBindingJSONBodySubjectType `json:"subject_type"`
 }
 
 // CreateRoleBindingParams defines parameters for CreateRoleBinding.
 type CreateRoleBindingParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -4914,7 +4914,7 @@ type CreateRoleBindingJSONBodySubjectType string
 
 // DeleteRoleBindingParams defines parameters for DeleteRoleBinding.
 type DeleteRoleBindingParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -4926,28 +4926,28 @@ type UpdateRoleBindingApplicationMergePatchPlusJSONBody struct {
 
 // UpdateRoleBindingParams defines parameters for UpdateRoleBinding.
 type UpdateRoleBindingParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // BatchDeleteRoleBindingsJSONBody defines body for BatchDeleteRoleBindings for application/json ContentType.
 type BatchDeleteRoleBindingsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items BatchItems `json:"items"`
 }
 
 // BatchDeleteRoleBindingsParams defines parameters for BatchDeleteRoleBindings.
 type BatchDeleteRoleBindingsParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // ListRolesParams defines parameters for ListRoles.
 type ListRolesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -4960,19 +4960,19 @@ type CreateRoleJSONBody struct {
 
 // CreateRoleParams defines parameters for CreateRole.
 type CreateRoleParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // DeleteRoleParams defines parameters for DeleteRole.
 type DeleteRoleParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // GetRoleParams defines parameters for GetRole.
 type GetRoleParams struct {
-	// IfNoneMatch ETag để nhận 304 Not Modified nếu chưa thay đổi
+	// IfNoneMatch ETag used to get 304 Not Modified when unchanged
 	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
 }
 
@@ -4999,32 +4999,32 @@ type UpdateRole200JSONResponseBody struct {
 
 // ListRoleHistoryParams defines parameters for ListRoleHistory.
 type ListRoleHistoryParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListScimTokensParams defines parameters for ListScimTokens.
 type ListScimTokensParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // CreateScimTokenJSONBody defines body for CreateScimToken for application/json ContentType.
 type CreateScimTokenJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 	Name      string    `json:"name"`
 }
 
 // CreateScimTokenParams defines parameters for CreateScimToken.
 type CreateScimTokenParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -5062,10 +5062,10 @@ type ReplaceScimUserApplicationScimPlusJSONBody map[string]any
 
 // GlobalSearchParams defines parameters for GlobalSearch.
 type GlobalSearchParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 	Q         string     `form:"q" json:"q"`
 	Types     *string    `form:"types,omitempty" json:"types,omitempty"`
@@ -5076,13 +5076,13 @@ type GlobalSearchParams struct {
 
 // ListServiceAccountsParams defines parameters for ListServiceAccounts.
 type ListServiceAccountsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 
-	// IncludeTotal Gửi true để tính và trả về total_size
+	// IncludeTotal Send true to compute and return total_size
 	IncludeTotal *IncludeTotal                    `form:"include_total,omitempty" json:"include_total,omitempty"`
 	Status       *ListServiceAccountsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 	OwnerUserId  *Id                              `form:"owner_user_id,omitempty" json:"owner_user_id,omitempty"`
@@ -5096,19 +5096,19 @@ type CreateServiceAccountJSONBody struct {
 	Description *string `json:"description,omitempty"`
 	Name        string  `json:"name"`
 
-	// OwnerUserId Chuỗi UUIDv7
+	// OwnerUserId UUIDv7 string
 	OwnerUserId Id `json:"owner_user_id"`
 }
 
 // CreateServiceAccountParams defines parameters for CreateServiceAccount.
 type CreateServiceAccountParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // GetServiceAccountParams defines parameters for GetServiceAccount.
 type GetServiceAccountParams struct {
-	// IfNoneMatch ETag để nhận 304 Not Modified nếu chưa thay đổi
+	// IfNoneMatch ETag used to get 304 Not Modified when unchanged
 	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
 }
 
@@ -5117,37 +5117,37 @@ type UpdateServiceAccountApplicationMergePatchPlusJSONBody struct {
 	Description *string `json:"description"`
 	Name        *string `json:"name,omitempty"`
 
-	// OwnerUserId Chuỗi UUIDv7
+	// OwnerUserId UUIDv7 string
 	OwnerUserId *Id `json:"owner_user_id,omitempty"`
 }
 
 // UpdateServiceAccountParams defines parameters for UpdateServiceAccount.
 type UpdateServiceAccountParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListServiceAccountHistoryParams defines parameters for ListServiceAccountHistory.
 type ListServiceAccountHistoryParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListServiceAccountTokensParams defines parameters for ListServiceAccountTokens.
 type ListServiceAccountTokensParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // CreateServiceAccountTokenJSONBody defines body for CreateServiceAccountToken for application/json ContentType.
 type CreateServiceAccountTokenJSONBody struct {
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt   Timestamp `json:"expires_at"`
 	Name        string    `json:"name"`
 	Permissions *[]string `json:"permissions,omitempty"`
@@ -5155,7 +5155,7 @@ type CreateServiceAccountTokenJSONBody struct {
 
 // CreateServiceAccountTokenParams defines parameters for CreateServiceAccountToken.
 type CreateServiceAccountTokenParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -5166,7 +5166,7 @@ type DisableServiceAccountJSONBody struct {
 
 // DisableServiceAccountParams defines parameters for DisableServiceAccount.
 type DisableServiceAccountParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5175,13 +5175,13 @@ type EnableServiceAccountJSONBody = map[string]any
 
 // EnableServiceAccountParams defines parameters for EnableServiceAccount.
 type EnableServiceAccountParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // UpdateSettingsParams defines parameters for UpdateSettings.
 type UpdateSettingsParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5192,16 +5192,16 @@ type SendTestEmailJSONBody struct {
 
 // ListSsoGroupMappingsParams defines parameters for ListSsoGroupMappings.
 type ListSsoGroupMappingsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // CreateSsoGroupMappingJSONBody defines body for CreateSsoGroupMapping for application/json ContentType.
 type CreateSsoGroupMappingJSONBody struct {
-	// GroupId Chuỗi UUIDv7
+	// GroupId UUIDv7 string
 	GroupId    Id     `json:"group_id"`
 	IdpGroup   string `json:"idp_group"`
 	ProviderId string `json:"provider_id"`
@@ -5209,22 +5209,22 @@ type CreateSsoGroupMappingJSONBody struct {
 
 // CreateSsoGroupMappingParams defines parameters for CreateSsoGroupMapping.
 type CreateSsoGroupMappingParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // DeleteSsoGroupMappingParams defines parameters for DeleteSsoGroupMapping.
 type DeleteSsoGroupMappingParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListSsoProvidersParams defines parameters for ListSsoProviders.
 type ListSsoProvidersParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -5236,28 +5236,28 @@ type TestSsoProvider200JSONResponseBodyChecksStatus string
 
 // ListUnusedApiTokensParams defines parameters for ListUnusedApiTokens.
 type ListUnusedApiTokensParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListUsersParams defines parameters for ListUsers.
 type ListUsersParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 
-	// IncludeTotal Gửi true để tính và trả về total_size
+	// IncludeTotal Send true to compute and return total_size
 	IncludeTotal *IncludeTotal `form:"include_total,omitempty" json:"include_total,omitempty"`
 
-	// OrderBy Danh sách trường sắp xếp, tiền tố '-' là giảm dần
+	// OrderBy Comma-separated sort fields; a '-' prefix means descending
 	OrderBy *OrderBy `form:"order_by,omitempty" json:"order_by,omitempty"`
 
-	// Fields Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có)
+	// Fields Comma-separated fields to return (id is always included)
 	Fields       *Fields `form:"fields,omitempty" json:"fields,omitempty"`
 	Status       *string `form:"status,omitempty" json:"status,omitempty"`
 	GroupId      *Id     `form:"group_id,omitempty" json:"group_id,omitempty"`
@@ -5273,13 +5273,13 @@ type ListUsers200JSONResponseBody_Items_Item struct {
 
 // InviteUserParams defines parameters for InviteUser.
 type InviteUserParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // GetUserParams defines parameters for GetUser.
 type GetUserParams struct {
-	// IfNoneMatch ETag để nhận 304 Not Modified nếu chưa thay đổi
+	// IfNoneMatch ETag used to get 304 Not Modified when unchanged
 	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitempty"`
 }
 
@@ -5292,7 +5292,7 @@ type UpdateUserApplicationMergePatchPlusJSONBody struct {
 
 // UpdateUserParams defines parameters for UpdateUser.
 type UpdateUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5301,70 +5301,70 @@ type UpdateUserApplicationMergePatchPlusJSONBodyLocale string
 
 // ListUserApiTokensParams defines parameters for ListUserApiTokens.
 type ListUserApiTokensParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // RevokeUserApiTokenParams defines parameters for RevokeUserApiToken.
 type RevokeUserApiTokenParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // GetUserEffectivePermissionsParams defines parameters for GetUserEffectivePermissions.
 type GetUserEffectivePermissionsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 
-	// Scope Phạm vi dạng <module>.<type>:<id> hoặc global
+	// Scope Scope as <module>.<type>:<id> or global
 	Scope *ScopeQuery `form:"scope,omitempty" json:"scope,omitempty"`
 }
 
 // ListUserHistoryParams defines parameters for ListUserHistory.
 type ListUserHistoryParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListUserIdentitiesParams defines parameters for ListUserIdentities.
 type ListUserIdentitiesParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // UnlinkUserIdentityParams defines parameters for UnlinkUserIdentity.
 type UnlinkUserIdentityParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // ListUserOwnershipsParams defines parameters for ListUserOwnerships.
 type ListUserOwnershipsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
 // ListUserSessionsParams defines parameters for ListUserSessions.
 type ListUserSessionsParams struct {
-	// PageSize Số phần tử mỗi trang (mặc định 50, tối đa 200)
+	// PageSize Items per page (default 50, at most 200)
 	PageSize *PageSize `form:"page_size,omitempty" json:"page_size,omitempty"`
 
-	// PageToken Con trỏ phân trang mờ ký HMAC từ next_page_token
+	// PageToken Opaque HMAC-signed pagination cursor from next_page_token
 	PageToken *PageToken `form:"page_token,omitempty" json:"page_token,omitempty"`
 }
 
@@ -5378,7 +5378,7 @@ type AnonymizeUserJSONBody struct {
 
 // AnonymizeUserParams defines parameters for AnonymizeUser.
 type AnonymizeUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5386,13 +5386,13 @@ type AnonymizeUserParams struct {
 type DisableUserJSONBody struct {
 	Reason string `json:"reason"`
 
-	// TransferToUserId Chuỗi UUIDv7
+	// TransferToUserId UUIDv7 string
 	TransferToUserId *Id `json:"transfer_to_user_id,omitempty"`
 }
 
 // DisableUserParams defines parameters for DisableUser.
 type DisableUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5401,7 +5401,7 @@ type EnableUserJSONBody = map[string]any
 
 // EnableUserParams defines parameters for EnableUser.
 type EnableUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5412,7 +5412,7 @@ type LockUserJSONBody struct {
 
 // LockUserParams defines parameters for LockUser.
 type LockUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5421,10 +5421,10 @@ type ResendUserInvitationJSONBody = map[string]any
 
 // ResendUserInvitationParams defines parameters for ResendUserInvitation.
 type ResendUserInvitationParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -5435,7 +5435,7 @@ type ResetUserMfaJSONBody struct {
 
 // ResetUserMfaParams defines parameters for ResetUserMfa.
 type ResetUserMfaParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5444,7 +5444,7 @@ type RevokeUserInvitationJSONBody = map[string]any
 
 // RevokeUserInvitationParams defines parameters for RevokeUserInvitation.
 type RevokeUserInvitationParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
@@ -5453,10 +5453,10 @@ type SendUserPasswordResetJSONBody = map[string]any
 
 // SendUserPasswordResetParams defines parameters for SendUserPasswordReset.
 type SendUserPasswordResetParams struct {
-	// IfMatch Không bắt buộc, server không kiểm (gửi link đặt lại mật khẩu không đổi bản ghi người dùng)
+	// IfMatch Optional and not checked by the server (sending a password reset link does not change the user record)
 	IfMatch *string `json:"If-Match,omitempty"`
 
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -5465,32 +5465,32 @@ type UnlockUserJSONBody = map[string]any
 
 // UnlockUserParams defines parameters for UnlockUser.
 type UnlockUserParams struct {
-	// IfMatch ETag phiên bản hiện tại để chống ghi đè
+	// IfMatch Current version ETag, to prevent overwriting
 	IfMatch IfMatch `json:"If-Match"`
 }
 
 // BatchDisableUsersJSONBody defines body for BatchDisableUsers for application/json ContentType.
 type BatchDisableUsersJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items  BatchItems `json:"items"`
 	Reason string     `json:"reason"`
 }
 
 // BatchDisableUsersParams defines parameters for BatchDisableUsers.
 type BatchDisableUsersParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // BatchEnableUsersJSONBody defines body for BatchEnableUsers for application/json ContentType.
 type BatchEnableUsersJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items BatchItems `json:"items"`
 }
 
 // BatchEnableUsersParams defines parameters for BatchEnableUsers.
 type BatchEnableUsersParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -5501,19 +5501,19 @@ type BatchInviteUsersJSONBody struct {
 
 // BatchInviteUsersParams defines parameters for BatchInviteUsers.
 type BatchInviteUsersParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
 // BatchResendUserInvitationsJSONBody defines body for BatchResendUserInvitations for application/json ContentType.
 type BatchResendUserInvitationsJSONBody struct {
-	// Items Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô).
+	// Items Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back).
 	Items BatchItems `json:"items"`
 }
 
 // BatchResendUserInvitationsParams defines parameters for BatchResendUserInvitations.
 type BatchResendUserInvitationsParams struct {
-	// IdempotencyKey UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ
+	// IdempotencyKey UUIDv4/UUIDv7 that guarantees idempotency for 24 hours
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
@@ -7103,73 +7103,73 @@ type ServerInterface interface {
 	// GetApiDocs Trang tài liệu API dựng từ OpenAPI spec
 	// (GET /api/docs)
 	GetApiDocs(w http.ResponseWriter, r *http.Request)
-	// ListAuditActions Danh mục hành động audit của lõi và module
+	// ListAuditActions Catalog of core and module audit actions
 	// (GET /audit-actions)
 	ListAuditActions(w http.ResponseWriter, r *http.Request, params ListAuditActionsParams)
-	// ListAuditEvents Tra cứu nhật ký kiểm toán (mặc định 7 ngày, tối đa 92 ngày)
+	// ListAuditEvents Query the audit log (default 7 days, at most 92 days)
 	// (GET /audit-events)
 	ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams)
-	// GetAuditEvent Chi tiết bản ghi audit kèm changes
+	// GetAuditEvent Audit record details with changes
 	// (GET /audit-events/{audit_event_id})
 	GetAuditEvent(w http.ResponseWriter, r *http.Request, auditEventId Id)
-	// ConfirmEmailChange Xác nhận thay đổi email
+	// ConfirmEmailChange Confirm an email change
 	// (POST /auth/email-change-confirmations)
 	ConfirmEmailChange(w http.ResponseWriter, r *http.Request)
-	// AcceptInvitation Chấp nhận lời mời và đặt mật khẩu ban đầu
+	// AcceptInvitation Accept an invitation and set the initial password
 	// (POST /auth/invitation-acceptances)
 	AcceptInvitation(w http.ResponseWriter, r *http.Request)
-	// EnrollMachine Cấp chứng thư cho runner
+	// EnrollMachine Issue a runner certificate
 	// (POST /auth/machine-enrollments)
 	EnrollMachine(w http.ResponseWriter, r *http.Request)
-	// RenewMachine Gia hạn chứng thư runner
+	// RenewMachine Renew a runner certificate
 	// (POST /auth/machine-renewals)
 	RenewMachine(w http.ResponseWriter, r *http.Request)
-	// RequestPasswordReset Yêu cầu đặt lại mật khẩu
+	// RequestPasswordReset Request a password reset
 	// (POST /auth/password-reset-requests)
 	RequestPasswordReset(w http.ResponseWriter, r *http.Request)
-	// ResetPassword Đặt mật khẩu mới bằng token đặt lại hoặc kích hoạt lại
+	// ResetPassword Set a new password with a reset or reactivation token
 	// (POST /auth/password-resets)
 	ResetPassword(w http.ResponseWriter, r *http.Request)
-	// CreateSession Đăng nhập bước 1 (email và mật khẩu)
+	// CreateSession Sign in, step 1 (email and password)
 	// (POST /auth/sessions)
 	CreateSession(w http.ResponseWriter, r *http.Request)
-	// DeleteCurrentSession Đăng xuất và xoá cookie phiên
+	// DeleteCurrentSession Sign out and clear the session cookie
 	// (DELETE /auth/sessions/current)
 	DeleteCurrentSession(w http.ResponseWriter, r *http.Request)
-	// GetCurrentSession Lấy phiên hiện tại kèm csrf_token
+	// GetCurrentSession Get the current session with its csrf_token
 	// (GET /auth/sessions/current)
 	GetCurrentSession(w http.ResponseWriter, r *http.Request)
-	// ConfirmSsoLink Xác nhận liên kết danh tính SSO với tài khoản local sẵn có
+	// ConfirmSsoLink Confirm linking an SSO identity to an existing local account
 	// (POST /auth/sessions/current:confirmLink)
 	ConfirmSsoLink(w http.ResponseWriter, r *http.Request)
-	// ConfirmSessionMfa Xác nhận mã TOTP lần đầu và trả mã khôi phục một lần duy nhất
+	// ConfirmSessionMfa Confirm the first TOTP code and return the recovery codes once
 	// (POST /auth/sessions/current:confirmMfa)
 	ConfirmSessionMfa(w http.ResponseWriter, r *http.Request)
-	// EnrollSessionMfa Sinh secret TOTP cho lần đăng ký MFA đầu tiên
+	// EnrollSessionMfa Generate the TOTP secret for the first MFA enrollment
 	// (POST /auth/sessions/current:enrollMfa)
 	EnrollSessionMfa(w http.ResponseWriter, r *http.Request)
-	// ReauthenticateSession Mở phiên nâng cấp 15 phút bằng mã MFA
+	// ReauthenticateSession Open a 15-minute step-up session with an MFA code
 	// (POST /auth/sessions/current:reauthenticate)
 	ReauthenticateSession(w http.ResponseWriter, r *http.Request)
-	// VerifySessionMfa Xác thực bước 2 (TOTP, recovery code hoặc WebAuthn assertion)
+	// VerifySessionMfa Second-factor verification (TOTP, recovery code or WebAuthn assertion)
 	// (POST /auth/sessions/current:verifyMfa)
 	VerifySessionMfa(w http.ResponseWriter, r *http.Request)
-	// CreateWebauthnChallenge Lấy challenge WebAuthn cho bước MFA bằng passkey
+	// CreateWebauthnChallenge Get a WebAuthn challenge for the passkey MFA step
 	// (POST /auth/sessions/current:webauthnChallenge)
 	CreateWebauthnChallenge(w http.ResponseWriter, r *http.Request)
-	// GetPublicSsoConfig Danh sách IdP đang bật và chế độ SSO cho trang đăng nhập
+	// GetPublicSsoConfig Enabled identity providers and SSO mode for the sign-in page
 	// (GET /auth/sso/providers)
 	GetPublicSsoConfig(w http.ResponseWriter, r *http.Request)
-	// AuthorizeSso Chuyển hướng tới IdP theo OIDC Authorization Code + PKCE
+	// AuthorizeSso Redirect to the identity provider using OIDC Authorization Code + PKCE
 	// (GET /auth/sso/{provider_id}/authorize)
 	AuthorizeSso(w http.ResponseWriter, r *http.Request, providerId string, params AuthorizeSsoParams)
-	// BackchannelLogoutSso Tiếp nhận OIDC Back-Channel Logout token từ IdP
+	// BackchannelLogoutSso Receive an OIDC Back-Channel Logout token from the identity provider
 	// (POST /auth/sso/{provider_id}/backchannel-logout)
 	BackchannelLogoutSso(w http.ResponseWriter, r *http.Request, providerId string)
-	// CallbackSso Tiếp nhận callback từ IdP và khởi tạo phiên
+	// CallbackSso Receive the identity provider callback and create the session
 	// (GET /auth/sso/{provider_id}/callback)
 	CallbackSso(w http.ResponseWriter, r *http.Request, providerId string, params CallbackSsoParams)
-	// LogoutSsoRp Đăng xuất phía RP (huỷ phiên rồi chuyển tới end_session_endpoint của IdP khi bật sso.rp_logout)
+	// LogoutSsoRp RP-initiated sign-out (revokes the session, then redirects to the identity provider's end_session_endpoint when sso.rp_logout is on)
 	// (GET /auth/sso/{provider_id}/logout)
 	LogoutSsoRp(w http.ResponseWriter, r *http.Request, providerId string)
 	// ReportClientError Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log)
@@ -7217,7 +7217,7 @@ type ServerInterface interface {
 	// UpdateGroup Cập nhật nhóm
 	// (PATCH /groups/{group_id})
 	UpdateGroup(w http.ResponseWriter, r *http.Request, groupId GroupId, params UpdateGroupParams)
-	// ListGroupHistory Lịch sử thay đổi (audit) của nhóm
+	// ListGroupHistory Change history (audit) of a group
 	// (GET /groups/{group_id}/history)
 	ListGroupHistory(w http.ResponseWriter, r *http.Request, groupId GroupId, params ListGroupHistoryParams)
 	// ListGroupMembers Danh sách thành viên nhóm
@@ -7232,10 +7232,10 @@ type ServerInterface interface {
 	// UpdateGroupMember Cập nhật thời hạn thành viên nhóm
 	// (PATCH /groups/{group_id}/members/{user_id})
 	UpdateGroupMember(w http.ResponseWriter, r *http.Request, groupId GroupId, userId UserId, params UpdateGroupMemberParams)
-	// BatchAddGroupMembers Thêm hàng loạt thành viên vào nhóm
+	// BatchAddGroupMembers Add members to a group in bulk
 	// (POST /groups/{group_id}/members:batchAdd)
 	BatchAddGroupMembers(w http.ResponseWriter, r *http.Request, groupId GroupId, params BatchAddGroupMembersParams)
-	// BatchRemoveGroupMembers Gỡ hàng loạt thành viên khỏi nhóm
+	// BatchRemoveGroupMembers Remove members from a group in bulk
 	// (POST /groups/{group_id}/members:batchRemove)
 	BatchRemoveGroupMembers(w http.ResponseWriter, r *http.Request, groupId GroupId, params BatchRemoveGroupMembersParams)
 	// GetHealthz Liveness probe (ngoài /api/v1, chỉ trong cluster)
@@ -7280,103 +7280,103 @@ type ServerInterface interface {
 	// RetryJob Chạy lại job thất bại
 	// (POST /jobs/{job_id}:retry)
 	RetryJob(w http.ResponseWriter, r *http.Request, jobId JobId, params RetryJobParams)
-	// BatchCancelJobs Huỷ hàng loạt job
+	// BatchCancelJobs Cancel jobs in bulk
 	// (POST /jobs:batchCancel)
 	BatchCancelJobs(w http.ResponseWriter, r *http.Request, params BatchCancelJobsParams)
-	// BatchRetryJobs Chạy lại hàng loạt job thất bại
+	// BatchRetryJobs Retry failed jobs in bulk
 	// (POST /jobs:batchRetry)
 	BatchRetryJobs(w http.ResponseWriter, r *http.Request, params BatchRetryJobsParams)
-	// GetMe Hồ sơ người dùng hiện tại
+	// GetMe Current user's profile
 	// (GET /me)
 	GetMe(w http.ResponseWriter, r *http.Request)
-	// UpdateMe Cập nhật tên hoặc ngôn ngữ cá nhân
+	// UpdateMe Update your own name or language
 	// (PATCH /me)
 	UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateMeParams)
-	// ListMyApiTokens Danh sách API token cá nhân
+	// ListMyApiTokens List personal API tokens
 	// (GET /me/api-tokens)
 	ListMyApiTokens(w http.ResponseWriter, r *http.Request, params ListMyApiTokensParams)
-	// CreateMyApiToken Tạo API token cá nhân (hạn tối đa 90 ngày, cần phiên nâng cấp)
+	// CreateMyApiToken Create a personal API token (lifetime at most 90 days, step-up session required)
 	// (POST /me/api-tokens)
 	CreateMyApiToken(w http.ResponseWriter, r *http.Request, params CreateMyApiTokenParams)
-	// RevokeMyApiToken Thu hồi API token cá nhân
+	// RevokeMyApiToken Revoke a personal API token
 	// (DELETE /me/api-tokens/{token_id})
 	RevokeMyApiToken(w http.ResponseWriter, r *http.Request, tokenId Id)
-	// RequestEmailChange Yêu cầu đổi email cá nhân (cần phiên nâng cấp)
+	// RequestEmailChange Request a change of your own email (step-up session required)
 	// (POST /me/email-changes)
 	RequestEmailChange(w http.ResponseWriter, r *http.Request)
-	// ListMyIdentities Danh tính SSO đã liên kết với tài khoản hiện tại
+	// ListMyIdentities SSO identities linked to the current account
 	// (GET /me/identities)
 	ListMyIdentities(w http.ResponseWriter, r *http.Request, params ListMyIdentitiesParams)
-	// ListMyLoginHistory Lịch sử đăng nhập 30 ngày gần nhất
+	// ListMyLoginHistory Sign-in history of the last 30 days
 	// (GET /me/login-history)
 	ListMyLoginHistory(w http.ResponseWriter, r *http.Request, params ListMyLoginHistoryParams)
-	// ListMyMfaFactors Danh sách thiết bị MFA của bản thân
+	// ListMyMfaFactors List your own MFA devices
 	// (GET /me/mfa-factors)
 	ListMyMfaFactors(w http.ResponseWriter, r *http.Request, params ListMyMfaFactorsParams)
-	// CreateMyMfaFactor Bắt đầu đăng ký thiết bị MFA (totp hoặc webauthn)
+	// CreateMyMfaFactor Start enrolling an MFA device (totp or webauthn)
 	// (POST /me/mfa-factors)
 	CreateMyMfaFactor(w http.ResponseWriter, r *http.Request, params CreateMyMfaFactorParams)
-	// DeleteMyMfaFactor Gỡ thiết bị MFA (cần phiên nâng cấp)
+	// DeleteMyMfaFactor Remove an MFA device (step-up session required)
 	// (DELETE /me/mfa-factors/{factor_id})
 	DeleteMyMfaFactor(w http.ResponseWriter, r *http.Request, factorId Id)
-	// ConfirmMyMfaFactor Xác nhận kích hoạt thiết bị MFA (code TOTP hoặc attestation WebAuthn)
+	// ConfirmMyMfaFactor Confirm activation of an MFA device (TOTP code or WebAuthn attestation)
 	// (POST /me/mfa-factors/{factor_id}:confirm)
 	ConfirmMyMfaFactor(w http.ResponseWriter, r *http.Request, factorId Id)
-	// GetMyNotificationPreferences Tuỳ chọn kênh nhận thông báo theo loại (NTF-02); tập nhỏ cố định theo loại đã đăng ký nên không phân trang
+	// GetMyNotificationPreferences Notification channel preferences per type; a small set fixed by the registered types, so not paginated
 	// (GET /me/notification-preferences)
 	GetMyNotificationPreferences(w http.ResponseWriter, r *http.Request, params GetMyNotificationPreferencesParams)
-	// PatchMyNotificationPreferences Sửa tuỳ chọn kênh nhận thông báo (loại security.* không tắt được); upsert theo người dùng nên không cần If-Match
+	// PatchMyNotificationPreferences Change notification channel preferences (security.* types cannot be turned off); upsert per user, so no If-Match is needed
 	// (PATCH /me/notification-preferences)
 	PatchMyNotificationPreferences(w http.ResponseWriter, r *http.Request)
-	// ListMyNotifications Danh sách thông báo trong ứng dụng
+	// ListMyNotifications List in-app notifications
 	// (GET /me/notifications)
 	ListMyNotifications(w http.ResponseWriter, r *http.Request, params ListMyNotificationsParams)
-	// CountMyUnreadNotifications Đếm số thông báo chưa đọc
+	// CountMyUnreadNotifications Count unread notifications
 	// (GET /me/notifications:count)
 	CountMyUnreadNotifications(w http.ResponseWriter, r *http.Request, params CountMyUnreadNotificationsParams)
-	// MarkMyNotificationsRead Đánh dấu thông báo đã đọc
+	// MarkMyNotificationsRead Mark notifications as read
 	// (POST /me/notifications:markRead)
 	MarkMyNotificationsRead(w http.ResponseWriter, r *http.Request)
-	// ChangeMyPassword Đổi mật khẩu và huỷ các phiên khác
+	// ChangeMyPassword Change the password and revoke other sessions
 	// (PUT /me/password)
 	ChangeMyPassword(w http.ResponseWriter, r *http.Request)
-	// GetMyPermissions Lấy danh sách quyền hiệu lực của bản thân
+	// GetMyPermissions Get your own effective permissions
 	// (GET /me/permissions)
 	GetMyPermissions(w http.ResponseWriter, r *http.Request, params GetMyPermissionsParams)
-	// ExportMyPersonalData Tải xuống toàn bộ dữ liệu cá nhân khung lưu trữ về bản thân
+	// ExportMyPersonalData Download all personal data that the framework stores about you
 	// (GET /me/personal-data)
 	ExportMyPersonalData(w http.ResponseWriter, r *http.Request)
-	// GetMyPreferences Lấy cài đặt cá nhân
+	// GetMyPreferences Get personal preferences
 	// (GET /me/preferences)
 	GetMyPreferences(w http.ResponseWriter, r *http.Request)
-	// UpdateMyPreferences Cập nhật cài đặt cá nhân
+	// UpdateMyPreferences Update personal preferences
 	// (PATCH /me/preferences)
 	UpdateMyPreferences(w http.ResponseWriter, r *http.Request, params UpdateMyPreferencesParams)
-	// AcknowledgePrivacyNotice Xác nhận đã đọc thông báo xử lý dữ liệu cá nhân
+	// AcknowledgePrivacyNotice Acknowledge that the personal data processing notice was read
 	// (POST /me/privacy-notice:acknowledge)
 	AcknowledgePrivacyNotice(w http.ResponseWriter, r *http.Request)
-	// RegenerateMyRecoveryCodes Sinh bộ 10 mã khôi phục mới (mã cũ hết hiệu lực)
+	// RegenerateMyRecoveryCodes Generate a new set of 10 recovery codes (old codes stop working)
 	// (POST /me/recovery-codes:regenerate)
 	RegenerateMyRecoveryCodes(w http.ResponseWriter, r *http.Request)
-	// ListMySavedFilters Danh sách bộ lọc đã lưu (của mình và được chia sẻ)
+	// ListMySavedFilters List saved filters (your own and shared ones)
 	// (GET /me/saved-filters)
 	ListMySavedFilters(w http.ResponseWriter, r *http.Request, params ListMySavedFiltersParams)
-	// CreateMySavedFilter Lưu bộ lọc mới
+	// CreateMySavedFilter Save a new filter
 	// (POST /me/saved-filters)
 	CreateMySavedFilter(w http.ResponseWriter, r *http.Request, params CreateMySavedFilterParams)
-	// DeleteMySavedFilter Xoá bộ lọc đã lưu
+	// DeleteMySavedFilter Delete a saved filter
 	// (DELETE /me/saved-filters/{saved_filter_id})
 	DeleteMySavedFilter(w http.ResponseWriter, r *http.Request, savedFilterId Id, params DeleteMySavedFilterParams)
-	// UpdateMySavedFilter Cập nhật bộ lọc đã lưu (chỉ chủ sở hữu)
+	// UpdateMySavedFilter Update a saved filter (owner only)
 	// (PATCH /me/saved-filters/{saved_filter_id})
 	UpdateMySavedFilter(w http.ResponseWriter, r *http.Request, savedFilterId Id, params UpdateMySavedFilterParams)
-	// ListMySessions Danh sách phiên đang hoạt động của bản thân
+	// ListMySessions List your own active sessions
 	// (GET /me/sessions)
 	ListMySessions(w http.ResponseWriter, r *http.Request, params ListMySessionsParams)
-	// RevokeMySession Đăng xuất một thiết bị khác
+	// RevokeMySession Sign out another device
 	// (DELETE /me/sessions/{session_id})
 	RevokeMySession(w http.ResponseWriter, r *http.Request, sessionId Id)
-	// RevokeOtherMySessions Thu hồi toàn bộ phiên trên các thiết bị khác
+	// RevokeOtherMySessions Revoke all sessions on other devices
 	// (POST /me/sessions:revokeOthers)
 	RevokeOtherMySessions(w http.ResponseWriter, r *http.Request)
 	// GetMeta Siêu dữ liệu ứng dụng (phiên bản, tính năng, ngôn ngữ, loại nhập/xuất)
@@ -7454,7 +7454,7 @@ type ServerInterface interface {
 	// UpdateRoleBinding Cập nhật thời hạn role binding (không áp cho super admin)
 	// (PATCH /role-bindings/{role_binding_id})
 	UpdateRoleBinding(w http.ResponseWriter, r *http.Request, roleBindingId Id, params UpdateRoleBindingParams)
-	// BatchDeleteRoleBindings Xoá hàng loạt phân quyền
+	// BatchDeleteRoleBindings Delete role bindings in bulk
 	// (POST /role-bindings:batchDelete)
 	BatchDeleteRoleBindings(w http.ResponseWriter, r *http.Request, params BatchDeleteRoleBindingsParams)
 	// ListRoles Danh sách vai trò mặc định và tuỳ chỉnh
@@ -7472,7 +7472,7 @@ type ServerInterface interface {
 	// UpdateRole Cập nhật vai trò tuỳ chỉnh (hỗ trợ dry_run)
 	// (PATCH /roles/{role_id})
 	UpdateRole(w http.ResponseWriter, r *http.Request, roleId RoleId, params UpdateRoleParams)
-	// ListRoleHistory Lịch sử thay đổi (audit) của vai trò
+	// ListRoleHistory Change history (audit) of a role
 	// (GET /roles/{role_id}/history)
 	ListRoleHistory(w http.ResponseWriter, r *http.Request, roleId RoleId, params ListRoleHistoryParams)
 	// ListScimTokens Danh sách SCIM token
@@ -7544,7 +7544,7 @@ type ServerInterface interface {
 	// UpdateServiceAccount Cập nhật service account
 	// (PATCH /service-accounts/{service_account_id})
 	UpdateServiceAccount(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params UpdateServiceAccountParams)
-	// ListServiceAccountHistory Lịch sử thay đổi (audit) của service account
+	// ListServiceAccountHistory Change history (audit) of a service account
 	// (GET /service-accounts/{service_account_id}/history)
 	ListServiceAccountHistory(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params ListServiceAccountHistoryParams)
 	// ListServiceAccountTokens Danh sách API token của service account
@@ -7586,85 +7586,85 @@ type ServerInterface interface {
 	// TestSsoProvider Kiểm tra discovery, JWKS và xác thực client với IdP
 	// (POST /sso-providers/{provider_id}:test)
 	TestSsoProvider(w http.ResponseWriter, r *http.Request, providerId string)
-	// ListUnusedApiTokens API token (cá nhân và service account) không dùng quá policies.unused_token_days ngày (IAM-11)
+	// ListUnusedApiTokens API tokens (personal and service account) unused for more than policies.unused_token_days days
 	// (GET /unused-api-tokens)
 	ListUnusedApiTokens(w http.ResponseWriter, r *http.Request, params ListUnusedApiTokensParams)
-	// ListUsers Danh sách người dùng (hoặc tìm kiếm UserRef tối đa 20 mục khi không có user:manage)
+	// ListUsers List users (or search UserRef, at most 20 items, without user:manage)
 	// (GET /users)
 	ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams)
-	// InviteUser Mời người dùng mới (email hạn 72 giờ)
+	// InviteUser Invite a new user (the email expires after 72 hours)
 	// (POST /users)
 	InviteUser(w http.ResponseWriter, r *http.Request, params InviteUserParams)
-	// GetUser Chi tiết người dùng
+	// GetUser User details
 	// (GET /users/{user_id})
 	GetUser(w http.ResponseWriter, r *http.Request, userId UserId, params GetUserParams)
-	// UpdateUser Cập nhật hồ sơ người dùng hoặc lịch vô hiệu hoá
+	// UpdateUser Update a user's profile or scheduled disable
 	// (PATCH /users/{user_id})
 	UpdateUser(w http.ResponseWriter, r *http.Request, userId UserId, params UpdateUserParams)
-	// ListUserApiTokens API token cá nhân đang hiệu lực của người dùng (chỉ metadata, không có bí mật)
+	// ListUserApiTokens A user's active personal API tokens (metadata only, no secrets)
 	// (GET /users/{user_id}/api-tokens)
 	ListUserApiTokens(w http.ResponseWriter, r *http.Request, userId UserId, params ListUserApiTokensParams)
-	// RevokeUserApiToken Thu hồi API token của người dùng (ghi audit user.api_token_revoked)
+	// RevokeUserApiToken Revoke a user's API token (writes audit user.api_token_revoked)
 	// (DELETE /users/{user_id}/api-tokens/{token_id})
 	RevokeUserApiToken(w http.ResponseWriter, r *http.Request, userId UserId, tokenId Id, params RevokeUserApiTokenParams)
-	// GetUserEffectivePermissions Quyền hiệu lực của người dùng kèm nguồn cấp quyền
+	// GetUserEffectivePermissions A user's effective permissions with their sources
 	// (GET /users/{user_id}/effective-permissions)
 	GetUserEffectivePermissions(w http.ResponseWriter, r *http.Request, userId UserId, params GetUserEffectivePermissionsParams)
-	// ListUserHistory Lịch sử thay đổi (audit) của người dùng
+	// ListUserHistory Change history (audit) of a user
 	// (GET /users/{user_id}/history)
 	ListUserHistory(w http.ResponseWriter, r *http.Request, userId UserId, params ListUserHistoryParams)
-	// ListUserIdentities Danh tính SSO đã liên kết của người dùng
+	// ListUserIdentities A user's linked SSO identities
 	// (GET /users/{user_id}/identities)
 	ListUserIdentities(w http.ResponseWriter, r *http.Request, userId UserId, params ListUserIdentitiesParams)
-	// UnlinkUserIdentity Gỡ liên kết danh tính SSO và huỷ phiên người dùng (cần phiên nâng cấp)
+	// UnlinkUserIdentity Unlink an SSO identity and revoke the user's sessions (step-up session required)
 	// (DELETE /users/{user_id}/identities/{identity_id})
 	UnlinkUserIdentity(w http.ResponseWriter, r *http.Request, userId UserId, identityId Id, params UnlinkUserIdentityParams)
-	// ListUserOwnerships Tài nguyên người dùng đang sở hữu (lõi và các module)
+	// ListUserOwnerships Resources the user owns (core and modules)
 	// (GET /users/{user_id}/ownerships)
 	ListUserOwnerships(w http.ResponseWriter, r *http.Request, userId UserId, params ListUserOwnershipsParams)
-	// ListUserSessions Danh sách phiên đang hoạt động của người dùng
+	// ListUserSessions List a user's active sessions
 	// (GET /users/{user_id}/sessions)
 	ListUserSessions(w http.ResponseWriter, r *http.Request, userId UserId, params ListUserSessionsParams)
-	// RevokeAllUserSessions Thu hồi toàn bộ phiên của người dùng
+	// RevokeAllUserSessions Revoke all sessions of a user
 	// (POST /users/{user_id}/sessions:revokeAll)
 	RevokeAllUserSessions(w http.ResponseWriter, r *http.Request, userId UserId)
-	// AnonymizeUser Ẩn danh hoá dữ liệu cá nhân của người dùng đã disabled (không hoàn tác)
+	// AnonymizeUser Anonymize the personal data of a disabled user (irreversible)
 	// (POST /users/{user_id}:anonymize)
 	AnonymizeUser(w http.ResponseWriter, r *http.Request, userId UserId, params AnonymizeUserParams)
-	// DisableUser Vô hiệu hoá người dùng, chuyển quyền sở hữu và gỡ quyền/nhóm
+	// DisableUser Disable a user, transfer ownership and remove permissions and groups
 	// (POST /users/{user_id}:disable)
 	DisableUser(w http.ResponseWriter, r *http.Request, userId UserId, params DisableUserParams)
-	// EnableUser Kích hoạt lại người dùng (không có vai trò nào)
+	// EnableUser Reactivate a user (with no roles)
 	// (POST /users/{user_id}:enable)
 	EnableUser(w http.ResponseWriter, r *http.Request, userId UserId, params EnableUserParams)
-	// LockUser Khoá người dùng (huỷ phiên, từ chối token, giữ quyền)
+	// LockUser Lock a user (revokes sessions, rejects tokens, keeps permissions)
 	// (POST /users/{user_id}:lock)
 	LockUser(w http.ResponseWriter, r *http.Request, userId UserId, params LockUserParams)
-	// ResendUserInvitation Gửi lại lời mời (liên kết cũ hết hiệu lực)
+	// ResendUserInvitation Resend the invitation (the old link stops working)
 	// (POST /users/{user_id}:resendInvitation)
 	ResendUserInvitation(w http.ResponseWriter, r *http.Request, userId UserId, params ResendUserInvitationParams)
-	// ResetUserMfa Đặt lại MFA và gửi liên kết kích hoạt lại 24 giờ (cần phiên nâng cấp)
+	// ResetUserMfa Reset MFA and send a 24-hour reactivation link (step-up session required)
 	// (POST /users/{user_id}:resetMfa)
 	ResetUserMfa(w http.ResponseWriter, r *http.Request, userId UserId, params ResetUserMfaParams)
-	// RevokeUserInvitation Thu hồi lời mời và chuyển người dùng sang disabled
+	// RevokeUserInvitation Revoke the invitation and move the user to disabled
 	// (POST /users/{user_id}:revokeInvitation)
 	RevokeUserInvitation(w http.ResponseWriter, r *http.Request, userId UserId, params RevokeUserInvitationParams)
-	// SendUserPasswordReset Gửi email đặt lại mật khẩu cho người dùng
+	// SendUserPasswordReset Send a password reset email to a user
 	// (POST /users/{user_id}:sendPasswordReset)
 	SendUserPasswordReset(w http.ResponseWriter, r *http.Request, userId UserId, params SendUserPasswordResetParams)
-	// UnlockUser Mở khoá người dùng
+	// UnlockUser Unlock a user
 	// (POST /users/{user_id}:unlock)
 	UnlockUser(w http.ResponseWriter, r *http.Request, userId UserId, params UnlockUserParams)
-	// BatchDisableUsers Vô hiệu hoá hàng loạt người dùng
+	// BatchDisableUsers Disable users in bulk
 	// (POST /users:batchDisable)
 	BatchDisableUsers(w http.ResponseWriter, r *http.Request, params BatchDisableUsersParams)
-	// BatchEnableUsers Kích hoạt lại hàng loạt người dùng
+	// BatchEnableUsers Reactivate users in bulk
 	// (POST /users:batchEnable)
 	BatchEnableUsers(w http.ResponseWriter, r *http.Request, params BatchEnableUsersParams)
-	// BatchInviteUsers Mời hàng loạt tối đa 200 người dùng (tất cả hoặc không gì)
+	// BatchInviteUsers Invite up to 200 users at once (all or nothing)
 	// (POST /users:batchInvite)
 	BatchInviteUsers(w http.ResponseWriter, r *http.Request, params BatchInviteUsersParams)
-	// BatchResendUserInvitations Gửi lại lời mời hàng loạt
+	// BatchResendUserInvitations Resend invitations in bulk
 	// (POST /users:batchResendInvitation)
 	BatchResendUserInvitations(w http.ResponseWriter, r *http.Request, params BatchResendUserInvitationsParams)
 }
@@ -7678,139 +7678,139 @@ func (_ Unimplemented) GetApiDocs(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListAuditActions Danh mục hành động audit của lõi và module
+// ListAuditActions Catalog of core and module audit actions
 // (GET /audit-actions)
 func (_ Unimplemented) ListAuditActions(w http.ResponseWriter, r *http.Request, params ListAuditActionsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListAuditEvents Tra cứu nhật ký kiểm toán (mặc định 7 ngày, tối đa 92 ngày)
+// ListAuditEvents Query the audit log (default 7 days, at most 92 days)
 // (GET /audit-events)
 func (_ Unimplemented) ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetAuditEvent Chi tiết bản ghi audit kèm changes
+// GetAuditEvent Audit record details with changes
 // (GET /audit-events/{audit_event_id})
 func (_ Unimplemented) GetAuditEvent(w http.ResponseWriter, r *http.Request, auditEventId Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ConfirmEmailChange Xác nhận thay đổi email
+// ConfirmEmailChange Confirm an email change
 // (POST /auth/email-change-confirmations)
 func (_ Unimplemented) ConfirmEmailChange(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// AcceptInvitation Chấp nhận lời mời và đặt mật khẩu ban đầu
+// AcceptInvitation Accept an invitation and set the initial password
 // (POST /auth/invitation-acceptances)
 func (_ Unimplemented) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// EnrollMachine Cấp chứng thư cho runner
+// EnrollMachine Issue a runner certificate
 // (POST /auth/machine-enrollments)
 func (_ Unimplemented) EnrollMachine(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RenewMachine Gia hạn chứng thư runner
+// RenewMachine Renew a runner certificate
 // (POST /auth/machine-renewals)
 func (_ Unimplemented) RenewMachine(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RequestPasswordReset Yêu cầu đặt lại mật khẩu
+// RequestPasswordReset Request a password reset
 // (POST /auth/password-reset-requests)
 func (_ Unimplemented) RequestPasswordReset(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ResetPassword Đặt mật khẩu mới bằng token đặt lại hoặc kích hoạt lại
+// ResetPassword Set a new password with a reset or reactivation token
 // (POST /auth/password-resets)
 func (_ Unimplemented) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateSession Đăng nhập bước 1 (email và mật khẩu)
+// CreateSession Sign in, step 1 (email and password)
 // (POST /auth/sessions)
 func (_ Unimplemented) CreateSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteCurrentSession Đăng xuất và xoá cookie phiên
+// DeleteCurrentSession Sign out and clear the session cookie
 // (DELETE /auth/sessions/current)
 func (_ Unimplemented) DeleteCurrentSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetCurrentSession Lấy phiên hiện tại kèm csrf_token
+// GetCurrentSession Get the current session with its csrf_token
 // (GET /auth/sessions/current)
 func (_ Unimplemented) GetCurrentSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ConfirmSsoLink Xác nhận liên kết danh tính SSO với tài khoản local sẵn có
+// ConfirmSsoLink Confirm linking an SSO identity to an existing local account
 // (POST /auth/sessions/current:confirmLink)
 func (_ Unimplemented) ConfirmSsoLink(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ConfirmSessionMfa Xác nhận mã TOTP lần đầu và trả mã khôi phục một lần duy nhất
+// ConfirmSessionMfa Confirm the first TOTP code and return the recovery codes once
 // (POST /auth/sessions/current:confirmMfa)
 func (_ Unimplemented) ConfirmSessionMfa(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// EnrollSessionMfa Sinh secret TOTP cho lần đăng ký MFA đầu tiên
+// EnrollSessionMfa Generate the TOTP secret for the first MFA enrollment
 // (POST /auth/sessions/current:enrollMfa)
 func (_ Unimplemented) EnrollSessionMfa(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ReauthenticateSession Mở phiên nâng cấp 15 phút bằng mã MFA
+// ReauthenticateSession Open a 15-minute step-up session with an MFA code
 // (POST /auth/sessions/current:reauthenticate)
 func (_ Unimplemented) ReauthenticateSession(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// VerifySessionMfa Xác thực bước 2 (TOTP, recovery code hoặc WebAuthn assertion)
+// VerifySessionMfa Second-factor verification (TOTP, recovery code or WebAuthn assertion)
 // (POST /auth/sessions/current:verifyMfa)
 func (_ Unimplemented) VerifySessionMfa(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateWebauthnChallenge Lấy challenge WebAuthn cho bước MFA bằng passkey
+// CreateWebauthnChallenge Get a WebAuthn challenge for the passkey MFA step
 // (POST /auth/sessions/current:webauthnChallenge)
 func (_ Unimplemented) CreateWebauthnChallenge(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetPublicSsoConfig Danh sách IdP đang bật và chế độ SSO cho trang đăng nhập
+// GetPublicSsoConfig Enabled identity providers and SSO mode for the sign-in page
 // (GET /auth/sso/providers)
 func (_ Unimplemented) GetPublicSsoConfig(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// AuthorizeSso Chuyển hướng tới IdP theo OIDC Authorization Code + PKCE
+// AuthorizeSso Redirect to the identity provider using OIDC Authorization Code + PKCE
 // (GET /auth/sso/{provider_id}/authorize)
 func (_ Unimplemented) AuthorizeSso(w http.ResponseWriter, r *http.Request, providerId string, params AuthorizeSsoParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BackchannelLogoutSso Tiếp nhận OIDC Back-Channel Logout token từ IdP
+// BackchannelLogoutSso Receive an OIDC Back-Channel Logout token from the identity provider
 // (POST /auth/sso/{provider_id}/backchannel-logout)
 func (_ Unimplemented) BackchannelLogoutSso(w http.ResponseWriter, r *http.Request, providerId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CallbackSso Tiếp nhận callback từ IdP và khởi tạo phiên
+// CallbackSso Receive the identity provider callback and create the session
 // (GET /auth/sso/{provider_id}/callback)
 func (_ Unimplemented) CallbackSso(w http.ResponseWriter, r *http.Request, providerId string, params CallbackSsoParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// LogoutSsoRp Đăng xuất phía RP (huỷ phiên rồi chuyển tới end_session_endpoint của IdP khi bật sso.rp_logout)
+// LogoutSsoRp RP-initiated sign-out (revokes the session, then redirects to the identity provider's end_session_endpoint when sso.rp_logout is on)
 // (GET /auth/sso/{provider_id}/logout)
 func (_ Unimplemented) LogoutSsoRp(w http.ResponseWriter, r *http.Request, providerId string) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -7906,7 +7906,7 @@ func (_ Unimplemented) UpdateGroup(w http.ResponseWriter, r *http.Request, group
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListGroupHistory Lịch sử thay đổi (audit) của nhóm
+// ListGroupHistory Change history (audit) of a group
 // (GET /groups/{group_id}/history)
 func (_ Unimplemented) ListGroupHistory(w http.ResponseWriter, r *http.Request, groupId GroupId, params ListGroupHistoryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -7936,13 +7936,13 @@ func (_ Unimplemented) UpdateGroupMember(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BatchAddGroupMembers Thêm hàng loạt thành viên vào nhóm
+// BatchAddGroupMembers Add members to a group in bulk
 // (POST /groups/{group_id}/members:batchAdd)
 func (_ Unimplemented) BatchAddGroupMembers(w http.ResponseWriter, r *http.Request, groupId GroupId, params BatchAddGroupMembersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BatchRemoveGroupMembers Gỡ hàng loạt thành viên khỏi nhóm
+// BatchRemoveGroupMembers Remove members from a group in bulk
 // (POST /groups/{group_id}/members:batchRemove)
 func (_ Unimplemented) BatchRemoveGroupMembers(w http.ResponseWriter, r *http.Request, groupId GroupId, params BatchRemoveGroupMembersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8032,199 +8032,199 @@ func (_ Unimplemented) RetryJob(w http.ResponseWriter, r *http.Request, jobId Jo
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BatchCancelJobs Huỷ hàng loạt job
+// BatchCancelJobs Cancel jobs in bulk
 // (POST /jobs:batchCancel)
 func (_ Unimplemented) BatchCancelJobs(w http.ResponseWriter, r *http.Request, params BatchCancelJobsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BatchRetryJobs Chạy lại hàng loạt job thất bại
+// BatchRetryJobs Retry failed jobs in bulk
 // (POST /jobs:batchRetry)
 func (_ Unimplemented) BatchRetryJobs(w http.ResponseWriter, r *http.Request, params BatchRetryJobsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetMe Hồ sơ người dùng hiện tại
+// GetMe Current user's profile
 // (GET /me)
 func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateMe Cập nhật tên hoặc ngôn ngữ cá nhân
+// UpdateMe Update your own name or language
 // (PATCH /me)
 func (_ Unimplemented) UpdateMe(w http.ResponseWriter, r *http.Request, params UpdateMeParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListMyApiTokens Danh sách API token cá nhân
+// ListMyApiTokens List personal API tokens
 // (GET /me/api-tokens)
 func (_ Unimplemented) ListMyApiTokens(w http.ResponseWriter, r *http.Request, params ListMyApiTokensParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateMyApiToken Tạo API token cá nhân (hạn tối đa 90 ngày, cần phiên nâng cấp)
+// CreateMyApiToken Create a personal API token (lifetime at most 90 days, step-up session required)
 // (POST /me/api-tokens)
 func (_ Unimplemented) CreateMyApiToken(w http.ResponseWriter, r *http.Request, params CreateMyApiTokenParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RevokeMyApiToken Thu hồi API token cá nhân
+// RevokeMyApiToken Revoke a personal API token
 // (DELETE /me/api-tokens/{token_id})
 func (_ Unimplemented) RevokeMyApiToken(w http.ResponseWriter, r *http.Request, tokenId Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RequestEmailChange Yêu cầu đổi email cá nhân (cần phiên nâng cấp)
+// RequestEmailChange Request a change of your own email (step-up session required)
 // (POST /me/email-changes)
 func (_ Unimplemented) RequestEmailChange(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListMyIdentities Danh tính SSO đã liên kết với tài khoản hiện tại
+// ListMyIdentities SSO identities linked to the current account
 // (GET /me/identities)
 func (_ Unimplemented) ListMyIdentities(w http.ResponseWriter, r *http.Request, params ListMyIdentitiesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListMyLoginHistory Lịch sử đăng nhập 30 ngày gần nhất
+// ListMyLoginHistory Sign-in history of the last 30 days
 // (GET /me/login-history)
 func (_ Unimplemented) ListMyLoginHistory(w http.ResponseWriter, r *http.Request, params ListMyLoginHistoryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListMyMfaFactors Danh sách thiết bị MFA của bản thân
+// ListMyMfaFactors List your own MFA devices
 // (GET /me/mfa-factors)
 func (_ Unimplemented) ListMyMfaFactors(w http.ResponseWriter, r *http.Request, params ListMyMfaFactorsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateMyMfaFactor Bắt đầu đăng ký thiết bị MFA (totp hoặc webauthn)
+// CreateMyMfaFactor Start enrolling an MFA device (totp or webauthn)
 // (POST /me/mfa-factors)
 func (_ Unimplemented) CreateMyMfaFactor(w http.ResponseWriter, r *http.Request, params CreateMyMfaFactorParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteMyMfaFactor Gỡ thiết bị MFA (cần phiên nâng cấp)
+// DeleteMyMfaFactor Remove an MFA device (step-up session required)
 // (DELETE /me/mfa-factors/{factor_id})
 func (_ Unimplemented) DeleteMyMfaFactor(w http.ResponseWriter, r *http.Request, factorId Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ConfirmMyMfaFactor Xác nhận kích hoạt thiết bị MFA (code TOTP hoặc attestation WebAuthn)
+// ConfirmMyMfaFactor Confirm activation of an MFA device (TOTP code or WebAuthn attestation)
 // (POST /me/mfa-factors/{factor_id}:confirm)
 func (_ Unimplemented) ConfirmMyMfaFactor(w http.ResponseWriter, r *http.Request, factorId Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetMyNotificationPreferences Tuỳ chọn kênh nhận thông báo theo loại (NTF-02); tập nhỏ cố định theo loại đã đăng ký nên không phân trang
+// GetMyNotificationPreferences Notification channel preferences per type; a small set fixed by the registered types, so not paginated
 // (GET /me/notification-preferences)
 func (_ Unimplemented) GetMyNotificationPreferences(w http.ResponseWriter, r *http.Request, params GetMyNotificationPreferencesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// PatchMyNotificationPreferences Sửa tuỳ chọn kênh nhận thông báo (loại security.* không tắt được); upsert theo người dùng nên không cần If-Match
+// PatchMyNotificationPreferences Change notification channel preferences (security.* types cannot be turned off); upsert per user, so no If-Match is needed
 // (PATCH /me/notification-preferences)
 func (_ Unimplemented) PatchMyNotificationPreferences(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListMyNotifications Danh sách thông báo trong ứng dụng
+// ListMyNotifications List in-app notifications
 // (GET /me/notifications)
 func (_ Unimplemented) ListMyNotifications(w http.ResponseWriter, r *http.Request, params ListMyNotificationsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CountMyUnreadNotifications Đếm số thông báo chưa đọc
+// CountMyUnreadNotifications Count unread notifications
 // (GET /me/notifications:count)
 func (_ Unimplemented) CountMyUnreadNotifications(w http.ResponseWriter, r *http.Request, params CountMyUnreadNotificationsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// MarkMyNotificationsRead Đánh dấu thông báo đã đọc
+// MarkMyNotificationsRead Mark notifications as read
 // (POST /me/notifications:markRead)
 func (_ Unimplemented) MarkMyNotificationsRead(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ChangeMyPassword Đổi mật khẩu và huỷ các phiên khác
+// ChangeMyPassword Change the password and revoke other sessions
 // (PUT /me/password)
 func (_ Unimplemented) ChangeMyPassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetMyPermissions Lấy danh sách quyền hiệu lực của bản thân
+// GetMyPermissions Get your own effective permissions
 // (GET /me/permissions)
 func (_ Unimplemented) GetMyPermissions(w http.ResponseWriter, r *http.Request, params GetMyPermissionsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ExportMyPersonalData Tải xuống toàn bộ dữ liệu cá nhân khung lưu trữ về bản thân
+// ExportMyPersonalData Download all personal data that the framework stores about you
 // (GET /me/personal-data)
 func (_ Unimplemented) ExportMyPersonalData(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetMyPreferences Lấy cài đặt cá nhân
+// GetMyPreferences Get personal preferences
 // (GET /me/preferences)
 func (_ Unimplemented) GetMyPreferences(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateMyPreferences Cập nhật cài đặt cá nhân
+// UpdateMyPreferences Update personal preferences
 // (PATCH /me/preferences)
 func (_ Unimplemented) UpdateMyPreferences(w http.ResponseWriter, r *http.Request, params UpdateMyPreferencesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// AcknowledgePrivacyNotice Xác nhận đã đọc thông báo xử lý dữ liệu cá nhân
+// AcknowledgePrivacyNotice Acknowledge that the personal data processing notice was read
 // (POST /me/privacy-notice:acknowledge)
 func (_ Unimplemented) AcknowledgePrivacyNotice(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RegenerateMyRecoveryCodes Sinh bộ 10 mã khôi phục mới (mã cũ hết hiệu lực)
+// RegenerateMyRecoveryCodes Generate a new set of 10 recovery codes (old codes stop working)
 // (POST /me/recovery-codes:regenerate)
 func (_ Unimplemented) RegenerateMyRecoveryCodes(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListMySavedFilters Danh sách bộ lọc đã lưu (của mình và được chia sẻ)
+// ListMySavedFilters List saved filters (your own and shared ones)
 // (GET /me/saved-filters)
 func (_ Unimplemented) ListMySavedFilters(w http.ResponseWriter, r *http.Request, params ListMySavedFiltersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateMySavedFilter Lưu bộ lọc mới
+// CreateMySavedFilter Save a new filter
 // (POST /me/saved-filters)
 func (_ Unimplemented) CreateMySavedFilter(w http.ResponseWriter, r *http.Request, params CreateMySavedFilterParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DeleteMySavedFilter Xoá bộ lọc đã lưu
+// DeleteMySavedFilter Delete a saved filter
 // (DELETE /me/saved-filters/{saved_filter_id})
 func (_ Unimplemented) DeleteMySavedFilter(w http.ResponseWriter, r *http.Request, savedFilterId Id, params DeleteMySavedFilterParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateMySavedFilter Cập nhật bộ lọc đã lưu (chỉ chủ sở hữu)
+// UpdateMySavedFilter Update a saved filter (owner only)
 // (PATCH /me/saved-filters/{saved_filter_id})
 func (_ Unimplemented) UpdateMySavedFilter(w http.ResponseWriter, r *http.Request, savedFilterId Id, params UpdateMySavedFilterParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListMySessions Danh sách phiên đang hoạt động của bản thân
+// ListMySessions List your own active sessions
 // (GET /me/sessions)
 func (_ Unimplemented) ListMySessions(w http.ResponseWriter, r *http.Request, params ListMySessionsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RevokeMySession Đăng xuất một thiết bị khác
+// RevokeMySession Sign out another device
 // (DELETE /me/sessions/{session_id})
 func (_ Unimplemented) RevokeMySession(w http.ResponseWriter, r *http.Request, sessionId Id) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RevokeOtherMySessions Thu hồi toàn bộ phiên trên các thiết bị khác
+// RevokeOtherMySessions Revoke all sessions on other devices
 // (POST /me/sessions:revokeOthers)
 func (_ Unimplemented) RevokeOtherMySessions(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8380,7 +8380,7 @@ func (_ Unimplemented) UpdateRoleBinding(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BatchDeleteRoleBindings Xoá hàng loạt phân quyền
+// BatchDeleteRoleBindings Delete role bindings in bulk
 // (POST /role-bindings:batchDelete)
 func (_ Unimplemented) BatchDeleteRoleBindings(w http.ResponseWriter, r *http.Request, params BatchDeleteRoleBindingsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8416,7 +8416,7 @@ func (_ Unimplemented) UpdateRole(w http.ResponseWriter, r *http.Request, roleId
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListRoleHistory Lịch sử thay đổi (audit) của vai trò
+// ListRoleHistory Change history (audit) of a role
 // (GET /roles/{role_id}/history)
 func (_ Unimplemented) ListRoleHistory(w http.ResponseWriter, r *http.Request, roleId RoleId, params ListRoleHistoryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8560,7 +8560,7 @@ func (_ Unimplemented) UpdateServiceAccount(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListServiceAccountHistory Lịch sử thay đổi (audit) của service account
+// ListServiceAccountHistory Change history (audit) of a service account
 // (GET /service-accounts/{service_account_id}/history)
 func (_ Unimplemented) ListServiceAccountHistory(w http.ResponseWriter, r *http.Request, serviceAccountId ServiceAccountId, params ListServiceAccountHistoryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8644,163 +8644,163 @@ func (_ Unimplemented) TestSsoProvider(w http.ResponseWriter, r *http.Request, p
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListUnusedApiTokens API token (cá nhân và service account) không dùng quá policies.unused_token_days ngày (IAM-11)
+// ListUnusedApiTokens API tokens (personal and service account) unused for more than policies.unused_token_days days
 // (GET /unused-api-tokens)
 func (_ Unimplemented) ListUnusedApiTokens(w http.ResponseWriter, r *http.Request, params ListUnusedApiTokensParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListUsers Danh sách người dùng (hoặc tìm kiếm UserRef tối đa 20 mục khi không có user:manage)
+// ListUsers List users (or search UserRef, at most 20 items, without user:manage)
 // (GET /users)
 func (_ Unimplemented) ListUsers(w http.ResponseWriter, r *http.Request, params ListUsersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// InviteUser Mời người dùng mới (email hạn 72 giờ)
+// InviteUser Invite a new user (the email expires after 72 hours)
 // (POST /users)
 func (_ Unimplemented) InviteUser(w http.ResponseWriter, r *http.Request, params InviteUserParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetUser Chi tiết người dùng
+// GetUser User details
 // (GET /users/{user_id})
 func (_ Unimplemented) GetUser(w http.ResponseWriter, r *http.Request, userId UserId, params GetUserParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UpdateUser Cập nhật hồ sơ người dùng hoặc lịch vô hiệu hoá
+// UpdateUser Update a user's profile or scheduled disable
 // (PATCH /users/{user_id})
 func (_ Unimplemented) UpdateUser(w http.ResponseWriter, r *http.Request, userId UserId, params UpdateUserParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListUserApiTokens API token cá nhân đang hiệu lực của người dùng (chỉ metadata, không có bí mật)
+// ListUserApiTokens A user's active personal API tokens (metadata only, no secrets)
 // (GET /users/{user_id}/api-tokens)
 func (_ Unimplemented) ListUserApiTokens(w http.ResponseWriter, r *http.Request, userId UserId, params ListUserApiTokensParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RevokeUserApiToken Thu hồi API token của người dùng (ghi audit user.api_token_revoked)
+// RevokeUserApiToken Revoke a user's API token (writes audit user.api_token_revoked)
 // (DELETE /users/{user_id}/api-tokens/{token_id})
 func (_ Unimplemented) RevokeUserApiToken(w http.ResponseWriter, r *http.Request, userId UserId, tokenId Id, params RevokeUserApiTokenParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetUserEffectivePermissions Quyền hiệu lực của người dùng kèm nguồn cấp quyền
+// GetUserEffectivePermissions A user's effective permissions with their sources
 // (GET /users/{user_id}/effective-permissions)
 func (_ Unimplemented) GetUserEffectivePermissions(w http.ResponseWriter, r *http.Request, userId UserId, params GetUserEffectivePermissionsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListUserHistory Lịch sử thay đổi (audit) của người dùng
+// ListUserHistory Change history (audit) of a user
 // (GET /users/{user_id}/history)
 func (_ Unimplemented) ListUserHistory(w http.ResponseWriter, r *http.Request, userId UserId, params ListUserHistoryParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListUserIdentities Danh tính SSO đã liên kết của người dùng
+// ListUserIdentities A user's linked SSO identities
 // (GET /users/{user_id}/identities)
 func (_ Unimplemented) ListUserIdentities(w http.ResponseWriter, r *http.Request, userId UserId, params ListUserIdentitiesParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UnlinkUserIdentity Gỡ liên kết danh tính SSO và huỷ phiên người dùng (cần phiên nâng cấp)
+// UnlinkUserIdentity Unlink an SSO identity and revoke the user's sessions (step-up session required)
 // (DELETE /users/{user_id}/identities/{identity_id})
 func (_ Unimplemented) UnlinkUserIdentity(w http.ResponseWriter, r *http.Request, userId UserId, identityId Id, params UnlinkUserIdentityParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListUserOwnerships Tài nguyên người dùng đang sở hữu (lõi và các module)
+// ListUserOwnerships Resources the user owns (core and modules)
 // (GET /users/{user_id}/ownerships)
 func (_ Unimplemented) ListUserOwnerships(w http.ResponseWriter, r *http.Request, userId UserId, params ListUserOwnershipsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListUserSessions Danh sách phiên đang hoạt động của người dùng
+// ListUserSessions List a user's active sessions
 // (GET /users/{user_id}/sessions)
 func (_ Unimplemented) ListUserSessions(w http.ResponseWriter, r *http.Request, userId UserId, params ListUserSessionsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RevokeAllUserSessions Thu hồi toàn bộ phiên của người dùng
+// RevokeAllUserSessions Revoke all sessions of a user
 // (POST /users/{user_id}/sessions:revokeAll)
 func (_ Unimplemented) RevokeAllUserSessions(w http.ResponseWriter, r *http.Request, userId UserId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// AnonymizeUser Ẩn danh hoá dữ liệu cá nhân của người dùng đã disabled (không hoàn tác)
+// AnonymizeUser Anonymize the personal data of a disabled user (irreversible)
 // (POST /users/{user_id}:anonymize)
 func (_ Unimplemented) AnonymizeUser(w http.ResponseWriter, r *http.Request, userId UserId, params AnonymizeUserParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// DisableUser Vô hiệu hoá người dùng, chuyển quyền sở hữu và gỡ quyền/nhóm
+// DisableUser Disable a user, transfer ownership and remove permissions and groups
 // (POST /users/{user_id}:disable)
 func (_ Unimplemented) DisableUser(w http.ResponseWriter, r *http.Request, userId UserId, params DisableUserParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// EnableUser Kích hoạt lại người dùng (không có vai trò nào)
+// EnableUser Reactivate a user (with no roles)
 // (POST /users/{user_id}:enable)
 func (_ Unimplemented) EnableUser(w http.ResponseWriter, r *http.Request, userId UserId, params EnableUserParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// LockUser Khoá người dùng (huỷ phiên, từ chối token, giữ quyền)
+// LockUser Lock a user (revokes sessions, rejects tokens, keeps permissions)
 // (POST /users/{user_id}:lock)
 func (_ Unimplemented) LockUser(w http.ResponseWriter, r *http.Request, userId UserId, params LockUserParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ResendUserInvitation Gửi lại lời mời (liên kết cũ hết hiệu lực)
+// ResendUserInvitation Resend the invitation (the old link stops working)
 // (POST /users/{user_id}:resendInvitation)
 func (_ Unimplemented) ResendUserInvitation(w http.ResponseWriter, r *http.Request, userId UserId, params ResendUserInvitationParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ResetUserMfa Đặt lại MFA và gửi liên kết kích hoạt lại 24 giờ (cần phiên nâng cấp)
+// ResetUserMfa Reset MFA and send a 24-hour reactivation link (step-up session required)
 // (POST /users/{user_id}:resetMfa)
 func (_ Unimplemented) ResetUserMfa(w http.ResponseWriter, r *http.Request, userId UserId, params ResetUserMfaParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// RevokeUserInvitation Thu hồi lời mời và chuyển người dùng sang disabled
+// RevokeUserInvitation Revoke the invitation and move the user to disabled
 // (POST /users/{user_id}:revokeInvitation)
 func (_ Unimplemented) RevokeUserInvitation(w http.ResponseWriter, r *http.Request, userId UserId, params RevokeUserInvitationParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// SendUserPasswordReset Gửi email đặt lại mật khẩu cho người dùng
+// SendUserPasswordReset Send a password reset email to a user
 // (POST /users/{user_id}:sendPasswordReset)
 func (_ Unimplemented) SendUserPasswordReset(w http.ResponseWriter, r *http.Request, userId UserId, params SendUserPasswordResetParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// UnlockUser Mở khoá người dùng
+// UnlockUser Unlock a user
 // (POST /users/{user_id}:unlock)
 func (_ Unimplemented) UnlockUser(w http.ResponseWriter, r *http.Request, userId UserId, params UnlockUserParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BatchDisableUsers Vô hiệu hoá hàng loạt người dùng
+// BatchDisableUsers Disable users in bulk
 // (POST /users:batchDisable)
 func (_ Unimplemented) BatchDisableUsers(w http.ResponseWriter, r *http.Request, params BatchDisableUsersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BatchEnableUsers Kích hoạt lại hàng loạt người dùng
+// BatchEnableUsers Reactivate users in bulk
 // (POST /users:batchEnable)
 func (_ Unimplemented) BatchEnableUsers(w http.ResponseWriter, r *http.Request, params BatchEnableUsersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BatchInviteUsers Mời hàng loạt tối đa 200 người dùng (tất cả hoặc không gì)
+// BatchInviteUsers Invite up to 200 users at once (all or nothing)
 // (POST /users:batchInvite)
 func (_ Unimplemented) BatchInviteUsers(w http.ResponseWriter, r *http.Request, params BatchInviteUsersParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// BatchResendUserInvitations Gửi lại lời mời hàng loạt
+// BatchResendUserInvitations Resend invitations in bulk
 // (POST /users:batchResendInvitation)
 func (_ Unimplemented) BatchResendUserInvitations(w http.ResponseWriter, r *http.Request, params BatchResendUserInvitationsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -19286,28 +19286,28 @@ type ConfirmSessionMfaResponseObject interface {
 }
 
 type ConfirmSessionMfa200JSONResponse struct {
-	// CreatedAt RFC 3339 UTC có hậu tố Z
+	// CreatedAt RFC 3339 UTC with a Z suffix
 	CreatedAt Timestamp `json:"created_at"`
 	CsrfToken string    `json:"csrf_token"`
 
-	// ElevatedUntil RFC 3339 UTC có hậu tố Z
+	// ElevatedUntil RFC 3339 UTC with a Z suffix
 	ElevatedUntil *Timestamp `json:"elevated_until,omitempty"`
 
-	// ExpiresAt RFC 3339 UTC có hậu tố Z
+	// ExpiresAt RFC 3339 UTC with a Z suffix
 	ExpiresAt Timestamp `json:"expires_at"`
 
-	// Id Chuỗi UUIDv7
+	// Id UUIDv7 string
 	Id Id `json:"id"`
 
-	// IdleExpiresAt RFC 3339 UTC có hậu tố Z
+	// IdleExpiresAt RFC 3339 UTC with a Z suffix
 	IdleExpiresAt Timestamp `json:"idle_expires_at"`
 	Ip            *string   `json:"ip,omitempty"`
 	IsCurrent     *bool     `json:"is_current,omitempty"`
 
-	// LastSeenAt RFC 3339 UTC có hậu tố Z
+	// LastSeenAt RFC 3339 UTC with a Z suffix
 	LastSeenAt *Timestamp `json:"last_seen_at,omitempty"`
 
-	// MfaTypes Loại yếu tố MFA đã xác nhận của người dùng; chỉ có khi status là pending_mfa
+	// MfaTypes Types of the user's confirmed MFA factors; present only when status is pending_mfa
 	MfaTypes      *[]ConfirmSessionMfa200JSONResponseBodyMfaTypes `json:"mfa_types,omitempty"`
 	RecoveryCodes []string                                        `json:"recovery_codes"`
 	Status        ConfirmSessionMfa200JSONResponseBodyStatus      `json:"status"`
@@ -19576,7 +19576,7 @@ type ReauthenticateSessionResponseObject interface {
 }
 
 type ReauthenticateSession200JSONResponse struct {
-	// ElevatedUntil RFC 3339 UTC có hậu tố Z
+	// ElevatedUntil RFC 3339 UTC with a Z suffix
 	ElevatedUntil Timestamp `json:"elevated_until"`
 }
 
@@ -19973,7 +19973,7 @@ type GetPublicSsoConfigResponseObject interface {
 type GetPublicSsoConfig200JSONResponse struct {
 	Brand *Brand `json:"brand,omitempty"`
 
-	// DeployEnv Nhãn môi trường triển khai cho trang đăng nhập (GET /meta cần đăng nhập)
+	// DeployEnv Deployment environment label for the sign-in page (GET /meta requires authentication)
 	DeployEnv *string                                   `json:"deploy_env,omitempty"`
 	Mode      GetPublicSsoConfig200JSONResponseBodyMode `json:"mode"`
 	Providers []struct {
@@ -21262,7 +21262,7 @@ type ListExportsResponseObject interface {
 }
 
 type ListExports200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int     `json:"hidden_count,omitempty"`
 	Items         []Export `json:"items"`
 	NextPageToken *string  `json:"next_page_token,omitempty"`
@@ -22033,7 +22033,7 @@ type ListGroupsResponseObject interface {
 }
 
 type ListGroups200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int    `json:"hidden_count,omitempty"`
 	Items         []Group `json:"items"`
 	NextPageToken *string `json:"next_page_token,omitempty"`
@@ -23036,7 +23036,7 @@ type ListGroupMembersResponseObject interface {
 }
 
 type ListGroupMembers200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int          `json:"hidden_count,omitempty"`
 	Items         []GroupMember `json:"items"`
 	NextPageToken *string       `json:"next_page_token,omitempty"`
@@ -24233,7 +24233,7 @@ type ListImportsResponseObject interface {
 }
 
 type ListImports200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int     `json:"hidden_count,omitempty"`
 	Items         []Import `json:"items"`
 	NextPageToken *string  `json:"next_page_token,omitempty"`
@@ -24683,7 +24683,7 @@ type ListImportRowsResponseObject interface {
 }
 
 type ListImportRows200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int        `json:"hidden_count,omitempty"`
 	Items         []ImportRow `json:"items"`
 	NextPageToken *string     `json:"next_page_token,omitempty"`
@@ -25246,7 +25246,7 @@ type ListIntegrationPoliciesResponseObject interface {
 }
 
 type ListIntegrationPolicies200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int                      `json:"hidden_count,omitempty"`
 	Items         []IntegrationPolicyStatus `json:"items"`
 	NextPageToken *string                   `json:"next_page_token,omitempty"`
@@ -25547,7 +25547,7 @@ type ListJobsResponseObject interface {
 }
 
 type ListJobs200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int    `json:"hidden_count,omitempty"`
 	Items         []Job   `json:"items"`
 	NextPageToken *string `json:"next_page_token,omitempty"`
@@ -26816,7 +26816,7 @@ type ListMyApiTokensResponseObject interface {
 }
 
 type ListMyApiTokens200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int       `json:"hidden_count,omitempty"`
 	Items         []ApiToken `json:"items"`
 	NextPageToken *string    `json:"next_page_token,omitempty"`
@@ -27502,7 +27502,7 @@ type ListMyLoginHistoryResponseObject interface {
 }
 
 type ListMyLoginHistory200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int         `json:"hidden_count,omitempty"`
 	Items         []LoginEvent `json:"items"`
 	NextPageToken *string      `json:"next_page_token,omitempty"`
@@ -27639,7 +27639,7 @@ type ListMyMfaFactorsResponseObject interface {
 }
 
 type ListMyMfaFactors200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int        `json:"hidden_count,omitempty"`
 	Items         []MfaFactor `json:"items"`
 	NextPageToken *string     `json:"next_page_token,omitempty"`
@@ -27784,7 +27784,7 @@ type CreateMyMfaFactor201JSONResponse struct {
 	Body struct {
 		CreationOptions *PublicKeyCredentialCreationOptions `json:"creation_options,omitempty"`
 
-		// Id Chuỗi UUIDv7
+		// Id UUIDv7 string
 		Id         Id      `json:"id"`
 		OtpauthUri *string `json:"otpauth_uri,omitempty"`
 		Secret     *string `json:"secret,omitempty"`
@@ -28488,7 +28488,7 @@ type ListMyNotificationsResponseObject interface {
 }
 
 type ListMyNotifications200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int           `json:"hidden_count,omitempty"`
 	Items         []Notification `json:"items"`
 	NextPageToken *string        `json:"next_page_token,omitempty"`
@@ -29575,7 +29575,7 @@ type AcknowledgePrivacyNoticeResponseObject interface {
 }
 
 type AcknowledgePrivacyNotice200JSONResponse struct {
-	// AcknowledgedAt RFC 3339 UTC có hậu tố Z
+	// AcknowledgedAt RFC 3339 UTC with a Z suffix
 	AcknowledgedAt Timestamp `json:"acknowledged_at"`
 }
 
@@ -29842,7 +29842,7 @@ type ListMySavedFiltersResponseObject interface {
 }
 
 type ListMySavedFilters200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int          `json:"hidden_count,omitempty"`
 	Items         []SavedFilter `json:"items"`
 	NextPageToken *string       `json:"next_page_token,omitempty"`
@@ -30498,7 +30498,7 @@ type ListMySessionsResponseObject interface {
 }
 
 type ListMySessions200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int          `json:"hidden_count,omitempty"`
 	Items         []SessionItem `json:"items"`
 	NextPageToken *string       `json:"next_page_token,omitempty"`
@@ -31192,7 +31192,7 @@ type ListPluginsResponseObject interface {
 }
 
 type ListPlugins200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int     `json:"hidden_count,omitempty"`
 	Items         []Plugin `json:"items"`
 	NextPageToken *string  `json:"next_page_token,omitempty"`
@@ -34000,7 +34000,7 @@ type ListRoleBindingsResponseObject interface {
 }
 
 type ListRoleBindings200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int          `json:"hidden_count,omitempty"`
 	Items         []RoleBinding `json:"items"`
 	NextPageToken *string       `json:"next_page_token,omitempty"`
@@ -34846,7 +34846,7 @@ type ListRolesResponseObject interface {
 }
 
 type ListRoles200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int    `json:"hidden_count,omitempty"`
 	Items         []Role  `json:"items"`
 	NextPageToken *string `json:"next_page_token,omitempty"`
@@ -35848,7 +35848,7 @@ type ListScimTokensResponseObject interface {
 }
 
 type ListScimTokens200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int        `json:"hidden_count,omitempty"`
 	Items         []ScimToken `json:"items"`
 	NextPageToken *string     `json:"next_page_token,omitempty"`
@@ -35991,16 +35991,16 @@ type CreateScimToken201ResponseHeaders struct {
 
 type CreateScimToken201JSONResponse struct {
 	Body struct {
-		// CreatedAt RFC 3339 UTC có hậu tố Z
+		// CreatedAt RFC 3339 UTC with a Z suffix
 		CreatedAt Timestamp `json:"created_at"`
 
-		// ExpiresAt RFC 3339 UTC có hậu tố Z
+		// ExpiresAt RFC 3339 UTC with a Z suffix
 		ExpiresAt Timestamp `json:"expires_at"`
 
-		// Id Chuỗi UUIDv7
+		// Id UUIDv7 string
 		Id Id `json:"id"`
 
-		// LastUsedAt RFC 3339 UTC có hậu tố Z
+		// LastUsedAt RFC 3339 UTC with a Z suffix
 		LastUsedAt *Timestamp `json:"last_used_at,omitempty"`
 		Name       string     `json:"name"`
 		Prefix     string     `json:"prefix"`
@@ -37791,7 +37791,7 @@ type ListServiceAccountTokensResponseObject interface {
 }
 
 type ListServiceAccountTokens200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int       `json:"hidden_count,omitempty"`
 	Items         []ApiToken `json:"items"`
 	NextPageToken *string    `json:"next_page_token,omitempty"`
@@ -39032,7 +39032,7 @@ type ListSsoGroupMappingsResponseObject interface {
 }
 
 type ListSsoGroupMappings200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int              `json:"hidden_count,omitempty"`
 	Items         []IdpGroupMapping `json:"items"`
 	NextPageToken *string           `json:"next_page_token,omitempty"`
@@ -39783,7 +39783,7 @@ type ListUnusedApiTokens200JSONResponse struct {
 	Items         []UnusedApiToken `json:"items"`
 	NextPageToken *string          `json:"next_page_token,omitempty"`
 
-	// ThresholdDays Giá trị policies.unused_token_days đang áp dụng (0 = tắt)
+	// ThresholdDays Value of policies.unused_token_days in effect (0 = off)
 	ThresholdDays int  `json:"threshold_days"`
 	TotalSize     *int `json:"total_size,omitempty"`
 }
@@ -39918,7 +39918,7 @@ type ListUsersResponseObject interface {
 }
 
 type ListUsers200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int                                      `json:"hidden_count,omitempty"`
 	Items         []ListUsers200JSONResponseBody_Items_Item `json:"items"`
 	NextPageToken *string                                   `json:"next_page_token,omitempty"`
@@ -40946,7 +40946,7 @@ type GetUserEffectivePermissionsResponseObject interface {
 }
 
 type GetUserEffectivePermissions200JSONResponse struct {
-	// HiddenCount Số nguồn quyền nằm ở phạm vi mà người gọi không có member:manage (chỉ đếm, không lộ tên); luôn trả khi hệ thống dùng RBAC chuẩn
+	// HiddenCount Number of permission sources in scopes where the caller lacks member:manage (a count only, no names); always returned when the system uses standard RBAC
 	HiddenCount   *int               `json:"hidden_count,omitempty"`
 	Items         []PermissionSource `json:"items"`
 	NextPageToken *string            `json:"next_page_token,omitempty"`
@@ -41715,7 +41715,7 @@ type ListUserSessionsResponseObject interface {
 }
 
 type ListUserSessions200JSONResponse struct {
-	// HiddenCount Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0.
+	// HiddenCount Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0.
 	HiddenCount   *int          `json:"hidden_count,omitempty"`
 	Items         []SessionItem `json:"items"`
 	NextPageToken *string       `json:"next_page_token,omitempty"`
@@ -44359,73 +44359,73 @@ type StrictServerInterface interface {
 	// GetApiDocs Trang tài liệu API dựng từ OpenAPI spec
 	// (GET /api/docs)
 	GetApiDocs(ctx context.Context, request GetApiDocsRequestObject) (GetApiDocsResponseObject, error)
-	// ListAuditActions Danh mục hành động audit của lõi và module
+	// ListAuditActions Catalog of core and module audit actions
 	// (GET /audit-actions)
 	ListAuditActions(ctx context.Context, request ListAuditActionsRequestObject) (ListAuditActionsResponseObject, error)
-	// ListAuditEvents Tra cứu nhật ký kiểm toán (mặc định 7 ngày, tối đa 92 ngày)
+	// ListAuditEvents Query the audit log (default 7 days, at most 92 days)
 	// (GET /audit-events)
 	ListAuditEvents(ctx context.Context, request ListAuditEventsRequestObject) (ListAuditEventsResponseObject, error)
-	// GetAuditEvent Chi tiết bản ghi audit kèm changes
+	// GetAuditEvent Audit record details with changes
 	// (GET /audit-events/{audit_event_id})
 	GetAuditEvent(ctx context.Context, request GetAuditEventRequestObject) (GetAuditEventResponseObject, error)
-	// ConfirmEmailChange Xác nhận thay đổi email
+	// ConfirmEmailChange Confirm an email change
 	// (POST /auth/email-change-confirmations)
 	ConfirmEmailChange(ctx context.Context, request ConfirmEmailChangeRequestObject) (ConfirmEmailChangeResponseObject, error)
-	// AcceptInvitation Chấp nhận lời mời và đặt mật khẩu ban đầu
+	// AcceptInvitation Accept an invitation and set the initial password
 	// (POST /auth/invitation-acceptances)
 	AcceptInvitation(ctx context.Context, request AcceptInvitationRequestObject) (AcceptInvitationResponseObject, error)
-	// EnrollMachine Cấp chứng thư cho runner
+	// EnrollMachine Issue a runner certificate
 	// (POST /auth/machine-enrollments)
 	EnrollMachine(ctx context.Context, request EnrollMachineRequestObject) (EnrollMachineResponseObject, error)
-	// RenewMachine Gia hạn chứng thư runner
+	// RenewMachine Renew a runner certificate
 	// (POST /auth/machine-renewals)
 	RenewMachine(ctx context.Context, request RenewMachineRequestObject) (RenewMachineResponseObject, error)
-	// RequestPasswordReset Yêu cầu đặt lại mật khẩu
+	// RequestPasswordReset Request a password reset
 	// (POST /auth/password-reset-requests)
 	RequestPasswordReset(ctx context.Context, request RequestPasswordResetRequestObject) (RequestPasswordResetResponseObject, error)
-	// ResetPassword Đặt mật khẩu mới bằng token đặt lại hoặc kích hoạt lại
+	// ResetPassword Set a new password with a reset or reactivation token
 	// (POST /auth/password-resets)
 	ResetPassword(ctx context.Context, request ResetPasswordRequestObject) (ResetPasswordResponseObject, error)
-	// CreateSession Đăng nhập bước 1 (email và mật khẩu)
+	// CreateSession Sign in, step 1 (email and password)
 	// (POST /auth/sessions)
 	CreateSession(ctx context.Context, request CreateSessionRequestObject) (CreateSessionResponseObject, error)
-	// DeleteCurrentSession Đăng xuất và xoá cookie phiên
+	// DeleteCurrentSession Sign out and clear the session cookie
 	// (DELETE /auth/sessions/current)
 	DeleteCurrentSession(ctx context.Context, request DeleteCurrentSessionRequestObject) (DeleteCurrentSessionResponseObject, error)
-	// GetCurrentSession Lấy phiên hiện tại kèm csrf_token
+	// GetCurrentSession Get the current session with its csrf_token
 	// (GET /auth/sessions/current)
 	GetCurrentSession(ctx context.Context, request GetCurrentSessionRequestObject) (GetCurrentSessionResponseObject, error)
-	// ConfirmSsoLink Xác nhận liên kết danh tính SSO với tài khoản local sẵn có
+	// ConfirmSsoLink Confirm linking an SSO identity to an existing local account
 	// (POST /auth/sessions/current:confirmLink)
 	ConfirmSsoLink(ctx context.Context, request ConfirmSsoLinkRequestObject) (ConfirmSsoLinkResponseObject, error)
-	// ConfirmSessionMfa Xác nhận mã TOTP lần đầu và trả mã khôi phục một lần duy nhất
+	// ConfirmSessionMfa Confirm the first TOTP code and return the recovery codes once
 	// (POST /auth/sessions/current:confirmMfa)
 	ConfirmSessionMfa(ctx context.Context, request ConfirmSessionMfaRequestObject) (ConfirmSessionMfaResponseObject, error)
-	// EnrollSessionMfa Sinh secret TOTP cho lần đăng ký MFA đầu tiên
+	// EnrollSessionMfa Generate the TOTP secret for the first MFA enrollment
 	// (POST /auth/sessions/current:enrollMfa)
 	EnrollSessionMfa(ctx context.Context, request EnrollSessionMfaRequestObject) (EnrollSessionMfaResponseObject, error)
-	// ReauthenticateSession Mở phiên nâng cấp 15 phút bằng mã MFA
+	// ReauthenticateSession Open a 15-minute step-up session with an MFA code
 	// (POST /auth/sessions/current:reauthenticate)
 	ReauthenticateSession(ctx context.Context, request ReauthenticateSessionRequestObject) (ReauthenticateSessionResponseObject, error)
-	// VerifySessionMfa Xác thực bước 2 (TOTP, recovery code hoặc WebAuthn assertion)
+	// VerifySessionMfa Second-factor verification (TOTP, recovery code or WebAuthn assertion)
 	// (POST /auth/sessions/current:verifyMfa)
 	VerifySessionMfa(ctx context.Context, request VerifySessionMfaRequestObject) (VerifySessionMfaResponseObject, error)
-	// CreateWebauthnChallenge Lấy challenge WebAuthn cho bước MFA bằng passkey
+	// CreateWebauthnChallenge Get a WebAuthn challenge for the passkey MFA step
 	// (POST /auth/sessions/current:webauthnChallenge)
 	CreateWebauthnChallenge(ctx context.Context, request CreateWebauthnChallengeRequestObject) (CreateWebauthnChallengeResponseObject, error)
-	// GetPublicSsoConfig Danh sách IdP đang bật và chế độ SSO cho trang đăng nhập
+	// GetPublicSsoConfig Enabled identity providers and SSO mode for the sign-in page
 	// (GET /auth/sso/providers)
 	GetPublicSsoConfig(ctx context.Context, request GetPublicSsoConfigRequestObject) (GetPublicSsoConfigResponseObject, error)
-	// AuthorizeSso Chuyển hướng tới IdP theo OIDC Authorization Code + PKCE
+	// AuthorizeSso Redirect to the identity provider using OIDC Authorization Code + PKCE
 	// (GET /auth/sso/{provider_id}/authorize)
 	AuthorizeSso(ctx context.Context, request AuthorizeSsoRequestObject) (AuthorizeSsoResponseObject, error)
-	// BackchannelLogoutSso Tiếp nhận OIDC Back-Channel Logout token từ IdP
+	// BackchannelLogoutSso Receive an OIDC Back-Channel Logout token from the identity provider
 	// (POST /auth/sso/{provider_id}/backchannel-logout)
 	BackchannelLogoutSso(ctx context.Context, request BackchannelLogoutSsoRequestObject) (BackchannelLogoutSsoResponseObject, error)
-	// CallbackSso Tiếp nhận callback từ IdP và khởi tạo phiên
+	// CallbackSso Receive the identity provider callback and create the session
 	// (GET /auth/sso/{provider_id}/callback)
 	CallbackSso(ctx context.Context, request CallbackSsoRequestObject) (CallbackSsoResponseObject, error)
-	// LogoutSsoRp Đăng xuất phía RP (huỷ phiên rồi chuyển tới end_session_endpoint của IdP khi bật sso.rp_logout)
+	// LogoutSsoRp RP-initiated sign-out (revokes the session, then redirects to the identity provider's end_session_endpoint when sso.rp_logout is on)
 	// (GET /auth/sso/{provider_id}/logout)
 	LogoutSsoRp(ctx context.Context, request LogoutSsoRpRequestObject) (LogoutSsoRpResponseObject, error)
 	// ReportClientError Tiếp nhận báo lỗi phía trình duyệt (server che dữ liệu nhạy cảm rồi ghi log)
@@ -44473,7 +44473,7 @@ type StrictServerInterface interface {
 	// UpdateGroup Cập nhật nhóm
 	// (PATCH /groups/{group_id})
 	UpdateGroup(ctx context.Context, request UpdateGroupRequestObject) (UpdateGroupResponseObject, error)
-	// ListGroupHistory Lịch sử thay đổi (audit) của nhóm
+	// ListGroupHistory Change history (audit) of a group
 	// (GET /groups/{group_id}/history)
 	ListGroupHistory(ctx context.Context, request ListGroupHistoryRequestObject) (ListGroupHistoryResponseObject, error)
 	// ListGroupMembers Danh sách thành viên nhóm
@@ -44488,10 +44488,10 @@ type StrictServerInterface interface {
 	// UpdateGroupMember Cập nhật thời hạn thành viên nhóm
 	// (PATCH /groups/{group_id}/members/{user_id})
 	UpdateGroupMember(ctx context.Context, request UpdateGroupMemberRequestObject) (UpdateGroupMemberResponseObject, error)
-	// BatchAddGroupMembers Thêm hàng loạt thành viên vào nhóm
+	// BatchAddGroupMembers Add members to a group in bulk
 	// (POST /groups/{group_id}/members:batchAdd)
 	BatchAddGroupMembers(ctx context.Context, request BatchAddGroupMembersRequestObject) (BatchAddGroupMembersResponseObject, error)
-	// BatchRemoveGroupMembers Gỡ hàng loạt thành viên khỏi nhóm
+	// BatchRemoveGroupMembers Remove members from a group in bulk
 	// (POST /groups/{group_id}/members:batchRemove)
 	BatchRemoveGroupMembers(ctx context.Context, request BatchRemoveGroupMembersRequestObject) (BatchRemoveGroupMembersResponseObject, error)
 	// GetHealthz Liveness probe (ngoài /api/v1, chỉ trong cluster)
@@ -44536,103 +44536,103 @@ type StrictServerInterface interface {
 	// RetryJob Chạy lại job thất bại
 	// (POST /jobs/{job_id}:retry)
 	RetryJob(ctx context.Context, request RetryJobRequestObject) (RetryJobResponseObject, error)
-	// BatchCancelJobs Huỷ hàng loạt job
+	// BatchCancelJobs Cancel jobs in bulk
 	// (POST /jobs:batchCancel)
 	BatchCancelJobs(ctx context.Context, request BatchCancelJobsRequestObject) (BatchCancelJobsResponseObject, error)
-	// BatchRetryJobs Chạy lại hàng loạt job thất bại
+	// BatchRetryJobs Retry failed jobs in bulk
 	// (POST /jobs:batchRetry)
 	BatchRetryJobs(ctx context.Context, request BatchRetryJobsRequestObject) (BatchRetryJobsResponseObject, error)
-	// GetMe Hồ sơ người dùng hiện tại
+	// GetMe Current user's profile
 	// (GET /me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
-	// UpdateMe Cập nhật tên hoặc ngôn ngữ cá nhân
+	// UpdateMe Update your own name or language
 	// (PATCH /me)
 	UpdateMe(ctx context.Context, request UpdateMeRequestObject) (UpdateMeResponseObject, error)
-	// ListMyApiTokens Danh sách API token cá nhân
+	// ListMyApiTokens List personal API tokens
 	// (GET /me/api-tokens)
 	ListMyApiTokens(ctx context.Context, request ListMyApiTokensRequestObject) (ListMyApiTokensResponseObject, error)
-	// CreateMyApiToken Tạo API token cá nhân (hạn tối đa 90 ngày, cần phiên nâng cấp)
+	// CreateMyApiToken Create a personal API token (lifetime at most 90 days, step-up session required)
 	// (POST /me/api-tokens)
 	CreateMyApiToken(ctx context.Context, request CreateMyApiTokenRequestObject) (CreateMyApiTokenResponseObject, error)
-	// RevokeMyApiToken Thu hồi API token cá nhân
+	// RevokeMyApiToken Revoke a personal API token
 	// (DELETE /me/api-tokens/{token_id})
 	RevokeMyApiToken(ctx context.Context, request RevokeMyApiTokenRequestObject) (RevokeMyApiTokenResponseObject, error)
-	// RequestEmailChange Yêu cầu đổi email cá nhân (cần phiên nâng cấp)
+	// RequestEmailChange Request a change of your own email (step-up session required)
 	// (POST /me/email-changes)
 	RequestEmailChange(ctx context.Context, request RequestEmailChangeRequestObject) (RequestEmailChangeResponseObject, error)
-	// ListMyIdentities Danh tính SSO đã liên kết với tài khoản hiện tại
+	// ListMyIdentities SSO identities linked to the current account
 	// (GET /me/identities)
 	ListMyIdentities(ctx context.Context, request ListMyIdentitiesRequestObject) (ListMyIdentitiesResponseObject, error)
-	// ListMyLoginHistory Lịch sử đăng nhập 30 ngày gần nhất
+	// ListMyLoginHistory Sign-in history of the last 30 days
 	// (GET /me/login-history)
 	ListMyLoginHistory(ctx context.Context, request ListMyLoginHistoryRequestObject) (ListMyLoginHistoryResponseObject, error)
-	// ListMyMfaFactors Danh sách thiết bị MFA của bản thân
+	// ListMyMfaFactors List your own MFA devices
 	// (GET /me/mfa-factors)
 	ListMyMfaFactors(ctx context.Context, request ListMyMfaFactorsRequestObject) (ListMyMfaFactorsResponseObject, error)
-	// CreateMyMfaFactor Bắt đầu đăng ký thiết bị MFA (totp hoặc webauthn)
+	// CreateMyMfaFactor Start enrolling an MFA device (totp or webauthn)
 	// (POST /me/mfa-factors)
 	CreateMyMfaFactor(ctx context.Context, request CreateMyMfaFactorRequestObject) (CreateMyMfaFactorResponseObject, error)
-	// DeleteMyMfaFactor Gỡ thiết bị MFA (cần phiên nâng cấp)
+	// DeleteMyMfaFactor Remove an MFA device (step-up session required)
 	// (DELETE /me/mfa-factors/{factor_id})
 	DeleteMyMfaFactor(ctx context.Context, request DeleteMyMfaFactorRequestObject) (DeleteMyMfaFactorResponseObject, error)
-	// ConfirmMyMfaFactor Xác nhận kích hoạt thiết bị MFA (code TOTP hoặc attestation WebAuthn)
+	// ConfirmMyMfaFactor Confirm activation of an MFA device (TOTP code or WebAuthn attestation)
 	// (POST /me/mfa-factors/{factor_id}:confirm)
 	ConfirmMyMfaFactor(ctx context.Context, request ConfirmMyMfaFactorRequestObject) (ConfirmMyMfaFactorResponseObject, error)
-	// GetMyNotificationPreferences Tuỳ chọn kênh nhận thông báo theo loại (NTF-02); tập nhỏ cố định theo loại đã đăng ký nên không phân trang
+	// GetMyNotificationPreferences Notification channel preferences per type; a small set fixed by the registered types, so not paginated
 	// (GET /me/notification-preferences)
 	GetMyNotificationPreferences(ctx context.Context, request GetMyNotificationPreferencesRequestObject) (GetMyNotificationPreferencesResponseObject, error)
-	// PatchMyNotificationPreferences Sửa tuỳ chọn kênh nhận thông báo (loại security.* không tắt được); upsert theo người dùng nên không cần If-Match
+	// PatchMyNotificationPreferences Change notification channel preferences (security.* types cannot be turned off); upsert per user, so no If-Match is needed
 	// (PATCH /me/notification-preferences)
 	PatchMyNotificationPreferences(ctx context.Context, request PatchMyNotificationPreferencesRequestObject) (PatchMyNotificationPreferencesResponseObject, error)
-	// ListMyNotifications Danh sách thông báo trong ứng dụng
+	// ListMyNotifications List in-app notifications
 	// (GET /me/notifications)
 	ListMyNotifications(ctx context.Context, request ListMyNotificationsRequestObject) (ListMyNotificationsResponseObject, error)
-	// CountMyUnreadNotifications Đếm số thông báo chưa đọc
+	// CountMyUnreadNotifications Count unread notifications
 	// (GET /me/notifications:count)
 	CountMyUnreadNotifications(ctx context.Context, request CountMyUnreadNotificationsRequestObject) (CountMyUnreadNotificationsResponseObject, error)
-	// MarkMyNotificationsRead Đánh dấu thông báo đã đọc
+	// MarkMyNotificationsRead Mark notifications as read
 	// (POST /me/notifications:markRead)
 	MarkMyNotificationsRead(ctx context.Context, request MarkMyNotificationsReadRequestObject) (MarkMyNotificationsReadResponseObject, error)
-	// ChangeMyPassword Đổi mật khẩu và huỷ các phiên khác
+	// ChangeMyPassword Change the password and revoke other sessions
 	// (PUT /me/password)
 	ChangeMyPassword(ctx context.Context, request ChangeMyPasswordRequestObject) (ChangeMyPasswordResponseObject, error)
-	// GetMyPermissions Lấy danh sách quyền hiệu lực của bản thân
+	// GetMyPermissions Get your own effective permissions
 	// (GET /me/permissions)
 	GetMyPermissions(ctx context.Context, request GetMyPermissionsRequestObject) (GetMyPermissionsResponseObject, error)
-	// ExportMyPersonalData Tải xuống toàn bộ dữ liệu cá nhân khung lưu trữ về bản thân
+	// ExportMyPersonalData Download all personal data that the framework stores about you
 	// (GET /me/personal-data)
 	ExportMyPersonalData(ctx context.Context, request ExportMyPersonalDataRequestObject) (ExportMyPersonalDataResponseObject, error)
-	// GetMyPreferences Lấy cài đặt cá nhân
+	// GetMyPreferences Get personal preferences
 	// (GET /me/preferences)
 	GetMyPreferences(ctx context.Context, request GetMyPreferencesRequestObject) (GetMyPreferencesResponseObject, error)
-	// UpdateMyPreferences Cập nhật cài đặt cá nhân
+	// UpdateMyPreferences Update personal preferences
 	// (PATCH /me/preferences)
 	UpdateMyPreferences(ctx context.Context, request UpdateMyPreferencesRequestObject) (UpdateMyPreferencesResponseObject, error)
-	// AcknowledgePrivacyNotice Xác nhận đã đọc thông báo xử lý dữ liệu cá nhân
+	// AcknowledgePrivacyNotice Acknowledge that the personal data processing notice was read
 	// (POST /me/privacy-notice:acknowledge)
 	AcknowledgePrivacyNotice(ctx context.Context, request AcknowledgePrivacyNoticeRequestObject) (AcknowledgePrivacyNoticeResponseObject, error)
-	// RegenerateMyRecoveryCodes Sinh bộ 10 mã khôi phục mới (mã cũ hết hiệu lực)
+	// RegenerateMyRecoveryCodes Generate a new set of 10 recovery codes (old codes stop working)
 	// (POST /me/recovery-codes:regenerate)
 	RegenerateMyRecoveryCodes(ctx context.Context, request RegenerateMyRecoveryCodesRequestObject) (RegenerateMyRecoveryCodesResponseObject, error)
-	// ListMySavedFilters Danh sách bộ lọc đã lưu (của mình và được chia sẻ)
+	// ListMySavedFilters List saved filters (your own and shared ones)
 	// (GET /me/saved-filters)
 	ListMySavedFilters(ctx context.Context, request ListMySavedFiltersRequestObject) (ListMySavedFiltersResponseObject, error)
-	// CreateMySavedFilter Lưu bộ lọc mới
+	// CreateMySavedFilter Save a new filter
 	// (POST /me/saved-filters)
 	CreateMySavedFilter(ctx context.Context, request CreateMySavedFilterRequestObject) (CreateMySavedFilterResponseObject, error)
-	// DeleteMySavedFilter Xoá bộ lọc đã lưu
+	// DeleteMySavedFilter Delete a saved filter
 	// (DELETE /me/saved-filters/{saved_filter_id})
 	DeleteMySavedFilter(ctx context.Context, request DeleteMySavedFilterRequestObject) (DeleteMySavedFilterResponseObject, error)
-	// UpdateMySavedFilter Cập nhật bộ lọc đã lưu (chỉ chủ sở hữu)
+	// UpdateMySavedFilter Update a saved filter (owner only)
 	// (PATCH /me/saved-filters/{saved_filter_id})
 	UpdateMySavedFilter(ctx context.Context, request UpdateMySavedFilterRequestObject) (UpdateMySavedFilterResponseObject, error)
-	// ListMySessions Danh sách phiên đang hoạt động của bản thân
+	// ListMySessions List your own active sessions
 	// (GET /me/sessions)
 	ListMySessions(ctx context.Context, request ListMySessionsRequestObject) (ListMySessionsResponseObject, error)
-	// RevokeMySession Đăng xuất một thiết bị khác
+	// RevokeMySession Sign out another device
 	// (DELETE /me/sessions/{session_id})
 	RevokeMySession(ctx context.Context, request RevokeMySessionRequestObject) (RevokeMySessionResponseObject, error)
-	// RevokeOtherMySessions Thu hồi toàn bộ phiên trên các thiết bị khác
+	// RevokeOtherMySessions Revoke all sessions on other devices
 	// (POST /me/sessions:revokeOthers)
 	RevokeOtherMySessions(ctx context.Context, request RevokeOtherMySessionsRequestObject) (RevokeOtherMySessionsResponseObject, error)
 	// GetMeta Siêu dữ liệu ứng dụng (phiên bản, tính năng, ngôn ngữ, loại nhập/xuất)
@@ -44710,7 +44710,7 @@ type StrictServerInterface interface {
 	// UpdateRoleBinding Cập nhật thời hạn role binding (không áp cho super admin)
 	// (PATCH /role-bindings/{role_binding_id})
 	UpdateRoleBinding(ctx context.Context, request UpdateRoleBindingRequestObject) (UpdateRoleBindingResponseObject, error)
-	// BatchDeleteRoleBindings Xoá hàng loạt phân quyền
+	// BatchDeleteRoleBindings Delete role bindings in bulk
 	// (POST /role-bindings:batchDelete)
 	BatchDeleteRoleBindings(ctx context.Context, request BatchDeleteRoleBindingsRequestObject) (BatchDeleteRoleBindingsResponseObject, error)
 	// ListRoles Danh sách vai trò mặc định và tuỳ chỉnh
@@ -44728,7 +44728,7 @@ type StrictServerInterface interface {
 	// UpdateRole Cập nhật vai trò tuỳ chỉnh (hỗ trợ dry_run)
 	// (PATCH /roles/{role_id})
 	UpdateRole(ctx context.Context, request UpdateRoleRequestObject) (UpdateRoleResponseObject, error)
-	// ListRoleHistory Lịch sử thay đổi (audit) của vai trò
+	// ListRoleHistory Change history (audit) of a role
 	// (GET /roles/{role_id}/history)
 	ListRoleHistory(ctx context.Context, request ListRoleHistoryRequestObject) (ListRoleHistoryResponseObject, error)
 	// ListScimTokens Danh sách SCIM token
@@ -44800,7 +44800,7 @@ type StrictServerInterface interface {
 	// UpdateServiceAccount Cập nhật service account
 	// (PATCH /service-accounts/{service_account_id})
 	UpdateServiceAccount(ctx context.Context, request UpdateServiceAccountRequestObject) (UpdateServiceAccountResponseObject, error)
-	// ListServiceAccountHistory Lịch sử thay đổi (audit) của service account
+	// ListServiceAccountHistory Change history (audit) of a service account
 	// (GET /service-accounts/{service_account_id}/history)
 	ListServiceAccountHistory(ctx context.Context, request ListServiceAccountHistoryRequestObject) (ListServiceAccountHistoryResponseObject, error)
 	// ListServiceAccountTokens Danh sách API token của service account
@@ -44842,85 +44842,85 @@ type StrictServerInterface interface {
 	// TestSsoProvider Kiểm tra discovery, JWKS và xác thực client với IdP
 	// (POST /sso-providers/{provider_id}:test)
 	TestSsoProvider(ctx context.Context, request TestSsoProviderRequestObject) (TestSsoProviderResponseObject, error)
-	// ListUnusedApiTokens API token (cá nhân và service account) không dùng quá policies.unused_token_days ngày (IAM-11)
+	// ListUnusedApiTokens API tokens (personal and service account) unused for more than policies.unused_token_days days
 	// (GET /unused-api-tokens)
 	ListUnusedApiTokens(ctx context.Context, request ListUnusedApiTokensRequestObject) (ListUnusedApiTokensResponseObject, error)
-	// ListUsers Danh sách người dùng (hoặc tìm kiếm UserRef tối đa 20 mục khi không có user:manage)
+	// ListUsers List users (or search UserRef, at most 20 items, without user:manage)
 	// (GET /users)
 	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
-	// InviteUser Mời người dùng mới (email hạn 72 giờ)
+	// InviteUser Invite a new user (the email expires after 72 hours)
 	// (POST /users)
 	InviteUser(ctx context.Context, request InviteUserRequestObject) (InviteUserResponseObject, error)
-	// GetUser Chi tiết người dùng
+	// GetUser User details
 	// (GET /users/{user_id})
 	GetUser(ctx context.Context, request GetUserRequestObject) (GetUserResponseObject, error)
-	// UpdateUser Cập nhật hồ sơ người dùng hoặc lịch vô hiệu hoá
+	// UpdateUser Update a user's profile or scheduled disable
 	// (PATCH /users/{user_id})
 	UpdateUser(ctx context.Context, request UpdateUserRequestObject) (UpdateUserResponseObject, error)
-	// ListUserApiTokens API token cá nhân đang hiệu lực của người dùng (chỉ metadata, không có bí mật)
+	// ListUserApiTokens A user's active personal API tokens (metadata only, no secrets)
 	// (GET /users/{user_id}/api-tokens)
 	ListUserApiTokens(ctx context.Context, request ListUserApiTokensRequestObject) (ListUserApiTokensResponseObject, error)
-	// RevokeUserApiToken Thu hồi API token của người dùng (ghi audit user.api_token_revoked)
+	// RevokeUserApiToken Revoke a user's API token (writes audit user.api_token_revoked)
 	// (DELETE /users/{user_id}/api-tokens/{token_id})
 	RevokeUserApiToken(ctx context.Context, request RevokeUserApiTokenRequestObject) (RevokeUserApiTokenResponseObject, error)
-	// GetUserEffectivePermissions Quyền hiệu lực của người dùng kèm nguồn cấp quyền
+	// GetUserEffectivePermissions A user's effective permissions with their sources
 	// (GET /users/{user_id}/effective-permissions)
 	GetUserEffectivePermissions(ctx context.Context, request GetUserEffectivePermissionsRequestObject) (GetUserEffectivePermissionsResponseObject, error)
-	// ListUserHistory Lịch sử thay đổi (audit) của người dùng
+	// ListUserHistory Change history (audit) of a user
 	// (GET /users/{user_id}/history)
 	ListUserHistory(ctx context.Context, request ListUserHistoryRequestObject) (ListUserHistoryResponseObject, error)
-	// ListUserIdentities Danh tính SSO đã liên kết của người dùng
+	// ListUserIdentities A user's linked SSO identities
 	// (GET /users/{user_id}/identities)
 	ListUserIdentities(ctx context.Context, request ListUserIdentitiesRequestObject) (ListUserIdentitiesResponseObject, error)
-	// UnlinkUserIdentity Gỡ liên kết danh tính SSO và huỷ phiên người dùng (cần phiên nâng cấp)
+	// UnlinkUserIdentity Unlink an SSO identity and revoke the user's sessions (step-up session required)
 	// (DELETE /users/{user_id}/identities/{identity_id})
 	UnlinkUserIdentity(ctx context.Context, request UnlinkUserIdentityRequestObject) (UnlinkUserIdentityResponseObject, error)
-	// ListUserOwnerships Tài nguyên người dùng đang sở hữu (lõi và các module)
+	// ListUserOwnerships Resources the user owns (core and modules)
 	// (GET /users/{user_id}/ownerships)
 	ListUserOwnerships(ctx context.Context, request ListUserOwnershipsRequestObject) (ListUserOwnershipsResponseObject, error)
-	// ListUserSessions Danh sách phiên đang hoạt động của người dùng
+	// ListUserSessions List a user's active sessions
 	// (GET /users/{user_id}/sessions)
 	ListUserSessions(ctx context.Context, request ListUserSessionsRequestObject) (ListUserSessionsResponseObject, error)
-	// RevokeAllUserSessions Thu hồi toàn bộ phiên của người dùng
+	// RevokeAllUserSessions Revoke all sessions of a user
 	// (POST /users/{user_id}/sessions:revokeAll)
 	RevokeAllUserSessions(ctx context.Context, request RevokeAllUserSessionsRequestObject) (RevokeAllUserSessionsResponseObject, error)
-	// AnonymizeUser Ẩn danh hoá dữ liệu cá nhân của người dùng đã disabled (không hoàn tác)
+	// AnonymizeUser Anonymize the personal data of a disabled user (irreversible)
 	// (POST /users/{user_id}:anonymize)
 	AnonymizeUser(ctx context.Context, request AnonymizeUserRequestObject) (AnonymizeUserResponseObject, error)
-	// DisableUser Vô hiệu hoá người dùng, chuyển quyền sở hữu và gỡ quyền/nhóm
+	// DisableUser Disable a user, transfer ownership and remove permissions and groups
 	// (POST /users/{user_id}:disable)
 	DisableUser(ctx context.Context, request DisableUserRequestObject) (DisableUserResponseObject, error)
-	// EnableUser Kích hoạt lại người dùng (không có vai trò nào)
+	// EnableUser Reactivate a user (with no roles)
 	// (POST /users/{user_id}:enable)
 	EnableUser(ctx context.Context, request EnableUserRequestObject) (EnableUserResponseObject, error)
-	// LockUser Khoá người dùng (huỷ phiên, từ chối token, giữ quyền)
+	// LockUser Lock a user (revokes sessions, rejects tokens, keeps permissions)
 	// (POST /users/{user_id}:lock)
 	LockUser(ctx context.Context, request LockUserRequestObject) (LockUserResponseObject, error)
-	// ResendUserInvitation Gửi lại lời mời (liên kết cũ hết hiệu lực)
+	// ResendUserInvitation Resend the invitation (the old link stops working)
 	// (POST /users/{user_id}:resendInvitation)
 	ResendUserInvitation(ctx context.Context, request ResendUserInvitationRequestObject) (ResendUserInvitationResponseObject, error)
-	// ResetUserMfa Đặt lại MFA và gửi liên kết kích hoạt lại 24 giờ (cần phiên nâng cấp)
+	// ResetUserMfa Reset MFA and send a 24-hour reactivation link (step-up session required)
 	// (POST /users/{user_id}:resetMfa)
 	ResetUserMfa(ctx context.Context, request ResetUserMfaRequestObject) (ResetUserMfaResponseObject, error)
-	// RevokeUserInvitation Thu hồi lời mời và chuyển người dùng sang disabled
+	// RevokeUserInvitation Revoke the invitation and move the user to disabled
 	// (POST /users/{user_id}:revokeInvitation)
 	RevokeUserInvitation(ctx context.Context, request RevokeUserInvitationRequestObject) (RevokeUserInvitationResponseObject, error)
-	// SendUserPasswordReset Gửi email đặt lại mật khẩu cho người dùng
+	// SendUserPasswordReset Send a password reset email to a user
 	// (POST /users/{user_id}:sendPasswordReset)
 	SendUserPasswordReset(ctx context.Context, request SendUserPasswordResetRequestObject) (SendUserPasswordResetResponseObject, error)
-	// UnlockUser Mở khoá người dùng
+	// UnlockUser Unlock a user
 	// (POST /users/{user_id}:unlock)
 	UnlockUser(ctx context.Context, request UnlockUserRequestObject) (UnlockUserResponseObject, error)
-	// BatchDisableUsers Vô hiệu hoá hàng loạt người dùng
+	// BatchDisableUsers Disable users in bulk
 	// (POST /users:batchDisable)
 	BatchDisableUsers(ctx context.Context, request BatchDisableUsersRequestObject) (BatchDisableUsersResponseObject, error)
-	// BatchEnableUsers Kích hoạt lại hàng loạt người dùng
+	// BatchEnableUsers Reactivate users in bulk
 	// (POST /users:batchEnable)
 	BatchEnableUsers(ctx context.Context, request BatchEnableUsersRequestObject) (BatchEnableUsersResponseObject, error)
-	// BatchInviteUsers Mời hàng loạt tối đa 200 người dùng (tất cả hoặc không gì)
+	// BatchInviteUsers Invite up to 200 users at once (all or nothing)
 	// (POST /users:batchInvite)
 	BatchInviteUsers(ctx context.Context, request BatchInviteUsersRequestObject) (BatchInviteUsersResponseObject, error)
-	// BatchResendUserInvitations Gửi lại lời mời hàng loạt
+	// BatchResendUserInvitations Resend invitations in bulk
 	// (POST /users:batchResendInvitation)
 	BatchResendUserInvitations(ctx context.Context, request BatchResendUserInvitationsRequestObject) (BatchResendUserInvitationsResponseObject, error)
 }

@@ -6,7 +6,7 @@
   - Đối chiếu route/quyền giữa code, `api/core.openapi.yaml` và spec 8.x bằng script.
   - `helm template` (alpine/helm 3.16.2) cho PrometheusRule.
   - Một subagent Explore quét `web/`. Mọi thay đổi trạng thái của mục PHẢI đều đã được tự kiểm lại bằng file:dòng.
-- `docs/progress/*.md` chỉ dùng để định hướng, không dùng làm bằng chứng.
+- `docs/internal/progress/*.md` chỉ dùng để định hướng, không dùng làm bằng chứng.
 - Ký hiệu: **Đ** = Đạt, **MP** = Một phần, **T** = Thiếu, **S** = Sai, **CXM** = chưa xác minh. Trọng số: Đ = 1, MP = 0,5.
 - **Về danh sách 333 mục:**
   - v1 chỉ liệt kê từng mã cho mục 3, 4.1, SEC và một phần mục 7–11.

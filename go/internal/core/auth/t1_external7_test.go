@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Regression tests of docs/review-ext/EXTERNAL-7.md section 2 and 4.5: each covers the attack and the legitimate path.
+// Regression tests of docs/internal/review-ext/EXTERNAL-7.md section 2 and 4.5: each covers the attack and the legitimate path.
 
 var t1Meta = ReqMeta{IP: "198.51.100.7", UserAgent: "t1"}
 

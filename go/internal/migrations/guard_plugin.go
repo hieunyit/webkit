@@ -8,7 +8,7 @@ import (
 	"testing/fstest"
 )
 
-// CheckPluginSchema is CheckModuleSchema plus the plugin rules (P7, docs/review-ext/PLUGIN-SECURITY-REVIEW.md C1).
+// CheckPluginSchema is CheckModuleSchema plus the plugin rules (P7, docs/internal/review-ext/PLUGIN-SECURITY-REVIEW.md C1).
 // Plugin migrations run logged in as the plugin's own role (pluginiso.MigrateAsPlugin), so the database already
 // refuses anything outside its schema; this static pass rejects, before anything runs, the constructs that hide SQL
 // from a reviewer or that only make sense to escalate:

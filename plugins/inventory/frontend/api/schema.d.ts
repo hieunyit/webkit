@@ -184,19 +184,19 @@ export interface components {
         };
         /**
          * Format: uuid
-         * @description Chuỗi UUIDv7
+         * @description UUIDv7 string
          */
         Id: string;
         /**
          * Format: date-time
-         * @description RFC 3339 UTC có hậu tố Z
+         * @description RFC 3339 UTC with a Z suffix
          */
         Timestamp: string;
         Page: {
             items: unknown[];
             next_page_token?: string;
             total_size?: number;
-            /** @description Số dòng khớp bộ lọc nhưng nằm ngoài phạm vi quyền của người gọi (RBAC-06, SEC-09). Chỉ là con số, không bao giờ kèm id hay nội dung. Có khi gửi include_hidden_count=true (hoặc endpoint luôn trả) và người gọi có quyền ở ít nhất một phạm vi của tập hợp; super admin luôn nhận 0. */
+            /** @description Number of rows that match the filter but are outside the caller's permission scope. Only a count, never ids or content. Present when include_hidden_count=true is sent (or when the endpoint always returns it) and the caller holds the permission in at least one scope of the collection; a super admin always gets 0. */
             hidden_count?: number;
         };
         UserRef: {
@@ -225,49 +225,49 @@ export interface components {
             code: string;
             request_id: string;
             errors?: components["schemas"]["FieldError"][];
-            /** @description 403 permission_denied - mã permission còn thiếu (luôn là permission, không bao giờ là mã vai trò) */
+            /** @description 403 permission_denied - the missing permission code (always a permission, never a role code) */
             required_permission?: string;
-            /** @description 403 permission_denied - mã vai trò cần có khi thao tác đòi vai trò chứ không đòi permission (hiện chỉ super_admin) */
+            /** @description 403 permission_denied - the required role code when the operation demands a role rather than a permission (currently only super_admin) */
             required_role?: string;
             conflicting_id?: components["schemas"]["Id"];
             /** @description plugin_disabled, plugin_unavailable, plugin_failed, plugin_cannot_disable - id plugin */
             plugin?: string;
-            /** @description plugin_disabled - trạng thái plugin (disabled, failed, tripped, missing, pending_approval) */
+            /** @description plugin_disabled - plugin state (disabled, failed, tripped, missing, pending_approval) */
             state?: string;
-            /** @description dependency_disabled - các plugin trong requires chưa bật */
+            /** @description dependency_disabled - plugins listed in requires that are not enabled */
             missing?: string[];
-            /** @description plugin_required_by - các plugin đang bật phụ thuộc plugin này */
+            /** @description plugin_required_by - enabled plugins that depend on this plugin */
             required_by?: string[];
-            /** @description 503 unavailable - true khi yêu cầu bị chặn vì chế độ bảo trì; vắng mặt với các lỗi 503 tạm thời khác */
+            /** @description 503 unavailable - true when the request is blocked by maintenance mode; absent for other, temporary 503 errors */
             is_maintenance?: boolean;
             violating_count?: number;
-            /** @description batch_too_large - số mục khớp (filter) hoặc số id gửi lên */
+            /** @description batch_too_large - number of items matched (filter) or number of ids sent */
             count?: number;
-            /** @description batch_too_large - số mục tối đa của một lô */
+            /** @description batch_too_large - maximum number of items in one batch */
             max?: number;
-            /** @description 413 payload_too_large - số dòng tối đa của xuất CSV trực tiếp (Accept text/csv) */
+            /** @description 413 payload_too_large - maximum number of rows of a direct CSV export (Accept text/csv) */
             max_rows?: number;
         } & {
             [key: string]: unknown;
         };
-        /** @description Một đối tượng của lô sửa đối tượng đã có, kèm phiên bản client đã đọc (spec 5.1: If-Match theo từng đối tượng). `version` là trường version của đối tượng (ETag "v<version>"). */
+        /** @description One object of a batch that modifies existing objects, with the version the client read (If-Match per object). `version` is the object's version field (ETag "v<version>"). */
         BatchItem: {
             id: components["schemas"]["Id"];
             /** Format: int64 */
             version: number;
         };
-        /** @description Các đối tượng cần thao tác (1-200, id không trùng) kèm version. Thiếu version là 428 if_match_required cho cả request; version không còn hiện hành là lỗi etag_mismatch của mục đó (all_or_nothing: rollback cả lô). */
+        /** @description Objects to act on (1-200, unique ids) with their version. A missing version is 428 if_match_required for the whole request; a version that is no longer current is an etag_mismatch error of that item (all_or_nothing: the whole batch is rolled back). */
         BatchItems: components["schemas"]["BatchItem"][];
         BatchItemResult: {
             id: components["schemas"]["Id"];
             /** @enum {string} */
             status: "ok" | "error";
-            /** @description Mã lỗi ổn định (như problem+json code) khi status = error; etag_mismatch khi version gửi lên không còn hiện hành (ngữ nghĩa 412 của If-Match) */
+            /** @description Stable error code (like the problem+json code) when status = error; etag_mismatch when the version sent is no longer current (the 412 semantics of If-Match) */
             code?: string;
             message?: string;
         };
         BatchResult: {
-            /** @description Id lô; mọi sự kiện audit của lô mang cùng batch_id (GET /audit-events?batch_id=) */
+            /** @description Batch id; every audit event of the batch carries the same batch_id (GET /audit-events?batch_id=) */
             batch_id: components["schemas"]["Id"];
             /** @enum {string} */
             mode: "all_or_nothing" | "per_item";
@@ -278,11 +278,11 @@ export interface components {
         };
         BatchItemError: {
             id: components["schemas"]["Id"];
-            /** @description Mã lỗi ổn định như endpoint đơn lẻ; etag_mismatch khi version không còn hiện hành */
+            /** @description Stable error code as on the single-object endpoint; etag_mismatch when the version is no longer current */
             code: string;
             message: string;
         };
-        /** @description 422 batch_failed của lô all_or_nothing (đã rollback toàn bộ): errors[] theo từng id lỗi {id, code, message}. Các lỗi khác của endpoint lô (validation_failed, batch_too_large kèm count và max) là Problem thường. */
+        /** @description 422 batch_failed of an all_or_nothing batch (everything was rolled back): errors[] has one {id, code, message} per failed id. Other errors of a batch endpoint (validation_failed, batch_too_large with count and max) are a regular Problem. */
         BatchFailedProblem: {
             /** Format: uri */
             type: string;
@@ -301,7 +301,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Yêu cầu không hợp lệ (400). Lỗi của ứng dụng luôn là application/problem+json; text/plain chỉ xuất hiện khi máy chủ HTTP từ chối request sai cú pháp (ví dụ ký tự điều khiển trong header Authorization/Cookie/Csrf-Token) trước khi tới handler. */
+        /** @description Invalid request (400). Application errors are always application/problem+json; text/plain appears only when the HTTP server rejects a syntactically invalid request (for example a control character in the Authorization, Cookie or Csrf-Token header) before it reaches the handler. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -311,7 +311,7 @@ export interface components {
                 "text/plain": string;
             };
         };
-        /** @description Chưa xác thực hoặc phiên hết hạn (401) */
+        /** @description Not authenticated or session expired (401) */
         Unauthorized: {
             headers: {
                 "WWW-Authenticate"?: string;
@@ -321,7 +321,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Không đủ quyền, sai CSRF hoặc cần phiên nâng cấp (403) */
+        /** @description Insufficient permission, CSRF failure or step-up session required (403) */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
@@ -330,7 +330,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Xung đột dữ liệu hoặc trạng thái (409) */
+        /** @description Data or state conflict (409) */
         Conflict: {
             headers: {
                 [name: string]: unknown;
@@ -339,7 +339,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Dữ liệu không hợp lệ (422) */
+        /** @description Invalid data (422) */
         ValidationFailed: {
             headers: {
                 [name: string]: unknown;
@@ -348,7 +348,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Kết quả lô (all_or_nothing đã commit tất cả; per_item có thể có dòng status=error) */
+        /** @description Batch result (all_or_nothing committed everything; per_item may contain rows with status=error) */
         BatchOk: {
             headers: {
                 [name: string]: unknown;
@@ -357,7 +357,7 @@ export interface components {
                 "application/json": components["schemas"]["BatchResult"];
             };
         };
-        /** @description Thiếu header If-Match (428) */
+        /** @description Missing If-Match header (428) */
         PreconditionRequired: {
             headers: {
                 [name: string]: unknown;
@@ -366,7 +366,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Không tìm thấy hoặc không có quyền xem (404) */
+        /** @description Not found or no permission to view (404) */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -375,7 +375,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description If-Match không khớp (412) */
+        /** @description If-Match does not match (412) */
         PreconditionFailed: {
             headers: {
                 [name: string]: unknown;
@@ -384,7 +384,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description Tệp hoặc payload vượt giới hạn (413) */
+        /** @description File or payload exceeds the limit (413) */
         PayloadTooLarge: {
             headers: {
                 [name: string]: unknown;
@@ -395,32 +395,32 @@ export interface components {
         };
     };
     parameters: {
-        /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+        /** @description Items per page (default 50, at most 200) */
         PageSize: number;
-        /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+        /** @description Opaque HMAC-signed pagination cursor from next_page_token */
         PageToken: string;
-        /** @description Gửi true để tính và trả về total_size */
+        /** @description Send true to compute and return total_size */
         IncludeTotal: boolean;
-        /** @description Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu) */
+        /** @description Send true to return hidden_count, the number of rows that match the filter but are hidden by permission scope (costs one extra count query, so it is computed only on request) */
         IncludeHiddenCount: boolean;
-        /** @description Danh sách trường sắp xếp, tiền tố '-' là giảm dần */
+        /** @description Comma-separated sort fields; a '-' prefix means descending */
         OrderBy: string;
-        /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
+        /** @description Scope as <module>.<type>:<id> or global */
         ScopeQuery: string;
-        /** @description Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có) */
+        /** @description Comma-separated fields to return (id is always included) */
         Fields: string;
-        /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+        /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
         IdempotencyKey: string;
-        /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */
+        /** @description ETag used to get 304 Not Modified when unchanged */
         IfNoneMatch: string;
-        /** @description ETag phiên bản hiện tại để chống ghi đè */
+        /** @description Current version ETag, to prevent overwriting */
         IfMatch: string;
     };
     requestBodies: never;
     headers: {
-        /** @description Đường dẫn tài nguyên mới tạo hoặc tài nguyên theo dõi tác vụ nền */
+        /** @description Path of the newly created resource, or of the resource that tracks the background task */
         Location: string;
-        /** @description Phiên bản tài nguyên theo cột version (ví dụ "v12") */
+        /** @description Resource version taken from the version column (for example "v12") */
         ETag: string;
     };
     pathItems: never;
@@ -430,17 +430,17 @@ export interface operations {
     listResources: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
-                /** @description Gửi true để tính và trả về total_size */
+                /** @description Send true to compute and return total_size */
                 include_total?: components["parameters"]["IncludeTotal"];
-                /** @description Gửi true để trả hidden_count, số dòng khớp bộ lọc nhưng bị ẩn do giới hạn phạm vi quyền (tốn thêm một câu đếm, nên chỉ tính khi được yêu cầu) */
+                /** @description Send true to return hidden_count, the number of rows that match the filter but are hidden by permission scope (costs one extra count query, so it is computed only on request) */
                 include_hidden_count?: components["parameters"]["IncludeHiddenCount"];
-                /** @description Danh sách trường sắp xếp, tiền tố '-' là giảm dần */
+                /** @description Comma-separated sort fields; a '-' prefix means descending */
                 order_by?: components["parameters"]["OrderBy"];
-                /** @description Phạm vi dạng <module>.<type>:<id> hoặc global */
+                /** @description Scope as <module>.<type>:<id> or global */
                 scope?: components["parameters"]["ScopeQuery"];
                 status?: "active" | "archived";
                 kind?: "server" | "database" | "cluster";
@@ -451,7 +451,7 @@ export interface operations {
                 created_at_before?: components["schemas"]["Timestamp"];
                 /** @description owner_user */
                 expand?: string;
-                /** @description Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có) */
+                /** @description Comma-separated fields to return (id is always included) */
                 fields?: components["parameters"]["Fields"];
                 q?: string;
             };
@@ -482,7 +482,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -523,7 +523,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -568,7 +568,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path?: never;
@@ -603,11 +603,11 @@ export interface operations {
             query?: {
                 /** @description owner_user */
                 expand?: string;
-                /** @description Danh sách trường trả về cách nhau bằng dấu phẩy (id luôn có) */
+                /** @description Comma-separated fields to return (id is always included) */
                 fields?: components["parameters"]["Fields"];
             };
             header?: {
-                /** @description ETag để nhận 304 Not Modified nếu chưa thay đổi */
+                /** @description ETag used to get 304 Not Modified when unchanged */
                 "If-None-Match"?: components["parameters"]["IfNoneMatch"];
             };
             path: {
@@ -643,7 +643,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
             };
             path: {
@@ -686,9 +686,9 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description ETag phiên bản hiện tại để chống ghi đè */
+                /** @description Current version ETag, to prevent overwriting */
                 "If-Match": components["parameters"]["IfMatch"];
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {
@@ -725,9 +725,9 @@ export interface operations {
     listResourceAttachments: {
         parameters: {
             query?: {
-                /** @description Số phần tử mỗi trang (mặc định 50, tối đa 200) */
+                /** @description Items per page (default 50, at most 200) */
                 page_size?: components["parameters"]["PageSize"];
-                /** @description Con trỏ phân trang mờ ký HMAC từ next_page_token */
+                /** @description Opaque HMAC-signed pagination cursor from next_page_token */
                 page_token?: components["parameters"]["PageToken"];
             };
             header?: never;
@@ -759,7 +759,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description UUIDv4/UUIDv7 bảo đảm idempotency trong 24 giờ */
+                /** @description UUIDv4/UUIDv7 that guarantees idempotency for 24 hours */
                 "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
             };
             path: {

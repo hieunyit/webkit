@@ -151,7 +151,7 @@ Tổng: Critical 0, High 4, Medium 7, Low 8.
 - Lưu ý hành vi: GET /role-bindings với subject_id là chính mình trước đây ai cũng gọi được; nay cần member:manage ở đâu đó (UI chỉ dùng ở trang quản trị). GET /groups/{id}/members đổi x-permission thành [group:manage, member:manage].
 
 ## Đánh giá ngoài (K1, 2026-12-11)
-Chi tiết và bằng chứng ở docs/review-ext/K1.md. Đánh giá gốc ở docs/review-ext/EXTERNAL.md.
+Chi tiết và bằng chứng ở docs/internal/review-ext/K1.md. Đánh giá gốc ở docs/internal/review-ext/EXTERNAL.md.
 
 | Mục | Kết luận | Đã sửa | Test |
 |---|---|---|---|

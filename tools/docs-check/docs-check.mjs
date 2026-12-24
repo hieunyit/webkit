@@ -8,11 +8,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const HISTORICAL = ['docs/progress/', 'docs/review-ext/', 'docs/archive/', 'docs/audit/'];
+export const HISTORICAL = ['docs/internal/', 'docs/archive/', 'docs/audit/'];
 
 // Docs written for readers of the framework. Planning, decision and compliance records keep their IDs.
 export function isUserFacing(rel) {
-  return /^(README\.md|SECURITY\.md|docs\/(ARCHITECTURE|runbook)\.md|docs\/(guides|ai|reference)\/.*\.md)$/.test(rel);
+  return /^(README\.md|SECURITY\.md|docs\/(ARCHITECTURE|runbook|getting-started)\.md|docs\/(guides|ai|reference)\/.*\.md)$/.test(rel);
 }
 
 // Removed before matching, so that they never look like an ID: links, file names (p7_test.go) and error codes.
