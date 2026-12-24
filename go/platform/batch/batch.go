@@ -598,7 +598,7 @@ func run[P any](w http.ResponseWriter, r *http.Request, s Spec[P], ids []uuid.UU
 		return audits.Flush(tx)
 	})
 	module.RequestMemoFrom(ctx).Reset() // bindings or roles may have changed: drop memoized authz of this request
-	auditDenials(r, s.Deps().Audit, s.Deps().Log, s.TargetType, batchID, denials)
+	auditDenials(r, s.Deps().Audit, s.Deps().Log, s.TargetType, perms, batchID, denials)
 	switch {
 	case errors.Is(err, errRollback):
 		errs := make([]ItemError, 0, failed)
@@ -637,13 +637,24 @@ type denial struct {
 // entry in its own transaction (RecordOutcome), so the entries survive an all_or_nothing rollback. A batch answers
 // 422 batch_failed or 200, never 403, so the router (serveAudited) never records these refusals a second time;
 // objects whose Apply already recorded its refusal (RecordOutcome marks the per-object Outcome) are skipped.
-func auditDenials(r *http.Request, a module.Audit, log *slog.Logger, targetType string, batchID uuid.UUID, denials []denial) {
+//
+// perms are the permissions the batch itself checked. When the entries are written with the core recorder of the
+// request context (an in-process isolated plugin, B7-K), nothing the module chose goes into the core row as is: the
+// target type comes from the route, and the problem's required_permission is kept only when it is one of perms.
+func auditDenials(r *http.Request, a module.Audit, log *slog.Logger, targetType string, perms []string, batchID uuid.UUID,
+	denials []denial) {
 	if len(denials) == 0 {
 		return
 	}
 	rec, ok := auditport.Outcome(a)
+	sealed := !ok
 	if !ok {
-		// The Deps.Audit of an isolated plugin forwards InTx only: the refusals are not audited, but not silently.
+		// The Deps.Audit of an isolated plugin forwards InTx only: record with the core recorder the router put in
+		// the request context (B7-K), like the router's own denial entries for that plugin's routes.
+		rec, ok = auditport.OutcomeRecorderFrom(r.Context())
+	}
+	if !ok {
+		// No recorder at all (a handler mounted outside the app router): not audited, but not silently.
 		besteffort.Do(wklog.WithLogger(r.Context(), log), besteffort.OpDeniedAudit,
 			errors.New("Deps.Audit cannot record outcomes"), "target_type", targetType)
 		return
@@ -652,7 +663,7 @@ func auditDenials(r *http.Request, a module.Audit, log *slog.Logger, targetType 
 	if rc := chi.RouteContext(r.Context()); rc != nil && rc.RoutePattern() != "" {
 		route = rc.RoutePattern()
 	}
-	if targetType == "" {
+	if targetType == "" || sealed {
 		targetType = targetTypeOf(route)
 	}
 	// Not the batch ctx: that one defers audit writes into the (finished) batch transaction.
@@ -667,7 +678,7 @@ func auditDenials(r *http.Request, a module.Audit, log *slog.Logger, targetType 
 			BatchID:    batchID,
 			Changes:    map[string]any{"route": r.Method + " " + route, "code": d.err.Code},
 		}
-		if p, ok := d.err.Extra["required_permission"].(string); ok && p != "" {
+		if p, ok := d.err.Extra["required_permission"].(string); ok && p != "" && (!sealed || slices.Contains(perms, p)) {
 			entry.Changes["permission"] = p
 		}
 		// Never masks the response.

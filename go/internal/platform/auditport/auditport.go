@@ -29,6 +29,25 @@ func Outcome(a module.Audit) (OutcomeRecorder, bool) {
 	return r, ok
 }
 
+type outcomeKey struct{}
+
+// WithOutcomeRecorder carries the core audit service's OutcomeRecorder in ctx. The router sets it on every audited
+// write so framework code running on behalf of a module whose Deps.Audit forwards InTx only (an isolated plugin)
+// can still record refusals in their own transaction (B7-K). The key is unexported in an internal package: plugin
+// code cannot read it.
+func WithOutcomeRecorder(ctx context.Context, r OutcomeRecorder) context.Context {
+	if r == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, outcomeKey{}, r)
+}
+
+// OutcomeRecorderFrom returns the recorder set by WithOutcomeRecorder.
+func OutcomeRecorderFrom(ctx context.Context) (OutcomeRecorder, bool) {
+	r, ok := ctx.Value(outcomeKey{}).(OutcomeRecorder)
+	return r, ok
+}
+
 // Denied returns a as a DeniedRecorder.
 func Denied(a module.Audit) (DeniedRecorder, bool) {
 	r, ok := a.(DeniedRecorder)

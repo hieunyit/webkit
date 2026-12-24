@@ -28,7 +28,7 @@ func (app *App) serveAudited(w http.ResponseWriter, r *http.Request, info module
 		h.ServeHTTP(w, r)
 		return
 	}
-	ctx, out := apierr.WithOutcome(r.Context())
+	ctx, out := apierr.WithOutcome(auditport.WithOutcomeRecorder(r.Context(), rec))
 	r = r.WithContext(ctx)
 	h.ServeHTTP(w, r)
 	e, audited := out.Written()
