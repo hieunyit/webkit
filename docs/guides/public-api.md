@@ -62,7 +62,7 @@ hợp lệ; sau tag, thêm marker mới vào symbol đã stable là thay đổi 
 - `module.HumanRef`
 - `module.Deps.Human`
 - `module.Capabilities.HumanTx`
-- `module.Machines`: kiểm tra credential máy trong giao dịch (`machine_tx`, PR #89)
+- `module.Machines`: kiểm tra credential máy trong giao dịch (`machine_tx`)
 - `module.MachineIntent`
 - `module.MachineRef`
 - `module.EnrollmentIntent`

@@ -35,7 +35,7 @@ api-surface-update: ; docker run --rm --user $$(id -u):$$(id -g) -e HOME=/tmp -e
 # ARC-08: release-consistency gate. `make release-check TAG=vX.Y.Z` checks the tree a tag would publish.
 release-check: ; node --test tools/release/*.test.mjs && node tools/release/check-release-state.mjs $(if $(TAG),--tag $(TAG),--pr)
 
-# DOCP-13: internal links and #anchors of the tracked Markdown files (runs in the CI lint job).
+# DOCP-13: internal links and #anchors of the tracked Markdown files; no internal IDs in reader-facing docs (CI lint job).
 .PHONY: docs-check
 docs-check: ; node --test tools/docs-check/docs-check.test.mjs && node tools/docs-check/docs-check.mjs
 

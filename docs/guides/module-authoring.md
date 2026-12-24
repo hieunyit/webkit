@@ -4,7 +4,7 @@ Hướng dẫn này dành cho người viết module (`go/module`), đi theo th�
 
 ## 1. Tạo
 
-Nghiệp vụ mới nên là **plugin**: backend và frontend nằm chung trong `plugins/<id>/`, có manifest khai quyền. Code module không đổi khi đóng gói thành plugin; phần riêng của plugin (manifest, năng lực, cách ly, vòng đời) ở [plugins.md](plugins.md).
+Chọn giữa module thường và plugin theo [bảng quyết định](module-vs-plugin.md). Nghiệp vụ mới nên là **plugin**: backend và frontend nằm chung trong `plugins/<id>/`, có manifest khai quyền. Code module không đổi khi đóng gói thành plugin; phần riêng của plugin (manifest, năng lực, cách ly, vòng đời) ở [plugins.md](plugins.md).
 
 ```sh
 node tools/webkit-plugin/bin/webkit-plugin.mjs new <id> --crud   # sinh plugins/<id> và chạy sync

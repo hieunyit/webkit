@@ -162,8 +162,8 @@ on who is looking (**actor-scoped**: permission, scope, small-bucket suppression
 | View | Global equivalent for plugin code | Actor-scoped equivalent (people) | Decision |
 |---|---|---|---|
 | `stats_users_by_status` | the view | `core.users_by_status` (`user:manage`) | keep: a full aggregate, the view costs what the base table costs (same Index Only Scan, 58 vs 44 buffers; 19 vs 15 ms p50) |
-| `stats_logins_daily` | `stats_logins_range(p_from, p_to)` | `core.logins_daily` (`audit:read`, system-wide) | superseded: no partition pruning through the view (17/17 partitions, 789 ms p50; the function 56 ms); deprecation PR-16 |
-| `stats_audit_daily` | `stats_audit_range(p_from, p_to)` | `core.audit_daily` (`audit:read`, scoped, buckets < 5 dropped for scoped holders) | superseded: no partition pruning through the view (17/17 partitions, 646 ms p50; the function 96 ms); deprecation PR-16 |
+| `stats_logins_daily` | `stats_logins_range(p_from, p_to)` | `core.logins_daily` (`audit:read`, system-wide) | superseded: no partition pruning through the view (17/17 partitions, 789 ms p50; the function 56 ms); deprecation planned |
+| `stats_audit_daily` | `stats_audit_range(p_from, p_to)` | `core.audit_daily` (`audit:read`, scoped, buckets < 5 dropped for scoped holders) | superseded: no partition pruning through the view (17/17 partitions, 646 ms p50; the function 96 ms); deprecation planned |
 | `stats_jobs` | the view | `core.jobs` (`system:manage`) | keep: full aggregate of a write-hot table, view = base table (same Seq Scan + HashAggregate, 1154 vs 1140 buffers; 51 vs 42 ms p50, 35 vs 38 in the earlier baseline); a range would need an index on `core.jobs` that every state change pays for |
 | `stats_plugins` | the view | `core.plugins` (`system:manage`) | keep: a dozen rows; the only cost is the `core.plugin_may_read` gate (2.0 vs 0.6 ms p50) |
 
