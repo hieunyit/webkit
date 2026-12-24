@@ -52,6 +52,8 @@ type RouteSpec struct {
 	MergePatchOnly bool
 	// IfMatch answers 428 when the If-Match header is missing (RequireIfMatch).
 	IfMatch bool
+	// NoReplayStore: the Idempotency-Key store keeps the key of this route but never its response (NoReplayStore).
+	NoReplayStore bool
 }
 
 // BodyScope describes ScopeFromBody: the scope is {Module, Kind, body[Field]}.
@@ -84,6 +86,15 @@ func Require(perms ...string) RouteOption {
 //
 // Experimental: may change or be removed in a MINOR release (docs/guides/public-api.md, section Experimental).
 func TransactionalReplay() RouteOption { return func(s *RouteSpec) { s.TransactionalReplay = true } }
+
+// NoReplayStore keeps the response of this route out of the Idempotency-Key store, for routes whose response carries
+// a one-time secret (API tokens, TOTP secrets, recovery codes, enrollment tokens). The key still guards the route: a
+// concurrent duplicate answers 409 idempotency_key_in_progress, and a retry with the same key and body after a 2xx
+// answers 422 idempotency_key_reused instead of replaying the response or running the operation again. A retry after
+// any other status (4xx, 5xx) runs the handler again, as without a key. The client that lost the first response
+// starts over with a new key; it gets a new secret and should revoke the one it never saw.
+// It has no effect with TransactionalReplay() or MachineOnly(): those routes bypass the store entirely.
+func NoReplayStore() RouteOption { return func(s *RouteSpec) { s.NoReplayStore = true } }
 
 // MachineOnly registers a POST restricted to a verified machine with the given permission.
 // The handler must call Machines.RequireInTx on the locked target before committing.

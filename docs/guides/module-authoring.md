@@ -97,7 +97,7 @@ r.POST("/resources", m.create, module.Require("resource:write"), module.ScopeFro
 - Handler nhận lại body nguyên vẹn và đọc lại được. Module không cần tự đọc rồi nạp lại `r.Body`.
 - Không dùng chung với `Scoped`.
 
-### Tuỳ chọn route: WithTimeout, Streaming, WithMiddleware
+### Tuỳ chọn route: WithTimeout, Streaming, WithMiddleware, NoReplayStore
 
 Không còn timeout 30s cứng ở chuỗi middleware chung. Deadline giờ được đặt theo từng route:
 
@@ -108,6 +108,17 @@ Không còn timeout 30s cứng ở chuỗi middleware chung. Deadline giờ đư
   - Handler phải thoát khi `r.Context()` kết thúc.
   - Không dùng chung với `WithTimeout`.
 - **`module.WithMiddleware(mw...)`:** middleware riêng của route, xếp ngoài cùng trước. Nó chạy sau bước xác thực và kiểm quyền, nên request bị từ chối không bao giờ tới middleware này.
+- **`module.NoReplayStore()`:** dùng cho route trả secret dùng một lần (API token, secret TOTP, mã khôi phục, token
+  enrollment). Middleware `Idempotency-Key` vẫn giữ key nhưng không lưu phản hồi (header, body) vào
+  `core.idempotency_keys`:
+  - Request trùng đang chạy: 409 `idempotency_key_in_progress`, như mặc định.
+  - Gửi lại cùng key và cùng body sau một phản hồi 2xx: 422 `idempotency_key_reused`. Handler không chạy lại và
+    phản hồi cũ không được phát lại. Client đã mất phản hồi đầu thì gửi request mới với key mới, nhận secret mới
+    và nên thu hồi secret không nhận được.
+  - Sau phản hồi khác 2xx (4xx, 5xx): key được bỏ, gửi lại cùng key thì handler chạy lại.
+  - Route không dùng tuỳ chọn này giữ hành vi mặc định (lưu và phát lại). Các route lõi cấp secret đã bật tuỳ chọn.
+    Danh sách hậu tố path cấp secret của middleware vẫn được giữ làm lớp phòng thủ cho route chưa bật. Route
+    `TransactionalReplay()` bỏ hẳn kho idempotency nên không cần tuỳ chọn này.
 
 ### Phát hiện route trùng
 

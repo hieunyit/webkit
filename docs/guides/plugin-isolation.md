@@ -404,9 +404,10 @@ Now:
    (HMAC-SHA256 over every field with a key derived from the audit key).
 2. `core_api.audit_append` re-checks what raw SQL could fake (name and allowlist, `module` forced, own `scope_module`,
    `occurred_at` within ±5 min, the denylist in SQL) and inserts the entry into `core.audit_plugin_pending` in the plugin's
-   transaction. No lock on the head. It NOTIFYs `webkit_audit_pending`.
+   transaction. No lock on the head and no NOTIFY: a NOTIFY would make every such commit wait for a cluster-wide lock.
 3. The core chains queued entries on **its own pool** (`audit.Service.DrainPlugin`): after each committed plugin
-   `Deps.Tx` transaction (read-your-writes), on the notification, and every second. It verifies the entry MAC, locks the
+   `Deps.Tx` transaction that queued an entry through `Deps.Audit` (read-your-writes), on a `webkit_audit_pending`
+   notification, and every second. It verifies the entry MAC, locks the
    head, computes the chain hash, appends, publishes `core.audit.recorded` when asked, and deletes the queue row.
 4. The queue never blocks on one row: an entry whose MAC does not verify with the current key or a previous
    one (`WEBKIT_KEYS_AUDIT_HMAC_PREVIOUS`, comma-separated, during a key rotation), whose id is already recorded

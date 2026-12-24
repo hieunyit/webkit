@@ -265,6 +265,6 @@ func (m *Module) Routes(r module.Router) {
 	r.POST("/service-accounts/{service_account_id}:disable", requireAuth(m.svc.handleDisableServiceAccount), anyMember...)
 	r.POST("/service-accounts/{service_account_id}:enable", requireAuth(m.svc.handleEnableServiceAccount), anyMember...)
 	r.GET("/service-accounts/{service_account_id}/tokens", requireAuth(m.svc.handleListServiceAccountTokens), anyMember...)
-	r.POST("/service-accounts/{service_account_id}/tokens", requireAuth(m.svc.handleCreateServiceAccountToken), anyMember...)
+	r.POST("/service-accounts/{service_account_id}/tokens", requireAuth(m.svc.handleCreateServiceAccountToken), module.Require("member:manage"), module.AnyScope(module.AnyScopeAll), module.NoReplayStore())
 	r.DELETE("/service-accounts/{service_account_id}/tokens/{token_id}", requireAuth(m.svc.handleRevokeServiceAccountToken), anyMember...)
 }

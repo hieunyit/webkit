@@ -135,6 +135,12 @@ func (c *collector) handle(method, path string, h http.Handler, batch bool, opts
 		})
 	} else {
 		h = t.app.idempotent(h)
+		if spec.NoReplayStore { // COR-12: the key is kept, the response is not
+			next := h
+			h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				next.ServeHTTP(w, r.WithContext(actorctx.WithNoReplayStore(r.Context())))
+			})
+		}
 	}
 	t.routes = append(t.routes, route{info: info, h: logModule(info.Module, t.app.deadline(spec, t.guard(spec, info, h))), val: val})
 }

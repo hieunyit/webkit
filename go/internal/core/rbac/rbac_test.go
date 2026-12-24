@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,11 +37,13 @@ import (
 type memScopeProvider struct {
 	kind  string
 	items map[uuid.UUID]module.ScopeInfo
+	gets  atomic.Int64 // Get calls (a provider lookup is a database query in a real plugin)
 }
 
 func (p *memScopeProvider) Kind() string       { return p.kind }
 func (p *memScopeProvider) Label() module.I18n { return module.I18n{"vi": p.kind, "en": p.kind} }
 func (p *memScopeProvider) Get(_ context.Context, id uuid.UUID) (*module.ScopeInfo, error) {
+	p.gets.Add(1)
 	v, ok := p.items[id]
 	if !ok {
 		return nil, module.ErrNotFound
