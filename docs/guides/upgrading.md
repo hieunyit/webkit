@@ -33,6 +33,8 @@ Tài liệu này dành cho người đang chạy webkit từ một commit `maste
 | `202612281400` | Migrate job báo lỗi nếu có hàm `core_api` nạp chồng chưa khai báo. |
 | `202612290505` (`machine_tx`, thử nghiệm) | Phải chạy trước binary mới. File này đã được sửa tại chỗ khi chưa phát hành, và goose không chạy lại migration đã áp dụng: database dev hoặc staging đã chạy bản cũ của file thì tạo lại từ đầu. |
 | `202612290506` | Thay thân hàm `core_api.machine_require`, giữ nguyên chữ ký, khoá và lỗi trả về. Chạy sau `202612290505` trong cùng lần `migrate`; không cần thao tác gì thêm. |
+| `202612290930` | `core_api.machine_require` (action `require`) chỉ khoá dòng credential; thêm trigger `fence_machine_*` trên `core.plugins`, `core.plugin_grants`, `core.permissions`, `core.role_permissions`, `core.role_bindings` để mọi thay đổi làm credential mất hiệu lực khoá dòng credential đó. Giữ chữ ký và lỗi trả về. Thay đổi trạng thái plugin, binding của service account hay quyền `<plugin>:runner` chờ transaction máy đang mở như trước. |
+| `202612290931` | `core_api.audit_append` thôi gửi NOTIFY `webkit_audit_pending`. Host cũ vẫn chạy đúng: dòng audit của plugin được nối chuỗi sau commit `Deps.Tx` hoặc trong vòng một giây. |
 
 Migration dài: tăng `helm upgrade --timeout` (mặc định 5 phút) và xem `migrate.activeDeadlineSeconds` ([runbook mục 2](../runbook.md#2-triển-khai-và-rollback)).
 

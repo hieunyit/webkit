@@ -678,3 +678,112 @@ lần gọi thứ 6 trở đi, ms. Plan từng câu bên trong lấy bằng `LOA
 
 `EventsBehindStalled`, `-benchtime=50x -count=3`: `dispatchers=1` cho `first-fast-ms` 1050-1095; `dispatchers=2/unordered` (`events.concurrency=2`, subscriber nhanh khai `Unordered`) cho 71-140. Với mặc định 1, một handler treo vẫn chặn mọi subscription như trước.
 
+
+## Xác thực máy: khoá, WAL và commit (2026-12-24, S9)
+
+Nguồn: load test CronHub (1000 runner, poll 5 s, ~280 request máy/s): Postgres 2,2-2,5 core, ~8 ms CPU DB và 7,4 commit mỗi
+request; `core_api.machine_require` 33-35 % thời gian câu lệnh (~460 B WAL, 8 bản ghi WAL mỗi lần gọi), tra scope
+`core_api.groups_public ... UNION ALL` 17-18 % (~2 lần/request), audit append ~11 %, ~60 % CPU nằm ngoài thời gian câu lệnh.
+
+Đo trên `webkit_perf_s9` (`webkit-db-1`, Postgres 16, dùng chung với các lane khác nên độ trễ và thông lượng nhiễu nhiều;
+WAL và số commit thì ổn định). Harness: `go/internal/platform/pluginiso/machine_perf_test.go`
+(`WEBKIT_MACHINE_PERF=1`, `WEBKIT_TEST_DB` trỏ DB perf). Tuần tự: 480 request HTTPS, mỗi request một `RequireInTx` (có
+và không có một dòng audit plugin), có nối `SetAuditDrain` như webkit. Đồng thời: 4 worker, 200 runner dùng chung owner,
+role và plugin, chỉ phần DB của `RequireInTx` (INSERT proof trên pool host + `machine_require` trong transaction plugin).
+WAL tính bằng `pg_waldump` lọc theo xid của các transaction máy (không lẫn DB khác); commit là chênh lệch
+`pg_stat_database.xact_commit` của DB perf. "Trước" = master `b7b7318`, "sau" = nhánh này; mỗi bên 2-3 lượt.
+
+| Chỉ số | Trước | Sau |
+|---|---|---|
+| WAL mỗi transaction máy (chỉ `RequireInTx`) | 466 B, 9 bản ghi (8 `Heap/LOCK` 432 B + commit) | 88 B, 2 bản ghi (1 `Heap/LOCK` + commit) |
+| WAL mỗi transaction máy có 1 dòng audit | 938-945 B, 13 bản ghi | 565-600 B, 6 bản ghi |
+| Đồng thời 4 worker: `MultiXact/CREATE_ID` mỗi lần gọi | 0,77 | 0,03 |
+| Đồng thời 4 worker: WAL mỗi lần gọi | 510-512 B | 89-90 B |
+| Đồng thời 4 worker: lần gọi/s (nhiễu) | 418-717 | 472-1014 |
+| Commit mỗi request tuần tự, không audit | 3,86-3,99 | 2,98-3,08 |
+| Commit mỗi request tuần tự, 1 dòng audit | 4,07 | 3,99-4,15 |
+| ms mỗi request HTTPS tuần tự, không audit / có audit (nhiễu, mỗi request bắt tay TLS mới) | 20,5-25,0 / 29,8-41,7 | 18,3-21,7 / 28,1-35,6 |
+| Lần gọi `ScopeProvider.Get` mỗi `Check` có token scope (scope có 1 cha) | 4 | 2 |
+
+### 1. WAL của `machine_require`: khoá dòng
+
+`pg_waldump` xác nhận toàn bộ WAL của hàm là 8 bản ghi `Heap/LOCK` (54 B mỗi bản): `FOR SHARE` trên plugin, grant,
+credential, service account, owner, binding, role permission và permission. DELETE proof không ghi WAL (bảng UNLOGGED từ
+#159); không có ghi last-seen/usage nào trong đường máy của host (`runners.last_seen_at` là ghi của CronHub). Năm trong tám
+dòng (plugin, grant, owner, role permission, permission) là dòng chung của mọi runner trong plugin, nên dưới tải mỗi khoá
+gặp khoá của transaction khác và tạo multixact mới (0,77 lần mỗi lần gọi ở 4 worker; 1000 runner thì nhiều hơn).
+
+Đã làm (migration `202612290930`): nhánh `require` chỉ khoá dòng credential `FOR SHARE`, đặt khoá này **trước** mọi đọc
+khác, rồi đọc plugin, grant, service account, owner, binding, quyền ở các câu lệnh sau (READ COMMITTED: mỗi câu thấy mọi
+transaction đã commit trước khi nó chạy). Mọi thay đổi làm credential bị từ chối đều phải khoá dòng credential đó:
+- disable plugin, bỏ duyệt `machine_tx`, bỏ hay xoá grant `machine_tx`, disable service account hay đổi owner, owner không
+  còn active: trigger `core.machine_retire` có sẵn đã UPDATE (thu hồi) credential;
+- xoá plugin, service account, owner: `ON DELETE CASCADE` xoá credential;
+- trạng thái plugin rời `active` (tripped, failed, pending_approval), đổi `role_name`/`plugin_id` của grant, sửa hay xoá
+  binding của service account, sửa hay xoá role permission hoặc permission `<plugin>:runner`: trigger mới
+  `fence_machine_*` (`core.machine_fence`) khoá `FOR NO KEY UPDATE` các credential còn sống của plugin hay service account
+  đó, không thu hồi;
+- TRUNCATE các bảng này chờ khoá ACCESS SHARE mà transaction máy giữ do đã đọc bảng.
+
+Nên bảo đảm cũ giữ nguyên: một thay đổi như vậy hoặc đã commit trước câu đọc (và bị thấy), hoặc chờ transaction máy kết
+thúc. Nếu thay đổi đang mở khi `machine_require` chạy thì hàm chờ trên dòng credential rồi đọc lại và từ chối. Nhánh
+`enroll`/`revoke` giữ nguyên khoá (hiếm). Test: `TestMachineChangeWaitsForOpenMachineTransaction` (13 điều kiện, thay đổi
+phải đứng chờ trên khoá trong khi transaction máy mở, request đó vẫn 200, request sau bị từ chối) và
+`TestMachineRequireWaitsForUncommittedChange` (12 điều kiện, `machine_require` phải chờ thay đổi chưa commit rồi trả 403,
+và hồi phục khi điều kiện được trả lại). Đã thử bỏ 5 trigger fence (plugin, hai trigger binding, xoá role permission, sửa permission): đúng 5 điều kiện dựa vào chúng hỏng ở cả hai test.
+
+Đã cân nhắc và bỏ:
+- `FOR KEY SHARE`: revoke, disable, đổi binding là UPDATE không đổi khoá (`FOR NO KEY UPDATE`), không xung đột với `KEY
+  SHARE`, nên mất bảo đảm; WAL vẫn y như cũ (mỗi khoá vẫn một bản ghi).
+- Advisory lock thay khoá dòng (không WAL): role plugin gọi được `pg_advisory_lock_shared` với bất kỳ khoá nào, nên một
+  plugin có thể giữ khoá vô hạn để chặn thu hồi; thêm vào đó một thao tác hàng loạt cần một advisory lock mỗi dòng.
+
+### 2. Commit mỗi request máy
+
+Bản đồ một request runner của CronHub (đọc code host và `plugins/cronhub/backend/control_machine.go`):
+
+| # | Câu lệnh | Pool, kiểu | Ghi chú |
+|---|---|---|---|
+| 1 | `machineAuthSQL` (xác thực credential) | host, autocommit chỉ đọc | bắt buộc mỗi request |
+| 2 | `ScopeProvider.Get` của CronHub (tra scope) | plugin, autocommit chỉ đọc | trước: 2 lần (token scope rồi binding), nay 1 |
+| 3 | `SubjectHasPermInScopes` | core, autocommit chỉ đọc | guard của route |
+| 4 | transaction plugin: `txid_current`, `machine_require`, ghi domain, `audit_append` | plugin, 1 commit | |
+| 5 | INSERT proof | host, autocommit | ghi bảng UNLOGGED: có commit record, không chờ flush WAL |
+| 6 | drain audit sau commit (`DrainPlugin`) | core, 1+ transaction | trước: sau **mọi** transaction `Deps.Tx`; nay chỉ khi transaction đã xếp dòng audit |
+
+Ước tính cho CronHub: bớt 1 commit (tra scope) mỗi request, và thêm 1 commit cho mỗi request không ghi audit (heartbeat,
+claim rỗng: CronHub chỉ audit khi có `evidence`). Không đo trực tiếp CronHub ở đây; harness đo được phần 6: 3,9-4,0 -> 3,0
+commit mỗi request không audit.
+
+Không gộp được:
+- INSERT proof vào transaction plugin: proof phải do host ghi; role plugin không có quyền ghi `core.machine_tx_proofs`, và
+  một hàm SECURITY DEFINER cho plugin tự ghi chính là cho plugin tự đúc proof.
+- Proof ký HMAC thay bảng: cần khoá mà database kiểm được nhưng plugin không đọc được, và tính dùng-một-lần vẫn cần trạng
+  thái; không làm.
+- `machineAuthSQL` với INSERT proof: proof cần txid của transaction plugin, chỉ có sau khi transaction mở.
+
+### 3. Tra scope `groups_public ... UNION ALL`
+
+Câu này nằm trong `ScopeProvider.Get` của CronHub (`plugins/cronhub/backend/scope.go`), không ở core. Host gọi nó qua
+`rbac.resolveScopeAncestors` hai lần trong cùng một `Check` khi token có scope (mọi request máy: `MachineRoute` giới hạn
+token vào scope của credential): một lần cho token, một lần cho binding. Đã làm: kết quả ancestors memo trong
+`module.RequestMemo` của request (khoá gồm chủ thể, token và scope; xoá khi rbac ghi; lỗi của provider không memo). Quyền
+đọc của plugin không đổi (cùng câu, cùng role). Test `TestScopeAncestorsResolvedOncePerRequest` (đỏ trước sửa: 4 lần gọi,
+xanh sau: 2; request kế tiếp gọi lại). Phía CronHub còn có thể bỏ nhánh `NOT EXISTS` lặp lại `groups_public` (mỗi nhánh tính
+lại `plugin_may_read`); việc đó thuộc repo plugin.
+
+### 4. Audit append
+
+Audit của plugin đã đi qua hàng đợi từ P7: `core_api.audit_append` chỉ INSERT vào `core.audit_plugin_pending`, core nối
+chuỗi theo lô trên pool của nó (MAC kiểm từng dòng, khoá đầu chuỗi chỉ core giữ). Dòng audit domain mỗi request là yêu cầu
+hợp đồng `machine_tx`, nên không bỏ. Đã làm thêm:
+- Migration `202612290931`: `audit_append` thôi `pg_notify`. Transaction đã NOTIFY lấy một khoá toàn cluster lúc commit
+  và giữ qua commit record và flush WAL. pgbench 16 client, `INSERT + COMMIT`: 11 050 / 10 793 tps, trễ 1,45 ms; thêm
+  `pg_notify` trong transaction: 2 174 / 2 099 tps, trễ 7,4-7,6 ms. Dòng xếp qua `Deps.Tx` vẫn được nối ngay sau commit
+  (read-your-writes), dòng khác trong vòng một giây (vòng drain); MAC, hash chain, cách ly khoá giữ nguyên.
+- `DrainingTx` chỉ drain khi transaction đã xếp dòng qua `Deps.Audit` (`auditport.NoteQueued`); test
+  `TestDrainingTxDrainsOnlyAfterQueuedEntries`. Dòng xếp trên transaction không theo dõi được (savepoint lồng, transaction
+  riêng của plugin) do vòng drain nối trong vòng một giây.
+- Không đổi: chặn tràn hàng đợi đếm tối đa `audit_max_pending` dòng của plugin mỗi lần append (`EXPLAIN ANALYZE`: 1,07 ms
+  ở 1 053 dòng chờ, ~1 µs mỗi dòng). Khi drain theo kịp, hàng đợi ngắn; một bộ đếm chính xác O(1) cần một dòng nóng (khoá
+  tranh chấp), một phép đếm ước lượng thì nới giới hạn. Ghi lại để đo dưới tải thật.
