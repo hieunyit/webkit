@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	"github.com/hieunyit/webkit/go/internal/platform/metrics"
 	"github.com/hieunyit/webkit/go/module"
 )
@@ -144,14 +145,24 @@ func (m *Manager) Seal(life context.Context, id string, d module.Deps, wg *sync.
 
 // DrainingTx wraps a TxRunner on a plugin pool: after a commit it chains the plugin audit entries the transaction
 // queued (P7), so they are in core.audit_events before the response is written (read-your-writes). The core uses it
-// for the plugin transactions it runs itself (privacy, ownership transfer, import commits).
+// for the plugin transactions it runs itself (privacy, ownership transfer, import commits). A transaction that queued
+// no entry through the plugin's Deps.Audit (auditport.NoteQueued) is not followed by a drain: that drain was one more
+// core transaction for every runner poll; whatever else is queued is chained by the drain loop.
 func (m *Manager) DrainingTx(inner module.TxRunner) module.TxRunner {
 	with := inner.WithTx
 	return txFunc(func(ctx context.Context, fn func(tx pgx.Tx) error) error {
-		if err := with(ctx, fn); err != nil {
+		queued := false
+		if err := with(ctx, func(tx pgx.Tx) error {
+			done := auditport.TrackQueued(tx)
+			err := fn(tx)
+			queued = done()
+			return err
+		}); err != nil {
 			return err
 		}
-		m.drainAudit(ctx)
+		if queued {
+			m.drainAudit(ctx)
+		}
 		return nil
 	})
 }
