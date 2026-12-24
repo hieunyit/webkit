@@ -375,6 +375,7 @@ jobs:
             .bench/out/small/summary.md
             .bench/out/small/budgets.txt
             .bench/out/small/env.txt
+          include-hidden-files: true # .bench/ and .orch/ are hidden: skipped otherwise
           if-no-files-found: ignore
 
   # PLATFORM-EXT-PLAN 1.4 / 1.9.4-1.9.6: plugin gate. `webkit-plugin check` fails on stale generated files or
@@ -603,6 +604,7 @@ jobs:
           path: |
             web/test-results-real
             .orch/e2e/server.log
+          include-hidden-files: true # .bench/ and .orch/ are hidden: skipped otherwise
 
   security-scan:
     name: Security Scan (SEC-16 & SEC-24)
@@ -884,6 +886,7 @@ jobs:
         with:
           name: contract-fuzz-report
           path: .orch/contract
+          include-hidden-files: true # .bench/ and .orch/ are hidden: skipped otherwise
 
   # TST-05: the only required status check of master (.github/branch-protection.json). Renaming or adding a job
   # changes `needs` here, not the branch protection; tools/ci/gate_test.sh fails when a job is in neither list.

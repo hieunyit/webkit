@@ -138,7 +138,8 @@ owner name, `stats_audit_daily` and `stats_logins_daily` over 30 days, `stats_us
 ## Method
 
 - **Business result first**: a query with `same-as` must return the same rows (count and hash, ordered or as a set)
-  as its reference before its speed means anything; a mismatch fails the run.
+  as its reference before its speed means anything; a mismatch fails the run. Windows such as "last 7 days" move at midnight UTC: when a pair
+  was measured on two different days, the runner runs it again back to back before comparing.
 - **Warm**: 10 untimed runs, then up to `-n` (200) timed runs within `-budget` (20 s) but at least `-min` (30), on one
   connection per role. Latency = client wall time of the whole query (all steps, every row read) over localhost,
   with pgx's default exec mode (`cache_statement`, as the platform): PostgreSQL may switch a prepared statement to a

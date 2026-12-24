@@ -180,7 +180,7 @@ Các thay đổi này không nằm trong `### Breaking` nhưng có thể ảnh h
 
 | Thay đổi | Việc cần làm |
 |---|---|
-| Job ẩn danh audit chỉ chạy bằng quyền của role `webkit_privacy`. Không đặt `WEBKIT_DB_PRIVACY_URL` thì login của app phải là thành viên role này; nếu không job báo lỗi. `deploy/db-roles.sql` chưa cấp quyền này. | Đặt `WEBKIT_DB_PRIVACY_URL`, hoặc DBA chạy `GRANT webkit_privacy TO webkit_login;` (thay bằng tên login của app). |
+| Job ẩn danh audit chỉ chạy bằng quyền của role `webkit_privacy`. Không đặt `WEBKIT_DB_PRIVACY_URL` thì login của app phải là thành viên role này; nếu không job báo lỗi. `deploy/db-roles.sql` nay cấp quyền này cho `webkit_login`; database đã cài trước đó chưa có. | Đặt `WEBKIT_DB_PRIVACY_URL`, hoặc DBA chạy `GRANT webkit_privacy TO webkit_login WITH INHERIT FALSE, SET TRUE;` (thay bằng tên login của app). |
 | Kiểm tra TLS production đọc cấu hình TLS mà driver thực sự dùng, trên `db.url`, `db.migrate_url`, `db.listen_url`. | Mỗi DSN có đúng một `sslmode=verify-full`, không kèm `ssl=true`. |
 | Ngoài `deploy_env=dev`, issuer OIDC phải là `https`. | Sửa cấu hình SSO. |
 | App kiểm ngân sách kết nối lúc khởi động và từ chối chạy khi vượt `max_connections`. Pool plugin mặc định 2, trần 8. | Giảm pool hoặc replica, dùng [PgBouncer](pgbouncer.md), hoặc đặt `db.allow_overcommit: true`. |

@@ -6,12 +6,14 @@
 # + 20k rows per plugin, and writes $OUT/{env.sh,tokens.env,server-lt}. Then:
 #   (cd $OUT && . ./env.sh && ./server-lt serve &) ; OUT=$OUT tools/perf/plugins-run.sh <label>
 # Env: T (temp tree, default mktemp), OUT (default .orch/q2perf), PGC (default webkit-db-1), PGHOSTPORT (5432),
-# DB (webkit_q2perf), POOL (manifest limits.db_pool, default 2), HTTP_PORT (28680), OPS_PORT (29690). Needs node + the
+# DB (webkit_perf_q2; dropped and recreated, must pass perf_guard_db of tools/perf/guard.sh), POOL (manifest limits.db_pool, default 2), HTTP_PORT (28680), OPS_PORT (29690). Needs node + the
 # web/node_modules of the repo (yaml package), docker.
 set -euo pipefail
 R=$(cd "$(dirname "$0")/../.." && pwd)
+. "$R/tools/perf/guard.sh"
+DB=${DB:-webkit_perf_q2}; perf_guard_db "$DB"   # PRF-07: before anything else; this DB is dropped and recreated
 T=${T:-$(mktemp -d)}; OUT=$(mkdir -p "${OUT:-$R/.orch/q2perf}" && cd "${OUT:-$R/.orch/q2perf}" && pwd)
-PGC=${PGC:-webkit-db-1}; PGHOSTPORT=${PGHOSTPORT:-5432}; DB=${DB:-webkit_q2perf}; POOL=${POOL:-2}
+PGC=${PGC:-webkit-db-1}; PGHOSTPORT=${PGHOSTPORT:-5432}; POOL=${POOL:-2}
 rsync -a --exclude node_modules --exclude .git --exclude .orch --exclude docs --exclude dist --exclude '*.docx' "$R/" "$T/"
 ln -sfn "$R/web/node_modules" "$T/web/node_modules"
 for i in 1 2 3 4 5; do (cd "$T" && node tools/webkit-plugin/bin/webkit-plugin.mjs new lt$i >/dev/null); done

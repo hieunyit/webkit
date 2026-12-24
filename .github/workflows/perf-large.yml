@@ -60,5 +60,6 @@ jobs:
             .bench/out/large/budgets.txt
             .bench/out/large/env.txt
             .bench/out/large/explain
+          include-hidden-files: true # .bench/ and .orch/ are hidden: skipped otherwise
           retention-days: 90
           if-no-files-found: ignore

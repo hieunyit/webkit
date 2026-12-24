@@ -45,6 +45,15 @@ for s in explain explain-all explain-median chain-bench startup; do
     else ok "$s.sh refuses PERF_DB=$n before docker"; fi
   done
 done
+# The plugin load test drops and recreates its DB: same refusal. DB is its variable (PERF_DB is not read).
+for s in plugins-lt plugins-run; do
+  for n in webkit postgres webkit_test_perf webkit_q2perf; do
+    rm -f "$tmp/docker.calls"
+    if PATH="$tmp/bin:$PATH" DB=$n T="$tmp/tree" OUT="$tmp/out-lt" tools/perf/$s.sh >/dev/null 2>"$tmp/err"; then bad "$s.sh DB=$n should be refused"
+    elif [[ -e $tmp/docker.calls ]] || ! grep -q 'perf guard: refusing DB' "$tmp/err"; then bad "$s.sh DB=$n not refused by the guard"
+    else ok "$s.sh refuses DB=$n before docker"; fi
+  done
+done
 # env-capture must never connect to the dev DB: every psql call names the maintenance DB.
 rm -f "$tmp/docker.calls"; PATH="$tmp/bin:$PATH" tools/perf/env-capture.sh "$tmp/env.txt" >/dev/null 2>&1
 if grep psql "$tmp/docker.calls" | grep -vq -- '-d postgres'; then bad "env-capture.sh psql without -d postgres"; else ok "env-capture.sh connects to -d postgres only"; fi

@@ -50,7 +50,7 @@ Script tạo PostgreSQL 16 và Redis 7.2 tạm, tách role migrate và app theo 
 - *Workspace trên volume dùng chung*: mặc định `plugins.workspace.dir` nằm trong `/tmp` của từng pod nên không chia sẻ gì. Nếu gắn một volume dùng chung (RWX) cho nhiều pod cùng `plugins.workspace.deployment`, các pod chấp nhận file đánh dấu của nhau và **dùng chung thư mục plugin**: một lần dọn hay xoá của pod này (plugin bị tắt ở đó, hoặc pod chạy bản build không có plugin đó) xoá file mà pod kia đang dùng. Khuyến nghị: **một volume cho mỗi pod** (emptyDir, hay PVC theo pod của StatefulSet). Quota tính theo từng pod, không theo cả volume.
 
 ### 2.0 Cài lần đầu
-1. Tạo database rỗng `webkit`, rồi tạo hai login ít quyền bằng `deploy/db-roles.sql` (chạy một lần bằng superuser). `WEBKIT_DB_MIGRATE_URL` dùng `webkit_migrate` (DDL), `WEBKIT_DB_URL` dùng `webkit_login` (chỉ đọc/ghi dữ liệu, không sửa hay xoá được audit). Không cho app chạy bằng superuser.
+1. Tạo database rỗng `webkit`, rồi tạo hai login ít quyền bằng `deploy/db-roles.sql` (chạy một lần bằng superuser). `WEBKIT_DB_MIGRATE_URL` dùng `webkit_migrate` (DDL), `WEBKIT_DB_URL` dùng `webkit_login` (chỉ đọc/ghi dữ liệu, không sửa hay xoá được audit). Script cũng cho `webkit_login` chuyển sang role `webkit_privacy` (không kế thừa quyền) để chạy job ẩn danh audit khi không đặt `WEBKIT_DB_PRIVACY_URL`; database cài bằng bản script cũ thì DBA chạy `GRANT webkit_privacy TO webkit_login WITH INHERIT FALSE, SET TRUE;`. Không cho app chạy bằng superuser.
 2. Production bắt buộc `sslmode=verify-full`. Nếu Postgres dùng CA riêng (CloudNativePG: Secret `<cluster>-ca`, khoá `ca.crt`; RDS: bundle của AWS), gắn CA bằng `extraVolumes`/`extraVolumeMounts` và thêm `&sslrootcert=/etc/webkit-db-ca/ca.crt` vào cả hai URL (mẫu trong `values.yaml`). Secret CA phải có trước `helm install` vì Job migrate là hook.
 3. Redis là bắt buộc: đặt `WEBKIT_REDIS_URL` (`rediss://`) trong `webkit-secrets` và sửa `networkPolicy.egress.redis` cho đúng máy chủ (docs/guides/redis.md).
 4. Tạo `webkit-secrets` và `webkit-migrate-secrets`, `helm install ... --wait`, rồi tạo quản trị viên: `kubectl exec deploy/<release> -- /webkit create-admin EMAIL`.
@@ -144,7 +144,7 @@ Chưa chạy trên môi trường thật (ghi vào bước xác minh của việ
 ## 3. SLO
 - Khả dụng mặc định 99,5%/tháng (ngân sách lỗi ~3 giờ 36 phút/tháng); chỉnh qua `metrics.prometheusRule.slo.availability`.
 - Độ trễ p95: đọc một đối tượng <= 100 ms, danh sách và ghi <= 300 ms (spec 9.2).
-- Cảnh báo (PrometheusRule): `WebkitSLOErrorBudgetFastBurn` (đốt 14,4x trong 1 giờ và 5 phút, trực ngay), `WebkitSLOErrorBudgetSlowBurn` (6x trong 6 giờ), cùng 5xx, p95, backlog job, đăng nhập thất bại tăng vọt.
+- Cảnh báo (PrometheusRule): `WebkitSLOErrorBudgetFastBurn` (đốt 14,4x trong 1 giờ và 5 phút, trực ngay), `WebkitSLOErrorBudgetSlowBurn` (6x trong 6 giờ), cùng 5xx, p95, backlog job, đăng nhập thất bại tăng vọt. Ba cảnh báo theo tỉ lệ 5xx còn đòi ít nhất `thresholds.error5xxMinCount` (mặc định 5) request lỗi trong cửa sổ (1 giờ với FastBurn, 6 giờ với SlowBurn), để một lỗi đơn lẻ lúc vắng tải không gọi người trực.
 - Khi ngân sách lỗi cạn: đóng băng phát hành tính năng, chỉ nhận bản sửa lỗi.
 
 ## 4. Sao lưu và khôi phục

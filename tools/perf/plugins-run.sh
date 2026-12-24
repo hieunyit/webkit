@@ -4,8 +4,10 @@
 # BASE, OPS, RATE, DUR). Prints one line: label, total/plugin connections (max), pool waits, p95 per api, RPS, errors,
 # DB CPU seconds/s, WAL MB/s, core.rate_limits writes.
 set -euo pipefail
-L=${1:-run}; OUT=${OUT:?}; PGC=${PGC:-q2-pg}; DB=${DB:-webkit_q2perf}; BASE=${BASE:-http://localhost:28680}; OPS=${OPS:-http://localhost:29690}
-R=$(cd "$(dirname "$0")/../.." && pwd); set -a; . $OUT/tokens.env; set +a
+L=${1:-run}; OUT=${OUT:?}; PGC=${PGC:-q2-pg}; DB=${DB:-webkit_perf_q2}; BASE=${BASE:-http://localhost:28680}; OPS=${OPS:-http://localhost:29690}
+R=$(cd "$(dirname "$0")/../.." && pwd)
+. "$R/tools/perf/guard.sh"; perf_guard_db "$DB"   # PRF-07: before any psql or load
+set -a; . $OUT/tokens.env; set +a
 q() { docker exec $PGC psql -U webkit -d $DB -tAc "$1"; }
 cpu() { docker exec $PGC sh -c 'grep usage_usec /sys/fs/cgroup/cpu.stat | cut -d" " -f2'; }
 waits() { curl -s $OPS/metrics | awk '/^webkit_db_pool_wait_count_total\{plugin=""\}/ {c+=$2} /^webkit_db_pool_wait_count_total\{plugin="[a-z]/ {p+=$2} END {print c+0 "," p+0}'; }
