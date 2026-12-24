@@ -64,9 +64,7 @@ func setup(t *testing.T) *env {
 	t.Helper()
 	core := connectDB(t)
 	ctx := context.Background()
-	if _, err := core.Exec(ctx, `DROP SCHEMA IF EXISTS `+pid+` CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	testdb.DropSchemas(t, core, pid)
 	sdb := stdlib.OpenDBFromPool(core)
 	defer func() { _ = sdb.Close() }()
 	fs := fstest.MapFS{"0001_init.sql": {Data: []byte(`-- +goose Up

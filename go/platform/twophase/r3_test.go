@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/platform/db"
 	"github.com/hieunyit/webkit/go/platform/twophase"
 	"github.com/hieunyit/webkit/go/testkit"
@@ -33,13 +34,14 @@ func newWorld(t *testing.T) *world {
 	t.Helper()
 	pool := testkit.ConnectDB(t)
 	ctx := context.Background()
-	for _, q := range []string{`DROP SCHEMA IF EXISTS r3tp CASCADE`, `CREATE SCHEMA r3tp`, twophase.Schema("r3tp.ops"),
+	testdb.DropSchemas(t, pool, "r3tp")
+	for _, q := range []string{`CREATE SCHEMA r3tp`, twophase.Schema("r3tp.ops"),
 		`CREATE TABLE r3tp.items (id text PRIMARY KEY, status text NOT NULL)`} {
 		if _, err := pool.Exec(ctx, q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DROP SCHEMA IF EXISTS r3tp CASCADE`) })
+	t.Cleanup(func() { testdb.DropSchemas(t, pool, "r3tp") })
 	return &world{t: t, pool: pool, objects: map[string]bool{}}
 }
 

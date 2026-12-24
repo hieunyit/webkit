@@ -58,7 +58,7 @@ func t2App(t *testing.T, schema string, yaml string, params map[string]string, f
 	a := New(cfg)
 	a.comps = append(a.comps, component{mod: t2Mod{name: schema, fsys: fsys}})
 	drop := func() {
-		_, _ = t2Pool(t).Exec(context.Background(), `DROP SCHEMA IF EXISTS `+schema+` CASCADE`)
+		testdb.DropSchemas(t, t2Pool(t), schema)
 	}
 	drop()
 	t.Cleanup(drop)

@@ -73,11 +73,7 @@ func r1DropSchemas(t *testing.T, ids ...string) {
 	}
 	defer func() { _ = conn.Close(context.Background()) }()
 	for _, id := range ids {
-		for _, s := range []string{id, id + "_api"} {
-			if _, err := conn.Exec(context.Background(), `DROP SCHEMA IF EXISTS `+s+` CASCADE`); err != nil {
-				t.Fatal(err)
-			}
-		}
+		testdb.DropSchemas(t, conn, id, id+"_api")
 	}
 }
 

@@ -101,11 +101,11 @@ func newHTXEnv(t *testing.T) *htxEnv {
 	pw := "htx-review-plugin-password-0123456789"
 	clean := func() {
 		c := context.Background()
+		testdb.DropSchemas(t, pool, htxPlugin, htxPlugin+"_api")
 		for _, q := range []string{`DELETE FROM core.human_tx_proofs WHERE plugin_id = '` + htxPlugin + `'`,
 			`DELETE FROM core.role_bindings WHERE role_id IN (SELECT id FROM core.roles WHERE code = 'zzhtx_role')`,
 			`DELETE FROM core.roles WHERE code = 'zzhtx_role'`, `DELETE FROM core.permissions WHERE module = '` + htxPlugin + `'`,
-			`DELETE FROM core.plugin_grants WHERE plugin_id = '` + htxPlugin + `'`, `DELETE FROM core.plugins WHERE id = '` + htxPlugin + `'`,
-			`DROP SCHEMA IF EXISTS ` + htxPlugin + ` CASCADE`, `DROP SCHEMA IF EXISTS ` + htxPlugin + `_api CASCADE`} {
+			`DELETE FROM core.plugin_grants WHERE plugin_id = '` + htxPlugin + `'`, `DELETE FROM core.plugins WHERE id = '` + htxPlugin + `'`} {
 			_, _ = pool.Exec(c, q)
 		}
 		var exists bool

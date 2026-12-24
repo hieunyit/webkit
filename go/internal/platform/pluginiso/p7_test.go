@@ -20,6 +20,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/platform/actorctx"
 	"github.com/hieunyit/webkit/go/internal/platform/pluginiso"
 	"github.com/hieunyit/webkit/go/internal/plugins"
+	"github.com/hieunyit/webkit/go/internal/testdb"
 	"github.com/hieunyit/webkit/go/module"
 )
 
@@ -134,7 +135,7 @@ func TestP_7_MigrationsRunAsPluginRole(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	const id = "p7mig"
-	_, _ = e.core.Exec(ctx, `DROP SCHEMA IF EXISTS `+id+` CASCADE`)
+	testdb.DropSchemas(t, e.core, id)
 	var who string
 	attacks := []string{
 		`DO $$ BEGIN EXECUTE 'INSERT INTO core.role_bindings (id) VALUES (gen_random_uuid())'; END $$`,
@@ -199,7 +200,7 @@ func TestP_7_MigrationsRunAsPluginRole(t *testing.T) {
 		owner != pluginiso.RoleName(id) {
 		t.Fatalf("migrated table owner %q %v", owner, err)
 	}
-	_, _ = e.core.Exec(ctx, `DROP SCHEMA IF EXISTS `+id+` CASCADE`)
+	testdb.DropSchemas(t, e.core, id)
 }
 
 // TestP_7_PluginNeverHoldsChainHead (review H1): a plugin transaction that wrote an audit entry and then stays open
