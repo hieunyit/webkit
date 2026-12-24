@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- Config `jobs.redis_redispatch_after` (default `1m`) and `jobs.redis_dispatch_claim_timeout` (default `5s`) for the Redis job transport: how long a published job may stay queued before it is published again, and how soon another pod takes over a publish that was claimed but never completed.
 - Guide `docs/guides/dev-loop.md`: the daily development loop (dependencies, server, web, code generation, tests, gates, new plugin).
 - Route option `module.NoReplayStore()` (and field `module.RouteSpec.NoReplayStore`): the `Idempotency-Key` store keeps the key of the route but never its response. A concurrent duplicate still answers 409 `idempotency_key_in_progress`; a retry with the same key after a 2xx answers 422 `idempotency_key_reused` without running the handler again or replaying the response; a retry after a non-2xx runs again. Default unchanged for routes without the option. See `docs/guides/module-authoring.md`.
 - Guide `docs/guides/module-vs-plugin.md`: when to write a plain module and when a plugin.
@@ -110,6 +111,8 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- The cron loop ticks just after each minute boundary (plus 250 ms) instead of every 15 s from process start: a scheduled slot is queued about 0.25 s after it is due instead of 0–15 s, and each replica runs one schedule query per minute instead of four. A failed tick is retried after 5 s; the first tick runs at start.
+- Missed cron slots are still not replayed: after downtime each schedule queues one job, then follows its next slot, as before.
 - Machine authorization (`machine_tx`, experimental) is cheaper per runner request, with the same guarantees: `core_api.machine_require` locks only the credential row (it locked eight rows FOR SHARE, eight WAL records and, under load, a new multixact on the rows every runner of a plugin shares), and triggers make every change that would refuse a credential lock that row, so it still waits for an open machine transaction (migration `202612290930`). WAL per machine transaction 466 -> 88 bytes. A token-scoped authorization check asks the scope provider once per request instead of twice. The host chains plugin audit entries after a `Deps.Tx` commit only when that transaction queued one, and `core_api.audit_append` no longer sends NOTIFY (migration `202612290931`), which made every plugin commit that queued an audit entry wait for a cluster-wide lock (docs/PERF.md "Xác thực máy: khoá, WAL và commit").
 - `make test`, `make build`, `make lint` and `make core-api-gen` run their containers with `--network host` (`DOCKER_NET`, override with `DOCKER_NET=` on Docker Desktop), so tests reach a Postgres published on localhost; `make test` accepts `PKG=` to run a subset.
 - Advance notice: the next major release will default `config.strict` to `true` (it stays `false` for now). Set `WEBKIT_CONFIG_STRICT=true` today to find unknown, dead or weak configuration keys early.
@@ -179,6 +182,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Redis job transport: when a pod stopped after it claimed a due job for publishing and before it published it, the job waited a full minute before another pod published it. The claim is now confirmed after the publish, and an unconfirmed claim is taken over after `jobs.redis_dispatch_claim_timeout` (5 s). A job still runs at most once; a second stream entry is acknowledged without running it.
 - `core_api.stats_logins_range` and `core_api.stats_audit_range` always plan their audit query with the call's date range (`plan_cache_mode = force_custom_plan` on the function, migration `202612290800`). Since the pools stopped forcing custom plans, `stats_logins_range` switched to a generic plan after 5 calls in a session that scanned every audit event of the range: 2-3x slower from a 5-day range up. The other `core_api` functions were measured faster with generic plans and are unchanged (docs/PERF.md, B8).
 - Objects of a batch refused for lack of right by an in-process isolated (sealed) plugin are now audited (`authz.permission_denied`) with the core recorder; the target type comes from the route and only a permission the batch itself checked is recorded. Out-of-process plugins still only count the lost entry (`webkit_best_effort_failures_total{op="audit.permission_denied"}`) (B7-K).
 - A stored passkey that no longer decodes is logged and counted (`webkit_best_effort_failures_total{op="stored.decode"}`) instead of being skipped silently; it still cannot be used to sign in (B7-N10).

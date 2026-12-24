@@ -143,6 +143,8 @@ var keyRows = []struct{ key, kind, def, desc string }{
 
 	{"jobs.concurrency", KindInt, "4", "job workers per pod"},
 	{"jobs.handler_timeout", KindDuration, "0", "default timeout of job and event handlers; 0 = none (handlers may set their own)"},
+	{"jobs.redis_redispatch_after", KindDuration, "1m", "Redis transport: a job published to the stream and still queued after this long is published again"},
+	{"jobs.redis_dispatch_claim_timeout", KindDuration, "5s", "Redis transport: a publish claim not confirmed within this long (dispatcher stopped) is taken over by another pod; capped to jobs.redis_redispatch_after; pod clocks must agree within it, otherwise a job may be published twice (it still runs once)"},
 	{"events.concurrency", KindInt, "1", "event dispatchers per pod; only unordered subscriptions run in parallel with each other"},
 
 	{"storage.backend", KindString, "db", "db or s3"},

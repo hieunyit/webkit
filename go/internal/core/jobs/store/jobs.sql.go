@@ -224,9 +224,9 @@ func (q *Queries) ClaimDueSchedule(ctx context.Context, arg ClaimDueSchedulePara
 const claimJobForRedisDispatch = `-- name: ClaimJobForRedisDispatch :one
 WITH candidate AS (
     SELECT jobs.id FROM core.jobs AS jobs
-    WHERE jobs.status = 'queued' AND jobs.run_at <= $1
-      AND (jobs.redis_published_at IS NULL OR jobs.redis_published_at <= $2::timestamptz)
-      AND NOT (jobs.name = ANY($3::text[]))
+    WHERE jobs.status = 'queued' AND jobs.run_at <= $2
+      AND (jobs.redis_published_at IS NULL OR jobs.redis_published_at <= $3::timestamptz)
+      AND NOT (jobs.name = ANY($4::text[]))
     ORDER BY jobs.run_at ASC, jobs.id ASC
     FOR UPDATE SKIP LOCKED
     LIMIT 1
@@ -237,6 +237,7 @@ RETURNING j.id
 `
 
 type ClaimJobForRedisDispatchParams struct {
+	ClaimedAt   time.Time
 	Now         time.Time
 	RetryBefore time.Time
 	SkipNames   []string
@@ -244,11 +245,40 @@ type ClaimJobForRedisDispatchParams struct {
 
 // The job row is the durable outbox. Timestamp leases prevent pods from repeatedly publishing the same due job;
 // stale timestamps are re-published after Redis restart/data loss. Duplicate messages are fenced by ClaimDueJob.
+// @claimed_at is the claim's stamp: back-dated so that a claim whose publish is never confirmed (the dispatcher died
+// between claim and publish) goes stale after the short claim timeout; ConfirmJobRedisDispatch moves it to the publish
+// time, which keeps the long redispatch window for a job that is on the stream.
 func (q *Queries) ClaimJobForRedisDispatch(ctx context.Context, arg ClaimJobForRedisDispatchParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, claimJobForRedisDispatch, arg.Now, arg.RetryBefore, arg.SkipNames)
+	row := q.db.QueryRow(ctx, claimJobForRedisDispatch,
+		arg.ClaimedAt,
+		arg.Now,
+		arg.RetryBefore,
+		arg.SkipNames,
+	)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const confirmJobRedisDispatch = `-- name: ConfirmJobRedisDispatch :execrows
+UPDATE core.jobs SET redis_published_at = $1::timestamptz
+WHERE id = $2 AND status = 'queued' AND redis_published_at = $3::timestamptz
+`
+
+type ConfirmJobRedisDispatchParams struct {
+	PublishedAt time.Time
+	ID          uuid.UUID
+	ClaimedAt   time.Time
+}
+
+// The publish of the claim stamped @claimed_at succeeded: the job is on the stream until @published_at plus the
+// redispatch window. A claim taken over meanwhile (another stamp) or a job no longer queued is left alone.
+func (q *Queries) ConfirmJobRedisDispatch(ctx context.Context, arg ConfirmJobRedisDispatchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, confirmJobRedisDispatch, arg.PublishedAt, arg.ID, arg.ClaimedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const countJobs = `-- name: CountJobs :one
