@@ -581,6 +581,24 @@ func machineConditions() []machineCondition {
 			args:   func(g *gateEnv) []any { return []any{g.role, pid + ":runner"} }},
 		{name: "permission became global only", breakSQL: `UPDATE core.permissions SET is_global_only=true WHERE code=$1`,
 			fixSQL: `UPDATE core.permissions SET is_global_only=false WHERE code=$1`, args: func(*gateEnv) []any { return []any{pid + ":runner"} }},
+		// A fresh role, not viewer (it holds p2iso:runner already); the restore names that role exactly.
+		{name: "binding moved to another scope", breakSQL: `UPDATE core.role_bindings SET scope_id=gen_random_uuid() WHERE subject_type='service_account' AND subject_id=$1`,
+			fixSQL: `UPDATE core.role_bindings SET scope_id=$2 WHERE subject_type='service_account' AND subject_id=$1`, args: sa,
+			fixArgs: func(g *gateEnv) []any { return []any{g.intent.ServiceAccountID, g.intent.Human.Scope.ID} }},
+		{name: "binding role changed", breakSQL: `WITH r AS (INSERT INTO core.roles(name) VALUES ('zz-'||gen_random_uuid()) RETURNING id)
+ UPDATE core.role_bindings SET role_id=(SELECT id FROM r) WHERE subject_type='service_account' AND subject_id=$1`,
+			fixSQL: `UPDATE core.role_bindings SET role_id=$2 WHERE subject_type='service_account' AND subject_id=$1`, args: sa,
+			fixArgs: func(g *gateEnv) []any { return []any{g.intent.ServiceAccountID, g.role} }},
+		{name: "runner permission moved to another role", breakSQL: `WITH r AS (INSERT INTO core.roles(name) VALUES ('zz-moved-'||$1::uuid::text) RETURNING id)
+ UPDATE core.role_permissions SET role_id=(SELECT id FROM r) WHERE role_id=$1 AND permission_code=$2`,
+			fixSQL: `UPDATE core.role_permissions SET role_id=$1
+ WHERE role_id=(SELECT id FROM core.roles WHERE name='zz-moved-'||$1::uuid::text) AND permission_code=$2`,
+			args: func(g *gateEnv) []any { return []any{g.role, pid + ":runner"} }},
+		{name: "permission module changed", breakSQL: `UPDATE core.permissions SET module='zz_other' WHERE code=$1`,
+			fixSQL: `UPDATE core.permissions SET module=$2 WHERE code=$1`, args: func(*gateEnv) []any { return []any{pid + ":runner"} },
+			fixArgs: func(*gateEnv) []any { return []any{pid + ":runner", pid} }},
+		{name: "grant role renamed", breakSQL: `UPDATE core.plugin_grants SET role_name=role_name||'_moved' WHERE plugin_id=$1`,
+			fixSQL: `UPDATE core.plugin_grants SET role_name=left(role_name, -6) WHERE plugin_id=$1 AND role_name LIKE '%\_moved'`, args: plugin},
 		{name: "service account disabled", breakSQL: `UPDATE core.service_accounts SET status='disabled' WHERE id=$1`,
 			fixSQL: `UPDATE core.service_accounts SET status='active' WHERE id=$1`, args: sa},
 		{name: "owner disabled", breakSQL: `UPDATE core.users SET status='disabled' WHERE id=(SELECT owner_user_id FROM core.service_accounts WHERE id=$1)`,

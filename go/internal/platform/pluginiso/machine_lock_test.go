@@ -36,9 +36,14 @@ func (g *gateEnv) waitForLock(t *testing.T, query string, finished <-chan struct
 // restoreShared undoes, at the end of the test, a condition on a row that outlives the harness (core.permissions is
 // not recreated by newGate). The restore statement is idempotent.
 func restoreShared(t *testing.T, m *machineHarness, c machineCondition) {
-	if c.name == "permission became global only" {
+	switch c.name {
+	case "permission became global only", "permission module changed", "grant role renamed":
+		args := c.args
+		if c.fixArgs != nil {
+			args = c.fixArgs
+		}
 		t.Cleanup(func() { // t.Context() is already cancelled here
-			if _, err := m.g.core.Exec(context.Background(), c.fixSQL, c.args(m.g)...); err != nil {
+			if _, err := m.g.core.Exec(context.Background(), c.fixSQL, args(m.g)...); err != nil {
 				t.Error(err)
 			}
 		})
@@ -47,13 +52,28 @@ func restoreShared(t *testing.T, m *machineHarness, c machineCondition) {
 
 const machineRequireSQL = `SELECT core_api.machine_require($1)`
 
+// lockConditions adds, for the two lock tests only, the changes that cannot be undone within one harness: deletions
+// (ON DELETE CASCADE removes the credential) and a new service account owner (core.machine_retire revokes). The owner
+// itself cannot be deleted while it owns the service account (service_accounts_owner_user_id_fkey).
+func lockConditions() []machineCondition {
+	sa := func(g *gateEnv) []any { return []any{g.intent.ServiceAccountID} }
+	return append(machineConditions(),
+		machineCondition{name: "plugin deleted", breakSQL: `DELETE FROM core.plugins WHERE id=$1`,
+			args: func(*gateEnv) []any { return []any{pid} }, keepRevoked: true},
+		machineCondition{name: "service account deleted", breakSQL: `DELETE FROM core.service_accounts WHERE id=$1`, args: sa, keepRevoked: true},
+		machineCondition{name: "service account owner changed", breakSQL: `WITH u AS (INSERT INTO core.users(id,email,name)
+ VALUES (gen_random_uuid(), gen_random_uuid()::text||'@example.com', 'T') RETURNING id)
+ UPDATE core.service_accounts SET owner_user_id=(SELECT id FROM u) WHERE id=$1`, args: sa},
+	)
+}
+
 // A change that revokes or narrows a machine credential, committed while a runner transaction that passed
 // core_api.machine_require is still open, waits for that transaction to end (it is ordered after the runner's write),
 // and the next request is refused. machine_require locks only the credential row; each case reaches it through the
 // row itself, a retirement trigger, ON DELETE CASCADE or a fence trigger (migration 202612290930).
 func TestMachineChangeWaitsForOpenMachineTransaction(t *testing.T) {
 	const run = "p2iso/claim"
-	for _, c := range machineConditions() {
+	for _, c := range lockConditions() {
 		t.Run(c.name, func(t *testing.T) {
 			m := newMachineHarness(t)
 			restoreShared(t, m, c)
@@ -106,7 +126,7 @@ func TestMachineChangeWaitsForOpenMachineTransaction(t *testing.T) {
 // change, so the credential row alone does not decide).
 func TestMachineRequireWaitsForUncommittedChange(t *testing.T) {
 	const run = "p2iso/claim"
-	for _, c := range machineConditions() {
+	for _, c := range lockConditions() {
 		if c.name == "certificate hash differs" {
 			continue // a TLS-layer condition, not read by machine_require
 		}
