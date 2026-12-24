@@ -109,6 +109,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Machine authorization (`machine_tx`, experimental) is cheaper per runner request, with the same guarantees: `core_api.machine_require` locks only the credential row (it locked eight rows FOR SHARE, eight WAL records and, under load, a new multixact on the rows every runner of a plugin shares), and triggers make every change that would refuse a credential lock that row, so it still waits for an open machine transaction (migration `202612290930`). WAL per machine transaction 466 -> 88 bytes. A token-scoped authorization check asks the scope provider once per request instead of twice. The host chains plugin audit entries after a `Deps.Tx` commit only when that transaction queued one, and `core_api.audit_append` no longer sends NOTIFY (migration `202612290931`), which made every plugin commit that queued an audit entry wait for a cluster-wide lock (docs/PERF.md "Xác thực máy: khoá, WAL và commit").
 - `make test`, `make build`, `make lint` and `make core-api-gen` run their containers with `--network host` (`DOCKER_NET`, override with `DOCKER_NET=` on Docker Desktop), so tests reach a Postgres published on localhost; `make test` accepts `PKG=` to run a subset.
 - Advance notice: the next major release will default `config.strict` to `true` (it stays `false` for now). Set `WEBKIT_CONFIG_STRICT=true` today to find unknown, dead or weak configuration keys early.
 - `testkit.ResetModuleSchema` (and so `NewWithDB`/`NewWithDBContract`) now applies the same guard as the other destructive test resets: it drops a module schema only on a database whose name contains `test` as a whole word, or with `WEBKIT_TEST_ALLOW_DROP=1`.
@@ -326,6 +327,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Migration notes
 
+- `202612290930` replaces the body of `core_api.machine_require` (same signature, grants and errors) and adds the `fence_machine_*` triggers on `core.plugins`, `core.plugin_grants`, `core.permissions`, `core.role_permissions` and `core.role_bindings`; `202612290931` replaces the body of `core_api.audit_append` (same signature) without the NOTIFY. Neither locks a table beyond the trigger DDL; an older binary works with both.
 - Tests using `testkit` on a database whose name lacks `test`: rename the database or set `WEBKIT_TEST_ALLOW_DROP=1`.
 - `202612290800` only runs `ALTER FUNCTION ... SET plan_cache_mode = force_custom_plan` on `core_api.stats_logins_range` and `core_api.stats_audit_range` (no table lock, signature and grants unchanged); an older binary works with it.
 - Helm: if your values already set `config.observability.tracing.enabled: true`, the upgrade starts exporting traces. Use an OTLP/HTTP endpoint and open `networkPolicy.egress.otel`; a port you set there explicitly (for example 4317) is kept.

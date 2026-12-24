@@ -178,20 +178,39 @@ func (s *Service) moduleScopes(mod string) []scopeEntry {
 	return out
 }
 
-// resolveScopeAncestors returns the scope ID itself plus all ancestor scope IDs declared via ScopeProvider.
+// resolveScopeAncestors returns the scope ID itself plus all ancestor scope IDs declared via ScopeProvider. The result
+// is memoized for the rest of the request (module.RequestMemo, reset by rbac writes): an authorization check used to
+// ask the provider twice for the same scope (token scope, then the scope bindings), and a provider lookup is a
+// database query on the plugin's pool. A lookup that failed is not memoized. Only rbac writes reset the memo: a scope
+// the request itself creates, moves or deletes through a ScopeProvider's own tables keeps its earlier ancestors for
+// the rest of that request (the next request resolves it again).
 func (s *Service) resolveScopeAncestors(ctx context.Context, scope *module.ScopeRef) []uuid.UUID {
 	if scope == nil {
 		return nil
 	}
+	memo := module.RequestMemoFrom(ctx)
+	k := ancestorsKey{who: memoWho(ctx), scope: *scope}
+	if v, ok := memo.Get(k); ok {
+		return slices.Clone(v.([]uuid.UUID))
+	}
+	ids, complete := s.scopeAncestors(ctx, scope)
+	if complete {
+		memo.Set(k, slices.Clone(ids))
+	}
+	return ids
+}
+
+// scopeAncestors resolves the ancestors; complete is false when the provider failed to return the scope itself.
+func (s *Service) scopeAncestors(ctx context.Context, scope *module.ScopeRef) (_ []uuid.UUID, complete bool) {
 	ids := []uuid.UUID{scope.ID}
 	seen := map[uuid.UUID]bool{scope.ID: true}
 	entry, ok := s.lookupScope(scope.Module, scope.Kind)
 	if !ok {
-		return ids
+		return ids, true
 	}
 	info, err := entry.Provider.Get(ctx, scope.ID)
 	if err != nil || info == nil {
-		return ids
+		return ids, errors.Is(err, module.ErrNotFound)
 	}
 	modEntries := s.moduleScopes(entry.Module)
 	// Walk ParentID chain (supporting same-kind or cross-kind parent within the module).
@@ -229,7 +248,7 @@ func (s *Service) resolveScopeAncestors(ctx context.Context, scope *module.Scope
 			}
 		}
 	}
-	return ids
+	return ids, true
 }
 
 // coreMatrix is the default-role matrix of the core permissions (spec 3.3, RBAC-03). Super admin always has everything;
