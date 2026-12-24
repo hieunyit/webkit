@@ -93,6 +93,7 @@ func TransactionalReplay() RouteOption { return func(s *RouteSpec) { s.Transacti
 // answers 422 idempotency_key_reused instead of replaying the response or running the operation again. A retry after
 // any other status (4xx, 5xx) runs the handler again, as without a key. The client that lost the first response
 // starts over with a new key; it gets a new secret and should revoke the one it never saw.
+// It has no effect with TransactionalReplay() or MachineOnly(): those routes bypass the store entirely.
 func NoReplayStore() RouteOption { return func(s *RouteSpec) { s.NoReplayStore = true } }
 
 // MachineOnly registers a POST restricted to a verified machine with the given permission.

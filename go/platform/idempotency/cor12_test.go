@@ -196,3 +196,69 @@ func TestCOR12_NoReplayStorePG(t *testing.T) {
 		t.Fatalf("retry: %d %s (calls=%d)", w.Code, w.Body, calls)
 	}
 }
+
+// COR-12: a NoReplayStore 2xx larger than MaxResponse is streamed and still recorded as not stored (422 on retry);
+// 401, 403 and 429 keep nothing, so the retry runs again.
+func TestCOR12_NoReplayStoreOversizeAndCallerDecisions(t *testing.T) {
+	store := NewMemoryStore()
+	calls := 0
+	big := strings.Repeat("s", 64)
+	h := Middleware(store, Options{CallerFn: testCaller, MaxResponse: 16})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(big))
+	}))
+	key := uuid.NewString()
+	if w := cor12Do(h, "/api/v1/plugin-x/credentials", key, true); w.Code != http.StatusCreated || w.Body.String() != big {
+		t.Fatalf("oversize first: %d %q", w.Code, w.Body)
+	}
+	rec := store.recs[memKey("test:caller", key)]
+	if rec == nil || len(rec.ResponseBody) != 0 || rec.ResponseHeaders.Get(headerNotStored) == "" || rec.ResponseHeaders.Get(headerBodyOmitted) != "" {
+		t.Fatalf("oversize record: %+v", rec)
+	}
+	if w := cor12Do(h, "/api/v1/plugin-x/credentials", key, true); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(w.Body.String(), "not stored for replay") || calls != 1 {
+		t.Fatalf("oversize retry: %d %s (calls=%d)", w.Code, w.Body, calls)
+	}
+
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests} {
+		store := NewMemoryStore()
+		calls := 0
+		h := Middleware(store, Options{CallerFn: testCaller})(cor12Handler(&calls, status, nil))
+		key := uuid.NewString()
+		for range 2 {
+			if w := cor12Do(h, "/api/v1/plugin-x/credentials", key, true); w.Code != status {
+				t.Fatalf("%d: got %d", status, w.Code)
+			}
+		}
+		if calls != 2 || len(store.recs) != 0 {
+			t.Fatalf("%d: calls=%d records=%d", status, calls, len(store.recs))
+		}
+	}
+}
+
+// COR-12 review: the markers belong to the middleware. A handler that sets them on a default route neither turns its
+// replay into a 422 nor gets them stored; the stored response still replays.
+func TestCOR12_HandlerCannotSetMarkers(t *testing.T) {
+	for _, marker := range []string{headerNotStored, headerBodyOmitted} {
+		store := NewMemoryStore()
+		calls := 0
+		h := Middleware(store, Options{CallerFn: testCaller})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			w.Header().Set(marker, "1")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"1"}`))
+		}))
+		key := uuid.NewString()
+		cor12Do(h, "/api/v1/resources", key, false)
+		rec := store.recs[memKey("test:caller", key)]
+		if rec == nil || rec.ResponseHeaders.Get(marker) != "" || string(rec.ResponseBody) != `{"id":"1"}` {
+			t.Fatalf("%s: stored %+v", marker, rec)
+		}
+		w := cor12Do(h, "/api/v1/resources", key, false)
+		if w.Code != http.StatusCreated || w.Header().Get(HeaderReplay) != "true" || w.Body.String() != `{"id":"1"}` || calls != 1 {
+			t.Fatalf("%s: replay %d %v %s (calls=%d)", marker, w.Code, w.Header(), w.Body, calls)
+		}
+	}
+}

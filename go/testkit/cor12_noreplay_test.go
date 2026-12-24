@@ -15,6 +15,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth"
+	"github.com/hieunyit/webkit/go/module"
+	"github.com/hieunyit/webkit/go/testkit"
 )
 
 // cor12SecretRoutes are the core /api/v1 routes outside /auth/ whose 2xx response carries a one-time secret (API token,
@@ -134,5 +136,56 @@ func TestCOR12_SecretRoutesNotStored(t *testing.T) {
 	var n int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM core.api_tokens WHERE owner_id = $1`, uid).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("api tokens of the user: %d (err=%v)", n, err)
+	}
+}
+
+type cor12KitMod struct {
+	module.Base
+	calls *int
+}
+
+func (cor12KitMod) Name() string { return "cor12kit" }
+func (cor12KitMod) Permissions() []module.Permission {
+	return []module.Permission{{Code: "cor12kit:write", Description: module.I18n{"vi": "Ghi", "en": "Write"}}}
+}
+func (m cor12KitMod) Routes(r module.Router) {
+	h := func(w http.ResponseWriter, _ *http.Request) {
+		*m.calls++
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"token":"cor12kit-secret"}`))
+	}
+	r.POST("/cor12kit-credentials", h, module.Require("cor12kit:write"), module.NoReplayStore())
+	r.POST("/cor12kit-items", h, module.Require("cor12kit:write"))
+}
+
+// COR-12 review: testkit.NewWithDB installs Idempotency-Key per route like Serve, so a plugin route with
+// module.NoReplayStore stores no response and refuses the retry, while a default route still replays.
+func TestCOR12_TestkitHonoursNoReplayStore(t *testing.T) {
+	calls := 0
+	e := testkit.NewWithDB(t, testkit.Allow("cor12kit:write"), cor12KitMod{calls: &calls})
+	ctx := context.Background()
+	key := uuid.NewString()
+	if r := e.Do("POST", "/api/v1/cor12kit-credentials", map[string]any{}, testkit.Header("Idempotency-Key", key)); r.Code != 201 {
+		t.Fatalf("first: %d %s", r.Code, r.Body)
+	}
+	var body []byte
+	var hdr string
+	if err := e.Pool.QueryRow(ctx, `SELECT response_body, coalesce(response_headers::text, '') FROM core.idempotency_keys
+		WHERE caller_key = $1 AND key = $2`, "user:"+e.Actor.String(), key).Scan(&body, &hdr); err != nil {
+		t.Fatalf("idempotency row: %v", err)
+	}
+	if body != nil || strings.Contains(hdr, "cor12kit-secret") || strings.Contains(hdr, "Content-Type") {
+		t.Fatalf("stored: body=%q headers=%s", body, hdr)
+	}
+	if r := e.Do("POST", "/api/v1/cor12kit-credentials", map[string]any{}, testkit.Header("Idempotency-Key", key)); r.Code != 422 ||
+		r.ProblemCode() != "idempotency_key_reused" || strings.Contains(r.Body.String(), "cor12kit-secret") || calls != 1 {
+		t.Fatalf("retry: %d %s (calls=%d)", r.Code, r.Body, calls)
+	}
+	key = uuid.NewString()
+	e.Do("POST", "/api/v1/cor12kit-items", map[string]any{}, testkit.Header("Idempotency-Key", key))
+	if r := e.Do("POST", "/api/v1/cor12kit-items", map[string]any{}, testkit.Header("Idempotency-Key", key)); r.Code != 201 ||
+		r.Header().Get("Idempotent-Replayed") != "true" || calls != 2 {
+		t.Fatalf("default route: %d %v (calls=%d)", r.Code, r.Header(), calls)
 	}
 }

@@ -497,6 +497,9 @@ func Middleware(store Store, opts ...Options) func(http.Handler) http.Handler {
 			defer finCancel()
 			completed = true
 			noStore := actorctx.NoReplayStore(r.Context())
+			// The markers are the middleware's own: a handler setting them must not change how its key replays.
+			rec.header.Del(headerBodyOmitted)
+			rec.header.Del(headerNotStored)
 			switch {
 			case status >= 500 || status == http.StatusUnauthorized || status == http.StatusForbidden ||
 				status == http.StatusTooManyRequests:
