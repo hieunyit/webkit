@@ -208,10 +208,10 @@ func TestImportNullParamsStillValidates(t *testing.T) {
 	}
 }
 
-// Row changes/errors are display only: the list still answers, with the damaged field left out.
+// Row changes/errors are display only: the list still answers, with the damaged field empty. B7-I: under the contract
+// check, changes and errors (required by ImportRow) are always present.
 func TestImportRowsListToleratesDamagedDisplayJSON(t *testing.T) {
-	// No contract check: the list already omits empty changes/errors, which the spec marks required.
-	e := newDecodeEnv(t, func(next http.Handler) http.Handler { return next })
+	e := newDecodeEnv(t)
 	failures := func() float64 {
 		var m dto.Metric
 		if err := metrics.BestEffortFailures.WithLabelValues(metrics.OpImportRowDecode).Write(&m); err != nil {
@@ -223,10 +223,16 @@ func TestImportRowsListToleratesDamagedDisplayJSON(t *testing.T) {
 	id := e.newImport(t)
 	e.exec(t, `UPDATE core.import_rows SET changes='{"a":1}', errors='"x"' WHERE import_id=$1`, id)
 	w := e.do(httptest.NewRequest(http.MethodGet, "/api/v1/imports/"+id.String()+"/rows", nil))
-	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(`"line":2`)) || bytes.Contains(w.Body.Bytes(), []byte(`"errors"`)) {
+	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(`"line":2`)) || !bytes.Contains(w.Body.Bytes(), []byte(`"changes":[],"errors":[]`)) {
 		t.Fatalf("rows: %d %s", w.Code, w.Body.String())
 	}
 	if got := failures() - before; got != 2 {
 		t.Fatalf("decode failures counted = %v, want 2", got)
+	}
+	// a fresh import: rows without changes or errors still carry both arrays
+	id = e.newImport(t)
+	w = e.do(httptest.NewRequest(http.MethodGet, "/api/v1/imports/"+id.String()+"/rows", nil))
+	if w.Code != http.StatusOK || !bytes.Contains(w.Body.Bytes(), []byte(`"changes":[],"errors":[]`)) {
+		t.Fatalf("rows: %d %s", w.Code, w.Body.String())
 	}
 }

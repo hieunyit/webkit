@@ -39,6 +39,20 @@ lô và gửi từng lô ≤ 200.
   `invalid_state_transition`, `idp_managed`, `last_super_admin`...), hoặc `etag_mismatch` khi version cũ.
 - `per_item`: id lỗi bị rollback về savepoint của nó, các id khác commit. Luôn 200.
 
+**Lô lớn (B7-L)**: mặc định mỗi id chạy trong một savepoint riêng. PostgreSQL chỉ cache 64 subtransaction mỗi
+backend; savepoint đã ghi rồi release vẫn giữ id tới lúc commit, nên lô hơn 64 id thành công làm cache tràn (mọi
+snapshot trong cluster phải đọc `pg_subtrans` khi transaction còn chạy). Spec bật `Reapplicable: true` thì 48 id
+đầu vẫn mỗi id một savepoint, các id sau chia nhau tối đa 12 savepoint nhóm. Khi một id trong nhóm lỗi, cả nhóm
+rollback và các id đã thành công trong nhóm chạy `Apply` lại, nên một id có thể chạy `Apply` nhiều lần (thêm một lần
+cho mỗi id lỗi sau nó trong nhóm; `all_or_nothing` đã có lỗi thì không chạy lại vì cả lô sẽ rollback). Chỉ bật khi
+`Apply`:
+
+- chỉ đổi trạng thái qua `tx`, đẩy mọi hiệu ứng khác (gửi mail, gọi ngoài) vào `batch.AfterCommit`, và không tự ghi
+  audit từ chối cho một id rồi lại thành công;
+- cho cùng kết quả khi chạy lại trên cùng trạng thái transaction với các hàng `Spec.Lock` đang giữ.
+
+Savepoint do chính `Apply` mở cũng tính vào giới hạn 64: `Apply` tự mở và release savepoint thì không nên bật.
+
 **200** (`BatchResult`): `{batch_id, mode, total, succeeded, failed, results: [{id, status: ok|error, code?, message?}]}`.
 
 **Idempotency-Key**: middleware chung lưu và phát lại response (cùng `batch_id`, header `Idempotent-Replayed: true`).

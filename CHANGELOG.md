@@ -11,6 +11,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Added
 
+- `batch.Spec.Reapplicable` (opt-in): past 48 objects, the batch shares at most 12 group savepoints so its transaction keeps under PostgreSQL's 64 cached subtransactions; when an object of a group fails, the group's successful objects are applied again, so `Apply` must change state only through `tx` (or `batch.AfterCommit`) and be deterministic under `Spec.Lock`. Set on the core user, role binding and job batches and on the inventory plugin (B7-L).
 - MIT license (`LICENSE`); the npm packages and the two CLIs declare `"license": "MIT"`.
 - `PATCH /settings` accepts `null` for a `core` or `policies` key: the stored value is removed and the key returns to its default.
 - The SPA build writes Brotli and gzip variants of `index.html` and `assets/*`, and the server picks one by `Accept-Encoding` (PRF-04). API responses are still never compressed.
@@ -105,6 +106,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Changed
 
+- Page-token signing keys of core lists (pagination, roles, users, groups) and storage download links now read one source, `keys.page_token` of the loaded configuration (set from env `WEBKIT_KEYS_PAGE_TOKEN`), so its startup validation and length warning cover all of them; no behaviour change (B7-P).
 - `testkit.ConnectDB` also accepts the deprecated `WEBKIT_TEST_DB_URL` alias, and fails instead of skipping when `WEBKIT_TEST_REQUIRE_DB=1` and no database URL is set.
 - `docs/guides/module-authoring.md` is reorganised by task (create, declare, migrate, test, ship), followed by per-API reference sections.
 - Guides, the runbook and the architecture overview no longer carry internal batch, task or test IDs; some headings (and therefore their anchors) changed accordingly.
@@ -166,6 +168,11 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Fixed
 
+- Objects of a batch refused for lack of right by an in-process isolated (sealed) plugin are now audited (`authz.permission_denied`) with the core recorder; the target type comes from the route and only a permission the batch itself checked is recorded. Out-of-process plugins still only count the lost entry (`webkit_best_effort_failures_total{op="audit.permission_denied"}`) (B7-K).
+- A stored passkey that no longer decodes is logged and counted (`webkit_best_effort_failures_total{op="stored.decode"}`) instead of being skipped silently; it still cannot be used to sign in (B7-N10).
+- Expired job leases are also reclaimed by the background reclaim loop, so a process whose job workers are all busy in long or stuck handlers still requeues or fails jobs abandoned by a dead worker (B7-N08).
+- `GET /imports/{import_id}/rows` always returns `changes` and `errors` (empty arrays when none), as the OpenAPI contract requires (B7-I).
+- `go/platform/batch`: a failed object no longer leaves its savepoint open (each later write used to add one more subtransaction), and with `Spec.Versioned` a refusal that `Apply` audited itself is no longer audited a second time (B7-L).
 - Helm `config.observability.tracing.enabled`/`endpoint` had no effect; they are now written to `webkit.yaml` as `observability.tracing` and `observability.otlp_endpoint`. The default `networkPolicy.egress.otel.port` is now 4318 (the app exports OTLP over HTTP only).
 - Helm alerts `WebkitSLOErrorBudgetFastBurn`/`SlowBurn` now fire on low-traffic services: the 5xx ratio is no longer divided by at least 1 request/s. The ratio alerts require `metrics.prometheusRule.thresholds.error5xxMinCount` (default 5) failed requests in their window.
 - `deploy/db-roles.sql` lets the app login switch to `webkit_privacy` (without inheriting it), so the audit anonymisation job works when `WEBKIT_DB_PRIVACY_URL` is unset. Existing databases: run `GRANT webkit_privacy TO webkit_login WITH INHERIT FALSE, SET TRUE;`.
@@ -272,6 +279,7 @@ Cách nâng cấp và rollback cho từng thay đổi phá vỡ: [docs/guides/up
 
 ### Breaking
 
+- `config.Config.Observability` has the named type `config.ObservabilityConfig` (same fields). Source compatible: values of the old anonymous struct are still assignable, and literals and field access are unchanged. Only reflection (`Type().Name()`), type assertions or switches to the anonymous struct, and generic type inference see a different type (B7-OBS).
 - `anonymize-copy` bắt buộc `--confirm-database=<tên DB>` và tên phải trùng `current_database()`; thiếu hoặc sai thì thoát khác 0 và không đổi gì. Script vận hành đang gọi lệnh không có cờ này sẽ hỏng. Lệnh cũng thất bại khi login không xoá được `core.audit_plugin_quarantine`, trừ khi có `--allow-quarantine-left` (COR-01, PR #104).
 - `policies.inactive_lock_days` chỉ nhận `0` (tắt) hoặc từ `8` trở lên. Giá trị 1–7 trong cấu hình làm app từ chối khởi động; giá trị 1–7 đã lưu trong settings được nâng lên mức tối thiểu khi chạy (COR-04, PR #112).
 - **Thay đổi hành vi:** `Alert` chỉ còn `role="alert"` với `danger`/`warning`; các biến thể khác là `role="status"` (truyền `role` để ghi đè).

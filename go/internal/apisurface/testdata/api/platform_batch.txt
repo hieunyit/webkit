@@ -27,6 +27,7 @@ field Spec.Max int
 field Spec.Mode Mode
 field Spec.MorePermissions func(*P) []string
 field Spec.Permission string
+field Spec.Reapplicable bool
 field Spec.Scope func(context.Context, github.com/jackc/pgx/v5.Tx, []github.com/google/uuid.UUID) (map[github.com/google/uuid.UUID]*module.ScopeRef, error)
 field Spec.TargetType string
 field Spec.Validate func(*P) []internal/platform/errors.FieldError

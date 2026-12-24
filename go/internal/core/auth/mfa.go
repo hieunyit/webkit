@@ -16,7 +16,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/hieunyit/webkit/go/internal/core/auth/store"
+	"github.com/hieunyit/webkit/go/internal/platform/besteffort"
 	apierr "github.com/hieunyit/webkit/go/internal/platform/errors"
+	wklog "github.com/hieunyit/webkit/go/internal/platform/log"
 	"github.com/hieunyit/webkit/go/platform/db"
 )
 
@@ -290,9 +292,13 @@ func (s *Service) loadWAUser(ctx context.Context, userID uuid.UUID) (*waUser, er
 	}
 	for _, b := range creds {
 		var c webauthn.Credential
-		if json.Unmarshal(b, &c) == nil {
-			u.creds = append(u.creds, c)
+		if err := json.Unmarshal(b, &c); err != nil {
+			// Damaged stored credential: unusable (fail closed), but logged and counted, never silently (B7-N10).
+			besteffort.Do(wklog.WithLogger(ctx, s.Log), besteffort.OpStoredDecode, err, "kind", "webauthn.credential",
+				"user_id", userID.String())
+			continue
 		}
+		u.creds = append(u.creds, c)
 	}
 	return u, nil
 }

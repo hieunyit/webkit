@@ -16,6 +16,7 @@ import (
 	"github.com/hieunyit/webkit/go/internal/core/system"
 	"github.com/hieunyit/webkit/go/internal/platform/auditport"
 	"github.com/hieunyit/webkit/go/internal/platform/httpx"
+	"github.com/hieunyit/webkit/go/internal/platform/keys"
 	"github.com/hieunyit/webkit/go/internal/platform/reqvalidate"
 	"github.com/hieunyit/webkit/go/internal/plugins"
 	"github.com/hieunyit/webkit/go/module"
@@ -33,6 +34,9 @@ func (a *App) Build(ctx context.Context) (err error) {
 			a.closePrivacy()
 		}
 	}()
+	if a.cfg.Loaded() && a.cfg.Keys.PageToken != "" { // B7-P: one source for every page-token signer, before any module Init
+		keys.SetPageToken(a.cfg.Keys.PageToken)
+	}
 	if err := a.collect(); err != nil {
 		return err
 	}

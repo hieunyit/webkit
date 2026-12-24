@@ -60,9 +60,10 @@ func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Reque
 			}
 			return nil
 		},
-		Scope:    m.batchScopes,
-		Lock:     batch.LockRows("inventory.resources"),
-		Versions: batch.RowVersions("inventory.resources"),
+		Scope:        m.batchScopes,
+		Lock:         batch.LockRows("inventory.resources"),
+		Versions:     batch.RowVersions("inventory.resources"),
+		Reapplicable: true, // state through tx only, deterministic under Lock (large batches, B7-L)
 		Validate: func(p *batchUpdateParams) []apierr.FieldError {
 			fe := validate.Fields(p)
 			switch {
@@ -108,11 +109,12 @@ func (m *InventoryModule) handleBatchUpdate(w http.ResponseWriter, r *http.Reque
 // single-resource DELETE (resources keep their history, x-has-history), so deleteIn is used by this action only.
 func (m *InventoryModule) handleBatchDelete(w http.ResponseWriter, r *http.Request) {
 	batch.Handler(batch.Spec[batch.None]{
-		Deps:       func() module.Deps { return m.deps },
-		Permission: "resource:archive",
-		Scope:      m.batchScopes,
-		Lock:       batch.LockRows("inventory.resources"),
-		Versions:   batch.RowVersions("inventory.resources"),
+		Deps:         func() module.Deps { return m.deps },
+		Permission:   "resource:archive",
+		Scope:        m.batchScopes,
+		Lock:         batch.LockRows("inventory.resources"),
+		Versions:     batch.RowVersions("inventory.resources"),
+		Reapplicable: true, // state through tx only, deterministic under Lock (large batches, B7-L)
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, _ *batch.None) (*module.Change, error) {
 			return m.deleteIn(ctx, tx, id)
 		},

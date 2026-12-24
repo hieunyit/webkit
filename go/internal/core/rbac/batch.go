@@ -21,6 +21,7 @@ func (s *Service) handleBatchDeleteBindings(w http.ResponseWriter, r *http.Reque
 	batch.Handler(batch.Spec[batch.None]{
 		Deps: func() module.Deps { return module.Deps{DB: s.DB, Tx: s.Tx, Authz: s, Audit: s.Audit} },
 		Lock: batch.LockRows("core.role_bindings"), Versioned: true,
+		Reapplicable: true, // B7-L: state through tx only, deterministic under Lock
 		// Permission "" : prepareDeleteBinding is the authorization of every object (scope-aware).
 		Apply: func(ctx context.Context, tx pgx.Tx, id uuid.UUID, _ *batch.None) (*module.Change, error) {
 			d, err := s.prepareDeleteBinding(ctx, id, func(bv *RoleBindingView) error { return batch.CheckVersion(ctx, bv.Version) })

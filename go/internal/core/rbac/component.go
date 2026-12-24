@@ -5,11 +5,11 @@ package rbac
 import (
 	"context"
 	"encoding/json"
-	"os"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/hieunyit/webkit/go/internal/platform/keys"
 	"github.com/hieunyit/webkit/go/internal/platform/plugingate"
 	"github.com/hieunyit/webkit/go/module"
 	"github.com/hieunyit/webkit/go/platform/config"
@@ -147,7 +147,7 @@ func (m *Module) Init(ctx context.Context, d module.Deps) error {
 	if m.elevated != nil {
 		m.svc.Elevated = m.elevated
 	}
-	if k := os.Getenv("WEBKIT_KEYS_PAGE_TOKEN"); k != "" {
+	if k := keys.PageToken(); k != "" { // keys.page_token (B7-P)
 		m.svc.PageKey = []byte("rbac:" + k)
 	}
 	return m.svc.SyncPermissions(ctx)
