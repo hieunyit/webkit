@@ -336,16 +336,17 @@ func (s *Service) loadGroupMember(ctx context.Context, groupID, userID uuid.UUID
 
 // checkAddGroupMember is the pre-check of adding userID to groupID (POST /groups/{id}/members and :batchAdd): the
 // user must be active, and the actor may not grant the group's roles beyond its own (SECREV H3), nor for longer than
-// its own grant (EXT4 #2).
-func (s *Service) checkAddGroupMember(ctx context.Context, actor module.Actor, groupID, userID uuid.UUID, expiresAt *time.Time) error {
-	userExists, err := store.New(s.DB).ActiveUserExists(ctx, userID)
+// its own grant (EXT4 #2). The user and the group's bindings are read through q: s.DB for the single endpoint, the
+// batch transaction (after its Lock) for :batchAdd.
+func (s *Service) checkAddGroupMember(ctx context.Context, q store.DBTX, actor module.Actor, groupID, userID uuid.UUID, expiresAt *time.Time) error {
+	userExists, err := store.New(q).ActiveUserExists(ctx, userID)
 	if err != nil {
 		return err
 	}
 	if !userExists {
 		return apierr.Validation(apierr.Field("/user_id", "not_found_reference", "User not found or disabled"))
 	}
-	return s.checkGroupGrantableUntil(ctx, actor, groupID, expiresAt, userID) // H3 + EXT4 #2 term cap
+	return s.checkGroupGrantableUntil(ctx, q, actor, groupID, expiresAt, userID) // H3 + EXT4 #2 term cap
 }
 
 // addGroupMemberIn inserts a manual member, audits it and notifies the member managers of a privileged group, in a
@@ -471,7 +472,7 @@ func (s *Service) handleAddGroupMember(w http.ResponseWriter, r *http.Request) {
 		httpx.Fail(w, r, apierr.Validation(fe...))
 		return
 	}
-	if err := s.checkAddGroupMember(r.Context(), actor, groupID, in.UserID, in.ExpiresAt); err != nil {
+	if err := s.checkAddGroupMember(r.Context(), s.DB, actor, groupID, in.UserID, in.ExpiresAt); err != nil {
 		httpx.Fail(w, r, err)
 		return
 	}
@@ -515,7 +516,7 @@ func (s *Service) handlePatchGroupMember(w http.ResponseWriter, r *http.Request)
 	actor, _ := module.ActorFrom(r.Context())
 	var check error
 	if in.ExpiresAt.Set { // EXT4 #2: the new term may not outlive the caller's own grant either
-		check = s.checkGroupGrantableUntil(r.Context(), actor, groupID, in.ExpiresAt.Value, userID)
+		check = s.checkGroupGrantableUntil(r.Context(), s.DB, actor, groupID, in.ExpiresAt.Value, userID)
 	} else {
 		check = s.checkGroupGrantable(r.Context(), actor, groupID, userID)
 	}
