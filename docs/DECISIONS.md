@@ -746,6 +746,7 @@ Chi tiết: plugin-contract.md mục R.
 - **Dữ liệu đã lưu không đọc được:** giá trị dùng để quyết định thì từ chối (phiên: coi như không hợp lệ; liên kết SSO đang chờ: `invalid_state_transition`); GET cài đặt trả giá trị đang được áp dụng (phiên/mật khẩu: phía chặt; khoá khác: mặc định), ghi log và đếm `stored.decode`.
 - **Chính sách phiên/mật khẩu không đọc được:** bắt buộc MFA; thời hạn và luật mật khẩu lấy giá trị chặt hơn giữa yaml và mặc định trong mã (idle 30 phút, tuyệt đối 12 giờ, tối thiểu 8/15, giữ kiểm mật khẩu lộ lọt).
 - **Sửa qua API:** patch object được gộp lên đúng giá trị GET đang trả khi giá trị lưu không đọc được (phiên/mật khẩu: phía chặt; khoá khác: mặc định), nên patch một phần từ trang System không ghi ra chính sách lỏng hơn; patch không phải object thay thế giá trị; `null` xoá override.
+- **Hợp đồng API (api-break-approved):** các schema `Settings*Patch` nhận `null` (xoá giá trị đã lưu). Phía TypeScript, `Settings*PatchSchema` của `@hieunyit/webkit-core` đổi từ `ZodObject` sang `ZodNullable<ZodObject>` (`inactive_lock_days` thành nullable): mã gọi `.shape` cần `.unwrap().shape`. Phía HTTP là nới rộng, không phá vỡ client.
 - **Claim nhóm của IdP sai dạng** (không phải mảng chuỗi): không cấp nhóm nào, không lấy phần giải mã được; đăng nhập vẫn tiếp tục như trước để IdP gửi một chuỗi đơn không khoá người dùng.
 
 ## 2026-12-24 (S6, owner): thu hồi runner theo quyền manage trên scope
