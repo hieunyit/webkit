@@ -362,7 +362,7 @@ func (s *Service) processOne(ctx context.Context, jobID *uuid.UUID) (bool, error
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	skipJobs, _ := s.skipLists()
-	rec, err := store.New(tx).ClaimDueJob(ctx, store.ClaimDueJobParams{Now: now, SkipNames: skipJobs, JobID: jobID})
+	rec, err := store.New(db.CustomPlans(tx)).ClaimDueJob(ctx, store.ClaimDueJobParams{Now: now, SkipNames: skipJobs, JobID: jobID})
 	if db.IsNoRows(err) {
 		return false, nil
 	}

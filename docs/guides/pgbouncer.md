@@ -15,7 +15,7 @@ plugins/inventory) and a k6 run with 5 plugins. Results: docs/PERF.md "Q — DBA
 |---|---|---|
 | Query protocol | `db.query_exec_mode: cache_describe`, **or** PgBouncer >= 1.21 with `max_prepared_statements > 0` (default 200 since 1.22) and the default `cache_statement` | pgx's default caches named prepared statements per connection; in transaction mode the next query may land on another server connection (`prepared statement "stmtcache_..." does not exist`). |
 | LISTEN/NOTIFY | `db.listen_url` (env `WEBKIT_DB_LISTEN_URL`) = Postgres directly, or a **session**-mode PgBouncer database | LISTEN registers on a server session; in transaction mode it is lost after the statement and NOTIFYs never arrive (job/event wake-up, plugin state). 1 connection per pod, 2 with plugins. |
-| Startup parameters | `ignore_startup_parameters = extra_float_digits, statement_timeout, jit, plan_cache_mode` in PgBouncer **and** `ALTER ROLE <app role> SET ...` in Postgres (below) | pgx sends `statement_timeout` (SEC-20), `jit=off`, `plan_cache_mode=force_custom_plan` as startup parameters. PgBouncer rejects unknown ones, and with `ignore_startup_parameters` (or `track_extra_parameters`) they are not applied to the server session: measured `statement_timeout = 0`. The server logs an ERROR at start when its sessions do not carry these values. |
+| Startup parameters | `ignore_startup_parameters = extra_float_digits, statement_timeout, jit, plan_cache_mode` in PgBouncer **and** `ALTER ROLE <app role> SET ...` in Postgres (below) | pgx sends `statement_timeout` (SEC-20) and `jit=off` as startup parameters (and `plan_cache_mode` when `db.url` sets one). PgBouncer rejects unknown ones, and with `ignore_startup_parameters` (or `track_extra_parameters`) they are not applied to the server session: measured `statement_timeout = 0`. The server logs an ERROR at start when its sessions do not carry these values. |
 | Migrations | `db.migrate_url` (migrate Job, partitions CronJob) = Postgres directly | goose takes a session advisory lock; DDL with `CREATE INDEX CONCURRENTLY` must not be split across server connections. |
 | Connection budget check | `db.allow_overcommit: true` | The startup check compares pods × client pool sizes with `max_connections`; behind PgBouncer the server side is bounded by PgBouncer's `max_db_connections` instead. Size that one with the formula of docs/PERF.md. |
 | Plugin roles | `auth_user` + `auth_query` (or each `webkit_plugin_<id>` in `auth_file`) | Plugin pools log in as their own roles through the same PgBouncer (their DSN is derived from `db.url`). Their `statement_timeout` / `lock_timeout` / `idle_in_transaction_session_timeout` are role settings set at migrate time, so they survive the pooler. |
@@ -36,7 +36,8 @@ and keep `cache_statement`.
 -- the settings pgx would have sent as startup parameters (statement_timeout = db.statement_timeout)
 ALTER ROLE webkit_app SET statement_timeout = '10s';
 ALTER ROLE webkit_app SET jit = off;
-ALTER ROLE webkit_app SET plan_cache_mode = force_custom_plan;
+-- set up before 2026-12-24? the app no longer forces custom plans (docs/guides/postgres-tuning.md): undo it
+ALTER ROLE webkit_app RESET plan_cache_mode;
 -- auth_query user for PgBouncer: a SECURITY DEFINER lookup instead of superuser access to pg_shadow
 CREATE ROLE pgbouncer_auth LOGIN PASSWORD '...';
 CREATE SCHEMA IF NOT EXISTS pgbouncer AUTHORIZATION pgbouncer_auth;

@@ -35,6 +35,7 @@ func configEscape(ctx context.Context) {
 	_, _ = db.ConnectWithOptions(ctx, c.DB.URL, db.Options{}) // want `db.ConnectWithOptions is forbidden in plugins` `db.Options is forbidden in plugins`
 	_ = db.NewID()
 	_ = db.IsNoRows(nil)
+	var _ db.CustomPlanQuerier = db.CustomPlans(nil)
 }
 
 // reflectEscape: reflection walks the Deps wrappers to the core pool and the audit HMAC key.

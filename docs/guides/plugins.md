@@ -213,6 +213,12 @@ node tools/webkit-plugin/bin/webkit-plugin.mjs new billing --name "Billing"
   fails (SQLSTATE 55P03) instead of piling up behind a core transaction; a transaction left open is killed by the
   server. Keep transactions short and raise `db_pool` only when `webkit_db_pool_wait_*{plugin="<id>"}` shows waits.
   Load-test template: `tools/perf/plugins-lt.sh` (5 generated plugins, docs/PERF.md "Q — DBA: Q2").
+- Query plans: the plugin pool leaves `plan_cache_mode` to the server (`auto`), so after five executions PostgreSQL may
+  reuse a generic plan of a prepared statement. A catch-all filter `(@x IS NULL OR col = @x)` combined with a keyset
+  cursor cannot use its index bounds in a generic plan, and deep pages then read every earlier row. Run such queries
+  through `db.CustomPlans`, e.g. `store.New(db.CustomPlans(pool))` with sqlc, so each execution is planned for its
+  values. It only works on a pool, connection or transaction: a wrapper type of your own (a tracing pool) is passed
+  through unchanged and gets no custom plans, so wrap the pool first and put your wrapper around the result.
 
 ## Scratch files: `Deps.Workspace` (plan v2 A5)
 
@@ -564,7 +570,8 @@ Refused in plugin packages:
   `runtime/trace`, `debug/*`, `encoding/gob`, `expvar`, and another plugin's packages (P7);
 - webkit packages: **only** `go/module`, `go/platform/{errors,httpx,validate,crud,pagination,query,batch,etag,
   idempotency}` and the pure helpers of `go/platform/db` (`NewID`, `IsNoRows`, `NotFound`, `IsUniqueViolation`, `Tx`,
-  `WithTx`, `DefaultStatementTimeout`; not `Connect*`/`Options`/`ListenConnConfig`). Everything else, including
+  `WithTx`, `DefaultStatementTimeout`, `CustomPlans`, `CustomPlanQuerier`, `Querier`; not
+  `Connect*`/`Options`/`ListenConnConfig`). Everything else, including
   `go/platform/config`, `go/webkit`, `go/testkit` and `go/internal/...`, is refused (P7). In the allowed packages
   `pagination.KeyFor`/`SetMaxPageSize` and `errors.SetBaseURL` are refused, and `errors.Register`/`RegisterI18n`
   accept only a constant `<id>.` code;
