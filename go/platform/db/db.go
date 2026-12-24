@@ -169,43 +169,53 @@ type Querier interface {
 // CustomPlanQuerier runs every statement with a plan made for its bound values (see CustomPlans).
 type CustomPlanQuerier struct {
 	q     Querier
+	mode  pgx.QueryExecMode
 	force bool
 }
 
 // CustomPlans returns q with every statement planned for its bound values at each execution (a custom plan), under
-// any plan_cache_mode except force_generic_plan. Use it for queries with catch-all filters such as
-// "($1 = ” OR col = $1)" or "($2::timestamptz IS NULL OR (created_at, id) < ($2, $3))": a cached generic plan
-// cannot turn them into index bounds, and a page deep in a keyset walk then reads every earlier row (G6, jobs deep
-// page 0.5 ms custom, 53-62 ms generic).
+// any plan_cache_mode except force_generic_plan. Use it for queries with catch-all filters and keyset cursors such as
+//
+//	($1 = '' OR col = $1)
+//	($2::timestamptz IS NULL OR (created_at, id) < ($2, $3))
+//
+// A cached generic plan cannot turn them into index bounds, and a page deep in a keyset walk then reads every earlier
+// row (G6, jobs deep page 0.5 ms custom, 53-62 ms generic).
 //
 // With pgx's default exec mode (cache_statement: a named prepared statement per SQL text, whose plan PostgreSQL may
 // cache) the statements run as cache_describe instead: an unnamed statement, planned on every execution; the
-// description stays cached, so this costs no extra round trip. The other exec modes already use unnamed statements
-// and are left as they are, and so is a Querier whose exec mode cannot be read (neither a pool, a connection nor a
-// transaction). CopyFrom is passed through unchanged.
+// description stays cached, so this costs no extra round trip. When the description cache is disabled
+// (description_cache_capacity=0) they run as describe_exec (one more round trip). The other exec modes already use
+// unnamed statements and are left as they are, and so is a Querier whose exec mode cannot be read (neither a pool, a
+// connection nor a transaction, e.g. a wrapper type of the caller's): wrap the pool itself. CopyFrom is passed through
+// unchanged.
 func CustomPlans(q Querier) CustomPlanQuerier {
-	var mode pgx.QueryExecMode
-	known := true
+	var cc *pgx.ConnConfig
 	switch v := q.(type) {
 	case *pgxpool.Pool:
-		mode = v.Config().ConnConfig.DefaultQueryExecMode
+		cc = v.Config().ConnConfig
 	case *pgxpool.Conn:
-		mode = v.Conn().Config().DefaultQueryExecMode
+		cc = v.Conn().Config()
 	case *pgx.Conn:
-		mode = v.Config().DefaultQueryExecMode
+		cc = v.Config()
 	case pgx.Tx:
-		mode = v.Conn().Config().DefaultQueryExecMode
-	default:
-		known = false
+		cc = v.Conn().Config()
 	}
-	return CustomPlanQuerier{q: q, force: known && mode == pgx.QueryExecModeCacheStatement}
+	if cc == nil || cc.DefaultQueryExecMode != pgx.QueryExecModeCacheStatement {
+		return CustomPlanQuerier{q: q}
+	}
+	mode := pgx.QueryExecModeCacheDescribe
+	if cc.DescriptionCacheCapacity == 0 {
+		mode = pgx.QueryExecModeDescribeExec
+	}
+	return CustomPlanQuerier{q: q, mode: mode, force: true}
 }
 
 func (c CustomPlanQuerier) args(args []any) []any {
 	if !c.force {
 		return args
 	}
-	return append([]any{pgx.QueryExecModeCacheDescribe}, args...)
+	return append([]any{c.mode}, args...)
 }
 
 func (c CustomPlanQuerier) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {

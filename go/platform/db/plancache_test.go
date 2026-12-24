@@ -129,3 +129,51 @@ func TestCustomPlansUsesUnnamedStatements(t *testing.T) {
 		p.Close()
 	}
 }
+
+// With the description cache disabled in the URL, cache_describe is refused by pgx; CustomPlans then uses
+// describe_exec, still an unnamed statement planned on every execution.
+func TestCustomPlansWithoutDescriptionCache(t *testing.T) {
+	ctx := context.Background()
+	u := testdb.URL(t)
+	sep := "?"
+	if strings.Contains(u, "?") {
+		sep = "&"
+	}
+	pool, err := ConnectWithOptions(ctx, u+sep+"description_cache_capacity=0", Options{MaxConns: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if pool.Config().ConnConfig.DescriptionCacheCapacity != 0 {
+		t.Fatal("description_cache_capacity=0 not applied")
+	}
+	cp := CustomPlans(pool)
+	if !cp.force || cp.mode != pgx.QueryExecModeDescribeExec {
+		t.Fatalf("CustomPlans: force=%v mode=%v, want describe_exec", cp.force, cp.mode)
+	}
+	for i := 0; i < 8; i++ {
+		rows, err := cp.Query(ctx, catchAll, 40, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pgx.CollectRows(rows, pgx.RowTo[int])
+		if err != nil || len(got) != 3 || got[0] != 41 {
+			t.Fatalf("query = %v, %v", got, err)
+		}
+	}
+	if named, _, _ := preparedFor(t, ctx, pool, catchAll); named {
+		t.Fatal("CustomPlans left a named prepared statement")
+	}
+}
+
+// A Querier whose exec mode cannot be read (a caller's wrapper type) is passed through unchanged.
+func TestCustomPlansUnknownQuerier(t *testing.T) {
+	type wrapper struct{ Querier }
+	cp := CustomPlans(wrapper{})
+	if cp.force {
+		t.Fatal("an unknown Querier must be left alone")
+	}
+	if got := cp.args([]any{1}); len(got) != 1 {
+		t.Fatalf("args = %v", got)
+	}
+}
