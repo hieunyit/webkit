@@ -120,18 +120,25 @@ func ConnectDB(t *testing.T) *pgxpool.Pool {
 }
 
 // ResetModuleSchema drops and re-migrates the module's own schema (named after the module).
+//
+// Dropping is destructive, so it only runs on a database whose name contains "test" as a whole word (webkit_test,
+// test_core) or when WEBKIT_TEST_ALLOW_DROP=1. Otherwise the test fails with t.Fatal and nothing is dropped. NewWithDB
+// and NewWithDBContract call it for every module they are given.
 func ResetModuleSchema(t *testing.T, pool *pgxpool.Pool, m module.Module) {
 	t.Helper()
-	ctx := context.Background()
-	sdb := stdlib.OpenDBFromPool(pool)
-	defer func() { _ = sdb.Close() }() // wraps the shared pool; close error is irrelevant
-	if _, err := sdb.ExecContext(ctx, `DROP SCHEMA IF EXISTS `+m.Name()+` CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	resetModuleSchema(t, pool, m)
+}
+
+// resetModuleSchema is ResetModuleSchema on testing.TB, so that a test can observe the refusal.
+func resetModuleSchema(t testing.TB, pool *pgxpool.Pool, m module.Module) {
+	t.Helper()
+	testdb.DropSchemas(t, pool, m.Name())
 	if m.Migrations() == nil {
 		return
 	}
-	if err := migrations.Up(ctx, sdb, m.Name(), m.Migrations()); err != nil {
+	sdb := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = sdb.Close() }() // wraps the shared pool; close error is irrelevant
+	if err := migrations.Up(context.Background(), sdb, m.Name(), m.Migrations()); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -45,6 +45,7 @@ func newParity(t *testing.T) *parityEnv {
 	g := newGate(t)
 	p := &parityEnv{g: g, authz: rbac.NewService(g.core, nil, nil), manage: uuid.New(), runner: uuid.New(),
 		scope: module.ScopeRef{Module: pid, Kind: "group", ID: uuid.New()}}
+	g.dropPermissions(t, parityGlobalOnly, parityForeign)
 	g.exec(t, `INSERT INTO core.permissions(code,module,is_global_only) VALUES ($1,$2,true),($3,$4,false)
  ON CONFLICT (code) DO UPDATE SET module=EXCLUDED.module, is_global_only=EXCLUDED.is_global_only`,
 		parityGlobalOnly, pid, parityForeign, parityForeignMod)
