@@ -23,9 +23,9 @@ func NotFound(error) error
 func ParseQueryExecMode(string) (github.com/jackc/pgx/v5.QueryExecMode, error)
 func PoolConfig(string, Options) (*github.com/jackc/pgx/v5/pgxpool.Config, error)
 func WithTx(context.Context, *github.com/jackc/pgx/v5/pgxpool.Pool, func(github.com/jackc/pgx/v5.Tx) error) error
-ifacemethod Querier.Exec(context.Context, string, ...any) (github.com/jackc/pgx/v5/pgconn.CommandTag, error)
-ifacemethod Querier.Query(context.Context, string, ...any) (github.com/jackc/pgx/v5.Rows, error)
-ifacemethod Querier.QueryRow(context.Context, string, ...any) github.com/jackc/pgx/v5.Row
+[impl:user] ifacemethod Querier.Exec(context.Context, string, ...any) (github.com/jackc/pgx/v5/pgconn.CommandTag, error)
+[impl:user] ifacemethod Querier.Query(context.Context, string, ...any) (github.com/jackc/pgx/v5.Rows, error)
+[impl:user] ifacemethod Querier.QueryRow(context.Context, string, ...any) github.com/jackc/pgx/v5.Row
 method (CustomPlanQuerier) CopyFrom(context.Context, github.com/jackc/pgx/v5.Identifier, []string, github.com/jackc/pgx/v5.CopyFromSource) (int64, error)
 method (CustomPlanQuerier) Exec(context.Context, string, ...any) (github.com/jackc/pgx/v5/pgconn.CommandTag, error)
 method (CustomPlanQuerier) Query(context.Context, string, ...any) (github.com/jackc/pgx/v5.Rows, error)
@@ -33,5 +33,5 @@ method (CustomPlanQuerier) QueryRow(context.Context, string, ...any) github.com/
 method (Tx) WithTx(context.Context, func(github.com/jackc/pgx/v5.Tx) error) error
 type CustomPlanQuerier comparable struct
 type Options comparable struct
-type Querier interface
+[impl:user] type Querier interface
 type Tx comparable struct
